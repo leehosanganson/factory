@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"reflect"
 	"regexp"
 	"slices"
@@ -125,6 +126,7 @@ func TestProjectGroupsOfLimitedFolders(t *testing.T) {
 
 	for _, change := range []struct{ name, method, path, body string }{
 		{"a new name", "PUT", groupsPath + "/" + hidden, `{"name":"` + leakMarker + `-2","revision":1}`},
+		{"a picture", "PUT", groupsPath + "/" + hidden, `{"name":"` + leakMarker + `-2","picture":"rocket","revision":2}`},
 		{"an open folder leaves the hidden project", "PUT", "/v1/project-folders/" + openNotebook, moveBody("", hidden)},
 		{"an open folder joins the hidden project", "PUT", "/v1/project-folders/" + openNotebook, moveBody(hidden, "")},
 		{"a hidden folder goes to the hidden project", "PUT", "/v1/project-folders/" + limitedNotebook, moveBody(hidden, open)},
@@ -231,6 +233,26 @@ func TestTheMainFolderLeavesLast(t *testing.T) {
 	w.wantSees(aliceHere)
 }
 
+// A page that is old can still show a folder as the main one after it left and came back as an ordinary one. Only the
+// answer to the move says whether that move took out the main folder, so its Undo does not choose it again.
+func TestAMoveSaysWhetherItTookOutTheMainFolder(t *testing.T) {
+	w := newLeakWorld(t)
+	id := w.group(aliceHere, "Plan", "widget")
+	move := func(target, from string) string {
+		return strings.TrimSpace(w.must(aliceHere, "PUT", "/v1/project-folders/widget", moveBody(target, from)).Body.String())
+	}
+	for _, step := range []struct{ name, target, from, want string }{
+		{"the main folder leaves", "", id, `{"folder":"widget","project":null,"left_revision":2}`},
+		{"it stands alone already", "", "", `{"folder":"widget","project":null,"left_revision":null}`},
+		{"it comes back", id, "", `{"folder":"widget","project":"` + id + `","left_revision":null}`},
+		{"it leaves as an ordinary folder", "", id, `{"folder":"widget","project":null,"left_revision":null}`},
+	} {
+		if got := move(step.target, step.from); got != step.want {
+			t.Errorf("%s: %s, want %s", step.name, got, step.want)
+		}
+	}
+}
+
 // Nobody chose the folder that is added next, and it can be open to more people than the main folder that left.
 func TestAnAddedFolderNeverBecomesTheMainOne(t *testing.T) {
 	for name, leave := range map[string]func(w *leakWorld, id string){
@@ -257,6 +279,54 @@ func TestAnAddedFolderNeverBecomesTheMainOne(t *testing.T) {
 	}
 }
 
+// An Undo sends the revision its own change left. A rename or a new main folder since then refuses it, so the people of
+// the old main folder never get to see a name given after they lost the project.
+func TestAnOldPageCannotPutTheMainFolderBack(t *testing.T) {
+	for name, late := range map[string]struct {
+		body string // What someone does after the main folder changed or left.
+		sees []string
+	}{
+		"nothing":                {"", []string{"Plan: widget(main) " + openNotebook}},
+		"a new name":             {`{"name":"` + leakMarker + `","revision":%d}`, nil},
+		"another main folder":    {`{"name":"Plan","main":"` + limitedProject + `","revision":%d}`, nil},
+		"the same folder, again": {`{"name":"Plan","main":"widget","revision":%d}`, []string{"Plan: widget(main) " + openNotebook}},
+	} {
+		for how, leave := range map[string]func(w *leakWorld, id string){
+			"chosen": func(w *leakWorld, id string) {
+				w.must(aliceHere, "PUT", groupsPath+"/"+id, `{"name":"Plan","main":"`+limitedNotebook+`","revision":1}`)
+			},
+			"moved": func(w *leakWorld, id string) {
+				for _, alias := range []string{limitedNotebook, limitedProject, openNotebook, "widget"} {
+					w.must(aliceHere, "PUT", "/v1/project-folders/"+alias, moveBody("", id))
+				}
+				for _, alias := range []string{limitedNotebook, limitedProject, openNotebook, "widget"} {
+					w.must(aliceHere, "PUT", "/v1/project-folders/"+alias, moveBody(id, ""))
+				}
+			},
+		} {
+			t.Run(name+"/"+how, func(t *testing.T) {
+				w := newLeakWorld(t)
+				id := w.group(aliceHere, "Plan", "widget", openNotebook, limitedNotebook, limitedProject)
+				w.limitKeeping([]string{openNotebook, "widget"}, "alice")
+				leave(w, id)
+				w.wantSees(danaHere)
+				if late.body != "" {
+					w.must(aliceHere, "PUT", groupsPath+"/"+id, fmt.Sprintf(late.body, 2))
+				}
+				undo := w.ask(aliceHere, "PUT", groupsPath+"/"+id, `{"name":"Plan","main":"widget","revision":2}`)
+				if late.body == "" {
+					if undo.Code != http.StatusOK {
+						t.Errorf("undo = %d %s, want 200", undo.Code, undo.Body)
+					}
+				} else {
+					assertError(t, undo, http.StatusConflict, "revision_conflict")
+				}
+				w.wantSees(danaHere, late.sees...)
+			})
+		}
+	}
+}
+
 func TestWhoMayChangeAProject(t *testing.T) {
 	w := newLeakWorld(t)
 	id := w.group(aliceHere, "Plan", "widget", openNotebook)
@@ -273,22 +343,74 @@ func TestWhoMayChangeAProject(t *testing.T) {
 	w.wantSees(danaHere, "Launch: widget(main) "+openNotebook)
 	w.must(adminHere, "PUT", path, plan("Launch", openNotebook, 2))
 	w.wantSees(aliceHere, "Launch*: "+openNotebook+"(main) widget")
+	// A page from before that choice does not put its own main folder, or its own name, over it.
+	assertError(t, w.ask(aliceHere, "PUT", path, plan("Launch", "widget", 2)), http.StatusConflict, "revision_conflict")
+	w.wantSees(aliceHere, "Launch*: "+openNotebook+"(main) widget")
 	var answer projectGroupView
-	w.check(json.Unmarshal(w.must(aliceHere, "PUT", path, plan("Launch", "widget", 2)).Body.Bytes(), &answer))
-	if answer.Revision != 2 || answer.Main == nil || *answer.Main != "widget" || !answer.CanManage || !slices.Equal(answer.Folders, []string{"widget", openNotebook}) {
-		t.Errorf("answer = %+v, want the project as the list shows it and the revision of the last name", answer)
+	w.check(json.Unmarshal(w.must(aliceHere, "PUT", path, plan("Launch", "widget", 3)).Body.Bytes(), &answer))
+	if answer.Revision != 4 || answer.Main == nil || *answer.Main != "widget" || !answer.CanManage || !slices.Equal(answer.Folders, []string{"widget", openNotebook}) {
+		t.Errorf("answer = %+v, want the project as the list shows it and a revision for each choice", answer)
 	}
 	w.must(danaHere, "PUT", "/v1/project-folders/"+openNotebook, moveBody("", id))
 	w.must(adminHere, "DELETE", path, "")
 	w.wantSees(adminHere)
 	for _, call := range []struct{ method, path, body string }{
-		{"POST", groupsPath, `{"name":" "}`}, {"POST", groupsPath, `{"name":"a\nb"}`}, {"POST", groupsPath, `{"name":"` + strings.Repeat("a", 81) + `"}`}, {"POST", groupsPath, `{"name":"Plan","more":1}`},
-		{"PUT", groupsPath + "/" + id, `{"name":"Plan"}`}, {"PUT", groupsPath + "/" + id, `{"name":"","revision":1}`},
+		{"POST", groupsPath, `{"name":" "}`}, {"POST", groupsPath, `{"name":"a\nb"}`}, {"POST", groupsPath, `{"name":"` + strings.Repeat("a", 81) + `"}`}, {"POST", groupsPath, `{"name":"Plan","more":1}`}, {"POST", groupsPath, `{"name":"Plan","picture":"House"}`},
+		{"PUT", groupsPath + "/" + id, `{"name":"Plan"}`}, {"PUT", groupsPath + "/" + id, `{"name":"","revision":1}`}, {"PUT", groupsPath + "/" + id, `{"name":"Plan","picture":"<svg>","revision":1}`},
 		{"PUT", "/v1/project-folders/widget", `{"project":null}`}, {"PUT", "/v1/project-folders/widget", `{"from":null}`}, {"PUT", "/v1/project-folders/widget", `{"project":"","from":null}`}, {"PUT", "/v1/project-folders/widget", `{"project":1,"from":null}`},
 	} {
 		if response := w.ask(aliceHere, call.method, call.path, call.body); response.Code != http.StatusBadRequest {
 			t.Errorf("%s %s %s = %d %s, want 400", call.method, call.path, call.body, response.Code, response.Body)
 		}
+	}
+}
+
+// Who may rename a project may change its picture. An old page that sends none, or sends an old revision, takes nobody's away.
+func TestAProjectHasAPicture(t *testing.T) {
+	w := newLeakWorld(t)
+	var made projectGroupView
+	w.check(json.Unmarshal(w.must(aliceHere, "POST", groupsPath, `{"name":"Plan","picture":"house","folder":"widget"}`).Body.Bytes(), &made))
+	path := groupsPath + "/" + made.ID
+	for _, step := range []struct {
+		body, picture string
+		revision      int64
+	}{
+		{`{"name":"Plan","picture":"house","revision":1}`, "house", 1},
+		{`{"name":"Plan","picture":"rocket","revision":1}`, "rocket", 2},
+		{`{"name":"Launch","revision":2}`, "rocket", 3},
+		{`{"name":"Launch","picture":null,"revision":3}`, "rocket", 3},
+		{`{"name":"Launch","picture":"","revision":3}`, "", 4},
+	} {
+		var got projectGroupView
+		w.check(json.Unmarshal(w.must(danaHere, "PUT", path, step.body).Body.Bytes(), &got))
+		if got.Picture != step.picture || got.Revision != step.revision {
+			t.Errorf("after %s: %+v, want picture %q and revision %d", step.body, got, step.picture, step.revision)
+		}
+	}
+	assertError(t, w.ask(danaHere, "PUT", path, `{"name":"Launch","picture":"book","revision":3}`), http.StatusConflict, "revision_conflict")
+	if made.Picture != "house" {
+		t.Errorf("made %+v, want the picture it was made with", made)
+	}
+	if body := w.must(aliceHere, "GET", groupsPath, "").Body.String(); !strings.Contains(body, `"picture":""`) {
+		t.Errorf("list = %s, want no picture", body)
+	}
+}
+
+func TestTheAPIDescriptionListsThePictures(t *testing.T) {
+	data, err := os.ReadFile("../../docs/openapi/rest-api-v1.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec struct {
+		Components struct {
+			Schemas struct{ ProjectPicture struct{ Enum []string } }
+		}
+	}
+	if err := json.Unmarshal(data, &spec); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := spec.Components.Schemas.ProjectPicture.Enum, append([]string{""}, restjobs.ProjectPictures...); !slices.Equal(got, want) {
+		t.Errorf("the description lists %q, want %q", got, want)
 	}
 }
 
@@ -298,6 +420,7 @@ func TestAProjectIsDecidedWithTheAccessOfTheMoment(t *testing.T) {
 	calls := map[string]struct{ method, path, body, answer string }{
 		"list":    {"GET", groupsPath, "", `{"editable":true,"projects":[]}`},
 		"rename":  {"PUT", groupsPath + "/{group}", `{"name":"Mine","revision":2}`, ""},
+		"picture": {"PUT", groupsPath + "/{group}", `{"name":"` + leakMarker + `","picture":"book","revision":2}`, ""},
 		"delete":  {"DELETE", groupsPath + "/{group}", "", ""},
 		"take":    {"PUT", "/v1/project-folders/" + limitedProject, `{"project":null,"from":"{group}"}`, ""},
 		"put in":  {"PUT", "/v1/project-folders/widget", `{"project":"{group}","from":null}`, ""},
@@ -341,7 +464,7 @@ func TestANameThatNoFolderHasIsNoFolder(t *testing.T) {
 	w := newLeakWorld(t)
 	mine := w.group(danaHere, "Mine")
 	w.check(w.store.ChangeProjectGroups(t.Context(), "alice", func(ctx context.Context, tx *restjobs.ProjectGroupTx) error {
-		id, err := tx.Create(ctx, "Hidden")
+		id, err := tx.Create(ctx, "Hidden", "")
 		return errors.Join(err, tx.PlaceFolder(ctx, "gone-hidden", id, false))
 	}))
 	w.check(w.store.ChangeProjectGroups(t.Context(), "dana", func(ctx context.Context, tx *restjobs.ProjectGroupTx) error {
@@ -365,7 +488,7 @@ func TestTheLimitOfProjectsIsForOnePerson(t *testing.T) {
 	fill := func(person, main string) {
 		w.check(w.store.ChangeProjectGroups(t.Context(), person, func(ctx context.Context, tx *restjobs.ProjectGroupTx) error {
 			for i := range maxProjectGroupsPerPerson {
-				id, err := tx.Create(ctx, fmt.Sprintf("%s %d", person, i))
+				id, err := tx.Create(ctx, fmt.Sprintf("%s %d", person, i), "")
 				if err == nil && i == 0 {
 					err = tx.PlaceFolder(ctx, main, id, true)
 				}

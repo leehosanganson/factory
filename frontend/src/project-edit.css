@@ -1,0 +1,72 @@
+.project-picture { font-size: .875rem; font-weight: 600; line-height: 1; }
+.project-page .page-head > .project-picture { font-size: 1.25rem; }
+.project-picture.no-picture { background: none; border: 1px dashed var(--control-hover); color: var(--muted); }
+.workbench .project-nav button { display: flex; align-items: center; justify-content: start; width: 100%; min-height: 44px; margin: 0; padding: 4px 10px 4px 43px; color: var(--muted); font-size: inherit; font-weight: 500; text-decoration: none; }
+.workbench .project-nav button:hover { background: var(--hover); color: var(--ink); }
+
+.workbench .picture-button { flex: none; width: auto; min-width: 0; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: var(--radius-lg); background: transparent; }
+.workbench .picture-button .project-tile { width: 44px; height: 44px; margin: 0; border-radius: var(--radius-lg); font-size: 1.25rem; }
+.picture-button .project-tile svg { width: 22px; height: 22px; }
+.picture-button:is(:hover, [aria-expanded="true"]) .project-tile { background: color-mix(in srgb, var(--accent) 26%, var(--panel)); }
+.project-page .page-head > .picture-button { grid-area: 1 / 1; margin-right: var(--space-3); }
+.picture-choice { display: grid; grid-template-columns: repeat(6, 40px); justify-content: center; gap: var(--space-1); padding: var(--space-2); }
+.workbench .picture-choice button { display: grid; place-items: center; width: 100%; min-width: 0; min-height: 0; height: 40px; margin: 0; padding: 0; border: 1px solid transparent; border-radius: var(--radius); background: transparent; }
+.picture-choice .project-tile { width: 100%; height: 100%; background: none; color: var(--ink-soft); font-size: 1rem; }
+.picture-choice .project-tile svg { width: 20px; height: 20px; }
+.workbench .picture-choice button:hover { background: var(--hover); }
+.workbench .picture-choice button[aria-checked="true"] { border-color: var(--accent); background: var(--accent-tint); }
+.picture-choice button[aria-checked="true"] .project-tile { color: var(--accent); }
+
+.project-form-name { margin-top: var(--space-2); display: flex; align-items: center; gap: var(--space-3); }
+.workbench .project-form-name input { flex: 1; margin: 0; min-height: 44px; font-size: 1rem; font-weight: 500; }
+.project-form .project-choices { margin-top: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.project-form .confirm-layer-actions { margin-top: var(--space-2); }
+.project-choices .assignee-menu { grid-template-columns: minmax(0, 1fr); max-height: min(292px, 40vh); overflow-y: auto; }
+.card-popover .project-choices { width: min(300px, 92vw); }
+.project-choices .assignee-menu .assignee-option { min-height: var(--row-height); }
+.project-choices .assignee-option > .muted { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-choices > p.muted { margin: 0; padding: var(--space-3); font-size: .875rem; }
+.project-choices-foot { display: flex; justify-content: end; padding: var(--space-2); border-top: 1px solid var(--line); }
+.workbench .project-choices-foot button { margin: 0; }
+.project-choice-name { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; }
+.project-choice-name > .assignee-option-name { flex: 0 1 auto; }
+.project-main { display: flex; flex: none; color: var(--accent); }
+.project-main svg { width: 16px; height: 16px; fill: currentColor; stroke-width: 2.4; }
+
+.workbench .project-name { font: inherit; letter-spacing: inherit; color: inherit; margin: 0 -8px; padding: 2px 8px; min-height: 0; border: 1px solid transparent; border-radius: var(--radius); background: transparent; box-shadow: none; text-align: left; white-space: normal; }
+.workbench button.project-name { max-width: calc(100% + 16px); overflow-wrap: anywhere; }
+.workbench button.project-name:hover { background: var(--hover); }
+.workbench input.project-name { field-sizing: content; width: auto; min-width: 8rem; max-width: calc(100% + 16px); border-color: var(--accent); background: var(--panel); }
+@media (width >= 941px) { .workbench .project-nav button { min-height: 32px; } }
+/* The title clips on a phone to keep two lines; here the name itself does that, so its frame and focus ring show whole. */
+@media (width < 941px) {
+  .project-made .page-head h1 { display: block; overflow: visible; }
+  .workbench .project-name { min-height: 44px; }
+  .picture-choice { grid-template-columns: repeat(6, 44px); }
+  .workbench .picture-choice button { height: 44px; }
+  .workbench button.project-name { display: flex; align-items: center; }
+}
+#project-problem, .project-form > form > [data-message="error"] { color: var(--bad); }
+.workbench input.project-name[aria-invalid="true"] { border-color: var(--bad); }
+
+.project-folders, .project-only { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); min-width: 0; }
+.folder-caption { gap: var(--space-2); }
+.project-caption.folder-caption > a { flex: 0 1 auto; }
+.folder-caption > :is(a, .folder-away) + :not(.folder-menu) { margin-left: -4px; }
+.project-only > .folder-caption { position: relative; }
+.folder-away { min-width: 0; color: var(--muted); font-weight: 500; }
+.folder-menu { position: relative; z-index: 1; flex: none; margin-left: auto; }
+.folder-menu:has([aria-expanded="true"]) { z-index: 4; }
+.project-made .page-more { position: relative; }
+.project-only > .folder-caption .project-lock, .folder-caption .project-lock { margin-block: 0; }
+/* A result scrolled to keeps a little room above it. */
+.project-made .action-toast { scroll-margin: var(--space-3); }
+.project-newest { position: relative; }
+.project-newest > .icon-action { position: absolute; top: 0; right: 0; z-index: 1; }
+.project-card[data-kind="code"] .project-caption a::after { content: none; }
+.project-made .project-retry { min-height: 88px; }
+.project-made .project-folders > .project-empty { flex-direction: column; gap: var(--space-4); min-height: 260px; border: 1.5px dashed var(--line-strong); background: none; }
+.project-empty > .project-drawing { flex: none; width: 132px; height: 92px; opacity: .8; }
+.project-drawing-front { fill: var(--paper); }
+.workbench .project-empty .project-first { min-height: 44px; margin: 0; padding-inline: var(--space-4); border: 0; background: var(--action); color: var(--on-action); }
+.workbench .project-empty .project-first:hover { background: var(--action-strong); }

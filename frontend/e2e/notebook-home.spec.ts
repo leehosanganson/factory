@@ -62,7 +62,7 @@ const pageLink = (page: Page, name: string) => page.getByRole('navigation', { na
 test('an operator whose only projects are notebooks opens on Notebooks', async ({ page }) => {
   await signIn(page, { repositories: ['local', 'home-reno'], folders: ['home-reno'], notebooks: renovation });
   await expect(notebooksHeading(page)).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Home renovation' })).toBeVisible();
+  await expect(page.getByRole('main').getByRole('link', { name: 'Home renovation' })).toBeVisible();
   await expect(pageLink(page, 'Notebooks')).toHaveAttribute('aria-current', 'page');
   await expect(requestsHeading(page)).toHaveCount(0);
   expect(new URL(page.url()).hash).toBe('#notebooks');

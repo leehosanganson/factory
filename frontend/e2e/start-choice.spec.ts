@@ -122,7 +122,7 @@ test('a notebook finishes the last step, so Requests shows no first steps and no
   await open(page, { ready: true, repositories: ['house-plan'], folders: ['house-plan'], notebooks: [{ name: 'house-plan', title: 'House renovation plan' }], hash: '#workbench' });
   await expect(page.getByRole('region', { name: 'Your requests' })).toBeVisible();
   await expect(page.getByRole('region', getStarted)).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'House renovation plan' })).toHaveCount(0);
+  await expect(page.getByRole('main').getByRole('link', { name: 'House renovation plan' })).toHaveCount(0);
   await expect(page.getByRole('region', choiceTitle)).toHaveCount(0);
   await expect(page.getByRole('region', setupTitle)).toHaveCount(0);
 });

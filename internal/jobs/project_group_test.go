@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -111,7 +112,7 @@ func makeGroup(t *testing.T, store ProjectGroupStore, actor, name string, folder
 	t.Helper()
 	var id string
 	changeGroups(t, store, actor, func(ctx context.Context, tx *ProjectGroupTx) (err error) {
-		if id, err = tx.Create(ctx, name); err != nil {
+		if id, err = tx.Create(ctx, name, ""); err != nil {
 			return err
 		}
 		for i, alias := range folders {
@@ -151,18 +152,78 @@ func runProjectGroupStore(t *testing.T, open func(t *testing.T) (projectGroupTes
 		}
 	})
 
-	t.Run("only a rename changes the revision", func(t *testing.T) {
+	t.Run("a new name, picture or main folder raises the revision, another folder does not", func(t *testing.T) {
 		store, _ := open(t)
 		id := makeGroup(t, store, "alice", "Plan", "site", "app")
-		changeGroups(t, store, "bob", func(ctx context.Context, tx *ProjectGroupTx) error {
-			return errors.Join(tx.PlaceFolder(ctx, "docs", id, false), tx.PlaceFolder(ctx, "app", "", false), tx.ChooseMain(ctx, id, "docs"))
-		})
-		if got := groupNamed(t, store, "Plan"); got.Revision != 1 || got.Main != "docs" || !slices.Equal(got.Folders, []string{"docs", "site"}) {
-			t.Fatalf("project=%+v, want the folders moved and revision 1", got)
+		step := func(what, main string, revision int64, change func(context.Context, *ProjectGroupTx) error) {
+			t.Helper()
+			changeGroups(t, store, "bob", change)
+			groups := readGroups(t, store)
+			if at := slices.IndexFunc(groups, func(group ProjectGroup) bool { return group.ID == id }); groups[at].Revision != revision || groups[at].Main != main || groups[at].CreatedBy != "alice" {
+				t.Fatalf("after %s: project=%+v, want main folder %q, revision %d and the same maker", what, groups[at], main, revision)
+			}
 		}
-		changeGroups(t, store, "bob", func(ctx context.Context, tx *ProjectGroupTx) error { return tx.Rename(ctx, id, "Launch") })
+		place := func(alias, id string) func(context.Context, *ProjectGroupTx) error {
+			return func(ctx context.Context, tx *ProjectGroupTx) error { return tx.PlaceFolder(ctx, alias, id, false) }
+		}
+		choose := func(alias string) func(context.Context, *ProjectGroupTx) error {
+			return func(ctx context.Context, tx *ProjectGroupTx) error { return tx.ChooseMain(ctx, id, alias) }
+		}
+		other := makeGroup(t, store, "alice", "Other")
+		step("adding a folder", "site", 1, place("docs", id))
+		step("taking one out", "site", 1, place("app", ""))
+		step("moving one away", "site", 1, place("docs", other))
+		step("bringing it back", "site", 1, place("docs", id))
+		step("choosing the main folder", "docs", 2, choose("docs"))
+		step("the main folder leaving", "", 3, place("docs", ""))
+		step("bringing that back", "", 3, place("docs", id))
+		step("choosing it again", "docs", 4, choose("docs"))
+		step("the main folder moving away", "", 5, place("docs", other))
+		if got := groupNamed(t, store, "Other"); got.Revision != 1 {
+			t.Fatalf("project=%+v, want revision 1 where the folder went", got)
+		}
+	})
+
+	t.Run("a new name or picture raises the revision", func(t *testing.T) {
+		store, _ := open(t)
+		id := makeGroup(t, store, "alice", "Plan", "site")
+		changeGroups(t, store, "bob", func(ctx context.Context, tx *ProjectGroupTx) error { return tx.Relabel(ctx, id, "Launch", "") })
 		if got := groupNamed(t, store, "Launch"); got.Revision != 2 || got.CreatedBy != "alice" {
 			t.Fatalf("project=%+v, want revision 2 and the same maker", got)
+		}
+		for i, picture := range append(slices.Clone(ProjectPictures), "") {
+			changeGroups(t, store, "bob", func(ctx context.Context, tx *ProjectGroupTx) error {
+				return tx.Relabel(ctx, id, "Launch", picture)
+			})
+			if got := groupNamed(t, store, "Launch"); got.Picture != picture || got.Revision != int64(3+i) {
+				t.Fatalf("project=%+v, want picture %q and revision %d", got, picture, 3+i)
+			}
+		}
+	})
+
+	t.Run("a project made before there were pictures has none", func(t *testing.T) {
+		store, db := open(t)
+		makeGroup(t, store, "alice", "Plan", "site")
+		// Only this one migration runs again, so a later one cannot break the test.
+		files, pattern := migrationFiles, "migrations/*_project_pictures.sql"
+		if _, postgres := store.(*PostgresStore); postgres {
+			files, pattern = postgresMigrationFiles, "postgres_"+pattern
+		}
+		names, err := fs.Glob(files, pattern)
+		if err != nil || len(names) != 1 {
+			t.Fatalf("migrations=%v, error=%v, want the one that adds pictures", names, err)
+		}
+		adding, err := files.ReadFile(names[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, statement := range []string{`ALTER TABLE factory_project_groups DROP COLUMN picture`, string(adding)} {
+			if _, err := db.Exec(statement); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := groupNamed(t, store, "Plan"); got.Picture != "" || got.Main != "site" || got.Revision != 1 {
+			t.Fatalf("project=%+v, want it as it was and no picture", got)
 		}
 	})
 
@@ -212,7 +273,7 @@ func runProjectGroupStore(t *testing.T, open func(t *testing.T) (projectGroupTes
 		store, _ := open(t)
 		refused := errors.New("no")
 		err := store.ChangeProjectGroups(t.Context(), "alice", func(ctx context.Context, tx *ProjectGroupTx) error {
-			id, err := tx.Create(ctx, "Plan")
+			id, err := tx.Create(ctx, "Plan", "")
 			if err := errors.Join(err, tx.PlaceFolder(ctx, "site", id, true)); err != nil {
 				t.Error(err)
 			}
@@ -230,12 +291,23 @@ func runProjectGroupStore(t *testing.T, open func(t *testing.T) (projectGroupTes
 		store, _ := open(t)
 		for _, name := range []string{"", "  ", "a\nb", "\xff", strings.Repeat("é", MaxProjectGroupNameRunes+1)} {
 			for what, change := range map[string]func(context.Context, *ProjectGroupTx) error{
-				"create": func(ctx context.Context, tx *ProjectGroupTx) error { _, err := tx.Create(ctx, name); return err },
-				"rename": func(ctx context.Context, tx *ProjectGroupTx) error { return tx.Rename(ctx, "any", name) },
+				"create": func(ctx context.Context, tx *ProjectGroupTx) error { _, err := tx.Create(ctx, name, ""); return err },
+				"rename": func(ctx context.Context, tx *ProjectGroupTx) error { return tx.Relabel(ctx, "any", name, "") },
 			} {
 				if err := store.ChangeProjectGroups(t.Context(), "alice", change); !errors.Is(err, ErrInvalidInput) {
 					t.Errorf("%s %q: error=%v, want ErrInvalidInput", what, name, err)
 				}
+			}
+		}
+		for what, change := range map[string]func(context.Context, *ProjectGroupTx) error{
+			"create": func(ctx context.Context, tx *ProjectGroupTx) error {
+				_, err := tx.Create(ctx, "Plan", "House")
+				return err
+			},
+			"relabel": func(ctx context.Context, tx *ProjectGroupTx) error { return tx.Relabel(ctx, "any", "Plan", "House") },
+		} {
+			if err := store.ChangeProjectGroups(t.Context(), "alice", change); !errors.Is(err, ErrInvalidInput) {
+				t.Errorf("%s with an unknown picture: error=%v, want ErrInvalidInput", what, err)
 			}
 		}
 		makeGroup(t, store, "alice", strings.Repeat("é", MaxProjectGroupNameRunes))
@@ -402,7 +474,10 @@ func TestSQLiteProjectGroupsSurviveRestartBackupAndRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	makeGroup(t, store, "alice", "Plan", "site", "app")
-	makeGroup(t, store, "bob", "Later")
+	changeGroups(t, store, "bob", func(ctx context.Context, tx *ProjectGroupTx) error {
+		_, err := tx.Create(ctx, "Later", "rocket")
+		return err
+	})
 	want := readGroups(t, store)
 	if err := store.Backup(t.Context(), backup); err != nil {
 		t.Fatal(err)
