@@ -64,23 +64,30 @@ On the other machine:
 1. Make sure `factory.home.arpa` leads to the server.
 2. With `internalTLS`, trust the server's `root.crt` (see [Install](#install)). There is no Worker setting for it: the Worker uses the system's list. On NixOS, set `security.pki.certificateFiles = [ ./root.crt ];`. On a Mac, run `sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain root.crt`. The nix-darwin option of the same name does not reach the Worker.
 3. Set up a [NixOS or Mac Worker](nix-worker.md) with `controller_base_url = "https://factory.home.arpa";`, `shared_secret_file = "/var/lib/factory-worker-secret/shared";` and a `worker_id` of its own.
-4. Copy the secret there with the command below, then restart the Worker. If you use `workerSecretFile`, give both machines the same secret with agenix or sops-nix instead.
+4. Copy the secret there with the first command below, then restart the Worker. If you use `workerSecretFile`, give both machines the same secret with agenix or sops-nix instead.
 
 ```sh
 ssh root@factory.home.arpa cat /var/lib/factory-secrets/remote-worker-secret | sudo sh -c '
   umask 077
-  mkdir -p /var/lib/factory-worker-secret
+  mkdir -p -m 755 /var/lib/factory-worker-secret
   cat > /var/lib/factory-worker-secret/shared
-  chown -R factory-worker /var/lib/factory-worker-secret'
+  chown factory-worker /var/lib/factory-worker-secret/shared'
+```
+
+On NixOS, restart the Worker like this. systemd stops trying after five quick failures, such as a start without the secret, and refuses a plain restart until the count is cleared.
+
+```sh
+sudo systemctl reset-failed factory-worker-main
+sudo systemctl restart factory-worker-main
 ```
 
 The Worker may list only repositories that the server knows: `local`, and the names in `services.factory-server.repositories`. Make each checkout yourself. `local` and the projects folder are then the ones on the other machine. Nothing is copied from `/var/lib/factory-worker/local`, and a ticket that started on one machine cannot continue on another. While no Worker is connected, queued jobs wait and, after about 15 seconds, new ones are refused.
 
-If the Worker stops with `remote Worker Controller rejected request`, check its address, its secret and its repository names. After five quick failures systemd stops trying, so restart it once that is fixed.
+If the Worker stops with `remote Worker Controller rejected request`, check its address, its secret and its repository names. Then restart it with the commands above.
 
 ## Services and secrets
 
-The Controller listens on `127.0.0.1:997`. Caddy forwards browser requests there and the Worker connects directly. The Controller trusts forwarded client addresses only from `127.0.0.2`. A local nftables rule reserves that route for `factory-ui`, even with the host firewall off. Only the dashboard routes are public, and the Worker routes if you turn on [remote Workers](#run-the-worker-on-another-machine). Check `journalctl -u factory-controller -u factory-ui -u factory-worker-local -b` for startup errors.
+The Controller listens on `127.0.0.1:997`. Caddy forwards browser requests there and the Worker connects directly. The Controller trusts forwarded client addresses only from `127.0.0.2`. A local nftables rule reserves that route for `factory-ui`, even with the host firewall off. Only the dashboard routes are public, and the Worker routes if you turn on [remote Workers](#run-the-worker-on-another-machine). Check `journalctl -u factory-controller -u factory-ui -u factory-worker-local -b` for startup errors. Without a local Worker, leave `factory-worker-local` out of every command on this page.
 
 PostgreSQL uses its local socket and checks the system user, with no database password. Keep NixOS's default peer authentication. If PostgreSQL setup fails at first start, fix the cause and run `sudo systemctl start postgresql-setup factory-controller factory-worker-local`. To use your own database instead, set `services.factory-server.databaseURLFile` to a private file with the [PostgreSQL URL](rest-server-config.md). The module then leaves PostgreSQL to you.
 
@@ -90,7 +97,7 @@ To supply your own files instead, set `apiKeyFile`, `modelKeySecretFile`, `worke
 
 ## Back up
 
-For the example with local PostgreSQL and generated secrets, wait for jobs to finish. Run this block in a root Bash shell. Use a new backup directory each time. Without a local Worker, remove `factory-worker-local` and `factory-worker/local` from both blocks and back up the Worker's folder on its own machine.
+For the example with local PostgreSQL and generated secrets, wait for jobs to finish. Run this block in a root Bash shell. Use a new backup directory each time. Without a local Worker, also remove `factory-worker/local` from both blocks and back up the Worker's folder on its own machine.
 
 ```sh
 (

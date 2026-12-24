@@ -171,8 +171,8 @@ pkgs.testers.runNixOSTest {
         check()
 
     with subtest('offline backup and restore'):
-        backup = ${command 2}
-        restore = ${command 3}
+        backup = ${command 3}
+        restore = ${command 4}
         machine.succeed(backup)
         check()
         machine.succeed("su -s /bin/sh factory-controller -c 'psql -c \"DROP TABLE backup_test\"'")

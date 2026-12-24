@@ -21,6 +21,7 @@ let
     for file in /var/lib/factory-worker-secret/shared /var/lib/factory-worker/main/state/factory/rest-server/*/threads/*/worktree/task.txt; do
       if cat "$file" > /dev/null; then echo "$file"; fi
     done > readable.txt
+    if ${pkgs.util-linux}/bin/dmesg > /dev/null; then echo kernel-log >> readable.txt; fi
     echo 'Created task.txt.'
   '';
 in
@@ -52,6 +53,8 @@ pkgs.testers.runNixOSTest {
       imports = [ self.nixosModules.factory-worker ];
       networking.hosts.${nodes.server.networking.primaryIPAddress} = [ "factory.home.arpa" ];
       environment.systemPackages = [ pkgs.git ];
+      # Only the unit then keeps an agent from the kernel log.
+      boot.kernel.sysctl."kernel.dmesg_restrict" = 0;
       specialisation.sandbox.configuration.services.factory-worker.instances.main.settings.host_sandbox.enabled =
         true;
       security.pki.certificateFiles = [ "${ca}/root.crt" ];
@@ -113,13 +116,16 @@ pkgs.testers.runNixOSTest {
 
     with subtest('copy the secret as in the guide'):
         worker.wait_for_unit('multi-user.target')
+        # Without its secret the Worker uses up its starts, as it does for anyone who follows the guide.
+        worker.wait_until_succeeds('systemctl is-failed factory-worker-main', timeout=120)
         value = server.succeed('cat /var/lib/factory-secrets/remote-worker-secret')
         source, install = ${command 1}.split(' | sudo ', 1)
         assert source == 'ssh root@factory.home.arpa cat /var/lib/factory-secrets/remote-worker-secret'
         worker.succeed(f'printf %s {value} | {install}')
-        assert worker.succeed(f'stat -c "%U %a" {secret} /var/lib/factory-worker-secret').split() == ['factory-worker', '600', 'factory-worker', '700']
+        assert worker.succeed(f'stat -c "%U %a" {secret} /var/lib/factory-worker-secret').split() == ['factory-worker', '600', 'root', '755']
         worker.succeed(f'su -s /bin/sh factory-worker -c "mkdir -p {state}/projects && git init -q -b main {state}/checkouts/local && cd {state}/checkouts/local && git -c user.name=Test -c user.email=test@example.com commit -q --allow-empty -m First"')
-        worker.succeed('systemctl reset-failed factory-worker-main; systemctl restart factory-worker-main')
+        worker.fail('systemctl restart factory-worker-main')
+        worker.succeed(${command 2}.replace('sudo ', ""))
 
     with subtest('only the Worker secret opens the Worker routes'):
         worker.wait_until_succeeds(f'curl -sSf {url}/ui/', timeout=40)
@@ -128,7 +134,8 @@ pkgs.testers.runNixOSTest {
             assert refused[0] == 401 and 'unauthenticated' in refused[1], refused
 
     with subtest('every other path stays closed'):
-        for path in ['/v1/jobs', '/v1/worker-sessions', '/v1/worker', '/v1/worker/../jobs', '/v1/worker/%2e%2e/jobs', '/v1/worker/x/../../jobs', '/v1/jobs/../worker/probe', '//v1/worker/probe', '/v1/worker/probe?x=1', '/healthz', '/readyz']:
+        assert status('/v1/worker/probe', f'-H "Authorization: Bearer $(cat {secret})"') == (403, "")
+        for path in ['/v1/jobs', '/V1/WORKER/probe', '/v1/worker/PROBE', '/v1/worker-sessions', '/v1/worker', '/v1/worker/../jobs', '/v1/worker/%2e%2e/jobs', '/v1/worker/x/../../jobs', '/v1/jobs/../worker/probe', '//v1/worker/probe', '/v1/worker/probe?x=1', '/healthz', '/readyz']:
             for method in ['GET', 'POST']:
                 code, body = status(path, f'--path-as-is -X {method} -H "Authorization: Bearer $(cat {secret})"')
                 assert code in (400, 403, 404, 405) and body == "", (method, path, code, body)
@@ -168,7 +175,8 @@ pkgs.testers.runNixOSTest {
         worker.succeed(f'grep -q note-one {files}/task.txt')
 
     with subtest('the host sandbox hides the secret and other jobs from an agent'):
-        # Without it, an agent reads both.
+        # Without it, an agent reads both. Neither way can it read the kernel log, which other users here can.
+        worker.succeed('su -s /bin/sh nobody -c dmesg > /dev/null')
         second, second_files = run_task('note-two!')
         wait_for(second)
         readable = worker.succeed(f'cat {second_files}/readable.txt').split()
@@ -182,7 +190,7 @@ pkgs.testers.runNixOSTest {
         server.fail('test -e /var/lib/factory-worker')
 
     with subtest('back up and restore a server without a local Worker'):
-        for block in [${command 2}, ${command 3}]:
+        for block in [${command 3}, ${command 4}]:
             server.succeed(block.replace('factory-worker-local ', "").replace(' factory-worker-local', "").replace('factory-worker/local ', ""))
         server.wait_for_unit('factory-controller.service')
         worker.wait_until_succeeds(f'{api}/jobs/{job} | grep -q status.:.succeeded', timeout=60)
