@@ -3,7 +3,9 @@ package harness
 import (
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
+	"time"
 )
 
 func TestWriteStateFileDoesNotFollowALinkLeftInState(t *testing.T) {
@@ -25,5 +27,42 @@ func TestWriteStateFileDoesNotFollowALinkLeftInState(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(path); string(got) != "ses_123\n" {
 		t.Fatalf("state file = %q", got)
+	}
+}
+
+func TestReadAgentFileReadsOnlyARegularFileInsideTheFolder(t *testing.T) {
+	outside := filepath.Join(t.TempDir(), "host-file")
+	if err := os.WriteFile(outside, []byte("HOST"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "plain"), []byte("0123456789"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Dir(outside), filepath.Join(dir, "folder-link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(dir, "pipe"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ReadAgentFile(dir, "plain", 4); err != nil || string(got) != "0123" {
+		t.Fatalf("plain file = %q, %v, want its first 4 bytes", got, err)
+	}
+	for _, name := range []string{"link", "folder-link/host-file", "pipe", ".", "missing"} {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			if got, err := ReadAgentFile(dir, name, 1024); err == nil {
+				t.Errorf("%s was read: %q", name, got)
+			}
+		}()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("reading %s blocked", name)
+		}
 	}
 }

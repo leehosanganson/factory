@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/leehosanganson/factory/internal/harness"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
 
@@ -51,7 +52,7 @@ func detectChecks(worktree string) []detectedCheck {
 }
 
 func detectMakefileChecks(worktree string) map[string][]string {
-	data, err := os.ReadFile(filepath.Join(worktree, "Makefile"))
+	data, err := harness.ReadAgentFile(worktree, "Makefile", 1<<20)
 	if err != nil || !toolOnPath("make") {
 		return nil
 	}
@@ -82,7 +83,7 @@ func detectGoChecks(worktree string) map[string][]string {
 }
 
 func detectNodeChecks(worktree string) map[string][]string {
-	data, err := os.ReadFile(filepath.Join(worktree, "package.json"))
+	data, err := harness.ReadAgentFile(worktree, "package.json", 1<<20)
 	if err != nil {
 		return nil
 	}
