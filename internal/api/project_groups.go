@@ -281,11 +281,16 @@ func (h *Handler) setFolderProject(w http.ResponseWriter, r *http.Request, alias
 		if home == target {
 			return nil // Also for a folder whose project they cannot see. It stays there.
 		}
-		if current != nil && current.Main != nil && *current.Main == alias && len(current.Folders) > 1 {
-			return errMainFolderStays
+		if current != nil && current.Main != nil && *current.Main == alias {
+			if !current.CanManage {
+				return errProjectGroupForbidden // Without it, others no longer see the project.
+			}
+			if len(current.Folders) > 1 {
+				return errMainFolderStays
+			}
 		}
-		// The first folder becomes the main one. Only the maker and the admin see a project without one.
-		return change.PlaceFolder(ctx, alias, target, into != nil && into.Main == nil && len(into.Folders) == 0)
+		// It never becomes the main folder by itself: that could show the project's name to more people.
+		return change.PlaceFolder(ctx, alias, target, false)
 	})
 	if err != nil {
 		h.writeProjectGroupError(w, err)

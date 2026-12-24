@@ -205,31 +205,54 @@ func TestAFolderInAHiddenProjectMovesLikeOneThatStandsAlone(t *testing.T) {
 func TestTheMainFolderLeavesLast(t *testing.T) {
 	w := newLeakWorld(t)
 	w.addNotebooks("a-notes", "b-notes")
-	first, second := w.group(aliceHere, "First", "a-notes", limitedNotebook), w.group(aliceHere, "Second", "b-notes")
+	first, second := w.group(danaHere, "First", "a-notes"), w.group(danaHere, "Second", "b-notes")
+	w.must(aliceHere, "PUT", "/v1/project-folders/"+limitedNotebook, moveBody(first, ""))
 	w.limitKeeping([]string{"a-notes", "b-notes", openNotebook, "widget"}, "alice")
-	assertError(t, w.ask(aliceHere, "PUT", "/v1/project-folders/a-notes", moveBody("", first)), http.StatusConflict, "main_folder")
+	// Without it dana's project is gone for others, so they may not take it out.
+	for _, who := range []string{"", second} {
+		assertError(t, w.ask(aliceHere, "PUT", "/v1/project-folders/a-notes", moveBody(who, first)), http.StatusForbidden, "forbidden")
+	}
 	answer := func(alias, id string) string {
 		w.must(danaHere, "PUT", "/v1/project-folders/"+openNotebook, moveBody(id, ""))
 		refused := w.ask(danaHere, "PUT", "/v1/project-folders/"+alias, moveBody("", id))
 		assertError(t, refused, http.StatusConflict, "main_folder")
 		w.must(danaHere, "PUT", "/v1/project-folders/"+openNotebook, moveBody("", id))
-		moved := w.ask(danaHere, "PUT", "/v1/project-folders/"+alias, moveBody("", id))
-		list := w.must(danaHere, "GET", groupsPath, "")
-		return strings.ReplaceAll(fmt.Sprint(refused.Body, moved.Code, moved.Body, strings.Contains(list.Body.String(), id)), alias, "{folder}")
+		moved := w.must(danaHere, "PUT", "/v1/project-folders/"+alias, moveBody("", id))
+		return strings.ReplaceAll(fmt.Sprint(refused.Body, moved.Code, moved.Body), alias, "{folder}")
 	}
-	if withHidden, without := answer("a-notes", first), answer("b-notes", second); withHidden != without || !strings.HasSuffix(without, "false") {
+	if withHidden, without := answer("a-notes", first), answer("b-notes", second); withHidden != without {
 		t.Errorf("with a hidden folder left\n  %s\n  without\n  %s", withHidden, without)
 	}
 	// Without a main folder only its maker and the admin see a project, and nothing was made main in its place.
-	w.wantSees(aliceHere, "First*: "+limitedNotebook, "Second*:")
+	w.wantSees(danaHere, "First*:", "Second*:")
 	w.wantSees(adminHere, "First*: "+limitedNotebook, "Second*:")
-	w.wantSees(danaHere)
-	// The next folder is the main one only where the maker sees no other.
-	w.must(aliceHere, "PUT", "/v1/project-folders/a-notes", moveBody(first, ""))
-	w.must(aliceHere, "PUT", "/v1/project-folders/b-notes", moveBody(second, ""))
-	w.wantSees(aliceHere, "First*: a-notes "+limitedNotebook, "Second*: b-notes(main)")
-	w.must(aliceHere, "PUT", groupsPath+"/"+first, `{"name":"First","main":"a-notes","revision":1}`)
-	w.wantSees(danaHere, "First: a-notes(main)", "Second: b-notes(main)")
+	w.wantSees(aliceHere)
+}
+
+// Nobody chose the folder that is added next, and it can be open to more people than the main folder that left.
+func TestAnAddedFolderNeverBecomesTheMainOne(t *testing.T) {
+	for name, leave := range map[string]func(w *leakWorld, id string){
+		"moved out": func(w *leakWorld, id string) {
+			w.must(adminHere, "PUT", "/v1/project-folders/"+limitedNotebook, moveBody("", id))
+		},
+		"removed": func(w *leakWorld, _ string) {
+			w.check(w.store.RemoveProjectAccess(t.Context(), limitedNotebook, "admin"))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newLeakWorld(t)
+			id := w.group(aliceHere, "Layoffs", limitedNotebook)
+			w.limitKeeping([]string{openNotebook, "widget"}, "alice")
+			w.wantSees(danaHere)
+			leave(w, id)
+			for _, who := range []leakCaller{aliceHere, adminHere} {
+				w.must(who, "PUT", "/v1/project-folders/widget", moveBody(id, ""))
+				w.wantSees(danaHere)
+				w.wantSees(adminHere, "Layoffs*: widget")
+				w.must(who, "PUT", "/v1/project-folders/widget", moveBody("", id))
+			}
+		})
+	}
 }
 
 func TestWhoMayChangeAProject(t *testing.T) {

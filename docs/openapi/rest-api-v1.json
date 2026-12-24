@@ -265,7 +265,7 @@
         "operationId": "createProjectGroup",
         "summary": "Make a project that can hold several folders",
         "x-allowed-roles": [ "anyone signed in to the dashboard" ],
-        "description": "Makes a project. With a folder, that folder becomes its main folder; both are stored or neither. One person can have at most 100 projects they made. Names need not be unique. Only the dashboard serves this address, at /ui/api/v1/project-groups; a bearer token gets 404.",
+        "description": "Makes a project. With a folder, that folder becomes its main folder; both are stored or neither. Without one, only its maker and the admin see the project until they choose a main folder. A folder in a project the caller cannot see is taken out of it. One person can have at most 100 projects they made. Names need not be unique. Only the dashboard serves this address, at /ui/api/v1/project-groups; a bearer token gets 404.",
         "security": [{ "dashboardSession": [] }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProjectGroupCreate" } } } },
         "responses": {
@@ -323,7 +323,7 @@
         "operationId": "setFolderProject",
         "summary": "Move a folder into a project or out of one",
         "x-allowed-roles": [ "anyone signed in to the dashboard" ],
-        "description": "Anyone who can open the folder and see the project can move it. A folder in a project the caller cannot see stands alone to the caller, so from is null for it, and moving it takes it out of that project. Only the dashboard serves this address, at /ui/api/v1/project-folders/{alias}; a bearer token gets 404.",
+        "description": "Anyone who can open the folder and see the project can move it. A folder in a project the caller cannot see stands alone to the caller, so from is null for it, and moving it takes it out of that project. A moved folder never becomes the main folder by itself. Only the project's maker and the admin can take the main folder out, and only when they see no other folder in the project. Only the dashboard serves this address, at /ui/api/v1/project-folders/{alias}; a bearer token gets 404.",
         "security": [{ "dashboardSession": [] }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FolderProjectChange" } } } },
         "responses": {
