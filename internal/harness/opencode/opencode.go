@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -19,6 +18,7 @@ import (
 	"time"
 
 	"github.com/leehosanganson/factory/internal/harness"
+	"github.com/leehosanganson/factory/internal/hostsandbox"
 	"github.com/leehosanganson/factory/internal/workflow"
 )
 
@@ -63,6 +63,14 @@ type Runner struct {
 	// ExtraEnv adds variables, such as a sandbox's proxy, to the environment
 	// OpenCode runs with. OpenCode's own variables take precedence.
 	ExtraEnv []string
+	// Sandbox, when set, runs the agent inside the host sandbox, which confines
+	// it to its job's folders. Nil runs it unconfined.
+	Sandbox *hostsandbox.Sandbox
+}
+
+// job is the host sandbox's view of one run: its worktree, its Thread state, and the agent program.
+func (r Runner) job(workDir, stateDir string) hostsandbox.Job {
+	return hostsandbox.Job{WorkDir: workDir, StateDir: stateDir, Executable: r.Executable}
 }
 
 // Run sends the task on stdin and returns the agent's last text. Each
@@ -94,11 +102,10 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	// Without a positional message, `opencode run` reads the message from stdin.
 	// Sending it there keeps the task out of the process list and clear of the
 	// per-argument size limit.
-	cmd := exec.CommandContext(ctx, r.Executable, args...)
+	cmd := r.Sandbox.Command(ctx, r.job(task.WorkDir, task.StateDir), r.Executable, args...)
 	cmd.Dir = task.WorkDir
 	cmd.Stdin = strings.NewReader(task.Prompt)
 	cmd.Env = r.environment(home, config)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return killGroup(cmd.Process.Pid) }
 	cmd.WaitDelay = 2 * time.Second
 	events := &eventReader{}
@@ -110,7 +117,7 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	// The session ID arrives on the first event, so it is kept even when the
 	// turn fails; a later Resume can then continue that session.
 	if events.session != "" && !task.Resume {
-		if err := os.WriteFile(filepath.Join(task.StateDir, sessionFile), []byte(events.session+"\n"), 0o600); err != nil {
+		if err := harness.WriteStateFile(filepath.Join(task.StateDir, sessionFile), []byte(events.session+"\n")); err != nil {
 			return harness.Reply{}, err
 		}
 	}
@@ -163,13 +170,12 @@ func (r Runner) Validate(ctx context.Context, provider string) error {
 	args := []string{"run", "--format", "json", "--auto", "--model", r.Provider + "/" + r.Model}
 	output := &harness.BoundedCapture{Max: maxDiagnosticBytes}
 	events := &eventReader{}
-	cmd := exec.CommandContext(ctx, r.Executable, args...)
+	cmd := r.Sandbox.Command(ctx, r.job(dir, dir), r.Executable, args...)
 	cmd.Dir = dir
 	cmd.Stdin = strings.NewReader("Reply only OK.")
 	cmd.Env = r.environment(dir, config)
 	cmd.Stdout = io.MultiWriter(events, output)
 	cmd.Stderr = output
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return killGroup(cmd.Process.Pid) }
 	cmd.WaitDelay = time.Second
 	runErr := cmd.Run()
@@ -290,7 +296,7 @@ func killGroup(pid int) error {
 var sessionIDPattern = regexp.MustCompile(`^ses_[A-Za-z0-9]{1,64}$`)
 
 func storedSession(stateDir string) (string, error) {
-	data, err := os.ReadFile(filepath.Join(stateDir, sessionFile))
+	data, err := harness.ReadAgentFile(stateDir, sessionFile, 1<<10)
 	id := strings.TrimSpace(string(data))
 	if err != nil || !sessionIDPattern.MatchString(id) {
 		return "", harness.ErrSessionUnavailable
