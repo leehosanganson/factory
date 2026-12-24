@@ -16,6 +16,7 @@ This index links to documentation for behavior in the current Factory CLI and RE
 - [Factory Desktop](desktop-client.md) - connect to an existing Factory server from Linux or macOS
 - [Embedded REST operator dashboard](rest-web-ui.md)
 - [Ticket comments and timeline](ticket-comments.md)
+- [Connect an agent to Factory](connected-agents.md) - let Claude or another agent on your computer manage tickets, projects, goals and notebooks for you.
 - [Goals](goals.md) - named groups of related requests in one project, with progress and pull requests.
 
 ## Product evaluation

@@ -1,0 +1,20 @@
+/* The agents a person connected themselves, below the ones that run on the server. */
+.connected-agents { margin-top: var(--space-6); }
+.workbench .connected-agents h2 { margin: 0 0 var(--space-2); font-size: .875rem; font-weight: 600; }
+.connected-agent-name { display: grid; min-width: 0; font-size: .875rem; overflow-wrap: anywhere; }
+.connected-agent-confirm { display: flex; gap: var(--space-2); }
+.connected-agent-form { margin-top: var(--space-4); }
+.connected-agent-form > div { display: flex; gap: var(--space-2); max-width: 480px; }
+.connected-agent-form input { flex: 1; min-width: 0; }
+.connected-agent-key { margin-top: var(--space-4); padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); }
+.workbench .connected-agent-key h3 { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-size: .875rem; font-weight: 600; }
+.connected-agent-key h3 > svg { flex: none; color: var(--ok); }
+.connected-agent-key details { margin-top: var(--space-3); }
+.connected-agent-key dl, .connected-agent-key dd { margin: 0; }
+.connected-agent-key dt { margin-top: var(--space-3); color: var(--muted); }
+.connected-agent-key .shown-once { display: flex; margin: var(--space-3) 0 0; }
+.connected-agent-key > button { margin-top: var(--space-4); }
+@media (max-width: 640px) {
+  .connected-agent-confirm { grid-column: 1 / -1; }
+  .connected-agent-confirm > button { flex: 1; }
+}

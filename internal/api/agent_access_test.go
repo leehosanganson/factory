@@ -124,13 +124,13 @@ func TestAgentTicketNamesTheAgent(t *testing.T) {
 	if answer := w.asAgent(aliceHere, "POST", path+"/comments", `{"body":"I looked at it."}`); answer.Code >= 300 {
 		t.Fatalf("comment %d %s", answer.Code, answer.Body)
 	}
-	if body := w.must(aliceHere, "GET", path, "").Body.String(); !strings.Contains(body, `"via":"Claude"`) {
+	if body := w.must(aliceHere, "GET", path, "").Body.String(); !strings.Contains(body, `"via":"Claude","via_for":"Alice`) {
 		t.Errorf("ticket does not name the agent: %s", body)
 	}
 	if body := w.must(aliceHere, "GET", path+"/entries", "").Body.String(); !strings.Contains(body, `"via":"Claude"`) {
 		t.Errorf("comment does not name the agent: %s", body)
 	}
-	if body := w.must(bobHere, "GET", path, "").Body.String(); !strings.Contains(body, `"via":"Claude"`) {
+	if body := w.must(bobHere, "GET", path, "").Body.String(); !strings.Contains(body, `"via":"Claude","via_for":"Alice`) {
 		t.Errorf("a teammate does not see the agent: %s", body)
 	}
 	// A person's own ticket and comment name none.
@@ -287,7 +287,7 @@ func TestAgentCreatesAPageInItsOwnName(t *testing.T) {
 		t.Fatalf("credits %+v", credits)
 	}
 	version := x.handler.pageVersion(projectsfolder.Version{Credits: x.pages.credits[0]}, "someone-else", false)
-	if !strings.HasPrefix(version.Who, "Claude, for ") || strings.Contains(version.Who, "approved") {
-		t.Fatalf("the history says %q", version.Who)
+	if !strings.HasPrefix(version.Who, "Claude, for ") || strings.Contains(version.Who, "approved") || len(version.Makers) != 1 || version.Makers[0] != (pageMaker{Name: version.Who, Direct: true}) {
+		t.Fatalf("the history says %q %+v", version.Who, version.Makers)
 	}
 }

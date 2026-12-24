@@ -86,7 +86,7 @@ func (h *Handler) projectTeammateThreadDetail(snapshot restjobs.ThreadSnapshot, 
 	summary := restjobs.SummarizeThread(snapshot)
 	row := teammateThreadRow{
 		dashboardThreadResponse: dashboardThreadResponse{
-			ID: snapshot.Thread.ID, Via: snapshot.Thread.Via, Status: teammateStatus(snapshot.Thread.Status), CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
+			ID: snapshot.Thread.ID, Via: snapshot.Thread.Via, ViaFor: h.filedFor(snapshot.Thread), Status: teammateStatus(snapshot.Thread.Status), CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
 			Completed: snapshot.Thread.CompletedAt, Title: summary.Title, threadCheckFields: summaryCheck(summary),
 			threadOwnerFields:   h.threadOwner(snapshot.Thread.Owner, callerID),
 			threadDueDateFields: threadDueDateFields{DueDate: snapshot.Thread.DueDate},
