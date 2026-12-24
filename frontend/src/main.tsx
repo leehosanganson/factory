@@ -56,6 +56,7 @@ import { clearUnsentText, loadCompose } from './draft-storage';
 import type { EntryPage } from './discussion';
 import { ProjectSourceContext, useProjectSource } from './project-source';
 import { FolderProjectsContext } from './repository-field';
+import { LimitedProjectsContext } from './project-lock';
 import { type ApiError, passwordChangeRequiredEvent, api, idempotency } from './api';
 import { limitationWords } from './limitation-words';
 import type { History } from './operations';
@@ -73,6 +74,8 @@ type BoardFollowup = 'check' | 'restart';
 const threadListTimeoutMs = 10_000;
 
 const landingWaitMs = 1500;
+// projectsOf changes when the projects the signed-in person may open, or who else may open them, do.
+const projectsOf = (session: Session) => JSON.stringify([session.repositories ?? [], session.folder_projects ?? [], session.limited_projects ?? []]);
 const noFolders: string[] = [];
 
 function App() {
@@ -99,8 +102,9 @@ function App() {
         const repositoriesChanged = JSON.stringify(previous.repositories ?? []) !== JSON.stringify(current.repositories ?? []);
         const agentsChanged = JSON.stringify(previous.agents ?? []) !== JSON.stringify(current.agents ?? []);
         const foldersChanged = JSON.stringify(previous.folder_projects ?? []) !== JSON.stringify(current.folder_projects ?? []);
-        if (previous.execution_ready === current.execution_ready && !repositoriesChanged && !agentsChanged && !foldersChanged) return previous;
-        return { ...previous, execution_ready: current.execution_ready, repositories: current.repositories, agents: current.agents, folder_projects: current.folder_projects };
+        const limitedChanged = JSON.stringify(previous.limited_projects ?? []) !== JSON.stringify(current.limited_projects ?? []);
+        if (previous.execution_ready === current.execution_ready && !repositoriesChanged && !agentsChanged && !foldersChanged && !limitedChanged) return previous;
+        return { ...previous, execution_ready: current.execution_ready, repositories: current.repositories, agents: current.agents, folder_projects: current.folder_projects, limited_projects: current.limited_projects };
       });
     } catch {
       // Keep the last known readiness when the check cannot complete.
@@ -497,12 +501,12 @@ function App() {
         const current: Session = await response.json();
         if (!active || !mounted.current) return false;
         if (current.authenticated && current.role === session.role && current.csrf === session.csrf) {
-          // A submitter cannot change settings, but the operator's setup changes whether their sends are blocked and what runs each agent, so the same check re-reads them.
+          // A submitter cannot change settings, but the operator's setup changes whether their sends are blocked, what runs each agent and which projects they may open, so the same check re-reads them.
           if (typeof current.execution_ready === 'boolean') setSession((previous) => {
             // Someone on the invite page stays there when the admin turns invites off, and the page says so on their next action.
             const can_invite = current.can_invite || previous.can_invite && settingsSection(window.location.hash) === 'teammates';
-            return previous.execution_ready === current.execution_ready && previous.can_invite === can_invite && JSON.stringify(previous.agents ?? []) === JSON.stringify(current.agents ?? [])
-              ? previous : { ...previous, execution_ready: current.execution_ready, can_invite, agents: current.agents };
+            return previous.execution_ready === current.execution_ready && previous.can_invite === can_invite && JSON.stringify(previous.agents ?? []) === JSON.stringify(current.agents ?? []) && projectsOf(previous) === projectsOf(current)
+              ? previous : { ...previous, execution_ready: current.execution_ready, can_invite, agents: current.agents, repositories: current.repositories, folder_projects: current.folder_projects, limited_projects: current.limited_projects };
           });
           return true;
         }
@@ -690,6 +694,24 @@ function App() {
     // Only the end of a read that showed its status pays the owed one.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectStatus]);
+  // When someone changes which projects this person may open, the board is read again from the start, so it neither keeps
+  // the requests of a closed project nor misses those of a new one.
+  const openProjects = useRef({ csrf: session.csrf, projects: projectsOf(session) });
+  useEffect(() => {
+    const last = openProjects.current;
+    const projects = projectsOf(session);
+    openProjects.current = { csrf: session.csrf, projects };
+    if (session.role !== 'submitter' || last.csrf !== session.csrf || last.projects === projects) return;
+    void refreshThreads();
+    if (boardScope === 'project') void loadProjectThreads();
+    const name = thread?.project;
+    if (name && (JSON.parse(last.projects) as string[][])[0].includes(name) && !session.repositories?.includes(name)) {
+      setUnavailable(thread.id);
+      setThread(null);
+    }
+    // Only a change of the projects counts, not a new board or an opened request.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session]);
   useEffect(() => {
     if (!newRequest) return;
     // Leaving before the board is there drops the saved request too, so it never fills in a later New request.
@@ -1050,6 +1072,7 @@ function App() {
     <ChangeRequestContext.Provider value={cr}>
     <ProjectUser.Provider value={session.principal_id}>
     <FolderProjectsContext.Provider value={folderNames}>
+    <LimitedProjectsContext.Provider value={session.limited_projects ?? noFolders}>
     <ProjectSourceContext.Provider value={session.role === 'operator' ? projectSource : null}>
       <div className="workbench">
         <AppShell
@@ -1075,6 +1098,7 @@ function App() {
         <UndoShortcut />
       </div>
     </ProjectSourceContext.Provider>
+    </LimitedProjectsContext.Provider>
     </FolderProjectsContext.Provider>
     </ProjectUser.Provider>
     </ChangeRequestContext.Provider>
@@ -1098,7 +1122,7 @@ function App() {
     <TwoStepSettings key={`two-step-${session.csrf}`} csrf={session.csrf || ''} /><LinkedSignIns key={`sign-ins-${session.csrf}`} csrf={session.csrf || ''} /></Page>);
   if (current === 'agents') return frame(<AgentsPage agents={session.agents} operator={session.role === 'operator'} failed={sessionFailed} retry={() => void refreshReadiness()}/>);
   if (current === 'goals') return frame(<GoalsPage people={people} creator={session.principal_id} csrf={session.csrf || ''} repositories={session.repositories}/>);
-  if (current === 'notebooks') return frame(<NotebooksPage csrf={session.csrf || ''} agentOf={agentOf}/>);
+  if (current === 'notebooks') return frame(<NotebooksPage csrf={session.csrf || ''} agentOf={agentOf} projects={projectsOf(session)}/>);
   if (current === 'notebook') return frame(<NotebookScreen csrf={session.csrf || ''} hash={hash} agentOf={agentOf} setup={{ agents: session.agents, role: session.role, blocked: session.execution_ready === false, refresh: refreshReadiness }}/>);
   if (current === 'goal') { const goalID = goalIDFromHash(hash); return frame(<GoalPage people={people} key={goalID} csrf={session.csrf || ''} id={goalID}/>); }
   const review = (
@@ -1232,7 +1256,7 @@ function App() {
         <HarnessSettings csrf={csrf} onReady={refreshReadiness} />
         {firstRequest && <div className="narrow">{firstRequest}</div>}
       </>}
-      {section === 'code' && <CodeOverview retry={retrySettings} session={session} source={projectSource}/>}
+      {section === 'code' && <CodeOverview retry={retrySettings} session={session} source={projectSource} changed={refreshReadiness}/>}
       {section === 'code/link' && <GitLinkSettings csrf={csrf} onProjectsChanged={refreshReadiness} />}
       {section === 'code/folder' && <FolderSettings csrf={csrf} onProjectsChanged={refreshReadiness} />}
       {section === 'code/github' && <GitHubSettings csrf={csrf} onRepositoriesChanged={refreshReadiness} />}
