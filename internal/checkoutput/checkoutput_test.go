@@ -169,15 +169,23 @@ func TestOneLineLongerThanTheWindowKeepsItsEnd(t *testing.T) {
 	}
 }
 
-// Colour codes take most of the window, so what is left of it starts near the cut.
+// Colour codes take most of the window, so little text is left of it, and that starts where the window or the drop cuts.
 func TestSecretWhereALongLineIsCutIsGone(t *testing.T) {
-	for shift := -2; shift <= len(madeUpSecret)+2; shift++ {
-		text := strings.Repeat("c", windowBytes) + strings.Repeat("a", maxSecretBytes-shift) + madeUpSecret
-		text += strings.Repeat("\x1b[0m", (windowBytes-len(text)+windowBytes)/4) + strings.Repeat("b", (windowBytes-len(text)+windowBytes)%4)
-		check := record(t, restjobs.VerificationFailed, text)
-		for size := 6; size <= len(madeUpSecret); size++ {
-			if tail := madeUpSecret[len(madeUpSecret)-size:]; strings.Contains(check.Output, tail) {
-				t.Fatalf("shift %d: output keeps %q", shift, tail)
+	for _, before := range []int{0, maxSecretBytes} {
+		for shift := -2; shift <= len(madeUpSecret)+2; shift++ {
+			// The window starts shift bytes into the secret, or the secret starts shift bytes before the end of what is dropped.
+			held := strings.Repeat("a", max(0, before-shift)) + madeUpSecret
+			if before == 0 {
+				held = madeUpSecret[min(max(0, shift), len(madeUpSecret)):]
+			}
+			text := strings.Repeat("c", windowBytes) + madeUpSecret[:len(madeUpSecret)-min(len(held), len(madeUpSecret))] + held
+			room := windowBytes - len(held)
+			text += strings.Repeat("\x1b[0m", room/4) + strings.Repeat("b", room%4)
+			check := record(t, restjobs.VerificationFailed, text)
+			for size := 6; size <= len(madeUpSecret); size++ {
+				if tail := madeUpSecret[len(madeUpSecret)-size:]; strings.Contains(check.Output, tail) {
+					t.Fatalf("drop %d, shift %d: output keeps %q", before, shift, tail)
+				}
 			}
 		}
 	}
