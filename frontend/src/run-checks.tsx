@@ -4,6 +4,8 @@ import { Icon, type IconName } from './icons';
 import { isNotebookRepository, notebookChecksSkippedLimitation } from './notebook-api';
 import { chosenNoChecksLimitation, noProjectChecksLimitation, noWebPagesLimitation } from './project-checks';
 import type { Job } from './request-review';
+import { isRemovedDocument } from './document-result';
+import { isShownWhole } from './whole-documents';
 
 export const agentNotVerdictLimitation = 'Agent-reported completion is not an independent correctness verdict.';
 
@@ -14,6 +16,22 @@ export const isNotebookJob = (job: Job) =>
 
 // isUnfinishedJob is true for a failed or stopped Job: its work is partial and was not checked.
 export const isUnfinishedJob = (job: Job) => job.status === 'failed' || job.status === 'canceled';
+
+// Pages that steer agents or tools are not documents to read: files agents take instructions from, and folders that tools
+// read, such as .github and .claude.
+const steersWork = /(^|\/)(\.|(agents?|commands|instructions|prompts|rules|skills)\/|(agents?|claude|gemini|qwen|skill|[^/]*instructions)(\.[^/]*)?\.(md|markdown)$)/i;
+
+// documentsResult is true for a finished result that is documents and nothing else, on work no check ran on.
+export function documentsResult(job: Job) {
+  return job.status === 'succeeded' && !!job.verification && !job.verification.checks?.length && !!job.changes?.length && !job.changes_truncated &&
+    job.changes.every(({ path, binary }) => !binary && /\.(md|markdown)$/i.test(path) && !steersWork.test(path));
+}
+
+// onlyDocuments is true when reading such a result is its check, so every document must be on the page from start to end.
+// A removed document is not: the page folds it away, and approving deletes it.
+export function onlyDocuments(job: Job) {
+  return documentsResult(job) && job.changes!.every((file) => !!file.preview && !isRemovedDocument(file) && (!file.preview_truncated || isShownWhole(job.id, file.path)));
+}
 
 // quiet is a state nobody has to act on: a choice someone made, or work that never got far enough to be checked.
 type CheckState = { word: string; tone: 'passed' | 'failed' | 'unchecked' | 'quiet'; icon: IconName; why?: string };
@@ -33,6 +51,7 @@ export function checkState(job: Job): CheckState | undefined {
   if (checks.length) return checks.every((check) => check.outcome === 'passed') ? { word: 'Passed', tone: 'passed', icon: 'checkCircle' } : { word: 'Not finished', tone: 'unchecked', icon: 'warning' };
   // A deliberate choice is not a warning: the owner decided Factory should not run checks here.
   if (limitations.includes(chosenNoChecksLimitation)) return { word: 'Checks off', tone: 'quiet', icon: 'clock', why: 'You chose to check this project yourself, so Factory ran no checks.' };
+  if (onlyDocuments(job)) return undefined;
   return { word: 'Not checked', tone: 'unchecked', icon: 'clock', why: limitations.includes(noWebPagesLimitation) ? noWebPagesLimitation : 'No tests or checks ran.' };
 }
 
@@ -48,7 +67,7 @@ export function useRunChecks(job?: Job, { words, asking = false }: { words?: Rec
   const [openFor, setOpenFor] = useState<string>();
   const panel = useId();
   const state = job && checkState(job);
-  if (!job || !state) return { mark: null, below: null };
+  if (!job || !state && !onlyDocuments(job)) return { mark: null, below: null };
   const checks = problemsFirst(job.verification?.checks ?? []);
   const problems = checks.filter((check) => check.outcome !== 'passed');
   const limitations = job.verification?.limitations ?? [];
@@ -56,7 +75,7 @@ export function useRunChecks(job?: Job, { words, asking = false }: { words?: Rec
   const review = job.pull_request?.review?.state;
   const readFirst = words && open && job.status === 'succeeded' && review !== 'approved' && review !== 'merged' && limitations.includes(agentNotVerdictLimitation);
   const said = words ? limitations.filter((limitation) => !saidByMark.includes(limitation)) : [];
-  const mark = asking && state.tone !== 'passed' && state.tone !== 'quiet' || job.failure_reason && !checks.length ? null : checks.length ? (
+  const mark = !state || asking && state.tone !== 'passed' && state.tone !== 'quiet' || job.failure_reason && !checks.length ? null : checks.length ? (
     <button type="button" className="check-mark" data-check={state.tone} aria-expanded={open} aria-controls={open ? panel : undefined} onClick={() => setOpenFor(open ? undefined : job.id)}>
       {checks.slice(0, shownMarks).map((check) => (
         <span key={check.name} className="check-dot" data-outcome={check.outcome} role="img" aria-label={checkResult(check)} title={checkResult(check)}>

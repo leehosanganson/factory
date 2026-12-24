@@ -48,7 +48,7 @@ export const canSendBack = (thread: Thread, jobs: Job[], readOnly: boolean) =>
   !readOnly && thread.mine !== false && requestStatus(thread).key !== 'done' && !!jobs.length &&
   !jobs.at(-1)!.awaiting_answer && !jobs.some((job) => job.status === 'running' || job.status === 'queued');
 
-const lineName = ({ side, line }: Pick<Line, 'side' | 'line'>) => (side === 'old' ? `removed line ${line}` : `line ${line}`);
+export const lineName = ({ side, line }: Pick<Line, 'side' | 'line'>) => (side === 'old' ? `removed line ${line}` : `line ${line}`);
 const countNotes = (count: number) => (count === 1 ? '1 note on a line' : `${count} notes on lines`);
 
 // inlineCode quotes text as Markdown code. Its marks are longer than any run of backticks inside, so the text cannot end the quote.
@@ -101,7 +101,7 @@ export function diffLines(preview: string): DiffLine[] {
 }
 
 // NoteBox saves on every key, so there is nothing to lose when it closes. A note left blank is dropped.
-function NoteBox({ threadID, line, note, close }: { threadID: string; line: Line; note: string; close: () => void }) {
+function NoteBox({ threadID, line, name, note, close }: { threadID: string; line: Line; name: string; note: string; close: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const id = useId();
   const [text, setText] = useState(note);
@@ -118,7 +118,7 @@ function NoteBox({ threadID, line, note, close }: { threadID: string; line: Line
   }, []);
   return (
     <div ref={box} className="line-note-box">
-      <label htmlFor={id}>Note on {lineName(line)}</label>
+      <label htmlFor={id}>Note on {name}</label>
       <textarea
         id={id}
         rows={2}
@@ -141,15 +141,15 @@ function NoteBox({ threadID, line, note, close }: { threadID: string; line: Line
   );
 }
 
-function NoteCard({ threadID, note, unsent = false, edit, removed }: { threadID: string; note: LineNote; unsent?: boolean; edit: () => void; removed: () => void }) {
+function NoteCard({ threadID, note, name, unsent = false, edit, removed }: { threadID: string; note: LineNote; name: string; unsent?: boolean; edit: () => void; removed: () => void }) {
   return (
     <div className="line-note">
       <div>
         <p>{note.note.trim()}</p>
         {unsent && <p className="line-note-state">Not sent yet</p>}
       </div>
-      <IconButton icon="edit" label={`Edit the note on ${lineName(note)}`} onClick={edit} />
-      <IconButton icon="trash" label={`Remove the note on ${lineName(note)}`} onClick={() => { removeNote(threadID, note); removed(); }} />
+      <IconButton icon="edit" label={`Edit the note on ${name}`} onClick={edit} />
+      <IconButton icon="trash" label={`Remove the note on ${name}`} onClick={() => { removeNote(threadID, note); removed(); }} />
     </div>
   );
 }
@@ -157,38 +157,44 @@ function NoteCard({ threadID, note, unsent = false, edit, removed }: { threadID:
 // NoteScope ties a diff to the ticket and run its notes belong to. A diff without one, such as an onlooker's, shows no notes and no controls.
 export type NoteScope = { threadID: string; jobID: string; canAdd: boolean };
 
-// useNoteRows adds notes to one file's diff. The file has one Tab stop: the arrow keys, Home and End move between its lines.
-export function useNoteRows(path: string, lines: DiffLine[], scope?: NoteScope) {
+// NotePlaces puts the notes of a file that is drawn as a page. stops are the first lines of its blocks, in page order, owner is the
+// stop whose block shows each line's notes, and name says what a note is on, because a page shows no line numbers.
+export type NotePlaces = { stops: number[]; owner: number[]; name: (line: Pick<Line, 'side' | 'line' | 'text'>) => string };
+
+// useNoteRows adds notes to one file's change. The file has one Tab stop: the arrow keys, Home and End move between its lines, or its blocks.
+export function useNoteRows(path: string, lines: DiffLine[], scope?: NoteScope, places?: NotePlaces) {
+  const name = places?.name ?? lineName;
   const notes = useStoredNotes(scope?.threadID ?? '');
   const rows = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState<number>();
   const [current, setCurrent] = useState<number>();
-  const numbered = lines.flatMap((line, index) => (line.line === undefined ? [] : [index]));
-  const active = current ?? numbered[0];
+  const stops = places?.stops ?? lines.flatMap((line, index) => (line.line === undefined ? [] : [index]));
+  const stopOf = (index: number) => places?.owner[index] ?? index;
+  const active = current ?? stops[0];
   const at = (index: number): Line | undefined => {
     const { side, line, text } = lines[index];
     return scope && side && line !== undefined ? { jobID: scope.jobID, path, side, line, text } : undefined;
   };
   const button = (index: number) => rows.current?.querySelector<HTMLButtonElement>(`[data-line-index="${index}"]`);
-  const focusLine = (index: number) => requestAnimationFrame(() => button(index)?.focus());
+  const focusLine = (index: number) => requestAnimationFrame(() => button(stopOf(index))?.focus());
   function open(index: number) {
-    setCurrent(index);
+    setCurrent(stopOf(index));
     setEditing(index);
   }
 
   function onKeyDown(event: KeyboardEvent) {
-    const from = numbered.findIndex((index) => button(index) === event.target);
-    const to = { ArrowDown: from + 1, ArrowUp: from - 1, Home: 0, End: numbered.length - 1 }[event.key];
+    const from = stops.findIndex((index) => button(index) === event.target);
+    const to = { ArrowDown: from + 1, ArrowUp: from - 1, Home: 0, End: stops.length - 1 }[event.key];
     if (from < 0 || to === undefined || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     event.preventDefault();
-    const index = numbered[Math.max(0, Math.min(numbered.length - 1, to))];
+    const index = stops[Math.max(0, Math.min(stops.length - 1, to))];
     setCurrent(index);
     button(index)?.focus();
   }
   // Touch has no hover, so a tap on the line opens the box. A tap that ends a text selection does not.
   function tap(event: MouseEvent, index: number) {
     const touch = (event.nativeEvent as PointerEvent).pointerType === 'touch' || matchMedia('(hover: none)').matches;
-    if (!scope?.canAdd || !at(index) || !touch || (event.target as Element).closest('button') || getSelection()?.toString()) return;
+    if (!scope?.canAdd || !at(index) || !touch || (event.target as Element).closest('button, a') || getSelection()?.toString()) return;
     open(index);
   }
 
@@ -199,29 +205,33 @@ export function useNoteRows(path: string, lines: DiffLine[], scope?: NoteScope) 
     return (
       <IconButton
         icon={noted ? 'edit' : 'plus'}
-        label={noted ? `Edit the note on ${lineName(line)}` : `Add a note to ${lineName(line)}`}
+        label={noted ? `Edit the note on ${name(line)}` : `Add a note to ${name(line)}`}
         className="line-note-add"
         data-line-index={index}
+        data-noted={noted || undefined}
         tabIndex={index === active ? 0 : -1}
         onFocus={() => setCurrent(index)}
         onClick={() => open(index)}
       />
     );
   }
-  function under(index: number) {
+  function noteAt(index: number) {
     const line = at(index);
     if (!scope || !line) return null;
     const note = notes.find((row) => sameLine(row, line));
     if (editing === index)
-      return <NoteBox threadID={scope.threadID} line={line} note={note?.note ?? ''} close={() => { setEditing(undefined); focusLine(index); }} />;
-    return note?.note.trim() ? <NoteCard threadID={scope.threadID} note={note} unsent edit={() => open(index)} removed={() => focusLine(index)} /> : null;
+      return <NoteBox key={index} threadID={scope.threadID} line={line} name={name(line)} note={note?.note ?? ''} close={() => { setEditing(undefined); focusLine(index); }} />;
+    return note?.note.trim() ? <NoteCard key={index} threadID={scope.threadID} note={note} name={name(line)} unsent edit={() => open(index)} removed={() => focusLine(index)} /> : null;
   }
+  // A block shows the notes on every line of it, so a note written in one view is there in the other.
+  const noted = places && lines.flatMap((_, index) => (index === editing || notes.some((row) => at(index) && sameLine(row, at(index)!)) ? [index] : []));
+  const under = (stop: number) => (noted ? noted.filter((index) => stopOf(index) === stop).map(noteAt) : noteAt(stop));
   return { rows, onKeyDown, tap, control, under };
 }
 
 type NotesToSendProps = { threadID: string; notes: LineNote[]; jobs: Job[]; going: boolean; closed: boolean; length: number };
 
-// NotesToSend says beside Send back what goes along, and keeps the notes whose result a newer run replaced.
+// NotesToSend says beside Send back what does not go along, and keeps the notes whose result a newer run replaced.
 export function NotesToSend({ threadID, notes, jobs, going, closed, length }: NotesToSendProps) {
   const stored = useStoredNotes(threadID);
   const [editing, setEditing] = useState<Line>();
@@ -240,8 +250,8 @@ export function NotesToSend({ threadID, notes, jobs, going, closed, length }: No
               <p><code>{row.path}</code>, {lineName(row)}</p>
               <pre>{row.text.trim() ? row.text : '(empty line)'}</pre>
               {editing && sameLine(editing, row)
-                ? <NoteBox threadID={threadID} line={row} note={row.note} close={() => { setEditing(undefined); refocus(); }} />
-                : <NoteCard threadID={threadID} note={row} edit={() => setEditing(row)} removed={refocus} />}
+                ? <NoteBox threadID={threadID} line={row} name={lineName(row)} note={row.note} close={() => { setEditing(undefined); refocus(); }} />
+                : <NoteCard threadID={threadID} note={row} name={lineName(row)} edit={() => setEditing(row)} removed={refocus} />}
             </div>
           ))}
         </div>
@@ -250,9 +260,9 @@ export function NotesToSend({ threadID, notes, jobs, going, closed, length }: No
         <p className="error notes-going">
           The message is {length.toLocaleString('en')} characters with {one ? 'your note' : 'your notes'}. The most is 4,000, so shorten it by {(length - 4000).toLocaleString('en')} to send it.
         </p>
-      ) : !!notes.length && (
+      ) : !!notes.length && !going && (
         <p className="muted notes-going">
-          {countNotes(notes.length)} {going ? `${one ? 'goes' : 'go'} with it.` : `${one ? 'is' : 'are'} not sent.${closed ? '' : ` You can send ${one ? 'it' : 'them'} when you can send the result back.`}`}
+          {countNotes(notes.length)} {one ? 'is' : 'are'} not sent.{!closed && ` You can send ${one ? 'it' : 'them'} when you can send the result back.`}
         </p>
       )}
     </>

@@ -1,6 +1,6 @@
 import { useNarrowScreen } from './phone-fold';
 import { TicketMarks } from './ticket-marks';
-import { Fragment, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { Icon, IconButton, IconLink } from './icons';
 import { useChangeRequest, type PublishingProvider } from './change-request';
 import { RunPlace, TrustLine, type RunDetails } from './trust-line';
@@ -21,9 +21,11 @@ import { StopRequest } from './stop-request';
 import { FolderResultLine, type FolderResult } from './folder-result';
 import type { ProjectSource } from './project-source';
 import type { CheckEvidence } from './check-results';
-import { checkState, isNotebookJob, isUnfinishedJob, useRunChecks } from './run-checks';
+import { checkState, isNotebookJob, isUnfinishedJob, documentsResult, useRunChecks } from './run-checks';
+import { useShownWhole } from './whole-documents';
 import { approvalDoubts, approvalEffect, ApproveQuestion } from './approve-question';
-import { canSendBack, diffLines, useLineNotes, useNoteRows, type NoteScope } from './line-notes';
+import { DocumentPreview, documentParts, isRemovedDocument, useFileLines, ViewSwitch } from './document-result';
+import { canSendBack, useLineNotes, useNoteRows, type DiffLine, type NoteScope } from './line-notes';
 import { confirmLayer, MenuButton } from './layer';
 import { announce, useAnnounce } from './announcer';
 
@@ -172,7 +174,7 @@ function StartAgain({ busy, secondary, start }: { busy: boolean; secondary?: boo
 // The fixed follow-up sent by "Check this work". Plain words, so the owner can read what was sent.
 export const checkRequestTask =
   'Add a test that proves this change works, or run the test that already covers it. Report what the test showed in your reply.';
-type ChangedFile = { path: string; added: number; deleted: number; binary?: boolean; preview?: string; preview_truncated?: boolean };
+export type ChangedFile = { path: string; added: number; deleted: number; binary?: boolean; preview?: string; preview_truncated?: boolean };
 // The first few files open by default so the change itself is visible without a click.
 const openPreviews = 3;
 
@@ -188,7 +190,7 @@ function changeBar({ added, deleted }: ChangedFile) {
 function FileSummary({ file }: { file: ChangedFile }) {
   return (
     <>
-      <code>{file.path}</code>{' '}
+      {isRemovedDocument(file) ? <code className="removed-name"><span className="visually-hidden">Removed: </span>{file.path}</code> : <code>{file.path}</code>}{' '}
       <span className="file-counts">
         {file.binary ? (
           'binary file'
@@ -206,8 +208,7 @@ function FileSummary({ file }: { file: ChangedFile }) {
 
 // DiffPreview shows the recorded diff lines with their numbers. A gap between two parts is a dashed line, and the + and −
 // signs stay so the meaning does not depend on colour alone.
-function DiffPreview({ file, notes }: { file: ChangedFile; notes?: NoteScope }) {
-  const lines = diffLines(file.preview ?? '');
+function DiffPreview({ file, lines, cut, notes }: { file: ChangedFile; lines: DiffLine[]; cut?: boolean; notes?: NoteScope }) {
   const hint = useId();
   const { rows, onKeyDown, tap, control, under } = useNoteRows(file.path, lines, notes);
   const digits = String(Math.max(0, ...lines.map(({ line }) => line ?? 0))).length;
@@ -239,8 +240,22 @@ function DiffPreview({ file, notes }: { file: ChangedFile; notes?: NoteScope }) 
           </Fragment>
         );
       })}
-      {file.preview_truncated && <div className="diff-marker">The rest of this file's change is not shown here.</div>}
+      {cut && <div className="diff-marker">The rest of this file's change is not shown here.</div>}
     </div>
+  );
+}
+
+// FileChange is one file's change. A document opens as a page, and its switch shows the lines instead, for this visit.
+function FileChange({ file, jobID, notes }: { file: ChangedFile; jobID?: string; notes?: NoteScope }) {
+  const place = useRef<HTMLDivElement>(null);
+  const { lines, cut } = useFileLines(file, place, jobID);
+  const parts = useMemo(() => documentParts(file, lines), [file, lines]);
+  const [asLines, setAsLines] = useState(false);
+  return (
+    <>
+      {parts && <ViewSwitch place={place} path={file.path} asLines={asLines} choose={setAsLines} />}
+      {parts && !asLines ? <DocumentPreview file={file} lines={lines} parts={parts} cut={cut} notes={notes} /> : <DiffPreview file={file} lines={lines} cut={cut} notes={notes} />}
+    </>
   );
 }
 
@@ -342,7 +357,8 @@ function HtmlPreview({ jobID, file }: { jobID: string; file: ChangedFile }) {
     </div>
   );
 }
-function ReviewLine({ review }: { review: PullRequestReview }): ReactNode {
+// documents says that the result is only documents, where the pull request is just how they are kept.
+function ReviewLine({ review, documents }: { review: PullRequestReview; documents?: boolean }): ReactNode {
   const { state, by, at } = review;
   const actor = review.factory_by ? ' by ' + review.factory_by : by ? ' by @' + by : '';
   const when = at && new Date(at);
@@ -350,7 +366,7 @@ function ReviewLine({ review }: { review: PullRequestReview }): ReactNode {
   switch (state) {
     case 'approved': return <>Approved{actor} on GitHub{time}.</>;
     case 'changes_requested': return <>Changes requested{actor} on GitHub.</>;
-    case 'merged': return <span className="merged">Merged{actor}{time}.</span>;
+    case 'merged': return <span className="merged">{!review.factory_by ? 'Merged' : documents ? 'Approved' : 'Approved and merged'}{actor}{time}.</span>;
     case 'closed': return <>Pull request closed without merging.</>;
     default: return null;
   }
@@ -394,11 +410,11 @@ function ChangedFiles({ job, notes }: { job: Job; notes?: NoteScope }) {
           {job.changes.map((file, index) => (
             <li key={file.path}>
               {file.preview ? (
-                <details open={index < openPreviews}>
+                <details open={index < openPreviews && !isRemovedDocument(file)}>
                   <summary>
                     <FileSummary file={file} />
                   </summary>
-                  <DiffPreview file={file} notes={notes} />
+                  <FileChange file={file} jobID={job.download ? job.id : undefined} notes={notes} />
                 </details>
               ) : (
                 <div className="file-row"><FileSummary file={file} /></div>
@@ -550,7 +566,7 @@ function useApprove(approve: () => Promise<ApproveOutcome>, job?: Job, latestID 
   );
   const button = shown && !asking && (
     <button ref={approveButton} type="button" className="approve-button" title={approveEffect(job, cr.noun)} aria-disabled={busy || folder?.applying || undefined} onClick={press}>
-      {folder?.applying || (busy && folder) ? 'Applying…' : busy ? (job?.can_accept ? 'Approving…' : 'Merging…') : 'Approve'}
+      {folder?.applying || (busy && folder) ? 'Applying…' : busy ? (job?.can_accept || job && documentsResult(job) ? 'Approving…' : 'Merging…') : 'Approve'}
     </button>
   );
   const message = refusal?.message || folder?.approval_error;
@@ -605,7 +621,7 @@ function outcomeSentence(thread: Thread, job: Job | undefined) {
     return reason ? reason + (/[.!?]$/.test(reason) ? '' : '.') : 'Factory could not finish this request.';
   }
   if (key === 'queued') return job?.waiting;
-  if ((key === 'review' || key === 'done') && job?.status === 'succeeded' && job.pull_request?.review && job.pull_request.review.state !== 'waiting') return <ReviewLine review={job.pull_request.review} />;
+  if ((key === 'review' || key === 'done') && job?.status === 'succeeded' && job.pull_request?.review && job.pull_request.review.state !== 'waiting') return <ReviewLine review={job.pull_request.review} documents={documentsResult(job)} />;
   return null;
 }
 
@@ -666,6 +682,8 @@ function TeammateJobs({ jobs, status, decidedAbove }: { jobs: Job[]; status: Sta
 
 export function RequestReview(props: ReviewProps) {
   const { thread, threadJobs, threadReadOnly, session, threadGoal, threadHeading, assign, applyDueDate } = props;
+  // The checks and Approve below ask whether every document can be read here.
+  useShownWhole();
   const threadRepository = threadReadOnly
     ? (thread.project ?? '')
     : ([...threadJobs].reverse().find((job) => job.specification)?.specification?.repository ?? thread.project ?? '');

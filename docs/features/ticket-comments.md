@@ -4,7 +4,7 @@ Open **Request review** to read or add to a ticket's discussion. Each ticket (Th
 
 ## Sending a comment
 
-Use the box below the timeline. Press Ctrl+Enter or Command+Enter to send. The browser keeps unsent text for the ticket in this tab, including across a reload when session storage is available. It clears the draft after a successful send. An open review refreshes with the request, normally every five seconds.
+Use the box below the timeline. Press Enter to do what the button beside the box says, such as **Comment**, **Answer**, **Send back** or **Send now**, and Shift+Enter for a new line. On a touch screen Enter makes a new line. Ctrl+Enter and Command+Enter send too. The browser keeps unsent text for the ticket in this tab, including across a reload when session storage is available. It clears the draft after a successful send. An open review refreshes with the request, normally every five seconds.
 
 - **Answer** sends the submitter's or assigned person's answer to an open agent question as the next Job.
 - **Send back** starts a follow-up Job on the ticket's project when the submitter or the assigned person comments on an idle, open request with previous work. The comment becomes the task, together with any notes written on lines of the change; see [the dashboard guide](rest-web-ui.md). While the agent is only being checked again, such as just after a restart, the Job is queued and starts when the check passes. When no agent is available at all, Factory says that nothing was sent and keeps the typed text.

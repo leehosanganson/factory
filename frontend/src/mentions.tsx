@@ -28,9 +28,10 @@ export function mentionText(body: string, mentions?: Mention[]) {
   return [...parts, body.slice(end)];
 }
 
-type Props = { value: string; change: (value: string) => void; choices: Mention[]; answering: boolean; pending: boolean; optional?: boolean };
+type Props = { value: string; change: (value: string) => void; choices: Mention[]; answering: boolean; pending: boolean; ready: boolean; optional?: boolean };
 
-export function CommentField({ value, change, choices, answering, pending, optional = false }: Props) {
+// ready says that the button would send what is typed.
+export function CommentField({ value, change, choices, answering, pending, ready, optional = false }: Props) {
   const input = useRef<HTMLTextAreaElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -95,6 +96,10 @@ export function CommentField({ value, change, choices, answering, pending, optio
             event.preventDefault();
             pick(matches[active]);
           } else if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) close();
+        } else if (event.key === 'Enter' && !event.shiftKey && !event.altKey && matchMedia('(pointer: fine)').matches) {
+          // A touch keyboard has no Shift+Enter, so there Enter makes the new line.
+          event.preventDefault();
+          if (ready && value.trim() && !event.repeat) event.currentTarget.form?.requestSubmit();
         }
       }} />
     {open && <div className="mention-list" id={id} ref={list} role="listbox" aria-label="Mention">

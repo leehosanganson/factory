@@ -157,6 +157,14 @@ export function plainInline(text: string): string {
   return text.replace(inlinePattern, (_, code, label, _address, ...rest) => code ?? plainInline(label ?? rest.slice(0, 4).find((words) => words !== undefined)));
 }
 
+// takeTask reads the box off the start of a list item's text, as in "[ ] Call" or "[x] Call". task is the box as a picture, which nobody can press.
+export function takeTask(text: string): { task?: ReactNode; rest: string } {
+  const mark = /^\s*\[([ xX])\](?:\s+|$)/.exec(text);
+  if (!mark) return { rest: text };
+  const done = mark[1] !== ' ';
+  return { task: <span className="task-box" role="img" aria-label={done ? 'Done' : 'Not done'} data-done={done || undefined} />, rest: text.slice(mark[0].length) };
+}
+
 const headingTags = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] as const;
 
 // TableDownload saves one rendered table. number counts the tables from 1 in page order.
@@ -168,7 +176,13 @@ function countTables(blocks: Block[]): number {
   return blocks.reduce((total, block) => total + (block.kind === 'table' ? 1 : block.kind === 'quote' ? countTables(block.blocks) : 0), 0);
 }
 
-function renderBlock(block: Block, index: number, shift: number, tables?: TableTools): ReactNode {
+// Around wraps what a block draws, or a list item inside its list. start is the block's first source line, from 1.
+type Around = (start: number, drawn: ReactNode) => ReactNode;
+
+// blockStarts gives the first source line of every block that an Around wraps, in page order.
+export const blockStarts = (source: string) => parseBlocks(source.split('\n'), 1, 0).flatMap((block) => (block.kind === 'list' ? block.items : [block]).map(({ start }) => start));
+
+function renderBlock(block: Block, index: number, shift: number, tables?: TableTools, around: Around = (_, drawn) => drawn): ReactNode {
   const lines = { 'data-line-start': block.start, 'data-line-end': block.end };
   const key = `block-${index}`;
   switch (block.kind) {
@@ -182,11 +196,14 @@ function renderBlock(block: Block, index: number, shift: number, tables?: TableT
       const Tag = block.ordered ? 'ol' : 'ul';
       return (
         <Tag key={key} {...lines}>
-          {block.items.map((item, itemIndex) => (
-            <li key={`${key}-${itemIndex}`} data-line-start={item.start} data-line-end={item.end}>
-              {renderInline(item.text, `${key}-${itemIndex}`)}
-            </li>
-          ))}
+          {block.items.map((item, itemIndex) => {
+            const { task, rest } = takeTask(item.text);
+            return (
+              <li key={`${key}-${itemIndex}`} data-line-start={item.start} data-line-end={item.end}>
+                {around(item.start, <>{task}{renderInline(rest, `${key}-${itemIndex}`)}</>)}
+              </li>
+            );
+          })}
         </Tag>
       );
     }
@@ -270,11 +287,15 @@ export const headingTag = (level: number, shift: number) => headingTags[Math.min
 // breaks keeps each line break inside a paragraph, for text such as an agent's reply that is often written as
 // short plain lines; without it, lines next to each other join into one paragraph, as Markdown does.
 // tableDownload adds a Download as CSV button under each table; only a saved page view passes it.
-export function Markdown({ source, shift = 0, skipTitle, breaks = false, tableDownload }: { source: string; shift?: number; skipTitle?: string; breaks?: boolean; tableDownload?: TableDownload }) {
+// around puts something beside each block, such as a note.
+export function Markdown({ source, shift = 0, skipTitle, breaks = false, tableDownload, around }: { source: string; shift?: number; skipTitle?: string; breaks?: boolean; tableDownload?: TableDownload; around?: Around }) {
   const lines = source.split('\n').map((line) => line.replace(/\r$/, ''));
   const blocks = parseBlocks(lines, 1, 0, breaks);
   const first = blocks[0];
   const shown = skipTitle !== undefined && first?.kind === 'heading' && first.level === 1 && first.text === skipTitle.trim() ? blocks.slice(1) : blocks;
   const tables = tableDownload ? { download: tableDownload, count: countTables(shown), next: 0 } : undefined;
-  return <div className="markdown">{shown.map((block, index) => renderBlock(block, index, shift, tables))}</div>;
+  return <div className="markdown">{shown.map((block, index) => {
+    const drawn = renderBlock(block, index, shift, tables, around);
+    return around && block.kind !== 'list' ? <Fragment key={`block-${index}`}>{around(block.start, drawn)}</Fragment> : drawn;
+  })}</div>;
 }
