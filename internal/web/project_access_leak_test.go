@@ -3,6 +3,7 @@ package restweb
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -93,6 +94,12 @@ func newWebLeakWorld(t *testing.T, limited bool) *webLeakWorld {
 			w.thread, w.job = created.Thread.ID, created.Jobs[0].ID
 		}
 		limit(webLeakProject, "widget", "other", webLeakProject)
+		if err := store.ChangeProjectGroups(t.Context(), "tm-dana", func(ctx context.Context, tx *restjobs.ProjectGroupTx) error {
+			id, err := tx.Create(ctx, webLeakMarker)
+			return errors.Join(err, tx.PlaceFolder(ctx, webLeakProject, id, true), tx.PlaceFolder(ctx, "widget", id, false))
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	w.danaCSRF = w.dana.passwordSession(t, mux, "dana", inviteePassword)
 	return w
@@ -248,7 +255,7 @@ func TestLimitedProjectsOnTheDashboard(t *testing.T) {
 	}
 
 	// The member proves that the project is there to be told about.
-	for _, path := range []string{"/ui/session", "/ui/api/v1/threads/" + limited.thread} {
+	for _, path := range []string{"/ui/session", "/ui/api/v1/project-groups", "/ui/api/v1/threads/" + limited.thread} {
 		if answer := limited.alice.send(t, limited.handler, "GET", path, ""); answer.Code != 200 || !strings.Contains(answer.Body.String(), webLeakMarker) {
 			t.Fatalf("a member reads %s = %d %s, want the limited project", path, answer.Code, answer.Body)
 		}

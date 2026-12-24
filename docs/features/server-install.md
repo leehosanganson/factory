@@ -62,6 +62,16 @@ A limit does not keep a project private from:
 
 People outside may still notice that some project on the server is limited, but not which one or what it holds.
 
+## Projects with several folders
+
+A project can hold several folders: notebooks and code projects. There is no screen for this yet, only an API the dashboard serves to signed-in people. API tokens get `404`.
+
+- `GET /ui/api/v1/project-groups` lists the projects you see. `POST` makes one, from a `name` and, if you like, its first `folder`.
+- `PUT /ui/api/v1/project-groups/{id}` renames a project or chooses its main folder. `DELETE` removes the project and keeps its folders.
+- `PUT /ui/api/v1/project-folders/{alias}` moves a folder into a project or out of one.
+
+People who can open the main folder see the project, and in it only the folders they can open. A project without a main folder is seen by its maker and the admin. Anyone who sees a project can rename it, and can move folders they can open. Only the maker and the admin choose the main folder or delete the project. If you move a folder that is in a project you cannot see, it leaves that project, and nothing tells you so. A server without a database keeps no projects. The [API description](../openapi/rest-api-v1.json) has the details.
+
 ## Upgrade
 
 Use the new binary and run `factory server upgrade`. For local builds, build the images with a new tag and set `FACTORY_IMAGE_TAG` to it. Keep the old images and tags for rollback. A plain `factory install` starts the saved version. Use that version of the binary to change settings or restore a backup.
