@@ -76,7 +76,9 @@ for (const width of [390, 1280]) {
     if (width === 390) await page.keyboard.press('Escape');
     await expect(page.locator('.goal-state')).toHaveText('Open');
     await page.getByLabel('Due date', { exact: true }).fill('2030-01-01');
-    await page.getByRole('button', { name: 'Save due date' }).click();
+    const save = page.getByRole('button', { name: 'Save due date' });
+    await expect(save.locator('svg')).toBeVisible();
+    await save.click();
     const clear = page.getByRole('button', { name: 'Clear due date' });
     await expect(clear).toBeVisible();
     const rowHeight = () => page.locator('.goal-assignment').evaluate((row) => row.getBoundingClientRect().height);
@@ -202,7 +204,7 @@ test('a goal counts its todo tickets apart from the work in progress, and leaves
   await openGoals(page);
   const card = (name: string) => page.locator('.goal-card', { has: page.getByRole('link', { name, exact: true }) });
   const counts = (scope: ReturnType<typeof card>) => scope.locator('.goal-counts [role="img"]').evaluateAll(items => items.map(item => item.getAttribute('aria-label')));
-  expect(await counts(card('Plan the offsite'))).toEqual(['2 to do', '1 in progress']);
+  await expect.poll(() => counts(card('Plan the offsite'))).toEqual(['2 to do', '1 in progress']);
   expect(await counts(card('Launch the spring menu'))).toEqual(['2 in progress']);
   expect(await counts(card('Fix the till'))).toEqual(['2 to do', '1 in progress', '1 needs attention']);
   expect(await counts(card('Paint the wall'))).toEqual(['2 to do', '1 in progress', '2 need attention']);

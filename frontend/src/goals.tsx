@@ -235,7 +235,7 @@ function GoalAssignment({ goal, people, pending, update }: {
   const [day, setDay] = useState(goal.due_date ?? '');
   return <div className="goal-assignment">
     <GoalFields people={people} owner={goal.owner} name={goal.owner_name} day={day} pending={pending} setOwner={(owner) => update({ owner })} setDay={setDay}
-      action={day !== (goal.due_date ?? '') ? <button type="button" disabled={pending} onClick={() => update({ due_date: day || null })}>Save due date</button>
+      action={day !== (goal.due_date ?? '') ? <IconButton icon="save" label="Save due date" disabled={pending} onClick={() => update({ due_date: day || null })}/>
         : goal.due_date && <IconButton icon="close" label="Clear due date" disabled={pending} onClick={() => update({ due_date: null })}/>}/>
   </div>;
 }
