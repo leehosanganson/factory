@@ -314,7 +314,9 @@ export type ThreadAssign = { people: Person[]; agents?: AgentChoice[]; csrf: str
 
 // ThreadAssigneePicker is a request's Assignee picker, on its card and its page. The current agent or owner is kept in
 // the list even when it is no longer offered, so the button always names it.
-export function ThreadAssigneePicker({ id, thread, assign, compact = false, runAgent }: {
+export function ThreadAssigneePicker({ id, thread, assign, compact = false, runAgent, turnNote }: {
+  // turnNote says who the request waits for, when the ring round this face shows it.
+  turnNote?: string;
   runAgent?: string;
   id: string;
   thread: Thread;
@@ -328,7 +330,7 @@ export function ThreadAssigneePicker({ id, thread, assign, compact = false, runA
     ...(thread.owner ? [{ value: personValue(thread.owner), name: thread.owner_name || thread.owner, agent: false }] : []),
   ];
   const options = assigneeOptions(assign.people, assign.agents, { notReadyOff: true, keep });
-  return <AssigneePicker id={id} compact={compact} runAgent={runAgent} value={threadAssignee(thread)} options={options} note={note}
+  return <AssigneePicker id={id} compact={compact} runAgent={runAgent} value={threadAssignee(thread)} options={options} note={note ?? turnNote}
     onPick={(value) => void assignThread({ thread, value, options, csrf: assign.csrf, changed: (fields) => assign.changed(thread.id, fields) })}/>;
 }
 

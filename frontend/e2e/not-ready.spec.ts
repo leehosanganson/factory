@@ -112,6 +112,6 @@ test('the final sentence shows once in project scope too', async ({ page }, test
   await page.getByRole('button', { name: 'Sign in' }).click();
 
   await expect(page.locator('#root').getByText(finalMessage)).toHaveCount(1, { timeout: 20_000 });
-  await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
+  await page.getByRole('button', { name: 'Everyone', exact: true }).click();
   await expect(page.locator('#root').getByText(finalMessage)).toHaveCount(1, { timeout: 20_000 });
 });

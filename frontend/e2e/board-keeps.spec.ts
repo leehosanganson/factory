@@ -198,7 +198,7 @@ test('an event during the first read of the whole project is not lost', async ({
     if (++reads === 1) await new Promise<void>((done) => { answer = done; });
     await route.fulfill({ json: { threads, has_more: false } });
   });
-  await page.getByRole('button', { name: 'Everyone on this project' }).click();
+  await page.getByRole('button', { name: 'Everyone' }).click();
   await expect.poll(() => reads).toBe(1);
   state.rows = [todoRow('d', 'Delta', { position: 60 }), ...state.rows];
   const mine = page.waitForResponse(list);

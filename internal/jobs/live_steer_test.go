@@ -591,7 +591,8 @@ func checkLiveSteerSettle(t *testing.T, newStore func(*testing.T) liveSteerStore
 		for _, body := range []string{"one", "two", "three"} {
 			addLiveSteer(t, s, threadID, jobID, body)
 		}
-		offset = 4 * time.Second
+		// A busy machine may take seconds to write the notes, so the clock starts after the last one.
+		base, offset = time.Now().UTC(), 2*time.Second
 		if batch, err := s.TakeLiveNotes(claim.Attempt, false); err != nil || len(batch.Notes) != 0 {
 			t.Fatalf("take before the quiet time = %+v %v, want nothing", batch, err)
 		}

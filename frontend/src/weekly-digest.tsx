@@ -6,6 +6,7 @@ import { Fragment, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { requestStatus, statuses, type RequestFields, type StatusKey } from './status';
 import { threadLabel } from './thread-card';
+import { personTurn, TurnFace } from './turn';
 import { notebookPageHref, notebookResultHref } from './notebook-links';
 import { announce, useAnnounce } from './announcer';
 import { ListError, LoadingRows, Page } from './page';
@@ -17,7 +18,8 @@ import { phoneLayout } from './app-shell';
 // A hand-off to a notebook has notebook set instead of project, and review_job_id when its changes wait for the operator's review.
 // can_open says the reader may open the request; an older server leaves it out, and the title stays text.
 // Owner fields are the request's owner label, shown to the same viewers the board shows it to; an unassigned request has none.
-export type DigestItem = RequestFields & { id: string; created_at: string; finished_at?: string; title?: string; can_open?: boolean; project?: string; needs_answer?: boolean; pull_request?: { url: string; number: number }; notebook?: string; review_job_id?: string; owner?: string; owner_name?: string; owner_mine?: boolean };
+// mine is true for a request the reader sent or is assigned, and left out otherwise.
+export type DigestItem = RequestFields & { id: string; mine?: boolean; created_at: string; finished_at?: string; title?: string; can_open?: boolean; project?: string; needs_answer?: boolean; pull_request?: { url: string; number: number }; notebook?: string; review_job_id?: string; owner?: string; owner_name?: string; owner_mine?: boolean };
 // DigestReminder is a dated line from a notebook page. Overdue is true when its date is before the viewed week, which is the current week.
 export type DigestReminder = { notebook: string; notebook_title: string; page: string; page_title: string; line: number; text: string; date: string; time?: string; overdue?: boolean };
 export type Digest = {
@@ -104,7 +106,7 @@ type Lane = keyof Digest['counts'];
 // lanes is the one order of the groups, the counts and the copied text: what needs the reader first, finished work last.
 // Each has its count words, its heading and the status its heading already says.
 const lanes: [key: Lane, label: string, heading: string, status: StatusKey][] = [
-  ['needs_attention', 'need you', 'Needs attention', 'needs_you'],
+  ['needs_attention', 'need attention', 'Needs attention', 'needs_you'],
   ['review', statuses.review.word.toLowerCase(), statuses.review.word, 'review'],
   ['in_progress', 'in progress', 'In progress', 'working'],
   ['waiting', 'waiting to start', 'Waiting to start', 'queued'],
@@ -113,10 +115,11 @@ const lanes: [key: Lane, label: string, heading: string, status: StatusKey][] = 
 ];
 
 // itemStatus is the word for a request's state, the tone it has on every other screen, and whether the word says more than the heading of its own group.
-// An older server sends no state, so the group says what the row alone cannot.
-function itemStatus(item: DigestItem, laneStatus: StatusKey) {
+// An older server sends no state, so the group says what the row alone cannot. mine is true when a question waits for the
+// reader; the copied text leaves it out, because other people read it.
+function itemStatus(item: DigestItem, laneStatus: StatusKey, mine = false) {
   const status = requestStatus(item).key;
-  if (item.needs_answer) return { word: 'Needs your answer', tone: statuses.needs_you.tone, saysMore: true };
+  if (item.needs_answer) return { word: mine ? 'Needs your answer' : 'Waiting for an answer', tone: statuses.needs_you.tone, saysMore: true };
   if (item.stopping) return { word: 'Stopping', tone: statuses.stopped.tone, saysMore: true };
   const key = item.state || status === 'failed' ? status : laneStatus;
   return { word: statuses[key].word, tone: statuses[key].tone, saysMore: key !== laneStatus };
@@ -133,7 +136,7 @@ function countedLanes(counts: Digest['counts']) {
 }
 
 function laneCount(key: string, label: string, count: number) {
-  return `${count} ${key === 'needs_attention' && count === 1 ? 'needs you' : label}`;
+  return `${count} ${key === 'needs_attention' && count === 1 ? 'needs attention' : label}`;
 }
 
 export function countSentence(counts: Digest['counts']) {
@@ -324,8 +327,10 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
   // After the person moves to another week, the new week's name is read once it loads.
   useAnnounce(moved && digest && !loading ? weekLabel(digest, true) : '');
   const result = (item: DigestItem, laneStatus: StatusKey) => {
-    const { word, tone, saysMore } = itemStatus(item, laneStatus);
-    return <Line title={threadLabel(item)} href={item.can_open ? `#request/${encodeURIComponent(item.id)}` : undefined} meta={[
+    // The digest does not say who sent a teammate's request, so one without an owner has no face.
+    const turn = item.owner || item.mine ? personTurn(item) : undefined;
+    const { word, tone, saysMore } = itemStatus(item, laneStatus, turn?.mine);
+    return <><Line title={threadLabel(item)} href={item.can_open ? `#request/${encodeURIComponent(item.id)}` : undefined} meta={[
       (byOwner || saysMore) && <span className="digest-status" data-tone={tone}>{word}</span>,
       !byOwner && item.owner && <span className="two-lines" title={item.owner_name || item.owner}>{item.owner_name || item.owner}</span>,
       item.notebook && `Notebook ${folderLabel(item.notebook).text}`,
@@ -333,7 +338,7 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
       item.review_job_id && item.notebook && <a href={notebookResultHref(item.notebook, item.review_job_id)}>Review changes</a>,
       item.finished_at && <span className="digest-date">{!byOwner && 'Finished '}{finishedWords(item.finished_at)}</span>,
       item.pull_request && <a href={item.pull_request.url} target="_blank" rel="noopener noreferrer">{cr.label(item.pull_request.number)}</a>,
-    ]} />;
+    ]} />{turn && <TurnFace turn={turn}/>}</>;
   };
   const notes = digest ? comingItems(digest) : [];
   const items = digest && waiting ? [...waitingItems(digest), ...notes].sort((a, b) => a.date.localeCompare(b.date)) : notes;

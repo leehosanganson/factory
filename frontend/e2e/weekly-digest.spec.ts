@@ -20,7 +20,7 @@ const thisWeek = {
   timezone: 'UTC',
   counts: { finished: 1, needs_attention: 1, in_progress: 1, waiting: 1 },
   finished: [{ id: 'req-done', status: 'done', created_at: '2026-12-01T09:00:00Z', finished_at: '2026-12-09T10:00:00Z', title: 'Ship the login page', project: 'widget', pull_request: { url: 'https://github.com/acme/widget/pull/42', number: 42 } }],
-  needs_attention: [{ id: 'req-answer', status: 'needs_answer', created_at: '2026-12-08T09:00:00Z', title: 'Pick a database', needs_answer: true }],
+  needs_attention: [{ id: 'req-answer', status: 'needs_answer', created_at: '2026-12-08T09:00:00Z', title: 'Pick a database', needs_answer: true, mine: true }],
   in_progress: [{ id: 'req-work', status: 'in_progress', created_at: '2026-12-08T09:00:00Z', title: 'Refactor billing' }],
   waiting: [{ id: 'req-wait', status: 'in_progress', created_at: '2026-12-09T08:00:00Z', title: 'Update the docs' }],
 };
@@ -92,9 +92,9 @@ test.describe('weekly digest', () => {
     await expect(page.locator('.digest-week')).toHaveText(/Dec 7.*13, 2026/);
     // Nothing (such as a kicker line) sits above the title: the header opens with the title.
     expect(await page.locator('[data-page="digest"] .page-head').evaluate((head) => head.firstElementChild?.firstElementChild?.tagName)).toBe('H1');
-    await expect(page.locator('.digest-counts > span')).toHaveText(['1 needs you', '1 in progress', '1 waiting to start', '1 finished']);
+    await expect(page.locator('.digest-counts > span')).toHaveText(['1 needs attention', '1 in progress', '1 waiting to start', '1 finished']);
     // The words are on the screen, not only in a tooltip or for a screen reader, and no icon repeats them.
-    for (const words of ['1 needs you', '1 in progress', '1 waiting to start', '1 finished']) await expect(page.locator('.digest-counts').getByText(words, { exact: true })).toHaveJSProperty('childElementCount', 0);
+    for (const words of ['1 needs attention', '1 in progress', '1 waiting to start', '1 finished']) await expect(page.locator('.digest-counts').getByText(words, { exact: true })).toHaveJSProperty('childElementCount', 0);
     await expect(page.locator('.digest-counts svg')).toHaveCount(0);
     const finished = page.locator('#digest-finished').locator('..');
     await expect(finished.getByText('Ship the login page')).toBeVisible();
@@ -187,7 +187,7 @@ test.describe('weekly digest', () => {
     await page.getByRole('button', { name: 'Copy as text' }).click();
     await expect(page.locator('.digest-copied')).toBeVisible();
     const text = await page.evaluate(() => navigator.clipboard.readText());
-    expect(text).toContain('0 need you, 1 ready to review, 0 in progress, 0 waiting to start, 1 stopped, 0 finished');
+    expect(text).toContain('0 need attention, 1 ready to review, 0 in progress, 0 waiting to start, 1 stopped, 0 finished');
     expect(text).toContain('Ready to review\n- Ship the login page · project widget · Pull request #42');
     expect(text).toContain('Stopped\n- Refactor billing');
   });
@@ -199,7 +199,7 @@ test.describe('weekly digest', () => {
       ...thisWeek,
       counts: { finished: 1, needs_attention: 3, review: 1, in_progress: 1, waiting: 1, stopped: 2 },
       finished: [row('done', 'done')],
-      needs_attention: [row('ask', 'needs_you', { needs_answer: true }), row('look', 'needs_you'), row('broke', 'failed')],
+      needs_attention: [row('ask', 'needs_you', { needs_answer: true, mine: true }), row('look', 'needs_you'), row('broke', 'failed')],
       review: [row('ready', 'review', { notebook: 'menu', review_job_id: 'j1' })],
       in_progress: [row('run', 'working')],
       waiting: [row('wait', 'queued')],
@@ -207,19 +207,20 @@ test.describe('weekly digest', () => {
       reminders: [{ notebook: 'menu', notebook_title: 'Menu', page: 'plan.md', page_title: 'Plan', line: 1, text: 'Invite suppliers', date: '2026-12-09' }],
     }));
     await expect(page.locator('.digest-group h2')).toHaveText(['Needs attention 3', 'Ready to review 1', 'Coming up 1', 'In progress 1', 'Waiting to start 1', 'Stopped 2', 'Finished 1']);
-    await expect(page.locator('.digest-counts > span')).toHaveText(['3 need you', '1 ready to review', '1 in progress', '1 waiting to start', '2 stopped', '1 finished']);
+    await expect(page.locator('.digest-counts > span')).toHaveText(['3 need attention', '1 ready to review', '1 in progress', '1 waiting to start', '2 stopped', '1 finished']);
     const said: Record<string, string> = { ask: 'Needs your answer', broke: 'Run failed', ready: 'Notebook menu, Review changes', stopping: 'Stopping' };
     for (const id of ['ask', 'look', 'broke', 'ready', 'run', 'wait', 'stopping', 'halted', 'done']) {
       const details = page.locator(`[data-digest-id="${id}"] .digest-meta`);
       if (said[id]) await expect(details).toHaveText(said[id]);
       else await expect(details).toHaveCount(0);
     }
+    // Other people read the copied text, so it does not say whose answer.
     await page.getByRole('button', { name: 'Copy as text' }).click();
     await expect(page.locator('.digest-copied')).toBeVisible();
     const text = await page.evaluate(() => navigator.clipboard.readText());
     expect(text.split('\n').slice(1).join('\n')).toBe([
-      '3 need you, 1 ready to review, 1 in progress, 1 waiting to start, 2 stopped, 1 finished', '',
-      'Needs attention', '- Row ask · Needs your answer', '- Row look', '- Row broke · Run failed', '',
+      '3 need attention, 1 ready to review, 1 in progress, 1 waiting to start, 2 stopped, 1 finished', '',
+      'Needs attention', '- Row ask · Waiting for an answer', '- Row look', '- Row broke · Run failed', '',
       'Ready to review', '- Row ready · notebook menu', '',
       'Coming up', '- Invite suppliers · Wed 9 Dec · Menu, Plan', '',
       'In progress', '- Row run', '',
@@ -287,7 +288,7 @@ test.describe('weekly digest', () => {
     const text = await page.evaluate(() => navigator.clipboard.readText());
     expect(text.split('\n').slice(3).join('\n')).toBe([
       'Mia', '- Row broke · Run failed', '',
-      'Zoe', '- Row ask · Needs your answer', '- Row ready · Ready to review', '- Row zdone · Done', '',
+      'Zoe', '- Row ask · Waiting for an answer', '- Row ready · Ready to review', '- Row zdone · Done', '',
       'No owner', '- Row orphan · Needs you', '',
       'Amy', '- Row calm · Ready to review', '- Row wait · Queued', '- Row stopping · Stopping', '- Row halted · Stopped', '- Row adone · Done', '',
       'Coming up', '- Invite suppliers · Wed 9 Dec · Menu, Plan', '',
@@ -309,7 +310,7 @@ test.describe('weekly digest', () => {
     await page.getByRole('button', { name: 'Copy as text' }).click();
     await expect(page.locator('[data-message="note"]').filter({ hasText: 'Copied' })).toBeVisible();
     const text = await page.evaluate(() => navigator.clipboard.readText());
-    expect(text).toContain('1 needs you, 1 in progress, 1 waiting to start, 1 finished');
+    expect(text).toContain('1 needs attention, 1 in progress, 1 waiting to start, 1 finished');
     expect(text).toContain('Ship the login page');
     expect(text).toContain('Pull request #42 https://github.com/acme/widget/pull/42');
     expect(text).toContain('Pick a database');
@@ -341,7 +342,7 @@ test.describe('weekly digest', () => {
     // With no week loaded, the heading still names the week it is asking for rather than staying empty.
     await expect(page.locator('h1 .digest-week')).toHaveText('This week');
     await page.getByRole('button', { name: 'Try again' }).click();
-    await expect(page.locator('.digest-counts > span')).toHaveText(['1 needs you', '1 in progress', '1 waiting to start', '1 finished']);
+    await expect(page.locator('.digest-counts > span')).toHaveText(['1 needs attention', '1 in progress', '1 waiting to start', '1 finished']);
   });
 
   test('a week the server cannot find says so, not that the account is barred, and Try again loads it', async ({ page }) => {
@@ -349,7 +350,7 @@ test.describe('weekly digest', () => {
     await expect(page.locator('[data-message="error"]')).toContainText("Factory could not find this week's summary. If it keeps happening, reload the page.");
     await expect(page.locator('[data-message="error"]')).not.toContainText('account');
     await page.getByRole('button', { name: 'Try again' }).click();
-    await expect(page.locator('.digest-counts > span')).toHaveText(['1 needs you', '1 in progress', '1 waiting to start', '1 finished']);
+    await expect(page.locator('.digest-counts > span')).toHaveText(['1 needs attention', '1 in progress', '1 waiting to start', '1 finished']);
   });
 });
 

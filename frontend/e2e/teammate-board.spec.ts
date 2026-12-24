@@ -64,8 +64,8 @@ async function openEveryone(page: Page, testInfo: { config: { metadata: Record<s
   await mockBoard(page);
   await signIn(page, fixture.url, fixture.submitterToken);
   await reopen(page);
-  await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Requests on this project', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Everyone', exact: true }).click();
+  await expect(page.getByRole('region', { name: "Everyone's requests", exact: true })).toBeVisible();
 }
 
 for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['phone', { width: 390, height: 844 }]] as const) {
@@ -75,7 +75,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
     test('the switch shows one selected option and teammate cards are marked and read-only', async ({ page }, testInfo) => {
       await openEveryone(page, testInfo);
       const scope = page.getByRole('group', { name: 'Which requests to show' });
-      const everyone = scope.getByRole('button', { name: 'Everyone on this project', exact: true });
+      const everyone = scope.getByRole('button', { name: 'Everyone', exact: true });
       const mine = scope.getByRole('button', { name: 'Mine', exact: true });
       await expect(everyone).toHaveAttribute('aria-pressed', 'true');
       await expect(mine).toHaveAttribute('aria-pressed', 'false');
@@ -202,7 +202,7 @@ for (const [failure, reason] of [
     await page.route(`**/ui/api/v1/threads/${failedTeammateID}`, route => route.fulfill({ json: { ...failedDetail, thread } }));
     await signIn(page, fixture.url, fixture.submitterToken);
     await reopen(page);
-    await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
+    await page.getByRole('button', { name: 'Everyone', exact: true }).click();
     const card = page.locator('[data-thread-id="teammate-failed-thread"]');
     await expect(page.locator('article').filter({ has: card }).locator('.ticket-reason')).toHaveText(reason);
     await card.click();
@@ -220,8 +220,8 @@ test('a teammate failed request shows the unfinished caution behind a closed dis
   await page.route(`**/ui/api/v1/threads/${failedTeammateID}`, (route) => route.fulfill({ json: failedDetail }));
   await signIn(page, fixture.url, fixture.submitterToken);
   await reopen(page);
-  await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Requests on this project', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Everyone', exact: true }).click();
+  await expect(page.getByRole('region', { name: "Everyone's requests", exact: true })).toBeVisible();
   // A teammate cannot act on someone else's failure, so it sits in Done for them.
   const failed = page.getByRole('region', { name: 'Done' });
   await expect(failed.getByText('Run failed', { exact: true })).toBeVisible();

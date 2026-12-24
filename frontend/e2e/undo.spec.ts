@@ -111,7 +111,7 @@ test.describe('undo on the requests board', () => {
     await page.clock.install();
     await signIn(page);
     await setOwner(page, 'undo-plain', 'bob');
-    await expect(card(page, 'undo-plain').getByRole('button', { name: 'Assignee: Bob Lee', exact: true })).toBeVisible();
+    await expect(card(page, 'undo-plain').getByRole('button', { name: 'Assignee: Bob Lee, waiting for them', exact: true })).toBeVisible();
     // One message, in the Requests page's message slot, clear of every card.
     await expect(toast(page)).toHaveCount(1);
     await expect(page.locator('[data-page="requests"] > .page-messages > .action-toast')).toHaveText(/Assigned to Bob Lee\./);
@@ -244,7 +244,7 @@ test.describe('undo on the requests board, more', () => {
     await page.keyboard.press('z');
     await expect(confirm).toBeVisible();
     expect(saves).toEqual(['bob']);
-    await expect(card(page, 'undo-plain').getByRole('button', { name: 'Assignee: Bob Lee', exact: true })).toBeVisible();
+    await expect(card(page, 'undo-plain').getByRole('button', { name: 'Assignee: Bob Lee, waiting for them', exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(confirm).toHaveCount(0);
     await page.getByRole('heading', { name: 'Requests', exact: true }).click();

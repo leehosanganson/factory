@@ -507,7 +507,9 @@ test.describe('phone', () => {
 // A cut title ends after a whole word.
 test('at 1000px a long title is cut after a whole word, and every lane shows the time', async ({ page }, info) => {
   const title = 'Which plan should the pages name for returning customers this spring?';
-  await open(page, info, [...boardRows(), todoRow('ask', title, { position: 3, status: 'needs_answer', assigned_agent: 'codex' })], { width: 1000, height: 800 });
+  // A finished request always had an agent, which its card shows beside the person who reviews it.
+  const finished = boardRows().map((row) => row.id === 'r' ? { ...row, assigned_agent: 'codex', agent: 'Codex' } : row);
+  await open(page, info, [...finished, todoRow('ask', title, { position: 3, status: 'needs_answer', assigned_agent: 'codex' })], { width: 1000, height: 800 });
   const words = await page.locator('[data-thread-id="ask"]').evaluate((button) => {
     const box = button.querySelector(':scope > span')!.getBoundingClientRect();
     const range = document.createRange();

@@ -49,7 +49,7 @@ async function openThread(page: Page, jobs: Job[], mine = true) {
   await page.route('**/ui/api/v1/threads?scope=project', (route) => route.fulfill({ json: { threads: [thread], has_more: false } }));
   await page.route(`**/ui/api/v1/threads/${threadID}`, (route) => route.fulfill({ json: { thread, read_only: !mine, jobs } }));
   // A teammate's request is on the project listing, so the board switches to Everyone first.
-  if (!mine) await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
+  if (!mine) await page.getByRole('button', { name: 'Everyone', exact: true }).click();
   await page.locator(`[data-thread-id="${threadID}"]`).click();
 }
 

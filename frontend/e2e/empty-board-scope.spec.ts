@@ -87,9 +87,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
         expect(await noSideScroll(page)).toBe(true);
         await page.screenshot({ path: testInfo.outputPath(`board-phone-${colorScheme}.png`) });
 
-        // The short word shows; the whole name stays for screen readers and the keyboard reaches and works both.
-        const everyone = group.getByRole('button', { name: 'Everyone on this project', exact: true });
-        await expect(everyone).toHaveText('Everyone on this project');
+        // The keyboard reaches and works both.
+        const everyone = group.getByRole('button', { name: 'Everyone', exact: true });
+        await expect(everyone).toHaveText('Everyone');
         expect((await everyone.boundingBox())!.width).toBeLessThan(110);
         const mine = group.getByRole('button', { name: 'Mine', exact: true });
         await expect(mine).toHaveAttribute('aria-pressed', 'true');
@@ -117,7 +117,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         // Tab follows the reading order: the jump on the title row, then the line under it left to right.
         const order = [
           scope(page).getByRole('button', { name: 'Mine', exact: true }),
-          scope(page).getByRole('button', { name: 'Everyone on this project', exact: true }),
+          scope(page).getByRole('button', { name: 'Everyone', exact: true }),
           head(page).getByRole('button', { name: 'Refresh', exact: true }),
           head(page).getByRole('button', { name: 'Filter', exact: true }),
         ];
@@ -165,18 +165,18 @@ for (const colorScheme of ['light', 'dark'] as const) {
       });
     });
 
-    test('on a computer the switch keeps its place and full words in the title row', async ({ page }, testInfo) => {
+    test('on a computer the switch keeps its place in the title row', async ({ page }, testInfo) => {
       await page.setViewportSize({ width: 1440, height: 900 });
       await mockTickets(page, rows());
       await signIn(page, testInfo);
       const group = scope(page);
       await expect(head(page).locator('.page-actions .board-scope')).toBeVisible();
-      await expect(group.getByRole('button', { name: 'Everyone on this project', exact: true })).toHaveText('Everyone on this project');
+      await expect(group.getByRole('button', { name: 'Everyone', exact: true })).toHaveText('Everyone');
       const box = (await group.boundingBox())!;
-      // First of the tools in the title row, at x 1069, y 39, 269 by 30px, beside Refresh and the 30px Filter icon.
-      expect(Math.round(box.x)).toBe(1069);
+      // First of the tools in the title row, at x 1174, y 39, 164 by 30px, beside Refresh and the 30px Filter icon.
+      expect(Math.round(box.x)).toBe(1174);
       expect(Math.round(box.y)).toBe(39);
-      expect(Math.round(box.width)).toBe(269);
+      expect(Math.round(box.width)).toBe(164);
       expect(Math.round(box.height)).toBe(30);
       const refresh = (await head(page).getByRole('button', { name: 'Refresh' }).boundingBox())!;
       expect(box.x + box.width).toBeLessThan(refresh.x);

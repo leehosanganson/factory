@@ -109,7 +109,7 @@ test('the section goes away once the teammate has a request, and is not shown un
   await mockTeam(page, { notebooks: ['hiring'], rows: teamRows });
   await signIn(page, testInfo);
   await expect(section(page)).toBeVisible();
-  await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
+  await page.getByRole('button', { name: 'Everyone', exact: true }).click();
   await expect(section(page)).toHaveCount(0);
   await page.getByRole('button', { name: 'Mine', exact: true }).click();
   await expect(section(page)).toBeVisible();

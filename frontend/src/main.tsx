@@ -52,6 +52,7 @@ import { EverythingPage } from './everything';
 import { confirmLeave, hasUnsavedText } from './notebook-page';
 import { readNotebooksOnce, refreshNotebookRepositories } from './notebook-api';
 import { ProjectUser } from './repository-field';
+import { MyName } from './turn';
 import { AgentsPage } from './agents-page';
 import { NotificationChoices, useDoneAlerts } from './alerts';
 import { AppShell, type ShellPage } from './app-shell';
@@ -687,6 +688,7 @@ function App() {
       const cursor = older && projectCursor ? `&cursor=${encodeURIComponent(projectCursor)}` : '';
       const page = await api<{ threads: Thread[]; has_more: boolean; next_cursor?: string }>(`/v1/threads?scope=project${cursor}`, {}, session.csrf);
       if (read !== projectRead.current || !mounted.current) return;
+      setProjectError('');
       const incoming = (page.threads ?? []).map((row) => withSaved(savedFields.current, row, order));
       if (quiet) {
         if (projectThreads.length > incoming.length && page.has_more) {
@@ -1070,6 +1072,7 @@ function App() {
     : current === 'harness' && session.role === 'submitter' && !inviting ? 'inbox' : current;
   function refreshBoard() {
     void refreshThreads();
+    if (boardScope === 'project') void loadProjectThreads(false, true);
     if (thread) void inspectThread(thread.id);
   }
   const pages: ShellPage[] = session.role === 'submitter'
@@ -1089,6 +1092,7 @@ function App() {
   const frame = (content: ReactNode, pageLayout = true) => (
     <ChangeRequestContext.Provider value={cr}>
     <ProjectUser.Provider value={session.principal_id}>
+    <MyName.Provider value={people.find(({ id }) => id === session.principal_id)?.name}>
     <AdminInvites.Provider value={session.role === 'submitter' && session.can_invite === false}>
     <FolderProjectsContext.Provider value={folderNames}>
     <FolderNames.Provider value={directory.nameOf}>
@@ -1126,6 +1130,7 @@ function App() {
     </FolderNames.Provider>
     </FolderProjectsContext.Provider>
     </AdminInvites.Provider>
+    </MyName.Provider>
     </ProjectUser.Provider>
     </ChangeRequestContext.Provider>
   );
@@ -1186,7 +1191,7 @@ function App() {
       intro={session.role === 'operator' && <div className="setup-home">
         <GetStarted executionReady={session.execution_ready} repositories={session.repositories ?? []} practice={firstRun && firstRequest}/>
       </div>}
-      label={boardScope === 'project' ? 'Requests on this project' : 'Your requests'}
+      label={boardScope === 'project' ? "Everyone's requests" : 'Your requests'}
       footer={<>
         {boardScope === 'mine' && (
           <div className="thread-pagination">
