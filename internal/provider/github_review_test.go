@@ -11,16 +11,17 @@ import (
 )
 
 func TestGitHubReview(t *testing.T) {
-	const open = `{"state":"open","merged":false}`
+	const open = `{"state":"open","merged":false,"base":{"ref":"main"}}`
 	const approved = `{"state":"APPROVED","user":{"login":"Ada"},"submitted_at":"2026-01-02T11:00:00Z"}`
 	const changes = `{"state":"CHANGES_REQUESTED","user":{"login":"ada"},"submitted_at":"2026-01-01T10:00:00Z"}`
 	const other = `{"state":"CHANGES_REQUESTED","user":{"login":"sam"},"submitted_at":"2026-01-02T10:00:00Z"}`
 	for _, tc := range []struct{ name, pr, reviews, want string }{
-		{"waiting", open, `[{"state":"COMMENTED"},{"state":"DISMISSED"}]`, `{"state":"waiting"}`},
-		{"approved", open, `[` + changes + `,` + approved + `,{"state":"COMMENTED"}]`, `{"state":"approved","by":"Ada","at":"2026-01-02T11:00:00Z"}`},
-		{"changes_requested", open, `[` + changes + `,` + other + `,` + approved + `]`, `{"state":"changes_requested","by":"sam","at":"2026-01-02T10:00:00Z"}`},
-		{"merged", `{"state":"closed","merged":true,"merged_at":"2026-02-01T10:00:00Z","merged_by":{"login":"Lee"}}`, "", `{"state":"merged","by":"Lee","at":"2026-02-01T10:00:00Z"}`},
-		{"closed", `{"state":"closed","merged":false}`, "", `{"state":"closed"}`},
+		{"waiting", open, `[{"state":"COMMENTED"},{"state":"DISMISSED"}]`, `{"state":"waiting","base":"main"}`},
+		{"approved", open, `[` + changes + `,` + approved + `,{"state":"COMMENTED"}]`, `{"state":"approved","by":"Ada","at":"2026-01-02T11:00:00Z","base":"main"}`},
+		{"changes_requested", open, `[` + changes + `,` + other + `,` + approved + `]`, `{"state":"changes_requested","by":"sam","at":"2026-01-02T10:00:00Z","base":"main"}`},
+		{"merged", `{"state":"closed","merged":true,"merged_at":"2026-02-01T10:00:00Z","merged_by":{"login":"Lee"},"base":{"ref":"release/1.0"}}`, "", `{"state":"merged","by":"Lee","at":"2026-02-01T10:00:00Z","base":"release/1.0"}`},
+		{"closed", `{"state":"closed","merged":false,"base":{"ref":"main"}}`, "", `{"state":"closed","base":"main"}`},
+		{"no_branch", `{"state":"closed","merged":false}`, "", `{"state":"closed"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var calls atomic.Int32

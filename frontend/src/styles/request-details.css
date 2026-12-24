@@ -17,18 +17,15 @@
 .check-mark[data-check="quiet"] { color: var(--muted); }
 .workbench button.check-mark { width: auto; margin-inline: calc(-1 * var(--space-2)) calc(-1 * var(--space-1)); padding: 0 var(--space-2); border: 0; background: transparent; }
 .workbench button.check-mark:hover { background: var(--hover); }
-.check-mark > svg:last-child:not(:first-child) { width: 12px; height: 12px; color: var(--muted); transition: transform .15s; }
+.check-mark > svg:last-child:not(:first-child) { color: var(--muted); transition: transform .15s; }
 .check-mark[aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
-.check-dot { display: inline-flex; color: var(--warn); }
-.check-dot + .check-dot { margin-left: -2px; }
-.check-dot[data-outcome="passed"] { color: var(--ok); }
-.check-dot[data-outcome="failed"] { color: var(--bad); }
 /* Where a result is or goes: small marks in a row. */
 .result-links { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
 .workbench .result-place { display: inline-flex; align-items: center; gap: 6px; min-width: 0; min-height: var(--button-height); padding: 0; background: none; color: var(--ink-soft); font-size: .875rem; font-weight: 500; text-decoration: none; }
 .workbench a.result-place { margin-inline: calc(-1 * var(--space-1)); padding-inline: var(--space-1); border-radius: var(--radius); }
 .workbench a.result-place:hover { background: var(--hover); color: var(--ink); }
-.result-place > svg:first-child:not(:last-of-type) { color: var(--muted); }
+.result-place > svg:has(+ svg) { color: var(--muted); }
+.result-place > :is(svg, .result-number) { flex: none; }
 .result-place-name { min-width: 0; overflow-wrap: anywhere; }
 .folder-result { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-width: 0; font-size: .875rem; }
 .folder-result[data-state="applied"] .result-place > svg:first-child { color: var(--ok); }
@@ -38,16 +35,35 @@
 .step-track > span { width: 20px; height: 4px; border-radius: 2px; background: var(--line-strong); }
 .step-track > :is([data-state="completed"], [data-state="started"]) { background: var(--accent); }
 .step-track > [data-state="failed"] { background: var(--bad); }
-.check-results { list-style: none; margin: 4px 0; padding: 0; display: grid; gap: 2px; }
-.check-results > li { display: grid; grid-template-columns: 16px minmax(0, 1fr); column-gap: 8px; align-items: start; }
-.check-results > li > svg { margin-top: calc((1.5em - 16px) / 2); }
-.check-results p { margin: 0; line-height: 1.5; }
-.check-results > li { color: var(--warn); }
+/* A check is one row: its mark, its name, its time and, when it printed something, a chevron that opens that. */
+.check-results { list-style: none; margin: 0 calc(-1 * var(--space-2)); padding: 0; }
+.check-results > li { display: grid; grid-template-columns: minmax(0, 1fr); color: var(--warn); }
 .check-results > [data-outcome="failed"] { color: var(--bad); }
 .check-results > [data-outcome="passed"] { color: inherit; }
-.check-results > [data-outcome="passed"] > svg { color: var(--ok); }
-.check-results .check-detail { grid-column: 2; padding-left: 12px; color: var(--ink-soft); }
+.check-results > [data-outcome="passed"] > .check-row > svg:first-child { color: var(--ok); }
+.workbench :is(.check-row, .more-checks > summary) { display: flex; align-items: center; gap: var(--space-2); width: auto; min-height: max(36px, var(--button-height)); padding: 4px var(--space-2); border: 0; background: none; color: inherit; font-size: .875rem; font-weight: 400; line-height: 1.5; text-align: left; }
+.workbench :is(button.check-row, .more-checks > summary):hover { background: var(--hover); }
+.check-row > svg { flex: none; }
+.check-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.check-time { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.check-row > svg:last-child:not(:first-child), .more-checks > summary > svg { flex: none; color: var(--muted); transition: transform .15s; }
+:is(.check-row[aria-expanded="true"], .more-checks[open] > summary) > svg:last-child { transform: rotate(180deg); }
+/* A row with nothing to open keeps the chevron's place, so the times line up. */
+.workbench div.check-row { padding-right: calc(16px + 2 * var(--space-2)); }
+.more-checks { margin: 0 calc(-1 * var(--space-2)); }
+.workbench .thread-review .more-checks > summary { min-height: max(36px, var(--button-height)); font-weight: 400; }
+.more-checks > .check-results { margin: 0; }
+.more-checks > summary > span { flex: 1; min-width: 0; }
+.check-results .check-detail { margin: 0 0 var(--space-1); padding: 0 var(--space-2) 0 44px; line-height: 1.5; color: var(--ink-soft); }
 .check-results code { font-size: .8125rem; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.check-output { margin: 0 var(--space-2) var(--space-2); padding-block: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--sunk); }
+/* Twelve whole lines, so the box never cuts one in half where it starts. */
+.check-output > pre { max-height: 240px; overflow-y: auto; margin: 0; padding: 0 12px; color: var(--ink); font: .875rem/20px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The top fades while there is more above. Output that fits has no scroll timeline, so it never fades. */
+@property --output-fade { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@keyframes output-fade { 10%, 100% { --output-fade: 40px; } }
+.check-output > pre { mask-image: linear-gradient(transparent, #000 var(--output-fade)); animation: output-fade linear; animation-timeline: scroll(self block); outline: none; }
+.check-output:has(> pre:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
 .approve-question { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--control-line); border-radius: var(--radius); font-size: .875rem; }
 .approve-question p { margin: 0; overflow-wrap: anywhere; }
 .approve-question p + p { margin-top: 4px; }

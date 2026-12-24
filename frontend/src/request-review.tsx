@@ -61,6 +61,8 @@ type PullRequestReview = {
   by?: string;
   factory_by?: string;
   at?: string;
+  // base is the branch the pull request goes into.
+  base?: string;
 };
 
 export type Job = RunDetails & {
@@ -131,7 +133,7 @@ function StepLine({ step }: { step: { stage: string; state: string } }) {
 function AskForCheck({ review, secondary }: { review: OwnerProps; secondary?: boolean }) {
   return (
     <button
-      className={secondary ? 'secondary' : undefined}
+      className={secondary ? 'ask-check secondary' : undefined}
       type="button"
       disabled={review.threadPending}
       onClick={() => void review.sendFollowup({ repository: review.threadRepository, task: checkRequestTask })}
@@ -373,18 +375,20 @@ function ReviewLine({ review, documents }: { review: PullRequestReview; document
 }
 
 // ResultLinks is where a result is: its pull request and its download. Beside Approve they are small marks, and lands
-// draws the arrow from Approve to the pull request it merges. Where the link is the next step, it is a button in words.
+// draws the arrow from Approve to the pull request it merges, and on to the branch that goes into. Where the link is the next step, it is a button in words.
 function ResultLinks({ job, secondary = false, teammate = false, lands = false }: { job: Job; secondary?: boolean; teammate?: boolean; lands?: boolean }) {
   const state = !teammate && job.pull_request?.review?.state;
   const needsReview = state === 'waiting' || state === 'changes_requested';
   const cr = useChangeRequest();
   const pull = job.pull_request && /^https:\/\//.test(job.pull_request.url) ? job.pull_request : undefined;
-  const name = pull && (needsReview ? `Review on GitHub (#${pull.number})` : cr.open(pull.number));
+  const base = lands && pull?.review?.base;
+  const name = pull && (needsReview ? `Review on GitHub (#${pull.number})` : cr.open(pull.number)) + (base ? `, into ${base}` : '');
   return (
     <>
       {pull && (secondary ? (
         <a className="pr-link result-place" href={pull.url} target="_blank" rel="noreferrer noopener" aria-label={name} title={name}>
-          {lands && <Icon name="arrow" />}<Icon name="merge" />{cr.prefix}{pull.number}
+          {lands && <Icon name="arrow" />}<Icon name="pullRequest" /><span className="result-number">{cr.prefix}{pull.number}</span>
+          {base && <><Icon name="arrow" /><Icon name="merge" /><span className="result-place-name">{base}</span></>}
         </a>
       ) : <a className="pr-link" href={pull.url} target="_blank" rel="noreferrer noopener">{name}</a>)}
       {job.download && (secondary || job.pull_request || job.folder_result ? (
@@ -510,7 +514,8 @@ function approvalJob(thread: Thread, jobs: Job[]) {
 
 // approveEffect says what Approve does. The marks beside the button show it; this is its tooltip and description.
 function approveEffect(job: Job | undefined, noun: string) {
-  if (job?.pull_request?.can_merge) return `Merges ${noun} ${job.pull_request.number}`;
+  const base = job?.pull_request?.review?.base;
+  if (job?.pull_request?.can_merge) return `Merges ${noun} ${job.pull_request.number}${base ? ` into ${base}` : ''}`;
   if (job?.folder_result?.can_approve) return `Applies the change to “${job.folder_result.project}”`;
   return job && acceptanceNote(job);
 }
@@ -710,13 +715,13 @@ export function RequestReview(props: ReviewProps) {
       <ThreadAssigneePicker id="thread-assignee" thread={thread} assign={assign} runAgent={agent}/>
     </span>
   ) : assignee && <AgentChip name={assignee}/>;
-  // On a phone Approve comes right after who did the work, and before the fields a person can change.
+  // On a phone Approve comes right after who does the work, and before the other fields a person can change.
   const context = (
     <div className="request-context">
       <StatusChip as="p" status={status} className="status"/>
-      {!approvalFirst && assignment}
-      {agent && (working || ran?.agent) && (!showingAgent || approvalFirst) && (
-        <span className="agent-byline" data-live={working || undefined}><AgentChip name={agent} avatarOnly={!!showingAgent}/></span>
+      {assignment}
+      {agent && (working || ran?.agent) && !showingAgent && (
+        <span className="agent-byline" data-live={working || undefined}><AgentChip name={agent}/></span>
       )}
       {ran?.run?.service_label && <span className="muted">{ran.run.service_label}</span>}
       <RunPlace run={ran?.run}/>
@@ -725,7 +730,6 @@ export function RequestReview(props: ReviewProps) {
   const metadata = (
     <>
       <div className="ticket-fields">
-        {approvalFirst && assignment}
         <TicketMarks thread={thread} assign={assign} canEdit={threadMetaEditable}/>
       </div>
       {(threadGoal || thread.due_date) && <div className="thread-meta-line">

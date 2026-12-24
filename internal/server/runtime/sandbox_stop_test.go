@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -34,6 +35,7 @@ type stopTicket struct {
 	results   string
 	position  int
 	timeout   string // the job's time limit, if not the config's
+	checks    [][]string
 	// asked makes the Controller ask for the stop; gone makes it refuse the
 	// lease; goneAfterStop refuses it from the first heartbeat after the stop.
 	asked, gone, goneAfterStop atomic.Bool
@@ -95,7 +97,7 @@ func (s *stopTicket) run(parent context.Context, agent sandbox.HarnessFunc) (*re
 		claim.liveNotesAdapter = true
 		s.client.harnessRuns = map[string]*harnessAgentRun{"claude": {native: nativeHarness{adapter: "claude"}, key: sandboxTestKey}}
 	}
-	config := configRemoteWithChecks(nil, nil)
+	config := configRemoteWithChecks(s.checks, nil)
 	config.CommitName, config.CommitEmail = "Human Operator", "human@example.test"
 	if s.timeout != "" {
 		config.Limits.JobTimeout = s.timeout
@@ -295,7 +297,7 @@ func TestStoppedSandboxedRunThatHandsBackNothingUsableChangesNothing(t *testing.
 }
 
 // An agent that finished just as it was stopped keeps its work for the next
-// run, but the run stays stopped: its reply, checks, and changes are not shown.
+// run, but the run stays stopped: its reply and changes are not shown.
 func TestStoppedSandboxedRunThatHadJustFinishedStaysStopped(t *testing.T) {
 	ticket := startedTicket(t)
 	published := ticket.publisher.calls
@@ -315,8 +317,8 @@ func TestStoppedSandboxedRunThatHadJustFinishedStaysStopped(t *testing.T) {
 	}
 }
 
-// Only a person's stop keeps work. A lost lease, a timeout, and the Worker's
-// own end kill the run, and nothing is written.
+// Only a person's stop keeps work. A lost lease and the Worker's own end kill
+// the run, the time limit asks for its checks only, and nothing is written.
 func TestOtherEndsOfASandboxedRunKeepNothing(t *testing.T) {
 	late := stopped(map[string]string{"first.txt": "changed\n"}, map[string]string{"session.json": `{"turn":2}`})
 	for name, tc := range map[string]struct {
@@ -450,4 +452,66 @@ func TestStoppedSandboxedNotebookRunKeepsNothing(t *testing.T) {
 			t.Errorf("%s holds the stopped run's text", path)
 		}
 	}
+}
+
+// A run that a person stops, or that reaches its time limit, while its checks
+// run says what they printed. Nothing of it reads as a pass.
+func TestAnEndedSandboxedRunSaysWhatItsChecksPrinted(t *testing.T) {
+	logged := captureLog(t)
+	for name, tc := range map[string]struct {
+		timeout string
+		status  restjobs.Status
+		outcome string
+	}{
+		"stopped":    {status: restjobs.StatusCanceled, outcome: restjobs.VerificationCanceled},
+		"time limit": {timeout: "1s", status: restjobs.StatusFailed, outcome: restjobs.VerificationNotCompleted},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ticket := newStopTicket(t)
+			ticket.timeout = tc.timeout
+			ticket.checks = [][]string{{"make", "lint"}, {"make", "test"}}
+			result := stopped(map[string]string{"draft.txt": "draft\n"}, nil)
+			result.checks = []sandbox.CheckResult{
+				{Name: "check-01", Outcome: sandbox.CheckPassed, CheckOutput: sandbox.CheckOutput{Output: "clean test-secret", DurationMS: 5}},
+				{Name: "check-02", Outcome: sandbox.CheckNotCompleted, Reason: sandbox.CheckTimeout, CheckOutput: sandbox.CheckOutput{Output: "halfway", DurationMS: 7}},
+			}
+			finished, err := ticket.run(context.Background(), func(ctx context.Context, _ sandbox.Job, _, resultDir string) error {
+				if tc.timeout == "" {
+					ticket.asked.Store(true)
+				}
+				<-ctx.Done()
+				return result.write(t, resultDir)
+			})
+			if err != nil || finished == nil || finished.Status != tc.status || len(finished.Evidence.Checks) != 2 {
+				t.Fatalf("finished %+v, %v", finished, err)
+			}
+			want := []restjobs.VerificationCheck{
+				{Name: "check-01", Outcome: tc.outcome, Description: "make lint", Output: "clean [redacted]", DurationMS: 5},
+				{Name: "check-02", Outcome: tc.outcome, Description: "make test", Output: "halfway", DurationMS: 7},
+			}
+			if !slices.Equal(finished.Evidence.Checks, want) {
+				t.Errorf("checks = %+v, want %+v", finished.Evidence.Checks, want)
+			}
+			if ticket.publisher.calls != 0 || len(finished.Evidence.Changes) != 0 {
+				t.Errorf("an ended run was offered as finished work: %+v", finished)
+			}
+			_, kept := ticket.keptFile("draft.txt")
+			if kept != (tc.timeout == "") {
+				t.Errorf("work kept = %v; only a person's stop keeps it", kept)
+			}
+		})
+	}
+	if strings.Contains(logged.String(), "halfway") {
+		t.Errorf("Factory's log carries check output: %s", logged)
+	}
+}
+
+// keptFile returns the content of the ticket's file of that name, if it has one.
+func (s *stopTicket) keptFile(name string) (string, bool) {
+	for path, content := range s.ticketFiles() {
+		if filepath.Base(path) == name {
+			return content, true
+		}
+	}
+	return "", false
 }
