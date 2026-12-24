@@ -48,6 +48,7 @@ func TestRemoteWorkerOpenAPIContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	for route, wantID := range map[string]string{
+		"/v1/worker/probe":                   "probeWorker",
 		"/v1/worker/claims":                  "claimWorkerJob",
 		"/v1/worker/attempts/{id}/heartbeat": "heartbeatWorkerAttempt",
 		"/v1/worker/attempts/{id}/finish":    "finishWorkerAttempt",
@@ -137,6 +138,7 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 		"POST /v1/webhooks/github/issues":         "receiveGitHubIssueWebhook",
 		"GET /v1/threads":                         "listThreads",
 		"GET /v1/worker-sessions":                 "listWorkerSessions",
+		"POST /v1/worker/probe":                   "probeWorker",
 		"POST /v1/worker/claims":                  "claimWorkerJob",
 		"POST /v1/worker/attempts/{id}/heartbeat": "heartbeatWorkerAttempt",
 		"POST /v1/worker/attempts/{id}/finish":    "finishWorkerAttempt",

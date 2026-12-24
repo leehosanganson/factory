@@ -791,6 +791,12 @@ func runRemoteWorker(ctx context.Context, config restserver.RemoteWorkerConfig, 
 	return runRemoteWorkerLoop(ctx, config, client)
 }
 
+// CheckHostSandbox runs the Worker startup probe without taking the running Worker's lock.
+func CheckHostSandbox(ctx context.Context, config restserver.RemoteWorkerConfig) error {
+	_, err := openHostSandbox(ctx, config)
+	return err
+}
+
 // openHostSandbox opens the operator's host sandbox with everything of this Worker hidden.
 func openHostSandbox(ctx context.Context, config restserver.RemoteWorkerConfig) (*hostsandbox.Sandbox, error) {
 	home, err := os.UserHomeDir()

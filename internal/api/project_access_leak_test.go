@@ -562,6 +562,7 @@ var leakExamples = map[string][]leakCall{
 	"DELETE /v1/goals/{path...}":            {{path: "/v1/goals/{goal}/more"}},
 
 	// Only a Worker.
+	"POST /v1/worker/probe":                                 {{}},
 	"POST /v1/worker/claims":                                {{body: `{"claim_id":"mine","worker_id":"mine","boot_id":"mine","repositories":["{project}"],"sandboxed":true}`}},
 	"POST /v1/worker/harness":                               {{body: `{"worker_id":"mine","boot_id":"mine"}`}},
 	"POST " + folderSyncPath:                                {{body: `{"worker_id":"mine","boot_id":"mine","projects":[{"name":"{notebook}","state":"ready"}]}`}},
