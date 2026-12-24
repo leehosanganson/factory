@@ -54,10 +54,12 @@ async function openPlan(page: Page, mock: LiveMock, user: typeof ana | typeof be
   await expectPageValue(page.getByLabel('Page text'), mock.text.replace('# Renovation plan\n\n', ''));
 }
 
-// finish ends one piece of agent work with its edits as suggestions.
-function finish(mock: LiveMock, id: string, agent: typeof codex | typeof claude, edits: { find: string; insert: string }[]) {
+// finish ends one piece of agent work with its edits as suggestions. given is the heading and the words it was given.
+function finish(mock: LiveMock, id: string, agent: typeof codex | typeof claude, edits: { find: string; insert: string }[], given?: { heading: string; instruction: string }) {
   mock.delegate('working', 'Making the change', id);
-  mock.delegationOf(id)!.agent = agent;
+  const work = mock.delegationOf(id)!;
+  work.agent = agent;
+  if (given) Object.assign(work, { target: { kind: 'section', heading_path: ['Renovation plan', given.heading] }, instruction: given.instruction });
   mock.finish(id, edits);
 }
 
@@ -81,27 +83,44 @@ for (const [size, width] of [['a laptop', 1280], ['a phone', 390]] as const) tes
   await expect(page).toHaveURL(/#notebook\/house-plan\/ideas\.md$/);
 });
 
-test('an empty notebook has one action, which starts a page and never replaces one', async ({ page }) => {
-  await openNotebook(page, { pages: [] });
+for (const [size, width, height] of [['a laptop', 1280, 30], ['a phone', 390, 44]] as const) test(`an empty notebook has one action, which starts a page and never replaces one, on ${size}`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 844 });
+  const list: List = { pages: [] };
+  await openNotebook(page, list);
   const start = page.locator('main').getByRole('button', { name: 'New page', exact: true });
   await expect(start).toBeVisible();
+  expect(Math.round((await start.boundingBox())!.height)).toBe(height);
   await expect(page.locator('main p')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Download the whole notebook (.zip)' })).toHaveCount(0);
   const sent: unknown[] = [];
-  let refuse = true;
+  let refusal = { status: 409, code: 'notebook_full', message: 'This notebook is full.' };
   await page.route('**/folder/notebooks/house-plan/pages/untitled.md', (route) => {
     if (route.request().method() !== 'PUT') return route.fallback();
     sent.push(route.request().postDataJSON());
-    if (refuse) return route.fulfill({ status: 409, json: { error: { code: 'page_changed', message: 'This page already exists.' } } });
-    return route.fulfill({ json: { page: info('untitled.md', 'Untitled', 0), content: '# Untitled\n\n' } });
+    const { status, code, message } = refusal;
+    return route.fulfill({ status, json: { error: { code, message } } });
   });
+  const error = page.locator('[data-message="error"]');
   await start.click();
-  await expect(page.locator('[data-message="error"]')).toBeVisible();
+  await expect(error).toHaveText('This notebook is full.');
   await expect(start).toBeEnabled();
-  refuse = false;
+  // Someone else made the page first: it is on the list now, so the button does not fail again and again.
+  refusal = { status: 409, code: 'page_exists', message: 'This page already exists.' };
+  list.pages = [info('untitled.md', 'Untitled', 0)];
   await start.click();
-  await expect(page).toHaveURL(/#notebook\/house-plan\/untitled\.md$/);
+  await expect(error).toHaveText('This page already exists.');
+  await expect(page.getByRole('list', { name: 'Pages' }).getByRole('link')).toHaveText(['Untitled']);
+  await expect(start).toHaveCount(0);
   expect(sent).toEqual(Array.from({ length: 2 }, () => ({ content: '# Untitled\n\n', base_hash: '' })));
+});
+
+test('New page in an empty notebook opens the page it made', async ({ page }) => {
+  await openNotebook(page, { pages: [] });
+  await page.route('**/folder/notebooks/house-plan/pages/untitled.md', (route) => (route.request().method() === 'PUT'
+    ? route.fulfill({ json: { page: info('untitled.md', 'Untitled', 0), content: '# Untitled\n\n' } })
+    : route.fallback()));
+  await page.locator('main').getByRole('button', { name: 'New page', exact: true }).click();
+  await expect(page).toHaveURL(/#notebook\/house-plan\/untitled\.md$/);
 });
 
 test('finished work leaves when its last suggestion is kept or dropped; other outcomes stay on one line until dismissed', async ({ page }) => {
@@ -141,26 +160,26 @@ test('one reply box at a time, for the newest open work, and every piece of work
   const mock = new LiveMock(text);
   mock.agentLabels = { codex: 'Codex', claude: 'Claude Code' };
   await openPlan(page, mock);
-  finish(mock, 'd-1', codex, [{ find: 'Monday', insert: 'Tuesday' }]);
+  finish(mock, 'd-1', codex, [{ find: 'Monday', insert: 'Tuesday' }], { heading: 'Kitchen', instruction: 'Move the opening.' });
   await expect(replies(page)).toHaveAccessibleName('Describe the change for Codex');
   finish(mock, 'd-2', claude, [{ find: 'Paint', insert: 'Sand and paint' }]);
   await expect(replies(page)).toHaveCount(1);
   await expect(replies(page)).toHaveAccessibleName('Describe the change for Claude Code');
   await replies(page).fill('Say which paint.');
   // A result that arrives while someone writes does not take their box, and no change needs one of its own.
-  finish(mock, 'd-3', codex, []);
+  finish(mock, 'd-3', codex, [], { heading: 'Hall', instruction: 'Check the dates.' });
   await expect(results(page)).toContainText('No changes');
   await expect(replies(page)).toHaveCount(1);
   await expect(replies(page)).toHaveValue('Say which paint.');
   // The other agent's face moves the box to its work; the words typed before are kept.
-  await bar(page).getByRole('button', { name: 'Tell Codex what to change' }).click();
+  await bar(page).getByRole('button', { name: 'Tell Codex what to change: “Kitchen”' }).click();
   await expect(replies(page)).toHaveCount(1);
   await expect(replies(page)).toBeFocused();
-  await expect(replies(page)).toHaveAccessibleName('Describe the change for Codex');
+  await expect(replies(page)).toHaveAccessibleName('Describe the change for Codex: “Kitchen”');
   await bar(page).getByRole('button', { name: 'Tell Claude Code what to change' }).click();
   await expect(replies(page)).toHaveValue('Say which paint.');
   // Work without changes can be answered from its line.
-  const tell = results(page).getByRole('button', { name: 'Tell Codex what to change' });
+  const tell = results(page).getByRole('button', { name: 'Tell Codex what to change: “Hall”' });
   await tell.click();
   await expect(tell).toHaveAttribute('aria-expanded', 'true');
   await expect(replies(page)).toHaveCount(1);
@@ -168,6 +187,73 @@ test('one reply box at a time, for the newest open work, and every piece of work
   await tell.click();
   await expect(tell).toHaveAttribute('aria-expanded', 'false');
   await expect(replies(page)).toHaveAccessibleName('Describe the change for Claude Code');
+});
+
+test('when the chosen work settles, the box goes to the work still waiting', async ({ page }) => {
+  const mock = new LiveMock(text);
+  await openPlan(page, mock);
+  finish(mock, 'd-1', codex, [{ find: 'Monday', insert: 'Tuesday' }, { find: 'Paint', insert: 'Sand and paint' }]);
+  finish(mock, 'd-2', claude, [{ find: 'Order', insert: 'Buy' }]);
+  await bar(page).getByRole('button', { name: 'Tell Codex what to change' }).click();
+  await expect(replies(page)).toHaveAccessibleName('Describe the change for Codex');
+  for (const [words, decision] of [['Tuesday', 'Keep'], ['Sand and paint', 'Drop']] as const) {
+    await page.locator('.live-suggest-insert', { hasText: words }).click();
+    await page.getByRole('group', { name: /^Suggested by Codex/ }).getByRole('button', { name: decision, exact: true }).click();
+    await expect(page.locator('.live-suggest-insert', { hasText: words })).toHaveCount(0);
+  }
+  await expect(bar(page)).toContainText('1 suggestion from Claude Code');
+  await expect(replies(page)).toHaveCount(1);
+  await expect(replies(page)).toHaveAccessibleName('Describe the change for Claude Code');
+});
+
+test('two works from one agent are told apart by what each was given', async ({ page }) => {
+  const mock = new LiveMock(text);
+  await openPlan(page, mock);
+  finish(mock, 'd-1', codex, [{ find: 'Monday', insert: 'Tuesday' }], { heading: 'Kitchen', instruction: 'Move the opening.' });
+  // One work needs no more than the agent's name.
+  await expect(replies(page)).toHaveAccessibleName('Describe the change for Codex');
+  finish(mock, 'd-2', codex, [{ find: 'Paint', insert: 'Sand and paint' }], { heading: 'Hall', instruction: 'Say how the walls are made ready before anyone starts to paint them.' });
+  await expect(replies(page)).toHaveAccessibleName('Describe the change for Codex: “Hall”');
+  await expect(page.locator('.live-instruct.is-reply')).toHaveAttribute('title', 'Describe the change for Codex: “Hall”');
+  await expect(bar(page).getByRole('button', { name: 'Dismiss Codex\'s result: “Hall”', exact: true })).toBeVisible();
+  const kitchen = bar(page).getByRole('button', { name: 'Tell Codex what to change: “Kitchen”', exact: true });
+  await expect(kitchen).toHaveAttribute('title', 'Tell Codex what to change: “Kitchen”');
+  await kitchen.click();
+  await expect(replies(page)).toHaveAccessibleName('Describe the change for Codex: “Kitchen”');
+  await expect(bar(page).getByRole('button', { name: 'Tell Codex what to change: “Hall”', exact: true })).toBeVisible();
+  // Works about the same part go by the first words of their instructions.
+  finish(mock, 'd-3', codex, [{ find: 'Order', insert: 'Buy' }], { heading: 'Hall', instruction: 'Name the shop.' });
+  const shop = bar(page).getByRole('button', { name: 'Tell Codex what to change: “Name the shop.”', exact: true });
+  await expect(bar(page).getByRole('button', { name: 'Tell Codex what to change: “Say how the walls are made ready before…”', exact: true })).toBeVisible();
+  await shop.click();
+  await expect(replies(page)).toHaveAccessibleName('Describe the change for Codex: “Name the shop.”');
+  // None of these words are written on the page.
+  await expect(bar(page)).not.toContainText('Hall');
+  await expect(bar(page)).not.toContainText('Name the shop');
+});
+
+test('a box left empty gives way to newer work, and one with words stays when its suggestions are decided', async ({ page }) => {
+  const mock = new LiveMock(text);
+  await openPlan(page, mock);
+  finish(mock, 'd-1', codex, [{ find: 'Monday', insert: 'Tuesday' }]);
+  await replies(page).click();
+  await page.getByRole('heading', { name: 'Renovation plan', level: 1 }).click();
+  await expect(replies(page)).not.toBeFocused();
+  finish(mock, 'd-2', claude, [{ find: 'Paint', insert: 'Sand and paint' }]);
+  await expect(replies(page)).toHaveAccessibleName('Describe the change for Claude Code');
+  // Someone in the box keeps it, also before the first word.
+  await replies(page).click();
+  finish(mock, 'd-3', codex, [{ find: 'Order', insert: 'Buy' }]);
+  await expect(bar(page)).toContainText('3 suggestions');
+  await expect(replies(page)).toBeFocused();
+  await expect(replies(page)).toHaveAccessibleName('Describe the change for Claude Code');
+  await replies(page).fill('Say which paint.');
+  await bar(page).getByRole('button', { name: 'Drop all' }).click();
+  await expect(bar(page)).toHaveCount(0);
+  await expect(results(page).getByRole('listitem')).toHaveCount(1);
+  await expect(results(page)).toContainText('All decided');
+  await expect(results(page)).not.toContainText('suggestion');
+  await expect(replies(page)).toHaveValue('Say which paint.');
 });
 
 for (const [size, width] of [['1280', 1280], ['390', 390]] as const) test(`the faces of people on the page stay visible while suggestions are shown, at ${size}`, async ({ page }) => {

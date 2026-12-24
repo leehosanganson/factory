@@ -30,6 +30,7 @@
 .notebook-link:hover .notebook-cover { border-color: var(--control-hover); }
 
 /* A notebook's pages: the title, and when it last changed. */
+@media (width >= 941px) { [data-page="notebook"] .actions { --button-height: 30px; } }
 .page-list, .skipped-list { border-top: 1px solid var(--line); font-size: .875rem; }
 .page-list li, .skipped-list li { position: relative; display: flex; align-items: center; gap: var(--space-3); min-width: 0; min-height: 44px; border-bottom: 1px solid var(--line); }
 .page-list li:hover { background: var(--sunk); }

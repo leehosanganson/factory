@@ -111,8 +111,9 @@ export type LivePeople = {
 
 export type Decision = 'keep' | 'drop';
 
-// FinishedDelegation is one agent's ended work: done with the suggestions it made, failed or cancelled.
-export type FinishedDelegation = { id: string; agent: User; status: 'done' | 'failed' | 'cancelled'; activity: string; message: string; suggestionIDs: string[] };
+// FinishedDelegation is one agent's ended work: done with the suggestions it made, failed or cancelled. about is the text
+// it was asked about, as in LivePeople's agents.
+export type FinishedDelegation = { id: string; agent: User; about: string; instruction: string; status: 'done' | 'failed' | 'cancelled'; activity: string; message: string; suggestionIDs: string[] };
 
 // DelegateTarget is what a person asks an agent about: the target sent to the server, and the words that show it.
 export type DelegateTarget = { target: Target; quote: string };
@@ -202,7 +203,7 @@ function samePeople(a: LivePeople, b: LivePeople): boolean {
   return a.canEdit === b.canEdit && a.active === b.active && a.activeAt === b.activeAt && a.busy === b.busy && a.error === b.error
     && sameList(a.people, b.people, (x, y) => x.clientID === y.clientID && x.place === y.place && x.colorClass === y.colorClass && sameUser(x.user, y.user))
     && sameList(a.agents, b.agents, (x, y) => x.id === y.id && x.activity === y.activity && x.about === y.about && x.place === y.place && sameUser(x.agent, y.agent))
-    && sameList(a.finished, b.finished, (x, y) => x.id === y.id && x.status === y.status && x.activity === y.activity && x.message === y.message
+    && sameList(a.finished, b.finished, (x, y) => x.id === y.id && x.about === y.about && x.instruction === y.instruction && x.status === y.status && x.activity === y.activity && x.message === y.message
       && sameUser(x.agent, y.agent) && x.suggestionIDs.join() === y.suggestionIDs.join())
     && sameList(a.suggestions, b.suggestions, (x, y) => x.id === y.id && x.outdated === y.outdated && x.label === y.label && sameUser(x.author, y.author));
 }
@@ -1405,7 +1406,7 @@ export class LiveSession {
       agents: [...this.delegations.values()].filter((d) => !ended(d))
         .map((d) => ({ id: d.id, agent: d.agent, activity: d.activity || (d.status === 'queued' ? 'Waiting to start' : 'Working'), about: aboutWords(d.target), place: placeOf((all) => this.agentAt(d.id, all)) })),
       finished: this.shownFinished.map((id) => this.delegations.get(id)!).map((d) => ({
-        id: d.id, agent: d.agent, status: d.status as FinishedDelegation['status'], activity: d.activity ?? '', message: d.outcome?.message ?? '', suggestionIDs: d.outcome?.suggestion_ids ?? [],
+        id: d.id, agent: d.agent, about: aboutWords(d.target), instruction: d.instruction, status: d.status as FinishedDelegation['status'], activity: d.activity ?? '', message: d.outcome?.message ?? '', suggestionIDs: d.outcome?.suggestion_ids ?? [],
       })),
       suggestions: shown.map((s) => {
         const outdated = s.status === 'outdated' || (!!local && touchesInside(local, s.from, s.to));

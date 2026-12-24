@@ -282,6 +282,8 @@ function NotebookPages({ csrf, name, serviceLabel }: { csrf: string; name: strin
     } catch (caught) {
       setActionError(messageOf(caught));
       setStarting(false);
+      // Someone else made the page first, so show it.
+      if (caught instanceof NotebookError && caught.code === 'page_exists') setAttempt(value => value + 1);
     }
   };
   useAnnounce(failed, 'assertive');

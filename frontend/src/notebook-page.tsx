@@ -464,7 +464,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
 
   // replyTo is the reply box on an agent's finished work.
   const replies = useReplies(livePeople);
-  const replyTo = (done: FinishedDelegation) => liveSession && <ReplyField session={liveSession} file={file} agents={setup.agents ?? []} done={done}
+  const replyTo = (done: FinishedDelegation) => liveSession && <ReplyField session={liveSession} file={file} agents={setup.agents ?? []} done={done} apart={replies.apart(done)}
     text={replies.draft(done.id)} onText={(text) => replies.write(done.id, text)} onFocus={() => replies.stay(done.id)} />;
 
   // Clicking anywhere outside the text and its field dismisses the field and leaves the selection as it was.
