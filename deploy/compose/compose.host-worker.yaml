@@ -1,0 +1,12 @@
+# COMPOSE_FILE=compose.yaml:compose.host-worker.yaml in .env
+# Scale down existing containers too, not just new installations.
+services:
+  worker:
+    scale: 0
+  gateway:
+    scale: 0
+  controller:
+    ports:
+      - target: 8080
+        published: "${FACTORY_WORKER_PORT:-18080}"
+        host_ip: 127.0.0.1

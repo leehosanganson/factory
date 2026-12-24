@@ -113,6 +113,16 @@ func remoteRequest(handler http.Handler, path, body, secret string) *httptest.Re
 	return response
 }
 
+func TestRemoteWorkerProbe(t *testing.T) {
+	h := newRemoteWorkerHandler(t, &remoteWorkerStoreFake{})
+	for key, want := range map[string]int{"": 401, testAPIKey: 401, remoteTestSecret: 204} {
+		r := remoteRequest(h, "/v1/worker/probe", "", key)
+		if r.Code != want || want == 204 && r.Body.Len() != 0 {
+			t.Fatalf("probe status %d, want %d", r.Code, want)
+		}
+	}
+}
+
 func TestRemoteWorkerAPIRequiresSeparateSecretAndReturnsClaimTokenOnlyInClaim(t *testing.T) {
 	store := &remoteWorkerStoreFake{claim: restjobs.AttemptClaim{
 		Job:     restjobs.Snapshot{ID: remoteTestJobID, Request: restjobs.Request{Repository: "widget", Task: "inspect"}},

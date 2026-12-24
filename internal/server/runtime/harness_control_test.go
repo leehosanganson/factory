@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -53,7 +54,20 @@ func TestHarnessControlValidatesOnceAndReportsNoDiagnostics(t *testing.T) {
 	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret", workerID: "worker", bootID: "boot", harnessRuns: newHarnessRuns(map[string]nativeHarness{"pi": {adapter: "a2a-pi", executable: exe}})}
 	bounded, stop := context.WithTimeout(ctx, 8*time.Second)
 	defer stop()
+	socket := filepath.Join(dir, "notify")
+	listener, err := net.ListenUnixgram("unixgram", &net.UnixAddr{Name: socket, Net: "unixgram"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	t.Setenv("NOTIFY_SOCKET", socket)
 	client.runHarnessControl(bounded)
+	_ = listener.SetReadDeadline(time.Now().Add(time.Second))
+	var notice [128]byte
+	n, _, err := listener.ReadFromUnix(notice[:])
+	if err != nil || !strings.HasPrefix(string(notice[:n]), "READY=1\nSTATUS=Connected ") {
+		t.Fatalf("missing notification: %v", err)
+	}
 	data, err := os.ReadFile(marker)
 	if err != nil || string(data) != "call\n" || reports != 2 {
 		t.Fatalf("probe repeated or missing: %q reports=%d %v", data, reports, err)
