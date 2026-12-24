@@ -23,7 +23,7 @@ type RowKind = Exclude<Kind, 'all'>;
 const kinds: Kind[] = ['all', 'request', 'notebook', 'page'];
 const kindWords: Record<Kind, string> = { all: 'All', request: 'Requests', notebook: 'Notebooks', page: 'Pages' };
 const rowWords: Record<RowKind, string> = { request: 'Request', notebook: 'Notebook', page: 'Page' };
-const rowIcons: Record<RowKind, IconName> = { request: 'checkCircle', notebook: 'workbench', page: 'pageNew' };
+const rowIcons: Record<RowKind, IconName> = { request: 'checkCircle', notebook: 'book', page: 'page' };
 // A needs-you request shows a warning mark here, not the chat-style mark the status table uses elsewhere.
 const statusIcons: Record<StatusKey, IconName> = { todo: 'todo', needs_you: 'warning', working: 'progress', queued: 'clock', review: 'eye', done: 'checkCircle', stopped: 'stop', failed: 'failed' };
 const pageSize = 100;
@@ -242,7 +242,7 @@ function buildRows(threads: Thread[], list: NotebookSummary[] | undefined, pages
       key: `request:${thread.id}`, kind: 'request', title: threadLabel(thread), project, label: labelOf(project),
       updated: Date.parse(thread.updated_at) || 0, href: `#request/${encodeURIComponent(thread.id)}`,
       rank: status === 'needs_you' ? 0 : status === 'review' ? 1 : 2, status: statusEntry(status),
-      agent: thread.run_agent || thread.assigned_agent || undefined, owner: thread.owner ? thread.owner_name || thread.owner : undefined, textMatch: false,
+      agent: thread.assigned_agent || undefined, owner: thread.owner ? thread.owner_name || thread.owner : undefined, textMatch: false,
     });
   }
   const newest = new Map<string, number>();
@@ -299,15 +299,18 @@ function useRowOrder(view: string, sorted: Row[], hold: boolean): Row[] {
   return keys.flatMap((key) => byKey.get(key) ?? []);
 }
 
-function EverythingRow({ row }: { row: Row }) {
+// EverythingRow shows one mark: a request's status, or a notebook's or page's kind. A project that only repeats the
+// row's title is left out, so a notebook does not name itself twice.
+function EverythingRow({ row, gap }: { row: Row; gap: boolean }) {
   const kind = rowWords[row.kind];
-  return <li className="every-row" data-kind={row.kind}>
-    <span className="every-mark every-kind" role="img" aria-label={kind} title={kind}><Icon name={rowIcons[row.kind]} /></span>
+  const project = row.label && row.label !== row.title ? row.label : '';
+  const name = row.status ? `${kind}: ${row.status.word}` : kind;
+  return <li className={`every-row${gap ? ' every-gap' : ''}`} data-kind={row.kind}>
     {row.status
-      ? <span className="every-mark every-status" role="img" aria-label={row.status.word} title={row.status.word} data-tone={row.status.tone}><Icon name={statusIcons[row.status.key]} /></span>
-      : <span className="every-spacer" aria-hidden="true" />}
+      ? <span className="every-mark" role="img" aria-label={name} title={name} data-tone={row.status.tone}><Icon name={statusIcons[row.status.key]} /></span>
+      : <span className="every-mark" role="img" aria-label={name} title={name}><Icon name={rowIcons[row.kind]} /></span>}
     <a className="every-link" href={row.href}>{row.title}</a>
-    <span className="every-project">{row.label || 'No project'}</span>
+    <span className="every-project">{project}</span>
     <span className="every-face">{row.agent ? <Face name={row.agent} agent /> : row.owner ? <Face name={row.owner} /> : null}</span>
     {row.updated > 0 && <time className="every-time" dateTime={new Date(row.updated).toISOString()} title={new Date(row.updated).toLocaleString()}>{shortAge(row.updated)}</time>}
   </li>;
@@ -364,7 +367,9 @@ export function EverythingPage({ role, hash }: { role: string; hash: string }) {
   const waiting = requests.state === 'loading' || notebooks.pending || search.searching;
   const viewKey = JSON.stringify([term, address.kind, address.project]);
   const [focusInside, setFocusInside] = useState(false);
-  const visible = useRowOrder(viewKey, matching, waiting || focusInside);
+  const [hoverInside, setHoverInside] = useState(false);
+  // The full order waits while rows arrive, while focus is in the list and while the pointer is over it.
+  const visible = useRowOrder(viewKey, matching, waiting || focusInside || hoverInside);
 
   const [limit, setLimit] = useState(pageSize);
   useEffect(() => { setLimit(pageSize); }, [term, address.kind, address.project]);
@@ -398,11 +403,11 @@ export function EverythingPage({ role, hash }: { role: string; hash: string }) {
         <Icon name="search" />
         <input type="search" aria-label="Search" placeholder="Search" autoComplete="off" value={draft} onChange={(event) => setDraft(event.target.value)} />
       </form>
-      <div className="every-kinds" role="group" aria-label="Kind">
+      <div className={`every-kinds${address.kind !== 'all' ? ' filtered' : ''}`} role="group" aria-label="Kind">
         {kinds.map((kind) => <button key={kind} type="button" aria-pressed={address.kind === kind}
           onClick={() => openAddress({ ...address, kind })}>{kindWords[kind]}</button>)}
       </div>
-      <div className="every-project-field">
+      <div className={`every-project-field${address.project ? ' filtered' : ''}`}>
         <Select listboxLabel="Project" value={address.project} onChange={(event) => openAddress({ ...address, project: event.target.value })}>
           <option value="">All projects</option>
           {projects.map(([alias, label]) => <option key={alias} value={alias}>{label}</option>)}
@@ -410,8 +415,9 @@ export function EverythingPage({ role, hash }: { role: string; hash: string }) {
       </div>
     </div>
     {shown.length > 0 && <ul className="every-list" aria-label="Everything" onFocus={() => setFocusInside(true)}
+      onPointerEnter={() => setHoverInside(true)} onPointerLeave={() => setHoverInside(false)}
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocusInside(false); }}>
-      {shown.map((row) => <EverythingRow key={row.key} row={row} />)}
+      {shown.map((row, index) => <EverythingRow key={row.key} row={row} gap={index > 0 && shown[index - 1].rank < 2 && row.rank === 2} />)}
     </ul>}
     {shown.length === 0 && waiting && <LoadingRows />}
     {showEmpty && <p className="empty" data-message="note">{emptyWords}</p>}

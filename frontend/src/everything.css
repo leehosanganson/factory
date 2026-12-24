@@ -1,4 +1,4 @@
-/* Everything: one list of requests, notebooks and pages. Rows are a grid of marks, title, project, face and time. */
+/* Everything: one list of requests, notebooks and pages. A row is a grid of mark, title, project, face and time. */
 .everything-page { min-width: 0; }
 .every-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); }
 .every-search { position: relative; flex: 1 1 240px; max-width: 360px; min-width: 0; }
@@ -8,21 +8,21 @@
 .every-kinds { display: inline-flex; flex: none; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--sunk); }
 .every-kinds button { min-height: calc(var(--button-height) - 4px); padding: 0 var(--space-3); border: 0; border-radius: 4px; background: transparent; color: var(--muted); font: inherit; font-weight: 500; white-space: nowrap; cursor: pointer; }
 .every-kinds button[aria-pressed="true"] { background: var(--panel); color: var(--ink); box-shadow: 0 1px 2px #0001; }
+.every-kinds.filtered button[aria-pressed="true"] { color: var(--accent); }
 .every-kinds button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .every-project-field { flex: 0 1 200px; min-width: 160px; }
+.every-project-field.filtered .select-trigger { border-color: var(--accent); background: var(--accent-tint); color: var(--accent); }
 .every-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
-.every-row { position: relative; display: grid; grid-template-columns: 16px 16px minmax(0, 1fr) minmax(0, 200px) 26px 40px; grid-template-areas: "kind status title project face time"; align-items: center; column-gap: var(--space-3); min-height: var(--row-height); padding-block: 6px; border-bottom: 1px solid var(--line); }
+.every-row { position: relative; display: grid; grid-template-columns: 16px minmax(0, 1fr) minmax(0, 200px) 26px 40px; grid-template-areas: "mark title project face time"; align-items: center; column-gap: var(--space-3); height: var(--row-height); border-bottom: 1px solid var(--line); }
 .every-row:hover { background: var(--hover); }
+.every-row.every-gap { margin-top: var(--space-3); border-top: 1px solid var(--line); }
 .every-row:has(.every-link:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
-.every-mark { display: flex; align-items: center; justify-content: center; color: var(--muted); }
-.every-kind { grid-area: kind; }
-.every-status { grid-area: status; }
-.every-spacer { grid-area: status; }
+.every-mark { grid-area: mark; display: flex; align-items: center; justify-content: center; color: var(--muted); }
 .every-mark[data-tone="warn"] { color: var(--warn); }
 .every-mark[data-tone="accent"] { color: var(--accent); }
 .every-mark[data-tone="ok"] { color: var(--ok); }
 .every-mark[data-tone="bad"] { color: var(--bad); }
-.every-link { grid-area: title; min-width: 0; color: var(--ink); font-weight: 500; overflow-wrap: anywhere; text-decoration: none; }
+.every-link { grid-area: title; min-width: 0; overflow: hidden; color: var(--ink); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; text-decoration: none; }
 .every-link::after { content: ""; position: absolute; inset: 0; }
 .every-link:focus { outline: none; }
 .every-project { grid-area: project; min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
@@ -30,7 +30,7 @@
 .every-time { grid-area: time; justify-self: end; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .every-more { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding-top: var(--space-3); }
 @media (width < 941px) {
-  .every-row { grid-template-columns: 16px 16px minmax(0, 1fr) 26px 40px; grid-template-areas: "kind status title face time" ". . project project project"; row-gap: 2px; min-height: var(--row-height); padding-block: var(--space-2); }
+  .every-row { grid-template-columns: 16px minmax(0, 1fr) 26px 40px; grid-template-areas: "mark title face time" ". project project project"; row-gap: 0; height: 56px; }
   .every-project { font-size: .875rem; }
   .every-search { max-width: none; }
   .every-kinds { flex: 1 1 100%; }

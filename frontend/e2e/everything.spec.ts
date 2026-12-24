@@ -19,8 +19,8 @@ const request = (id: string, title: string, state: string, project: string, upda
 const requests = [
   request('pay', 'Pay the plumber', 'needs_you', 'home-reno', hours(1), { status: 'needs_answer' }),
   request('roof', 'Check the roof quote', 'review', 'site', hours(2)),
-  request('tiles', 'Order tiles', 'working', 'home-reno', hours(0.17)),
-  request('window', 'Plan the shop window', 'todo', 'shop', days(3)),
+  request('tiles', 'Order tiles', 'working', 'home-reno', hours(0.17), { assigned_agent: 'Claude Code' }),
+  request('window', 'Plan the shop window', 'todo', 'shop', days(3), { owner: 'bob', owner_name: 'Bob Lee' }),
   request('login', 'Fix the login bug', 'done', 'site', days(5)),
 ];
 const pages: Record<string, NotebookPage[]> = {
@@ -104,6 +104,8 @@ async function signIn(page: Page, options: Options = {}) {
   await page.goto(runtime.url);
   await page.getByLabel('Access token').fill(runtime.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
+  // The pointer rests where Sign in was; move it off the list so a resting pointer does not hold the order.
+  await page.mouse.move(0, 0);
   // On a phone the page links sit behind More, so either the bar or the sidebar shows that the shell is up.
   await expect(page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Everything', exact: true }).or(page.getByRole('button', { name: 'More', exact: true })).first()).toBeVisible();
 }
@@ -132,8 +134,8 @@ test('Everything is the first page, and needs-you requests come first, then read
     'Pay the plumber', 'Check the roof quote', 'Order tiles', 'Home renovation', 'Renovation plan',
     'Shop plan', 'Window ideas', 'Kitchen budget', 'Plan the shop window', 'Fix the login bug',
   ]);
-  await expect(rows(page).first().getByRole('img', { name: 'Needs you', exact: true })).toBeVisible();
-  await expect(rows(page).nth(1).getByRole('img', { name: 'Ready to review', exact: true })).toBeVisible();
+  await expect(rows(page).first().getByRole('img', { name: 'Request: Needs you', exact: true })).toBeVisible();
+  await expect(rows(page).nth(1).getByRole('img', { name: 'Request: Ready to review', exact: true })).toBeVisible();
   await expect(rows(page).nth(3).getByRole('img', { name: 'Notebook', exact: true })).toBeVisible();
   await expect(rows(page).nth(4).getByRole('img', { name: 'Page', exact: true })).toBeVisible();
   expect(new URL(page.url()).hash).toBe('#everything');
@@ -281,4 +283,67 @@ test('a phone shows the project under each title and does not scroll sideways', 
   await expectNoHorizontalScroll(page);
   const found = await new AxeBuilder({ page }).include('.everything-page').withTags(['wcag2a', 'wcag2aa']).analyze();
   expect(found.violations.map((violation) => violation.id)).toEqual([]);
+});
+
+test('each row has one mark: the status for a request, the kind for a notebook or page, and the requests above the rest are set apart', async ({ page }) => {
+  await signIn(page);
+  await openEverything(page);
+  await expect(rows(page)).toHaveCount(10);
+  for (const row of await rows(page).all()) await expect(row.locator('.every-mark')).toHaveCount(1);
+  await expect(rows(page).first().getByRole('img', { name: 'Request: Needs you', exact: true })).toBeVisible();
+  await expect(rows(page).nth(1).getByRole('img', { name: 'Request: Ready to review', exact: true })).toBeVisible();
+  await expect(rows(page).nth(3).getByRole('img', { name: 'Notebook', exact: true })).toBeVisible();
+  await expect(rows(page).nth(4).getByRole('img', { name: 'Page', exact: true })).toBeVisible();
+  await expect(rows(page).nth(5).getByRole('img', { name: 'Notebook', exact: true })).toBeVisible();
+  await expect(page.locator('.every-spacer')).toHaveCount(0);
+  await expect(rows(page).nth(2)).toHaveClass(/every-gap/);
+  await expect(rows(page).nth(1)).not.toHaveClass(/every-gap/);
+});
+
+test('a request row shows its assignee as a face, and a request with no assignee shows none', async ({ page }) => {
+  await signIn(page);
+  await openEverything(page);
+  const agentRow = page.locator('.every-row', { hasText: 'Order tiles' });
+  await expect(agentRow.getByRole('img', { name: 'Claude Code', exact: true })).toHaveAttribute('data-kind', 'agent');
+  const personRow = page.locator('.every-row', { hasText: 'Plan the shop window' });
+  await expect(personRow.getByRole('img', { name: 'Bob Lee', exact: true })).toHaveAttribute('data-kind', 'person');
+  await expect(page.locator('.every-row', { hasText: 'Pay the plumber' }).locator('.every-face')).toBeEmpty();
+});
+
+test('a notebook does not repeat its name as the project, and a page names its notebook', async ({ page }) => {
+  await signIn(page);
+  await openEverything(page);
+  await expect(page.locator('.every-row[data-kind="notebook"]', { hasText: 'Home renovation' }).locator('.every-project')).toBeEmpty();
+  await expect(page.locator('.every-row[data-kind="page"]', { hasText: 'Renovation plan' }).locator('.every-project')).toHaveText('Home renovation');
+});
+
+test('phone rows are one height, the title stays on one line with an ellipsis, and the project sits under it', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+  await visitPage(page, 'Everything');
+  await expect(rows(page)).toHaveCount(10);
+  const heights = await rows(page).evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().height)));
+  expect(new Set(heights).size).toBe(1);
+  expect(heights[0]).toBeGreaterThanOrEqual(54);
+  expect(heights[0]).toBeLessThanOrEqual(58);
+  const overflow = await page.locator('.every-link').first().evaluate((link) => getComputedStyle(link).textOverflow);
+  expect(overflow).toBe('ellipsis');
+  await expect(page.getByRole('link', { name: 'Plan the shop window', exact: true })).toBeVisible();
+  await expect(rows(page).nth(1).locator('.every-project')).toHaveText('site');
+});
+
+test('a list being read keeps its order while the pointer is over it, and sorts when the pointer leaves', async ({ page }) => {
+  test.setTimeout(60000);
+  let release = () => {};
+  const held = new Promise<void>((done) => { release = done; });
+  await signIn(page, { requestsHold: held });
+  await openEverything(page);
+  await expect.poll(() => titles(page)).toContain('Home renovation');
+  await rows(page).first().hover();
+  const first = (await titles(page))[0];
+  release();
+  await expect(page.getByRole('link', { name: 'Pay the plumber', exact: true })).toBeVisible();
+  expect((await titles(page))[0]).toBe(first);
+  await page.mouse.move(0, 0);
+  await expect.poll(async () => (await titles(page))[0]).toBe('Pay the plumber');
 });
