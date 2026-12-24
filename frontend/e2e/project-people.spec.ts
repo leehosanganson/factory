@@ -121,15 +121,15 @@ test('a failed save keeps the choice', async ({ page }) => {
 });
 
 for (const [reason, words] of [
-  ['storage', 'Needs PostgreSQL.'], ['no_worker', 'Needs a connected Worker.'],
-  ['no_sandbox', 'Needs the sandbox on every Worker.'], ['names_unknown', 'Waiting for the projects folder.'],
+  ['storage', 'Needs PostgreSQL'], ['no_worker', "Factory's helper is offline"],
+  ['no_sandbox', 'Needs the sandbox'], ['names_unknown', 'Waiting for the projects folder'],
 ] as const) test(`without a limit to offer (${reason}) the reason stands in for the people`, async ({ page }) => {
   const writes = await openCode(page, access({ limiting: { offered: false, reason } }));
   await expect(control(page, 'website')).toHaveAccessibleName('Who can open website: Everyone');
   await control(page, 'website').click();
   const box = popover(page, 'website');
-  await expect(box).toHaveText(`${words} Guide`);
-  await expect(box.getByRole('link', { name: 'Guide' })).toHaveAttribute('href', /server-install\.md#limiting-who-can-open-a-project$/);
+  await expect(box).toHaveText(words);
+  await expect(box.getByRole('link', { name: words })).toHaveAttribute('href', /server-install\.md#limiting-who-can-open-a-project$/);
   await expect(choices(box)).toHaveCount(0);
   await page.keyboard.press('Escape');
 
@@ -243,5 +243,5 @@ test('a real server that runs agents itself says why it cannot limit a project',
   await visitSettings(page, 'code');
   await expect(control(page, 'fixture')).toHaveAccessibleName('Who can open fixture: Everyone');
   await control(page, 'fixture').click();
-  await expect(popover(page, 'fixture')).toHaveText('Needs the sandbox on every Worker. Guide');
+  await expect(popover(page, 'fixture')).toHaveText('Needs the sandbox');
 });

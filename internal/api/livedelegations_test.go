@@ -289,7 +289,7 @@ func TestDelegationCreateWorkDoneOverTheStream(t *testing.T) {
 	var create livepage.SuggestionEvent
 	decodeStrict(t, frame.data, &create)
 	suggestion := create.Suggestion
-	if suggestion.Author.ID != created.Agent.ID || suggestion.DelegationID != created.ID || suggestion.Deleted != "Mon" || suggestion.Insert != "Tues" || suggestion.From != 26 {
+	if suggestion.Author.ID != created.Agent.ID || suggestion.DelegationID != created.ID || suggestion.Deleted != "Monday" || suggestion.Insert != "Tuesday" || suggestion.From != 26 {
 		t.Fatalf("suggestion %+v", suggestion)
 	}
 	done := delegationEvent(t, stream.next(), livepage.EventDelegationDone)
@@ -338,6 +338,28 @@ func TestDelegationSelectionIsMappedOrRefused(t *testing.T) {
 	wantLiveError(t, status, data, http.StatusConflict, livepage.CodeTargetChanged)
 }
 
+// A result that differs only in ways nobody can see ends as one without changes does.
+func TestDelegationUnseenChangesAreNoChanges(t *testing.T) {
+	for _, after := range []string{syncPage, "# Plan \n\nWeekly sync is on Monday.\n\n"} {
+		x := newDelegationHarness(t, syncPage)
+		admin := x.open("admin")
+		stream := x.streamFor("admin", admin)
+		x.delegate("d1", selectionBody(8, 33, 0, "Weekly sync is on Monday.", "Check the day."))
+		delegationEvent(t, stream.next(), livepage.EventDelegationStatus)
+		claim := x.claim()
+		delegationEvent(t, stream.next(), livepage.EventDelegationStatus)
+		x.results.set(syncPage, after)
+		x.finish(claim, restjobs.StatusSucceeded)
+		done := delegationEvent(t, stream.next(), livepage.EventDelegationDone)
+		if done.Status != livepage.DelegationDone || done.Outcome == nil || len(done.Outcome.SuggestionIDs) != 0 || done.Outcome.Message != "No changes: the agent left the page as it was." {
+			t.Fatalf("%q: done %+v", after, done)
+		}
+		if state := x.session().State(); state.Text != syncPage {
+			t.Fatalf("text %q", state.Text)
+		}
+	}
+}
+
 func TestDelegationResultIsMappedOverStepsTypedMeanwhile(t *testing.T) {
 	x := newDelegationHarness(t, syncPage)
 	admin := x.open("admin")
@@ -373,7 +395,7 @@ func TestDelegationResultIsMappedOverStepsTypedMeanwhile(t *testing.T) {
 	if added[0].Status != livepage.SuggestionOutdated {
 		t.Fatalf("the heading suggestion must be outdated by the person's edit: %+v", added[0])
 	}
-	if added[1].Status != livepage.SuggestionOpen || added[1].From != 33 || added[1].Deleted != "Mon" || added[1].Insert != "Tues" {
+	if added[1].Status != livepage.SuggestionOpen || added[1].From != 33 || added[1].Deleted != "Monday" || added[1].Insert != "Tuesday" {
 		t.Fatalf("the sync suggestion must be mapped past the new line: %+v", added[1])
 	}
 	done := delegationEvent(t, stream.next(), livepage.EventDelegationDone)

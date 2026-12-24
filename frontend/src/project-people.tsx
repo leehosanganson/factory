@@ -12,10 +12,10 @@ export type Access = { projects: ProjectPeople[]; people: Person[]; limiting: { 
 
 const guide = 'https://github.com/leehosanganson/factory/blob/main/docs/features/server-install.md#limiting-who-can-open-a-project';
 const reasons: Record<Reason, string> = {
-  storage: 'Needs PostgreSQL.',
-  no_worker: 'Needs a connected Worker.',
-  no_sandbox: 'Needs the sandbox on every Worker.',
-  names_unknown: 'Waiting for the projects folder.',
+  storage: 'Needs PostgreSQL',
+  no_worker: "Factory's helper is offline",
+  no_sandbox: 'Needs the sandbox',
+  names_unknown: 'Waiting for the projects folder',
 };
 const shownFaces = 4;
 
@@ -114,8 +114,8 @@ function PeopleChoice({ project, access, csrf, read, close, changed }: {
     }
   }
 
-  const help = !offered && <p className="project-people-reason">{reasons[reason ?? 'no_worker']} <a href={guide} target="_blank" rel="noopener noreferrer">Guide</a></p>;
-  const failure = error && <p className="project-people-reason is-error">{error}</p>;
+  const help = !offered && <a className="project-people-reason" href={guide} target="_blank" rel="noopener noreferrer"><Icon name="lock"/>{reasons[reason ?? 'no_worker']}</a>;
+  const failure = error && <p className="project-people-error">{error}</p>;
   if (!offered && !project.limited) return <>{failure}{help}</>;
   return <>
     <div role="group" aria-label="People" className="assignee-menu people-choice" onKeyDown={event => moveFocus(event, '[role="checkbox"]')}>
