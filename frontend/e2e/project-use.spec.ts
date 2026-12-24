@@ -57,6 +57,12 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     await expect(options(page).locator('.assignee-option-name')).toHaveText(
       ['All projects', 'Bakery', 'Garden', `Bakery / ${site}`, 'Bakery / Opening plan', 'Bakery / Suppliers', 'Garden / Names', 'Market stall', 'Recipes']);
     await expect(options(page).filter({ has: page.locator('.project-picture') })).toHaveCount(2);
+    // The search and every name fit in the list.
+    const search = page.getByRole('searchbox', { name: 'Find a project' });
+    expect(await search.evaluate(field => {
+      const list = field.closest('.select-list')!.getBoundingClientRect(), box = field.getBoundingClientRect();
+      return box.left >= list.left && box.right <= list.right;
+    })).toBe(true);
     await options(page).filter({ hasText: /^Bakery$/ }).click();
     await expect(page).toHaveURL(/#everything\?group=p1$/);
     await expect(filter(page)).toContainText('Bakery');
