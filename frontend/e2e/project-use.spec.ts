@@ -172,6 +172,36 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     } finally { delete titles['bakery-2']; }
   });
 
+  test('cards name the project when the board has several, and the folder when it has one', async ({ page }) => {
+    const card = (id: string) => page.locator('.ticket').filter({ has: page.locator(`[data-thread-id="${id}"]`) }).locator('.ticket-project');
+    const state = await openProjects(page, { projects: [bakery(), garden()] });
+    await visitPage(page, 'Requests');
+    await expect(card('oven')).toHaveText('Bakery');
+    await expect(card('menu')).toHaveText('Bakery');
+    // This folder stands alone, so it is named itself.
+    await expect(card('elsewhere')).toHaveText('Market stall');
+    state.projects = [project('p1', 'Bakery', ['bakery', 'suppliers', site, 'market'])];
+    await page.reload();
+    await expect(card('oven')).toHaveText('Opening plan');
+    await expect(card('menu')).toHaveText(site);
+    await expect(card('elsewhere')).toHaveText('Market stall');
+    state.projects = [];
+    await page.reload();
+    await expect(card('oven')).toHaveText('bakery');
+    await expect(card('elsewhere')).toHaveText('market');
+  });
+
+  test('a request and the project checks name the project and the folder', async ({ page }) => {
+    await openProjects(page, { projects: [bakery(), garden()], role: 'operator' });
+    await visitPage(page, 'Requests');
+    await page.locator('.ticket-open[data-thread-id="prices"]').click();
+    await expect(page.locator('.request-details')).toContainText(`Project: Bakery / ${site}`);
+    await page.evaluate(() => { window.location.hash = 'settings/checks'; });
+    await expect(page.locator('.project-checks-name', { hasText: 'Bakery / Opening plan' })).toBeVisible();
+    await expect(page.locator('.project-checks-name', { hasText: `Bakery / ${site}` })).toBeVisible();
+    await expect(page.locator('.project-checks-name', { hasText: 'Market stall' })).toBeVisible();
+  });
+
   test('someone without a project sees the lists as they were', async ({ page }) => {
     await openProjects(page, { projects: [] });
     await expect(row(page, 'Order the oven').locator('.every-project')).toHaveText('Opening plan');
