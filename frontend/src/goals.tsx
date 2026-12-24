@@ -2,7 +2,8 @@ import { Comma, Details } from './details';
 import { Select } from './select';
 import { Hint } from './hint';
 import { useChangeRequest } from './change-request';
-import { IconButton, IconLink } from './icons';
+import { Updated } from './everything';
+import { Icon, IconButton, IconLink } from './icons';
 import { ListError, LoadingRows, Page } from './page';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { confirmLayer, MenuButton, useLayer } from './layer';
@@ -52,23 +53,26 @@ export function goalIDFromHash(hash: string): string {
 // requestRank puts the work that needs the reader first. A failed run needs attention, and queued work is under way.
 const requestRank: Record<StatusKey, number> = { needs_you: 0, failed: 0, review: 1, working: 2, queued: 2, todo: 3, stopped: 4, done: 5 };
 
-// GoalProgress shows done requests as a count and a bar, with the rest of the state beneath.
 function GoalProgress({ progress }: { progress: Progress }) {
   if (progress.total === 0) return <div className="goal-progress"><span className="muted">No requests yet</span></div>;
   const summary = `${progress.done} of ${progress.total} done`;
-  const attention = progress.needs_attention && progress.needs_attention + (progress.needs_attention === 1 ? ' needs' : ' need') + ' attention';
   const counts = [
-    progress.todo && progress.todo + ' to do',
-    progress.in_progress && progress.in_progress + ' in progress',
-    attention,
-    progress.review && progress.review + ' ' + statuses.review.word.toLowerCase(),
-    progress.stopped && progress.stopped + ' ' + statuses.stopped.word.toLowerCase(),
-  ].filter(Boolean);
+    { n: progress.todo, status: statuses.todo, word: 'to do' },
+    { n: progress.in_progress, status: statuses.working, word: 'in progress' },
+    { n: progress.needs_attention, status: statuses.needs_you, word: progress.needs_attention === 1 ? 'needs attention' : 'need attention' },
+    { n: progress.review, status: statuses.review, word: statuses.review.word.toLowerCase() },
+    { n: progress.stopped, status: statuses.stopped, word: statuses.stopped.word.toLowerCase() },
+  ].filter(({ n }) => n);
   return (
     <div className="goal-progress">
       <span className="goal-total">{summary}</span>
       <progress value={progress.done} max={progress.total} aria-label={summary}/>
-      {counts.length > 0 && <Details className="muted" items={counts.map((value) => value === attention ? <strong className="goal-attention">{value}</strong> : value)}/>}
+      {counts.length > 0 && <div className="goal-counts">{counts.map(({ n, status, word }) => {
+        const label = `${n} ${word}`;
+        return <span key={word} role="img" title={label} aria-label={label} data-tone={status.tone}>
+          <Icon name={status === statuses.needs_you ? 'warning' : status.icon}/>{n}
+        </span>;
+      })}</div>}
     </div>
   );
 }
@@ -161,9 +165,8 @@ export function GoalsPage({ csrf, repositories, people, creator }: GoalPeople & 
         {!failed && !goals && <LoadingRows/>}
         {goals && goals.length === 0 && <div className="empty">
           <p>{project ? 'No goals in this project.' : 'No goals yet.'}</p>
-          <p className="muted">Group requests around an outcome, like launching a new menu.</p>
         </div>}
-        {goals && goals.length > 0 && shown?.length === 0 && <p className="muted">Every goal here is closed. Turn on Show closed goals to see them.</p>}
+        {goals && goals.length > 0 && shown?.length === 0 && <p className="muted">No open goals.</p>}
         {shown && shown.length > 0 && (
           <ul className="goal-list">
             {shown.map((goal) => (
@@ -232,7 +235,7 @@ function GoalAssignment({ goal, people, pending, update }: {
   const [day, setDay] = useState(goal.due_date ?? '');
   return <div className="goal-assignment">
     <GoalFields people={people} owner={goal.owner} name={goal.owner_name} day={day} pending={pending} setOwner={(owner) => update({ owner })} setDay={setDay}
-      action={day !== (goal.due_date ?? '') ? <button type="button" disabled={pending} onClick={() => update({ due_date: day || null })}>Save due date</button>
+      action={day !== (goal.due_date ?? '') ? <IconButton icon="save" label="Save due date" disabled={pending} onClick={() => update({ due_date: day || null })}/>
         : goal.due_date && <IconButton icon="close" label="Clear due date" disabled={pending} onClick={() => update({ due_date: null })}/>}/>
   </div>;
 }
@@ -333,7 +336,6 @@ export function GoalPage({ csrf, id, people }: { people: Person[]; csrf: string;
           {detail.progress.total > 0 && <GoalProgress progress={detail.progress}/>}
           {detail.requests.length === 0 ? <div className="empty">
             <p>No requests yet.</p>
-            {!detail.goal.closed && <p className="muted">Choose this goal when you create or edit a request in {folderName(detail.goal.project).text}.</p>}
           </div> : <section aria-labelledby="goal-requests-title">
             <h2 id="goal-requests-title">Requests</h2>
             <ul className="goal-requests">
@@ -343,7 +345,10 @@ export function GoalPage({ csrf, id, people }: { people: Person[]; csrf: string;
                 // An older server does not say which requests open, so only the reader's own are links there.
                 return <li key={request.id}>
                   <span>{request.can_open ?? request.mine ? <a href={'#request/' + encodeURIComponent(request.id)}>{name}</a> : name}<Comma/></span>
-                  <StatusChip status={requestStatus(request)} className="status"/>
+                  <span className="goal-request-state">
+                    <span><Updated time={request.updated_at}/><Comma/></span>
+                    <StatusChip status={requestStatus(request)} className="status"/>
+                  </span>
                 </li>;
               })}
             </ul>

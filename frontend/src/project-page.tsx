@@ -2,10 +2,10 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { useAnnounce } from './announcer';
 import { api } from './api';
 import { phoneLayout } from './app-shell';
-import { shortAge } from './everything';
+import { Updated } from './everything';
 import { Face } from './face';
 import type { GoalListItem } from './goals';
-import { Icon, IconButton, Tooltip } from './icons';
+import { Icon, IconButton, IconLink, Tooltip } from './icons';
 import { diffLines } from './line-notes';
 import { Markdown } from './markdown';
 import { NotebookError, type PageInfo, type PageList } from './notebook-api';
@@ -26,6 +26,7 @@ import { requestsFailure, useRequests } from './resource-loads';
 import { requestStatus } from './status';
 import { type Thread, threadLabel } from './thread-card';
 import { dueDayWords, dueWords } from './thread-due-date';
+import { personTurn, TurnFace } from './turn';
 import './project-page.css';
 
 type Directory = ReturnType<typeof useProjects>;
@@ -95,19 +96,24 @@ function ProjectGoals({ folders, version }: { folders: string[]; version: number
   const retry = useRetryFocus(goals ? '' : error, pending, () => { setPending(true); setAttempt(value => value + 1); }, '.project-goals a');
   if (!goals && error) return <ListError message={error} pending={pending} retry={retry}/>;
   if (!goals?.length) return null;
-  return <section aria-label="Open goals" className="project-goals">{goals.map(goal => <GoalRow key={goal.id} goal={goal}/>)}</section>;
+  return <section aria-label="Open goals" className="project-goals">
+    <h2>Goals</h2>
+    {goals.map(goal => <GoalRow key={goal.id} goal={goal}/>)}
+  </section>;
 }
 
+// RequestRow ends with one face: the person who must act next, else the agent or the owner.
 function RequestRow({ thread, finished }: { thread: Thread; finished?: boolean }) {
   const status = requestStatus(thread);
   const agent = thread.assigned_agent || thread.run_agent || thread.agent;
-  const time = thread.completed_at || thread.updated_at;
+  const time = finished ? thread.completed_at || thread.updated_at : thread.updated_at;
   const title = threadLabel(thread);
+  const turn = thread.owner || thread.mine ? personTurn(thread) : undefined;
   return <div className="project-row">
     <span role="img" aria-label={status.word} title={status.word} className={`project-mark ${status.tone}`}><Icon name={status.key === 'needs_you' ? 'warning' : status.icon}/></span>
     <a href={`#request/${encodeURIComponent(thread.id)}`} title={title}><span className="two-lines">{title}</span></a>
-    {finished && <time dateTime={time} title={new Date(time).toLocaleString()}>{shortAge(Date.parse(time))}</time>}
-    {agent ? <Face name={agent} agent/> : thread.owner && <Face name={thread.owner_name || thread.owner}/>}
+    <Updated time={time}/>
+    {turn ? <TurnFace turn={turn}/> : agent ? <Face name={agent} agent/> : thread.owner && <Face name={thread.owner_name || thread.owner}/>}
   </div>;
 }
 
@@ -163,7 +169,10 @@ function PageCard({ folder, page, cache }: { folder: string; page: PageInfo; cac
   const again = useRetryFocus(failed ? `Could not preview ${title}. Try again.` : '', pending, retry, `.project-caption a[href="${CSS.escape(href)}"]`);
   const refresh = <IconButton icon="refresh" label={`Retry preview of ${title}`} aria-disabled={pending} onClick={again}/>;
   return <div ref={target} className="project-card">
-    <div className="project-caption"><a href={href}>{title}</a>{failed && text !== undefined && refresh}</div>
+    <div className="project-caption">
+      <Icon name="page"/><a href={href}>{title}</a><Updated time={page.updated_at}/>
+      {failed && text !== undefined && refresh}
+    </div>
     <div className="project-paper">
       {failed && text === undefined ? <div className="project-retry" data-message="error"><Icon name="page"/>{refresh}</div>
         : text === undefined ? <LoadingRows/> : <Excerpt text={text} title={title}/>}
@@ -233,7 +242,7 @@ function NotebookCards({ folder, directory }: { folder: string; directory: Direc
     {!pages && error ? <div className="project-paper project-empty" data-message="error"><Icon name="book"/>{error === 'Not available' && folder}<span>{error}</span>
       <IconButton icon="refresh" label="Retry notebook" aria-disabled={pending} onClick={retry}/></div>
       : !pages ? <div className="project-paper"><LoadingRows/></div>
-      : pages.length === 0 ? <div className="project-paper project-empty"><Icon name="book"/><span>No pages yet.</span>{link}</div>
+      : pages.length === 0 ? <div className="project-paper project-empty"><EmptyProject/><span>No pages yet.</span>{link}</div>
       : pages.map(page => <PageCard key={page.file} folder={folder} page={page} cache={cache}/>)}
     {pages && pages.length > 0 && link}
   </div>;
@@ -258,7 +267,13 @@ function NotebookPaper({ folder, directory }: { folder: Folder; directory: Direc
     {!pages && error ? <div className="project-retry" data-message="error"><span>{error}</span><IconButton icon="refresh" label={`Retry ${folder.title}`} aria-disabled={pending} onClick={retry}/></div>
       : !pages ? <LoadingRows/>
       : pages.length === 0 ? <div className="project-retry"><Icon name="page"/><span>No pages yet.</span></div>
-      : <NewestPage folder={folder.alias} title={folder.title} page={pages[0]} cache={directory.cache}/>}
+      : <>
+        {pages[0].title !== folder.title && <div className="project-latest">
+          <Icon name="page"/><span>{pages[0].title || pages[0].file}</span>
+          <Updated time={pages[0].updated_at}/>
+        </div>}
+        <NewestPage folder={folder.alias} title={folder.title} page={pages[0]} cache={directory.cache}/>
+      </>}
   </div>;
 }
 
@@ -361,6 +376,8 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
     title={editable ? <ProjectName {...{ project: stored, directory, csrf, setProblem }} editing={renaming} setEditing={setRenaming}/> : name}
     back={editable ? <ProjectPicture {...{ project: stored, directory, csrf }}/> : <ProjectMark mark={mark}/>}
     tools={<>
+      {!!folders.length && !renaming && <IconLink icon="search" label="Search this project"
+        href={'#everything?' + new URLSearchParams(stored ? { group: stored.id } : { project: main })}/>}
       {editable && <ProjectMenu {...{ project: stored, directory, csrf }} rename={() => setRenaming(true)}/>}
       {editable && folders.length > 0 ? <ProjectAdd {...{ project: stored, directory, csrf, changed, newRequest }}/>
         : newRequest && <IconButton icon="plus" className="project-new" label="New request" onClick={newRequest}/>}
@@ -373,6 +390,7 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
         {error && <ListError message={error} pending={requests.pending} retry={retry}/>}
         {requests.state === 'loading' && <LoadingRows/>}
         {!!open.length && <section className="project-requests" ref={list} aria-label="Open requests">
+          <h2>Requests</h2>
           {(collapsed ? open.slice(0, phoneRequests) : open).map(thread => <RequestRow key={thread.id} thread={thread}/>)}
           {collapsed && <button className="quiet" onClick={() => setExpanded(true)}>Show all</button>}
         </section>}

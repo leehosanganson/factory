@@ -108,7 +108,8 @@ test('every request state is said once on the board, with the same word on the r
   await visitPage(page, 'Goals');
   const progress = page.locator('.goal-progress');
   await expect(progress).toContainText('3 of 13 done');
-  await expect(progress).toContainText('2 ready to review, 2 stopped');
+  await expect(progress.getByRole('img', { name: '2 ready to review' })).toBeVisible();
+  await expect(progress.getByRole('img', { name: '2 stopped' })).toBeVisible();
   await page.getByRole('link', { name: 'Spring menu', exact: true }).click();
   const rows = page.locator('.goal-requests li');
   await expect(rows).toHaveCount(states.length);
@@ -121,7 +122,8 @@ test('every request state is said once on the board, with the same word on the r
     await expect(chip).toHaveAttribute('data-status', state.key);
   }
   await expect(page.locator('.status-chip svg')).toHaveCount(0);
-  await expect(progress).toContainText('2 ready to review, 2 stopped');
+  await expect(progress.getByRole('img', { name: '2 ready to review' })).toBeVisible();
+  await expect(progress.getByRole('img', { name: '2 stopped' })).toBeVisible();
   await visitPage(page, 'This week');
   await expect(page.locator('.digest-group h2')).toHaveText(['Needs attention 3', 'Ready to review 2', 'In progress 1', 'Waiting to start 1', 'Stopped 2', 'Finished 3']);
   // Under a heading that already says the state, a row adds a word only when it says more.
