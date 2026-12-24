@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useAnnounce } from './announcer';
 import { leaveToast } from './actions';
 import { Sheet, useShortcut } from './layer';
@@ -6,9 +6,10 @@ import type { AgentChoice } from './agent-field';
 import { AssigneePicker, agentValue, anyAgent, assigneeOptions, parseAssignee } from './assignee-picker';
 import type { Person } from './thread-owner';
 import { setupBlockedReason } from './draft-setup';
-import { loadCompose, saveCompose, type StoredDraft } from './draft-storage';
+import { loadCompose, loadComposeFor, saveCompose, saveComposeFor, type StoredDraft } from './draft-storage';
 import { GoalSelect } from './goals';
-import { RepositoryField } from './repository-field';
+import { useFolderLabel } from './folder-names';
+import { RepositoryField, useRecentFolders } from './repository-field';
 import { StartFromTemplate, takeNextStart } from './request-templates';
 import { ResultDestination } from './result-destination';
 
@@ -42,9 +43,14 @@ export function RequestComposer({ repositories, agents, people, queueBlocked, pe
   const [open, setOpen] = useState(false);
   const [restored, setRestored] = useState(false);
   const [task, setTask] = useState(loadCompose);
-  const [project, setProject] = useState('');
-  const [goal, setGoal] = useState('');
+  const [project, setProject] = useState(() => loadComposeFor().project);
+  const [goal, setGoal] = useState(() => loadComposeFor().goal);
+  useEffect(() => saveComposeFor(project, goal), [project, goal]);
   const [assignee, setAssignee] = useState(() => startingAgent(agents));
+  // offer is the folder of the project page this was opened from, while a draft for another project stays as it is.
+  const [offer, setOffer] = useState('');
+  const label = useFolderLabel();
+  const { remember } = useRecentFolders();
   const [adding, setAdding] = useState(false);
   const [ticketError, setTicketError] = useState('');
   useAnnounce(ticketError, 'assertive');
@@ -65,6 +71,7 @@ export function RequestComposer({ repositories, agents, people, queueBlocked, pe
   useShortcut('c', () => trigger.current?.click());
 
   function finish(form: HTMLFormElement) {
+    if (label(repository).project) remember(repository);
     setTask('');
     saveCompose('');
     setProject('');
@@ -113,11 +120,13 @@ export function RequestComposer({ repositories, agents, people, queueBlocked, pe
       onOpen();
       leaveToast();
       const start = takeNextStart();
-      if (start) {
+      setOffer('');
+      if (start && 'folders' in start) {
+        if (!repository || (!task.trim() && !goal)) setProject(start.project);
+        else if (!start.folders.includes(repository)) setOffer(start.project);
+      } else if (start) {
         setProject(start.project);
         setGoal('');
-      }
-      if (start && 'task' in start) {
         setTask(start.task);
         saveCompose(start.task);
         setAssignee(agents?.some((item) => item.name === start.agent) ? agentValue(start.agent) : startingAgent(agents));
@@ -135,7 +144,7 @@ export function RequestComposer({ repositories, agents, people, queueBlocked, pe
         if (!reason) event.currentTarget.requestSubmit(event.currentTarget.querySelector<HTMLButtonElement>('#assign-request'));
       }}>
         <div className="composer-project" data-state={!projectMissing ? 'set' : task.trim() ? 'needed' : 'empty'}>
-          <RepositoryField id="draft-repository" label="Project" hideLabel repositories={repositories} value={repository} onChange={(value) => { setProject(value); setGoal(''); }}/>
+          <RepositoryField id="draft-repository" label="Project" hideLabel repositories={repositories} value={repository} onChange={(value) => { setProject(value); setGoal(''); setOffer(''); }}/>
         </div>
         <ResultDestination/>
         <StartFromTemplate id="draft-template"/>
@@ -145,7 +154,12 @@ export function RequestComposer({ repositories, agents, people, queueBlocked, pe
           saveCompose(currentTarget.value);
           currentTarget.setCustomValidity(currentTarget.value.trim() ? '' : 'Enter a request.');
         }}/>
-        {restored && task.trim() !== '' && <p className="draft-kept" role="note">Draft kept</p>}
+        {(offer || (restored && task.trim() !== '')) && <p className="draft-kept" role="note">Draft kept{offer && <button type="button" className="quiet" onClick={() => {
+          setProject(offer);
+          setGoal('');
+          setOffer('');
+          field.current?.focus();
+        }}>Move to {label(offer).text}</button>}</p>}
         <p className="muted field-note" id="draft-task-warning">Never paste passwords or API keys.</p>
         <div className="composer-row">
           <AssigneePicker id="draft-assignee" value={assignee} options={options} onPick={setAssignee}/>

@@ -4,17 +4,24 @@ import { useFolderLabel } from './folder-names';
 
 export const ProjectUser = createContext<string | undefined>(undefined);
 
-export function useProjectOptions(repositories: string[]) {
+// useRecentFolders remembers the folders this person used, the last one first, on this device.
+export function useRecentFolders() {
   const user = useContext(ProjectUser);
-  const label = useFolderLabel();
   const key = user && 'factory.projects.recent.' + user;
   let recent: string[] = [];
   try { if (key) recent = localStorage.getItem(key)?.split(',') ?? []; } catch { /* Storage is optional. */ }
   function remember(name: string) {
     try {
-      if (key) localStorage.setItem(key, [name, ...recent.filter(item => item !== name)].slice(0, 5).join(','));
+      if (key) localStorage.setItem(key, [name, ...recent.filter(item => item !== name)].slice(0, 50).join(','));
     } catch { /* Keep the server order. */ }
   }
+  return { recent, remember };
+}
+
+export function useProjectOptions(repositories: string[]) {
+  const label = useFolderLabel();
+  const { recent: used, remember } = useRecentFolders();
+  const recent = used.slice(0, 5);
   const rank = (name: string) => recent.includes(name) ? recent.indexOf(name) : recent.length;
   // The folders of one project stand together, after the recent ones and before those that stand alone.
   const labels = repositories.map(label);

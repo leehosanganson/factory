@@ -28,11 +28,11 @@ export type Setup = { projects?: MockProject[]; editable?: boolean; role?: 'oper
 
 // openProjects signs in on a dashboard with these projects. state can be changed later, as another person would;
 // refuse, when set, answers the next change with that refusal; hold, when set, makes the next change wait for it; sent
-// keeps every change that was asked for. old is a server from before there were projects.
+// keeps every change that was asked for; place false leaves the next notebooks out of their project. old is a server from before there were projects.
 export async function openProjects(page: Page, setup: Setup = {}) {
   const state = {
     projects: setup.projects ?? [], editable: setup.editable ?? true, names: setup.names ?? [...Object.keys(titles), site],
-    refuse: undefined as { status: number; code: string; message?: string } | undefined, unread: false,
+    place: true, refuse: undefined as { status: number; code: string; message?: string } | undefined, unread: false,
     hold: undefined as Promise<void> | undefined,
     sent: [] as { method: string; path: string; body: Record<string, unknown> }[],
   };
@@ -52,9 +52,26 @@ export async function openProjects(page: Page, setup: Setup = {}) {
   await page.route('**/ui/api/v1/threads/prices', route => route.fulfill({ json: { thread: threads[3], jobs: [{
     id: 'job', status: 'succeeded', specification: { repository: site, task: 'Update prices' }, changes: [{ path: 'menu.html', added: 2, deleted: 1, preview }],
   }] } }));
-  await page.route('**/ui/api/v1/folder/notebooks**', route => {
+  const made: Record<string, string> = {};
+  await page.route('**/ui/api/v1/folder/notebooks**', async route => {
     const path = decodeURIComponent(new URL(route.request().url()).pathname.split('/notebooks')[1]);
-    if (!path) return route.fulfill({ json: { notebooks: state.names.filter(name => name !== site).map(name => ({ name, title: titles[name] ?? name })) } });
+    if (!path && route.request().method() === 'POST') {
+      const body = route.request().postDataJSON();
+      state.sent.push({ method: 'POST', path: '/folder/notebooks', body });
+      const { hold } = state;
+      state.hold = undefined;
+      await hold;
+      const refuse = (status: number, code: string, message = 'Refused.') => route.fulfill({ status, json: { error: { code, message } } });
+      if (state.refuse) { const { status, code, message } = state.refuse; state.refuse = undefined; return refuse(status, code, message); }
+      const into = state.projects.find(item => item.id === body.project);
+      if (body.project !== undefined && !into) return refuse(404, 'not_found');
+      const name = body.title.toLowerCase().replaceAll(' ', '-');
+      made[name] = body.title;
+      state.names = [...state.names, name];
+      if (into && state.place) into.folders = [...into.folders, name];
+      return route.fulfill({ status: 201, json: { name, title: body.title, ...(body.project === undefined ? {} : { placed: state.place }) } });
+    }
+    if (!path) return route.fulfill({ json: { notebooks: state.names.filter(name => name !== site).map(name => ({ name, title: made[name] ?? titles[name] ?? name })) } });
     const [, name] = path.split('/');
     const info = { file: 'plan.md', title: titles[name], hash: name, updated_at: at(3) };
     if (path.endsWith('/pages')) return route.fulfill({ json: { pages: name in texts ? [info] : [], truncated: false, skipped: [] } });

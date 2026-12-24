@@ -491,6 +491,8 @@ function App() {
     window.addEventListener(passwordChangeRequiredEvent, requireChange);
     return () => window.removeEventListener(passwordChangeRequiredEvent, requireChange);
   }, []);
+  // checkSession reads the session again, as after a change to the folders it lists.
+  const checkSession = useRef(() => {});
   const { live: threadsLive, refresh: readBoardAgain } = useThreadEvents(session.authenticated && !session.must_change_password, refreshFromEvents);
   useEffect(() => {
     if (!session.authenticated || session.must_change_password) return;
@@ -526,6 +528,7 @@ function App() {
       return false;
     }
     const checkOnFocus = () => { void checkSubmitterSession(); };
+    checkSession.current = session.role === 'submitter' ? checkOnFocus : () => { void refreshReadiness(); };
     if (session.role === 'submitter') window.addEventListener('focus', checkOnFocus);
     else if (session.role === 'operator') window.addEventListener('focus', refreshReadiness);
     let ticks = 0;
@@ -1127,7 +1130,7 @@ function App() {
     unread={unreadSince(visit?.seen ?? lastSeen)} threads={threads} agentOf={agentOf} error={inboxError} retry={() => void refreshInbox()}
     open={(id) => void selectThread(id)}/>;
   const notificationLink = <IconLink icon="notifications" label="Notification settings" href={notificationSettings} />;
-  if (current === 'project') return frame(<ProjectPage key={hash + directory.session} directory={directory} onNewRequest={project => { startNextRequestFrom({ project }); openNewRequest(); }} role={session.role ?? ''} csrf={session.csrf ?? ''} changed={refreshReadiness} />);
+  if (current === 'project') return frame(<ProjectPage key={hash + directory.session} directory={directory} onNewRequest={(project, folders) => { startNextRequestFrom({ project, folders }); openNewRequest(); }} role={session.role ?? ''} csrf={session.csrf ?? ''} changed={() => checkSession.current()} />);
   if (current === 'everything') return frame(<EverythingPage key={session.principal_id ?? ''} directory={directory} role={session.role ?? ''} hash={hash} onNewRequest={openNewRequest} />);
   if (current === 'inbox') return frame(<Page id="inbox" title="Inbox" tools={notificationLink}>{inbox}</Page>);
   if (current === 'digest') return frame(<WeeklyDigest />);

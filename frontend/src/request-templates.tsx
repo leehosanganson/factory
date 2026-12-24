@@ -292,8 +292,8 @@ export function RequestTemplatesPanel({ csrf, repositories, agents }: { csrf: st
   </details>;
 }
 
-// A project preset leaves any unsent text alone; a saved request also supplies the task and agent.
-type RequestStart = RequestTemplate | { project: string };
+// A saved request supplies all of the request. A project's page names only the folder to choose, and all the folders of that project.
+type RequestStart = RequestTemplate | { project: string; folders: string[] };
 let nextStart: RequestStart | null = null;
 export function startNextRequestFrom(template: RequestStart) {
   nextStart = template;
