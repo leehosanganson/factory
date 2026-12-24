@@ -415,7 +415,7 @@ func (s *SQLiteStore) insertTicket(ctx context.Context, tx *sql.Tx, threadID, pr
 	if ticket.Owner != "" {
 		owner, ownerBy, ownerAt = ticket.Owner, principalID, stamp
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_threads(id,submitter,created_at,task,repository,list_sequence,owner,owner_changed_by,owner_changed_at) VALUES(?,?,?,?,?,?,?,?,?)`, threadID, principalID, stamp, ticket.Task, ticket.Repository, sequence, owner, ownerBy, ownerAt); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_threads(id,submitter,created_at,task,repository,list_sequence,owner,owner_changed_by,owner_changed_at,via) VALUES(?,?,?,?,?,?,?,?,?,?)`, threadID, principalID, stamp, ticket.Task, ticket.Repository, sequence, owner, ownerBy, ownerAt, ticket.Via); err != nil {
 		return errors.New("persist SQLite Thread")
 	}
 	if err := s.notifyAssignedTx(ctx, tx, threadID, principalID, ticket.Owner, false); err != nil {
@@ -429,7 +429,7 @@ func (s *PostgresStore) insertTicket(ctx context.Context, tx *sql.Tx, threadID, 
 	if ticket.Owner != "" {
 		owner, ownerBy = ticket.Owner, principalID
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_threads(id,submitter,created_at,thread_sessions,task,repository,list_sequence,owner,owner_changed_by,owner_changed_at) VALUES($1,$2,clock_timestamp(),$3,$4,$5,nextval('factory_rest_job_sequence'),$6::text,$7::text,CASE WHEN $6::text IS NULL THEN NULL ELSE clock_timestamp() END)`, threadID, principalID, ticket.Sessions, ticket.Task, ticket.Repository, owner, ownerBy); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_threads(id,submitter,created_at,thread_sessions,task,repository,list_sequence,owner,owner_changed_by,owner_changed_at,via) VALUES($1,$2,clock_timestamp(),$3,$4,$5,nextval('factory_rest_job_sequence'),$6::text,$7::text,CASE WHEN $6::text IS NULL THEN NULL ELSE clock_timestamp() END,$8)`, threadID, principalID, ticket.Sessions, ticket.Task, ticket.Repository, owner, ownerBy, ticket.Via); err != nil {
 		return errors.New("persist PostgreSQL Thread")
 	}
 	if err := s.notifyAssignedTx(ctx, tx, threadID, principalID, ticket.Owner, true); err != nil {
