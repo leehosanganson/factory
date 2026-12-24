@@ -255,7 +255,9 @@ export function SuggestionBar({ session, people, replies, reply, reviewOne }: { 
   if (!shown.length && !people.error) return null;
   const authors = [...new Set(shown.map((suggestion) => suggestion.author.name))];
   const outdated = shown.filter((suggestion) => suggestion.outdated).length;
-  const words = (authors.length === 1 ? `${count(shown.length)} from ${authors[0]}` : count(shown.length)) + (outdated ? ` · ${outdated} outdated` : '');
+  // While one change is offered, the bar says which one it is.
+  const counted = (index >= 0 && shown.length > 1 ? `${index + 1} of ` : '') + count(shown.length);
+  const words = (authors.length === 1 ? `${counted} from ${authors[0]}` : counted) + (outdated ? ` · ${outdated} outdated` : '');
   const author = shown[0]?.author;
   const oldest = shown.map((suggestion) => suggestion.createdAt).sort()[0];
   const waiting = people.canEdit ? people.finished.filter((done) => withOpenSuggestions(done, people)) : [];
@@ -267,7 +269,7 @@ export function SuggestionBar({ session, people, replies, reply, reviewOne }: { 
         <p className="live-suggest-count">{author && authors.length === 1 && <Face name={author.name} agent={author.kind === 'agent'} className="live-face" captioned/>}<span>{words}</span>{oldest && <When at={oldest} />}</p>
         <div className="live-suggest-actions">
           <button ref={reviewOne} type="button" className="secondary" onClick={() => shown.length && session.showSuggestion(shown[(index >= 0 ? index + 1 : place.current) % shown.length].id)}>
-            {!people.canEdit ? 'Next suggestion' : people.active ? 'Review next' : 'Review one'}
+            {!people.canEdit ? 'Next suggestion' : index >= 0 && shown.length > 1 ? 'Review next' : 'Review one'}
           </button>
           {people.canEdit && <>
             <button type="button" className="live-ghost" disabled={people.busy} onClick={() => void session.decide('drop', shown.map((suggestion) => suggestion.id))}>Drop all</button>

@@ -294,9 +294,13 @@ function textBoxes(caret: HTMLElement): Box[] {
 
 type CaretFit = { spot: 'above' | 'beside' | 'below' | 'hidden'; flip: boolean; beside: number };
 
+// Below this width the lines fill the screen, so a name label with text all around would always cover words.
+const narrowPage = 600;
+
 // caretFit picks where a name label covers no text: above its cursor, after the end of its line, or below. With text
-// all around it stays above. It never covers the line this person types on; with nowhere else to go it is hidden.
-function caretFit(caret: HTMLElement, name: HTMLElement, edge: { top: number; right: number }, typing: Box | null): CaretFit {
+// all around it stays above on a wide page, and a narrow one shows only the cursor. It never covers the line this
+// person types on; with nowhere else to go it is hidden.
+function caretFit(caret: HTMLElement, name: HTMLElement, edge: { top: number; left: number; right: number }, typing: Box | null): CaretFit {
   const at = caret.getBoundingClientRect();
   const [width, height] = [name.offsetWidth, name.offsetHeight];
   const flip = at.left + width > edge.right;
@@ -311,7 +315,8 @@ function caretFit(caret: HTMLElement, name: HTMLElement, edge: { top: number; ri
   ].filter(({ spot, box }) => (spot === 'beside' ? box.right <= edge.right : spot === 'below' || box.top >= edge.top || at.top < edge.top)
     && !(typing && box.top < typing.bottom && typing.top < box.bottom));
   const free = spots.find(({ box }) => !texts.some((text) => overlap(box, text)));
-  const spot = (free ?? spots.find((entry) => entry.spot !== 'beside'))?.spot ?? 'hidden';
+  const over = edge.right - edge.left < narrowPage ? undefined : spots.find((entry) => entry.spot !== 'beside');
+  const spot = (free ?? over)?.spot ?? 'hidden';
   return { spot, flip, beside: Math.round(lineEnd - at.left) };
 }
 
@@ -323,7 +328,8 @@ export function fitCaretNames(view: EditorView) {
       const carets = Array.from(view.contentDOM.querySelectorAll<HTMLElement>('.live-caret'));
       if (!carets.length) return [];
       const header = view.dom.closest('.writing-page')?.querySelector('.page-tools');
-      const edge = { top: header?.getBoundingClientRect().bottom ?? 0, right: view.contentDOM.getBoundingClientRect().right };
+      const { left, right } = view.contentDOM.getBoundingClientRect();
+      const edge = { top: header?.getBoundingClientRect().bottom ?? 0, left, right };
       const typing = view.hasFocus ? view.coordsAtPos(view.state.selection.main.head) : null;
       return carets.map((caret) => ({ caret, fit: caretFit(caret, caret.querySelector<HTMLElement>('.live-caret-name')!, edge, typing) }));
     },

@@ -76,6 +76,20 @@ for (const [screen, viewport] of [['desktop', wide], ['phone', phone]] as const)
     await other.close();
   });
 
+  test('this person\'s own other tab is not someone else on the page', async ({ page }) => {
+    const mock = new LiveMock(title + body);
+    const at = mock.text.indexOf('words.');
+    await openEditor(page, body, mock, ana);
+    mock.join('client-old', ana, { anchor: at, head: at });
+    // The other tab's cursor shows that its arrival was drawn, and still nobody is named.
+    await expect(page.locator('.live-caret')).toHaveCount(1);
+    await expect(faces(page)).toHaveCount(0);
+    mock.join('client-ben', ben);
+    await expect(faces(page)).toHaveAccessibleName('Who is here: Ben Okafor');
+    await faces(page).click();
+    await expect.poll(() => words(page)).toEqual(['Ben Okafor']);
+  });
+
   test('the list opens from the faces, closes from them too, and its rows are easy to press', async ({ page }) => {
     const mock = new LiveMock(title + body);
     const at = (text: string) => ({ anchor: mock.text.indexOf(text), head: mock.text.indexOf(text) });
