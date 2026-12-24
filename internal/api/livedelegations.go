@@ -217,7 +217,7 @@ func (h *Handler) createDelegation(w http.ResponseWriter, r *http.Request, noteb
 		return
 	}
 	if !h.executionReady() {
-		writeError(w, http.StatusServiceUnavailable, "execution_not_ready", "No agent is ready yet. Finish AI model setup, then send this again.")
+		writeError(w, http.StatusServiceUnavailable, "execution_not_ready", "No agent is ready yet. An admin needs to finish AI model setup.")
 		return
 	}
 	if !h.repositoryAllowed(notebook) {

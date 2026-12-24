@@ -131,7 +131,7 @@ func (h *Handler) receiveGitHubIssueWebhook(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if !h.AcceptsWork() {
-		writeError(w, http.StatusServiceUnavailable, "execution_not_ready", "No agent is ready yet. Finish AI model setup, then send this again.")
+		writeError(w, http.StatusServiceUnavailable, "execution_not_ready", "No agent is ready yet. An admin needs to finish AI model setup.")
 		return
 	}
 	digest := sha256.Sum256(body)

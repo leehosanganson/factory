@@ -181,7 +181,7 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 			return
 		}
 		if starts && !h.AcceptsWork() {
-			writeError(w, http.StatusConflict, "agent_not_ready", "No agent is ready to start this request. Finish AI model setup first.")
+			writeError(w, http.StatusConflict, "agent_not_ready", "No agent is ready to start this request. An admin needs to finish AI model setup.")
 			return
 		}
 	}
