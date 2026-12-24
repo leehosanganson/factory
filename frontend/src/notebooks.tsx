@@ -244,8 +244,9 @@ function NewNotebook({ csrf, cancel }: { csrf: string; cancel: () => void }) {
 // maxPageNames is how many names a new page tries when pages with its title are already there.
 const maxPageNames = 20;
 
-// NewPage takes a title, which is also the name of the page's file. Success opens the new page.
-function NewPage({ csrf, name, cancel }: { csrf: string; name: string; cancel: () => void }) {
+// NewPage takes a title, which is also the name of the page's file. Success opens the new page. An empty notebook
+// always shows it, so it has no cancel there.
+function NewPage({ csrf, name, cancel }: { csrf: string; name: string; cancel?: () => void }) {
   const [title, setTitle] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -272,18 +273,14 @@ function NewPage({ csrf, name, cancel }: { csrf: string; name: string; cancel: (
   }
   useAnnounce(error, 'assertive');
   return (
-    <section className="new-notebook">
-      <form className="notebook-form" onSubmit={submit} aria-labelledby="new-page-title">
-        <h2 id="new-page-title">New page</h2>
-        <label htmlFor="page-title">Page title</label>
-        <input id="page-title" value={title} maxLength={120} required autoFocus onChange={(event) => setTitle(event.target.value)} />
-        {error && <p data-message="error" className="notebook-error">{error}</p>}
-        <div className="actions">
-          <button type="submit" disabled={busy || !words}>{busy ? 'Creating…' : 'Create page'}</button>
-          <button type="button" className="secondary" onClick={cancel}>Cancel</button>
-        </div>
-      </form>
-    </section>
+    <form className="new-page" onSubmit={submit} aria-label="New page"
+      onKeyDown={(event) => { if (event.key === 'Escape' && !event.nativeEvent.isComposing && !busy) cancel?.(); }}>
+      <input aria-label="Page title" placeholder="Page title" value={title} maxLength={120} required autoComplete="off" autoFocus={Boolean(cancel)}
+        aria-invalid={error ? true : undefined} aria-describedby={error ? 'new-page-error' : undefined} onChange={(event) => setTitle(event.target.value)} />
+      <button type="submit" disabled={busy || !words}>{busy ? 'Creating…' : 'Create'}</button>
+      {cancel && <IconButton icon="close" label="Cancel" disabled={busy} onClick={cancel} />}
+      {error && <p id="new-page-error" data-message="error" className="notebook-error">{error}</p>}
+    </form>
   );
 }
 
@@ -329,7 +326,7 @@ function NotebookPages({ csrf, name, serviceLabel }: { csrf: string; name: strin
     <Page id="notebook" className="notebook-page" title={title}
       back={<IconLink icon="back" label="Back to notebooks" href="#notebooks" />}
       tools={<>
-        {list && list.pages.length > 0 && !creating && <IconButton icon="pageNew" label="New page" autoFocus={creating === false} onClick={() => setCreating(true)} />}
+        {list && list.pages.length > 0 && !creating && <IconButton icon="plus" label="New page" autoFocus={creating === false} onClick={() => setCreating(true)} />}
         <IconLink icon="info" label={notebookPrivacyWords(serviceLabel)} href="#agents" />
         {list && list.pages.length > 0 && <IconButton icon="download" label={downloading ? 'Preparing the zip…' : 'Download the whole notebook (.zip)'} disabled={downloading} onClick={() => void downloadNotebook()} />}
       </>}
@@ -338,8 +335,8 @@ function NotebookPages({ csrf, name, serviceLabel }: { csrf: string; name: strin
         {!failed && !list && <LoadingRows />}
         {actionError && <p data-message="error" className="notebook-error">{actionError}</p>}
       </>}>
-      {creating && <NewPage csrf={csrf} name={name} cancel={() => setCreating(false)} />}
-      {list && list.pages.length === 0 && !creating && <div className="actions"><button type="button" autoFocus={creating === false} onClick={() => setCreating(true)}>New page</button></div>}
+      {list && list.pages.length === 0 && <NewPage csrf={csrf} name={name} />}
+      {list && list.pages.length > 0 && creating && <NewPage csrf={csrf} name={name} cancel={() => setCreating(false)} />}
       {list && list.pages.length > 0 && (
         <ul className="page-list" aria-label="Pages">
           {list.pages.map((page) => (

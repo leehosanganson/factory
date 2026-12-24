@@ -83,13 +83,14 @@ for (const [size, width] of [['a laptop', 1280], ['a phone', 390]] as const) tes
   await expect(page).toHaveURL(/#notebook\/house-plan\/ideas\.md$/);
 });
 
-for (const [size, width, height] of [['a laptop', 1280, 30], ['a phone', 390, 44]] as const) test(`an empty notebook has one action, which starts a page and never replaces one, on ${size}`, async ({ page }) => {
+for (const [size, width, height] of [['a laptop', 1280, 30], ['a phone', 390, 44]] as const) test(`an empty notebook asks for the title of its first page, and never replaces one, on ${size}`, async ({ page }) => {
   await page.setViewportSize({ width, height: 844 });
   const list: List = { pages: [] };
   await openNotebook(page, list);
-  const start = page.locator('main').getByRole('button', { name: 'New page', exact: true });
-  await expect(start).toBeVisible();
-  expect(Math.round((await start.boundingBox())!.height)).toBe(height);
+  const title = page.getByLabel('Page title', { exact: true });
+  await expect(title).toBeVisible();
+  await expect(page.locator('main').getByRole('button', { name: 'New page', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toHaveCount(0);
   await expect(page.locator('main p')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Download the whole notebook (.zip)' })).toHaveCount(0);
   const sent: unknown[] = [];
@@ -99,13 +100,15 @@ for (const [size, width, height] of [['a laptop', 1280, 30], ['a phone', 390, 44
     sent.push(route.request().postDataJSON());
     return refusal ? route.fulfill({ status: 409, json: { error: refusal } }) : route.fulfill({ json: { page: info('Ideas.md', 'Ideas', 0) } });
   });
-  await start.click();
-  await expect(start).toHaveCount(0);
-  await page.getByLabel('Page title', { exact: true }).fill(' Ideas ');
-  const create = page.getByRole('button', { name: 'Create page', exact: true });
-  expect(Math.round((await create.boundingBox())!.height)).toBe(height);
+  const create = page.getByRole('button', { name: 'Create', exact: true });
+  await expect(create).toBeDisabled();
+  await title.fill(' Ideas ');
+  const [field, button] = [(await title.boundingBox())!, (await create.boundingBox())!];
+  expect([Math.round(field.height), Math.round(button.height)]).toEqual([height, height]);
+  expect(Math.abs(field.y - button.y)).toBeLessThan(1);
   await create.click();
   await expect(page.locator('[data-message="error"]')).toHaveText('This notebook is full.');
+  await expect(title).toHaveValue(' Ideas ');
   refusal = null;
   await create.click();
   await expect(page).toHaveURL(/#notebook\/house-plan\/Ideas\.md$/);
@@ -113,12 +116,16 @@ for (const [size, width, height] of [['a laptop', 1280, 30], ['a phone', 390, 44
   expect(sent).toEqual(Array.from({ length: 2 }, () => ({ content: '# Ideas\n\n', base_hash: '' })));
 });
 
-test('New page is an icon when the notebook has pages, and Cancel closes its form', async ({ page }) => {
+for (const width of [1280, 390]) for (const close of ['Cancel', 'Escape']) test(`New page is one row above the pages, and ${close} closes it, at ${width}`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 844 });
   await openNotebook(page);
   const start = page.locator('main').getByRole('button', { name: 'New page', exact: true });
   await start.click();
   await expect(page.getByLabel('Page title', { exact: true })).toBeFocused();
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  const [form, cancel] = [page.getByRole('form', { name: 'New page', exact: true }), page.getByRole('button', { name: 'Cancel', exact: true })];
+  expect((await form.boundingBox())!.height).toBeLessThanOrEqual(44);
+  if (close === 'Escape') await page.keyboard.press('Escape');
+  else await cancel.click();
   await expect(page.getByLabel('Page title', { exact: true })).toHaveCount(0);
   await expect(start).toBeFocused();
 });

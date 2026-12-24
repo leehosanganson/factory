@@ -70,7 +70,7 @@ for (const width of [1280, 390]) test(`a page called Opening hours is made, edit
   await page.getByRole('button', { name: 'New page', exact: true }).click();
   const name = page.getByLabel('Page title', { exact: true });
   await expect(name).toBeFocused();
-  await expect(page.getByRole('button', { name: 'Create page', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Create', exact: true })).toBeDisabled();
   await name.fill('Opening hours');
   await expectNoHorizontalScroll(page);
   await name.press('Enter');
@@ -117,7 +117,7 @@ test('a second page with the same title gets a number', async ({ page }) => {
   const { pages, refused } = await openShop(page, { 'opening hours.md': '# opening hours\n' });
   await page.getByRole('button', { name: 'New page', exact: true }).click();
   await page.getByLabel('Page title', { exact: true }).fill('Opening hours');
-  await page.getByRole('button', { name: 'Create page', exact: true }).click();
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
   await expect.poll(() => hash(page)).toBe('#notebook/shop/Opening%20hours%202.md');
   expect([...pages.keys()]).toEqual(['opening hours.md', 'Opening hours 2.md']);
   expect(refused).toEqual(['Opening hours.md']);
