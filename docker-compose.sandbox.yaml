@@ -42,7 +42,10 @@ services:
         condition: service_started
     networks:
       default: {}
-      sandbox-control: {}
+      # Without an address of its own, the Worker may take the gateway's while
+      # both restart. Empty only until the next init.
+      sandbox-control:
+        ipv4_address: ${FACTORY_WORKER_IP:-}
     # The Docker socket gives the Worker control of the host's Docker. Run
     # untrusted work against a separate Docker host; see the guide.
     group_add: ["${FACTORY_DOCKER_GID:?Run factory compose init --sandbox-image first}"]

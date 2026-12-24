@@ -345,6 +345,10 @@ func validateImageRoleArgs(role string, args []string) error {
 		return nil
 	}
 	if role == "remote-worker" {
+		// The image-only Compose stack prepares its files and starts its Worker with these.
+		if slices.Equal(args, []string{"compose", "prepare"}) || slices.Equal(args, []string{"compose", "worker"}) {
+			return nil
+		}
 		if len(args) == 1 && args[0] == "version" || slices.Equal(args, []string{"worker", "remote", "--config", "/etc/factory/remote-worker.json"}) || slices.Equal(args, []string{"worker", "remote", "--config", "/etc/factory/remote-worker.json", "--check"}) {
 			return nil
 		}

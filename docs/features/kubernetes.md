@@ -13,13 +13,10 @@ Run Factory on your own Kubernetes cluster, such as k3s on a home server. You co
 - A network plugin that enforces NetworkPolicy, such as the one in k3s, Calico or Cilium. Without one, the rules that keep agents away from the database and your home network do nothing.
 - About 1 GB of free memory, and up to 4 GB more while an agent works.
 
-**No images have been released yet.** For now, build them from this repository on a computer with Docker, then copy them to every node. For k3s:
+**No images have been released yet.** For now, [build the first three](docker-compose.md#build-the-images) on a computer with Docker, then copy them to every node. For k3s:
 
 ```sh
 registry=ghcr.io/leehosanganson
-docker build --target controller -t "$registry/factory-controller:dev" .
-docker build --target agent-worker -t "$registry/factory-worker:dev" .
-docker build --target web -t "$registry/factory-ui:dev" .
 docker save "$registry/factory-controller:dev" "$registry/factory-worker:dev" "$registry/factory-ui:dev" -o factory-images.tar
 sudo k3s ctr images import factory-images.tar
 ```
@@ -33,6 +30,8 @@ cd deploy/kubernetes/overlays
 cp -r example my-factory
 cd my-factory
 ```
+
+Do you keep your cluster in Git, or your secrets in another tool? Read [Your own GitOps repository and Secrets](#your-own-gitops-repository-and-secrets) first.
 
 Then edit these files:
 
@@ -79,6 +78,45 @@ kubectl apply -k .
 kubectl -n factory rollout status deploy/controller --timeout=10m
 kubectl -n factory rollout status deploy/worker --timeout=10m
 ```
+
+## Your own GitOps repository and Secrets
+
+You do not need a checkout, and you can use Secrets that Flux or Argo CD already manages, from External Secrets, SOPS or by hand. Copy the files of [`overlays/example`](../../deploy/kubernetes/overlays/example) into your repository. In `kustomization.yaml`, delete the whole `secretGenerator` part and point `resources` and `components` at Factory's repository. Give every address the same tag, or the same full commit:
+
+```yaml
+resources:
+  - namespace.yaml
+  - ingress.yaml
+  - secrets.yaml
+  - https://github.com/leehosanganson/factory//deploy/kubernetes/base?ref=COMMIT
+components:
+  - https://github.com/leehosanganson/factory//deploy/kubernetes/components/postgres?ref=COMMIT
+```
+
+`secrets.yaml` is yours. It must make these three Secrets in the `factory` namespace, with exactly these names and keys. The commands under [Install](#install) show how to make each value:
+
+| Secret | Keys |
+| --- | --- |
+| `factory-controller` | `admin-username`, `admin-password`, `api-key`, `database-url`, `model-key-secret`, `operator-verifier.json` |
+| `factory-worker` | `remote-worker-secret` |
+| `factory-postgres` | `postgres-password`. Leave it out with [your own PostgreSQL](#your-own-postgresql) |
+
+With SOPS, that file is three plain Secrets, encrypted. With External Secrets, it is three of these:
+
+```yaml
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: factory-controller
+spec:
+  secretStoreRef: {kind: ClusterSecretStore, name: my-store}
+  dataFrom:
+    - extract: {key: factory-controller}
+```
+
+Then `kubectl apply -k .`, or let Flux or Argo CD apply the folder. Pods wait until their Secrets exist. When a Secret changes, restart the Pods yourself: `kubectl -n factory rollout restart deploy`. The admin password and the database password are used on the first start only.
+
+To upgrade, change the addresses and `FACTORY_VERSION` together. Before a [backup](#back-up) or restore, pause the tool that applies the folder, for example with `flux suspend kustomization factory`, or it starts Factory again halfway. The commands there read `../../backup-pods.yaml`: copy that file from [Factory's repository](../../deploy/kubernetes/backup-pods.yaml) and use your copy.
 
 ## Sign in
 

@@ -61,6 +61,7 @@ func AdoptRestored(restored Restored) error {
 		"CLAUDE_CREDENTIALS_FILE":  "",
 		envSandboxSubnet:           "",
 		envGatewayIP:               "",
+		envWorkerIP:                "",
 		envSandboxImage:            "",
 	}
 	workerPath := filepath.Join(restored.RuntimeDir, "worker", "remote-worker.json")

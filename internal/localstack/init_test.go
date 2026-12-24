@@ -177,6 +177,68 @@ func snapshot(t *testing.T, options Options) string {
 	return builder.String()
 }
 
+// A kill can come between moving the README and moving .git.
+func TestInitFinishesACheckoutThatWasCutShort(t *testing.T) {
+	options := testOptions(t)
+	if _, err := Init(options); err != nil {
+		t.Fatal(err)
+	}
+	checkout := filepath.Join(options.RuntimeDir, "checkout")
+	if err := os.Rename(filepath.Join(checkout, ".git"), checkout+".new"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Init(options); err != nil {
+		t.Fatal(err)
+	}
+	if output, err := exec.Command("git", "-C", checkout, "status", "--porcelain").CombinedOutput(); err != nil || len(output) != 0 {
+		t.Fatalf("git status: %v %s", err, output)
+	}
+	if exists(checkout + ".new") {
+		t.Error("the unfinished checkout was left behind")
+	}
+}
+
+func TestWriteNewNeverReplacesAFileOrLeavesAPartOfOne(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "secret")
+	var report Report
+	if err := writeNew(path, []byte("first"), &report); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeNew(path, []byte("second"), &report); err == nil {
+		t.Error("an existing file was replaced")
+	}
+	info, err := os.Stat(path)
+	if data, _ := os.ReadFile(path); err != nil || string(data) != "first" || info.Mode().Perm() != 0o600 {
+		t.Errorf("the file holds %q with mode %v", data, info.Mode())
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 || len(report.Created) != 1 {
+		t.Errorf("left %v, reported %v", entries, report.Created)
+	}
+
+	// The name appears only once everything is written.
+	large := make([]byte, 16<<20)
+	path = filepath.Join(dir, "large")
+	done := make(chan error, 1)
+	go func() { done <- writeNew(path, large, &Report{}) }()
+	for !exists(path) {
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+			done <- nil
+		default:
+		}
+	}
+	if info, err := os.Stat(path); err != nil || info.Size() != int64(len(large)) {
+		t.Errorf("a part of the file was visible: %v %v", info, err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestInitWritesSecretsWithoutLineBreaks(t *testing.T) {
 	options := testOptions(t)
 	if _, err := Init(options); err != nil {

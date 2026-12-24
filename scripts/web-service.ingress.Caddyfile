@@ -1,5 +1,6 @@
-# Behind a Kubernetes Ingress (see deploy/kubernetes). The Ingress owns the
-# certificate and forwards plain HTTP to port 8080, so Caddy does no TLS here.
+# Behind a Kubernetes Ingress (see deploy/kubernetes) or your own reverse proxy
+# (see deploy/compose). It owns the certificate and forwards plain HTTP to port
+# 8080, or to FACTORY_HTTP_PORT, so Caddy does no TLS here.
 # The routes and headers match web-service.public.Caddyfile; a Go test keeps
 # them in step.
 {
@@ -7,7 +8,7 @@
 	persist_config off
 	auto_https off
 	servers {
-		# Only the Ingress's own addresses may say who the visitor is. Strict
+		# Only the addresses of the Ingress or proxy may say who the visitor is. Strict
 		# reads X-Forwarded-For from the right, so an address the visitor made up
 		# is never used. Without the setting nobody is trusted, and all
 		# visitors share one limit on failed sign-ins.
@@ -18,11 +19,11 @@
 
 # Any other host name. Every write needs an Origin equal to the Host header, so
 # say what is wrong here instead of failing at sign-in.
-http://:8080 {
-	respond "Open Factory at its own address. If you did, the Ingress must pass on the Host header unchanged." 421
+http://:{$FACTORY_HTTP_PORT:8080} {
+	respond "Open Factory at its own address. If you did, the Ingress or reverse proxy must pass on the Host header unchanged." 421
 }
 
-http://{$FACTORY_UI_HOSTNAME}:8080 {
+http://{$FACTORY_UI_HOSTNAME}:{$FACTORY_HTTP_PORT:8080} {
 	header {
 		X-Content-Type-Options nosniff
 		Referrer-Policy no-referrer

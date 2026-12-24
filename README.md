@@ -17,7 +17,14 @@ Prefer a separate window? [Factory Desktop](docs/features/desktop-client.md) con
 
 ### For the person who runs the server
 
-For a separate, headless server with sign-in and sandboxed jobs, see [Install a Factory server](docs/features/server-install.md). See [upgrade and rollback](docs/features/server-install.md#upgrade). Use [factory server backup and restore](docs/features/server-install.md#back-up-and-restore) for that server. Until the images are released, build them locally first. On your own Kubernetes cluster, see [Run Factory on Kubernetes](docs/features/kubernetes.md). The steps below run Factory from a checkout.
+You already run containers? Pick one. No images are published yet, so [build them](docs/features/docker-compose.md#build-the-images) first.
+
+- **[Docker Compose](docs/features/docker-compose.md):** copy [`compose.yaml`](deploy/compose/compose.yaml) and [`.env.example`](deploy/compose/.env.example) into a folder, save the second as `.env`, set your host name in it, and run `docker compose up -d`. It works behind your own reverse proxy.
+- **[Kubernetes](docs/features/kubernetes.md):** copy one folder, fill in a few values, and run `kubectl apply -k .`. It works from your own GitOps repository, with your own Secrets.
+
+Other ways: [`factory install`](docs/features/server-install.md#install-with-the-factory-binary) for a server with its own upgrade, rollback and backup commands, [NixOS](docs/features/nixos-server.md) without Docker, or a checkout, as below.
+
+#### From a checkout
 
 You need Docker with the Compose plugin, `make`, and an Anthropic API key for [Claude Code](https://docs.anthropic.com/en/docs/claude-code).
 
@@ -76,6 +83,7 @@ The binary is written to `./bin/factory`. `make e2e` needs only Docker; see [the
 - [Factory Worker MVP](docs/roadmap/factory-unit-mvp.md) — target product, architecture, and scope.
 - [Local Compose setup](docs/features/compose-local-control-plane.md) — start, first task, everyday commands.
 - [NixOS server](docs/features/nixos-server.md) — run the whole server on one machine without Docker.
+- [Docker Compose](docs/features/docker-compose.md) — install from two files.
 - [Kubernetes](docs/features/kubernetes.md) — install on your own cluster with Kustomize.
 - [Operator dashboard](docs/features/rest-web-ui.md) — browser Job inspection and read-only recovery visibility.
 - [REST server operations](docs/features/rest-server-operations.md) — current API, persistence, and recovery behavior.

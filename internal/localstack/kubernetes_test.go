@@ -157,12 +157,7 @@ func TestKubernetesWorkerPreparesItsVolumeOnce(t *testing.T) {
 // and checks what is easy to loosen by accident. `make kubernetes-check` fails
 // instead of skipping when kubectl is missing.
 func TestKubernetesManifests(t *testing.T) {
-	if _, err := exec.LookPath("kubectl"); err != nil {
-		if os.Getenv("FACTORY_REQUIRE_KUBECTL") == "1" {
-			t.Fatal("kubectl is required")
-		}
-		t.Skip("kubectl is not installed")
-	}
+	requireKubectl(t)
 	root := t.TempDir()
 	// Not your own overlays next to the example: they hold real secrets.
 	for _, dir := range []string{"base", "components", "overlays/example"} {
@@ -258,6 +253,79 @@ func TestKubernetesManifests(t *testing.T) {
 	wantCount(t, "ui policy", object("NetworkPolicy", "ui"), `key: app\.kubernetes\.io/part-of\n +operator: NotIn\n +values:\n +- factory\n`, 1)
 	wantCount(t, "default policy", object("NetworkPolicy", "factory-deny-ingress"), `podSelector:\n    matchLabels:\n      app\.kubernetes\.io/part-of: factory\n  policyTypes:\n  - Ingress\n`, 1)
 	wantCount(t, "example", all, `(?m)^        app\.kubernetes\.io/part-of: factory$`, 4)
+}
+
+// The guide's GitOps folder has no secret files. It must render, and every Pod
+// must look for a Secret under exactly the name and keys the guide lists.
+func TestKubernetesGuideUsesYourOwnSecrets(t *testing.T) {
+	requireKubectl(t)
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS(kubernetesDir)); err != nil {
+		t.Fatal(err)
+	}
+	example := filepath.Join(root, "overlays", "example")
+	var references, external string
+	for _, block := range guideBlocks(t, "yaml") {
+		switch {
+		case strings.HasPrefix(block, "resources:"):
+			references = strings.NewReplacer("https://github.com/leehosanganson/factory//deploy/kubernetes/", "../../", "?ref=COMMIT", "").Replace(block)
+		case strings.Contains(block, "kind: ExternalSecret"):
+			external = block
+		}
+	}
+	if references == "" || external == "" {
+		t.Fatal("the guide has no GitOps example")
+	}
+	file := filepath.Join(example, "kustomization.yaml")
+	rewrite(t, file, `(?m)^resources:\n(  .*\n)+components:\n(  .*\n)+`, references)
+	rewrite(t, file, `(?m)^secretGenerator:\n(  .*\n)+`, "")
+	if err := os.WriteFile(filepath.Join(example, "secrets.yaml"), []byte(external), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	output := kustomize(t, example)
+	checkPods(t, "GitOps example", output)
+	wantCount(t, "GitOps example", output, `(?m)^kind: Secret$`, 0)
+	wantCount(t, "GitOps example", output, `(?m)^kind: ExternalSecret\nmetadata:\n(  .*\n)*  name: factory-controller\n  namespace: factory$`, 1)
+
+	names := map[string]bool{}
+	for _, match := range regexp.MustCompile(`(?:secret|secretKeyRef):\n(?: +(?:key|defaultMode): .*\n)* +(?:name|secretName): (\S+)`).FindAllStringSubmatch(output, -1) {
+		names[match[1]] = true
+	}
+	guide, err := os.ReadFile("../../docs/features/kubernetes.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	generator, err := os.ReadFile(filepath.Join(kubernetesDir, "overlays/example/kustomization.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := map[string]bool{}
+	var keys, files []string
+	for _, row := range regexp.MustCompile("(?m)^\\| `(factory-[a-z]+)` \\| (`.*`)").FindAllStringSubmatch(string(guide), -1) {
+		listed[row[1]] = true
+		for _, key := range regexp.MustCompile("`([^`]+)`").FindAllStringSubmatch(row[2], -1) {
+			keys = append(keys, key[1])
+		}
+	}
+	for _, file := range regexp.MustCompile(`secrets/([a-z][\w.-]+)`).FindAllStringSubmatch(string(generator), -1) {
+		files = append(files, file[1])
+	}
+	if !reflect.DeepEqual(keys, files) {
+		t.Errorf("the guide lists the keys %v, the example makes %v", keys, files)
+	}
+	if !reflect.DeepEqual(names, listed) || len(names) != 3 {
+		t.Errorf("the Pods use %v, the guide lists %v", names, listed)
+	}
+}
+
+func requireKubectl(t *testing.T) {
+	t.Helper()
+	if _, err := exec.LookPath("kubectl"); err != nil {
+		if os.Getenv("FACTORY_REQUIRE_KUBECTL") == "1" {
+			t.Fatal("kubectl is required")
+		}
+		t.Skip("kubectl is not installed")
+	}
 }
 
 func checkPods(t *testing.T, name, output string) {

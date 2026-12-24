@@ -16,13 +16,14 @@ import (
 )
 
 // The sandbox overlay (docker-compose.sandbox.yaml) reads these from the
-// Compose env file. FACTORY_SANDBOX_SUBNET may be edited; the gateway's
-// address follows it on the next init.
+// Compose env file. FACTORY_SANDBOX_SUBNET may be edited; the two addresses
+// follow it on the next init.
 const (
 	envSandbox          = "FACTORY_SANDBOX"
 	envGatewayContainer = "FACTORY_GATEWAY_CONTAINER"
 	envSandboxSubnet    = "FACTORY_SANDBOX_SUBNET"
 	envGatewayIP        = "FACTORY_GATEWAY_IP"
+	envWorkerIP         = "FACTORY_WORKER_IP"
 	envDockerGID        = "FACTORY_DOCKER_GID"
 	envSandboxImage     = "FACTORY_SANDBOX_IMAGE"
 )
@@ -92,19 +93,25 @@ func configureSandbox(options Options, report *Report) error {
 		}
 	}
 
-	container := env[envGatewayContainer]
+	container := options.GatewayContainer
+	if container == "" {
+		container = env[envGatewayContainer]
+	}
 	if container == "" {
 		if container, err = randomName("factory-gateway-"); err != nil {
 			return err
 		}
 	}
-	subnet := env[envSandboxSubnet]
+	subnet := options.SandboxSubnet
+	if subnet == "" {
+		subnet = env[envSandboxSubnet]
+	}
 	if subnet == "" {
 		if subnet, err = randomSandboxSubnet(); err != nil {
 			return err
 		}
 	}
-	gatewayIP, err := gatewayAddress(subnet)
+	gatewayIP, workerIP, err := controlAddresses(subnet)
 	if err != nil {
 		return err
 	}
@@ -112,6 +119,7 @@ func configureSandbox(options Options, report *Report) error {
 		{envGatewayContainer, container},
 		{envSandboxSubnet, subnet},
 		{envGatewayIP, gatewayIP},
+		{envWorkerIP, workerIP},
 		{envDockerGID, strconv.Itoa(options.DockerGID)},
 		{envSandboxImage, options.SandboxImage},
 		{envSandbox, "1"},
@@ -217,14 +225,17 @@ func setPiAdapter(config map[string]json.RawMessage, adapter string) {
 	config["harness_profiles"] = mustJSON(profiles)
 }
 
-// gatewayAddress is the gateway's fixed address on the control network: the
-// second host address, since Docker gives the first to the bridge.
-func gatewayAddress(subnet string) (string, error) {
+// controlAddresses are the fixed addresses of the gateway and the Worker on the
+// control network: the second and third host addresses, since Docker gives the
+// first to the bridge. A Worker without one may take the gateway's while both
+// restart.
+func controlAddresses(subnet string) (gateway, worker string, err error) {
 	prefix, err := netip.ParsePrefix(subnet)
 	if err != nil || !prefix.Addr().Is4() || prefix.Bits() > 29 || prefix.Masked() != prefix {
-		return "", fmt.Errorf("%s=%q must be an IPv4 network such as 10.213.0.16/28", envSandboxSubnet, subnet)
+		return "", "", fmt.Errorf("%s=%q must be an IPv4 network such as 10.213.0.16/28", envSandboxSubnet, subnet)
 	}
-	return prefix.Addr().Next().Next().String(), nil
+	address := prefix.Addr().Next().Next()
+	return address.String(), address.Next().String(), nil
 }
 
 // randomSandboxSubnet picks one of 4,096 /28 networks in 10.213.0.0/16,

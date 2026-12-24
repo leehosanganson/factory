@@ -165,7 +165,7 @@ func TestIngressCaddyfileMatchesPublicAndTrustsOnlyTheIngress(t *testing.T) {
 		"\tauto_https off\n",
 		"\t\ttrusted_proxies static {$FACTORY_INGRESS_ADDRESSES:127.0.0.1/32}\n",
 		"\t\ttrusted_proxies_strict\n",
-		"\nhttp://{$FACTORY_UI_HOSTNAME}:8080 {\n",
+		"\nhttp://{$FACTORY_UI_HOSTNAME}:{$FACTORY_HTTP_PORT:8080} {\n",
 	} {
 		if !strings.Contains(options, line) {
 			t.Errorf("ingress Caddyfile lacks %q", line)

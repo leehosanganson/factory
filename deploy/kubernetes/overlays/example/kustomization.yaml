@@ -41,7 +41,8 @@ configMapGenerator:
   - name: factory-agent
     files: [remote-worker.json]
 
-# The files in secrets/ are yours alone. Git ignores them.
+# The files in secrets/ are yours alone. Git ignores them. Delete this part if
+# another tool makes these three Secrets; the guide lists their keys.
 secretGenerator:
   - name: factory-controller
     files:

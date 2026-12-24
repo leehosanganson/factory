@@ -1,18 +1,18 @@
 # Install a Factory server
 
-Use a dedicated Linux server or virtual machine with Docker Engine, the Compose plugin and a user who can run Docker. Use only trusted teammates and repositories. Each job's agent runs in its own container by default, but the Worker has the Docker socket. Anyone who controls the Worker can control the host.
+You already run containers? Use one of these. Each is a few steps and has its own guide for updates and backups:
 
-## Install
+- **Docker Compose:** put two files in a folder, set your host name, run `docker compose up -d`. See [Run Factory with Docker Compose](docker-compose.md).
+- **Kubernetes:** copy one folder, fill in a few values, run `kubectl apply -k .`. See [Run Factory on Kubernetes](kubernetes.md).
 
-With the binary and images on the server, run `factory install`. No checkout or Make is needed at runtime. **No images have been released yet.** For now, build the binary and all four images from this checkout on the Docker host with Go and Docker:
+The rest of this page is for `factory install`, which manages a Docker server for you, with commands to share, upgrade, roll back, back up and restore. Use a dedicated Linux server or virtual machine with Docker Engine, the Compose plugin and a user who can run Docker. Use only trusted teammates and repositories. Each job's agent runs in its own container by default, but the Worker has the Docker socket. Anyone who controls the Worker can control the host.
+
+## Install with the factory binary
+
+With the binary and images on the server, run `factory install`. No checkout or Make is needed at runtime. **No images have been released yet.** For now, [build all four images](docker-compose.md#build-the-images) on the Docker host, then build the binary with Go in the same checkout and install:
 
 ```sh
 go build -o bin/factory ./cmd/factory
-registry=ghcr.io/leehosanganson
-docker build --target controller -t "$registry/factory-controller:dev" .
-docker build --target agent-worker -t "$registry/factory-worker:dev" .
-docker build --target web -t "$registry/factory-ui:dev" .
-docker build --provenance=false --target sandbox-agent -t "$registry/factory-sandbox-agent:dev" .
 export PATH="$PWD/bin:$PATH" FACTORY_IMAGE_TAG=dev FACTORY_SKIP_PULL=1
 factory install
 ```

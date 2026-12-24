@@ -58,8 +58,12 @@ type Options struct {
 	// GatewayUpstream optionally replaces both providers' API origin on the
 	// gateway, such as a compatible proxy or the end-to-end fake model.
 	GatewayUpstream string
-	UID             int
-	GID             int
+	// GatewayContainer and SandboxSubnet are set by a Compose file that fixes
+	// them. Empty keeps the recorded ones, or picks new ones.
+	GatewayContainer string
+	SandboxSubnet    string
+	UID              int
+	GID              int
 }
 
 // Report lists what Init created, what it left untouched, and problems the
@@ -510,13 +514,48 @@ func setEnvValues(path string, values map[string]string, report *Report) error {
 	return nil
 }
 
-// replaceFile writes a private file by rename so a reader never sees it half written.
+// replaceFile writes a private file by rename, so neither a reader nor a power
+// cut ever finds it half written.
 func replaceFile(path string, contents []byte) error {
-	temporary := path + ".tmp"
-	if err := os.WriteFile(temporary, contents, 0o600); err != nil {
+	temporary, err := writeTemporary(path, contents)
+	if err != nil {
 		return err
 	}
-	return os.Rename(temporary, path)
+	defer os.Remove(temporary)
+	if err := os.Rename(temporary, path); err != nil {
+		return err
+	}
+	syncFolder(path)
+	return nil
+}
+
+// writeTemporary puts contents on disk in a private file beside path.
+func writeTemporary(path string, contents []byte) (string, error) {
+	file, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp-*")
+	if err != nil {
+		return "", err
+	}
+	_, err = file.Write(contents)
+	if err == nil {
+		err = file.Sync()
+	}
+	if closed := file.Close(); err == nil {
+		err = closed
+	}
+	if err != nil {
+		os.Remove(file.Name())
+		return "", err
+	}
+	return file.Name(), nil
+}
+
+// syncFolder records path's name on disk. Some file systems cannot do this for
+// a folder, and the file itself is safe either way.
+func syncFolder(path string) {
+	if folder, err := os.Open(filepath.Dir(path)); err == nil {
+		_ = folder.Sync()
+		folder.Close()
+	}
 }
 
 func readEnvFile(path string) (map[string]string, error) {
@@ -553,15 +592,27 @@ func initCheckout(dir string, report *Report) error {
 		report.Kept = append(report.Kept, dir)
 		return nil
 	}
+	const readme = "# Factory local workspace\n\nFactory Workers change this repository. Replace it with your own project if you like.\n"
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return fmt.Errorf("read checkout directory: %w", err)
 	}
-	if len(entries) > 0 {
+	// An init that was cut short leaves at most this README.
+	left, _ := os.ReadFile(filepath.Join(dir, "README.md"))
+	if len(entries) > 1 || len(entries) == 1 && string(left) != readme {
 		return fmt.Errorf("checkout directory %s is not empty and is not a Git repository", dir)
 	}
-	readme := "# Factory local workspace\n\nFactory Workers change this repository. Replace it with your own project if you like.\n"
-	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte(readme), 0o600); err != nil {
+	// Made beside its place and moved there with .git last, so it is a whole
+	// repository or not one yet.
+	unfinished := dir + ".new"
+	if err := os.RemoveAll(unfinished); err != nil {
+		return fmt.Errorf("remove unfinished checkout: %w", err)
+	}
+	if err := os.Mkdir(unfinished, 0o700); err != nil {
+		return fmt.Errorf("make checkout: %w", err)
+	}
+	defer os.RemoveAll(unfinished)
+	if err := os.WriteFile(filepath.Join(unfinished, "README.md"), []byte(readme), 0o600); err != nil {
 		return fmt.Errorf("write checkout README: %w", err)
 	}
 	for _, args := range [][]string{
@@ -570,9 +621,14 @@ func initCheckout(dir string, report *Report) error {
 		{"-c", "user.name=Factory", "-c", "user.email=factory@localhost", "commit", "--quiet", "-m", "Initial commit"},
 	} {
 		// No background maintenance: it would outlive init in the user's runtime.
-		command := exec.Command("git", append([]string{"-C", dir, "-c", "gc.auto=0", "-c", "maintenance.auto=false"}, args...)...)
+		command := exec.Command("git", append([]string{"-C", unfinished, "-c", "gc.auto=0", "-c", "maintenance.auto=false"}, args...)...)
 		if output, err := command.CombinedOutput(); err != nil {
 			return fmt.Errorf("initialize checkout (git %s): %w: %s", args[0], err, strings.TrimSpace(string(output)))
+		}
+	}
+	for _, name := range []string{"README.md", ".git"} {
+		if err := os.Rename(filepath.Join(unfinished, name), filepath.Join(dir, name)); err != nil {
+			return fmt.Errorf("move checkout: %w", err)
 		}
 	}
 	report.Created = append(report.Created, dir)
@@ -614,18 +670,23 @@ func copyPiFile(source, destination string, report *Report) error {
 
 const piFileLimit = 1 << 20
 
+// writeNew makes a private file with all of contents or not at all, and never
+// replaces one: a secret cut short would be kept by every later start.
 func writeNew(path string, contents []byte, report *Report) error {
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	temporary, err := writeTemporary(path, contents)
+	if err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	defer os.Remove(temporary)
+	err = os.Link(temporary, path)
+	if err != nil && !exists(path) {
+		// This file system has no hard links.
+		err = os.Rename(temporary, path)
+	}
 	if err != nil {
 		return fmt.Errorf("create %s: %w", path, err)
 	}
-	if _, err := file.Write(contents); err != nil {
-		file.Close()
-		return fmt.Errorf("write %s: %w", path, err)
-	}
-	if err := file.Close(); err != nil {
-		return fmt.Errorf("write %s: %w", path, err)
-	}
+	syncFolder(path)
 	report.Created = append(report.Created, path)
 	return nil
 }

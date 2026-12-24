@@ -20,6 +20,12 @@ func runCompose(args []string, out io.Writer) error {
 	if len(args) > 0 && args[0] == "restore" {
 		return runStackRestore("compose", args[1:], out)
 	}
+	if len(args) == 1 && args[0] == "prepare" {
+		return runComposePrepare(out)
+	}
+	if len(args) == 1 && args[0] == "worker" {
+		return runComposeWorker()
+	}
 	if len(args) == 0 || args[0] != "init" {
 		return fmt.Errorf("%s", composeInitUsage)
 	}
