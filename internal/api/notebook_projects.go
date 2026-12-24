@@ -47,7 +47,7 @@ const (
 	notebookDefaultTemplate   = "blank"
 	notebookTimeoutMessage    = "Factory couldn't reach your notebook folder in time. Try again."
 	notebookBusyMessage       = "Factory is still working on this notebook. Try again in a moment."
-	notebookUnavailable       = "Factory cannot reach its notebooks now. Ask an admin to check the Worker."
+	notebookUnavailable       = "Factory cannot reach its notebooks now. Ask an admin to check that Factory's helper is running."
 	notebookFailedMessage     = "Factory couldn't finish this. Try again."
 )
 
@@ -629,10 +629,10 @@ const notebookKindUnknownMessage = "that notebook action is not known"
 
 // workerOutdatedMessage is what the person sees when the Worker holding the notebook is too old for
 // a Keep that leaves out pages.
-const workerOutdatedMessage = "The Worker that holds this notebook is running an older Factory. Update it to keep only some pages, or discard these changes."
+const workerOutdatedMessage = "Factory's helper for this notebook is an older version. Update it to keep only some pages, or discard these changes."
 
 // pagesOutdatedMessage answers a search, or a list of linking pages, that the Worker is too old to know.
-const pagesOutdatedMessage = "The Worker that holds your notebooks is running an older Factory. Update it to search pages and see links between them."
+const pagesOutdatedMessage = "Factory's helper for your notebooks is an older version. Update it to search pages and see links between them."
 
 // keepSkipsProblems reads the optional body of a Keep. Without a body (including a chunked request
 // with an empty body) the Keep keeps the whole result or is refused. The body
@@ -799,7 +799,7 @@ func listNotebooks(w http.ResponseWriter, person viewer) {
 // notebookCreateNamedKind makes a notebook under a name this server chose. An old Worker refuses it.
 const notebookCreateNamedKind = "create_named"
 
-const createOutdatedMessage = "The Worker that holds your notebooks is running an older Factory. Update it to add a notebook."
+const createOutdatedMessage = "Factory's helper for your notebooks is an older version. Update it to add a notebook."
 
 func (h *Handler) createNotebook(w http.ResponseWriter, r *http.Request, maker viewer) {
 	var input struct {

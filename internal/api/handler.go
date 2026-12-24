@@ -470,7 +470,7 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 func (h *Handler) listWorkerSessions(w http.ResponseWriter, r *http.Request) {
 	store, ok := h.manager.(restjobs.WorkerSessionListingStore)
 	if !ok {
-		writeError(w, http.StatusServiceUnavailable, "worker_sessions_unavailable", "Worker session listing is unavailable.")
+		writeError(w, http.StatusServiceUnavailable, "worker_sessions_unavailable", "This server keeps no list of its helpers.")
 		return
 	}
 	values, err := url.ParseQuery(r.URL.RawQuery)
@@ -1061,7 +1061,7 @@ func (h *Handler) resolveInterrupted(w http.ResponseWriter, r *http.Request, id,
 		return
 	}
 	if h.config.ResolveInterrupted == nil {
-		writeError(w, http.StatusConflict, "reconciliation_not_allowed", "Job is not eligible for operator disposition.")
+		writeError(w, http.StatusConflict, "reconciliation_not_allowed", "This job cannot be closed by hand.")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)

@@ -11,7 +11,7 @@ import (
 
 func (h *Handler) webResearchError(name string) string {
 	if !h.folders.offersWebResearch(name) {
-		return "Web research is not turned on for any Worker. Ask your administrator."
+		return "Web research is not turned on. Ask an admin."
 	}
 	if !slices.Contains(h.claimableFolderNames(), name) {
 		return "Request is invalid."
@@ -34,7 +34,7 @@ func (h *Handler) notebookSourcesError(request restjobs.Request) string {
 		return "Sources can only be given to a hand-off on a notebook."
 	}
 	if !h.folders.takesSources() {
-		return "The Worker for this notebook is too old to give the agent sources. Update the Worker, or hand off without sources."
+		return "Factory's helper for this notebook is too old to give the agent sources. Update it, or hand off without sources."
 	}
 	if len(request.Sources) > projectsfolder.MaxHandOffSources {
 		return fmt.Sprintf("Choose at most %d sources.", projectsfolder.MaxHandOffSources)
@@ -56,7 +56,7 @@ const (
 )
 
 // sourceUploadOutdatedMessage is the refusal when the Worker that holds the notebook can't take added files.
-const sourceUploadOutdatedMessage = "The Worker that holds this notebook is running an older Factory, so files can't be added from here. Update it, or put the files in the notebook's sources folder."
+const sourceUploadOutdatedMessage = "Factory's helper for this notebook is an older version, so files can't be added from here. Update it, or put the files in the notebook's sources folder."
 
 // addSource passes one piece of a file the person adds to the notebook's sources folder to the Worker, or
 // stops that file. The piece is checked here so a bad one never reaches the Worker; the Worker checks

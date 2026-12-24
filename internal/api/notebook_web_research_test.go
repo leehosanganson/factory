@@ -72,7 +72,7 @@ func TestNotebookWebResearchAdmissionAndClaim(t *testing.T) {
 	refused := func() {
 		t.Helper()
 		response := postHandOff(handler, body, "unavailable")
-		if response.Code != 400 || !strings.Contains(response.Body.String(), "Web research is not turned on for any Worker. Ask your administrator.") {
+		if response.Code != 400 || !strings.Contains(response.Body.String(), "Web research is not turned on. Ask an admin.") {
 			t.Fatalf("unavailable: %d %s", response.Code, response.Body.String())
 		}
 	}

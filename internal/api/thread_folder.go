@@ -112,7 +112,7 @@ func (h *Handler) approveFolder(w http.ResponseWriter, r *http.Request, s restjo
 	}
 	view := h.folderStatus()
 	if !view.Available {
-		writeError(w, 503, "folder_unavailable", "Factory cannot reach this project now. Ask an admin to check the Worker.")
+		writeError(w, 503, "folder_unavailable", "Factory cannot reach this project now. Ask an admin to check that Factory's helper is running.")
 		return
 	}
 	i := slices.IndexFunc(view.Projects, func(p folderProjectView) bool { return p.Name == name })

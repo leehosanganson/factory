@@ -107,7 +107,7 @@ test('an answer to an older search is dropped', async ({ page }) => {
 
 test('a failed search says so in one line and leaves the commands usable', async ({ page }) => {
   await openEditor(page, 'Text\n');
-  const outdated = 'The Worker that holds your notebooks is running an older Factory. Update it to search pages and see links between them.';
+  const outdated = "Factory's helper for your notebooks is an older version. Update it to search pages and see links between them.";
   await answerSearch(page, (query, route) => query === 'notebooks'
     ? route.fulfill({ status: 409, json: { error: { code: 'worker_outdated', message: outdated } } })
     : query === 'goals' ? route.fulfill({ status: 502, body: 'Bad gateway' })
