@@ -120,7 +120,7 @@ test('one press keeps only what waits for me, and another shows everything again
   await expect(page.getByRole('button', { name: 'Everyone', exact: true })).toHaveText('Everyone');
   await expect(toggle(page)).toHaveAccessibleName('Waiting for you: 5');
   await expect(toggle(page)).toHaveAttribute('aria-pressed', 'false');
-  // On, it is filled and has a tick, so the state does not rest on colour alone.
+  // On, it is tinted and has a tick, so the state does not rest on colour alone.
   const fill = () => toggle(page).evaluate((element) => getComputedStyle(element).backgroundColor);
   await expect(toggle(page).locator(':scope > svg')).toHaveCount(0);
   const off = await fill();
@@ -129,8 +129,6 @@ test('one press keeps only what waits for me, and another shows everything again
   await expect(toggle(page).locator(':scope > svg')).toBeVisible();
   await page.mouse.move(0, 0);
   await expect.poll(fill).not.toBe(off);
-  const everyoneFill = () => page.getByRole('button', { name: 'Everyone', exact: true }).evaluate((element) => getComputedStyle(element).backgroundColor);
-  await expect.poll(async () => await fill() === await everyoneFill()).toBe(true);
   for (const id of ['ask', 'ask-bob', 'review-sent', 'review-me', 'failed']) await expect(card(page, id)).toBeVisible();
   for (const id of ['todo-free', 'todo-bob', 'review-bob', 'review-unknown', 'failed-bob', 'working']) await expect(card(page, id)).toHaveCount(0);
   // Empty lanes go away with their cards.
@@ -149,7 +147,8 @@ test('while only what waits for me shows, a draft and the reason it was not sent
   await chooseProject(page, 'fixture');
   await page.getByLabel('Request', { exact: true }).fill('Fold the leaflets');
   await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
-  await expect(lanes(page)).toHaveText(['Needs you', 'Ready to review', 'Working']);
+  // Drafts stand above the lanes, which stay as they were.
+  await expect(lanes(page)).toHaveText(['Needs you', 'Ready to review']);
   await page.locator('.drafts-tray summary').click();
   await page.locator('.draft-ticket').getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.locator('.draft-ticket [data-message="error"]')).toHaveText('Could not reach Factory.');

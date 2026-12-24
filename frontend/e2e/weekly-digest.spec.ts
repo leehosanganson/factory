@@ -273,8 +273,8 @@ test.describe('weekly digest', () => {
       reminders: [{ notebook: 'menu', notebook_title: 'Menu', page: 'plan.md', page_title: 'Plan', line: 1, text: 'Invite suppliers', date: '2026-12-09' }],
     }));
     await page.getByRole('button', { name: 'Group by owner', exact: true }).click();
-    await expect(page.locator('.digest-group h2')).toHaveText(['Mia 1', 'Zoe 3', 'No owner 1', 'Amy 5', 'Coming up 1']);
-    await expect(page.locator('.digest-group h2 > .row-mark > .ticket-face')).toHaveText(['M', 'Z', 'A']);
+    await expect(page.locator('.digest-group h2')).toHaveText([/Mia 1$/, /Zoe 3$/, 'No owner 1', /Amy 5$/, 'Coming up 1']);
+    await expect(page.locator('.digest-group h2 > .row-mark > .ticket-face')).toHaveText(['MA', 'ZE', 'AY']);
     await expect(page.locator('[data-digest-id] .digest-title')).toHaveText(['Row broke', 'Row ask', 'Row ready', 'Row zdone', 'Row orphan', 'Row calm', 'Row wait', 'Row stopping', 'Row halted', 'Row adone']);
     const tones: Record<string, string> = { broke: 'bad', ask: 'warn', orphan: 'warn', ready: 'accent', calm: 'accent', wait: 'muted', stopping: 'ink-soft', halted: 'ink-soft', zdone: 'ok' };
     for (const [id, tone] of Object.entries(tones)) {

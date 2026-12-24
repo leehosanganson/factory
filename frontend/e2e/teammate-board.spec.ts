@@ -79,7 +79,9 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       const mine = scope.getByRole('button', { name: 'Mine', exact: true });
       await expect(everyone).toHaveAttribute('aria-pressed', 'true');
       await expect(mine).toHaveAttribute('aria-pressed', 'false');
-      await expect(everyone).toHaveCSS('background-color', 'rgb(75, 82, 196)');
+      // The chosen half lies on the panel colour and has an edge; the accent stays for New request.
+      await expect(everyone).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+      await expect(mine).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
       const card = page.locator(`[data-thread-id="${otherThreadID}"]`).locator('xpath=ancestor::article[1]');
       await expect(card).toHaveAccessibleName("Teammate's request");
       await expect(card.getByText('fixture', { exact: true })).toHaveCount(0);

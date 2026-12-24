@@ -113,7 +113,7 @@ test.describe('on a phone', () => {
   test('horizontal swipes reveal or open, outside taps dismiss, the handle closes or expands', async ({ page }) => {
     await signIn(page);
     const request = card(page, 'ask-thread');
-    const answer = request.getByRole('button', { name: 'Answer' });
+    const answer = request.locator('.card-tools').getByRole('button', { name: 'Answer', exact: true });
     await expect(request).toHaveCSS('touch-action', 'pan-y');
     await expect(answer).toBeHidden();
     await swipe(request, -90);
@@ -258,7 +258,7 @@ test.describe('on a 360px phone', () => {
 
     await card(page, 'ask-thread').locator('.thread-select').focus();
     expect(await laneOf(page)).toBe('attention');
-    for (const name of ['Answer', 'Set due date', /^Assignee:/]) {
+    for (const name of [/^Answer$/, 'Set due date', /^Assignee:/, /^Answer: /]) {
       await page.keyboard.press('Tab');
       await expect(card(page, 'ask-thread').getByRole('button', { name })).toBeFocused();
     }

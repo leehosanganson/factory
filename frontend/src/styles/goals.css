@@ -74,7 +74,7 @@
 .workbench .board-scope button[aria-pressed="true"] { background: var(--panel); color: var(--ink); box-shadow: 0 0 0 1px var(--control-line); }
 @media (width >= 941px) {
   .workbench .board-scope { padding: 2px; gap: 2px; }
-  .workbench .board-scope button { min-height: calc(var(--button-height) - 6px); }
+  .workbench .board-scope button { min-height: calc(var(--button-height) - 4px); }
 }
 @media (width < 941px) {
   /* On a phone the switch sits in the title row: as tall as Refresh and Filter beside it, with 44px buttons and an inset

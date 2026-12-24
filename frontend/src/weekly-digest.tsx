@@ -390,7 +390,7 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
       {empty ? <QuietEmpty icon="digest">{digest.truncated
         ? <><h2>Nothing found among the most recent requests</h2><p className="muted">Older requests were not checked, so one may still belong to {weekPhrase(digest)}. Use Previous week to look back.</p></>
         : <h2>{`No requests ${weekPhrase(digest)}`}</h2>}</QuietEmpty> : <>
-        {byOwner ? <>{digestOwnerGroups(digest).map((group, index) => <DigestGroup key={group.key} id={`digest-owner-${index}`} heading={group.name} mark={group.key ? <Face name={group.name}/> : <Icon name="assign"/>} count={group.entries.length}>
+        {byOwner ? <>{digestOwnerGroups(digest).map((group, index) => <DigestGroup key={group.key} id={`digest-owner-${index}`} heading={group.name} mark={group.key ? <Face name={group.name} captioned/> : <Icon name="assign"/>} count={group.entries.length}>
           <ul className="digest-list">{group.entries.map(({ item, laneStatus }) => <li key={item.id} data-digest-id={item.id}>{result(item, laneStatus)}</li>)}</ul>
         </DigestGroup>)}{comingUp}</> : lanes.map(([key, , heading, status]) => {
           const items = digest[key] ?? [];

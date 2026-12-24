@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState, type ComponentProps, type Ref } from 'react';
 import { useChangeRequest } from './change-request';
-import { Icon, IconButton, IconLink, type IconName } from './icons';
+import { Icon, IconButton, IconLink, Tooltip, type IconName } from './icons';
 import { DueLine, dueWords } from './thread-due-date';
 import { answerPending, requestStatus, StatusChip, type StatusKey } from './status';
 import { UndoChip, useCardTakeBack } from './actions';
@@ -251,7 +251,7 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
       {/* The row never wraps: card-fit.ts leaves out whole items that do not fit. */}
       <time className="ticket-when" dateTime={thread.updated_at} title={`${ago}, ${updated.toLocaleString()}`}><AgoWords text={ago}/></time>
       {/* Answering is the one thing this card waits for, so the button is always in view. */}
-      {open && answer && submitter && <IconButton icon="reply" className="card-answer" title="Answer" label={`Answer: ${threadLabel(thread)}`} onClick={() => select('answer')}/>}
+      {open && answer && submitter && <button type="button" className="icon-action card-answer" aria-label={`Answer: ${threadLabel(thread)}`} onClick={() => select('answer')}><Icon name="reply"/><Tooltip label="Answer"/></button>}
     </div>
     {error && <p className="draft-error" data-message="error">{error}</p>}
   </article>;

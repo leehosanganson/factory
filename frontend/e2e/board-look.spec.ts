@@ -35,7 +35,7 @@ for (const phone of [false, true]) {
     await openBoard(page, rows(), phone);
     const answer = card(page, 'ask').getByRole('button', { name: 'Answer: Pick a colour', exact: true });
     await expect(answer).toBeVisible();
-    await expect(answer).toHaveAttribute('title', 'Answer');
+    await expect(answer.getByRole('tooltip', { includeHidden: true })).toHaveText('Answer');
     const [asked, details, button, whole] = [(await card(page, 'ask').locator('.ticket-reason').boundingBox())!, (await card(page, 'ask').locator('.ticket-label').boundingBox())!, (await answer.boundingBox())!, (await card(page, 'ask').boundingBox())!];
     expect(asked.y + asked.height).toBeLessThanOrEqual(details.y);
     expect(Math.abs(button.y + button.height / 2 - details.y - details.height / 2)).toBeLessThanOrEqual(2);

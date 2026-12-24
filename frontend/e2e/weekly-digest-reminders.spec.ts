@@ -189,7 +189,7 @@ test.describe('weekly digest reminders', () => {
     await page.getByLabel('Group by owner').click();
     await expect(page.getByRole('heading', { name: 'Carol Chen 1' })).toBeVisible();
     await expect(comingUp(page).getByText('Plumber arrives')).toBeVisible();
-    await expect(page.locator('.digest-group h2')).toHaveText(['Carol Chen 1', 'Coming up 2']);
+    await expect(page.locator('.digest-group h2')).toHaveText([/Carol Chen 1$/, 'Coming up 2']);
     await shoot(page, 'digest-desktop-coming-up-group-by-owner.png');
   });
 
