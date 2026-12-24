@@ -219,6 +219,7 @@ test('names are read again every 30 seconds, but not in a hidden window or after
   const later = async (more: number) => {
     const before = reads;
     await page.clock.runFor(31_000);
+    if (!more) await page.waitForTimeout(300); // A read that should not happen gets the time to show up.
     await expect.poll(() => reads - before).toBe(more);
   };
   await later(1);
