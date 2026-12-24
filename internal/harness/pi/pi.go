@@ -54,13 +54,9 @@ func removeStalePiSessions(stateDir string) error {
 	return nil
 }
 
-// Run captures Pi print-mode stdout only. The task goes through stdin so Pi
-// cannot interpret its contents as an option or an @file argument.
-// On cancellation Pi gets a chance to clean up tool groups it tracks. The
-// fallback only targets Pi's original group, not arbitrary detached descendants.
 // job is the host sandbox's view of one run: its worktree, its Thread state, and the agent program.
 func (r Runner) job(workDir, stateDir string) hostsandbox.Job {
-	return hostsandbox.Job{WorkDir: workDir, StateDir: stateDir, ReadWrite: loginPaths(), Executable: r.Executable}
+	return hostsandbox.Job{WorkDir: workDir, StateDir: stateDir, ReadOnly: loginPaths(), Executable: r.Executable}
 }
 
 // loginPaths is Pi's sign-in file alone, in the Worker's own agent folder (PI_CODING_AGENT_DIR). The folder is not
@@ -74,6 +70,10 @@ func loginPaths() []string {
 	return []string{filepath.Join(agent, "auth.json")}
 }
 
+// Run captures Pi print-mode stdout only. The task goes through stdin so Pi
+// cannot interpret its contents as an option or an @file argument.
+// On cancellation Pi gets a chance to clean up tool groups it tracks. The
+// fallback only targets Pi's original group, not arbitrary detached descendants.
 func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, error) {
 	args := []string{"-p", "--no-extensions", "--no-skills", "--no-mcp", "--no-prompt-templates"}
 	if task.TextOnly {

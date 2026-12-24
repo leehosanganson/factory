@@ -65,7 +65,7 @@ func runPi(ctx context.Context, sb *hostsandbox.Sandbox, executable string, extr
 		return errors.New("validation unavailable")
 	}
 	defer os.RemoveAll(dir)
-	cmd := sb.Command(ctx, hostsandbox.Job{WorkDir: dir, StateDir: dir, ReadWrite: loginPaths(), Executable: executable}, executable, args...)
+	cmd := sb.Command(ctx, hostsandbox.Job{WorkDir: dir, StateDir: dir, ReadOnly: loginPaths(), Executable: executable}, executable, args...)
 	cmd.Dir = dir
 	cmd.Env = environment(extraEnv)
 	cmd.Stdout = output
