@@ -80,6 +80,12 @@ export function updatedAgo(date: Date) {
   return Math.floor(minutes / 1440) + 'd ago';
 }
 
+// AgoWords shows only the number and unit of a time such as "2d ago"; a screen reader still reads the whole.
+function AgoWords({ text }: { text: string }) {
+  const short = text.replace(/ ago$/, '');
+  return <>{short}{short !== text && <span className="visually-hidden"> ago</span>}</>;
+}
+
 // note adds to the chip's name and tooltip, such as who reviews the agent's work.
 export function AgentChip({ name, avatarOnly = false, note }: { name: string; avatarOnly?: boolean; note?: string }) {
   const named = note ? `${name}, ${note}` : name;
@@ -194,7 +200,7 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
     onPointerDown={event => {
       swiped.current = false;
       // A mouse gets the tray on hover, so only touch and pen swipe.
-      if (event.pointerType === 'mouse' || event.button !== 0 || (event.target as Element).closest('.card-tools, .undo-chip')) return;
+      if (event.pointerType === 'mouse' || event.button !== 0 || (event.target as Element).closest('.card-tools, .undo-chip, .card-answer')) return;
       start.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
       const button = event.currentTarget.querySelector('button')!;
       try { button.setPointerCapture(event.pointerId); } catch { /* best-effort: throws when the pointer is no longer active */ }
@@ -223,6 +229,7 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
       {(menuTools || canMark) && <IconButton icon="more" title="More" label={menuTools && asking === thread.id ? 'Sending…' : 'More'} aria-haspopup="menu" aria-expanded={menuOpen} aria-disabled={menuTools && asking === thread.id ? true : undefined}
         onClick={() => { if (menuTools && asking === thread.id) return; setRevealed(false); onMenu(thread.id); }}/>}
     </div>}
+    {reason && <p className="ticket-reason" title={reason}>{quoted && <span className="visually-hidden">Question for you: </span>}{reason}</p>}
     <div className="ticket-label">
       <span className="ticket-progress" data-live={live} data-turn={ownerTurn?.tone} data-mine={ownerTurn?.mine || undefined}>
         {status.key !== laneStatus && <StatusChip status={status} className="ticket-state" title={!teammate && thread.failure_reason || undefined}/>}
@@ -238,15 +245,14 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
       <CardPriority value={thread.priority}/>
       {project && <span className="ticket-project">{project}</span>}
       <CardLabels labels={thread.labels}/>
-      <DueLine due={thread.due_date} done={status.key === 'done'} />
+      <DueLine mark due={thread.due_date} done={status.key === 'done'} />
       {/* After its toast ends, the latest owner or due date change on this card can still be undone here. */}
       <UndoChip target={`thread:${thread.id}`} allowStop={running}/>
       {/* The row never wraps: card-fit.ts leaves out whole items that do not fit. */}
-      <time className="ticket-when" dateTime={thread.updated_at} title={`${ago}, ${updated.toLocaleString()}`}>{ago}</time>
+      <time className="ticket-when" dateTime={thread.updated_at} title={`${ago}, ${updated.toLocaleString()}`}><AgoWords text={ago}/></time>
+      {/* Answering is the one thing this card waits for, so the button is always in view. */}
+      {open && answer && submitter && <IconButton icon="reply" className="card-answer" title="Answer" label={`Answer: ${threadLabel(thread)}`} onClick={() => select('answer')}/>}
     </div>
-    {reason && <p className="ticket-reason" title={reason}>{quoted && <span className="visually-hidden">Question for you: </span>}{reason}</p>}
-    {/* Answering is the one thing this card waits for, so on a computer it is always in view. */}
-    {menuTools && open && answer && submitter && <button type="button" className="secondary card-answer" aria-label={`Answer: ${threadLabel(thread)}`} onClick={() => select('answer')}>Answer</button>}
     {error && <p className="draft-error" data-message="error">{error}</p>}
   </article>;
 }

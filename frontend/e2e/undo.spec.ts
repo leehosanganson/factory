@@ -296,7 +296,8 @@ for (const [name, width, height] of [['desktop', 1440, 900], ['phone', 390, 844]
 test('on a desktop board scrolled down, a change made beside the board does not scroll the page to the toast', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 320 });
   await page.route('**/ui/api/v1/notifications?limit=50', route => route.fulfill({ json: { notifications: [{ id: 1, thread_id: 'older', status: 'done', created_at: created }] } }));
-  await mockOwners(page);
+  // Earlier requests make the board taller than the screen.
+  await mockOwners(page, {}, [...Array.from({ length: 6 }, (_, index): Row => ({ ...rows[1], id: `undo-earlier-${index}`, title: `Earlier work ${index + 1}` })), ...rows]);
   await page.clock.install();
   await signIn(page);
   await card(page, 'undo-plain').locator('.thread-select').click();
@@ -305,12 +306,12 @@ test('on a desktop board scrolled down, a change made beside the board does not 
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   // The toast goes right below the page title, so the title must be out of view.
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).not.toBeInViewport();
-  const inbox = page.getByRole('heading', { name: 'Inbox', exact: true });
-  const before = (await inbox.boundingBox())!.y;
+  const board = page.locator('.owner-board');
+  const before = (await board.boundingBox())!.y;
   await saveOwner(page, 'bob');
   await expect(toast(page)).toHaveCount(1);
   // What the person was looking at stays where it was; the toast above it is not pulled into view.
-  expect(Math.abs((await inbox.boundingBox())!.y - before)).toBeLessThanOrEqual(2);
+  expect(Math.abs((await board.boundingBox())!.y - before)).toBeLessThanOrEqual(2);
   await expect(toast(page)).not.toBeInViewport();
 });
 

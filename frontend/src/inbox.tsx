@@ -2,7 +2,7 @@ import { useClockWords } from './card-clock';
 import { date, shortAgo } from './dates';
 import { Face } from './face';
 import { Icon, type IconName } from './icons';
-import { ListError, LoadingRows } from './page';
+import { ListError, LoadingRows, QuietEmpty } from './page';
 import { answerPending, requestStatus } from './status';
 import { threadLabel, type Thread } from './thread-card';
 import { personTurn, TurnFace } from './turn';
@@ -24,6 +24,10 @@ function NoticeRow({ item, thread, asked, unread, agent, open }: {
   const event = comments ? { icon: 'reply' as IconName, words: comments > 1 ? `${comments} new comments` : 'New comment', name: ' on ' }
     : !question && item.status === 'assigned' ? { icon: 'assign' as IconName, words: 'Assigned to you', name: ': ' } : undefined;
   const words = event?.words ?? status.word;
+  // What the row asks for, in the words the page has: the question, why the run failed, or the state.
+  const ask = event ? words : question ? thread?.question?.trim() || 'The agent asked you a question'
+    : status.key === 'failed' ? thread?.failure_reason?.trim() || words : words;
+  const says = ask === words ? undefined : `notice-ask-${item.id}`;
   const turn = !event && thread && personTurn(thread);
   return (
     // The whole row opens the ticket. A click or a key press on the title's button is handled here too.
@@ -32,8 +36,9 @@ function NoticeRow({ item, thread, asked, unread, agent, open }: {
       <span className="row-mark" data-tone={event ? 'muted' : status.tone} title={words} role={event ? undefined : 'img'} aria-hidden={event ? true : undefined} aria-label={event ? undefined : words}>
         <Icon name={event?.icon ?? status.icon}/>
       </span>
-      <button className="notice-title" type="button" aria-label={event && event.words + event.name + title}>{title}</button>
-      {comments > 1 && <span className="count-badge" aria-hidden="true">{comments}</span>}
+      <button className="notice-title" type="button" aria-label={event ? event.words + event.name + title : title} aria-describedby={says}>
+        <span title={title}>{title}</span><span className="notice-ask" id={says} title={ask}>{ask}</span>
+      </button>
       {!event && (agent || turn) && <span className="notice-faces" data-live={status.key === 'working' || undefined}>{agent && <Face name={agent} agent/>}{turn && <TurnFace turn={turn}/>}</span>}
       <time dateTime={item.created_at} title={(timed[item.status] ?? 'Run ended ') + date(item.created_at)}>{ago}</time>
     </article>
@@ -48,7 +53,7 @@ export function InboxList({ rows, asked, unread, threads, agentOf, error, retry,
   return (
     <div className="notification-list">
       {error && <ListError message={error} retry={retry}/>}
-      {!rows ? !error && <LoadingRows/> : rows.length === 0 ? <p className="muted">Nothing new yet.</p>
+      {!rows ? !error && <LoadingRows/> : rows.length === 0 ? <QuietEmpty icon="notifications"><p>Nothing new yet.</p></QuietEmpty>
         : rows.map((item) => <NoticeRow key={item.id} item={item} thread={threads.find((row) => row.id === item.thread_id)}
           asked={asked(item.thread_id)} unread={unread(item)} agent={agentOf(item.thread_id)} open={open}/>)}
     </div>

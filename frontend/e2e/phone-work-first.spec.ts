@@ -399,7 +399,7 @@ test.describe('on a desktop', () => {
     await expect(page.locator('.empty-requests')).toHaveCount(0);
     await expect(page.getByRole('heading', { name: /^(Your requests|Board)$/ })).toHaveCount(0);
     await expect(page.getByText('Board', { exact: true })).toHaveCount(0);
-    await expect(page.getByText('4 requests', { exact: true })).toBeVisible();
+    await expect(page.getByText('4 requests', { exact: true })).toHaveCount(0);
     const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
     await expect(refresh).toBeVisible();
     await expect(refresh).toHaveAccessibleName('Refresh');

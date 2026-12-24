@@ -1,8 +1,13 @@
 import { createContext, Fragment, useContext, type ReactNode } from 'react';
 import { ToastSlot } from './actions';
+import { Icon, type IconName } from './icons';
 
 export function LoadingRows() {
   return <div className="loading-rows" aria-hidden="true"><span /><span /><span /></div>;
+}
+// QuietEmpty is a list with nothing in it: one picture and a few words.
+export function QuietEmpty({ icon, children }: { icon: IconName; children: ReactNode }) {
+  return <div className="quiet-empty"><span className="row-mark"><Icon name={icon}/></span>{children}</div>;
 }
 
 // Breakable lets a long name wrap after "/" and "_", as it already does after "-".

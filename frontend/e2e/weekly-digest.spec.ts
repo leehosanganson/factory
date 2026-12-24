@@ -93,9 +93,13 @@ test.describe('weekly digest', () => {
     // Nothing (such as a kicker line) sits above the title: the header opens with the title.
     expect(await page.locator('[data-page="digest"] .page-head').evaluate((head) => head.firstElementChild?.firstElementChild?.tagName)).toBe('H1');
     await expect(page.locator('.digest-counts > span')).toHaveText(['1 needs attention', '1 in progress', '1 waiting to start', '1 finished']);
-    // The words are on the screen, not only in a tooltip or for a screen reader, and no icon repeats them.
-    for (const words of ['1 needs attention', '1 in progress', '1 waiting to start', '1 finished']) await expect(page.locator('.digest-counts').getByText(words, { exact: true })).toHaveJSProperty('childElementCount', 0);
-    await expect(page.locator('.digest-counts svg')).toHaveCount(0);
+    // The week is one drawn line, a part for each state; the words are its tooltips and what a screen reader reads.
+    const parts = await page.locator('.digest-counts > span').evaluateAll((spans) => spans.map((span) => ({ title: (span as HTMLElement).title, width: Math.round(span.getBoundingClientRect().width), color: getComputedStyle(span).backgroundColor })));
+    expect(parts.map((part) => part.title)).toEqual(['1 needs attention', '1 in progress', '1 waiting to start', '1 finished']);
+    expect(new Set(parts.map((part) => part.width)).size).toBe(1);
+    expect(new Set(parts.map((part) => part.color)).size).toBeGreaterThanOrEqual(3);
+    // Every group carries the mark of its state in the same colour as its part of the line.
+    await expect(page.locator('.digest-group h2 > .row-mark > svg')).toHaveCount(4);
     const finished = page.locator('#digest-finished').locator('..');
     await expect(finished.getByText('Ship the login page')).toBeVisible();
     await expect(finished).toContainText('widget');
@@ -148,7 +152,7 @@ test.describe('weekly digest', () => {
     await expect(page.locator('.digest-week')).toHaveText(/Nov 23.*29, 2026/);
     await expect(page.locator('.digest-counts > span')).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'No requests that week' })).toBeVisible();
-    await expect(page.locator('.digest-empty')).toHaveText('No requests that week');
+    await expect(page.locator('.quiet-empty')).toHaveText('No requests that week');
     await expect(page.locator('.digest-list')).toHaveCount(0);
     await shoot(page, 'digest-empty-week.png');
   });
@@ -270,6 +274,7 @@ test.describe('weekly digest', () => {
     }));
     await page.getByRole('button', { name: 'Group by owner', exact: true }).click();
     await expect(page.locator('.digest-group h2')).toHaveText(['Mia 1', 'Zoe 3', 'No owner 1', 'Amy 5', 'Coming up 1']);
+    await expect(page.locator('.digest-group h2 > .row-mark > .ticket-face')).toHaveText(['M', 'Z', 'A']);
     await expect(page.locator('[data-digest-id] .digest-title')).toHaveText(['Row broke', 'Row ask', 'Row ready', 'Row zdone', 'Row orphan', 'Row calm', 'Row wait', 'Row stopping', 'Row halted', 'Row adone']);
     const tones: Record<string, string> = { broke: 'bad', ask: 'warn', orphan: 'warn', ready: 'accent', calm: 'accent', wait: 'muted', stopping: 'ink-soft', halted: 'ink-soft', zdone: 'ok' };
     for (const [id, tone] of Object.entries(tones)) {

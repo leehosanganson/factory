@@ -86,9 +86,9 @@ test('Inbox counts grouped comments once and opens the request discussion', asyn
   await expect(inbox).toHaveAccessibleDescription('1 unread');
   await inbox.click();
   await expect(inbox).toHaveAccessibleDescription('');
-  // The mark says these are comments, and the count sits where the others show their agent.
+  // The mark says these are comments, and the row says how many.
   await expect(page.locator('.notice-row .row-mark')).toHaveAttribute('title', '2 new comments');
-  await expect(page.locator('.notice-row .count-badge')).toHaveText('2');
+  await expect(page.locator('.notice-row .notice-ask')).toHaveText('2 new comments');
   await page.getByRole('button', { name: '2 new comments on Review the article' }).click();
   await expect(page.getByText('Check the introduction')).toBeVisible();
   // Comment faces show the same two letters as the faces on cards, and the letters fit the circle.
@@ -109,8 +109,10 @@ test('Inbox remembers the highest seen notice after reload until a newer one arr
   await expect(badge).toHaveCount(0);
   await nav.getByRole('link', { name: 'Requests' }).click();
   await expect(page.locator('#requests-title')).toBeVisible();
+  const loaded = page.waitForResponse(notices);
   await page.reload();
-  await expect(page.locator('.notification-list article')).toHaveCount(1);
+  await loaded;
+  await expect(page.locator('.request-card')).toHaveCount(1);
   await expect(badge).toHaveCount(0);
   notifications.unshift({ ...notifications[0], id: 8 });
   await page.reload();

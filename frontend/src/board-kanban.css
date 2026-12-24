@@ -8,12 +8,15 @@
 .workbench .ticket-label[data-drop~="project"] > .ticket-project,
 .workbench .ticket-label[data-drop~="labels"] > .ticket-labels,
 .workbench .ticket-label[data-drop~="due"] > .ticket-due,
+/* The calendar beside a day already says it is due. */
+.workbench .ticket-label .due-word,
 .ticket-label[data-drop~="weekday"] .due-weekday,
 .ticket-label[data-drop~="day"] :is(.due-word, .due-day) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .ticket-label[data-drop~="label"] .ticket-labels > .label-chip:nth-child(2),
 .ticket-label[data-drop~="label"] .label-more[data-shown="2"],
 .ticket-label:not([data-drop~="label"]) .label-more[data-shown="1"] { display: none; }
 .ticket-label[data-drop~="pill"] .ticket-state { padding-inline: 0; background: none; }
+.workbench .ticket-label > .ticket-due { display: inline-flex; align-items: center; gap: 4px; }
 .workbench .ticket-progress:empty { display: none; }
 .workbench .ticket-progress > .ticket-check { margin: 0; }
 @media (width >= 941px) {
@@ -57,9 +60,12 @@
 .label-full { margin: 8px 12px 0; font-size: .875rem; }
 .card-sheet .label-picker .command-search input { min-height: 44px; font-size: 16px; }
 
+/* The ticket's facts share one line that wraps: its status, who does it, its marks, its goal and its date. */
+.ticket-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-block: var(--space-2) var(--space-3); color: var(--muted); font-size: .875rem; }
+.workbench .ticket-facts :is(.request-context, .ticket-fields, .ticket-marks, .thread-meta-line) { display: contents; }
 .ticket-marks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-block: var(--space-2); font-size: .875rem; color: var(--ink-soft); }
 /* Priority and labels are one kind of chip, on a computer and on a phone. */
-.workbench .ticket-marks > .mark-chip { display: inline-flex; align-items: center; justify-content: center; max-width: 100%; min-height: 28px; margin: 0; padding: 0 10px; border: 1px solid var(--control-line); border-radius: var(--radius); background: var(--panel); box-shadow: none; color: var(--ink-soft); font-size: .875rem; font-weight: 500; overflow-wrap: anywhere; }
+.workbench .ticket-marks > .mark-chip { display: inline-flex; align-items: center; justify-content: center; gap: 6px; max-width: 100%; min-height: 28px; margin: 0; padding: 0 10px; border: 1px solid var(--control-line); border-radius: var(--radius); background: var(--panel); box-shadow: none; color: var(--ink-soft); font-size: .875rem; font-weight: 500; overflow-wrap: anywhere; }
 @media (width < 941px) {
   .workbench .ticket-marks > button.mark-chip { min-width: 44px; min-height: 44px; }
 }
@@ -77,10 +83,13 @@
 /* While a check is being sent, its card's tool stays in view to say so. */
 .request-card .card-tools:has(> [aria-disabled="true"]) { visibility: visible; }
 
-/* Above the card-wide open target, on its own line, so it covers nothing. */
-.workbench .request-card > .card-answer { position: relative; z-index: 1; min-height: 28px; margin: var(--space-2) 0 0; padding: 0 10px; font-size: .875rem; }
+/* Above the card-wide open target, at the end of the details row. */
+.workbench .ticket-label > .card-answer { position: relative; z-index: 1; flex: none; width: 28px; min-width: 28px; height: 28px; min-height: 28px; margin: 0; padding: 0; border-radius: var(--radius); background: var(--accent-tint); color: var(--accent); }
+.workbench .ticket-label > .card-answer:hover { background: var(--accent-tint-strong); }
+.workbench .ticket-label[data-drop~="time"]:not(:has(> .ticket-due)) > .card-answer { margin-left: auto; }
+@media (width < 941px) { .workbench .ticket-label > .card-answer { width: 44px; height: 44px; } }
 
-.workbench .lane-heading .lane-add { margin: -6px 0 -6px auto; min-width: 32px; width: 32px; min-height: 32px; }
+.workbench .lane-heading .lane-add { margin: -6px -4px -6px auto; min-width: 32px; width: 32px; min-height: 32px; }
 .quick-add { display: grid; gap: var(--space-2); margin-block: 8px; }
 .workbench .quick-add input { width: 100%; margin: 0; }
 /* The caret and the edge mark the focus; the field takes focus as it opens, so a ring around it would be too heavy. */

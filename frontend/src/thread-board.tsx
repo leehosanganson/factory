@@ -1,5 +1,5 @@
 import { Select } from './select';
-import { ThreadCard, threadLabel, threadLane, type BoardLane, type Priority, type SelectCard, type Thread } from './thread-card';
+import { AgentChip, ThreadCard, threadLabel, threadLane, type BoardLane, type Priority, type SelectCard, type Thread } from './thread-card';
 import { flushSync } from 'react-dom';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -99,9 +99,10 @@ function useBoardNews(threads: Thread[]) {
   }, [threads]);
 }
 
-export function ThreadBoard({ count, subtitle, messages, intro, label, footer, children, threads: loaded, emptyState, listError, onRefresh, selectedID, onSelect, onQueue, onAddTicket, onQuickAdd, onAskCheck, onRestart, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope, people = [], morePages = false, assign }: {
-  // count and subtitle sit beside and under the page title; messages are the page's own notices.
-  count?: ReactNode;
+export function ThreadBoard({ loading = false, subtitle, messages, intro, label, footer, children, threads: loaded, emptyState, listError, onRefresh, selectedID, onSelect, onQueue, onAddTicket, onQuickAdd, onAskCheck, onRestart, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope, people = [], morePages = false, assign }: {
+  // loading is true until the first page of requests is here, so no lane claims to be empty before that.
+  loading?: boolean;
+  // subtitle sits under the page title; messages are the page's own notices.
   subtitle?: ReactNode;
   messages?: ReactNode;
   // intro opens the page body above the board; label names the page region; footer closes the board (paging and the
@@ -312,13 +313,13 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   useAnnounce(noMatches && 'No matching requests');
   useBoardNews(threads);
 
-  const draftsTray = scope === 'mine' && drafts.length > 0 && <details className="drafts-tray" open={trayOpen}>
-    <summary title="Kept in this tab until you send, discard or sign out." onClick={event => {
+  const draftsTray = scope === 'mine' && drafts.length > 0 && <details className="drafts-tray ticket-lane" open={trayOpen}>
+    <summary className="lane-heading" title="Kept in this tab until you send, discard or sign out." onClick={event => {
       // Persist before a reload can interrupt the browser's deferred toggle event.
       event.preventDefault();
       saveTrayOpen(!trayOpen);
       setTrayOpen(!trayOpen);
-    }}>Drafts ({drafts.length})</summary>
+    }}><Icon name="edit"/><h2>Drafts</h2><span className="lane-count">{drafts.length}</span><Icon name="next"/></summary>
     <section aria-label="Drafts">
       <div className="ticket-stack">
       {drafts.map((draft) => {
@@ -331,7 +332,6 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
           event.dataTransfer.setData('application/x-factory-draft', draft.key);
           setDragging(draft.key);
         }} onDragEnd={endDrag}>
-        <div className="ticket-label"><span className="ticket-state" role="img" aria-label="Draft, not sent yet" title="Draft, not sent yet"><Icon name="edit"/></span><span className="drag-grip" aria-hidden="true"/></div>
         {editing === draft.key ? <form className="draft-form" onSubmit={(event) => {
           event.preventDefault();
           if (!editTask.trim() || !editRepository.trim()) return;
@@ -347,12 +347,11 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
           {draft.error && <p className="muted">A previous request may already have started work. Changing this specification creates a new request; it does not cancel earlier work.</p>}
           <button type="submit">Save changes</button><button type="button" className="secondary" onClick={() => setEditing(null)}>Cancel edit</button>
         </form> : <p className="draft-task">{draft.request.task}</p>}
-        <span className="ticket-meta">Project: {folderLabel(draft.request.repository).text}</span>
-        {draft.request.agent && <span className="ticket-meta">Assign to: {agentLabel(agents, draft.request.agent)}</span>}
         {draft.error && <p className="draft-error" data-message="error">{draft.error}</p>}
-        {editing !== draft.key && <div className="ticket-actions">
-          <button type="button" aria-disabled={pending !== null || !!reason} disabled={!!reason} aria-describedby={reason ? `queue-blocked-${draft.key}` : undefined} onClick={() => void queue(draft)}>{pending === draft.key ? 'Sending…' : 'Send'}</button>
-          {reason && <p className="muted disabled-reason" id={`queue-blocked-${draft.key}`}>{reason}</p>}
+        {editing !== draft.key && <div className="ticket-label">
+          {draft.request.agent && <AgentChip name={agentLabel(agents, draft.request.agent) ?? draft.request.agent} avatarOnly/>}
+          <span className="ticket-project"><span className="visually-hidden">Project: </span>{folderLabel(draft.request.repository).text}</span>
+          <button type="button" className="secondary" aria-disabled={pending !== null || !!reason} disabled={!!reason} aria-describedby={reason ? `queue-blocked-${draft.key}` : undefined} onClick={() => void queue(draft)}>{pending === draft.key ? 'Sending…' : 'Send'}</button>
           <span className="draft-more-slot" ref={(element) => { if (element) moreButtons.current.set(draft.key, element); else moreButtons.current.delete(draft.key); }}>
             <MenuButton label="More" className="draft-more" menuClassName="draft-options">
               <IconButton icon="edit" label="Edit" disabled={pending !== null} onClick={() => { editReturn.current = draft.key; setEditing(draft.key); setEditTask(draft.request.task); setEditRepository(draft.request.repository); setEditAgent(draft.request.agent ?? ''); }} />
@@ -360,6 +359,7 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
             </MenuButton>
           </span>
         </div>}
+        {editing !== draft.key && reason && <p className="muted disabled-reason" id={`queue-blocked-${draft.key}`}>{reason}</p>}
         </article>;
       })}
       </div>
@@ -505,8 +505,7 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
         onClose={() => { setQuickTickets({ open: false }); quickButton.current?.focus(); }}/>}
       {group.id === 'todo' && <FailedTickets tickets={quick.failed} onRetry={(ticket) => { quickFocus(); void sendQuickTicket(ticket, onQuickAdd); }}
         onDiscard={(key) => { quickFocus(); discardQuickTicket(key); }}/>}
-      {work && draftsTray}
-      {work && draftsTray && (!rows.length || dragging) && <div role="region" aria-label="Working drop zone" className={`work-drop${dragging ? ' is-ready' : ''}${overWork ? ' is-over' : ''}`}
+      {work && dragging && <div role="region" aria-label="Working drop zone" className={`work-drop${overWork ? ' is-over' : ''}`}
         onDragOver={(event) => {
           if (!draggedKey.current || inFlight.current) return;
           event.preventDefault();
@@ -516,9 +515,7 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
           if (!draggedKey.current || inFlight.current || event.dataTransfer.getData('application/x-factory-draft') !== draggedKey.current) return;
           event.preventDefault();
           void queue(drafts.find((draft) => draft.key === draggedKey.current));
-        }}>
-        Drag a draft here, or press Send on its card, to send it
-      </div>}
+        }}><Icon name="send"/></div>}
       <div className="ticket-stack">
         {cards(rows, group.id)}
       </div>
@@ -554,12 +551,12 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   const waiting = open.filter(thread => thread.waiting).length;
   // An empty Todo shows where a fourth lane fits, so its add button is there; elsewhere it would only take room.
   const showTodo = laneRows('todo').length > 0 || quick.open || quick.failed.length > 0 || (canAdd && wide && !selectedID && !waitingOnly);
-  // Only what waits for me leaves lanes empty, and an empty lane then says nothing. Working stays while it holds my
-  // drafts, so one that was not sent keeps its error on the page.
-  const shownLanes = [...(showTodo ? [todoGroup] : []), ...boardLanes.filter(group => (!clear || group.id !== 'attention') && (!waitingOnly || laneRows(group.id).length || (group.id === 'work' && draftsTray)))];
+  // An empty lane says nothing on a phone, where it only makes the page longer, while only what waits for me shows, or when a search finds nothing.
+  const shownLanes = [...(showTodo ? [todoGroup] : []), ...boardLanes.filter(group => (!clear || group.id !== 'attention') && ((!waitingOnly && !phone && !noMatches) || laneRows(group.id).length > 0))];
   // The button that clears the filters goes away with them, so the focus moves to Filter, which stays.
   const clearFilters = () => { filterButton.current?.focus({ preventScroll: true }); setOwnerFilter('any'); setDueFilter('any'); setPriorityFilter('any'); setLabelFilter('any'); setQuery(''); };
   const board = <>
+    {draftsTray}
     {failedRows.length > 0 && <section className="ticket-lane ticket-failed" data-lane="failed" aria-labelledby="lane-failed">
       {heading(failedGroup, failedRows.length)}
       <div className="ticket-stack">{cards(failedRows, 'failed')}</div>
@@ -622,10 +619,10 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
     <RequestComposer repositories={repositories} agents={agents} people={people} queueBlocked={queueBlocked} pending={pending !== null} onOpen={() => { if (scope === 'project') onScope?.('mine'); }} onCreate={create} onAddTicket={onAddTicket}/>
   </>;
 
-  return <Page id="requests" title="Requests" label={label} count={count} subtitle={subtitle} tools={tools} messages={<>
+  return <Page id="requests" title="Requests" label={label} subtitle={subtitle} tools={tools} messages={<>
     {messages}
     {(waitingOnly || ownerFilter !== 'any' || dueFilter !== 'any' || priorityFilter !== 'any' || labelFilter !== 'any') && morePages && <p className="muted board-owner-note" data-message="note">Filters only the requests loaded so far.</p>}
-    {noMatches && <p data-message="note">No matching requests in the loaded history. <IconButton icon="close" label="Clear search" onClick={() => setQuery('')} /></p>}
+    {noMatches && <p data-message="note">No matching requests{morePages && ' in the loaded history'} <IconButton icon="close" label="Clear search" onClick={() => { filterButton.current?.focus({ preventScroll: true }); setQuery(''); }} /></p>}
   </>}>
     {intro}
     <section ref={filters} id="board-filters" className="board-filters" aria-label="Filter and sort" hidden={!filtersOpen}>
@@ -644,7 +641,7 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
     <div id="threads-title" className="owner-board">
       <div className="ticket-board" {...handlers}>
         {listError}
-        {threads.length || draftsTray || quick.failed.length ? board : emptyState}
+        {loading ? <>{draftsTray}{emptyState}</> : threads.length || draftsTray || quick.failed.length ? board : emptyState}
       </div>
       {cardMenu && menuThread && <CardMenu thread={menuThread} canMark={editable(menuThread)}
         tools={{ submitter: !!onScope, asking, sending: asking !== null || restarting !== null, onSelect, onCheck: onAskCheck && checkCard }} view={cardMenu.view} onView={(view) => setCardMenu({ id: menuThread.id, view })} moves={editable(menuThread) ? movesFor(menuThread) : []}

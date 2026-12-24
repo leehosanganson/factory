@@ -538,7 +538,7 @@ test('a question card shows Answer without hover, and it opens the answer box', 
   await open(page, info, crowded());
   await page.mouse.move(0, 0);
   const answer = card(page, 'ask').getByRole('button', { name: 'Answer: Which plan should the page name?' });
-  await expect(answer).toHaveText('Answer');
+  await expect(answer).toHaveAttribute('title', 'Answer');
   await expect(answer).toBeVisible();
   await expect(card(page, 'ask').locator('.card-tools')).toBeHidden();
   await answer.click();

@@ -70,7 +70,7 @@ test('setup blocks Start but allows saving a draft', async ({ page }) => {
   await expect(assign).toBeDisabled();
   await expect(assign).toHaveAccessibleDescription(reason);
   await dialog.getByRole('button', { name: 'Save as draft' }).click();
-  await expect(page.getByText('Drafts (1)', { exact: true })).toBeVisible();
+  await expect(page.locator('.drafts-tray summary').filter({ hasText: /^Drafts1$/ })).toBeVisible();
   await expect(page.locator('.draft-ticket')).toBeHidden();
   await expect(page.getByRole('button', { name: 'Finish AI model setup here', exact: true })).toBeVisible();
   await page.locator('.drafts-tray summary').click();
