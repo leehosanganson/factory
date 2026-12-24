@@ -64,7 +64,7 @@ People outside may still notice that some project on the server is limited, but 
 
 ## Projects with several folders
 
-A project can hold several folders: notebooks and code projects. There is no screen for this yet, only an API the dashboard serves to signed-in people. API tokens get `404`.
+A project can hold several folders: notebooks and code projects. [Notebooks](notebooks.md#projects-with-several-folders) describes the screen. The dashboard uses an API it serves to signed-in people. API tokens get `404`.
 
 - `GET /ui/api/v1/project-groups` lists the projects you see. `POST` makes one, from a `name` and, if you like, a `picture` and its first `folder`.
 - `PUT /ui/api/v1/project-groups/{id}` changes the name, the picture or the main folder. `DELETE` removes the project and keeps its folders.

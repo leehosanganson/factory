@@ -1,0 +1,59 @@
+import { useRef, type KeyboardEvent } from 'react';
+import { Icon, Tooltip } from './icons';
+
+// The pictures a project can have, by the keys the server takes. They are drawn like the icons, on 24 units.
+const pictures: Record<string, string> = {
+  house: 'M3 11.5L12 4l9 7.5 M5.5 9.5V20h13V9.5 M10 20v-5.5h4V20',
+  shop: 'M4.5 4h15L21.5 9.5h-19z M2.5 9.5a3.2 3 0 0 0 6.3 0 3.2 3 0 0 0 6.4 0 3.2 3 0 0 0 6.3 0 M4.5 13v7.5h15V13 M9.5 20.5v-5h5v5',
+  bread: 'M5.5 19.5v-6.3C1.5 12.5 2.2 5 7.5 5h9c5.3 0 6 7.5 2 8.2v6.3z M8.5 9l1.2 3 M13 9l1.2 3',
+  pot: 'M5 10.5h14v7a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3z M5 13H2.5 M19 13h2.5 M9.5 7.5q-1.7-2 0-4 M14.5 7.5q-1.7-2 0-4',
+  plant: 'M6.5 15h11L16 21H8z M12 15V9.5 M12 10.5Q5.5 10.5 5 4q7-.2 7 6.5z M12 12.5q0-5.5 7-5.5-.3 5.5-7 5.5z',
+  paw: 'M12 12c-2.7 0-5.3 3.2-5.3 5.6 0 3.7 3.3 2 5.3 2s5.3 1.7 5.3-2C17.3 15.2 14.7 12 12 12z M6.2 10.5a1.6 2 0 1 1-3.2 0 1.6 2 0 1 1 3.2 0 M10.7 6a1.6 2.2 0 1 1-3.2 0 1.6 2.2 0 1 1 3.2 0 M16.5 6a1.6 2.2 0 1 1-3.2 0 1.6 2.2 0 1 1 3.2 0 M21 10.5a1.6 2 0 1 1-3.2 0 1.6 2 0 1 1 3.2 0',
+  book: 'M5 19V5a2.5 2.5 0 0 1 2.5-2.5H19v19H7.5a2.5 2.5 0 0 1 0-5H19 M9 7h6',
+  camera: 'M3 7.5h4.5L9 4.5h6l1.5 3H21v12H3z M16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
+  music: 'M9 17.5V5.5l11-2v12 M9 17.5a3 2.5 0 1 1-6 0 3 2.5 0 1 1 6 0 M20 15.5a3 2.5 0 1 1-6 0 3 2.5 0 1 1 6 0',
+  brush: 'M20.5 3.5Q13 6 9.5 12.5l2.5 2.5q6.5-3.5 8.5-11.5z M9.5 12.5c-4.5-.5-2 4.5-6.5 6.5 4 2.5 9.5 1.5 9-4',
+  tool: 'M20.2 7L16.5 10.7 13.3 7.5 17 3.8a5.5 5.5 0 0 0-7.3 7L3.5 17a2.4 2.4 0 0 0 3.5 3.5l6.2-6.2a5.5 5.5 0 0 0 7-7.3z',
+  laptop: 'M5 5h14v11H5z M2.5 19.5h19',
+  case: 'M3 8h18v12H3z M8.5 8V4.5h7V8 M3 13.5h7 M14 13.5h7 M10 12h4v3h-4z',
+  chart: 'M3.5 3.5v17h17 M8 16.5v-4 M12.5 16.5v-9 M17 16.5v-6.5',
+  rocket: 'M12 2.5c4 3 5.5 8 4.5 13.5h-9C6.5 10.5 8 5.5 12 2.5z M14 9.5a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M7.3 12.5L4 16v4l4-2.5 M16.7 12.5L20 16v4l-4-2.5 M12 19v2.5',
+  globe: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M3 12h18 M12 3Q4 12 12 21 M12 3q8 9 0 18',
+};
+
+// projectPictures is the choice: first none, which is the letter tile, then every picture.
+export const projectPictures = ['', ...Object.keys(pictures)];
+
+// Mark is what stands for a project beside its name: a picture or its first letter for one a person made, a book or
+// code for a folder that stands alone.
+export type Mark = { notebook: boolean } | { picture: string; name: string };
+
+export function ProjectMark({ mark }: { mark: Mark }) {
+  if ('notebook' in mark) return <span className="project-tile" aria-hidden="true"><Icon name={mark.notebook ? 'book' : 'code'}/></span>;
+  const path = pictures[mark.picture];
+  return <span className="project-tile project-picture" aria-hidden="true">{path
+    ? <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d={path}/></svg>
+    : Array.from(mark.name.trim())[0]?.toUpperCase()}</span>;
+}
+
+// PictureChoice is every picture on one small sheet. Arrow keys move over the rows, Enter and Space choose.
+export function PictureChoice({ value, name, onPick }: { value: string; name: string; onPick: (picture: string) => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  function move(event: KeyboardEvent) {
+    const items = Array.from(box.current!.querySelectorAll<HTMLElement>('button'));
+    const row = getComputedStyle(box.current!).gridTemplateColumns.split(' ').length;
+    const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: row, ArrowUp: -row }[event.key];
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : step === undefined ? -1 : at + step;
+    if (step === undefined && next < 0) return;
+    event.preventDefault();
+    items[next]?.focus();
+  }
+  return <div ref={box} className="picture-choice" role="radiogroup" aria-label="Picture" onKeyDown={move}>
+    {projectPictures.map(picture => {
+      const label = picture ? picture[0].toUpperCase() + picture.slice(1) : 'Letter';
+      return <button key={picture} type="button" role="radio" aria-checked={picture === value} aria-label={label} tabIndex={picture === value ? 0 : -1}
+        onClick={() => onPick(picture)}><ProjectMark mark={{ picture, name: name || 'A' }}/><Tooltip label={label}/></button>;
+    })}
+  </div>;
+}

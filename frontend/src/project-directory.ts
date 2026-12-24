@@ -1,9 +1,17 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { api } from './api';
 import { practiceProject } from './first-request';
 import { NotebookError, readNotebooksOnce, type NotebookSummary } from './notebook-api';
+import { projectHref, type StoredProject, type StoredProjects } from './project-groups';
+import type { Mark } from './project-pictures';
 import { previewLoad, type PreviewCache } from './project-preview';
 
-type Project = { main: string; folders: string[]; name: string; href: string; notebook: boolean };
+// A folder is one notebook or code folder. there is false while no Worker reports it.
+export type Folder = { alias: string; title: string; notebook: boolean; there: boolean };
+// A project is one a person made (stored), or a folder that stands alone and is its own main folder.
+export type Project = { main: string; folders: string[]; name: string; href: string; mark: Mark; stored?: StoredProject };
+export type ProjectLink = Pick<Project, 'href' | 'name' | 'mark'>;
+const folderAddress = '#project/folder/';
 const byName = (a: Project, b: Project) => a.name.localeCompare(b.name, undefined, { numeric: true });
 
 function useTabReturn(active: string) {
@@ -30,7 +38,32 @@ function useTabReturn(active: string) {
   return version;
 }
 
-// Only session aliases become destinations. Keep just the open folder during a Worker outage.
+// useStoredProjects reads the projects people made: at sign-in, when the folders of the session change, on opening a
+// project, after a minute away and after a change. A failed read keeps what was read before.
+function useStoredProjects(session: string, active: string, folders: string, version: number) {
+  const [groups, setGroups] = useState<StoredProjects & { session: string; active: string; failed: boolean }>();
+  const latest = useRef({ session, active });
+  const turns = useRef(0);
+  const read = useCallback(async () => {
+    const turn = ++turns.current;
+    const { session, active } = latest.current;
+    if (!session) return;
+    try {
+      const { editable, projects } = await api<StoredProjects>('/v1/project-groups', { signal: AbortSignal.timeout(15000) });
+      if (turn === turns.current) setGroups({ session, active, editable: editable === true, projects: projects ?? [], failed: false });
+      return projects;
+    } catch {
+      if (turn === turns.current) setGroups(old => old?.session === session ? { ...old, active, failed: true } : { session, active, editable: false, projects: [], failed: true });
+    }
+  }, []);
+  useEffect(() => {
+    latest.current = { session, active };
+    void read();
+  }, [session, active, folders, version, read]);
+  return { groups: groups?.session === session ? groups : undefined, read };
+}
+
+// Only session aliases and the projects of the server's answer become destinations. Keep just the open folder during a Worker outage.
 export function useProjects(names: string[], folders: string[], session: string, active: string) {
   const version = useTabReturn(active);
   const [cache, setCache] = useState<PreviewCache>(() => new Map());
@@ -58,16 +91,30 @@ export function useProjects(names: string[], folders: string[], session: string,
     return () => { live = false; window.clearTimeout(timer); controller.abort(); };
   }, [session, hasFolders, folderKey, attempt, version]);
   const list = result?.session === session ? result.list : undefined;
-  const projects = useMemo(() => {
-    const titles = new Map(list?.map(item => [item.name, item.title]));
-    return names.filter(alias => alias !== practiceProject).map(main => ({
-      main, folders: [main], name: titles.get(main) || main, href: '#project/folder/' + encodeURIComponent(main), notebook: titles.has(main),
-    }));
-  }, [list, names]);
+  const { groups, read } = useStoredProjects(session, active, JSON.stringify(names), version);
+  const stored = groups?.projects;
+  const folderOf = useCallback((alias: string): Folder => {
+    const notebook = list?.find(item => item.name === alias);
+    // Without the notebook list, a folder of the projects folder is tried as a notebook.
+    return { alias, title: notebook?.title || alias, notebook: !!notebook || (!list && folders.includes(alias)), there: names.includes(alias) };
+  }, [list, names, folders]);
+  // A folder is listed in the project that holds it, or on its own, never twice. Until the first answer nothing is.
+  const projects = useMemo((): Project[] => {
+    if (!stored) return [];
+    const housed = new Set(stored.flatMap(project => project.folders));
+    return [...stored.map((project): Project => ({
+      main: project.main ?? '', folders: project.folders, name: project.name, href: projectHref(project.id), mark: { picture: project.picture, name: project.name }, stored: project,
+    })), ...names.filter(alias => alias !== practiceProject && !housed.has(alias)).map((main): Project => {
+      const notebook = list?.find(item => item.name === main);
+      return { main, folders: [main], name: notebook?.title || main, href: folderAddress + encodeURIComponent(main), mark: { notebook: !!notebook } };
+    })];
+  }, [list, names, stored]);
+  const home = active.startsWith(folderAddress) ? stored?.find(project => project.folders.some(alias => folderAddress + encodeURIComponent(alias) === active)) : undefined;
+  useEffect(() => { if (home) window.location.replace(projectHref(home.id)); }, [home]);
   const selected = projects.find(item => item.href === active);
-  const current = selected ?? (last?.session === session && last.project.href === active ? last.project : undefined);
+  const current = home ? undefined : selected ?? (last?.session === session && last.project.href === active ? last.project : undefined);
   const missing = !selected && !!current;
-  const folder = current && folders.includes(current.main);
+  const folder = current && !current.stored && folders.includes(current.main);
   const [checking, setChecking] = useState(false);
   const [probe, setProbe] = useState(0);
   useEffect(() => {
@@ -107,7 +154,7 @@ export function useProjects(names: string[], folders: string[], session: string,
   const rank = (href: string) => order.includes(href) ? order.indexOf(href) : order.length;
   const ranked = [...projects].sort((a, b) => rank(a.href) - rank(b.href) || byName(a, b));
   const visible = ranked.slice(0, 6).sort(byName);
-  const links = [...visible, ...ranked.slice(6)].map((item): [string, string, boolean] => [item.href, item.name, item.notebook]);
+  const links: ProjectLink[] = [...visible, ...ranked.slice(6)];
   function retry() {
     setResult(old => old && { ...old, pending: true });
     setAttempt(value => value + 1);
@@ -116,6 +163,11 @@ export function useProjects(names: string[], folders: string[], session: string,
     setChecking(true);
     setProbe(value => value + 1);
   }
-  return { session, links, current, missing, checking, retryAccess, cache, retry, version,
-    pending: result?.pending, loading: folder && list === undefined, failed: folder && list === null };
+  // An address nobody knows is said to be missing only after an answer asked for with that address open.
+  const unread = !!active && !current && !active.startsWith(folderAddress) && !!groups?.failed;
+  const waiting = !!active && !current && (!groups || !!home || (!active.startsWith(folderAddress) && groups.active !== active));
+  const needsList = folder || current?.stored?.folders.some(alias => folders.includes(alias));
+  return { session, links, current, waiting, unread, editable: !!groups?.editable, stored: stored ?? [], stale: !!groups?.failed && !!current?.stored, refresh: read,
+    folderOf, aliases: names.filter(alias => alias !== practiceProject), missing, checking, retryAccess, cache, retry, version,
+    pending: result?.pending, loading: needsList && list === undefined, failed: needsList && list === null };
 }

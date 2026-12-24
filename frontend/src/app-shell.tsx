@@ -6,17 +6,15 @@ import { InstallApp } from './install-app';
 import { Sheet, modalOpen, useLayer, useOutsidePointer, useShortcut } from './layer';
 import { useNarrowScreen } from './phone-fold';
 import { Icon, IconButton } from './icons';
+import type { ProjectLink } from './project-directory';
+import { ProjectMark } from './project-pictures';
 import { editorShortcuts, Kbd, shortcuts } from './shortcuts';
-
-export function ProjectMark({ notebook }: { notebook: boolean }) {
-  return <span className="project-tile" aria-hidden="true"><Icon name={notebook ? 'book' : 'code'}/></span>;
-}
 
 export type ShellPage = [key: string, label: string, hash?: string];
 
 type Props = {
   pages: ShellPage[];
-  projects: [href: string, name: string, notebook: boolean][];
+  projects: ProjectLink[];
   activeProject?: string;
   unread: number;
   current: string;
@@ -26,13 +24,15 @@ type Props = {
   // canInvite shows a member the way to invite people; the admin has it in Settings.
   canInvite?: boolean;
   onNewRequest: () => void;
+  // onNewProject is left out while this server cannot keep projects.
+  onNewProject?: () => void;
   onSwitchTheme: () => void;
   onSignOut: () => void;
 };
 
 export const phoneLayout = '(width < 941px)';
 
-function AccountMenu({ current, theme, passwordLogin, signInOff, canInvite, onSignOut, showHelp, closeDrawer }: Omit<Props, 'projects' | 'activeProject' | 'unread' | 'pages' | 'onNewRequest' | 'onSwitchTheme'> & { showHelp: () => void; closeDrawer: () => void }) {
+function AccountMenu({ current, theme, passwordLogin, signInOff, canInvite, onSignOut, showHelp, closeDrawer }: Omit<Props, 'projects' | 'activeProject' | 'unread' | 'pages' | 'onNewRequest' | 'onNewProject' | 'onSwitchTheme'> & { showHelp: () => void; closeDrawer: () => void }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const wrapper = useRef<HTMLDivElement>(null);
@@ -151,7 +151,7 @@ function CommandMenu({ commands, close }: { commands: Command[]; close: () => vo
   </Sheet>;
 }
 
-export function AppShell({ pages, projects, activeProject, unread, current, theme, passwordLogin, signInOff, canInvite, onNewRequest, onSignOut, onSwitchTheme }: Props) {
+export function AppShell({ pages, projects, activeProject, unread, current, theme, passwordLogin, signInOff, canInvite, onNewRequest, onNewProject, onSignOut, onSwitchTheme }: Props) {
   const [panel, setPanel] = useState<'commands' | 'help' | null>(null);
   const dismiss = () => setPanel(null);
   const showHelp = () => setPanel('help');
@@ -174,8 +174,9 @@ export function AppShell({ pages, projects, activeProject, unread, current, them
   commands.push({ name: 'New request', run: onNewRequest },
     { name: 'Switch theme', run: onSwitchTheme },
     { name: 'Keyboard shortcuts', run: showHelp });
+  if (onNewProject) commands.push({ name: 'New project', run: onNewProject });
   if (!signInOff) commands.push({ name: 'Sign out', run: onSignOut });
-  for (const [href, name] of projects) commands.push({ href, name, run: () => { location.hash = href; } });
+  for (const { href, name } of projects) commands.push({ href, name, run: () => { location.hash = href; } });
   const panels = <>
     {panel === 'commands' && <CommandMenu commands={commands} close={dismiss} />}
     {panel === 'help' && <Sheet open className="confirm-layer shortcuts" labelledBy="shortcut-title" onClose={dismiss}>
@@ -211,9 +212,10 @@ export function AppShell({ pages, projects, activeProject, unread, current, them
           </a>
         ))}
       </nav>
-      {projects.length > 1 && <nav aria-label="Projects" className="project-nav">
-        {projects.slice(0, 6).map(([href, name, notebook]) => <a key={href} href={href} title={name}
-          aria-current={activeProject === href ? 'page' : undefined} onClick={close}><ProjectMark notebook={notebook}/><span>{name}</span></a>)}
+      {projects.length > (onNewProject ? 0 : 1) && <nav aria-label="Projects" className="project-nav">
+        {projects.slice(0, 6).map(({ href, name, mark }) => <a key={href} href={href} title={name}
+          aria-current={activeProject === href ? 'page' : undefined} onClick={close}><ProjectMark mark={mark}/><span>{name}</span></a>)}
+        {onNewProject && <button type="button" className="quiet" aria-haspopup="dialog" onClick={() => { close(); onNewProject(); }}>New project</button>}
       </nav>}
       <AccountMenu {...{ current, theme, passwordLogin, signInOff, canInvite, onSignOut }} showHelp={showHelp} closeDrawer={close} />
     </aside>
