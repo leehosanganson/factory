@@ -353,7 +353,7 @@ export function FolderMenu({ folder, project, directory, csrf }: Editing & { fol
       <button type="button" onClick={() => void move(null)}>Take out</button>
       {project.can_manage && !main && <button type="button" onClick={() => void makeMain()}>Make main</button>}
     </MenuButton>
-    {moving && <CardPopover label={`Move ${folder.title} to`} anchor={button} returnFocus={button} onClose={() => setMoving(false)}>
+    {moving && <CardPopover label={`Move ${folder.title} to`} anchor={() => box.current} returnFocus={button} onClose={() => setMoving(false)}>
       <Choices label="Find a project" autoFocus choices={others.map(item => ({ id: item.id, name: item.name, mark: { picture: item.picture, name: item.name } }))}
         onPick={id => { setMoving(false); void move(others.find(item => item.id === id)!); }}/>
     </CardPopover>}

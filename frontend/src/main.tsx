@@ -1080,7 +1080,7 @@ function App() {
   const frame = (content: ReactNode, pageLayout = true) => (
     <ChangeRequestContext.Provider value={cr}>
     <ProjectUser.Provider value={session.principal_id}>
-    <AdminInvites.Provider value={session.role === 'submitter' && !session.can_invite}>
+    <AdminInvites.Provider value={session.role === 'submitter' && session.can_invite === false}>
     <FolderProjectsContext.Provider value={folderNames}>
     <LimitedProjectsContext.Provider value={session.limited_projects ?? noFolders}>
     <ProjectSourceContext.Provider value={session.role === 'operator' ? projectSource : null}>

@@ -201,6 +201,55 @@ test('a name saved in one tab shows in another, and never replaces one being typ
   await expect(field).toHaveValue('Priya N');
 });
 
+test('names are read again every 30 seconds, but not in a hidden window or after sign-out, and a failed read keeps them', async ({ page }, info) => {
+  await mockTickets(page, [todoRow('t1', 'Write the newsletter')]);
+  let reads = 0;
+  let answer: 'names' | 'refused' | 'lost' = 'names';
+  await page.route('**/ui/api/v1/people', (route) => {
+    reads += 1;
+    if (answer === 'lost') return route.abort();
+    return answer === 'refused' ? route.fulfill({ status: 503, json: {} }) : route.fulfill({ json: { people: [{ id: 'alice', name: 'Alice Ray' }] } });
+  });
+  await page.clock.install();
+  await signIn(page, info);
+  await page.locator('[data-thread-id="t1"]').first().click();
+  await page.locator('#thread-assignee').click();
+  const alice = page.getByRole('menuitemradio', { name: 'Alice Ray' });
+  await expect(alice).toBeVisible();
+  const later = async (more: number) => {
+    const before = reads;
+    await page.clock.runFor(31_000);
+    await expect.poll(() => reads - before).toBe(more);
+  };
+  await later(1);
+  for (answer of ['refused', 'lost'] as const) {
+    await later(1);
+    await expect(alice).toBeVisible();
+  }
+  answer = 'names';
+  const hide = (hidden: boolean) => page.evaluate((value) => { Object.defineProperty(document, 'hidden', { configurable: true, value }); }, hidden);
+  await hide(true);
+  await later(0);
+  await hide(false);
+  await later(1);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Your account' }).click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByLabel('Access token')).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await later(0);
+});
+
+test('someone without an account here reads nothing about who can invite', async ({ page }, info) => {
+  await mockTickets(page, [todoRow('t1', 'Write the newsletter')]);
+  // An access token has no account, so the server does not say whether it may invite.
+  await signIn(page, info);
+  await page.locator('[data-thread-id="t1"]').first().click();
+  await page.locator('#thread-assignee').click();
+  await expect(page.getByRole('menu', { name: 'Assignee' }).getByRole('group', { name: 'People' })).toBeVisible();
+  await expect(page.getByText('Only the admin can invite')).toHaveCount(0);
+});
+
 test('the admin reads nothing about who can invite', async ({ page }) => {
   await mockTickets(page, [todoRow('t1', 'Write the newsletter')]);
   await mockInvites(page, 'operator');
