@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"os/exec"
 	"regexp"
 	"sync"
 )
@@ -98,8 +97,11 @@ func (c *BoundedCapture) String() string {
 	return string(c.buf)
 }
 
-// RunStarted runs cmd like cmd.Run and calls started once the process has started.
-func RunStarted(cmd *exec.Cmd, started func()) error {
+// RunStarted runs cmd like its Run method and calls started once the process has started.
+func RunStarted(cmd interface {
+	Start() error
+	Wait() error
+}, started func()) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}

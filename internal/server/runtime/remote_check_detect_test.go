@@ -175,3 +175,20 @@ func TestDetectChecksIsCappedStableAndUniquePerID(t *testing.T) {
 		t.Fatal("detection is not deterministic")
 	}
 }
+
+func TestDetectChecksDoesNotReadThroughALinkAnAgentLeft(t *testing.T) {
+	fakeToolPath(t, "make", "npm", "node")
+	outside, worktree := t.TempDir(), t.TempDir()
+	writeProjectFiles(t, outside, map[string]string{"Makefile": "test:\n\ttrue\n", "package.json": `{"scripts":{"test":"node test.js"}}`})
+	if len(detectChecks(outside)) == 0 {
+		t.Fatal("the files outside the worktree name no check, so this test shows nothing")
+	}
+	for _, name := range []string{"Makefile", "package.json"} {
+		if err := os.Symlink(filepath.Join(outside, name), filepath.Join(worktree, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := detectChecks(worktree); len(got) != 0 {
+		t.Fatalf("checks were read from outside the worktree: %+v", got)
+	}
+}

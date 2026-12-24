@@ -63,7 +63,7 @@ func remoteDownloadZip(ctx context.Context, worktree string, title string) ([]by
 		if entry.status == 'D' {
 			continue
 		}
-		if entry.newMode == "120000" || entry.newMode == "160000" {
+		if entry.newMode == "120000" {
 			notIncluded = append(notIncluded, entry.newPath)
 			continue
 		}
@@ -188,6 +188,10 @@ func remoteDownloadIndex(ctx context.Context, worktree string) (string, []string
 			return "", nil, noop, errors.New("build download")
 		}
 	}
+	if err := refuseRepositoryEntries(ctx, worktree, env, base); err != nil {
+		cleanup()
+		return "", nil, noop, err
+	}
 	return base, env, cleanup, nil
 }
 
@@ -276,7 +280,7 @@ func remoteDownloadReadme(title string, deleted, notIncluded []string) string {
 		}
 	}
 	if len(notIncluded) > 0 {
-		b.WriteString("\nNot included (links and submodules), so check these by hand:\n")
+		b.WriteString("\nNot included (links), so check these by hand:\n")
 		for _, path := range notIncluded {
 			b.WriteString("   - " + path + "\n")
 		}

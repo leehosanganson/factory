@@ -140,24 +140,24 @@ func TestCredentialsReadyAcceptsATokenKeyOrSignedInFile(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", dir)
 	t.Setenv("ANTHROPIC_API_KEY", "")
 	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "")
-	if CredentialsReady() {
+	if CredentialsReady(false) {
 		t.Fatal("ready with no credentials")
 	}
 	if err := os.WriteFile(filepath.Join(dir, ".credentials.json"), []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if CredentialsReady() {
+	if CredentialsReady(false) {
 		t.Fatal("ready with an empty credentials file")
 	}
 	if err := os.WriteFile(filepath.Join(dir, ".credentials.json"), []byte(`{"claudeAiOauth":{}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if !CredentialsReady() {
+	if !CredentialsReady(false) {
 		t.Fatal("not ready with a signed-in credentials file")
 	}
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "token")
-	if !CredentialsReady() {
+	if !CredentialsReady(false) {
 		t.Fatal("not ready with CLAUDE_CODE_OAUTH_TOKEN")
 	}
 }

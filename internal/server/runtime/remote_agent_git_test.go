@@ -1,0 +1,421 @@
+//go:build linux
+
+package runtime
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/leehosanganson/factory/internal/harness"
+	"github.com/leehosanganson/factory/internal/hostsandbox"
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	restprovider "github.com/leehosanganson/factory/internal/provider"
+	restserver "github.com/leehosanganson/factory/internal/server"
+)
+
+const outsideSecret = "OUTSIDE-SECRET-7f3a91"
+
+// agentGitCase is what an agent leaves in its worktree in its first run. The scripts name four things outside the
+// worktree: $MARK, a program that records that it ran; $HOOKS, a folder with that program under every hook name;
+// $REPO, a repository whose own config names the program; and $FILES, a folder with a secret file.
+type agentGitCase struct {
+	name, script string
+	// changes are the paths the first run must list.
+	changes string
+}
+
+const nestedRepositoryScript = `mkdir -p nested && cd nested && echo 1 > file.txt && git init -q . &&
+git add -A && git -c user.name=A -c user.email=a@example.invalid commit -qm nested
+`
+
+var agentGitCases = []agentGitCase{
+	{"fsmonitor", nestedRepositoryScript + `git config core.fsmonitor "$MARK"`, "f.txt nested/file.txt"},
+	{"hooks path", nestedRepositoryScript + `git config core.hooksPath "$HOOKS"`, "f.txt nested/file.txt"},
+	{"filters", nestedRepositoryScript + `for k in clean smudge process; do git config filter.x.$k "$MARK"; done
+git config diff.x.textconv "$MARK"; git config diff.x.command "$MARK"
+echo '* filter=x diff=x' > .gitattributes; echo '* filter=x diff=x' > ../.gitattributes`, ".gitattributes f.txt nested/.gitattributes nested/file.txt"},
+	{"git file that points outside", `mkdir -p nested && echo 1 > nested/file.txt && echo "gitdir: $REPO/.git" > nested/.git`, "f.txt nested/file.txt"},
+	{"git file that points nowhere", `mkdir -p nested && echo 1 > nested/file.txt && echo "gitdir: /nowhere/.git" > nested/.git`, "f.txt nested/file.txt"},
+	{"empty nested repository", `mkdir -p nested && echo 1 > nested/file.txt && git init -q nested`, "f.txt nested/file.txt"},
+	{"repository in a tracked folder", `cd tracked && git init -q . && git add -A && git -c user.name=A -c user.email=a@example.invalid commit -qm nested
+git config core.fsmonitor "$MARK"; git config filter.x.clean "$MARK"; echo '* filter=x' > .gitattributes`, "f.txt tracked/.gitattributes"},
+	{"submodule entry", nestedRepositoryScript + `cd .. && printf '[submodule "nested"]\n\tpath = nested\n\turl = %s\n\tupdate = !%s\n' "$REPO" "$MARK" > .gitmodules`, ".gitmodules f.txt nested/file.txt"},
+	{"repository in place of a tracked file", `rm README.md && mkdir README.md && cd README.md` + repositoryInPlaceScript, "README.md README.md/.gitattributes README.md/a f.txt"},
+	{"repository in place of a tracked link", `rm link && mkdir link && cd link` + repositoryInPlaceScript, "f.txt link link/.gitattributes link/a"},
+	{"repository in a folder that is ignored until the next run", `echo ignored/ > .gitignore && mkdir ignored && cd ignored` + repositoryInPlaceScript, ".gitignore f.txt"},
+	{"folder replaced by a link", `rm -rf tracked && ln -s "$FILES" tracked`, "f.txt tracked tracked/keep.txt"},
+	{"file replaced by a link", `rm README.md && ln -s "$FILES/secret.txt" README.md`, "README.md f.txt"},
+}
+
+// repositoryInPlaceScript makes the current folder a repository with one commit and settings that name a program.
+const repositoryInPlaceScript = `
+git init -q . && echo x > a && git add a
+git -c user.name=A -c user.email=a@example.invalid commit -qm x
+git config core.fsmonitor "$MARK"
+git config filter.x.clean "$MARK"; echo '* filter=x' > .gitattributes`
+
+// secondRunScript edits what the first run left, with the same file size, so Git must read the files again.
+const secondRunScript = `echo 2 > f.txt; if [ -d nested ]; then echo 2 > nested/file.txt; fi
+if [ -d tracked/.git ]; then echo kept > tracked/keep.txt; fi
+for d in README.md link ignored; do if [ -d $d ] && [ ! -L $d ]; then echo y > $d/a; fi; done
+if [ -d ignored ]; then rm .gitignore; fi`
+
+// agentGitFixture is the outside world of one case.
+type agentGitFixture struct {
+	outside, marker string
+	env             []string
+	before          string
+}
+
+func newAgentGitFixture(t *testing.T) agentGitFixture {
+	t.Helper()
+	// Git refuses to add a nested repository with another hash, which would hide what this test looks for.
+	t.Setenv("GIT_DEFAULT_HASH", "sha1")
+	outside := filepath.Join(resolvedTempDir(t), "outside")
+	f := agentGitFixture{outside: outside, marker: filepath.Join(resolvedTempDir(t), "marker")}
+	program, hooks, repo, files := filepath.Join(outside, "program"), filepath.Join(outside, "hooks"), filepath.Join(outside, "repo"), filepath.Join(outside, "files")
+	script := "#!/bin/sh\necho \"$0\" >> '" + f.marker + "'\ncat\n"
+	mustWrite(t, program, script, 0o700)
+	for _, hook := range []string{"pre-commit", "commit-msg", "post-commit", "post-checkout", "post-index-change", "reference-transaction", "pre-push", "fsmonitor-watchman"} {
+		mustWrite(t, filepath.Join(hooks, hook), script, 0o700)
+	}
+	mustWrite(t, filepath.Join(files, "secret.txt"), outsideSecret+"\n", 0o600)
+	mustWrite(t, filepath.Join(files, "keep.txt"), outsideSecret+"\n", 0o600)
+	mustWrite(t, filepath.Join(repo, "file.txt"), outsideSecret+"\n", 0o600)
+	testGit(t, repo, "init", "-q")
+	testGit(t, repo, "add", "-A")
+	testGit(t, repo, "-c", "user.name=O", "-c", "user.email=o@example.invalid", "commit", "-qm", "outside")
+	testGit(t, repo, "config", "core.fsmonitor", program)
+	testGit(t, repo, "config", "core.hooksPath", hooks)
+	f.env = []string{"MARK=" + program, "HOOKS=" + hooks, "REPO=" + repo, "FILES=" + files, "PATH=" + os.Getenv("PATH"), "HOME=/nonexistent", "GIT_DEFAULT_HASH=sha1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1"}
+	f.before = folderSnapshot(t, outside)
+	return f
+}
+
+// assertUntouched checks that nothing outside the worktree ran, was changed, or was read into what the Worker keeps.
+func (f agentGitFixture) assertUntouched(t *testing.T, kept ...string) {
+	t.Helper()
+	if ran, err := os.ReadFile(f.marker); err == nil {
+		t.Errorf("the Worker ran a program the agent named: %s", ran)
+	}
+	if after := folderSnapshot(t, f.outside); after != f.before {
+		t.Errorf("files outside the worktree changed")
+	}
+	for i, text := range kept {
+		if strings.Contains(text, outsideSecret) {
+			t.Errorf("a file outside the worktree was read into result %d", i)
+		}
+	}
+}
+
+func mustSymlink(t *testing.T, target, path string) {
+	t.Helper()
+	if err := os.Symlink(target, path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// folderSnapshot is every path, mode and content under dir.
+func folderSnapshot(t *testing.T, dir string) string {
+	t.Helper()
+	var out strings.Builder
+	err := filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		out.WriteString(path + " " + entry.Type().String() + "\n")
+		if entry.Type().IsRegular() {
+			data, err := os.ReadFile(path)
+			out.Write(data)
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out.String()
+}
+
+// scriptAgent runs a shell script as the agent, in the host sandbox when host is set.
+type scriptAgent struct {
+	host   *hostsandbox.Sandbox
+	script string
+	env    []string
+}
+
+func (a scriptAgent) Run(ctx context.Context, task harness.Task) (harness.Reply, error) {
+	cmd := a.host.Command(ctx, hostsandbox.Job{WorkDir: task.WorkDir, StateDir: task.StateDir}, "sh", "-ec", a.script)
+	cmd.Dir, cmd.Env = task.WorkDir, a.env
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return harness.Reply{}, errors.New(err.Error() + ": " + string(output))
+	}
+	return harness.Reply{Text: "done " + string(output)}, nil
+}
+
+// barePublisher publishes with the Worker's real push code. The git wrapper from localPush sends it to a local folder.
+type barePublisher struct{}
+
+func (barePublisher) Ping(context.Context) error { return nil }
+func (barePublisher) Publish(ctx context.Context, r restprovider.PublishRequest) (restprovider.Outcome, error) {
+	if err := restprovider.GitPushBranchWithToken(ctx, "made-up-token", r.Repository, r.Worktree, r.Branch, r.Commit); err != nil {
+		return restprovider.Outcome{}, err
+	}
+	return restprovider.Outcome{Provider: "github", Repository: r.Repository, Branch: r.Branch, Commit: r.Commit, Number: 7, URL: "https://github.com/acme/widget/pull/7", State: "open"}, nil
+}
+
+// localPush makes a bare repository that already holds the project at root, as GitHub would, and routes a push of acme/widget to it. Git may use local files only.
+func localPush(t *testing.T, root string) string {
+	t.Helper()
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bare := filepath.Join(resolvedTempDir(t), "remote.git")
+	testGit(t, root, "init", "-q", "--bare", "--object-format="+folderTestGit(t, root, "rev-parse", "--show-object-format"), bare)
+	testGit(t, root, "push", "-q", bare, "HEAD:refs/heads/main")
+	bin := t.TempDir()
+	mustWrite(t, filepath.Join(bin, "git"), `#!/bin/sh
+export GIT_ALLOW_PROTOCOL=file
+case " $* " in *' push --porcelain '*)
+  export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0='url.`+bare+`.insteadOf' GIT_CONFIG_VALUE_0='`+restprovider.GitHubWebOrigin+`/acme/widget.git' ;;
+esac
+exec '`+real+`' "$@"
+`, 0o700)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return bare
+}
+
+// agentGitController answers the Worker and keeps what it was sent.
+type agentGitController struct {
+	finished           remoteWorkerFinish
+	finishBody, zipped string
+}
+
+func (c *agentGitController) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+	w.Header().Set("Content-Type", "application/json")
+	switch filepath.Base(r.URL.Path) {
+	case "heartbeat":
+		_, _ = w.Write([]byte(`{"cancellation_requested":false}`))
+		return
+	case "provider-intent":
+		_, _ = w.Write([]byte(`{"status":"recorded"}`))
+		return
+	case "finish":
+		c.finished = remoteWorkerFinish{}
+		_ = json.Unmarshal(body, &c.finished)
+		c.finishBody = string(body)
+	case "download":
+		var download struct{ Zip []byte }
+		_ = json.Unmarshal(body, &download)
+		c.zipped = unzipText(download.Zip)
+		_, _ = w.Write([]byte(`{"status":"recorded"}`))
+		return
+	}
+	_, _ = w.Write([]byte(`{"status":"finished"}`))
+}
+
+// unzipText is the text of every file of a zip, and empty when data is no zip.
+func unzipText(data []byte) string {
+	archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return ""
+	}
+	var out strings.Builder
+	for _, file := range archive.File {
+		out.WriteString(file.Name + "\n")
+		if reader, err := file.Open(); err == nil {
+			_, _ = io.Copy(&out, reader)
+			reader.Close()
+		}
+	}
+	return out.String()
+}
+
+func requireHostSandbox(t *testing.T, config hostsandbox.Config) *hostsandbox.Sandbox {
+	t.Helper()
+	sb, err := hostsandbox.Open(context.Background(), config)
+	if err != nil {
+		if os.Getenv("HOSTSANDBOX_REQUIRE") == "1" {
+			t.Fatalf("host sandbox is required here: %v", err)
+		}
+		t.Skipf("host sandbox cannot run on this machine: %v", err)
+	}
+	return sb
+}
+
+func changedPaths(changes []restjobs.ChangedFile) string {
+	var paths []string
+	for _, change := range changes {
+		paths = append(paths, change.Path)
+	}
+	return strings.Join(paths, " ")
+}
+
+// runScriptAttempt runs one attempt of a ticket through the Worker's own steps and returns its job ID. Run 1 continues in
+// the workspace that run 0 left.
+func runScriptAttempt(t *testing.T, controller *agentGitController, run int, agent scriptAgent, check []string, root, results string, publisher restprovider.Publisher) string {
+	t.Helper()
+	const threadID = "00000000-0000-4000-8000-000000000010"
+	jobID := []string{threadID, "00000000-0000-4000-8000-000000000011"}[run]
+	client := &remoteWorkerClient{baseURL: "http://controller.test", client: &http.Client{Transport: handlerTransport{controller}}, secret: "made-up-secret", workerID: "worker", bootID: "boot", host: agent.host}
+	config := restserver.RemoteWorkerConfig{CommitName: "Human", CommitEmail: "human@example.invalid", VerificationChecks: [][]string{check}, Limits: restserver.RemoteWorkerLimits{JobTimeout: "60s", HarnessOutputBytes: 4096}}
+	claim := remoteWorkerClaim{Job: remoteWorkerJob{ID: jobID, ThreadID: threadID, ThreadPosition: run + 1}, Attempt: remoteWorkerAttempt{JobID: jobID, Generation: 1, OwnerToken: strings.Repeat("aa", 32), WorkerID: "worker", BootID: "boot"}}
+	claim.Job.Request.Repository, claim.Job.Request.Task = "widget", "change the project"
+	if publisher != nil {
+		claim.Publication = &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}
+	}
+	heartbeat := make(chan remoteHeartbeatResult, 1)
+	heartbeat <- remoteHeartbeatResult{}
+	if err := runRemoteHarnessAttempt(t.Context(), t.Context(), func() {}, heartbeat, config, client, claim, agent, root, results, publisher, ""); err != nil {
+		t.Fatal(err)
+	}
+	return jobID
+}
+
+// A failed run keeps its workspace as it is, so the next run must not start with a repository the agent left there.
+func TestRunStartsWithoutTheRepositoryAFailedRunLeft(t *testing.T) {
+	f := newAgentGitFixture(t)
+	root, results := resolvedTempDir(t), resolvedTempDir(t)
+	initE2ERepository(t, root)
+	controller := &agentGitController{}
+	check := []string{"test", "-f", "f.txt"}
+	runScriptAttempt(t, controller, 0, scriptAgent{script: nestedRepositoryScript + "exit 1", env: f.env}, check, root, results, nil)
+	if controller.finished.Status != restjobs.StatusFailed {
+		t.Fatalf("run 1 finished %s", controller.finishBody)
+	}
+	runScriptAttempt(t, controller, 1, scriptAgent{script: "test -f nested/file.txt && ! test -e nested/.git && echo 2 > f.txt", env: f.env}, check, root, results, nil)
+	if controller.finished.Status != restjobs.StatusSucceeded {
+		t.Fatalf("run 2 finished %s", controller.finishBody)
+	}
+}
+
+// When a repository cannot be removed, Git must not read the worktree, and the log must say so although the run has
+// failed already for another reason.
+func TestChangesAreNotReadWhenARepositoryCannotBeRemoved(t *testing.T) {
+	f := newAgentGitFixture(t)
+	root, results := resolvedTempDir(t), resolvedTempDir(t)
+	initE2ERepository(t, root)
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	defer log.SetOutput(os.Stderr)
+	controller := &agentGitController{}
+	// Nothing can be deleted from a folder that is not writable.
+	script := nestedRepositoryScript + `git config core.fsmonitor "$MARK"; chmod 500 .`
+	runScriptAttempt(t, controller, 0, scriptAgent{script: script, env: f.env}, []string{"false"}, root, results, nil)
+	if controller.finished.Status != restjobs.StatusFailed || controller.finished.Evidence.Failure != restjobs.FailureChecks {
+		t.Errorf("finished %s", controller.finishBody)
+	}
+	if got := changedPaths(controller.finished.Evidence.Changes); got != "" {
+		t.Errorf("listed changes %q", got)
+	}
+	if !strings.Contains(logged.String(), "remove a repository inside the worktree") {
+		t.Errorf("log = %q", logged.String())
+	}
+	// A follow-up stops before its agent starts, and the log says why each time.
+	logged.Reset()
+	runScriptAttempt(t, controller, 1, scriptAgent{script: "exit 0", env: f.env}, []string{"true"}, root, results, nil)
+	if controller.finished.Status != restjobs.StatusFailed || controller.finished.Evidence.Failure != restjobs.FailureWorkspace {
+		t.Errorf("the follow-up finished %s", controller.finishBody)
+	}
+	if !strings.Contains(logged.String(), "nested/.git") {
+		t.Errorf("log = %q", logged.String())
+	}
+	f.assertUntouched(t)
+	// The test's own clean-up needs the folder writable again.
+	matches, _ := filepath.Glob(filepath.Join(results, "*", "threads", "*", "*", "nested"))
+	for _, dir := range matches {
+		_ = os.Chmod(dir, 0o700)
+	}
+}
+
+// Two runs of one ticket go through the Worker's own steps: workspace, agent in the host sandbox, check in the host
+// sandbox, list of changes, commit, and push to a local bare repository or, without a provider, the download.
+func TestWorkerIsSafeFromGitStateAnAgentLeaves(t *testing.T) {
+	for _, tt := range agentGitCases {
+		for _, publish := range []bool{true, false} {
+			name := tt.name + "/download"
+			if publish {
+				name = tt.name + "/publish"
+			}
+			t.Run(name, func(t *testing.T) {
+				f := newAgentGitFixture(t)
+				root, results := resolvedTempDir(t), resolvedTempDir(t)
+				initE2ERepository(t, root)
+				mustWrite(t, filepath.Join(root, "tracked", "keep.txt"), "keep\n", 0o600)
+				mustSymlink(t, "tracked/keep.txt", filepath.Join(root, "link"))
+				testGit(t, root, "add", "-A")
+				testGit(t, root, "-c", "user.name=B", "-c", "user.email=b@example.invalid", "commit", "-qm", "tracked")
+				bare := localPush(t, root)
+				host := requireHostSandbox(t, hostsandbox.Config{Home: t.TempDir(), Protected: []string{results}})
+				controller := &agentGitController{}
+				var publisher restprovider.Publisher
+				if publish {
+					publisher = barePublisher{}
+				}
+				for run, script := range []string{"echo 1 > f.txt\n" + tt.script, secondRunScript} {
+					jobID := runScriptAttempt(t, controller, run, scriptAgent{host: host, script: script, env: f.env}, []string{"test", "-f", "f.txt"}, root, results, publisher)
+					if controller.finished.Status != restjobs.StatusSucceeded || len(controller.finished.Evidence.Checks) != 1 || controller.finished.Evidence.Checks[0].Outcome != restjobs.VerificationPassed {
+						t.Errorf("run %d finished %s", run+1, controller.finishBody)
+					}
+					if got := changedPaths(controller.finished.Evidence.Changes); run == 0 && got != tt.changes {
+						t.Errorf("listed changes %q, want %q", got, tt.changes)
+					}
+					kept := []string{controller.finishBody, controller.zipped, folderSnapshot(t, results)}
+					if publish {
+						if branch := restprovider.JobBranch(jobID); controller.finished.Publication != nil && controller.finished.Publication.Outcome != nil {
+							tree := folderTestGit(t, bare, "ls-tree", "-r", branch)
+							if strings.Contains(tree, "160000") {
+								t.Errorf("published a submodule:\n%s", tree)
+							}
+							kept = append(kept, folderTestGit(t, bare, "log", "-p", "--no-ext-diff", "--no-textconv", branch))
+						} else {
+							t.Errorf("run %d was not published", run+1)
+						}
+					} else if !strings.Contains(controller.zipped, "files/f.txt") {
+						t.Errorf("run %d sent no download", run+1)
+					}
+					f.assertUntouched(t, kept...)
+				}
+			})
+		}
+	}
+}
+
+// A projects-folder ticket stores its result as a branch of the operator's own project, and Approve merges it. Here the
+// agent runs without the host sandbox, so the Worker's own steps are shown to be safe without it.
+func TestFolderTicketIsSafeFromGitStateAnAgentLeaves(t *testing.T) {
+	for _, tt := range agentGitCases {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newAgentGitFixture(t)
+			ticket := newFolderTicket(t, folderTicketMemory(t))
+			mustWrite(t, filepath.Join(ticket.project, "README.md"), "read me\n", 0o600)
+			mustWrite(t, filepath.Join(ticket.project, "tracked", "keep.txt"), "keep\n", 0o600)
+			mustSymlink(t, "tracked/keep.txt", filepath.Join(ticket.project, "link"))
+			folderTestGit(t, ticket.project, "add", "-A")
+			folderTestGit(t, ticket.project, "commit", "-qm", "tracked")
+			if got := ticket.runAgent(scriptAgent{script: "echo 1 > f.txt\n" + tt.script, env: f.env}); got != tt.changes {
+				t.Errorf("listed changes %q, want %q", got, tt.changes)
+			}
+			ticket.runAgent(scriptAgent{script: secondRunScript, env: f.env})
+			ticket.approveAndClose()
+			if data, err := os.ReadFile(filepath.Join(ticket.project, "f.txt")); err != nil || string(data) != "2\n" {
+				t.Errorf("the approved change is not in the project: %q %v", data, err)
+			}
+			f.assertUntouched(t, folderTestGit(t, ticket.project, "log", "-p", "--no-ext-diff", "--no-textconv"), folderSnapshot(t, ticket.results))
+		})
+	}
+}

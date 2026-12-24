@@ -6,10 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -18,6 +16,7 @@ import (
 	"time"
 
 	"github.com/leehosanganson/factory/internal/harness"
+	"github.com/leehosanganson/factory/internal/hostsandbox"
 	"github.com/leehosanganson/factory/internal/workflow"
 )
 
@@ -57,10 +56,18 @@ type Runner struct {
 	// DisableRemoteFeatures turns off plugins and API-key model discovery,
 	// which call hosts other than the model API and send the key there.
 	DisableRemoteFeatures bool
+	// Sandbox, when set, runs the agent inside the host sandbox, which confines
+	// it to its job's folders. Nil runs it unconfined.
+	Sandbox *hostsandbox.Sandbox
 }
 
 // remoteFeatures are the Codex features DisableRemoteFeatures turns off.
 var remoteFeatures = []string{"--disable", "plugins", "--disable", "remote_plugin", "--disable", "api_key_model_discovery"}
+
+// job is the host sandbox's view of one run: its worktree, its Thread state, and the agent program.
+func (r Runner) job(workDir, stateDir string) hostsandbox.Job {
+	return hostsandbox.Job{WorkDir: workDir, StateDir: stateDir, Executable: r.Executable}
+}
 
 // Run sends the task on stdin and returns the agent's last message. Each Thread
 // keeps one Codex session, whose ID is stored in the Thread's state directory
@@ -100,11 +107,10 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	}
 	args = append(append(args, overrides...), "-")
 
-	cmd := exec.CommandContext(ctx, r.Executable, args...)
+	cmd := r.Sandbox.Command(ctx, r.job(task.WorkDir, task.StateDir), r.Executable, args...)
 	cmd.Dir = task.WorkDir
 	cmd.Stdin = strings.NewReader(task.Prompt)
 	cmd.Env = r.environment(home)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return killGroup(cmd.Process.Pid) }
 	cmd.WaitDelay = 2 * time.Second
 	events := &harness.BoundedCapture{Max: maxEventBytes}
@@ -116,7 +122,7 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	// the turn fails; a later Resume can then continue that session.
 	id := threadID(events.String())
 	if id != "" && !task.Resume {
-		if err := os.WriteFile(filepath.Join(task.StateDir, sessionFile), []byte(id+"\n"), 0o600); err != nil {
+		if err := harness.WriteStateFile(filepath.Join(task.StateDir, sessionFile), []byte(id+"\n")); err != nil {
 			return harness.Reply{}, err
 		}
 	}
@@ -129,7 +135,7 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	if !task.Resume && id == "" {
 		return harness.Reply{}, errors.New("Codex did not report a session")
 	}
-	reply, truncated, err := readReply(last, task.ReplyLimit)
+	reply, truncated, err := readReply(task.StateDir, filepath.Join(filepath.Base(scratch), filepath.Base(last)), task.ReplyLimit)
 	if err != nil {
 		return harness.Reply{}, errors.New("Codex did not write a reply")
 	}
@@ -169,20 +175,19 @@ func (r Runner) Validate(ctx context.Context, provider string) error {
 	args := []string{"exec", "--ephemeral", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox", "--disable", "shell_tool", "-o", last, "-m", r.Model}
 	args = append(append(args, overrides...), "-")
 	output := &harness.BoundedCapture{Max: maxDiagnosticBytes}
-	cmd := exec.CommandContext(ctx, r.Executable, args...)
+	cmd := r.Sandbox.Command(ctx, r.job(dir, dir), r.Executable, args...)
 	cmd.Dir = dir
 	cmd.Stdin = strings.NewReader("Reply only OK.")
 	cmd.Env = r.environment(dir)
 	cmd.Stdout = output
 	cmd.Stderr = output
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return killGroup(cmd.Process.Pid) }
 	cmd.WaitDelay = time.Second
 	runErr := cmd.Run()
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return ctx.Err()
 	}
-	if reply, _, err := readReply(last, maxDiagnosticBytes); runErr == nil && err == nil && reply != "" {
+	if reply, _, err := readReply(dir, filepath.Base(last), maxDiagnosticBytes); runErr == nil && err == nil && reply != "" {
 		return nil
 	}
 	return harness.ValidationError{Reason: classifyFailure(output.String(), errors.Is(ctx.Err(), context.DeadlineExceeded))}
@@ -259,7 +264,7 @@ func killGroup(pid int) error {
 var sessionIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 func storedSession(stateDir string) (string, error) {
-	data, err := os.ReadFile(filepath.Join(stateDir, sessionFile))
+	data, err := harness.ReadAgentFile(stateDir, sessionFile, 1<<10)
 	id := strings.TrimSpace(string(data))
 	if err != nil || !sessionIDPattern.MatchString(id) {
 		return "", harness.ErrSessionUnavailable
@@ -281,14 +286,9 @@ func threadID(events string) string {
 	return ""
 }
 
-// readReply reads at most limit bytes of the last message Codex wrote.
-func readReply(path string, limit int) (string, bool, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", false, err
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
+// readReply reads at most limit bytes of the last message Codex wrote, named relative to stateDir.
+func readReply(stateDir, name string, limit int) (string, bool, error) {
+	data, err := harness.ReadAgentFile(stateDir, name, int64(limit)+1)
 	if err != nil {
 		return "", false, err
 	}

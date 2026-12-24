@@ -26,7 +26,7 @@ var failureReasons = map[Failure]string{
 	FailureStart:     "The agent could not start.",
 	FailureService:   "The AI service refused the request or ran out of quota.",
 	FailurePublish:   "Factory could not confirm that the changes were published.",
-	FailureWorkspace: "Factory could not open the project folder or repository.",
+	FailureWorkspace: "Factory could not open the project folder or repository. The log of Factory's helper may say why.",
 	FailureWorker:    "Factory lost contact with its helper, the program that runs the agents.",
 	FailureSandbox:   "The sandbox or AI service was unavailable.",
 	FailureAccess:    "The person this run was for can no longer open this project.",
