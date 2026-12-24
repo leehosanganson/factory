@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -28,8 +27,11 @@ func pagePath(notebook, page string) (path, file string, err error) {
 	if err != nil {
 		return "", "", err
 	}
-	file, err = segment("a page", strings.TrimPrefix(page, "pages/"))
-	return path + "/" + file, file, err
+	file = strings.TrimPrefix(page, "pages/")
+	if !projectsfolder.ValidPagePath("pages/" + file) {
+		return "", "", refuse("%q is not a page.", shorten(file, 80))
+	}
+	return path + "/" + file, file, nil
 }
 
 func runListNotebooks(ctx context.Context, factory Factory, _ nothing) (any, error) {
@@ -118,7 +120,7 @@ func runListPages(ctx context.Context, factory Factory, arguments listPages) (an
 
 type readPage struct {
 	Notebook string `json:"notebook" desc:"The notebook's name from list_notebooks."`
-	Page     string `json:"page" desc:"The page from list_pages, such as plan.md."`
+	Page     string `json:"page" desc:"The page from list_pages, such as Opening hours.md."`
 	From     int    `json:"from_character,omitempty" desc:"Where to go on reading a long page: the read_on_from of the last answer."`
 }
 
@@ -174,12 +176,8 @@ func runCreatePage(ctx context.Context, factory Factory, arguments createPage) (
 	if text := strings.TrimSpace(arguments.Text); text != "" && text != "# "+title {
 		content += "\n" + strings.TrimSpace(strings.TrimPrefix(text, "# "+title+"\n")) + "\n"
 	}
-	name := pageName(title)
-	for count := 1; count <= maxPageNames; count++ {
-		file := name + ".md"
-		if count > 1 {
-			file = name + "-" + strconv.Itoa(count) + ".md"
-		}
+	for attempt := 1; attempt <= maxPageNames; attempt++ {
+		file := projectsfolder.PageFileName(title, attempt)
 		err = send(ctx, factory, http.MethodPut, base+"/"+file, map[string]any{"content": content, "base_hash": ""}, nil)
 		if err == nil {
 			return map[string]string{"page": file, "link": factory.pageLink(arguments.Notebook, file)}, nil
@@ -191,28 +189,9 @@ func runCreatePage(ctx context.Context, factory Factory, arguments createPage) (
 	return nil, refuse("There are many pages with this title. Choose another one.")
 }
 
-// pageName turns a title into the page's file name, without the ending. Factory shows the title, not this name.
-func pageName(title string) string {
-	var name strings.Builder
-	for _, r := range strings.ToLower(title) {
-		switch {
-		case name.Len() >= 60:
-		case r >= 'a' && r <= 'z' || r >= '0' && r <= '9':
-			name.WriteRune(r)
-		case name.Len() > 0 && !strings.HasSuffix(name.String(), "-"):
-			name.WriteByte('-')
-		}
-	}
-	made := strings.Trim(name.String(), "-")
-	if !projectsfolder.ValidPagePath("pages/" + made + ".md") {
-		return "page"
-	}
-	return made
-}
-
 type editPage struct {
 	Notebook string  `json:"notebook" desc:"The notebook's name from list_notebooks."`
-	Page     string  `json:"page" desc:"The page from list_pages, such as plan.md."`
+	Page     string  `json:"page" desc:"The page from list_pages, such as Opening hours.md."`
 	Old      string  `json:"old_text" desc:"The exact text to change, as read_page gives it. It has to stand on the page once, so take enough around it."`
 	New      *string `json:"new_text" desc:"The text that should stand there. Empty to take the old text out."`
 }

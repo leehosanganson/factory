@@ -13,7 +13,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -65,20 +64,6 @@ type Page struct {
 	Hash      string    `json:"hash"`
 	Size      int64     `json:"size"`
 	UpdatedAt time.Time `json:"updated_at"`
-}
-
-var pagePathPattern = regexp.MustCompile(`^pages/[a-z0-9][a-z0-9._-]{0,79}\.md$`)
-
-// ValidPagePath reports whether a notebook page path is a flat pages/ file name Factory
-// will read or write. Names that look like secrets are refused, so no page is ever
-// treated as one.
-func ValidPagePath(pagePath string) bool {
-	if !pagePathPattern.MatchString(pagePath) {
-		return false
-	}
-	base := strings.TrimPrefix(pagePath, notebookPagesDir+"/")
-	return !strings.HasPrefix(base, "id_") && !strings.Contains(base, ".env") &&
-		!strings.Contains(base, ".pem") && !strings.Contains(base, ".npmrc")
 }
 
 // ValidNotebookTitle reports whether a title has 1 to 80 characters and no control characters.
@@ -317,7 +302,7 @@ type PageList struct {
 }
 
 const (
-	problemPageName = "The name must use lowercase letters, numbers, dots, underscores and dashes, and end in .md."
+	problemPageName = "This name cannot be a page name. Rename the file to plain words that end in .md."
 	problemLink     = "This is a link, not a page."
 	problemFolder   = "This is a folder, not a page."
 	problemLarge    = "This file is larger than 256 KB."
@@ -506,6 +491,11 @@ func (f *Folder) ReadPage(ctx context.Context, name, pagePath string) (Page, str
 	if !exists {
 		return Page{}, "", ErrPageNotFound
 	}
+	if exact, _, err := pageOnDisk(dir, pagePath); err != nil {
+		return Page{}, "", err
+	} else if !exact {
+		return Page{}, "", ErrPageNotFound
+	}
 	return readPageFile(dir, pagePath)
 }
 
@@ -547,7 +537,8 @@ func readPageFile(dir, pagePath string) (Page, string, error) {
 	}, content, nil
 }
 
-// pageTitle is the first "# " heading, or the file name made readable.
+// pageTitle is the first "# " heading, or the file name. A file name without spaces or capitals, such as
+// house-plan.md, is made readable.
 func pageTitle(pagePath, content string) string {
 	for _, line := range strings.Split(content, "\n") {
 		if heading, ok := strings.CutPrefix(line, "# "); ok {
@@ -557,6 +548,9 @@ func pageTitle(pagePath, content string) string {
 		}
 	}
 	base := strings.TrimSuffix(path.Base(pagePath), ".md")
+	if !plainPagePattern.MatchString(path.Base(pagePath)) {
+		return base
+	}
 	words := strings.Fields(strings.NewReplacer("-", " ", "_", " ").Replace(base))
 	if len(words) == 0 {
 		return "Untitled page"
@@ -610,6 +604,20 @@ func savePageLocked(ctx context.Context, dir, pagePath, content, baseHash string
 	if !pagesExist {
 		if err := os.Mkdir(filepath.Join(dir, notebookPagesDir), 0o755); err != nil {
 			return Page{}, ErrUnsupportedLayout
+		}
+	}
+	exact, twin, err := pageOnDisk(dir, pagePath)
+	if err != nil {
+		return Page{}, err
+	}
+	if !exact {
+		switch {
+		case baseHash != "":
+			return Page{}, ErrPageNotFound
+		case twin != "":
+			return Page{}, ErrPageExists
+		case !ValidNewPagePath(pagePath):
+			return Page{}, ErrBadPageName
 		}
 	}
 	current, currentContent, currentErr := readPageFile(dir, pagePath)

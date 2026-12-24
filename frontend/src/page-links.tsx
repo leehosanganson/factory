@@ -10,32 +10,13 @@ import { notebookPageHref } from './notebook-links';
 export type PageTitles = { titles: Map<string, string>; complete: boolean };
 export type PageLinkFacts = { name: string; pages: PageTitles | null };
 
-// linkedPage is the file of the notebook page an address names, or null for any other address. The name is checked again
-// once it is decoded, so an encoded slash or colon cannot name anything but a page beside this one.
-export function linkedPage(address: string): string | null {
-  const file = /^(?:\.\/)?([^/\\?#:]+\.md)(?:#.*)?$/i.exec(address)?.[1];
-  if (!file) return null;
-  try {
-    const name = decodeURIComponent(file);
-    return /^[^./\\?#:\p{Cc}][^/\\?#:\p{Cc}]*$/u.test(name) ? name : null;
-  } catch {
-    return null;
-  }
-}
-
-// pageLink is the Markdown of a link to a page. A label cannot hold square brackets.
-export function pageLink(page: { file: string; title: string }): string {
-  const label = (page.title || page.file).replace(/\[/g, '(').replace(/\]/g, ')').replace(/\s+/g, ' ').trim().slice(0, 200);
-  return `[${label}](${encodeURIComponent(page.file)})`;
-}
-
 // isMissing is true when the notebook is known not to have the page. While the list is loading, or is only a part, a
 // link is never called missing.
 export function isMissing(pages: PageTitles | null, file: string): boolean {
   return !!pages && pages.complete && !pages.titles.has(file);
 }
 
-const hasPageLink = (text: string) => /\]\((?:\.\/)?[^()\s/]+\.md(?:#[^()\s]*)?\)/i.test(text);
+const hasPageLink = (text: string) => /\]\(<?(?:\.\/)?[^\n/]{1,700}?\.md[)>#]/i.test(text);
 
 // usePages is the notebook's page list, read once text links to a page, and again on load.
 export function usePages(name: string, text: string) {

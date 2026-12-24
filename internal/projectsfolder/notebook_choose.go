@@ -94,14 +94,8 @@ func (f *Folder) ChooseResult(ctx context.Context, name, shortID, choice, reques
 	if len(changes) > MaxNotebookPages {
 		return ErrResultUnsupported
 	}
-	for _, change := range changes {
-		_, _, problem, err := changeProblem(ctx, dir, change, base, tip)
-		if err != nil {
-			return err
-		}
-		if problem != "" {
-			return ErrResultUnsupported
-		}
+	if _, _, err := splitByProblems(ctx, dir, changes, base, tip, head, false); err != nil {
+		return err
 	}
 	if err := checkRoomAfterKeep(ctx, dir, changes, head); err != nil {
 		return err

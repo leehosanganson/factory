@@ -5,6 +5,7 @@ import type { FormEvent, ReactNode } from 'react';
 import { StatusChip } from './status';
 import { Markdown } from './markdown';
 import { LoadedPageLinks } from './page-links';
+import { isPagePath } from './page-names';
 import { TrustLine, type RunDetails } from './trust-line';
 import { announce, useAnnounce } from './announcer';
 import { runAction, ToastSlot, UndoChip, useToastLive } from './actions';
@@ -65,10 +66,8 @@ const cannotKeepSomeWords = (left: ReviewPage[], keepable: number) => `${changeC
 const keepSomeAsk = (keepable: number, left: ReviewPage[]) => `Keep the ${pageCount(keepable)} that can be kept? ${nameList(left.map(pageTitleOf))} ${left.length === 1 ? "can't be kept, so it is" : "can't be kept, so they are"} left out and not changed. You can restore the version before this from History.`;
 // keptSomeWords says what a partial Keep kept and what it left out.
 const keptSomeWords = (keepable: number, left: ReviewPage[]) => `Kept ${pageCount(keepable)}. ${nameList(left.map(pageTitleOf))} ${left.length === 1 ? "was" : "were"} left out, so ${left.length === 1 ? "it is" : "they are"} not in your notebook.`;
-// notebookPagePath mirrors the server's page rule: a flat page file under pages/ with a name the server accepts. Any
-// other changed file is outside the notebook's pages, so it is named by its path rather than a page title.
-const notebookPagePath = /^pages\/(?!id_)[a-z0-9][a-z0-9._-]{0,79}\.md$/;
-const isOutsidePages = (page: ReviewPage) => !notebookPagePath.test(page.path) || /\.env|\.pem|\.npmrc/.test(page.path);
+// A changed file that is not one of the notebook's pages is named by its path rather than a page title.
+const isOutsidePages = (page: ReviewPage) => !isPagePath(page.path);
 const pageTitleOf = (page: ReviewPage) => (isOutsidePages(page) ? page.path : page.title || pageFile(page.path));
 // changeCount counts changed pages and files outside the pages apart, such as "2 pages and 1 file".
 function changeCount(changes: ReviewPage[]): string {

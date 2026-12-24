@@ -173,13 +173,3 @@ export function retryDelay(attempt: number): number {
   const delay = Math.min(30_000, 500 * 2 ** Math.min(attempt, 6));
   return delay / 2 + Math.random() * (delay / 2);
 }
-
-// pageTitle names a page from its text as the server does: the first "# " heading, or the file name in words.
-export function pageTitle(file: string, text: string): string {
-  for (const line of text.split('\n')) {
-    if (line.startsWith('# ') && line.slice(2).trim()) return line.slice(2).trim();
-  }
-  const words = file.replace(/\.md$/, '').split('/').pop()!.replace(/[-_]/g, ' ').trim().split(/\s+/).filter(Boolean);
-  if (!words.length) return 'Untitled page';
-  return [words[0][0].toUpperCase() + words[0].slice(1), ...words.slice(1)].join(' ');
-}

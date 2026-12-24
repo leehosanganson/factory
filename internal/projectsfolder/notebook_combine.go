@@ -58,14 +58,8 @@ func combineStateLocked(ctx context.Context, dir, shortID string) (combineState,
 	if len(changes) > MaxNotebookPages {
 		return combineState{}, ErrResultUnsupported
 	}
-	for _, change := range changes {
-		_, _, problem, err := changeProblem(ctx, dir, change, base, tip)
-		if err != nil {
-			return combineState{}, err
-		}
-		if problem != "" {
-			return combineState{}, ErrResultUnsupported
-		}
+	if _, _, err := splitByProblems(ctx, dir, changes, base, tip, head, false); err != nil {
+		return combineState{}, err
 	}
 	clash, err := clashingPages(ctx, dir, base, head, changes)
 	if err != nil {

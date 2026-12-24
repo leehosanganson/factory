@@ -480,7 +480,7 @@ func (h *Handler) proxy(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path, "/ui/api/v1/threads/") && r.URL.RawQuery != "" {
 		queryAllowed = r.Method == http.MethodGet && restapi.IsEntriesPath(strings.TrimPrefix(r.URL.Path, "/ui/api"))
 	}
-	if r.URL.EscapedPath() != r.URL.Path || queryErr != nil || !queryAllowed {
+	if !restapi.PathEncodingAllowed(r.URL) || queryErr != nil || !queryAllowed {
 		http.NotFound(w, r)
 		return
 	}

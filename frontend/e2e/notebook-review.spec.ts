@@ -682,6 +682,16 @@ test('a mixed result offers Keep the pages that can be kept, asks first, and kee
   await checkScreen(page, 'mixed-kept', { dark: true, dir: keepRestShots });
 });
 
+// A page is a page whatever a person calls it, so its title and its own problem show, not its path.
+test('a review treats a page with a human name as a page', async ({ page }) => {
+  const mock = keepableMock();
+  mock.pages.push({ path: 'pages/Opening hours.md', title: 'Opening hours', status: 'added', problem: 'Another page already has this name, or one that differs only in capital letters or accents. Discard these changes, then assign the work again and ask for another name.', regions: [] });
+  await openResult(page, mock);
+  const added = page.getByRole('list', { name: 'Changed pages', exact: true }).locator(':scope > li').filter({ hasText: 'Opening hours' });
+  await expect(added.locator('.review-problem')).toHaveText('Another page already has this name, or one that differs only in capital letters or accents. It will be left out if you keep the rest.');
+  await expect(page.locator('.review-cannot-keep')).toHaveText("1 page can't be kept (Opening hours), so it will be left out if you keep the rest. The other 3 pages can be kept.");
+});
+
 // A file outside the notebook's pages is left out like a page with a problem. The review names it by its path, says
 // why it can't be kept, and offers Keep of the pages that can be kept; the kept view says what was left out. The
 // screenshots show the review before Keep, in both colour schemes at both widths.

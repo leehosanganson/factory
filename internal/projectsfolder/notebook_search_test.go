@@ -33,7 +33,7 @@ func TestSearchPages(t *testing.T) {
 	writeSearchPage(t, filepath.Join(root, other, "pages"), "best.md", "# Café Budget", 1)
 	writeSearchPage(t, dir, "older.md", "# Café\n\nSee the **budget**.", 2)
 	writeSearchPage(t, dir, "recent.md", "# Details\n"+strings.Repeat("水", 300)+" [Café](https://hidden.example) **BUDGET**", 3)
-	for _, file := range []string{"ignore.txt", "id_secret.md", "invalid name.md"} {
+	for _, file := range []string{"ignore.txt", "id_secret.md", "invalid: name.md"} {
 		writeSearchPage(t, dir, file, "Café budget", 4)
 	}
 	writeSearchPage(t, dir, "partial.md", "Café", 4)

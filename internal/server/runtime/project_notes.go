@@ -152,6 +152,7 @@ func projectNotesIndexText(notes []projectNote, leftOut []string) string {
 		out.WriteString(line + "\n\n")
 	}
 	for _, note := range notes {
+		// The file is written as it is, so the agent can open it. No page name holds a quote, "<", ">" or a line break.
 		fmt.Fprintf(&out, "<page title=\"%s\" notebook=\"%s\" file=\"%s\" changed=\"%s\"/>\n", note.title, note.notebook, note.file, note.changed.UTC().Format(time.RFC3339))
 	}
 	return out.String()

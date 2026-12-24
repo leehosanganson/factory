@@ -166,7 +166,7 @@ func TestPageRemindersSkipPagesTheListSkips(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(pages, "bad.md"), []byte("Bad @2026-12-18\xff\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(pages, "Upper.md"), []byte("Upper @2026-12-18\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(pages, "upper?.md"), []byte("Upper @2026-12-18\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(filepath.Join(pages, "plan.md"), filepath.Join(pages, "link.md")); err != nil {
