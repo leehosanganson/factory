@@ -1,9 +1,6 @@
 .project-nav { border-top: 1px solid var(--line); padding-top: var(--space-3); grid-template-columns: minmax(0, 1fr); }
 .project-nav a span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.project-tile { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line); color: var(--ink-soft); }
-.project-tile[data-tint="1"] { background: var(--hover); }
-.project-tile[data-tint="2"] { background: var(--accent-tint); color: var(--accent); }
-.project-tile[data-tint="3"] { background: color-mix(in srgb, var(--accent) 16%, var(--panel)); color: var(--accent); }
+.project-tile { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: var(--radius); background: color-mix(in srgb, var(--accent) 14%, var(--panel)); color: var(--accent); }
 .project-page .project-tile { width: 44px; height: 44px; border-radius: var(--radius-lg); margin-right: var(--space-3); }
 .project-page .project-tile svg, .project-page .project-new svg { width: 22px; height: 22px; }
 .workbench .project-page .page-actions .project-new { background: var(--action); color: var(--on-action); width: 36px; max-width: none; height: 36px; border: 0; }
@@ -12,12 +9,11 @@
 .project-desk aside:empty { display: none; }
 .project-desk aside { min-width: 0; }
 .project-goals:has(+ *) { padding-bottom: var(--space-2); margin-bottom: var(--space-2); border-bottom: 1px solid var(--line); }
-.project-goals progress { width: 36px; height: 6px; accent-color: var(--accent); }
+.project-progress { flex: none; }
 .project-row time { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
 .project-row time.overdue, .project-mark.warn { color: var(--warn); }
 .project-mark { display: flex; color: var(--muted); }
 .project-mark svg { stroke-width: 1.9; }
-.project-row[data-working] .agent-face { box-shadow: 0 0 0 2px var(--paper), 0 0 0 3px var(--accent); }
 .project-mark.accent { color: var(--accent); }
 .project-mark.bad { color: var(--bad); }
 .project-mark.ok { color: var(--ok); }
@@ -36,10 +32,12 @@
 .project-excerpt.cut { mask-image: linear-gradient(black calc(100% - 32px), transparent); }
 .project-paper .markdown a { color: inherit; text-decoration: none; }
 .project-paper .markdown :is(td, th) { padding-block: var(--space-1); }
-.project-paper .markdown { gap: var(--space-2); font-size: .9375rem; line-height: 1.5; }
+.project-paper .markdown-table { border: none; border-radius: 0; }
+.project-paper .markdown th { background: none; }
+.project-paper .markdown li:has(> .task-box[data-done]) { color: var(--muted); }
+.project-paper .markdown { max-width: none; gap: var(--space-2); font-size: .9375rem; line-height: 1.5; }
 .project-paper .markdown > :first-child { margin-top: 0; }
 .project-paper .markdown-table-cue { display: none; }
-.project-caption svg, .project-goals svg { color: var(--muted); flex: none; }
 .project-caption a::after { content: ''; position: absolute; inset: 0; border-radius: var(--radius); }
 .project-card:is(:hover, :focus-within) .project-paper { border-color: var(--accent); }
 .project-retry, .project-empty { justify-content: center; color: var(--muted); }
@@ -54,14 +52,19 @@
 .project-code { min-height: 0; padding-block: var(--space-2); }
 .project-code > div + div { border-top: 1px solid var(--line); }
 .project-diff { color: var(--muted); margin-block: var(--space-2) var(--space-4); }
+.project-diff code { font-family: var(--font-mono); }
 .project-diff .diff-preview { color: var(--ink); margin-top: var(--space-2); }
 @media (width >= 941px) {
   .project-desk { grid-template-columns: minmax(0, 1fr) minmax(17rem, 28%); gap: var(--space-6); }
   .project-desk aside { grid-area: 1 / 2; padding-left: var(--space-4); border-left: 1px solid var(--line); }
   .project-desk aside:only-child { grid-area: 1 / 1; border: none; padding: 0; }
   .project-pages { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .project-pages > :first-child { grid-column: 1 / -1; }
+  .project-row a[title] .two-lines { display: block; white-space: nowrap; text-overflow: ellipsis; }
+  .project-card:first-child .project-caption { min-height: 46px; }
+  .project-desk:has(.project-code) aside { padding-top: calc(var(--space-2) + 1px); }
+  .project-pages > :first-child, .project-card:nth-child(even):last-of-type { grid-column: 1 / -1; }
 }
 @media (width < 941px) {
+  .project-row a { padding-block: var(--space-2); }
   .project-page button { min-height: 44px; min-width: 44px; }
 }

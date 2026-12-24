@@ -55,11 +55,13 @@ function GoalRow({ goal }: { goal: GoalListItem }) {
   const progress = total ? `${done} of ${total} done` : 'No requests yet';
   const details = [progress, due?.text].filter(Boolean).join(' · ');
   return <div className="project-row">
-    <Icon name="goal"/>
+    <svg className="project-progress" width="20" height="20" viewBox="0 0 20 20" fill="none" strokeWidth="3" aria-hidden="true">
+      <circle cx="10" cy="10" r="8" stroke="var(--accent)" opacity=".25"/>
+      <circle cx="10" cy="10" r="8" stroke="var(--accent)" pathLength="100" strokeDasharray={`${100 * done / (total || 1)} 100`} transform="rotate(-90 10 10)"/>
+    </svg>
     <a href={`#goal/${encodeURIComponent(goal.id)}`} aria-label={`${goal.name}, ${details}`}>
       <span className="two-lines">{goal.name}</span><Tooltip label={details}/>
     </a>
-    <progress aria-label={goal.name} aria-valuetext={progress} value={done} max={total || 1}/>
     {goal.due_date && <time dateTime={goal.due_date} className={due?.overdue ? 'overdue' : ''}>{dueDayWords(goal.due_date).slice(4)}</time>}
   </div>;
 }
@@ -91,9 +93,10 @@ function RequestRow({ thread, finished }: { thread: Thread; finished?: boolean }
   const status = requestStatus(thread);
   const agent = thread.assigned_agent || thread.run_agent || thread.agent;
   const time = thread.completed_at || thread.updated_at;
-  return <div className="project-row" data-working={status.key === 'working' || undefined}>
+  const title = threadLabel(thread);
+  return <div className="project-row">
     <span role="img" aria-label={status.word} title={status.word} className={`project-mark ${status.tone}`}><Icon name={status.key === 'needs_you' ? 'warning' : status.icon}/></span>
-    <a href={`#request/${encodeURIComponent(thread.id)}`}><span className="two-lines">{threadLabel(thread)}</span></a>
+    <a href={`#request/${encodeURIComponent(thread.id)}`} title={title}><span className="two-lines">{title}</span></a>
     {finished && <time dateTime={time} title={new Date(time).toLocaleString()}>{shortAge(Date.parse(time))}</time>}
     {agent ? <Face name={agent} agent/> : thread.owner && <Face name={thread.owner_name || thread.owner}/>}
   </div>;
@@ -213,21 +216,24 @@ function rank(thread: Thread) {
   return key === 'needs_you' ? 0 : key === 'review' ? 1 : 2;
 }
 
+const phoneRequests = 4;
+
 function ProjectContents({ directory, role, csrf, changed, project, onNewRequest }: Props & { project: NonNullable<Directory['current']> }) {
   const { main, name, folders, notebook } = project;
   const requests = useRequests(role, directory.version);
   const phone = useNarrowScreen(phoneLayout);
   const [expanded, setExpanded] = useState(false);
   const list = useRef<HTMLElement>(null);
-  useLayoutEffect(() => { if (expanded) list.current?.querySelectorAll('a')[3]?.focus(); }, [expanded]);
+  useLayoutEffect(() => { if (expanded) list.current?.querySelectorAll('a')[phoneRequests]?.focus(); }, [expanded]);
   const rows = requests.threads.filter(thread => folders.includes(thread.project ?? ''));
   const open = rows.filter(row => requestStatus(row).key !== 'done').sort((a, b) => rank(a) - rank(b) || Date.parse(b.updated_at) - Date.parse(a.updated_at));
+  const collapsed = phone && !expanded && open.length >= phoneRequests + 2;
   const error = requests.state === 'failed' ? requestsFailure : requests.state === 'partial' ? 'Some requests could not be loaded. This list is not complete.' : '';
   const retry = useRetryFocus(error, requests.pending, requests.retry, '.project-requests a, .project-code a');
   const retryList = useRetryFocus(directory.failed ? 'Notebooks unavailable. Try again.' : '', directory.pending, directory.retry, '.project-caption a, .project-open');
   useAnnounce(requests.state === 'loading' && 'Loading requests', 'polite', 1000);
   return <Page id="project" className="project-page" title={name}
-    back={<ProjectMark name={name} notebook={notebook}/>}
+    back={<ProjectMark notebook={notebook}/>}
     tools={<IconButton icon="plus" className="project-new" label="New request" onClick={() => onNewRequest(main)}/>}
     count={role === 'operator' ? <People main={main} csrf={csrf} changed={changed}/> : <ProjectLock name={main}/>}>
     <div className="project-desk">
@@ -236,8 +242,8 @@ function ProjectContents({ directory, role, csrf, changed, project, onNewRequest
         {error && <ListError message={error} pending={requests.pending} retry={retry}/>}
         {requests.state === 'loading' && <LoadingRows/>}
         {!!open.length && <section className="project-requests" ref={list} aria-label="Open requests">
-          {(phone && !expanded ? open.slice(0, 3) : open).map(thread => <RequestRow key={thread.id} thread={thread}/>)}
-          {phone && !expanded && open.length > 3 && <button className="quiet" onClick={() => setExpanded(true)}>Show all</button>}
+          {(collapsed ? open.slice(0, phoneRequests) : open).map(thread => <RequestRow key={thread.id} thread={thread}/>)}
+          {collapsed && <button className="quiet" onClick={() => setExpanded(true)}>Show all</button>}
         </section>}
       </aside>
       {directory.loading ? <LoadingRows/> : directory.failed ? <ListError message="Notebooks unavailable." pending={directory.pending} retry={retryList}/>

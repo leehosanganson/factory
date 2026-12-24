@@ -71,14 +71,9 @@ for (const width of [1280, 390]) test.describe(`project at ${width}`, () => {
     await expect(page.locator('[inert]').getByText('Price list')).toBeVisible();
     const goals = page.getByRole('region', { name: 'Open goals' });
     await expect(goals.getByRole('link')).toHaveAccessibleName(/Open the shop, 2 of 5 done.*2030/);
-    await expect(goals.getByRole('progressbar')).toHaveAttribute('value', '2');
     await expect(goals.locator('time')).toHaveText('10 Mar');
     const requests = page.getByRole('region', { name: 'Open requests' });
-    if (width === 390) {
-      await expect(requests.getByRole('link')).toHaveCount(3);
-      await page.getByRole('button', { name: 'Show all' }).click();
-      await expect(requests.getByRole('link').nth(3)).toBeFocused();
-    }
+    await expect(requests.getByRole('button', { name: 'Show all' })).toHaveCount(0);
     await expect(requests.getByRole('link')).toHaveText([1, 2, 0, 3].map(i => threads[i].title));
     await expectNoHorizontalScroll(page);
     const cards = page.locator('.project-card');
@@ -207,7 +202,7 @@ for (const kind of ['notebook', 'code', 'linked']) test('access during Worker ou
     return route.fulfill({ status: 404, json: { error: { code: 'not_found' } } });
   });
   for (const count of [1, 2]) {
-    await page.clock.fastForward(30000);
+    await page.clock.fastForward(count === 1 ? 30000 : 15000);
     await expect.poll(() => checks).toBe(count);
     await page.clock.fastForward(15001);
     await expect(page.getByText('Order the oven')).toBeVisible();
@@ -262,10 +257,25 @@ test('preview skips remote images and keyboard focus', async ({ page }) => {
   expect(remote).toEqual([]);
 });
 
+const moreRequests = ['Check opening hours', 'Test the new till'].map((title, index) => ({ ...threads[3], id: 'extra' + index, title }));
+
+test('phone shows five requests rather than hiding only one', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, 'notebook', async () => {
+    await page.route('**/ui/api/v1/threads?**', route => route.fulfill({ json: { threads: [...threads, moreRequests[0]] } }));
+  });
+  await expect(page.locator('.project-requests a')).toHaveCount(5);
+  await expect(page.getByRole('button', { name: 'Show all' })).toHaveCount(0);
+});
+
 test('return refreshes in place after a minute away, keeps scroll, focus and unchanged previews', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 670 });
-  const calls = await open(page, 'notebook');
+  const calls = await open(page, 'notebook', async () => {
+    await page.route('**/ui/api/v1/threads?**', route => route.fulfill({ json: { threads: [...threads, ...moreRequests] } }));
+  });
+  await expect(page.locator('.project-requests a')).toHaveCount(4);
   await page.getByRole('button', { name: 'Show all' }).click();
+  await expect(page.locator('.project-requests a').nth(4)).toBeFocused();
   await expect(page.getByText(/Sign the lease/)).toBeVisible();
   await page.evaluate(() => {
     const now = Date.now;
@@ -287,7 +297,7 @@ test('return refreshes in place after a minute away, keeps scroll, focus and unc
   await expect(page.getByText('New supplier')).toBeVisible();
   await expect(link).toBeFocused();
   await expect(page.locator('h1')).toHaveText('Bakery');
-  await expect(page.getByText('Taste test rye')).toBeVisible();
+  await expect(page.getByText('Test the new till')).toBeVisible();
   expect(await page.evaluate(() => window.scrollY)).toBe(y);
   expect(calls.paths.filter(path => path.endsWith('/plan0.md'))).toHaveLength(1);
   await page.route('**/notebooks/bakery/pages', route => route.abort());
