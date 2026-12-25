@@ -4,7 +4,7 @@ import { mockTickets, signIn, todoRow, card } from './tickets-mock.js';
 // A card in Needs you or Run failed says why in one short muted line under its meta row; no other card has that line.
 // A stopped row of yours that is still open offers Restart, which sends its latest task again as the request page's
 // Start again does: it shows with the card tools on a computer and always on a phone.
-const longReason = 'The agent could not finish because the project tests kept failing after three attempts to repair the parser and its fixtures';
+const longReason = 'The agent could not finish because the project tests kept failing after three attempts to repair the parser and its fixtures, so it left the change out and asks a person to look at the failing tests first';
 const rows = () => [
   todoRow('ask', 'Switch the blog grammar', { status: 'needs_answer', agent: 'Codex' }),
   todoRow('lost', 'Rebuild the search index', { status: 'need_attention' }),
