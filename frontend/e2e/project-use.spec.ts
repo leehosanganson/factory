@@ -246,14 +246,14 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     await openProjects(page, { projects: [bakery(), garden()] });
     await page.route('**/folder/notebooks/bakery/pages', route => route.fulfill({ json: { pages: [info], truncated: false, skipped: [] } }));
     await page.evaluate(() => { window.location.hash = 'project/p1'; });
-    await expect(page.locator('.project-newest').first()).toBeVisible();
-    await expect(page.locator('.project-latest')).toHaveText(/^Week one/);
-    await expect(page.locator('.project-latest time')).toHaveAttribute('datetime', info.updated_at);
+    const card = page.locator('.project-card').filter({ hasText: 'Week one' });
+    await expect(card.getByRole('link')).toHaveText('Week one');
+    await expect(card.locator('time')).toHaveAttribute('datetime', info.updated_at);
   });
 
   test('search from a project spans its notebooks and code but not the next project', async ({ page }) => {
     await openProjects(page, { projects: [bakery(), garden()], address: '#project/p1' });
-    await expect(page.locator('.project-newest').first()).toBeVisible();
+    await expect(page.locator('.project-excerpt').first()).toBeVisible();
     await page.getByRole('link', { name: 'Search this project' }).click();
     await expect(page).toHaveURL(/#everything\?group=p1$/);
     await expect(row(page, 'Compare flour prices')).toBeVisible();
@@ -504,17 +504,17 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
   test('a project of code only offers a notebook where its pages would be', async ({ page }) => {
     await openProjects(page, { projects: [project('p1', 'Website', [site])], address: '#project/p1' });
     await expect(page.locator('.folder-caption')).toHaveCount(1);
-    await page.locator('.project-only').getByRole('button', { name: 'New notebook' }).click();
+    await page.locator('.project-folders').getByRole('button', { name: 'New notebook' }).click();
     await expect(notebookForm(page).getByLabel('Title')).toBeFocused();
     await page.keyboard.press('Escape');
-    await expect(page.locator('.project-only').getByRole('button', { name: 'New notebook' })).toBeFocused();
+    await expect(page.locator('.project-folders').getByRole('button', { name: 'New notebook' })).toBeFocused();
     await expectNoHorizontalScroll(page);
   });
 
   test('a server that cannot change projects still starts a request there', async ({ page }) => {
     await openProjects(page, { projects: [bakery()], editable: false, address: '#project/p1' });
     await expect(page.locator('.folder-caption')).toHaveCount(3);
-    await expect(plus(page)).toHaveCount(0);
+    await plus(page).click();
     await expect(page.getByRole('main').getByRole('button', { name: 'New notebook' })).toHaveCount(0);
     await page.locator('.project-page').getByRole('button', { name: 'New request' }).click();
     await expect(chosen(page)).toHaveText('Bakery / Opening plan');
@@ -713,12 +713,16 @@ test('starting work by keyboard only', async ({ page }) => {
   await page.keyboard.press('ArrowDown');
   await expect(page.getByRole('main').getByRole('button', { name: 'New request' })).toBeFocused();
   await page.keyboard.press('ArrowDown');
+  await expect(page.locator('.project-add').getByRole('button', { name: 'New note', exact: true })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(notebookForm(page).getByLabel('Title')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(plus(page)).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(page.getByRole('main').getByRole('button', { name: 'New request' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.locator('.project-add').getByRole('button', { name: 'New note', exact: true })).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(notebookForm(page).getByLabel('Title')).toBeFocused();

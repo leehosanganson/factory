@@ -50,21 +50,17 @@
 #project-problem, .project-form > form > [data-message="error"] { color: var(--bad); }
 .workbench input.project-name[aria-invalid="true"] { border-color: var(--bad); }
 
-.project-folders, .project-only { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); min-width: 0; }
+.project-folders { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); min-width: 0; }
 .folder-caption { gap: var(--space-2); }
 .project-caption.folder-caption > a { flex: 0 1 auto; }
 .folder-caption > :is(a, .folder-away) + :not(.folder-menu) { margin-left: -4px; }
-.project-only > .folder-caption { position: relative; }
 .folder-away { min-width: 0; color: var(--muted); font-weight: 500; }
 .folder-menu { position: relative; z-index: 1; flex: none; margin-left: auto; }
 .folder-menu:has([aria-expanded="true"]) { z-index: 4; }
 .project-made .page-more { position: relative; }
-.project-only > .folder-caption .project-lock, .folder-caption .project-lock { margin-block: 0; }
+.folder-caption .project-lock { margin-block: 0; }
 /* A result scrolled to keeps a little room above it. */
 .project-made .action-toast { scroll-margin: var(--space-3); }
-.project-newest { position: relative; }
-.project-newest > .icon-action { position: absolute; top: 0; right: 0; z-index: 1; }
-.project-card[data-kind="code"] .project-caption a::after { content: none; }
 .project-made .project-retry { min-height: 88px; }
 .project-made .project-folders > .project-empty { flex-direction: column; gap: var(--space-4); min-height: 260px; border: 1.5px dashed var(--line-strong); background: none; }
 .project-empty > .project-drawing { flex: none; width: 132px; height: 92px; opacity: .8; }
@@ -75,6 +71,5 @@
 /* The places where there is nothing yet: a dashed edge and what can be started there. */
 .workbench .project-start { min-height: 44px; width: 100%; margin: 0; border: 1.5px dashed var(--line-strong); border-radius: var(--radius); background: transparent; color: var(--accent); font-weight: 500; }
 .workbench .project-start:hover { border-color: var(--accent); background: var(--hover); }
-.project-pages > .project-start { grid-column: 1 / -1; min-height: 88px; }
 .project-starts { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); }
 .workbench .project-starts .project-start { width: auto; padding-inline: var(--space-4); border: 1px solid var(--line-strong); background: var(--panel); }

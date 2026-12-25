@@ -5,7 +5,7 @@
 .has-canvas > .page-head { flex: none; padding: var(--space-4) var(--space-6); }
 .has-canvas > .page-messages { padding: 0 var(--space-6) var(--space-3); }
 .has-canvas > .page-content { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 0; }
-.has-canvas .list-error { margin: 0 var(--space-6) var(--space-3); }
+.has-canvas :is(.list-error, .new-page) { margin: 0 var(--space-6) var(--space-3); }
 .project-canvas { --ground: light-dark(#f6f6f8, #0b0c0e); --dot: light-dark(#dddde3, #2a2b31); --wire: light-dark(#b9bac4, #4a4b53);
   position: relative; flex: 1; min-height: 0; border-top: 1px solid var(--line); overflow: clip; background: var(--ground); }
 .project-canvas.is-empty { display: grid; place-content: center; justify-items: center; gap: var(--space-2); color: var(--muted); }
@@ -62,7 +62,7 @@
   .workbench .page-frame.has-canvas { height: calc(100dvh - var(--phone-bar-height, 0px) - env(safe-area-inset-top)); }
   .has-canvas > .page-head { padding: var(--space-3); }
   .has-canvas > .page-messages { padding-inline: var(--space-3); }
-  .has-canvas .list-error { margin-inline: var(--space-3); }
+  .has-canvas :is(.list-error, .new-page) { margin-inline: var(--space-3); }
 }
 @media (width < 560px) {
   .canvas-tools { bottom: var(--space-2); }

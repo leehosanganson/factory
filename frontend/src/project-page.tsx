@@ -5,9 +5,10 @@ import { phoneLayout } from './app-shell';
 import { Updated } from './everything';
 import type { GoalListItem } from './goals';
 import { Icon, IconButton, IconLink, Tooltip } from './icons';
-import { diffLines } from './line-notes';
+import { NewPage } from './notebooks';
 import { PageTypeMark } from './page-type-mark';
-import { NotebookError, type PageInfo, type PageList } from './notebook-api';
+import type { PageInfo } from './notebook-api';
+import { pageTypes, typeOf } from './page-types';
 import { notebookHref, pageHref } from './notebook-links';
 import { ListError, LoadingRows, Page } from './page';
 import { useNarrowScreen } from './phone-fold';
@@ -18,10 +19,9 @@ import { AddFolders, FolderMenu, MainMark, ProjectMenu, ProjectName, ProjectPict
 import { ProjectLock } from './project-lock';
 import { ProjectPeopleButton, useProjectAccess } from './project-people';
 import { EmptyProject, ProjectMark } from './project-pictures';
-import { previewLoad, usePreview, type PreviewCache } from './project-preview';
+import { unavailable, useProjectPages, usePreview, type PreviewCache } from './project-preview';
 import { ProjectCanvas, useProjectView } from './project-canvas';
 import { Excerpt, RequestRow } from './project-parts';
-import { DiffPreview, type ChangedFile, type Job } from './request-review';
 import { useRecentFolders } from './repository-field';
 import { requestsFailure, useRequests } from './resource-loads';
 import { requestStatus } from './status';
@@ -102,35 +102,13 @@ function ProjectGoals({ folders, version }: { folders: string[]; version: number
   </section>;
 }
 
-function RecentDiff({ id, main }: { id: string; main: string }) {
-  const [file, setFile] = useState<ChangedFile>();
-  useEffect(() => {
-    const controller = new AbortController();
-    api<{ jobs?: Job[] }>(`/v1/threads/${encodeURIComponent(id)}`, { signal: controller.signal }).then(result => {
-      const job = result.jobs?.at(-1);
-      if (!controller.signal.aborted && job?.status === 'succeeded' && job.specification?.repository === main) {
-        setFile(job.changes?.find(change => !change.binary && change.preview));
-      }
-    }).catch(() => { /* The request may be visible without its run. */ });
-    return () => controller.abort();
-  }, [id, main]);
-  if (!file?.preview) return null;
-  const lines = diffLines(file.preview);
-  const first = lines.findIndex(line => line.kind === 'added' || line.kind === 'deleted');
-  if (first < 0) return null;
-  const start = Math.max(0, first - 1);
-  return <div className="project-diff"><code>{file.path}</code><DiffPreview file={file} lines={lines.slice(start, start + 7)}/></div>;
-}
-
-function Finished({ rows, main, most = 5 }: { rows: Thread[]; main: string; most?: number }) {
+function Finished({ rows }: { rows: Thread[] }) {
   const done = rows.filter(row => requestStatus(row).key === 'done').sort((a, b) =>
-    Date.parse(b.completed_at || b.updated_at) - Date.parse(a.completed_at || a.updated_at)).slice(0, most);
+    Date.parse(b.completed_at || b.updated_at) - Date.parse(a.completed_at || a.updated_at)).slice(0, 5);
   if (!done.length) return null;
-  return <section className="project-paper project-code" aria-label="Finished requests">
-    {done.map((thread, index) => <div key={thread.id}>
-      <RequestRow thread={thread} finished/>
-      {index === 0 && <RecentDiff id={thread.id} main={main}/>}
-    </div>)}
+  return <section className="project-finished" aria-label="Finished requests">
+    <h2>Finished requests</h2>
+    {done.map(thread => <RequestRow key={thread.id} thread={thread} finished/>)}
   </section>;
 }
 
@@ -152,101 +130,45 @@ function PageCard({ folder, page, cache }: { folder: string; page: PageInfo; cac
   </div>;
 }
 
-// useNear says whether an element is on the screen, so a card further down asks for nothing yet.
-function useNear() {
-  const target = useRef<HTMLDivElement>(null);
-  const [near, setNear] = useState(false);
-  useEffect(() => {
-    const observer = new IntersectionObserver(entries => setNear(entries.at(-1)!.isIntersecting));
-    observer.observe(target.current!);
-    return () => observer.disconnect();
-  }, []);
-  return { target, near };
-}
-
-// usePages reads the newest pages of a notebook. away says that no Worker reports it now.
-function usePages(folder: string, version: number, away: boolean, near = true) {
-  const [pages, setPages] = useState<PageInfo[]>();
-  const [error, setError] = useState('');
-  const [attempt, setAttempt] = useState(0);
-  const [pending, setPending] = useState(false);
-  const read = useRef('');
-  const key = `${attempt}/${version}`;
-  useEffect(() => {
-    if (away) {
-      read.current = '';
-      setPages(undefined);
-      setError('Notebook unavailable.');
-      setPending(false);
-      return;
-    }
-    if (!near || read.current === key) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    previewLoad<PageList>(`/${encodeURIComponent(folder)}/pages`, signal).then(value => {
-      if (signal.aborted) return;
-      if (!Array.isArray(value.pages)) throw new Error('Unreadable page list');
-      setPages(value.pages.sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at)).slice(0, 6));
-      setError('');
-    }).catch(reason => {
-      if (signal.aborted) return;
-      const code = reason instanceof NotebookError ? reason.code : '';
-      setError(code === 'not_found' ? 'Not available' : 'Notebook unavailable.');
-    }).finally(() => {
-      if (signal.aborted) return;
-      read.current = key;
-      setPending(false);
-    });
-    return () => controller.abort();
-  }, [folder, key, away, near]);
-  return { pages, error, pending, retry: () => { setPending(true); setAttempt(value => value + 1); } };
-}
-
-function NotebookCards({ folder, directory }: { folder: string; directory: Directory }) {
-  const { version, missing, cache } = directory;
-  const list = usePages(folder, version, missing);
-  const { pages, error } = list;
-  const pending = missing ? directory.checking : list.pending;
-  const retry = useRetryFocus(!pages ? error : '', pending, missing ? directory.retryAccess : list.retry, '.project-caption a, .project-open');
-  useAnnounce(!pages && !error && 'Loading pages', 'polite', 1000);
-  const link = <a className="project-open" href={notebookHref(folder)}>Open notebook</a>;
-  return <div className="project-pages">
-    {!pages && error ? <div className="project-paper project-empty" data-message="error"><Icon name="book"/>{error === 'Not available' && folder}<span>{error}</span>
-      <IconButton icon="refresh" label="Retry notebook" aria-disabled={pending} onClick={retry}/></div>
-      : !pages ? <div className="project-paper"><LoadingRows/></div>
-      : pages.length === 0 ? <div className="project-paper project-empty"><EmptyProject/><span>No pages yet.</span>{link}</div>
-      : pages.map(page => <PageCard key={page.file} folder={folder} page={page} cache={cache}/>)}
-    {pages && pages.length > 0 && link}
+function BookError({ title, error, pending, retry }: { title: string; error?: string; pending?: boolean; retry: () => void }) {
+  const again = useRetryFocus(error ? title + ': ' + error : '', pending, retry, '.project-card a, .project-open, .folder-caption a');
+  return error && <div className="project-book-error">
+    <Icon name="book"/><span>{title}</span><span>{error}</span>
+    <IconButton icon="refresh" label={'Retry notebook ' + title} aria-disabled={pending} onClick={again}/>
   </div>;
 }
 
-// NewestPage is the inside of a notebook's card: the text of the page changed last.
-function NewestPage({ folder, title, page, cache }: { folder: string; title: string; page: PageInfo; cache: PreviewCache }) {
-  const { target, failed, text, retry, pending } = usePreview(folder, page, cache);
-  const again = useRetryFocus(failed ? `Could not preview ${title}. Try again.` : '', pending, retry, `.project-caption a[href="${CSS.escape(notebookHref(folder))}"]`);
-  const refresh = <IconButton icon="refresh" label={`Retry preview of ${title}`} aria-disabled={pending} onClick={again}/>;
-  return <div ref={target} className={text === undefined && !failed ? undefined : 'project-newest'}>
-    {failed && text === undefined ? <div className="project-retry" data-message="error"><Icon name="page"/>{refresh}</div>
-      : text === undefined ? <LoadingRows/> : <>{failed && refresh}<Excerpt text={text} title=""/></>}
-  </div>;
-}
-
-function NotebookPaper({ folder, directory }: { folder: Folder; directory: Directory }) {
-  const { target, near } = useNear();
-  const { pages, error, pending, retry: read } = usePages(folder.alias, directory.version, false, near);
-  const retry = useRetryFocus(!pages ? error && `${folder.title}: ${error}` : '', pending, read, `.project-caption a[href="${CSS.escape(notebookHref(folder.alias))}"]`);
-  return <div ref={target} className="project-paper">
-    {!pages && error ? <div className="project-retry" data-message="error"><span>{error}</span><IconButton icon="refresh" label={`Retry ${folder.title}`} aria-disabled={pending} onClick={retry}/></div>
-      : !pages ? <LoadingRows/>
-      : pages.length === 0 ? <div className="project-retry"><Icon name="page"/><span>No pages yet.</span></div>
-      : <>
-        {pages[0].title !== folder.title && <div className="project-latest">
-          <PageTypeMark type={pages[0].type}/><span>{pages[0].title || pages[0].file}</span>
-          <Updated time={pages[0].updated_at}/>
-        </div>}
-        <NewestPage folder={folder.alias} title={folder.title} page={pages[0]} cache={directory.cache}/>
-      </>}
-  </div>;
+function Assets({ books, lists, directory, search, newNote }: {
+  books: Folder[]; lists: ReturnType<typeof useProjectPages>; directory: Directory; search: string; newNote?: () => void;
+}) {
+  const { pages, loading } = lists;
+  const standalone = !directory.current?.stored;
+  const empty = books.length > 0 && !loading && !pages.length && books.every(book => lists.books.get(book.alias)?.pages);
+  useAnnounce(loading && 'Loading pages', 'polite', 1000);
+  return <>
+    {books.map(({ alias, title }) => {
+      const list = lists.books.get(alias);
+      return <BookError key={alias} title={title} error={directory.missing ? unavailable : directory.failed && list?.error === unavailable ? undefined : list?.error}
+        pending={directory.missing ? directory.checking : list?.pending} retry={directory.missing ? directory.retryAccess : () => void lists.retry(alias)}/>;
+    })}
+    {pageTypes.map(type => {
+      const items = pages.filter(({ page }) => typeOf(page.type) === type);
+      if (!items.length) return null;
+      return <section key={type.value} aria-label={type.many}>
+        <div className="project-section-head">
+          <h2>{type.many}</h2>
+          {items.length > 6 && <a href={search + '&kind=' + type.value} aria-label={'View all ' + type.many.toLowerCase()}>View all</a>}
+        </div>
+        <div className="project-pages">
+          {items.slice(0, 6).map(({ folder, page }) => <PageCard key={pageHref(folder, page.file)} folder={folder} page={page} cache={directory.cache}/>)}
+        </div>
+      </section>;
+    })}
+    {loading && <LoadingRows/>}
+    {empty && <div className="project-paper project-empty"><EmptyProject/><span>No pages yet.</span>
+      {newNote && <div className="project-starts"><button type="button" className="project-start" onClick={newNote}>New note</button></div>}</div>}
+    {standalone && books.length > 0 && lists.books.get(books[0].alias)?.pages && <a className="project-open" href={notebookHref(books[0].alias)}>Open notebook</a>}
+  </>;
 }
 
 // FolderCaption names a folder inside a project somebody made. Its link opens the notebook, or everything of a code folder.
@@ -255,14 +177,13 @@ function FolderCaption({ folder, project, directory, csrf }: { folder: Folder; p
   const main = project.main === alias;
   return <div className="project-caption folder-caption">
     <ProjectMark mark={{ notebook }}/>
-    {there ? <a href={notebook ? notebookHref(alias) : '#everything?' + new URLSearchParams({ project: alias })}>{title}</a> : <span className="folder-away">{title}</span>}
+    {there ? <a href={notebook ? notebookHref(alias) : '#everything?' + new URLSearchParams({ project: alias })}>{title}</a> : <span className="folder-away">{title} · Not available</span>}
     {main ? <MainMark/> : <ProjectLock name={alias}/>}
     {directory.editable && <FolderMenu {...{ folder, project, directory, csrf }}/>}
   </div>;
 }
 
-// FolderCards shows a project somebody made: one folder as its own page does, several as one card each, the main one first.
-function FolderCards({ project, requests, directory, csrf, changed }: { project: StoredProject; requests: ReturnType<typeof useRequests>; directory: Directory; csrf: string; changed: () => void }) {
+function ProjectFolders({ project, directory, csrf, changed }: { project: StoredProject; directory: Directory; csrf: string; changed: () => void }) {
   const folders = project.folders.map(directory.folderOf).sort((a, b) =>
     Number(b.alias === project.main) - Number(a.alias === project.main) || byTitle(a, b));
   if (!folders.length) return <div className="project-paper project-empty"><EmptyProject/>{directory.editable && <div className="project-starts">
@@ -270,22 +191,12 @@ function FolderCards({ project, requests, directory, csrf, changed }: { project:
   </div>}</div>;
   // A project of code only has no pages yet.
   const first = directory.editable && !directory.failed && folders.every(folder => folder.there && !folder.notebook) && <NewNotebookButton {...{ project, directory, csrf, changed }}/>;
-  const caption = (folder: Folder) => <FolderCaption {...{ folder, project, directory, csrf }}/>;
-  const rows = (folder: Folder) => requests.threads.filter(thread => thread.project === folder.alias);
-  const quiet = (folder: Folder) => <div className="project-paper"><div className="project-retry"><Icon name={folder.there ? 'code' : 'folder'}/>{!folder.there && <span>Not available</span>}</div></div>;
-  if (folders.length === 1 && folders[0].there) {
-    const [folder] = folders;
-    return <div className="project-only">{caption(folder)}{folder.notebook ? <NotebookCards folder={folder.alias} directory={directory}/> : <Finished rows={rows(folder)} main={folder.alias}/>}{first}</div>;
-  }
-  return <div className="project-pages">
-    {folders.map(folder => <div key={folder.alias} className="project-card" data-kind={folder.notebook ? 'notebook' : 'code'}>
-      {caption(folder)}
-      {!folder.there ? quiet(folder) : folder.notebook ? <NotebookPaper folder={folder} directory={directory}/>
-        : rows(folder).some(row => requestStatus(row).key === 'done') ? <Finished rows={rows(folder)} main={folder.alias} most={3}/>
-        : requests.state === 'loading' ? <div className="project-paper"><LoadingRows/></div> : quiet(folder)}
-    </div>)}
+  return <>
     {first}
-  </div>;
+    <div className="project-sources">
+      {folders.map(folder => <FolderCaption key={folder.alias} {...{ folder, project, directory, csrf }}/>)}
+    </div>
+  </>;
 }
 
 const projectsFailure = 'Projects could not be loaded.';
@@ -341,24 +252,44 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
   const open = rows.filter(row => requestStatus(row).key !== 'done').sort((a, b) => rank(a) - rank(b) || Date.parse(b.updated_at) - Date.parse(a.updated_at));
   const collapsed = phone && !expanded && open.length >= phoneRequests + 2;
   const error = requests.state === 'failed' ? requestsFailure : requests.state === 'partial' ? 'Some requests could not be loaded. This list is not complete.' : '';
-  const retry = useRetryFocus(error, requests.pending, requests.retry, '.project-requests a, .project-code a');
+  const retry = useRetryFocus(error, requests.pending, requests.retry, '.project-requests a, .project-finished a');
   const retryList = useRetryFocus(directory.failed ? 'Notebooks unavailable. Try again.' : '', directory.pending, directory.retry, '.project-caption a, .project-open');
   useAnnounce(requests.state === 'loading' && 'Loading requests', 'polite', 1000);
   const [view, setView] = useProjectView();
   const canvas = view === 'canvas' && folders.length > 0;
+  const search = '#everything?' + new URLSearchParams(stored ? { group: stored.id } : { project: main });
+  // Without the notebook list, each notebook folder of a project is still tried.
+  const books = directory.loading || (directory.failed && !stored) ? [] : stored
+    ? folders.map(directory.folderOf).filter(folder => folder.there && folder.notebook)
+    : 'notebook' in mark && mark.notebook ? [{ alias: main, title: name, notebook: true, there: !directory.missing }] : [];
+  const [writing, setWriting] = useState<string>();
+  const primary = books.find(book => book.alias === main) ?? (books.length === 1 ? books[0] : undefined);
+  // The canvas reads its own pages. There only the choice of a notebook for a new note may need these.
+  const lists = useProjectPages(canvas && primary ? [] : books.filter(book => book.there).map(book => book.alias), directory.reads);
+  const target = primary?.alias ?? (lists.loading ? undefined : lists.pages[0]?.folder ?? books[0]?.alias);
+  const newNote = target ? () => {
+    setWriting(target);
+    // After the menu, which gives focus back to its button as it closes.
+    window.setTimeout(() => document.querySelector<HTMLInputElement>('.project-page .new-page input')?.focus());
+  } : undefined;
+  const adding = editable && folders.length ? { project: stored, directory, csrf, changed } : undefined;
   return <Page id="project" className={'project-page' + (stored ? ' project-made' : '') + (canvas ? ' has-canvas' : '')}
     title={editable ? <ProjectName {...{ project: stored, directory, csrf, setProblem }} editing={renaming} setEditing={setRenaming}/> : name}
     back={editable ? <ProjectPicture {...{ project: stored, directory, csrf }}/> : <ProjectMark mark={mark}/>}
     tools={<>
       {!!folders.length && !renaming && <IconButton icon={canvas ? 'bulletList' : 'canvas'} label={canvas ? 'Show lists' : 'Show canvas'} onClick={() => setView(canvas ? 'lists' : 'canvas')}/>}
       {!!folders.length && !renaming && <IconLink icon="search" label="Search this project"
-        href={'#everything?' + new URLSearchParams(stored ? { group: stored.id } : { project: main })}/>}
+        href={search}/>}
       {editable && <ProjectMenu {...{ project: stored, directory, csrf }} rename={() => setRenaming(true)}/>}
-      {editable && folders.length > 0 ? <ProjectAdd {...{ project: stored, directory, csrf, changed, newRequest }}/>
+      {adding || newNote ? <ProjectAdd {...{ adding, newRequest, newNote }}/>
         : newRequest && <IconButton icon="plus" className="project-new" label="New request" onClick={newRequest}/>}
     </>}
     count={!main ? undefined : role === 'operator' ? <People main={main} csrf={csrf} changed={changed}/> : <ProjectLock name={main}/>}
     problem={problem} messages={unread}>
+    {writing && <NewPage name={writing} csrf={csrf} cancel={() => {
+      setWriting(undefined);
+      document.querySelector<HTMLButtonElement>('.project-add button')?.focus();
+    }}/>}
     {canvas ? <>
       {error && <ListError message={error} pending={requests.pending} retry={retry}/>}
       {directory.failed && <ListError message="Notebooks unavailable." pending={directory.pending} retry={retryList}/>}
@@ -375,12 +306,12 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
         </section>}
         {stored && !open.length && requests.state === 'done' && newRequest && <button type="button" className="project-start" onClick={newRequest}>New request</button>}
       </aside>
-      {directory.loading ? <LoadingRows/> : stored ? <div className="project-folders">
+      <div className="project-folders">
         {directory.failed && <ListError message="Notebooks unavailable." pending={directory.pending} retry={retryList}/>}
-        <FolderCards {...{ project: stored, requests, directory, csrf, changed }}/>
-      </div> : directory.failed ? <ListError message="Notebooks unavailable." pending={directory.pending} retry={retryList}/>
-        : 'notebook' in mark && mark.notebook ? <NotebookCards folder={main} directory={directory}/>
-        : <Finished rows={rows} main={main}/>}
+        {directory.loading ? <LoadingRows/> : <Assets {...{ books, lists, directory, search }} newNote={writing ? undefined : newNote}/>}
+        <Finished rows={rows}/>
+        {stored && !directory.loading && <ProjectFolders {...{ project: stored, directory, csrf, changed }}/>}
+      </div>
     </div>}
   </Page>;
 }

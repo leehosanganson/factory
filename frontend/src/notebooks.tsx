@@ -280,7 +280,7 @@ const maxPageNames = 20;
 
 // NewPage takes a title, which is also the name of the page's file. Success opens the new page. An empty notebook
 // always shows it, so it has no cancel there. startType is the type the list is narrowed to.
-function NewPage({ csrf, name, startType = 'note', cancel }: { csrf: string; name: string; startType?: PageType; cancel?: () => void }) {
+export function NewPage({ csrf, name, startType = 'note', cancel }: { csrf: string; name: string; startType?: PageType; cancel?: () => void }) {
   const [title, setTitle] = useState('');
   const [type, setType] = useState(startType);
   const [busy, setBusy] = useState(false);

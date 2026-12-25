@@ -13,18 +13,19 @@ import { Select } from './select';
 type Adding = Editing & { changed: () => void };
 
 // ProjectAdd is the + of a project's page: everything that can be started or put in there.
-export function ProjectAdd({ newRequest, ...adding }: Adding & { newRequest?: () => void }) {
+export function ProjectAdd({ newRequest, newNote, adding }: { newRequest?: () => void; newNote?: () => void; adding?: Adding }) {
   const [open, setOpen] = useState<'folders' | 'notebook'>();
   const box = useRef<HTMLSpanElement>(null);
   const close = () => setOpen(undefined);
   return <span ref={box} className="project-add">
     <MenuButton label="Add to project" icon="plus" className="page-more" menuClassName="page-more-menu">
       {newRequest && <button type="button" onClick={newRequest}>New request</button>}
-      <button type="button" onClick={() => setOpen('notebook')}>New notebook</button>
-      <button type="button" onClick={() => setOpen('folders')}>Add folders</button>
+      {newNote && <button type="button" onClick={newNote}>New note</button>}
+      {adding && <button type="button" onClick={() => setOpen('notebook')}>New notebook</button>}
+      {adding && <button type="button" onClick={() => setOpen('folders')}>Add folders</button>}
     </MenuButton>
-    {open === 'folders' && <FolderChoices {...adding} button={() => box.current?.querySelector('button') ?? null} onClose={close}/>}
-    {open === 'notebook' && <NewNotebook {...adding} onClose={close}/>}
+    {adding && open === 'folders' && <FolderChoices {...adding} button={() => box.current?.querySelector('button') ?? null} onClose={close}/>}
+    {adding && open === 'notebook' && <NewNotebook {...adding} onClose={close}/>}
   </span>;
 }
 

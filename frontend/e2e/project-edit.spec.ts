@@ -53,18 +53,18 @@ for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
     await expect(page.locator('h1')).toHaveText('Bakery');
     await expect(cardNames(page)).toHaveText(['Opening plan', site, 'Suppliers']);
     await expect(main(page).getByText('Sign the lease')).toBeVisible();
-    await expect(main(page).getByText('Cinnamon buns')).toBeVisible();
-    await main(page).getByRole('link', { name: 'Suppliers' }).scrollIntoViewIfNeeded();
+    await expect(main(page).getByText('Cinnamon buns')).toHaveCount(0);
+    await page.getByRole('region', { name: 'Notes' }).getByRole('link', { name: 'Suppliers' }).scrollIntoViewIfNeeded();
     await expect(main(page).getByText('Hill Farm')).toBeVisible();
     await expect(page.getByRole('region', { name: 'Open goals' }).getByRole('link')).toHaveText(/Open the shop/);
     await expect(page.getByRole('region', { name: 'Open requests' }).getByRole('link')).toHaveText(['Order the oven', 'Menu on the website', 'Compare flour prices']);
     await expect(page.getByRole('img', { name: 'Main folder' })).toHaveCount(1);
     await expect(cards(page).first().getByRole('img', { name: 'Main folder' })).toBeVisible();
-    const boxes = await Promise.all([0, 1, 2].map(async at => (await page.locator('.project-card').nth(at).boundingBox())!));
-    if (width === 1280) {
-      expect(boxes[1].y).toBe(boxes[2].y);
-      expect(boxes[0].width).toBeGreaterThan(boxes[1].width * 1.9);
-    } else expect(new Set(boxes.map(box => Math.round(box.width))).size).toBe(1);
+    const boxes = await Promise.all([0, 1, 2].map(async at => (await cards(page).nth(at).boundingBox())!));
+    if (width === 1280) expect(new Set(boxes.map(box => box.y)).size).toBe(1);
+    else expect(new Set(boxes.map(box => Math.round(box.width))).size).toBe(1);
+    const finished = (await page.getByRole('region', { name: 'Finished requests' }).boundingBox())!;
+    expect(boxes[0].y).toBeGreaterThan(finished.y + finished.height);
     await expectNoHorizontalScroll(page);
     if (width === 390) for (const control of await main(page).locator('.page-head button, .folder-menu button').all()) {
       const box = (await control.boundingBox())!;
@@ -74,8 +74,8 @@ for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
     const pin = cards(page).first().getByRole('img', { name: 'Main folder' });
     const [title, mark, menu] = await Promise.all([cardNames(page).first(), pin, card(page, 'Opening plan')].map(async item => (await item.boundingBox())!));
     expect(mark.x - title.x - title.width).toBeLessThan(12);
-    expect(menu.x - mark.x - mark.width).toBeGreaterThan(40);
-    const [card1, menu1] = await Promise.all([page.locator('.project-card').nth(2), card(page, 'Suppliers')].map(async item => (await item.boundingBox())!));
+    expect(menu.x - mark.x - mark.width).toBeGreaterThan(0);
+    const [card1, menu1] = await Promise.all([cards(page).nth(2), card(page, 'Suppliers')].map(async item => (await item.boundingBox())!));
     expect(card1.x + card1.width - menu1.x - menu1.width).toBeLessThan(12);
     expect(await pin.locator('svg').evaluate(icon => getComputedStyle(icon).fill)).not.toBe('none');
     await expect(pin).toHaveAttribute('title', 'Main folder');
@@ -96,7 +96,7 @@ for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
     await page.keyboard.press('Escape');
     await page.evaluate(() => { location.hash = '#project/folder/market'; });
     await expect(page.locator('h1')).toHaveText('Market stall');
-    await expect(main(page).getByRole('button', { name: 'New request' })).toBeVisible();
+    await expect(main(page).getByRole('button', { name: 'Add to project' })).toBeVisible();
     await expect(page.locator('.folder-menu, .project-main')).toHaveCount(0);
   });
 
@@ -297,7 +297,7 @@ for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
       ['/project-folders/market', { project: 'p1', from: null }], ['/project-groups/p1', { name: 'Fair', revision: 1, main: 'market' }],
     ]);
     // The name of the only folder is a link of its own size, not one over the whole page.
-    expect((await page.locator('.project-only .folder-caption').boundingBox())!.height).toBeLessThan(60);
+    expect((await page.locator('.project-sources .folder-caption').boundingBox())!.height).toBeLessThan(60);
     await undo(page).click();
     await expect(add).toBeVisible();
     expect(state.projects[0]).toMatchObject({ main: null, folders: [] });
@@ -426,10 +426,10 @@ for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
   test('a folder that no Worker reports keeps its place', async ({ page }) => {
     await openProjects(page, { projects: [bakery()], names: ['bakery', site], address: '#project/p1' });
     await settled(page);
-    const away = page.locator('.project-card').nth(2);
+    const away = cards(page).nth(2);
     await expect(away).toContainText('suppliers');
     await expect(away).toContainText('Not available');
-    await expect(away.locator('.folder-caption').getByRole('link')).toHaveCount(0);
+    await expect(away.getByRole('link')).toHaveCount(0);
   });
 
   test('a server from before there were projects shows folders as before', async ({ page }) => {
@@ -444,7 +444,7 @@ for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
   test('a server that cannot keep projects shows folders as before', async ({ page }) => {
     await openProjects(page, { editable: false, address: '#project/folder/bakery' });
     await expect(page.locator('h1')).toHaveText('Opening plan');
-    await expect(main(page).getByRole('button', { name: 'New request' })).toBeVisible();
+    await expect(main(page).getByRole('button', { name: 'Add to project' })).toBeVisible();
     expect((await links(page)).sort()).toEqual([site, 'Market stall', 'Names', 'Opening plan', 'Recipes', 'Suppliers'].sort());
     if (phone(page)) await page.getByRole('button', { name: 'More' }).click();
     await expect(page.getByRole('button', { name: 'New project' })).toHaveCount(0);
@@ -461,7 +461,7 @@ for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
     await expect(cardNames(page)).toHaveCount(3);
     const controls = main(page).locator('.page-head, .folder-caption').getByRole('button');
     await expect(controls).toHaveCount(2);
-    for (const name of ['Show canvas', 'New request']) await expect(controls.and(page.getByRole('button', { name, exact: true }))).toBeVisible();
+    for (const name of ['Show canvas', 'Add to project']) await expect(controls.and(page.getByRole('button', { name, exact: true }))).toBeVisible();
   });
 
   test('projects that cannot be read are not called missing', async ({ page }) => {

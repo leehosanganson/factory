@@ -27,7 +27,8 @@ async function signIn(page: Page, role: 'operator' | 'submitter', session: () =>
 }
 
 async function openAgents(page: Page) {
-  const more = page.getByRole('button', { name: 'More', exact: true });
+  // The phone bar's More, not the one a card on the Board shows when the mouse is over it.
+  const more = page.locator('.phone-bar').getByRole('button', { name: 'More', exact: true });
   if (await more.isVisible()) await more.click();
   await page.getByRole('button', { name: 'Your account', exact: true }).click();
   await page.getByRole('dialog', { name: 'Account menu' }).getByRole('link', { name: 'Agents', exact: true }).click();
