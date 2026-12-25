@@ -1,14 +1,14 @@
 import { requestStatus } from './status';
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { updatedAgo, type Thread } from './thread-card';
-import { dueWords } from './thread-due-date';
+import { dueDayWords, dueWords } from './thread-due-date';
 
 // A card's details stay on one line at every width. When they do not fit, whole items are left out, the least useful
 // first, and named in the card's tooltip; the sheet shows them all. A project name is shown whole or not at all, so it
 // is never cut to something two projects share. board-kanban.css hides what data-drop names. A lane card with a due date
 // never shows the updated time, because two times side by side read as one; everywhere else it goes nearly last, so cards
 // side by side all show it. Last, a status pill gives up its fill and padding, and then the due date goes.
-const steps = (dueFirst: boolean) => ['weekday', 'label', 'project', 'labels', ...(dueFirst ? [] : ['time']), 'day', 'pill', 'due'];
+const steps = (dueFirst: boolean) => ['weekday', 'label', 'project', 'labels', 'start', ...(dueFirst ? [] : ['time']), 'day', 'pill', 'due'];
 
 function droppedWords(dropped: string[], thread: Thread, project?: string) {
   const has = (step: string) => dropped.includes(step);
@@ -17,6 +17,7 @@ function droppedWords(dropped: string[], thread: Thread, project?: string) {
   return [
     has('project') && project && `Project: ${project}`,
     (has('labels') || has('label')) && labels.length > (has('labels') ? 0 : 1) && `Labels: ${labels.join(', ')}`,
+    has('start') && thread.start_date && thread.start_date !== thread.due_date && 'From ' + dueDayWords(thread.start_date),
     (has('weekday') || has('due')) && due?.text,
     has('time') && `Updated ${updatedAgo(new Date(thread.updated_at)).toLowerCase()}`,
   ].filter(Boolean).join(' · ');
@@ -38,7 +39,7 @@ export function useCardFit(card: RefObject<HTMLElement | null>, thread: Thread, 
       const button = card.current?.querySelector<HTMLElement>('.ticket-open');
       if (!row || !button || !row.clientWidth) return;
       fitted.current = row.innerHTML;
-      const dueFirst = !!thread.due_date && !row.closest('.ticket-rows');
+      const dueFirst = !!(thread.start_date || thread.due_date) && !row.closest('.ticket-rows');
       const dropped: string[] = dueFirst ? ['time'] : [];
       row.dataset.drop = dropped.join(' ');
       for (const step of steps(dueFirst)) {
@@ -54,7 +55,8 @@ export function useCardFit(card: RefObject<HTMLElement | null>, thread: Thread, 
         if (fits(row)) dropped.splice(dropped.indexOf(step), 1);
       }
       row.dataset.drop = dropped.join(' ');
-      const words = droppedWords(dropped, thread, project);
+      const title = button.firstElementChild;
+      const words = [title && title.scrollHeight > title.clientHeight && title.textContent, droppedWords(dropped, thread, project)].filter(Boolean).join(' · ');
       if (words) button.title = words;
       else button.removeAttribute('title');
     };
