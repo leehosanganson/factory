@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -368,7 +369,7 @@ func TestRemoteHeartbeatMonitorSeparatesCancellationAndTransportFailure(t *testi
 		wantErr    bool
 	}{
 		{"explicit cancel", http.StatusOK, `{"cancellation_requested":true}`, true, false},
-		{"controller error", http.StatusServiceUnavailable, `{}`, false, true},
+		{"controller stays away", http.StatusServiceUnavailable, `{}`, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -378,11 +379,93 @@ func TestRemoteHeartbeatMonitorSeparatesCancellationAndTransportFailure(t *testi
 			defer server.Close()
 			client := &remoteWorkerClient{baseURL: server.URL, secret: "secret", client: server.Client()}
 			ctx, cancel := context.WithCancelCause(context.Background())
-			result := <-monitorRemoteAttempt(ctx, cancel, client, remoteWorkerAttempt{JobID: "job", Generation: 1, OwnerToken: "token", WorkerID: "w", BootID: "b"}, time.Hour)
+			result := <-monitorRemoteAttempt(ctx, cancel, client, remoteWorkerAttempt{JobID: "job", Generation: 1, OwnerToken: "token", WorkerID: "w", BootID: "b"}, time.Hour, time.Second)
 			if result.cancellationRequested != tc.wantCancel || (result.err != nil) != tc.wantErr || ctx.Err() == nil || stopRequested(ctx) != tc.wantCancel {
 				t.Fatalf("monitor result=%+v ctx err=%v", result, ctx.Err())
 			}
 		})
+	}
+}
+
+func TestRemoteHeartbeatMonitorOutlastsAControllerRestart(t *testing.T) {
+	var asked atomic.Int32
+	back := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch asked.Add(1) {
+		case 2:
+			// The connection breaks, as when the Controller stops.
+			panic(http.ErrAbortHandler)
+		case 3:
+			// The proxy answers while the Controller starts.
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		case 5:
+			close(back)
+		}
+		_, _ = w.Write([]byte(`{"cancellation_requested":false}`))
+	}))
+	defer server.Close()
+	client := &remoteWorkerClient{baseURL: server.URL, secret: "secret", client: server.Client()}
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	done := monitorRemoteAttempt(ctx, cancel, client, remoteWorkerAttempt{JobID: "job", Generation: 1, OwnerToken: "token", WorkerID: "w", BootID: "b"}, 10*time.Millisecond, time.Minute)
+	select {
+	case <-back:
+	case result := <-done:
+		t.Fatalf("the attempt ended while the Controller restarted: %+v", result)
+	}
+	if ctx.Err() != nil {
+		t.Fatalf("the agent was stopped: %v", context.Cause(ctx))
+	}
+	cancel(nil)
+	if result := <-done; result.err != nil || result.cancellationRequested {
+		t.Fatalf("monitor result=%+v, want a normal end", result)
+	}
+}
+
+func TestRemoteHeartbeatMonitorGivesUpInTime(t *testing.T) {
+	const grace = 2500 * time.Millisecond
+	for name, hangs := range map[string]bool{"every answer is an error": false, "the answer never comes": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var asked atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				asked.Add(1)
+				_, _ = io.Copy(io.Discard, r.Body)
+				if hangs {
+					<-r.Context().Done()
+					return
+				}
+				w.WriteHeader(http.StatusServiceUnavailable)
+			}))
+			defer server.Close()
+			client := &remoteWorkerClient{baseURL: server.URL, secret: "secret", client: server.Client()}
+			ctx, cancel := context.WithCancelCause(context.Background())
+			defer cancel(nil)
+			started := time.Now()
+			result := <-monitorRemoteAttempt(ctx, cancel, client, remoteWorkerAttempt{JobID: "job", Generation: 1, OwnerToken: "token", WorkerID: "w", BootID: "b"}, time.Hour, grace)
+			if took := time.Since(started); result.err == nil || ctx.Err() == nil || took > grace+2*time.Second {
+				t.Fatalf("monitor result=%+v ctx err=%v after %v, want the agent stopped within %v", result, ctx.Err(), took, grace)
+			}
+			if !hangs && asked.Load() < 2 {
+				t.Fatalf("the Controller was asked %d times, want a retry", asked.Load())
+			}
+		})
+	}
+}
+
+func TestRemoteHeartbeatMonitorStopsAtOnceWhenTheLeaseIsLost(t *testing.T) {
+	var asked atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Add(1)
+		w.WriteHeader(http.StatusConflict)
+	}))
+	defer server.Close()
+	client := &remoteWorkerClient{baseURL: server.URL, secret: "secret", client: server.Client()}
+	ctx, cancel := context.WithCancelCause(context.Background())
+	result := <-monitorRemoteAttempt(ctx, cancel, client, remoteWorkerAttempt{JobID: "job", Generation: 1, OwnerToken: "token", WorkerID: "w", BootID: "b"}, time.Millisecond, time.Minute)
+	if result.err == nil || ctx.Err() == nil || asked.Load() != 1 {
+		t.Fatalf("monitor result=%+v ctx err=%v after %d heartbeats, want one refused heartbeat to stop the agent", result, ctx.Err(), asked.Load())
 	}
 }
 
