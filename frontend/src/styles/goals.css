@@ -35,6 +35,8 @@
 .thread-owner p { margin: 0; width: 100%; }
 .thread-owner select, .thread-owner button { min-height: 44px; }
 .thread-owner-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.thread-dates { display: flex; flex-wrap: wrap; gap: 8px 12px; width: 100%; }
+.thread-dates > div { flex: 1 1 150px; max-width: 220px; }
 .date-field { position: relative; display: block; width: 100%; }
 .date-field > svg { position: absolute; top: 50%; right: 10px; transform: translateY(-50%); pointer-events: none; color: var(--muted); }
 .workbench .date-field input { height: var(--button-height); padding-block: 2px; }

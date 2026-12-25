@@ -46,7 +46,7 @@ test('the Board fits a phone without sideways scrolling and its key buttons are 
   await expectTapSized(page.getByRole('button', { name: 'Refresh', exact: true }));
 });
 
-const pageLinks = ['Inbox', 'Board', 'Assets', 'Goals', 'Schedules', 'Settings'];
+const pageLinks = ['Inbox', 'Board', 'Assets', 'Calendar', 'Goals', 'Schedules', 'Settings'];
 const pageIDs: Record<string, string> = { Board: 'requests', Assets: 'everything', Notebooks: 'everything', Schedules: 'operations', 'This week': 'digest' };
 for (const scheme of ['light', 'dark'] as const) {
   test(`the drawer fits a phone with whole labels on every page, ${scheme}`, async ({ page }) => {

@@ -107,6 +107,15 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     },
   },
   {
+    name: 'calendar',
+    open: async (page, fixture) => {
+      await signIn(page, fixture, fixture.token);
+      await visitPage(page, 'Calendar');
+      await expect(page.getByRole('heading', { name: /^Calendar, /, level: 1 })).toBeVisible();
+      await expect(page.locator('.calendar-surface[data-loading]')).toHaveCount(0);
+    },
+  },
+  {
     name: 'goals',
     open: async (page, fixture) => {
       await signIn(page, fixture, fixture.token);
