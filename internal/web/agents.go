@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -272,8 +273,8 @@ func (h *Handler) factoryFor(key restjobs.AgentKey, principal restserver.Princip
 			names, _, _, err := h.api.ProjectNames(principal)
 			return names, err
 		},
-		Call: func(ctx context.Context, method, path string, query url.Values, body any) (int, []byte) {
-			return h.callAsAgent(ctx, key, principal, method, path, query, body)
+		Call: func(ctx context.Context, method, path string, query url.Values, body any, revision int64) (int, []byte) {
+			return h.callAsAgent(ctx, key, principal, method, path, query, body, revision)
 		},
 	}
 	for _, agent := range h.api.AgentChoices() {
@@ -283,7 +284,7 @@ func (h *Handler) factoryFor(key restjobs.AgentKey, principal restserver.Princip
 }
 
 // callAsAgent sends one request to the API inside this process, as the key's owner and marked as the agent's.
-func (h *Handler) callAsAgent(ctx context.Context, key restjobs.AgentKey, principal restserver.Principal, method, path string, query url.Values, body any) (int, []byte) {
+func (h *Handler) callAsAgent(ctx context.Context, key restjobs.AgentKey, principal restserver.Principal, method, path string, query url.Values, body any, revision int64) (int, []byte) {
 	var sent bytes.Buffer
 	if body != nil {
 		if err := json.NewEncoder(&sent).Encode(body); err != nil {
@@ -305,6 +306,9 @@ func (h *Handler) callAsAgent(ctx context.Context, key restjobs.AgentKey, princi
 			return http.StatusServiceUnavailable, nil
 		}
 		r.Header.Set("Idempotency-Key", once)
+	}
+	if revision > 0 {
+		r.Header.Set("If-Match", `"`+strconv.FormatInt(revision, 10)+`"`)
 	}
 	answer := &agentAnswer{header: http.Header{}}
 	if principal.Role == "operator" {

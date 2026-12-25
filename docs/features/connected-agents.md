@@ -1,6 +1,6 @@
 # Connect an agent to Factory
 
-An AI agent on your own computer, such as Claude Code, can work in Factory for you: write tickets, keep projects, goals and the calendar in order, and read and add notebook pages. You keep using the agent where you already use it. Factory gives it a key, and it speaks the [Model Context Protocol](https://modelcontextprotocol.io) (MCP), a common way to give an agent tools.
+An AI agent on your own computer, such as Claude Code, can work in Factory for you: write tickets, keep projects, goals, schedules and the calendar in order, and read and add notebook pages. You keep using the agent where you already use it. Factory gives it a key, and it speaks the [Model Context Protocol](https://modelcontextprotocol.io) (MCP), a common way to give an agent tools.
 
 This is about agents that help you *manage* Factory. The agents that do the work of a ticket run on the server and need nothing from this page.
 
@@ -25,12 +25,14 @@ If your server uses its own certificate, as the local Docker Compose setup does,
 | Tickets | List, read, write, assign, label, comment, start and stop work, close a ticket that has no result | Approve, merge or complete a result |
 | Goals | List, read, make and change goals | Delete a goal |
 | Calendar | Read the calendar, make events, change or delete the ones you may change | Change only one day of an event that repeats |
+| Schedules | For the admin only: list and read schedules with their last 5 runs, make, change, pause, resume and delete them, and start a run now | Read what a run answered, or stop it, unless the run made a ticket |
 | Notebooks | List, search, read, make a notebook, add a new page with its [type](notebooks.md#page-types), see the names of a notebook's pictures | Change an existing page itself: it can only suggest a change, which a person keeps or drops. Look at a picture or add one |
 | People | See who is there and read a week's summary | Invite people, or change accounts or settings |
 
 - **It sees what you see.** A project that is hidden from you is hidden from it. When you lose access, it does too.
-- **Its work is signed with both names**, such as "Claude, for Dana Lee", on tickets, comments and pages.
+- **Its work is signed with both names**, such as "Claude, for Dana Lee", on tickets, comments and pages. Schedules, their history and the work they start name only you, and so do goals and events.
 - **A comment starts no work by itself.** The agent has to say that it wants the work to start.
+- **A schedule starts work with nobody watching**, again and again, until someone pauses or deletes it. It keeps your local time when your clocks change, and it always belongs to one agent or person. The agent of anyone but the admin is told that it cannot use schedules, as those people have no **Schedules** page either.
 - Each agent can make at most 120 calls a minute.
 
 An agent reads text that other people wrote, and such text can try to mislead it. Let your agent ask you before it changes something if you do not trust everyone who can write in your projects.

@@ -111,24 +111,25 @@ var routes = append([]route{
 	{path: "/v1/events", methods: "POST", agents: "POST", callers: signedIn, access: accessProject, handle: (*Handler).createEvent},
 	{path: "/v1/events/{id}", methods: "GET, PUT, DELETE", agents: "GET, PUT, DELETE", callers: signedIn, access: accessProject, handle: (*Handler).serveEvent},
 	{path: "/v1/events/{id}/occurrences/{date}", methods: "PUT, DELETE", agents: "PUT, DELETE", callers: signedIn, access: accessProject, handle: (*Handler).serveOccurrence},
-	{path: "/v1/schedules", methods: "GET, POST", callers: dashboardAdmin | tokens, access: accessProject, checksMethod: true, handle: func(h *Handler, c routeCall) {
-		if isDashboardOperator(c.r) {
+	{path: "/v1/schedules", methods: "GET, POST", agents: "GET, POST", callers: dashboardAdmin | tokens, access: accessProject, checksMethod: true, handle: func(h *Handler, c routeCall) {
+		// The dashboard reads each task apart from the list. A connected agent gets all of it at once.
+		if _, byAgent := actingAgent(c.r); isDashboardOperator(c.r) && !byAgent {
 			h.handleDashboardScheduleList(c.w, c.r)
 			return
 		}
 		h.handleSchedules(c.w, c.r, c.caller)
 	}},
-	{path: "/v1/schedules/{id}", methods: "GET, PATCH, DELETE", callers: dashboardAdmin | tokens, access: accessProject, checksMethod: true, handle: func(h *Handler, c routeCall) {
+	{path: "/v1/schedules/{id}", methods: "GET, PATCH, DELETE", agents: "GET, PATCH, DELETE", callers: dashboardAdmin | tokens, access: accessProject, checksMethod: true, handle: func(h *Handler, c routeCall) {
 		h.handleSchedule(c.w, c.r, c.params["id"], c.caller)
 	}},
-	{path: "/v1/schedules/{id}/runs", methods: "GET", callers: dashboardAdmin | tokens, access: accessProject, handle: func(h *Handler, c routeCall) {
+	{path: "/v1/schedules/{id}/runs", methods: "GET", agents: "GET", callers: dashboardAdmin | tokens, access: accessProject, handle: func(h *Handler, c routeCall) {
 		if isDashboardOperator(c.r) {
 			h.handleDashboardScheduleRuns(c.w, c.r, c.params["id"], c.caller)
 			return
 		}
 		h.handleScheduleRuns(c.w, c.r, c.params["id"], c.caller)
 	}},
-	{path: "/v1/schedules/{id}/run", methods: "POST", callers: dashboardAdmin | tokens, access: accessProject, handle: func(h *Handler, c routeCall) {
+	{path: "/v1/schedules/{id}/run", methods: "POST", agents: "POST", callers: dashboardAdmin | tokens, access: accessProject, handle: func(h *Handler, c routeCall) {
 		h.handleScheduleRun(c.w, c.r, c.params["id"], c.caller)
 	}},
 	{path: "/v1/schedules/{id}/history", methods: "GET", callers: tokens, access: accessProject, handle: func(h *Handler, c routeCall) {
