@@ -1355,13 +1355,6 @@ test('on a live page the field is the only hand-off for selected text, and Assig
   const mock = new LiveMock(planText);
   const editor = await openPlan(page, mock);
   await expect(page.getByRole('button', { name: 'Assign', exact: true })).toBeVisible();
-  // An @name typed on a line of the page is just text on a live page.
-  await placePageCursor(editor);
-  await page.keyboard.press('Enter');
-  await page.keyboard.type('@Codex check this');
-  await page.keyboard.press('Enter');
-  await expectPageValue(editor, planBody + '\n@Codex check this\n');
-  await expect(page.getByPlaceholder(/^What should/)).toHaveCount(0);
   // Selecting text never announces a hand-off button that a live page does not have.
   await selectPageText(editor, 'Paint the hall');
   await expect(field(page)).toBeVisible();

@@ -166,7 +166,8 @@ function repeatedHeading(text: string, title: string): string {
 export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string; file: string; setup: HandSetup }) {
   const [loaded, setLoaded] = useState<PageRead>();
   const [failed, setFailed] = useState('');
-  const [mention, setMention] = useState<{ agent: string; remaining: string }>();
+  const [mention, setMention] = useState<{ agent: string; remaining: string; line?: { text: string; place: ReturnType<LiveSession['follow']> } }>();
+  useEffect(() => mention?.line?.place.letGo, [mention]);
   const [formatting, setFormatting] = useState(false);
   const [raw, setRaw] = useState(false);
   const [typedHead, setTypedHead] = useState(false);
@@ -688,13 +689,29 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
       for (const alias of [agent.label, agent.name]) {
         if (!alias || !(command === alias.toLowerCase() || command.startsWith(alias.toLowerCase() + ' '))) continue;
         const remaining = prefix + body.slice(0, start) + body.slice(end + 1);
-        setMention({ agent: agent.name, remaining });
+        setMention({ agent: agent.name, remaining, ...(liveSession ? { line: { text: line, place: liveSession.follow(prefix.length + start, prefix.length + end) } } : {}) });
         setHandText(line.slice(alias.length + 1).trim());
         setHanding(true);
         return true;
       }
     }
     return false;
+  }
+
+  // dropMention takes the line that was sent to the agent out of the page. On a live page others may have written since:
+  // a line that somebody changed stays, also when the page has another line with the same words.
+  function dropMention() {
+    if (!mention) return;
+    if (!liveSession) {
+      setDraft(mention.remaining);
+      return;
+    }
+    if (!mention.line) return;
+    const { from, to } = mention.line.place.range;
+    const line = mention.line.text;
+    if (to - from !== line.length || !`\n${liveSession.text()}\n`.startsWith(`\n${line}\n`, from)) return;
+    liveSession.change({ from, to: Math.min(to + 1, liveSession.text().length), insert: '' });
+    setDraft(liveSession.text());
   }
 
   function restoreOffer() {
@@ -797,7 +814,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
           unsaved={liveStatus ? !liveStatus.saved : (mention?.remaining ?? draft) !== loaded.content}
           onSent={(threadID, job, agentLabel, quote) => {
             setHandAgent(agentLabel);
-            if (mention) setDraft(mention.remaining);
+            dropMention();
             setMention(undefined);
             setHandThread(threadID);
             setHandJob(job);
@@ -892,7 +909,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
               }
               if (view.state.readOnly || event.isComposing || event.shiftKey || event.altKey) return false;
               if (!(event.ctrlKey || event.metaKey)) {
-                if (event.key === 'Enter' && !liveSession && offerMention(view)) {
+                if (event.key === 'Enter' && offerMention(view)) {
                   event.preventDefault();
                   return true;
                 }
