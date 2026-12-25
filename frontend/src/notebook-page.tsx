@@ -917,7 +917,8 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
           {liveSession && livePeople && <SuggestionPopover reviewOne={reviewOne} session={liveSession} people={livePeople} container={editorBox} />}
           {liveSession && livePeople && <LiveComments session={liveSession} people={livePeople} container={editorBox} />}
           {!handing && !offer && (selection || formatting) && (
-            <div className="page-format" role="group" aria-label="Formatting" aria-controls="page-text">
+            // A press leaves the focus where it is. On a phone the bar moves when the page gets the focus, and would slip from under the press.
+            <div className="page-format" role="group" aria-label="Formatting" aria-controls="page-text" onMouseDown={(event) => event.preventDefault()}>
               <IconButton icon="heading" label="Heading" disabled={saving} onClick={() => applyFormat('heading')} />
               <IconButton icon="bold" label="Bold" disabled={saving} aria-keyshortcuts="Control+B Meta+B" onClick={() => applyFormat('bold')} />
               <IconButton icon="italic" label="Italic" disabled={saving} aria-keyshortcuts="Control+I Meta+I" onClick={() => applyFormat('italic')} />
@@ -927,7 +928,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
               <IconButton icon="checklist" label="Checklist item" disabled={saving} onClick={() => applyFormat('checklist')} />
               <IconButton icon="moveUp" label="Move up" className="page-move-up" disabled={saving} aria-keyshortcuts="Alt+ArrowUp" onClick={() => moveFromToolbar('up')} />
               <IconButton icon="moveDown" label="Move down" className="page-move-down" disabled={saving} aria-keyshortcuts="Alt+ArrowDown" onClick={() => moveFromToolbar('down')} />
-              {liveSession && <IconButton icon="marginNote" label="Comment" className="page-comment" disabled={!selection} aria-keyshortcuts="Control+Alt+M Meta+Alt+M" onMouseDown={(event) => event.preventDefault()} onClick={startComment} />}
+              {liveSession && <IconButton icon="marginNote" label="Comment" className="page-comment" disabled={!selection} aria-keyshortcuts="Control+Alt+M Meta+Alt+M" onClick={startComment} />}
               {selection && !liveSession && <button type="button" className="page-format-hand" aria-label="Assign this to an agent" onClick={startHighlightHandOff}><span className="page-format-hand-words">Assign this to an agent</span><span className="page-format-hand-short">Assign</span></button>}
             </div>
           )}
