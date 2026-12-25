@@ -13,7 +13,7 @@ A Worker is the program that runs agents, and it can be on another computer than
 | Code of a project without a code host | A Git repository on one Worker | No work on it | Lost |
 | Finished code on GitHub or GitLab | A branch and pull request, pushed after a successful run | Safe | Safe |
 | Unfinished work on a ticket, and the agent's session | A folder on the Worker that ran it | The ticket waits | Lost |
-| Results to download | The server's disk, at most 8 MB each, the newest 200 | Safe until it is one of the older ones | The same |
+| Results to download | The server's disk, at most 8 MB each, the newest 200 | Safe until it is one of the older ones | Safe until it is one of the older ones |
 | Tickets, comments, schedules, goals | The database | Safe | Safe |
 
 Four more things follow:
@@ -83,7 +83,7 @@ There is one exception: projects with code but without a code host. See [Code](#
 3. **Notes in the database,** with their versions, pictures and uploads, permissions, and the way agents get and return them. This is the large step, in several pull requests, and one notebook at a time switches over. A notebook moves only when it has no result that waits for review. The server copies pages, versions, pictures and uploads, compares the count and checksum of each, and only then switches. The old folder is not touched.
 4. **Link existing:** a note that is visible in a second project is one row and not a copy. The screen shows who gains access before anyone confirms, and stopping it takes the note away at once.
 5. **Unfinished work** in the file store, and cleaning up on Workers. Until then, a ticket goes on only on the computer that has its files.
-6. **Remove the old way** of keeping notes.
+6. **Remove the old way** of keeping notes. This waits until a server with SQLite can keep notes in its database too; until then such a server keeps the folder.
 
 Until step 3 is done, a trial server must not hold notes that matter, unless its Worker is always on and its folder is copied.
 
