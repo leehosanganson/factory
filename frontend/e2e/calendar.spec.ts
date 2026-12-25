@@ -222,6 +222,14 @@ test('a week shows the hours, and a drag there also changes the time', async ({ 
   await expect(page.getByRole('button', { name: 'Week', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('events at the same time stand side by side, and each time is whole', async ({ page }, info) => {
+  await open(page, info, { events: [event('retro', 'Retro', '2026-12-16T14:00', '2026-12-16T15:30'), event('menu', 'Plan the spring menu', '2026-12-16T14:30', '2026-12-16T16:00')] });
+  await page.getByRole('button', { name: 'Week' }).click();
+  const times = page.locator('.calendar-block .calendar-time');
+  await expect(times).toHaveText(['14:00', '14:30']);
+  expect(await times.evaluateAll((all) => all.every((one) => one.scrollWidth <= one.clientWidth && one.getBoundingClientRect().bottom <= one.parentElement!.getBoundingClientRect().bottom))).toBe(true);
+});
+
 test('filters leave out a kind or other projects', async ({ page }, info) => {
   await open(page, info);
   await page.getByRole('button', { name: 'Filter the calendar' }).click();
@@ -264,6 +272,13 @@ test.describe('on a phone', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.getByRole('button', { name: 'New event', exact: true }).click();
     await expect(sheet(page).getByLabel('Title')).toBeFocused();
+  });
+  test('a new event can be saved without scrolling', async ({ page }, info) => {
+    await open(page, info);
+    await page.getByRole('button', { name: 'New event' }).click();
+    const form = sheet(page), save = form.getByRole('button', { name: 'Add event' });
+    await expect(save).toBeInViewport({ ratio: 1 });
+    expect((await form.locator('.event-all-day').boundingBox())!.height).toBeGreaterThanOrEqual(44);
   });
 });
 

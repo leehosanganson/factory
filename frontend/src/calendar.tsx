@@ -70,12 +70,12 @@ type Handlers = {
 };
 
 // Thing is one item wherever it stands: a bar in a week, a block among the hours, or a line in a list.
-function Thing({ item, className, style, handlers, children }: { item: Item; className: string; style?: CSSProperties; handlers?: Handlers; children: ReactNode }) {
+function Thing({ item, className, tall, style, handlers, children }: { item: Item; className: string; tall?: boolean; style?: CSSProperties; handlers?: Handlers; children: ReactNode }) {
   const { open, operator = false, moving, press, key, clicked } = handlers ?? {};
   const movable = !!press && canMove(item, operator);
   const status = item.kind === 'ticket' ? requestStatus(item.thread) : undefined;
   const props = {
-    className: `calendar-item ${className}`, style, title: item.title, 'aria-label': spoken(item) + (status ? `, ${status.word}` : ''), 'data-item': item.key, 'data-kind': item.kind, 'data-tone': status?.tone,
+    className: `calendar-item ${className}`, style, title: item.title, 'aria-label': spoken(item) + (status ? `, ${status.word}` : ''), 'data-item': item.key, 'data-kind': item.kind, 'data-tone': status?.tone, 'data-tall': tall || undefined,
     'data-done': status?.key === 'done' || undefined, 'data-moving': moving?.item.key === item.key || undefined,
     ...(movable && { onPointerDown: (event: PointerEvent) => press(event, item), onKeyDown: (event: KeyboardEvent) => key!(event, item), 'aria-keyshortcuts': 'Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown' }),
   };
@@ -164,9 +164,9 @@ function WeekView({ day, now, items, handlers, add, more }: { day: string; now: 
       <div className="calendar-hour-names" aria-hidden="true">{Array.from({ length: 23 }, (_, index) => <span key={index} className="calendar-hour" style={{ top: (index + 1) * hourHeight }}>{clockWords((index + 1) * 60)}</span>)}</div>
       {days.map((one, index) => <div key={one} className="calendar-column calendar-cell" data-day={one} data-today={one === today || undefined} style={{ height: 24 * hourHeight }}
         onClick={(event) => { if (event.target === event.currentTarget && !handlers.clicked()) add(one, Math.floor((event.clientY - event.currentTarget.getBoundingClientRect().top) / hourHeight * 2) * 30); }}>
-        {slots[index].map(({ item, top, bottom, side, sides }) => <Thing key={item.key} item={item} handlers={handlers} className="calendar-block"
+        {slots[index].map(({ item, top, bottom, side, sides }) => <Thing key={item.key} item={item} handlers={handlers} className="calendar-block" tall={bottom - top >= 75}
           style={{ top: top / 60 * hourHeight + 1, height: (bottom - top) / 60 * hourHeight - 2, left: `calc(${side} * (100% - 6px) / ${sides} + 2px)`, width: `calc((100% - 6px) / ${sides} - 2px)` }}>
-          <span className="calendar-name">{item.kind === 'run' && <Icon name="clock"/>}{item.title}</span>{bottom - top >= 45 && <span className="calendar-time">{timeWords(item)}</span>}</Thing>)}
+          <span className="calendar-name">{item.kind === 'run' && <Icon name="clock"/>}{item.title}</span>{bottom - top >= 45 && <span className="calendar-time">{sides > 1 ? clockWords(item.start!) : timeWords(item)}</span>}</Thing>)}
         {one === today && <span className="calendar-now" aria-hidden="true" style={{ top: localMinutes(now) / 60 * hourHeight }}/>}
       </div>)}
     </div>
