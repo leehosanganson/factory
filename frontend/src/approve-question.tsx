@@ -18,7 +18,7 @@ export function approvalDoubts(job: Job | undefined, notes: number): string[] {
     else if (!checks.length && !job.verification.limitations?.includes(chosenNoChecksLimitation) && !onlyDocuments(job)) doubts.push('No tests or checks ran on this work.');
     if (problems.length) doubts.push(`Not every check passed: ${problems.map(checkResult).join(', ')}.`);
   }
-  if (notes) doubts.push(notes === 1 ? 'Your note on a line was not sent. Approving leaves it unsent.' : `Your ${notes} notes on lines were not sent. Approving leaves them unsent.`);
+  if (notes) doubts.push(notes === 1 ? 'Your note was not sent. Approving leaves it unsent.' : `Your ${notes} notes were not sent. Approving leaves them unsent.`);
   return doubts;
 }
 

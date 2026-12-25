@@ -4,7 +4,7 @@ import { Icon, type IconName } from './icons';
 import { isNotebookRepository, notebookChecksSkippedLimitation } from './notebook-api';
 import { chosenNoChecksLimitation, noProjectChecksLimitation, noWebPagesLimitation } from './project-checks';
 import type { Job } from './request-review';
-import { isRemovedDocument } from './document-result';
+import { documentParts, isRemovedDocument } from './document-parts';
 import { isShownWhole } from './whole-documents';
 
 export const agentNotVerdictLimitation = 'Agent-reported completion is not an independent correctness verdict.';
@@ -30,7 +30,7 @@ export function documentsResult(job: Job) {
 // onlyDocuments is true when reading such a result is its check, so every document must be on the page from start to end.
 // A removed document is not: the page folds it away, and approving deletes it.
 export function onlyDocuments(job: Job) {
-  return documentsResult(job) && job.changes!.every((file) => !!file.preview && !isRemovedDocument(file) && (!file.preview_truncated || isShownWhole(job.id, file.path)));
+  return documentsResult(job) && job.changes!.every((file) => !isRemovedDocument(file) && !!documentParts(file) && (!file.preview_truncated || isShownWhole(job.id, file.path)));
 }
 
 // quiet is a state nobody has to act on: a choice someone made, or work that never got far enough to be checked.
