@@ -98,7 +98,9 @@
 .history-version:not(:has(> .sr-only)) { grid-area: 2 / 1; padding-left: calc(var(--face-size) + var(--space-2)); }
 .history-meta { grid-area: 1 / 2 / 3; display: flex; align-items: baseline; gap: var(--space-4); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; line-height: var(--face-size); }
 .history-meta time { min-width: 9ch; }
-.history-size { display: inline-flex; gap: var(--space-2); font-weight: 500; }
+/* Removed lines have their own column, so the added counts line up from row to row. */
+.history-size { display: inline-grid; grid-template-columns: auto minmax(4ch, auto); gap: var(--space-2); font-weight: 500; }
+.history-size > :not(.history-added) { grid-column: 2; }
 .history-added { color: var(--accent); }
 .history-version::after { z-index: 1; }
 .version-facts { align-items: center; }
@@ -127,7 +129,7 @@
   .history-row { min-height: 48px; column-gap: var(--space-2); padding-block: var(--space-1); }
   .history-row .makers { padding-top: var(--space-1); }
   .history-row time { padding-top: var(--space-1); line-height: 24px; }
-  .history-meta { flex-direction: column-reverse; justify-content: end; align-items: end; gap: 0; min-height: 48px; }
-  .history-size { line-height: 1.4; flex-wrap: wrap; max-width: 10ch; justify-content: end; gap: 0 var(--space-1); }
+  .history-meta { flex-direction: column-reverse; justify-content: flex-end; align-items: end; gap: 0; min-height: 48px; }
+  .history-size { display: inline-flex; line-height: 1.4; flex-wrap: wrap; max-width: 10ch; justify-content: end; gap: 0 var(--space-1); }
   .composer-row > .assignee-picker { flex: 1 1 180px; }
 }

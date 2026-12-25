@@ -108,6 +108,21 @@ async function openVersion(page: Page, description: string, title: string | RegE
   await expect(page.locator('.old-version h1')).toHaveText(title);
 }
 
+test('edit sizes and times line up from row to row', async ({ page }) => {
+  const mock = withNewest(freshMock());
+  mock.history[0].added = 2; mock.history[0].removed = 1; mock.history[1].added = 114; mock.history[1].removed = 27;
+  mock.history.splice(1, 0, { id: 'd'.repeat(40), time: '2026-12-09T16:00:00Z', who: 'Claude Code', description: 'Claude Code rewrote the part about the kitchen, the budget and the order of work for the spring', content: startText, added: 38 });
+  await open(page, mock);
+  await openHistory(page);
+  const rows = page.locator('.history-row');
+  await expect(rows).toHaveCount(4);
+  const rights = await rows.locator('.history-added').evaluateAll(all => all.map(item => Math.round(item.getBoundingClientRect().right)));
+  expect(new Set(rights).size).toBe(1);
+  // On a phone the time stays beside the name, with or without an edit size below it.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => rows.evaluateAll(all => Math.max(...all.map(row => row.querySelector('time')!.getBoundingClientRect().top - row.getBoundingClientRect().top)))).toBeLessThan(8);
+});
+
 test('the page toolbar opens History, and a new save shows up in the open list', async ({ page }) => {
   const mock = freshMock();
   await page.clock.install();
