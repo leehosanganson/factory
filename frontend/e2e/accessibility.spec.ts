@@ -250,7 +250,6 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
       await visitPage(page, 'Notebooks');
       await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
       await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
-      await page.getByRole('button', { name: 'Page options', exact: true }).click();
       await page.getByRole('link', { name: 'History', exact: true }).click();
       await expect(page.getByRole('list', { name: 'Versions' })).toBeVisible();
     },
@@ -263,7 +262,6 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
       await visitPage(page, 'Notebooks');
       await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
       await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
-      await page.getByRole('button', { name: 'Page options', exact: true }).click();
       await page.getByRole('link', { name: 'History', exact: true }).click();
       await page.getByRole('link', { name: 'Leo updated the budget', exact: true }).click();
       await expect(page.locator('.old-version h1')).toHaveText(/^Version from /);

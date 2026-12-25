@@ -817,13 +817,12 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
         {liveSession && livePeople && <LivePeopleStack session={liveSession} people={livePeople} />}
         {liveSession && livePeople && <CommentList session={liveSession} people={livePeople} />}
         {dirty && <IconButton icon="save" label="Save" title="Save" aria-keyshortcuts="Control+S Meta+S" disabled={saving || handing} onClick={() => void save()} />}
-        <IconLink icon="history" label="Page history" href={historyHref(name, file)} />
+        <IconLink icon="history" label="History" href={historyHref(name, file)} />
         <PageMenu>
           <button type="button" aria-pressed={preview} onClick={() => { setPreview(!preview); setSelection(null); find.close(false); setFinding(null); }}>{preview ? 'Write' : 'Preview'}</button>
           {!preview && <button type="button" aria-keyshortcuts="Control+F Meta+F" onClick={() => window.setTimeout(openFind)}>Find</button>}
           <button type="button" aria-pressed={formatting} onClick={() => setFormatting(!formatting)}>Formatting</button>
           {(titleHidden(pageBody(draft)) || raw) && <button type="button" onClick={() => { setRaw(!raw); setSelection(null); }}>{raw ? 'Hide repeated title' : 'Edit Markdown title'}</button>}
-          <a href={historyHref(name, file)}>History</a>
           <button type="button" onClick={() => void copyPage()}>Copy formatted text</button>
           <button type="button" title="To make a PDF, choose Save as PDF as the destination in the print dialog." aria-description="To make a PDF, choose Save as PDF as the destination in the print dialog." onClick={() => window.print()}>Print or save as PDF</button>
           <button type="button" className="page-export" onClick={() => saveFile(new Blob([liveSession ? draft : loaded.content], { type: 'text/markdown;charset=utf-8' }), file)}>Download Markdown (.md)</button>

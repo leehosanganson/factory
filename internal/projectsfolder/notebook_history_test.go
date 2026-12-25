@@ -102,6 +102,39 @@ func TestPageHistoryShowsAMergeOnce(t *testing.T) {
 	if history.Versions[0].Description != "Kept the side work" {
 		t.Fatalf("newest version = %+v", history.Versions[0])
 	}
+	if history.Versions[0].Added != 1 || history.Versions[0].Removed == 0 {
+		t.Fatalf("a merge does not count the lines it brought in: %+v", history.Versions[0])
+	}
+}
+
+// Each version says how many lines it added and removed. Blank lines alone count as nothing, and the version still
+// shows, with who made it.
+func TestPageHistoryCountsLines(t *testing.T) {
+	folder := openFolder(t, t.TempDir(), plentyLimits())
+	ctx := context.Background()
+	name := newNotebookForTest(t, folder, "Counted", "blank")
+	hash, credit := "", EncodeContributors([]Contribution{{Person: "mira", Name: "Mira"}})
+	for _, text := range []string{"One\nTwo\n", "One\nThree\nFour\n", "One\n\n\nThree\nFour\n", "One\n"} {
+		saved, err := folder.SavePage(ctx, name, "pages/counted.md", text, hash, ActorYou, "", credit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hash = saved.Hash
+	}
+	history, err := folder.PageHistory(ctx, name, "pages/counted.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, version := range history.Versions {
+		got = append(got, fmt.Sprintf("+%d -%d", version.Added, version.Removed))
+		if credits := DecodeContributors(version.Credits); len(credits) != 1 || credits[0].Name != "Mira" {
+			t.Errorf("the makers of %+v were lost", version)
+		}
+	}
+	if len(got) != 4 || got[1] != "+0 -0" || got[2] != "+2 -1" || got[3] != "+2 -0" || history.Versions[0].Added != 0 || history.Versions[0].Removed < 2 {
+		t.Fatalf("counts = %q", got)
+	}
 }
 
 // Reading a version returns the page as it was then and changes nothing.

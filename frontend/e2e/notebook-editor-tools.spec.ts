@@ -181,7 +181,7 @@ test('every page menu item is words only, has the same text size, and lines up w
   await openEditor(page, 'The kitchen needs new cabinets and taps.\n');
   await page.getByRole('button', { name: 'Page options', exact: true }).click();
   const menu = page.locator('.page-tools .download-options');
-  await expect(menu.getByRole('link', { name: 'History', exact: true })).toBeVisible();
+  await expect(menu.getByRole('button', { name: 'Copy formatted text', exact: true })).toBeVisible();
   await expect(menu.getByRole('button', { name: 'Edit Markdown title', exact: true })).toBeVisible();
   await expect(menu.getByRole('button', { name: 'Discard edits', exact: true })).toBeVisible();
   const items = await menu.locator(':scope > :is(a, button)').evaluateAll(nodes => nodes.map(node => {

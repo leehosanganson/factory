@@ -1,4 +1,3 @@
-import { LiveMock } from './live-mock.js';
 import { pageChanges } from '../src/page-changes.js';
 import { makerWords, type Maker } from '../src/version-makers.js';
 import { visitPage } from './navigation.js';
@@ -22,7 +21,7 @@ const staleRestore = 'This page changed since you opened its History. Reload the
 const restored = 'Restored. The page shows the earlier version now, and the newer text is still in its History.';
 const leaveText = 'Your unsaved text stays in this tab until you save or discard it.';
 
-type Stored = { id: string; time: string; who: string; makers?: Maker[]; description: string; content: string };
+type Stored = { id: string; time: string; who: string; makers?: Maker[]; description: string; content: string; added?: number; removed?: number };
 type Mock = { current: string; history: Stored[]; truncated: boolean; restores: { version: string; baseHash: string }[] };
 
 const sha = (content: string) => createHash('sha256').update(content).digest('hex');
@@ -54,8 +53,8 @@ function pageInfo(content: string) {
   return { file: 'plan.md', title: 'Renovation plan', hash: sha(content), size: Buffer.byteLength(content), updated_at: '2026-12-10T09:00:00Z' };
 }
 
-function versionInfo({ id, time, who, makers, description }: Stored) {
-  return { id, time, who, makers, description };
+function versionInfo({ id, time, who, makers, description, added, removed }: Stored) {
+  return { id, time, who, makers, description, added, removed };
 }
 
 // serveNotebook answers the folder routes for the one notebook, as the Worker would for its History.
@@ -100,7 +99,6 @@ async function open(page: Page, mock: Mock) {
 }
 
 async function openHistory(page: Page) {
-  await page.getByRole('button', { name: 'Page options', exact: true }).click();
   await page.getByRole('link', { name: 'History', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'History', exact: true, level: 1 })).toBeVisible();
 }
@@ -110,55 +108,54 @@ async function openVersion(page: Page, description: string, title: string | RegE
   await expect(page.locator('.old-version h1')).toHaveText(title);
 }
 
-test('the page toolbar opens History and new saves arrive without leaving the list', async ({ page }) => {
+test('the page toolbar opens History, and a new save shows up in the open list', async ({ page }) => {
   const mock = freshMock();
+  await page.clock.install();
   await open(page, mock);
-  const live = new LiveMock(mock.current);
-  await live.attach(page, 'house-plan', 'plan.md');
-  const stream = page.waitForRequest(request => request.url().includes('/live/events?'));
-  await page.getByRole('link', { name: 'Page history', exact: true }).press('Enter');
-  await stream;
+  const live: string[] = [];
+  await page.getByRole('link', { name: 'History', exact: true }).press('Enter');
   const rows = page.getByRole('list', { name: 'Versions' }).getByRole('listitem');
   await expect(rows).toHaveCount(2);
+  page.on('request', request => { if (request.url().includes('/live')) live.push(request.url()); });
   const first = page.getByRole('link', { name: 'You edited Renovation plan' });
   await first.focus();
   withNewest(mock);
-  live.remote([live.text.length, [0, ' More.']]);
+  await page.clock.runFor(30_000);
   await expect(rows).toHaveCount(3);
   await expect(rows.first()).toContainText('Made by Mira');
   await expect(first).toBeFocused();
-  expect(live.posts).toHaveLength(0);
+  // A read that fails leaves the list.
+  await page.route('**/plan.md/history', route => route.fulfill({ status: 500, json: { error: { message: 'History unavailable.' } } }), { times: 1 });
+  const refused = page.waitForResponse(response => response.status() === 500);
+  await page.clock.runFor(30_000);
+  await refused;
+  await expect(page.getByText('History unavailable.')).toHaveCount(0);
+  await expect(rows).toHaveCount(3);
+  // Whoever reads the list is not on the page as an editor.
+  expect(live).toEqual([]);
 });
 
-test('History counts nonblank lines once each, ignoring moves and missing comparisons', async ({ page }) => {
+test('a version says how many lines it added and removed', async ({ page }) => {
   const mock = withNewest(freshMock());
-  mock.history[0].content = 'Floor\n\nCabinets\nCabinets\nPaint';
-  mock.history[1].content = 'Cabinets\nFloor\nTiles';
-  mock.history[2].content = 'Floor\nCabinets\nTiles';
-  mock.truncated = true;
+  mock.history[0].added = 2;
+  mock.history[0].removed = 1;
+  mock.history[1].added = 1;
   await open(page, mock);
-  const reads: string[] = [];
-  page.on('request', request => {
-    if (request.url().includes('/plan.md/history/')) reads.push(request.url());
-  });
   await openHistory(page);
   const rows = page.locator('.history-row');
-  await expect(rows.first().getByRole('img', { name: 'Nonblank lines: 2 added, 1 removed' })).toHaveText('+2−1');
-  await expect(rows.nth(1).getByRole('img', { name: 'Nonblank lines: 0 added, 0 removed' })).toHaveText('=');
+  await expect(rows.first().getByRole('img', { name: '2 lines added, 1 line removed' })).toHaveText('+2−1');
+  await expect(rows.nth(1).getByRole('img', { name: '1 line added', exact: true })).toHaveText('+1');
   await expect(rows.last().locator('.history-size')).toHaveCount(0);
-  expect(reads).toHaveLength(3);
 });
 
-test('History can retry a failed list and still opens versions with no size available', async ({ page }) => {
+test('a list that cannot be read can be tried again', async ({ page }) => {
   await open(page, freshMock());
   await page.route('**/plan.md/history', route => route.fulfill({ status: 500, json: { error: { message: 'History unavailable.' } } }), { times: 1 });
-  await page.route('**/history/' + newestID, route => route.fulfill({ status: 404 }), { times: 1 });
   await openHistory(page);
   await expect(page.getByText('History unavailable.')).toBeVisible();
-  await page.getByRole('button', { name: 'Reload History' }).click();
-  await expect(page.locator('.history-row').last().locator('.history-size')).toHaveText('+2');
-  await expect(page.locator('.history-row').first().locator('.history-size')).toHaveCount(0);
-  await openVersion(page, 'You edited Renovation plan', 'Current version');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.locator('.history-row')).toHaveCount(2);
+  await expect(page.getByText('History unavailable.')).toHaveCount(0);
 });
 
 test('a long subject stays readable even beside several long names', async ({ page }) => {
@@ -500,7 +497,6 @@ test('a version that cannot be read says so in the same frame', async ({ page })
 test('Try again reads the version once more and keeps focus', async ({ page }) => {
   await open(page, freshMock());
   await openHistory(page);
-  await expect(page.locator('.history-size')).toHaveCount(2);
   let failures = 2;
   await page.route('**/history/' + newestID, (route) => failures-- > 0 ? route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'Factory could not read this version.' } } }) : route.fallback());
   await page.getByRole('link', { name: 'You edited Renovation plan', exact: true }).click();
@@ -625,7 +621,6 @@ test('leaving an unsaved notebook for a request prompts only once', async ({ pag
 test('unsaved text on the page still asks before leaving for History', async ({ page }) => {
   await open(page, freshMock());
   await page.getByLabel('Page text').fill('Half a thought before history.');
-  await page.getByRole('button', { name: 'Page options', exact: true }).click();
   await page.getByRole('link', { name: 'History', exact: true }).click();
   const leave = page.getByRole('dialog', { name: 'Leave this page?', exact: true });
   await expect(leave).toContainText(leaveText);

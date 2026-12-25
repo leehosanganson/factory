@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { LiveError, livePath, openLive, openStream, retryDelay, type LiveStream } from './live/transport';
-import { IconButton, IconLink } from './icons';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { IconLink } from './icons';
 import { Markdown } from './markdown';
 import { pageBody } from './page-types';
 import { LoadedPageLinks } from './page-links';
@@ -9,6 +8,7 @@ import { PageChange, SameBlock } from './page-change-view';
 import { isParagraph, pageChanges, type Change } from './page-changes';
 import { ListError, Page, QuietEmpty } from './page';
 import { messageOf, notebookCall, NotebookError, type PageRead, type VersionList, type Version, type VersionRead } from './notebook-api';
+import { plural } from './request-review';
 import { historyHref, pageHref, versionHref } from './notebook-links';
 import { carryNotice, PageBoundary } from './notebook-page';
 import { Makers } from './maker-faces';
@@ -63,171 +63,59 @@ async function readPage(pagePath: string, show: (page: PageRead) => void) {
   show(loaded);
 }
 
-// The editor closes when History opens. Listen for saves without joining as an editor or sending presence.
-function useHistoryUpdates(name: string, file: string) {
-  const [revision, setRevision] = useState(0);
-  useEffect(() => {
-    const path = livePath(name, file);
-    let active = true, attempt = 0;
-    let stream: LiveStream | undefined, timer: number | undefined;
-    const refresh = () => setRevision(value => value + 1);
-    function reconnect() {
-      stream?.close();
-      if (active) timer = window.setTimeout(connect, retryDelay(attempt++));
-    }
-    function connect() {
-      void openLive(path).then(snapshot => {
-        if (!snapshot || !active) return;
-        stream = openStream(path, { client_id: snapshot.you.client_id, epoch: snapshot.epoch, from_seq: snapshot.seq }, {
-          onOpen() { attempt = 0; refresh(); },
-          onEvent({ event }) {
-            if (event === 'saved') refresh();
-            if (event === 'resync' || event === 'error') reconnect();
-          },
-          onLost(closed) { if (closed) reconnect(); },
-        });
-      }).catch(error => {
-        if (error instanceof LiveError && [401, 403].includes(error.status)) return;
-        reconnect();
-      });
-    }
-    connect();
-    window.addEventListener('focus', refresh);
-    return () => {
-      active = false;
-      window.removeEventListener('focus', refresh);
-      window.clearTimeout(timer);
-      stream?.close();
-    };
-  }, [name, file]);
-  return [revision, () => setRevision(value => value + 1)] as const;
-}
-
-// Count nonblank source lines, matching repeated lines once each. Moving a line isn't adding and removing it.
-function lineCounts(before: string, after: string) {
-  const lines = new Map<string, number>();
-  for (const [text, sign] of [[before, -1], [after, 1]] as const) {
-    for (const line of text.split(/\r?\n/)) if (line.trim()) lines.set(line, (lines.get(line) ?? 0) + sign);
-  }
-  let added = 0, removed = 0;
-  for (const count of lines.values()) {
-    if (count > 0) added += count;
-    else removed -= count;
-  }
-  return { added, removed };
-}
-
-type Counts = ReturnType<typeof lineCounts>;
-
-// The list has no sizes. Read visible pairs one version at a time, sharing the intervening text.
-function useLineCounts(pagePath: string, history?: VersionList) {
-  const list = useRef<HTMLOListElement>(null);
-  const [sizes, setSizes] = useState<Record<string, Counts>>({});
-  const measured = useRef(new Set<string>());
-  useEffect(() => {
-    if (!list.current || !history) return;
-    const { versions, truncated } = history;
-    const known = measured.current;
-    const ids = new Set(versions.map(version => version.id));
-    for (const id of known) if (!ids.has(id)) known.delete(id);
-    const controller = new AbortController();
-    const { signal } = controller;
-    const visible = new Set<number>();
-    const texts = new Map<string, string | undefined>();
-    async function read(id: string) {
-      if (!texts.has(id)) {
-        const path = pagePath + '/history/' + encodeURIComponent(id);
-        const result = await notebookCall<VersionRead>(path, 'GET', '', undefined, undefined, signal).catch(() => undefined);
-        texts.set(id, result?.content);
-      }
-      return texts.get(id);
-    }
-    let busy = false;
-    async function measure() {
-      if (busy) return;
-      busy = true;
-      for (const index of visible) {
-        if (signal.aborted) return;
-        visible.delete(index);
-        const { id } = versions[index], previous = versions[index + 1];
-        if (known.has(id) || (!previous && truncated)) continue;
-        const after = await read(id);
-        if (after === undefined || signal.aborted) continue;
-        const before = previous ? await read(previous.id) : '';
-        if (before === undefined || signal.aborted) continue;
-        const counts = lineCounts(before, after);
-        known.add(id);
-        setSizes(old => ({ ...old, [id]: counts }));
-      }
-      busy = false;
-    }
-    const observer = new IntersectionObserver(entries => {
-      for (const entry of entries) {
-        const index = Number((entry.target as HTMLElement).dataset.index);
-        if (entry.isIntersecting) visible.add(index);
-        else visible.delete(index);
-      }
-      void measure();
-    });
-    // A quick jump straight to a version needs no background reads.
-    const rows = Array.from(list.current.children);
-    const timer = window.setTimeout(() => rows.forEach(row => observer.observe(row)), 350);
-    return () => { window.clearTimeout(timer); observer.disconnect(); controller.abort(); };
-  }, [history, pagePath]);
-  return { list, sizes };
-}
-
-function Size({ counts }: { counts?: Counts }) {
-  if (!counts) return null;
-  const { added, removed } = counts;
-  const label = `Nonblank lines: ${added} added, ${removed} removed`;
+// Size says how much a version changed. An agent's version and a person's look alike without it.
+function Size({ added = 0, removed = 0 }: Version) {
+  if (!added && !removed) return null;
+  const label = [added && `${plural(added, 'line')} added`, removed && `${plural(removed, 'line')} removed`].filter(Boolean).join(', ');
   return <span className="history-size" role="img" aria-label={label} title={label}>
     {added > 0 && <span className="history-added">+{added}</span>}
     {removed > 0 && <span>−{removed}</span>}
-    {!added && !removed && '='}
   </span>;
 }
+
+// checkMs is how often an open list looks for new versions.
+const checkMs = 30_000;
 
 // PageHistory lists the saved versions of one page, newest first. Each version opens read-only.
 export function PageHistory({ name, file }: { name: string; file: string }) {
   const [page, setPage] = useState<PageRead>();
   const [history, setHistory] = useState<VersionList>();
-  const [revision, refresh] = useHistoryUpdates(name, file);
   const [failed, setFailed] = useState('');
   const pagePath = `/${encodeURIComponent(name)}/pages/${encodeURIComponent(file)}`;
+  // load reads the list again. While a list shows, a read that fails says nothing, because the next one follows soon.
+  const load = useCallback(async () => {
+    try {
+      const [, versions] = await Promise.all([readPage(pagePath, setPage), notebookCall<VersionList>(`${pagePath}/history`)]);
+      setHistory(versions);
+      setFailed('');
+    } catch (caught) {
+      setFailed(messageOf(caught));
+    }
+  }, [pagePath]);
   useEffect(() => {
-    let active = true;
-    Promise.all([readPage(pagePath, (loaded) => { if (active) setPage(loaded); }), notebookCall<VersionList>(`${pagePath}/history`)])
-      .then(([, versions]) => {
-        if (!active) return;
-        setHistory(versions);
-        setFailed('');
-      })
-      .catch((caught) => {
-        if (!active) return;
-        setHistory(undefined);
-        setFailed(messageOf(caught));
-      });
-    return () => { active = false; };
-  }, [pagePath, revision]);
-  const { list, sizes } = useLineCounts(pagePath, history);
-  useAnnounce(failed, 'assertive');
+    void load();
+    const again = () => { if (!document.hidden) void load(); };
+    const timer = window.setInterval(again, checkMs);
+    window.addEventListener('focus', again);
+    return () => { window.clearInterval(timer); window.removeEventListener('focus', again); };
+  }, [load]);
+  const problem = history ? '' : failed;
+  useAnnounce(problem, 'assertive');
   useAnnounce(!failed && !history && 'Loading history', 'polite', 1000);
   const pageTitle = page?.page.title || pageTitles.get(pagePath) || '';
   return (
     <Page id="history" className="notebook-page history-page" title="History" subtitle={pageTitle || (failed ? file : '\u00a0')}
       back={<IconLink icon="back" label="Back to page" href={pageHref(name, file)} />}
-      tools={<IconButton icon="refresh" label="Reload History" onClick={refresh} />}
       messages={<>
-        {failed && <p data-message="error" className="notebook-error">{failed}</p>}
+        {problem && <ListError message={problem} retry={() => void load()} />}
         {!failed && !history && <p className="muted" data-message="note">Loading history…</p>}
       </>}>
       {history && history.versions.length === 0 && <QuietEmpty icon="history">No earlier versions yet.</QuietEmpty>}
       {history && history.versions.length > 0 && (
-        <ol ref={list} className="history-list" aria-label="Versions">
+        <ol className="history-list" aria-label="Versions">
           {history.versions.map((version, index) => {
             const day = dayText(version.time), title = changeTitle(version, pageTitle);
-            return <li key={version.id} data-index={index} className="history-item" title={makerWords(version.who, version.makers).join(' ')}>
+            return <li key={version.id} className="history-item" title={makerWords(version.who, version.makers).join(' ')}>
               {day && (index === 0 || day !== dayText(history.versions[index - 1].time)) && <h2 className="history-day">{day}</h2>}
               <div className="history-row" data-current={index === 0 || undefined}>
                 {index === 0 && <span className="sr-only">Current version</span>}
@@ -236,7 +124,7 @@ export function PageHistory({ name, file }: { name: string; file: string }) {
                   <span className={title ? undefined : 'sr-only'}>{version.description || 'Changed this page'}</span>
                 </a>
                 <div className="history-meta">
-                  {(!history.truncated || index < history.versions.length - 1) && <Size counts={sizes[version.id]} />}
+                  <Size {...version} />
                   {day && <time dateTime={version.time}>{clockText(version.time)}</time>}
                 </div>
               </div>
