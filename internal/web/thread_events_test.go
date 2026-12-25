@@ -3,6 +3,7 @@ package restweb
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -93,5 +94,43 @@ func TestThreadEventsProxyShape(t *testing.T) {
 		if w := refused.session.send(t, h, refused.method, refused.path, ""); w.Code != refused.want || strings.Contains(w.Body.String(), "ready") {
 			t.Errorf("%s %s = %d, want %d", refused.method, refused.path, w.Code, refused.want)
 		}
+	}
+}
+
+// A person says from the dashboard that a ticket is open, with the same protection as any other change.
+func TestThreadPresenceThroughTheDashboard(t *testing.T) {
+	h, _ := teammateHandler(t)
+	owner, _, _ := signInAs(t, h, "owner", teammateOperatorPassword)
+	request := httptest.NewRequest(http.MethodPost, "https://factory.example/ui/api/v1/threads", strings.NewReader(`{"repository":"widget","task":"Paint"}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Origin", "https://factory.example")
+	request.Header.Set("X-CSRF-Token", owner.csrf)
+	request.Header.Set("Idempotency-Key", "presence-ticket")
+	request.AddCookie(owner.cookie)
+	created := httptest.NewRecorder()
+	h.ServeHTTP(created, request)
+	var ticket struct {
+		Thread struct {
+			ID string `json:"id"`
+		} `json:"thread"`
+	}
+	if json.Unmarshal(created.Body.Bytes(), &ticket) != nil || ticket.Thread.ID == "" {
+		t.Fatalf("create = %d %s", created.Code, created.Body)
+	}
+	path := "/ui/api/v1/threads/" + ticket.Thread.ID + "/presence"
+	body := `{"client_id":"tab-1","state":"open"}`
+	if w := owner.send(t, h, http.MethodPost, path, body); w.Code != http.StatusNoContent || w.Body.Len() != 0 {
+		t.Fatalf("open = %d %s", w.Code, w.Body)
+	}
+	forged := owner
+	forged.csrf = "wrong"
+	if w := forged.send(t, h, http.MethodPost, path, body); w.Code != http.StatusForbidden {
+		t.Errorf("without the page's token = %d, want 403", w.Code)
+	}
+	if w := owner.send(t, h, http.MethodGet, path, ""); w.Code != http.StatusNotFound {
+		t.Errorf("GET = %d, want 404", w.Code)
+	}
+	if w := (webSession{}).send(t, h, http.MethodPost, path, body); w.Code == http.StatusOK {
+		t.Error("someone signed out was let in")
 	}
 }

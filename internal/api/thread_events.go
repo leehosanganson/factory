@@ -157,9 +157,10 @@ func sessionStillValid(r *http.Request) bool {
 }
 
 // streamThreadEvents serves GET /v1/threads/events: a ready event once later changes will be seen, then a
-// threads event with the IDs of changed Threads the caller may read, at most one per gap. It sends nothing
-// else about a Thread, and nothing at all when only hidden Threads changed. While the project access cannot be
-// read it holds the changes back and tries again. There is no replay.
+// threads event with the IDs of changed Threads the caller may read, at most one per gap. A presence event names who
+// else has a Thread open that a person has open in the dashboard. It sends nothing else about a Thread, and nothing at
+// all when only hidden Threads changed. While the project access cannot be read it holds the changes back and tries
+// again. There is no replay.
 func (h *Handler) streamThreadEvents(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
 	if r.URL.RawQuery != "" || r.URL.ForceQuery {
 		writeError(w, http.StatusBadRequest, "invalid_request", "This stream takes no query parameters.")
@@ -197,12 +198,15 @@ func (h *Handler) streamThreadEvents(w http.ResponseWriter, r *http.Request, cal
 	defer lifetime.Stop()
 	ping := time.NewTicker(events.ping)
 	defer ping.Stop()
-	// The session is checked once per gap, so signing out ends the stream even when no Thread changes.
+	// The session is checked once per gap, so signing out ends the stream even when no Thread changes. Then the
+	// stream also looks at who has the caller's open tickets open.
 	session := time.NewTicker(events.gap)
 	defer session.Stop()
 	// next is set while a change waits for the gap after the last event.
 	var next <-chan time.Time
 	last := time.Now().Add(-events.gap)
+	present := presenceFeed{}
+	inDashboard := callerKind(r, caller)&dashboard != 0
 	for {
 		select {
 		case <-r.Context().Done():
@@ -216,6 +220,14 @@ func (h *Handler) streamThreadEvents(w http.ResponseWriter, r *http.Request, cal
 		case <-session.C:
 			if !sessionStillValid(r) {
 				return
+			}
+			if !inDashboard {
+				continue
+			}
+			for _, data := range present.changes(r, h, store, caller) {
+				if writeStreamControl(w, controller, streamDeadline, "presence", data) != nil {
+					return
+				}
 			}
 		case <-ping.C:
 			if writeStreamHeartbeat(w, controller, streamDeadline) != nil {

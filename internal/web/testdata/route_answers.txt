@@ -60,6 +60,8 @@
 /v1/threads/{thread}/entries/
 /v1/threads/{thread}/entries/extra
 /v1/threads//entries
+/v1/threads/{thread}/presence/
+/v1/threads/{thread}/presence/extra
 /v1/threads/{thread}/comments/
 /v1/threads/{thread}/comments/extra
 /v1/threads//comments
@@ -484,6 +486,11 @@
 /v1/threads/{thread}/merge
 /v1/folder/notebooks/{project}/pages/plan.md/history/v1/restore
 /v1/folder/notebooks/{project}/delegations/d-1/cancel
+
+  admin: GET HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 malformed_json
+  submitter: GET HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 malformed_json
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/threads/{thread}/presence
 
   admin: GET 503 worker_sessions_unavailable; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
   submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused

@@ -136,6 +136,8 @@ type Handler struct {
 	live *livePages
 	// threadEvents holds the open board event streams.
 	threadEvents *threadEvents
+	// threadPresence knows who has a ticket open now.
+	threadPresence *threadPresence
 	// results reads agent results for delegations; nil runs through the Worker.
 	results delegationResults
 	// projectAddMu serializes adding and removing a project, and choosing who can
@@ -224,6 +226,7 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 	h.pictures = newPictureReader(h.callNotebook)
 	h.live = newLivePages(systemLiveClock{})
 	h.threadEvents = newThreadEvents()
+	h.threadPresence = newThreadPresence()
 	if store, ok := manager.(restjobs.LivePageStore); ok {
 		h.live.store = store
 	}

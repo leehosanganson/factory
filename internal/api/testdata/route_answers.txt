@@ -106,6 +106,8 @@
 /v1/threads/{thread}/entries/
 /v1/threads/{thread}/entries/extra
 /v1/threads//entries
+/v1/threads/{thread}/presence/
+/v1/threads/{thread}/presence/extra
 /v1/threads/{thread}/comments/
 /v1/threads/{thread}/comments/extra
 /v1/threads//comments
@@ -326,6 +328,11 @@
 /v1/project-folders/a/b
 /v1/folder/notebooks/{project}/pictures/plan.md
 /v1/folder/notebooks/{project}/pictures/plan.png/extra
+
+  dashboard admin, dashboard submitter: GET HEAD PUT PATCH DELETE OPTIONS 404 not_found; POST 400 malformed_json
+  operator token, submitter token, shared key: any 404 not_found
+  worker token, no sign-in: any 401 unauthenticated
+/v1/threads/{thread}/presence
 
   dashboard admin: GET 503 worker_sessions_unavailable; HEAD POST PUT PATCH DELETE OPTIONS 404 not_found
   dashboard submitter, submitter token: any 404 not_found
