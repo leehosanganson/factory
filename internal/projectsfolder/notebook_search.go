@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	// maxSearchBytes is the most page text one search reads over all notebooks, or one list of links in its notebook.
+	// maxSearchBytes is the most page text one search reads over all notebooks, and one list of links looks at.
 	maxSearchBytes   = 8 << 20
 	maxSearchResults = 20
 )
@@ -90,7 +90,7 @@ func (f *Folder) SearchPages(ctx context.Context, q string, only []string) (Page
 			break
 		}
 		notebooks++
-		list, contents, err := f.scanPagesWithin(ctx, name, true, &remaining)
+		list, contents, err := f.scanPagesWithin(ctx, name, keepAll, &remaining)
 		if err != nil {
 			answer.Truncated = answer.Truncated || errors.Is(err, errInUse)
 			continue
@@ -208,7 +208,7 @@ func (f *Folder) PageLinks(ctx context.Context, name, target string) ([]PageMatc
 		return nil, err
 	}
 	remaining := int64(maxSearchBytes)
-	list, contents, err := f.scanPagesWithin(ctx, name, true, &remaining)
+	list, contents, err := f.scanPagesWithin(ctx, name, keepAll, &remaining)
 	if err != nil {
 		return nil, err
 	}
@@ -254,10 +254,10 @@ const (
 )
 
 // PagesWithLinks is ListPages with, for each listed page by its path, the other pages and the pictures of the notebook
-// that its text links to or shows, once each and in the order of the text. In a very large notebook it reads the links
-// of the pages that come first by name.
+// that its text links to or shows, once each and in the order of the text. In a very large notebook it gives the
+// links of the pages that come first by name.
 func (f *Folder) PagesWithLinks(ctx context.Context, name string) (PageList, map[string][]string, error) {
-	list, contents, err := f.PagesWithText(ctx, name)
+	list, contents, err := f.scanPages(ctx, name, maxSearchBytes)
 	if err != nil {
 		return PageList{}, nil, err
 	}
@@ -276,13 +276,10 @@ func (f *Folder) PagesWithLinks(ctx context.Context, name string) (PageList, map
 	for _, picture := range list.Pictures {
 		files[picture.File] = true
 	}
-	links, total, read := map[string][]string{}, 0, 0
+	links, total := map[string][]string{}, 0
 	for _, page := range list.Pages {
 		if err := ctx.Err(); err != nil {
 			return PageList{}, nil, err
-		}
-		if read += len(contents[page.Path]); read > maxSearchBytes {
-			break
 		}
 		own := strings.TrimPrefix(page.Path, notebookPagesDir+"/")
 		var found []string

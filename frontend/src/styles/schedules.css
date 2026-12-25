@@ -1,5 +1,5 @@
 /* Tasks and schedules: hairline rows that share columns, so a week of cells, a time, a project and a face each line up. */
-.schedules-page { --schedule-columns: 16px minmax(0, 1fr) 128px 136px minmax(0, 144px) var(--face-size) 32px; --schedule-gap: var(--space-3); }
+.schedules-page { --schedule-columns: 16px minmax(0, 1fr) 128px 136px minmax(0, 224px) var(--face-size) 32px; --schedule-gap: var(--space-3); }
 .schedules-page h2:focus { outline: none; }
 .workbench .schedules-page .panel { padding: var(--space-6) 0 var(--space-2); }
 .workbench .schedules-page :is(.panel > h2, .schedules-head > h2) { margin: 0 0 var(--space-1); font-size: 1rem; font-weight: 600; }
@@ -13,7 +13,7 @@
 .schedule-line > * { min-width: 0; }
 .schedule-line > .page-more { grid-column: -2; justify-self: end; }
 /* A saved request keeps the project, face and menu columns; its button stands where a schedule has its time. */
-.saved-requests .schedule-line { grid-template-columns: 16px minmax(0, 1fr) auto minmax(0, 144px) var(--face-size) 32px; }
+.saved-requests .schedule-line { grid-template-columns: 16px minmax(0, 1fr) auto minmax(0, 224px) var(--face-size) 32px; }
 .saved-requests .schedule-line > .secondary { grid-area: 1 / 3; }
 .saved-requests .schedule-project { grid-area: 1 / 4; }
 .saved-requests .schedule-glance > .ticket-face { grid-area: 1 / 5; }
@@ -181,6 +181,8 @@
   .schedules-page .schedule-glance > .ticket-face { position: absolute; right: var(--face-inset); bottom: var(--space-3); }
   .schedule-when { display: flex; gap: var(--space-4); }
   .schedule-project { flex: 1 1 60px; }
+  /* A project and its folder get a line of their own, so neither is cut. */
+  .schedule-project:has(.folder-name-project) { order: 1; flex-basis: 100%; }
   .schedule-line:has(.schedule-open[aria-expanded="true"]) .schedule-project { flex-basis: auto; padding-block: 0; }
   .schedule-more > .schedule-who { display: block; }
   .schedules-head { display: block; }

@@ -275,3 +275,18 @@ test('a table on a card ends with a whole row, and no cell takes two lines', asy
   // Every column is in sight, and nothing scrolls.
   expect(await card(page, 'Mill').locator('table').evaluate((table) => table.parentElement!.scrollWidth - table.parentElement!.clientWidth)).toBe(0);
 });
+
+test('from far away a request shows its title in larger words, and no date', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openCanvas(page);
+  const request = card(page, 'Order the oven');
+  const title = request.getByRole('link');
+  const wide = () => title.evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
+  await expect(request.locator('time')).toBeVisible();
+  const near = await wide();
+  await tool(page, 'Show everything').click();
+  await expect(request.locator('time')).toBeHidden();
+  expect(await wide()).toBeGreaterThan(near * 1.3);
+  await expect(request.getByRole('img')).toHaveCount(1);
+  expect(await title.evaluate((node) => node.scrollHeight <= node.parentElement!.parentElement!.clientHeight)).toBe(true);
+});
