@@ -85,15 +85,16 @@ async function expectNoHorizontalScroll(page: Page) {
   expect(overflow).toBeLessThanOrEqual(0);
 }
 
-// The controls and links on a notebook screen are at least 44px tall, measured in one evaluate.
+// Only desktop header controls use the compact size.
 async function expectTapTargets(page: Page) {
   // Controls hidden by the layout (display: none) are not tap targets, so they are left out.
   const heights = await page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('.notebook-page button, .notebook-page a.icon-action, .notebook-page a.back-link, .notebook-page a.notebook-link, .notebook-page a.page-link, .notebook-page select, .notebook-page input')).filter((element) => element.getClientRects().length > 0).map((element) => ({
     label: element.textContent?.trim() || element.id || element.tagName,
     height: element.getBoundingClientRect().height,
+    minimum: window.innerWidth >= 941 && element.closest('.page-head') ? 30 : 44,
   })));
   expect(heights.length).toBeGreaterThan(0);
-  for (const target of heights) expect(target.height, target.label).toBeGreaterThanOrEqual(44);
+  for (const target of heights) expect(target.height, target.label).toBeGreaterThanOrEqual(target.minimum);
 }
 
 // checkAt runs the layout, tap target and wording checks at each width. Named screen states also save

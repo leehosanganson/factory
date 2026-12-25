@@ -68,7 +68,7 @@ const geometry = (frame: Element) => {
     gap: first ? first.top - head.bottom : null,
     toolsOnTitleRow: !tools || (tools.top < h1.bottom && tools.bottom > h1.top),
     backGlyph: (box(frame.querySelector('.page-head > .icon-action svg'))?.left ?? null) as number | null,
-    left: frame.getBoundingClientRect().left,
+    left: head.left + parseFloat(getComputedStyle(frame.querySelector('.page-head')!).paddingLeft),
     titleLeft: h1.left,
   };
 };
@@ -113,6 +113,16 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
         gaps.set(name, measured.gap!);
       });
     }
+    const header = page.locator('main .page-head');
+    await page.locator('main .page-content').evaluate(body => {
+      body.prepend(Object.assign(document.createElement('div'), { style: 'height: 150vh' }));
+      body.append(Object.assign(document.createElement('button'), { id: 'target' }), Object.assign(document.createElement('div'), { style: 'height: 150vh' }));
+      document.getElementById('target')!.scrollIntoView();
+    });
+    const strip = (await header.boundingBox())!;
+    expect(strip.y).toBe(0);
+    expect(strip.width).toBe((await page.locator('main').boundingBox())!.width);
+    expect((await page.locator('#target').boundingBox())!.y).toBeGreaterThanOrEqual(strip.height);
     // One vertical rhythm: the same gap from the header to the first content on every page.
     const values = [...gaps.values()];
     expect(Math.max(...values) - Math.min(...values), JSON.stringify(Object.fromEntries(gaps))).toBeLessThanOrEqual(2);

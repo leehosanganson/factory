@@ -19,8 +19,7 @@
 .notification-list { display: grid; grid-template-columns: 24px minmax(0, 1fr) minmax(var(--face-size), max-content) max-content; column-gap: var(--space-3); }
 .notification-list > * { grid-column: 1 / -1; }
 .notice-row { position: relative; display: grid; grid-template-columns: subgrid; align-items: center; min-height: var(--row-height); padding: var(--space-1) 0; border-bottom: 1px solid var(--line); cursor: pointer; }
-.notice-row:first-child { border-top: 1px solid var(--line); }
-.notice-row:hover { background: var(--sunk); }
+.notice-row:hover, .page-list li:hover { background: var(--hover); border-radius: var(--radius); }
 /* The unread dot stands in the page margin, so read and unread titles start on one line. */
 .notice-unread { position: absolute; top: calc(50% - 3px); left: -11px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .notice-title { grid-column: 2; min-width: 0; margin: 0; padding: var(--space-1) 0; border: 0; background: transparent; box-shadow: none; color: var(--ink-soft); font-size: .875rem; font-weight: 400; line-height: 20px; text-align: left; }
@@ -43,9 +42,8 @@
 
 /* A notebook's pages: the title, and when it last changed. */
 @media (width >= 941px) { [data-page="notebook"] .actions { --button-height: 30px; } }
-.page-list, .skipped-list { border-top: 1px solid var(--line); font-size: .875rem; }
+.page-list, .skipped-list { font-size: .875rem; }
 .page-list li, .skipped-list li { position: relative; display: flex; align-items: center; gap: var(--space-3); min-width: 0; min-height: 44px; border-bottom: 1px solid var(--line); }
-.page-list li:hover { background: var(--sunk); }
 .page-list .page-link { flex: 1; min-width: 0; padding: var(--space-1) 0; }
 .page-list time { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
 .skipped-list li > span:last-child { min-width: 0; overflow-wrap: anywhere; }
