@@ -11,6 +11,7 @@ const icons = {
   settings: 'M4 7h8 M17 7h3 M4 17h3 M12 17h8 M17 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0 M12 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0',
   menu: 'M4 6h16 M4 12h16 M4 18h16',
   workbench: 'M3 4h18v16H3z M9 4v16 M15 4v16',
+  calendar: 'M3 5h18v15H3z M3 10h18 M8 3v4 M16 3v4 M8 14.5h.01 M12 14.5h.01 M16 14.5h.01',
   digest: 'M3 5h18v15H3z M3 10h18 M8 3v4 M16 3v4',
   notifications: 'M18 9a6 6 0 0 0-12 0c0 5-2 6-2 8h16c0-2-2-3-2-8 M10 20a2.5 2.5 0 0 0 4 0',
   info: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 11v5 M12 8v.3',

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import { heardCalendar } from './calendar-news';
 import { heardCanvas } from './canvas-places';
 import { doubtPresence, forgetPresence, readPresence } from './ticket-presence';
 
@@ -32,13 +33,16 @@ export function useThreadEvents(enabled: boolean, changed: (ids?: string[]) => b
         live.current = true;
         doubtPresence();
         heardCanvas();
+        heardCalendar();
         tell();
       });
       source.addEventListener('threads', (event) => {
         let ids: string[] | undefined;
         try { ids = (JSON.parse((event as MessageEvent<string>).data) as { ids?: string[] }).ids; } catch { /* Without ids everything is read again. */ }
         tell(ids);
+        heardCalendar();
       });
+      source.addEventListener('calendar', heardCalendar);
       source.addEventListener('presence', (event) => readPresence((event as MessageEvent<string>).data));
       source.addEventListener('canvas', (event) => heardCanvas((event as MessageEvent<string>).data));
       source.addEventListener('error', () => {

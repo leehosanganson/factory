@@ -61,8 +61,8 @@ for (const role of ['operator', 'submitter'] as const) {
     const sidebar = page.getByRole('complementary', { name: 'Workspace navigation' });
     const pages = sidebar.getByRole('navigation', { name: 'Pages' });
     await expect(pages.getByRole('link')).toHaveText(role === 'operator'
-      ? ['Inbox', 'Board', 'Assets', 'Goals', 'Schedules']
-      : ['Inbox', 'Board', 'Assets', 'Goals']);
+      ? ['Inbox', 'Board', 'Assets', 'Calendar', 'Goals', 'Schedules']
+      : ['Inbox', 'Board', 'Assets', 'Calendar', 'Goals']);
     // Settings stands at the foot, beside the account, and only an operator has it.
     await expect(sidebar.getByRole('link', { name: 'Settings', exact: true })).toHaveCount(role === 'operator' ? 1 : 0);
     // Each word has its own picture, and the words of pages and projects start on one line.
@@ -128,7 +128,7 @@ test('a password teammate has submitter pages and an Account link', async ({ pag
     await route.fulfill({ response, json: { ...await response.json(), password_login: true } });
   });
   await reopen(page);
-  await expect(page.getByRole('navigation', { name: 'Pages' }).getByRole('link')).toHaveText(['Inbox', 'Board', 'Assets', 'Goals']);
+  await expect(page.getByRole('navigation', { name: 'Pages' }).getByRole('link')).toHaveText(['Inbox', 'Board', 'Assets', 'Calendar', 'Goals']);
   await page.getByRole('button', { name: 'Your account' }).click();
   await expect(page.getByRole('link', { name: 'Account settings' })).toBeFocused();
   await expect(page.getByRole('link', { name: 'Account settings' })).toHaveAttribute('href', '#account');
