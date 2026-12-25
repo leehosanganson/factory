@@ -138,7 +138,7 @@ func TestProjectNotesHoldTheirPicturesWithinALimit(t *testing.T) {
 		put(fmt.Sprintf("Photo %d.png", i), testPNG(9<<20, fmt.Sprint(i)), i+1)
 	}
 	put("Fake.png", []byte("<html>"), 0)
-	dir, err := prepareProjectNotes(t.Context(), root, notesClaim(site, 1, remoteWorkerNotebook{notebook, "House"}), resolvedTempDir(t))
+	dir, _, err := prepareProjectNotes(t.Context(), root, notesClaim(site, 1, remoteWorkerNotebook{notebook, "House"}), resolvedTempDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
