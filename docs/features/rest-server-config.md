@@ -145,7 +145,7 @@ Key files must be regular, non-symlink files owned by the effective user, owner-
 
 ## Job downloads
 
-With SQLite or PostgreSQL the server keeps change zips in `files` inside `web_ui.setup_directory`. Without that directory, set `file_store` to enable downloads. For a different folder use `"file_store": {"kind":"folder","path":"/srv/factory/files"}`. Give Factory a dedicated folder: it sets permissions to 0700. With memory persistence, Factory instead clears and uses only the `files-temporary` child of the setup directory or configured path. Memory cannot use S3.
+With SQLite or PostgreSQL the server keeps change zips in `files` inside `web_ui.setup_directory`. Without that directory, set `file_store` to enable downloads. For a different folder use `"file_store": {"kind":"folder","path":"/srv/factory/files"}`. Give Factory a dedicated folder: it sets permissions to 0700. With memory persistence, Factory instead clears and uses only the `files-temporary` child of the setup directory or configured path. Memory cannot use S3. Servers that share one PostgreSQL database need S3 or a folder that all of them can open.
 
 For S3 or Garage add this top-level setting instead:
 
