@@ -277,7 +277,7 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
   </ol>;
   const readNote = readNow === 'now' ? 'The agent pauses, reads this note and carries on with its work kept.' : 'The agent keeps working and reads this when it next starts.';
   const form = <form key="composer" ref={composer} className="comment-composer" data-answering={answering || undefined} data-notes={!!going.length || undefined} aria-label="Post to discussion" onSubmit={event => { event.preventDefault(); void send(); }}>
-    {!answering && <TicketTyping id={thread.id} />}
+    <TicketTyping id={thread.id} />
     <label className="visually-hidden" htmlFor="thread-comment">{answering ? 'Your answer' : 'Add a comment'}</label>
     <CommentField value={text} change={change} choices={choices} answering={answering} pending={threadPending} ready={ready} optional={!!going.length} />
     {answering
@@ -303,7 +303,7 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
 
   return <>
     {/* Keys keep the field and its text when the order changes. */}
-    {answering ? [question, form, list, <TicketTyping key="typing" id={thread.id} />] : [list, form]}
+    {answering ? [question, form, list] : [list, form]}
     {failed && <p className="muted">Could not refresh comments. Retrying shortly.</p>}
   </>;
 }

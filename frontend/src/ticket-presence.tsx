@@ -7,6 +7,8 @@ import './ticket-presence.css';
 type Person = { id: string; name: string; typing: boolean };
 
 const nobody: Person[] = [];
+// The ticket this tab shows, and how it says that its person types or leaves.
+let mine: { id: string; type: (text: string) => void; leave: () => Promise<void> } | undefined;
 const here = new Map<string, Person[]>();
 const listeners = new Set<() => void>();
 const changed = () => listeners.forEach((listener) => listener());
@@ -22,12 +24,14 @@ export function forgetPresence(id?: string) {
   changed();
 }
 
-// readPresence takes the data of one presence event.
+const isPerson = (value: Person | null) => typeof value?.id === 'string' && typeof value.name === 'string';
+
+// readPresence takes the data of one presence event. The stream also names people on tickets this person has open in other tabs.
 export function readPresence(data: string) {
   try {
-    const { id, people } = JSON.parse(data) as { id?: string; people?: Person[] };
-    if (!id || !Array.isArray(people)) return;
-    here.set(id, people);
+    const { id, people } = JSON.parse(data) as { id?: string; people?: (Person | null)[] };
+    if (!id || id !== mine?.id || !Array.isArray(people)) return;
+    here.set(id, people.filter((person): person is Person => isPerson(person)));
     changed();
   } catch { /* The next event carries the whole list again. */ }
 }
@@ -47,10 +51,13 @@ export function doubtPresence() {
 
 const repeatMs = 5000;
 const typingMs = 3000;
-let typed: ((text: string) => void) | undefined;
+const leaveMs = 1000;
 
 // noteTyping tells the others that this person writes, until they pause or the field is empty.
-export const noteTyping = (text: string) => typed?.(text);
+export const noteTyping = (text: string) => mine?.type(text);
+
+// leavePresence says that this person leaves, while their session still counts. A slow answer does not hold up the sign-out.
+export const leavePresence = () => Promise.race([mine?.leave(), new Promise<void>((done) => { window.setTimeout(done, leaveMs); })]);
 
 // useTicketPresence says that this tab shows the ticket, while it can be seen.
 export function useTicketPresence(id: string, csrf: string) {
@@ -97,12 +104,13 @@ export function useTicketPresence(id: string, csrf: string) {
       typingUntil = text.trim() ? Date.now() + typingMs : 0;
       if (client && !before !== !typingUntil) repeat();
     };
+    const self = { id, type, leave: () => { close(); return last; } };
+    mine = self;
     look();
-    typed = type;
     document.addEventListener('visibilitychange', look);
     return () => {
       document.removeEventListener('visibilitychange', look);
-      if (typed === type) typed = undefined;
+      if (mine === self) mine = undefined;
       close();
       forgetPresence(id);
     };

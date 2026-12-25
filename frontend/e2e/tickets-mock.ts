@@ -173,6 +173,11 @@ export async function mockEvents(page: Page) {
   }));
   return {
     connections: () => connections,
+    // tell sends one presence event as it is.
+    tell: async (data: object) => {
+      await expect.poll(() => !!open).toBe(true);
+      open!([], data);
+    },
     send: async (ids: string[]) => {
       await expect.poll(() => !!open).toBe(true);
       open!(ids);

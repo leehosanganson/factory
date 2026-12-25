@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import type { Page, TestInfo } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { openAccount } from './controls.js';
 import { expect, test } from './fixture.js';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 import { card, mockEvents, mockTickets, signIn, todoRow } from './tickets-mock.js';
@@ -64,7 +65,7 @@ test('the line above the field names who is typing, and moves nothing', async ({
 });
 
 test('a tab says when it opens a ticket, types, stops, hides and leaves', async ({ page }, info) => {
-  const { words } = await open(page, info);
+  const { events, words } = await open(page, info);
   // It repeats itself, so only the changes count.
   const said = () => words.map((word) => word.state).filter((state, index, all) => state !== all[index - 1]);
   await expect.poll(said).toEqual(['open']);
@@ -87,8 +88,12 @@ test('a tab says when it opens a ticket, types, stops, hides and leaves', async 
   const hidden = words.length;
   await page.waitForTimeout(5500);
   expect(words).toHaveLength(hidden);
+  await events.here('a', 'Ben');
+  await expect(faces(page)).toBeVisible();
   await show('visible');
   await expect.poll(() => words.at(-1)?.state).toBe('open');
+  // Whoever was there before may have left meanwhile.
+  await expect(faces(page)).toHaveCount(0, { timeout: 1000 });
   const second = words.at(-1)!.client_id;
   expect(second).not.toBe(first);
   // It repeats itself while the ticket stays open.
@@ -96,6 +101,64 @@ test('a tab says when it opens a ticket, types, stops, hides and leaves', async 
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await expect.poll(() => words.at(-1)).toEqual({ client_id: second, state: 'closed', ticket: 'a' });
 });
+
+test('unexpected people in an event are left out', async ({ page }, info) => {
+  const { events } = await open(page, info);
+  await events.tell({ id: 'a', people: [null, 7, {}, { id: 'x', typing: true }, { id: 'ben', name: 'Ben', typing: true }] });
+  await expect(faces(page)).toHaveAccessibleName('Also here: Ben');
+  await expect(typing(page)).toHaveText('Ben is typing');
+});
+
+test('people on a ticket that is open in another tab are not kept', async ({ page }, info) => {
+  const { events } = await open(page, info);
+  await events.here('b', 'Zed');
+  await events.here('a', 'Ben');
+  await expect(faces(page)).toHaveAccessibleName('Also here: Ben');
+  // This ticket never loads, so nothing asks for its people again.
+  await page.route('**/ui/api/v1/threads/b', () => {});
+  await page.evaluate(() => { window.location.hash = '#request/b'; });
+  await expect(page.getByRole('heading', { name: 'Alpha' })).toHaveCount(0);
+  await page.waitForTimeout(300);
+  await expect(faces(page)).toHaveCount(0);
+});
+
+test('an answer to the agent has the typing line right above it, and moves nothing', async ({ page }, info) => {
+  const { events } = await open(page, info);
+  const job = { id: 'job-b', status: 'succeeded', created_at: '2026-12-19T09:00:00Z', updated_at: '2026-12-19T09:00:00Z', specification: { repository: 'fixture', task: 'Bravo' }, awaiting_answer: { question: 'Which colour?' } };
+  await page.route('**/ui/api/v1/threads/b', (route) => route.fulfill({ json: { thread: todoRow('b', 'Bravo', { status: 'needs_answer', job_ids: ['job-b'] }), jobs: [job] } }));
+  await page.evaluate(() => { window.location.hash = '#request/b'; });
+  const answer = page.getByRole('textbox', { name: 'Your answer' });
+  await expect(answer).toBeVisible();
+  const places = () => page.locator('.comment-composer').evaluate((form) => [form.querySelector('textarea')!, form, form.nextElementSibling!].map((part) => {
+    const { top, height } = part.getBoundingClientRect();
+    return { top, height };
+  }));
+  const before = await places();
+  await events.here('b', 'Ben…');
+  await expect(typing(page)).toHaveText('Ben is typing');
+  expect(await places()).toEqual(before);
+  const line = await page.locator('.comment-composer').evaluate((form) => {
+    const [asked, words, box] = [form.previousElementSibling!, form.querySelector('.ticket-typing')!, form.querySelector('textarea')!].map((part) => part.getBoundingClientRect());
+    return { under: words.top >= asked.bottom, above: words.bottom <= box.top };
+  });
+  expect(line).toEqual({ under: true, above: true });
+});
+
+for (const slow of [false, true]) {
+  test(`signing out says that the person left first${slow ? ', and does not wait long for the answer' : ''}`, async ({ page }, info) => {
+    await open(page, info);
+    const said: string[] = [];
+    await page.route('**/ui/api/v1/threads/a/presence', async (route) => {
+      said.push(route.request().postDataJSON().state);
+      if (!slow) await route.fulfill({ status: 204 });
+    });
+    await page.route('**/ui/logout', (route) => { said.push('signed out'); return route.fulfill({ status: 204 }); });
+    await openAccount(page);
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(page.getByLabel('Access token')).toBeVisible();
+    expect(said.filter((word) => word !== 'open')).toEqual(slow ? expect.arrayContaining(['signed out']) : ['closed', 'signed out']);
+  });
+}
 
 test('leaving is said only after the word before it arrived', async ({ page }, info) => {
   await open(page, info);
