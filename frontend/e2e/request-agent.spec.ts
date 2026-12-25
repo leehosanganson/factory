@@ -40,14 +40,14 @@ async function openDashboard(page: Page, sessionAgents: typeof agents) {
   await page.goto(runtime.url);
   await page.getByLabel('Access token').fill(runtime.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
-  await visitPage(page, 'Tasks and schedules');
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
+  await visitPage(page, 'Schedules');
   await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toBeVisible();
 }
 
 test('Start sends the chosen available agent from the request dialog', async ({ page }) => {
   await openDashboard(page, agents);
-  await visitPage(page, 'Requests');
+  await visitPage(page, 'Board');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
   const dialog = page.getByRole('dialog', { name: 'New request' });
@@ -70,7 +70,7 @@ test('Start sends the chosen available agent from the request dialog', async ({ 
 
 test('an unassigned request sends no agent field', async ({ page }) => {
   await openDashboard(page, agents);
-  await visitPage(page, 'Requests');
+  await visitPage(page, 'Board');
   await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
   const dialog = page.getByRole('dialog', { name: 'New request' });
   await dialog.getByLabel('Request', { exact: true }).fill('Use whichever agent is free.');
@@ -81,7 +81,7 @@ test('an unassigned request sends no agent field', async ({ page }) => {
 
 test('a single agent configuration shows no agent choice', async ({ page }) => {
   await openDashboard(page, [agents[1]]);
-  await visitPage(page, 'Requests');
+  await visitPage(page, 'Board');
   await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
   // The only agent is picked at first, and Any agent is left out of the list.
   const picker = page.getByRole('dialog').getByRole('button', { name: /^Assignee:/ });
@@ -93,7 +93,7 @@ test('a single agent configuration shows no agent choice', async ({ page }) => {
 
 test('without agents the request dialog has no recipient or picker', async ({ page }) => {
   await openDashboard(page, []);
-  await visitPage(page, 'Requests');
+  await visitPage(page, 'Board');
   await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByLabel('Request', { exact: true })).toBeVisible();
@@ -160,7 +160,7 @@ test('one configured agent is not attributed to redacted or teammate requests', 
   await page.route('**/ui/api/v1/threads?limit=50', route => route.fulfill({ json: { threads } }));
   await page.route('**/ui/api/v1/threads/redacted', route => route.fulfill({ json: { thread: threads[0], jobs: [{ ...row, id: 'job', status: 'succeeded' }] } }));
   await openDashboard(page, [agents[1]]);
-  await visitPage(page, 'Requests');
+  await visitPage(page, 'Board');
   await expect(page.locator('.ticket-progress')).toHaveCount(2);
   await expect(page.locator('.ticket-progress .ticket-agent')).toHaveCount(0);
   await page.locator('[data-thread-id="redacted"]').click();

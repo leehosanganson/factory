@@ -50,7 +50,7 @@ async function signIn(page: Page, role: 'submitter' | 'operator' = 'submitter', 
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(role === 'operator' ? fixture.token : fixture.submitterToken);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await expect(page.locator('[data-lane="work"]')).toBeVisible();
 }
 

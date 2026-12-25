@@ -17,9 +17,10 @@ const plan: Note[] = [
 const shop = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="280"><rect width="400" height="280" fill="#cfe0ea"/><rect x="60" y="90" width="280" height="190" fill="#b5603c"/><rect x="50" y="70" width="300" height="50" fill="#f3e3c4"/><rect x="95" y="150" width="90" height="70" fill="#fff3d0"/><rect x="225" y="150" width="60" height="130" fill="#5a3322"/></svg>';
 
 // openCanvas opens a project of two notebooks and a code folder. notes can change what the server holds.
-async function openCanvas(page: Page, { notes = plan, view = 'canvas', failed = false }: { notes?: Note[]; view?: string; failed?: boolean } = {}) {
+async function openCanvas(page: Page, { notes = plan, view = 'canvas', failed = false, alone = false }: { notes?: Note[]; view?: string; failed?: boolean; alone?: boolean } = {}) {
   const state = { notes, failed, read: [] as string[] };
-  await openProjects(page, { projects: [project('p1', 'Bakery', ['bakery', 'suppliers', site], { picture: 'bread' })] });
+  await openProjects(page, { projects: [project('p1', 'Bakery', alone ? ['bakery'] : ['bakery', 'suppliers', site], { picture: 'bread' })] });
+  if (alone) await page.route('**/ui/api/v1/threads?**', (route) => route.fulfill({ json: { threads: [], has_more: false } }));
   await page.route('**/ui/api/v1/folder/notebooks/bakery/**', (route) => {
     const { pathname, search } = new URL(route.request().url());
     const file = decodeURIComponent(pathname.split('/').at(-1)!);
@@ -27,7 +28,7 @@ async function openCanvas(page: Page, { notes = plan, view = 'canvas', failed = 
     if (file === 'shop.png') return route.fulfill({ body: shop, contentType: 'image/svg+xml' });
     if (state.failed) return route.fulfill({ status: 503, json: { error: { code: 'folder_unavailable' } } });
     const infos = state.notes.map(({ file, title, type, links }, i) => ({ file, title, type, links, hash: file, size: (state.notes[i].text ?? '').length + title.length + 5, updated_at: day(10 - i) }));
-    if (file === 'pages') return route.fulfill({ json: { pages: infos, pictures: [{ file: 'shop.png', size: 9 }], truncated: false, skipped: [] } });
+    if (file === 'pages') return route.fulfill({ json: { pages: infos, pictures: alone ? [] : [{ file: 'shop.png', size: 9 }], truncated: false, skipped: [] } });
     const at = state.notes.findIndex((note) => note.file === file);
     if (at < 0) return route.fulfill({ status: 404, json: { error: { code: 'page_not_found' } } });
     return route.fulfill({ json: { page: infos[at], content: `# ${infos[at].title}\n\n${state.notes[at].text ?? ''}\n` } });
@@ -36,7 +37,7 @@ async function openCanvas(page: Page, { notes = plan, view = 'canvas', failed = 
   await expect(page.locator('h1')).toHaveText('Bakery');
   if (view === 'canvas') {
     await page.getByRole('button', { name: 'Show canvas' }).click();
-    await expect(cards(page).first()).toBeVisible();
+    await expect(alone ? page.getByText('Nothing here yet.') : cards(page).first()).toBeVisible();
   }
   return state;
 }
@@ -213,10 +214,62 @@ test('notes that cannot be read leave the rest and can be tried again', async ({
   await expect(page.getByText('Some notes could not be loaded.')).toHaveCount(0);
 });
 
+test('the canvas works after its first card arrives', async ({ page }) => {
+  const state = await openCanvas(page, { notes: [{ file: 'first.md', title: 'First note', text: 'Words' }], alone: true, failed: true });
+  state.failed = false;
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(card(page, 'First note')).toBeVisible();
+  const before = await box(page, 'First note');
+  await page.mouse.move(before.x + 20, before.y + 20);
+  await page.mouse.wheel(0, 40);
+  await expect.poll(async () => (await box(page, 'First note')).y).toBeLessThan(before.y - 20);
+});
+
 test('notes that are linked with each other stand on one side, so no line runs behind a card', async () => {
   const card = (id: string, ...links: string[]) => ({ id, w: 240, h: 148, links });
   const { places, wires } = layCanvas([card('plan', 'menu', 'mill', 'oven', 'rota'), card('menu'), card('mill', 'oven'), card('oven'), card('rota')], 1.6);
   const plan = places.get('plan')!;
   expect(wires).toHaveLength(5);
   expect(places.get('mill')!.x > plan.x).toBe(places.get('oven')!.x > plan.x);
+});
+
+test('a line never runs behind a card, however many a note links to', async ({ page }) => {
+  // A hub with three columns on each side, one of its notes with more of its own, and two links across.
+  const notes = Array.from({ length: 34 }, (_, i): Note => ({
+    file: `n${i}.md`, title: `Note ${i}`, text: i % 4 ? 'Words' : 'Words '.repeat(80),
+    links: i === 0 ? Array.from({ length: 24 }, (_, to) => `n${to + 1}.md`) : i > 24 ? ['n1.md'] : i === 5 ? ['n16.md'] : i === 30 ? ['n9.md'] : [],
+  }));
+  await openCanvas(page, { notes });
+  await tool(page, 'Show everything').click();
+  const lines = page.locator('.canvas-wires g');
+  const behind = () => lines.evaluateAll((all) => all.filter((line) => line.getAttribute('data-faint') !== 'true').flatMap((line) => {
+    const path = line.querySelector('path')!;
+    const matrix = path.getScreenCTM()!;
+    const boxes = [...document.querySelectorAll('.canvas-card')].map((card) => card.getBoundingClientRect());
+    const crossed = new Set<number>();
+    for (let at = 0; at <= path.getTotalLength(); at += 4) {
+      const { x, y } = path.getPointAtLength(at).matrixTransform(matrix);
+      boxes.forEach((one, i) => { if (x > one.left + 1 && x < one.right - 1 && y > one.top + 1 && y < one.bottom - 1) crossed.add(i); });
+    }
+    return [...crossed];
+  }));
+  expect(await behind()).toEqual([]);
+  // Only the two links across may do so, and they are drawn faint until one of their cards is pointed at.
+  const faint = page.locator('.canvas-wires g[data-faint="true"]');
+  await expect(faint).toHaveCount(2);
+  await expect(faint.first()).toHaveCSS('opacity', '0.45');
+  await card(page, 'Note 5').hover();
+  await expect(page.locator('.canvas-wires g[data-faint="true"][data-lit="true"]')).toHaveCSS('opacity', '1');
+});
+
+test('a table on a card ends with a whole row, and no cell takes two lines', async ({ page }) => {
+  await openCanvas(page, { notes: [{ file: 'mill.md', title: 'Mill', text: '| Mill | 25 kg | Days |\n| --- | --- | --- |\n' + '| Hill Farm | £19 | Monday |\n'.repeat(12) }] });
+  const rows = card(page, 'Mill').locator('tr');
+  await expect(rows).toHaveCount(13);
+  await expect.poll(() => rows.evaluateAll((all) => all.filter((row) => getComputedStyle(row).visibility === 'visible').length)).toBeGreaterThan(1);
+  const seen = await rows.evaluateAll((all) => all.filter((row) => getComputedStyle(row).visibility === 'visible').map((row) => row.getBoundingClientRect()).map(({ bottom, height }) => ({ bottom, height })));
+  expect(seen.length).toBeLessThan(13);
+  const edge = (await card(page, 'Mill').boundingBox())!;
+  expect(Math.max(...seen.map(({ bottom }) => bottom))).toBeLessThanOrEqual(edge.y + edge.height);
+  expect(Math.max(...seen.map(({ height }) => height))).toBeLessThan(36);
 });

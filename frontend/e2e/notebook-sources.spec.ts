@@ -52,7 +52,7 @@ async function signIn(page: Page, listed: { sources: object[]; skipped: object[]
   await page.goto(runtime.url);
   await page.getByLabel('Access token').fill(runtime.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
 }
 
 async function openHandOff(page: Page, listed: { sources: object[]; skipped: object[] }) {
@@ -174,7 +174,7 @@ async function openHandOffWith(page: Page, handler: (route: Route) => Promise<vo
   await page.goto(runtime.url);
   await page.getByLabel('Access token').fill(runtime.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await page.evaluate(() => { window.location.hash = '#notebook/thesis/notes.md'; });
   await expect(page.getByRole('heading', { name: 'Thesis notes', exact: true, level: 1 })).toBeVisible();
   await page.getByRole('button', { name: 'Assign', exact: true }).click();

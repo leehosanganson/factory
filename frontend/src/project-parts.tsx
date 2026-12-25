@@ -28,7 +28,17 @@ export function Excerpt({ text, title }: { text: string; title: string }) {
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const node = box.current!;
-    const measure = () => node.classList.toggle('cut', node.scrollHeight > node.clientHeight || text.length === 1200);
+    const measure = () => {
+      // A table ends with its last whole row. Other words fade out at the edge.
+      const edge = node.getBoundingClientRect().bottom + 1;
+      let rows = false;
+      for (const row of node.querySelectorAll('tr')) {
+        const cut = row.getBoundingClientRect().bottom > edge;
+        row.style.visibility = cut ? 'hidden' : '';
+        rows ||= cut;
+      }
+      node.classList.toggle('cut', !rows && (node.scrollHeight > node.clientHeight || text.length === 1200));
+    };
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     measure();

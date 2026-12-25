@@ -74,7 +74,7 @@ test('a submitter does not see the GitHub section', { tag: '@core' }, async ({ p
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.submitterToken);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await expect(page.locator('a[href="#settings"]')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'GitHub', exact: true })).toHaveCount(0);
 });
@@ -413,7 +413,7 @@ test('a repository added on Settings appears in the Project picker without a rel
   await page.getByLabel('Add a repository', { exact: true }).fill('octo/site');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(page.locator('[data-message="note"]').filter({ hasText: 'octo/site was added.' })).toBeVisible();
-  // Going to Tasks and schedules, where the Project picker is, shows the alias with no reload in between.
+  // Going to Schedules, where the Project picker is, shows the alias with no reload in between.
   await page.locator('a[href="#operations"]').first().click();
   await expect(page.locator('.select-picker:has(#schedule-repository) select option[value="site"]')).toHaveCount(1);
 });

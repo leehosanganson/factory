@@ -26,7 +26,7 @@ async function openSchedules(page: Page, listed: object[]) {
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
+  await page.getByRole('link', { name: 'Schedules', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toBeVisible();
   return posted;
 }

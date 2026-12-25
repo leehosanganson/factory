@@ -24,7 +24,7 @@ for (const width of [1440, 1024, 390]) {
     await page.goto(fixture.url);
     await page.getByLabel('Access token').fill(fixture.submitterToken);
     await page.getByRole('button', { name: 'Sign in' }).click();
-    await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
     await reopen(page);
     const card = page.getByRole('region', { name: 'Your requests' }).locator(`[data-thread-id="${thread.id}"]`);
     await expect(card).toHaveAttribute('aria-pressed', 'false');

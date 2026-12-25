@@ -2,7 +2,10 @@
 
 export type CanvasItem = { id: string; w: number; h: number; links: string[] };
 export type Place = { x: number; y: number; w: number; h: number };
-export type Wire = { from: string; to: string };
+// A line of the tree has its own way between the cards. One that is over joins two cards the tree put elsewhere.
+// A card behind the first column is reached by a lane, the space above its row.
+export type Wire = { from: string; to: string; over?: boolean; lane?: Lane };
+type Lane = { run: number; rise: number; back?: boolean };
 export type CanvasLayout = { places: Map<string, Place>; wires: Wire[]; bounds: Place; start: Place };
 
 const between = 96; // from a card to those it links to
@@ -11,6 +14,7 @@ const apart = 72; // between groups that nothing links
 const rows = 5; // cards above each other before a new column
 
 type Block = { w: number; h: number; places: Map<string, Place> };
+type Tree = Block & { parent: Map<string, string>; lanes: Map<string, Lane> };
 
 // boxOf moves the places so that the group starts at 0, 0.
 function boxOf(places: Map<string, Place>): Block {
@@ -25,18 +29,21 @@ type Branch = { w: number; h: number; place: (places: Map<string, Place>, x: num
 
 // tree puts the card with the most links in the middle and the cards it leads to left and right of it. Every card has its
 // own space for what it leads to, so the lines between them do not cross.
-function tree(group: CanvasItem[], near: Map<string, Set<string>>): Block {
+function tree(group: CanvasItem[], near: Map<string, Set<string>>): Tree {
   const byID = new Map(group.map((item) => [item.id, item]));
   const root = group.reduce((best, item) => near.get(item.id)!.size > near.get(best.id)!.size ? item : best);
   // A card belongs to the first card that leads to it, step by step from the middle.
   const next = new Map<string, string[]>([[root.id, []]]);
   for (const [id, found] of next) for (const to of near.get(id)!) if (!next.has(to)) { next.set(to, []); found.push(to); }
 
+  const parent = new Map([...next].flatMap(([id, found]) => found.map((to): [string, string] => [to, id])));
+  const lanes = new Map<string, Lane>();
+
   // stack puts branches above each other. Cards that lead nowhere share columns when there are many.
   const stack = (ids: string[], side: 1 | -1): Branch => {
     const ends = ids.filter((id) => !next.get(id)!.length);
     const parts = ids.filter((id) => next.get(id)!.length).map((id) => branch(id, side));
-    if (ends.length) parts.push(columns(ends.map((id) => byID.get(id)!), side));
+    if (ends.length) parts.push(columns(ends.map((id) => byID.get(id)!), side, lanes));
     const h = parts.reduce((sum, part) => sum + part.h, 0) + gap * (parts.length - 1);
     return {
       w: Math.max(...parts.map(({ w }) => w)), h,
@@ -80,23 +87,29 @@ function tree(group: CanvasItem[], near: Map<string, Set<string>>): Block {
     const all = stack(ids, side);
     all.place(places, side * (root.w / 2 + between), -all.h / 2);
   }
-  return boxOf(places);
+  return { ...boxOf(places), parent, lanes };
 }
 
-function columns(items: CanvasItem[], side: 1 | -1): Branch {
+function columns(items: CanvasItem[], side: 1 | -1, lanes: Map<string, Lane>): Branch {
   const each = Math.ceil(items.length / Math.ceil(items.length / rows));
-  const parts: { items: CanvasItem[]; w: number; h: number }[] = [];
+  const parts: { items: CanvasItem[]; w: number }[] = [];
   for (let start = 0; start < items.length; start += each) {
     const part = items.slice(start, start + each);
-    parts.push({ items: part, w: Math.max(...part.map(({ w }) => w)), h: part.reduce((sum, { h }) => sum + h, 0) + gap * (part.length - 1) });
+    parts.push({ items: part, w: Math.max(...part.map(({ w }) => w)) });
   }
-  const tall = Math.max(...parts.map(({ h }) => h));
+  // The rows of all columns line up, so the space between two rows is free from side to side.
+  const tall = parts[0].items.map((_, row) => Math.max(...parts.map(({ items: part }) => part[row]?.h ?? 0)));
   return {
-    w: parts.reduce((sum, { w }) => sum + w, 0) + gap * (parts.length - 1), h: tall,
+    w: parts.reduce((sum, { w }) => sum + w, 0) + gap * (parts.length - 1), h: tall.reduce((sum, h) => sum + h, 0) + gap * (tall.length - 1),
     place(places, x, y) {
+      const first = x;
       for (const part of parts) {
-        let top = y + (tall - part.h) / 2;
-        for (const { id, w, h } of part.items) { places.set(id, { x: side > 0 ? x : x - w, y: top, w, h }); top += h + gap; }
+        let top = y;
+        part.items.forEach(({ id, w, h }, row) => {
+          places.set(id, { x: side > 0 ? x : x - w, y: top + (tall[row] - h) / 2, w, h });
+          if (x !== first) lanes.set(id, { run: Math.abs(x - first), rise: (tall[row] + gap) / 2 });
+          top += tall[row] + gap;
+        });
         x += side * (part.w + gap);
       }
     },
@@ -136,7 +149,15 @@ export function layCanvas(items: CanvasItem[], shape: number): CanvasLayout {
     for (let at = 0; at < group.length; at++) for (const id of near.get(group[at])!) if (!seen.has(id)) { seen.add(id); group.push(id); }
     groups.push(group.map((id) => byID.get(id)!));
   }
-  const blocks = groups.filter((group) => group.length > 1).sort((a, b) => b.length - a.length).map((group) => tree(group, near));
+  const trees = groups.filter((group) => group.length > 1).sort((a, b) => b.length - a.length).map((group) => tree(group, near));
+  for (const { parent, lanes } of trees) for (const wire of wires) {
+    if (!parent.has(wire.from) && !parent.has(wire.to)) continue;
+    const back = parent.get(wire.from) === wire.to;
+    const lane = lanes.get(back ? wire.from : wire.to);
+    if (!back && parent.get(wire.to) !== wire.from) wire.over = true;
+    else if (lane) wire.lane = { ...lane, back };
+  }
+  const blocks: Block[] = [...trees];
   const loose = groups.filter((group) => group.length === 1).flat();
   const area = blocks.reduce((sum, { w, h }) => sum + (w + apart) * (h + apart), 0) + loose.reduce((sum, { w, h }) => sum + (w + gap) * (h + gap), 0);
   const width = Math.max(...blocks.map(({ w }) => w), ...loose.map(({ w }) => w), Math.sqrt(area * shape), 0);
@@ -154,15 +175,25 @@ export function layCanvas(items: CanvasItem[], shape: number): CanvasLayout {
   return { places, wires, bounds: { x: 0, y: 0, w: right, h: y + height }, start: { x: 0, y: 0, w: first?.w ?? 0, h: first?.h ?? 0 } };
 }
 
-// wirePath is the curve from one card to another, from the sides that face each other.
-export function wirePath(a: Place, b: Place) {
+// wirePath is the curve from one card to another, from the sides that face each other. A line that is over and not short
+// may run behind other cards, so it is drawn faint.
+export function wirePath(a: Place, b: Place, { over = false, lane }: Pick<Wire, 'over' | 'lane'> = {}) {
+  if (lane) {
+    const [from, to] = lane.back ? [b, a] : [a, b];
+    const side = to.x > from.x ? 1 : -1;
+    const x1 = side > 0 ? from.x + from.w : from.x, y1 = from.y + from.h / 2;
+    const x2 = side > 0 ? to.x : to.x + to.w, y2 = to.y + to.h / 2;
+    const x = x2 - side * lane.run, y = y2 - lane.rise, bend = (x1 + x) / 2, turn = x2 - side * gap / 2;
+    const d = `M${x1} ${y1}C${bend} ${y1} ${bend} ${y} ${x} ${y}H${x2 - side * gap}C${turn} ${y} ${turn} ${y2} ${x2} ${y2}`;
+    return lane.back ? { d, x: x1, y: y1, faint: false } : { d, x: x2, y: y2, faint: false };
+  }
   const across = b.x >= a.x + a.w || a.x >= b.x + b.w;
   if (across) {
     const right = b.x > a.x;
     const x1 = right ? a.x + a.w : a.x, y1 = a.y + a.h / 2;
     const x2 = right ? b.x : b.x + b.w, y2 = b.y + b.h / 2;
     const bend = (right ? 1 : -1) * Math.max(24, Math.abs(x2 - x1) / 2);
-    return { d: `M${x1} ${y1}C${x1 + bend} ${y1} ${x2 - bend} ${y2} ${x2} ${y2}`, x: x2, y: y2 };
+    return { d: `M${x1} ${y1}C${x1 + bend} ${y1} ${x2 - bend} ${y2} ${x2} ${y2}`, x: x2, y: y2, faint: over };
   }
   const down = b.y > a.y;
   const x1 = a.x + a.w / 2, y1 = down ? a.y + a.h : a.y;
@@ -171,7 +202,7 @@ export function wirePath(a: Place, b: Place) {
   // Cards of one column stand close, so a line past others goes around their side.
   if (Math.abs(y2 - y1) > gap + 1) {
     const side = Math.max(a.x + a.w, b.x + b.w), ya = a.y + a.h / 2, yb = b.y + b.h / 2;
-    return { d: `M${a.x + a.w} ${ya}C${side + 40} ${ya} ${side + 40} ${yb} ${b.x + b.w} ${yb}`, x: b.x + b.w, y: yb };
+    return { d: `M${a.x + a.w} ${ya}C${side + 40} ${ya} ${side + 40} ${yb} ${b.x + b.w} ${yb}`, x: b.x + b.w, y: yb, faint: over };
   }
-  return { d: `M${x1} ${y1}C${x1} ${y1 + bend} ${x2} ${y2 - bend} ${x2} ${y2}`, x: x2, y: y2 };
+  return { d: `M${x1} ${y1}C${x1} ${y1 + bend} ${x2} ${y2 - bend} ${x2} ${y2}`, x: x2, y: y2, faint: false };
 }

@@ -73,7 +73,7 @@ const types: { type: string; icon: IconName; label: string }[] = [
 ];
 
 // tall is the height of a note's card: a longer note shows more of its words.
-const tall = (size = 0) => size < 90 ? 104 : size < 400 ? 148 : 192;
+const tall = (size = 0) => size < 90 ? 120 : size < 400 ? 148 : 192;
 
 const cardID = (folder: string, file = '') => JSON.stringify([folder, file]);
 
@@ -129,9 +129,11 @@ export function ProjectCanvas({ folders, requests, directory }: { folders: Folde
   useAnnounce(read?.failed && !pending && failure, 'assertive');
   useAnnounce(!read && 'Loading notes', 'polite', 1000);
   if (!read) return <LoadingRows/>;
+  const cards = cardsOf(folders, read.notes, requests);
   return <>
     {read.failed && <ListError message={failure} pending={pending} retry={retry}/>}
-    <Board cards={cardsOf(folders, read.notes, requests)} cache={directory.cache}/>
+    {cards.length ? <Board cards={cards} cache={directory.cache}/>
+      : <div className="project-canvas is-empty"><EmptyProject/><span>Nothing here yet.</span></div>}
   </>;
 }
 
@@ -247,23 +249,24 @@ function Board({ cards, cache }: { cards: Card[]; cache: PreviewCache }) {
   }
 
   const close = now.z >= 0.5;
-  // The dots grow apart with the cards. From far away every second one is left out, so they never become a grey haze.
-  const dots = 24 * now.z * 2 ** Math.max(0, Math.ceil(Math.log2(0.75 / now.z)));
+  // The dots move with the cards, about 24 px apart at every size, and step back when the cards are small.
+  const dots = 24 * now.z * 2 ** Math.round(Math.log2(1 / now.z));
+  const dot = `color-mix(in srgb, var(--dot) ${Math.round(Math.max(40, Math.min(100, now.z * 125)))}%, transparent)`;
   const titles = useMemo(() => new Map(cards.map(({ id, title }) => [id, title])), [cards]);
   const type = types.some((one) => one.type === picked && cards.some((card) => card.type === picked)) ? picked : undefined;
   const lit = (card: Card) => (!type || card.type === type) && (!over || card.id === over || !!near.get(over)?.includes(card.id));
   const shown = types.filter((one) => cards.some((card) => card.type === one.type));
-  if (!cards.length) return <div ref={frame} className="project-canvas is-empty"><EmptyProject/><span>Nothing here yet.</span></div>;
   return <section aria-label="Canvas" className="project-canvas">
-    <div ref={frame} className="canvas-frame" data-dragging={dragging} data-far={!close} style={{ backgroundPosition: `${now.x}px ${now.y}px`, backgroundSize: `${dots}px ${dots}px` }}
+    <div ref={frame} className="canvas-frame" data-dragging={dragging} data-far={!close} style={{ backgroundPosition: `${now.x}px ${now.y}px`, backgroundSize: `${dots}px ${dots}px`, backgroundImage: `radial-gradient(circle, ${dot} 1px, transparent 1.5px)` }}
       onPointerDown={down} onPointerMove={drag} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up} onDragStart={(event) => event.preventDefault()}
       onPointerOver={(event) => { if (event.pointerType === 'mouse' && !dragging) light(event.target); }} onPointerLeave={() => setOver(undefined)}
       onFocus={focus} onBlur={() => setOver(undefined)}>
       <div className="canvas-plane" style={{ transform: `translate(${now.x}px, ${now.y}px) scale(${now.z})`, visibility: size.w ? undefined : 'hidden' }}>
         <svg className="canvas-wires" aria-hidden="true">
-          {layout.wires.map(({ from, to }) => {
-            const { d, x, y } = wirePath(layout.places.get(from)!, layout.places.get(to)!);
-            return <g key={from + to} data-lit={over === from || over === to} data-dim={!!over && over !== from && over !== to}><path d={d}/><circle cx={x} cy={y} r="3.5"/></g>;
+          {layout.wires.map((wire) => {
+            const { from, to } = wire;
+            const { d, x, y, faint } = wirePath(layout.places.get(from)!, layout.places.get(to)!, wire);
+            return <g key={from + to} data-faint={faint} data-lit={over === from || over === to} data-dim={!!over && over !== from && over !== to}><path d={d}/><circle cx={x} cy={y} r="3.5"/></g>;
           })}
         </svg>
         {cards.map((card) => <CanvasCard key={card.id} card={card} place={layout.places.get(card.id)!} dim={!lit(card)} close={close} cache={cache}

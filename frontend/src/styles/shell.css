@@ -19,6 +19,11 @@
 .sidebar .brand { display: flex; align-items: center; gap: 8px; min-height: 44px; padding-inline: 10px; font-size: .875rem; letter-spacing: -.02em; }
 .sidebar .brand::before { width: 20px; height: 20px; }
 .sidebar svg { flex: none; }
+/* The same width as a project's picture, so that every word of the sidebar starts on one line. */
+.nav-icon { display: grid; place-items: center; flex: none; width: 24px; height: 24px; color: var(--muted); }
+:is(a:hover, a[aria-current], button:hover) > .nav-icon { color: inherit; }
+.sidebar a[aria-current] > .nav-icon { color: var(--accent); }
+.workbench .new-request > .nav-icon { color: inherit; }
 .sidebar nav, .sidebar-footer { display: grid; gap: 2px; }
 .sidebar-footer { position: relative; margin-top: auto; border-top: 1px solid var(--line); padding-top: 8px; }
 .sidebar-footer .sign-in-off { padding-inline: 10px; font-size: inherit; }
@@ -47,18 +52,16 @@
   background: var(--panel); border-top: 1px solid var(--line);
 }
 .phone-bar :is(button, a) {
-  display: flex; align-items: center; justify-content: center; gap: var(--space-1); flex: 1 0 auto; min-width: 44px; min-height: 44px; padding: 0;
-  background: transparent; color: var(--muted); text-decoration: none; font-size: .875rem; font-weight: 500; border-radius: var(--radius);
+  display: flex; align-items: center; justify-content: center; gap: var(--space-1); flex: 1 1 0; min-width: 44px; min-height: 44px; padding: 0;
+  background: transparent; color: var(--muted); border-radius: var(--radius-lg);
 }
+.phone-bar svg { width: 22px; height: 22px; }
+.phone-icon { position: relative; display: grid; }
+.phone-icon .count-badge { position: absolute; left: 13px; bottom: 11px; min-width: 20px; padding: 0 5px; background: var(--action); color: var(--on-action); font-size: .875rem; line-height: 20px; box-shadow: 0 0 0 2px var(--panel); }
 .phone-bar :is(button, a):hover { background: var(--hover); }
 .phone-bar [aria-current] { color: var(--accent); background: var(--accent-tint); }
-/* The narrowest phones have no room to spare: a bare count keeps space between the words. */
-@media (max-width: 359px) {
-  .phone-bar :is(button, a) { letter-spacing: -.02em; }
-  .phone-bar .count-badge { min-width: 0; padding: 0; background: none; }
-}
-/* New is an action, not a place: its word sits on the one filled accent tile in the bar. The clear border keeps the 44px target around a 32px tile. */
-.workbench .phone-bar #new-request { border: solid transparent; border-width: 6px 4px; border-radius: 12px; background: var(--action) padding-box; color: var(--on-action); }
+/* New is an action, not a place: its plus sits on the one filled accent tile in the bar. The clear border keeps the 44px target around it. */
+.workbench .phone-bar #new-request { flex: 0 0 68px; border: solid transparent; border-width: 2px 8px; border-radius: 16px; background: var(--action) padding-box; color: var(--on-action); }
 .workbench .phone-bar #new-request:hover { background-color: var(--action-strong); }
 .sidebar .count-badge { margin-left: auto; }
 .count-badge[data-count]::after { content: attr(data-count); }

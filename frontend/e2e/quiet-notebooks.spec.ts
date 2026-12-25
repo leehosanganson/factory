@@ -35,7 +35,7 @@ async function openNotebook(page: Page, list: List = { pages: [info('plan.md', '
   await page.goto(runtime.url);
   // Tabs of one browser share the sign-in.
   const token = page.getByLabel('Access token');
-  const requests = page.getByRole('heading', { name: 'Requests', exact: true });
+  const requests = page.getByRole('heading', { name: 'Board', exact: true });
   await expect(token.or(requests).first()).toBeVisible();
   if (await token.isVisible()) {
     await token.fill(runtime.token);

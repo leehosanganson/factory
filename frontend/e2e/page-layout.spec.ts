@@ -16,7 +16,7 @@ async function signIn(page: Page, token: string) {
   await page.goto(url);
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true, level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true, level: 1 })).toBeVisible();
 }
 
 const created = '2026-12-10T09:00:00Z';
@@ -40,7 +40,7 @@ async function serveFolder(page: Page) {
 }
 
 const mainPages = [
-  ['Requests', '#workbench', 'Requests'],
+  ['Board', '#workbench', 'Board'],
   ['Notebooks', '#notebooks', 'Notebooks'],
   ['Goals', '#goals', 'Goals'],
   ['Goal page', '#goal/goal_launch', 'Launch the spring menu'],
@@ -49,7 +49,7 @@ const mainPages = [
   ['History', '#notebook/house-plan/plan.md/history', 'History'],
   ['Settings', '#settings', 'Settings'],
   ['Settings section', '#settings/ai-model', 'AI model'],
-  ['Tasks and schedules', '#operations', 'Tasks and schedules'],
+  ['Schedules', '#operations', 'Schedules'],
 ] as const;
 
 // geometry measures where the header sits against the page: the gap from the header to the first content, whether
@@ -167,7 +167,7 @@ test('with the request sheet open, the Requests title stays on one line and the 
   await page.locator('[data-thread-id="review"]').click();
   await expect(page.getByRole('dialog', { name: 'Request review', exact: true })).toBeVisible();
   const title = page.locator('.page-head h1');
-  await expect(title).toHaveText('Requests');
+  await expect(title).toHaveText('Board');
   // One line: the title is no taller than its line height, so no word breaks inside it.
   const lines = await title.evaluate((el) => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight));
   expect(lines).toBeLessThan(1.5);

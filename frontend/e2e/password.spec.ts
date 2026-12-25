@@ -15,11 +15,11 @@ test('configured password login preserves roles and sign-out login mode', async 
   await expect(page.locator('[data-message="error"]')).toContainText('Username or password was not accepted.');
   await page.getByLabel('Password', { exact: true }).fill(runtime.submitterToken);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Tasks and schedules', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Schedules', exact: true })).toHaveCount(0);
   await reopen(page);
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await openAccount(page);
   await page.getByRole('link', { name: 'Account settings' }).click();
   await expect(page.getByLabel('Your name')).toHaveCount(0);
@@ -34,7 +34,7 @@ test('configured password login preserves roles and sign-out login mode', async 
   await page.getByLabel('Username', { exact: true }).fill('operator');
   await page.getByLabel('Password', { exact: true }).fill(runtime.token);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
+  await page.getByRole('link', { name: 'Schedules', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toBeVisible();
   await openAccount(page);
   await page.getByRole('link', { name: 'Account settings' }).click();

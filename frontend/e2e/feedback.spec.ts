@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { visitPage } from './navigation.js';
 import { expect, test, type Page } from './fixture.js';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
@@ -15,10 +16,10 @@ const notices = '**/ui/api/v1/notifications?limit=50';
 const created = '2026-12-10T09:00:00Z';
 const row = { id: 'article', title: 'Review the article', mine: true, project: 'fixture', status: 'in_progress', created_at: created, updated_at: created };
 
-for (const [title, path] of [['Requests', threads], ['Inbox', notices], ['Notebooks', '**/ui/api/v1/folder/notebooks']]) {
+for (const [title, path] of [['Board', threads], ['Inbox', notices], ['Notebooks', '**/ui/api/v1/folder/notebooks']]) {
   test(`${title} waits 300ms for static loading rows, then offers retry on failure`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    if (title === 'Requests') {
+    if (title === 'Board') {
       await page.setViewportSize({ width: 390, height: 844 });
       await page.route(notices, route => route.fulfill({ json: { notifications: [] } }));
       await page.route('**/ui/api/v1/templates', route => route.fulfill({ json: { templates: [] } }));
@@ -34,8 +35,8 @@ for (const [title, path] of [['Requests', threads], ['Inbox', notices], ['Notebo
       return route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'List unavailable.' } } });
     });
     await signIn(page);
-    if (title !== 'Requests') await page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: title, exact: true }).click();
-    const rows = page.locator(`[data-page="${title.toLowerCase()}"] .loading-rows`).first();
+    if (title !== 'Board') await visitPage(page, title);
+    const rows = page.locator(`[data-page="${title === 'Board' ? 'requests' : title.toLowerCase()}"] .loading-rows`).first();
     await expect(rows).toBeAttached();
     // Seek the reveal to either side of the threshold without depending on runner speed.
     expect(await rows.evaluate(element => {
@@ -49,12 +50,12 @@ for (const [title, path] of [['Requests', threads], ['Inbox', notices], ['Notebo
     await expect(rows.locator('span').first()).toHaveCSS('animation-name', 'none');
     const extras = page.locator('.request-templates-panel, #inbox-title');
     const scope = page.getByRole('group', { name: 'Which requests to show' });
-    const position = title === 'Requests' ? await scope.boundingBox() : null;
-    if (title === 'Requests') await expect(extras).toHaveCount(0);
+    const position = title === 'Board' ? await scope.boundingBox() : null;
+    if (title === 'Board') await expect(extras).toHaveCount(0);
     release();
     const error = page.locator('.list-error');
     await expect(error).toBeVisible();
-    if (title === 'Requests') {
+    if (title === 'Board') {
       await expect(page.locator('.all-clear')).toHaveCount(0);
       await expect(extras).toHaveCount(0);
       expect((await scope.boundingBox())!.y).toBe(position!.y);
@@ -62,8 +63,8 @@ for (const [title, path] of [['Requests', threads], ['Inbox', notices], ['Notebo
     await error.getByRole('button', { name: 'Try again' }).click();
     await expect(error).toHaveCount(0);
     const empty: Record<string, string> = { Inbox: 'Nothing new yet.', Notebooks: 'No notebooks yet.' };
-    await expect(title === 'Requests' ? page.locator('.request-path') : page.getByText(empty[title], { exact: true })).toBeVisible();
-    if (title === 'Requests') {
+    await expect(title === 'Board' ? page.locator('.request-path') : page.getByText(empty[title], { exact: true })).toBeVisible();
+    if (title === 'Board') {
       await expect(extras).toHaveCount(0);
       expect((await scope.boundingBox())!.y).toBe(position!.y);
       await page.locator('.empty-requests').getByRole('button', { name: 'New request' }).click();
@@ -107,7 +108,7 @@ test('Inbox remembers the highest seen notice after reload until a newer one arr
   await expect(badge).toHaveAttribute('data-count', '1');
   await nav.getByRole('link', { name: 'Inbox' }).click();
   await expect(badge).toHaveCount(0);
-  await nav.getByRole('link', { name: 'Requests' }).click();
+  await nav.getByRole('link', { name: 'Board' }).click();
   await expect(page.locator('#requests-title')).toBeVisible();
   const loaded = page.waitForResponse(notices);
   await page.reload();
@@ -241,7 +242,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.setViewportSize({ width: 390, height: 844 });
     const nav = page.getByRole('navigation', { name: 'Quick navigation' });
     const buttons = nav.locator('a, button');
-    await expect(buttons).toHaveText(['Requests', 'Inbox', 'Notebooks', 'New', 'More']);
+    await expect(buttons).toHaveCount(5);
+    for (const [index, name] of ['Inbox', 'Board', 'New request', 'Assets', 'More'].entries()) await expect(buttons.nth(index)).toHaveAccessibleName(name);
     for (const target of await buttons.all()) {
       const box = (await target.boundingBox())!;
       expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
@@ -255,14 +257,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(page.locator('.menu-drawer')).toHaveCSS('animation-name', 'none');
     await page.keyboard.press('Escape');
     const current = nav.locator('[aria-current="page"]');
-    await expect(current).toHaveText('Requests');
+    await expect(current).toHaveAccessibleName('Board');
     await expect(nav.locator('.count-badge')).toBeVisible();
     await nav.getByRole('link', { name: 'Inbox' }).click();
-    await expect(current).toHaveText('Inbox');
+    await expect(current).toHaveAccessibleName('Inbox');
     await expect(page.getByRole('button', { name: row.title })).toBeVisible();
     await expect(nav.locator('.count-badge')).toHaveCount(0);
-    await nav.getByRole('link', { name: 'Notebooks' }).click();
-    await expect(current).toHaveText('Notebooks');
+    await nav.getByRole('link', { name: 'Assets' }).click();
+    await expect(current).toHaveAccessibleName('Assets');
   });
 }
 

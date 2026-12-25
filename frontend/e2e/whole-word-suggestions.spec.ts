@@ -31,7 +31,7 @@ async function openPage(page: Page, mock: LiveMock) {
   await page.goto(runtime.url);
   await page.getByLabel('Access token').fill(runtime.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await visitPage(page, 'Notebooks');
   await page.getByRole('link', { name: 'Reading', exact: true }).click();
   await page.getByRole('link', { name: title, exact: true }).click();
