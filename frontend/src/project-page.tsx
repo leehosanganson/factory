@@ -265,7 +265,7 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
   const aliases = books.map(book => book.alias);
   // The canvas reads its own pages. Only load lists here if choosing a notebook needs them.
   const lists = useProjectPages(canvas && noteNotebook(main, aliases) ? [] : books.filter(book => book.there).map(book => book.alias), directory.reads);
-  const target = noteNotebook(main, aliases, () => lists.loading ? undefined : lists.pages[0]?.folder ?? aliases[0]);
+  const target = noteNotebook(main, aliases, alias => lists.books.get(alias));
   const { writing, newNote, cancel } = useNewNote(target);
   const adding = editable && folders.length ? { project: stored, directory, csrf, changed } : undefined;
   return <Page id="project" className={'project-page' + (stored ? ' project-made' : '') + (canvas ? ' has-canvas' : '')}

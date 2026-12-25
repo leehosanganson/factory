@@ -341,19 +341,6 @@ function useGroup(id: string, { stored, read, refresh }: Directory) {
 
 const projectsFailure = 'Projects could not be loaded.';
 
-function latestNotebook(books: string[], pages: NotebookLoad['pages']) {
-  let newest = books[0];
-  let time = -Infinity;
-  for (const alias of books) {
-    if (!pages[alias]) return undefined;
-    for (const page of pages[alias].pages) {
-      const updated = Date.parse(page.updated_at);
-      if (updated > time) { newest = alias; time = updated; }
-    }
-  }
-  return newest;
-}
-
 export function EverythingPage({ directory, csrf, role, hash, onNewRequest }: { directory: Directory; csrf: string; role: string; hash: string; onNewRequest: () => void }) {
   const [cards, toggle] = useAssetView();
   const [cache] = useState<PreviewCache>(() => new Map());
@@ -368,10 +355,10 @@ export function EverythingPage({ directory, csrf, role, hash, onNewRequest }: { 
   const destinations = useMemo(() => {
     const available = new Set(notebooks.list?.map(book => book.name));
     return directory.projects.flatMap(project => {
-      const books = project.folders.filter(alias => available.has(alias) && directory.aliases.includes(alias));
+      const books = project.folders.filter(alias => available.has(alias) && directory.folderOf(alias).there);
       return books.length ? [{ ...project, books }] : [];
     }).sort((a, b) => a.name.localeCompare(b.name));
-  }, [directory.projects, directory.aliases, notebooks.list]);
+  }, [directory.projects, directory.folderOf, notebooks.list]);
   const initial = destinations.find(item => address.group ? item.stored?.id === address.group : item.folders.includes(address.project))
     ?? destinations.find(item => item.href === directory.lastOpened) ?? destinations[0];
   const { writing, setWriting, newNote, cancel } = useNewNote(initial?.href);
@@ -472,7 +459,7 @@ export function EverythingPage({ directory, csrf, role, hash, onNewRequest }: { 
     <ProjectAdd newRequest={onNewRequest} newNote={newNote}/>
   </>}>
     {destination && <NewPage csrf={csrf} cancel={cancel} startType={startType}
-      name={noteNotebook(destination.main, destination.books, () => latestNotebook(destination.books, notebooks.pages))}
+      name={noteNotebook(destination.main, destination.books, alias => notebooks.pages[alias])}
       project={busy => destinations.length > 1 && <Select id="note-project" listboxLabel="Project" triggerLabel="Project" searchable
         value={destination.href} disabled={busy} onChange={event => setWriting(event.target.value)}>
         {destinations.map(item => <option key={item.href} value={item.href}>{item.name}</option>)}

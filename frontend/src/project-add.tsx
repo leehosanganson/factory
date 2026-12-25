@@ -3,7 +3,7 @@ import { endToast, notify } from './actions';
 import { useAnnounce } from './announcer';
 import { IconButton } from './icons';
 import { MenuButton, Sheet } from './layer';
-import { messageOf, notebookCall, NotebookError } from './notebook-api';
+import { messageOf, notebookCall, NotebookError, type PageInfo } from './notebook-api';
 import { notebookHref } from './notebook-links';
 import { notebookTemplates } from './notebooks';
 import { FolderChoices, follow, keepFocus, makeMain, moveFolders, useOpen, type Editing } from './project-edit';
@@ -14,10 +14,21 @@ import { Select } from './select';
 type Adding = Editing & { changed: () => void };
 
 // Only projects with several notebooks and no main notebook need the page lists.
-export function noteNotebook(main: string, books: string[], latest?: () => string | undefined) {
+export function noteNotebook(main: string, books: string[], list?: (alias: string) => { pages?: PageInfo[] } | undefined) {
   if (books.includes(main)) return main;
   if (books.length <= 1) return books[0];
-  return latest?.();
+  if (!list) return undefined;
+  let newest = books[0];
+  let time = -Infinity;
+  for (const alias of books) {
+    const loaded = list(alias);
+    if (!loaded) return undefined;
+    for (const page of loaded.pages ?? []) {
+      const updated = Date.parse(page.updated_at);
+      if (updated > time) { newest = alias; time = updated; }
+    }
+  }
+  return newest;
 }
 
 export function useNewNote(destination?: string) {
@@ -25,7 +36,7 @@ export function useNewNote(destination?: string) {
   const newNote = destination ? () => {
     setWriting(writing ?? destination);
     // The menu gives focus back to its button as it closes.
-    window.setTimeout(() => document.querySelector<HTMLInputElement>('.new-page input[aria-label="Page title"]')?.focus());
+    window.setTimeout(() => document.querySelector<HTMLInputElement>('.new-page > input')?.focus());
   } : undefined;
   function cancel() {
     setWriting(undefined);
