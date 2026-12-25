@@ -41,6 +41,34 @@ const barPages = ['inbox', 'workbench', 'everything'];
 
 export const phoneLayout = '(width < 941px)';
 
+// Every project, in a list that scrolls by itself so that the pages above and the account below stay in place.
+// shown is false in a phone's closed menu, where nothing can scroll into sight yet.
+function ProjectLinks({ projects, active, shown, onOpen }: { projects: ProjectLink[]; active?: string; shown: boolean; onOpen: () => void }) {
+  const list = useRef<HTMLDivElement>(null);
+  const listed = projects.some(({ href }) => href === active);
+  useEffect(() => {
+    if (shown && listed) list.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
+  }, [active, listed, shown]);
+  const [hidden, setHidden] = useState({ above: false, below: false });
+  useEffect(() => {
+    const element = list.current;
+    if (!element) return;
+    const measure = () => {
+      const above = element.scrollTop > 1, below = element.scrollTop + element.clientHeight < element.scrollHeight - 1;
+      setHidden(last => last.above === above && last.below === below ? last : { above, below });
+    };
+    measure();
+    const sizes = new ResizeObserver(measure);
+    sizes.observe(element);
+    element.addEventListener('scroll', measure, { passive: true });
+    return () => { sizes.disconnect(); element.removeEventListener('scroll', measure); };
+  }, [projects.length]);
+  return <div className="project-nav-list" ref={list} data-above={hidden.above || undefined} data-below={hidden.below || undefined}>
+    {projects.map(({ href, name, mark }) => <a key={href} href={href} title={name}
+      aria-current={active === href ? 'page' : undefined} onClick={onOpen}><ProjectMark mark={mark}/><span>{name}</span></a>)}
+  </div>;
+}
+
 function AccountMenu({ pages, current, theme, passwordLogin, signInOff, canInvite, onSignOut, showHelp, closeDrawer }: Omit<Props, 'projects' | 'activeProject' | 'unread' | 'onNewRequest' | 'onNewProject' | 'onSwitchTheme'> & { showHelp: () => void; closeDrawer: () => void }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -219,8 +247,7 @@ export function AppShell({ pages, projects, activeProject, unread, current, them
       {(onNewProject || projects.length > 1) && <nav aria-label="Projects" className="project-nav">
         <div className="project-nav-head"><span aria-hidden="true">Projects</span>
           {onNewProject && <IconButton icon="plus" label="New project" aria-haspopup="dialog" onClick={() => { close(); onNewProject(); }} />}</div>
-        {projects.slice(0, 6).map(({ href, name, mark }) => <a key={href} href={href} title={name}
-          aria-current={activeProject === href ? 'page' : undefined} onClick={close}><ProjectMark mark={mark}/><span>{name}</span></a>)}
+        <ProjectLinks projects={projects} active={activeProject} shown={!phone || open} onOpen={close} />
       </nav>}
       <AccountMenu {...{ pages, current, theme, passwordLogin, signInOff, canInvite, onSignOut }} showHelp={showHelp} closeDrawer={close} />
     </aside>
