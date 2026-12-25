@@ -155,7 +155,8 @@ for (const slow of [false, true]) {
     await page.route('**/ui/logout', (route) => { said.push('signed out'); return route.fulfill({ status: 204 }); });
     await openAccount(page);
     await page.getByRole('button', { name: 'Sign out' }).click();
-    await expect(page.getByLabel('Access token')).toBeVisible();
+    // Factory waits one second for the answer.
+    await expect(page.getByLabel('Access token')).toBeVisible({ timeout: 3000 });
     expect(said.filter((word) => word !== 'open')).toEqual(slow ? expect.arrayContaining(['signed out']) : ['closed', 'signed out']);
   });
 }
