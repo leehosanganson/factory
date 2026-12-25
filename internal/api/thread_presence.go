@@ -1,6 +1,7 @@
 package restapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"regexp"
@@ -20,6 +21,8 @@ const (
 	presenceLifetime = 15 * time.Second
 	// presenceTabs is how many tabs are remembered for one person. The oldest goes first.
 	presenceTabs = 8
+	// presenceRead is how long a stream waits for the store before it tries again at its next look.
+	presenceRead = 2 * time.Second
 )
 
 var presenceClient = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
@@ -80,16 +83,15 @@ func (p *threadPresence) without(person, client string) []presentTab {
 	})
 }
 
-// threads returns the tickets the person has open.
-func (p *threadPresence) threads(person string) []string {
+// threads returns the tickets the person has open, each with the tabs that show it.
+func (p *threadPresence) threads(person string) map[string][]string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	var ids []string
+	open := map[string][]string{}
 	for _, tab := range p.without(person, "") {
-		ids = append(ids, tab.thread)
+		open[tab.thread] = append(open[tab.thread], tab.client)
 	}
-	slices.Sort(ids)
-	return slices.Compact(ids)
+	return open
 }
 
 // others returns who else has the ticket open, by ID and without names. People whose tabs all fell silent are dropped.
@@ -127,7 +129,8 @@ func (h *Handler) presentPeople(thread, person string) []presentPerson {
 }
 
 // setThreadPresence serves POST /v1/threads/{id}/presence: this tab has the ticket open, someone types in it, or it
-// closed the ticket. The answer lists the others who have it open. Only someone who can read the ticket is recorded.
+// closed the ticket. Only someone who can read the ticket is recorded. The answer says nothing about the others: they
+// come on the event stream alone, so no late answer can put someone back who has left.
 func (h *Handler) setThreadPresence(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal) {
 	var input struct {
 		ClientID string `json:"client_id"`
@@ -152,50 +155,62 @@ func (h *Handler) setThreadPresence(w http.ResponseWriter, r *http.Request, id s
 	if input.State != "closed" {
 		h.threadPresence.set(caller.ID, input.ClientID, thread.Thread.ID, input.State == "typing")
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"people": h.presentPeople(thread.Thread.ID, caller.ID)})
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // presenceFeed is what one board event stream last sent about who has a ticket open, by ticket.
-type presenceFeed map[string]string
+type presenceFeed map[string]presenceSent
 
-// changes returns the data of a presence event for each ticket the person has open where the others changed. It reads
-// from the store only then, and leaves out a ticket the person can no longer read. A ticket nothing was sent
-// about counts as empty.
+type presenceSent struct {
+	// tabs are the person's own tabs on the ticket at the time.
+	tabs []string
+	data string
+}
+
+// changes returns the data of a presence event for each ticket the person has open where the others changed, or that
+// the person opened in a tab, which knows nothing yet: also when nobody else is there. It reads from the store only
+// then, and leaves out a ticket the person can no longer read.
 func (sent presenceFeed) changes(r *http.Request, h *Handler, store restjobs.ThreadChangeStore, caller restserver.Principal) []string {
 	open := h.threadPresence.threads(caller.ID)
 	for id := range sent {
-		if !slices.Contains(open, id) {
+		if _, still := open[id]; !still {
 			delete(sent, id)
 		}
 	}
-	changed := map[string]string{}
+	changed := map[string]presenceSent{}
 	var ids []string
-	for _, id := range open {
-		people := h.presentPeople(id, caller.ID)
+	for id, tabs := range open {
 		data, err := json.Marshal(struct {
 			ID     string          `json:"id"`
 			People []presentPerson `json:"people"`
-		}{id, people})
-		if before, known := sent[id]; err != nil || string(data) == before || !known && len(people) == 0 {
+		}{id, h.presentPeople(id, caller.ID)})
+		before := sent[id]
+		opened := slices.ContainsFunc(tabs, func(tab string) bool { return !slices.Contains(before.tabs, tab) })
+		if err != nil || string(data) == before.data && !opened {
 			continue
 		}
-		changed[id] = string(data)
+		changed[id] = presenceSent{tabs, string(data)}
 		ids = append(ids, id)
 	}
 	if len(ids) == 0 {
 		return nil
 	}
-	readers, err := store.ThreadReaders(r.Context(), ids)
-	person := h.viewer(r, caller).fresh()
-	if _, projectsErr := person.openProjects(); err != nil || projectsErr != nil {
+	ctx, cancel := context.WithTimeout(r.Context(), presenceRead)
+	defer cancel()
+	readers, err := store.ThreadReaders(ctx, ids)
+	if err != nil {
 		return nil // Tried again at the next look.
+	}
+	person := h.viewer(r, caller).fresh()
+	if _, err := person.openProjects(); err != nil {
+		return nil
 	}
 	sees := person.SeesThreads()
 	var events []string
 	for _, id := range ids {
 		if thread, ok := readers[id]; ok && sees(thread) {
 			sent[id] = changed[id]
-			events = append(events, changed[id])
+			events = append(events, changed[id].data)
 		}
 	}
 	return events

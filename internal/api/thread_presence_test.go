@@ -1,16 +1,20 @@
 package restapi
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
@@ -19,8 +23,8 @@ type presenceEvent struct {
 	People []presentPerson `json:"people"`
 }
 
-// sayPresence sends one word about a ticket and returns the status and who else is there.
-func sayPresence(t *testing.T, server *httptest.Server, user, thread, client, state string) (int, []presentPerson) {
+// sayPresence sends one word about a ticket and returns the status. Being recorded says nothing about anyone else.
+func sayPresence(t *testing.T, server *httptest.Server, user, thread, client, state string) int {
 	t.Helper()
 	body := fmt.Sprintf(`{"client_id":%q,"state":%q}`, client, state)
 	request, err := http.NewRequest(http.MethodPost, server.URL+"/v1/threads/"+thread+"/presence", strings.NewReader(body))
@@ -34,12 +38,10 @@ func sayPresence(t *testing.T, server *httptest.Server, user, thread, client, st
 		t.Fatal(err)
 	}
 	defer response.Body.Close()
-	data, _ := io.ReadAll(response.Body)
-	var answer struct{ People []presentPerson }
-	if response.StatusCode == http.StatusOK && (json.Unmarshal(data, &answer) != nil || answer.People == nil) {
-		t.Fatalf("answer = %s, want a list of people", data)
+	if data, _ := io.ReadAll(response.Body); response.StatusCode == http.StatusNoContent && len(data) != 0 {
+		t.Fatalf("answer = %s, want nothing", data)
 	}
-	return response.StatusCode, answer.People
+	return response.StatusCode
 }
 
 func (s *boardStream) presence() presenceEvent {
@@ -53,62 +55,145 @@ func (s *boardStream) presence() presenceEvent {
 	return event
 }
 
+// hears fails unless the next event names exactly these people on the ticket. A name ends with "…" while they type.
+func (s *boardStream) hears(thread string, names ...string) {
+	s.t.Helper()
+	event := s.presence()
+	got := []string{}
+	for _, person := range event.People {
+		if name := person.Name; person.Typing {
+			got = append(got, name+"…")
+		} else {
+			got = append(got, name)
+		}
+		if person.ID != strings.ToLower(person.Name) {
+			s.t.Fatalf("person = %+v", person)
+		}
+	}
+	if event.ID != thread || event.People == nil || !slices.Equal(got, names) {
+		s.t.Fatalf("event = %+v, want %q on %s", event, names, thread)
+	}
+}
+
 func TestPresenceShowsWhoElseHasATicketOpen(t *testing.T) {
 	manager := newTestManager(t, managerConfig(4, 8, 8))
 	id := boardThread(t, manager, "alice", "one")
 	_, server := boardEventServer(t, manager)
-	if status, people := sayPresence(t, server, "alice", id, "a", "open"); status != http.StatusOK || len(people) != 0 {
-		t.Fatalf("alone = %d %v", status, people)
+	say := func(user, client, state string) {
+		t.Helper()
+		if status := sayPresence(t, server, user, id, client, state); status != http.StatusNoContent {
+			t.Fatalf("%s says %s = %d", user, state, status)
+		}
 	}
 	alice := openReadyBoardStream(t, server, "X-Test-User", "alice")
 	alice.silent(500 * time.Millisecond)
-
-	status, people := sayPresence(t, server, "bob", id, "b", "open")
-	if want := []presentPerson{{ID: "alice", Name: "Alice"}}; status != http.StatusOK || !reflect.DeepEqual(people, want) {
-		t.Fatalf("bob sees %d %v, want %v", status, people, want)
-	}
-	for _, step := range []struct {
-		state string
-		want  []presentPerson
-	}{
-		{"", []presentPerson{{ID: "bob", Name: "Bob"}}},
-		{"typing", []presentPerson{{ID: "bob", Name: "Bob", Typing: true}}},
-		{"open", []presentPerson{{ID: "bob", Name: "Bob"}}},
-		{"closed", []presentPerson{}},
-	} {
-		if step.state != "" {
-			sayPresence(t, server, "bob", id, "b", step.state)
-		}
-		if event := alice.presence(); event.ID != id || !reflect.DeepEqual(event.People, step.want) {
-			t.Fatalf("after %q alice hears %+v, want %v on %s", step.state, event, step.want, id)
-		}
-	}
+	say("alice", "a", "open")
+	alice.hears(id)
+	say("bob", "b", "open")
+	alice.hears(id, "Bob")
+	say("bob", "b", "typing")
+	alice.hears(id, "Bob…")
+	say("bob", "b", "open")
+	alice.hears(id, "Bob")
 	// The same word again changes nothing.
-	sayPresence(t, server, "alice", id, "a", "open")
+	say("alice", "a", "open")
 	alice.silent(500 * time.Millisecond)
+	say("bob", "b", "closed")
+	alice.hears(id)
 }
 
-// Someone who does not have the ticket open hears nothing, also when they may read it.
+// A tab that opens the ticket knows nothing yet, so the stream tells it who is there also when that did not change.
+func TestPresenceIsToldAgainToATabThatOpens(t *testing.T) {
+	manager := newTestManager(t, managerConfig(4, 8, 8))
+	id := boardThread(t, manager, "alice", "one")
+	_, server := boardEventServer(t, manager)
+	alice := openReadyBoardStream(t, server, "X-Test-User", "alice")
+	sayPresence(t, server, "bob", id, "b", "open")
+	sayPresence(t, server, "alice", id, "a1", "open")
+	alice.hears(id, "Bob")
+	// Closed and opened again before the stream looks.
+	sayPresence(t, server, "alice", id, "a1", "closed")
+	sayPresence(t, server, "alice", id, "a2", "open")
+	alice.hears(id, "Bob")
+	// Closed for longer. Bob leaves before it opens again.
+	sayPresence(t, server, "alice", id, "a2", "closed")
+	alice.silent(500 * time.Millisecond)
+	sayPresence(t, server, "bob", id, "b", "closed")
+	sayPresence(t, server, "alice", id, "a2", "open")
+	alice.hears(id)
+	// The same tab falls silent and comes back, as when a computer sleeps.
+	sayPresence(t, server, "bob", id, "b", "open")
+	alice.hears(id, "Bob")
+	sayPresence(t, server, "alice", id, "a2", "closed")
+	alice.silent(500 * time.Millisecond)
+	sayPresence(t, server, "alice", id, "a2", "open")
+	alice.hears(id, "Bob")
+	// A new connection starts with nothing, so it is told again.
+	alice.cancel()
+	openReadyBoardStream(t, server, "X-Test-User", "alice").hears(id, "Bob")
+}
+
+// stuckReaders is a store that does not answer who may read a ticket, as a lost database connection does.
+type stuckReaders struct {
+	*restjobs.LocalManager
+	stuck atomic.Bool
+	asked chan struct{}
+}
+
+func (s *stuckReaders) ThreadReaders(ctx context.Context, ids []string) (map[string]restjobs.ThreadReaders, error) {
+	if !s.stuck.Load() {
+		return s.LocalManager.ThreadReaders(ctx, ids)
+	}
+	select {
+	case s.asked <- struct{}{}:
+	default:
+	}
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+// A store that does not answer cannot hold a stream, and what changed meanwhile is sent once it answers.
+func TestPresenceWaitsForTheStore(t *testing.T) {
+	store := &stuckReaders{LocalManager: newTestManager(t, managerConfig(4, 8, 8)), asked: make(chan struct{}, 1)}
+	id := boardThread(t, store.LocalManager, "alice", "one")
+	_, server := boardEventServer(t, store)
+	alice := openReadyBoardStream(t, server, "X-Test-User", "alice")
+	sayPresence(t, server, "alice", id, "a", "open")
+	alice.hears(id)
+	store.stuck.Store(true)
+	sayPresence(t, server, "bob", id, "b", "open")
+	select {
+	case <-store.asked:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the store was not asked")
+	}
+	alice.silent(500 * time.Millisecond)
+	store.stuck.Store(false)
+	alice.hears(id, "Bob")
+}
+
+// Someone who does not have the ticket open hears nothing, also when they may read it. Nor does a token, which is not
+// a person at a screen.
 func TestPresenceGoesOnlyToThoseOnTheTicket(t *testing.T) {
 	manager := newTestManager(t, managerConfig(4, 8, 8))
 	one, two := boardThread(t, manager, "alice", "one"), boardThread(t, manager, "alice", "two")
 	_, server := boardEventServer(t, manager)
 	bob := openReadyBoardStream(t, server, "X-Test-User", "bob")
+	token := openReadyBoardStream(t, server, "Authorization", "Bearer "+namedPrincipalToken("alice"))
 	sayPresence(t, server, "alice", one, "a", "typing")
 	bob.silent(500 * time.Millisecond)
 	sayPresence(t, server, "bob", two, "b", "open")
-	bob.silent(500 * time.Millisecond)
+	bob.hears(two)
 	sayPresence(t, server, "bob", one, "b", "open")
-	if event := bob.presence(); event.ID != one || len(event.People) != 1 || !event.People[0].Typing {
-		t.Fatalf("event = %+v, want alice typing on %s", event, one)
-	}
+	bob.hears(one, "Alice…")
+	token.silent(500 * time.Millisecond)
 }
 
 func TestPresenceIsRefusedWithoutTheTicket(t *testing.T) {
 	manager := newTestManager(t, managerConfig(4, 8, 8))
 	id := boardThread(t, manager, "alice", "one")
 	handler, server := boardEventServer(t, manager)
-	if status, _ := sayPresence(t, server, "alice", "00000000-0000-4000-8000-000000000000", "a", "open"); status != http.StatusNotFound {
+	if status := sayPresence(t, server, "alice", "00000000-0000-4000-8000-000000000000", "a", "open"); status != http.StatusNotFound {
 		t.Fatalf("missing ticket = %d, want 404", status)
 	}
 	for _, body := range []string{``, `{}`, `[]`, `{"client_id":"a"}`, `{"client_id":"a","state":"away"}`, `{"client_id":"","state":"open"}`,
@@ -131,8 +216,8 @@ func TestPresenceIsRefusedWithoutTheTicket(t *testing.T) {
 	request.Header.Set("Authorization", "Bearer "+namedPrincipalToken("admin"))
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, request)
-	if w.Code == http.StatusOK || len(handler.threadPresence.people) != 0 {
-		t.Fatalf("a token = %d %v, want a refusal", w.Code, handler.threadPresence.people)
+	if w.Code != http.StatusNotFound || len(handler.threadPresence.people) != 0 {
+		t.Fatalf("a token = %d %v, want 404", w.Code, handler.threadPresence.people)
 	}
 }
 
@@ -147,25 +232,21 @@ func TestPresenceEndsWithProjectAccess(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	bob := openReadyBoardStream(t, server, "X-Test-User", "bob")
-	for _, member := range []string{"bob", "alice"} {
-		if status, _ := sayPresence(t, server, member, id, member, "open"); status != http.StatusOK {
+	for _, member := range []string{"alice", "bob"} {
+		if status := sayPresence(t, server, member, id, member, "open"); status != http.StatusNoContent {
 			t.Fatalf("%s opens the ticket = %d", member, status)
 		}
 	}
-	if event := bob.presence(); event.ID != id || len(event.People) != 1 || event.People[0].ID != "alice" {
-		t.Fatalf("a member hears %+v, want alice", event)
-	}
+	bob.hears(id, "Alice")
 	w.limit("alice")
 	sayPresence(t, server, "alice", id, "alice", "typing")
 	bob.silent(500 * time.Millisecond)
 	for _, state := range []string{"open", "typing", "closed"} {
-		if status, people := sayPresence(t, server, "bob", id, "bob", state); status != http.StatusNotFound || people != nil {
-			t.Fatalf("%s without the project = %d %v, want 404", state, status, people)
+		if status := sayPresence(t, server, "bob", id, "bob", state); status != http.StatusNotFound {
+			t.Fatalf("%s without the project = %d, want 404", state, status)
 		}
 	}
-	if _, people := sayPresence(t, server, "alice", id, "alice", "open"); len(people) != 0 {
-		t.Fatalf("alice sees %v, want nobody after bob left", people)
-	}
+	openReadyBoardStream(t, server, "X-Test-User", "alice").hears(id)
 }
 
 func TestPresenceForgetsSilentTabs(t *testing.T) {
@@ -190,7 +271,7 @@ func TestPresenceForgetsSilentTabs(t *testing.T) {
 	// A tab shows one ticket at a time, and one person cannot fill the memory.
 	presence.set("ana", "1", "x", false)
 	presence.set("ana", "1", "y", false)
-	if got := presence.threads("ana"); !reflect.DeepEqual(got, []string{"y"}) {
+	if got := presence.threads("ana"); !reflect.DeepEqual(got, map[string][]string{"y": {"1"}}) {
 		t.Fatalf("tickets = %v, want y", got)
 	}
 	for i := range 3 * presenceTabs {

@@ -119,7 +119,7 @@ func TestThreadPresenceThroughTheDashboard(t *testing.T) {
 	}
 	path := "/ui/api/v1/threads/" + ticket.Thread.ID + "/presence"
 	body := `{"client_id":"tab-1","state":"open"}`
-	if w := owner.send(t, h, http.MethodPost, path, body); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"people":[]}` {
+	if w := owner.send(t, h, http.MethodPost, path, body); w.Code != http.StatusNoContent || w.Body.Len() != 0 {
 		t.Fatalf("open = %d %s", w.Code, w.Body)
 	}
 	forged := owner
