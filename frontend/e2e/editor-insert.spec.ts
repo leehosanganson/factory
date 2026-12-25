@@ -87,6 +87,18 @@ test('the mouse and the arrows move one and the same mark', async ({ page }) => 
   await expectPageValue(editor, /```/);
 });
 
+test('Escape cancels a bare slash without removing the previous words', async ({ page }) => {
+  const { editor } = await openEditor(page, 'Plan ');
+  await placePageCursor(editor);
+  await page.keyboard.type('/');
+  await expect(menu(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expectPageValue(editor, 'Plan ');
+  await page.keyboard.type('/he');
+  await page.keyboard.press('Escape');
+  await expectPageValue(editor, 'Plan /he');
+});
+
 test('Escape closes the menu and leaves the typed text, and it stays shut where / is only a character', async ({ page }) => {
   const { editor } = await openEditor(page, 'Plan `a ` here\n\n```\n\n```\n');
   await placePageCursor(editor);
