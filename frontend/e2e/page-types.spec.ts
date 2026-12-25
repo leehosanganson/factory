@@ -247,3 +247,18 @@ test('a head typed by hand stays in sight, and the type follows it', async ({ pa
   await expect(editor(page)).toBeFocused();
   expect(await pageValue(editor(page))).toBe('---\ntype: decision\n---\nBuy tiles\n');
 });
+
+for (const title of ['Which paint and tiles we use in the kitchen and the hall', 'Plan']) test(`on a wide screen "${title}" has room beside or under the tools`, async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openShop(page, mixed, new LiveMock(`# ${title}\n\nBuy tiles\n`));
+  await rows(page).getByRole('link', { name: 'Plan', exact: true }).click();
+  const heading = page.locator('.page-tools h1');
+  await expect(heading).toHaveText(title);
+  const words = (await heading.boundingBox())!;
+  const tool = (await page.getByRole('button', { name: 'Assign', exact: true }).boundingBox())!;
+  // A long title has a line of its own, and a short one shares the line of the tools.
+  if (title.length > 24) expect(words.y).toBeGreaterThanOrEqual(tool.y + tool.height - 1);
+  else expect(words.y).toBeLessThan(tool.y + tool.height / 2);
+  expect(words.height).toBeLessThan(80);
+  await expectNoHorizontalScroll(page);
+});

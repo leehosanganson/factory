@@ -770,7 +770,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   const agent = live && handAgent ? handAgent : setup.agents?.length === 1 ? setup.agents[0].label : 'Any agent';
   return (
     <section className={`notebook-page page-view writing-page${preview ? ' with-preview' : ''}`} aria-labelledby="notebook-page-title">
-      <div className="page-tools">
+      <div className={title.length > 24 ? 'page-tools long-title' : 'page-tools'}>
         <IconLink icon="back" label="Back to pages" href={notebookHref(name)} />
         <h1 id="notebook-page-title" title={title}>{title}</h1>
         {liveStatus && !liveStatus.canEdit ? <PageTypeMark type={pageType(draft)} />

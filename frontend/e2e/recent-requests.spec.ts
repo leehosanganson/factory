@@ -165,8 +165,8 @@ test.describe('with nothing to recover', () => {
     await open(page, (route) => route.fulfill({ json: { jobs: jobs.slice(0, 3), has_more: false } }));
     await expect(heading(page)).toHaveText('Recent requests (3)');
     await expect(titles(page).first()).toBeHidden();
-    const order = await page.locator('#jobs-title, #schedules-title, #worker-sessions-title').evaluateAll((found) => found.map((element) => element.id));
-    expect(order).toEqual(['schedules-title', 'jobs-title', 'worker-sessions-title']);
+    const order = await page.locator('#jobs-title, .schedules-panel, #worker-sessions-title').evaluateAll((found) => found.map((element) => element.id || 'schedules'));
+    expect(order).toEqual(['schedules', 'jobs-title', 'worker-sessions-title']);
 
     await heading(page).click();
     await titles(page).filter({ hasText: label(2) }).click();

@@ -34,8 +34,8 @@ async function openRequest(page: Page, fixture: Runtime, token: string, job: Rec
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  // A submitter lands on Inbox and an operator on Requests; both show the mocked request list.
-  await expect(page.getByRole('heading', { name: /^(Inbox|Requests)$/ }).first()).toBeVisible();
+  // A submitter lands on Inbox and an operator on Board; both show the mocked request list.
+  await expect(page.getByRole('heading', { name: /^(Inbox|Board)$/ }).first()).toBeVisible();
   await reopen(page);
   await page.locator(`[data-thread-id="${threadID}"]`).first().click();
   await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();

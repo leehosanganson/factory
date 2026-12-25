@@ -606,7 +606,8 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
     {(waitingToggle || jump) && <span className="board-waits">{waitingToggle}{jump}</span>}
     <div className={line ? 'board-tools is-line' : 'board-tools'}>
       {scopeSwitch}
-      <IconLink icon="digest" label="This week" href="#digest" />
+      {/* On a phone the words of an active filter need this room. */}
+      {!(phone && filterWords) && <IconLink icon="digest" label="This week" href="#digest" />}
       <IconButton icon="refresh" label="Refresh" onClick={onRefresh} />
       <span className={filterWords ? 'filter-on' : 'filter-off'}>
         <button type="button" className="secondary filter-button" aria-label={filterWords ? `Filter: ${filterWords}` : 'Filter'} title={filterWords ? `Filter: ${filterWords}` : undefined} {...filterToggle}>

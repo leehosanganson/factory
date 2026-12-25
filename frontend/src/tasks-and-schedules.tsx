@@ -100,8 +100,9 @@ export function TasksAndSchedules({ session, people, schedules, scheduleRevision
     }}/>
   </>}>
     <Recovery recovery={recovery} refresh={refresh} csrf={csrf}>{recent()}</Recovery>
-    <section className="panel schedules-panel" aria-labelledby="schedules-title">
-      <div className="schedules-head"><h2 id="schedules-title" tabIndex={-1}>Schedules</h2>{!!schedules.rows?.length && <DayLetters/>}</div>
+    <section className="panel schedules-panel" aria-labelledby={recovery.count ? 'schedules-title' : 'operations-title'}>
+      {/* The page's own title names the list, unless requests to recover stand between them. */}
+      <div className="schedules-head">{!!recovery.count && <h2 id="schedules-title" tabIndex={-1}>All schedules</h2>}{!!schedules.rows?.length && <DayLetters/>}</div>
       {schedules.error ? <ListError message={schedulesFailure} retry={() => void refreshSchedules()}/>
         : !kept ? <LoadingRows/>
           : !kept.length && <p className="schedules-empty muted"><span aria-hidden="true"><DayMarks days={[1]}/></span>Nothing repeats yet.</p>}
