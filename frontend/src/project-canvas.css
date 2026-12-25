@@ -11,7 +11,8 @@
 .project-canvas.is-empty { display: grid; place-content: center; justify-items: center; gap: var(--space-2); color: var(--muted); }
 .canvas-frame { position: absolute; inset: 0; overflow: clip; touch-action: none; cursor: grab; user-select: none; text-rendering: geometricPrecision; }
 /* The words of a card are its link. Everywhere else a hand takes hold of the card. */
-.canvas-frame[data-movable="true"]:not([data-dragging="true"]) :is(.canvas-card, .canvas-card a::after, .page-picture) { cursor: grab; }
+.canvas-frame[data-movable="true"]:not([data-dragging="true"]) .canvas-card a::after,
+.canvas-frame[data-movable="true"]:not([data-dragging="true"]) .page-picture { cursor: grab; }
 .canvas-frame[data-movable="true"] .canvas-card a > span { position: relative; z-index: 1; }
 .canvas-frame[data-dragging="true"], .canvas-frame[data-dragging="true"] * { cursor: grabbing; }
 .canvas-plane { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
