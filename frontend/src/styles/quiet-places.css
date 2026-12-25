@@ -25,11 +25,20 @@
 .notice-title { grid-column: 2; min-width: 0; margin: 0; padding: var(--space-1) 0; border: 0; background: transparent; box-shadow: none; color: var(--ink-soft); font-size: .875rem; font-weight: 400; line-height: 20px; text-align: left; }
 .workbench .notice-title { display: flex; align-items: baseline; justify-content: flex-start; gap: var(--space-3); }
 .notice-title > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.notice-title > :first-child { flex: 0 1 auto; max-width: 62%; }
+.notice-title > :first-child { flex: 0 0 54%; }
 .notice-title > .notice-ask { flex: 1 1 0; color: var(--muted); font-weight: 400; }
 .workbench .notice-title:hover { background: transparent; }
 .notice-row[data-unread] .notice-title { color: var(--ink); font-weight: 600; }
+.notice-row[data-unread] > .row-mark { box-shadow: 0 0 0 1px currentColor; }
+.notice-row .notice-ask[data-tone="warn"] { color: var(--warn); }
+.notice-row .notice-ask[data-tone="bad"] { color: var(--bad); }
 .notice-faces { grid-column: 3; display: flex; --turn-gap: var(--paper); }
+@media (width >= 941px) {
+  .notification-list { grid-template-columns: 24px max-content minmax(0, 1fr) max-content; }
+  .notice-row > * { grid-row: 1; }
+  .notice-faces { grid-column: 2; }
+  .notice-title { grid-column: 3; }
+}
 .notice-row time { grid-column: 4; color: var(--muted); font-size: .875rem; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 
 /* Notebooks: each has a small cover with its first letter. */
