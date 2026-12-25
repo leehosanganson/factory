@@ -19,6 +19,7 @@ export type DueRow = {
   owner?: string;
   owner_name?: string;
   owner_mine?: boolean;
+  start_date?: string;
   due_date?: string;
 };
 const created = '2026-01-01T12:00:00Z';
@@ -67,7 +68,7 @@ export async function mockDue(page: Page, options: { mine?: DueRow[]; project?: 
   const project = options.project ?? [...mine, teammateDatedRow];
   const live = new Map<string, Partial<DueRow>>();
   const view = (row: DueRow): DueRow => ({ ...row, ...live.get(row.id) });
-  const saves: { due_date: string | null; csrf: string }[] = [];
+  const saves: { start_date?: string | null; due_date: string | null; csrf: string }[] = [];
   await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: { threads: mine.map(view), has_more: false } }));
   await page.route('**/ui/api/v1/threads?scope=project', (route) => route.fulfill({ json: { threads: project.map(view), has_more: false } }));
   await page.route('**/ui/api/v1/people', (route) => route.fulfill({ json: { people: [] } }));
@@ -76,11 +77,12 @@ export async function mockDue(page: Page, options: { mine?: DueRow[]; project?: 
   }
   await page.route('**/ui/api/v1/threads/*/due-date', async (route: Route) => {
     const id = decodeURIComponent(new URL(route.request().url()).pathname.split('/')[5]);
-    const body = route.request().postDataJSON() as { due_date: string | null };
-    saves.push({ due_date: body.due_date, csrf: route.request().headers()['x-csrf-token'] ?? '' });
+    const body = route.request().postDataJSON() as { start_date?: string | null; due_date: string | null };
+    saves.push({ start_date: body.start_date, due_date: body.due_date, csrf: route.request().headers()['x-csrf-token'] ?? '' });
     if (options.failSave) return route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'Failed.' } } });
-    live.set(id, { due_date: body.due_date ?? undefined });
-    return route.fulfill({ json: body.due_date ? { id, due_date: body.due_date } : { id } });
+    const dates = { start_date: body.start_date ?? undefined, due_date: body.due_date ?? undefined };
+    live.set(id, dates);
+    return route.fulfill({ json: { id, ...dates } });
   });
   return saves;
 }

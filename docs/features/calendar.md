@@ -1,6 +1,6 @@
 # Calendar
 
-The calendar brings together what has a date: events such as a meeting or a holiday, the tickets with a start or due date, and the coming runs of schedules. This page describes the server. The REST contract is in the [API specification](../openapi/rest-api-v1.json).
+The calendar brings together what has a date: events such as a meeting or a holiday, the tickets with a start or due date, and the coming runs of schedules. This page describes the server; [Calendar in the dashboard](rest-web-ui.md#calendar) describes the page. The REST contract is in the [API specification](../openapi/rest-api-v1.json).
 
 ## Events
 
@@ -37,7 +37,7 @@ Every event has a `revision`, which each change raises. Send the one you read wi
 The range answer has three lists:
 
 - `events`: each time an event takes place, with the event itself. An event that began before the range and still runs is included.
-- `tickets`: the tickets you can read whose days from start to due date touch the range. One date alone counts as that day.
+- `tickets`: the tickets you can read whose days from start to due date touch the range. One date alone counts as that day. Each names its project.
 - `runs`: when active schedules run, never before now, with the first line of the task and who does it. Schedules run in UTC. Nothing else of a schedule is shown.
 
 The browser dashboard uses the same routes under `/ui/api/v1`. The [board event stream](rest-server-operations.md#board-event-stream) sends a `calendar` event when something you can see changes, and the client then reads the range again. A [connected agent](connected-agents.md) can read the calendar and keep events for you.

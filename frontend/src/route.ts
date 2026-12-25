@@ -1,4 +1,4 @@
-export type Route = 'project' | 'everything' | 'inbox' | 'workbench' | 'operations' | 'harness' | 'digest' | 'goals' | 'goal' | 'notebook' | 'account' | 'agents';
+export type Route = 'project' | 'everything' | 'inbox' | 'workbench' | 'operations' | 'harness' | 'digest' | 'calendar' | 'goals' | 'goal' | 'notebook' | 'account' | 'agents';
 
 export function decodeRequestID(value: string) {
   try { return decodeURIComponent(value); } catch { return value; }
@@ -18,6 +18,7 @@ export function routeFromHash(hash: string): Route {
   if (hash.startsWith('#project/')) return 'project';
   if (hash === '#inbox-title') return 'inbox';
   if (hash === '#digest') return 'digest';
+  if (hash === '#calendar') return 'calendar';
   if (hash === '#goals') return 'goals';
   if (hash.startsWith('#goal/')) return 'goal';
   if (hash === '#settings' || hash.startsWith('#settings/') || hash === '#notifications' || hash === '#alerts' || hash === '#harness' || hash === '#setup' || hash === '#ai-model' || hash === '#add-project' || hash === '#github' || hash === '#teammates') return 'harness';

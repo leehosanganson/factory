@@ -9,7 +9,7 @@ import { useTicketPresence } from './ticket-presence';
 import { answerPending, jobStatus, requestStatus, StatusChip, type Status } from './status';
 import { ownerLabel } from './thread-owner';
 import { assignedAgentLabel, ThreadAssigneePicker, ThreadReviewerPicker, type ThreadAssign } from './assignee-picker';
-import { DueSummary, ThreadDueDateControl, type DueFields } from './thread-due-date';
+import { DateSummary, ThreadDatesControl, type DateFields } from './thread-due-date';
 import { ProjectChecksPanel, noProjectChecksLimitation, noWebPagesLimitation } from './project-checks';
 import { SaveAsTemplate } from './request-templates';
 import { ThreadGoalControl, type GoalRef } from './goals';
@@ -405,7 +405,7 @@ type ReviewProps = DiscussionProps & {
   firstRequestID: string;
   threadPending: boolean;
   assign: ThreadAssign;
-  applyDueDate: (id: string, fields: DueFields) => void;
+  applyDates: (id: string, fields: DateFields) => void;
   setThreadGoal: (goal: GoalRef | null) => void;
   inspectThread: (id: string) => Promise<void>;
   ticketChanged: (id: string) => void;
@@ -609,7 +609,7 @@ function TeammateJobs({ jobs, status, decidedAbove }: { jobs: Job[]; status: Sta
 
 export function RequestReview(props: ReviewProps) {
   const folderLabel = useFolderLabel();
-  const { thread, threadJobs, threadReadOnly, session, threadGoal, threadHeading, assign, applyDueDate } = props;
+  const { thread, threadJobs, threadReadOnly, session, threadGoal, threadHeading, assign, applyDates } = props;
   // The checks and Approve below ask whether every document can be read here.
   useShownWhole();
   useTicketPresence(thread.id, session.csrf || '');
@@ -656,13 +656,13 @@ export function RequestReview(props: ReviewProps) {
       <div className="ticket-fields">
         <TicketMarks thread={thread} assign={assign} canEdit={threadMetaEditable}/>
       </div>
-      {(threadGoal || thread.due_date) && <div className="thread-meta-line">
+      {(threadGoal || thread.start_date || thread.due_date) && <div className="thread-meta-line">
         {threadGoal && (
           <a className="goal-link" href={'#goal/' + encodeURIComponent(threadGoal.id)}>
             <Icon name="goal"/><span className="visually-hidden">Goal: </span>{threadGoal.name}
           </a>
         )}
-        {thread.due_date && <span className="meta-due"><Icon name="digest"/><span className="visually-hidden">Due date: </span><DueSummary due={thread.due_date} done={status.key === 'done'} /></span>}
+        {(thread.start_date || thread.due_date) && <span className="meta-due"><Icon name="digest"/><span className="visually-hidden">{thread.start_date ? 'Dates: ' : 'Due date: '}</span><DateSummary start={thread.start_date} due={thread.due_date} done={status.key === 'done'} /></span>}
       </div>}
       {latest && <GivenNotes notes={latest.notes} total={latest.notes_total} key={latest.id}/>}
     </>
@@ -710,14 +710,13 @@ export function RequestReview(props: ReviewProps) {
           </p>
         )}
         {!threadReadOnly && <ThreadGoalControl threadID={thread.id} repository={threadRepository} goal={threadGoal} csrf={session.csrf || ''} changed={props.setThreadGoal}/>}
-        <ThreadDueDateControl
+        <ThreadDatesControl
           threadID={thread.id}
+          start={thread.start_date}
           due={thread.due_date}
-          done={status.key === 'done'}
           canChange={threadMetaEditable}
           csrf={session.csrf || ''}
-          changed={(fields: DueFields) => applyDueDate(thread.id, fields)}
-          showLabel={false}
+          changed={(fields) => applyDates(thread.id, fields)}
         />
         {threadJobs.map((job) => job.folder_result && !isNotebookJob(job) && (
           <p className="job-meta" key={job.id}>Branch <code>{job.folder_result.branch}</code></p>

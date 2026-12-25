@@ -44,6 +44,7 @@ import { InvitePage } from './invite';
 import { ProjectChecksSettings } from './project-checks';
 import { type RequestTemplate, RequestTemplatesPanel, startNextRequestFrom, takeNextStart } from './request-templates';
 import { GoalPage, GoalsPage, goalIDFromHash, type GoalRef } from './goals';
+import { CalendarPage } from './calendar';
 import { forgetDatedLines, WeeklyDigest } from './weekly-digest';
 import { NotebookScreen } from './notebooks';
 import { NewProject } from './project-edit';
@@ -1083,6 +1084,7 @@ function App() {
     ['inbox', 'Inbox', 'inbox-title'],
     ['workbench', 'Board', operator ? 'workbench' : 'threads-title'],
     ['everything', 'Assets', 'everything'],
+    ['calendar', 'Calendar', 'calendar'],
     ['goals', 'Goals', 'goals'],
     ...(operator ? [['operations', 'Schedules', 'operations'], ['harness', 'Settings', 'settings', 'foot']] as ShellPage[] : []),
     ['notebooks', 'Notebooks', notebookAssets.slice(1), 'commands'],
@@ -1161,6 +1163,7 @@ function App() {
     {session.password_change && <PasswordSettings csrf={session.csrf || ''} change={session.password_change} operator={session.role === 'operator'}/>}
     <TwoStepSettings key={`two-step-${session.csrf}`} csrf={session.csrf || ''} /><LinkedSignIns key={`sign-ins-${session.csrf}`} csrf={session.csrf || ''} /></Page>);
   if (current === 'agents') return frame(<AgentsPage agents={session.agents} operator={session.role === 'operator'} csrf={session.csrf || ''} failed={sessionFailed} retry={() => void refreshReadiness()}/>);
+  if (current === 'calendar') return frame(<CalendarPage key={session.principal_id ?? ''} operator={session.role === 'operator'} csrf={session.csrf || ''} repositories={session.repositories ?? noFolders}/>);
   if (current === 'goals') return frame(<GoalsPage people={people} creator={session.principal_id} csrf={session.csrf || ''} repositories={session.repositories}/>);
   if (current === 'notebook') return frame(<NotebookScreen csrf={session.csrf || ''} hash={hash} setup={{ agents: session.agents, role: session.role, blocked: session.execution_ready === false, refresh: refreshReadiness }}/>);
   if (current === 'goal') { const goalID = goalIDFromHash(hash); return frame(<GoalPage people={people} key={goalID} csrf={session.csrf || ''} id={goalID}/>); }
@@ -1171,7 +1174,7 @@ function App() {
         key={thread.id} thread={thread} threadJobs={threadJobs} threadReadOnly={threadReadOnly}
         threadHeading={threadHeading} session={session} firstRequestID={firstRequestID}
         threadGoal={threadGoal} setThreadGoal={setThreadGoal} projectSource={projectSource}
-        limitationWords={limitationWords} threadPending={threadPending} assign={assign} applyDueDate={applyFields}
+        limitationWords={limitationWords} threadPending={threadPending} assign={assign} applyDates={applyFields}
         sendFollowup={sendFollowup} readEntries={readEntries} sendComment={sendComment}
         completeThread={completeThread} approveThread={approveThread} inspectThread={inspectThread} ticketChanged={ticketChanged} repeatOnSchedule={repeatOnSchedule}
         cancel={(id) => api(`/v1/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }, session.csrf).then(() => undefined)}

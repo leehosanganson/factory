@@ -119,7 +119,7 @@ test('a link to Notebooks still opens Notebooks for an operator with a code proj
 
 const onlyNotebooks = { repositories: ['local', 'home-reno'], folders: ['home-reno'], notebooks: renovation };
 const pageLinks = (page: Page) => page.getByRole('navigation', { name: 'Pages' }).getByRole('link');
-const usualOrder = ['Inbox', 'Board', 'Assets', 'Goals', 'Schedules'];
+const usualOrder = ['Inbox', 'Board', 'Assets', 'Calendar', 'Goals', 'Schedules'];
 
 for (const [hash, heading] of [['#everything?kind=notebook', notebooksHeading], ['#workbench', requestsHeading]] as const) {
   test(`a notebook-only operator opening ${hash} keeps that page and the usual page links`, async ({ page }) => {

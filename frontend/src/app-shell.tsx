@@ -33,7 +33,7 @@ type Props = {
 
 // pageIcons shows each page by the same picture in the sidebar and in the bar of a phone.
 const pageIcons: Record<string, IconName> = {
-  everything: 'everything', workbench: 'workbench', inbox: 'inbox', goals: 'goal', operations: 'clock', harness: 'settings',
+  everything: 'everything', workbench: 'workbench', inbox: 'inbox', goals: 'goal', calendar: 'calendar', operations: 'clock', harness: 'settings',
 };
 
 // barPages are the pages a phone keeps in reach of a thumb.

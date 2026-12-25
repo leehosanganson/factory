@@ -46,6 +46,7 @@ const mainPages = [
   ['Account', '#account', 'Account'],
   ['Agents', '#agents', 'Agents'],
   ['Notebook', '#notebook/house-plan', 'House renovation plan'],
+  ['Calendar', '#calendar', /^Calendar, /],
   ['Goals', '#goals', 'Goals'],
   ['Goal page', '#goal/goal_launch', 'Launch the spring menu'],
   ['This week', '#digest', /This week|\d/],

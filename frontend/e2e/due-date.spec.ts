@@ -33,25 +33,58 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await card(page, undatedRow.id).locator('.thread-select').click();
       await showDueEditor(page);
       await expect(dueSummary(page)).toHaveCount(0);
-      const save = page.getByRole('button', { name: 'Save due date', exact: true });
+      const save = page.getByRole('button', { name: 'Save dates', exact: true });
       await expect(dueInput(page)).toHaveValue('');
       await expect(save).toBeDisabled();
-      await expect(page.getByRole('button', { name: 'Clear due date', exact: true })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Clear dates', exact: true })).toHaveCount(0);
       const next = dayFrom(14);
       await dueInput(page).fill(next);
       await expect(save).toBeEnabled();
       await save.click();
-      await expect(page.locator('[data-message="note"]').filter({ hasText: 'Due date saved.' })).toBeVisible();
+      await expect(page.locator('[data-message="note"]').filter({ hasText: 'Dates saved.' })).toBeVisible();
       await expect(card(page, undatedRow.id).getByText(`Due ${dayWords(next)}`, { exact: true })).toBeVisible();
       await expect(save).toBeDisabled();
-      expect(saves).toEqual([{ due_date: next, csrf: expect.any(String) }]);
+      expect(saves).toEqual([{ start_date: null, due_date: next, csrf: expect.any(String) }]);
       expect(saves[0].csrf).not.toBe('');
 
-      await page.getByRole('button', { name: 'Clear due date', exact: true }).click();
-      await expect(page.locator('[data-message="note"]').filter({ hasText: 'Due date cleared.' })).toBeVisible();
+      await page.getByRole('button', { name: 'Clear dates', exact: true }).click();
+      await expect(page.locator('[data-message="note"]').filter({ hasText: 'Dates cleared.' })).toBeVisible();
       await expect(dueInput(page)).toHaveValue('');
       await expect(card(page, undatedRow.id).getByText(/Due /)).toHaveCount(0);
-      expect(saves[1]).toEqual({ due_date: null, csrf: expect.any(String) });
+      expect(saves[1]).toEqual({ start_date: null, due_date: null, csrf: expect.any(String) });
+    });
+
+    test('a start date stands before the due date, and Undo takes it away', async ({ page }, testInfo) => {
+      const saves = await mockDue(page);
+      await signIn(page, testInfo);
+      await card(page, futureRow.id).locator('.thread-select').click();
+      await showDueEditor(page);
+      const start = page.getByLabel('Start date', { exact: true }), save = page.getByRole('button', { name: 'Save dates', exact: true });
+      // A start after the due date cannot be saved.
+      await start.fill(dayFrom(8));
+      await save.click();
+      expect(await start.evaluate((field: HTMLInputElement) => field.validity.rangeOverflow)).toBe(true);
+      expect(saves).toHaveLength(0);
+      await start.fill(dayFrom(2));
+      await save.click();
+      await expect(dueSummary(page)).toHaveText(new RegExp(`Dates: ${dayWords(dayFrom(2))} – ${dayWords(futureRow.due_date!)}$`));
+      expect(saves[0]).toMatchObject({ start_date: dayFrom(2), due_date: futureRow.due_date });
+      await page.locator('.action-toast').getByRole('button', { name: 'Undo', exact: true }).click();
+      await expect(dueSummary(page)).toHaveText(new RegExp(`Due date: ${dayWords(futureRow.due_date!)}$`));
+      await expect(start).toHaveValue('');
+      expect(saves[1]).toMatchObject({ start_date: null, due_date: futureRow.due_date });
+    });
+
+    test('a start date that a teammate sets leaves the due date as it was picked here', async ({ page }, testInfo) => {
+      const row = { ...futureRow };
+      await mockDue(page, { mine: [row] });
+      await signIn(page, testInfo);
+      await card(page, row.id).locator('.thread-select').click();
+      await showDueEditor(page);
+      await dueInput(page).fill(dayFrom(20));
+      row.start_date = dayFrom(3);
+      await expect(page.getByLabel('Start date', { exact: true })).toHaveValue(dayFrom(3), { timeout: 15_000 });
+      await expect(dueInput(page)).toHaveValue(dayFrom(20));
     });
 
     test('Undo on the toast writes the previous due date back, including no date', async ({ page }, testInfo) => {
@@ -63,7 +96,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await showDueEditor(page);
       const next = dayFrom(14);
       await dueInput(page).fill(next);
-      await page.getByRole('button', { name: 'Save due date', exact: true }).click();
+      await page.getByRole('button', { name: 'Save dates', exact: true }).click();
       await expect(card(page, undatedRow.id).getByText(`Due ${dayWords(next)}`, { exact: true })).toBeVisible();
       await undo.click();
       await expect(card(page, undatedRow.id).getByText(/Due /)).toHaveCount(0);
@@ -76,7 +109,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await card(page, futureRow.id).locator('.thread-select').click();
       await showDueEditor(page);
       await dueInput(page).fill(dayFrom(30));
-      await page.getByRole('button', { name: 'Save due date', exact: true }).click();
+      await page.getByRole('button', { name: 'Save dates', exact: true }).click();
       await expect(card(page, futureRow.id).getByText(`Due ${dayWords(dayFrom(30))}`, { exact: true })).toBeVisible();
       await undo.click();
       await expect(card(page, futureRow.id).getByText(`Due ${dayWords(futureRow.due_date!)}`, { exact: true })).toBeVisible();
@@ -93,8 +126,8 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await showDueEditor(page);
       await expect(dueInput(page)).toHaveValue(overdueRow.due_date!);
       await dueInput(page).fill(dayFrom(5));
-      await page.getByRole('button', { name: 'Save due date', exact: true }).click();
-      await expect(page.locator('[data-message="note"]').filter({ hasText: 'Due date saved.' })).toBeVisible();
+      await page.getByRole('button', { name: 'Save dates', exact: true }).click();
+      await expect(page.locator('[data-message="note"]').filter({ hasText: 'Dates saved.' })).toBeVisible();
       await expect(card(page, overdueRow.id).getByText(/Overdue/)).toHaveCount(0);
       await expect(summary).toHaveText(new RegExp(`Due date: ${dayWords(dayFrom(5))}$`));
       await expect(card(page, overdueRow.id).getByText(`Due ${dayWords(dayFrom(5))}`, { exact: true })).toBeVisible();
@@ -107,8 +140,8 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await card(page, futureRow.id).locator('.thread-select').click();
       await showDueEditor(page);
       await dueInput(page).fill(dayFrom(30));
-      await page.getByRole('button', { name: 'Save due date', exact: true }).click();
-      await expect(page.locator('[data-message="error"]').filter({ hasText: 'The due date was not saved. Try again.' })).toBeVisible();
+      await page.getByRole('button', { name: 'Save dates', exact: true }).click();
+      await expect(page.locator('[data-message="error"]').filter({ hasText: 'The dates were not saved. Try again.' })).toBeVisible();
       await expect(card(page, futureRow.id).getByText(`Due ${dayWords(futureRow.due_date!)}`, { exact: true })).toBeVisible();
     });
 
@@ -121,7 +154,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await expect(dueSummary(page)).toHaveText(new RegExp(`Due date: ${dayWords(teammateDatedRow.due_date!)}$`));
       await showDueEditor(page);
       await expect(dueInput(page)).toHaveCount(0);
-      await expect(page.getByRole('button', { name: 'Save due date', exact: true })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Save dates', exact: true })).toHaveCount(0);
     });
   });
 }

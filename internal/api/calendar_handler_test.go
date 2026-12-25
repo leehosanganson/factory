@@ -292,6 +292,11 @@ func TestCalendarOfLimitedProjects(t *testing.T) {
 			if strings.Contains(string(row), leakMarker) {
 				shown++
 			}
+			var project struct{ Project string }
+			w.check(json.Unmarshal(row, &project))
+			if project.Project == "" {
+				t.Errorf("%s: a ticket has no project, so a filter by project would hide it: %s", caller, row)
+			}
 		}
 		if !events[w.holdings[0].event] || !events[w.holdings[1].event] || !events[inNotebook] || runs != 2 || shown < tickets {
 			t.Errorf("%s: the calendar has %d events, %d runs and %d tickets, not all of the limited projects", caller, len(events), runs, shown)
