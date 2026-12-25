@@ -18,18 +18,23 @@ async function board(page: Page) {
 }
 
 // The browser can report 31.99998 for a 32px box.
-const hundredths = (value = 0) => Math.round(value * 100) / 100;
+const hundredths = (value: number) => Math.round(value * 100) / 100;
 
 // On a computer a page header is compact: its icons are 30px, everywhere else at least the given size.
 async function checkControls(page: Page, size: number) {
   for (const control of await page.locator('button:visible, a[role=button]:visible, a.icon-action:visible').all()) {
     await expect(control).toHaveAccessibleName(/\S/);
   }
-  for (const control of await page.locator('.icon-action:visible').all()) {
-    const box = await control.boundingBox();
-    const least = size === 32 && await control.evaluate(node => !!node.closest('.page-head')) ? 30 : size;
-    expect(hundredths(box?.width)).toBeGreaterThanOrEqual(least);
-    expect(hundredths(box?.height)).toBeGreaterThanOrEqual(least);
+  // Read all at once: New project comes later than the rest, and moves the others along in the list.
+  const controls = await page.locator('.icon-action:visible').evaluateAll(nodes => nodes.map(node => {
+    const { width, height } = node.getBoundingClientRect();
+    return { name: node.getAttribute('aria-label'), width, height, inHead: !!node.closest('.page-head') };
+  }));
+  expect(controls.length).toBeGreaterThan(0);
+  for (const { name, width, height, inHead } of controls) {
+    const least = size === 32 && inHead ? 30 : size;
+    expect(hundredths(width), `width of ${name}`).toBeGreaterThanOrEqual(least);
+    expect(hundredths(height), `height of ${name}`).toBeGreaterThanOrEqual(least);
   }
 }
 
