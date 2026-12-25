@@ -114,7 +114,7 @@ A schedule has an optional `assignee`, sent on create and edit and returned in e
 
 - **automatic**: each occurrence creates a standalone Job that any ready agent may take. While no agent is ready, occurrences are not started and are counted in `skipped_occurrences`.
 - **agent**: each occurrence creates a standalone Job for that agent only. If the agent is not ready, the Job waits in the queue and never moves to another agent. A waiting Job uses queue capacity like any other. While an earlier Job of the same schedule is still queued, including one from **Run now**, new occurrences are counted in `skipped_occurrences`, so an agent that was away does not return to a backlog. **Run now** always adds a Job, and an edit starts afresh.
-- **person**: each occurrence creates a [ticket](#tickets) with the schedule's task, submitted by the schedule's owner and assigned to that person, with no Job. The person gets the usual assignment notice, except when they own the schedule themselves, because nobody is told about their own assignment. No agent needs to be ready.
+- **person**: each occurrence creates a [ticket](#tickets) with the schedule's task, submitted by the schedule's owner and assigned to that person, with no Job. The person gets the usual assignment notice, in the Inbox and as a push where they turned that on, also when they made the schedule themselves. Only someone who presses **Run now** for themselves is not told. No agent needs to be ready.
 
 The ticket, its notice, the schedule-run record and the schedule's next time are saved in one database transaction, and a schedule can have only one record for each occurrence. A crash therefore leaves either nothing or all of it, and two servers that share PostgreSQL create one ticket between them.
 

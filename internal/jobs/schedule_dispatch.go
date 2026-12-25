@@ -515,7 +515,7 @@ func skipMissedPostgresOccurrences(ctx context.Context, tx *sql.Tx, schedule Sch
 
 func (s *SQLiteStore) admitScheduleRun(ctx context.Context, tx *sql.Tx, schedule Schedule, occurrence time.Time, key string) (string, error) {
 	if schedule.Assignee.Kind == "person" {
-		return admitScheduleTicket(ctx, s.insertTicket, tx, schedule, occurrence, false)
+		return admitScheduleTicket(ctx, s, tx, schedule, occurrence, false)
 	}
 	request, err := normalizeScheduleRequest(schedule, s.config.MaxTaskBytes)
 	if err != nil {
@@ -554,7 +554,7 @@ func (s *SQLiteStore) admitScheduleRun(ctx context.Context, tx *sql.Tx, schedule
 
 func (s *PostgresStore) admitScheduleRun(ctx context.Context, tx *sql.Tx, schedule Schedule, occurrence time.Time, key string) (string, error) {
 	if schedule.Assignee.Kind == "person" {
-		return admitScheduleTicket(ctx, s.insertTicket, tx, schedule, occurrence, true)
+		return admitScheduleTicket(ctx, s, tx, schedule, occurrence, true)
 	}
 	request, err := normalizeScheduleRequest(schedule, s.config.MaxTaskBytes)
 	if err != nil {
@@ -702,10 +702,14 @@ func scheduleRunNow(schedule Schedule, id string, now time.Time) ScheduleRun {
 	return run
 }
 
-type ticketInsert func(ctx context.Context, tx *sql.Tx, threadID, principalID string, ticket Ticket) error
+// scheduleTickets is what a store does for a teammate's ticket.
+type scheduleTickets interface {
+	insertTicket(ctx context.Context, tx *sql.Tx, threadID, principalID string, ticket Ticket) error
+	notifyAssignedTx(ctx context.Context, tx *sql.Tx, threadID, actorID, owner string, postgres bool) error
+}
 
 // The occurrence key, ticket, assignment notice and cursor commit together. No public Thread key is consumed.
-func admitScheduleTicket(ctx context.Context, insert ticketInsert, tx *sql.Tx, schedule Schedule, occurrence time.Time, postgres bool) (string, error) {
+func admitScheduleTicket(ctx context.Context, store scheduleTickets, tx *sql.Tx, schedule Schedule, occurrence time.Time, postgres bool) (string, error) {
 	id, err := newJobID()
 	if err != nil {
 		return "", err
@@ -717,8 +721,13 @@ func admitScheduleTicket(ctx context.Context, insert ticketInsert, tx *sql.Tx, s
 		query = `INSERT INTO factory_schedule_runs(schedule_id,occurrence_at,schedule_revision,thread_id) VALUES($1,$2,$3,$4)`
 		at = occurrence.UTC()
 	}
-	if err := insert(ctx, tx, id, schedule.Owner, ticket); err != nil {
+	if err := store.insertTicket(ctx, tx, id, schedule.Owner, ticket); err != nil {
 		return "", err
+	}
+	// Work that comes due is news to its owner too, also when they made the schedule. Only the person who pressed Run now
+	// already knows.
+	if err := store.notifyAssignedTx(ctx, tx, id, schedule.startedBy, ticket.Owner, postgres); err != nil {
+		return "", errors.New("record schedule ticket notice")
 	}
 	if _, err := tx.ExecContext(ctx, query, schedule.ID, at, schedule.Revision, id); err != nil {
 		return "", errors.New("persist schedule ticket provenance")

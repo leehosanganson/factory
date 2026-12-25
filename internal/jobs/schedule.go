@@ -92,6 +92,7 @@ type Schedule struct {
 	Skipped             *SkippedScheduleOccurrences `json:"skipped_occurrences,omitempty"`
 	PauseReason         SchedulePauseReason         `json:"-"`
 	ticketSessions      bool
+	startedBy           string // The person who pressed Run now, or empty for a run that came due.
 	nextOccurrenceAt    time.Time
 	pendingOccurrenceAt *time.Time
 	skippedRevision     int64
