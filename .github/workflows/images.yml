@@ -24,7 +24,7 @@ on:
 permissions:
   contents: read
 
-# Two builds of one tag never overtake each other.
+# Two builds of one tag never run at once. A newer run replaces one that still waits.
 concurrency:
   group: images-${{ inputs.push && github.ref_name || inputs.dev && 'dev' || 'dry-run' }}
 
@@ -170,7 +170,7 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  # Starts only after every build passed, so the four images move together.
+  # Starts only after every build passed, so a failed build moves no tag.
   publish:
     name: Publish ${{ matrix.image }}
     needs: [prepare, build]
