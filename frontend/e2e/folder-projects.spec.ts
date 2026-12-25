@@ -131,7 +131,7 @@ async function open(page: Page, options: { repositories: string[]; folderProject
   await page.goto(runtime.url);
   await page.getByLabel('Access token').fill(options.teammate ? runtime.submitterToken : runtime.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
 }
 
 const freshMock = (): Mock => ({
@@ -158,12 +158,12 @@ test('the projects folder card shows the path, each state, and the picker label'
     await expectNoHorizontalScroll(page);
     await shot(page, `folder-card-${size.name}`);
   }
-  await visitPage(page, 'Tasks and schedules');
+  await visitPage(page, 'Schedules');
   await page.getByRole('button', { name: 'New schedule', exact: true }).click();
   await expect(page.locator('#schedule-repository').locator('..').locator('option', { hasText: 'site' })).toHaveCount(1);
   await page.keyboard.press('Escape');
   // A draft card names the folder project the same way the picker does.
-  await visitPage(page, 'Requests');
+  await visitPage(page, 'Board');
   await page.getByRole('button', { name: 'New request' }).click();
   const draft = page.getByRole('dialog', { name: 'New request' });
   await chooseProject(page, 'site');

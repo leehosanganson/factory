@@ -94,7 +94,7 @@ function workingSummaryLine(counts: WorkingCounts): string {
 export function NotebooksPage({ csrf, agentOf, projects }: { csrf: string; agentOf: AgentOf; projects?: string }) {
   const [notebooks, setNotebooks] = useState<NotebookSummary[]>();
   const [failed, setFailed] = useState('');
-  // The Requests page links to #notebooks/new to open the New notebook form straight away.
+  // The Board links to #notebooks/new to open the New notebook form straight away.
   const [creating, setCreating] = useState(() => window.location.hash === '#notebooks/new');
   const [attempt, setAttempt] = useState(0);
   const [pending, setPending] = useState(false);
@@ -148,10 +148,9 @@ export function NotebooksPage({ csrf, agentOf, projects }: { csrf: string; agent
   useAnnounceChange(workingSummary);
   useAnnounce(workingFailed && 'Could not load what is being worked on.', 'assertive');
   return (
-    <Page id="notebooks" className="notebook-page" title="Notebooks"
+    <Page id="notebooks" className="notebook-page" title="Notebooks" back={<IconLink icon="back" label="Back to assets" href="#everything" />}
       tools={<>
         <IconButton icon="search" label="Search pages" onClick={openCommandMenu} />
-        <IconLink icon="workbench" label="See all requests" href="#workbench" />
         {!creating && <button type="button" onClick={() => setCreating(true)}>New notebook</button>}
       </>}
       messages={<>

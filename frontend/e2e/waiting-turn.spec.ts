@@ -496,7 +496,7 @@ test('on a phone it is a 44px target beside the title, the other tools make a li
   await toggle(page).click();
   expect((await toggle(page).boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await toggle(page).click();
-  const title = (await page.getByRole('heading', { level: 1, name: 'Requests' }).boundingBox())!;
+  const title = (await page.getByRole('heading', { level: 1, name: 'Board' }).boundingBox())!;
   expect(box.x).toBeGreaterThan(title.x + title.width);
   await expect(page.locator('.board-tools.is-line')).toContainText('Everyone');
   for (const width of [390, 320]) {

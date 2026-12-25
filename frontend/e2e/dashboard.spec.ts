@@ -22,7 +22,7 @@ for (const role of ['operator', 'submitter'] as const) {
     await page.goto(fixture.url);
     await page.getByLabel('Access token').fill(role === 'operator' ? fixture.token : fixture.submitterToken);
     await page.getByRole('button', { name: 'Sign in' }).click();
-    await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
     const setup = page.getByRole('region', { name: 'Notifications', exact: true });
     await expect(setup).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Turn on' })).toHaveCount(0);
@@ -88,7 +88,7 @@ test('setup that cannot sign in says so on the Sign in page and clears after sig
   await expect(page.getByText('Account created. Sign in to continue.', { exact: true })).toBeVisible();
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await expect(page.getByText('Account created. Sign in to continue.', { exact: true })).toHaveCount(0);
 });
 
@@ -103,7 +103,7 @@ test('blocked submissions explain setup and preserve input', async ({ page }) =>
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await reopen(page);
   await expect(page.getByRole('link', { name: 'Choose an AI model' })).toBeVisible();
   await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
@@ -463,7 +463,7 @@ test('operator returning from confirmed AI model settings sees readiness without
   await page.getByRole('button', { name: 'Use this model for new work', exact: true }).click();
   await expect(page.locator('.model-state').filter({ hasText: 'In use' })).toBeVisible();
 
-  await page.getByRole('link', { name: 'Requests', exact: true }).click();
+  await page.getByRole('link', { name: 'Board', exact: true }).click();
   await expect(page.getByRole('link', { name: 'Choose an AI model' })).toHaveCount(0);
   await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
   await chooseProject(page, 'fixture');
@@ -538,7 +538,7 @@ test('operator can create, edit, pause and remove a schedule', { tag: '@core' },
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
+  await page.getByRole('link', { name: 'Schedules', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'New schedule', exact: true }).click();
@@ -613,7 +613,7 @@ test('operator sees the recovery count and can refresh it without inferring Work
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
 
-  await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
+  await page.getByRole('link', { name: 'Schedules', exact: true }).click();
   const panel = page.getByRole('region', { name: 'Requests needing recovery' });
   const count = panel.locator('[data-message="note"]');
   const recent = page.getByRole('region', { name: 'Recent requests' });
@@ -661,7 +661,7 @@ test('a recovery count that cannot be read says so, and Try again reads it', asy
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
+  await page.getByRole('link', { name: 'Schedules', exact: true }).click();
   const panel = page.getByRole('region', { name: 'Requests needing recovery' });
   const count = panel.locator('[data-message="note"]');
   await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toBeVisible();
@@ -703,7 +703,7 @@ test('signing out cancels a pending recovery count before entering the submitter
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
 
-  await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
+  await page.getByRole('link', { name: 'Schedules', exact: true }).click();
   const route = await pending;
   const panel = page.getByRole('region', { name: 'Requests needing recovery' });
   const canceled = page.waitForEvent('requestfailed', (request) => request === route.request());
@@ -714,7 +714,7 @@ test('signing out cancels a pending recovery count before entering the submitter
 
   await page.getByLabel('Access token').fill(fixture.submitterToken);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board' })).toBeVisible();
   await route.fulfill({ json: { recovery_needed: 42 } });
   await expect(panel).toHaveCount(0);
 });
@@ -732,7 +732,7 @@ test('operator can inspect worker session summaries through the read-only dashbo
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
 
-  await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
+  await page.getByRole('link', { name: 'Schedules', exact: true }).click();
   const panel = page.getByRole('region', { name: 'Helper sessions' });
   // The table is folded away until the person opens it, and the summary shows how many rows are loaded.
   await expect(panel.locator('summary')).toContainText(/Helper sessions \(\d+\+?\)/);
@@ -882,7 +882,7 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.submitterToken);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Inbox' })).toBeVisible();
   const submitterCookie = (await page.context().cookies(new URL(fixture.url).origin)).find((cookie) => cookie.name === 'factory_operator_session');
   expect(submitterCookie?.httpOnly).toBe(true);
@@ -910,7 +910,7 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
   await expect(page.locator('.ticket-board').getByText(sourceEditTask).first()).toBeVisible();
 
   await reopen(page);
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await expect(page.locator('.thread-result h2')).toHaveAttribute('data-current-thread', threadID);
   await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
   await expect(page.locator('.thread-result p.status')).toContainText('Ready to review');
@@ -1094,7 +1094,7 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
 
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   const cookies = await context.cookies(origin);
   const session = cookies.find((cookie) => cookie.name === 'factory_operator_session');
   expect(session, 'dashboard session cookie').toBeDefined();
@@ -1103,8 +1103,8 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
   expect(session?.sameSite).toBe('Strict');
   expect(session?.value).not.toBe(fixture.token);
 
-  await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Tasks and schedules', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Schedules', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
   await chooseProject(page, 'fixture');
   await page.getByLabel('Request', { exact: true }).fill(sourceEditTask);
@@ -1114,7 +1114,7 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
   expect(jobID).toBeTruthy();
   // Recent requests is on the page while a request needs recovery.
   await page.route('**/ui/api/v1/operations', (route) => route.fulfill({ json: { recovery_needed: 1, running: 0 } }));
-  await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
+  await page.getByRole('link', { name: 'Schedules', exact: true }).click();
   const jobLink = page.locator(`.job-link[title="${jobID}"]`);
   await expect(jobLink).toBeVisible({ timeout: 10_000 });
   // The real job list names the operator's own request by its task.
@@ -1150,8 +1150,8 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
     if (request) body.entries.push({ ...request, id: request.job_id + ':result', kind: 'result', author_kind: 'agent', author: 'Agent', body: operatorReply });
     await route.fulfill({ response, json: body });
   });
-  await page.getByRole('link', { name: 'Requests', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Board', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
   await chooseProject(page, 'fixture');
   await page.getByLabel('Request', { exact: true }).fill(sourceEditTask);
@@ -1166,7 +1166,7 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
   await expect(review.locator('.specification-text')).toHaveText(sourceEditTask);
   await expect(review.locator('.task-reply')).toHaveText(operatorReply);
   await reopen(page);
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await expect(page.locator('.thread-result h2')).toHaveAttribute('data-current-thread', threadID);
   await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
   await expect(review.locator('.specification-text')).toHaveText(sourceEditTask);

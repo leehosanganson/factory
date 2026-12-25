@@ -12,7 +12,7 @@ const scope = (page: Page) => page.getByRole('group', { name: 'Which requests to
 const head = (page: Page) => page.locator('[data-page="requests"] .page-head');
 const noSideScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 const rows = () => [todoRow('s-1', 'Write the release notes'), todoRow('s-2', 'Tidy the backlog')];
-const title = (page: Page) => page.getByRole('heading', { name: 'Requests', exact: true, level: 1 });
+const title = (page: Page) => page.getByRole('heading', { name: 'Board', exact: true, level: 1 });
 // The eight todos push the waiting card below the fold, which is when the Needs you jump shows.
 const withQuestion = () => [...Array.from({ length: 8 }, (_, index) => todoRow(`s-todo-${index}`, `Todo task ${index}`)),
   todoRow('s-ask', 'Pick a colour', { status: 'needs_answer', assigned_agent: 'codex', agent: 'Codex' })];

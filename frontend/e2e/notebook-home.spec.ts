@@ -55,7 +55,7 @@ async function signIn(page: Page, options: Options): Promise<() => number> {
   return () => answered;
 }
 
-const requestsHeading = (page: Page) => page.getByRole('heading', { name: 'Requests', exact: true });
+const requestsHeading = (page: Page) => page.getByRole('heading', { name: 'Board', exact: true });
 const notebooksHeading = (page: Page) => page.getByRole('heading', { name: 'Notebooks', exact: true, level: 1 });
 const pageLink = (page: Page, name: string) => page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name, exact: true });
 
@@ -63,7 +63,7 @@ test('an operator whose only projects are notebooks opens on Notebooks', async (
   await signIn(page, { repositories: ['local', 'home-reno'], folders: ['home-reno'], notebooks: renovation });
   await expect(notebooksHeading(page)).toBeVisible();
   await expect(page.getByRole('main').getByRole('link', { name: 'Home renovation' })).toBeVisible();
-  await expect(pageLink(page, 'Notebooks')).toHaveAttribute('aria-current', 'page');
+  await expect(pageLink(page, 'Assets')).toHaveAttribute('aria-current', 'page');
   await expect(requestsHeading(page)).toHaveCount(0);
   expect(new URL(page.url()).hash).toBe('#notebooks');
 });
@@ -76,7 +76,7 @@ for (const [name, options] of [
     await signIn(page, { repositories: [...options.repositories], folders: [...options.folders], notebooks: [...options.notebooks] });
     await expect(requestsHeading(page)).toBeVisible();
     await expect(page.locator(`[data-thread-id="${request.id}"]`)).toBeVisible();
-    await expect(pageLink(page, 'Requests')).toHaveAttribute('aria-current', 'page');
+    await expect(pageLink(page, 'Board')).toHaveAttribute('aria-current', 'page');
     expect(new URL(page.url()).hash).toBe('');
   });
 }
@@ -91,7 +91,7 @@ test('an operator with no projects and no notebooks still opens on Requests with
 test('a notebook-only operator who picks Requests stays there, also after a reload', async ({ page }) => {
   await signIn(page, { repositories: ['local', 'home-reno'], folders: ['home-reno'], notebooks: renovation });
   await expect(notebooksHeading(page)).toBeVisible();
-  await pageLink(page, 'Requests').click();
+  await pageLink(page, 'Board').click();
   await expect(requestsHeading(page)).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Your notebooks' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Work on your own website' })).toHaveCount(0);
@@ -119,63 +119,16 @@ test('a link to Notebooks still opens Notebooks for an operator with a code proj
 
 const onlyNotebooks = { repositories: ['local', 'home-reno'], folders: ['home-reno'], notebooks: renovation };
 const pageLinks = (page: Page) => page.getByRole('navigation', { name: 'Pages' }).getByRole('link');
-const usualOrder = ['Everything', 'Requests', 'Inbox', 'Notebooks', 'Goals', 'This week', 'Tasks and schedules', 'Settings'];
-const notebookOrder = ['Everything', 'Notebooks', 'Inbox', 'This week', 'Requests', 'Goals', 'Tasks and schedules', 'Settings'];
-
-test('a notebook-only operator sees Notebooks first in the page links, and every page is still there', async ({ page }) => {
-  await signIn(page, onlyNotebooks);
-  await expect(notebooksHeading(page)).toBeVisible();
-  await expect(pageLinks(page)).toHaveText(notebookOrder);
-  for (const name of notebookOrder) {
-    await pageLink(page, name).click();
-    await expect(pageLink(page, name)).toHaveAttribute('aria-current', 'page');
-    await expect(page.getByRole('navigation', { name: 'Pages' }).locator('[aria-current="page"]')).toHaveCount(1);
-  }
-  await expect(pageLinks(page)).toHaveText(notebookOrder);
-});
-
-test('an operator with a code project keeps the usual page-link order, with Requests first', async ({ page }) => {
-  await signIn(page, { repositories: ['local', 'acme/site', 'home-reno'], folders: ['home-reno'], notebooks: renovation });
-  await expect(requestsHeading(page)).toBeVisible();
-  await expect(pageLinks(page)).toHaveText(usualOrder);
-  await expect(pageLink(page, 'Requests')).toHaveAttribute('href', '#workbench');
-});
+const usualOrder = ['Inbox', 'Board', 'Assets', 'Goals', 'Schedules'];
 
 for (const [hash, heading] of [['#notebooks', notebooksHeading], ['#workbench', requestsHeading]] as const) {
-  test(`a notebook-only operator opening ${hash} keeps that page and sees Notebooks first in the page links`, async ({ page }) => {
+  test(`a notebook-only operator opening ${hash} keeps that page and the usual page links`, async ({ page }) => {
     await signIn(page, { ...onlyNotebooks, hash });
-    await expect(pageLinks(page)).toHaveText(notebookOrder);
     await expect(heading(page)).toBeVisible();
     await page.waitForTimeout(500);
     await expect(heading(page)).toBeVisible();
-    expect(new URL(page.url()).hash).toBe(hash);
-  });
-}
-
-test('the notebook page-link order is the same after a reload on Notebooks and on Requests', async ({ page }) => {
-  await signIn(page, onlyNotebooks);
-  await expect(notebooksHeading(page)).toBeVisible();
-  await expect(pageLinks(page)).toHaveText(notebookOrder);
-  await reopen(page);
-  await expect(notebooksHeading(page)).toBeVisible();
-  await expect(pageLinks(page)).toHaveText(notebookOrder);
-  await pageLink(page, 'Requests').click();
-  await reopen(page);
-  await expect(requestsHeading(page)).toBeVisible();
-  await expect(pageLinks(page)).toHaveText(notebookOrder);
-  await page.waitForTimeout(500);
-  expect(new URL(page.url()).hash).toBe('#workbench');
-});
-
-for (const [name, options] of [
-  ['a GitHub or link project', { repositories: ['local', 'acme/site', 'home-reno'], folders: ['home-reno'], notebooks: renovation }],
-  ['a code folder beside a notebook', { repositories: ['local', 'site', 'home-reno'], folders: ['site', 'home-reno'], notebooks: renovation }],
-] as const) {
-  test(`an operator with ${name} opening #notebooks keeps the usual page-link order`, async ({ page }) => {
-    await signIn(page, { repositories: [...options.repositories], folders: [...options.folders], notebooks: [...options.notebooks], hash: '#notebooks' });
-    await expect(notebooksHeading(page)).toBeVisible();
-    await page.waitForTimeout(500);
     await expect(pageLinks(page)).toHaveText(usualOrder);
+    expect(new URL(page.url()).hash).toBe(hash);
   });
 }
 
@@ -208,15 +161,6 @@ for (const hash of ['', '#workbench']) {
     await expect(page.locator('.thread-result h2')).toHaveAttribute('data-current-thread', request.id);
   });
 }
-
-test('the Notebooks page says what notebooks are for and links to all requests', async ({ page }) => {
-  await signIn(page, onlyNotebooks);
-  await expect(notebooksHeading(page)).toBeVisible();
-  await expect(page.getByText('Pages you write and hand to Factory to check, research or draft.')).toHaveCount(0);
-  await page.getByRole('link', { name: 'See all requests', exact: true }).click();
-  await expect(requestsHeading(page)).toBeVisible();
-  expect(new URL(page.url()).hash).toBe('#workbench');
-});
 
 test('when the notebook list cannot be read, a notebook-only operator stays on Requests', async ({ page }) => {
   const answered = await signIn(page, { ...onlyNotebooks, fail: true });
@@ -262,7 +206,7 @@ test('opening a request while the notebook list loads keeps it open on Requests'
 test('Back after landing on Notebooks does not return to Notebooks again', async ({ page }) => {
   await signIn(page, onlyNotebooks);
   await expect(notebooksHeading(page)).toBeVisible();
-  await pageLink(page, 'Requests').click();
+  await pageLink(page, 'Board').click();
   await expect(requestsHeading(page)).toBeVisible();
   await page.goBack();
   await expect(notebooksHeading(page)).toBeVisible();

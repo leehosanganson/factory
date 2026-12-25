@@ -12,7 +12,7 @@ import type { ThreadAssign } from './assignee-picker';
 import type { Person } from './thread-owner';
 import { compareDue, matchesDueFilter, type DueFilter } from './thread-due-date';
 import { useNarrowScreen } from './phone-fold';
-import { Icon, IconButton, Tooltip, type IconName } from './icons';
+import { Icon, IconButton, IconLink, Tooltip, type IconName } from './icons';
 import { MenuButton, useLayer, useShortcut } from './layer';
 import { phoneLayout } from './app-shell';
 import { answerPending, requestStatus, statuses, type StatusKey } from './status';
@@ -606,6 +606,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
     {(waitingToggle || jump) && <span className="board-waits">{waitingToggle}{jump}</span>}
     <div className={line ? 'board-tools is-line' : 'board-tools'}>
       {scopeSwitch}
+      <IconLink icon="digest" label="This week" href="#digest" />
       <IconButton icon="refresh" label="Refresh" onClick={onRefresh} />
       <span className={filterWords ? 'filter-on' : 'filter-off'}>
         <button type="button" className="secondary filter-button" aria-label={filterWords ? `Filter: ${filterWords}` : 'Filter'} title={filterWords ? `Filter: ${filterWords}` : undefined} {...filterToggle}>
@@ -620,7 +621,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
     <RequestComposer repositories={repositories} agents={agents} people={people} queueBlocked={queueBlocked} pending={pending !== null} onOpen={() => { if (scope === 'project') onScope?.('mine'); }} onCreate={create} onAddTicket={onAddTicket}/>
   </>;
 
-  return <Page id="requests" title="Requests" label={label} subtitle={subtitle} tools={tools} messages={<>
+  return <Page id="requests" title="Board" label={label} subtitle={subtitle} tools={tools} messages={<>
     {messages}
     {(waitingOnly || ownerFilter !== 'any' || dueFilter !== 'any' || priorityFilter !== 'any' || labelFilter !== 'any') && morePages && <p className="muted board-owner-note" data-message="note">Filters only the requests loaded so far.</p>}
     {noMatches && <p data-message="note">No matching requests{morePages && ' in the loaded history'} <IconButton icon="close" label="Clear search" onClick={() => { filterButton.current?.focus({ preventScroll: true }); setQuery(''); }} /></p>}

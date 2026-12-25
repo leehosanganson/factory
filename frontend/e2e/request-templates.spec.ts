@@ -71,15 +71,15 @@ async function mockJobs(page: Page): Promise<{ body: Record<string, unknown> | n
   return submitted;
 }
 
-// openTasks signs in as the operator, the only role that has the Tasks and schedules page.
+// openTasks signs in as the operator, the only role that has the Schedules page.
 async function openTasks(page: Page) {
   const runtime = await fixture();
   await mockSessionAgents(page);
   await page.goto(runtime.url);
   await page.getByLabel('Access token').fill(runtime.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
-  await visitPage(page, 'Tasks and schedules');
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
+  await visitPage(page, 'Schedules');
   await expect(page.getByRole('heading', { name: 'Saved requests' })).toBeVisible();
 }
 
@@ -90,7 +90,7 @@ async function openWorkbench(page: Page) {
   await page.goto(runtime.url);
   await page.getByLabel('Access token').fill(runtime.submitterToken);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
 }
 
 // Sign-in answers from /ui/login and later reads from /ui/session, so both carry the two agents.
@@ -137,13 +137,13 @@ test('Use opens New request filled in from a saved request, and the text stays e
 test('Use asks before it replaces an unsent request', async ({ page }) => {
   await mockTemplates(page, [hours]);
   await openTasks(page);
-  await visitPage(page, 'Requests');
+  await visitPage(page, 'Board');
   await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
   const dialog = page.getByRole('dialog', { name: 'New request' });
   await dialog.getByLabel('Request', { exact: true }).fill('My own words.');
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
-  await visitPage(page, 'Tasks and schedules');
+  await visitPage(page, 'Schedules');
   const use = page.getByRole('button', { name: `Use ${hours.name}`, exact: true });
   await use.click();
   const confirm = page.getByRole('dialog', { name: 'Replace your unsent request?', exact: true });
@@ -204,7 +204,7 @@ test('a server without saved requests shows no empty heading', async ({ page }) 
   await page.getByLabel('Access token').fill(runtime.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   const read = page.waitForResponse('**/ui/api/v1/templates**');
-  await visitPage(page, 'Tasks and schedules');
+  await visitPage(page, 'Schedules');
   await read;
   await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Saved requests' })).toHaveCount(0);
@@ -271,7 +271,7 @@ test('a delete answered after sign-out says nothing to the next person', async (
   await expect(page.getByText(`Deleted “${hours.name}”.`)).toHaveCount(0);
 });
 
-for (const [role, place] of [['submitter', 'Requests'], ['operator', 'Tasks and schedules']] as const) test(`saving a finished request asks for a name, keeps its task and tells the ${role} where it is`, async ({ page }) => {
+for (const [role, place] of [['submitter', 'the Board'], ['operator', 'Schedules']] as const) test(`saving a finished request asks for a name, keeps its task and tells the ${role} where it is`, async ({ page }) => {
   const runtime = await fixture();
   const threadID = 'template-source-thread';
   const thread = { id: threadID, status: 'done', created_at: created, updated_at: created };
@@ -282,7 +282,7 @@ for (const [role, place] of [['submitter', 'Requests'], ['operator', 'Tasks and 
   await page.goto(runtime.url);
   await page.getByLabel('Access token').fill(role === 'operator' ? runtime.token : runtime.submitterToken);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await reopen(page);
   await page.getByRole('region', { name: 'Your requests' }).locator(`[data-thread-id="${threadID}"]`).click();
   await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();

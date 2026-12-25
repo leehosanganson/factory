@@ -1,16 +1,17 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useAnnounce } from './announcer';
 import { findPages, NotebookError, type PageResult, type PageSearch } from './notebook-api';
 import { pageHref } from './notebook-links';
 import { InstallApp } from './install-app';
 import { Sheet, modalOpen, useLayer, useOutsidePointer, useShortcut } from './layer';
 import { useNarrowScreen } from './phone-fold';
-import { Icon, IconButton } from './icons';
+import { Icon, IconButton, Tooltip, type IconName } from './icons';
 import type { ProjectLink } from './project-directory';
 import { ProjectMark } from './project-pictures';
 import { editorShortcuts, Kbd, shortcuts } from './shortcuts';
 
-export type ShellPage = [key: string, label: string, hash?: string];
+// A page is listed at the top of the sidebar, at its foot, or only in the command menu.
+export type ShellPage = [key: string, label: string, hash: string, place?: 'foot' | 'commands'];
 
 type Props = {
   pages: ShellPage[];
@@ -30,9 +31,17 @@ type Props = {
   onSignOut: () => void;
 };
 
+// pageIcons shows each page by the same picture in the sidebar and in the bar of a phone.
+const pageIcons: Record<string, IconName> = {
+  everything: 'everything', workbench: 'workbench', inbox: 'inbox', goals: 'goal', operations: 'clock', harness: 'settings',
+};
+
+// barPages are the pages a phone keeps in reach of a thumb.
+const barPages = ['inbox', 'workbench', 'everything'];
+
 export const phoneLayout = '(width < 941px)';
 
-function AccountMenu({ current, theme, passwordLogin, signInOff, canInvite, onSignOut, showHelp, closeDrawer }: Omit<Props, 'projects' | 'activeProject' | 'unread' | 'pages' | 'onNewRequest' | 'onNewProject' | 'onSwitchTheme'> & { showHelp: () => void; closeDrawer: () => void }) {
+function AccountMenu({ pages, current, theme, passwordLogin, signInOff, canInvite, onSignOut, showHelp, closeDrawer }: Omit<Props, 'projects' | 'activeProject' | 'unread' | 'onNewRequest' | 'onNewProject' | 'onSwitchTheme'> & { showHelp: () => void; closeDrawer: () => void }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const wrapper = useRef<HTMLDivElement>(null);
@@ -42,8 +51,11 @@ function AccountMenu({ current, theme, passwordLogin, signInOff, canInvite, onSi
   useOutsidePointer(wrapper, open, close);
 
   return <div className="sidebar-footer" ref={wrapper}>
+    {pages.filter(([, , , place]) => place === 'foot').map(([key, label, hash]) => <a key={key} href={`#${hash}`} aria-current={current === key ? 'page' : undefined} onClick={closeDrawer}>
+      <span className="nav-icon"><Icon name={pageIcons[key]} /></span>{label}
+    </a>)}
     <button className="quiet account-trigger" ref={trigger} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
-      Your account<Icon name="chevronDown" />
+      <span className="nav-icon"><Icon name="person" /></span>Your account<Icon name="chevronDown" />
     </button>
     {open && <div ref={panel} role="dialog" aria-label="Account menu" className="account-panel"
       onBlur={event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== trigger.current) close(); }}>
@@ -170,7 +182,7 @@ export function AppShell({ pages, projects, activeProject, unread, current, them
       document.removeEventListener('keydown', command);
     };
   }, []);
-  const commands: Command[] = pages.map(([key, name, hash]) => ({ navigation: true, name, run: () => { location.hash = hash ?? key; } }));
+  const commands: Command[] = pages.map(([, name, hash]) => ({ navigation: true, name, run: () => { location.hash = hash; } }));
   commands.push({ name: 'New request', run: onNewRequest },
     { name: 'Switch theme', run: onSwitchTheme },
     { name: 'Keyboard shortcuts', run: showHelp });
@@ -203,32 +215,35 @@ export function AppShell({ pages, projects, activeProject, unread, current, them
         <a className="brand" href="/ui" aria-label="Factory home">Factory</a>
         {phone && <IconButton icon="close" label="Close menu" onClick={close} />}
       </div>
-      {!phone && <button id="new-request" className="new-request" aria-haspopup="dialog" onClick={onNewRequest}>New request</button>}
+      {!phone && <button id="new-request" className="new-request" aria-haspopup="dialog" onClick={onNewRequest}><span className="nav-icon"><Icon name="plus" /></span>New request</button>}
       <nav aria-label="Pages">
-        {pages.map(([key, label, hash]) => (
-          <a key={key} href={`#${hash ?? key}`} aria-current={current === key ? 'page' : undefined}
+        {pages.filter(([, , , place]) => !place).map(([key, label, hash]) => (
+          <a key={key} href={`#${hash}`} aria-current={current === key ? 'page' : undefined}
             aria-description={key === 'inbox' && unread ? `${unread} unread` : undefined} onClick={close}>
-            {label}{badge(key)}
+            <span className="nav-icon"><Icon name={pageIcons[key]} /></span>{label}{badge(key)}
           </a>
         ))}
       </nav>
       {(onNewProject || projects.length > 1) && <nav aria-label="Projects" className="project-nav">
+        <div className="project-nav-head"><span aria-hidden="true">Projects</span>
+          {onNewProject && <IconButton icon="plus" label="New project" aria-haspopup="dialog" onClick={() => { close(); onNewProject(); }} />}</div>
         {projects.slice(0, 6).map(({ href, name, mark }) => <a key={href} href={href} title={name}
           aria-current={activeProject === href ? 'page' : undefined} onClick={close}><ProjectMark mark={mark}/><span>{name}</span></a>)}
-        {onNewProject && <button type="button" className="quiet" aria-haspopup="dialog" onClick={() => { close(); onNewProject(); }}>New project</button>}
       </nav>}
-      <AccountMenu {...{ current, theme, passwordLogin, signInOff, canInvite, onSignOut }} showHelp={showHelp} closeDrawer={close} />
+      <AccountMenu {...{ pages, current, theme, passwordLogin, signInOff, canInvite, onSignOut }} showHelp={showHelp} closeDrawer={close} />
     </aside>
   );
   // The empty place keeps the panels third in both layouts, so words typed in the menu survive turning a phone or tablet.
   if (!phone) return <>{sidebar}{null}{panels}</>;
   return <>
     <nav className="phone-bar" aria-label="Quick navigation">
-      <a href="#workbench" aria-current={current === 'workbench' ? 'page' : undefined}>Requests</a>
-      <a href="#inbox-title" aria-current={current === 'inbox' ? 'page' : undefined} aria-description={unread ? `${unread} unread` : undefined}>Inbox{badge('inbox')}</a>
-      <a href="#notebooks" aria-current={current === 'notebooks' ? 'page' : undefined}>Notebooks</a>
-      <button id="new-request" aria-haspopup="dialog" aria-label="New request" onClick={onNewRequest}>New</button>
-      <button aria-expanded={open} aria-controls="page-menu" aria-current={!['workbench', 'inbox', 'notebooks'].includes(current) ? 'page' : undefined} onClick={() => setOpen(true)}>More</button>
+      {pages.filter(([key]) => barPages.includes(key)).map(([key, label, hash]) => <Fragment key={key}>
+        {key === 'everything' && <button id="new-request" aria-haspopup="dialog" aria-label="New request" onClick={onNewRequest}><Icon name="plus" /><Tooltip label="New request" /></button>}
+        <a href={`#${hash}`} aria-label={label} aria-current={current === key ? 'page' : undefined} aria-description={key === 'inbox' && unread ? `${unread} unread` : undefined}>
+          <span className="phone-icon"><Icon name={pageIcons[key]} />{badge(key)}</span><Tooltip label={label} />
+        </a>
+      </Fragment>)}
+      <button aria-label="More" aria-expanded={open} aria-controls="page-menu" aria-current={!barPages.includes(current) ? 'page' : undefined} onClick={() => setOpen(true)}><Icon name="menu" /><Tooltip label="More" /></button>
     </nav>
     <Sheet id="page-menu" className="menu-drawer" label="Menu" open={open} onClose={close}
       initialFocus={() => document.querySelector<HTMLElement>('#page-menu a')}>{sidebar}</Sheet>
