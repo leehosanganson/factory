@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -999,6 +1000,7 @@ func cloneRemoteEvidence(value restjobs.VerificationEvidence) restjobs.Verificat
 	copy(limitations, value.Limitations)
 	value.Checks, value.Limitations = checks, limitations
 	value.Notes = slices.Clone(value.Notes)
+	value.NotesLeftOut = maps.Clone(value.NotesLeftOut)
 	return value
 }
 

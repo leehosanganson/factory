@@ -137,7 +137,8 @@
 .workbench .thread-review :is(.pr-link, .download-link).secondary:hover { background: var(--hover); }
 .result-destination { margin: 0; font-size: .875rem; }
 .given-notes summary { width: fit-content; color: var(--ink-soft); }
-.given-notes ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 0 var(--space-4); max-height: calc(var(--row-height) * 6.5); margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+/* The hidden words of a row stay inside the list that scrolls. */
+.given-notes ul { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 0 var(--space-4); max-height: calc(var(--row-height) * 6.5); margin: 0; padding: 0; overflow-y: auto; list-style: none; }
 .given-notes a { display: flex; align-items: center; gap: var(--space-2); min-height: var(--row-height); padding-inline: var(--space-2); border-radius: var(--radius); color: var(--ink); font-size: .875rem; text-decoration: none; }
 .given-notes a:hover { background: var(--hover); }
 .given-notes svg { flex: none; color: var(--muted); }

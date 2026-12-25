@@ -36,3 +36,17 @@ test('a teammate sees the notes too', async ({ page }) => {
   await review(page).getByText('Given 3 notes', { exact: true }).click();
   await expect(review(page).locator('.given-notes').getByRole('link')).toHaveCount(3);
 });
+
+test('a long list scrolls in its own box and leaves the page as long as it was', async ({ page }) => {
+  const many = Array.from({ length: 200 }, (_, index) => ({ folder: index % 2 ? 'recipes' : 'site-notes', file: `note-${index}.md`, title: `Note ${index}` }));
+  await openReview(page, { jobs: [result({ notes: many, notes_total: 200 })] });
+  // The tallest thing that scrolls, except the list itself.
+  const tallest = () => page.evaluate(() => Math.max(...[...document.querySelectorAll('*')].filter((one) => !one.closest('.given-notes')).map((one) => one.scrollHeight)));
+  const before = await tallest();
+  await review(page).getByText('Given 200 notes', { exact: true }).click();
+  const list = review(page).locator('.given-notes ul');
+  await expect(list.getByRole('link')).toHaveCount(200);
+  const height = (await list.boundingBox())!.height;
+  expect(height).toBeLessThan(320);
+  expect(await tallest()).toBeLessThanOrEqual(before + height + 20);
+});

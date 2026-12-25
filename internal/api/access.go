@@ -171,6 +171,8 @@ func (v viewer) openedThread(thread restjobs.ThreadSnapshot, err error) (restjob
 }
 
 // withOpenNotes leaves out the notes a run was given from notebooks the person may not open now, also from their number.
+// Notes are only left out of a full list. A list that lost some here must not say that there were more, because the
+// person could then count what they may not see.
 func (v viewer) withOpenNotes(job restjobs.Snapshot) restjobs.Snapshot {
 	hidden := func(note restjobs.RunNote) bool { return !v.CanOpen(note.Folder) }
 	if job.Verification == nil || len(job.Verification.Notes) == 0 {
@@ -178,8 +180,12 @@ func (v viewer) withOpenNotes(job restjobs.Snapshot) restjobs.Snapshot {
 	}
 	evidence := *job.Verification
 	evidence.Notes = slices.DeleteFunc(slices.Clone(evidence.Notes), hidden)
-	evidence.NotesLeftOut = maps.Clone(evidence.NotesLeftOut)
-	maps.DeleteFunc(evidence.NotesLeftOut, func(folder string, _ int) bool { return !v.CanOpen(folder) })
+	if len(evidence.Notes) < len(job.Verification.Notes) {
+		evidence.NotesLeftOut = nil
+	} else {
+		evidence.NotesLeftOut = maps.Clone(evidence.NotesLeftOut)
+		maps.DeleteFunc(evidence.NotesLeftOut, func(folder string, _ int) bool { return !v.CanOpen(folder) })
+	}
 	job.Verification = &evidence
 	return job
 }

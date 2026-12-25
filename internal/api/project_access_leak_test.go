@@ -1386,7 +1386,12 @@ func TestNotesOfARunFromAHiddenNotebook(t *testing.T) {
 	own, failed, long := add("bob", restjobs.StatusSucceeded, short, nil), add("bob", restjobs.StatusFailed, short, nil), add("bob", restjobs.StatusSucceeded, full, cut)
 	assigned, admins := add("alice", restjobs.StatusSucceeded, short, nil), add("admin", restjobs.StatusSucceeded, short, nil)
 	hiddenRest := add("bob", restjobs.StatusSucceeded, opened, cut)
-	runs := []run{own, failed, long, hiddenRest, assigned, admins}
+	secrets := make([]restjobs.RunNote, len(opened))
+	for i := range secrets {
+		secrets[i] = restjobs.RunNote{Folder: limitedNotebook, File: fmt.Sprintf("%s-%d.md", leakMarker, i), Title: leakMarker}
+	}
+	hiddenAll := add("bob", restjobs.StatusSucceeded, secrets, cut)
+	runs := []run{own, failed, long, hiddenRest, hiddenAll, assigned, admins}
 	w.must(leakCaller{"alice", true}, "PUT", "/v1/threads/"+assigned.thread+"/owner", `{"owner":"bob"}`)
 
 	type listed struct {
@@ -1412,9 +1417,14 @@ func TestNotesOfARunFromAHiddenNotebook(t *testing.T) {
 		return listed{run.notes, len(run.notes) + run.leftOut[limitedNotebook] + run.leftOut[openNotebook]}
 	}
 	open := func(run run) listed {
-		seen := run.notes
-		if seen[0] == secret {
-			seen = seen[1:]
+		var seen []restjobs.RunNote
+		for _, note := range run.notes {
+			if note.Folder != limitedNotebook {
+				seen = append(seen, note)
+			}
+		}
+		if len(seen) < len(run.notes) {
+			return listed{seen, len(seen)}
 		}
 		return listed{seen, len(seen) + run.leftOut[openNotebook]}
 	}
@@ -1434,7 +1444,7 @@ func TestNotesOfARunFromAHiddenNotebook(t *testing.T) {
 		}
 		want("after", alice, run, ofThread(alice, run), all(run))
 	}
-	for _, run := range []run{own, failed, long, hiddenRest} {
+	for _, run := range []run{own, failed, long, hiddenRest, hiddenAll} {
 		want("after", bob, run, ofJob(bob, run), open(run))
 	}
 	want("after", alice, assigned, ofJob(alice, assigned), all(assigned))
