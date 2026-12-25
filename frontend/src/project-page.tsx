@@ -138,8 +138,8 @@ function BookError({ title, error, pending, retry }: { title: string; error?: st
   </div>;
 }
 
-function Assets({ books, lists, directory, search }: {
-  books: Folder[]; lists: ReturnType<typeof useProjectPages>; directory: Directory; search: string;
+function Assets({ books, lists, directory, search, newNote }: {
+  books: Folder[]; lists: ReturnType<typeof useProjectPages>; directory: Directory; search: string; newNote?: () => void;
 }) {
   const { pages, loading } = lists;
   const standalone = !directory.current?.stored;
@@ -165,7 +165,8 @@ function Assets({ books, lists, directory, search }: {
       </section>;
     })}
     {loading && <LoadingRows/>}
-    {empty && <div className="project-paper project-empty"><EmptyProject/><span>No pages yet.</span></div>}
+    {empty && <div className="project-paper project-empty"><EmptyProject/><span>No pages yet.</span>
+      {newNote && <button type="button" className="project-start" onClick={newNote}>New note</button>}</div>}
     {standalone && books.length > 0 && lists.books.get(books[0].alias)?.pages && <a className="project-open" href={notebookHref(books[0].alias)}>Open notebook</a>}
   </>;
 }
@@ -257,12 +258,13 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
   const [view, setView] = useProjectView();
   const canvas = view === 'canvas' && folders.length > 0;
   const search = '#everything?' + new URLSearchParams(stored ? { group: stored.id } : { project: main });
-  const books = canvas || directory.loading || directory.failed ? [] : stored
+  const books = directory.loading || directory.failed ? [] : stored
     ? folders.map(directory.folderOf).filter(folder => folder.there && folder.notebook)
     : 'notebook' in mark && mark.notebook ? [{ alias: main, title: name, notebook: true, there: !directory.missing }] : [];
-  const lists = useProjectPages(books.filter(book => book.there).map(book => book.alias), directory.version);
   const [writing, setWriting] = useState<string>();
   const primary = books.find(book => book.alias === main) ?? (books.length === 1 ? books[0] : undefined);
+  // The canvas reads its own pages. There only the choice of a notebook for a new note may need these.
+  const lists = useProjectPages(canvas && primary ? [] : books.filter(book => book.there).map(book => book.alias), directory.version);
   const target = primary?.alias ?? (lists.loading ? undefined : lists.pages[0]?.folder ?? books[0]?.alias);
   const newNote = target ? () => {
     setWriting(target);
@@ -304,7 +306,7 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
       </aside>
       <div className="project-folders">
         {directory.failed && <ListError message="Notebooks unavailable." pending={directory.pending} retry={retryList}/>}
-        {directory.loading ? <LoadingRows/> : <Assets {...{ books, lists, directory, search }}/>}
+        {directory.loading ? <LoadingRows/> : <Assets {...{ books, lists, directory, search }} newNote={writing ? undefined : newNote}/>}
         <Finished rows={rows}/>
         {stored && !directory.loading && <ProjectFolders {...{ project: stored, directory, csrf, changed }}/>}
       </div>

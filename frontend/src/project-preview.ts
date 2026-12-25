@@ -40,6 +40,9 @@ async function readBook(alias: string, signal: AbortSignal): Promise<Book> {
   return { error: 'Notebook unavailable.' };
 }
 
+// A notebook that cannot be read now keeps the pages it showed. One the person may no longer open does not.
+const keepPages = (answer: Book, before?: Book): Book => answer.error === 'Notebook unavailable.' ? { ...answer, pages: before?.pages } : answer;
+
 // Publish fast answers together so the grid doesn't shuffle once per notebook. A slow
 // notebook must not hold up the others, and refresh failures keep the last good cards.
 export function useProjectPages(aliases: string[], version: number) {
@@ -62,8 +65,7 @@ export function useProjectPages(aliases: string[], version: number) {
       setBooks(previous => {
         const next = new Map(previous);
         for (const [alias, result] of batch) {
-          const pages = result.error === 'Notebook unavailable.' ? previous.get(alias)?.pages : result.pages;
-          next.set(alias, { ...result, pages });
+          next.set(alias, keepPages(result, previous.get(alias)));
         }
         return next;
       });
@@ -81,7 +83,7 @@ export function useProjectPages(aliases: string[], version: number) {
     const signal = controller.current!.signal;
     setBooks(previous => new Map(previous).set(alias, { ...previous.get(alias), pending: true }));
     const answer = await readBook(alias, signal);
-    if (!signal.aborted) setBooks(previous => new Map(previous).set(alias, answer));
+    if (!signal.aborted) setBooks(previous => new Map(previous).set(alias, keepPages(answer, previous.get(alias))));
   }
   const pages = aliases.flatMap(folder => (books.get(folder)?.pages ?? []).map(page => ({ folder, page })))
     .sort((a, b) => Date.parse(b.page.updated_at) - Date.parse(a.page.updated_at));
