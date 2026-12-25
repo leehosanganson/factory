@@ -10,8 +10,13 @@
   position: relative; flex: 1; min-height: 0; border-top: 1px solid var(--line); overflow: clip; background: var(--ground); }
 .project-canvas.is-empty { display: grid; place-content: center; justify-items: center; gap: var(--space-2); color: var(--muted); }
 .canvas-frame { position: absolute; inset: 0; overflow: clip; touch-action: none; cursor: grab; user-select: none; text-rendering: geometricPrecision; }
+/* The words of a card are its link. Everywhere else a hand takes hold of the card. */
+.canvas-frame[data-movable="true"]:not([data-dragging="true"]) :is(.canvas-card, .canvas-card a::after, .page-picture) { cursor: grab; }
+.canvas-frame[data-movable="true"] .canvas-card a > span { position: relative; z-index: 1; }
 .canvas-frame[data-dragging="true"], .canvas-frame[data-dragging="true"] * { cursor: grabbing; }
 .canvas-plane { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
+.canvas-frame[data-gliding] { transition: background-position .2s cubic-bezier(.33, 1, .68, 1); }
+.canvas-frame[data-gliding] .canvas-plane { transition: transform .2s cubic-bezier(.33, 1, .68, 1); }
 .canvas-wires { position: absolute; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
 .canvas-wires path { fill: none; stroke: var(--wire); stroke-width: 1.5; }
 .canvas-wires circle { fill: var(--panel); stroke: var(--wire); stroke-width: 1.5; }
@@ -24,7 +29,7 @@
 /* A picture is brighter than words, most of all on a dark page. */
 .canvas-card[data-dim="true"][data-kind="picture"]::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: light-dark(#fff0, #16171a99); }
 .canvas-card[data-dim="true"] { box-shadow: 0 0 0 1px light-dark(#1b1b1f12, #ffffff12); }
-.canvas-card { position: absolute; display: flex; flex-direction: column; overflow: hidden; overflow-wrap: anywhere; border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 0 0 1px light-dark(#1b1b1f1a, #ffffff1c), 0 1px 2px light-dark(#1b1b1f0f, #0006), 0 6px 16px -6px light-dark(#1b1b1f1a, #0008); }
+.canvas-card { position: absolute; display: flex; flex-direction: column; overflow: hidden; overflow-wrap: anywhere; isolation: isolate; border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 0 0 1px light-dark(#1b1b1f1a, #ffffff1c), 0 1px 2px light-dark(#1b1b1f0f, #0006), 0 6px 16px -6px light-dark(#1b1b1f1a, #0008); }
 .canvas-card:is(:hover, :focus-within) { box-shadow: 0 0 0 1.5px var(--accent), 0 2px 4px light-dark(#1b1b1f14, #0006), 0 12px 28px -8px light-dark(#1b1b1f33, #000a); }
 .canvas-card:has(a:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
 .canvas-card a:focus-visible { outline: none; }
@@ -37,6 +42,9 @@
 .canvas-caption > .row-mark:is([data-type="decision"], [data-type="research"]) { background: var(--accent-tint); color: var(--accent); }
 .canvas-card[data-kind="away"] { color: var(--muted); border: 1px dashed var(--control-line); background: transparent; box-shadow: none; }
 .canvas-away { margin-left: auto; font-weight: 400; font-size: .875rem; }
+/* A card in somebody's hand is above the others, and the last one stays on top. */
+.canvas-card[data-front="true"] { z-index: 1; }
+.canvas-card[data-lifted="true"] { background: var(--panel); box-shadow: 0 0 0 1.5px var(--accent), 0 4px 10px light-dark(#1b1b1f1f, #0008), 0 28px 56px -12px light-dark(#1b1b1f66, #000); }
 /* From far away a card is only its title, large enough to read. */
 [data-far="true"] .canvas-caption { flex: 1; align-items: center; padding: var(--space-2) var(--space-3); font-size: 28px; line-height: 1.15; }
 [data-far="true"] .canvas-card[data-kind="page"] .two-lines { -webkit-line-clamp: 4; line-clamp: 4; }
@@ -68,6 +76,8 @@
   .canvas-tools { bottom: var(--space-2); }
   .canvas-types { left: var(--space-2); }
   .canvas-zoom { right: var(--space-2); flex-direction: column-reverse; }
+  /* The other buttons stay where they are when this one comes. */
+  .canvas-tidy { order: 1; }
 }
 @media (prefers-reduced-motion: reduce) { .canvas-wires g, .canvas-card, .canvas-card > * { transition: none; } }
 @media (forced-colors: active) { .canvas-card, .canvas-tools { border: 1px solid; } }
