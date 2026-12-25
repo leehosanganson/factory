@@ -91,3 +91,43 @@ test('the pages on a notebook card line up under its title', async ({ page }) =>
   await expect(page.locator('.book-contents')).toBeVisible();
   expect(Math.abs(await left('.every-link') - await left('.book-contents > div > :last-child'))).toBeLessThan(1);
 });
+
+for (const old of ['#notebooks', '#notebook/', '#notebooks/new']) test(`${old} opens after signing in, and again when the page is loaded with it`, async ({ page }) => {
+  await openProjects(page, { address: old, names: ['bakery'] });
+  const opened = async () => {
+    await expect(page.getByRole('button', { name: 'Notebooks', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    if (old.endsWith('/new')) await expect(title(page)).toBeFocused();
+    else await expect(page).toHaveURL(/#everything\?kind=notebook$/);
+  };
+  await opened();
+  const address = page.url().split('#')[0] + old;
+  await page.goto('about:blank');
+  await page.goto(address);
+  await opened();
+});
+
+for (const leave of ['Cancel', 'Escape', 'outside']) test(`a sheet opened by its address closes with ${leave} and leaves the filter`, async ({ page }) => {
+  await openProjects(page, { address: '#workbench', names: ['bakery'] });
+  await page.evaluate(() => { location.hash = '#notebooks/new'; });
+  await expect(title(page)).toBeFocused();
+  if (leave === 'Cancel') await sheet(page).getByRole('button', { name: 'Cancel' }).click();
+  else if (leave === 'Escape') await page.keyboard.press('Escape');
+  else await page.mouse.click(5, page.viewportSize()!.height - 5);
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(page).toHaveURL(/#everything\?kind=notebook$/);
+  // The keyboard goes on from the page, not from the top of the window.
+  expect(await page.evaluate(() => document.activeElement?.closest('main') !== null && document.activeElement !== document.body)).toBe(true);
+  await page.goBack();
+  await expect(page).toHaveURL(/#workbench$/);
+});
+
+test('a notebook created from the address opens, and Back returns to the filter without the sheet', async ({ page }) => {
+  await openProjects(page, { address: '#notebooks/new', names: ['bakery'] });
+  await title(page).fill('Orders');
+  await create(page);
+  await expect(page).toHaveURL(/#notebook\/orders$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/#everything\?kind=notebook$/);
+  await expect(page.getByRole('button', { name: 'Notebooks', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(sheet(page)).toHaveCount(0);
+});

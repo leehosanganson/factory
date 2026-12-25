@@ -129,7 +129,7 @@ test('a failed search says so in one line and leaves the commands usable', async
   await expect(page).toHaveURL(/#goals$/);
 });
 
-test('the command menu finds pages on a phone and keeps its query when resized', async ({ page }) => {
+test('the command menu finds pages in a phone-sized window with a keyboard and keeps its query when resized', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openEditor(page, 'Text\n');
   await answerSearch(page, (_, route) => route.fulfill({ json: { results: [budget, paint], truncated: true } }));
