@@ -25,6 +25,7 @@ const allowed = [
   { icon: '.project-tile > svg', reason: 'project identity beside its name in navigation' },
   { icon: '.project-main > svg', reason: 'state: marks the main folder in the list of folders chosen for a new project' },
   { icon: ':is(.ticket-face, .comment-avatar) > svg', reason: 'face: stands for a person or agent beside the name' },
+  { icon: '.command-menu [role="option"] > .command-mark > svg', reason: 'identity: the kind of the matched asset, not an action' },
   { icon: '.mention-list [role="option"] > svg:first-child', reason: 'face: tells a person from an agent' },
   { icon: '[role="menuitemradio"][aria-checked="true"] > svg:last-child', reason: 'tick: marks the chosen row' },
   { icon: '[role="menu"][aria-label="Priority"] > .assignee-option > svg:first-child', reason: 'legend: the priority menu names the shapes that stand alone on cards' },

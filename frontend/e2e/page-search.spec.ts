@@ -44,7 +44,7 @@ test('typing in the command menu finds pages, and Enter opens the chosen one', a
   expect(queries.at(-1)).toBe('Budget 900');
   expect(queries.length, 'it waits until the typing stops').toBeLessThan('Budget 900'.length);
 
-  await expect(pages(page).first()).toHaveAccessibleName(/^Paint colours\s+Search\s+Stay inside the budget \(900\)\.$/);
+  await expect(pages(page).first()).toHaveAccessibleName(/^Note\s+Paint colours\s+Search\s+Stay inside the budget \(900\)\.$/);
   await expect(pages(page).first().locator('mark')).toHaveText(['budget', '900']);
   await expect(pages(page).first()).toHaveAttribute('aria-selected', 'true');
   await box(page).press('ArrowDown');
@@ -55,6 +55,36 @@ test('typing in the command menu finds pages, and Enter opens the chosen one', a
   await expect(menu(page)).toBeHidden();
   await expect(page.getByRole('heading', { level: 1, name: 'Budget', exact: true })).toBeVisible();
   await expect(page).toHaveURL(/#notebook\/house-plan\/budget\.md$/);
+});
+
+test('a late request joins goals and pages without moving the choice', async ({ page }) => {
+  await openEditor(page, 'Text\n');
+  let release = () => {};
+  const held = new Promise<void>(done => { release = done; });
+  await page.route('**/ui/api/v1/threads?limit=100*', async route => {
+    await held;
+    await route.fulfill({ json: { threads: [{ id: 'renew', title: 'Paint the door', project: 'house-plan' }] } });
+  });
+  await page.route('**/ui/api/v1/goals', route => route.fulfill({ json: { goals: [{ id: 'finish', name: 'Finish painting', project: 'house-plan' }] } }));
+  await answerSearch(page, (_, route) => route.fulfill(found({ ...paint, type: 'decision' })));
+  await page.keyboard.press('Control+k');
+  await box(page).fill('paint');
+  const goal = menu(page).getByRole('option', { name: /Goal Finish painting/ });
+  await expect(goal).toBeVisible();
+  await expect(pages(page).getByRole('img', { name: 'Decision' })).toBeVisible();
+  await box(page).press('ArrowDown');
+  release();
+  const request = menu(page).getByRole('option', { name: /Request Paint the door/ });
+  await expect(request).toBeVisible();
+  await expect(pages(page)).toHaveAttribute('aria-selected', 'true');
+  await box(page).press('ArrowUp');
+  await expect(goal).toHaveAttribute('aria-selected', 'true');
+  await box(page).press('Enter');
+  await expect(page).toHaveURL(/#goal\/finish$/);
+  await page.keyboard.press('Control+k');
+  await box(page).fill('door');
+  await request.click();
+  await expect(page).toHaveURL(/#request\/renew$/);
 });
 
 test('commands come before pages and work while pages load, and Escape closes the menu', async ({ page }) => {
