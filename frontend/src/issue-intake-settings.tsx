@@ -1,3 +1,5 @@
+import { Hint } from './hint';
+import { Icon } from './icons';
 import { Breakable, ListError } from './page';
 import { GitHubNotReady, readGitHub } from './project-source';
 import { useEffect, useRef, useState } from 'react';
@@ -187,8 +189,10 @@ export function IssueIntakeSettings({ csrf, monitorOnly }: { csrf: string; monit
   return <section className="panel narrow github-settings issue-intake" aria-labelledby="settings-title">
     {loadError && <ListError message={loadError} retry={() => setAttempt(current => current + 1)}/>}
     {connected && Boolean(sources?.length) && <>
-      <p>Factory checks open issues about once a minute. A matching label starts a request on the board. Factory removes the label without closing or commenting on the issue. GitHub links the pull request to the issue.</p>
-      <p className="muted">Anyone who can add that label can start agent work. Limit access to people you trust.</p>
+      <div className="label-hint intake-access">
+        <Icon name="shield"/>Anyone who can add the label can start agent work.
+        <Hint label="How issue intake works" id="intake-help">Factory checks open issues about once a minute. A matching label starts a request on the board. Factory removes the label without closing or commenting on the issue. GitHub links the pull request to the issue. Limit access to people you trust.</Hint>
+      </div>
     </>}
     {!sources && !loadError && <p data-message="note">Loading issue settings...</p>}
     {sources && !connected && <p>Factory needs GitHub to watch issues. <a className="intake-next" href={sources.length ? '#settings/code/github-token' : '#github'}>Connect GitHub</a></p>}

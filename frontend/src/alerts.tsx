@@ -1,6 +1,6 @@
 import { ListError } from './page';
 import { useEffect, useRef, useState } from 'react';
-import { IconButton } from './icons';
+import { Icon, IconButton } from './icons';
 import { isAppleDevice, isHandheld, phoneWay } from './phone-address';
 import { PhoneAlertsChoices, PhoneAlertsSaved, PhoneAlertsSetup, PhoneAlertsSetupCode, usePhoneAlerts } from './phone-alerts';
 import { QrCode } from './qr-code';
@@ -364,7 +364,7 @@ export function NotificationChoices({ alerts, csrf, operator }: { alerts: Return
     {failure && <ListError message={failure} retry={s.retry}/>}
     <section className="notify-choice" aria-labelledby="notify-computer">
       <div className="notify-row">
-        <h2 id="notify-computer">{mobile ? 'Browser alerts' : 'On this device'}</h2>
+        <Icon name="notifications"/><h2 id="notify-computer">{mobile ? 'Browser alerts' : 'On this device'}</h2>
         <span className="muted">{alerts.push === 'failed' ? 'Only while open' : alerts.browserStatus}</span>
         {canToggle && <button className="secondary" onClick={alerts.enabled ? alerts.turnOff : alerts.turnOn}>{alerts.enabled ? 'Turn off' : 'Turn on'}</button>}
       </div>
@@ -372,7 +372,7 @@ export function NotificationChoices({ alerts, csrf, operator }: { alerts: Return
     </section>
     {!failure && (!mobile || s.status?.available) && <section className="notify-choice" aria-labelledby="notify-phone">
       <div className="notify-row">
-        <h2 id="notify-phone">On your phone</h2><span className="muted">{phoneState}</span>
+        <Icon name="send"/><h2 id="notify-phone">On your phone</h2><span className="muted">{phoneState}</span>
         <button className="secondary" aria-expanded={open} disabled={!s.checked} onClick={() => setOpen(!open)}>{open ? 'Hide' : s.linked ? 'Change' : 'Set up'}</button>
       </div>
       {open && <>

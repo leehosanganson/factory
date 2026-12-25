@@ -6,10 +6,25 @@
 .settings-page .harness-form .label-hint label { margin: 0; }
 .settings-group { min-width: 0; }
 .settings-group h2 { margin: 0 var(--space-3) var(--space-2); color: var(--muted); font-size: .875rem; font-weight: 500; }
-.settings-group .settings-list a { min-height: 44px; padding-inline: var(--space-3); border-radius: 0; }
+.settings-group .settings-list a { min-height: 44px; padding-inline: 44px var(--space-3); gap: var(--space-2); border-radius: 0; }
 /* A group of settings is one rounded card, and the lines between its rows start at the words. */
 .settings-group .settings-list { overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-card); }
 .settings-group .settings-list li + li { border-top: 0; background: linear-gradient(var(--line), var(--line)) var(--space-3) 0 / 100% 1px no-repeat; }
+.settings-list li { position: relative; }
+.setting-identity {
+  position: absolute;
+  inset: 0 auto 0 var(--space-2);
+  display: grid;
+  place-items: center;
+  width: 28px;
+  pointer-events: none;
+}
+.settings-list .setting-identity svg { color: var(--ink-soft); }
+.settings-list li:has(a:is(:hover, :focus-visible)) .setting-identity svg { color: var(--accent); }
+.settings-page :is(.notify-row, .intake-access) > svg { flex: none; color: var(--muted); }
+.settings-page .intake-access { margin-bottom: var(--space-4); font-weight: 500; }
+.settings-page .intake-access .icon-action { margin-left: auto; }
+.settings-page #add-project .settings-list { max-width: 36rem; }
 .settings-page:has(#team-settings) .page-content { row-gap: var(--space-6); }
 @media (width >= 1120px) {
   .settings-page:has(#team-settings) .page-content { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--space-8); align-items: start; }
@@ -109,7 +124,16 @@
   .settings-page .project-checks-choice-wrap { grid-area: 1 / 2 / 3; }
   .settings-page .project-checks-choice-wrap:has(.project-checks-panel) { grid-area: auto / 1 / auto / -1; margin: 0; }
   .settings-page .setup-step, .project-directory li, .settings-page .github-repositories li, .notify-row { min-height: 44px; gap: 8px; }
-  .settings-page .setup-step-need { display: none; }
+  .settings-page .setup-step {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 0 var(--space-2);
+    padding-block: var(--space-1);
+  }
+  .setup-step .setup-state { grid-area: 1 / 1 / span 2; }
+  .settings-page .setup-step-need { grid-area: 1 / 3; justify-self: end; }
+  .settings-page .setup-step-detail { grid-area: 2 / 2; margin: 0; text-align: left; }
+  .settings-page .setup-step-link { grid-area: 2 / 3; }
   .settings-page .notify-row { padding-block: 4px; }
   .intake-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto; gap: 0 8px; padding-block: 4px; }
   .intake-row > button { max-width: 100%; }
