@@ -3,6 +3,7 @@ package restapi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -18,8 +19,14 @@ import (
 
 var testAgent = ActingAgent{ID: "0123456789abcdef", Name: "Claude"}
 
-// asAgent makes every dashboard request of the world come from the person's connected agent.
+// asAgent sends a request of the world from the person's connected agent.
 func (w *leakWorld) asAgent(caller leakCaller, method, path, body string) *httptest.ResponseRecorder {
+	w.t.Helper()
+	return w.asAgentAt(caller, method, path, body, 1)
+}
+
+// asAgentAt is asAgent for a change that starts from a revision.
+func (w *leakWorld) asAgentAt(caller leakCaller, method, path, body string, revision int) *httptest.ResponseRecorder {
 	w.t.Helper()
 	r := httptest.NewRequest(method, path, strings.NewReader(body))
 	r = r.WithContext(WithAgent(r.Context(), testAgent))
@@ -28,12 +35,16 @@ func (w *leakWorld) asAgent(caller leakCaller, method, path, body string) *httpt
 	}
 	if method != http.MethodGet {
 		r.Header.Set("Idempotency-Key", w.key())
-		r.Header.Set("If-Match", `"1"`)
+		r.Header.Set("If-Match", fmt.Sprintf(`"%d"`, revision))
 	}
 	recorder := httptest.NewRecorder()
-	if caller.id == "admin" {
+	switch {
+	case !caller.dashboard:
+		r.Header.Set("Authorization", "Bearer "+namedPrincipalToken(caller.id))
+		w.handler.ServeHTTP(recorder, r)
+	case caller.id == "admin":
 		w.handler.ServeAsDashboardOperator(recorder, r)
-	} else {
+	default:
 		w.handler.ServeAsDashboardSubmitter(recorder, r, restserver.Principal{ID: caller.id, Role: "submitter"})
 	}
 	return recorder
@@ -54,6 +65,10 @@ func TestRoutesOpenToAgents(t *testing.T) {
 		"/v1/events":                               "POST",
 		"/v1/events/{id}":                          "GET, PUT, DELETE",
 		"/v1/events/{id}/occurrences/{date}":       "PUT, DELETE",
+		"/v1/schedules":                            "GET, POST",
+		"/v1/schedules/{id}":                       "GET, PATCH, DELETE",
+		"/v1/schedules/{id}/runs":                  "GET",
+		"/v1/schedules/{id}/run":                   "POST",
 		"/v1/threads":                              "GET, POST",
 		"/v1/threads/{id}":                         "GET",
 		"/v1/threads/{id}/entries":                 "GET",
@@ -276,6 +291,109 @@ func TestAgentSeesNoMoreThanItsPerson(t *testing.T) {
 	missing := w.asAgent(bobHere, "POST", "/v1/threads", `{"repository":"no-such","task":"Look","start":false}`)
 	if answer.Code != missing.Code || answer.Body.String() != missing.Body.String() {
 		t.Errorf("a limited project answers %d %s, a missing one %d %s", answer.Code, answer.Body, missing.Code, missing.Body)
+	}
+}
+
+// scheduleCalls is every way to read or change one schedule.
+func scheduleCalls(id string) []struct{ method, path, body string } {
+	path := "/v1/schedules/" + id
+	return []struct{ method, path, body string }{
+		{"GET", path, ""}, {"GET", path + "/runs?limit=5", ""}, {"POST", path + "/run", ""}, {"PATCH", path, `{"action":"pause"}`},
+		{"PATCH", path, `{"action":"edit","repository":"widget","task":"Mine","cron":"0 9 * * 1"}`}, {"DELETE", path, ""},
+	}
+}
+
+func readSchedule(t *testing.T, answer *httptest.ResponseRecorder, code int) scheduleResponse {
+	t.Helper()
+	var schedule scheduleResponse
+	if err := json.Unmarshal(answer.Body.Bytes(), &schedule); answer.Code != code || err != nil {
+		t.Fatalf("schedule %d %s, want %d", answer.Code, answer.Body, code)
+	}
+	return schedule
+}
+
+func TestAdminsAgentManagesSchedules(t *testing.T) {
+	w := newLeakWorld(t)
+	made := w.asAgent(adminHere, "POST", "/v1/schedules", `{"repository":"widget","task":"Water the plants\nAll of them","cron":"0 9 * * 1","assignee":{"kind":"person","owner":"dana"}}`)
+	var created struct {
+		Schedule scheduleResponse `json:"schedule"`
+	}
+	if err := json.Unmarshal(made.Body.Bytes(), &created); made.Code != http.StatusCreated || err != nil || created.Schedule.Task != "Water the plants\nAll of them" || created.Schedule.Owner != "admin" {
+		t.Fatalf("create %d %s", made.Code, made.Body)
+	}
+	path := "/v1/schedules/" + created.Schedule.ID
+	// The dashboard's own list says neither what a schedule does nor where.
+	if body := w.asAgent(adminHere, "GET", "/v1/schedules", "").Body.String(); !strings.Contains(body, `"repository":"widget","task":"Water the plants\n`) {
+		t.Errorf("the agent's list: %s", body)
+	}
+	if body := w.must(adminHere, "GET", "/v1/schedules", "").Body.String(); strings.Contains(body, "Water") {
+		t.Errorf("the dashboard's list changed: %s", body)
+	}
+
+	edit := `{"action":"edit","repository":"widget","task":"Water the plants","cron":"30 8 * * 1-5"}`
+	edited := readSchedule(t, w.asAgentAt(adminHere, "PATCH", path, edit, 1), http.StatusOK)
+	if edited.Revision != 2 || edited.Cron != "30 8 * * 1-5" || edited.Assignee != created.Schedule.Assignee {
+		t.Errorf("edited %+v", edited)
+	}
+	// An old revision changes nothing, whatever the change is.
+	for _, call := range scheduleCalls(created.Schedule.ID) {
+		if call.method == "PATCH" || call.method == "DELETE" {
+			assertError(t, w.asAgentAt(adminHere, call.method, path, call.body, 1), http.StatusConflict, "revision_conflict")
+		}
+	}
+	if now := readSchedule(t, w.asAgent(adminHere, "GET", path, ""), http.StatusOK); now.Revision != 2 || now.Status != restjobs.ScheduleActive || now.Task != edited.Task {
+		t.Errorf("an old revision left %+v", now)
+	}
+
+	if paused := readSchedule(t, w.asAgentAt(adminHere, "PATCH", path, `{"action":"pause"}`, 2), http.StatusOK); paused.Status != restjobs.SchedulePaused || paused.NextRunAt != nil {
+		t.Errorf("paused %+v", paused)
+	}
+	if ran := w.asAgent(adminHere, "POST", path+"/run", ""); ran.Code != http.StatusCreated {
+		t.Errorf("run now %d %s", ran.Code, ran.Body)
+	}
+	if runs := w.asAgent(adminHere, "GET", path+"/runs?limit=5", "").Body.String(); strings.Count(runs, `"status":"ticket"`) != 1 {
+		t.Errorf("runs %s", runs)
+	}
+	if removed := readSchedule(t, w.asAgentAt(adminHere, "DELETE", path, "", 3), http.StatusOK); removed.Status != restjobs.ScheduleRemoved {
+		t.Errorf("removed %+v", removed)
+	}
+}
+
+// Only the admin has schedules in the dashboard, so a member's agent has none either, not even its person's own.
+func TestMembersAgentHasNoSchedules(t *testing.T) {
+	w := newLeakWorld(t)
+	w.addOpenWork()
+	own := w.open["bob"].schedule
+	assertError(t, w.asAgent(bobHere, "GET", "/v1/schedules", ""), http.StatusNotFound, "not_found")
+	assertError(t, w.asAgent(bobHere, "POST", "/v1/schedules", `{"repository":"widget","task":"Mine","cron":"0 9 * * 1"}`), http.StatusNotFound, "not_found")
+	for _, call := range scheduleCalls(own) {
+		assertError(t, w.asAgent(bobHere, call.method, call.path, call.body), http.StatusNotFound, "not_found")
+	}
+	if now := readSchedule(t, w.asAgent(adminHere, "GET", "/v1/schedules/"+own, ""), http.StatusOK); now.Revision != 1 || now.Status != restjobs.ScheduleActive {
+		t.Errorf("bob's agent changed it: %+v", now)
+	}
+}
+
+// The schedule routes also take tokens, whose people see only some projects. An agent mark must not open a hidden one:
+// a schedule there answers like one that does not exist.
+func TestAgentSeesNoScheduleOfAHiddenProject(t *testing.T) {
+	w := newLeakWorld(t)
+	bob := leakCaller{"bob", false}
+	id, _ := w.scheduleOf(bob, limitedProject, `{"kind":"automatic"}`)
+	if answer := w.asAgent(bob, "GET", "/v1/schedules/"+id, ""); answer.Code != http.StatusOK {
+		t.Fatalf("before the project is limited: %d %s", answer.Code, answer.Body)
+	}
+	w.limit("alice")
+	const unknown = "00000000-0000-0000-0000-000000000000"
+	missing := scheduleCalls(unknown)
+	for i, call := range scheduleCalls(id) {
+		hidden, none := w.asAgent(bob, call.method, call.path, call.body), w.asAgent(bob, missing[i].method, missing[i].path, missing[i].body)
+		if hidden.Code != http.StatusNotFound || hidden.Body.String() != none.Body.String() {
+			t.Errorf("%s %s: hidden %d %s, missing %d %s", call.method, call.path, hidden.Code, hidden.Body, none.Code, none.Body)
+		}
+	}
+	if body := w.asAgent(bob, "GET", "/v1/schedules", "").Body.String(); body != "{\"schedules\":[]}\n" {
+		t.Errorf("the list names it: %s", body)
 	}
 }
 

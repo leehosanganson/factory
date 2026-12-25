@@ -15,8 +15,9 @@ import (
 
 // Factory is Factory as one person's connected agent meets it.
 type Factory struct {
-	// Call sends one request to the Factory API as the agent. body is nil or is sent as JSON.
-	Call func(ctx context.Context, method, path string, query url.Values, body any) (status int, answer []byte)
+	// Call sends one request to the Factory API as the agent. body is nil or is sent as JSON. revision is 0, or is sent as
+	// If-Match for a change that the API guards that way.
+	Call func(ctx context.Context, method, path string, query url.Values, body any, revision int64) (status int, answer []byte)
 	// Folders lists the folders the person may open.
 	Folders func() ([]string, error)
 	// Agents lists the agents that can be given a ticket.
@@ -177,11 +178,16 @@ func act(ctx context.Context, factory Factory, path string) error {
 }
 
 func (f Factory) request(ctx context.Context, method, path string, query url.Values, body map[string]any, into any) error {
+	return f.requestAt(ctx, method, path, query, body, 0, into)
+}
+
+// requestAt is request for a change that starts from a revision.
+func (f Factory) requestAt(ctx context.Context, method, path string, query url.Values, body map[string]any, revision int64, into any) error {
 	var sent any
 	if body != nil {
 		sent = body
 	}
-	status, answer := f.Call(ctx, method, path, query, sent)
+	status, answer := f.Call(ctx, method, path, query, sent, revision)
 	if status < 200 || status > 299 {
 		return refusal(status, answer)
 	}

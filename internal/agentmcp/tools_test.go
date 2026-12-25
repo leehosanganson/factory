@@ -39,12 +39,16 @@ func (f *fakeAPI) factory() Factory {
 		Person: "p1", Address: "https://factory.example/ui",
 		Agents:  []Agent{{Name: "pi", Label: "Pi", Ready: true}},
 		Folders: func() ([]string, error) { return []string{"till", "web", "shed"}, nil },
-		Call: func(_ context.Context, method, path string, query url.Values, body any) (int, []byte) {
+		Call: func(_ context.Context, method, path string, query url.Values, body any, revision int64) (int, []byte) {
 			sent := ""
 			if body != nil {
 				sent = string(encode(body))
 			}
-			f.calls = append(f.calls, strings.TrimSpace(method+" "+path+" "+sent))
+			call := strings.TrimSpace(method + " " + path + " " + sent)
+			if revision > 0 {
+				call += fmt.Sprintf(" at %d", revision)
+			}
+			f.calls = append(f.calls, call)
 			answer, found := f.answers[method+" "+path]
 			if !found {
 				f.t.Errorf("unexpected call %s %s %s", method, path, sent)
@@ -485,4 +489,167 @@ func TestCalendar(t *testing.T) {
 	api.refused("delete_event", `{"id":".."}`, "is not an event id")
 	api.on("DELETE /v1/events/e1", 404, `{"error":{"code":"not_found","message":"Resource not found."}}`)
 	api.refused("delete_event", `{"id":"e1"}`, "Not found.")
+}
+
+const (
+	watering     = `{"id":"s1","revision":4,"status":"active","cron":"30 8 * * 1-5","time_zone":"Europe/London","repository":"web","task":"Water the plants","assignee":{"kind":"person","owner":"p2"},"owner":"p1","next_run_at":"2026-12-28T08:30:00Z"}`
+	wateringView = `{"id":"s1","status":"active","cron":"30 8 * * 1-5","time_zone":"Europe/London","next_run_at":"2026-12-28T08:30:00Z","folder":"web","task":"Water the plants","assignee_id":"p2","created_by_id":"p1"`
+)
+
+// admin makes the person of the fake API the admin.
+func (f *fakeAPI) admin() Factory {
+	factory := f.factory()
+	factory.Admin = true
+	return factory
+}
+
+func (f *fakeAPI) wantAdmin(name, arguments, want string) {
+	f.t.Helper()
+	if text, failed := f.use(f.admin(), name, arguments); failed || text != want {
+		f.t.Errorf("%s %s\n got %v %s\nwant %s", name, arguments, failed, text, want)
+	}
+}
+
+func (f *fakeAPI) refusedAdmin(name, arguments, part string) {
+	f.t.Helper()
+	if text, failed := f.use(f.admin(), name, arguments); !failed || !strings.Contains(text, part) {
+		f.t.Errorf("%s %s = %v %s, want a refusal with %q", name, arguments, failed, text, part)
+	}
+}
+
+func TestSchedulesAreForTheAdmin(t *testing.T) {
+	api := newFakeAPI(t)
+	for name, arguments := range map[string]string{
+		"list_schedules": `{}`, "get_schedule": `{"id":"s1"}`, "create_schedule": `{"folder":"web","task":"Water","cron":"0 9 * * *","time_zone":"Europe/London","assignee":"Dana"}`,
+		"update_schedule": `{"id":"s1","paused":true}`, "delete_schedule": `{"id":"s1"}`, "run_schedule": `{"id":"s1"}`,
+	} {
+		api.refused(name, arguments, "Only the admin can see and change schedules")
+		api.called()
+	}
+}
+
+func TestReadSchedules(t *testing.T) {
+	api := newFakeAPI(t)
+	long := strings.Repeat("a", maxListedTask+1)
+	api.on("GET /v1/schedules", 200, `{"schedules":[`+watering+`,{"id":"s2","status":"removed"},
+		{"id":"s3","status":"paused","cron":"0 9 * * *","time_zone":"UTC","repository":"till","task":"`+long+`","assignee":{"kind":"automatic"},"owner":"p2","needs_assignee":true,"pause_reason":"The owner can no longer open this project."}]}`)
+	api.wantAdmin("list_schedules", `{}`, `{"schedules":[`+wateringView+`},{"id":"s3","status":"paused","cron":"0 9 * * *","time_zone":"UTC","folder":"till","task":"`+long[1:]+`…","agent":"automatic","needs_assignee":true,"created_by_id":"p2","pause_reason":"The owner can no longer open this project."}]}`)
+
+	api.on("GET /v1/schedules/s1", 200, watering)
+	api.answers["GET /v1/schedules/s1/runs"] = func(call apiCall) (int, string) {
+		if got := call.query.Encode(); got != "limit=5" { // The dashboard's answer refuses more.
+			t.Errorf("get_schedule asks for %s", got)
+		}
+		return 200, `{"runs":[{"occurrence_at":"2026-12-25T08:30:00Z","status":"ticket","thread_id":"t1"},{"occurrence_at":"2026-12-24T08:30:00Z","status":"queued","job_id":"j1","waiting":"Pi is busy."}]}`
+	}
+	api.wantAdmin("get_schedule", `{"id":"s1"}`, wateringView+`,"last_runs":[{"at":"2026-12-25T08:30:00Z","status":"ticket","ticket_id":"t1"},{"at":"2026-12-24T08:30:00Z","status":"queued","waiting":"Pi is busy."}]}`)
+	api.refusedAdmin("get_schedule", `{"id":"a/b"}`, "is not a schedule id")
+	api.on("GET /v1/schedules/s9", 404, `{"error":{"code":"not_found","message":"Resource not found."}}`)
+	api.refusedAdmin("get_schedule", `{"id":"s9"}`, "Not found.")
+}
+
+func TestCreateSchedule(t *testing.T) {
+	api := newFakeAPI(t)
+	api.on("POST /v1/schedules", 201, `{"schedule":`+watering+`,"replayed":false}`)
+	for who, sent := range map[string]string{
+		`,"agent":"pi"`:         `"assignee":{"agent":"pi","kind":"agent"},`,
+		`,"assignee":"me"`:      `"assignee":{"kind":"person","owner":"p1"},`,
+		`,"assignee":"Someone"`: `refused`,
+	} {
+		arguments := `{"folder":"web","task":"Water the plants","cron":"30 8 * * 1-5","time_zone":"Europe/London"` + who + `}`
+		if sent == "refused" {
+			api.refusedAdmin("create_schedule", arguments, "nobody called")
+			api.called("GET /v1/people")
+			continue
+		}
+		api.wantAdmin("create_schedule", arguments, wateringView+`}`)
+		api.called(`POST /v1/schedules {` + sent + `"cron":"30 8 * * 1-5","repository":"web","task":"Water the plants","time_zone":"Europe/London"}`)
+	}
+	api.refusedAdmin("create_schedule", `{"folder":"web","task":"x","cron":"0 9 * * *","time_zone":"Europe/London","agent":"pi","assignee":"me"}`, "not both")
+	api.refusedAdmin("create_schedule", `{"folder":"web","task":"x","cron":"0 9 * * *","time_zone":"Europe/London","agent":"claude"}`, "Choose one of: pi.")
+	// It belongs to one teammate, and a time without its zone would run at the wrong hour.
+	api.refusedAdmin("create_schedule", `{"folder":"web","task":"x","cron":"0 9 * * *","time_zone":"Europe/London"}`, "Say who does the work")
+	api.refusedAdmin("create_schedule", `{"folder":"web","task":"x","cron":"0 9 * * *","time_zone":"Europe/London","agent":"automatic"}`, "belongs to one teammate")
+	api.refusedAdmin("create_schedule", `{"folder":"web","task":"x","cron":"0 9 * * *","agent":"pi"}`, `"time_zone" is needed`)
+	api.called()
+	api.on("POST /v1/schedules", 400, `{"error":{"code":"invalid_cron","message":"Cron must be a valid five-field expression."}}`)
+	api.refusedAdmin("create_schedule", `{"folder":"web","task":"x","cron":"daily","time_zone":"Europe/London","agent":"pi"}`, "five-field")
+}
+
+func TestUpdateSchedule(t *testing.T) {
+	api := newFakeAPI(t)
+	const path = "/v1/schedules/s1"
+	state := func(revision int, status string) string {
+		return strings.Replace(strings.Replace(watering, `"revision":4`, fmt.Sprintf(`"revision":%d`, revision), 1), "active", status, 1)
+	}
+	// patch answers each change with the next revision.
+	start := func(status string, fails string) {
+		api.on("GET "+path, 200, state(4, status))
+		revision := 4
+		api.answers["PATCH "+path] = func(call apiCall) (int, string) {
+			if fails != "" && strings.Contains(call.body, `"action":"`+fails+`"`) {
+				return 409, `{"error":{"code":"revision_conflict","message":"Schedule revision does not match the current revision."}}`
+			}
+			revision++
+			switch {
+			case strings.Contains(call.body, "pause"):
+				status = "paused"
+			case strings.Contains(call.body, "resume"):
+				status = "active"
+			}
+			return 200, state(revision, status)
+		}
+	}
+	const edit = `PATCH /v1/schedules/s1 {"action":"edit","cron":"0 9 * * *","repository":"web","task":"Water the plants","time_zone":"Europe/London"} at `
+
+	// What is not named goes back as it was, and who does the work is not sent.
+	start("active", "")
+	api.wantAdmin("update_schedule", `{"id":"s1","cron":"0 9 * * *"}`, wateringView+`}`)
+	api.called("GET "+path, edit+"4")
+	api.wantAdmin("update_schedule", `{"id":"s1","agent":"pi","task":"Dust","folder":"till"}`, wateringView+`}`)
+	api.called("GET "+path, `PATCH /v1/schedules/s1 {"action":"edit","assignee":{"agent":"pi","kind":"agent"},"cron":"30 8 * * 1-5","repository":"till","task":"Dust","time_zone":"Europe/London"} at 4`)
+	api.wantAdmin("update_schedule", `{"id":"s1","time_zone":"Asia/Tokyo"}`, wateringView+`}`)
+	api.called("GET "+path, `PATCH /v1/schedules/s1 {"action":"edit","cron":"30 8 * * 1-5","repository":"web","task":"Water the plants","time_zone":"Asia/Tokyo"} at 4`)
+	api.refusedAdmin("update_schedule", `{"id":"s1","agent":"automatic"}`, "belongs to one teammate")
+	api.called("GET " + path)
+
+	// A change with a pause pauses first, and one with a resume resumes last.
+	start("active", "")
+	if text, failed := api.use(api.admin(), "update_schedule", `{"id":"s1","cron":"0 9 * * *","paused":true}`); failed || !strings.Contains(text, `"status":"paused"`) {
+		t.Errorf("pause: %s", text)
+	}
+	api.called("GET "+path, `PATCH /v1/schedules/s1 {"action":"pause"} at 4`, edit+"5")
+	start("paused", "")
+	if text, failed := api.use(api.admin(), "update_schedule", `{"id":"s1","cron":"0 9 * * *","paused":false}`); failed || !strings.Contains(text, `"status":"active"`) {
+		t.Errorf("resume: %s", text)
+	}
+	api.called("GET "+path, edit+"4", `PATCH /v1/schedules/s1 {"action":"resume"} at 5`)
+	start("active", "")
+	api.wantAdmin("update_schedule", `{"id":"s1","paused":false}`, wateringView+`}`)
+	api.called("GET " + path)
+
+	// A refusal says what was saved.
+	start("active", "edit")
+	api.refusedAdmin("update_schedule", `{"id":"s1","cron":"0 9 * * *"}`, "Schedule revision does not match")
+	api.refusedAdmin("update_schedule", `{"id":"s1","cron":"0 9 * * *","paused":true}`, "The schedule is paused now, but the other changes were not saved. Schedule revision")
+	start("paused", "resume")
+	api.refusedAdmin("update_schedule", `{"id":"s1","cron":"0 9 * * *","paused":false}`, "The other changes were saved, but the schedule is still paused. Schedule revision")
+
+	api.refusedAdmin("update_schedule", `{"id":"s1"}`, "Say what to change")
+	api.called()
+}
+
+func TestDeleteAndRunSchedule(t *testing.T) {
+	api := newFakeAPI(t)
+	api.on("GET /v1/schedules/s1", 200, watering)
+	api.on("DELETE /v1/schedules/s1", 200, watering)
+	api.wantAdmin("delete_schedule", `{"id":"s1"}`, `{"deleted":true,"id":"s1"}`)
+	api.called("GET /v1/schedules/s1", "DELETE /v1/schedules/s1 at 4")
+
+	api.on("POST /v1/schedules/s1/run", 201, `{"occurrence_at":"2026-12-25T10:00:00Z","status":"queued","job_id":"j1"}`)
+	api.wantAdmin("run_schedule", `{"id":"s1"}`, `{"at":"2026-12-25T10:00:00Z","status":"queued"}`)
+	api.called("POST /v1/schedules/s1/run")
+	api.on("POST /v1/schedules/s1/run", 503, `{"error":{"code":"execution_not_ready","message":"No agent is ready."}}`)
+	api.refusedAdmin("run_schedule", `{"id":"s1"}`, "No agent is ready.")
+	api.refusedAdmin("run_schedule", `{"id":".."}`, "is not a schedule id")
 }
