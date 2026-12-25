@@ -769,11 +769,13 @@ test('a phone shows the project under each title and does not scroll sideways', 
   await expect(rows(page)).toHaveCount(8);
   await expect(rows(page).nth(1).locator('.every-project')).toHaveText('site');
   await expectNoHorizontalScroll(page);
-  // The words of a kind stay readable under the pointer too.
+  // Measure the tooltip at rest, not halfway through its fade.
   await kindButton(page, 'Requests').hover();
-  await page.waitForTimeout(300);
+  const tip = kindButton(page, 'Requests').getByRole('tooltip');
+  await expect(tip).toBeVisible();
+  await expect(tip).toHaveCSS('opacity', '1');
   const found = await new AxeBuilder({ page }).include('.everything-page').withTags(['wcag2a', 'wcag2aa']).analyze();
-  expect(found.violations.map((violation) => violation.id)).toEqual([]);
+  expect(found.violations.map(({ id, nodes }) => ({ id, nodes: nodes.map(({ target, failureSummary }) => ({ target, failureSummary })) }))).toEqual([]);
 });
 
 test('the project menu has an accessible name that includes Project', async ({ page }) => {

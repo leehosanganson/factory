@@ -162,8 +162,8 @@ function App() {
     if (route === 'harness' || route === 'agents') {
       const id = hash === '#setup' ? 'setup-checklist-title' : route === 'agents' ? 'agents-title' : 'settings-title';
       const heading = document.getElementById(id);
-      if (hash === '#setup') heading?.scrollIntoView({ block: 'start' });
-      else window.scrollTo(0, 0);
+      // Setup is first in Settings. Keep any load error above it in view too.
+      window.scrollTo(0, 0);
       heading?.focus({ preventScroll: true });
     } else if (route === 'inbox' || route === 'project' || hash === '#workbench') window.scrollTo(0, 0);
   }, [route, hash, session.authenticated]);
