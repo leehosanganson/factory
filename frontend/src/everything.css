@@ -1,5 +1,14 @@
 /* Everything: one list of requests, notebooks and pages. A row is a grid of mark, title, project, face and time. */
 .everything-page { min-width: 0; }
+.workbench .everything-page .page-actions :is(.project-new, .project-add .icon-action) { width: max(36px, var(--icon-size)); height: max(36px, var(--icon-size)); max-width: none; }
+.everything-page :is(.project-new, .project-add .icon-action) svg { width: 22px; height: 22px; }
+.workbench .everything-page:not(:has(.new-page)) .page-actions :is(.project-new, .project-add .icon-action) { background: var(--action); color: var(--on-action); border: 0; }
+.workbench .everything-page:not(:has(.new-page)) .page-actions :is(.project-new, .project-add .icon-action):hover { background: var(--action-strong); }
+.everything-page .new-page { max-width: none; padding-bottom: var(--space-3); border-bottom: 1px solid var(--line); }
+.everything-page .new-page .select-picker { flex: 0 1 240px; }
+@media (width <= 720px) {
+  .everything-page .new-page .select-picker { flex-basis: 100%; }
+}
 .every-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); }
 .every-search { position: relative; flex: 1 1 240px; min-width: 0; }
 .every-search > svg { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }

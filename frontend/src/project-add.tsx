@@ -1,8 +1,9 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { endToast, notify } from './actions';
 import { useAnnounce } from './announcer';
+import { IconButton } from './icons';
 import { MenuButton, Sheet } from './layer';
-import { messageOf, notebookCall, NotebookError } from './notebook-api';
+import { messageOf, notebookCall, NotebookError, type PageInfo } from './notebook-api';
 import { notebookHref } from './notebook-links';
 import { notebookTemplates } from './notebooks';
 import { FolderChoices, follow, keepFocus, makeMain, moveFolders, useOpen, type Editing } from './project-edit';
@@ -12,13 +13,50 @@ import { Select } from './select';
 // changed reads the folders of the session again, so a new notebook is known at once.
 type Adding = Editing & { changed: () => void };
 
-// ProjectAdd is the + of a project's page: everything that can be started or put in there.
-export function ProjectAdd({ newRequest, newNote, adding }: { newRequest?: () => void; newNote?: () => void; adding?: Adding }) {
+// noteNotebook is the notebook a project's new note goes in: the main folder, else the one with the newest page. Only a
+// project with several notebooks and no main one needs the page lists, and it has no answer until they are all read.
+export function noteNotebook(main: string, books: string[], list?: (alias: string) => { pages?: PageInfo[] } | undefined) {
+  if (books.includes(main)) return main;
+  if (books.length <= 1) return books[0];
+  if (!list) return undefined;
+  let newest = books[0];
+  let time = -Infinity;
+  for (const alias of books) {
+    const loaded = list(alias);
+    if (!loaded) return undefined;
+    for (const page of loaded.pages ?? []) {
+      const updated = Date.parse(page.updated_at);
+      if (updated > time) { newest = alias; time = updated; }
+    }
+  }
+  return newest;
+}
+
+// useNewNote opens the form for a new note and moves the focus into it and back. writing is the destination the form was
+// opened with, and stays while the form is open.
+export function useNewNote(destination?: string) {
+  const [writing, setWriting] = useState<string>();
+  const newNote = destination ? () => {
+    setWriting(writing ?? destination);
+    // The menu gives focus back to its button as it closes.
+    window.setTimeout(() => document.querySelector<HTMLInputElement>('.new-page > input')?.focus());
+  } : undefined;
+  function cancel() {
+    setWriting(undefined);
+    document.querySelector<HTMLButtonElement>('.project-add button, .project-new')?.focus();
+  }
+  return { writing, setWriting, newNote, cancel };
+}
+
+// ProjectAdd is the + of a project's page and of Assets: everything that can be started or put in there. With nothing
+// but a request to start, it is a plain button.
+export function ProjectAdd({ label = 'Add to project', newRequest, newNote, adding }: { label?: string; newRequest?: () => void; newNote?: () => void; adding?: Adding }) {
   const [open, setOpen] = useState<'folders' | 'notebook'>();
   const box = useRef<HTMLSpanElement>(null);
   const close = () => setOpen(undefined);
+  if (!adding && !newNote) return newRequest && <IconButton icon="plus" className="project-new" label="New request" onClick={newRequest}/>;
   return <span ref={box} className="project-add">
-    <MenuButton label="Add to project" icon="plus" className="page-more" menuClassName="page-more-menu">
+    <MenuButton label={label} icon="plus" className="page-more" menuClassName="page-more-menu">
       {newRequest && <button type="button" onClick={newRequest}>New request</button>}
       {newNote && <button type="button" onClick={newNote}>New note</button>}
       {adding && <button type="button" onClick={() => setOpen('notebook')}>New notebook</button>}
