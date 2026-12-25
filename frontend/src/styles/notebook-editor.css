@@ -37,10 +37,10 @@
 @media (min-width: 1200px) {
   .writing-page:not(:has(.live-suggest-pop)) .outline-margin {
     display: grid; grid-template-columns: minmax(0, 1fr); position: absolute; top: calc(100% + 12px); left: calc(100% + 32px);
-    width: 200px; max-height: round(down, 65dvh, 32px); overflow: auto; padding-inline-start: var(--space-2); border-inline-start: 1px solid var(--line);
+    width: 200px; max-height: round(down, 65dvh, 44px); overflow: auto; padding-inline-start: var(--space-2); border-inline-start: 1px solid var(--line);
   }
   .writing-page:not(:has(.live-suggest-pop)) .outline-menu { display: none; }
-  .writing-page .outline-margin button { min-height: 32px; padding-block: var(--space-1); }
+  .writing-page .outline-margin button { min-height: 44px; }
   .outline-margin .outline-links:not(:last-child) { border-bottom: 1px solid var(--line); border-radius: 0; }
 }
 .note-start { position: absolute; top: 2.4em; left: var(--space-2); display: flex; gap: var(--space-2); }
