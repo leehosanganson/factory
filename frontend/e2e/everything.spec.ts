@@ -328,7 +328,7 @@ test('page text is searched too, so a page that matches its text shows', async (
   await openEverything(page);
   await search(page).fill('tiles');
   await expect(page).toHaveURL(/#everything\?q=tiles$/, { timeout: 5000 });
-  await expect(page.getByText('Searching page text…', { exact: true })).toHaveCount(0);
+  await expect(page.locator('.loading-rows')).toHaveCount(0);
   await expect.poll(() => titles(page)).toEqual(['Order tiles', 'Kitchen budget']);
 });
 
@@ -393,13 +393,13 @@ test('a search with no match says nothing was found, and Clear empties the searc
   await expect(search(page)).toHaveValue('zzzz');
 });
 
-test('requests show while the notebooks never answer, the note says loading, and then the list says it could not be read', async ({ page }) => {
+test('requests show while the notebooks never answer, loading rows stand under them, and then the list says it could not be read', async ({ page }) => {
   test.setTimeout(60000);
   await signIn(page, { list: 'never' });
   await openEverything(page);
   await expect(rows(page).first()).toBeVisible();
   await expect.poll(() => titles(page)).toEqual(requestTitles);
-  await expect(page.getByText('Loading notebooks…', { exact: true })).toBeVisible();
+  await expect(page.locator('.every-list + .loading-rows')).toBeVisible();
   await expect(page.getByText('Notebooks could not be read.', { exact: true })).toBeVisible({ timeout: 25000 });
   await expect.poll(() => titles(page)).toEqual(requestTitles);
 });
@@ -441,12 +441,31 @@ test('leaving the page stops reading notebooks, so no call starts after it is le
   expect(leftAt).toBeLessThan(31);
 });
 
+for (const width of [1280, 390]) test(`a row opens when the list finishes loading between press and release, at ${width}`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 844 });
+  let release = () => {};
+  const held = new Promise<void>((done) => { release = done; });
+  await signIn(page, { requestsHold: held });
+  await openEverything(page, '?kind=notebook');
+  const row = rows(page).getByRole('link', { name: 'Shop plan', exact: true });
+  await expect(page.locator('.loading-rows')).toBeVisible();
+  const { x, y, height } = (await row.boundingBox())!;
+  await page.mouse.move(x + 8, y + height - 3);
+  await page.mouse.down();
+  release();
+  await expect(page.locator('.loading-rows')).toHaveCount(0);
+  expect((await row.boundingBox())!.y).toBe(y);
+  await page.mouse.up();
+  await expect(page).toHaveURL(/#notebook\/shop$/);
+});
+
 test('a request list that has not answered shows loading rows, not an empty list', async ({ page }) => {
   let release = () => {};
   const held = new Promise<void>((done) => { release = done; });
   await signIn(page, { list: 'never', requestsHold: held });
   await openEverything(page);
   await expect(page.locator('.loading-rows')).toBeVisible();
+  await expect(page.locator('[data-announcer="polite"]')).toHaveText('Loading assets.');
   await expect(page.getByText('Nothing yet.', { exact: true })).toHaveCount(0);
   release();
   await expect(rows(page).first()).toBeVisible();
