@@ -10,7 +10,7 @@ import { ListError } from './page';
 import { shorten } from './recent-requests';
 import { FolderName, useFolderLabel } from './folder-names';
 import { EditScheduleSheet, type ScheduleDefinition, type ScheduleAssignee } from './schedule-sheet';
-import { describeCron, describeSchedule, type Fact, Facts, nextWords, onReaderClock, otherZone, plainCron, ScheduleWhen } from './schedule-words';
+import { describeSchedule, type Fact, Facts, nextWords, onReaderClock, otherZone, plainCron, ScheduleWhen } from './schedule-words';
 import { jobStatus, StatusChip, type StatusKey } from './status';
 import type { Person } from './thread-owner';
 
@@ -187,6 +187,7 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
   const failure = definition === null ? definitionFailure : stale && staleFailure;
   useAnnounce(open && failure, 'assertive');
   const { cron, zone } = onReaderClock(schedule);
+  const other = otherZone(zone);
   // Keep attribution separate so two schedules by the same person are distinguishable.
   const author = definition?.owner && definition.owner !== me ? definition.owner : '';
   const creator = author && `By ${people.find((person) => person.id === author)?.name || 'another person'}`;

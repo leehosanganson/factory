@@ -175,6 +175,22 @@ async function openGoals(page: Page) {
   await expect(page.getByRole('heading', { name: 'Goals', exact: true })).toBeVisible();
 }
 
+test('attention steps and known faces identify the work that needs a decision', async ({ page }) => {
+  const requests = launch.requests.map((request, i) => i === 0 ? { ...request, status: 'needs_answer' } : request);
+  await mockGoals(page, [{ ...launch, requests, progress: { ...launch.progress, in_progress: 1, needs_attention: 1 } }]);
+  await page.route('**/ui/api/v1/threads?*', route => route.fulfill({ json: { has_more: false, threads: [
+    { ...requests[0], job_ids: [], run_agent: 'Codex', owner: 'alice', owner_name: 'Alice Chen' },
+  ] } }));
+  await signIn(page, 'submitter');
+  await openGoals(page);
+  await expect(page.locator('.goal-steps [data-blocked]')).toHaveCount(1);
+  await page.getByRole('link', { name: launch.goal.name }).click();
+  const rows = page.locator('.goal-requests li');
+  await expect(rows.first().getByRole('img', { name: 'Codex' })).toBeVisible();
+  await expect(rows.first().getByRole('img', { name: 'Alice Chen' })).toBeVisible();
+  await expect(rows.last().locator('.ticket-face')).toHaveCount(0);
+});
+
 test('the creator reads progress and pull requests and can edit the goal', async ({ page }) => {
   await mockGoals(page, [launch]);
   await page.setViewportSize({ width: 1280, height: 900 });
