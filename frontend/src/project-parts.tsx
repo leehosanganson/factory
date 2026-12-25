@@ -1,0 +1,38 @@
+import { useLayoutEffect, useRef } from 'react';
+import { Updated } from './everything';
+import { Face } from './face';
+import { Icon } from './icons';
+import { Markdown } from './markdown';
+import { pageBody } from './page-types';
+import { requestStatus } from './status';
+import { type Thread, threadLabel } from './thread-card';
+import { personTurn, TurnFace } from './turn';
+
+// RequestRow ends with one face: the person who must act next, else the agent or the owner.
+export function RequestRow({ thread, finished }: { thread: Thread; finished?: boolean }) {
+  const status = requestStatus(thread);
+  const agent = thread.assigned_agent || thread.run_agent || thread.agent;
+  const time = finished ? thread.completed_at || thread.updated_at : thread.updated_at;
+  const title = threadLabel(thread);
+  const turn = thread.owner || thread.mine ? personTurn(thread) : undefined;
+  return <div className="project-row">
+    <span role="img" aria-label={status.word} title={status.word} className={`project-mark ${status.tone}`}><Icon name={status.key === 'needs_you' ? 'warning' : status.icon}/></span>
+    <a href={`#request/${encodeURIComponent(thread.id)}`} title={title}><span className="two-lines">{title}</span></a>
+    <Updated time={time}/>
+    {turn ? <TurnFace turn={turn}/> : agent ? <Face name={agent} agent/> : thread.owner && <Face name={thread.owner_name || thread.owner}/>}
+  </div>;
+}
+
+// Excerpt is the first words of a page. Nothing in it can be pressed: the card around it leads to the page.
+export function Excerpt({ text, title }: { text: string; title: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = box.current!;
+    const measure = () => node.classList.toggle('cut', node.scrollHeight > node.clientHeight || text.length === 1200);
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    measure();
+    return () => observer.disconnect();
+  }, [text]);
+  return <div ref={box} className="project-excerpt" inert><Markdown source={pageBody(text)} shift={1} skipTitle={title}/></div>;
+}
