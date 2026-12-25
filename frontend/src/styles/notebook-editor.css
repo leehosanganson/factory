@@ -203,7 +203,7 @@
 /* Live pages: other participants' colours (the server's palette), drawn as soft tints with ink text so every label
    meets AA; their faces, cursors and selections; and suggestions drawn as tracked changes: new text underlined in the
    accent colour after a small gap, the text it replaces struck through, an outdated one dashed with an Outdated tag. */
-/* Eight presence marks for people, all grey because indigo means an agent: solid and soft faces alternate, so people side by side differ by more than a shade. --who also colours the caret and selection. */
+/* Eight presence marks for people, all grey because blue means an agent: solid and soft faces alternate, so people side by side differ by more than a shade. --who also colours the caret and selection. */
 .live-who-0 { --who: var(--ink); --who-fill: var(--ink); --who-ink: var(--panel); }
 .live-who-1 { --who: var(--ink-soft); --who-fill: var(--hover); }
 .live-who-2 { --who: var(--muted); --who-fill: var(--muted); --who-ink: var(--panel); }

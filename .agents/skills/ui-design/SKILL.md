@@ -13,7 +13,7 @@ license: MIT
 
 Factory's dashboard should feel like a calm, Linear-like workspace where people assign work to agents and approve the results. The most common failure is too much: too many words, too many sections, too many equal-weight buttons. Each rule below removes something. When in doubt, remove.
 
-**House style: icons and colour.** Read [Factory taste](../../../docs/ux/taste.md) first for the chosen compact density, type, indigo palette, hairlines and radii. On 2026-12-18 the product owner compared three styles side by side (quiet words, icons and colour, big and bold) and chose icons and colour as "the obvious choice". Meaning is carried by icons, status colour, and avatars first; words label only what a picture cannot. On 2026-12-21 the owner added: "icons with words either means the icon is not clear enough or the words is unneccessary". We apply it as: a control shows an icon or words, never both. Section 3a describes the pattern.
+**House style: icons and colour.** Read [Factory taste](../../../docs/ux/taste.md) first for the chosen compact density, type, blue palette, hairlines and radii. On 2026-12-18 the product owner compared three styles side by side (quiet words, icons and colour, big and bold) and chose icons and colour as "the obvious choice". Meaning is carried by icons, status colour, and avatars first; words label only what a picture cannot. On 2026-12-21 the owner added: "icons with words either means the icon is not clear enough or the words is unneccessary". We apply it as: a control shows an icon or words, never both. Section 3a describes the pattern.
 
 Use [the review checklist](references/checklist.md) before you finish any screen change. Sources and the reasoning behind each rule are in [sources](references/sources.md).
 
@@ -81,10 +81,10 @@ These eight request states are the only status words. `frontend/src/status.tsx` 
 
 ## 4. Colour
 
-- One accent: `--accent` / `--action` indigo for the primary action, links, focus, selection, and live work.
+- One accent: `--accent` / `--action` blue for the primary action, links, focus, selection, and live work.
 - Status colour is the main way the board speaks: amber for "needs you", green for passed and done, red for failed or destructive, muted grey (clock icon) for waiting or unchecked. Use the tint (`--warn-tint`, `--ok-tint`, `--bad-tint`, `--accent-tint`) as a chip background and the strong colour for its icon and text.
 - Status colours mean status only. Never use them for decoration, branding, or emphasis that is not a status.
-- Every card stays on neutral `--panel`, including the one that needs the person; its amber chip, icon and lane make it stand out. A selected card gets a 1px indigo border, not a tint.
+- Every card stays on neutral `--panel`, including the one that needs the person; its amber chip, icon and lane make it stand out. A selected card gets a 1px blue border, not a tint.
 - Neutral chrome: backgrounds `--paper`, `--panel`, `--sunk`; lines `--line`. No gradients; no shadows beyond `--shadow` for raised surfaces.
 - Every colour comes from the tokens at the top of `frontend/src/styles/base.css` (`light-dark()` pairs), so light and dark stay matched. Never rely on colour alone: each coloured state also has its icon and a label in text or `aria-label`. Text contrast at least 4.5:1 in both themes, including text on tints.
 

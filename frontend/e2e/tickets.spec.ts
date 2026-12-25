@@ -2,6 +2,7 @@ import { expect, test } from './fixture.js';
 import type { Page } from '@playwright/test';
 import { card, lane, lanes, mockTickets, signIn, todoRow, type Ticketing } from './tickets-mock.js';
 import { openBoardFilters, visitPage } from './navigation.js';
+import { colour } from './colours.js';
 
 // Plain tickets: a request can wait in Todo with no agent and no run. One Assignee picker, in the composer, on each
 // card and on the request page, lists No one, people and agents. Picking an agent starts its work; picking a person
@@ -513,9 +514,9 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       await expect(page.locator('[data-page="requests"] .page-subtitle')).toHaveCount(0);
       const start = empty.getByRole('button', { name: 'New request' });
       await expect(start).not.toHaveClass(/secondary/);
-      // The indigo primary fill (#4b52c4), as on the sidebar's New request, without the pointer on it.
+      // The primary fill, as on the sidebar's New request, without the pointer on it.
       await page.mouse.move(0, 0);
-      await expect(start).toHaveCSS('background-color', 'rgb(75, 82, 196)');
+      await expect(start).toHaveCSS('background-color', await colour(page, 'action'));
     });
   });
 }
