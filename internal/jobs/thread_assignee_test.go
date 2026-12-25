@@ -269,7 +269,7 @@ func runThreadAssignee(t *testing.T, store assigneeStore) {
 		"comment":    func() error { _, err := store.AddComment(ctx, pending); return err }(),
 		"complete":   func() error { _, err := store.CompleteThreadAs(id, "bob", false); return err }(),
 		"owner":      func() error { _, err := store.AssignThreadOwnerAs(id, "bob", false, "bob"); return err }(),
-		"due date":   func() error { _, err := store.AssignThreadDueDateAs(id, "bob", false, "2027-01-02"); return err }(),
+		"due date":   func() error { _, err := store.AssignThreadDatesAs(id, "bob", false, "2027-01-02", nil); return err }(),
 		"priority":   func() error { _, err := store.SetThreadPriorityAs(id, "bob", false, "high"); return err }(),
 		"labels":     func() error { _, err := store.SetThreadLabelsAs(id, "bob", false, []string{"x"}); return err }(),
 		"agent":      func() error { _, err := store.AssignThreadAgentAs(id, "", "bob", false, "claude"); return err }(),

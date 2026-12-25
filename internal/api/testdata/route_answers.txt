@@ -65,6 +65,9 @@
 /v1/folder/notebooksX
 /v1/worker
 /v1/project-folders
+/v1/calendar/
+/v1/calendar/extra
+/v1/calendar%2Fextra
 
   dashboard admin, dashboard submitter: any 404 not_found
   operator token, submitter token, shared key, worker token, no sign-in: GET HEAD PUT PATCH DELETE OPTIONS 405 "POST" method_not_allowed; POST 401 unauthenticated
@@ -334,6 +337,15 @@
 /v1/project-folders//canvas
 /v1/folder/notebooks/{project}/pictures/plan.md
 /v1/folder/notebooks/{project}/pictures/plan.png/extra
+/v1/events/
+/v1/events%2Fextra
+/v1/events/{event}/
+/v1/events/{event}/extra
+/v1/events/{event}%2Fextra
+/v1/events/{event}/occurrences
+/v1/events/{event}/occurrences/
+/v1/events/{event}/occurrences/2027-01-08/extra
+/v1/events//occurrences/2027-01-08
 
   dashboard admin, dashboard submitter: GET 200; HEAD POST PATCH OPTIONS 404 not_found; PUT 400 malformed_json; DELETE 503 durable_store_required
   operator token, submitter token, shared key: any 404 not_found
@@ -384,6 +396,7 @@
 /v1/notifications?limit=5
 /v1/digest?tz=UTC
 /v1/people?limit=5
+/v1/calendar?from=2026-12-01&to=2027-01-01&time_zone=UTC
 
   dashboard admin, dashboard submitter, submitter token: GET 200; HEAD PUT PATCH DELETE OPTIONS 404 not_found; POST 400 malformed_json
   operator token: GET 200; HEAD PUT PATCH DELETE OPTIONS 405 "GET, POST" method_not_allowed; POST 400 malformed_json
@@ -409,6 +422,8 @@
 /v1/templates/{template}
 /v1/goals/{goal}
 /v1/goals/{goal}?project=widget
+/v1/events/{event}
+/v1/events/{event}?revision=1
 
   dashboard admin, dashboard submitter, submitter token: any 404 not_found
   operator token, shared key: any 405 "GET, PUT, DELETE" method_not_allowed
@@ -831,6 +846,30 @@
   worker token, no sign-in: any 401 unauthenticated
 /v1/project-folders/{project}
 /v1/project-folders/{project}?limit=5
+
+  dashboard admin, dashboard submitter, submitter token: GET 400 invalid_request; HEAD POST PUT PATCH DELETE OPTIONS 404 not_found
+  operator token, shared key: GET 400 invalid_request; HEAD POST PUT PATCH DELETE OPTIONS 405 "GET" method_not_allowed
+  worker token, no sign-in: any 401 unauthenticated
+/v1/calendar
+
+  dashboard admin, dashboard submitter, submitter token: GET HEAD PUT PATCH DELETE OPTIONS 404 not_found; POST 400 malformed_json
+  operator token: GET HEAD PUT PATCH DELETE OPTIONS 405 "POST" method_not_allowed; POST 400 malformed_json
+  shared key: GET HEAD PUT PATCH DELETE OPTIONS 405 "POST" method_not_allowed; POST 404 not_found
+  worker token, no sign-in: any 401 unauthenticated
+/v1/events
+/v1/events?project=widget
+
+  dashboard admin, dashboard submitter, submitter token: GET HEAD POST PATCH OPTIONS 404 not_found; PUT 400 malformed_json; DELETE 400 invalid_request
+  operator token: GET HEAD POST PATCH OPTIONS 405 "PUT, DELETE" method_not_allowed; PUT 400 malformed_json; DELETE 400 invalid_request
+  shared key: GET HEAD POST PATCH OPTIONS 405 "PUT, DELETE" method_not_allowed; PUT DELETE 404 not_found
+  worker token, no sign-in: any 401 unauthenticated
+/v1/events/{event}/occurrences/2027-01-08
+
+  dashboard admin, dashboard submitter, submitter token: GET HEAD POST PATCH OPTIONS 404 not_found; PUT 400 malformed_json; DELETE 204
+  operator token: GET HEAD POST PATCH OPTIONS 405 "PUT, DELETE" method_not_allowed; PUT 400 malformed_json; DELETE 204
+  shared key: GET HEAD POST PATCH OPTIONS 405 "PUT, DELETE" method_not_allowed; PUT DELETE 404 not_found
+  worker token, no sign-in: any 401 unauthenticated
+/v1/events/{event}/occurrences/2027-01-08?revision=1
 
 == SQLite store
 

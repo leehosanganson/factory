@@ -1,6 +1,7 @@
 package restjobs
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -46,6 +47,8 @@ type Thread struct {
 	OwnerChangedAt *time.Time `json:"owner_changed_at,omitempty"`
 	// DueDate is the calendar day the request should be done by, as YYYY-MM-DD with no time zone. Empty when none is set.
 	DueDate string `json:"due_date,omitempty"`
+	// StartDate is the calendar day the request should start, in the form of DueDate and never after it.
+	StartDate string `json:"start_date,omitempty"`
 	// Task is the ticket text of a Thread created without a run. It is empty for a Thread created with a run.
 	Task string `json:"task,omitempty"`
 	// Repository is the project alias of a Thread created without a run; its first Job runs there.
@@ -87,6 +90,8 @@ type ThreadSummary struct {
 	Owner string `json:"-"`
 	// DueDate is the calendar due date, YYYY-MM-DD; empty when none is set.
 	DueDate string `json:"-"`
+	// StartDate is the calendar start date; see Thread.
+	StartDate string `json:"-"`
 	// Task and Agent are the ticket text and the assigned agent; see Thread.
 	Task  string `json:"-"`
 	Agent string `json:"-"`
@@ -265,6 +270,7 @@ type ThreadStore interface {
 	ListThreads(ctx context.Context, before, snapshotSequence uint64, limit int) (ThreadPage, error)
 	ListThreadsForPrincipal(ctx context.Context, principalID string, open OpenProjects, before, snapshotSequence uint64, limit int) (ThreadPage, error)
 	ListThreadsForRepositories(ctx context.Context, repositories []string, open OpenProjects, before, snapshotSequence uint64, limit int) (ThreadPage, error)
+	ListDatedThreads(ctx context.Context, dates ThreadDates, principalID string, repositories []string, open OpenProjects, before, snapshotSequence uint64, limit int) (ThreadPage, error)
 	CompleteThreadAs(id, principalID string, operator bool) (ThreadSnapshot, error)
 	// A nonempty jobID requires that run to still be the latest at commit, and NoRun that there is still none.
 	CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (ThreadSnapshot, error)
@@ -273,7 +279,7 @@ type ThreadStore interface {
 	FinishKeptThreadAs(id, principalID string, operator bool, latestID, keptID string) (ThreadSnapshot, error)
 	ReopenKeptThreadAs(id, principalID string, operator bool, keptID string) (ThreadSnapshot, error)
 	AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string) (ThreadSnapshot, error)
-	AssignThreadDueDateAs(id, actorID string, operator bool, dueDate string) (ThreadSnapshot, error)
+	AssignThreadDatesAs(id, actorID string, operator bool, dueDate string, startDate *string) (ThreadSnapshot, error)
 	SetThreadPriorityAs(id, actorID string, operator bool, priority string) (ThreadSnapshot, error)
 	SetThreadLabelsAs(id, actorID string, operator bool, labels []string) (ThreadSnapshot, error)
 	MoveThreadAs(id, actorID string, operator bool, above, below string) (ThreadSnapshot, error)
@@ -289,6 +295,25 @@ type threadFilter struct {
 	holder   string
 	projects map[string]struct{}
 	open     OpenProjects
+	// dates keeps only Threads with a start or due date in the range. Then a holder and projects widen each other: a
+	// Thread needs to match one of them.
+	dates *ThreadDates
+}
+
+// ThreadDates are the days From to To, which is not included, as YYYY-MM-DD.
+type ThreadDates struct{ From, To string }
+
+// touches reports whether a Thread with these dates takes place in the range. One date alone is that day.
+func (d ThreadDates) touches(start, due string) bool {
+	return (start != "" || due != "") && cmp.Or(start, due) < d.To && cmp.Or(due, start) >= d.From
+}
+
+func (f threadFilter) matches(thread *threadRecord, repository string) bool {
+	holds := f.holder == "" || HoldsThread(f.holder, thread.submitter, thread.owner)
+	if f.dates == nil {
+		return holds && f.matchesProject(repository)
+	}
+	return f.dates.touches(thread.startDate, thread.dueDate) && (holds || f.projects != nil && f.matchesProject(repository))
 }
 
 func projectSet(repositories []string) map[string]struct{} {
@@ -321,6 +346,7 @@ type threadRecord struct {
 	ownerBy      string
 	ownerAt      *time.Time
 	dueDate      string
+	startDate    string
 	priority     string
 	labels       []string
 	position     int64
@@ -366,6 +392,16 @@ func (m *LocalManager) ListThreadsForRepositories(ctx context.Context, repositor
 	return m.listThreads(ctx, threadFilter{projects: projectSet(repositories), open: open}, before, snapshotSequence, limit)
 }
 
+// ListDatedThreads lists the Threads whose dates touch the range and that principalID holds, or that belong to one of
+// the projects. Without a principalID it lists them all.
+func (m *LocalManager) ListDatedThreads(ctx context.Context, dates ThreadDates, principalID string, repositories []string, open OpenProjects, before, snapshotSequence uint64, limit int) (ThreadPage, error) {
+	return m.listThreads(ctx, datedThreadFilter(dates, principalID, repositories, open), before, snapshotSequence, limit)
+}
+
+func datedThreadFilter(dates ThreadDates, principalID string, repositories []string, open OpenProjects) threadFilter {
+	return threadFilter{dates: &dates, holder: principalID, projects: projectSet(repositories), open: open}
+}
+
 func (m *LocalManager) listThreads(ctx context.Context, filter threadFilter, before, snapshotSequence uint64, limit int) (ThreadPage, error) {
 	if err := validateThreadPageRequest(ctx, before, snapshotSequence, limit); err != nil {
 		return ThreadPage{}, err
@@ -381,11 +417,8 @@ func (m *LocalManager) listThreads(ctx context.Context, filter threadFilter, bef
 	page := ThreadPage{Threads: make([]ThreadSummary, 0, limit), SnapshotSequence: snapshotSequence}
 	entries := make([]*threadRecord, 0, limit+1)
 	for _, thread := range m.threads {
-		if filter.holder != "" && !HoldsThread(filter.holder, thread.submitter, thread.owner) {
-			continue
-		}
 		sequence, repository, ok := m.threadOrderLocked(thread)
-		if !ok || sequence > snapshotSequence || before != 0 && uint64(thread.position) >= before || !filter.matchesProject(repository) || !m.threadOpenLocked(thread, filter.open) {
+		if !ok || sequence > snapshotSequence || before != 0 && uint64(thread.position) >= before || !filter.matches(thread, repository) || !m.threadOpenLocked(thread, filter.open) {
 			continue
 		}
 		index := sort.Search(len(entries), func(i int) bool { return entries[i].position <= thread.position })
@@ -448,7 +481,7 @@ func SummarizeThread(snapshot ThreadSnapshot) ThreadSummary { return threadSumma
 func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 	summary := ThreadSummary{
 		ID: snapshot.Thread.ID, Status: snapshot.Thread.Status, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
-		Submitter: snapshot.Thread.Submitter, Owner: snapshot.Thread.Owner, DueDate: snapshot.Thread.DueDate,
+		Submitter: snapshot.Thread.Submitter, Owner: snapshot.Thread.Owner, DueDate: snapshot.Thread.DueDate, StartDate: snapshot.Thread.StartDate,
 		Priority: snapshot.Thread.Priority, Labels: snapshot.Thread.Labels, Position: snapshot.Thread.Position, Title: SnapshotTitle(snapshot), Stopping: ThreadStopping(snapshot.Jobs), Queued: ThreadQueued(snapshot.Jobs),
 		Task: snapshot.Thread.Task, Agent: snapshot.Thread.Agent, Repository: ThreadRepository(snapshot),
 	}
@@ -611,16 +644,16 @@ func (m *LocalManager) AssignThreadOwnerAs(id, actorID string, operator bool, ne
 	return m.threadSnapshotLocked(thread), nil
 }
 
-// AssignThreadDueDateAs sets or clears a Thread's due date. dueDate must already be a
-// valid YYYY-MM-DD day, or empty to clear it. The actor rules are the same as for the
-// owner label: the submitter, the current owner, or an operator; anyone else, or a
+// AssignThreadDatesAs sets or clears a Thread's due date and, when startDate is not nil, its start date. Each is a
+// valid YYYY-MM-DD day, or empty to clear it. A start after the due date is ErrStartAfterDue. The actor rules
+// are the same as for the owner label: the submitter, the current owner, or an operator; anyone else, or a
 // missing Thread, gets ErrNotFound.
-func (m *LocalManager) AssignThreadDueDateAs(id, actorID string, operator bool, dueDate string) (ThreadSnapshot, error) {
+func (m *LocalManager) AssignThreadDatesAs(id, actorID string, operator bool, dueDate string, startDate *string) (ThreadSnapshot, error) {
 	actorID, err := normalizePrincipalID(actorID)
 	if err != nil {
 		return ThreadSnapshot{}, err
 	}
-	if dueDate, err = normalizeThreadDueDate(dueDate); err != nil {
+	if err := normalizeThreadDates(dueDate, startDate); err != nil {
 		return ThreadSnapshot{}, err
 	}
 	m.mu.Lock()
@@ -632,8 +665,12 @@ func (m *LocalManager) AssignThreadDueDateAs(id, actorID string, operator bool, 
 	if thread == nil || !threadOwnerMayChange(actorID, operator, thread.submitter, thread.owner) {
 		return ThreadSnapshot{}, ErrNotFound
 	}
-	if thread.dueDate != dueDate {
-		thread.dueDate = dueDate
+	start, err := newStartDate(dueDate, startDate, thread.startDate)
+	if err != nil {
+		return ThreadSnapshot{}, err
+	}
+	if thread.dueDate != dueDate || thread.startDate != start {
+		thread.dueDate, thread.startDate = dueDate, start
 		m.touchThreadLocked(id)
 	}
 	return m.threadSnapshotLocked(thread), nil
@@ -804,7 +841,7 @@ func (m *LocalManager) threadSnapshotLocked(thread *threadRecord) ThreadSnapshot
 		Thread: Thread{
 			ID: thread.id, Submitter: thread.submitter, CreatedAt: thread.createdAt,
 			UpdatedAt: thread.createdAt, JobIDs: append([]string{}, thread.jobIDs...), CompletedBy: thread.completedBy, KeptJobID: thread.keptJobID,
-			Owner: thread.owner, OwnerChangedBy: thread.ownerBy, DueDate: thread.dueDate,
+			Owner: thread.owner, OwnerChangedBy: thread.ownerBy, DueDate: thread.dueDate, StartDate: thread.startDate,
 			Task: thread.task, Repository: thread.repository, Agent: thread.agent, Via: thread.via,
 			Priority: thread.priority, Labels: append([]string(nil), thread.labels...), Position: thread.position,
 		},

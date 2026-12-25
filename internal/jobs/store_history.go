@@ -211,21 +211,33 @@ func threadListQuery(project projectSQL, filter threadFilter, before, snapshotSe
 		args = append(args, before)
 		query += ` AND t.position<$` + fmt.Sprint(len(args))
 	}
+	if filter.dates != nil {
+		args = append(args, filter.dates.To, filter.dates.From)
+		query += fmt.Sprintf(` AND COALESCE(NULLIF(t.start_date,''),NULLIF(t.due_date,''))<$%d AND COALESCE(NULLIF(t.due_date,''),NULLIF(t.start_date,''))>=$%d`, len(args)-1, len(args))
+	}
+	var scopes []string
 	if filter.holder != "" {
 		args = append(args, filter.holder)
-		query += ` AND ` + holdsThreadSQL("t", "$"+fmt.Sprint(len(args)))
+		scopes = append(scopes, holdsThreadSQL("t", "$"+fmt.Sprint(len(args))))
 	}
-	if filter.projects != nil {
+	if filter.projects != nil && (filter.dates == nil || filter.holder != "") {
 		if len(filter.projects) == 0 {
-			query += ` AND 1=0`
+			scopes = append(scopes, `1=0`)
 		} else {
 			marks := make([]string, 0, len(filter.projects))
 			for alias := range filter.projects {
 				args = append(args, alias)
 				marks = append(marks, "$"+fmt.Sprint(len(args)))
 			}
-			query += ` AND COALESCE(` + project.runProject("j") + `,NULLIF(t.repository,'')) IN (` + strings.Join(marks, ",") + `)`
+			scopes = append(scopes, `COALESCE(`+project.runProject("j")+`,NULLIF(t.repository,'')) IN (`+strings.Join(marks, ",")+`)`)
 		}
+	}
+	if len(scopes) > 0 {
+		join := ` AND `
+		if filter.dates != nil {
+			join = ` OR `
+		}
+		query += ` AND (` + strings.Join(scopes, join) + `)`
 	}
 	if !filter.open.All {
 		open, err := filter.open.param()

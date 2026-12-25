@@ -27,7 +27,7 @@ func latestVersion(t *testing.T, names func() ([]string, error)) int {
 // rows as an older version did and migrate them again.
 func rewindBoardMigration(t *testing.T, db *sql.DB, postgres bool) {
 	t.Helper()
-	statements := []string{`DROP TABLE factory_canvas_places`, `DROP TABLE factory_agent_keys`, `ALTER TABLE factory_threads DROP COLUMN via`, `ALTER TABLE factory_thread_entries DROP COLUMN via`, `DROP TABLE factory_project_group_folders`, `DROP TABLE factory_project_groups`, `ALTER TABLE factory_threads DROP COLUMN kept_job_id`, `ALTER TABLE factory_schedules DROP COLUMN pause_reason`, `DROP TABLE factory_project_members`, `DROP TABLE factory_project_access`, `ALTER TABLE factory_goals DROP COLUMN owner`, `ALTER TABLE factory_goals DROP COLUMN due_date`, `DROP TABLE factory_dashboard_links`, `DROP TABLE factory_dashboard_sessions`, `DROP INDEX factory_threads_list_sequence_idx`, `DROP TABLE factory_live_page_comments`}
+	statements := []string{`DROP TABLE factory_events`, `DROP TABLE factory_canvas_places`, `DROP TABLE factory_agent_keys`, `ALTER TABLE factory_threads DROP COLUMN via`, `ALTER TABLE factory_thread_entries DROP COLUMN via`, `DROP TABLE factory_project_group_folders`, `DROP TABLE factory_project_groups`, `ALTER TABLE factory_threads DROP COLUMN kept_job_id`, `ALTER TABLE factory_schedules DROP COLUMN pause_reason`, `DROP TABLE factory_project_members`, `DROP TABLE factory_project_access`, `ALTER TABLE factory_goals DROP COLUMN owner`, `ALTER TABLE factory_goals DROP COLUMN due_date`, `DROP TABLE factory_dashboard_links`, `DROP TABLE factory_dashboard_sessions`, `DROP INDEX factory_threads_list_sequence_idx`, `DROP TABLE factory_live_page_comments`}
 	collect := func(query, format string) {
 		rows, err := db.Query(query)
 		if err != nil {
@@ -68,7 +68,7 @@ func rewindBoardMigration(t *testing.T, db *sql.DB, postgres bool) {
 		}
 		statements = append(statements, `DROP TABLE factory_schedule_runs`, string(runs))
 	}
-	statements = append(statements, `ALTER TABLE factory_thread_entries DROP COLUMN stop_agent`, `DROP INDEX factory_threads_position_idx`,
+	statements = append(statements, `ALTER TABLE factory_threads DROP COLUMN start_date`, `ALTER TABLE factory_thread_entries DROP COLUMN stop_agent`, `DROP INDEX factory_threads_position_idx`,
 		`ALTER TABLE factory_threads DROP COLUMN priority`, `ALTER TABLE factory_threads DROP COLUMN labels`, `ALTER TABLE factory_threads DROP COLUMN position`,
 		fmt.Sprintf(`DELETE FROM %s WHERE version>=%d`, ledger, version))
 	for _, statement := range statements {

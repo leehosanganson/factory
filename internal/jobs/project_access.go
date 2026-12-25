@@ -503,6 +503,7 @@ func storedProjectAliases(ctx context.Context, tx *sql.Tx, jobAlias string) ([]s
 		SELECT repository AS alias FROM factory_threads
 		UNION SELECT `+jobAlias+` FROM factory_jobs
 		UNION SELECT project FROM factory_goals
+		UNION SELECT project FROM factory_events
 		UNION SELECT project FROM factory_request_templates
 		UNION SELECT repository FROM factory_schedules
 		UNION SELECT notebook FROM factory_live_pages

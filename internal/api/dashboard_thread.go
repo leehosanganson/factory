@@ -53,7 +53,7 @@ type dashboardThreadResponse struct {
 	threadCheckFields
 	// threadOwnerFields names the person responsible for the request. See threadOwnerFields.
 	threadOwnerFields
-	// threadDueDateFields is the calendar due date, omitted while none is set.
+	// threadDueDateFields are the calendar start and due dates, each omitted while it is not set.
 	threadDueDateFields
 	// threadBoardFields are the priority, the labels and the place on the board.
 	threadBoardFields
@@ -288,7 +288,7 @@ func canStopLatest(thread restjobs.ThreadSummary, callerID string) bool {
 func (h *Handler) projectDashboardThreadSummaries(threads []restjobs.ThreadSummary, callerID string) []dashboardThreadResponse {
 	result := make([]dashboardThreadResponse, 0, len(threads))
 	for _, thread := range threads {
-		row := dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt, Title: thread.Title, threadCheckFields: summaryCheck(thread), threadOwnerFields: h.threadOwner(thread.Owner, callerID), threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate}, threadBoardFields: summaryBoardFields(thread)}
+		row := dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt, Title: thread.Title, threadCheckFields: summaryCheck(thread), threadOwnerFields: h.threadOwner(thread.Owner, callerID), threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate, StartDate: thread.StartDate}, threadBoardFields: summaryBoardFields(thread)}
 		mine := callerID != "" && thread.Submitter == callerID
 		holds := restjobs.HoldsThread(callerID, thread.Submitter, thread.Owner)
 		h.setLatestJob(&row, thread, mine, holds)
@@ -349,7 +349,7 @@ func (h *Handler) projectDashboardThread(snapshot restjobs.ThreadSnapshot, calle
 		ID: thread.ID, Via: thread.Via, ViaFor: h.filedFor(thread), Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt,
 		Completed: thread.CompletedAt, Title: restjobs.SnapshotTitle(snapshot), threadCheckFields: threadCheck(snapshot.Jobs, thread.Status),
 		threadOwnerFields:   h.threadOwner(thread.Owner, callerID),
-		threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate},
+		threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate, StartDate: thread.StartDate},
 		threadBoardFields:   boardFields(thread),
 	}
 	// Keep the card fields the listing sends, so opening a request never moves its card to another lane.

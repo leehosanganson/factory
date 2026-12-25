@@ -18,6 +18,7 @@ This index links to documentation for behavior in the current Factory CLI and RE
 - [Ticket comments and timeline](ticket-comments.md)
 - [Connect an agent to Factory](connected-agents.md) - let Claude or another agent on your computer manage tickets, projects, goals and notebooks for you.
 - [Goals](goals.md) - named groups of related requests in one project, with progress and pull requests.
+- [Calendar](calendar.md) - events, also repeating ones, with dated tickets and the coming runs of schedules, read as one range.
 
 ## Product evaluation
 

@@ -382,7 +382,7 @@ type threadWriter interface {
 	AdmitThreadAs(idempotencyKey, principalID string, request restjobs.Request) (restjobs.ThreadSnapshot, bool, error)
 	AdmitThreadJobAs(threadID, idempotencyKey, principalID string, request restjobs.Request) (restjobs.ThreadSnapshot, restjobs.Snapshot, bool, error)
 	AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string) (restjobs.AgentAssignment, error)
-	AssignThreadDueDateAs(id, actorID string, operator bool, dueDate string) (restjobs.ThreadSnapshot, error)
+	AssignThreadDatesAs(id, actorID string, operator bool, dueDate string, startDate *string) (restjobs.ThreadSnapshot, error)
 	AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string) (restjobs.ThreadSnapshot, error)
 	CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (restjobs.ThreadSnapshot, error)
 	CompleteThreadAs(id, principalID string, operator bool) (restjobs.ThreadSnapshot, error)
@@ -486,9 +486,9 @@ func (t threadChanges) change(id string, change func() (restjobs.ThreadSnapshot,
 	return change()
 }
 
-func (t threadChanges) AssignThreadDueDateAs(id, actorID string, operator bool, dueDate string) (restjobs.ThreadSnapshot, error) {
+func (t threadChanges) AssignThreadDatesAs(id, actorID string, operator bool, dueDate string, startDate *string) (restjobs.ThreadSnapshot, error) {
 	return t.change(id, func() (restjobs.ThreadSnapshot, error) {
-		return t.store.AssignThreadDueDateAs(id, actorID, operator, dueDate)
+		return t.store.AssignThreadDatesAs(id, actorID, operator, dueDate, startDate)
 	})
 }
 
@@ -788,6 +788,152 @@ func (h *Handler) goalWriter(w http.ResponseWriter) (goalWriter, bool) {
 	return store, ok
 }
 
+// errEventsUnavailable answers a server whose store has no events.
+var errEventsUnavailable = errors.New("events are unavailable")
+
+func (v viewer) events() (restjobs.EventStore, error) {
+	store, ok := v.h.manager.(restjobs.EventStore)
+	if !ok {
+		return nil, errEventsUnavailable
+	}
+	return store, nil
+}
+
+// Event reads an event of a project the person may open, or one with no project. Missing and hidden events are both
+// ErrNotFound.
+func (v viewer) Event(id string) (restjobs.CalendarEvent, error) {
+	store, err := v.events()
+	if err != nil {
+		return restjobs.CalendarEvent{}, err
+	}
+	return v.openedEvent(store.GetEvent(id))
+}
+
+func (v viewer) openedEvent(event restjobs.CalendarEvent, err error) (restjobs.CalendarEvent, error) {
+	if err == nil && !v.CanOpen(event.Repository) {
+		return restjobs.CalendarEvent{}, restjobs.ErrNotFound
+	}
+	return event, err
+}
+
+// Occurrences lists when the events that Event reads take place in the range. The bool is true when there are more.
+func (v viewer) Occurrences(window restjobs.CalendarRange) ([]restjobs.Occurrence, bool, error) {
+	store, err := v.events()
+	if err != nil {
+		return nil, false, err
+	}
+	open, err := v.openProjects()
+	if err != nil {
+		return nil, false, err
+	}
+	return store.ListCalendar(window, open)
+}
+
+// DatedThreads lists the tickets Thread reads whose dates touch the range, at most limit. The bool is true when there
+// are more.
+func (v viewer) DatedThreads(ctx context.Context, dates restjobs.ThreadDates, limit int) ([]restjobs.ThreadSummary, bool, error) {
+	store, err := v.threads()
+	if err != nil {
+		return nil, false, err
+	}
+	open, err := v.openProjects()
+	if err != nil {
+		return nil, false, err
+	}
+	holder, projects := v.caller.ID, v.ticketProjects()
+	if v.operator() {
+		holder, projects = "", nil
+	}
+	var found []restjobs.ThreadSummary
+	var before, snapshot uint64
+	for {
+		page, err := store.ListDatedThreads(ctx, dates, holder, projects, open, before, snapshot, min(limit-len(found), restjobs.MaxThreadListLimit))
+		if err != nil {
+			return nil, false, err
+		}
+		found = append(found, page.Threads...)
+		if !page.HasMore || len(found) >= limit {
+			return found, page.HasMore, nil
+		}
+		before, snapshot = page.NextSequence, page.SnapshotSequence
+	}
+}
+
+// ActiveSchedules lists the active schedules of the projects the person may open, also those of others. It is wider
+// than Schedules, so show no more of one than when it runs, for whom, and its title.
+func (v viewer) ActiveSchedules() ([]restjobs.Schedule, error) {
+	store, err := v.schedules()
+	if errors.Is(err, errSchedulesUnavailable) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if _, err := v.openProjects(); err != nil {
+		return nil, err
+	}
+	schedules, err := store.ListAllSchedules()
+	return slices.DeleteFunc(schedules, func(schedule restjobs.Schedule) bool {
+		return schedule.Status != restjobs.ScheduleActive || !v.CanOpen(schedule.Repository)
+	}), err
+}
+
+// eventChanges changes the calendar's events, and tells the open calendars. Read the event with Event first; the store
+// refuses a person who may not edit it, and a revision other than the one read.
+type eventChanges struct {
+	person viewer
+	store  restjobs.EventStore
+}
+
+// eventWriter returns the event changes for the person, or writes 503 when the server has no events.
+func (h *Handler) eventWriter(w http.ResponseWriter, person viewer) (eventChanges, bool) {
+	store, err := person.events()
+	if err != nil {
+		h.writeManagerError(w, err)
+	}
+	return eventChanges{person: person, store: store}, err == nil
+}
+
+func (e eventChanges) changed(err error, aliases ...string) {
+	if err == nil {
+		e.person.h.threadEvents.calendarChanged(aliases...)
+	}
+}
+
+// Create hides the event of an earlier request with the same key when it has since closed to the person.
+func (e eventChanges) Create(key string, input restjobs.EventInput) (restjobs.CalendarEvent, bool, error) {
+	event, replayed, err := e.store.CreateEvent(e.person.caller.ID, key, input)
+	if !replayed {
+		e.changed(err, event.Repository)
+	}
+	event, err = e.person.openedEvent(event, err)
+	return event, replayed, err
+}
+
+func (e eventChanges) Update(event restjobs.CalendarEvent, input restjobs.EventInput) (restjobs.CalendarEvent, error) {
+	saved, err := e.store.UpdateEvent(event.ID, e.person.caller.ID, e.person.operator(), event.Revision, input)
+	e.changed(err, event.Repository, saved.Repository)
+	return saved, err
+}
+
+func (e eventChanges) Delete(event restjobs.CalendarEvent) error {
+	err := e.store.DeleteEvent(event.ID, e.person.caller.ID, e.person.operator(), event.Revision)
+	e.changed(err, event.Repository)
+	return err
+}
+
+func (e eventChanges) Skip(event restjobs.CalendarEvent, day string) error {
+	err := e.store.SkipOccurrence(event.ID, e.person.caller.ID, e.person.operator(), event.Revision, day)
+	e.changed(err, event.Repository)
+	return err
+}
+
+func (e eventChanges) Replace(event restjobs.CalendarEvent, day string, input restjobs.EventInput) (restjobs.CalendarEvent, error) {
+	made, err := e.store.ReplaceOccurrence(event.ID, e.person.caller.ID, e.person.operator(), event.Revision, day, input)
+	e.changed(err, event.Repository, made.Repository)
+	return made, err
+}
+
 // errTemplatesUnavailable answers a server whose store has no saved requests.
 var errTemplatesUnavailable = errors.New("request templates are unavailable")
 
@@ -928,24 +1074,27 @@ func (h *Handler) scheduleWriter(w http.ResponseWriter, person viewer) (schedule
 	return scheduleChanges{person: person, store: store}, err == nil
 }
 
-// openID is the ID to change, or none for a schedule the person may not open. The store then answers as it does for
-// one that does not exist, whatever else is wrong with the change.
-func (s scheduleChanges) openID(id string) (string, error) {
+// openID is the ID to change and its project, or none for a schedule the person may not open. The store then answers
+// as it does for one that does not exist, whatever else is wrong with the change.
+func (s scheduleChanges) openID(id string) (openID, alias string, err error) {
 	schedule, err := s.store.GetSchedule(id)
 	switch {
 	case errors.Is(err, restjobs.ErrNotFound):
-		return id, nil
+		return id, "", nil
 	case err != nil:
-		return "", err
+		return "", "", err
 	case !s.person.CanOpen(schedule.Repository):
-		return "", nil
+		return "", "", nil
 	}
-	return id, nil
+	return id, schedule.Repository, nil
 }
 
 // Create hides the schedule of an earlier request with the same key when it has since closed to the person.
 func (s scheduleChanges) Create(key string, input restjobs.ScheduleInput) (restjobs.Schedule, bool, error) {
 	schedule, replayed, err := s.store.CreateSchedule(s.person.caller.ID, key, input)
+	if err == nil && !replayed {
+		s.person.h.threadEvents.calendarChanged(schedule.Repository)
+	}
 	if err == nil && !s.person.CanOpen(schedule.Repository) {
 		return restjobs.Schedule{}, false, restjobs.ErrNotFound
 	}
@@ -953,15 +1102,19 @@ func (s scheduleChanges) Create(key string, input restjobs.ScheduleInput) (restj
 }
 
 func (s scheduleChanges) Mutate(id string, revision int64, mutation restjobs.ScheduleMutation, input *restjobs.ScheduleInput) (restjobs.Schedule, error) {
-	id, err := s.openID(id)
+	id, before, err := s.openID(id)
 	if err != nil {
 		return restjobs.Schedule{}, err
 	}
-	return s.store.MutateScheduleAs(id, s.person.caller.ID, s.person.operator(), revision, mutation, input)
+	schedule, err := s.store.MutateScheduleAs(id, s.person.caller.ID, s.person.operator(), revision, mutation, input)
+	if err == nil {
+		s.person.h.threadEvents.calendarChanged(before, schedule.Repository)
+	}
+	return schedule, err
 }
 
 func (s scheduleChanges) RunNow(id string) (restjobs.ScheduleRun, error) {
-	id, err := s.openID(id)
+	id, _, err := s.openID(id)
 	if err != nil {
 		return restjobs.ScheduleRun{}, err
 	}

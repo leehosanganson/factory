@@ -35,6 +35,7 @@ type ticketRow struct {
 	Agent         string       `json:"agent,omitempty"`
 	Priority      string       `json:"priority,omitempty"`
 	DueDate       string       `json:"due_date,omitempty"`
+	StartDate     string       `json:"start_date,omitempty"`
 	Labels        []string     `json:"labels,omitempty"`
 	Question      string       `json:"question,omitempty"`
 	FailureReason string       `json:"failure_reason,omitempty"`
@@ -59,6 +60,7 @@ type ticketView struct {
 	Agent         string   `json:"agent,omitempty"`
 	Priority      string   `json:"priority,omitempty"`
 	DueDate       string   `json:"due_date,omitempty"`
+	StartDate     string   `json:"start_date,omitempty"`
 	Labels        []string `json:"labels,omitempty"`
 	Question      string   `json:"question,omitempty"`
 	FailureReason string   `json:"failure_reason,omitempty"`
@@ -70,7 +72,7 @@ type ticketView struct {
 func (row ticketRow) view() ticketView {
 	view := ticketView{
 		ID: row.ID, Title: row.Title, State: row.State, Folder: row.Project, Assignee: cmp.Or(row.OwnerName, row.Owner), AssigneeID: row.Owner,
-		Agent: cmp.Or(row.AssignedAgent, row.Agent), Priority: row.Priority, DueDate: row.DueDate, Labels: row.Labels, Question: row.Question,
+		Agent: cmp.Or(row.AssignedAgent, row.Agent), Priority: row.Priority, DueDate: row.DueDate, StartDate: row.StartDate, Labels: row.Labels, Question: row.Question,
 		FailureReason: row.FailureReason, Check: row.Check, UpdatedAt: row.UpdatedAt,
 	}
 	if row.PullRequest != nil {
@@ -343,6 +345,7 @@ type createTicket struct {
 	Assignee string   `json:"assignee,omitempty" desc:"The person it is for: an id or a name from list_people, or me."`
 	Agent    string   `json:"start_agent,omitempty" desc:"Start work now with this agent: a name from list_projects, or automatic. Leave it out to only write the ticket down."`
 	Priority string   `json:"priority,omitempty" enum:"urgent,high,medium,low" desc:"How urgent it is."`
+	Start    string   `json:"start_date,omitempty" desc:"The day it starts, as YYYY-MM-DD. Not after the day it is due."`
 	DueDate  string   `json:"due_date,omitempty" desc:"The day it is due, as YYYY-MM-DD."`
 	Labels   []string `json:"labels,omitempty" desc:"At most 5 labels of at most 24 characters."`
 	Goal     string   `json:"goal_id,omitempty" desc:"A goal of the same folder, by its id from list_goals."`
@@ -384,8 +387,11 @@ func runCreateTicket(ctx context.Context, factory Factory, arguments createTicke
 	if arguments.Priority != "" {
 		settings = append(settings, ticketSetting{"priority", "priority", arguments.Priority})
 	}
-	if arguments.DueDate != "" {
-		settings = append(settings, ticketSetting{"due-date", "due_date", arguments.DueDate})
+	switch {
+	case arguments.Start != "":
+		settings = append(settings, ticketDates(arguments.DueDate, &arguments.Start))
+	case arguments.DueDate != "":
+		settings = append(settings, ticketDates(arguments.DueDate, nil))
 	}
 	if len(arguments.Labels) > 0 {
 		settings = append(settings, ticketSetting{"labels", "labels", arguments.Labels})
@@ -401,15 +407,28 @@ func runCreateTicket(ctx context.Context, factory Factory, arguments createTicke
 	return answer, nil
 }
 
+// ticketSetting is one field to save, or several in one request when value is a map of them.
 type ticketSetting struct {
 	path, field string
 	value       any
 }
 
+// ticketDates saves both days at once, so a start date is checked against the new due date.
+func ticketDates(due string, start *string) ticketSetting {
+	if start == nil {
+		return ticketSetting{"due-date", "due_date", due}
+	}
+	return ticketSetting{"due-date", "dates", map[string]any{"due_date": due, "start_date": *start}}
+}
+
 func (f Factory) saveSettings(ctx context.Context, id string, settings []ticketSetting) []string {
 	var problems []string
 	for _, setting := range settings {
-		if err := send(ctx, f, http.MethodPut, "/v1/threads/"+id+"/"+setting.path, map[string]any{setting.field: setting.value}, nil); err != nil {
+		body, several := setting.value.(map[string]any)
+		if !several {
+			body = map[string]any{setting.field: setting.value}
+		}
+		if err := send(ctx, f, http.MethodPut, "/v1/threads/"+id+"/"+setting.path, body, nil); err != nil {
 			problems = append(problems, setting.field+": "+err.Error())
 		}
 	}
@@ -421,6 +440,7 @@ type updateTicket struct {
 	Assignee *string   `json:"assignee,omitempty" desc:"The person it is for: an id or a name from list_people, or me. Empty for nobody."`
 	Agent    *string   `json:"agent,omitempty" desc:"The agent for it: a name from list_projects, or automatic. On a ticket in todo this starts its work now. Empty for none."`
 	Priority *string   `json:"priority,omitempty" enum:"urgent,high,medium,low," desc:"How urgent it is. Empty for none."`
+	Start    *string   `json:"start_date,omitempty" desc:"The day it starts, as YYYY-MM-DD, not after the day it is due. Empty for none."`
 	DueDate  *string   `json:"due_date,omitempty" desc:"The day it is due, as YYYY-MM-DD. Empty for none."`
 	Labels   *[]string `json:"labels,omitempty" desc:"All labels it should have, at most 5. An empty list removes them."`
 	Goal     *string   `json:"goal_id,omitempty" desc:"A goal of the same folder, by its id from list_goals. Empty for none."`
@@ -444,8 +464,16 @@ func runUpdateTicket(ctx context.Context, factory Factory, arguments updateTicke
 	if arguments.Priority != nil {
 		settings = append(settings, ticketSetting{"priority", "priority", *arguments.Priority})
 	}
-	if arguments.DueDate != nil {
-		settings = append(settings, ticketSetting{"due-date", "due_date", *arguments.DueDate})
+	switch {
+	case arguments.DueDate != nil:
+		settings = append(settings, ticketDates(*arguments.DueDate, arguments.Start))
+	case arguments.Start != nil:
+		// The API takes the start date together with the due date.
+		detail, err := factory.ticket(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		settings = append(settings, ticketDates(detail.Thread.DueDate, arguments.Start))
 	}
 	if arguments.Labels != nil {
 		settings = append(settings, ticketSetting{"labels", "labels", *arguments.Labels})

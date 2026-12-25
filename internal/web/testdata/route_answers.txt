@@ -48,6 +48,8 @@
 /v1/folder/notebooksX
 /v1/worker
 /v1/project-folders
+/v1/calendar/
+/v1/calendar/extra
 /v1/webhooks/github/issues
 /v1/templates/
 /v1/templates/{template}/
@@ -244,6 +246,13 @@
 /v1/project-folders/{project}/canvas/extra
 /v1/project-folders//canvas
 /v1/folder/notebooks/{project}/pictures/plan.png/extra
+/v1/events/
+/v1/events/{event}/
+/v1/events/{event}/extra
+/v1/events/{event}/occurrences
+/v1/events/{event}/occurrences/
+/v1/events/{event}/occurrences/2027-01-08/extra
+/v1/events//occurrences/2027-01-08
 /v1/goals/
 /v1/goals/{goal}/
 /v1/goals/{goal}/extra
@@ -354,6 +363,7 @@
 /v1/project-groups?limit=5
 /v1/project-groups/{project}?limit=5
 /v1/project-folders/{project}?limit=5
+/v1/events?project=widget
 /v1/schedules/{schedule}?limit=5
 /v1/schedules?limit=5
 
@@ -373,6 +383,7 @@
 /v1/people%2Fextra
 /v1/notifications%2Fextra
 /v1/github%2Fextra
+/v1/calendar%2Fextra
 /%761/operations
 /%761/worker-sessions
 /%761/harness
@@ -401,6 +412,8 @@
 /v1/intake/{project}%2Fextra
 /v1/folder/actions/{action}%2Fextra
 /v1/folder/notebooks/{project}/results/{job}%2Fextra
+/v1/events%2Fextra
+/v1/events/{event}%2Fextra
 /v1/operations?
 /v1/schedules%2Fextra
 /%761/schedules
@@ -503,6 +516,7 @@
   submitter: GET HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 malformed_json
   no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
 /v1/threads/{thread}/presence
+/v1/events
 
   admin: GET 503 worker_sessions_unavailable; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
   submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
@@ -548,6 +562,7 @@
   no sign-in: GET 401; HEAD POST PUT PATCH DELETE OPTIONS 400
 /v1/notifications?limit=5
 /v1/digest?tz=UTC
+/v1/calendar?from=2026-12-01&to=2027-01-01&time_zone=UTC
 /v1/templates?project=widget
 /v1/goals?project=widget
 /v1/threads?limit=5
@@ -568,6 +583,13 @@
 /v1/templates/jobs
 /v1/templates/{template}
 /v1/goals/{goal}
+/v1/events/{event}
+
+  admin: GET 404 refused; HEAD POST PUT PATCH OPTIONS 400; DELETE 404 not_found
+  submitter: GET 404 refused; HEAD POST PUT PATCH OPTIONS 400; DELETE 404 not_found
+  no sign-in: GET 404 refused; HEAD POST PUT PATCH OPTIONS 400; DELETE 401
+/v1/events/{event}?revision=1
+/v1/events/{event}/occurrences/2027-01-08?revision=1
 
   admin: GET 200; HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 invalid_request
   submitter: GET 200; HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 invalid_request
@@ -696,6 +718,7 @@
   no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
 /v1/folder/notebooks/search
 /v1/folder/notebooks/{project}/pages/plan.md/live/events
+/v1/calendar
 
   admin: GET 503 folder_unavailable; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
   submitter: GET 503 folder_unavailable; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
@@ -747,6 +770,11 @@
   submitter: GET HEAD POST PATCH OPTIONS 404 refused; PUT 400 malformed_json; DELETE 503 durable_store_required
   no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
 /v1/project-groups/{project}
+
+  admin: GET HEAD POST PATCH OPTIONS 404 refused; PUT DELETE 404 not_found
+  submitter: GET HEAD POST PATCH OPTIONS 404 refused; PUT DELETE 404 not_found
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/events/{event}/occurrences/2027-01-08
 
   admin: GET POST 503 durable_store_required; HEAD PUT PATCH DELETE OPTIONS 404 refused
   submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused

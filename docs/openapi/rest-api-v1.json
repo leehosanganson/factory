@@ -85,6 +85,152 @@
         }
       }
     },
+    "/v1/calendar": {
+      "get": {
+        "operationId": "getCalendar",
+        "summary": "Read the calendar for a range of days",
+        "description": "Returns the events, the tickets with dates and the coming runs of schedules in a range of days, all as far as the caller can read them. Events of a project the caller cannot open, its tickets and its schedules are left out without a sign. An occurrence that began before the range and still runs is included. At most 2000 occurrences and 500 tickets are returned; truncated says that there were more.",
+        "parameters": [
+          { "name": "from", "in": "query", "required": true, "description": "First day, YYYY-MM-DD.", "schema": { "type": "string", "format": "date" } },
+          { "name": "to", "in": "query", "required": true, "description": "The day after the last one, YYYY-MM-DD. At most 62 days after from.", "schema": { "type": "string", "format": "date" } },
+          { "name": "time_zone", "in": "query", "required": true, "description": "IANA time zone in which the days begin.", "schema": { "type": "string", "example": "Europe/London" } }
+        ],
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": { "description": "The calendar for the range.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Calendar" } } } },
+          "400": { "description": "A missing, repeated or unknown query parameter, a day or time zone that does not exist, or a range that is not 1 to 62 days.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "description": "Only GET is supported on this path." },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/ProjectsUnavailable" }
+        }
+      }
+    },
+    "/v1/events": {
+      "post": {
+        "operationId": "createEvent",
+        "summary": "Create an event",
+        "description": "Creates an event. repository names the project whose people see it, and the caller must be able to start work there; without one everyone who can sign in sees it. Named submitters and named operators can create events; the legacy shared credential cannot. With an Idempotency-Key, the same request sent again returns the first event with 200. One person may keep at most 2000 events.",
+        "parameters": [
+          { "name": "Idempotency-Key", "in": "header", "required": false, "description": "Caller-generated key that makes a retry safe.", "schema": { "type": "string" } }
+        ],
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventInput" } } } },
+        "responses": {
+          "200": { "description": "The same request was sent before; this is its event as it is now.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Event" } } } },
+          "201": { "description": "The created event.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Event" } } } },
+          "400": { "description": "An unknown field, or a value the event cannot have; the message says which. A project the caller cannot start work in answers as an unknown one.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "description": "Only POST is supported on this path." },
+          "409": { "description": "The caller already keeps the most events (event_limit), or the Idempotency-Key was used for another event (idempotency_conflict).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "description": "The projects cannot be read, or this server keeps no events (events_unavailable).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+        }
+      }
+    },
+    "/v1/events/{id}": {
+      "parameters": [
+        { "name": "id", "in": "path", "required": true, "description": "Event ID.", "schema": { "type": "string" } }
+      ],
+      "get": {
+        "operationId": "getEvent",
+        "summary": "Read an event",
+        "description": "Returns one event. An event of a project the caller cannot open returns the same 404 as a missing one.",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": { "description": "The event.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Event" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "description": "Only GET, PUT and DELETE are supported on this path." },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "description": "The projects cannot be read, or this server keeps no events (events_unavailable).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+        }
+      },
+      "put": {
+        "operationId": "updateEvent",
+        "summary": "Change an event",
+        "description": "Replaces the whole event; a field that is left out becomes empty. The creator and operators may change it. Moving it into another project needs that the caller can start work there. Days that were left out of a repeating event stay left out while they still are days of it.",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventUpdate" } } } },
+        "responses": {
+          "200": { "description": "The changed event.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Event" } } } },
+          "400": { "description": "An unknown field, or a value the event cannot have; the message says which. A project the caller cannot start work in answers as an unknown one.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "description": "Only the creator and operators may change this event (code event_forbidden).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "description": "Only GET, PUT and DELETE are supported on this path." },
+          "409": { "description": "The event changed after the given revision (conflict).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "description": "The projects cannot be read, or this server keeps no events (events_unavailable).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+        }
+      },
+      "delete": {
+        "operationId": "deleteEvent",
+        "summary": "Delete an event",
+        "description": "Deletes the event with every repeat of it. An event that was made from one changed day stays. The creator and operators may delete it.",
+        "parameters": [
+          { "name": "revision", "in": "query", "required": false, "description": "Delete only when this is still the revision.", "schema": { "type": "integer", "format": "int64", "minimum": 1 } }
+        ],
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "204": { "description": "The event was deleted." },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "description": "Only the creator and operators may change this event (code event_forbidden).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "description": "Only GET, PUT and DELETE are supported on this path." },
+          "409": { "description": "The event changed after the given revision (conflict).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "description": "The projects cannot be read, or this server keeps no events (events_unavailable).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+        }
+      }
+    },
+    "/v1/events/{id}/occurrences/{date}": {
+      "parameters": [
+        { "name": "id", "in": "path", "required": true, "description": "Event ID.", "schema": { "type": "string" } },
+        { "name": "date", "in": "path", "required": true, "description": "The day the occurrence starts, YYYY-MM-DD, in the time zone of the event.", "schema": { "type": "string", "format": "date" } }
+      ],
+      "put": {
+        "operationId": "replaceEventOccurrence",
+        "summary": "Change one day of a repeating event",
+        "description": "In one write, leaves the day out of the repeating event and makes a single event in its place, which belongs to the creator of the repeating one. A day on which the event does not start returns 404. The creator and operators may do this.",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventOccurrenceUpdate" } } } },
+        "responses": {
+          "200": { "description": "The new single event.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Event" } } } },
+          "400": { "description": "An unknown field, or a value the event cannot have; the message says which. A project the caller cannot start work in answers as an unknown one.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "description": "Only the creator and operators may change this event (code event_forbidden).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "description": "Only PUT and DELETE are supported on this path." },
+          "409": { "description": "The event changed after the given revision (conflict), 366 days are already left out, or the creator already keeps the most events (event_limit).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "description": "The projects cannot be read, or this server keeps no events (events_unavailable).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+        }
+      },
+      "delete": {
+        "operationId": "skipEventOccurrence",
+        "summary": "Leave one day out of a repeating event",
+        "description": "The event does not take place on that day; the other days stay. A day on which the event does not start returns 404. The creator and operators may do this.",
+        "parameters": [
+          { "name": "revision", "in": "query", "required": true, "description": "The revision of the repeating event.", "schema": { "type": "integer", "format": "int64", "minimum": 1 } }
+        ],
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "204": { "description": "The day is left out." },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "description": "Only the creator and operators may change this event (code event_forbidden).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "description": "Only PUT and DELETE are supported on this path." },
+          "409": { "description": "The event changed after the given revision (conflict), or 366 days are already left out (event_limit).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "description": "The projects cannot be read, or this server keeps no events (events_unavailable).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+        }
+      }
+    },
     "/v1/goals": {
       "get": {
         "operationId": "listGoals",
@@ -439,14 +585,14 @@
       "parameters": [ { "$ref": "#/components/parameters/ThreadId" } ],
       "put": {
         "operationId": "setThreadDueDate",
-        "summary": "Set or clear the due date of a request",
+        "summary": "Set or clear the due date and the start date of a request",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
-        "description": "Sets or clears the calendar due date of a request as YYYY-MM-DD, with no time or time zone. A request starts with no due date. The due date is shown to teammates as read-only text and does not change who may read or control the request. The submitter, the current owner, or an operator may change it, the same people who may change the owner label. Send null or an empty string to clear it. Setting the same value again changes nothing. Missing and unauthorized requests return 404.",
+        "description": "Sets or clears the calendar due date of a request as YYYY-MM-DD, with no time or time zone. A request starts with no due date. The due date is shown to teammates as read-only text and does not change who may read or control the request. The submitter, the current owner, or an operator may change it, the same people who may change the owner label. Send null or an empty string to clear it. start_date is optional and has the same form: without it the start date stays, and null or an empty string clears it. Both are saved together, and the start must not be after the due date. Setting the same values again changes nothing. Missing and unauthorized requests return 404.",
         "security": [{ "bearerAuth": [] }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadDueDateInput" } } } },
         "responses": {
-          "200": { "description": "The request ID and its due date; due_date is omitted when none is set.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadDueDateResponse" } } } },
-          "400": { "description": "Body must include due_date. A string must be a real calendar date in YYYY-MM-DD form (invalid_request); null or an empty string clears it. Otherwise the body must be a valid JSON object with only due_date.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "200": { "description": "The request ID and its dates; each date is omitted when it is not set.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadDueDateResponse" } } } },
+          "400": { "description": "Body must include due_date. A string must be a real calendar date in YYYY-MM-DD form (invalid_request); null or an empty string clears it. The same holds for the optional start_date, which must not be after the due date, given or already set. Otherwise the body must be a valid JSON object with only these two.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "description": "The request does not exist or is not visible to this principal, or this principal may not change its due date.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "405": { "description": "Only PUT is supported on this path." },
@@ -1472,10 +1618,10 @@
         "operationId": "streamThreadEvents",
         "summary": "Stream which requests changed",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
-        "description": "Server-Sent Events stream that tells an open board which requests to read again. A ready event with empty data comes first, once later changes will be seen; there is no replay, so read the list after each ready. A threads event then carries the IDs of requests the caller can read that were created or changed: fields, order, comments, status or run state. Changes made by another API or worker process on the same database are included. A connection gets at most one threads event per second, with the IDs merged, and never an ID the caller cannot read nor any request content. On a dashboard session's stream, while a tab of that person has a Thread open, a presence event carries that Thread and everyone else who has it open: once when the tab opens it, also when nobody else is there, and then each time this changes. After each ready the whole list comes again within about a second; forget who was there when it does not. While the server cannot read its projects to decide this, the changes wait and the stream stays open. When cards move on a project's canvas, a canvas event names the project, or the folder that stands alone, in every dashboard tab of the people who see one of those cards, also of the person who moved them; read the canvas again then. It never goes to a bearer token. It covers only changes made through the API process that holds the stream. A comment is sent every 15 seconds as a heartbeat. A stream ends after 10 minutes, when the dashboard session behind it ends, when the server shuts down, or when the server can no longer watch its store; reconnect then. One API process holds at most 256 streams and 16 for each person. The route takes no query parameters.",
+        "description": "Server-Sent Events stream that tells an open board which requests to read again. A ready event with empty data comes first, once later changes will be seen; there is no replay, so read the list after each ready. A threads event then carries the IDs of requests the caller can read that were created or changed: fields, order, comments, status or run state. Changes made by another API or worker process on the same database are included. A connection gets at most one threads event per second, with the IDs merged, and never an ID the caller cannot read nor any request content. On a dashboard session's stream, while a tab of that person has a Thread open, a presence event carries that Thread and everyone else who has it open: once when the tab opens it, also when nobody else is there, and then each time this changes. After each ready the whole list comes again within about a second; forget who was there when it does not. While the server cannot read its projects to decide this, the changes wait and the stream stays open. When cards move on a project's canvas, a canvas event names the project, or the folder that stands alone, in every dashboard tab of the people who see one of those cards, also of the person who moved them; read the canvas again then. It never goes to a bearer token. It covers only changes made through the API process that holds the stream. A calendar event with empty data says to read the calendar again: an event the caller could see before or after the change was made, changed or deleted, or a schedule the caller can see changed. It too covers only changes made through that API process. A comment is sent every 15 seconds as a heartbeat. A stream ends after 10 minutes, when the dashboard session behind it ends, when the server shuts down, or when the server can no longer watch its store; reconnect then. One API process holds at most 256 streams and 16 for each person. The route takes no query parameters.",
         "security": [ { "bearerAuth": [] } ],
         "responses": {
-          "200": { "description": "The event stream.", "content": { "text/event-stream": { "schema": { "type": "string", "description": "ready, threads, presence and canvas events. The data of threads is a ThreadChangesEvent, that of presence a ThreadPresenceEvent, that of canvas a CanvasChangedEvent." }, "x-sse-control-frame-schemas": [ { "$ref": "#/components/schemas/ThreadChangesEvent" }, { "$ref": "#/components/schemas/ThreadPresenceEvent" }, { "$ref": "#/components/schemas/CanvasChangedEvent" } ] } } },
+          "200": { "description": "The event stream.", "content": { "text/event-stream": { "schema": { "type": "string", "description": "ready, threads, presence, canvas and calendar events. The data of threads is a ThreadChangesEvent, that of presence a ThreadPresenceEvent, that of canvas a CanvasChangedEvent." }, "x-sse-control-frame-schemas": [ { "$ref": "#/components/schemas/ThreadChangesEvent" }, { "$ref": "#/components/schemas/ThreadPresenceEvent" }, { "$ref": "#/components/schemas/CanvasChangedEvent" } ] } } },
           "400": { "$ref": "#/components/responses/InvalidRequest" },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "405": { "description": "Only GET is supported on this path." },
@@ -2755,6 +2901,7 @@
           "owner_name": { "type": "string", "description": "Public name. Operators use their saved account name, configured display name, or Admin, in that order. Submitters without a name use their ID." },
           "owner_mine": { "type": "boolean", "description": "True when the caller is the owner." },
           "due_date": { "type": "string", "format": "date", "description": "Calendar due date as YYYY-MM-DD with no time zone; omitted while none is set. Visible to the submitter, operators, and teammates on the project." },
+          "start_date": { "type": "string", "format": "date", "description": "Calendar start date in the same form, never after due_date; omitted while none is set." },
           "priority": { "type": "string", "enum": [ "urgent", "high", "medium", "low" ], "description": "Omitted while none is set." },
           "labels": { "type": "array", "maxItems": 5, "items": { "type": "string" }, "description": "In the order given. Omitted while none are set." },
           "position": { "type": "integer", "format": "int64", "description": "Place on the board; higher sorts first. Starts as the creation time in microseconds." }
@@ -2892,7 +3039,8 @@
         "required": [ "due_date" ],
         "additionalProperties": false,
         "properties": {
-          "due_date": { "type": [ "string", "null" ], "pattern": "^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "A real calendar date as YYYY-MM-DD, or null or an empty string to clear the due date. Required." }
+          "due_date": { "type": [ "string", "null" ], "pattern": "^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "A real calendar date as YYYY-MM-DD, or null or an empty string to clear the due date. Required." },
+          "start_date": { "type": [ "string", "null" ], "pattern": "^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "A real calendar date as YYYY-MM-DD, or null or an empty string to clear the start date. Leave it out to keep the start date." }
         }
       },
       "ThreadDueDateResponse": {
@@ -2901,7 +3049,8 @@
         "additionalProperties": false,
         "properties": {
           "id": { "type": "string" },
-          "due_date": { "type": "string", "format": "date" }
+          "due_date": { "type": "string", "format": "date" },
+          "start_date": { "type": "string", "format": "date" }
         }
       },
       "ThreadAgentInput": {
@@ -3168,6 +3317,115 @@
         "required": ["templates"],
         "properties": {
           "templates": { "type": "array", "items": { "$ref": "#/components/schemas/RequestTemplateResponse" } }
+        }
+      },
+      "EventInput": {
+        "type": "object",
+        "required": ["title", "start", "end"],
+        "additionalProperties": false,
+        "properties": {
+          "title": { "type": "string", "minLength": 1, "maxLength": 200, "description": "1 to 200 characters." },
+          "all_day": { "type": "boolean", "description": "True when start and end are whole days." },
+          "start": { "type": "string", "description": "YYYY-MM-DD for a whole day, otherwise the clock time YYYY-MM-DDTHH:MM in time_zone. The first time of a repeating event." },
+          "end": { "type": "string", "description": "Written as start. For whole days the last day, which belongs to the event; otherwise after start. An event lasts at most 31 days, and a repeating one is shorter than its period." },
+          "time_zone": { "type": "string", "description": "IANA time zone of start and end. Required with clock times and absent for whole days." },
+          "repeat": { "type": "string", "enum": [ "", "day", "weekday", "week", "month", "year" ], "description": "Empty for an event that takes place once. weekday is Monday to Friday. month and year pass over the months and years that do not have the day. Repeats follow the clock of time_zone; a time that a clock change leaves out moves forward by the gap." },
+          "repeat_until": { "type": "string", "description": "YYYY-MM-DD: the last day the event may start on. Empty for no end." },
+          "repository": { "type": "string", "description": "Alias of the project whose people see the event, or empty for everyone who can sign in." },
+          "place": { "type": "string", "maxLength": 200 },
+          "notes": { "type": "string", "maxLength": 4000 }
+        }
+      },
+      "EventUpdate": {
+        "type": "object",
+        "description": "The whole event, with the revision it is based on.",
+        "required": ["title", "start", "end", "revision"],
+        "additionalProperties": false,
+        "properties": {
+          "title": { "type": "string", "minLength": 1, "maxLength": 200, "description": "1 to 200 characters." },
+          "all_day": { "type": "boolean", "description": "True when start and end are whole days." },
+          "start": { "type": "string", "description": "YYYY-MM-DD for a whole day, otherwise the clock time YYYY-MM-DDTHH:MM in time_zone. The first time of a repeating event." },
+          "end": { "type": "string", "description": "Written as start. For whole days the last day, which belongs to the event; otherwise after start. An event lasts at most 31 days, and a repeating one is shorter than its period." },
+          "time_zone": { "type": "string", "description": "IANA time zone of start and end. Required with clock times and absent for whole days." },
+          "repeat": { "type": "string", "enum": [ "", "day", "weekday", "week", "month", "year" ], "description": "Empty for an event that takes place once. weekday is Monday to Friday. month and year pass over the months and years that do not have the day. Repeats follow the clock of time_zone; a time that a clock change leaves out moves forward by the gap." },
+          "repeat_until": { "type": "string", "description": "YYYY-MM-DD: the last day the event may start on. Empty for no end." },
+          "repository": { "type": "string", "description": "Alias of the project whose people see the event, or empty for everyone who can sign in." },
+          "place": { "type": "string", "maxLength": 200 },
+          "notes": { "type": "string", "maxLength": 4000 },
+          "revision": { "type": "integer", "format": "int64", "minimum": 1, "description": "The revision the change is based on." }
+        }
+      },
+      "EventOccurrenceUpdate": {
+        "type": "object",
+        "description": "The event that takes the place of one day, with the revision of the repeating event. It cannot repeat itself.",
+        "required": ["title", "start", "end", "revision"],
+        "additionalProperties": false,
+        "properties": {
+          "title": { "type": "string", "minLength": 1, "maxLength": 200, "description": "1 to 200 characters." },
+          "all_day": { "type": "boolean", "description": "True when start and end are whole days." },
+          "start": { "type": "string", "description": "YYYY-MM-DD for a whole day, otherwise the clock time YYYY-MM-DDTHH:MM in time_zone. The first time of a repeating event." },
+          "end": { "type": "string", "description": "Written as start. For whole days the last day, which belongs to the event; otherwise after start. An event lasts at most 31 days, and a repeating one is shorter than its period." },
+          "time_zone": { "type": "string", "description": "IANA time zone of start and end. Required with clock times and absent for whole days." },
+          "repository": { "type": "string", "description": "Alias of the project whose people see the event, or empty for everyone who can sign in." },
+          "place": { "type": "string", "maxLength": 200 },
+          "notes": { "type": "string", "maxLength": 4000 },
+          "revision": { "type": "integer", "format": "int64", "minimum": 1, "description": "The revision the change is based on." }
+        }
+      },
+      "Event": {
+        "type": "object",
+        "required": ["id", "revision", "title", "all_day", "start", "end", "repeat", "repeat_until", "repository", "place", "notes", "created_by", "can_edit"],
+        "properties": {
+          "id": { "type": "string" },
+          "revision": { "type": "integer", "format": "int64", "minimum": 1 },
+          "title": { "type": "string", "minLength": 1, "maxLength": 200, "description": "1 to 200 characters." },
+          "all_day": { "type": "boolean", "description": "True when start and end are whole days." },
+          "start": { "type": "string", "description": "YYYY-MM-DD for a whole day, otherwise the clock time YYYY-MM-DDTHH:MM in time_zone. The first time of a repeating event." },
+          "end": { "type": "string", "description": "Written as start. For whole days the last day, which belongs to the event; otherwise after start. An event lasts at most 31 days, and a repeating one is shorter than its period." },
+          "time_zone": { "type": "string", "description": "IANA time zone of start and end. Required with clock times and absent for whole days." },
+          "repeat": { "type": "string", "enum": [ "", "day", "weekday", "week", "month", "year" ], "description": "Empty for an event that takes place once. weekday is Monday to Friday. month and year pass over the months and years that do not have the day. Repeats follow the clock of time_zone; a time that a clock change leaves out moves forward by the gap." },
+          "repeat_until": { "type": "string", "description": "YYYY-MM-DD: the last day the event may start on. Empty for no end." },
+          "repository": { "type": "string", "description": "Alias of the project whose people see the event, or empty for everyone who can sign in." },
+          "place": { "type": "string", "maxLength": 200 },
+          "notes": { "type": "string", "maxLength": 4000 },
+          "created_by": { "type": "object", "required": ["id", "name"], "properties": { "id": { "type": "string" }, "name": { "type": "string" } } },
+          "can_edit": { "type": "boolean", "description": "True for the creator and for operators." }
+        }
+      },
+      "EventOccurrence": {
+        "type": "object",
+        "description": "One time an event takes place.",
+        "required": ["event", "occurrence"],
+        "properties": {
+          "event": { "$ref": "#/components/schemas/Event" },
+          "occurrence": { "type": "string", "format": "date", "description": "The day it starts in the time zone of the event." },
+          "start_at": { "type": "string", "format": "date-time", "description": "Absent for whole days." },
+          "end_at": { "type": "string", "format": "date-time", "description": "Absent for whole days." },
+          "start": { "type": "string", "format": "date", "description": "First day; only for whole days." },
+          "end": { "type": "string", "format": "date", "description": "Last day; only for whole days." }
+        }
+      },
+      "CalendarRuns": {
+        "type": "object",
+        "description": "The coming runs of one active schedule.",
+        "required": ["schedule_id", "title", "repository", "assignee", "at", "more"],
+        "properties": {
+          "schedule_id": { "type": "string" },
+          "title": { "type": "string", "description": "First line of the task. Nothing else of the schedule is shown." },
+          "repository": { "type": "string" },
+          "assignee": { "$ref": "#/components/schemas/ScheduleAssignee" },
+          "at": { "type": "array", "maxItems": 200, "items": { "type": "string", "format": "date-time" }, "description": "When it runs, never before now." },
+          "more": { "type": "boolean", "description": "True when the range holds more than 200 runs." }
+        }
+      },
+      "Calendar": {
+        "type": "object",
+        "required": ["events", "tickets", "runs", "truncated"],
+        "properties": {
+          "events": { "type": "array", "maxItems": 2000, "items": { "$ref": "#/components/schemas/EventOccurrence" } },
+          "tickets": { "type": "array", "maxItems": 500, "items": { "type": "object" }, "description": "The tickets the caller can read whose start date to due date touches the range; one date alone counts as that day. Each is a row as GET /v1/threads gives it on the dashboard." },
+          "runs": { "type": "array", "items": { "$ref": "#/components/schemas/CalendarRuns" } },
+          "truncated": { "type": "boolean", "description": "True when events or tickets were left out because there were too many." }
         }
       },
       "GoalInput": {

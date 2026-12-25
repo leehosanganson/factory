@@ -185,6 +185,31 @@ func testConnectedAgent(t *testing.T, database sessionDatabase) {
 		t.Errorf("complete_ticket: %s", text)
 	}
 
+	text, failed = useTool(t, c, ownerKey, "create_event", `{"title":"Open day","start":"2026-12-24","end":"2026-12-24","repeat":"week","folder":"widget"}`)
+	var event struct {
+		ID string `json:"id"`
+	}
+	if failed || json.Unmarshal([]byte(text), &event) != nil || event.ID == "" {
+		t.Fatalf("create_event: %s", text)
+	}
+	if text, failed = useTool(t, c, danaKey, "list_calendar", `{"from":"2026-12-20","to":"2027-01-03"}`); failed || !strings.Contains(text, `"can_edit":false,"days":["2026-12-24","2026-12-31"]`) {
+		t.Errorf("list_calendar: %s", text)
+	}
+	for _, tool := range []string{"update_event", "delete_event"} {
+		if text, failed = useTool(t, c, danaKey, tool, strings.Replace(`{"id":"`+event.ID+`","title":"Mine"}`, `,"title":"Mine"`, map[string]string{"update_event": `,"title":"Mine"`}[tool], 1)); !failed || !strings.Contains(text, "Only") {
+			t.Errorf("another person's %s: %v %s", tool, failed, text)
+		}
+	}
+	if text, failed = useTool(t, c, ownerKey, "update_event", `{"id":"`+event.ID+`","start":"2026-12-24T10:00","end":"2026-12-24T16:00","time_zone":"Europe/London"}`); failed || !strings.Contains(text, `"title":"Open day","start":"2026-12-24T10:00"`) {
+		t.Errorf("update_event: %s", text)
+	}
+	if text, failed = useTool(t, c, ownerKey, "delete_event", `{"id":"`+event.ID+`"}`); failed {
+		t.Errorf("delete_event: %s", text)
+	}
+	if text, failed = useTool(t, c, ownerKey, "delete_event", `{"id":"`+event.ID+`"}`); !failed || !strings.Contains(text, "Not found.") {
+		t.Errorf("delete_event again: %v %s", failed, text)
+	}
+
 	// The key outlives a restart, and the list shows it to its owner alone.
 	if err := c.store.CloseStore(); err != nil {
 		t.Fatal(err)

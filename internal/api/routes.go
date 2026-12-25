@@ -107,6 +107,10 @@ var routes = append([]route{
 	{path: "/v1/goals/{path...}", methods: "GET, PUT, DELETE", callers: operatorToken, access: accessProject, checksMethod: true, handle: func(_ *Handler, c routeCall) {
 		methodNotAllowed(c.w, "GET, PUT, DELETE")
 	}},
+	{path: "/v1/calendar", methods: "GET", agents: "GET", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.getCalendar(c.w, c.r, c.caller) }},
+	{path: "/v1/events", methods: "POST", agents: "POST", callers: signedIn, access: accessProject, handle: (*Handler).createEvent},
+	{path: "/v1/events/{id}", methods: "GET, PUT, DELETE", agents: "GET, PUT, DELETE", callers: signedIn, access: accessProject, handle: (*Handler).serveEvent},
+	{path: "/v1/events/{id}/occurrences/{date}", methods: "PUT, DELETE", agents: "PUT, DELETE", callers: signedIn, access: accessProject, handle: (*Handler).serveOccurrence},
 	{path: "/v1/schedules", methods: "GET, POST", callers: dashboardAdmin | tokens, access: accessProject, checksMethod: true, handle: func(h *Handler, c routeCall) {
 		if isDashboardOperator(c.r) {
 			h.handleDashboardScheduleList(c.w, c.r)

@@ -110,7 +110,12 @@ func runThreadChanges(t *testing.T, watched, writer ThreadStore, settle time.Dur
 		}},
 		{"position", func() error { _, err := writer.MoveThreadAs(before, "alice", false, "", created); return err }},
 		{"due date", func() error {
-			_, err := writer.AssignThreadDueDateAs(before, "alice", false, "2027-01-02")
+			_, err := writer.AssignThreadDatesAs(before, "alice", false, "2027-01-02", nil)
+			return err
+		}},
+		{"start date", func() error {
+			start := "2027-01-01"
+			_, err := writer.AssignThreadDatesAs(before, "alice", false, "2027-01-02", &start)
 			return err
 		}},
 		{"owner", func() error { _, err := writer.AssignThreadOwnerAs(before, "alice", false, "bob"); return err }},

@@ -1,6 +1,6 @@
 # Connect an agent to Factory
 
-An AI agent on your own computer, such as Claude Code, can work in Factory for you: write tickets, keep projects and goals in order, and read and add notebook pages. You keep using the agent where you already use it. Factory gives it a key, and it speaks the [Model Context Protocol](https://modelcontextprotocol.io) (MCP), a common way to give an agent tools.
+An AI agent on your own computer, such as Claude Code, can work in Factory for you: write tickets, keep projects, goals and the calendar in order, and read and add notebook pages. You keep using the agent where you already use it. Factory gives it a key, and it speaks the [Model Context Protocol](https://modelcontextprotocol.io) (MCP), a common way to give an agent tools.
 
 This is about agents that help you *manage* Factory. The agents that do the work of a ticket run on the server and need nothing from this page.
 
@@ -24,6 +24,7 @@ If your server uses its own certificate, as the local Docker Compose setup does,
 | Projects | List and make projects, change a name or picture, move folders | Delete a project, or choose or move its main folder |
 | Tickets | List, read, write, assign, label, comment, start and stop work, close a ticket that has no result | Approve, merge or complete a result |
 | Goals | List, read, make and change goals | Delete a goal |
+| Calendar | Read the calendar, make events, change or delete the ones you may change | Change only one day of an event that repeats |
 | Notebooks | List, search, read, make a notebook, add a new page with its [type](notebooks.md#page-types), see the names of a notebook's pictures | Change an existing page itself: it can only suggest a change, which a person keeps or drops. Look at a picture or add one |
 | People | See who is there and read a week's summary | Invite people, or change accounts or settings |
 

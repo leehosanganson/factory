@@ -1632,6 +1632,8 @@ func (h *Handler) writeManagerError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusServiceUnavailable, "durable_store_required", "Schedule operations require SQLite or PostgreSQL persistence.")
 	case errors.Is(err, errGoalsUnavailable):
 		writeError(w, http.StatusServiceUnavailable, "goals_unavailable", "Goals are not available on this server.")
+	case errors.Is(err, errEventsUnavailable):
+		writeError(w, http.StatusServiceUnavailable, "events_unavailable", "Events are not available on this server.")
 	case errors.Is(err, errTemplatesUnavailable):
 		writeError(w, http.StatusServiceUnavailable, "templates_unavailable", "Request templates are not available on this server.")
 	case errors.Is(err, restjobs.ErrGoalForbidden):
@@ -1642,6 +1644,14 @@ func (h *Handler) writeManagerError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "goal_closed", "This goal is closed. Reopen it before adding requests.")
 	case errors.Is(err, restjobs.ErrGoalProjectMismatch):
 		writeError(w, http.StatusConflict, "goal_project_mismatch", "A request can only join a goal in its own project.")
+	case errors.Is(err, restjobs.ErrEventForbidden):
+		writeError(w, http.StatusForbidden, "event_forbidden", "Only the person who made this event, or an admin, can change it.")
+	case errors.Is(err, restjobs.ErrEventLimit):
+		writeError(w, http.StatusConflict, "event_limit", "Factory already holds the most events or left-out days it can keep here.")
+	case errors.Is(err, restjobs.ErrEventConflict):
+		writeError(w, http.StatusConflict, "conflict", "Someone changed this event. Read it again before you change it.")
+	case errors.As(err, new(restjobs.EventInputError)):
+		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
 	case errors.Is(err, restjobs.ErrRequestTemplateForbidden):
 		writeError(w, http.StatusForbidden, "forbidden", "Only the person who saved this request, or an admin, can change it.")
 	case errors.Is(err, restjobs.ErrRequestTemplateLimit):

@@ -7,8 +7,8 @@ import (
 	"time"
 )
 
-// AssignThreadDueDateAs sets or clears a Thread's due date in SQLite. The actor rules match the owner label.
-func (s *SQLiteStore) AssignThreadDueDateAs(id, actorID string, operator bool, dueDate string) (ThreadSnapshot, error) {
+// AssignThreadDatesAs sets or clears a Thread's due date, and its start date when it is given, in SQLite. The actor rules match the owner label.
+func (s *SQLiteStore) AssignThreadDatesAs(id, actorID string, operator bool, dueDate string, startDate *string) (ThreadSnapshot, error) {
 	if err := s.checkAccepting(); err != nil {
 		return ThreadSnapshot{}, err
 	}
@@ -16,7 +16,7 @@ func (s *SQLiteStore) AssignThreadDueDateAs(id, actorID string, operator bool, d
 	if err != nil {
 		return ThreadSnapshot{}, err
 	}
-	if dueDate, err = normalizeThreadDueDate(dueDate); err != nil {
+	if err := normalizeThreadDates(dueDate, startDate); err != nil {
 		return ThreadSnapshot{}, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), sqliteBusyTimeout)
@@ -31,8 +31,8 @@ func (s *SQLiteStore) AssignThreadDueDateAs(id, actorID string, operator bool, d
 	} else if count, _ := result.RowsAffected(); count == 0 {
 		return ThreadSnapshot{}, ErrNotFound
 	}
-	var submitter, owner string
-	if err := tx.QueryRowContext(ctx, `SELECT submitter,COALESCE(owner,'') FROM factory_threads WHERE id=?`, id).Scan(&submitter, &owner); errors.Is(err, sql.ErrNoRows) {
+	var submitter, owner, start string
+	if err := tx.QueryRowContext(ctx, `SELECT submitter,COALESCE(owner,''),start_date FROM factory_threads WHERE id=?`, id).Scan(&submitter, &owner, &start); errors.Is(err, sql.ErrNoRows) {
 		return ThreadSnapshot{}, ErrNotFound
 	} else if err != nil {
 		return ThreadSnapshot{}, errors.New("read SQLite Thread due date")
@@ -40,7 +40,10 @@ func (s *SQLiteStore) AssignThreadDueDateAs(id, actorID string, operator bool, d
 	if !threadOwnerMayChange(actorID, operator, submitter, owner) {
 		return ThreadSnapshot{}, ErrNotFound
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET due_date=? WHERE id=?`, dueDate, id); err != nil {
+	if start, err = newStartDate(dueDate, startDate, start); err != nil {
+		return ThreadSnapshot{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET due_date=?,start_date=? WHERE id=?`, dueDate, start, id); err != nil {
 		return ThreadSnapshot{}, errors.New("persist SQLite Thread due date")
 	}
 	snapshot, err := s.threadSnapshotTx(ctx, tx, id, "")
@@ -53,8 +56,8 @@ func (s *SQLiteStore) AssignThreadDueDateAs(id, actorID string, operator bool, d
 	return snapshot, nil
 }
 
-// AssignThreadDueDateAs sets or clears a Thread's due date in PostgreSQL. The actor rules match the owner label.
-func (s *PostgresStore) AssignThreadDueDateAs(id, actorID string, operator bool, dueDate string) (ThreadSnapshot, error) {
+// AssignThreadDatesAs sets or clears a Thread's due date, and its start date when it is given, in PostgreSQL. The actor rules match the owner label.
+func (s *PostgresStore) AssignThreadDatesAs(id, actorID string, operator bool, dueDate string, startDate *string) (ThreadSnapshot, error) {
 	if err := s.checkAccepting(); err != nil {
 		return ThreadSnapshot{}, err
 	}
@@ -62,7 +65,7 @@ func (s *PostgresStore) AssignThreadDueDateAs(id, actorID string, operator bool,
 	if err != nil {
 		return ThreadSnapshot{}, err
 	}
-	if dueDate, err = normalizeThreadDueDate(dueDate); err != nil {
+	if err := normalizeThreadDates(dueDate, startDate); err != nil {
 		return ThreadSnapshot{}, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -72,8 +75,8 @@ func (s *PostgresStore) AssignThreadDueDateAs(id, actorID string, operator bool,
 		return ThreadSnapshot{}, errors.New("PostgreSQL job store unavailable")
 	}
 	defer tx.Rollback()
-	var submitter, owner string
-	if err := tx.QueryRowContext(ctx, `SELECT submitter,COALESCE(owner,'') FROM factory_threads WHERE id=$1 FOR UPDATE`, id).Scan(&submitter, &owner); errors.Is(err, sql.ErrNoRows) {
+	var submitter, owner, start string
+	if err := tx.QueryRowContext(ctx, `SELECT submitter,COALESCE(owner,''),start_date FROM factory_threads WHERE id=$1 FOR UPDATE`, id).Scan(&submitter, &owner, &start); errors.Is(err, sql.ErrNoRows) {
 		return ThreadSnapshot{}, ErrNotFound
 	} else if err != nil {
 		return ThreadSnapshot{}, errors.New("lock PostgreSQL Thread due date")
@@ -81,7 +84,10 @@ func (s *PostgresStore) AssignThreadDueDateAs(id, actorID string, operator bool,
 	if !threadOwnerMayChange(actorID, operator, submitter, owner) {
 		return ThreadSnapshot{}, ErrNotFound
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET due_date=$1 WHERE id=$2`, dueDate, id); err != nil {
+	if start, err = newStartDate(dueDate, startDate, start); err != nil {
+		return ThreadSnapshot{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET due_date=$1,start_date=$2 WHERE id=$3`, dueDate, start, id); err != nil {
 		return ThreadSnapshot{}, errors.New("persist PostgreSQL Thread due date")
 	}
 	snapshot, err := s.threadSnapshotTx(ctx, tx, id, "")
