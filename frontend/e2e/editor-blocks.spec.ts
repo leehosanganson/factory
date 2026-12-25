@@ -203,7 +203,13 @@ test('on a phone the Formatting bar moves a block, with 44 px buttons and no gri
     expect(await tools.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
   }
   await page.setViewportSize({ width: 390, height: 844 });
-  await up.click();
+  // The bar stays under the finger while a tool is pressed, though the cursor is not in the page yet.
+  const place = await up.boundingBox();
+  await up.hover();
+  await page.mouse.down();
+  await page.waitForTimeout(200);
+  expect((await up.boundingBox())!.y).toBeCloseTo(place!.y, -1);
+  await page.mouse.up();
   await expectPageValue(editor, body.replace('## Kitchen\n\nBuy tiles', 'Buy tiles\n\n## Kitchen'));
   await page.getByRole('button', { name: 'Move down', exact: true }).click();
   await expectPageValue(editor, body);
