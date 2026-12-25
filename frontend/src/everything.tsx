@@ -2,7 +2,7 @@ import { useContext, useEffect, useMemo, useRef, useState, type FormEvent } from
 import { useAnnounce } from './announcer';
 import { notebookLoad, notebookLoadsAtOnce, requestsFailure, useRequests } from './resource-loads';
 import { Face } from './face';
-import { Icon, IconButton, IconLink, type IconName } from './icons';
+import { Icon, IconButton, type IconName } from './icons';
 import { LoadingRows, Page } from './page';
 import { FolderName, type FolderLabel } from './folder-names';
 import type { useProjects } from './project-directory';
@@ -12,7 +12,8 @@ import { threadLabel, type Thread } from './thread-card';
 import { findPages, type NotebookSummary, type PageInfo, type PageList, type PageResult, type PageSearch } from './notebook-api';
 import { notebookHref, pageHref } from './notebook-links';
 import { NewPage } from './notebooks';
-import { noteNotebook, ProjectAdd, useNewNote } from './project-add';
+import { createNotebook, notebookAssets } from './route';
+import { NewNotebook, noteNotebook, ProjectAdd, useNewNote } from './project-add';
 import { ProjectLock } from './project-lock';
 import { pageTypes, typeOf, type PageType } from './page-types';
 import { BookContents } from './book-contents';
@@ -341,7 +342,7 @@ function useGroup(id: string, { stored, read, refresh }: Directory) {
 
 const projectsFailure = 'Projects could not be loaded.';
 
-export function EverythingPage({ directory, csrf, role, hash, onNewRequest }: { directory: Directory; csrf: string; role: string; hash: string; onNewRequest: () => void }) {
+export function EverythingPage({ directory, csrf, role, hash, onNewRequest, changed }: { changed: () => void; directory: Directory; csrf: string; role: string; hash: string; onNewRequest: () => void }) {
   const [cards, toggle] = useAssetView();
   const [cache] = useState<PreviewCache>(() => new Map());
   const address = useMemo(() => readAddress(hash), [hash]);
@@ -444,10 +445,16 @@ export function EverythingPage({ directory, csrf, role, hash, onNewRequest }: { 
   const emptyWords = group.missing ? 'Not available' : narrowed ? (incomplete ? 'Nothing found in what loaded.' : 'Nothing found.') : (incomplete ? 'Nothing yet in what loaded.' : 'Nothing yet.');
   const showEmpty = shown.length === 0 && !group.unread && (!waiting || group.missing);
   function clearAll() { openAddress({ q: '', project: '', group: '', kind: 'all' }); }
-  const emptyAction = narrowed
+  const [creating, setCreating] = useState(false);
+  const newNotebook = () => setCreating(true);
+  function closeNotebook() {
+    setCreating(false);
+    if (window.location.hash === createNotebook) window.location.replace(notebookAssets);
+  }
+  const emptyAction = narrowed && (address.kind !== 'notebook' || term || group.missing)
     ? <button type="button" className="secondary" onClick={clearAll}>Clear</button>
     : address.kind === 'notebook'
-      ? <button type="button" className="secondary" onClick={() => { window.location.hash = '#notebooks/new'; }}>New notebook</button>
+      ? <button type="button" className="secondary" onClick={newNotebook}>New notebook</button>
       : startType && newNote
         ? !writing && <button type="button" className="secondary" onClick={newNote}>New note</button>
         : <button type="button" className="secondary" onClick={onNewRequest}>New request</button>;
@@ -457,9 +464,10 @@ export function EverythingPage({ directory, csrf, role, hash, onNewRequest }: { 
 
   return <Page id="everything" className="everything-page" title="Assets" tools={<>
     <IconButton icon={cards ? 'bulletList' : 'everything'} label={cards ? 'Show rows' : 'Show cards'} onClick={toggle}/>
-    <IconLink icon="book" label="Notebooks" href="#notebooks" />
-    <ProjectAdd label="Add an asset" newRequest={onNewRequest} newNote={newNote}/>
+    <ProjectAdd label="Add an asset" newRequest={onNewRequest} newNote={newNote} newNotebook={newNotebook}/>
   </>}>
+    {(creating || hash === createNotebook) && <NewNotebook directory={directory} csrf={csrf} changed={changed} onClose={closeNotebook}
+      initial={address.group || stored.find(item => item.folders.includes(address.project))?.id}/>}
     {destination && <NewPage csrf={csrf} cancel={cancel} startType={startType}
       name={noteNotebook(destination.main, destination.books, alias => notebooks.pages[alias])}
       project={busy => destinations.length > 1 && <Select id="note-project" listboxLabel="Project" triggerLabel="Project" searchable

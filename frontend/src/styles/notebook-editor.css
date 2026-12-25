@@ -401,7 +401,7 @@
 .live-comment-list { box-sizing: border-box; width: 280px; max-width: 100%; }
 .live-comment-list .live-roster-who { gap: var(--space-1); }
 .live-comment-list .live-comment-quote { padding-left: var(--space-2); border-left: 2px solid var(--control-line); }
-.history-row, .working-list { --face-text: .875rem; }
+.history-row { --face-text: .875rem; }
 .live-comment-list .live-comment-quote, .live-comment-first { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (width < 941px) {
   .live-comment-card .icon-action, .live-comment-card .live-instruct-send { width: 44px; height: 44px; }

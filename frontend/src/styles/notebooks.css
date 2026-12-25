@@ -60,8 +60,6 @@
 .latest-version { display: grid; gap: 14px; border-top: 1px solid var(--line); padding-top: 14px; }
 .draft-offer { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
 .draft-offer p { margin: 0; }
-.new-notebook { display: grid; gap: var(--space-3); }
-.new-notebook h2 { margin: 0; font-size: .875rem; }
 /* One row: a title, Create and, above a list of pages, a cross. */
 .new-page { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); max-width: 520px; min-width: 0; }
 .workbench .new-page input { flex: 1; width: auto; min-width: 0; min-height: var(--button-height); margin: 0; padding: 4px 10px; font-size: .875rem; }

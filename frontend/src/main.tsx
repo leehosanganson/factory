@@ -44,7 +44,7 @@ import { ProjectChecksSettings } from './project-checks';
 import { type RequestTemplate, RequestTemplatesPanel, startNextRequestFrom, takeNextStart } from './request-templates';
 import { GoalPage, GoalsPage, goalIDFromHash, type GoalRef } from './goals';
 import { forgetDatedLines, WeeklyDigest } from './weekly-digest';
-import { NotebookScreen, NotebooksPage } from './notebooks';
+import { NotebookScreen } from './notebooks';
 import { NewProject } from './project-edit';
 import { ProjectPage } from './project-page';
 import { useProjects } from './project-directory';
@@ -67,7 +67,7 @@ import { type ApiError, passwordChangeRequiredEvent, api, idempotency } from './
 import { limitationWords } from './limitation-words';
 import type { History } from './operations';
 import { shorten } from './recent-requests';
-import { type Route, decodeRequestID, pageOf, routeFromHash } from './route';
+import { type Route, notebookAssets, replaceNotebookLinks, decodeRequestID, pageOf, routeFromHash } from './route';
 import type { Schedule } from './schedule-card';
 import type { ScheduleStart } from './schedule-sheet';
 import { type Loaded, TasksAndSchedules } from './tasks-and-schedules';
@@ -83,6 +83,8 @@ const landingWaitMs = 1500;
 // projectsOf changes when the projects the signed-in person may open, or who else may open them, do.
 const projectsOf = (session: Session) => JSON.stringify([session.repositories ?? [], session.folder_projects ?? [], session.limited_projects ?? []]);
 const noFolders: string[] = [];
+
+replaceNotebookLinks();
 
 function App() {
   const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash));
@@ -144,6 +146,7 @@ function App() {
         });
         return;
       }
+      replaceNotebookLinks();
       lastHash.current = window.location.hash;
       const next = routeFromHash(window.location.hash);
       setRoute(next);
@@ -170,7 +173,7 @@ function App() {
   // The sign-in form waits for the first session read, so a signed-in person never sees it flash before the dashboard.
   const [sessionLoaded, setSessionLoaded] = useState(false);
   // Once signed in, each page load reads the notebook list once to tell whether an operator's only projects are notebooks.
-  // Such an operator opening the bare address is moved to Notebooks; an address that names a page, such as #workbench
+  // Such an operator opening the bare address opens the Notebooks filter in Assets; an address that names a page, such as #workbench
   // from the page links, is always kept.
   const landing = useRef(true);
   const bareAddress = useRef(window.location.hash === '');
@@ -474,10 +477,10 @@ function App() {
         if (controller.signal.aborted || !mounted.current) return;
         if (notebooks.length === 0 || hasCodeProject(repositories, notebooks)) return;
         if (!bareAddress.current || window.location.hash !== '') return;
-        window.history.replaceState(null, '', '#notebooks');
-        lastHash.current = '#notebooks';
-        setHash('#notebooks');
-        setRoute('notebooks');
+        window.history.replaceState(null, '', notebookAssets);
+        lastHash.current = notebookAssets;
+        setHash(notebookAssets);
+        setRoute('everything');
       })
       .catch(() => undefined)
       .finally(() => {
@@ -1063,7 +1066,7 @@ function App() {
   const current: Route = session.role === 'submitter' && submitterBlocked ? 'workbench' : route;
   // A Goal page is listed under Goals in the navigation, notebooks under Assets, and This week under the Board.
   // A submitter opens Notifications from the Inbox and has no Settings link, so the Inbox stays marked as the current page.
-  const navPage: Route = current === 'goal' ? 'goals' : current === 'notebook' || current === 'notebooks' ? 'everything' : current === 'digest' ? 'workbench'
+  const navPage: Route = current === 'goal' ? 'goals' : current === 'notebook' ? 'everything' : current === 'digest' ? 'workbench'
     : current === 'agents' && session.role === 'operator' ? 'harness'
     : current === 'harness' && session.role === 'submitter' && !inviting ? 'inbox' : current;
   function refreshBoard() {
@@ -1080,7 +1083,7 @@ function App() {
     ['everything', 'Assets', 'everything'],
     ['goals', 'Goals', 'goals'],
     ...(operator ? [['operations', 'Schedules', 'operations'], ['harness', 'Settings', 'settings', 'foot']] as ShellPage[] : []),
-    ['notebooks', 'Notebooks', 'notebooks', 'commands'],
+    ['notebooks', 'Notebooks', notebookAssets.slice(1), 'commands'],
     ['digest', 'This week', 'digest', 'commands'],
   ];
   // Every signed-in page shares one frame so navigation and styling stay consistent.
@@ -1148,7 +1151,7 @@ function App() {
     open={(id) => void selectThread(id)}/>;
   const notificationLink = <IconLink icon="notifications" label="Notification settings" href={notificationSettings} />;
   if (current === 'project') return frame(<ProjectPage key={hash + directory.session} directory={directory} onNewRequest={(project, folders) => { startNextRequestFrom({ project, folders }); openNewRequest(); }} role={session.role ?? ''} csrf={session.csrf ?? ''} changed={() => checkSession.current()} />);
-  if (current === 'everything') return frame(<EverythingPage key={session.principal_id ?? ''} csrf={session.csrf ?? ''} directory={directory} role={session.role ?? ''} hash={hash} onNewRequest={openNewRequest} />);
+  if (current === 'everything') return frame(<EverythingPage changed={() => checkSession.current()} key={session.principal_id ?? ''} csrf={session.csrf ?? ''} directory={directory} role={session.role ?? ''} hash={hash} onNewRequest={openNewRequest} />);
   if (current === 'inbox') return frame(<Page id="inbox" title="Inbox" tools={notificationLink}>{inbox}</Page>);
   if (current === 'digest') return frame(<WeeklyDigest />);
   if (current === 'account') return frame(<Page id="account" title="Account">
@@ -1157,8 +1160,7 @@ function App() {
     <TwoStepSettings key={`two-step-${session.csrf}`} csrf={session.csrf || ''} /><LinkedSignIns key={`sign-ins-${session.csrf}`} csrf={session.csrf || ''} /></Page>);
   if (current === 'agents') return frame(<AgentsPage agents={session.agents} operator={session.role === 'operator'} csrf={session.csrf || ''} failed={sessionFailed} retry={() => void refreshReadiness()}/>);
   if (current === 'goals') return frame(<GoalsPage people={people} creator={session.principal_id} csrf={session.csrf || ''} repositories={session.repositories}/>);
-  if (current === 'notebooks') return frame(<NotebooksPage csrf={session.csrf || ''} agentOf={agentOf} projects={projectsOf(session)}/>);
-  if (current === 'notebook') return frame(<NotebookScreen csrf={session.csrf || ''} hash={hash} agentOf={agentOf} setup={{ agents: session.agents, role: session.role, blocked: session.execution_ready === false, refresh: refreshReadiness }}/>);
+  if (current === 'notebook') return frame(<NotebookScreen csrf={session.csrf || ''} hash={hash} setup={{ agents: session.agents, role: session.role, blocked: session.execution_ready === false, refresh: refreshReadiness }}/>);
   if (current === 'goal') { const goalID = goalIDFromHash(hash); return frame(<GoalPage people={people} key={goalID} csrf={session.csrf || ''} id={goalID}/>); }
   const review = (
     <section className="thread-review" aria-label={fullPage ? "Request review" : undefined}>

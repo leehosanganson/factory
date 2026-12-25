@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 
 // unlisted are the pages the sidebar leaves out: Notebooks opens from Assets, and This week from the Board.
-const unlisted: Record<string, string> = { Notebooks: 'notebooks', 'This week': 'digest' };
+const unlisted: Record<string, string> = { Notebooks: 'everything?kind=notebook', 'This week': 'digest' };
 
 // visitPage opens a page from the sidebar, or an unlisted one by its address.
 export async function visitPage(page: Page, name: string) {
