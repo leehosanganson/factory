@@ -2,7 +2,7 @@
 
 This page is for operators and developers who run Factory on their own computer. Teammates do not need the launcher or Docker: they open the web app at the address their team's Factory server gives them, sign in, and can install it from the browser, as described in [Install the web app](rest-web-ui.md#install-the-web-app).
 
-The `factory` binary can start the local Compose stack without a terminal: `factory start`, `factory stop` and `factory status`. A run with no arguments and no terminal (a double-click) shows a status page in the browser and starts Factory behind it, as described below; with a terminal, the no-argument behaviour is unchanged. Images and the two downloads are built only with a release tag (a stable `vX.Y.Z` or a prerelease), and no release has been made yet.
+The `factory` binary can start the local Compose stack without a terminal: `factory start`, `factory stop` and `factory status`. A run with no arguments and no terminal (a double-click) shows a status page in the browser and starts Factory behind it, as described below; with a terminal, the no-argument behaviour is unchanged. The two downloads and the versioned images are built only with a release tag (a stable `vX.Y.Z` or a prerelease), and no release has been made yet. `dev` and `nightly` images follow `main`; see [Images and tags](#images-and-tags).
 
 ## What `factory start` does
 
@@ -39,6 +39,8 @@ Two more tags follow `main`, for installations that test Factory before a releas
 | --- | --- | --- |
 | `dev` | After each merge | The newest commit on `main`, once all its checks passed (the last job of `.github/workflows/ci.yml`) |
 | `nightly` | Once a day, at 03:23 UTC | The newest `dev` build, unchanged (`.github/workflows/nightly.yml`). Each move also gets a dated tag, such as `nightly-20261226` |
+
+The launcher treats `FACTORY_IMAGE_TAG=dev` as images you built yourself: when they are already on the computer it does not download newer ones. Run `docker pull` for each image first, or use `nightly`.
 
 Both tags move, so pin the digest as well if an installation must not change by itself. The label `org.opencontainers.image.revision` on an image names its commit. A database that a newer build has changed may not work with an older one.
 
@@ -93,7 +95,7 @@ The macOS app has not been run on a Mac yet, and Apple Silicon and Gatekeeper be
 ## Not done
 
 - The macOS app has not been run on a Mac; only the `open` command selection and the bundle layout are checked.
-- Images and the two downloads are built only on release tags (stable or prerelease) after the tests pass, and no release has been made yet. The prerelease path (Pre-release marking, no `latest`) is checked only by the GoReleaser config check and the workflow file review, not by a real prerelease.
+- The two downloads and the versioned images are built only on release tags (stable or prerelease) after the tests pass, and no release has been made yet. The prerelease path (Pre-release marking, no `latest`) is checked only by the GoReleaser config check and the workflow file review, not by a real prerelease.
 - The macOS app is unsigned and not notarised; no app icon is included.
 - The status page was not checked in a real browser for its certificate warning, and its screens were checked only by screenshot.
 - Launcher CI is a later slice.
