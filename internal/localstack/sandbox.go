@@ -107,7 +107,7 @@ func configureSandbox(options Options, report *Report) error {
 		subnet = env[envSandboxSubnet]
 	}
 	if subnet == "" {
-		if subnet, err = randomSandboxSubnet(); err != nil {
+		if subnet, err = randomSandboxSubnet(""); err != nil {
 			return err
 		}
 	}
@@ -239,14 +239,18 @@ func controlAddresses(subnet string) (gateway, worker string, err error) {
 }
 
 // randomSandboxSubnet picks one of 4,096 /28 networks in 10.213.0.0/16,
-// outside Docker's default address pools.
-func randomSandboxSubnet() (string, error) {
+// outside Docker's default address pools, but never the one that is taken.
+func randomSandboxSubnet(taken string) (string, error) {
 	buffer := make([]byte, 2)
-	if _, err := rand.Read(buffer); err != nil {
-		return "", fmt.Errorf("choose sandbox subnet: %w", err)
+	for {
+		if _, err := rand.Read(buffer); err != nil {
+			return "", fmt.Errorf("choose sandbox subnet: %w", err)
+		}
+		index := binary.BigEndian.Uint16(buffer) % 4096
+		if subnet := fmt.Sprintf("10.213.%d.%d/28", index/16, index%16*16); subnet != taken {
+			return subnet, nil
+		}
 	}
-	index := binary.BigEndian.Uint16(buffer) % 4096
-	return fmt.Sprintf("10.213.%d.%d/28", index/16, index%16*16), nil
 }
 
 func randomName(prefix string) (string, error) {
