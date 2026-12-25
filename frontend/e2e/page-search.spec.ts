@@ -144,7 +144,7 @@ test('results show the state of a request and the title of its project', async (
   await expect(pages(page)).toHaveCount(1);
   await expect(menu(page).getByRole('img', { name: 'Request: Todo', exact: true })).toBeVisible();
   await expect(menu(page).getByRole('img', { name: 'Request: Done', exact: true })).toBeVisible();
-  await expect(menu(page).locator('.command-page > .muted')).toHaveText(Array(4).fill('House renovation plan'));
+  await expect(menu(page).locator('.command-title > .muted')).toHaveText(Array(4).fill('House renovation plan'));
 });
 
 test('requests that cannot be read are not told as no matches', async ({ page }) => {

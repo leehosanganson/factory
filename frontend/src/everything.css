@@ -42,8 +42,12 @@
 .asset-card .canvas-text:empty::after { width: 48%; }
 @keyframes asset-wait { from { visibility: hidden; } to { visibility: visible; } }
 .asset-grid .asset-card[data-kind="request"] { padding: 0; justify-content: start; }
-.command-menu .command-page { flex: 1; }
-.command-menu .command-page > span { float: right; max-width: 45%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.command-menu .command-page { flex: 1; min-width: 0; }
+/* Where there is little room the project is cut first, then the title takes a second line. */
+.command-title { display: flex; gap: var(--space-2); }
+.command-title > :first-child { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.command-title > .muted { flex: 0 1000 auto; min-width: 5em; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.command-title > .muted:empty { display: none; }
 .asset-grid .asset-card:hover { border-color: var(--control-hover); }
 .asset-grid .asset-card:has(:focus-visible) { outline: 2px solid var(--focus); }
 .asset-grid .canvas-caption { min-height: 44px; font-size: .875rem; }
@@ -65,7 +69,7 @@
 .every-mark { grid-area: mark; width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--muted); }
 .command-menu [data-more] { color: var(--accent); font-weight: 500; }
 [data-more] > .command-mark { background: none; }
-.command-mark:is([data-tone="muted"], [data-tone="neutral"]) { color: var(--muted); background: var(--sunk); }
+.command-mark:is([data-tone="muted"], [data-tone="neutral"]) { color: var(--muted); }
 :is(.every-mark, .command-mark)[data-tone="warn"] { color: var(--warn); }
 :is(.every-mark, .command-mark)[data-tone="accent"] { color: var(--accent); }
 :is(.every-mark, .command-mark)[data-tone="ok"] { color: var(--ok); }

@@ -177,7 +177,7 @@ function CommandMenu({ role, projects, commands, close }: { role: string; projec
       {item.result ? <>
         <span className="command-mark" data-tone={item.result.tone} role="img" aria-label={item.result.kind} title={item.result.kind}><Icon name={item.result.icon}/></span>
         <div className="command-page">
-          {item.result.more ? item.name : highlight(item.name, term)} <span className="muted">{item.result.project}</span>
+          <div className="command-title"><span>{item.result.more ? item.name : highlight(item.name, term)}</span> <span className="muted">{item.result.project}</span></div>
           {item.page && <div className="muted">{highlight(item.page.snippet, term)}</div>}
         </div>
       </> : <>{item.name}<Kbd action={item.name} /></>}

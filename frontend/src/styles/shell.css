@@ -107,9 +107,8 @@ button:not(.icon-action) > svg[aria-hidden] { flex: none; }
 .command-pages { padding: var(--space-2) 10px var(--space-1); font-weight: 500; color: var(--muted); }
 .command-page { min-width: 0; padding-block: var(--space-1); overflow-wrap: anywhere; font-weight: 500; }
 .command-page .muted { font-weight: 400; }
-.command-page span { margin-left: var(--space-1); }
 .command-page mark { color: var(--accent); background: transparent; font-weight: 600; }
-.command-page div { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.command-page > div:not(.command-title) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 kbd { color: var(--ink-soft); padding: 2px 6px; border: 1px solid var(--line); background: var(--sunk); border-radius: var(--radius); font: inherit; }
 @media (width >= 941px) {
   .theme-options label { width: 36px; height: 30px; }
