@@ -132,3 +132,72 @@ test('phone: long projects fit and the form has 44px targets', async ({ page }) 
     expect(box?.width).toBeGreaterThanOrEqual(44);
   }
 });
+
+for (const state of ['loading', 'failed'] as const) test(`+ starts a request while the notebook list is ${state}`, async ({ page }) => {
+  await openProjects(page, { ...setup, address: '#workbench' });
+  let ready = false;
+  const asked: (() => void)[] = [];
+  await page.route('**/ui/api/v1/folder/notebooks', async route => {
+    if (ready) return route.fallback();
+    if (state === 'failed') return route.fulfill({ status: 403, json: { error: { code: 'forbidden', message: 'Refused.' } } });
+    await new Promise<void>(done => asked.push(done));
+    await route.fallback();
+  });
+  await visitPage(page, 'Assets');
+  await expect(page.locator('.everything-page').getByRole('button', { name: 'New request' })).toBeVisible();
+  if (state === 'loading') await expect.poll(() => asked.length).toBeGreaterThan(0);
+  else await expect(page.locator('.everything-page').getByRole('button', { name: 'Try again' })).toBeVisible();
+  await expect(plus(page)).toHaveCount(0);
+  ready = true;
+  if (state === 'loading') asked.forEach(done => done());
+  else await page.locator('.everything-page').getByRole('button', { name: 'Try again' }).click();
+  await expect(plus(page)).toBeVisible();
+});
+
+test('without a main notebook nothing is made until every page list is read', async ({ page }) => {
+  await openProjects(page, { names: [site, 'suppliers', 'bakery'], projects: [project('p1', 'Shop', [site, 'suppliers', 'bakery'])], address: '#workbench' });
+  let answer = () => {};
+  const late = new Promise<void>(done => { answer = done; });
+  await page.route('**/bakery/pages', async route => {
+    await late;
+    await route.fulfill({ json: { pages: [{ file: 'new.md', title: 'Lease', updated_at: '2026-07-14T00:00:00Z' }] } });
+  });
+  const sent: string[] = [];
+  page.on('request', request => { if (request.method() === 'PUT') sent.push(request.url()); });
+  await visitPage(page, 'Assets');
+  await newNote(page);
+  await title(page).fill('Doors');
+  await expect(form(page).getByRole('button', { name: 'Create' })).toBeDisabled();
+  await form(page).evaluate((element: HTMLFormElement) => element.requestSubmit());
+  await page.waitForTimeout(300);
+  expect(sent).toEqual([]);
+  answer();
+  await expect(form(page).getByRole('button', { name: 'Create' })).toBeEnabled();
+  await create(page, 'bakery');
+});
+
+test('Try again on the list keeps the typed title and its project', async ({ page }) => {
+  await openProjects(page, { ...setup, address: '#workbench' });
+  let failing = true;
+  await page.route('**/suppliers/pages', route => failing ? route.fulfill({ status: 403, json: { error: { code: 'forbidden', message: 'Refused.' } } }) : route.fallback());
+  await visitPage(page, 'Assets');
+  await newNote(page);
+  await choice(page).click();
+  await page.getByRole('listbox', { name: 'Project' }).getByRole('option', { name: 'Shop' }).click();
+  await title(page).fill('Doors');
+  failing = false;
+  await page.locator('.everything-page').getByRole('button', { name: 'Try again' }).click();
+  await expect(page.locator('.everything-page').getByRole('button', { name: 'Try again' })).toHaveCount(0);
+  await expect(title(page)).toHaveValue('Doors');
+  await expect(choice(page)).toHaveText('Shop');
+  await create(page, 'bakery');
+});
+
+test('Cancel returns to plus when the list now shows a project without a notebook', async ({ page }) => {
+  await openProjects(page, setup);
+  await newNote(page);
+  await page.evaluate(() => { window.location.hash = '#everything?group=p2'; });
+  await expect(plus(page)).toHaveCount(0);
+  await form(page).getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.locator('.everything-page .page-actions').getByRole('button', { name: 'New request' })).toBeFocused();
+});

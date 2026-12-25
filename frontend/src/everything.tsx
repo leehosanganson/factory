@@ -350,15 +350,15 @@ export function EverythingPage({ directory, csrf, role, hash, onNewRequest }: { 
   const notebooks = useNotebooks();
   const search = usePageSearch(term);
   const tooLong = [...term].length > searchLimit;
-  const { nameOf, stored, projects, folderOf } = directory;
+  const { nameOf, stored, projects } = directory;
   const group = useGroup(address.group, directory);
   const destinations = useMemo(() => {
     const available = new Set(notebooks.list?.map(book => book.name));
     return projects.flatMap(project => {
-      const books = project.folders.filter(alias => available.has(alias) && folderOf(alias).there);
+      const books = project.folders.filter(alias => available.has(alias));
       return books.length ? [{ ...project, books }] : [];
     }).sort((a, b) => a.name.localeCompare(b.name));
-  }, [projects, folderOf, notebooks.list]);
+  }, [projects, notebooks.list]);
   // A list narrowed to one project starts the note there or not at all.
   const initial = address.group ? destinations.find(item => item.stored?.id === address.group)
     : address.project ? destinations.find(item => item.folders.includes(address.project))
@@ -460,10 +460,10 @@ export function EverythingPage({ directory, csrf, role, hash, onNewRequest }: { 
     <IconLink icon="book" label="Notebooks" href="#notebooks" />
     <ProjectAdd label="Add an asset" newRequest={onNewRequest} newNote={newNote}/>
   </>}>
-    {destination && <NewPage csrf={csrf} cancel={cancel} startType={startType}
-      name={noteNotebook(destination.main, destination.books, alias => notebooks.pages[alias])}
+    {writing && <NewPage csrf={csrf} cancel={cancel} startType={startType}
+      name={destination && noteNotebook(destination.main, destination.books, alias => notebooks.pages[alias])}
       project={busy => destinations.length > 1 && <Select id="note-project" listboxLabel="Project" triggerLabel="Project" searchable
-        value={destination.href} disabled={busy} onChange={event => setWriting(event.target.value)}>
+        value={destination?.href ?? ''} disabled={busy} onChange={event => setWriting(event.target.value)}>
         {destinations.map(item => <option key={item.href} value={item.href}>{item.name}</option>)}
       </Select>}/>}
     <div className="every-tools">
