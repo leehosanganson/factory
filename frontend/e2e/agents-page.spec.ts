@@ -23,7 +23,7 @@ async function signIn(page: Page, role: 'operator' | 'submitter', session: () =>
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(role === 'operator' ? fixture.token : fixture.submitterToken);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
 }
 
 async function openAgents(page: Page) {
@@ -105,7 +105,7 @@ test('the account menu opens the page from the keyboard, also when sign-in is of
   await expect(link).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'Agents', level: 1, exact: true })).toBeVisible();
-  await expect(page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('complementary', { name: 'Workspace navigation' }).getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
   const change = page.getByRole('link', { name: 'Change in AI settings', exact: true });
   for (let presses = 0; presses < 20 && !await change.evaluate((element) => element === document.activeElement); presses++) await page.keyboard.press('Tab');
   await expect(change).toBeFocused();

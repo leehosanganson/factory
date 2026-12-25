@@ -32,6 +32,8 @@
 .day-marks > i[data-on] { border-color: var(--accent); background: var(--accent); }
 .day-letters { grid-column: 3; margin-bottom: var(--space-1); color: var(--muted); font-size: .875rem; }
 .day-letters > i { display: grid; justify-content: center; font-style: normal; }
+/* The letters name dots, so a list without any has none. */
+.schedules-panel:not(:has(.schedule-when .day-marks)) .day-letters { display: none; }
 .month-mark, .custom-mark { display: flex; align-items: center; gap: var(--space-2); }
 .custom-mark { grid-column: 1 / -1; }
 .custom-mark > svg { flex: none; color: var(--muted); }

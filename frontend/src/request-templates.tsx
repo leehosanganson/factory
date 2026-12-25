@@ -163,7 +163,7 @@ export function SaveAsTemplate({ csrf, project, task, agent, agents, admin, onCl
       await call(csrf, '', 'POST', { project, name: trimmed, task, agent: keptAgent });
       if (!signedIn()) return;
       announceTemplatesChanged();
-      notify(`Saved as “${trimmed}”. Find it on ${admin ? 'Tasks and schedules' : 'Requests'}.`);
+      notify(`Saved as “${trimmed}”. Find it on ${admin ? 'Schedules' : 'the Board'}.`);
       onClose();
     } catch (failure) {
       setError(failure instanceof RequestFailure && failure.message ? failure.message : saveFailure);
@@ -308,7 +308,7 @@ export function takeNextStart() {
 
 const failureWords = (failure: unknown) => failure instanceof RequestFailure && failure.message ? failure.message : saveFailure;
 
-// SavedRequests lists saved requests as rows on Tasks and schedules. A row opens in place for the whole request; Use
+// SavedRequests lists saved requests as rows on Schedules. A row opens in place for the whole request; Use
 // opens New request filled in, and Repeat opens New schedule filled in.
 export function SavedRequests({ csrf, agents, onUse, onRepeat }: { csrf: string; agents?: AgentChoice[]; onUse: (template: RequestTemplate) => void; onRepeat: (template: RequestTemplate) => void }) {
   const { templates, failed, pending, retry } = useRequestTemplates();

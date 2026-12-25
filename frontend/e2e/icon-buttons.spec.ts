@@ -88,8 +88,8 @@ test('a hint does not open over the form when its button slides under a still mo
   await page.evaluate(() => { location.hash = '#notebooks'; });
   const create = page.getByRole('button', { name: 'New notebook', exact: true });
   const box = (await create.boundingBox())!;
-  const link = page.getByRole('link', { name: 'See all requests', exact: true });
-  // "New notebook" goes away when pressed, and the link takes the place of its right end.
+  const link = page.getByRole('button', { name: 'Search pages', exact: true });
+  // "New notebook" goes away when pressed, and the search button takes the place of its right end.
   await page.mouse.click(box.x + box.width - 12, box.y + box.height / 2);
   await expect(page.getByRole('form', { name: 'New notebook', exact: true })).toBeVisible();
   await expect.poll(() => link.evaluate((element) => element.matches(':hover'))).toBe(true);

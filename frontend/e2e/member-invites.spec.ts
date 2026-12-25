@@ -129,7 +129,7 @@ test('a member sees no way to invite while the admin does not allow it', async (
   await expect(page.getByRole('link', { name: 'Account settings' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Invite a teammate' })).toHaveCount(0);
   await page.evaluate(() => { location.hash = '#settings/teammates'; });
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await expect(page.getByLabel('Their name (optional)')).toHaveCount(0);
 });
 

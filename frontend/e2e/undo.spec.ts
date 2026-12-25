@@ -1,5 +1,6 @@
 import { expect, test } from './fixture.js';
 import type { Locator, Page, Route } from '@playwright/test';
+import { visitPage } from './navigation.js';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -70,7 +71,7 @@ async function signIn(page: Page, role: 'submitter' | 'operator' = 'submitter') 
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(role === 'operator' ? fixture.token : fixture.submitterToken);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
 }
 
 const card = (page: Page, id: string) => page.locator(`[data-thread-id="${id}"]`).locator('xpath=ancestor::article[1]');
@@ -160,7 +161,7 @@ test.describe('undo on the requests board', () => {
     await page.keyboard.press('z');
     await expect(field).toHaveValue('z');
     expect(saves).toEqual(['bob']);
-    await page.getByRole('heading', { name: 'Requests', exact: true }).click();
+    await page.getByRole('heading', { name: 'Board', exact: true }).click();
     await page.keyboard.press('z');
     await expect(unowned(page, 'undo-plain')).toBeVisible();
     expect(saves).toEqual(['bob', '']);
@@ -183,7 +184,7 @@ test.describe('undo on the requests board', () => {
     await page.clock.runFor(10_500);
     await expect(toast(page)).toHaveCount(0);
     await expect(card(page, 'undo-plain').getByRole('button', { name: /^Undo/ })).toHaveCount(0);
-    await page.getByRole('heading', { name: 'Requests', exact: true }).click();
+    await page.getByRole('heading', { name: 'Board', exact: true }).click();
     await page.keyboard.press('z');
     expect(saves).toEqual(['bob']);
   });
@@ -221,7 +222,7 @@ test.describe('undo on the requests board, more', () => {
     const chip = card(page, 'undo-plain').getByRole('button', { name: 'Undo: Assigned to Bob Lee', exact: true });
     await expect(chip).toBeVisible();
     options.failSave = false;
-    await page.getByRole('heading', { name: 'Requests', exact: true }).click();
+    await page.getByRole('heading', { name: 'Board', exact: true }).click();
     await page.keyboard.press('z');
     await expect(unowned(page, 'undo-plain')).toBeVisible();
     expect(saves).toEqual(['bob', 'alice', '']);
@@ -247,7 +248,7 @@ test.describe('undo on the requests board, more', () => {
     await expect(card(page, 'undo-plain').getByRole('button', { name: 'Assignee: Bob Lee, waiting for them', exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(confirm).toHaveCount(0);
-    await page.getByRole('heading', { name: 'Requests', exact: true }).click();
+    await page.getByRole('heading', { name: 'Board', exact: true }).click();
     await page.keyboard.press('z');
     await expect(unowned(page, 'undo-plain')).toBeVisible();
     expect(saves).toEqual(['bob', '']);
@@ -305,7 +306,7 @@ test('on a desktop board scrolled down, a change made beside the board does not 
   await expect(page.locator('[data-current-thread="undo-plain"]')).toBeFocused();
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   // The toast goes right below the page title, so the title must be out of view.
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).not.toBeInViewport();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).not.toBeInViewport();
   const board = page.locator('.owner-board');
   const before = (await board.boundingBox())!.y;
   await saveOwner(page, 'bob');
@@ -391,7 +392,7 @@ async function keepInline(page: Page) {
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByRole('link', { name: 'Notebooks', exact: true }).click();
+  await visitPage(page, 'Notebooks');
   await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
   await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
   await expectPageValue(page.locator('#page-text'), before);

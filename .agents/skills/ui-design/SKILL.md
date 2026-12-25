@@ -52,8 +52,8 @@ These budgets are Factory's own rules, not industry numbers. Exceed one only wit
 - Use the shared set in `frontend/src/icons.tsx` (`Icon`, `IconButton`, `IconLink`). Add new glyphs there in the same 24-unit viewBox, 1.6 stroke style at 16px. No emoji, no second icon library.
 - Reach for an icon first. If a familiar glyph can say it, show the glyph and drop the word; keep the word in the `label` (tooltip and `aria-label`).
 - Icon only: secondary actions (close, back, more, refresh, filter, copy, download, expand, edit, delete of one item in a list that can be undone or confirmed, Send back in a sticky bar next to a labelled primary; add a glyph such as search to the set before using it). `IconButton` gives the `aria-label` and tooltip from `label`; the label is the text the button would otherwise show.
-- Never an icon beside words in a button, link, menu item, option or `<summary>`. If the words are needed, the icon adds nothing: drop it. If the icon is clear, drop the words. `frontend/e2e/icon-or-words.spec.ts` checks this and lists each exception with its reason: disclosure and select chevrons, the tick on a chosen option, the search glyph in a search field, faces beside names, and status marks (chips, lane and group headings).
-- Words only: primary actions, actions that cannot be undone, menus, page navigation (sidebar, drawer and phone bar), setup, security, and sign-in screens, and dialog bodies.
+- Never an icon beside words in a button, link, menu item, option or `<summary>`. If the words are needed, the icon adds nothing: drop it. If the icon is clear, drop the words. `frontend/e2e/icon-or-words.spec.ts` checks this and lists each exception with its reason: disclosure and select chevrons, the tick on a chosen option, the search glyph in a search field, the page icons in the sidebar (the owner's own request), faces beside names, and status marks (chips, lane and group headings).
+- Words only: primary actions, actions that cannot be undone, menus, setup, security, and sign-in screens, and dialog bodies.
 - Every status has an icon. Lane headings and status chips lead with their status icon, so a person can scan by shape before reading.
 
 ## 3a. The icons-and-colour pattern
@@ -77,7 +77,7 @@ These eight request states are the only status words. `frontend/src/status.tsx` 
 - **Agents are avatars.** Show agents as rounded squares; a coloured ring shows an agent is working. People are circles with initials. Never a bare letter in a box.
 - **Counts are chips.** Numbers (checks, files, +lines −lines) are short chips; an icon may stand beside a bare number, not beside words: green for additions and passes, red for removals and failures, in tabular numbers.
 - **Review screens are a short stack of plain rows:** checks, files changed, where it ran ("Sandboxed on your server"). One line each; tap a row for detail.
-- **Phone has a bottom bar:** Requests, Inbox, Notebooks, New and More (drawer). Show one title and a clear current page. Let the last card scroll above the bar. Keep the bar out of the way of editing and review. Show the unread count on Inbox, not a loaded count on Requests. The review actions include a labelled Send back button.
+- **Phone has a bottom bar:** Inbox, Board, New request, Assets and More (drawer), as icons with accessible names. Show one title and a clear current page. Let the last card scroll above the bar. Keep the bar out of the way of editing and review. Show the unread count on Inbox, not a loaded count on the Board. The review actions include a labelled Send back button.
 
 ## 4. Colour
 

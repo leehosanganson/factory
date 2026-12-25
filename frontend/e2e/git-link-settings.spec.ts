@@ -26,7 +26,7 @@ async function signInAsOperator(page: Page, fixture: Runtime) {
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   // Wait for the signed-in dashboard so a later reload cannot race the login request.
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
 }
 
 // stubLinks answers the link-project calls from a mutable list. A refusal, when given, answers only POST so the form still loads.

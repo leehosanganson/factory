@@ -154,7 +154,7 @@ async function open(page: Page, mock: Mock, answer: (route: Route) => unknown = 
   await page.goto(runtime.url);
   await page.getByLabel('Access token').fill(runtime.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await visitPage(page, 'Notebooks');
   await expect(page.getByRole('heading', { name: 'Notebooks', exact: true, level: 1 })).toBeVisible();
 }
@@ -658,7 +658,7 @@ test('a notebook list that cannot load says so, and Try again loads it', async (
   await page.goto(runtime.url);
   await page.getByLabel('Access token').fill(runtime.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await visitPage(page, 'Notebooks');
   const alert = page.locator('[data-message="error"]').filter({ has: page.getByRole('button', { name: 'Try again', exact: true }) });
   await expect(alert).toBeVisible();
@@ -703,7 +703,7 @@ test('repeated unavailable answers end in the plain message after the bounded re
   await page.goto(runtime.url);
   await page.getByLabel('Access token').fill(runtime.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await visitPage(page, 'Notebooks');
   await expect(page.getByRole('link', { name: 'House renovation plan', exact: true })).toBeVisible();
   failing = true;
