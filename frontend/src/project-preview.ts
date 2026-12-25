@@ -28,6 +28,7 @@ export function previewLoad<T>(path: string, signal: AbortSignal): Promise<T> {
   });
 }
 
+export const unavailable = 'Notebook unavailable.';
 type Book = { pages?: PageInfo[]; error?: string; pending?: boolean };
 
 async function readBook(alias: string, signal: AbortSignal): Promise<Book> {
@@ -37,11 +38,11 @@ async function readBook(alias: string, signal: AbortSignal): Promise<Book> {
   } catch (error) {
     if (error instanceof NotebookError && error.code === 'not_found') return { error: 'Not available' };
   }
-  return { error: 'Notebook unavailable.' };
+  return { error: unavailable };
 }
 
 // A notebook that cannot be read now keeps the pages it showed. One the person may no longer open does not.
-const keepPages = (answer: Book, before?: Book): Book => answer.error === 'Notebook unavailable.' ? { ...answer, pages: before?.pages } : answer;
+const keepPages = (answer: Book, before?: Book): Book => answer.error === unavailable ? { ...answer, pages: before?.pages } : answer;
 
 // Publish fast answers together so the grid doesn't shuffle once per notebook. A slow
 // notebook must not hold up the others, and refresh failures keep the last good cards.

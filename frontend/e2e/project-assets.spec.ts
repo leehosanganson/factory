@@ -99,13 +99,20 @@ test('the canvas offers New note too, without a second read of every notebook', 
   await open(page, ['bakery', 'suppliers']);
   await page.getByRole('button', { name: 'Show canvas' }).click();
   await expect(page.locator('.canvas-card').first()).toBeVisible();
+  // The canvas asks for the links too. A plain list of pages would be a second read.
   const reads: string[] = [];
   page.on('request', request => { if (/\/notebooks\/[^/]+\/pages$/.test(request.url())) reads.push(request.url()); });
+  await page.reload();
+  await expect(page.locator('.canvas-card').first()).toBeVisible();
   await plus(page).click();
   await note(page).click();
   const title = page.getByLabel('Page title', { exact: true });
   await expect(title).toBeFocused();
   await title.fill('Doors');
+  await plus(page).click();
+  await note(page).click();
+  await expect(title).toBeFocused();
+  await expect(title).toHaveValue('Doors');
   await page.locator('.project-page .new-page').getByRole('button', { name: 'Cancel' }).click();
   await expect(plus(page)).toBeFocused();
   await expect(page.locator('.canvas-card').first()).toBeVisible();
@@ -127,13 +134,7 @@ test('cards stay when their notebook cannot be read again, also after a failed r
   await expect(page.locator('.project-card a')).toHaveCount(9);
   let reads = 0;
   await page.route('**/bakery/pages', route => { reads++; return route.fulfill({ status: 503, json: { error: { code: 'folder_unavailable' } } }); });
-  // Coming back to the tab after more than a minute reads everything again.
-  await page.evaluate(() => {
-    window.dispatchEvent(new Event('blur'));
-    const now = Date.now;
-    Date.now = () => now() + 61000;
-    window.dispatchEvent(new Event('focus'));
-  });
+  await comeBack(page);
   const retry = page.getByRole('button', { name: 'Retry notebook Opening plan' });
   await expect(retry).toBeVisible();
   const before = reads;
@@ -143,10 +144,55 @@ test('cards stay when their notebook cannot be read again, also after a failed r
   await expect(page.locator('.project-card a')).toHaveCount(9);
 });
 
+// Coming back to the tab after more than a minute reads everything again.
+async function comeBack(page: Page) {
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('blur'));
+    const now = Date.now;
+    Date.now = () => now() + 61000;
+    window.dispatchEvent(new Event('focus'));
+    Date.now = now;
+  });
+}
+
+test('cards of a notebook the person may no longer open go away', async ({ page }) => {
+  await open(page, ['bakery', 'suppliers']);
+  await expect(page.locator('.project-card a')).toHaveCount(9);
+  await page.route('**/bakery/pages', route => route.fulfill({ status: 404, json: { error: { code: 'not_found' } } }));
+  await comeBack(page);
+  await expect(page.locator('.project-card a')).toHaveCount(8);
+  await expect(page.locator('.project-card').filter({ hasText: /Lease|Opening/ })).toHaveCount(0);
+});
+
+test('a type without pages has no section', async ({ page }) => {
+  await open(page, ['bakery']);
+  await expect(page.locator('.project-card a')).toHaveText(['Opening', 'Lease']);
+  await expect(page.locator('.project-folders h2')).toHaveText(['Notes', 'Decisions']);
+});
+
+test('pages show while the list of notebooks fails, with one error, and Try again reads them all', async ({ page }) => {
+  await open(page, ['bakery', 'suppliers']);
+  let broken = true;
+  await page.route('**/folder/notebooks', route => broken ? route.fulfill({ status: 503, json: { error: { code: 'folder_unavailable' } } }) : route.fallback());
+  await page.route('**/bakery/pages', route => broken ? route.fulfill({ status: 503, json: { error: { code: 'folder_unavailable' } } }) : route.fallback());
+  await page.reload();
+  await expect(page.locator('.project-card a')).toHaveCount(8);
+  const folders = page.locator('.project-folders');
+  await expect(folders.getByText('Notebooks unavailable.')).toBeVisible();
+  await expect(folders.getByText('Notebook unavailable.')).toHaveCount(0);
+  await plus(page).click();
+  await expect(note(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  broken = false;
+  await folders.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.locator('.project-card a')).toHaveCount(9);
+  await expect(folders.getByText('Notebooks unavailable.')).toHaveCount(0);
+});
+
 test('one card is as wide as its neighbours above', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1000 });
   await open(page, ['bakery', 'suppliers']);
-  const width = async (name: string) => (await page.locator('.project-card').filter({ hasText: name }).boundingBox())!.width;
+  const width = async (name: string) => (await page.locator('.project-card').filter({ has: page.getByRole('link', { name, exact: true }) }).boundingBox())!.width;
   await expect(page.locator('.project-card')).toHaveCount(9);
   expect(await width('Mill')).toBe(await width('Order5'));
 });

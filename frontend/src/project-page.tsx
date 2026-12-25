@@ -19,7 +19,7 @@ import { AddFolders, FolderMenu, MainMark, ProjectMenu, ProjectName, ProjectPict
 import { ProjectLock } from './project-lock';
 import { ProjectPeopleButton, useProjectAccess } from './project-people';
 import { EmptyProject, ProjectMark } from './project-pictures';
-import { useProjectPages, usePreview, type PreviewCache } from './project-preview';
+import { unavailable, useProjectPages, usePreview, type PreviewCache } from './project-preview';
 import { ProjectCanvas, useProjectView } from './project-canvas';
 import { Excerpt, RequestRow } from './project-parts';
 import { useRecentFolders } from './repository-field';
@@ -148,7 +148,7 @@ function Assets({ books, lists, directory, search, newNote }: {
   return <>
     {books.map(({ alias, title }) => {
       const list = lists.books.get(alias);
-      return <BookError key={alias} title={title} error={directory.missing ? 'Notebook unavailable.' : list?.error}
+      return <BookError key={alias} title={title} error={directory.missing ? unavailable : directory.failed && list?.error === unavailable ? undefined : list?.error}
         pending={directory.missing ? directory.checking : list?.pending} retry={directory.missing ? directory.retryAccess : () => void lists.retry(alias)}/>;
     })}
     {pageTypes.map(type => {
@@ -258,17 +258,19 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
   const [view, setView] = useProjectView();
   const canvas = view === 'canvas' && folders.length > 0;
   const search = '#everything?' + new URLSearchParams(stored ? { group: stored.id } : { project: main });
-  const books = directory.loading || directory.failed ? [] : stored
+  // Without the notebook list, each notebook folder of a project is still tried.
+  const books = directory.loading || (directory.failed && !stored) ? [] : stored
     ? folders.map(directory.folderOf).filter(folder => folder.there && folder.notebook)
     : 'notebook' in mark && mark.notebook ? [{ alias: main, title: name, notebook: true, there: !directory.missing }] : [];
   const [writing, setWriting] = useState<string>();
   const primary = books.find(book => book.alias === main) ?? (books.length === 1 ? books[0] : undefined);
   // The canvas reads its own pages. There only the choice of a notebook for a new note may need these.
-  const lists = useProjectPages(canvas && primary ? [] : books.filter(book => book.there).map(book => book.alias), directory.version);
+  const lists = useProjectPages(canvas && primary ? [] : books.filter(book => book.there).map(book => book.alias), directory.reads);
   const target = primary?.alias ?? (lists.loading ? undefined : lists.pages[0]?.folder ?? books[0]?.alias);
   const newNote = target ? () => {
     setWriting(target);
-    document.querySelector<HTMLInputElement>('.project-page .new-page input')?.focus();
+    // After the menu, which gives focus back to its button as it closes.
+    window.setTimeout(() => document.querySelector<HTMLInputElement>('.project-page .new-page input')?.focus());
   } : undefined;
   const adding = editable && folders.length ? { project: stored, directory, csrf, changed } : undefined;
   return <Page id="project" className={'project-page' + (stored ? ' project-made' : '') + (canvas ? ' has-canvas' : '')}
