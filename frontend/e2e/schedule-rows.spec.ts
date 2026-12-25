@@ -145,6 +145,21 @@ test('a schedule removed during an edit keeps the typed text until the sheet clo
   await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toBeFocused();
 });
 
+test('beside requests to recover, the list has its own heading, which gets the focus when a schedule goes away', async ({ page }) => {
+  await page.route('**/ui/api/v1/operations', (route) => route.fulfill({ json: { recovery_needed: 2, running: 0 } }));
+  const state = await openRows(page, [row('one'), row('two')]);
+  await expect(page.getByRole('heading', { name: 'Requests needing recovery', exact: true })).toBeVisible();
+  const list = page.getByRole('region', { name: 'All schedules', exact: true });
+  await expect(list.locator('.schedule-row')).toHaveCount(2);
+  const sheet = await openEdit(page, 'one');
+  await sheet.getByLabel('Request', { exact: true }).fill('My longer wording.');
+  Object.assign(state.store.get('one')!, { status: 'removed', revision: 2 });
+  await sheet.getByRole('button', { name: 'Save schedule', exact: true }).click();
+  await expect(sheet.locator('.schedule-conflict')).toBeVisible();
+  await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(list.getByRole('heading', { name: 'All schedules', exact: true })).toBeFocused();
+});
+
 test('focus returns to the row menu when Edit is cancelled, and a paused schedule is promised no next run', async ({ page }) => {
   await openRows(page, [row('one'), row('still', { status: 'paused' })]);
   let sheet = await openEdit(page, 'one');
