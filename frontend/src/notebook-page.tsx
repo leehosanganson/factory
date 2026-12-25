@@ -1,10 +1,11 @@
 import { IconButton, IconLink } from './icons';
-import { confirmLayer } from './layer';
+import { confirmLayer, MenuButton } from './layer';
 import { phoneLayout } from './app-shell';
 import { Component, useDeferredValue, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { Markdown } from './markdown';
+import { headings } from './live/sections';
+import { Markdown, plainInline } from './markdown';
 import { PageLinks, usePages } from './page-links';
 import { editorPictures } from './editor/pictures';
 import { EditorFind } from './editor/find';
@@ -21,7 +22,7 @@ import { tableCsv } from './table-csv';
 import { notify } from './actions';
 import { announce, useAnnounce } from './announcer';
 import { MarkdownEditor } from './markdown-editor';
-import type { EditorView } from '@codemirror/view';
+import { EditorView } from '@codemirror/view';
 import { downloadFailure, findPages, messageOf, notebookCall, NotebookError, notebookWord, notebookZip, saveFile, type JobStatus, type PageInfo, type PageMatch, type PageRead } from './notebook-api';
 import { historyHref, notebookHref, pageHref } from './notebook-links';
 import { HandStatus, HandToAgent, readHighlight, sameHighlight, selectionAnnounced, shortened, type HandSetup, type Highlight, type PageFacts } from './notebook-hand';
@@ -138,9 +139,7 @@ function savePageText(pagePath: string, csrf: string, content: string, baseHash:
   return notebookCall<{ page: PageInfo }>(pagePath, 'PUT', csrf, { content, base_hash: baseHash });
 }
 
-// LinkedFrom lists the pages that link to this one, under its text. It is a help beside the page, so it shows nothing
-// while it loads, when no page links here and when the list cannot be read.
-function LinkedFrom({ name, path }: { name: string; path: string }) {
+function useBacklinks(path: string) {
   const [links, setLinks] = useState<PageMatch[]>();
   useEffect(() => {
     const controller = new AbortController();
@@ -149,13 +148,36 @@ function LinkedFrom({ name, path }: { name: string; path: string }) {
       .catch(() => {});
     return () => controller.abort();
   }, [path]);
-  if (!links?.length) return null;
-  return <section className="linked-from" aria-labelledby="linked-title">
+  return links ?? [];
+}
+
+function LinkedFrom({ name, links }: { name: string; links: PageMatch[] }) {
+  if (!links.length) return null;
+  return <section className="linked-from" aria-labelledby="linked-title" tabIndex={-1}>
     <h2 id="linked-title">Linked from</h2>
     {links.map(link => <a key={link.file} href={pageHref(name, link.file)}>
-      {link.title}<span className="muted">{link.snippet}</span>
+      {link.title}<span className="muted">{plainInline(link.snippet)}</span>
     </a>)}
   </section>;
+}
+
+function PageOutline({ body, backlinks, jump }: { body: string; backlinks: number; jump: (from: number) => void }) {
+  const sections = headings(body).filter(section => section.title);
+  if (!sections.length && !backlinks) return null;
+  const firstLevel = sections.reduce((level, section) => Math.min(level, section.level), 6);
+  const items = <>
+    {backlinks > 0 && <button type="button" className="outline-links" onClick={() => window.requestAnimationFrame(() => {
+      const target = document.querySelector<HTMLElement>('.writing-page .linked-from');
+      target?.focus();
+      target?.scrollIntoView({ block: 'center' });
+    })}>Linked from <span>{backlinks}</span></button>}
+    {sections.map(({ title, from, level }) => <button key={from} type="button" data-depth={level - firstLevel}
+      onClick={() => jump(from)}>{plainInline(title)}</button>)}
+  </>;
+  return <>
+    <MenuButton className="outline-menu" icon="bulletList" label="Page outline" menuClassName="download-options outline-items">{items}</MenuButton>
+    <nav aria-label="Page outline" className="outline-margin outline-items">{items}</nav>
+  </>;
 }
 
 // repeatedHeading is the start of a page's text that only repeats its title, with the empty line after it.
@@ -265,6 +287,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   const holdRef = useRef(false);
   const holdTimer = useRef<number | undefined>(undefined);
   const pagePath = `/${encodeURIComponent(name)}/pages/${encodeURIComponent(file)}`;
+  const backlinks = useBacklinks(pagePath);
   const dirty = !liveSession && !!loaded && draft !== loaded.content;
   const title = loaded?.page.title || file;
   // Hide only the repeated Markdown title. Keep its exact spacing in saves and line references.
@@ -281,6 +304,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   hiddenNow.current = hidden;
   const prefix = draft.slice(0, hidden(draft));
   const body = draft.slice(prefix.length);
+  const readOnly = saving || handing || offer !== null || (!!liveStatus && !liveStatus.canEdit);
   // Hand-off text that has not been sent is unsaved text too, so the leave guard covers it.
   // In a live page, a change the server has not accepted yet is unsaved too.
   const unsaved = dirty || (handing && handText.trim() !== '') || (!!liveStatus && liveStatus.write !== 'confirmed');
@@ -808,6 +832,20 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
 
   const live = handJob?.status === 'running' || handJob?.status === 'queued';
   const agent = live && handAgent ? handAgent : setup.agents?.length === 1 ? setup.agents[0].label : 'Any agent';
+  function jump(from: number) {
+    const view = pageEditor.current;
+    if (!view || from > view.state.doc.length) return;
+    view.dispatch({ selection: { anchor: from }, effects: EditorView.scrollIntoView(from, { y: 'center' }) });
+    window.requestAnimationFrame(() => view.focus());
+  }
+
+  function startWith(mark: string) {
+    const view = pageEditor.current;
+    if (!view || view.state.readOnly || view.state.doc.length) return;
+    view.focus();
+    view.dispatch({ changes: { from: 0, insert: mark }, selection: { anchor: mark.length }, userEvent: 'input.type' });
+  }
+
   return (
     <section className={`notebook-page page-view writing-page${preview ? ' with-preview' : ''}`} aria-labelledby="notebook-page-title">
       <div className={title.length > 24 ? 'page-tools long-title' : 'page-tools'}>
@@ -815,6 +853,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
         <h1 id="notebook-page-title" title={title}>{title}</h1>
         {liveStatus && !liveStatus.canEdit ? <PageTypeMark type={pageType(draft)} />
           : <PageTypeButton type={pageType(draft)} disabled={saving || handing || offer !== null} onPick={changePageType} />}
+        {!preview && <PageOutline body={body} backlinks={backlinks.length} jump={jump} />}
         {liveStatus && <LiveStatusWord status={liveStatus} />}
         {liveSession && livePeople && <LivePeopleStack session={liveSession} people={livePeople} />}
         {liveSession && livePeople && <CommentList session={liveSession} people={livePeople} />}
@@ -884,7 +923,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
             key={liveSession ? `live-${editorGeneration}-${raw}-${prefix.length - headSize(draft)}` : undefined}
             live={liveSession ? () => openLiveEditor(liveSession) : undefined}
             extensions={[menu.extension, links.extension, find.extension, editorPictures({ name, csrf, error: setPictureError }), grip, tableGrid]}
-            value={body} readOnly={saving || handing || offer !== null || (!!liveStatus && !liveStatus.canEdit)}
+            value={body} readOnly={readOnly}
             onView={(view) => { pageEditor.current = view; }}
             onSelectionChange={readSelection}
             onChange={(text) => {
@@ -956,6 +995,10 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
             }} />
           {liveSession && instructShown && <InstructField session={liveSession} file={file} agents={setup.agents ?? []} at={instructAt!} text={instructText} onText={setInstructText} agent={instructAgent}
             onDismiss={dismissInstruct} onSent={dismissInstruct} container={editorBox} onNotReady={setup.refresh} />}
+          {!body && !readOnly && !formatting && <div className="note-start" role="group" aria-label="Start writing">
+            <button type="button" title="Insert" aria-label="Insert" onClick={() => startWith('/')}>/</button>
+            <button type="button" title="Link to a page" aria-label="Link to a page" onClick={() => startWith('[[')}>[[</button>
+          </div>}
           <EditorMenuList menu={menu} container={editorBox} />
           {liveSession && livePeople && <SuggestionPopover reviewOne={reviewOne} session={liveSession} people={livePeople} container={editorBox} />}
           {liveSession && livePeople && <LiveComments session={liveSession} people={livePeople} container={editorBox} />}
@@ -994,7 +1037,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
           </div>
         </section>
       )}
-      <LinkedFrom name={name} path={pagePath} />
+      <LinkedFrom name={name} links={backlinks} />
     </section>
   );
 }
