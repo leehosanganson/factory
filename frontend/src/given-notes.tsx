@@ -19,7 +19,7 @@ export function GivenNotes({ notes, total = 0 }: { notes?: GivenNote[]; total?: 
         {notes.map((note) => (
           <li key={note.folder + '/' + note.file}>
             <a href={notebookPageHref(note.folder, note.file)}>
-              <Icon name={typeOf(note.kind).icon}/><span>{note.title}</span>
+              <Icon name={typeOf(note.kind).icon}/><span>{note.title}<span className="visually-hidden">, {typeOf(note.kind).name}</span></span>
               {several && <span className="given-notes-from">{folderLabel(note.folder).folder}</span>}
             </a>
           </li>

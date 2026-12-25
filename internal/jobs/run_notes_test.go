@@ -107,6 +107,11 @@ func runStoredRunNotes(t *testing.T, store replyContractStore) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if status == StatusCanceled {
+				if _, err := pg.Cancel(claim.Attempt.JobID); err != nil {
+					t.Fatal(err)
+				}
+			}
 			// The second finish is what a Worker sends that did not hear the answer to the first.
 			for range 2 {
 				if err := pg.FinishRemoteAttempt(claim.Attempt, status, evidence); err != nil {

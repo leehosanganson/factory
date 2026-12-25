@@ -12,7 +12,7 @@ test('a finished request lists the notes its agent was given, and each opens', a
   const given = review(page).locator('.given-notes');
   await expect(given.getByRole('link')).toHaveCount(0);
   await given.getByText('Given 3 notes', { exact: true }).click();
-  await expect(given.getByRole('link')).toHaveText(['Opening hourssite-notes', 'Rye breadrecipes', 'Welcomesite-notes']);
+  await expect(given.getByRole('link')).toHaveText(['Opening hours, Decisionsite-notes', 'Rye bread, Researchrecipes', 'Welcome, Notesite-notes']);
   await expect(given.getByRole('link', { name: 'Rye bread' })).toHaveAttribute('href', '#notebook/recipes/rye%20bread.md');
 });
 
@@ -20,7 +20,7 @@ test('a list that was cut says how many more there were', async ({ page }) => {
   await openReview(page, { jobs: [result({ notes: [notes[0]], notes_total: 41 })] });
   const given = review(page).locator('.given-notes');
   await given.getByText('Given 41 notes', { exact: true }).click();
-  await expect(given.getByRole('listitem')).toHaveText(['Opening hours', '40 more']);
+  await expect(given.getByRole('listitem')).toHaveText(['Opening hours, Decision', '40 more']);
 });
 
 test('each earlier attempt has its own list, and a run without notes has none', async ({ page }) => {
