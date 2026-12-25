@@ -30,10 +30,14 @@ type RemoteWorkerConfig struct {
 	RequirePiCredentials bool           `json:"require_pi_credentials,omitempty"`
 	// RequireCredentials makes the Worker report whether its native harness
 	// (Pi, Claude Code, Codex, OpenCode, or Gemini CLI) has credentials, and run Harness settings checks.
-	RequireCredentials bool                           `json:"require_harness_credentials,omitempty"`
-	ControllerBaseURL  string                         `json:"controller_base_url"`
-	AllowInsecureHTTP  bool                           `json:"allow_insecure_http,omitempty"`
-	SharedSecretFile   string                         `json:"shared_secret_file"`
+	RequireCredentials bool   `json:"require_harness_credentials,omitempty"`
+	ControllerBaseURL  string `json:"controller_base_url"`
+	AllowInsecureHTTP  bool   `json:"allow_insecure_http,omitempty"`
+	SharedSecretFile   string `json:"shared_secret_file"`
+	// ClientCertFile and ClientKeyFile are the certificate this Worker shows to
+	// a Controller entrance that asks for one. They come together or not at all.
+	ClientCertFile     string                         `json:"client_cert_file,omitempty"`
+	ClientKeyFile      string                         `json:"client_key_file,omitempty"`
 	WorkerID           string                         `json:"worker_id"`
 	MaxConcurrentJobs  int                            `json:"max_concurrent_jobs,omitempty"`
 	Repositories       map[string]string              `json:"repositories"`
@@ -235,6 +239,16 @@ func (c RemoteWorkerConfig) Validate() error {
 	}
 	if !filepath.IsAbs(c.SharedSecretFile) || strings.TrimSpace(c.SharedSecretFile) == "" || strings.ContainsRune(c.SharedSecretFile, 0) {
 		return errors.New("shared_secret_file must be an absolute path")
+	}
+	if c.ClientCertFile != "" || c.ClientKeyFile != "" {
+		if parsed.Scheme != "https" {
+			return errors.New("client_cert_file needs an HTTPS controller_base_url")
+		}
+		for _, path := range []string{c.ClientCertFile, c.ClientKeyFile} {
+			if !filepath.IsAbs(path) || strings.ContainsRune(path, 0) {
+				return errors.New("client_cert_file and client_key_file must both be absolute paths")
+			}
+		}
 	}
 	if !postgresWorkerIDPattern.MatchString(c.WorkerID) {
 		return errors.New("worker_id is invalid")

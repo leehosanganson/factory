@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -216,6 +217,21 @@ func (remoteWorkerCancellationNotRequestedError) Error() string {
 var remoteWorkerTokenPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 var remoteWorkerJobIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
+// remoteWorkerTransport shows the operator's certificate to a Controller entrance that asks for one.
+// Without a certificate it is nil, Go's shared default.
+func remoteWorkerTransport(config restserver.RemoteWorkerConfig) (http.RoundTripper, error) {
+	if config.ClientCertFile == "" {
+		return nil, nil
+	}
+	certificate, err := restserver.LoadWorkerClientCertificate(config.ClientCertFile, config.ClientKeyFile)
+	if err != nil {
+		return nil, errors.New("client_cert_file and client_key_file must be a matching pair, and the key a private file of this account")
+	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{certificate}}
+	return transport, nil
+}
+
 func newRemoteWorkerClient(config restserver.RemoteWorkerConfig, secret []byte) (*remoteWorkerClient, error) {
 	if err := config.Validate(); err != nil {
 		return nil, errors.New("remote Worker config is invalid")
@@ -240,7 +256,11 @@ func newRemoteWorkerClient(config restserver.RemoteWorkerConfig, secret []byte) 
 		repositories = append(repositories, alias)
 	}
 	sort.Strings(repositories)
-	client := &remoteWorkerClient{baseURL: strings.TrimRight(parsed.String(), "/"), workerID: config.WorkerID, repositories: repositories, threadSessions: threadSessions, harnessRuns: newHarnessRuns(configuredNativeHarnesses(config)), secret: string(secret), client: &http.Client{Timeout: remoteWorkerHTTPTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	transport, err := remoteWorkerTransport(config)
+	if err != nil {
+		return nil, err
+	}
+	client := &remoteWorkerClient{baseURL: strings.TrimRight(parsed.String(), "/"), workerID: config.WorkerID, repositories: repositories, threadSessions: threadSessions, harnessRuns: newHarnessRuns(configuredNativeHarnesses(config)), secret: string(secret), client: &http.Client{Transport: transport, Timeout: remoteWorkerHTTPTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	client.folderProjects = config.ProjectsFolder != ""
 	if client.folderProjects && threadSessions && config.WebResearch.On() {
 		researcher, err := webresearch.New(config.WebResearch, log.Default())
@@ -875,7 +895,7 @@ func openHostSandbox(ctx context.Context, config restserver.RemoteWorkerConfig) 
 // every job's worktree and Thread state. A job's own folders are mounted again inside the results folder,
 // and Pi's sign-in file and list of AI servers inside its folder for a Pi agent.
 func hostProtectedPaths(config restserver.RemoteWorkerConfig, results string) []string {
-	paths := []string{config.SourcePath, config.SharedSecretFile, config.Provider.TokenFile, config.ProjectsFolder, results, os.Getenv("CLAUDE_CONFIG_DIR"), os.Getenv("PI_CODING_AGENT_DIR")}
+	paths := []string{config.SourcePath, config.SharedSecretFile, config.ClientKeyFile, config.Provider.TokenFile, config.ProjectsFolder, results, os.Getenv("CLAUDE_CONFIG_DIR"), os.Getenv("PI_CODING_AGENT_DIR")}
 	for _, root := range config.Repositories {
 		paths = append(paths, root)
 	}
