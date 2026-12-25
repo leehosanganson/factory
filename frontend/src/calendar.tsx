@@ -4,9 +4,10 @@ import { announce, useAnnounce } from './announcer';
 import { api } from './api';
 import { addDays, addMonths, clockWords, daysBetween, localDay, localMinutes, longDay, monthDays, monthWords, shortMonth, shortWeekday, weekDays, weekWords } from './calendar-days';
 import type { CalendarEvent } from './calendar-event';
-import { fieldsOf, itemsOf, moveEvent, placeDay, placeWeek, shifted, spoken, timeWords, wholeDays, type CalendarAnswer, type Item, type Shift } from './calendar-items';
+import { eventKey, itemsOf, spoken, type CalendarAnswer, type Item } from './calendar-items';
+import { fieldsOf, fitWeek, moveEvent, onDay, placeDay, placeWeek, shifted, timeWords, whenOn, wholeDays, type Shift } from './calendar-layout';
 import { onCalendarNews } from './calendar-news';
-import { EventSheet, saveEvent, viewerZone, type EventDraft } from './event-sheet';
+import { EventSheet, reached, saveEvent, viewerZone, type EventDraft } from './event-sheet';
 import { useFolderLabel } from './folder-names';
 import { Icon, IconButton } from './icons';
 import { Sheet, useLayer } from './layer';
@@ -39,8 +40,8 @@ function useCalendar(from: string, to: string) {
     setPending(true);
     try {
       const answer = await api<CalendarAnswer>(`/v1/calendar?from=${first}&to=${last}&time_zone=${encodeURIComponent(viewerZone())}`);
-      known.current.set(wanted, answer);
       if (turn !== asked.current) return;
+      known.current.set(wanted, answer);
       setSeen({ key: wanted, answer }); setFailed(false);
     } catch { if (turn === asked.current) setFailed(true); }
     if (turn === asked.current) setPending(false);
@@ -103,14 +104,18 @@ function MonthView({ day, today, items, handlers, add, more }: { day: string; to
     sizes.observe(grid.current!); measure();
     return () => sizes.disconnect();
   }, [weeks]);
-  const rows = useMemo(() => Array.from({ length: weeks }, (_, index) => placeWeek(items, days[index * 7])), [items, days, weeks]);
+  const carried = handlers.moving?.item.key;
+  const rows = useMemo(() => Array.from({ length: weeks }, (_, index) => {
+    const parts = placeWeek(items, days[index * 7]), fitted = fitWeek(parts, lanes);
+    // What is being carried stays in sight, also over a day that is full.
+    const lost = carried && parts.some(({ item }) => item.key === carried) && !fitted.shown.some(({ item }) => item.key === carried);
+    return lost ? fitWeek(placeWeek(items, days[index * 7], carried), lanes, carried) : fitted;
+  }), [items, days, weeks, lanes, carried]);
   return <div className="calendar-month">
     <div className="calendar-weekdays" aria-hidden="true">{days.slice(0, 7).map((one) => <span key={one}>{shortWeekday(one)}</span>)}</div>
     <div className="calendar-weeks" ref={grid} style={{ '--weeks': weeks } as CSSProperties}>
       {days.map((one, index) => {
-        const column = index % 7, week = rows[Math.floor(index / 7)].filter((part) => part.column <= column && part.column + part.days > column);
-        // The last line gives way to the words that say how many more there are.
-        const crowded = week.some(({ lane }) => lane >= lanes), hidden = crowded ? week.filter(({ lane }) => lane >= lanes - 1).length : 0;
+        const column = index % 7, hidden = rows[Math.floor(index / 7)].hidden[column];
         return <div key={one} className="calendar-cell" data-day={one} data-outside={one.slice(0, 7) !== day.slice(0, 7) || undefined} data-weekend={column > 4 || undefined}
           onClick={(event) => { if (event.target === event.currentTarget && !handlers.clicked()) add(one); }}>
           <button type="button" className="calendar-date" aria-label={`${longDay(one)}${one === today ? ', today' : ''}`} aria-current={one === today ? 'date' : undefined} onClick={() => more(one)}>
@@ -118,10 +123,7 @@ function MonthView({ day, today, items, handlers, add, more }: { day: string; to
           {hidden > 0 && <button type="button" className="calendar-more" aria-label={`${hidden} more on ${longDay(one)}`} style={{ top: headHeight + (lanes - 1) * laneHeight }} onClick={() => more(one)}>+{hidden}</button>}
         </div>;
       })}
-      {rows.flatMap((parts, week) => parts.filter((part) => {
-        const crowded = parts.some(({ lane, column, days: length }) => lane >= lanes && column < part.column + part.days && column + length > part.column);
-        return part.lane < (crowded ? lanes - 1 : lanes);
-      }).map(({ item, column, days: length, lane, before, after }) => <Thing key={`${item.key}:${before ? week : ''}`} item={item} handlers={handlers}
+      {rows.flatMap(({ shown }, week) => shown.map(({ item, column, days: length, lane, before, after }) => <Thing key={`${item.key}:${before ? week : ''}`} item={item} handlers={handlers}
         className={`calendar-bar${wholeDays(item) || length > 1 || before || after ? ' is-whole' : ''}`}
         style={{ top: `calc(${week} * 100% / ${weeks} + ${headHeight + lane * laneHeight}px)`, left: `calc(${column} * 100% / 7 + ${before ? 0 : 3}px)`, width: `calc(${length} * 100% / 7 - ${(before ? 0 : 3) + (after ? 0 : 4)}px)`, ...edges(before, after) }}>
         <Words item={item} time={before ? '' : timed(item)}/></Thing>))}
@@ -148,7 +150,7 @@ function WeekView({ day, now, items, handlers, add, more }: { day: string; now: 
   return <div className="calendar-week">
     <div className="calendar-week-head">
       <span/>
-      {days.map((one) => <button key={one} type="button" className="calendar-week-day" aria-label={`${longDay(one)}${one === today ? ', today' : ''}`} aria-current={one === today ? 'date' : undefined} onClick={() => more(one)}><span>{shortWeekday(one)}</span><b>{Number(one.slice(8))}</b></button>)}
+      {days.map((one) => <button key={one} type="button" className="calendar-week-day" data-day={one} aria-label={`${longDay(one)}${one === today ? ', today' : ''}`} aria-current={one === today ? 'date' : undefined} onClick={() => more(one)}><span>{shortWeekday(one)}</span><b>{Number(one.slice(8))}</b></button>)}
     </div>
     <div className="calendar-all-day">
       <span className="calendar-hour">All day</span>
@@ -178,14 +180,11 @@ function DayItems({ day, items, handlers }: { day: string; items: Item[]; handle
   const folderLabel = useFolderLabel();
   return <ul className="calendar-lines">{items.map((item) => <li key={item.key}>
     <Thing item={item} className="calendar-line" handlers={{ ...handlers, press: undefined!, clicked: () => false }}>
-      <span className="calendar-when">{item.start !== undefined && item.from === day ? clockWords(item.start) : item.kind === 'run' ? `${item.count}×` : item.to > day ? `to ${Number(item.to.slice(8))} ${shortMonth(item.to)}` : item.kind === 'ticket' ? 'Due' : 'All day'}</span>
+      <span className="calendar-when">{whenOn(item, day)}</span>
       <Words item={item} time=""/>
       {item.repository && <span className="calendar-folder">{folderLabel(item.repository).text}</span>}
     </Thing></li>)}</ul>;
 }
-const onDay = (items: Item[], day: string) => items.filter(({ from, to }) => from <= day && to >= day)
-  .sort((a, b) => Number(a.start !== undefined) - Number(b.start !== undefined) || (a.start ?? 0) - (b.start ?? 0));
-
 const kinds = [['event', 'Events'], ['ticket', 'Requests'], ['run', 'Schedules']] as const;
 
 export function CalendarPage({ csrf, operator, repositories }: { csrf: string; operator: boolean; repositories: string[] }) {
@@ -215,18 +214,37 @@ export function CalendarPage({ csrf, operator, repositories }: { csrf: string; o
   useAnnounce(failed && 'Factory could not load the calendar.', 'assertive');
   useAnnounce(!failed && !answer && 'Loading the calendar', 'polite', 1000);
 
-  async function put({ item, shift }: Moving) {
+  // home is where the focus belongs after a change: on the thing, or on its day when the thing is not drawn there. It
+  // holds until the person presses a key or a button.
+  const home = useRef<{ key?: string; day: string; at?: Element }>(undefined);
+  const atHome = ({ key, day }: { key?: string; day: string }) => (key && surface.current?.querySelector<HTMLElement>(`[data-item=${JSON.stringify(key)}]`))
+    || surface.current?.querySelector<HTMLElement>(`[data-day="${day}"] .calendar-date, .calendar-week-day[data-day="${day}"]`) || null;
+  useLayoutEffect(() => {
+    const at = document.activeElement;
+    if (!home.current || (at !== document.body && at !== home.current.at)) return;
+    const target = atHome(home.current);
+    if (target && target !== at) target.focus();
+    home.current.at = target ?? undefined;
+  });
+  useEffect(() => {
+    const leave = () => { home.current = undefined; };
+    window.addEventListener('keydown', leave, true); window.addEventListener('pointerdown', leave, true);
+    return () => { window.removeEventListener('keydown', leave, true); window.removeEventListener('pointerdown', leave, true); };
+  }, []);
+
+  async function put({ item, shift, keys }: Moving) {
     if (item.kind === 'run' || (!shift.days && !shift.minutes)) return;
     if (item.kind === 'event' && item.shown.event.repeat) { setDraft({ shown: item.shown, moved: shift }); return; }
     setHeld({ item, shift });
+    if (keys) home.current = { key: item.key, day: shifted(item, shift).from };
     const label = `Moved to ${longDay(shifted(item, shift).from)}.`;
     if (item.kind === 'event') {
       const { event } = item.shown;
       await runAction<CalendarEvent>({ label, run: () => saveEvent(event, moveEvent(fieldsOf(event), shift), csrf), undo: async (value) => { await saveEvent(value, fieldsOf(event), csrf); await load(); } });
     } else {
       const { id, start_date = '', due_date = '' } = item.thread;
-      const write = (days: number) => api(`/v1/threads/${encodeURIComponent(id)}/due-date`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ start_date: start_date && addDays(start_date, days), due_date: due_date && addDays(due_date, days) }) }, csrf);
+      const write = (days: number) => reached(api(`/v1/threads/${encodeURIComponent(id)}/due-date`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ start_date: start_date && addDays(start_date, days), due_date: due_date && addDays(due_date, days) }) }, csrf));
       await runAction<unknown>({ label, run: () => write(shift.days), undo: async () => { await write(0); await load(); } });
     }
     await load();
@@ -351,7 +369,7 @@ export function CalendarPage({ csrf, operator, repositories }: { csrf: string; o
     </>}
     messages={<>
       {failed && <ListError message="Factory could not load the calendar." pending={pending} retry={() => void load()}/>}
-      {answer?.truncated && <p className="notice" data-message="note">This {unit} holds too much to show all of it.</p>}
+      {(answer?.truncated || answer?.runs.some(({ more }) => more)) && <p className="notice" data-message="note">This {unit} holds too much to show all of it.</p>}
     </>}>
     <div className="calendar-surface" ref={surface} data-loading={!answer || undefined} data-moving={!!moving || undefined}>
       {shownView === 'month' && <MonthView day={day} today={today} items={items} handlers={handlers} add={add} more={setListed}/>}
@@ -366,6 +384,16 @@ export function CalendarPage({ csrf, operator, repositories }: { csrf: string; o
       {onDay(items, listed).length ? <DayItems day={listed} items={onDay(items, listed)} handlers={{ ...handlers, open: (item) => { setListed(undefined); handlers.open(item); } }}/> : <p className="muted">Nothing on this day.</p>}
       <div className="composer-actions"><button type="button" className="secondary" onClick={() => { const on = listed; setListed(undefined); add(on); }}>New event</button></div>
     </Sheet>}
-    {draft && <EventSheet draft={draft} csrf={csrf} repositories={repositories} close={() => setDraft(undefined)} saved={() => void load()}/>}
+    {draft && <EventSheet draft={draft} csrf={csrf} repositories={repositories} close={() => setDraft(undefined)}
+      saved={(event) => {
+        const day = event?.start.slice(0, 10) ?? ('shown' in draft ? draft.shown.occurrence : '');
+        home.current = { key: event && eventKey({ event, occurrence: 'shown' in draft && draft.shown.event.id === event.id ? draft.shown.occurrence : day }), day };
+        void load();
+      }}
+      returnFocus={() => {
+        const to = home.current ?? ('shown' in draft ? { key: eventKey(draft.shown), day: draft.shown.occurrence } : undefined), target = to ? atHome(to) : null;
+        if (home.current) home.current.at = target ?? undefined;
+        return target;
+      }}/>}
   </Page>;
 }

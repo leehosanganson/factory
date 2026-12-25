@@ -4,7 +4,7 @@ import { useAnnounce } from './announcer';
 import { api, idempotency, type ApiError } from './api';
 import { longDay, shortWeekday, weekday } from './calendar-days';
 import type { CalendarEvent, Occurrence, Repeat } from './calendar-event';
-import { fieldsOf, follow, moveEvent, oneDay, type EventFields, type Shift } from './calendar-items';
+import { complete, fieldsOf, follow, moveEvent, oneDay, otherDays, rebase, withClock, withoutClock, type Clock, type EventFields, type Shift } from './calendar-layout';
 import { FolderName, useFolderLabel } from './folder-names';
 import { Icon, IconButton } from './icons';
 import { confirmLayer, Sheet } from './layer';
@@ -14,36 +14,42 @@ import { Select } from './select';
 export const viewerZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 export const saveEvent = (event: Pick<CalendarEvent, 'id' | 'revision'>, fields: EventFields, csrf: string) => sendEvent('PUT', `/${encodeURIComponent(event.id)}`, { ...fields, revision: event.revision }, csrf);
 function sendEvent(method: string, path: string, body: object, csrf: string, key?: string) {
-  return api<CalendarEvent>(`/v1/events${path}`, {
+  return reached(api<CalendarEvent>(`/v1/events${path}`, {
     method, headers: { 'Content-Type': 'application/json', ...(key && { 'Idempotency-Key': key }) }, body: JSON.stringify(body),
-  }, csrf);
+  }, csrf));
 }
+// reached says in words that no answer came.
+export const reached = <T,>(answer: Promise<T>) => answer.catch((error: unknown) => {
+  throw error instanceof TypeError ? new Error('Could not reach Factory. Check your connection, then try again.') : error;
+});
 
 // EventDraft is what the sheet opens with: fields for a new event, or an event on one of its days. moved is how far it
 // was dragged before.
 export type EventDraft = { fields: EventFields } | { shown: Occurrence; moved?: Shift };
 
 const ordinal = (day: number) => `${day}${day % 10 === 1 && day !== 11 ? 'st' : day % 10 === 2 && day !== 12 ? 'nd' : day % 10 === 3 && day !== 13 ? 'rd' : 'th'}`;
-function repeatWords(start: string): [Repeat, string][] {
+function repeatWords(start: string, chosen?: Repeat): [Repeat, string][] {
   const day = start.slice(0, 10), valid = /^\d{4}-\d{2}-\d{2}$/.test(day);
-  return [['', 'Never'], ['day', 'Every day'], ...(!valid || weekday(day) < 5 ? [['weekday', 'Monday to Friday'] as [Repeat, string]] : []),
+  return [['', 'Never'], ['day', 'Every day'], ...(!valid || weekday(day) < 5 || chosen === 'weekday' ? [['weekday', 'Monday to Friday'] as [Repeat, string]] : []),
     ['week', valid ? `Every ${longDay(day).split(' ')[0]}` : 'Every week'], ['month', valid ? `Monthly on the ${ordinal(Number(day.slice(8)))}` : 'Every month'], ['year', 'Every year']];
 }
 
-export function EventSheet({ draft, close, saved, csrf, repositories }: { draft: EventDraft; close: () => void; saved: () => void; csrf: string; repositories: string[] }) {
+// EventSheet tells saved about the event as it is now, or about nothing after it was deleted.
+export function EventSheet({ draft, close, saved, returnFocus, csrf, repositories }: { draft: EventDraft; close: () => void; saved: (event?: CalendarEvent) => void; returnFocus: () => HTMLElement | null; csrf: string; repositories: string[] }) {
   const [shown, setShown] = useState('shown' in draft ? draft.shown : undefined);
   const event = shown?.event, repeats = !!event?.repeat;
   const [whole, setWhole] = useState(false);
-  const first = (occurrence: Occurrence | undefined, all: boolean): EventFields => {
-    if (!occurrence) return (draft as { fields: EventFields }).fields;
-    const fields = occurrence.event.repeat && !all ? oneDay(occurrence.event, occurrence.occurrence) : fieldsOf(occurrence.event);
-    return 'moved' in draft && draft.moved ? moveEvent(fields, draft.moved) : fields;
-  };
-  const [fields, setFields] = useState(() => first(shown, false));
+  // stored is what the server has for the day that is open, or for all days.
+  const stored = ({ event, occurrence }: Occurrence, all: boolean) => event.repeat && !all ? oneDay(event, occurrence) : fieldsOf(event);
+  const [fields, setFields] = useState(() => {
+    if (!shown) return (draft as { fields: EventFields }).fields;
+    return 'moved' in draft && draft.moved ? moveEvent(stored(shown, false), draft.moved) : stored(shown, false);
+  });
   const [touched, setTouched] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
-  const [stale, setStale] = useState(false);
+  const [gone, setGone] = useState(false);
+  const clock = useRef<Clock>({ start: '09:00', end: '10:00', midnight: false, time_zone: viewerZone() });
   const sent = useRef({ body: '', key: '' });
   const title = useRef<HTMLInputElement>(null);
   const folderLabel = useFolderLabel();
@@ -51,16 +57,18 @@ export function EventSheet({ draft, close, saved, csrf, repositories }: { draft:
   useAnnounce(error, 'assertive');
 
   const change = (more: Partial<EventFields>) => { setFields((last) => ({ ...last, ...more })); setTouched(true); setError(''); };
-  function choose(all: boolean) { setWhole(all); setFields(first(shown, all)); setTouched(false); setError(''); }
+  function choose(all: boolean) {
+    if (all === whole) return;
+    setWhole(all); setFields(otherDays(stored(shown!, whole), fields, stored(shown!, all))); setError('');
+  }
   function setAllDay(all: boolean) {
-    change(all ? { all_day: true, start: fields.start.slice(0, 10), end: fields.end.slice(0, 10), time_zone: undefined }
-      : { all_day: false, start: `${fields.start}T09:00`, end: `${fields.end}T10:00`, time_zone: viewerZone() });
+    if (!all) { change(withClock(fields, clock.current)); return; }
+    const [without, last] = withoutClock(fields);
+    clock.current = last; change(without);
   }
   const setStart = (start: string) => {
     // A date field that is being typed is empty for a moment.
-    const complete = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/;
-    const next = complete.test(start) && complete.test(fields.start) && complete.test(fields.end) ? follow(fields, start) : { ...fields, start };
-    change({ ...next, ...(next.repeat === 'weekday' && complete.test(start) && weekday(start.slice(0, 10)) > 4 && { repeat: 'week' as const }) });
+    change(complete(fields) && complete({ start, end: fields.end }) ? follow(fields, start) : { start });
   };
 
   async function leave() {
@@ -68,15 +76,26 @@ export function EventSheet({ draft, close, saved, csrf, repositories }: { draft:
     if (touched && !await confirmLayer({ title: event ? 'Discard your changes?' : 'Discard this event?', body: fields.title.trim() || 'It is not saved.', action: 'Discard', danger: true })) return;
     close();
   }
-  function failed(failure: unknown) {
-    const { code, message } = failure as ApiError;
-    setStale(code === 'conflict');
-    setError(code === 'conflict' ? 'Somebody changed this event since you opened it.' : message || 'The event was not saved. Try again.');
+  async function failed(failure: unknown) {
+    if (event && (failure as ApiError).code === 'conflict') {
+      // The form goes on from the event as it is now, with what this person wrote on top.
+      try {
+        const now = await reached(api<CalendarEvent>(`/v1/events/${encodeURIComponent(event.id)}`));
+        const next = { ...shown!, event: now, ...(!repeats && { occurrence: now.start.slice(0, 10) }) };
+        setShown(next); setFields((written) => rebase(stored(shown!, whole), written, stored(next, whole)));
+        setError(`Somebody changed this event since you opened it. ${touched || 'moved' in draft ? 'What you wrote is kept. ' : ''}Look at it, then try again.`);
+        return;
+      } catch (error) { failure = error; }
+    }
+    const { status, message } = failure as ApiError;
+    setGone(!!event && status === 404);
+    setError(event && status === 404 ? 'Somebody deleted this event.' : message || 'The event was not saved. Try again.');
   }
   async function submit(submitted: FormEvent<HTMLFormElement>) {
     submitted.preventDefault();
     if (pending) return;
     if (fields.all_day ? fields.end < fields.start : fields.end <= fields.start) { setError('The end must be after the start.'); return; }
+    if (fields.repeat === 'weekday' && weekday(fields.start.slice(0, 10)) > 4) { setError('An event from Monday to Friday must start on one of those days.'); return; }
     const body: EventFields = { ...fields, title: fields.title.trim(), repeat_until: fields.repeat ? fields.repeat_until : '' };
     setPending(true); setError('');
     const outcome = await runAction({
@@ -92,9 +111,8 @@ export function EventSheet({ draft, close, saved, csrf, repositories }: { draft:
         return sendEvent('PUT', `/${encodeURIComponent(event.id)}/occurrences/${shown!.occurrence}`, { ...body, revision: event.revision }, csrf);
       },
     });
-    setPending(false);
-    if (!outcome.ok) { failed(outcome.error); return; }
-    saved(); close();
+    if (!outcome.ok) { await failed(outcome.error); setPending(false); return; }
+    saved(outcome.value); close();
   }
   async function remove() {
     if (!event || pending) return;
@@ -103,27 +121,17 @@ export function EventSheet({ draft, close, saved, csrf, repositories }: { draft:
     setPending(true); setError('');
     const outcome = await runAction({
       label: 'Event deleted.', inlineFailure: true,
-      run: () => api<null>(`/v1/events/${encodeURIComponent(event.id)}${one ? `/occurrences/${shown!.occurrence}` : ''}?revision=${event.revision}`, { method: 'DELETE' }, csrf),
+      run: () => reached(api<null>(`/v1/events/${encodeURIComponent(event.id)}${one ? `/occurrences/${shown!.occurrence}` : ''}?revision=${event.revision}`, { method: 'DELETE' }, csrf)),
     });
-    setPending(false);
-    if (!outcome.ok) { failed(outcome.error); return; }
+    if (!outcome.ok) { await failed(outcome.error); setPending(false); return; }
     saved(); close();
-  }
-  async function newest() {
-    if (!event) return;
-    setPending(true);
-    try {
-      const now = await api<CalendarEvent>(`/v1/events/${encodeURIComponent(event.id)}`);
-      const next = { ...shown!, event: now };
-      setShown(next); setFields(first(next, whole)); setTouched(false); setStale(false); setError('');
-    } catch (failure) { failed(failure); } finally { setPending(false); }
   }
 
   const [startDay, startTime = ''] = fields.start.split('T'), [endDay, endTime = ''] = fields.end.split('T');
   const join = (day: string, time: string) => fields.all_day ? day : `${day}T${time}`;
   const readOnly = event && !event.can_edit;
   const otherZone = fields.time_zone && fields.time_zone !== viewerZone();
-  return <Sheet open onClose={() => void leave()} className="request-composer event-sheet" labelledBy="event-sheet-title" initialFocus={() => readOnly ? null : title.current}>
+  return <Sheet open onClose={() => void leave()} className="request-composer event-sheet" labelledBy="event-sheet-title" initialFocus={() => readOnly ? null : title.current} returnFocus={returnFocus}>
     <h2 id="event-sheet-title">{readOnly ? event.title : event ? 'Event' : 'New event'}</h2>
     {readOnly ? <div className="event-facts">
       <p><Icon name="clock"/><span>{eventTime(oneDay(event, shown!.occurrence))}{event.repeat && <> · {repeatWords(event.start).find(([value]) => value === event.repeat)?.[1]}</>}{otherZone && <> ({zoneWords(fields.time_zone!)})</>}</span></p>
@@ -152,7 +160,7 @@ export function EventSheet({ draft, close, saved, csrf, repositories }: { draft:
       {(!repeats || whole) && <div className="event-pair">
         <div><label htmlFor="event-repeat">Repeats</label>
           <Select listboxLabel="Repeats" id="event-repeat" value={fields.repeat} onChange={(typed) => change({ repeat: typed.target.value as Repeat })}>
-            {repeatWords(fields.start).map(([value, words]) => <option key={value} value={value}>{words}</option>)}
+            {repeatWords(fields.start, fields.repeat).map(([value, words]) => <option key={value} value={value}>{words}</option>)}
           </Select></div>
         {fields.repeat && <div><label htmlFor="event-until">Until (optional)</label>
           <input id="event-until" type="date" min={startDay} value={fields.repeat_until} onChange={(typed) => change({ repeat_until: typed.target.value })}/></div>}
@@ -165,11 +173,11 @@ export function EventSheet({ draft, close, saved, csrf, repositories }: { draft:
       <input id="event-place" maxLength={200} value={fields.place} onChange={(typed) => change({ place: typed.target.value })}/>
       <label htmlFor="event-notes">Notes (optional)</label>
       <textarea id="event-notes" rows={3} maxLength={4000} value={fields.notes} onChange={(typed) => change({ notes: typed.target.value })}/>
-      {error && <p className="error" data-message="error">{error}{stale && <> <button type="button" className="secondary" disabled={pending} onClick={() => void newest()}>Show the newest</button></>}</p>}
+      {error && <p className="error" data-message="error">{error}</p>}
       <div className="composer-actions">
-        {event && <IconButton icon="trash" label="Delete event" className="danger-icon event-delete" disabled={pending} onClick={() => void remove()}/>}
+        {event && <IconButton icon="trash" label="Delete event" className="danger-icon event-delete" disabled={pending || gone} onClick={() => void remove()}/>}
         <button type="button" className="secondary" disabled={pending} onClick={() => void leave()}>Cancel</button>
-        <button type="submit" disabled={pending || stale}>{pending ? 'Saving…' : event ? 'Save' : 'Add event'}</button>
+        <button type="submit" disabled={pending || gone}>{pending ? 'Saving…' : event ? 'Save' : 'Add event'}</button>
       </div>
     </form>}
   </Sheet>;

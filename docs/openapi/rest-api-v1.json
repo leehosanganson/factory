@@ -3434,7 +3434,7 @@
         "required": ["events", "tickets", "runs", "truncated"],
         "properties": {
           "events": { "type": "array", "maxItems": 2000, "items": { "$ref": "#/components/schemas/EventOccurrence" } },
-          "tickets": { "type": "array", "maxItems": 500, "items": { "type": "object" }, "description": "The tickets the caller can read whose start date to due date touches the range; one date alone counts as that day. Each is a row as GET /v1/threads gives it on the dashboard." },
+          "tickets": { "type": "array", "maxItems": 500, "items": { "type": "object" }, "description": "The tickets the caller can read whose start date to due date touches the range; one date alone counts as that day. Each is a row as GET /v1/threads gives it on the dashboard, and always names its project." },
           "runs": { "type": "array", "items": { "$ref": "#/components/schemas/CalendarRuns" } },
           "truncated": { "type": "boolean", "description": "True when events or tickets were left out because there were too many." }
         }

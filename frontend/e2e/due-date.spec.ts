@@ -75,6 +75,18 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       expect(saves[1]).toMatchObject({ start_date: null, due_date: futureRow.due_date });
     });
 
+    test('a start date that a teammate sets leaves the due date as it was picked here', async ({ page }, testInfo) => {
+      const row = { ...futureRow };
+      await mockDue(page, { mine: [row] });
+      await signIn(page, testInfo);
+      await card(page, row.id).locator('.thread-select').click();
+      await showDueEditor(page);
+      await dueInput(page).fill(dayFrom(20));
+      row.start_date = dayFrom(3);
+      await expect(page.getByLabel('Start date', { exact: true })).toHaveValue(dayFrom(3), { timeout: 15_000 });
+      await expect(dueInput(page)).toHaveValue(dayFrom(20));
+    });
+
     test('Undo on the toast writes the previous due date back, including no date', async ({ page }, testInfo) => {
       const saves = await mockDue(page);
       await signIn(page, testInfo);

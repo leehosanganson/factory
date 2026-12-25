@@ -31,7 +31,7 @@ function occurrences(event: CalendarEvent, from: string, to: string, skipped: Se
 export type CalendarState = {
   events: CalendarEvent[]; tickets: Row[]; runs: Run[]; truncated: boolean; fail: boolean;
   // writes records each change as it arrived; refuse answers the next ones with a conflict.
-  writes: { method: string; path: string; body: Record<string, unknown> | null; key?: string }[]; refuse?: 'conflict' | 'abort'; reads: string[];
+  writes: { method: string; path: string; body: Record<string, unknown> | null; key?: string }[]; refuse?: 'conflict' | 'abort' | 'missing'; reads: string[];
 };
 
 export async function mockCalendar(page: Page, start: Partial<CalendarState> = {}): Promise<CalendarState> {
@@ -53,10 +53,12 @@ export async function mockCalendar(page: Page, start: Partial<CalendarState> = {
   await page.route(/\/ui\/api\/v1\/events(\/|\?|$)/, async (route) => {
     const request = route.request(), url = new URL(request.url()), [id, , occurrence] = url.pathname.split('/').slice(5);
     const at = state.events.findIndex((one) => one.id === id), found = state.events[at];
-    if (request.method() === 'GET') return route.fulfill({ json: found });
+    const missing = () => route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'Not found.' } } });
+    if (request.method() === 'GET') return found ? route.fulfill({ json: found }) : missing();
     const body = request.method() === 'DELETE' ? null : request.postDataJSON() as Record<string, unknown>;
     state.writes.push({ method: request.method(), path: url.pathname.slice('/ui/api/v1'.length) + url.search, body, key: request.headers()['idempotency-key'] });
     if (state.refuse === 'abort') { state.refuse = undefined; return route.abort('failed'); }
+    if (state.refuse === 'missing') { state.refuse = undefined; return missing(); }
     if (state.refuse === 'conflict') { state.refuse = undefined; return route.fulfill({ status: 409, json: { error: { code: 'conflict', message: 'The event changed.' } } }); }
     if (request.method() === 'POST' || (occurrence && body)) {
       const { revision: _revision, ...fields } = body!;

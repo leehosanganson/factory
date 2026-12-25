@@ -107,7 +107,9 @@ export function ThreadDatesControl({ threadID, start = '', due = '', canChange, 
   const [saved, setSaved] = useState(false);
   const unchanged = choice.start_date === start && choice.due_date === due;
   const showReason = unchanged && !pending && !saved;
-  useEffect(() => { setChoice({ start_date: start, due_date: due }); }, [start, due]);
+  // A date that changed elsewhere shows at once, and leaves the other as it was picked here.
+  useEffect(() => { setChoice((last) => ({ ...last, start_date: start })); }, [start, threadID]);
+  useEffect(() => { setChoice((last) => ({ ...last, due_date: due })); }, [due, threadID]);
   useEffect(() => { setSaved(false); }, [threadID]);
   if (!canChange) return null;
   const pick = (fields: DateFields) => { setChoice((last) => ({ ...last, ...fields })); setSaved(false); };

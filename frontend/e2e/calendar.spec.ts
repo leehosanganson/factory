@@ -45,12 +45,12 @@ const week = (page: Page) => page.getByRole('button', { name: 'Week', exact: tru
 test('a month shows events, dated requests and the runs of schedules', async ({ page }, info) => {
   await open(page, info);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Calendar, December 2026');
-  await expect(thing(page, 'event:retro:2026-12-16')).toHaveAccessibleName(/Retro.*14:00/);
+  await expect(thing(page, 'event:retro')).toHaveAccessibleName(/Retro.*14:00/);
   await expect(thing(page, 'ticket:menu')).toHaveAttribute('href', '#request/menu');
   // A request stands on each of its days, a trip runs on into the next week.
   const span = await thing(page, 'ticket:menu').boundingBox(), day = await cell(page, '2026-12-15').boundingBox();
   expect(Math.abs(span!.width - day!.width * 3)).toBeLessThan(12);
-  await expect(thing(page, 'event:trip:2026-12-18')).toHaveCount(2);
+  await expect(thing(page, 'event:trip')).toHaveCount(2);
   await expect(page.locator('.calendar-surface [data-kind="run"]')).toHaveCount(2);
   await expect(page.getByRole('button', { name: 'Wednesday 16 December, today' })).toBeVisible();
   // Another month, and back.
@@ -125,26 +125,141 @@ test('one day of a repeating event changes alone, or all of its days', async ({ 
 
 test('an event that somebody changed meanwhile is not written over', async ({ page }, info) => {
   const state = await open(page, info);
-  await thing(page, 'event:retro:2026-12-16').click();
+  await thing(page, 'event:retro').click();
   const form = sheet(page);
   await form.getByLabel('Title').fill('Retrospective');
   state.refuse = 'conflict';
-  state.events[0] = { ...state.events[0], title: 'Team retro', revision: 4 };
+  state.events[0] = { ...state.events[0], title: 'Team retro', place: 'Room 5', start: '2026-12-16T16:00', end: '2026-12-16T17:00', revision: 4 };
+  const save = form.getByRole('button', { name: 'Save', exact: true });
+  await save.click();
+  // What this person wrote stays, the rest is as somebody else left it.
+  await expect(form.locator('[data-message="error"]')).toContainText('What you wrote is kept.');
+  await expect(form.getByLabel('Title')).toHaveValue('Retrospective');
+  await expect(form.getByLabel('Place (optional)')).toHaveValue('Room 5');
+  await expect(form.getByLabel('Start time')).toHaveValue('16:00');
+  await form.getByLabel('Notes (optional)').fill('Bring cake');
+  await save.click();
+  await expect(form).toBeHidden();
+  expect(state.writes[1].body).toMatchObject({ title: 'Retrospective', place: 'Room 5', start: '2026-12-16T16:00', notes: 'Bring cake', revision: 4 });
+});
+
+test('an event that somebody deleted meanwhile says so', async ({ page }, info) => {
+  const state = await open(page, info);
+  await thing(page, 'event:retro').click();
+  state.refuse = 'missing';
+  await sheet(page).getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(sheet(page).locator('[data-message="error"]')).toHaveText('Somebody deleted this event.');
+  await expect(sheet(page).getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  await expect(sheet(page).getByRole('button', { name: 'Delete event' })).toBeDisabled();
+});
+
+test('words written about one day stay when all days are chosen, and whole days give the time back', async ({ page }, info) => {
+  await open(page, info);
+  await thing(page, 'event:standup:2026-12-21').click();
+  const form = sheet(page);
+  await form.getByLabel('Title').fill('Daily');
+  await form.getByLabel('Start time').fill('11:00');
+  await form.getByRole('button', { name: 'All days' }).click();
+  await expect(form.getByLabel('Title')).toHaveValue('Daily');
+  await expect(form.getByLabel('Starts', { exact: true })).toHaveValue('2026-12-14');
+  await expect(form.getByLabel('Start time')).toHaveValue('11:00');
+  await form.getByLabel('All day').check();
+  await form.getByLabel('All day').uncheck();
+  await expect(form.getByLabel('Start time')).toHaveValue('11:00');
+  await expect(form.getByLabel('End time')).toHaveValue('11:30');
+  // A Saturday typed on the way to another date does not change how the event repeats.
+  await form.getByLabel('Repeats').click();
+  await page.getByRole('option', { name: 'Monday to Friday' }).click();
+  await form.getByLabel('Starts', { exact: true }).fill('2026-12-19');
   await form.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(form.locator('[data-message="error"]')).toContainText('Somebody changed this event');
-  await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
-  await form.getByRole('button', { name: 'Show the newest' }).click();
-  await expect(form.getByLabel('Title')).toHaveValue('Team retro');
-  await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
+  await expect(form.locator('[data-message="error"]')).toContainText('must start on one of those days');
+  await form.getByLabel('Starts', { exact: true }).fill('2026-12-21');
+  await expect(form.getByLabel('Repeats')).toContainText('Monday to Friday');
+});
+
+test('the focus stays with an event that was saved, moved or deleted', async ({ page }, info) => {
+  await open(page, info);
+  const form = sheet(page);
+  // One day of a series becomes an event of its own.
+  await thing(page, 'event:standup:2026-12-21').click();
+  await form.getByLabel('Title').fill('Late stand-up');
+  await form.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(thing(page, 'event:event-new-1')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await form.getByRole('button', { name: 'Delete event' }).click();
+  await page.getByRole('dialog', { name: 'Delete this event?' }).getByRole('button', { name: 'Delete' }).click();
+  await expect(thing(page, 'event:event-new-1')).toHaveCount(0);
+  await expect(cell(page, '2026-12-21').locator('.calendar-date')).toBeFocused();
+  await thing(page, 'event:retro').focus();
+  await page.keyboard.press('Shift+ArrowDown');
+  await expect(cell(page, '2026-12-23').locator('.calendar-date')).toBeVisible();
+  await expect(page.locator('.action-toast')).toContainText('Moved to Wednesday 23 December.');
+  await expect(thing(page, 'event:retro')).toBeFocused();
+});
+
+test('an event carried onto a crowded day stays in sight', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1100, height: 560 });
+  await open(page, info, { events: [event('retro', 'Retro', '2027-05-18T14:00', '2027-05-18T15:00'), ...Array.from({ length: 9 }, (_, index) => event(`e${index}`, `Event ${index}`, '2027-05-19', '2027-05-19'))] });
+  // May 2027 takes six weeks, so a day here has one line.
+  for (let month = 0; month < 5; month++) await page.getByRole('button', { name: 'Next month' }).click();
+  await expect(cell(page, '2027-05-19').locator('.calendar-more')).toHaveText('+9');
+  await thing(page, 'event:retro').focus();
+  await page.keyboard.down('Shift');
+  await page.keyboard.press('ArrowRight');
+  await expect(cell(page, '2027-05-19').locator('.calendar-more')).toHaveText('+9');
+  await expect(thing(page, 'event:retro')).toBeFocused();
+  await page.keyboard.up('Shift');
+});
+
+test('a calendar that holds too much says so', async ({ page }, info) => {
+  const state = await open(page, info);
+  const note = page.locator('.notice', { hasText: 'This month holds too much to show all of it.' });
+  await expect(note).toHaveCount(0);
+  state.truncated = true;
+  await page.getByRole('button', { name: 'Next month' }).click();
+  await expect(note).toBeVisible();
+  state.truncated = false;
+  state.runs[0].more = true;
+  await page.getByRole('button', { name: 'Today', exact: true }).click();
+  await expect(note).toBeVisible();
+});
+
+test('an answer that comes late does not take the place of a newer one', async ({ page }, info) => {
+  let release = () => {};
+  const late = new Promise<void>((done) => { release = done; });
+  let held = false;
+  const state = await open(page, info, filled(), async () => {
+    await page.route('**/ui/api/v1/calendar?**', async (route) => {
+      if (!held && new URL(route.request().url()).searchParams.get('from') === '2026-12-28') {
+        held = true;
+        await late;
+        return route.fulfill({ json: { events: [], tickets: [], runs: [], truncated: true } });
+      }
+      return route.fallback();
+    });
+  });
+  const next = page.getByRole('button', { name: 'Next month' });
+  await next.click();
+  await expect.poll(() => held).toBe(true);
+  await page.getByRole('button', { name: 'Today', exact: true }).click();
+  await next.click();
+  await expect(thing(page, 'event:standup:2027-01-04')).toBeVisible();
+  const answered = page.waitForResponse((response) => response.url().includes('from=2026-12-28'));
+  release();
+  await answered;
+  await page.waitForTimeout(200);
+  await expect(thing(page, 'event:standup:2027-01-04')).toBeVisible();
+  await expect(page.locator('.notice')).toHaveCount(0);
+  expect(state.writes).toHaveLength(0);
 });
 
 test("another person's event is read only, and unsaved words are kept from a slip", async ({ page }, info) => {
   const state = await open(page, info);
-  await thing(page, 'event:lunch:2026-12-17').click();
+  await thing(page, 'event:lunch').click();
   await expect(sheet(page)).toContainText('Added by Bob Lee');
   await expect(sheet(page).getByRole('textbox')).toHaveCount(0);
   await sheet(page).getByRole('button', { name: 'Close' }).click();
-  await carry(page, thing(page, 'event:lunch:2026-12-17'), await middle(cell(page, '2026-12-10')));
+  await carry(page, thing(page, 'event:lunch'), await middle(cell(page, '2026-12-10')));
   expect(state.writes).toHaveLength(0);
   if (await sheet(page).isVisible()) await sheet(page).getByRole('button', { name: 'Close' }).click();
 
@@ -158,14 +273,14 @@ test("another person's event is read only, and unsaved words are kept from a sli
 
 test('the mouse carries an event and a request to another day, and Undo brings them back', async ({ page }, info) => {
   const state = await open(page, info);
-  await carry(page, thing(page, 'event:retro:2026-12-16'), await middle(cell(page, '2026-12-09')));
+  await carry(page, thing(page, 'event:retro'), await middle(cell(page, '2026-12-09')));
   await expect.poll(() => state.writes.length).toBe(1);
   expect(state.writes[0]).toMatchObject({ method: 'PUT', path: '/events/retro', body: { start: '2026-12-09T14:00', end: '2026-12-09T15:00', revision: 1, place: 'Room 2' } });
   await expect(sheet(page)).toHaveCount(0);
   await page.locator('.action-toast').getByRole('button', { name: 'Undo' }).click();
   await expect.poll(() => state.writes.length).toBe(2);
   expect(state.writes[1]).toMatchObject({ body: { start: '2026-12-16T14:00', revision: 2 } });
-  await expect(thing(page, 'event:retro:2026-12-16')).toBeVisible();
+  await expect(thing(page, 'event:retro')).toBeVisible();
 
   // Taken at its middle day, the request keeps its length.
   await carry(page, thing(page, 'ticket:menu'), await middle(cell(page, '2026-12-23')));
@@ -173,10 +288,13 @@ test('the mouse carries an event and a request to another day, and Undo brings t
   expect(state.writes[2]).toMatchObject({ path: '/threads/menu/due-date', body: { start_date: '2026-12-22', due_date: '2026-12-24' } });
   expect(new URL(page.url()).hash).toBe('#calendar');
 
-  // Escape puts it back, a teammate's request does not move.
+  // A teammate's request does not move.
+  await carry(page, thing(page, 'ticket:photos'), await middle(cell(page, '2026-12-10')));
+  expect(new URL(page.url()).hash).toBe('#calendar');
+  // Escape puts a request back.
   await carry(page, thing(page, 'ticket:menu'), await middle(cell(page, '2026-12-02')), false);
   await page.keyboard.press('Escape'); await page.mouse.up();
-  await expect(page.locator('.calendar-surface[data-moving]')).toHaveCount(0);
+  await expect(page.locator('.calendar-surface [data-moving]')).toHaveCount(0);
   expect(state.writes).toHaveLength(3);
 });
 
@@ -192,10 +310,10 @@ test('a repeating event that is carried asks which days', async ({ page }, info)
 
 test('Shift and the arrow keys carry an event across weeks and save once', async ({ page }, info) => {
   const state = await open(page, info);
-  await thing(page, 'event:retro:2026-12-16').focus();
+  await thing(page, 'event:retro').focus();
   await page.keyboard.down('Shift');
   await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowDown');
-  await expect(thing(page, 'event:retro:2026-12-16')).toBeFocused();
+  await expect(thing(page, 'event:retro')).toBeFocused();
   expect(state.writes).toHaveLength(0);
   await page.keyboard.up('Shift');
   await expect.poll(() => state.writes.length).toBe(1);
@@ -206,7 +324,7 @@ test('a week shows the hours, and a drag there also changes the time', async ({ 
   const state = await open(page, info);
   await week(page);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Calendar, December 2026');
-  const retro = thing(page, 'event:retro:2026-12-16'), box = (await retro.boundingBox())!, friday = await middle(cell(page, '2026-12-18').last());
+  const retro = thing(page, 'event:retro'), box = (await retro.boundingBox())!, friday = await middle(cell(page, '2026-12-18').last());
   await expect(page.locator('.calendar-now')).toBeVisible();
   await carry(page, retro, { x: friday.x, y: box.y + box.height / 2 + 72 });
   await expect.poll(() => state.writes.length).toBe(1);
@@ -235,7 +353,7 @@ test('filters leave out a kind or other projects', async ({ page }, info) => {
   await page.getByRole('button', { name: 'Filter the calendar' }).click();
   await page.getByLabel('Schedules').uncheck();
   await expect(page.locator('.calendar-surface [data-kind="run"]')).toHaveCount(0);
-  await expect(thing(page, 'event:retro:2026-12-16')).toBeVisible();
+  await expect(thing(page, 'event:retro')).toBeVisible();
   await page.getByLabel('Events').uncheck();
   await expect(page.locator('.calendar-surface [data-kind="event"]')).toHaveCount(0);
   await expect(thing(page, 'ticket:menu')).toBeVisible();
@@ -246,7 +364,7 @@ test('a calendar that could not be read says so and can be tried again', async (
   await expect(page.locator('[data-message="error"]')).toContainText('Factory could not load the calendar.');
   state.fail = false;
   await page.getByRole('button', { name: 'Try again' }).click();
-  await expect(thing(page, 'event:retro:2026-12-16')).toBeVisible();
+  await expect(thing(page, 'event:retro')).toBeVisible();
 });
 
 test.describe('live', () => {
@@ -254,10 +372,10 @@ test.describe('live', () => {
   test('what a teammate adds appears without a reload', async ({ page }, info) => {
     let events!: Awaited<ReturnType<typeof mockEvents>>;
     const state = await open(page, info, filled(), async () => { events = await mockEvents(page); });
-    await expect(thing(page, 'event:retro:2026-12-16')).toBeVisible();
+    await expect(thing(page, 'event:retro')).toBeVisible();
     state.events.push(event('party', 'Party', '2026-12-11', '2026-12-11'));
     await events.send([]);
-    await expect(thing(page, 'event:party:2026-12-11')).toBeVisible();
+    await expect(thing(page, 'event:party')).toBeVisible();
   });
 });
 
@@ -272,6 +390,10 @@ test.describe('on a phone', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.getByRole('button', { name: 'New event', exact: true }).click();
     await expect(sheet(page).getByLabel('Title')).toBeFocused();
+  });
+  test('a request with only a start says that it starts', async ({ page }, info) => {
+    await open(page, info, { tickets: [ticket('begin', 'Begin the menu', '2026-12-18', undefined)] });
+    await expect(page.locator('.calendar-line', { hasText: 'Begin the menu' })).toContainText('Starts');
   });
   test('a new event can be saved without scrolling', async ({ page }, info) => {
     await open(page, info);
