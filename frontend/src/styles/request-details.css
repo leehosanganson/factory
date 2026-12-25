@@ -142,5 +142,7 @@
 .given-notes a:hover { background: var(--hover); }
 .given-notes svg { flex: none; color: var(--muted); }
 .given-notes a > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.given-notes-from { flex: 0 0 auto; max-width: 45%; margin-left: auto; color: var(--muted); }
-.given-notes li.muted { display: flex; align-items: center; min-height: var(--row-height); padding-inline: var(--space-2); font-size: .875rem; }
+.given-notes ul.with-notebooks { grid-template-columns: auto fit-content(55%) minmax(0, 1fr); gap: 0 var(--space-2); }
+.given-notes ul.with-notebooks :is(li, a) { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+.given-notes-from { padding-left: var(--space-3); color: var(--muted); }
+.given-notes ul li.muted { display: flex; align-items: center; min-height: var(--row-height); padding-inline: var(--space-2); font-size: .875rem; }

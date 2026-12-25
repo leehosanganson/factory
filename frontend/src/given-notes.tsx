@@ -15,7 +15,7 @@ export function GivenNotes({ notes, total = 0 }: { notes?: GivenNote[]; total?: 
   return (
     <details className="given-notes">
       <summary>Given {plural(Math.max(total, notes.length), 'note')}</summary>
-      <ul>
+      <ul className={several ? 'with-notebooks' : undefined}>
         {notes.map((note) => (
           <li key={note.folder + '/' + note.file}>
             <a href={notebookPageHref(note.folder, note.file)}>
