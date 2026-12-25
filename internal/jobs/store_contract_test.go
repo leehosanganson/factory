@@ -196,7 +196,7 @@ func runReplyContract(t *testing.T, open func(Config) replyContractStore) {
 		t.Fatal("old running reply pending")
 	}
 	age(r.JobID, 0)
-	for _, bad := range []VerificationEvidence{{Changes: []ChangedFile{{Path: "README.md", Added: 1}}}, {AwaitingAnswer: &AwaitingAnswer{Question: "Why?"}}, {Notes: []RunNote{{Folder: "plan", File: "costs.md", Title: "Costs"}}, NotesTotal: 1}} {
+	for _, bad := range []VerificationEvidence{{Changes: []ChangedFile{{Path: "README.md", Added: 1}}}, {AwaitingAnswer: &AwaitingAnswer{Question: "Why?"}}, {Notes: []RunNote{{Folder: "plan", File: "costs.md", Title: "Costs"}}}} {
 		if err := finish(a, StatusSucceeded, bad); !errors.Is(err, ErrInvalidInput) {
 			t.Fatalf("invalid evidence: %v", err)
 		}

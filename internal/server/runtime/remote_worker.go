@@ -181,7 +181,7 @@ type remoteWorkerEvidence struct {
 	Changes          []restjobs.ChangedFile       `json:"changes,omitempty"`
 	ChangesTruncated bool                         `json:"changes_truncated,omitempty"`
 	Notes            []restjobs.RunNote           `json:"notes,omitempty"`
-	NotesTotal       int                          `json:"notes_total,omitempty"`
+	NotesLeftOut     map[string]int               `json:"notes_left_out,omitempty"`
 	AwaitingAnswer   *restjobs.AwaitingAnswer     `json:"awaiting_answer,omitempty"`
 }
 type remoteWorkerFinish struct {
@@ -569,9 +569,9 @@ func (c *remoteWorkerClient) recordDownload(ctx context.Context, attempt remoteW
 // Keep the negotiated shape for any retry after a lost response, even across Controller upgrades.
 func (c *remoteWorkerClient) finish(ctx context.Context, attempt remoteWorkerAttempt, outcome *remoteWorkerFinish) error {
 	status, err := c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
-	if err != nil && (status == http.StatusBadRequest || status == http.StatusRequestEntityTooLarge) && outcome.Evidence.NotesTotal > 0 {
+	if err != nil && (status == http.StatusBadRequest || status == http.StatusRequestEntityTooLarge) && len(outcome.Evidence.Notes) > 0 {
 		// A Controller from before runs listed their notes rejects them. They are the newest field, so they go first.
-		outcome.Evidence.Notes, outcome.Evidence.NotesTotal = nil, 0
+		outcome.Evidence.Notes, outcome.Evidence.NotesLeftOut = nil, nil
 		status, err = c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
 	}
 	if err != nil && (status == http.StatusBadRequest || status == http.StatusRequestEntityTooLarge) && dropCheckOutput(&outcome.Evidence) {
@@ -1238,7 +1238,7 @@ func finishRemoteExecutionWithPublication(parent context.Context, cancel context
 		// The finish protocol requires arrays, but a reply has no check plan.
 		evidence = restjobs.VerificationEvidence{Checks: []restjobs.VerificationCheck{}, Limitations: []string{}, Reply: evidence.Reply, ReplyTruncated: evidence.ReplyTruncated}
 	} else if len(evidence.Limitations) == 0 {
-		evidence = restjobs.VerificationEvidence{Checks: make([]restjobs.VerificationCheck, len(config.VerificationChecks)), Limitations: []string{restjobs.LimitationAgentNotVerdict}, Notes: evidence.Notes, NotesTotal: evidence.NotesTotal}
+		evidence = restjobs.VerificationEvidence{Checks: make([]restjobs.VerificationCheck, len(config.VerificationChecks)), Limitations: []string{restjobs.LimitationAgentNotVerdict}, Notes: evidence.Notes, NotesLeftOut: evidence.NotesLeftOut}
 		if len(evidence.Checks) == 0 {
 			evidence.Limitations = append(evidence.Limitations, restjobs.LimitationNoChecksConfigured)
 		}
@@ -1261,7 +1261,7 @@ func finishRemoteExecutionWithPublication(parent context.Context, cancel context
 	if status == restjobs.StatusCanceled {
 		evidence.Failure, evidence.Reply, evidence.ReplyTruncated = "", "", false
 	}
-	outcome := remoteWorkerFinish{remoteWorkerAttemptRequest: remoteWorkerAttemptRequest{claim.Attempt.Generation, claim.Attempt.OwnerToken, claim.Attempt.WorkerID, claim.Attempt.BootID}, Status: status, Publication: publication, Evidence: remoteWorkerEvidence{Failure: evidence.Failure, Checks: evidence.Checks, Limitations: evidence.Limitations, Reply: evidence.Reply, ReplyTruncated: evidence.ReplyTruncated, Changes: evidence.Changes, ChangesTruncated: evidence.ChangesTruncated, Notes: evidence.Notes, NotesTotal: evidence.NotesTotal, AwaitingAnswer: evidence.AwaitingAnswer}}
+	outcome := remoteWorkerFinish{remoteWorkerAttemptRequest: remoteWorkerAttemptRequest{claim.Attempt.Generation, claim.Attempt.OwnerToken, claim.Attempt.WorkerID, claim.Attempt.BootID}, Status: status, Publication: publication, Evidence: remoteWorkerEvidence{Failure: evidence.Failure, Checks: evidence.Checks, Limitations: evidence.Limitations, Reply: evidence.Reply, ReplyTruncated: evidence.ReplyTruncated, Changes: evidence.Changes, ChangesTruncated: evidence.ChangesTruncated, Notes: evidence.Notes, NotesLeftOut: evidence.NotesLeftOut, AwaitingAnswer: evidence.AwaitingAnswer}}
 	if evidence.Run != nil {
 		outcome.Evidence.Isolation = evidence.Run.Isolation
 	}

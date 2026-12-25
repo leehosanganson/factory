@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -169,16 +170,16 @@ func (v viewer) openedThread(thread restjobs.ThreadSnapshot, err error) (restjob
 	return thread, err
 }
 
-// withOpenNotes leaves out the notes a run was given from notebooks the person may not open now. The number of notes
-// then counts the ones left, so that it does not tell of the others.
+// withOpenNotes leaves out the notes a run was given from notebooks the person may not open now, also from their number.
 func (v viewer) withOpenNotes(job restjobs.Snapshot) restjobs.Snapshot {
 	hidden := func(note restjobs.RunNote) bool { return !v.CanOpen(note.Folder) }
-	if job.Verification == nil || !slices.ContainsFunc(job.Verification.Notes, hidden) {
+	if job.Verification == nil || len(job.Verification.Notes) == 0 {
 		return job
 	}
 	evidence := *job.Verification
 	evidence.Notes = slices.DeleteFunc(slices.Clone(evidence.Notes), hidden)
-	evidence.NotesTotal = len(evidence.Notes)
+	evidence.NotesLeftOut = maps.Clone(evidence.NotesLeftOut)
+	maps.DeleteFunc(evidence.NotesLeftOut, func(folder string, _ int) bool { return !v.CanOpen(folder) })
 	job.Verification = &evidence
 	return job
 }

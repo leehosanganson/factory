@@ -87,7 +87,7 @@ export type Job = RunDetails & {
   reply_truncated?: boolean;
   changes?: ChangedFile[];
   changes_truncated?: boolean;
-  // notes are the project's notes the agent got copies of, as far as this viewer can open them; notes_total counts those cut from a long list too.
+  // notes are the project's notes the agent got copies of, as far as this viewer can open them; notes_total also counts those that a long list leaves out.
   notes?: GivenNote[];
   notes_total?: number;
   // can_merge is true when this viewer may approve, which merges the pull request. A missing value means no.

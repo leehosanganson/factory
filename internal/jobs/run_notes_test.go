@@ -26,48 +26,48 @@ func TestRunNotesAreChecked(t *testing.T) {
 		return []RunNote{note}
 	}
 	for name, tc := range map[string]struct {
-		notes []RunNote
-		total int
+		notes   []RunNote
+		leftOut map[string]int
 	}{
-		"none":                           {nil, 0},
-		"one":                            {[]RunNote{good}, 1},
-		"a type":                         {changed(func(n *RunNote) { n.Kind = "decision" }), 1},
-		"the longest title":              {changed(func(n *RunNote) { n.Title = strings.Repeat("😀", MaxRunNoteTitleRunes) }), 1},
-		"one file name in two notebooks": {append([]RunNote{good}, changed(func(n *RunNote) { n.Folder = "ideas" })...), 2},
-		"a full list":                    {manyRunNotes(MaxRunNotes), MaxRunNotes},
-		"a list that is cut":             {manyRunNotes(MaxRunNotes), MaxRunNotesTotal},
+		"none":                           {nil, nil},
+		"one":                            {[]RunNote{good}, nil},
+		"a type":                         {changed(func(n *RunNote) { n.Kind = "decision" }), nil},
+		"the longest title":              {changed(func(n *RunNote) { n.Title = strings.Repeat("😀", MaxRunNoteTitleRunes) }), nil},
+		"one file name in two notebooks": {append([]RunNote{good}, changed(func(n *RunNote) { n.Folder = "ideas" })...), nil},
+		"a full list":                    {manyRunNotes(MaxRunNotes), nil},
+		"a list that is cut":             {manyRunNotes(MaxRunNotes), map[string]int{"plan": 299, "ideas": 1}},
 	} {
-		if err := validateVerificationEvidence(VerificationEvidence{Notes: tc.notes, NotesTotal: tc.total}); err != nil {
+		if err := validateVerificationEvidence(VerificationEvidence{Notes: tc.notes, NotesLeftOut: tc.leftOut}); err != nil {
 			t.Errorf("%s was refused: %v", name, err)
 		}
 	}
 	for name, tc := range map[string]struct {
-		notes []RunNote
-		total int
+		notes   []RunNote
+		leftOut map[string]int
 	}{
-		"no notebook":               {changed(func(n *RunNote) { n.Folder = "" }), 1},
-		"a notebook with a path":    {changed(func(n *RunNote) { n.Folder = "../plan" }), 1},
-		"no file":                   {changed(func(n *RunNote) { n.File = "" }), 1},
-		"a file with a path":        {changed(func(n *RunNote) { n.File = "../a.md" }), 1},
-		"a file in pages":           {changed(func(n *RunNote) { n.File = "pages/a.md" }), 1},
-		"a picture":                 {changed(func(n *RunNote) { n.File = "photo.png" }), 1},
-		"no title":                  {changed(func(n *RunNote) { n.Title = "" }), 1},
-		"a long title":              {changed(func(n *RunNote) { n.Title = strings.Repeat("a", MaxRunNoteTitleRunes+1) }), 1},
-		"a title of two lines":      {changed(func(n *RunNote) { n.Title = "a\nb" }), 1},
-		"a title with a separator":  {changed(func(n *RunNote) { n.Title = "a b" }), 1},
-		"a title with a control":    {changed(func(n *RunNote) { n.Title = "a\x1bb" }), 1},
-		"a title that is no text":   {changed(func(n *RunNote) { n.Title = "\xff" }), 1},
-		"an unknown type":           {changed(func(n *RunNote) { n.Kind = "secret" }), 1},
-		"the same page twice":       {[]RunNote{good, good}, 2},
-		"more than the total":       {[]RunNote{good}, 0},
-		"less than the total":       {[]RunNote{good}, 2},
-		"a total without a list":    {nil, 1},
-		"a total under zero":        {nil, -1},
-		"too many":                  {manyRunNotes(MaxRunNotes + 1), MaxRunNotes + 1},
-		"a total over what fits":    {manyRunNotes(MaxRunNotes), MaxRunNotesTotal + 1},
-		"a short list with a total": {manyRunNotes(MaxRunNotes - 1), MaxRunNotesTotal},
+		"no notebook":               {changed(func(n *RunNote) { n.Folder = "" }), nil},
+		"a notebook with a path":    {changed(func(n *RunNote) { n.Folder = "../plan" }), nil},
+		"no file":                   {changed(func(n *RunNote) { n.File = "" }), nil},
+		"a file with a path":        {changed(func(n *RunNote) { n.File = "../a.md" }), nil},
+		"a file in pages":           {changed(func(n *RunNote) { n.File = "pages/a.md" }), nil},
+		"a picture":                 {changed(func(n *RunNote) { n.File = "photo.png" }), nil},
+		"no title":                  {changed(func(n *RunNote) { n.Title = "" }), nil},
+		"a long title":              {changed(func(n *RunNote) { n.Title = strings.Repeat("a", MaxRunNoteTitleRunes+1) }), nil},
+		"a title of two lines":      {changed(func(n *RunNote) { n.Title = "a\nb" }), nil},
+		"a title with a separator":  {changed(func(n *RunNote) { n.Title = "a b" }), nil},
+		"a title with a control":    {changed(func(n *RunNote) { n.Title = "a\x1bb" }), nil},
+		"a title that is no text":   {changed(func(n *RunNote) { n.Title = "\xff" }), nil},
+		"an unknown type":           {changed(func(n *RunNote) { n.Kind = "secret" }), nil},
+		"the same page twice":       {[]RunNote{good, good}, nil},
+		"too many":                  {manyRunNotes(MaxRunNotes + 1), nil},
+		"others without a list":     {nil, map[string]int{"plan": 1}},
+		"others and a short list":   {manyRunNotes(MaxRunNotes - 1), map[string]int{"plan": 1}},
+		"more others than fit":      {manyRunNotes(MaxRunNotes), map[string]int{"plan": 299, "ideas": 2}},
+		"no others of a notebook":   {manyRunNotes(MaxRunNotes), map[string]int{"plan": 0}},
+		"others under zero":         {manyRunNotes(MaxRunNotes), map[string]int{"plan": 5, "ideas": -1}},
+		"others outside a notebook": {manyRunNotes(MaxRunNotes), map[string]int{"../plan": 1}},
 	} {
-		if err := validateVerificationEvidence(VerificationEvidence{Notes: tc.notes, NotesTotal: tc.total}); !errors.Is(err, ErrInvalidInput) {
+		if err := validateVerificationEvidence(VerificationEvidence{Notes: tc.notes, NotesLeftOut: tc.leftOut}); !errors.Is(err, ErrInvalidInput) {
 			t.Errorf("%s was accepted: %v", name, err)
 		}
 	}
@@ -94,12 +94,12 @@ func TestPostgresRunNotes(t *testing.T) {
 
 // A run keeps the list of its notes however it ends. The JSON of a run, which API tokens read, never has it.
 func runStoredRunNotes(t *testing.T, store replyContractStore) {
-	for _, status := range []Status{StatusSucceeded, StatusFailed} {
+	for _, status := range []Status{StatusSucceeded, StatusFailed, StatusCanceled} {
 		admitted, _, err := store.AdmitThreadAs("notes-"+string(status), "alice", Request{Repository: "widget", Task: "Paint"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		evidence := VerificationEvidence{Checks: []VerificationCheck{}, Limitations: []string{}, Notes: manyRunNotes(MaxRunNotes), NotesTotal: 321}
+		evidence := VerificationEvidence{Checks: []VerificationCheck{}, Limitations: []string{}, Notes: manyRunNotes(MaxRunNotes), NotesLeftOut: map[string]int{"plan": 120, "ideas": 1}}
 		evidence.Notes[0] = RunNote{Folder: "ideas", File: "日本語.md", Title: "A \"secret\" title", Kind: "research"}
 		want := cloneVerificationEvidence(evidence)
 		if pg, ok := store.(*PostgresStore); ok {
@@ -122,14 +122,14 @@ func runStoredRunNotes(t *testing.T, store replyContractStore) {
 				t.Fatal(err)
 			}
 		}
-		evidence.Notes[0].Title = "changed after it was stored"
+		evidence.Notes[0].Title, evidence.NotesLeftOut["plan"] = "changed after it was stored", 7
 		for range 2 {
 			thread, err := store.GetThread(admitted.Thread.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
 			job := thread.Jobs[0]
-			if job.Status != status || job.Verification == nil || !reflect.DeepEqual(job.Verification.Notes, want.Notes) || job.Verification.NotesTotal != 321 {
+			if job.Status != status || job.Verification == nil || !reflect.DeepEqual(job.Verification.Notes, want.Notes) || job.Verification.NotesTotal() != 321 || !reflect.DeepEqual(job.Verification.NotesLeftOut, want.NotesLeftOut) {
 				t.Fatalf("%s run = %+v, want the notes it was given", status, job)
 			}
 			if public, err := json.Marshal(job); err != nil || strings.Contains(string(public), "notes") || strings.Contains(string(public), "secret") {

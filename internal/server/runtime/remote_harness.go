@@ -271,7 +271,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	if sandboxed {
 		evidence.Run.Isolation = restjobs.IsolationSandbox
 	}
-	evidence.Notes, evidence.NotesTotal = notes[:min(len(notes), restjobs.MaxRunNotes)], len(notes)
+	evidence.Notes, evidence.NotesLeftOut = restjobs.ListRunNotes(notes)
 	if research && len(webSources) == 0 {
 		evidence.Limitations = append(evidence.Limitations, restjobs.LimitationWebResearchEmpty)
 	}

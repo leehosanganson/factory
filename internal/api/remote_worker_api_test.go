@@ -423,13 +423,13 @@ func TestRemoteWorkerFinishRejectsInvalidPayloadBeforeStoreCall(t *testing.T) {
 		{"duplicate named check", `"name":"check-01"`, `"name":"tests"},{"name":"tests"`},
 		{"mixed generated and named checks", `"name":"check-01"`, `"name":"tests"},{"name":"check-02"`},
 		{"over-cap check list", `"checks":[{"name":"check-01","outcome":"passed"}]`, `"checks":[` + strings.Join(overCap, ",") + `]`},
-		{"a note with a path", `"checks":`, `"notes":[{"folder":"plan","file":"../a.md","title":"A"}],"notes_total":1,"checks":`},
-		{"a note without a title", `"checks":`, `"notes":[{"folder":"plan","file":"a.md","title":""}],"notes_total":1,"checks":`},
-		{"a note of an unknown type", `"checks":`, `"notes":[{"folder":"plan","file":"a.md","title":"A","kind":"secret"}],"notes_total":1,"checks":`},
-		{"a note with an unknown field", `"checks":`, `"notes":[{"folder":"plan","file":"a.md","title":"A","text":"words"}],"notes_total":1,"checks":`},
-		{"a note twice", `"checks":`, `"notes":[{"folder":"plan","file":"a.md","title":"A"},{"folder":"plan","file":"a.md","title":"B"}],"notes_total":2,"checks":`},
-		{"notes without their number", `"checks":`, `"notes":[{"folder":"plan","file":"a.md","title":"A"}],"checks":`},
-		{"a number without notes", `"checks":`, `"notes_total":3,"checks":`},
+		{"a note with a path", `"checks":`, `"notes":[{"folder":"plan","file":"../a.md","title":"A"}],"checks":`},
+		{"a note without a title", `"checks":`, `"notes":[{"folder":"plan","file":"a.md","title":""}],"checks":`},
+		{"a note of an unknown type", `"checks":`, `"notes":[{"folder":"plan","file":"a.md","title":"A","kind":"secret"}],"checks":`},
+		{"a note with an unknown field", `"checks":`, `"notes":[{"folder":"plan","file":"a.md","title":"A","text":"words"}],"checks":`},
+		{"a note twice", `"checks":`, `"notes":[{"folder":"plan","file":"a.md","title":"A"},{"folder":"plan","file":"a.md","title":"B"}],"checks":`},
+		{"left out notes without a list", `"checks":`, `"notes_left_out":{"plan":3},"checks":`},
+		{"a note and others left out", `"checks":`, `"notes":[{"folder":"plan","file":"a.md","title":"A"}],"notes_left_out":{"plan":3},"checks":`},
 		{"invalid limitation", `"` + restjobs.LimitationAgentNotVerdict + `"`, `"not an allowed limitation"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -563,10 +563,14 @@ func TestRemoteWorkerFinishStoresTheNotesOfARun(t *testing.T) {
 		file := fmt.Sprintf("%d%s.md", i, strings.Repeat("&", 110))
 		notes[i] = restjobs.RunNote{Folder: strings.Repeat("a", 39), File: file, Title: strings.Repeat("&", restjobs.MaxRunNoteTitleRunes), Kind: "decision"}
 	}
+	leftOut := map[string]int{}
+	for i := range restjobs.MaxRunNotesTotal - restjobs.MaxRunNotes {
+		leftOut[fmt.Sprintf("%03d%s", i, strings.Repeat("a", 36))] = 1
+	}
 	body, err := json.Marshal(remoteFinishRequest{
 		remoteAttemptRequest: remoteAttemptRequest{Generation: 1, OwnerToken: remoteTestToken, WorkerID: "worker-1", BootID: "boot-1"},
 		Status:               restjobs.StatusFailed,
-		Evidence:             &remoteEvidenceDTO{Checks: []remoteVerificationCheckDTO{}, Limitations: []string{}, Notes: notes, NotesTotal: 412},
+		Evidence:             &remoteEvidenceDTO{Checks: []remoteVerificationCheckDTO{}, Limitations: []string{}, Notes: notes, NotesLeftOut: leftOut},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -576,8 +580,8 @@ func TestRemoteWorkerFinishStoresTheNotesOfARun(t *testing.T) {
 	}
 	store := &remoteWorkerStoreFake{}
 	response := remoteRequest(newRemoteWorkerHandler(t, store), "/v1/worker/attempts/"+remoteTestJobID+"/finish", string(body), remoteTestSecret)
-	if response.Code != http.StatusOK || !reflect.DeepEqual(store.storedEvidence.Notes, notes) || store.storedEvidence.NotesTotal != 412 {
-		t.Fatalf("finish = %d %s, stored %d notes of %d", response.Code, response.Body, len(store.storedEvidence.Notes), store.storedEvidence.NotesTotal)
+	if response.Code != http.StatusOK || !reflect.DeepEqual(store.storedEvidence.Notes, notes) || !reflect.DeepEqual(store.storedEvidence.NotesLeftOut, leftOut) {
+		t.Fatalf("finish = %d %s, stored %d notes of %d", response.Code, response.Body, len(store.storedEvidence.Notes), store.storedEvidence.NotesTotal())
 	}
 }
 

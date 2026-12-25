@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"regexp"
 	"slices"
@@ -370,10 +371,10 @@ type VerificationEvidence struct {
 	ReplyTruncated   bool                `json:"reply_truncated,omitempty"`
 	Changes          []ChangedFile       `json:"changes,omitempty"`
 	ChangesTruncated bool                `json:"changes_truncated,omitempty"`
-	// Notes are the project's notes the run was given, the newest change first. NotesTotal is how many it was
-	// given, which is more than Notes lists once that list is full.
+	// Notes are the project's notes the run was given, the newest change first. NotesLeftOut counts, by notebook, the
+	// ones a full list has no room for, so that a person is told only of those in notebooks they may open.
 	Notes          []RunNote       `json:"notes,omitempty"`
-	NotesTotal     int             `json:"notes_total,omitempty"`
+	NotesLeftOut   map[string]int  `json:"notes_left_out,omitempty"`
 	AwaitingAnswer *AwaitingAnswer `json:"awaiting_answer,omitempty"`
 }
 
@@ -438,10 +439,38 @@ func validChangedFilePath(path string) bool {
 	return true
 }
 
-// ValidRunNotes reports whether notes lists distinct pages of notebooks, and all of total unless the list is full.
-func ValidRunNotes(notes []RunNote, total int) bool {
-	if total < 0 || total > MaxRunNotesTotal || len(notes) != min(total, MaxRunNotes) {
+// ListRunNotes splits what a run was given into the notes its evidence lists and the numbers of the others by notebook.
+func ListRunNotes(given []RunNote) (notes []RunNote, leftOut map[string]int) {
+	if len(given) <= MaxRunNotes {
+		return given, nil
+	}
+	leftOut = map[string]int{}
+	for _, note := range given[MaxRunNotes:] {
+		leftOut[note.Folder]++
+	}
+	return given[:MaxRunNotes], leftOut
+}
+
+// NotesTotal is how many notes the run was given, as far as this evidence tells.
+func (e VerificationEvidence) NotesTotal() int {
+	total := len(e.Notes)
+	for _, count := range e.NotesLeftOut {
+		total += count
+	}
+	return total
+}
+
+// ValidRunNotes reports whether notes lists distinct pages of notebooks, and leftOut others only when that list is full.
+func ValidRunNotes(notes []RunNote, leftOut map[string]int) bool {
+	if len(notes) > MaxRunNotes || len(leftOut) > 0 && len(notes) < MaxRunNotes {
 		return false
+	}
+	room := MaxRunNotesTotal - len(notes)
+	for folder, count := range leftOut {
+		if !projectsfolder.ValidName(folder) || count < 1 || count > room {
+			return false
+		}
+		room -= count
 	}
 	type page struct{ folder, file string }
 	seen := make(map[page]bool, len(notes))
@@ -467,7 +496,7 @@ func validateVerificationEvidence(evidence VerificationEvidence) error {
 	if run := evidence.Run; run != nil && run.Isolation != IsolationSandbox && run.Isolation != IsolationProcess {
 		return ErrInvalidInput
 	}
-	if !ValidTaskReply(evidence.Reply, evidence.ReplyTruncated) || !ValidChangedFiles(evidence.Changes, evidence.ChangesTruncated) || !ValidRunNotes(evidence.Notes, evidence.NotesTotal) {
+	if !ValidTaskReply(evidence.Reply, evidence.ReplyTruncated) || !ValidChangedFiles(evidence.Changes, evidence.ChangesTruncated) || !ValidRunNotes(evidence.Notes, evidence.NotesLeftOut) {
 		return ErrInvalidInput
 	}
 	if !ValidVerificationChecks(evidence.Checks) || !ValidVerificationLimitations(evidence.Limitations) || !ValidAwaitingAnswer(evidence.AwaitingAnswer) {
@@ -651,7 +680,7 @@ func (s Snapshot) MarshalJSON() ([]byte, error) {
 		evidence := *s.Verification
 		evidence.Reply, evidence.ReplyTruncated = "", false
 		evidence.Changes, evidence.ChangesTruncated = nil, false
-		evidence.Notes, evidence.NotesTotal = nil, 0
+		evidence.Notes, evidence.NotesLeftOut = nil, nil
 		evidence.Failure = ""
 		evidence.Run = nil
 		evidence.AwaitingAnswer = nil
@@ -2412,7 +2441,7 @@ func cloneVerificationEvidence(evidence VerificationEvidence) VerificationEviden
 	evidence.Checks = slices.Clone(evidence.Checks)
 	evidence.Limitations = slices.Clone(evidence.Limitations)
 	evidence.Changes = slices.Clone(evidence.Changes)
-	evidence.Notes = slices.Clone(evidence.Notes)
+	evidence.Notes, evidence.NotesLeftOut = slices.Clone(evidence.Notes), maps.Clone(evidence.NotesLeftOut)
 	if evidence.AwaitingAnswer != nil {
 		answer := *evidence.AwaitingAnswer
 		evidence.AwaitingAnswer = &answer

@@ -326,7 +326,7 @@ func (w *leakWorld) finish(status restjobs.Status, text string) {
 		Checks:  []restjobs.VerificationCheck{{Name: "tests", Outcome: restjobs.VerificationPassed, Detail: text, Output: text, DurationMS: 1200}},
 		Reply:   text,
 		Changes: []restjobs.ChangedFile{{Path: text + ".txt", Added: 3, Preview: "+" + text}},
-		Notes:   []restjobs.RunNote{{Folder: openNotebook, File: text + ".md", Title: text}}, NotesTotal: 1,
+		Notes:   []restjobs.RunNote{{Folder: openNotebook, File: text + ".md", Title: text}},
 	}
 	if status == restjobs.StatusFailed {
 		evidence.Checks[0].Outcome = restjobs.VerificationFailed // Its detail is the failure text.
@@ -1362,27 +1362,31 @@ func TestNotesOfARunFromAHiddenNotebook(t *testing.T) {
 	w := newLeakWorld(t)
 	secret := restjobs.RunNote{Folder: limitedNotebook, File: leakMarker + ".md", Title: leakMarker, Kind: "decision"}
 	short := []restjobs.RunNote{secret, {Folder: openNotebook, File: "colours.md", Title: "Colours"}}
-	full := []restjobs.RunNote{secret}
+	// In the long lists some of the notes that did not fit are of the hidden notebook. In open all the listed ones can be read.
+	full, opened := []restjobs.RunNote{secret}, []restjobs.RunNote{}
 	for i := range restjobs.MaxRunNotes - 1 {
 		full = append(full, restjobs.RunNote{Folder: openNotebook, File: fmt.Sprintf("page-%d.md", i), Title: "Page"})
 	}
+	opened = append(append(opened, full[1:]...), short[1])
+	cut := map[string]int{limitedNotebook: 100, openNotebook: 21}
 	type run struct {
 		thread, job string
 		notes       []restjobs.RunNote
-		total       int
+		leftOut     map[string]int
 	}
-	add := func(person string, status restjobs.Status, notes []restjobs.RunNote, total int) run {
+	add := func(person string, status restjobs.Status, notes []restjobs.RunNote, leftOut map[string]int) run {
 		t.Helper()
 		thread, job := w.run(person, "widget", "Paint")
 		claim, err := w.store.ClaimNextAttempt()
 		w.check(err)
-		w.check(w.store.RecordVerificationEvidenceForAttempt(claim.Attempt, restjobs.VerificationEvidence{Checks: []restjobs.VerificationCheck{}, Limitations: []string{}, Notes: notes, NotesTotal: total}))
+		w.check(w.store.RecordVerificationEvidenceForAttempt(claim.Attempt, restjobs.VerificationEvidence{Checks: []restjobs.VerificationCheck{}, Limitations: []string{}, Notes: notes, NotesLeftOut: leftOut}))
 		w.check(w.store.FinishAttempt(claim.Attempt, status))
-		return run{thread, job, notes, total}
+		return run{thread, job, notes, leftOut}
 	}
-	own, failed, long := add("bob", restjobs.StatusSucceeded, short, 2), add("bob", restjobs.StatusFailed, short, 2), add("bob", restjobs.StatusSucceeded, full, 321)
-	assigned, admins := add("alice", restjobs.StatusSucceeded, short, 2), add("admin", restjobs.StatusSucceeded, short, 2)
-	runs := []run{own, failed, long, assigned, admins}
+	own, failed, long := add("bob", restjobs.StatusSucceeded, short, nil), add("bob", restjobs.StatusFailed, short, nil), add("bob", restjobs.StatusSucceeded, full, cut)
+	assigned, admins := add("alice", restjobs.StatusSucceeded, short, nil), add("admin", restjobs.StatusSucceeded, short, nil)
+	hiddenRest := add("bob", restjobs.StatusSucceeded, opened, cut)
+	runs := []run{own, failed, long, hiddenRest, assigned, admins}
 	w.must(leakCaller{"alice", true}, "PUT", "/v1/threads/"+assigned.thread+"/owner", `{"owner":"bob"}`)
 
 	type listed struct {
@@ -1404,12 +1408,20 @@ func TestNotesOfARunFromAHiddenNotebook(t *testing.T) {
 		w.check(json.Unmarshal(w.must(caller, "GET", "/v1/jobs/"+run.job, "").Body.Bytes(), &answer))
 		return answer
 	}
-	all := func(run run) listed { return listed{run.notes, run.total} }
-	open := func(run run) listed { return listed{run.notes[1:], len(run.notes) - 1} }
+	all := func(run run) listed {
+		return listed{run.notes, len(run.notes) + run.leftOut[limitedNotebook] + run.leftOut[openNotebook]}
+	}
+	open := func(run run) listed {
+		seen := run.notes
+		if seen[0] == secret {
+			seen = seen[1:]
+		}
+		return listed{seen, len(seen) + run.leftOut[openNotebook]}
+	}
 	want := func(when string, caller leakCaller, run run, got, want listed) {
 		t.Helper()
 		if !reflect.DeepEqual(got, want) {
-			t.Errorf("%s, %s sees %d notes of %d at a run of %d, want %d of %d", when, caller, len(got.Notes), got.NotesTotal, run.total, len(want.Notes), want.NotesTotal)
+			t.Errorf("%s, %s sees %d notes of %d, want %d of %d", when, caller, len(got.Notes), got.NotesTotal, len(want.Notes), want.NotesTotal)
 		}
 	}
 	for _, run := range runs {
@@ -1422,7 +1434,7 @@ func TestNotesOfARunFromAHiddenNotebook(t *testing.T) {
 		}
 		want("after", alice, run, ofThread(alice, run), all(run))
 	}
-	for _, run := range []run{own, failed, long} {
+	for _, run := range []run{own, failed, long, hiddenRest} {
 		want("after", bob, run, ofJob(bob, run), open(run))
 	}
 	want("after", alice, assigned, ofJob(alice, assigned), all(assigned))
