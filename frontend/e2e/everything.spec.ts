@@ -45,7 +45,7 @@ test('asset cards remember the view and preview only visible pages', async ({ pa
     return route.fulfill({ json: { page: many.find(item => item.file === file), content: 'Preview of ' + file } });
   });
   await visitPage(page, 'Assets');
-  const pagesButton = kindButton(page, 'Pages');
+  const pagesButton = kindButton(page, 'Notes');
   await expect(pagesButton.locator('svg')).toBeVisible();
   await pagesButton.click();
   await expect(rows(page)).toHaveCount(40);
@@ -230,15 +230,14 @@ async function openEverything(page: Page, hash = '') {
 test('Assets lists needs-you requests come first, then ready to review, then the newest', async ({ page }) => {
   await signIn(page);
   await visitPage(page, 'Assets');
-  await expect(rows(page)).toHaveCount(10);
+  await expect(rows(page)).toHaveCount(8);
   await expect.poll(() => titles(page)).toEqual([
-    'Pay the plumber', 'Check the roof quote', 'Order tiles', 'Home renovation', 'Renovation plan',
-    'Shop plan', 'Window ideas', 'Kitchen budget', 'Plan the shop window', 'Fix the login bug',
+    'Pay the plumber', 'Check the roof quote', 'Order tiles', 'Renovation plan',
+    'Window ideas', 'Kitchen budget', 'Plan the shop window', 'Fix the login bug',
   ]);
   await expect(rows(page).first().getByRole('img', { name: 'Request: Needs you', exact: true })).toBeVisible();
   await expect(rows(page).nth(1).getByRole('img', { name: 'Request: Ready to review', exact: true })).toBeVisible();
-  await expect(rows(page).nth(3).getByRole('img', { name: 'Notebook', exact: true })).toBeVisible();
-  await expect(rows(page).nth(4).getByRole('img', { name: 'Page', exact: true })).toBeVisible();
+  await expect(rows(page).nth(4).getByRole('img', { name: 'Note', exact: true })).toBeVisible();
   expect(new URL(page.url()).hash).toBe('#everything');
 });
 
@@ -249,9 +248,37 @@ test('a page shows its type, also when only the search found it', async ({ page 
   await openEverything(page);
   await expect(rows(page).filter({ hasText: 'Renovation plan' }).getByRole('img', { name: 'Decision', exact: true })).toBeVisible();
   await expect(rows(page).filter({ hasText: 'Kitchen budget' }).getByRole('img', { name: 'Research', exact: true })).toBeVisible();
-  await expect(rows(page).filter({ hasText: 'Window ideas' }).getByRole('img', { name: 'Page', exact: true })).toBeVisible();
+  await expect(rows(page).filter({ hasText: 'Window ideas' }).getByRole('img', { name: 'Note', exact: true })).toBeVisible();
   await search(page).fill('slate');
   await expect(rows(page).filter({ hasText: 'Roof' }).getByRole('img', { name: 'Decision', exact: true })).toBeVisible();
+});
+
+test('All keeps empty notebooks and search can still find a populated notebook', async ({ page }) => {
+  await signIn(page, { pages: { shop: pages.shop } });
+  await openEverything(page);
+  await expect(page.locator('.every-row[data-kind="page"] .every-project')).toHaveText('Shop plan');
+  await expect(page.locator('[data-kind="notebook"] .every-link')).toHaveText('Home renovation');
+  await search(page).fill('shop plan');
+  await expect(page.locator('[data-kind="notebook"] .every-link')).toHaveText('Shop plan');
+});
+
+test('legacy page links select all three types and notebook cards preview them on both surfaces', async ({ page }) => {
+  await signIn(page, { pages: { ...pages, shop: ['decision', 'research'].map(type => ({ ...pages.shop[0], type, title: type, file: type + '.md' })) } });
+  await openEverything(page, '?kind=page');
+  for (const label of ['Notes', 'Decisions', 'Research']) await expect(kindButton(page, label)).toHaveAttribute('aria-pressed', 'true');
+  await expect(rows(page)).toHaveCount(4);
+  await kindButton(page, 'Decisions').click();
+  await expect(page.locator('.every-link')).toHaveText(['decision']);
+  await kindButton(page, 'Research').click();
+  await expect(page.locator('.every-link')).toHaveText(['research']);
+  await kindButton(page, 'Notebooks').click();
+  await page.getByRole('button', { name: 'Show cards' }).click();
+  for (const view of ['.asset-card', '.shelf-book']) {
+    if (view === '.shelf-book') await page.locator('.page-head').getByRole('link', { name: 'Notebooks', exact: true }).click();
+    const lines = page.locator(view).filter({ hasText: 'Shop plan' }).locator('.book-contents > div');
+    await expect(lines).toHaveText(['decision', 'research']);
+    await expect(lines.first().getByRole('img', { name: 'Decision' })).toBeVisible();
+  }
 });
 
 test('every row names its project, and a row opens the thing it shows', async ({ page }) => {
@@ -262,7 +289,8 @@ test('every row names its project, and a row opens the thing it shows', async ({
   await rows(page).first().getByRole('link', { name: 'Pay the plumber', exact: true }).click();
   await expect(page).toHaveURL(/#request\/pay$/);
   await openEverything(page);
-  await rows(page).nth(3).getByRole('link', { name: 'Home renovation', exact: true }).click();
+  await kindButton(page, 'Notebooks').click();
+  await rows(page).first().getByRole('link', { name: 'Home renovation', exact: true }).click();
   await expect(page).toHaveURL(/#notebook\/home-reno$/);
 });
 
@@ -277,10 +305,10 @@ test('the kind filter, the project filter and the title search each work alone a
   await kindButton(page, 'All').click();
   await pickProject(page, 'Home renovation');
   await expect(page).toHaveURL(/#everything\?project=home-reno$/);
-  await expect.poll(() => titles(page)).toEqual(['Pay the plumber', 'Order tiles', 'Home renovation', 'Renovation plan', 'Kitchen budget']);
+  await expect.poll(() => titles(page)).toEqual(['Pay the plumber', 'Order tiles', 'Renovation plan', 'Kitchen budget']);
 
-  await kindButton(page, 'Pages').click();
-  await expect(page).toHaveURL(/#everything\?project=home-reno&kind=page$/);
+  await kindButton(page, 'Notes').click();
+  await expect(page).toHaveURL(/#everything\?project=home-reno&kind=note$/);
   await expect.poll(() => titles(page)).toEqual(['Renovation plan', 'Kitchen budget']);
 
   await kindButton(page, 'All').click();
@@ -361,7 +389,7 @@ test('a search with no match says nothing was found, and Clear empties the searc
   await page.locator('.every-empty').getByRole('button', { name: 'Clear', exact: true }).click();
   await expect(page).toHaveURL(/#everything$/);
   await expect(search(page)).toHaveValue('');
-  await expect.poll(() => titles(page)).toEqual(['Pay the plumber', 'Check the roof quote', 'Order tiles', 'Home renovation', 'Renovation plan', 'Shop plan', 'Window ideas', 'Kitchen budget', 'Plan the shop window', 'Fix the login bug']);
+  await expect.poll(() => titles(page)).toEqual(['Pay the plumber', 'Check the roof quote', 'Order tiles', 'Renovation plan', 'Window ideas', 'Kitchen budget', 'Plan the shop window', 'Fix the login bug']);
   // Clear is a history entry, so Back returns to the search.
   await page.goBack();
   await expect(page).toHaveURL(/q=zzzz$/);
@@ -432,7 +460,7 @@ test('requests that fail say so, with a retry, and notebooks still show', async 
   await openEverything(page);
   await expect(page.getByText('Requests could not be loaded.', { exact: true })).toBeVisible();
   await expect(page.locator('.every-notes').getByRole('button', { name: 'Try again', exact: true })).toBeVisible();
-  await expect.poll(() => titles(page)).toEqual(['Home renovation', 'Renovation plan', 'Shop plan', 'Window ideas', 'Kitchen budget']);
+  await expect.poll(() => titles(page)).toEqual(['Renovation plan', 'Window ideas', 'Kitchen budget']);
 });
 
 test('requests partly read say the list is not complete, and keep what was read', async ({ page }) => {
@@ -461,7 +489,7 @@ test('a submitter reads requests by cursor, and reads shared projects with their
   const listing: { scope: string; cursor: string | null }[] = [];
   await signIn(page, { role: 'submitter', listing });
   await openEverything(page);
-  await expect(rows(page)).toHaveCount(10);
+  await expect(rows(page)).toHaveCount(8);
   await expect.poll(() => titles(page)).toContain('Fix the login bug');
   expect(listing).toEqual(expect.arrayContaining([
     { scope: '', cursor: null },
@@ -534,13 +562,11 @@ test('a signed-out person and another person signing in see none of the first pe
 test('each row has one mark: the status for a request, the kind for a notebook or page, and the requests above the rest are set apart', async ({ page }) => {
   await signIn(page);
   await openEverything(page);
-  await expect(rows(page)).toHaveCount(10);
+  await expect(rows(page)).toHaveCount(8);
   for (const row of await rows(page).all()) await expect(row.locator('.every-mark')).toHaveCount(1);
   await expect(rows(page).first().getByRole('img', { name: 'Request: Needs you', exact: true })).toBeVisible();
   await expect(rows(page).nth(1).getByRole('img', { name: 'Request: Ready to review', exact: true })).toBeVisible();
-  await expect(rows(page).nth(3).getByRole('img', { name: 'Notebook', exact: true })).toBeVisible();
-  await expect(rows(page).nth(4).getByRole('img', { name: 'Page', exact: true })).toBeVisible();
-  await expect(rows(page).nth(5).getByRole('img', { name: 'Notebook', exact: true })).toBeVisible();
+  await expect(rows(page).nth(4).getByRole('img', { name: 'Note', exact: true })).toBeVisible();
   await expect(page.locator('.every-spacer')).toHaveCount(0);
   await expect(rows(page).nth(2)).toHaveClass(/every-gap/);
   await expect(rows(page).nth(1)).not.toHaveClass(/every-gap/);
@@ -559,7 +585,6 @@ test('a request row shows its assignee as a face, and a request with no assignee
 test('a notebook does not repeat its name as the project, and a page names its notebook', async ({ page }) => {
   await signIn(page);
   await openEverything(page);
-  await expect(page.locator('.every-row[data-kind="notebook"]', { hasText: 'Home renovation' }).locator('.every-project')).toHaveCount(0);
   await expect(page.locator('.every-row[data-kind="page"]', { hasText: 'Renovation plan' }).locator('.every-project')).toHaveText('Home renovation');
 });
 
@@ -611,6 +636,7 @@ for (const width of [1280, 390]) test(`an old row says its day or its month, cle
 test('a notebook row whose title equals its project shows no project text', async ({ page }) => {
   await signIn(page);
   await openEverything(page);
+  await kindButton(page, 'Notebooks').click();
   await expect(page.locator('.every-row[data-kind="notebook"]', { hasText: 'Shop plan' }).locator('.every-project')).toHaveCount(0);
 });
 
@@ -618,7 +644,7 @@ test('phone rows are one height, the title stays on one line with an ellipsis, a
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
   await visitPage(page, 'Assets');
-  await expect(rows(page)).toHaveCount(10);
+  await expect(rows(page)).toHaveCount(8);
   const heights = await rows(page).evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().height)));
   expect(new Set(heights).size).toBe(1);
   expect(heights[0]).toBeGreaterThanOrEqual(54);
@@ -633,7 +659,7 @@ test('phone rows centre their text: a title with a project sits in the middle, a
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
   await visitPage(page, 'Assets');
-  await expect(rows(page)).toHaveCount(10);
+  await expect(rows(page)).toHaveCount(8);
   const withProject = await rows(page).filter({ hasText: 'Pay the plumber' }).first().evaluate((row) => {
     const box = row.getBoundingClientRect();
     const link = row.querySelector('.every-link')!.getBoundingClientRect();
@@ -642,6 +668,7 @@ test('phone rows centre their text: a title with a project sits in the middle, a
   });
   // The title's space above and the project's space below are the same, so the pair sits in the middle of the row.
   expect(Math.abs(withProject.above - withProject.below)).toBeLessThan(2);
+  await kindButton(page, 'Notebooks').click();
   const alone = await page.locator('.every-row[data-kind="notebook"]').first().evaluate((row) => {
     const box = row.getBoundingClientRect();
     const link = row.querySelector('.every-link')!.getBoundingClientRect();
@@ -655,10 +682,11 @@ for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await signIn(page, { limited: ['home-reno'] });
     await openEverything(page);
-    await expect(rows(page)).toHaveCount(10);
+    await expect(rows(page)).toHaveCount(8);
     const edges = await page.locator('.every-time').evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().right)));
-    expect(edges).toHaveLength(10);
+    expect(edges).toHaveLength(8);
     expect(Math.max(...edges) - Math.min(...edges)).toBeLessThanOrEqual(1);
+    await kindButton(page, 'Notebooks').click();
     const beside = await page.locator('.every-row[data-kind="notebook"]', { hasText: 'Home renovation' }).evaluate((row) => {
       const link = row.querySelector('.every-link')!.getBoundingClientRect();
       const lock = row.querySelector('.project-lock')!.getBoundingClientRect();
@@ -691,7 +719,7 @@ test('a list being read keeps its order while the pointer is over it, and sorts 
   const held = new Promise<void>((done) => { release = done; });
   await signIn(page, { requestsHold: held });
   await openEverything(page);
-  await expect.poll(() => titles(page)).toContain('Home renovation');
+  await expect.poll(() => titles(page)).toContain('Renovation plan');
   await rows(page).first().hover();
   const first = (await titles(page))[0];
   release();
@@ -707,7 +735,7 @@ test('focus in the list holds its order, and the order sorts once focus leaves',
   const held = new Promise<void>((done) => { release = done; });
   await signIn(page, { requestsHold: held });
   await openEverything(page);
-  await expect.poll(() => titles(page)).toContain('Home renovation');
+  await expect.poll(() => titles(page)).toContain('Renovation plan');
   await rows(page).first().getByRole('link').focus();
   const first = (await titles(page))[0];
   release();
@@ -723,13 +751,13 @@ test('a list that empties under the pointer sorts what arrives after it comes ba
   const held = new Promise<void>((done) => { release = done; });
   await signIn(page, { requestsHold: held });
   await openEverything(page);
-  await expect.poll(() => titles(page)).toContain('Home renovation');
+  await expect.poll(() => titles(page)).toContain('Renovation plan');
   await rows(page).first().hover();
   await search(page).fill('zzzz');
   await expect(rows(page)).toHaveCount(0);
   await page.mouse.move(0, 0);
   await search(page).fill('');
-  await expect.poll(() => titles(page)).toContain('Home renovation');
+  await expect.poll(() => titles(page)).toContain('Renovation plan');
   release();
   await expect.poll(async () => (await titles(page))[0]).toBe('Pay the plumber');
 });
@@ -738,7 +766,7 @@ test('a phone shows the project under each title and does not scroll sideways', 
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
   await visitPage(page, 'Assets');
-  await expect(rows(page)).toHaveCount(10);
+  await expect(rows(page)).toHaveCount(8);
   await expect(rows(page).nth(1).locator('.every-project')).toHaveText('site');
   await expectNoHorizontalScroll(page);
   // The words of a kind stay readable under the pointer too.

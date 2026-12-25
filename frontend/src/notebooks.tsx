@@ -14,6 +14,7 @@ import { ListError, LoadingRows, Page } from './page';
 import { decodePart, downloadFailure, messageOf, notebookCall, NotebookError, notebookZip, saveFile, type NotebookSummary, type PageList, type WorkingHandOff } from './notebook-api';
 import { notebookHref, notebookResultHref, pageHref } from './notebook-links';
 import { pageFileName } from './page-names';
+import { BookContents } from './book-contents';
 import { PageTypeButton, PageTypeFilter, PageTypeMark } from './page-type-mark';
 import { typeHead, typeOf, type PageType } from './page-types';
 import { handService, type HandSetup } from './notebook-hand';
@@ -96,7 +97,7 @@ function ShelfBook({ notebook }: { notebook: NotebookSummary }) {
   const label = title || name;
   const project = useFolderLabel()(name).project;
   const target = useRef<HTMLLIElement>(null);
-  const [info, setInfo] = useState<{ count: string; latest?: string }>();
+  const [info, setInfo] = useState<{ count: string; latest?: string; contents: PageList['pages'] }>();
   // The directory only supplies the name and title. Share the canvas queue for visible books.
   useEffect(() => {
     const controller = new AbortController();
@@ -105,7 +106,7 @@ function ShelfBook({ notebook }: { notebook: NotebookSummary }) {
       observer.disconnect();
       previewLoad<PageList>('/' + encodeURIComponent(name) + '/pages', controller.signal).then(({ pages, truncated }) => {
         const latest = pages.reduce((last, page) => Math.max(last, Date.parse(page.updated_at) || 0), 0);
-        setInfo({ count: String(pages.length) + (truncated ? '+' : ''), latest: latest ? new Date(latest).toISOString() : undefined });
+        setInfo({ contents: pages.slice(0, 3), count: String(pages.length) + (truncated ? '+' : ''), latest: latest ? new Date(latest).toISOString() : undefined });
       }).catch(() => { /* The notebook still opens without a preview. */ });
     });
     observer.observe(target.current!);
@@ -116,6 +117,7 @@ function ShelfBook({ notebook }: { notebook: NotebookSummary }) {
       <span className="notebook-cover" aria-hidden="true">{Array.from(label.trim())[0]?.toUpperCase()}</span>
       <span className="shelf-title">{label}</span><ProjectLock name={name}/>
     </a>
+    {info && <BookContents pages={info.contents}/>}
     <div className="shelf-meta">
       {project && <span className="shelf-project" title={project.name}>{project.name}</span>}
       {info && <span className="shelf-count"><Icon name="page"/>{info.count}<span className="sr-only">{info.count === '1' ? ' page' : ' pages'}</span></span>}

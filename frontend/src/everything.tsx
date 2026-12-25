@@ -12,7 +12,8 @@ import { threadLabel, type Thread } from './thread-card';
 import { findPages, type NotebookSummary, type PageInfo, type PageList, type PageResult, type PageSearch } from './notebook-api';
 import { notebookHref, pageHref } from './notebook-links';
 import { ProjectLock } from './project-lock';
-import { typeOf } from './page-types';
+import { pageTypes, typeOf, type PageType } from './page-types';
+import { BookContents } from './book-contents';
 import { Excerpt } from './project-parts';
 import { usePreview, type PreviewCache } from './project-preview';
 import { ProjectUser } from './repository-field';
@@ -23,15 +24,18 @@ import './everything.css';
 // the project or the folder, and the kind live in the address, so a link or Back brings the same view back. Each source loads on its
 // own: requests never wait for notebooks, and a source that cannot be read says so instead of looking complete.
 
-export type Kind = 'all' | 'request' | 'notebook' | 'page';
+type RowKind = 'request' | 'notebook' | 'page';
+export type Kind = 'all' | RowKind | PageType;
 // project is the alias of one folder, as links have always said it. group is the ID of a project people made.
 export type Address = { q: string; project: string; group: string; kind: Kind };
-type RowKind = Exclude<Kind, 'all'>;
-
-const kinds: Kind[] = ['all', 'request', 'notebook', 'page'];
-const kindWords: Record<Kind, string> = { all: 'All', request: 'Requests', notebook: 'Notebooks', page: 'Pages' };
 const rowWords: Record<RowKind, string> = { request: 'Request', notebook: 'Notebook', page: 'Page' };
-const rowIcons: Record<Kind, IconName> = { all: 'canvas', request: 'checkCircle', notebook: 'book', page: 'page' };
+const rowIcons: Record<RowKind, IconName> = { request: 'checkCircle', notebook: 'book', page: 'page' };
+const kinds = [
+  { value: 'all', many: 'All', icon: 'canvas' },
+  { value: 'request', many: 'Requests', icon: rowIcons.request },
+  ...pageTypes,
+  { value: 'notebook', many: 'Notebooks', icon: rowIcons.notebook },
+] as const;
 // A needs-you request shows a warning mark here, not the chat-style mark the status table uses elsewhere.
 const statusIcons: Record<StatusKey, IconName> = { todo: 'todo', needs_you: 'warning', working: 'progress', queued: 'clock', review: 'eye', done: 'checkCircle', stopped: 'stop', failed: 'failed' };
 const pageSize = 100;
@@ -41,7 +45,7 @@ export function readAddress(hash: string): Address {
   const params = new URLSearchParams(hash.split('?')[1] ?? '');
   const kind = params.get('kind') as Kind;
   const project = params.get('project') ?? '';
-  return { q: params.get('q') ?? '', project, group: project ? '' : params.get('group') ?? '', kind: kinds.includes(kind) ? kind : 'all' };
+  return { q: params.get('q') ?? '', project, group: project ? '' : params.get('group') ?? '', kind: kind === 'page' || kinds.some(option => option.value === kind) ? kind : 'all' };
 }
 
 // The menu holds projects and folders, so each value is the part of the address it sets.
@@ -169,7 +173,7 @@ function usePageSearch(term: string): SearchLoad {
 
 type Row = {
   key: string; kind: RowKind; title: string; project: string; label: FolderLabel; updated: number; href: string; rank: number;
-  page?: PageInfo; picture?: string; preview?: string;
+  page?: PageInfo; contents?: PageInfo[]; picture?: string; preview?: string;
   status?: Status; agent?: string; owner?: string; textMatch: boolean; type?: string;
 };
 
@@ -198,7 +202,7 @@ function buildRows(threads: Thread[], list: NotebookSummary[] | undefined, pages
     const latest = loaded.reduce((most, page) => Math.max(most, Date.parse(page.updated_at) || 0), 0);
     rows.push({
       key: `notebook:${notebook.name}`, kind: 'notebook', title: notebook.title || notebook.name, project: notebook.name, label: labelOf(notebook.name),
-      picture: pages[notebook.name]?.picture, preview: loaded.filter(page => page.title !== notebook.title).slice(0, 3).map(page => page.title || page.file).join('\n'),
+      picture: pages[notebook.name]?.picture, contents: loaded.slice(0, 3),
       updated: latest, href: notebookHref(notebook.name), rank: 2, textMatch: false,
     });
   }
@@ -284,7 +288,7 @@ function PagePreview({ folder, page, cache }: { folder: string; page: PageInfo; 
 // row's title is left out, so a notebook does not name itself twice and shows just its project. A limited
 // folder shows its lock beside its name, which for a notebook is the title.
 function EverythingRow({ row, gap, term, scoped, cache }: { cache?: PreviewCache; row: Row; gap: boolean; term: string; scoped: boolean }) {
-  const type = row.kind === 'page' && row.type ? typeOf(row.type) : undefined;
+  const type = row.kind === 'page' ? typeOf(row.type) : undefined;
   const kind = type?.name ?? rowWords[row.kind];
   const { folder, project } = row.label;
   const own = scoped || !folder || folder === row.title;
@@ -306,6 +310,7 @@ function EverythingRow({ row, gap, term, scoped, cache }: { cache?: PreviewCache
       {row.page ? <PagePreview folder={row.project} page={row.page} cache={cache}/> : row.picture ?
         <div className="asset-image" inert><Picture notebook={row.project} address={row.picture} alt=""/></div> :
         row.preview && <div className="asset-sample">{row.preview}</div>}
+      {row.contents && <BookContents pages={row.contents}/>}
       <div className="asset-details">{details}</div>
     </> : <>{caption}{details}</>}
   </li>;
@@ -391,7 +396,8 @@ export function EverythingPage({ directory, role, hash, onNewRequest }: { direct
   const matching = useMemo(() => {
     const needle = term.toLocaleLowerCase();
     return rows
-      .filter((row) => (address.kind === 'all' || row.kind === address.kind)
+      .filter((row) => (address.kind === 'all' ? !!needle || !row.contents?.length
+        : row.kind === address.kind || (row.kind === 'page' && typeOf(row.type).value === address.kind))
         && (!address.project || row.project === address.project)
         && (!address.group || !!group.project?.folders.includes(row.project))
         && (!needle || row.textMatch || row.title.toLocaleLowerCase().includes(needle)))
@@ -442,7 +448,8 @@ export function EverythingPage({ directory, role, hash, onNewRequest }: { direct
         <input type="search" aria-label="Search" placeholder="Search" autoComplete="off" value={draft} onChange={(event) => setDraft(event.target.value)} />
       </form>
       <div className={`every-kinds${address.kind !== 'all' ? ' filtered' : ''}`} role="group" aria-label="Kind">
-        {kinds.map((kind) => <IconButton key={kind} icon={rowIcons[kind]} label={kindWords[kind]} aria-pressed={address.kind === kind}
+        {kinds.map(({ value: kind, icon, many }) => <IconButton key={kind} icon={icon} label={many}
+          aria-pressed={address.kind === kind || (address.kind === 'page' && pageTypes.some(type => type.value === kind))}
           onClick={() => openAddress({ ...address, kind })}/>)}
       </div>
       <div className={`every-project-field${chosen ? ' filtered' : ''}`}>

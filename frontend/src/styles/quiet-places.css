@@ -47,6 +47,9 @@
 .shelf-meta, .shelf-count { display: flex; align-items: center; gap: var(--space-1); }
 .shelf-meta { min-height: 20px; gap: var(--space-3); margin-top: auto; font-size: .875rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .shelf-count { margin-left: auto; }
+.book-contents { display: grid; gap: var(--space-1); color: var(--ink-soft); font-size: .875rem; }
+.book-contents > div { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: center; gap: var(--space-1); }
+.book-contents > div > :last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .shelf-meta time { white-space: nowrap; }
 .shelf-project { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
