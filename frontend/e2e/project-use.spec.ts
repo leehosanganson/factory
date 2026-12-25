@@ -298,6 +298,30 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     await expectNoHorizontalScroll(page);
   });
 
+  test('a long project name leaves a schedule room for its own, and an open row shows it whole', async ({ page }) => {
+    const schedule = { id: 'orders', status: 'active', cron: '30 10 * * 1-5', revision: 1, next_run_at: '2026-12-28T10:30:00Z' };
+    await page.route('**/ui/api/v1/schedules', route => route.fulfill({ json: { schedules: [schedule] } }));
+    await page.route('**/ui/api/v1/schedules/*', route => route.fulfill({ json: { ...schedule, repository: 'bakery', task: 'Prepare the order sheet' } }));
+    await page.route('**/ui/api/v1/schedules/*/runs?*', route => route.fulfill({ json: { runs: [] } }));
+    const long = 'House renovation and the garden behind it';
+    await openProjects(page, { projects: [{ ...bakery(), name: long }] });
+    await visitPage(page, 'Schedules');
+    if (page.viewportSize()!.width > 940) await page.setViewportSize({ width: 960, height: 800 });
+    const project = page.locator('.schedule-row .folder-name');
+    await expect(project).toHaveText(`${long} / Opening plan`);
+    expect((await page.locator('.schedule-row .schedule-name').boundingBox())!.width).toBeGreaterThan(120);
+    await page.getByRole('button', { name: 'Prepare the order sheet', exact: true }).click();
+    // Each word is inside the row's project cell, none cut.
+    expect(await page.locator('.schedule-row .schedule-project').evaluate(cell => {
+      const edge = cell.getBoundingClientRect();
+      const text = document.createRange();
+      text.selectNodeContents(cell);
+      return [...text.getClientRects()].every(box => box.right <= edge.right + 1 && box.bottom <= edge.bottom + 1)
+        && [...cell.querySelectorAll('span')].every(part => part.scrollWidth <= part.clientWidth || getComputedStyle(part).display === 'inline');
+    })).toBe(true);
+    await expectNoHorizontalScroll(page);
+  });
+
   test('goals show their project in full and bars of one length', async ({ page }) => {
     const goal = (id: string, name: string, done: number) => ({ id, name, project: 'bakery', closed: false, progress: { total: 3, done, in_progress: 3 - done, needs_attention: 0 } });
     await openProjects(page, { projects: [bakery()] });
