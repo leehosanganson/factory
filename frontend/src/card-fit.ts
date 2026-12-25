@@ -17,8 +17,8 @@ function droppedWords(dropped: string[], thread: Thread, project?: string) {
   return [
     has('project') && project && `Project: ${project}`,
     (has('labels') || has('label')) && labels.length > (has('labels') ? 0 : 1) && `Labels: ${labels.join(', ')}`,
-    has('start') && thread.start_date && thread.start_date !== thread.due_date && 'From ' + dueDayWords(thread.start_date),
-    (has('weekday') || has('due')) && due?.text,
+    (has('start') || due?.overdue) && thread.start_date && thread.start_date !== thread.due_date && 'From ' + dueDayWords(thread.start_date),
+    (has('weekday') || has('day') || has('due')) && due?.text,
     has('time') && `Updated ${updatedAgo(new Date(thread.updated_at)).toLowerCase()}`,
   ].filter(Boolean).join(' · ');
 }
@@ -55,7 +55,10 @@ export function useCardFit(card: RefObject<HTMLElement | null>, thread: Thread, 
         if (fits(row)) dropped.splice(dropped.indexOf(step), 1);
       }
       row.dataset.drop = dropped.join(' ');
-      button.title = [threadLabel(thread), droppedWords(dropped, thread, project)].filter(Boolean).join(' · ');
+      // The whole title is a tip on the words only: on the button, a screen reader would read the title twice.
+      const words = droppedWords(dropped, thread, project);
+      button.title = words;
+      button.querySelector('span')!.title = [threadLabel(thread), words].filter(Boolean).join(' · ');
     };
     // Measuring forces the browser to lay the page out, so a render that changed nothing in the row skips it.
     if (threadLabel(thread) + card.current?.querySelector('.ticket-label')?.innerHTML !== fitted.current) refit.current();

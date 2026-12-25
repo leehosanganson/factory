@@ -209,13 +209,12 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .workbench .ticket-lanes .lane-heading { padding-block: 6px; }
 .workbench .ticket-lanes .ticket-stack { margin-top: 4px; }
 .request-card .ticket-progress[data-live="true"] :is(.assignee-trigger, .ticket-agent) > .agent-face { background: var(--accent); color: var(--on-accent); }
-.workbench .ticket-lanes .ticket-progress > .turn-face { margin-left: -8px; }
 
-/* Keep a range together. Overdue still has its warning shape when space is tight. */
+/* A range stands together under one calendar, with the same small space on both sides of its dash. */
 .ticket-label .ticket-start { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
 .workbench .ticket-label:not([data-drop~="start"]) .ticket-start + .ticket-due { margin-left: -4px; }
-.ticket-label .ticket-start:has(+ .is-overdue) > span,
-.ticket-label:not([data-drop~="start"]) .ticket-start + .ticket-due:not(.is-overdue) > svg,
+@media (width >= 941px) { .workbench .ticket-lanes .ticket-label:not([data-drop~="start"]) .ticket-start + .ticket-due { margin-left: -2px; } }
+.ticket-label:not([data-drop~="start"]) .ticket-start + .ticket-due > svg,
 .ticket-label:not([data-drop~="start"]) .ticket-start + .ticket-due .due-weekday,
 .ticket-label[data-drop~="start"] .ticket-start { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .workbench .ticket-lane .ticket-label:not([data-drop~="due"]) .ticket-due.is-overdue { border-radius: var(--radius); padding: 2px 6px; background: var(--bad-tint); }
