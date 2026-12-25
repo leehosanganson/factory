@@ -160,15 +160,15 @@ export async function mockTickets(page: Page, rows: Row[]): Promise<Ticketing> {
 }
 
 // mockEvents serves GET /v1/threads/events. Each send answers the open connection with one ready and one threads event;
-// the browser then connects again, as it does after a dropped stream.
+// the browser then connects again, as it does after a dropped stream. here adds one presence event.
 export async function mockEvents(page: Page) {
-  let open: ((ids: string[]) => void) | undefined;
+  let open: ((ids: string[], others?: object) => void) | undefined;
   let connections = 0;
   await page.route('**/ui/api/v1/threads/events', (route) => new Promise<void>((done) => {
     connections++;
-    open = (ids) => {
+    open = (ids, others) => {
       open = undefined;
-      void route.fulfill({ contentType: 'text/event-stream', body: `retry: 50\n\nevent: ready\ndata: {}\n\nevent: threads\ndata: ${JSON.stringify({ ids })}\n\n` }).then(done, done);
+      void route.fulfill({ contentType: 'text/event-stream', body: `retry: 50\n\nevent: ready\ndata: {}\n\nevent: threads\ndata: ${JSON.stringify({ ids })}\n\n${others ? `event: presence\ndata: ${JSON.stringify(others)}\n\n` : ''}` }).then(done, done);
     };
   }));
   return {
@@ -176,6 +176,11 @@ export async function mockEvents(page: Page) {
     send: async (ids: string[]) => {
       await expect.poll(() => !!open).toBe(true);
       open!(ids);
+    },
+    // here says who else has the ticket open; a name that ends with … is typing.
+    here: async (id: string, ...names: string[]) => {
+      await expect.poll(() => !!open).toBe(true);
+      open!([], { id, people: names.map((name) => ({ id: name.replace('…', '').toLowerCase(), name: name.replace('…', ''), typing: name.endsWith('…') })) });
     },
   };
 }

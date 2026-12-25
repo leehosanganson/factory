@@ -3,6 +3,7 @@ import { IconButton, IconLink } from './icons';
 import { useLayer } from './layer';
 import { useNarrowScreen } from './phone-fold';
 import { ToastSlot } from './actions';
+import { TicketPeople } from './ticket-presence';
 
 // dockedLayout matches the stylesheet's wide screen, where the review sits beside the narrowed board.
 const dockedLayout = '(min-width: 1200px)';
@@ -52,6 +53,7 @@ export function RequestPeek({ id, close: leave, children }: { id: string; close:
               if (distance >= 60) close();
               if (distance <= -16) window.location.hash = '#request/' + encodeURIComponent(id) + '/page';
             }}/>
+          <TicketPeople id={id} />
           <IconLink icon="expand" label="Open full page" href={`#request/${encodeURIComponent(id)}/page`} />
           <IconButton icon="close" label="Close" onClick={close} />
         </header>

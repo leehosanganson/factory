@@ -12,6 +12,8 @@ Use the box below the timeline. Press Enter to do what the button beside the box
 
 The submitter, assigned owner and teammates with project access can read and comment. The assigned person can start a Job with a comment, and that Job is theirs. Teammates see the questions, answers, follow-ups and replies, plus the read-only pull request link, the changed files and the check mark. They do not see the original specification. The assigned person sees the first request too, because it says what to do. Write comments and replies for this shared audience.
 
+While a ticket is open in a visible tab, the other people who have it open see your face at the top of it, and **Ben is typing** above the comment field while you write a comment. Four or more people show as two faces and a number; point at the faces for the names. Nobody sees the words before you send them, and nothing is stored. Faces go when the tab is closed or hidden, or within about 15 seconds when the connection is lost. All administrators count as one person, so they do not see each other here.
+
 ## Stop and send new instructions
 
 Factory saves the instruction with the stop. You can leave the page once the instruction appears in the discussion. When the run ends, Factory starts the follow-up in your name on the same project with the usual follow-up agent. If you send several instructions while the agent stops, the first is the task and the rest are notes for that run.

@@ -5,6 +5,7 @@ import { Icon, IconButton, IconLink } from './icons';
 import { useChangeRequest, type PublishingProvider } from './change-request';
 import { RunPlace, runPlaces, TrustLine, type RunDetails } from './trust-line';
 import { AgentChip, updatedAgo, threadLabel, type CardAction, type Thread } from './thread-card';
+import { useTicketPresence } from './ticket-presence';
 import { answerPending, jobStatus, requestStatus, StatusChip, type Status } from './status';
 import { ownerLabel } from './thread-owner';
 import { assignedAgentLabel, ThreadAssigneePicker, ThreadReviewerPicker, type ThreadAssign } from './assignee-picker';
@@ -690,6 +691,7 @@ export function RequestReview(props: ReviewProps) {
   const { thread, threadJobs, threadReadOnly, session, threadGoal, threadHeading, assign, applyDueDate } = props;
   // The checks and Approve below ask whether every document can be read here.
   useShownWhole();
+  useTicketPresence(thread.id, session.csrf || '');
   const threadRepository = threadReadOnly
     ? (thread.project ?? '')
     : ([...threadJobs].reverse().find((job) => job.specification)?.specification?.repository ?? thread.project ?? '');

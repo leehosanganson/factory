@@ -1,0 +1,8 @@
+.ticket-people { display: inline-flex; flex: none; align-items: center; gap: 4px; margin-right: auto; }
+.request-top { display: flex; align-items: center; gap: 4px; margin-bottom: 12px; }
+.request-top .request-back { margin-bottom: 0; }
+/* On the line above the comment field, with room kept for it, so nothing moves when someone starts to write. */
+.comment-composer { position: relative; }
+.comment-composer:not([data-answering]) { margin-top: 8px; padding-top: 16px; }
+.comment-composer > .ticket-typing { position: absolute; top: 0; left: 0; display: flex; gap: .3em; max-width: 100%; padding-right: 8px; transform: translateY(-50%); background: var(--panel); color: var(--muted); font-size: .875rem; line-height: 20px; white-space: nowrap; }
+.comment-composer > .ticket-typing > span { overflow: hidden; text-overflow: ellipsis; }
