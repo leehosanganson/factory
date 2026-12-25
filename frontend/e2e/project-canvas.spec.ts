@@ -809,10 +809,12 @@ test.describe('cards that others move', () => {
     const state = await openCanvas(page, { places: plan.map(({ file }, i) => spot(file, i * 300, 0)) });
     await take(page, 'Menu', 40, 40);
     const held = await where(page, 'Menu');
+    const seen = await box(page, 'Menu');
     state.places = plan.map(({ file }, i) => spot(file, i * 300, 20_000));
     await say('canvas', { project: 'p1' });
     await expect.poll(async () => (await where(page, 'Opening plan')).y).toBe(20_000);
     expect(await where(page, 'Menu')).toEqual(held);
+    expect(await box(page, 'Menu')).toEqual(seen);
     await page.keyboard.press('Escape');
     await page.mouse.up();
     await expect(card(page, 'Menu').getByRole('link')).toBeInViewport();
