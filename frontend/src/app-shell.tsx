@@ -148,9 +148,10 @@ function CommandMenu({ role, commands, close }: { role: string; commands: Comman
   // Keep the chosen item, even if a slower source inserts matches above it.
   const keyOf = (item: Command) => item.href ?? item.name;
   const index = Math.max(0, matches.findIndex(item => keyOf(item) === selected));
-  // The first item shown is a choice too: Enter must not open what a slower source puts in its place.
+  // The first item shown is a choice too, also when it stays first after a letter: Enter must not open what a slower
+  // source puts in its place.
   const first = matches[index] && keyOf(matches[index]);
-  useEffect(() => { if (first !== undefined) setSelected(first); }, [first]);
+  useEffect(() => { if (first !== undefined) setSelected(first); }, [first, selected]);
   useEffect(() => { document.getElementById('command-' + index)?.scrollIntoView({ block: 'nearest' }); }, [index]);
   const searching = !!term && !tooLong && !failure && !answer;
   const gaps = [
@@ -161,7 +162,8 @@ function CommandMenu({ role, commands, close }: { role: string; commands: Comman
     : failure || (searching ? !matches.length && 'Searching pages…'
       : gaps || (answer && !pending && !matches.length && 'No matches'));
   useAnnounce(!searching && message);
-  useAnnounce(results.length > 0 && !pending && (results.length === 1 ? '1 result found' : results.length + ' results found'));
+  const shown = results.filter(result => !('more' in result)).length;
+  useAnnounce(shown > 0 && !pending && (shown === 1 ? '1 result found' : shown + ' results found'));
   useAnnounce(found.length > 0 && (found.length === 1 ? '1 page found' : `${found.length} pages found`));
   useAnnounce(searching && 'Searching pages…', 'polite', 1000);
   function run(item: Command) {
@@ -183,7 +185,7 @@ function CommandMenu({ role, commands, close }: { role: string; commands: Comman
   return <Sheet open label="Command menu" className="confirm-layer command-menu" onClose={close}>
     <div className="command-search">
       <Icon name="search" />
-      <input role="combobox" aria-label="Search commands and pages" placeholder="Search Factory…" autoComplete="off"
+      <input role="combobox" aria-label="Search Factory" placeholder="Search Factory…" autoComplete="off"
         aria-expanded="true" aria-controls="commands" aria-activedescendant={matches[index] ? 'command-' + index : undefined}
         value={query} onChange={event => {
           if (event.target.value.trim() !== term) { setAnswer(undefined); setFailure(''); }

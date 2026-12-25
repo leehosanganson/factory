@@ -107,7 +107,7 @@ for (const width of [1280, 390]) test(`a page called Opening hours is made, edit
   await expect(page.locator('main').getByText('Ana').first()).toBeVisible();
 
   await page.keyboard.press('Control+k');
-  await page.getByRole('combobox', { name: 'Search commands and pages', exact: true }).fill('opening');
+  await page.getByRole('combobox', { name: 'Search Factory', exact: true }).fill('opening');
   await page.getByRole('group', { name: 'Pages', exact: true }).getByRole('option', { name: /Opening hours/ }).click();
   await expect.poll(() => hash(page)).toBe('#notebook/shop/Opening%20hours.md');
   await expect(page.getByRole('heading', { name: 'Opening hours', exact: true, level: 1 })).toBeVisible();

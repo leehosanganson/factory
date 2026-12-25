@@ -14,7 +14,7 @@ const paint = { notebook: 'search', notebook_title: 'Search', file: 'paint-colou
 const found = (...results: object[]) => ({ json: { results, truncated: false } });
 
 const menu = (page: Page) => page.getByRole('dialog', { name: 'Command menu', exact: true });
-const box = (page: Page) => menu(page).getByRole('combobox', { name: 'Search commands and pages', exact: true });
+const box = (page: Page) => menu(page).getByRole('combobox', { name: 'Search Factory', exact: true });
 const pages = (page: Page) => menu(page).getByRole('group', { name: 'Pages', exact: true }).getByRole('option');
 
 // answerSearch answers each search with answer, and returns the searches asked for.
@@ -106,6 +106,40 @@ test('a late request does not take the place of the first page under Enter', asy
   await expect(page).toHaveURL(/#notebook\/house-plan\/budget\.md$/);
 });
 
+test('a result that stays first after another letter keeps its place under Enter', async ({ page }) => {
+  await openEditor(page, 'Text\n');
+  let release = () => {};
+  const held = new Promise<void>(done => { release = done; });
+  await page.route('**/ui/api/v1/threads?limit=100*', async route => {
+    await held;
+    await route.fulfill({ json: { threads: [{ id: 'renew', title: 'Painting the door', project: 'house-plan' }] } });
+  });
+  await page.route('**/ui/api/v1/goals', route => route.fulfill({ json: { goals: [{ id: 'finish', name: 'Finish painting', project: 'house-plan' }] } }));
+  await answerSearch(page, (_, route) => route.fulfill(found()));
+  await page.keyboard.press('Control+k');
+  await box(page).fill('paint');
+  const goal = menu(page).getByRole('option', { name: /Goal Finish painting/ });
+  await expect(goal).toHaveAttribute('aria-selected', 'true');
+  await box(page).press('i');
+  await expect(box(page)).toHaveValue('painti');
+  release();
+  await expect(menu(page).getByRole('option', { name: /Request Painting the door/ })).toBeVisible();
+  await expect(goal).toHaveAttribute('aria-selected', 'true');
+  await box(page).press('Enter');
+  await expect(page).toHaveURL(/#goal\/finish$/);
+});
+
+test('requests that cannot be read are not told as no matches', async ({ page }) => {
+  await openEditor(page, 'Text\n');
+  await page.route('**/ui/api/v1/threads?limit=100*', route => route.fulfill({ status: 500, body: 'Broken' }));
+  await page.route('**/ui/api/v1/goals', route => route.fulfill({ json: { goals: [] } }));
+  await answerSearch(page, (_, route) => route.fulfill(found()));
+  await page.keyboard.press('Control+k');
+  await box(page).fill('paint');
+  await expect(menu(page).getByText('Some requests or goals could not be searched.', { exact: true })).toBeVisible();
+  await expect(menu(page).getByText('No matches')).toHaveCount(0);
+});
+
 test('many matching requests leave goals in sight, and Assets shows the rest', async ({ page }) => {
   await openEditor(page, 'Text\n');
   const threads = Array.from({ length: 40 }, (_, n) => ({ id: 'paint-' + n, title: 'Paint wall ' + n, project: 'house-plan' }));
@@ -117,6 +151,7 @@ test('many matching requests leave goals in sight, and Assets shows the rest', a
   const work = menu(page).getByRole('group', { name: 'Requests and goals', exact: true }).getByRole('option');
   await expect(work).toHaveCount(8);
   await expect(work.last()).toContainText('Finish painting');
+  await expect(page.getByRole('status').filter({ hasText: '7 results found' })).toHaveCount(1);
   await expect(work.filter({ hasText: 'Show all 40 requests' }).locator('mark')).toHaveCount(0);
   await work.filter({ hasText: 'Show all 40 requests' }).click();
   await expect(page).toHaveURL(/#everything\?q=paint&kind=request$/);
