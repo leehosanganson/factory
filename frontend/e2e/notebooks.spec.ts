@@ -85,13 +85,13 @@ async function expectNoHorizontalScroll(page: Page) {
   expect(overflow).toBeLessThanOrEqual(0);
 }
 
-// Only desktop header controls use the compact size.
+// Assets, the project sheet and notebook headers use compact controls on desktop.
 async function expectTapTargets(page: Page) {
   // Controls hidden by the layout (display: none) are not tap targets, so they are left out.
-  const heights = await page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('.notebook-page button, .notebook-page a.icon-action, .notebook-page a.back-link, .notebook-page a.notebook-link, .notebook-page a.page-link, .notebook-page select, .notebook-page input')).filter((element) => element.getClientRects().length > 0).map((element) => ({
+  const heights = await page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('.everything-page .page-head button, .project-form button, .project-form input, .notebook-page button, .notebook-page a.icon-action, .notebook-page a.back-link, .notebook-page a.notebook-link, .notebook-page a.page-link, .notebook-page select, .notebook-page input')).filter((element) => element.getClientRects().length > 0).map((element) => ({
     label: element.textContent?.trim() || element.id || element.tagName,
     height: element.getBoundingClientRect().height,
-    minimum: window.innerWidth >= 941 && element.closest('.page-head') ? 30 : 44,
+    minimum: window.innerWidth >= 941 && element.closest('.page-head, .project-form') ? 30 : 44,
   })));
   expect(heights.length).toBeGreaterThan(0);
   for (const target of heights) expect(target.height, target.label).toBeGreaterThanOrEqual(target.minimum);
@@ -99,12 +99,12 @@ async function expectTapTargets(page: Page) {
 
 // checkAt runs the layout, tap target and wording checks at each width. Named screen states also save
 // a screenshot per width; the other checks pass shoot as false.
-async function checkAt(page: Page, state: string, shoot = true) {
+async function checkAt(page: Page, state: string, shoot = true, scope?: string) {
   for (const size of widths) {
     await page.setViewportSize({ width: size.width, height: size.height });
     await expectNoHorizontalScroll(page);
     await expectTapTargets(page);
-    await expectNoBannedNotebookWords(page);
+    await expectNoBannedNotebookWords(page, scope);
     if (shoot) await shot(page, `${state}-${size.name}`);
   }
 }
@@ -187,14 +187,14 @@ test('lists notebooks, creates one from a template, and opens it', async ({ page
   const mock = freshMock();
   await open(page, mock);
   await expect(page.getByRole('link', { name: 'House renovation plan', exact: true })).toBeVisible();
-  await checkAt(page, 'list');
+  await checkAt(page, 'list', true, '.everything-page');
   await page.getByRole('button', { name: 'Add an asset' }).click();
   await page.locator('.project-add').getByRole('button', { name: 'New notebook', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'New notebook', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'New notebook', exact: true, level: 2 })).toBeVisible();
   await page.getByRole('button', { name: 'Create notebook', exact: true }).click();
   await expect(page.getByText('Give the notebook a title.')).toBeVisible();
-  await checkAt(page, 'new-notebook');
+  await checkAt(page, 'new-notebook', true, '.project-form');
   await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Garden plan');
   await chooseOption(page.getByLabel('Start from'), { label: 'Product research' });
   await page.getByRole('button', { name: 'Create notebook', exact: true }).click();
@@ -641,10 +641,10 @@ test('Sign out keeps the page open while unsaved text is not confirmed', async (
 
 test('the notebook screens pass the wording and layout checks at both widths', async ({ page }) => {
   await open(page, freshMock());
-  await checkAt(page, 'wording', false);
+  await checkAt(page, 'wording', false, '.everything-page');
   await page.getByRole('button', { name: 'Add an asset' }).click();
   await page.locator('.project-add').getByRole('button', { name: 'New notebook', exact: true }).click();
-  await expectNoBannedNotebookWords(page);
+  await expectNoBannedNotebookWords(page, '.project-form');
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
   await expectNoBannedNotebookWords(page);
