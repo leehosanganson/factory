@@ -451,3 +451,38 @@ func TestEditPage(t *testing.T) {
 	api.on("GET"+path, http.StatusServiceUnavailable, `{"error":{"code":"folder_unavailable","message":"No helper is connected."}}`)
 	api.refused("edit_page", edit, "No helper is connected.")
 }
+
+func TestCalendar(t *testing.T) {
+	api := newFakeAPI(t)
+	const lunch = `{"id":"e1","revision":3,"title":"Lunch","all_day":false,"start":"2026-12-25T12:00","end":"2026-12-25T13:00","time_zone":"Europe/London","repeat":"week","repeat_until":"2027-03-26","repository":"web","place":"Canteen","notes":"Cake","created_by":{"id":"p2","name":"Sam"},"can_edit":true}`
+	const view = `{"id":"e1","title":"Lunch","start":"2026-12-25T12:00","end":"2026-12-25T13:00","time_zone":"Europe/London","repeat":"week","repeat_until":"2027-03-26","folder":"web","place":"Canteen","notes":"Cake","created_by":"Sam","can_edit":true`
+	api.answers["GET /v1/calendar"] = func(call apiCall) (int, string) {
+		if got := call.query.Encode(); got != "from=2026-12-20&time_zone=UTC&to=2027-01-03" {
+			t.Errorf("list_calendar asks for %s", got)
+		}
+		return 200, `{"events":[{"event":` + lunch + `,"occurrence":"2026-12-25","start_at":"2026-12-25T12:00:00Z","end_at":"2026-12-25T13:00:00Z"},{"event":` + lunch + `,"occurrence":"2027-01-01"}],
+			"tickets":[{"id":"t1","title":"Fix it","state":"todo","project":"web","start_date":"2026-12-24","due_date":"2026-12-28","updated_at":"x"}],
+			"runs":[{"schedule_id":"s1","title":"Water","repository":"web","assignee":{"kind":"agent","agent":"pi"},"at":["2026-12-26T09:00:00Z"],"more":true}],"truncated":true}`
+	}
+	api.want("list_calendar", `{"from":"2026-12-20","to":"2027-01-03"}`, `{"events":[`+view+`,"days":["2026-12-25","2027-01-01"]}],"tickets":[{"id":"t1","title":"Fix it","state":"todo","folder":"web","due_date":"2026-12-28","start_date":"2026-12-24","updated_at":"x"}],`+
+		`"scheduled_runs":[{"title":"Water","folder":"web","for":"pi","at":["2026-12-26T09:00:00Z"],"more":true}],"truncated":true}`)
+
+	api.on("POST /v1/events", 201, lunch)
+	api.want("create_event", `{"title":"Lunch","start":"2026-12-25T12:00","end":"2026-12-25T13:00","time_zone":"Europe/London","repeat":"week","folder":"web"}`, view+`}`)
+	api.called(`POST /v1/events {"all_day":false,"end":"2026-12-25T13:00","notes":"","place":"","repeat":"week","repeat_until":"","repository":"web","start":"2026-12-25T12:00","time_zone":"Europe/London","title":"Lunch"}`)
+
+	api.on("GET /v1/events/e1", 200, lunch)
+	api.on("PUT /v1/events/e1", 200, lunch)
+	api.want("update_event", `{"id":"e1","title":"Brunch","folder":""}`, view+`}`)
+	api.called("GET /v1/events/e1", `PUT /v1/events/e1 {"all_day":false,"end":"2026-12-25T13:00","notes":"Cake","place":"Canteen","repeat":"week","repeat_until":"2027-03-26","repository":"","revision":3,"start":"2026-12-25T12:00","time_zone":"Europe/London","title":"Brunch"}`)
+	api.want("update_event", `{"id":"e1","start":"2026-12-25","end":"2026-12-26","repeat":""}`, view+`}`)
+	api.called("GET /v1/events/e1", `PUT /v1/events/e1 {"all_day":true,"end":"2026-12-26","notes":"Cake","place":"Canteen","repeat":"","repeat_until":"","repository":"web","revision":3,"start":"2026-12-25","time_zone":"","title":"Lunch"}`)
+	api.refused("update_event", `{"id":"e1"}`, "Say what to change")
+	api.refused("update_event", `{"id":"a/b","title":"x"}`, "is not an event id")
+
+	api.on("DELETE /v1/events/e1", 204, "")
+	api.want("delete_event", `{"id":"e1"}`, `{"deleted":true,"id":"e1"}`)
+	api.refused("delete_event", `{"id":".."}`, "is not an event id")
+	api.on("DELETE /v1/events/e1", 404, `{"error":{"code":"not_found","message":"Resource not found."}}`)
+	api.refused("delete_event", `{"id":"e1"}`, "Not found.")
+}

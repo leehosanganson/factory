@@ -1,6 +1,7 @@
 package restjobs
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -269,6 +270,7 @@ type ThreadStore interface {
 	ListThreads(ctx context.Context, before, snapshotSequence uint64, limit int) (ThreadPage, error)
 	ListThreadsForPrincipal(ctx context.Context, principalID string, open OpenProjects, before, snapshotSequence uint64, limit int) (ThreadPage, error)
 	ListThreadsForRepositories(ctx context.Context, repositories []string, open OpenProjects, before, snapshotSequence uint64, limit int) (ThreadPage, error)
+	ListDatedThreads(ctx context.Context, dates ThreadDates, principalID string, repositories []string, open OpenProjects, before, snapshotSequence uint64, limit int) (ThreadPage, error)
 	CompleteThreadAs(id, principalID string, operator bool) (ThreadSnapshot, error)
 	// A nonempty jobID requires that run to still be the latest at commit, and NoRun that there is still none.
 	CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (ThreadSnapshot, error)
@@ -293,6 +295,25 @@ type threadFilter struct {
 	holder   string
 	projects map[string]struct{}
 	open     OpenProjects
+	// dates keeps only Threads with a start or due date in the range. Then a holder and projects widen each other: a
+	// Thread needs to match one of them.
+	dates *ThreadDates
+}
+
+// ThreadDates are the days From to To, which is not included, as YYYY-MM-DD.
+type ThreadDates struct{ From, To string }
+
+// touches reports whether a Thread with these dates takes place in the range. One date alone is that day.
+func (d ThreadDates) touches(start, due string) bool {
+	return (start != "" || due != "") && cmp.Or(start, due) < d.To && cmp.Or(due, start) >= d.From
+}
+
+func (f threadFilter) matches(thread *threadRecord, repository string) bool {
+	holds := f.holder == "" || HoldsThread(f.holder, thread.submitter, thread.owner)
+	if f.dates == nil {
+		return holds && f.matchesProject(repository)
+	}
+	return f.dates.touches(thread.startDate, thread.dueDate) && (holds || f.projects != nil && f.matchesProject(repository))
 }
 
 func projectSet(repositories []string) map[string]struct{} {
@@ -371,6 +392,16 @@ func (m *LocalManager) ListThreadsForRepositories(ctx context.Context, repositor
 	return m.listThreads(ctx, threadFilter{projects: projectSet(repositories), open: open}, before, snapshotSequence, limit)
 }
 
+// ListDatedThreads lists the Threads whose dates touch the range and that principalID holds, or that belong to one of
+// the projects. Without a principalID it lists them all.
+func (m *LocalManager) ListDatedThreads(ctx context.Context, dates ThreadDates, principalID string, repositories []string, open OpenProjects, before, snapshotSequence uint64, limit int) (ThreadPage, error) {
+	return m.listThreads(ctx, datedThreadFilter(dates, principalID, repositories, open), before, snapshotSequence, limit)
+}
+
+func datedThreadFilter(dates ThreadDates, principalID string, repositories []string, open OpenProjects) threadFilter {
+	return threadFilter{dates: &dates, holder: principalID, projects: projectSet(repositories), open: open}
+}
+
 func (m *LocalManager) listThreads(ctx context.Context, filter threadFilter, before, snapshotSequence uint64, limit int) (ThreadPage, error) {
 	if err := validateThreadPageRequest(ctx, before, snapshotSequence, limit); err != nil {
 		return ThreadPage{}, err
@@ -386,11 +417,8 @@ func (m *LocalManager) listThreads(ctx context.Context, filter threadFilter, bef
 	page := ThreadPage{Threads: make([]ThreadSummary, 0, limit), SnapshotSequence: snapshotSequence}
 	entries := make([]*threadRecord, 0, limit+1)
 	for _, thread := range m.threads {
-		if filter.holder != "" && !HoldsThread(filter.holder, thread.submitter, thread.owner) {
-			continue
-		}
 		sequence, repository, ok := m.threadOrderLocked(thread)
-		if !ok || sequence > snapshotSequence || before != 0 && uint64(thread.position) >= before || !filter.matchesProject(repository) || !m.threadOpenLocked(thread, filter.open) {
+		if !ok || sequence > snapshotSequence || before != 0 && uint64(thread.position) >= before || !filter.matches(thread, repository) || !m.threadOpenLocked(thread, filter.open) {
 			continue
 		}
 		index := sort.Search(len(entries), func(i int) bool { return entries[i].position <= thread.position })

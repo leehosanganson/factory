@@ -25,6 +25,10 @@ func (s *SQLiteStore) ListThreadsForRepositories(ctx context.Context, repositori
 	return s.listThreads(ctx, threadFilter{projects: projectSet(repositories), open: open}, before, snapshotSequence, limit)
 }
 
+func (s *SQLiteStore) ListDatedThreads(ctx context.Context, dates ThreadDates, principalID string, repositories []string, open OpenProjects, before, snapshotSequence uint64, limit int) (ThreadPage, error) {
+	return s.listThreads(ctx, datedThreadFilter(dates, principalID, repositories, open), before, snapshotSequence, limit)
+}
+
 // GetThreadForRepositories returns a Thread only when its first Job names one of
 // the project aliases; anything else is the same not-found result.
 func (s *SQLiteStore) GetThreadForRepositories(id string, repositories []string) (ThreadSnapshot, error) {

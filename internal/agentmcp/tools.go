@@ -23,6 +23,11 @@ var toolList = []tool{
 	define("create_goal", "Create a goal", "Makes a goal. Add tickets to it with create_ticket or update_ticket.", adds, runCreateGoal),
 	define("update_goal", "Change a goal", "Changes a goal, closes it or opens it again. Only what is given changes.", changes, runUpdateGoal),
 
+	define("list_calendar", "Read the calendar", "The events, the tickets with a start or due date, and the coming runs of repeating work between two days.", reads, runListCalendar),
+	define("create_event", "Create an event", "Adds an event to the calendar, such as a meeting. An event is not work: use create_ticket for that.", adds, runCreateEvent),
+	define("update_event", "Change an event", "Changes an event, with every day it repeats. Only what is given changes.", changes, runUpdateEvent),
+	define("delete_event", "Delete an event", "Deletes an event, with every day it repeats.", ends, runDeleteEvent),
+
 	define("list_notebooks", "List notebooks", "The notebooks.", reads, runListNotebooks),
 	define("create_notebook", "Create a notebook", "Makes a notebook.", adds, runCreateNotebook),
 	define("search_notebooks", "Search notebooks", "Finds pages by words, in all notebooks. The file of a result is the page that read_page takes.", reads, runSearchNotebooks),

@@ -43,6 +43,7 @@ type leakDatabase interface {
 	restjobs.ThreadChangeStore
 	restjobs.EntryStore
 	restjobs.GoalStore
+	restjobs.EventStore
 	restjobs.RequestTemplateStore
 	restjobs.ScheduleStore
 	restjobs.ScheduleBatchDispatcher
@@ -136,7 +137,7 @@ type leakWorld struct {
 	keys    int
 	// open holds a ticket, a saved request and a schedule in the open project for each person.
 	open map[string]leakTarget
-	// targets are tickets and runs of the limited project, and holdings its goals, saved requests and schedules.
+	// targets are tickets and runs of the limited project, and holdings its goals, saved requests, schedules and events.
 	targets, holdings []leakTarget
 	// attempt is the one run at work, in the limited project.
 	attempt restjobs.AttemptHandle
@@ -149,11 +150,12 @@ type leakWorld struct {
 // The second line is of a notebook: work on a passage, and a page open for live editing.
 type leakTarget struct {
 	name, thread, job, goal, template, schedule, group     string
+	event                                                  string
 	work, client, epoch, suggestion, comment, commentReply string
 }
 
 func (target leakTarget) filled() leakTarget {
-	for _, id := range []*string{&target.thread, &target.job, &target.goal, &target.template, &target.schedule, &target.group} {
+	for _, id := range []*string{&target.thread, &target.job, &target.goal, &target.template, &target.schedule, &target.group, &target.event} {
 		*id = cmp.Or(*id, unknownID)
 	}
 	for id, unknown := range map[*string]string{
@@ -363,8 +365,31 @@ func (w *leakWorld) addOpenWork() {
 		open.schedule = w.created(token, "/v1/schedules", `{"repository":"widget","task":"Open schedule","cron":"`+leakCron(-1)+`","assignee":{"kind":"person","owner":"dana"}}`)
 		w.must(token, "PUT", "/v1/threads/"+open.thread+"/goal", `{"goal_id":"`+open.goal+`"}`)
 		open.group = w.group(leakCaller{person, true}, person+"'s project")
+		open.event = w.event(token, "widget", "Open event")
 		w.open[person] = open
 	}
+}
+
+// event adds an event that takes place today and every week, and returns its ID.
+func (w *leakWorld) event(caller leakCaller, project, title string) string {
+	w.t.Helper()
+	var event eventResponse
+	w.check(json.Unmarshal(w.must(caller, "POST", "/v1/events", leakEvent(project, title, 0)).Body.Bytes(), &event))
+	return event.ID
+}
+
+// leakEvent is the body of a weekly event. A change to it has the revision it is based on.
+func leakEvent(project, title string, revision int) string {
+	body := `{"title":"` + title + `","all_day":true,"start":"` + leakDay(0) + `","end":"` + leakDay(0) + `","repeat":"week","repository":"` + project + `","place":"` + title + `","notes":"` + title + `"`
+	if revision > 0 {
+		body += fmt.Sprintf(`,"revision":%d`, revision)
+	}
+	return body + "}"
+}
+
+// leakOneDay is leakEvent for one day of an event.
+func leakOneDay(project string) string {
+	return strings.Replace(leakEvent(project, "Lunch", 1), `"repeat":"week",`, "", 1)
 }
 
 // leakDay is a date, for a goal that is due or a dated line, some days from today.
@@ -434,6 +459,7 @@ func (w *leakWorld) addLimitedWork() {
 	owned.template = w.created(alice, "/v1/templates", `{"project":"`+limitedProject+`","name":"`+leakMarker+`","task":"`+leakMarker+`"}`)
 	owned.schedule = w.created(token, "/v1/schedules", `{"repository":"`+limitedProject+`","task":"`+leakMarker+`","cron":"`+leakCron(2)+`","assignee":{"kind":"person","owner":"alice"}}`)
 	w.must(token, "POST", "/v1/schedules/"+owned.schedule+"/run", "")
+	mine.event, owned.event = w.event(token, limitedProject, leakMarker), w.event(alice, limitedProject, leakMarker)
 	// A project is as hidden as its main folder, also what is open in it. Without one only its maker and the admin see it.
 	mine.group = w.group(bob, leakMarker, limitedProject, "widget")
 	owned.group = w.group(alice, leakMarker)
@@ -511,9 +537,9 @@ func (w *leakWorld) background() {
 }
 
 // leakCall is one request of a route. The path and body name what the limited project holds: {thread}, {job}, {goal},
-// {template}, {schedule}, {group}, {project} and {notebook}, and for a notebook {work}, {client}, {epoch}, {suggestion},
+// {template}, {schedule}, {event}, {group}, {project} and {notebook}, and for a notebook {work}, {client}, {epoch}, {suggestion},
 // {comment} and {reply}. Each is also sent with a name that does not exist. {open},
-// {openTemplate}, {openSchedule} and {openGroup} are the caller's own in the open project.
+// {openTemplate}, {openSchedule}, {openEvent} and {openGroup} are the caller's own in the open project.
 type leakCall struct{ path, body string }
 
 // leakAnswers are the routes in leakExamples that answer an outsider, with what they answered before the limited project
@@ -538,6 +564,7 @@ var leakReaders = map[string]func(*testing.T){
 	"PUT /v1/project-folders/{alias}/canvas":    TestCanvasOfLimitedFolders,
 	"DELETE /v1/project-folders/{alias}/canvas": TestCanvasOfLimitedFolders,
 	"GET /v1/schedules":                         TestHoldingsOfLimitedProjects,
+	"GET /v1/calendar":                          TestCalendarOfLimitedProjects,
 	"GET /v1/folder/notebooks":                  TestListsOfLimitedNotebooks,
 	"POST /v1/folder/notebooks":                 TestANewNotebookIsItsMakers,
 	"GET /v1/folder/notebooks/search":           TestSearchOfLimitedNotebooks,
@@ -661,6 +688,34 @@ var leakExamples = map[string][]leakCall{
 		{"/v1/goals/{goal}", `{"owner":"nobody"}`},
 	},
 	"DELETE /v1/goals/{id}": {{path: "/v1/goals/{goal}"}},
+
+	"POST /v1/events": {
+		{body: leakEvent("{project}", "Lunch", 0)},
+		{body: leakEvent(" {project} ", "Lunch", 0)},
+		{body: leakEvent("{notebook}", "Lunch", 0)},
+		{body: leakEvent("{project}", "", 0)},
+	},
+	"GET /v1/events/{id}": {{path: "/v1/events/{event}"}},
+	"PUT /v1/events/{id}": {
+		{"/v1/events/{event}", leakEvent("{project}", "Lunch", 1)},
+		{"/v1/events/{event}", leakEvent("{project}", "Lunch", 7)},
+		{"/v1/events/{event}", leakEvent("widget", "Lunch", 1)},
+		{"/v1/events/{event}", leakEvent("", "", 1)},
+		{"/v1/events/{openEvent}", leakEvent("{project}", "Lunch", 1)},
+		{"/v1/events/{openEvent}", leakEvent("{notebook}", "Lunch", 1)},
+	},
+	"DELETE /v1/events/{id}": {{path: "/v1/events/{event}"}, {path: "/v1/events/{event}?revision=7"}, {path: "/v1/events/{event}?revision=none"}},
+	"PUT /v1/events/{id}/occurrences/{date}": {
+		{"/v1/events/{event}/occurrences/" + leakDay(0), leakOneDay("{project}")},
+		{"/v1/events/{event}/occurrences/" + leakDay(1), leakOneDay("widget")},
+		{"/v1/events/{event}/occurrences/none", leakOneDay("")},
+		{"/v1/events/{openEvent}/occurrences/" + leakDay(0), leakOneDay("{project}")},
+	},
+	"DELETE /v1/events/{id}/occurrences/{date}": {
+		{path: "/v1/events/{event}/occurrences/" + leakDay(0) + "?revision=1"},
+		{path: "/v1/events/{event}/occurrences/" + leakDay(1) + "?revision=7"},
+		{path: "/v1/events/{event}/occurrences/" + leakDay(0)},
+	},
 
 	"GET /v1/templates": {{path: "/v1/templates?project={project}"}, {path: "/v1/templates?project={notebook}"}},
 	"POST /v1/templates": {
@@ -1045,6 +1100,7 @@ func TestPostgresLimitedProjects(t *testing.T) {
 		TestLimitedProjectsAnswerLikeMissingOnes, TestLeakExamplesReachTheProject, TestUnreadProjectAccessRefuses, TestATicketNeedsTheProjectsOfAllItsRuns,
 		TestMembersAndAdminOpenLimitedProjects, TestMembersAndAdminUseWhatLimitedProjectsHold, TestScheduleRunsOfALimitedProject, TestScheduleChangesInALimitedProject, TestPushOfLimitedProjects,
 		TestCardsStayWhereAnyoneMovedThem, TestCanvasOfAFolderInAHiddenProject, TestCanvasOfRequestsSomeoneCannotRead, TestACanvasIsDecidedWithTheAccessOfTheMoment, TestCanvasEventsReachWhoSeesTheCard,
+		TestCalendarEventsReachWhoSeesThem,
 	) {
 		tests[runtime.FuncForPC(reflect.ValueOf(test).Pointer()).Name()] = test
 	}
@@ -1087,11 +1143,12 @@ func (w *leakWorld) answer(caller leakCaller, method, path, body string, target 
 	open, key := w.open[caller.id], w.key()
 	fill := strings.NewReplacer("{key}", key, "{work}", target.work, "{client}", target.client, "{epoch}", target.epoch,
 		"{suggestion}", target.suggestion, "{comment}", target.comment, "{reply}", target.commentReply, "{thread}", target.thread, "{job}", target.job, "{goal}", target.goal, "{template}", target.template, "{schedule}", target.schedule, "{group}", target.group, "{openGroup}", open.group,
+		"{event}", target.event, "{openEvent}", open.event,
 		"{project}", project, "{notebook}", notebook, "{open}", open.thread, "{openTemplate}", open.template, "{openSchedule}", open.schedule)
 	response := w.askWith(caller, method, fill.Replace(path), fill.Replace(body), key, 1)
 	header, err := json.Marshal(response.Header())
 	w.check(err)
-	return strings.NewReplacer(target.thread, "{id}", target.job, "{id}", target.goal, "{id}", target.template, "{id}", target.schedule, "{id}", target.group, "{id}", target.work, "{id}").Replace(fmt.Sprintf("%d %s %s", response.Code, header, strings.TrimSpace(response.Body.String())))
+	return strings.NewReplacer(target.thread, "{id}", target.job, "{id}", target.goal, "{id}", target.template, "{id}", target.schedule, "{id}", target.group, "{id}", target.event, "{id}", target.work, "{id}").Replace(fmt.Sprintf("%d %s %s", response.Code, header, strings.TrimSpace(response.Body.String())))
 }
 
 // stored is everything the refused calls could have changed.
@@ -1123,12 +1180,16 @@ func (w *leakWorld) stored() []any {
 	w.check(err)
 	schedules, err := w.store.ListAllSchedules()
 	w.check(err)
+	window, err := restjobs.NewCalendarRange(leakDay(-1), leakDay(50), "UTC")
+	w.check(err)
+	events, _, err := w.store.ListCalendar(window, restjobs.OpenProjects{All: true})
+	w.check(err)
 	_, groups, err := w.store.StoredProjectGroups(context.Background())
 	w.check(err)
 	for _, group := range groups {
 		all = append(all, w.storedPlaces(restjobs.ProjectCanvas(group.ID)))
 	}
-	return append(append(all, len(page.Threads), goals, templates, schedules, groups), w.storedNotes()...)
+	return append(append(all, len(page.Threads), goals, templates, schedules, events, groups), w.storedNotes()...)
 }
 
 // The lists of an outsider are what they were before the limited project had work, page for page.
@@ -1484,7 +1545,7 @@ func TestUnreadProjectAccessRefuses(t *testing.T) {
 		}
 	}
 	eachLeakCall(t, refused)
-	for _, path := range []string{"/v1/threads", "/v1/threads/events", "/v1/jobs", "/v1/digest", "/v1/goals", "/v1/templates", "/v1/schedules", "/v1/project-groups",
+	for _, path := range []string{"/v1/threads", "/v1/threads/events", "/v1/jobs", "/v1/digest", "/v1/goals", "/v1/templates", "/v1/schedules", "/v1/project-groups", leakCalendar(),
 		"/v1/folder/notebooks", "/v1/folder/notebooks/search?q=paint", "/v1/folder/notebooks/working"} {
 		route, _, _ := findRoute(strings.Split(path, "?")[0])
 		refused(route, http.MethodGet, leakCall{path: path})
@@ -1496,7 +1557,7 @@ func TestUnreadProjectAccessRefuses(t *testing.T) {
 		t.Error("a refused call changed the store")
 	}
 	w.must(leakCaller{"admin", true}, "GET", "/v1/threads/"+w.targets[0].thread, "")
-	for _, path := range []string{"/v1/threads", "/v1/goals", "/v1/goals/" + w.holdings[0].goal, "/v1/templates", "/v1/schedules", "/v1/digest", "/v1/notifications"} {
+	for _, path := range []string{"/v1/threads", "/v1/goals", "/v1/goals/" + w.holdings[0].goal, "/v1/templates", "/v1/schedules", "/v1/digest", "/v1/notifications", leakCalendar(), "/v1/events/" + w.holdings[0].event} {
 		w.must(leakCaller{"admin", false}, "GET", path, "")
 	}
 	for _, path := range []string{"", "/working", "/search?q=paint", "/" + limitedNotebook + "/pages", "/" + limitedNotebook + "/pages/" + leakMarker + ".md/live"} {
@@ -1524,6 +1585,7 @@ func TestProjectAccessIsReadOncePerRequest(t *testing.T) {
 		{"GET", "/v1/goals", ""}, {"GET", "/v1/goals/" + w.holdings[0].goal, ""},
 		{"POST", "/v1/goals", `{"project":"` + limitedProject + `","name":"More","owner":"bob"}`},
 		{"PUT", "/v1/goals/" + w.holdings[0].goal, `{"owner":"bob"}`},
+		{"GET", leakCalendar(), ""}, {"GET", "/v1/events/" + w.holdings[0].event, ""}, {"POST", "/v1/events", leakEvent(limitedProject, "More", 0)},
 		{"GET", "/v1/project-groups", ""}, {"POST", "/v1/project-groups", `{"name":"More"}`}, {"PUT", "/v1/project-folders/" + openNotebook, `{"project":null,"from":null}`},
 		{"GET", "/v1/templates", ""},
 		{"PUT", "/v1/templates/" + w.holdings[0].template, `{"project":"` + limitedProject + `","name":"More","task":"More"}`},

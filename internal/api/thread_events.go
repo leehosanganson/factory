@@ -46,7 +46,7 @@ type threadFeed struct {
 	subs map[*threadSubscriber]struct{}
 }
 
-// threadSubscriber collects the changed Threads and canvases one connection has not sent yet.
+// threadSubscriber collects the changed Threads, canvases and calendar entries one connection has not sent yet.
 type threadSubscriber struct {
 	signal chan struct{}
 
@@ -54,6 +54,8 @@ type threadSubscriber struct {
 	pending map[string]restjobs.ThreadReaders
 	// canvases are the cards that moved, by canvas. Only which cards, once each: their places are not sent.
 	canvases map[canvasAddress]map[restjobs.CanvasPlace]struct{}
+	// calendar has the projects whose events or schedules changed. An event with no project has an empty name.
+	calendar map[string]struct{}
 }
 
 func newThreadEvents() *threadEvents {
@@ -68,7 +70,7 @@ func (h *Handler) EndThreadEvents() {
 
 // subscribe adds a connection to the feed, and starts the feed for the first one.
 func (e *threadEvents) subscribe(store restjobs.ThreadChangeStore) (*threadFeed, *threadSubscriber) {
-	sub := &threadSubscriber{signal: make(chan struct{}, 1), pending: map[string]restjobs.ThreadReaders{}, canvases: map[canvasAddress]map[restjobs.CanvasPlace]struct{}{}}
+	sub := &threadSubscriber{signal: make(chan struct{}, 1), pending: map[string]restjobs.ThreadReaders{}, canvases: map[canvasAddress]map[restjobs.CanvasPlace]struct{}{}, calendar: map[string]struct{}{}}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.feed == nil {
@@ -186,6 +188,39 @@ func (s *threadSubscriber) takeCanvases() map[canvasAddress][]restjobs.CanvasPla
 	return taken
 }
 
+// calendarChanged tells every connection of this API process that an event or a schedule of these projects changed.
+func (e *threadEvents) calendarChanged(aliases ...string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.feed == nil {
+		return
+	}
+	for sub := range e.feed.subs {
+		sub.addCalendar(aliases)
+	}
+}
+
+func (s *threadSubscriber) addCalendar(aliases []string) {
+	s.mu.Lock()
+	for _, alias := range aliases {
+		s.calendar[alias] = struct{}{}
+	}
+	s.mu.Unlock()
+	select {
+	case s.signal <- struct{}{}:
+	default:
+	}
+}
+
+// takeCalendar empties the changed projects and reports whether one of them is open.
+func (s *threadSubscriber) takeCalendar(open func(string) bool) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	changed := slices.ContainsFunc(slices.Collect(maps.Keys(s.calendar)), open)
+	clear(s.calendar)
+	return changed
+}
+
 type sessionCheckContextKey struct{}
 
 // WithSessionCheck lets a long stream ask whether the browser session that opened it still may use Factory.
@@ -201,7 +236,8 @@ func sessionStillValid(r *http.Request) bool {
 // streamThreadEvents serves GET /v1/threads/events: a ready event once later changes will be seen, then a
 // threads event with the IDs of changed Threads the caller may read, at most one per gap. A presence event names who
 // else has a Thread open that a person has open in the dashboard. A canvas event names a project page of the dashboard on
-// which cards moved. It sends nothing else about a Thread, and nothing at all when only hidden Threads or cards changed.
+// which cards moved. A calendar event says, with no more detail, that an event or a schedule the caller may see changed.
+// It sends nothing else about a Thread, and nothing at all when only what is hidden from the caller changed.
 // While the project access cannot be read it holds the changes back and tries again. There is no replay.
 func (h *Handler) streamThreadEvents(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
 	if r.URL.RawQuery != "" || r.URL.ForceQuery {
@@ -296,6 +332,12 @@ func (h *Handler) streamThreadEvents(w http.ResponseWriter, r *http.Request, cal
 					IDs []string `json:"ids"`
 				}{ids})
 				if err != nil || writeStreamControl(w, controller, streamDeadline, "threads", string(data)) != nil {
+					return
+				}
+				last = time.Now()
+			}
+			if sub.takeCalendar(person.CanOpen) {
+				if writeStreamControl(w, controller, streamDeadline, "calendar", "{}") != nil {
 					return
 				}
 				last = time.Now()

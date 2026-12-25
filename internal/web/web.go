@@ -11,6 +11,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -477,6 +478,9 @@ func (h *Handler) proxy(w http.ResponseWriter, r *http.Request) {
 	if apiPath, ok := strings.CutPrefix(r.URL.Path, "/ui/api"); ok && r.URL.RawQuery != "" && restapi.NotebookRouteAllowed(apiPath, r.Method) {
 		queryAllowed = restapi.NotebookRouteQueryAllowed(apiPath, r.Method, query)
 	}
+	if r.URL.RawQuery != "" && calendarQueryAllowed(r.URL.Path, r.Method, query) {
+		queryAllowed = true
+	}
 	if strings.HasPrefix(r.URL.Path, "/ui/api/v1/threads/") && r.URL.RawQuery != "" {
 		queryAllowed = r.Method == http.MethodGet && restapi.IsEntriesPath(strings.TrimPrefix(r.URL.Path, "/ui/api"))
 	}
@@ -555,6 +559,25 @@ func jobFilesQueryAllowed(query map[string][]string) bool {
 func digestQueryAllowed(query map[string][]string) bool {
 	for key, values := range query {
 		if (key != "week_start" && key != "tz" && key != "notebooks") || len(values) != 1 || values[0] == "" {
+			return false
+		}
+	}
+	return true
+}
+
+// calendarQueryAllowed accepts the range of the calendar, and the revision of an event or a day of it that is deleted.
+func calendarQueryAllowed(path, method string, query map[string][]string) bool {
+	names := []string{"from", "to", "time_zone"}
+	if strings.HasPrefix(path, "/ui/api/v1/events/") {
+		if method != http.MethodDelete {
+			return false
+		}
+		names = []string{"revision"}
+	} else if path != "/ui/api/v1/calendar" || method != http.MethodGet {
+		return false
+	}
+	for key, values := range query {
+		if !slices.Contains(names, key) || len(values) != 1 || values[0] == "" {
 			return false
 		}
 	}
