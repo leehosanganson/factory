@@ -93,6 +93,12 @@ var routes = append([]route{
 	{path: "/v1/templates/{id}", methods: "GET, PUT, DELETE", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.serveTemplates(c.w, c.r, c.caller) }},
 	// A project groups folders. API tokens work with folders only, by alias.
 	{path: "/v1/project-groups", methods: "GET, POST", agents: "GET, POST", callers: dashboard, access: accessProject, handle: func(h *Handler, c routeCall) { h.serveProjectGroups(c.w, c.r, c.caller) }},
+	{path: "/v1/project-groups/{id}/canvas", methods: "GET, PUT, DELETE", callers: dashboard, access: accessProject, handle: func(h *Handler, c routeCall) {
+		h.serveCanvas(c.w, c.r, canvasAddress{Project: c.params["id"]}, c.caller)
+	}},
+	{path: "/v1/project-folders/{alias}/canvas", methods: "GET, PUT, DELETE", callers: dashboard, access: accessProject, handle: func(h *Handler, c routeCall) {
+		h.serveCanvas(c.w, c.r, canvasAddress{Folder: c.params["alias"]}, c.caller)
+	}},
 	{path: "/v1/project-groups/{id}", methods: "PUT, DELETE", agents: "PUT", callers: dashboard, access: accessProject, handle: func(h *Handler, c routeCall) { h.serveProjectGroup(c.w, c.r, c.params["id"], c.caller) }},
 	{path: "/v1/project-folders/{alias}", methods: "PUT", agents: "PUT", callers: dashboard, access: accessProject, handle: func(h *Handler, c routeCall) { h.setFolderProject(c.w, c.r, c.params["alias"], c.caller) }},
 	{path: "/v1/goals", methods: "GET, POST", agents: "GET, POST", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.serveGoals(c.w, c.r, c.caller) }},

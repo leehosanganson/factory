@@ -353,10 +353,18 @@ func (v viewer) Notices(ctx context.Context, before int64, limit int) (restjobs.
 // SeesThreads returns the rule Thread applies, for tickets that are already read. It reads the
 // projects when called, so a project taken away stops at the next event.
 func (v viewer) SeesThreads() func(restjobs.ThreadReaders) bool {
-	projects := []string{}
+	return v.seesThreadsIn(v.ticketProjects())
+}
+
+// ticketProjects are the projects whose tickets a teammate reads although they do not hold them.
+func (v viewer) ticketProjects() []string {
 	if v.teammate {
-		projects = v.Projects()
+		return v.Projects()
 	}
+	return []string{}
+}
+
+func (v viewer) seesThreadsIn(projects []string) func(restjobs.ThreadReaders) bool {
 	return func(thread restjobs.ThreadReaders) bool {
 		if !v.CanOpen(thread.Repository) || slices.ContainsFunc(thread.JobRepositories, func(alias string) bool { return !v.CanOpen(alias) }) {
 			return false
@@ -1102,6 +1110,182 @@ func (v viewer) ProjectGroups(ctx context.Context) ([]projectGroupView, error) {
 	return v.projectGroups(access, stored), nil
 }
 
+// canvasGate decides what a person sees and moves on one canvas: the cards of folders they may open, and of the requests
+// among them those they may read, on the card of their own folder. A request that does not exist is no different from
+// one they may not read.
+type canvasGate struct {
+	person viewer
+	at     canvasAddress
+	// known says that the server knows the folder of the address. projects are those whose tickets a teammate reads.
+	// Both are asked before the store, whose transaction must not wait for anything else.
+	known    bool
+	projects []string
+	folders  []string
+}
+
+func (v viewer) canvasGate(at canvasAddress) canvasGate {
+	return canvasGate{person: v, at: at, known: at.Folder != "" && v.h.knowsFolder(at.Folder), projects: v.ticketProjects()}
+}
+
+// open is the gate with the access and the projects of one moment. It is ErrNotFound when the person has no such project
+// page. A folder in a project they see has its cards there. In a project they do not see, it stands alone to them.
+func (g canvasGate) open(access restjobs.ProjectAccessState, stored []restjobs.ProjectGroup) (canvasGate, error) {
+	g.person.access = func() (restjobs.ProjectAccessState, error) { return access, nil }
+	seen := g.person.projectGroups(access, stored)
+	if g.at.Project != "" {
+		project := projectGroupByID(seen, g.at.Project)
+		if project == nil {
+			return canvasGate{}, restjobs.ErrNotFound
+		}
+		g.folders = project.Folders
+		return g, nil
+	}
+	if !g.person.mayPlace(access, g.at.Folder, g.known, seen) || projectGroupOf(seen, g.at.Folder) != nil {
+		return canvasGate{}, restjobs.ErrNotFound
+	}
+	g.folders = []string{g.at.Folder}
+	return g, nil
+}
+
+// sees returns the check for one card of an open gate. requests are who may read the tickets among the cards.
+func (g canvasGate) sees(requests map[string]restjobs.ThreadReaders) func(restjobs.CanvasPlace) bool {
+	reads := g.person.seesThreadsIn(g.projects)
+	return func(card restjobs.CanvasPlace) bool {
+		if !slices.Contains(g.folders, card.Folder) {
+			return false
+		}
+		id, ok := card.Request()
+		if !ok {
+			return true
+		}
+		readers, ok := requests[id]
+		return ok && readers.Repository == card.Folder && reads(readers)
+	}
+}
+
+// shown are the places the person sees. Nothing says that one is left out.
+func (g canvasGate) shown(canvas restjobs.Canvas) []restjobs.CanvasPlace {
+	sees, places := g.sees(canvas.Requests), []restjobs.CanvasPlace{}
+	for _, place := range canvas.Places {
+		if sees(place) {
+			places = append(places, place)
+		}
+	}
+	return places
+}
+
+// Canvas returns the places of the cards the person sees on a canvas.
+func (v viewer) Canvas(ctx context.Context, at canvasAddress) ([]restjobs.CanvasPlace, error) {
+	store, err := v.projectGroupStore()
+	if err != nil {
+		return nil, err
+	}
+	gate := v.canvasGate(at)
+	access, stored, canvas, err := store.StoredCanvas(ctx, at.home())
+	if err != nil {
+		return nil, err
+	}
+	if gate, err = gate.open(access, stored); err != nil {
+		return nil, err
+	}
+	return gate.shown(canvas), nil
+}
+
+// MoveCards stores where cards stand, and returns those that got a place. It is ErrNotFound, and nothing is stored, when
+// one is of a folder the person does not see on this canvas. The card of a request they cannot read is passed over without
+// a word: they neither move it nor fill the canvas with cards that nobody sees.
+func (v viewer) MoveCards(ctx context.Context, at canvasAddress, moved, rest []restjobs.CanvasPlace) (placed []restjobs.CanvasPlace, err error) {
+	err = v.changeCanvas(ctx, at, func(ctx context.Context, tx *restjobs.ProjectGroupTx, gate canvasGate) error {
+		for _, card := range slices.Concat(moved, rest) {
+			if !slices.Contains(gate.folders, card.Folder) {
+				return restjobs.ErrNotFound
+			}
+		}
+		requests, err := tx.ThreadReaders(ctx, restjobs.CanvasRequests(slices.Concat(moved, rest)))
+		if err != nil {
+			return err
+		}
+		sees := gate.sees(requests)
+		unseen := func(card restjobs.CanvasPlace) bool { return !sees(card) }
+		moved, rest := slices.DeleteFunc(slices.Clone(moved), unseen), slices.DeleteFunc(slices.Clone(rest), unseen)
+		if len(moved)+len(rest) == 0 {
+			return nil
+		}
+		placed, err = tx.PlaceCards(ctx, at.home(), moved, rest)
+		return err
+	})
+	return placed, err
+}
+
+// ClearCanvas forgets the places of the cards the person sees on a canvas, and returns them.
+func (v viewer) ClearCanvas(ctx context.Context, at canvasAddress) (cleared []restjobs.CanvasPlace, err error) {
+	err = v.changeCanvas(ctx, at, func(ctx context.Context, tx *restjobs.ProjectGroupTx, gate canvasGate) error {
+		canvas, err := tx.Canvas(ctx, at.home())
+		if err != nil {
+			return err
+		}
+		cleared = gate.shown(canvas)
+		return tx.ClearCards(ctx, at.home(), cleared)
+	})
+	return cleared, err
+}
+
+func (v viewer) changeCanvas(ctx context.Context, at canvasAddress, change func(context.Context, *restjobs.ProjectGroupTx, canvasGate) error) error {
+	store, err := v.projectGroupStore()
+	if err != nil {
+		return err
+	}
+	gate := v.canvasGate(at)
+	return store.ChangeProjectGroups(ctx, v.caller.ID, func(ctx context.Context, tx *restjobs.ProjectGroupTx) error {
+		stored, err := tx.StoredProjectGroups(ctx)
+		if err != nil {
+			return err
+		}
+		open, err := gate.open(tx.Access(), stored)
+		if err != nil {
+			return err
+		}
+		return change(ctx, tx, open)
+	})
+}
+
+// HearsOfCards reports whether the person may hear now that these cards moved: they have that canvas and see one of the
+// cards. Hearing of a change they cannot see would tell of hidden work.
+func (v viewer) HearsOfCards(ctx context.Context, at canvasAddress, cards []restjobs.CanvasPlace) (bool, error) {
+	store, err := v.projectGroupStore()
+	if err != nil {
+		return false, err
+	}
+	readers, ok := v.h.manager.(restjobs.ThreadChangeStore)
+	if !ok {
+		return false, errThreadsUnavailable
+	}
+	gate := v.canvasGate(at)
+	access, stored, err := store.StoredProjectGroups(ctx)
+	if err != nil {
+		return false, err
+	}
+	gate, err = gate.open(access, stored)
+	if errors.Is(err, restjobs.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	requests, err := readers.ThreadReaders(ctx, restjobs.CanvasRequests(cards))
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(cards, gate.sees(requests)), nil
+}
+
+// mayPlace is MayPlace of projectGroupChange, with the access of one moment.
+func (v viewer) mayPlace(access restjobs.ProjectAccessState, alias string, known bool, seen []projectGroupView) bool {
+	v.access = func() (restjobs.ProjectAccessState, error) { return access, nil }
+	_, listed := access.Projects[alias]
+	return v.CanOpen(alias) && (known || listed || projectGroupOf(seen, alias) != nil)
+}
+
 // projectGroupWriter changes projects. It checks nothing: every ID it is given comes from ProjectGroups of the change.
 type projectGroupWriter interface {
 	Create(ctx context.Context, name, picture string) (string, error)
@@ -1109,6 +1293,7 @@ type projectGroupWriter interface {
 	Delete(ctx context.Context, id string) error
 	PlaceFolder(ctx context.Context, alias, id string, main bool) error
 	ChooseMain(ctx context.Context, id, alias string) error
+	ForgetFolderCanvas(ctx context.Context, alias string) error
 }
 
 // projectGroupChange is one change of projects by a person. Nobody's access and no other project changes until it ends,
@@ -1129,8 +1314,7 @@ func (v viewer) changeProjectGroups(ctx context.Context, change func(context.Con
 		return err
 	}
 	return store.ChangeProjectGroups(ctx, v.caller.ID, func(ctx context.Context, tx *restjobs.ProjectGroupTx) error {
-		now, access := v, tx.Access()
-		now.access = func() (restjobs.ProjectAccessState, error) { return access, nil }
+		access := tx.Access()
 		return change(ctx, projectGroupChange{
 			projectGroupWriter: tx,
 			ProjectGroups: func(ctx context.Context) ([]projectGroupView, error) {
@@ -1138,11 +1322,10 @@ func (v viewer) changeProjectGroups(ctx context.Context, change func(context.Con
 				if err != nil {
 					return nil, err
 				}
-				return now.projectGroups(access, stored), nil
+				return v.projectGroups(access, stored), nil
 			},
 			MayPlace: func(alias string, known bool, seen []projectGroupView) bool {
-				_, listed := access.Projects[alias]
-				return now.CanOpen(alias) && (known || listed || projectGroupOf(seen, alias) != nil)
+				return v.mayPlace(access, alias, known, seen)
 			},
 		})
 	})

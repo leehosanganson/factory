@@ -77,7 +77,8 @@ func TestANewNotebookIsItsMakers(t *testing.T) {
 	// An older notebook of the same name was deleted on disk, which told nobody. The new one is not in its project.
 	w.check(w.store.ChangeProjectGroups(t.Context(), "alice", func(ctx context.Context, tx *restjobs.ProjectGroupTx) error {
 		id, err := tx.Create(ctx, "Old garden", "")
-		return errors.Join(err, tx.PlaceFolder(ctx, "garden-2", id, true))
+		_, placed := tx.PlaceCards(ctx, restjobs.FolderCanvas("garden-2"), []restjobs.CanvasPlace{{Folder: "garden-2", Item: "page:Old.md"}}, nil)
+		return errors.Join(err, placed, tx.PlaceFolder(ctx, "garden-2", id, true))
 	}))
 	if name := w.made(bob, "Garden"); name != "garden-2" || worker.made[0].Kind != "create" || string(worker.made[0].Args) != `{"template":"blank","title":"Garden"}` {
 		t.Errorf("with nothing limited: %q from %+v", name, worker.made[0])
@@ -86,6 +87,7 @@ func TestANewNotebookIsItsMakers(t *testing.T) {
 	if _, groups, err := w.store.StoredProjectGroups(t.Context()); err != nil || len(groups) != 1 || len(groups[0].Folders) != 0 {
 		t.Errorf("projects = %+v, %v, want the new notebook in none", groups, err)
 	}
+	w.wantCanvas(bob, folderCanvas("garden-2")) // And it does not show the pages the older one had.
 	if access, err := w.store.ProjectAccess(context.Background()); err != nil || !access.AllOpen {
 		t.Errorf("a new notebook limited the projects: %+v, %v", access, err)
 	}
