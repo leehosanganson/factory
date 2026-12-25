@@ -464,6 +464,7 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
   useAnnounce(requests.state === 'failed' && requestsFailure, 'assertive');
   useAnnounce(group.unread && projectsFailure, 'assertive');
   useAnnounce(showEmpty && emptyWords);
+  useAnnounce(waiting && 'Loading assets', 'polite', 1000);
 
   return <Page id="everything" className="everything-page" title="Assets" tools={<>
     <IconButton icon={cards ? 'bulletList' : 'everything'} label={cards ? 'Show rows' : 'Show cards'} onClick={toggle}/>
@@ -506,17 +507,15 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
       {search.failed && <EveryError message="Page text could not be searched." retry={search.retry} />}
       {truncatedNotebooks.length > 0 && <p className="muted" data-message="note">{`More pages than are listed: ${truncatedNotebooks.join(', ')}.`}</p>}
       {tooLong && <p className="muted" data-message="note">Use up to 200 characters to search pages.</p>}
-      {search.searching && <p className="muted" data-message="note">Searching page text…</p>}
       {search.truncated && <p className="muted" data-message="note">More pages may match. Try a longer search.</p>}
-      {requests.state === 'loading' && <p className="muted" data-message="note">Loading requests…</p>}
-      {notebooks.pending && !notebooks.listFailed && <p className="muted" data-message="note">Loading notebooks…</p>}
     </div>
     {hasRows && <ul ref={listRef} className={cards ? 'asset-grid' : 'every-list'} aria-label="Assets" onFocus={() => setFocusInside(true)}
       onPointerEnter={() => setHoverInside(true)} onPointerLeave={() => setHoverInside(false)}
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocusInside(false); }}>
       {shown.map((row, index) => <EverythingRow cache={cards ? cache : undefined} key={row.key} row={row} term={term} scoped={!!address.project} gap={index > 0 && shown[index - 1].rank < 2 && row.rank === 2} />)}
     </ul>}
-    {shown.length === 0 && waiting && !showEmpty && !group.unread && <LoadingRows />}
+    {/* Loading shows under the rows, so nothing moves under a pointer when it ends. */}
+    {waiting && !showEmpty && !group.unread && <LoadingRows />}
     {showEmpty && <div className="empty every-empty" data-message="note"><p>{emptyWords}</p>{emptyAction}</div>}
     {!waiting && visible.length > shown.length && <div className="every-more">
       <span className="muted">{`Showing ${shown.length} of ${visible.length}`}</span>
