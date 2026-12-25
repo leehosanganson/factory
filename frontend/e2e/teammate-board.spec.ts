@@ -2,6 +2,7 @@ import { expect, test, reopen } from './fixture.js';
 import type { Locator, Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
+import { colour } from './colours.js';
 
 // A teammate on the same project sees the project's requests read-only, with no owner controls.
 // The thread responses are the only mocked parts; the sign-in is the real runtime.
@@ -80,7 +81,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await expect(everyone).toHaveAttribute('aria-pressed', 'true');
       await expect(mine).toHaveAttribute('aria-pressed', 'false');
       // The chosen half has the pale accent; the full accent stays for New request.
-      await expect(everyone).toHaveCSS('background-color', 'rgb(239, 240, 255)');
+      await expect(everyone).toHaveCSS('background-color', await colour(page, 'accent-tint'));
       await expect(mine).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
       const card = page.locator(`[data-thread-id="${otherThreadID}"]`).locator('xpath=ancestor::article[1]');
       await expect(card).toHaveAccessibleName("Teammate's request");

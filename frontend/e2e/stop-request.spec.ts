@@ -2,6 +2,7 @@ import { expect, test } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
+import { colour } from './colours.js';
 
 // The owner's request page is driven by mocked thread and job responses so each
 // stop state is deterministic. Sign-in still goes through the real fixture server.
@@ -147,7 +148,7 @@ test('one request saves instructions that remain visible after leaving and retur
   await expect(page.getByText('Factory keeps the changes it already made, or says on this request if it could not.')).toBeVisible();
   const primary = page.locator('.stop-redirect button:not(.secondary)');
   await expect(primary).toHaveText(['Stop and send']);
-  await expect(primary).toHaveCSS('background-color', 'rgb(75, 82, 196)');
+  await expect(primary).toHaveCSS('background-color', await colour(page, 'action'));
   await expect(page.getByRole('button', { name: 'Keep going', exact: true })).toBeVisible();
   await shot(page, 'stop-and-send-running');
   await page.getByRole('button', { name: 'Stop and send', exact: true }).click();

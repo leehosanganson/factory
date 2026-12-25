@@ -2,9 +2,14 @@ import { Icon } from './icons';
 
 const themeKey = 'factory.theme';
 
+// The colour of the browser's own bar, one for each theme. Its media follows the system until a person chooses.
+const bars = [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')].map((bar) => ({ bar, media: bar.media }));
+
 function applyTheme(theme: string | null) {
   if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
   else delete document.documentElement.dataset.theme;
+  const chosen = document.documentElement.dataset.theme;
+  for (const { bar, media } of bars) bar.media = !chosen ? media : media.includes(chosen) ? 'all' : 'not all';
 }
 
 try {

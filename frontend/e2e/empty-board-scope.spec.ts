@@ -1,6 +1,7 @@
 import { expect, test } from './fixture.js';
 import type { Page } from '@playwright/test';
 import { lanes, mockTickets, signIn, todoRow } from './tickets-mock.js';
+import { colour } from './colours.js';
 
 // The empty board draws the way a request goes, offers New request, and the Mine and
 // Everyone switch sits in the title row's tools at every width, so a phone board starts higher. When the tools do not
@@ -58,7 +59,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         await page.screenshot({ path: testInfo.outputPath(`empty-${name}-${colorScheme}.png`) });
         const start = empty.getByRole('button', { name: 'New request' });
         await page.mouse.move(0, 0);
-        await expect(start).toHaveCSS('background-color', colorScheme === 'light' ? 'rgb(75, 82, 196)' : 'rgb(90, 97, 214)');
+        await expect(start).toHaveCSS('background-color', await colour(page, 'action'));
         await start.click();
         await expect(page.getByRole('dialog', { name: 'New request' }).getByLabel('Request', { exact: true })).toBeFocused();
       });
@@ -155,7 +156,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         // Once its 140ms fade has settled, the popover is opaque, opens below the tools, and covers what is under it.
         const popover = page.locator('#board-filters');
         await expect(popover).toHaveCSS('opacity', '1');
-        await expect(popover).toHaveCSS('background-color', colorScheme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(28, 29, 33)');
+        await expect(popover).toHaveCSS('background-color', await colour(page, 'raised'));
         expect((await popover.boundingBox())!.y).toBeGreaterThanOrEqual(chip.y + chip.height);
         const covered = await popover.evaluate((element) => {
           const box = element.getBoundingClientRect();
