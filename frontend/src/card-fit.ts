@@ -13,11 +13,12 @@ const steps = (dueFirst: boolean) => ['weekday', 'label', 'project', 'labels', '
 function droppedWords(dropped: string[], thread: Thread, project?: string) {
   const has = (step: string) => dropped.includes(step);
   const labels = thread.labels ?? [];
-  const due = dueWords(thread.due_date, requestStatus(thread).key === 'done');
+  const done = requestStatus(thread).key === 'done';
+  const due = dueWords(thread.due_date, done);
   return [
     has('project') && project && `Project: ${project}`,
     (has('labels') || has('label')) && labels.length > (has('labels') ? 0 : 1) && `Labels: ${labels.join(', ')}`,
-    (has('start') || due?.overdue) && thread.start_date && thread.start_date !== thread.due_date && 'From ' + dueDayWords(thread.start_date),
+    (has('start') || due?.overdue || done) && thread.start_date && thread.start_date !== thread.due_date && 'From ' + dueDayWords(thread.start_date),
     (has('weekday') || has('day') || has('due')) && due?.text,
     has('time') && `Updated ${updatedAgo(new Date(thread.updated_at)).toLowerCase()}`,
   ].filter(Boolean).join(' · ');

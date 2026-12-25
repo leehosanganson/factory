@@ -152,8 +152,8 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
   const status = requestStatus(thread);
   useClockWords(() => dueWords(thread.due_date, status.key === 'done')?.text ?? '');
   const due = dueWords(thread.due_date, status.key === 'done');
-  // Past the due day only that day matters, so the start leaves the card.
-  const showStart = !!thread.start_date && thread.start_date !== thread.due_date && !due?.overdue;
+  // Once the request is late or done, only the due day matters, so the start leaves the card.
+  const showStart = !!thread.start_date && thread.start_date !== thread.due_date && !due?.overdue && status.key !== 'done';
   // A range within one month names the month once, at its end: 26 – 28 Dec.
   const [, startDay, startMonth] = thread.start_date ? dueDayWords(thread.start_date).split(' ') : [];
   const sameMonth = !!startMonth && thread.start_date?.slice(0, 7) === thread.due_date?.slice(0, 7) && !!due?.text.endsWith(startMonth);

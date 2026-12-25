@@ -199,6 +199,8 @@ body:has(.request-composer[open]) { overflow: hidden; }
 }
 /* Board glance: the same status colours lead each column and its count. */
 [data-page="requests"] { --face-text: .875rem; }
+/* M and W are so wide that at 14px they touch the edge of the circle. */
+[data-page="requests"] [data-wide] { --face-text: .75rem; }
 .workbench .lane-heading[data-tone="accent"] .lane-count { color: var(--accent); background: var(--accent-tint-strong); }
 .workbench .lane-heading[data-tone="warn"] .lane-count { color: var(--warn); background: var(--warn-tint); }
 .workbench .lane-heading[data-tone="ok"] .lane-count { color: var(--ok); background: var(--ok-tint); }

@@ -66,12 +66,10 @@ test('a card shows a range of days only when both ends are clear', async ({ page
     return [row.querySelector('.ticket-start time')!.getBoundingClientRect(), row.querySelector('.ticket-start > span[aria-hidden]')!.getBoundingClientRect(), text.getBoundingClientRect()].map(({ left, right }) => ({ left, right }));
   });
   expect(Math.abs((dash.left - time.right) - (due.left - dash.right))).toBeLessThanOrEqual(1);
-  // One day, or a day that has passed, stands alone; the tip still names the start.
-  for (const id of ['one', 'late']) await expect(card(page, id).locator('.ticket-start')).toHaveCount(0);
+  // One day, a day that has passed and a finished request show the due day alone; the tip still names the start.
+  for (const id of ['one', 'late', 'done']) await expect(card(page, id).locator('.ticket-start')).toHaveCount(0);
   await expect(card(page, 'late').locator('.ticket-due')).toHaveText('Overdue · Sun 22 Mar');
-  await expect(card(page, 'late').locator('.ticket-open')).toHaveAttribute('title', /From Tue 17 Mar/);
-  // A finished request is not late, so it keeps its range.
-  await expect(card(page, 'done').locator('.ticket-start time')).toHaveText('From 17 Mar');
+  for (const id of ['late', 'done']) await expect(card(page, id).locator('.ticket-open')).toHaveAttribute('title', /From Tue 17 Mar/);
 });
 
 test('what a narrow card leaves out is in its tip, and the title is not read twice', async ({ page }) => {
