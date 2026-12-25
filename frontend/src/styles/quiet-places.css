@@ -1,4 +1,4 @@
-/* Quiet lists: the Inbox, the notebook list, a notebook's pages, Working on and History. Marks, faces and position say what a row is; the
+/* Quiet lists: the Inbox, the notebook list, a notebook's pages and History. Marks, faces and position say what a row is; the
    words are its title. A row is 36px on a desktop and at least 44px on a phone. */
 .row-mark { display: inline-grid; place-items: center; flex: none; width: 16px; height: 20px; color: var(--muted); }
 .row-mark[data-tone="accent"] { color: var(--accent); }
@@ -41,26 +41,14 @@
 }
 .notice-row time { grid-column: 4; color: var(--muted); font-size: .875rem; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 
-/* Notebooks: each has a small cover with its first letter. */
 .notebook-list { border-top: 1px solid var(--line); }
 .notebook-list .notebook-link { gap: var(--space-3); padding: var(--space-1) 0; border-width: 0 0 1px; border-radius: 0; background: none; font-size: .875rem; }
 .notebook-list .notebook-link:hover { border-color: var(--line); background: var(--sunk); color: var(--ink); }
 .notebook-link > span:last-child { min-width: 0; }
-.notebook-list:has(.shelf-book) { grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: var(--space-3); border: none; }
-.shelf-book { position: relative; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border-radius: var(--radius-lg); border: 1px solid var(--line); background: var(--panel); box-shadow: 0 1px 1px var(--line); }
-.shelf-book:is(:hover, :focus-within) { border-color: var(--accent); }
-.notebook-list .shelf-book .notebook-link { padding: 0; border: 0; background: none; }
-.shelf-book .notebook-link::after { content: ''; position: absolute; inset: 0; }
-.shelf-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: .9375rem; }
-.notebook-cover { display: grid; place-items: center; flex: none; width: 40px; height: 50px; border-radius: 3px 6px 6px 3px; background: var(--accent-tint); color: var(--accent); font-size: 1.125rem; font-weight: 600; box-shadow: inset 0 -3px var(--accent-tint-strong); }
-.shelf-meta, .shelf-count { display: flex; align-items: center; gap: var(--space-1); }
-.shelf-meta { min-height: 20px; gap: var(--space-3); margin-top: auto; font-size: .875rem; color: var(--muted); font-variant-numeric: tabular-nums; }
-.shelf-count { margin-left: auto; }
-.book-contents { display: grid; gap: var(--space-1); color: var(--ink-soft); font-size: .875rem; }
-.book-contents > div { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: center; gap: var(--space-1); }
+.book-contents { display: grid; gap: var(--space-1); padding-inline: var(--space-3); color: var(--ink-soft); font-size: .875rem; }
+.book-contents > div { display: grid; grid-template-columns: 26px minmax(0, 1fr); align-items: center; gap: var(--space-2); }
+.book-contents svg { justify-self: center; }
 .book-contents > div > :last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.shelf-meta time { white-space: nowrap; }
-.shelf-project { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* A notebook's pages: the title, and when it last changed. */
 @media (width >= 941px) { [data-page="notebook"] .actions { --button-height: 30px; } }
@@ -70,22 +58,10 @@
 .page-list time { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
 .skipped-list li > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 
-.working-on { display: grid; gap: var(--space-2); margin-top: var(--space-2); }
-.working-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
-.working-head h2 { margin: 0; font-size: .875rem; }
-.working-failed { display: inline-flex; align-items: center; min-height: var(--button-height); margin-left: auto; color: var(--bad); font-size: .875rem; font-weight: 500; text-underline-offset: .2em; }
-.working-list { list-style: none; display: grid; grid-template-columns: 16px minmax(0, 1fr) fit-content(30%) var(--face-size) max-content; column-gap: var(--space-3); margin: 0; padding: 0; border-top: 1px solid var(--line); }
-.working-list li { position: relative; display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-width: 0; min-height: var(--row-height); padding: var(--space-1) 0; border-bottom: 1px solid var(--line); font-size: .875rem; }
-.working-list li:hover { background: var(--sunk); }
-.working-list .working-link { display: block; grid-column: 2; min-width: 0; min-height: 0; color: var(--ink); font-weight: 500; overflow-wrap: anywhere; text-decoration: none; }
 /* The link covers its row, so a click anywhere on the row opens it. */
-.working-link::after, .history-version::after, .page-list .page-link::after { content: ''; position: absolute; inset: 0; border-radius: var(--radius); }
-.working-link:focus-visible, .workbench .history-version:focus-visible, .page-list .page-link:focus-visible { outline: none; box-shadow: none; }
-.working-link:focus-visible::after, .history-version:focus-visible::after, .page-list .page-link:focus-visible::after { outline: 2px solid var(--focus); outline-offset: -1px; }
-.working-notebook { grid-column: 3; min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
-.working-list .ticket-face { grid-column: 4; }
-.working-list .status-chip { grid-column: 5; justify-self: start; white-space: nowrap; }
-
+.history-version::after, .page-list .page-link::after { content: ''; position: absolute; inset: 0; border-radius: var(--radius); }
+.workbench .history-version:focus-visible, .page-list .page-link:focus-visible { outline: none; box-shadow: none; }
+.history-version:focus-visible::after, .page-list .page-link:focus-visible::after { outline: 2px solid var(--focus); outline-offset: -1px; }
 /* Who made a version: a face and a name each. */
 .maker-row { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-width: 0; max-width: 100%; }
 .maker { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; max-width: 100%; }
@@ -140,13 +116,6 @@
   .workbench .notice-title { flex-direction: column; align-items: stretch; gap: 2px; min-height: 44px; }
   .notice-title > :first-child { display: -webkit-box; flex: none; max-width: none; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
   .notice-title > .notice-ask { flex: none; }
-  /* The notebook moves under the title, and the mark alone says the state; screen readers still hear its word. */
-  .working-list { grid-template-columns: 16px minmax(0, 1fr) var(--face-size); }
-  .working-list .row-mark { align-self: start; }
-  .working-list li { min-height: 52px; padding: var(--space-2) 0; row-gap: 2px; }
-  .working-notebook { grid-area: 2 / 2; }
-  .working-list .ticket-face { grid-area: 1 / 3 / span 2; align-self: start; margin-top: -3px; }
-  .working-list .status-chip { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
   .history-row { grid-template-columns: minmax(0, 1fr) auto; align-content: center; min-height: 48px; padding-block: var(--space-2); }
   /* A row can be several lines high, so the line starts and ends at the face, not at the middle of the row. */
   .history-item:first-child .history-row::before { top: 24px; }
