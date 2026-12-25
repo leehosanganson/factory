@@ -117,21 +117,20 @@ test('blocked submissions explain setup and preserve input', async ({ page }) =>
   await expect(page.getByRole('heading', { name: 'AI model', exact: true })).toBeVisible();
 });
 
-test('operator picks a Worker model, saves and tests it, then confirms new work', { tag: '@core' }, async ({ page }) => {
+test('operator picks a Worker model, and one press saves, tests and uses it, also when the page is left', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   const workerModels = [{ provider: 'local', model: 'safe-model' }, { provider: 'litellm', model: 'chatgpt/gpt-6-astra' }];
   let settings: { revision: number; validation: number; provider: string; model: string; status: string; confirmed: boolean; checked_at?: string } = { revision: 0, validation: 0, provider: '', model: '', status: '', confirmed: false };
-  let workerFinished = false;
+  let workerFinished = false, use = false;
   const actions: string[] = [];
   await page.route('**/ui/api/v1/harness', async (route) => {
     if (route.request().method() === 'POST') {
       const input = route.request().postDataJSON(); actions.push(input.action);
       if (input.action === 'save') settings = { ...settings, revision: 1, provider: input.provider, model: input.model, status: 'unvalidated', confirmed: false };
-      if (input.action === 'validate') settings = { ...settings, validation: 1, status: 'pending' };
-      if (input.action === 'confirm') settings = { ...settings, confirmed: true };
+      if (input.action === 'validate') { settings = { ...settings, validation: 1, status: 'pending' }; use = input.use; }
       await route.fulfill({ json: settings });
     } else {
-      if (workerFinished && settings.status === 'pending') settings = { ...settings, status: 'passed', checked_at: new Date().toISOString() };
+      if (workerFinished && settings.status === 'pending') settings = { ...settings, status: 'passed', confirmed: use, checked_at: new Date().toISOString() };
       await route.fulfill({ json: { settings, worker_online: true, execution_ready: settings.confirmed, worker_models: workerModels } });
     }
   });
@@ -146,9 +145,12 @@ test('operator picks a Worker model, saves and tests it, then confirms new work'
   await page.getByRole('button', { name: 'Use this model', exact: true }).click();
   await expect(page.getByText('Testing', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Use this model for new work', exact: true })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Board', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   workerFinished = true;
+  await openAiModelSettings(page);
   await expect(page.locator('.model-state').filter({ hasText: 'In use' })).toBeVisible();
-  expect(actions).toEqual(['save', 'validate', 'confirm']);
+  expect(actions).toEqual(['save', 'validate']);
 });
 
 test('AI model settings picks the AI service and model from the Worker list', { tag: '@core' }, async ({ page }) => {

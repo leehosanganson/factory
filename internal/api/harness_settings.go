@@ -71,7 +71,10 @@ type agentHarness struct {
 	keyProviders []string
 	// reconfirm restores an operator's earlier confirmation once a fresh
 	// validation passes, after a Controller restart or a new Worker boot.
-	reconfirm         bool
+	reconfirm bool
+	// useOncePassed is an operator's wish to use the choice as soon as the
+	// running check passes. It ends with that check, whatever its result.
+	useOncePassed     bool
 	validationStarted time.Time
 	// recheckFailures counts failed checks since the last pass, and retryAt is
 	// when the next automatic check starts; zero means none is due.
@@ -721,7 +724,7 @@ func (h *Handler) resetAgentForBootLocked(agent *agentHarness) {
 	agent.settings.Status = "unvalidated"
 	agent.settings.CheckedAt = nil
 	agent.settings.FailureReason = ""
-	agent.reconfirm = false
+	agent.reconfirm, agent.useOncePassed = false, false
 	if wasConfirmed {
 		h.startRevalidationLocked(agent)
 	}
@@ -744,9 +747,17 @@ func (h *Handler) applyAgentResultLocked(agent *agentHarness, r harnessAgentRepo
 		}
 		s.Status = "passed"
 		s.CheckedAt = &now
-		s.Confirmed = agent.reconfirm
-		agent.reconfirm = false
+		s.Confirmed = agent.reconfirm || agent.useOncePassed
+		save := agent.useOncePassed
+		agent.reconfirm, agent.useOncePassed = false, false
 		agent.recheckFailures = 0
+		if save {
+			if err := h.saveHarnessLocked(); err != nil {
+				// The check still counts, so the operator can confirm the choice by hand.
+				s.Confirmed = false
+				log.Printf("harness: could not save the confirmation: %v", err)
+			}
+		}
 	case "execution_failed":
 		// A run that ended before the current check says nothing about it.
 		if s.Status == "pending" {
@@ -772,7 +783,7 @@ func (h *Handler) failAgentLocked(agent *agentHarness, reason string, now time.T
 	stands := agent.standsConfirmed() && passingFailureReasons[reason] && agent.recheckFailures < len(agentRecheckDelays)
 	s := &agent.settings
 	s.Status, s.Confirmed, s.FailureReason, s.CheckedAt = "failed", false, reason, &now
-	agent.reconfirm = stands
+	agent.reconfirm, agent.useOncePassed = stands, false
 	if stands {
 		agent.retryAt = now.Add(agentRecheckDelays[agent.recheckFailures])
 		agent.recheckFailures++
@@ -949,6 +960,8 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 		Revision uint64 `json:"revision"`
 		// Validation counters are kept per agent.
 		Validation uint64 `json:"validation,omitempty"`
+		// Use belongs to validate: the choice is confirmed for new work as soon as the check passes.
+		Use bool `json:"use,omitempty"`
 		// APIKey replaces, and RemoveKey deletes, the saved key for Provider.
 		APIKey    string `json:"api_key,omitempty"`
 		RemoveKey bool   `json:"remove_key,omitempty"`
@@ -975,12 +988,17 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "invalid_request", "API keys are changed only when saving settings.")
 		return
 	}
+	if input.Use && input.Action != "validate" {
+		h.harness.mu.Unlock()
+		writeError(w, 400, "invalid_request", "Only a test can use the model once it passes.")
+		return
+	}
 	// commit persists next as this agent's choice, or restores the previous one.
 	// An operator's change ends any automatic check.
 	commit := func(next HarnessSettings) error {
 		previous := *agent
 		agent.settings = next
-		agent.reconfirm, agent.recheckFailures, agent.retryAt = false, 0, time.Time{}
+		agent.reconfirm, agent.useOncePassed, agent.recheckFailures, agent.retryAt = false, false, 0, time.Time{}
 		if err := h.saveHarnessLocked(); err != nil {
 			*agent = previous
 			return err
@@ -1040,6 +1058,7 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if s.Status == "pending" && h.now().Sub(agent.validationStarted) < 30*time.Second {
+			agent.useOncePassed = agent.useOncePassed || input.Use
 			h.harness.mu.Unlock()
 			writeJSON(w, 200, s)
 			return
@@ -1060,6 +1079,7 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		agent.validationStarted = h.now()
+		agent.useOncePassed = input.Use
 	case "confirm":
 		if input.Validation != s.Validation || s.Status != "passed" || h.now().Sub(h.harness.seen) >= 15*time.Second {
 			h.harness.mu.Unlock()
