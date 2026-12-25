@@ -9,7 +9,7 @@
   color-scheme: light;
   --paper: light-dark(#fbfcfe, #0a101a); --panel: light-dark(#fff, #151c27);
   --sunk: light-dark(#eff3fa, #04070e); --hover: light-dark(#dde5f2, #222d3c);
-  --ink: light-dark(#0f1929, #e9f2ff); --ink-soft: light-dark(#373e49, #c3ccd9); --muted: light-dark(#474f5c, #a5afbe);
+  --ink: light-dark(#0f1929, #e9f2ff); --ink-soft: light-dark(#373e49, #c8d1de); --muted: light-dark(#4f5766, #a5afbe);
   --line: light-dark(#dbe1eb, #2d3747); --line-strong: light-dark(#767f8e, #8891a0);
   --accent: light-dark(#2c40c5, #a2bafe); --accent-strong: light-dark(#202fa6, #c6d6ff); --on-accent: light-dark(#fff, #060d18);
   --action: light-dark(#334bd7, #405de2); --action-strong: light-dark(#2637bb, #3148cd); --on-action: #fff;
@@ -17,7 +17,7 @@
   --brand: var(--accent); --focus: var(--accent); --focus-soft: light-dark(#2c40c529, #a2bafe42);
   --ok: light-dark(#025b47, #7dc3ab); --ok-tint: light-dark(#d8f0e7, #102d25); --ok-line: light-dark(#377e68, #5ea08a);
   --warn: light-dark(#6b4903, #d4af76); --warn-tint: light-dark(#f4e8d6, #322510);
-  --disabled-edge: light-dark(#dbe0e8, #383d44); --control-line: light-dark(#b4bdca, #4b525d); --control-hover: light-dark(#929daf, #5f6a7a);
+  --disabled-edge: light-dark(#dbe0e8, #667080); --control-line: light-dark(#b4bdca, #4b525d); --control-hover: light-dark(#929daf, #5f6a7a);
   --waiting-tint: light-dark(#fae3c0, #432f0a); --waiting-line: light-dark(#8e6b31, #b18e58);
   --bad: light-dark(#91253e, #fb99a5); --bad-strong: light-dark(#791a31, #fec2c8);
   --bad-tint: light-dark(#fce3e5, #381f22); --bad-line: light-dark(#b05463, #d47985);
