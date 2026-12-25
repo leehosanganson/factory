@@ -41,6 +41,11 @@ async function serveFolder(page: Page) {
 
 const mainPages = [
   ['Board', '#workbench', 'Board'],
+  ['Assets', '#everything', 'Assets'],
+  ['Inbox', '#inbox-title', 'Inbox'],
+  ['Account', '#account', 'Account'],
+  ['Agents', '#agents', 'Agents'],
+  ['Notebook', '#notebook/house-plan', 'House renovation plan'],
   ['Notebooks', '#notebooks', 'Notebooks'],
   ['Goals', '#goals', 'Goals'],
   ['Goal page', '#goal/goal_launch', 'Launch the spring menu'],
@@ -65,6 +70,9 @@ const geometry = (frame: Element) => {
     if (rect.width > 0 && rect.height > 0) { first = rect; break; }
   }
   return {
+    height: head.height,
+    singleLine: !frame.querySelector('.page-subtitle') && h1.height <= parseFloat(getComputedStyle(frame.querySelector('h1')!).lineHeight) + 1,
+    content: box(frame.querySelector('.page-content'))!.left,
     gap: first ? first.top - head.bottom : null,
     toolsOnTitleRow: !tools || (tools.top < h1.bottom && tools.bottom > h1.top),
     backGlyph: (box(frame.querySelector('.page-head > .icon-action svg'))?.left ?? null) as number | null,
@@ -73,11 +81,12 @@ const geometry = (frame: Element) => {
   };
 };
 
-for (const [width, height] of [[1440, 900], [390, 844]] as const) {
+for (const [width, height] of [[1280, 900], [1920, 1080], [390, 844]] as const) {
   test(`every main page uses the one page layout at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await serveFolder(page);
     await signIn(page, (await fixture()).token);
+    const heights = new Map<string, number>();
     const gaps = new Map<string, number>();
     for (const [name, hash, title] of mainPages) {
       await test.step(name, async () => {
@@ -105,6 +114,13 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
         await expect(frame.locator('.page-messages > [data-message="note"]').filter({ hasText: /Loading/ })).toHaveCount(0);
         const measured = await frame.evaluate(geometry);
         // The tools never wrap under the title, at any width.
+        if (measured.singleLine) heights.set(name, measured.height);
+        expect(measured.content).toBe(measured.left);
+        if (name === 'Board' || name === 'Notebooks') {
+          const body = (await frame.locator('.page-content').boundingBox())!;
+          const whole = (await frame.boundingBox())!;
+          expect(body.width).toBeCloseTo(whole.width - 2 * (body.x - whole.x));
+        }
         expect(measured.toolsOnTitleRow).toBe(true);
         // A back arrow's glyph lines up with the page's left edge, so its target reaches into the gutter.
         if (measured.backGlyph !== null) expect(Math.abs(measured.backGlyph - measured.left)).toBeLessThanOrEqual(2);
@@ -124,6 +140,7 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
     expect(strip.width).toBe((await page.locator('main').boundingBox())!.width);
     expect((await page.locator('#target').boundingBox())!.y).toBeGreaterThanOrEqual(strip.height);
     // One vertical rhythm: the same gap from the header to the first content on every page.
+    expect(new Set(heights.values()).size, JSON.stringify(Object.fromEntries(heights))).toBe(1);
     const values = [...gaps.values()];
     expect(Math.max(...values) - Math.min(...values), JSON.stringify(Object.fromEntries(gaps))).toBeLessThanOrEqual(2);
   });

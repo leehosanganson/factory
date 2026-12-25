@@ -18,7 +18,6 @@
 .settings-list .team-faces > .ticket-face { font-size: var(--face-text); }
 .team-faces > .is-invited { border: 1.5px dashed var(--control-hover); background: var(--paper); color: var(--muted); }
 .workbench .settings-page .panel.narrow { padding: 0; border: none; border-radius: 0; box-shadow: none; background: transparent; overflow-wrap: anywhere; }
-.settings-page .page-title { min-height: 44px; }
 .settings-page .panel.narrow > :first-child, .settings-page .harness-form:first-child { margin-top: 0; }
 .settings-page .setup-checklist-title { margin: 0; }
 .settings-page .harness-form { max-width: 34rem; grid-template-columns: minmax(0, 1fr); }

@@ -31,7 +31,7 @@ type RowKind = Exclude<Kind, 'all'>;
 const kinds: Kind[] = ['all', 'request', 'notebook', 'page'];
 const kindWords: Record<Kind, string> = { all: 'All', request: 'Requests', notebook: 'Notebooks', page: 'Pages' };
 const rowWords: Record<RowKind, string> = { request: 'Request', notebook: 'Notebook', page: 'Page' };
-const rowIcons: Record<Kind, IconName> = { all: 'everything', request: 'checkCircle', notebook: 'book', page: 'page' };
+const rowIcons: Record<Kind, IconName> = { all: 'canvas', request: 'checkCircle', notebook: 'book', page: 'page' };
 // A needs-you request shows a warning mark here, not the chat-style mark the status table uses elsewhere.
 const statusIcons: Record<StatusKey, IconName> = { todo: 'todo', needs_you: 'warning', working: 'progress', queued: 'clock', review: 'eye', done: 'checkCircle', stopped: 'stop', failed: 'failed' };
 const pageSize = 100;
