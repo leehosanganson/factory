@@ -35,6 +35,32 @@ const searchAnswers: Record<string, unknown[]> = {
   slate: [{ notebook: 'shop', notebook_title: 'Shop plan', file: 'roof.md', title: 'Roof', type: 'decision', snippet: 'We take slate.' }],
   tiles: [{ notebook: 'home-reno', notebook_title: 'Home renovation', file: 'budget.md', title: 'Kitchen budget', snippet: 'Tiles for the kitchen cost 400.' }],
 };
+test('asset cards remember the view and preview only visible pages', async ({ page }) => {
+  const many = Array.from({ length: 40 }, (_, n) => ({ ...pages.shop[0], file: n + '.md', title: 'Note ' + n }));
+  await signIn(page, { pages: { shop: many } });
+  const reads: string[] = [];
+  await page.route('**/shop/pages/*.md', route => {
+    const file = route.request().url().split('/').pop()!;
+    reads.push(file);
+    return route.fulfill({ json: { page: many.find(item => item.file === file), content: 'Preview of ' + file } });
+  });
+  await visitPage(page, 'Assets');
+  const pagesButton = kindButton(page, 'Pages');
+  await expect(pagesButton.locator('svg')).toBeVisible();
+  await pagesButton.click();
+  await expect(rows(page)).toHaveCount(40);
+  expect(reads).toHaveLength(0);
+  await page.getByRole('button', { name: 'Show cards' }).click();
+  await expect(rows(page).first()).toContainText('Preview of');
+  expect(reads.length).toBeLessThan(40);
+  await rows(page).last().scrollIntoViewIfNeeded();
+  await expect(rows(page).last()).toContainText('Preview of');
+  await page.reload();
+  await page.getByRole('button', { name: 'Show rows' }).click();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Show cards' })).toBeVisible();
+});
+
 const requestTitles = ['Pay the plumber', 'Check the roof quote', 'Order tiles', 'Plan the shop window', 'Fix the login bug'];
 
 type Options = {

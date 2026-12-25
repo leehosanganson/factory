@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useAnnounce } from './announcer';
 import { notebookLoad, notebookLoadsAtOnce, requestsFailure, useRequests } from './resource-loads';
 import { Face } from './face';
-import { Icon, IconLink, type IconName } from './icons';
+import { Icon, IconButton, IconLink, type IconName } from './icons';
 import { LoadingRows, Page } from './page';
 import { FolderName, type FolderLabel } from './folder-names';
 import type { useProjects } from './project-directory';
@@ -13,6 +13,10 @@ import { findPages, type NotebookSummary, type PageInfo, type PageList, type Pag
 import { notebookHref, pageHref } from './notebook-links';
 import { ProjectLock } from './project-lock';
 import { typeOf } from './page-types';
+import { Excerpt } from './project-parts';
+import { usePreview, type PreviewCache } from './project-preview';
+import { ProjectUser } from './repository-field';
+import { Picture } from './picture';
 import './everything.css';
 
 // The Assets page: every request the person may see, every notebook and every notebook page in one list. Search,
@@ -27,7 +31,7 @@ type RowKind = Exclude<Kind, 'all'>;
 const kinds: Kind[] = ['all', 'request', 'notebook', 'page'];
 const kindWords: Record<Kind, string> = { all: 'All', request: 'Requests', notebook: 'Notebooks', page: 'Pages' };
 const rowWords: Record<RowKind, string> = { request: 'Request', notebook: 'Notebook', page: 'Page' };
-const rowIcons: Record<RowKind, IconName> = { request: 'checkCircle', notebook: 'book', page: 'page' };
+const rowIcons: Record<Kind, IconName> = { all: 'everything', request: 'checkCircle', notebook: 'book', page: 'page' };
 // A needs-you request shows a warning mark here, not the chat-style mark the status table uses elsewhere.
 const statusIcons: Record<StatusKey, IconName> = { todo: 'todo', needs_you: 'warning', working: 'progress', queued: 'clock', review: 'eye', done: 'checkCircle', stopped: 'stop', failed: 'failed' };
 const pageSize = 100;
@@ -78,7 +82,7 @@ export function shortAge(time: number, now = Date.now()) {
   return new Date(time).toLocaleDateString(undefined, { month: 'short', ...(thisYear ? { day: 'numeric' } : { year: 'numeric' }) });
 }
 
-type NotebookPages = { pages: PageInfo[]; truncated: boolean; failed: boolean };
+type NotebookPages = { pages: PageInfo[]; picture?: string; truncated: boolean; failed: boolean };
 type NotebookLoad = { list?: NotebookSummary[]; listFailed: boolean; pending: boolean; pages: Record<string, NotebookPages>; retry: () => void };
 
 // useNotebooks reads the notebook list, then each notebook's pages, three at a time. A notebook whose pages cannot be read
@@ -113,7 +117,7 @@ function useNotebooks(): NotebookLoad {
           let state: NotebookPages;
           try {
             const value = await notebookLoad<PageList>(`/${encodeURIComponent(notebook.name)}/pages`, signal);
-            state = { pages: value.pages ?? [], truncated: value.truncated, failed: false };
+            state = { pages: value.pages ?? [], picture: value.pictures?.[0]?.file, truncated: value.truncated, failed: false };
           } catch {
             if (signal.aborted) return;
             state = { pages: [], truncated: false, failed: true };
@@ -165,6 +169,7 @@ function usePageSearch(term: string): SearchLoad {
 
 type Row = {
   key: string; kind: RowKind; title: string; project: string; label: FolderLabel; updated: number; href: string; rank: number;
+  page?: PageInfo; picture?: string; preview?: string;
   status?: Status; agent?: string; owner?: string; textMatch: boolean; type?: string;
 };
 
@@ -183,6 +188,7 @@ function buildRows(threads: Thread[], list: NotebookSummary[] | undefined, pages
       key: `request:${thread.id}`, kind: 'request', title: threadLabel(thread), project, label: labelOf(project),
       updated: Date.parse(thread.updated_at) || 0, href: `#request/${encodeURIComponent(thread.id)}`,
       rank: status === 'needs_you' ? 0 : status === 'review' ? 1 : 2, status: statusEntry(status),
+      preview: thread.question || (thread.task !== threadLabel(thread) ? thread.task : undefined),
       agent: thread.assigned_agent || undefined, owner: thread.owner ? thread.owner_name || thread.owner : undefined, textMatch: false,
     });
   }
@@ -192,6 +198,7 @@ function buildRows(threads: Thread[], list: NotebookSummary[] | undefined, pages
     const latest = loaded.reduce((most, page) => Math.max(most, Date.parse(page.updated_at) || 0), 0);
     rows.push({
       key: `notebook:${notebook.name}`, kind: 'notebook', title: notebook.title || notebook.name, project: notebook.name, label: labelOf(notebook.name),
+      picture: pages[notebook.name]?.picture, preview: loaded.filter(page => page.title !== notebook.title).slice(0, 3).map(page => page.title || page.file).join('\n'),
       updated: latest, href: notebookHref(notebook.name), rank: 2, textMatch: false,
     });
   }
@@ -204,7 +211,7 @@ function buildRows(threads: Thread[], list: NotebookSummary[] | undefined, pages
       newest.set(key, updated);
       rows.push({
         key, kind: 'page', title: page.title || page.file, project: name, label: labelOf(name), updated,
-        href: pageHref(name, page.file), rank: 2, textMatch: textHits.has(key), type: page.type,
+        page, href: pageHref(name, page.file), rank: 2, textMatch: textHits.has(key), type: page.type,
       });
     }
   }
@@ -214,7 +221,7 @@ function buildRows(threads: Thread[], list: NotebookSummary[] | undefined, pages
     keys.add(key);
     rows.push({
       key, kind: 'page', title: result.title || result.file, project: result.notebook, label: labelOf(result.notebook),
-      updated: newest.get(key) ?? 0, href: pageHref(result.notebook, result.file), rank: 2, textMatch: true, type: result.type,
+      updated: newest.get(key) ?? 0, preview: result.snippet, href: pageHref(result.notebook, result.file), rank: 2, textMatch: true, type: result.type,
     });
   }
   return rows;
@@ -256,23 +263,51 @@ function Match({ title, term }: { title: string; term: string }) {
   return <>{letters.slice(0, from).join('')}<mark>{letters.slice(from, to).join('')}</mark>{letters.slice(to).join('')}</>;
 }
 
+function useAssetView() {
+  const user = useContext(ProjectUser);
+  const key = user && 'factory.assets.view.' + user;
+  const [cards, setCards] = useState(() => {
+    try { return !!key && localStorage.getItem(key) === 'cards'; } catch { return false; }
+  });
+  return [cards, () => {
+    setCards(!cards);
+    try { if (key) localStorage.setItem(key, cards ? 'rows' : 'cards'); } catch { /* Storage is optional. */ }
+  }] as const;
+}
+
+function PagePreview({ folder, page, cache }: { folder: string; page: PageInfo; cache: PreviewCache }) {
+  const { target, text } = usePreview(folder, page, cache);
+  return <div className="canvas-text" ref={target}>{text && <Excerpt text={text} title={page.title}/>}</div>;
+}
+
 // EverythingRow shows one mark: a request's status, or a notebook's or page's kind. A folder that only repeats the
 // row's title is left out, so a notebook does not name itself twice and shows just its project. A limited
 // folder shows its lock beside its name, which for a notebook is the title.
-function EverythingRow({ row, gap, term, scoped }: { row: Row; gap: boolean; term: string; scoped: boolean }) {
+function EverythingRow({ row, gap, term, scoped, cache }: { cache?: PreviewCache; row: Row; gap: boolean; term: string; scoped: boolean }) {
   const type = row.kind === 'page' && row.type ? typeOf(row.type) : undefined;
   const kind = type?.name ?? rowWords[row.kind];
   const { folder, project } = row.label;
   const own = scoped || !folder || folder === row.title;
   const name = row.status ? `${kind}: ${row.status.word}` : kind;
-  return <li className={`every-row${gap ? ' every-gap' : ''}`} data-kind={row.kind} data-scoped={scoped || undefined} data-priority={row.rank < 2 || undefined}>
+  const caption = <>
     {row.status
       ? <span className="every-mark" role="img" aria-label={name} title={name} data-tone={row.status.tone}><Icon name={statusIcons[row.status.key]} /></span>
       : <span className="every-mark" role="img" aria-label={name} title={name}><Icon name={type?.icon ?? rowIcons[row.kind]} /></span>}
     <span className="every-title"><a className="every-link" href={row.href} title={row.title}><Match title={row.title} term={term}/></a>{own && <ProjectLock name={row.project} />}</span>
+  </>;
+  const details = <>
     {!scoped && (project || !own) && <span className="every-project"><span className="every-project-name">{own ? project!.name : <FolderName label={row.label} />}</span>{!own && <ProjectLock name={row.project} />}</span>}
     <span className="every-face">{row.agent ? <Face name={row.agent} agent /> : row.owner ? <Face name={row.owner} /> : null}</span>
     {row.updated > 0 && <time className="every-time" dateTime={new Date(row.updated).toISOString()} title={new Date(row.updated).toLocaleString()}>{shortAge(row.updated)}</time>}
+  </>;
+  return <li className={cache ? 'canvas-card asset-card' : gap ? 'every-row every-gap' : 'every-row'} data-kind={row.kind} data-scoped={scoped || undefined} data-priority={row.rank < 2 || undefined}>
+    {cache ? <>
+      <div className="canvas-caption">{caption}</div>
+      {row.page ? <PagePreview folder={row.project} page={row.page} cache={cache}/> : row.picture ?
+        <div className="asset-image" inert><Picture notebook={row.project} address={row.picture} alt=""/></div> :
+        row.preview && <div className="asset-sample">{row.preview}</div>}
+      <div className="asset-details">{details}</div>
+    </> : <>{caption}{details}</>}
   </li>;
 }
 
@@ -301,6 +336,8 @@ function useGroup(id: string, { stored, read, refresh }: Directory) {
 const projectsFailure = 'Projects could not be loaded.';
 
 export function EverythingPage({ directory, role, hash, onNewRequest }: { directory: Directory; role: string; hash: string; onNewRequest: () => void }) {
+  const [cards, toggle] = useAssetView();
+  const [cache] = useState<PreviewCache>(() => new Map());
   const address = useMemo(() => readAddress(hash), [hash]);
   const term = address.q.trim();
   const requests = useRequests(role);
@@ -395,15 +432,18 @@ export function EverythingPage({ directory, role, hash, onNewRequest }: { direct
   useAnnounce(group.unread && projectsFailure, 'assertive');
   useAnnounce(showEmpty && emptyWords);
 
-  return <Page id="everything" className="everything-page" title="Assets" tools={<IconLink icon="book" label="Notebooks" href="#notebooks" />}>
+  return <Page id="everything" className="everything-page" title="Assets" tools={<>
+    <IconButton icon={cards ? 'bulletList' : 'everything'} label={cards ? 'Show rows' : 'Show cards'} onClick={toggle}/>
+    <IconLink icon="book" label="Notebooks" href="#notebooks" />
+  </>}>
     <div className="every-tools">
       <form role="search" className="every-search" onSubmit={submitSearch}>
         <Icon name="search" />
         <input type="search" aria-label="Search" placeholder="Search" autoComplete="off" value={draft} onChange={(event) => setDraft(event.target.value)} />
       </form>
       <div className={`every-kinds${address.kind !== 'all' ? ' filtered' : ''}`} role="group" aria-label="Kind">
-        {kinds.map((kind) => <button key={kind} type="button" aria-pressed={address.kind === kind}
-          onClick={() => openAddress({ ...address, kind })}>{kindWords[kind]}</button>)}
+        {kinds.map((kind) => <IconButton key={kind} icon={rowIcons[kind]} label={kindWords[kind]} aria-pressed={address.kind === kind}
+          onClick={() => openAddress({ ...address, kind })}/>)}
       </div>
       <div className={`every-project-field${chosen ? ' filtered' : ''}`}>
         <Select searchable={stored.length > 0} listboxLabel="Project" triggerLabel="Project" look={(value) => choices.get(value)} value={chosen}
@@ -428,10 +468,10 @@ export function EverythingPage({ directory, role, hash, onNewRequest }: { direct
       {requests.state === 'loading' && <p className="muted" data-message="note">Loading requests…</p>}
       {notebooks.pending && !notebooks.listFailed && <p className="muted" data-message="note">Loading notebooks…</p>}
     </div>
-    {hasRows && <ul ref={listRef} className="every-list" aria-label="Assets" onFocus={() => setFocusInside(true)}
+    {hasRows && <ul ref={listRef} className={cards ? 'asset-grid' : 'every-list'} aria-label="Assets" onFocus={() => setFocusInside(true)}
       onPointerEnter={() => setHoverInside(true)} onPointerLeave={() => setHoverInside(false)}
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocusInside(false); }}>
-      {shown.map((row, index) => <EverythingRow key={row.key} row={row} term={term} scoped={!!address.project} gap={index > 0 && shown[index - 1].rank < 2 && row.rank === 2} />)}
+      {shown.map((row, index) => <EverythingRow cache={cards ? cache : undefined} key={row.key} row={row} term={term} scoped={!!address.project} gap={index > 0 && shown[index - 1].rank < 2 && row.rank === 2} />)}
     </ul>}
     {shown.length === 0 && waiting && !showEmpty && !group.unread && <LoadingRows />}
     {showEmpty && <div className="empty every-empty" data-message="note"><p>{emptyWords}</p>{emptyAction}</div>}
