@@ -121,7 +121,7 @@ test('Changes shows words, rewrites and nearby text by default', async ({ page }
   await expect(article.locator('time')).toHaveAttribute('datetime', mock.history[1].time);
   await expect(article.locator('del')).toHaveText(['Removed: blue', 'Removed: Check the delivery date.']);
   await expect(article.locator('ins')).toHaveText(['Added: green', 'Added: Measure the windows.']);
-  // The page editor's tracked-change colours: indigo on its tint for new text, muted grey for removed text.
+  // The page editor's tracked-change colours: the accent on its tint for new text, muted grey for removed text.
   await expect(article.locator('del').first()).toHaveCSS('text-decoration-line', 'line-through');
   await expect(article.locator('del').first()).toHaveCSS('color', await colour(page, 'muted'));
   await expect(article.locator('ins').first()).toHaveCSS('text-decoration-line', 'underline');

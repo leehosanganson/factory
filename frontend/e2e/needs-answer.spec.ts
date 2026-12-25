@@ -225,7 +225,7 @@ for (const [label, viewport] of viewports) {
       await capture(page, label, 'stop-running');
     });
 
-    test('a finished run reads Ready to review in the calm indigo pill, not amber', async ({ page }) => {
+    test('a finished run reads Ready to review in the calm accent pill, not amber', async ({ page }) => {
       const seen: Seen = { followups: [] };
       await openRequest(page, freshThreads(), seen, 'done-thread', 'Finished request');
       const pill = page.locator('.thread-result p.status');
