@@ -4,7 +4,7 @@ import type { Snapshot } from './harness-settings';
 import { practiceProject } from './first-request';
 import { Breakable, ListError } from './page';
 import { useAnnounce } from './announcer';
-import { Icon } from './icons';
+import { Icon, type IconName } from './icons';
 import { presetChoices, projectChecksPath, type ProjectCheckPreset } from './project-checks';
 import { ProjectPeopleButton, useProjectAccess, type ProjectPeople } from './project-people';
 import type { ProjectSource } from './project-source';
@@ -42,10 +42,20 @@ export const settingsTitle = (section: Section) => sections[section];
 // A row that is on ends in a mark; one that waits for the person, or failed, ends in tinted words.
 type Tone = 'ok' | 'todo' | 'failed' | 'idle' | 'action';
 
+const sectionMarks: Record<Section, IconName> = {
+  'ai-model': 'key', teammates: 'people', notifications: 'notifications',
+  code: 'code', 'code/link': 'link', 'code/folder': 'folder', 'code/github': 'pullRequest',
+  checks: 'checklist', issues: 'inbox',
+};
+
 function Row({ section, status, label, href = `#settings/${section}`, tone = 'idle' }: { section: Section; href?: string; status?: ReactNode; label?: string; tone?: Tone }) {
-  return <li><a href={href}>
-    <strong>{label ?? sections[section]}</strong><span className="setting-state" data-tone={tone}>{status}{tone === 'ok' && <span className="setting-mark" role="img" aria-label="On"><Icon name="checkCircle"/></span>}</span><Icon name="next"/>
-  </a></li>;
+  return <li>
+    <span className="setting-identity" aria-hidden="true"><Icon name={sectionMarks[href === '#github' ? 'code/github' : section]}/></span>
+    <a href={href}>
+      <strong>{label ?? sections[section]}</strong>
+      <span className="setting-state" data-tone={tone}>{status}{tone === 'ok' && <span className="setting-mark" role="img" aria-label="On"><Icon name="checkCircle"/></span>}</span><Icon name="next"/>
+    </a>
+  </li>;
 }
 
 // TeamFaces shows who is on the team, then the invites nobody has used yet as one dashed face.

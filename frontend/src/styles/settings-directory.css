@@ -2,7 +2,16 @@
 .settings-page .harness-form .label-hint label { margin: 0; }
 .settings-group { min-width: 0; }
 .settings-group h2 { margin: 0 0 var(--space-2); color: var(--muted); font-size: .875rem; font-weight: 500; }
-.settings-group .settings-list a { min-height: 44px; }
+.settings-list li { position: relative; }
+.settings-group .settings-list a { min-height: 44px; padding-inline-start: 36px; }
+.setting-identity { position: absolute; top: 50%; transform: translateY(-50%); pointer-events: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: var(--radius); background: var(--sunk); }
+.settings-list li:is(:hover, :focus-within) .setting-identity { background: var(--accent-tint); }
+.settings-list li:is(:hover, :focus-within) .setting-identity svg { color: var(--accent); }
+.settings-page:has(#team-settings) .page-content { row-gap: var(--space-6); }
+@media (width >= 1120px) {
+  .settings-page:has(#team-settings) .page-content { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--space-8); align-items: start; }
+  .settings-page:has(#team-settings) .page-content > :not(.settings-group) { grid-column: 1 / -1; }
+}
 .settings-group strong { font-weight: 500; }
 /* A row ends in its state: the shortest detail, then a mark in one column. A row that waits for the person is tinted. */
 .settings-page .setting-state { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); min-height: 28px; font-variant-numeric: tabular-nums; text-align: right; }
