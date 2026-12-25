@@ -350,7 +350,9 @@ test.describe('moving cards', () => {
     const before = await everywhere(page);
     const start = await where(page, 'Names for the shop');
     const seen = await box(page, 'Opening plan');
-    // The line between the plan and the menu, and the end of it that touches the menu.
+    // The words are a link. Everywhere else a hand takes the card.
+    const cursors = card(page, 'Menu').getByRole('link').evaluate((node) => [getComputedStyle(node.querySelector('span')!).cursor, getComputedStyle(node, '::after').cursor]);
+    expect(await cursors).toEqual(['pointer', 'grab']);
     const id = (await card(page, 'Menu').getAttribute('data-id'))!;
     await take(page, 'Menu', 150, -90);
     const held = card(page, 'Menu');
@@ -801,6 +803,9 @@ test('new cards find room among many, and one without room near goes below', asy
   const { places } = placeCanvas(items, saved, 1.7);
   expect(alone(places)).toBe(true);
   expect(places.get('new0')!.y).toBeGreaterThan(7 * 152 + 120);
+  // The second of a row does not land on a card that went beside the first.
+  const row = placeCanvas([item('plan'), item('a'), item('b', 'a'), item('c')], new Map([['plan', { x: 0, y: 0 }]]), 1.7).places;
+  expect(alone(row)).toBe(true);
 });
 
 test('between placed cards a line is faint only where it runs behind another', async () => {
