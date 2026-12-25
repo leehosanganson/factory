@@ -1,6 +1,6 @@
 import { useNarrowScreen } from './phone-fold';
 import { TicketMarks } from './ticket-marks';
-import { Fragment, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Icon, IconButton, IconLink } from './icons';
 import { useChangeRequest, type PublishingProvider } from './change-request';
 import { RunPlace, runPlaces, TrustLine, type RunDetails } from './trust-line';
@@ -25,8 +25,9 @@ import type { CheckEvidence } from './check-results';
 import { checkState, isNotebookJob, isUnfinishedJob, documentsResult, useRunChecks } from './run-checks';
 import { useShownWhole } from './whole-documents';
 import { approvalDoubts, approvalEffect, ApproveQuestion } from './approve-question';
-import { DocumentPreview, documentParts, isRemovedDocument, useFileLines, ViewSwitch } from './document-result';
-import { canSendBack, useLineNotes, useNoteRows, type DiffLine, type NoteScope } from './line-notes';
+import { DocumentPreview, useFileLines } from './document-result';
+import { documentParts, isRemovedDocument } from './document-parts';
+import { canSendBack, useLineNotes, type NoteScope } from './line-notes';
 import { confirmLayer, MenuButton } from './layer';
 import { announce, useAnnounce } from './announcer';
 
@@ -178,87 +179,16 @@ function StartAgain({ busy, secondary, start }: { busy: boolean; secondary?: boo
 export const checkRequestTask =
   'Add a test that proves this change works, or run the test that already covers it. Report what the test showed in your reply.';
 export type ChangedFile = { path: string; added: number; deleted: number; binary?: boolean; preview?: string; preview_truncated?: boolean };
-// The first few files open by default so the change itself is visible without a click.
-const openPreviews = 3;
-
-// The bar shares five squares between added and removed lines. A side that changed always has at least one.
-const barSquares = 5;
-function changeBar({ added, deleted }: ChangedFile) {
-  const total = added + deleted;
-  const share = (count: number) => (count ? Math.max(1, Math.round((count / total) * Math.min(barSquares, total))) : 0);
-  const green = Math.min(share(added), deleted ? barSquares - 1 : barSquares);
-  const red = Math.min(share(deleted), barSquares - green);
-  return Array.from({ length: barSquares }, (_, index) => (index < green ? 'added' : index < green + red ? 'deleted' : undefined));
-}
-function FileSummary({ file }: { file: ChangedFile }) {
-  return (
-    <>
-      {isRemovedDocument(file) ? <code className="removed-name"><span className="visually-hidden">Removed: </span>{file.path}</code> : <code>{file.path}</code>}{' '}
-      <span className="file-counts">
-        {file.binary ? (
-          'binary file'
-        ) : (
-          <>
-            {(file.added > 0 || file.deleted === 0) && <span className="added">+{file.added}</span>}{' '}
-            {file.deleted > 0 && <span className="deleted">−{file.deleted}</span>}
-            <span className="change-bar" aria-hidden="true">{changeBar(file).map((side, index) => <span key={index} data-side={side} />)}</span>
-          </>
-        )}
-      </span>
-    </>
-  );
-}
-
-// DiffPreview shows the recorded diff lines with their numbers. A gap between two parts is a dashed line, and the + and −
-// signs stay so the meaning does not depend on colour alone.
-export function DiffPreview({ file, lines, cut, notes }: { file: ChangedFile; lines: DiffLine[]; cut?: boolean; notes?: NoteScope }) {
-  const hint = useId();
-  const { rows, onKeyDown, tap, control, under } = useNoteRows(file.path, lines, notes);
-  const digits = String(Math.max(0, ...lines.map(({ line }) => line ?? 0))).length;
-  return (
-    <div ref={rows} className="diff-preview" style={{ '--digits': digits } as CSSProperties} role="group" aria-label={`Change to ${file.path}`} aria-describedby={notes?.canAdd ? hint : undefined} onKeyDown={onKeyDown}>
-      {notes?.canAdd && <span id={hint} className="visually-hidden">To add a note, move between lines with the arrow keys and press Enter.</span>}
-      {lines.map(({ kind, text, line }, index) => {
-        if (kind === 'hunk')
-          return (
-            <div key={index} className="diff-hunk" data-gap={index > 0 || undefined}>
-              <span className="visually-hidden">{text}</span>
-            </div>
-          );
-        if (kind === 'marker') return <div key={index} className="diff-marker">{text}</div>;
-        return (
-          <Fragment key={index}>
-            <div className={`diff-line diff-${kind}`} onClick={(event) => tap(event, index)}>
-              <span className="diff-number" aria-hidden="true">{line}</span>
-              <span className="diff-sign" aria-hidden="true">
-                {kind === 'added' ? '+' : kind === 'deleted' ? '−' : ' '}
-              </span>
-              <span className="diff-text">
-                <span className="visually-hidden">{kind === 'added' ? 'Added: ' : kind === 'deleted' ? 'Removed: ' : ''}</span>
-                {text || ' '}
-              </span>
-              {control(index)}
-            </div>
-            {under(index)}
-          </Fragment>
-        );
-      })}
-      {cut && <div className="diff-marker">The rest of this file's change is not shown here.</div>}
-    </div>
-  );
-}
-
-// FileChange is one file's change. A document opens as a page, and its switch shows the lines instead, for this visit.
-function FileChange({ file, jobID, notes }: { file: ChangedFile; jobID?: string; notes?: NoteScope }) {
+function DocumentChange({ file, jobID, notes }: { file: ChangedFile; jobID?: string; notes?: NoteScope }) {
   const place = useRef<HTMLDivElement>(null);
   const { lines, cut } = useFileLines(file, place, jobID);
   const parts = useMemo(() => documentParts(file, lines), [file, lines]);
-  const [asLines, setAsLines] = useState(false);
+  const removed = isRemovedDocument(file);
   return (
-    <>
-      {parts && <ViewSwitch place={place} path={file.path} asLines={asLines} choose={setAsLines} />}
-      {parts && !asLines ? <DocumentPreview file={file} lines={lines} parts={parts} cut={cut} notes={notes} /> : <DiffPreview file={file} lines={lines} cut={cut} notes={notes} />}
-    </>
+    <details open={!removed}>
+      <summary>{removed ? <code className="removed-name"><span className="visually-hidden">Removed: </span>{file.path}</code> : <code>{file.path}</code>}</summary>
+      <div ref={place}>{parts && <DocumentPreview file={file} lines={lines} parts={parts} cut={cut} notes={notes} />}</div>
+    </details>
   );
 }
 
@@ -291,8 +221,7 @@ function pullRequestOffer(job: Job, gitlab: boolean, source?: ProjectSource) {
 
 // htmlPreviewable is true for a changed text web page, the only kind of change the owner can preview as a page.
 const htmlPreviewable = (file: ChangedFile) => !file.binary && /\.html?$/i.test(file.path);
-const htmlPreviewNote =
-  'Preview of the changed page. Scripts are off, and nothing loads from other files or websites, so some pictures or styles may not show.';
+const htmlPreviewNote = 'Scripts and external files are blocked.';
 type HtmlPreviewState = { status: 'closed' } | { status: 'loading' } | { status: 'ready' } | { status: 'failed' };
 
 // HtmlPreview shows a changed web page the way it will look. The page is loaded into an empty sandbox, so its scripts never run and it cannot reach Factory.
@@ -329,7 +258,9 @@ function HtmlPreview({ jobID, file }: { jobID: string; file: ChangedFile }) {
   useAnnounce(state.status === 'failed' && 'The preview could not be loaded. Download the changed files (.zip) to open this page on your computer.', 'assertive');
   return (
     <div className="html-preview-row">
+      <span id={panelID + '-name'}>{file.path}</span>
       <button
+        aria-describedby={panelID + '-name'}
         ref={previewButton}
         type="button"
         className="secondary"
@@ -341,9 +272,6 @@ function HtmlPreview({ jobID, file }: { jobID: string; file: ChangedFile }) {
       </button>
       {open && (
         <section id={panelID} className="html-preview" aria-label={`Preview of ${file.path}`}>
-          <p className="html-preview-title">
-            <strong>Preview: {file.path}</strong>
-          </p>
           <p className="muted">{htmlPreviewNote}</p>
           {state.status === 'loading' && <p data-message="note">Loading the preview…</p>}
           {state.status === 'failed' && (
@@ -375,15 +303,20 @@ function ReviewLine({ review, documents }: { review: PullRequestReview; document
   }
 }
 
+const pullLink = (job: Job) => job.pull_request?.url?.startsWith('https://') ? job.pull_request : undefined;
+// Without a link to read the change elsewhere, the names say what it touched.
+const showNames = (job: Job) => !job.download && !pullLink(job);
+
 // ResultLinks is where a result is: its pull request and its download. Beside Approve they are small marks, and lands
 // draws the arrow from Approve to the pull request it merges, and on to the branch that goes into. Where the link is the next step, it is a button in words.
 function ResultLinks({ job, secondary = false, teammate = false, lands = false }: { job: Job; secondary?: boolean; teammate?: boolean; lands?: boolean }) {
   const state = !teammate && job.pull_request?.review?.state;
   const needsReview = state === 'waiting' || state === 'changes_requested';
   const cr = useChangeRequest();
-  const pull = job.pull_request && /^https:\/\//.test(job.pull_request.url) ? job.pull_request : undefined;
+  const pull = pullLink(job);
+  const count = job.changes?.length ?? 0;
   const base = lands && pull?.review?.base;
-  const name = pull && (needsReview ? `Review on GitHub (#${pull.number})` : cr.open(pull.number)) + (base ? `, into ${base}` : '');
+  const name = pull && (needsReview && !cr.gitlab ? `Review on GitHub (#${pull.number})` : cr.open(pull.number)) + (base ? `, into ${base}` : '');
   return (
     <>
       {pull && (secondary ? (
@@ -400,45 +333,29 @@ function ResultLinks({ job, secondary = false, teammate = false, lands = false }
           Download
         </a>
       ))}
+      {!showNames(job) && count > 0 && <span className="file-total">{job.changes_truncated ? count + '+ files' : plural(count, 'file')}</span>}
     </>
   );
 }
-// ChangedFiles is the change itself. The run's links stand beside its decision, so it does not repeat them.
-function ChangedFiles({ job, notes }: { job: Job; notes?: NoteScope }) {
-  if (!job.changes?.length && !(isUnfinishedJob(job) && (job.pull_request || job.download))) return null;
+function ChangedFiles({ job, notes, teammate }: { job: Job; notes?: NoteScope; teammate?: boolean }) {
+  const unfinished = isUnfinishedJob(job);
+  const names = showNames(job);
+  const website = job.download && job.verification?.checks?.some((check) => check.name === 'website');
+  const files = job.changes?.map((file) => {
+    if (documentParts(file)) return <li key={file.path}><DocumentChange file={file} jobID={job.download ? job.id : undefined} notes={notes} /></li>;
+    if (job.download && htmlPreviewable(file)) return <li key={file.path}><HtmlPreview jobID={job.id} file={file} /></li>;
+    return names && <li key={file.path}><code>{file.path}</code></li>;
+  }).filter(Boolean);
+  if (!files?.length && !website && !(unfinished && (pullLink(job) || job.download))) return null;
   const list = (
     <>
       <h3 className="visually-hidden">What changed</h3>
-      {isUnfinishedJob(job) && <div className="result-links"><ResultLinks job={job} secondary /></div>}
-      {!!job.changes?.length && (
-        <ul className="changed-files">
-          {job.changes.map((file, index) => (
-            <li key={file.path}>
-              {file.preview ? (
-                <details open={index < openPreviews && !isRemovedDocument(file)}>
-                  <summary>
-                    <FileSummary file={file} />
-                  </summary>
-                  <FileChange file={file} jobID={job.download ? job.id : undefined} notes={notes} />
-                </details>
-              ) : (
-                <div className="file-row"><FileSummary file={file} /></div>
-              )}
-              {job.download && htmlPreviewable(file) && <HtmlPreview jobID={job.id} file={file} />}
-            </li>
-          ))}
-        </ul>
-      )}
-      {job.changes_truncated && (
-        <p className="muted">
-          The list is cut short: only the first {job.changes?.length} files are shown.
-          {job.download ? ' Download the changed files (.zip) to get the rest.' : ''}
-        </p>
-      )}
-      {job.download && job.verification?.checks?.some((check) => check.name === 'website') && <WebsiteSteps />}
+      {unfinished && <div className="result-links"><ResultLinks job={job} secondary teammate={teammate} /></div>}
+      {!!files?.length && <ul className="changed-files">{files}</ul>}
+      {names && job.changes_truncated && <p className="muted">More files not shown</p>}
+      {website && <WebsiteSteps />}
     </>
   );
-  // A failed or stopped request's work is partial and was not checked, so its list and download sit behind a closed disclosure under a caution.
   if (!isUnfinishedJob(job)) return <div className="job-changes">{list}</div>;
   return (
     <div className="job-changes">
@@ -679,7 +596,7 @@ function TeammateJobs({ jobs, status, decidedAbove }: { jobs: Job[]; status: Sta
             Started {date(job.created_at)} · Updated {date(job.updated_at)}
           </span>}
           {job.id !== decidedAbove && <RunLine job={{ ...job, download: false }} teammate />}
-          <ChangedFiles job={{ ...job, download: false, pull_request: undefined }} />
+          <ChangedFiles job={{ ...job, download: false }} teammate />
         </article>
       ))}
     </>
@@ -948,7 +865,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
         {/* The mark is drawn before Approve, but the keyboard still reaches Approve first. */}
         {approvable && approval.button}
         {checks.mark}
-        {earlierChange?.pull_request && <ResultLinks job={earlierChange} secondary lands={!!approval.button} />}
+        {earlierChange && <ResultLinks job={earlierChange} secondary lands={!!approval.button} />}
         {saved?.status === 'succeeded' && !isNotebookJob(saved) && <FolderAction key={'folder-' + saved.id} job={saved} review={review} />}
         {job && job.status !== 'succeeded' && <FolderAction key={'ended-' + job.id} job={job} review={review} />}
         {canStartAgain && (

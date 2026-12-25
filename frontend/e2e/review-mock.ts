@@ -55,7 +55,14 @@ export async function showReview(page: Page) {
 }
 
 export const review = (page: Page) => page.locator('.thread-result');
-export const diff = (page: Page, path = 'src/greet.go') => review(page).getByRole('group', { name: 'Change to ' + path });
+export const diff = (page: Page, path = 'README.md') => review(page).getByRole('group', { name: 'Change to ' + path });
+
+export async function savedNotes(page: Page, notes: { path: string; line: number; text: string; note: string; side?: 'old' | 'new' }[]) {
+  await page.addInitScript(({ key, notes }) => {
+    if (sessionStorage.getItem(key)) return;
+    sessionStorage.setItem(key, JSON.stringify(notes.map((note) => ({ jobID: 'run-1', side: 'new', ...note }))));
+  }, { key: 'factory.notes.v1:' + requestID, notes });
+}
 
 export async function addNote(page: Page, line: string, text: string, path?: string) {
   const name = new RegExp(`^(Add a|Edit the) note (to|on) ${line}$`);

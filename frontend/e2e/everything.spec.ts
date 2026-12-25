@@ -273,12 +273,9 @@ test('legacy page links select all three types and notebook cards preview them o
   await expect(page.locator('.every-link')).toHaveText(['research']);
   await kindButton(page, 'Notebooks').click();
   await page.getByRole('button', { name: 'Show cards' }).click();
-  for (const view of ['.asset-card', '.shelf-book']) {
-    if (view === '.shelf-book') await page.locator('.page-head').getByRole('link', { name: 'Notebooks', exact: true }).click();
-    const lines = page.locator(view).filter({ hasText: 'Shop plan' }).locator('.book-contents > div');
-    await expect(lines).toHaveText(['decision', 'research']);
-    await expect(lines.first().getByRole('img', { name: 'Decision' })).toBeVisible();
-  }
+  const lines = page.locator('.asset-card').filter({ hasText: 'Shop plan' }).locator('.book-contents > div');
+  await expect(lines).toHaveText(['decision', 'research']);
+  await expect(lines.first().getByRole('img', { name: 'Decision' })).toBeVisible();
 });
 
 test('every row names its project, and a row opens the thing it shows', async ({ page }) => {
@@ -376,7 +373,7 @@ test('the notebook filter with no notebook offers New notebook, which opens the 
   await openEverything(page, '?kind=notebook');
   await expect(page.getByText('Nothing yet.', { exact: true })).toBeVisible();
   await page.locator('.every-empty').getByRole('button', { name: 'New notebook', exact: true }).click();
-  await expect(page).toHaveURL(/#notebooks\/new$/);
+  await expect(page).toHaveURL(/#everything\?kind=notebook$/);
   await expect(page.getByRole('heading', { name: 'New notebook', exact: true })).toBeVisible();
 });
 

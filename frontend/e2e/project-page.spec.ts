@@ -247,7 +247,10 @@ for (const answer of [{ json: { pages } }, { status: 422, json: { error: { code:
     await page.clock.install();
     await open(page, 'notebook');
     await expect(page.getByText('Order the oven')).toBeVisible();
+    // The words can show before the first check is sent. Only the checks after it are counted.
+    const probe = page.waitForResponse(response => response.url().endsWith('/bakery/pages') && response.status() === 503);
     await dropFolder(page, 'folder_unavailable');
+    await probe;
     await expect(page.getByRole('main').getByText('Notebook unavailable.')).toBeVisible();
     let checks = 0;
     await page.route('**/notebooks/bakery/pages', route => { checks++; return route.fulfill(answer); });

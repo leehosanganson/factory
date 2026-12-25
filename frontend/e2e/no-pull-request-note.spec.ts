@@ -152,7 +152,7 @@ test('teammate: a teammate request has no link or offer', { tag: '@core' }, asyn
   await signInAs(page, fixture, fixture.submitterToken);
   await openThread(page, [finished('teammate', {})], false);
   await expect(page.getByPlaceholder('Add a comment')).toBeVisible();
-  await expect(page.locator('.thread-job').first().locator('.changed-files')).toContainText('footer.html');
+  await expect(page.locator('.thread-job').first().locator('.changed-files')).toHaveText('footer.html');
   await expect(page.locator('.thread-job').first().getByRole('link')).toHaveCount(0);
   await expect(more(page)).toHaveCount(0);
 });

@@ -63,6 +63,8 @@
 .every-project { grid-area: project; display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--muted); }
 .every-project-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .every-face { grid-area: face; display: flex; justify-content: center; min-width: 0; }
+.every-count { gap: var(--space-1); align-items: center; justify-content: end; color: var(--muted); font-size: .875rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.every-row[data-kind="notebook"] { grid-template-columns: 26px minmax(0, 1fr) minmax(0, 200px) 4rem 4.25rem; }
 .every-time { grid-area: time; justify-self: end; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .every-notes { display: grid; gap: var(--space-2); margin-bottom: var(--space-3); }
 .every-notes:empty { display: none; }
@@ -73,6 +75,7 @@
 .every-more { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding-top: var(--space-3); }
 @media (width < 941px) {
   .every-row { grid-template-columns: 26px minmax(0, 1fr) 26px 4.25rem; grid-template-areas: "mark title face time"; align-content: center; row-gap: 0; height: 56px; }
+  .every-row[data-kind="notebook"] { grid-template-columns: 26px minmax(0, 1fr) 4rem 4.25rem; }
   .every-row:has(.every-project) { grid-template-areas: "mark title face time" ". project project project"; grid-template-rows: auto auto; }
   .every-project { font-size: .875rem; }
   .every-tools { display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, 40%); }

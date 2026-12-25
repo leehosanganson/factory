@@ -287,7 +287,7 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
   const [combineJob, setCombineJob] = useState<JobStatus>();
   const [settled, setSettled] = useState(0);
   // Change this sends more instructions on the result's Thread. The thread id comes from the page when it is known,
-  // and otherwise from the Working on list, which names the Thread of each hand-off whose changes wait for review.
+  // and otherwise from the hand-off lookup, which names the Thread of each hand-off whose changes wait for review.
   const [askOpen, setAskOpen] = useState(false);
   const [changes, setChanges] = useState('');
   const [sendingChanges, setSendingChanges] = useState(false);
@@ -696,7 +696,7 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
               <button type="button" data-action="ask" onClick={() => { setChangesSent(false); setAskOpen(true); }} disabled={busy || sendingChanges}>Change this</button>
             </PageMenu>}
           </div>
-          {changesSent && askable && <p data-message="note" className="notebook-status">Sent. When the new result is ready, find it under Working on or on the Board.</p>}
+          {changesSent && askable && <p data-message="note" className="notebook-status">Sent. When the new result is ready, find it on the Board.</p>}
           {askOpen && askable && askThread && (
             <form className="notebook-form review-ask" onSubmit={sendChanges} aria-labelledby={`${headingID}-ask`}>
               <h3 id={`${headingID}-ask`}>Change this</h3>

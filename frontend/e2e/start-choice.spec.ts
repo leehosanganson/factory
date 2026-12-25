@@ -77,7 +77,7 @@ test('an operator with no projects or notebooks sees both choices in the last st
   await expect(page.getByRole('region', choiceTitle)).toBeVisible();
   const notebooks = page.getByRole('link', { name: 'New notebook' });
   const software = page.getByRole('link', { name: 'Add a project' });
-  await expect(notebooks).toHaveAttribute('href', '#notebooks/new');
+  await expect(notebooks).toHaveAttribute('href', '#everything?kind=notebook&new=notebook');
   await expect(software).toHaveAttribute('href', '#add-project');
   for (const card of [notebooks, software]) {
     const box = await card.boundingBox();
@@ -104,8 +104,8 @@ test('the two choices sit side by side at 1280 and 390', async ({ page }) => {
 test('the notebook choice opens the New notebook form with templates', async ({ page }) => {
   await open(page, { repositories: ['local'], notebooks: [] });
   await page.getByRole('link', { name: 'New notebook' }).click();
-  await expect(page.getByRole('heading', { name: 'Notebooks', exact: true, level: 1 })).toBeVisible();
-  await expect(page).toHaveURL(/#notebooks\/new$/);
+  await expect(page.getByRole('dialog', { name: 'New notebook' })).toBeVisible();
+  await expect(page).toHaveURL(/#everything\?kind=notebook&new=notebook$/);
   await expect(page.getByRole('textbox', { name: /title/i })).toBeVisible();
 });
 
@@ -204,7 +204,7 @@ async function captureStates(page: Page, scheme: 'light' | 'dark') {
   state.repositories = ['local', 'house-plan'];
   state.folders = ['house-plan'];
   state.notebooks = [{ name: 'house-plan', title: 'House renovation plan' }];
-  await page.evaluate(() => { window.location.hash = '#notebooks'; });
+  await page.evaluate(() => { window.location.hash = '#everything?kind=notebook'; });
   await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
   await expect(privacyMark(page)).toBeVisible();
   for (const size of widths) {

@@ -68,7 +68,7 @@ async function openRequestResult(page: Page, fixture: Runtime) {
   const job = {
     id: 'accessibility-job', status: 'succeeded', created_at: created, updated_at: created,
     specification: { repository: 'fixture', task: 'Add a greeting to hello.txt.' }, reply: 'Done.',
-    download: true, changes: [], verification: { checks: [{ name: 'exact-content', outcome: 'passed' }] },
+    download: true, changes: [{ path: 'hello.txt', added: 1, deleted: 0, preview: '@@ -0,0 +1 @@\n+Hello!\n' }], verification: { checks: [{ name: 'exact-content', outcome: 'passed' }] },
   };
   await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: { threads: [thread] } }));
   await page.route(`**/ui/api/v1/threads/${threadID}`, (route) => route.fulfill({ json: { thread, jobs: [job] } }));
@@ -172,7 +172,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
       await mockNotebooks(page);
       await signIn(page, fixture, fixture.token);
       await visitPage(page, 'Notebooks');
-      await expect(page.getByRole('heading', { name: 'Notebooks', exact: true, level: 1 })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Assets', exact: true, level: 1 })).toBeVisible();
     },
   },
   {
@@ -181,8 +181,9 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
       await mockNotebooks(page);
       await signIn(page, fixture, fixture.token);
       await visitPage(page, 'Notebooks');
-      await page.getByRole('button', { name: 'New notebook', exact: true }).click();
-      await expect(page.getByRole('form', { name: 'New notebook', exact: true })).toBeVisible();
+      await page.getByRole('button', { name: 'Add an asset' }).click();
+      await page.locator('.project-add').getByRole('button', { name: 'New notebook', exact: true }).click();
+      await expect(page.getByRole('dialog', { name: 'New notebook', exact: true })).toBeVisible();
     },
   },
   {

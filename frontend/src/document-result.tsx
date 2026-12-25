@@ -1,7 +1,6 @@
 import { Fragment, useEffect, useId, useMemo, useState, type ReactNode, type RefObject } from 'react';
-import { changedParts, type DocumentPart } from './document-parts';
-import { IconButton } from './icons';
-import { diffLines, lineName, useNoteRows, type DiffLine, type NotePlaces, type NoteScope } from './line-notes';
+import { diffLines, isNew, type DiffLine, type Parts } from './document-parts';
+import { lineName, useNoteRows, type NotePlaces, type NoteScope } from './line-notes';
 import { blockStarts, Markdown, plainInline } from './markdown';
 import { PageChange } from './page-change-view';
 import type { ChangedFile } from './request-review';
@@ -9,10 +8,6 @@ import { showWhole } from './whole-documents';
 import './document-result.css';
 
 // A document an agent wrote, drawn as a page in the ticket's result. Its text is not trusted, so only the notebook renderer draws it.
-
-export const isDocument = (file: ChangedFile) => !!file.preview && /\.(md|markdown)$/i.test(file.path);
-const isNew = (preview = '') => /^@@ -0,0 /.test(preview);
-export const isRemovedDocument = (file: ChangedFile) => isDocument(file) && /^@@ -\S+ \+0,0 @@/.test(file.preview ?? '');
 
 // A file past either limit is too much to draw at once, so its recorded start stays.
 const mostCharacters = 100_000, mostLines = 2000;
@@ -22,7 +17,7 @@ const mostCharacters = 100_000, mostLines = 2000;
 export function useFileLines(file: ChangedFile, place: RefObject<HTMLElement | null>, jobID?: string) {
   const [finished, setFinished] = useState<{ address: string; text: string }>();
   const { path, preview = '', preview_truncated: short } = file;
-  const address = jobID && short && isDocument(file) && isNew(preview) ? `/ui/api/v1/jobs/${encodeURIComponent(jobID)}/files?path=${encodeURIComponent(path)}` : '';
+  const address = jobID && short && isNew(preview) ? `/ui/api/v1/jobs/${encodeURIComponent(jobID)}/files?path=${encodeURIComponent(path)}` : '';
   // A newer run of the ticket has its own file.
   const whole = finished?.address === address ? finished.text : undefined;
   useEffect(() => {
@@ -50,26 +45,6 @@ export function useFileLines(file: ChangedFile, place: RefObject<HTMLElement | n
   return { lines, cut: !!short && !isWhole };
 }
 
-type Parts = { page: string } | { changes: DocumentPart[] };
-
-// documentParts is what the page draws: a new document's text, or the changed parts of an earlier one. It is undefined when only the lines can show the change.
-export function documentParts(file: ChangedFile, lines: DiffLine[]): Parts | undefined {
-  if (!isDocument(file)) return undefined;
-  // The first line of a new document's text is the recorded line with index 1, after the head of its part.
-  if (isNew(file.preview)) return { page: lines.filter(({ kind }) => kind === 'added').map(({ text }) => text).join('\n') };
-  const changes = changedParts(lines);
-  return changes && { changes };
-}
-
-export function ViewSwitch({ place, path, asLines, choose }: { place: RefObject<HTMLDivElement | null>; path: string; asLines: boolean; choose: (lines: boolean) => void }) {
-  return (
-    <div ref={place} className="view-switch" role="group" aria-label={`View of ${path}`}>
-      <IconButton icon="page" label="Document" aria-pressed={!asLines} onClick={() => choose(false)} />
-      <IconButton icon="diff" label="Lines" aria-pressed={asLines} onClick={() => choose(true)} />
-    </div>
-  );
-}
-
 // blockName names a note by the words it is on. A line without words of its own, such as a table's, keeps its number.
 function blockName(line: Parameters<NotePlaces['name']>[0]) {
   const words = [...plainInline(line.text.replace(/^\s*(?:(?:[>*+-]|#{1,6}|\d{1,9}[.)])\s+)*(?:\[[ xX]\]\s+)?/, '')).trim()];
@@ -95,7 +70,7 @@ const headingShift = 3;
 export function DocumentPreview({ file, lines, parts, cut, notes }: { file: ChangedFile; lines: DiffLine[]; parts: Parts; cut: boolean; notes?: NoteScope }) {
   const hint = useId();
   const places = useMemo(() => notePlaces(lines, parts), [lines, parts]);
-  const { rows, onKeyDown, tap, control, under } = useNoteRows(file.path, lines, notes, places);
+  const { rows, onKeyDown, tap, control, under } = useNoteRows(file.path, lines, places, notes);
   const block = (stop: number, drawn: ReactNode) => (
     <>
       <div className="document-block" onClick={(event) => tap(event, stop)}>{drawn}{control(stop)}</div>
