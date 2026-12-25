@@ -338,7 +338,6 @@
 /v1/folder/notebooks/{project}/unknown?q=plan
 /v1/people?limit=5
 /v1/goals/{goal}?project=widget
-/v1/events/{event}?revision=1
 /v1/projects/access?limit=5
 /v1/intake?limit=5
 /v1/folder/projects?limit=5
@@ -365,7 +364,6 @@
 /v1/project-groups/{project}?limit=5
 /v1/project-folders/{project}?limit=5
 /v1/events?project=widget
-/v1/events/{event}/occurrences/2027-01-08?revision=1
 /v1/schedules/{schedule}?limit=5
 /v1/schedules?limit=5
 
@@ -586,6 +584,12 @@
 /v1/templates/{template}
 /v1/goals/{goal}
 /v1/events/{event}
+
+  admin: GET 404 refused; HEAD POST PUT PATCH OPTIONS 400; DELETE 404 not_found
+  submitter: GET 404 refused; HEAD POST PUT PATCH OPTIONS 400; DELETE 404 not_found
+  no sign-in: GET 404 refused; HEAD POST PUT PATCH OPTIONS 400; DELETE 401
+/v1/events/{event}?revision=1
+/v1/events/{event}/occurrences/2027-01-08?revision=1
 
   admin: GET 200; HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 invalid_request
   submitter: GET 200; HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 invalid_request

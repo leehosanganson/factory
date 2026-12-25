@@ -236,9 +236,7 @@ func (d eventDB) list(window CalendarRange, open OpenProjects) ([]Occurrence, bo
 		if err != nil {
 			return nil, false, err
 		}
-		if err := reader.add(event); err != nil {
-			return nil, false, err
-		}
+		reader.add(event)
 	}
 	if rows.Err() != nil {
 		return nil, false, errors.New("list events")

@@ -180,7 +180,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveProviderSignIn(w, r)
 		return
 	}
-	if r.URL.RawQuery != "" && !(strings.HasPrefix(r.URL.Path, "/ui/api/") && r.Method == http.MethodGet) {
+	// Deleting an event is the one change that carries a query. The proxy checks the names in it.
+	mayQuery := strings.HasPrefix(r.URL.Path, "/ui/api/") && r.Method == http.MethodGet ||
+		strings.HasPrefix(r.URL.Path, "/ui/api/v1/events/") && r.Method == http.MethodDelete
+	if r.URL.RawQuery != "" && !mayQuery {
 		http.Error(w, "invalid request", http.StatusBadRequest)
 		return
 	}

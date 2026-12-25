@@ -191,10 +191,11 @@ func (r *calendarReader) zone(name string) (*time.Location, error) {
 }
 
 // add looks only at days near the range, however long ago the event started.
-func (r *calendarReader) add(event CalendarEvent) error {
+// An event this host cannot read, such as one in a time zone it does not know, is left out: the rest still shows.
+func (r *calendarReader) add(event CalendarEvent) {
 	times, err := event.times(r.zone)
 	if err != nil {
-		return err
+		return
 	}
 	span := dayOf(times.end).Sub(times.firstDay())
 	day, last := r.window.FromDay.Add(-span), r.window.ToDay
@@ -226,7 +227,6 @@ func (r *calendarReader) add(event CalendarEvent) error {
 	if len(r.found) > 2*MaxCalendarOccurrences {
 		r.cut()
 	}
-	return nil
 }
 
 // cut keeps the earliest occurrences.

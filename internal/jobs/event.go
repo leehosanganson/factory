@@ -418,9 +418,7 @@ func (m *LocalManager) ListCalendar(window CalendarRange, open OpenProjects) ([]
 		if !open.has(event.Repository) {
 			continue
 		}
-		if err := reader.add(event); err != nil {
-			return nil, false, err
-		}
+		reader.add(event)
 	}
 	found, truncated := reader.result()
 	return found, truncated, nil

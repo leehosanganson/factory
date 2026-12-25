@@ -441,12 +441,25 @@ func TestOldRepeatingEventIsNotWalkedDayByDay(t *testing.T) {
 	started := time.Now()
 	for range 1000 {
 		reader.found = nil
-		if err := reader.add(event); err != nil || len(reader.found) != 31 {
-			t.Fatalf("found=%d error=%v", len(reader.found), err)
+		if reader.add(event); len(reader.found) != 31 {
+			t.Fatalf("found=%d", len(reader.found))
 		}
 	}
 	// 1000 years of days, a thousand times, takes minutes.
 	if took := time.Since(started); took > 5*time.Second {
 		t.Errorf("reading took %s", took)
+	}
+}
+
+func TestAnEventInAnUnknownTimeZoneDoesNotHideTheOthers(t *testing.T) {
+	window, err := NewCalendarRange("2026-12-01", "2027-01-01", "UTC")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader := newCalendarReader(window)
+	reader.add(CalendarEvent{ID: "event_lost", EventInput: timedEvent("Lost", "2026-12-24T12:00", "2026-12-24T13:00", "Atlantis/Capital", "")})
+	reader.add(CalendarEvent{ID: "event_kept", EventInput: timedEvent("Kept", "2026-12-25T12:00", "2026-12-25T13:00", "Europe/London", "")})
+	if found, _ := reader.result(); len(found) != 1 || found[0].Event.ID != "event_kept" {
+		t.Fatalf("found=%+v", found)
 	}
 }
