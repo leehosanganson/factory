@@ -1,6 +1,6 @@
 # Run Factory on Kubernetes
 
-Run Factory on your own Kubernetes cluster, such as k3s on a home server. You copy one folder, fill in a few values and apply it. You get one Controller, one Worker, one UI and one PostgreSQL.
+Run Factory on your own Kubernetes cluster, such as k3s on a home server. You copy one folder, fill in a few values and apply it. You get one Controller, one Worker, one UI and one PostgreSQL. The Worker can also [run on another machine](#run-the-worker-on-another-machine).
 
 **Agents run inside the Worker's Pod, with no sandbox of their own.** An agent can read everything that Pod can read: every project, the coding agents' logins, the AI key it works with and the secret that connects the Worker to the Controller. Use only trusted teammates and repositories. The Docker sandbox needs the Docker socket, which would give agents the whole node, so it is not used here.
 
@@ -212,13 +212,40 @@ kubectl delete namespace factory
 
 `kubectl delete -k .` does the same. To stop Factory and keep the data, scale `deploy/controller` and `deploy/worker` to 0 as above.
 
+## Run the Worker on another machine
+
+Agents then run there and not in the cluster. They can reach whatever that machine can reach, also on your home network. On Linux, confine them with the [host sandbox](rest-worker.md#host-sandbox).
+
+In your overlay:
+
+1. In `kustomization.yaml`, uncomment `../../components/outside-worker` under `components`. From your own repository, add its address instead: `https://github.com/leehosanganson/factory//deploy/kubernetes/components/outside-worker?ref=COMMIT`.
+2. In `settings.env`, set `FACTORY_WORKER_ADDRESSES` to the address of that machine, for example `192.168.1.20`. Separate several addresses or networks with spaces.
+3. With ingress-nginx, raise `proxy-body-size` in `ingress.yaml` to `12m`.
+4. Run `kubectl apply -k .`.
+
+This opens `/v1/worker/` at the same `https://` address, for those addresses only. Everyone else gets error 403. The Worker secret is always required. Anyone who has it can take jobs and receives the keys that go with them.
+
+The list goes by the address that the Ingress controller sees. If it sees the address of a node or a load balancer instead of the Worker's, do not put that one in the list, or everyone is let in. Fix it first, as under [If something is wrong](#if-something-is-wrong). A Pod in `FACTORY_INGRESS_ADDRESSES` can claim any address, so for other Pods in the cluster only the secret counts.
+
+On the other machine, set up a [NixOS or Mac Worker](nix-worker.md), or [any other standalone Worker](rest-worker.md#standalone-http-worker):
+
+- `controller_base_url` is `https://` and your host name. The machine must trust the certificate.
+- `shared_secret_file` holds the same value as `remote-worker-secret`. Copy the file over a safe connection, such as `scp`. Only the Worker's account may read it.
+- `repositories` may list only `local`. Make that Git repository yourself.
+
+`remote-worker.json` in your overlay is then unused: the coding agents and their logins are the ones on the other machine. While no Worker is connected, queued jobs wait and, after about 15 seconds, new ones are refused.
+
+On an installation that already has a Worker, let its work finish and [back up](#back-up) first. Flux and Argo CD can then delete the old Worker and its `worker-data` volume. `kubectl apply` leaves them, and both Workers take jobs. Delete the old one yourself: `kubectl -n factory delete deploy/worker networkpolicy/worker pvc/worker-data`. Projects and conversations are not copied to the other machine.
+
+In every other command on this page, leave out the Worker: `deploy/worker`, `pod/backup-worker`, the `worker` part and `worker.tar.gz`. Also remove `backup-worker` from your copy of `backup-pods.yaml`. Back up the other machine's Worker folder there.
+
 ## Your own PostgreSQL
 
 Remove the `components` lines from `kustomization.yaml`, and write your database URL into `secrets/database-url`, for example `postgres://factory:PASSWORD@db.example.com:5432/factory?sslmode=verify-full`. If the database is not there yet, the Controller stops and Kubernetes starts it again until it is. Back up that database your usual way.
 
 ## Something on your home network
 
-The Worker reaches the internet but no private address. To let agents use one, such as a model server, add this under `patches` in `kustomization.yaml`:
+The Worker in the cluster reaches the internet but no private address. To let agents use one, such as a model server, add this under `patches` in `kustomization.yaml`:
 
 ```yaml
   - target: {kind: NetworkPolicy, name: worker}
@@ -242,6 +269,6 @@ If your Ingress controller uses the node's own network, the UI may refuse it. Ad
 - One of each Pod. Do not raise `replicas`. Factory is away for a short time during upgrades and when a node fails.
 - Traffic between the Pods is not encrypted: from the Ingress to the UI, and between the UI, the Controller, the Worker and PostgreSQL. Use a cluster whose network you trust, or a network plugin that encrypts it.
 - Agents can use the internet freely, so they can also open Factory's public address, as any stranger can. They still need an account to sign in.
-- The Worker reaches the internet over IPv4 only. It looks up names through the cluster's own DNS in `kube-system`; if yours runs elsewhere, change that rule in `base/network-policies.yaml`.
+- The Worker in the cluster reaches the internet over IPv4 only. It looks up names through the cluster's own DNS in `kube-system`; if yours runs elsewhere, change that rule in `base/network-policies.yaml`.
 - Kubernetes Secrets are readable by anyone who can read Secrets in this namespace.
 - `factory server backup` and `make backup` do not work with this setup.

@@ -10,6 +10,9 @@ resources:
 components:
   # Remove this line to use a PostgreSQL you already run.
   - ../../components/postgres
+  # Uncomment to run the Worker on another machine, and set
+  # FACTORY_WORKER_ADDRESSES in settings.env.
+  # - ../../components/outside-worker
 
 patches:
   - target: {kind: PersistentVolumeClaim, name: worker-data}

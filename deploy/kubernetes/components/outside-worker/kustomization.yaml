@@ -1,0 +1,56 @@
+# The Worker runs on another machine, not in the cluster. This removes the
+# Worker's Pod and lets the addresses in FACTORY_WORKER_ADDRESSES reach the
+# Worker routes, and nothing else, at Factory's own https address.
+# Guide: docs/features/kubernetes.md
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: worker
+      $patch: delete
+  - patch: |-
+      apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata:
+        name: worker-data
+      $patch: delete
+  - patch: |-
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata:
+        name: worker
+      $patch: delete
+  - patch: |-
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: factory-worker-prepare
+      $patch: delete
+  # No Pod but the UI may reach the Controller now.
+  - target: {kind: NetworkPolicy, name: controller}
+    patch: |-
+      - op: test
+        path: /spec/ingress/0/from/1/podSelector/matchLabels/app.kubernetes.io~1name
+        value: worker
+      - op: remove
+        path: /spec/ingress/0/from/1
+  # The UI does not start without the setting.
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: ui
+      spec:
+        template:
+          spec:
+            containers:
+              - name: ui
+                env:
+                  - name: FACTORY_WORKER_ADDRESSES
+                    valueFrom:
+                      configMapKeyRef:
+                        name: factory-settings
+                        key: FACTORY_WORKER_ADDRESSES

@@ -255,6 +255,37 @@ func TestKubernetesManifests(t *testing.T) {
 	wantCount(t, "example", all, `(?m)^        app\.kubernetes\.io/part-of: factory$`, 4)
 }
 
+// With the outside-worker component no Worker runs in the cluster, nothing is
+// left of it, and only the UI, which checks the Worker's address, reaches the Controller.
+func TestKubernetesOutsideWorker(t *testing.T) {
+	requireKubectl(t)
+	root := t.TempDir()
+	for _, dir := range []string{"base", "components", "overlays/example"} {
+		if err := os.CopyFS(filepath.Join(root, dir), os.DirFS(filepath.Join(kubernetesDir, dir))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	example := filepath.Join(root, "overlays", "example")
+	guideSecrets(t, example)
+	// The example has both lines ready to uncomment, as the guide says.
+	const component, setting = "../../components/outside-worker", "FACTORY_WORKER_ADDRESSES"
+	inside := kustomize(t, example)
+	wantCount(t, "example", inside, setting, 0)
+	rewrite(t, filepath.Join(example, "kustomization.yaml"), `(?m)^  # - `+component+`$`, "  - "+component)
+	rewrite(t, filepath.Join(example, "settings.env"), `(?m)^# `+setting+`=.*$`, setting+"=192.168.1.20 fd00::20")
+	outside := kustomize(t, example)
+	checkPods(t, "outside worker", outside)
+
+	wantCount(t, "example", inside, `(?m)^  name: (worker|worker-data|factory-worker-prepare-\w+)$`, 4)
+	wantCount(t, "outside worker", outside, `(?m)^  name: (worker|worker-data|factory-worker-prepare-\w+)$`, 0)
+	wantCount(t, "outside worker", outside, `factory-worker:|claimName: worker-data|app\.kubernetes\.io/name: worker`, 0)
+	// The Controller still checks the secret.
+	wantCount(t, "outside worker", outside, `(?m)^          secretName: factory-worker-\w+$`, 1)
+	wantCount(t, "outside worker", outside, `(?m)^  `+setting+`: 192\.168\.1\.20 fd00::20$`, 1)
+	wantCount(t, "outside worker", outside, `(?m)^        - name: `+setting+`\n          valueFrom:\n            configMapKeyRef:\n              key: `+setting+`\n              name: factory-settings-\w+$`, 1)
+	wantCount(t, "outside worker", outside, `(?m)^  - from:\n    - podSelector:\n        matchLabels:\n          app\.kubernetes\.io/name: ui\n    ports:\n    - port: 8080\n  podSelector:\n    matchLabels:\n      app\.kubernetes\.io/name: controller$`, 1)
+}
+
 // The guide's GitOps folder has no secret files. It must render, and every Pod
 // must look for a Secret under exactly the name and keys the guide lists.
 func TestKubernetesGuideUsesYourOwnSecrets(t *testing.T) {

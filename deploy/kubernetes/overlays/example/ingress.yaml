@@ -6,6 +6,7 @@ metadata:
   name: factory
   annotations:
     # For ingress-nginx: its default limit of 1 MB is below Factory's.
+    # A Worker on another machine sends up to 12 MB, so it needs 12m.
     nginx.ingress.kubernetes.io/proxy-body-size: 2m
     # For cert-manager: gets the certificate. Use the name of your issuer.
     # cert-manager.io/cluster-issuer: letsencrypt

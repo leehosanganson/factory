@@ -112,9 +112,17 @@ jobs:
           sudo apparmor_parser -r /etc/apparmor.d/bwrap
           bwrap --ro-bind / / --unshare-pid --proc /proc true
 
+      - name: Install Caddy for the Ingress route test
+        # The same version as the UI image.
+        run: |
+          id=$(docker create caddy:2.11-alpine)
+          sudo docker cp "$id:/usr/bin/caddy" /usr/local/bin/caddy
+          docker rm "$id"
+
       - name: Test coverage gate
         env:
           HOSTSANDBOX_REQUIRE: '1'
+          FACTORY_REQUIRE_CADDY: '1'
         run: make test-coverage
 
       - name: Vet
