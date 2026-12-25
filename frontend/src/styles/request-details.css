@@ -136,3 +136,11 @@
 .workbench .thread-review :is(.pr-link, .download-link).secondary { background: var(--panel); color: var(--ink-soft); border: 1px solid var(--control-line); }
 .workbench .thread-review :is(.pr-link, .download-link).secondary:hover { background: var(--hover); }
 .result-destination { margin: 0; font-size: .875rem; }
+.given-notes summary { width: fit-content; color: var(--ink-soft); }
+.given-notes ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 0 var(--space-4); max-height: calc(var(--row-height) * 6.5); margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.given-notes a { display: flex; align-items: center; gap: var(--space-2); min-height: var(--row-height); padding-inline: var(--space-2); border-radius: var(--radius); color: var(--ink); font-size: .875rem; text-decoration: none; }
+.given-notes a:hover { background: var(--hover); }
+.given-notes svg { flex: none; color: var(--muted); }
+.given-notes a > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.given-notes-from { flex: 0 0 auto; max-width: 45%; margin-left: auto; color: var(--muted); }
+.given-notes li.muted { display: flex; align-items: center; min-height: var(--row-height); padding-inline: var(--space-2); font-size: .875rem; }

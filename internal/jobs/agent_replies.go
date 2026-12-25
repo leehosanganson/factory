@@ -86,7 +86,7 @@ func (r *ThreadReply) project(now time.Time, timeout time.Duration, finished tim
 }
 
 func invalidReplyEvidence(e VerificationEvidence) bool {
-	return len(e.Changes) > 0 || e.ChangesTruncated || e.AwaitingAnswer != nil
+	return len(e.Changes) > 0 || e.ChangesTruncated || len(e.Notes) > 0 || e.NotesTotal != 0 || e.AwaitingAnswer != nil
 }
 
 func rejectReplyWrite(ctx context.Context, tx *sql.Tx, id string) error {

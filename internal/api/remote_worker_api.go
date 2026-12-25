@@ -22,8 +22,11 @@ import (
 
 const maxRemoteWorkerRequestBytes = 512 << 10
 
+// JSON can use twelve bytes per rune of a note's title and six per byte of its file name, which has at most 256.
+const maxRemoteRunNotesBytes = restjobs.MaxRunNotes * (12*restjobs.MaxRunNoteTitleRunes + 6*256 + 256)
+
 // JSON can use six bytes per byte of a reply, a preview or a check's output, plus the attempt and evidence metadata.
-const maxRemoteFinishRequestBytes = 6*restjobs.MaxTaskReplyBytes + restjobs.MaxChangedFiles*(2*restjobs.MaxChangedFilePathBytes+256) + 6*restjobs.MaxChangesPreviewBytes + 6*restjobs.MaxVerificationChecks*restjobs.MaxVerificationOutputBytes + (4 << 10)
+const maxRemoteFinishRequestBytes = maxRemoteRunNotesBytes + 6*restjobs.MaxTaskReplyBytes + restjobs.MaxChangedFiles*(2*restjobs.MaxChangedFilePathBytes+256) + 6*restjobs.MaxChangesPreviewBytes + 6*restjobs.MaxVerificationChecks*restjobs.MaxVerificationOutputBytes + (4 << 10)
 
 var remoteWorkerIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
 var remoteRepositoryAliasPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
@@ -244,6 +247,8 @@ type remoteEvidenceDTO struct {
 	Limitations      []string                     `json:"limitations"`
 	Changes          []restjobs.ChangedFile       `json:"changes,omitempty"`
 	ChangesTruncated bool                         `json:"changes_truncated,omitempty"`
+	Notes            []restjobs.RunNote           `json:"notes,omitempty"`
+	NotesTotal       int                          `json:"notes_total,omitempty"`
 	AwaitingAnswer   *restjobs.AwaitingAnswer     `json:"awaiting_answer,omitempty"`
 }
 
@@ -813,7 +818,7 @@ func (h *Handler) remoteFinish(w http.ResponseWriter, r *http.Request, store Rem
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	evidence := restjobs.VerificationEvidence{Failure: request.Evidence.Failure, Reply: request.Evidence.Reply, ReplyTruncated: request.Evidence.ReplyTruncated, Limitations: request.Evidence.Limitations, Checks: make([]restjobs.VerificationCheck, len(request.Evidence.Checks)), Changes: request.Evidence.Changes, ChangesTruncated: request.Evidence.ChangesTruncated, AwaitingAnswer: request.Evidence.AwaitingAnswer}
+	evidence := restjobs.VerificationEvidence{Failure: request.Evidence.Failure, Reply: request.Evidence.Reply, ReplyTruncated: request.Evidence.ReplyTruncated, Limitations: request.Evidence.Limitations, Checks: make([]restjobs.VerificationCheck, len(request.Evidence.Checks)), Changes: request.Evidence.Changes, ChangesTruncated: request.Evidence.ChangesTruncated, Notes: request.Evidence.Notes, NotesTotal: request.Evidence.NotesTotal, AwaitingAnswer: request.Evidence.AwaitingAnswer}
 	if mode := request.Evidence.Isolation; mode != "" {
 		if mode != restjobs.IsolationProcess && mode != restjobs.IsolationSandbox {
 			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
@@ -861,7 +866,7 @@ var remoteJobIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{
 var remoteWorkerTokenPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func validRemoteEvidence(evidence restjobs.VerificationEvidence) bool {
-	return restjobs.ValidTaskReply(evidence.Reply, evidence.ReplyTruncated) && restjobs.ValidAwaitingAnswer(evidence.AwaitingAnswer) && restjobs.ValidChangedFiles(evidence.Changes, evidence.ChangesTruncated) && evidence.Checks != nil && evidence.Limitations != nil && restjobs.ValidVerificationChecks(evidence.Checks) && restjobs.ValidVerificationLimitations(evidence.Limitations)
+	return restjobs.ValidTaskReply(evidence.Reply, evidence.ReplyTruncated) && restjobs.ValidAwaitingAnswer(evidence.AwaitingAnswer) && restjobs.ValidChangedFiles(evidence.Changes, evidence.ChangesTruncated) && restjobs.ValidRunNotes(evidence.Notes, evidence.NotesTotal) && evidence.Checks != nil && evidence.Limitations != nil && restjobs.ValidVerificationChecks(evidence.Checks) && restjobs.ValidVerificationLimitations(evidence.Limitations)
 }
 
 func writeRemoteWorkerStoreError(w http.ResponseWriter, err error) {

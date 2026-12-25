@@ -180,6 +180,8 @@ type remoteWorkerEvidence struct {
 	Limitations      []string                     `json:"limitations"`
 	Changes          []restjobs.ChangedFile       `json:"changes,omitempty"`
 	ChangesTruncated bool                         `json:"changes_truncated,omitempty"`
+	Notes            []restjobs.RunNote           `json:"notes,omitempty"`
+	NotesTotal       int                          `json:"notes_total,omitempty"`
 	AwaitingAnswer   *restjobs.AwaitingAnswer     `json:"awaiting_answer,omitempty"`
 }
 type remoteWorkerFinish struct {
@@ -567,8 +569,13 @@ func (c *remoteWorkerClient) recordDownload(ctx context.Context, attempt remoteW
 // Keep the negotiated shape for any retry after a lost response, even across Controller upgrades.
 func (c *remoteWorkerClient) finish(ctx context.Context, attempt remoteWorkerAttempt, outcome *remoteWorkerFinish) error {
 	status, err := c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
+	if err != nil && (status == http.StatusBadRequest || status == http.StatusRequestEntityTooLarge) && outcome.Evidence.NotesTotal > 0 {
+		// A Controller from before runs listed their notes rejects them. They are the newest field, so they go first.
+		outcome.Evidence.Notes, outcome.Evidence.NotesTotal = nil, 0
+		status, err = c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
+	}
 	if err != nil && (status == http.StatusBadRequest || status == http.StatusRequestEntityTooLarge) && dropCheckOutput(&outcome.Evidence) {
-		// A Controller from before check output and times rejects them. They go first, so everything it does know stays.
+		// A Controller from before check output and times rejects them. They go before the older fields, so everything it does know stays.
 		status, err = c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
 	}
 	if err != nil && status == http.StatusBadRequest && outcome.Status == restjobs.StatusFailed && (outcome.Evidence.Failure != "" || outcome.Evidence.Reply != "") {
@@ -991,6 +998,7 @@ func cloneRemoteEvidence(value restjobs.VerificationEvidence) restjobs.Verificat
 	limitations := make([]string, len(value.Limitations))
 	copy(limitations, value.Limitations)
 	value.Checks, value.Limitations = checks, limitations
+	value.Notes = slices.Clone(value.Notes)
 	return value
 }
 
@@ -1230,7 +1238,7 @@ func finishRemoteExecutionWithPublication(parent context.Context, cancel context
 		// The finish protocol requires arrays, but a reply has no check plan.
 		evidence = restjobs.VerificationEvidence{Checks: []restjobs.VerificationCheck{}, Limitations: []string{}, Reply: evidence.Reply, ReplyTruncated: evidence.ReplyTruncated}
 	} else if len(evidence.Limitations) == 0 {
-		evidence = restjobs.VerificationEvidence{Checks: make([]restjobs.VerificationCheck, len(config.VerificationChecks)), Limitations: []string{restjobs.LimitationAgentNotVerdict}}
+		evidence = restjobs.VerificationEvidence{Checks: make([]restjobs.VerificationCheck, len(config.VerificationChecks)), Limitations: []string{restjobs.LimitationAgentNotVerdict}, Notes: evidence.Notes, NotesTotal: evidence.NotesTotal}
 		if len(evidence.Checks) == 0 {
 			evidence.Limitations = append(evidence.Limitations, restjobs.LimitationNoChecksConfigured)
 		}
@@ -1253,7 +1261,7 @@ func finishRemoteExecutionWithPublication(parent context.Context, cancel context
 	if status == restjobs.StatusCanceled {
 		evidence.Failure, evidence.Reply, evidence.ReplyTruncated = "", "", false
 	}
-	outcome := remoteWorkerFinish{remoteWorkerAttemptRequest: remoteWorkerAttemptRequest{claim.Attempt.Generation, claim.Attempt.OwnerToken, claim.Attempt.WorkerID, claim.Attempt.BootID}, Status: status, Publication: publication, Evidence: remoteWorkerEvidence{Failure: evidence.Failure, Checks: evidence.Checks, Limitations: evidence.Limitations, Reply: evidence.Reply, ReplyTruncated: evidence.ReplyTruncated, Changes: evidence.Changes, ChangesTruncated: evidence.ChangesTruncated, AwaitingAnswer: evidence.AwaitingAnswer}}
+	outcome := remoteWorkerFinish{remoteWorkerAttemptRequest: remoteWorkerAttemptRequest{claim.Attempt.Generation, claim.Attempt.OwnerToken, claim.Attempt.WorkerID, claim.Attempt.BootID}, Status: status, Publication: publication, Evidence: remoteWorkerEvidence{Failure: evidence.Failure, Checks: evidence.Checks, Limitations: evidence.Limitations, Reply: evidence.Reply, ReplyTruncated: evidence.ReplyTruncated, Changes: evidence.Changes, ChangesTruncated: evidence.ChangesTruncated, Notes: evidence.Notes, NotesTotal: evidence.NotesTotal, AwaitingAnswer: evidence.AwaitingAnswer}}
 	if evidence.Run != nil {
 		outcome.Evidence.Isolation = evidence.Run.Isolation
 	}

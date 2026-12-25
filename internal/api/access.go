@@ -157,12 +157,30 @@ func (v viewer) opensThread(thread restjobs.ThreadSnapshot) bool {
 		!slices.ContainsFunc(thread.Jobs, func(job restjobs.Snapshot) bool { return !v.CanOpen(job.Request.Repository) })
 }
 
-// openedThread hides a ticket that opensThread refuses, as if it did not exist.
+// openedThread hides a ticket that opensThread refuses, as if it did not exist, and the notes in notebooks the person
+// may not open.
 func (v viewer) openedThread(thread restjobs.ThreadSnapshot, err error) (restjobs.ThreadSnapshot, error) {
 	if err == nil && !v.opensThread(thread) {
 		return restjobs.ThreadSnapshot{}, restjobs.ErrNotFound
 	}
+	for i, job := range thread.Jobs {
+		thread.Jobs[i] = v.withOpenNotes(job)
+	}
 	return thread, err
+}
+
+// withOpenNotes leaves out the notes a run was given from notebooks the person may not open now. The number of notes
+// then counts the ones left, so that it does not tell of the others.
+func (v viewer) withOpenNotes(job restjobs.Snapshot) restjobs.Snapshot {
+	hidden := func(note restjobs.RunNote) bool { return !v.CanOpen(note.Folder) }
+	if job.Verification == nil || !slices.ContainsFunc(job.Verification.Notes, hidden) {
+		return job
+	}
+	evidence := *job.Verification
+	evidence.Notes = slices.DeleteFunc(slices.Clone(evidence.Notes), hidden)
+	evidence.NotesTotal = len(evidence.Notes)
+	job.Verification = &evidence
+	return job
 }
 
 // ReadsProject reports whether the person may read what teammates did in a project. A submitter
@@ -567,7 +585,8 @@ func (v viewer) Job(id string) (restjobs.Snapshot, error) {
 	return v.openedJob(job, err)
 }
 
-// openedJob hides a run whose project the person may not open, or whose ticket opensThread refuses.
+// openedJob hides a run whose project the person may not open, or whose ticket opensThread refuses, and the notes in
+// notebooks they may not open.
 func (v viewer) openedJob(job restjobs.Snapshot, err error) (restjobs.Snapshot, error) {
 	if err != nil {
 		return restjobs.Snapshot{}, err
@@ -580,6 +599,7 @@ func (v viewer) openedJob(job restjobs.Snapshot, err error) (restjobs.Snapshot, 
 		return restjobs.Snapshot{}, restjobs.ErrNotFound
 	}
 	store, ok := v.h.manager.(restjobs.ThreadStore)
+	job = v.withOpenNotes(job)
 	if open.All || !ok {
 		return job, nil
 	}
