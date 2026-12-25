@@ -45,7 +45,7 @@ var reminderPrefix = regexp.MustCompile(`^\s*(?:#{1,6}\s+)?(?:>\s*)*(?:(?:[-*+]|
 // PageReminders lists the dated lines of a notebook's saved pages. Pages are read with the same rules as
 // ListPages, so a page that the list skips has no reminders either.
 func (f *Folder) PageReminders(ctx context.Context, name string) (PageReminderList, error) {
-	list, contents, err := f.scanPages(ctx, name, true)
+	list, contents, err := f.scanPages(ctx, name, keepAll)
 	if err != nil {
 		return PageReminderList{}, err
 	}

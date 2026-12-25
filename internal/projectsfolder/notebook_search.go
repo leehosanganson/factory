@@ -3,6 +3,7 @@ package projectsfolder
 import (
 	"context"
 	"errors"
+	"iter"
 	"net/url"
 	"os"
 	"regexp"
@@ -15,7 +16,7 @@ import (
 )
 
 const (
-	// maxSearchBytes is the most page text one search reads over all notebooks, or one list of links in its notebook.
+	// maxSearchBytes is the most page text one search reads over all notebooks, and one list of links looks at.
 	maxSearchBytes   = 8 << 20
 	maxSearchResults = 20
 )
@@ -89,7 +90,7 @@ func (f *Folder) SearchPages(ctx context.Context, q string, only []string) (Page
 			break
 		}
 		notebooks++
-		list, contents, err := f.scanPagesWithin(ctx, name, true, &remaining)
+		list, contents, err := f.scanPagesWithin(ctx, name, keepAll, &remaining)
 		if err != nil {
 			answer.Truncated = answer.Truncated || errors.Is(err, errInUse)
 			continue
@@ -207,7 +208,7 @@ func (f *Folder) PageLinks(ctx context.Context, name, target string) ([]PageMatc
 		return nil, err
 	}
 	remaining := int64(maxSearchBytes)
-	list, contents, err := f.scanPagesWithin(ctx, name, true, &remaining)
+	list, contents, err := f.scanPagesWithin(ctx, name, keepAll, &remaining)
 	if err != nil {
 		return nil, err
 	}
@@ -238,46 +239,126 @@ var (
 
 // linkLine is the first line of a page that links to file, outside code, or empty when none does.
 func linkLine(content, file, title string) string {
-	fence := ""
-	inList, afterBlank, inCode := false, true, false
-	for line := range strings.SplitSeq(content, "\n") {
-		if fence != "" {
-			rest := strings.Trim(line, " \t\r>")
-			if strings.HasPrefix(rest, fence) && strings.Trim(rest, fence[:1]) == "" {
-				fence, afterBlank = "", true
-			}
-			continue
-		}
-		if strings.TrimSpace(line) == "" {
-			afterBlank = true
-			continue
-		}
-		// Four spaces are code only outside a list, where they nest an item, and not right after a line of text.
-		indented := strings.HasPrefix(line, "    ") || strings.HasPrefix(line, "\t")
-		inCode = indented && !inList && (afterBlank || inCode)
-		afterBlank = strings.HasPrefix(line, "#")
-		if inCode {
-			continue
-		}
-		if listItem.MatchString(line) {
-			inList = true
-		} else if line[0] != ' ' && line[0] != '\t' {
-			inList = false
-		}
-		if start := fenceStart.FindStringSubmatch(line); start != nil {
-			fence = start[1]
-			continue
-		}
-		if !strings.Contains(line, "[") {
-			continue
-		}
-		for _, parts := range markdownLink.FindAllStringSubmatch(codeSpan.ReplaceAllString(line, ""), -1) {
-			if !strings.HasPrefix(parts[0], "!") && (linkedFile(parts[2], parts[3]) == file || namesPage(parts[4], file, title)) {
-				return line
-			}
+	for line, link := range textLinks(content) {
+		if !link.shown && (link.file == file || namesPage(link.name, file, title)) {
+			return line
 		}
 	}
 	return ""
+}
+
+// maxListedLinks bounds the links PagesWithLinks names for one page, and maxNotebookLinks those of a whole notebook.
+const (
+	maxListedLinks   = 50
+	maxNotebookLinks = 2000
+)
+
+// PagesWithLinks is ListPages with, for each listed page by its path, the other pages and the pictures of the notebook
+// that its text links to or shows, once each and in the order of the text. In a very large notebook it gives the
+// links of the pages that come first by name.
+func (f *Folder) PagesWithLinks(ctx context.Context, name string) (PageList, map[string][]string, error) {
+	list, contents, err := f.scanPages(ctx, name, maxSearchBytes)
+	if err != nil {
+		return PageList{}, nil, err
+	}
+	files := make(map[string]bool, len(list.Pages)+len(list.Pictures))
+	names := make(map[string]string, 2*len(list.Pages))
+	for _, page := range list.Pages {
+		file := strings.TrimPrefix(page.Path, notebookPagesDir+"/")
+		files[file] = true
+		names[pageKey(strings.TrimSuffix(file, pageExtension))] = file
+	}
+	for _, page := range list.Pages {
+		if key := pageKey(strings.TrimSpace(page.Title)); names[key] == "" {
+			names[key] = strings.TrimPrefix(page.Path, notebookPagesDir+"/")
+		}
+	}
+	for _, picture := range list.Pictures {
+		files[picture.File] = true
+	}
+	links, total := map[string][]string{}, 0
+	for _, page := range list.Pages {
+		if err := ctx.Err(); err != nil {
+			return PageList{}, nil, err
+		}
+		own := strings.TrimPrefix(page.Path, notebookPagesDir+"/")
+		var found []string
+		for _, link := range textLinks(PageBody(contents[page.Path])) {
+			if total == maxNotebookLinks || len(found) == maxListedLinks {
+				break
+			}
+			file := link.file
+			if link.name != "" {
+				name, _, _ := strings.Cut(link.name, "|")
+				place, _, _ := strings.Cut(name, "#")
+				if file = names[pageKey(strings.TrimSpace(name))]; file == "" {
+					file = names[pageKey(strings.TrimSpace(place))]
+				}
+			}
+			if file != own && files[file] && !slices.Contains(found, file) {
+				found, total = append(found, file), total+1
+			}
+		}
+		if len(found) > 0 {
+			links[page.Path] = found
+		}
+	}
+	return list, links, nil
+}
+
+// textLink is one link of a page: the file its address names, or the name written as [[name]]. A shown one is a picture.
+type textLink struct {
+	file, name string
+	shown      bool
+}
+
+// textLinks gives each link of a page outside code, with the line it is on.
+func textLinks(content string) iter.Seq2[string, textLink] {
+	return func(yield func(string, textLink) bool) {
+		fence := ""
+		inList, afterBlank, inCode := false, true, false
+		for line := range strings.SplitSeq(content, "\n") {
+			if fence != "" {
+				rest := strings.Trim(line, " \t\r>")
+				if strings.HasPrefix(rest, fence) && strings.Trim(rest, fence[:1]) == "" {
+					fence, afterBlank = "", true
+				}
+				continue
+			}
+			if strings.TrimSpace(line) == "" {
+				afterBlank = true
+				continue
+			}
+			// Four spaces are code only outside a list, where they nest an item, and not right after a line of text.
+			indented := strings.HasPrefix(line, "    ") || strings.HasPrefix(line, "\t")
+			inCode = indented && !inList && (afterBlank || inCode)
+			afterBlank = strings.HasPrefix(line, "#")
+			if inCode {
+				continue
+			}
+			if listItem.MatchString(line) {
+				inList = true
+			} else if line[0] != ' ' && line[0] != '\t' {
+				inList = false
+			}
+			if start := fenceStart.FindStringSubmatch(line); start != nil {
+				fence = start[1]
+				continue
+			}
+			if !strings.Contains(line, "[") {
+				continue
+			}
+			for _, parts := range markdownLink.FindAllStringSubmatch(codeSpan.ReplaceAllString(line, ""), -1) {
+				link := textLink{name: parts[4], shown: strings.HasPrefix(parts[0], "!")}
+				if link.name == "" {
+					link.file = linkedFile(parts[2], parts[3])
+				}
+				if !yield(line, link) {
+					return
+				}
+			}
+		}
+	}
 }
 
 // linkedFile is the file a link's address names, from between angle brackets or without them, or empty. linkedPage in

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -259,5 +260,74 @@ func TestPageLinks(t *testing.T) {
 	}
 	if _, err := f.PageLinks(t.Context(), name, "pages/missing.md"); !errors.Is(err, ErrPageNotFound) {
 		t.Fatal(err)
+	}
+}
+
+func TestPagesWithLinks(t *testing.T) {
+	root := t.TempDir()
+	f := openFolder(t, root, plentyLimits())
+	name := newNotebookForTest(t, f, "Home", "blank")
+	dir := filepath.Join(root, name, "pages")
+	mustAddPicture(t, f, name, uploadOne, "Kitchen plan.png", pngOf(100, "plan"))
+	for file, body := range map[string]string{
+		"budget.md": "---\ntype: decision\n---\n# House budget\n[[budget]] itself, [no page](gone.md), [web](https://example.com/plan.md)",
+		"plan.md":   "# Plan\n[[House budget]] and [again](budget.md#costs), ![Kitchen](Kitchen%20plan.png), [[Tiles|the tiles]]\n```\n[[welcome]]\n```",
+		"tiles.md":  "# Budget\nSee [[budget]]. A file name comes before a title.\n[Up](../plan.md) `[[plan]]`",
+	} {
+		writeSearchPage(t, dir, file, body, 1)
+	}
+	list, links, err := f.PagesWithLinks(t.Context(), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]string{"pages/plan.md": {"budget.md", "Kitchen plan.png", "tiles.md"}, "pages/tiles.md": {"budget.md"}}
+	if len(list.Pages) != 4 || !maps.EqualFunc(links, want, slices.Equal) {
+		t.Fatalf("got %v, want %v", links, want)
+	}
+
+	var many strings.Builder
+	for i := range maxListedLinks + 5 {
+		file := fmt.Sprintf("n%d.md", i)
+		writeSearchPage(t, dir, file, "# N", 1)
+		fmt.Fprintf(&many, "[[n%d]]\n", i)
+	}
+	writeSearchPage(t, dir, "many.md", many.String(), 1)
+	if _, links, err = f.PagesWithLinks(t.Context(), name); err != nil || len(links["pages/many.md"]) != maxListedLinks {
+		t.Fatalf("got %d links, err %v", len(links["pages/many.md"]), err)
+	}
+
+	for i := range maxNotebookLinks/maxListedLinks + 1 {
+		writeSearchPage(t, dir, fmt.Sprintf("n%d.md", i), many.String(), 1)
+	}
+	if _, links, err = f.PagesWithLinks(t.Context(), name); err != nil {
+		t.Fatal(err)
+	}
+	total := 0
+	for _, files := range links {
+		total += len(files)
+	}
+	if total != maxNotebookLinks {
+		t.Fatalf("got %d links in the notebook", total)
+	}
+}
+
+// The text of a very large notebook is not all kept in memory. Every page is still listed.
+func TestPagesWithLinksOfALargeNotebook(t *testing.T) {
+	root := t.TempDir()
+	f := openFolder(t, root, plentyLimits())
+	name := newNotebookForTest(t, f, "Large", "blank")
+	dir := filepath.Join(root, name, "pages")
+	link := "[[welcome]]\n"
+	writeSearchPage(t, dir, "a-first.md", link, 1)
+	for i := range maxSearchBytes / MaxPageBytes {
+		writeSearchPage(t, dir, fmt.Sprintf("big%d.md", i), link+strings.Repeat("[", MaxPageBytes-len(link)), 1)
+	}
+	writeSearchPage(t, dir, "z-last.md", link, 1)
+	list, links, err := f.PagesWithLinks(t.Context(), name)
+	if err != nil || len(list.Pages) != maxSearchBytes/MaxPageBytes+3 || len(links["pages/a-first.md"]) != 1 || links["pages/z-last.md"] != nil {
+		t.Fatalf("%d pages, %v %v", len(list.Pages), links, err)
+	}
+	if _, contents, err := f.scanPages(t.Context(), name, maxSearchBytes); err != nil || len(contents) != maxSearchBytes/MaxPageBytes {
+		t.Fatalf("kept %d pages, %v", len(contents), err)
 	}
 }

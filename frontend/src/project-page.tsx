@@ -3,13 +3,10 @@ import { useAnnounce } from './announcer';
 import { api } from './api';
 import { phoneLayout } from './app-shell';
 import { Updated } from './everything';
-import { Face } from './face';
 import type { GoalListItem } from './goals';
 import { Icon, IconButton, IconLink, Tooltip } from './icons';
 import { diffLines } from './line-notes';
-import { Markdown } from './markdown';
 import { PageTypeMark } from './page-type-mark';
-import { pageBody } from './page-types';
 import { NotebookError, type PageInfo, type PageList } from './notebook-api';
 import { notebookHref, pageHref } from './notebook-links';
 import { ListError, LoadingRows, Page } from './page';
@@ -22,13 +19,14 @@ import { ProjectLock } from './project-lock';
 import { ProjectPeopleButton, useProjectAccess } from './project-people';
 import { EmptyProject, ProjectMark } from './project-pictures';
 import { previewLoad, usePreview, type PreviewCache } from './project-preview';
+import { ProjectCanvas, useProjectView } from './project-canvas';
+import { Excerpt, RequestRow } from './project-parts';
 import { DiffPreview, type ChangedFile, type Job } from './request-review';
 import { useRecentFolders } from './repository-field';
 import { requestsFailure, useRequests } from './resource-loads';
 import { requestStatus } from './status';
-import { type Thread, threadLabel } from './thread-card';
+import type { Thread } from './thread-card';
 import { dueDayWords, dueWords } from './thread-due-date';
-import { personTurn, TurnFace } from './turn';
 import './project-page.css';
 
 type Directory = ReturnType<typeof useProjects>;
@@ -104,21 +102,6 @@ function ProjectGoals({ folders, version }: { folders: string[]; version: number
   </section>;
 }
 
-// RequestRow ends with one face: the person who must act next, else the agent or the owner.
-function RequestRow({ thread, finished }: { thread: Thread; finished?: boolean }) {
-  const status = requestStatus(thread);
-  const agent = thread.assigned_agent || thread.run_agent || thread.agent;
-  const time = finished ? thread.completed_at || thread.updated_at : thread.updated_at;
-  const title = threadLabel(thread);
-  const turn = thread.owner || thread.mine ? personTurn(thread) : undefined;
-  return <div className="project-row">
-    <span role="img" aria-label={status.word} title={status.word} className={`project-mark ${status.tone}`}><Icon name={status.key === 'needs_you' ? 'warning' : status.icon}/></span>
-    <a href={`#request/${encodeURIComponent(thread.id)}`} title={title}><span className="two-lines">{title}</span></a>
-    <Updated time={time}/>
-    {turn ? <TurnFace turn={turn}/> : agent ? <Face name={agent} agent/> : thread.owner && <Face name={thread.owner_name || thread.owner}/>}
-  </div>;
-}
-
 function RecentDiff({ id, main }: { id: string; main: string }) {
   const [file, setFile] = useState<ChangedFile>();
   useEffect(() => {
@@ -149,19 +132,6 @@ function Finished({ rows, main, most = 5 }: { rows: Thread[]; main: string; most
       {index === 0 && <RecentDiff id={thread.id} main={main}/>}
     </div>)}
   </section>;
-}
-
-function Excerpt({ text, title }: { text: string; title: string }) {
-  const box = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const node = box.current!;
-    const measure = () => node.classList.toggle('cut', node.scrollHeight > node.clientHeight || text.length === 1200);
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    measure();
-    return () => observer.disconnect();
-  }, [text]);
-  return <div ref={box} className="project-excerpt" inert><Markdown source={pageBody(text)} shift={1} skipTitle={title}/></div>;
 }
 
 function PageCard({ folder, page, cache }: { folder: string; page: PageInfo; cache: PreviewCache }) {
@@ -374,10 +344,13 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
   const retry = useRetryFocus(error, requests.pending, requests.retry, '.project-requests a, .project-code a');
   const retryList = useRetryFocus(directory.failed ? 'Notebooks unavailable. Try again.' : '', directory.pending, directory.retry, '.project-caption a, .project-open');
   useAnnounce(requests.state === 'loading' && 'Loading requests', 'polite', 1000);
-  return <Page id="project" className={'project-page' + (stored ? ' project-made' : '')}
+  const [view, setView] = useProjectView();
+  const canvas = view === 'canvas' && folders.length > 0;
+  return <Page id="project" className={'project-page' + (stored ? ' project-made' : '') + (canvas ? ' has-canvas' : '')}
     title={editable ? <ProjectName {...{ project: stored, directory, csrf, setProblem }} editing={renaming} setEditing={setRenaming}/> : name}
     back={editable ? <ProjectPicture {...{ project: stored, directory, csrf }}/> : <ProjectMark mark={mark}/>}
     tools={<>
+      {!!folders.length && !renaming && <IconButton icon={canvas ? 'bulletList' : 'canvas'} label={canvas ? 'Show lists' : 'Show canvas'} onClick={() => setView(canvas ? 'lists' : 'canvas')}/>}
       {!!folders.length && !renaming && <IconLink icon="search" label="Search this project"
         href={'#everything?' + new URLSearchParams(stored ? { group: stored.id } : { project: main })}/>}
       {editable && <ProjectMenu {...{ project: stored, directory, csrf }} rename={() => setRenaming(true)}/>}
@@ -386,7 +359,11 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
     </>}
     count={!main ? undefined : role === 'operator' ? <People main={main} csrf={csrf} changed={changed}/> : <ProjectLock name={main}/>}
     problem={problem} messages={unread}>
-    <div className="project-desk">
+    {canvas ? <>
+      {error && <ListError message={error} pending={requests.pending} retry={retry}/>}
+      {directory.failed && <ListError message="Notebooks unavailable." pending={directory.pending} retry={retryList}/>}
+      {directory.loading || requests.state === 'loading' ? <LoadingRows/> : <ProjectCanvas folders={folders.map(directory.folderOf)} requests={open} directory={directory}/>}
+    </> : <div className="project-desk">
       <aside aria-label="Project activity">
         <ProjectGoals folders={folders} version={directory.version}/>
         {error && <ListError message={error} pending={requests.pending} retry={retry}/>}
@@ -404,6 +381,6 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
       </div> : directory.failed ? <ListError message="Notebooks unavailable." pending={directory.pending} retry={retryList}/>
         : 'notebook' in mark && mark.notebook ? <NotebookCards folder={main} directory={directory}/>
         : <Finished rows={rows} main={main}/>}
-    </div>
+    </div>}
   </Page>;
 }

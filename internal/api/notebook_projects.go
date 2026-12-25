@@ -420,6 +420,7 @@ var notebookTypingRoutes = []string{"{name}/pages/{file}/live/steps", "{name}/pa
 // each takes. Every other notebook route takes none.
 var notebookRouteQueries = map[string][]string{
 	"search":                          {"q"},
+	"{name}/pages":                    {"links"},
 	"{name}/pages/{file}/live/events": {"client_id", "epoch", "from_seq"},
 }
 
@@ -587,7 +588,11 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, caller r
 		return
 	}
 	if route.file == "" {
-		h.notebookCall(w, r, http.StatusOK, "list_pages", route.name, map[string]string{})
+		args := map[string]string{}
+		if r.URL.Query().Get("links") == "true" {
+			args["links"] = "true"
+		}
+		h.notebookCall(w, r, http.StatusOK, "list_pages", route.name, args)
 		return
 	}
 	pagePath := "pages/" + route.file
