@@ -133,6 +133,13 @@ test('a result that stays first after another letter keeps its place under Enter
 
 test('results show the state of a request and the title of its project', async ({ page }) => {
   await openEditor(page, 'Text\n');
+  // The left bar lists the project, as it does for anyone who can read its requests.
+  await page.route('**/ui/session', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), repositories: ['local', 'house-plan'], folder_projects: ['house-plan'] } });
+  });
+  await page.reload();
+  await expect(page.getByRole('navigation', { name: 'Projects' }).getByRole('link', { name: 'House renovation plan' })).toBeVisible();
   await page.route('**/ui/api/v1/threads?limit=100*', route => route.fulfill({ json: { threads: [
     { id: 'door', title: 'Paint the door', project: 'house-plan', state: 'todo', status: 'todo' },
     { id: 'wall', title: 'Paint the wall', project: 'house-plan', state: 'done', status: 'done' },
