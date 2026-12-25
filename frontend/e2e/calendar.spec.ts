@@ -83,9 +83,7 @@ test('project events have a consistent colour and a project name, while shared e
 });
 
 test('a schedule uses spare space for its title without covering another item', async ({ page }, info) => {
-  const data = filled();
-  data.events!.push(event('call', 'Call', '2026-12-28T08:30', '2026-12-28T09:00'));
-  await open(page, info, data);
+  await open(page, info, { runs: filled().runs, events: [event('call', 'Call', '2026-12-28T08:30', '2026-12-28T09:00')] });
   const run = thing(page, 'run:s1:2026-12-21:480');
   await expect(run).toHaveCSS('border-style', 'dashed');
   expect(await run.locator('.calendar-name').evaluate((name) => name.scrollWidth <= name.clientWidth)).toBe(true);
