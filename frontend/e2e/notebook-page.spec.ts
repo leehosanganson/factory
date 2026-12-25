@@ -27,11 +27,14 @@ for (const width of [390, 1280]) test(`the outline jumps to headings and incomin
   const open = async () => {
     if (width === 390) await page.getByRole('button', { name: 'Page outline' }).click();
   };
-  await open();
+  await editor.focus();
+  await page.keyboard.press('Control+Alt+o');
   const jump = page.getByRole('button', { name: 'First estimates' });
   await expect(jump).toBeVisible();
   await expect(page.getByRole('button', { name: 'Code', exact: true })).toHaveCount(0);
-  await jump.focus();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('End');
+  await expect(jump).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(editor).toBeFocused();
   await expect(editor.locator('.cm-md-h3')).toBeInViewport();

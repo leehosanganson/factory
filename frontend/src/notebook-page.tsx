@@ -1,7 +1,8 @@
 import { IconButton, IconLink } from './icons';
 import { confirmLayer, MenuButton } from './layer';
+import { moveFocus } from './card-popover';
 import { phoneLayout } from './app-shell';
-import { Component, useDeferredValue, useEffect, useRef, useState } from 'react';
+import { Component, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { headings } from './live/sections';
@@ -142,6 +143,7 @@ function savePageText(pagePath: string, csrf: string, content: string, baseHash:
 function useBacklinks(path: string) {
   const [links, setLinks] = useState<PageMatch[]>();
   useEffect(() => {
+    if (!path) return;
     const controller = new AbortController();
     findPages<{ links: PageMatch[] }>(path + '/links', controller.signal)
       .then(data => { if (!controller.signal.aborted) setLinks(data.links); })
@@ -162,7 +164,7 @@ function LinkedFrom({ name, links }: { name: string; links: PageMatch[] }) {
 }
 
 function PageOutline({ body, backlinks, jump }: { body: string; backlinks: number; jump: (from: number) => void }) {
-  const sections = headings(body).filter(section => section.title);
+  const sections = useMemo(() => headings(body).filter(section => section.title), [body]);
   if (!sections.length && !backlinks) return null;
   const firstLevel = sections.reduce((level, section) => Math.min(level, section.level), 6);
   const items = <>
@@ -176,7 +178,7 @@ function PageOutline({ body, backlinks, jump }: { body: string; backlinks: numbe
   </>;
   return <>
     <MenuButton className="outline-menu" icon="bulletList" label="Page outline" menuClassName="download-options outline-items">{items}</MenuButton>
-    <nav aria-label="Page outline" className="outline-margin outline-items">{items}</nav>
+    <nav aria-label="Page outline" className="outline-margin outline-items" onKeyDown={event => moveFocus(event, 'button')}>{items}</nav>
   </>;
 }
 
@@ -287,7 +289,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   const holdRef = useRef(false);
   const holdTimer = useRef<number | undefined>(undefined);
   const pagePath = `/${encodeURIComponent(name)}/pages/${encodeURIComponent(file)}`;
-  const backlinks = useBacklinks(pagePath);
+  const backlinks = useBacklinks(loaded ? pagePath : '');
   const dirty = !liveSession && !!loaded && draft !== loaded.content;
   const title = loaded?.page.title || file;
   // Hide only the repeated Markdown title. Keep its exact spacing in saves and line references.
@@ -918,7 +920,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
       {stale && <button type="button" className="secondary" onClick={() => void reload()}>Reload</button>}
       <div className="page-editor-panes" data-view={preview && !handing ? 'preview' : 'write'}>
         <div className="page-editor" ref={editorBox} data-instructing={instructShown || undefined} onPointerDownCapture={() => { settle.current.pointer = true; }}>
-          <p id="page-text-hint" className="sr-only">Select text to format it{liveSession ? ', or press Control+Shift+Enter (Command+Shift+Enter on a Mac) to tell an agent what to do with it, or Control+Alt+M (Command+Option+M on a Mac) to comment on it' : ''}. Add a date like @2026-12-18, or a date and time like @2026-12-18 14:30, to a line to see it on This week. Type / to insert a picture, heading, list or table, and [[ to link to a page. Control+Enter opens the link at the cursor, and Alt with an arrow key moves its block.</p>
+          <p id="page-text-hint" className="sr-only">Select text to format it{liveSession ? ', or press Control+Shift+Enter (Command+Shift+Enter on a Mac) to tell an agent what to do with it, or Control+Alt+M (Command+Option+M on a Mac) to comment on it' : ''}. Add a date like @2026-12-18, or a date and time like @2026-12-18 14:30, to a line to see it on This week. Type / to insert a picture, heading, list or table, and [[ to link to a page. Control+Alt+O (Command+Option+O on a Mac) opens the page outline. Control+Enter opens the link at the cursor, and Alt with an arrow key moves its block.</p>
           <MarkdownEditor id="page-text" label="Page text" describedBy="page-text-hint" autoFocus={!matchMedia(phoneLayout).matches}
             key={liveSession ? `live-${editorGeneration}-${raw}-${prefix.length - headSize(draft)}` : undefined}
             live={liveSession ? () => openLiveEditor(liveSession) : undefined}
@@ -935,6 +937,17 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
             }}
             onKeyDown={(event, view) => {
               if (menu.key(event, view) || tableKey(event, view)) return true;
+              if (event.altKey && (event.ctrlKey || event.metaKey) && !event.shiftKey && event.code === 'KeyO' && !event.isComposing) {
+                const tools = view.dom.closest('.writing-page')?.querySelector('.page-tools');
+                const trigger = tools?.querySelector<HTMLButtonElement>('.outline-menu > button');
+                if (!trigger) return false;
+                event.preventDefault();
+                if (trigger.offsetWidth) {
+                  trigger.focus();
+                  trigger.click();
+                } else tools?.querySelector<HTMLButtonElement>('.outline-margin button')?.focus();
+                return true;
+              }
               if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && links.openAtCursor(view)) {
                 event.preventDefault();
                 return true;

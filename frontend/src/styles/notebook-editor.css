@@ -26,7 +26,7 @@
 .page-tools .outline-items { width: min(300px, 100%); overscroll-behavior: contain; }
 .page-tools .outline-items button { display: block; text-align: left; background: transparent; color: var(--ink-soft); font-size: .875rem; padding: 6px 10px; overflow-wrap: anywhere; }
 .page-tools .outline-items button[data-depth]:not([data-depth="0"]) { padding-inline-start: 26px; color: var(--muted); font-weight: 400; }
-.page-tools .outline-items .outline-links { display: flex; justify-content: space-between; gap: var(--space-3); color: var(--accent); }
+.page-tools .outline-items .outline-links { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); color: var(--accent); }
 .outline-links span { background: var(--accent-tint); border-radius: var(--radius); padding: 1px 6px; font-variant-numeric: tabular-nums; }
 .page-tools .outline-items button:is(:hover, :focus-visible) { background: var(--hover); color: var(--accent); }
 .page-tools .outline-items button:focus-visible { outline-offset: -2px; }
@@ -37,10 +37,11 @@
 @media (min-width: 1200px) {
   .writing-page:not(:has(.live-suggest-pop)) .outline-margin {
     display: grid; grid-template-columns: minmax(0, 1fr); position: absolute; top: calc(100% + 12px); left: calc(100% + 32px);
-    width: 200px; max-height: 60dvh; overflow: auto; padding-inline-start: var(--space-2); border-inline-start: 1px solid var(--line);
+    width: 200px; max-height: round(down, 65dvh, 32px); overflow: auto; padding-inline-start: var(--space-2); border-inline-start: 1px solid var(--line);
   }
   .writing-page:not(:has(.live-suggest-pop)) .outline-menu { display: none; }
-  .outline-margin .outline-links:not(:last-child) { margin-bottom: var(--space-2); }
+  .writing-page .outline-margin button { min-height: 32px; padding-block: var(--space-1); }
+  .outline-margin .outline-links:not(:last-child) { border-bottom: 1px solid var(--line); border-radius: 0; }
 }
 .note-start { position: absolute; top: 2.4em; left: var(--space-2); display: flex; gap: var(--space-2); }
 .note-start button { background: var(--sunk); color: var(--muted); min-width: var(--button-height); font-weight: 600; }
@@ -121,6 +122,8 @@
 }
 /* A click opens a link off the cursor line. A link to a page the notebook does not have is dashed and red. */
 .markdown-editor .cm-md-open-link.is-idle { cursor: pointer; }
+.markdown-editor .cm-md-open-link.is-page.is-idle:not(.is-missing-page) .cm-md-link { background: var(--accent-tint); border-radius: var(--radius); font-weight: 500; text-decoration: none; }
+.markdown-editor .cm-md-open-link.is-page.is-idle:hover .cm-md-link { text-decoration: underline; }
 .markdown-editor .cm-md-open-link.is-missing-page .cm-md-link, .markdown a.is-missing-page { color: var(--bad); text-decoration: underline dashed; }
 .markdown-editor .cm-md-mark { color: var(--muted); text-decoration: none; }
 .markdown-editor .cm-md-mono { font-family: var(--font-mono); font-size: 14px; }
