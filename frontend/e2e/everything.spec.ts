@@ -447,7 +447,7 @@ for (const width of [1280, 390]) test(`a row opens when the list finishes loadin
   const held = new Promise<void>((done) => { release = done; });
   await signIn(page, { requestsHold: held });
   await openEverything(page, '?kind=notebook');
-  const row = page.getByRole('link', { name: 'Shop plan', exact: true });
+  const row = rows(page).getByRole('link', { name: 'Shop plan', exact: true });
   await expect(page.locator('.loading-rows')).toBeVisible();
   const { x, y, height } = (await row.boundingBox())!;
   await page.mouse.move(x + 8, y + height - 3);
