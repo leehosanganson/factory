@@ -9,7 +9,6 @@ import './document-result.css';
 
 // A document an agent wrote, drawn as a page in the ticket's result. Its text is not trusted, so only the notebook renderer draws it.
 
-
 // A file past either limit is too much to draw at once, so its recorded start stays.
 const mostCharacters = 100_000, mostLines = 2000;
 
@@ -45,7 +44,6 @@ export function useFileLines(file: ChangedFile, place: RefObject<HTMLElement | n
   const lines = useMemo(() => diffLines(whole ?? preview), [whole, preview]);
   return { lines, cut: !!short && !isWhole };
 }
-
 
 // blockName names a note by the words it is on. A line without words of its own, such as a table's, keeps its number.
 function blockName(line: Parameters<NotePlaces['name']>[0]) {

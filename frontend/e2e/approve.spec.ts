@@ -160,7 +160,7 @@ test.describe('Approve on the review sheet', () => {
       await expect(decision).toContainText(readOnly ? 'Waiting for review.' : 'Approved on GitHub');
       const result = readOnly ? sheet(page) : decision;
       await expect(result.getByRole('link', { name: 'Open pull request #3' })).toHaveAttribute('href', prLink);
-      await expect(result).toContainText('footer.html');
+      await expect(result.locator('.file-total')).toHaveText('1 file');
       await expect(result.getByRole('link', { name: 'Open pull request #3' })).toHaveText('#3');
       if (!readOnly) {
         await expect(decision.getByRole('button', { name: 'Start again' })).toHaveClass(/secondary/);

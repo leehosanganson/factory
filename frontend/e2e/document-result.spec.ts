@@ -18,7 +18,6 @@ const plan = '@@ -1,5 +1,5 @@\n # Plan\n \n-The van comes on Monday at nine.\n+T
 
 const open = (page: Page, changes: Change[], fields = {}) => openReview(page, { jobs: [result({ changes, ...fields })] });
 
-
 test('a new document is a page, with no marks and no signs', async ({ page }) => {
   await open(page, [added('guide.md', guide), added('notes.markdown', 'Short.'), added('src/a.go', 'package a')]);
   const guidePage = diff(page, 'guide.md');
@@ -232,7 +231,6 @@ test('the page is one Tab stop, and the arrow keys move between its blocks', asy
   await expect(drawn.getByRole('button', { name: 'Edit the note on “Kitchen”', exact: true }).first()).toBeFocused();
   await expect(review(page)).toBeVisible();
 });
-
 
 test('an onlooker reads the document without note controls', async ({ page }) => {
   await openReview(page, { readOnly: true, jobs: [result({ changes: [added('guide.md', guide)] })], thread: { owner: 'alice', owner_name: 'Alice' } });

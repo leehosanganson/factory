@@ -26,6 +26,31 @@ for (const folder of [false, true]) {
   });
 }
 
+test('a folder change with a pull request shows the link and the count, not names', async ({ page }) => {
+  await openReview(page, { jobs: [result({ changes, folder_result: { project: 'site', branch: 'factory/work', can_approve: true } })] });
+  await expect(review(page).locator('a[href$="/pull/3"]').first()).toBeVisible();
+  await expect(review(page).locator('.file-total')).toHaveText('3 files');
+  await expect(review(page).locator('.changed-files')).toHaveCount(0);
+});
+
+test('names stand in for an address that is not https, read as plain text and say when the list was cut', async ({ page }) => {
+  const odd = '<b>a&b</b> `%2e%2e/名前.ts';
+  await openReview(page, { jobs: [result({ changes: [{ ...code, path: odd }], changes_truncated: true, pull_request: { number: 3, url: 'javascript:alert(1)' } })] });
+  await expect(review(page).locator('.changed-files > li')).toHaveText([odd]);
+  await expect(review(page).getByText('More files not shown')).toBeVisible();
+  await expect(review(page).locator('.file-total, a[href^="javascript"], .changed-files b')).toHaveCount(0);
+});
+
+test('a merge request that waits for review is not said to be on GitHub', async ({ page }) => {
+  await page.route('**/ui/session', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), provider: 'gitlab' } });
+  });
+  await openReview(page, { jobs: [result({ changes, pull_request: { number: 3, url: 'https://gitlab.com/example/site/-/merge_requests/3', review: { state: 'waiting' } } })] });
+  await expect(review(page).locator('a[href$="/merge_requests/3"]').first()).toHaveAccessibleName(/^Open merge request !3/);
+  await expect(review(page)).not.toContainText('GitHub');
+});
+
 test('a teammate gets the same summary without actions or private downloads', async ({ page }) => {
   await openReview(page, { readOnly: true, jobs: [result({ changes, download: true })] });
   await expect(review(page).getByText('3 files')).toBeVisible();

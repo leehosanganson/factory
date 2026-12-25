@@ -74,7 +74,6 @@ export function messageWithNotes(typed: string, notes: LineNote[], jobs: Job[]) 
   return [typed.trim(), 'Notes on lines of the change:', entries.join('\n')].filter(Boolean).join('\n\n');
 }
 
-
 // NoteBox saves on every key, so there is nothing to lose when it closes. A note left blank is dropped.
 function NoteBox({ threadID, line, name, note, close }: { threadID: string; line: Line; name: string; note: string; close: () => void }) {
   const box = useRef<HTMLDivElement>(null);

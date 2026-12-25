@@ -303,7 +303,8 @@ function ReviewLine({ review, documents }: { review: PullRequestReview; document
 }
 
 const pullLink = (job: Job) => job.pull_request?.url?.startsWith('https://') ? job.pull_request : undefined;
-const showNames = (job: Job) => !job.download && (!pullLink(job) || job.folder_result?.can_approve);
+// Without a link to read the change elsewhere, the names say what it touched.
+const showNames = (job: Job) => !job.download && !pullLink(job);
 
 // ResultLinks is where a result is: its pull request and its download. Beside Approve they are small marks, and lands
 // draws the arrow from Approve to the pull request it merges, and on to the branch that goes into. Where the link is the next step, it is a button in words.
