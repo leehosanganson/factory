@@ -286,6 +286,8 @@ func TestTheLimitTellsNothingOfRequestsSomeoneCannotRead(t *testing.T) {
 	w.must(aliceHere, "PUT", path, movedBody(hers))
 	fill()
 	w.wantCanvas(aliceHere, path, append(pages(0, 5000), hers)...)
+	w.must(danaHere, "PUT", path, movedBody(pages(5000, 5001)...))
+	w.wantCanvas(aliceHere, path, append(pages(1, 5001), hers)...)
 	w.must(danaHere, "DELETE", path, "")
 	fill()
 	w.must(aliceHere, "PUT", path, movedBody(hers))

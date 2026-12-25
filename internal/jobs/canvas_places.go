@@ -184,20 +184,30 @@ func (t *ProjectGroupTx) PlaceCards(ctx context.Context, home CanvasHome, moved,
 	return placed, nil
 }
 
-// placeCards stores the places in one statement, so many cards do not keep others waiting, and returns those it stored.
+// canvasRows is how many cards one statement stores. SQLite looks each value of a statement up in a list of all of them,
+// so one statement for a full change is many times slower than several.
+const canvasRows = 200
+
+// placeCards stores the places and returns those it stored.
 func (t *ProjectGroupTx) placeCards(ctx context.Context, home CanvasHome, places []CanvasPlace, conflict string) ([]CanvasPlace, error) {
-	if len(places) == 0 {
-		return nil, nil
+	var placed []CanvasPlace
+	now := time.Now().UnixMicro()
+	for chunk := range slices.Chunk(places, canvasRows) {
+		args := []any{string(home), t.actor, now}
+		rows := make([]string, len(chunk))
+		for i, place := range chunk {
+			n := len(args)
+			rows[i] = fmt.Sprintf(`($1,$2,$3,$%d,$%d,$%d,$%d)`, n+1, n+2, n+3, n+4)
+			args = append(args, place.Folder, place.Item, place.X, place.Y)
+		}
+		stored, err := readCanvasPlaces(ctx, t.tx, `INSERT INTO factory_canvas_places(home,moved_by,moved_at_us,folder,item,x,y) VALUES `+strings.Join(rows, ",")+
+			` ON CONFLICT(home,folder,item) `+conflict+` RETURNING folder,item,x,y`, args...)
+		if err != nil {
+			return nil, err
+		}
+		placed = append(placed, stored...)
 	}
-	args := []any{string(home), t.actor, time.Now().UnixMicro()}
-	rows := make([]string, len(places))
-	for i, place := range places {
-		n := len(args)
-		rows[i] = fmt.Sprintf(`($1,$2,$3,$%d,$%d,$%d,$%d)`, n+1, n+2, n+3, n+4)
-		args = append(args, place.Folder, place.Item, place.X, place.Y)
-	}
-	return readCanvasPlaces(ctx, t.tx, `INSERT INTO factory_canvas_places(home,moved_by,moved_at_us,folder,item,x,y) VALUES `+strings.Join(rows, ",")+
-		` ON CONFLICT(home,folder,item) `+conflict+` RETURNING folder,item,x,y`, args...)
+	return placed, nil
 }
 
 // dropOldPlaces keeps a folder within its limit. The cards moved longest ago lose their place, never one of cards or a
