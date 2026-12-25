@@ -16,7 +16,7 @@ const notices = '**/ui/api/v1/notifications?limit=50';
 const created = '2026-12-10T09:00:00Z';
 const row = { id: 'article', title: 'Review the article', mine: true, project: 'fixture', status: 'in_progress', created_at: created, updated_at: created };
 
-for (const [title, path] of [['Board', threads], ['Inbox', notices], ['Notebooks', '**/ui/api/v1/folder/notebooks']]) {
+for (const [title, path] of [['Board', threads], ['Inbox', notices]]) {
   test(`${title} waits 300ms for static loading rows, then offers retry on failure`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     if (title === 'Board') {
@@ -27,7 +27,6 @@ for (const [title, path] of [['Board', threads], ['Inbox', notices], ['Notebooks
     let release!: () => void;
     const held = new Promise<void>(resolve => { release = resolve; });
     let failed = false;
-    if (title === 'Notebooks') await page.route('**/ui/api/v1/folder/notebooks/working**', route => route.fulfill({ json: { hand_offs: [] } }));
     await page.route(path, async route => {
       if (failed) return route.fulfill({ json: { threads: [], notifications: [], notebooks: [] } });
       await held;
@@ -62,7 +61,7 @@ for (const [title, path] of [['Board', threads], ['Inbox', notices], ['Notebooks
     }
     await error.getByRole('button', { name: 'Try again' }).click();
     await expect(error).toHaveCount(0);
-    const empty: Record<string, string> = { Inbox: 'Nothing new yet.', Notebooks: 'No notebooks yet.' };
+    const empty: Record<string, string> = { Inbox: 'Nothing new yet.' };
     await expect(title === 'Board' ? page.locator('.request-path') : page.getByText(empty[title], { exact: true })).toBeVisible();
     if (title === 'Board') {
       await expect(extras).toHaveCount(0);

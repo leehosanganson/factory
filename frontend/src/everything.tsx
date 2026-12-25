@@ -2,7 +2,7 @@ import { useContext, useEffect, useMemo, useRef, useState, type FormEvent } from
 import { useAnnounce } from './announcer';
 import { notebookLoad, notebookLoadsAtOnce, requestsFailure, useRequests } from './resource-loads';
 import { Face } from './face';
-import { Icon, IconButton, IconLink, type IconName } from './icons';
+import { Icon, IconButton, type IconName } from './icons';
 import { LoadingRows, Page } from './page';
 import { FolderName, type FolderLabel } from './folder-names';
 import type { useProjects } from './project-directory';
@@ -12,7 +12,8 @@ import { threadLabel, type Thread } from './thread-card';
 import { findPages, type NotebookSummary, type PageInfo, type PageList, type PageResult, type PageSearch } from './notebook-api';
 import { notebookHref, pageHref } from './notebook-links';
 import { NewPage } from './notebooks';
-import { noteNotebook, ProjectAdd, useNewNote } from './project-add';
+import { createNotebook, notebookAssets } from './route';
+import { NewNotebook, noteNotebook, ProjectAdd, useNewNote } from './project-add';
 import { ProjectLock } from './project-lock';
 import { pageTypes, typeOf, type PageType } from './page-types';
 import { BookContents } from './book-contents';
@@ -91,8 +92,8 @@ type NotebookPages = { pages: PageInfo[]; picture?: string; truncated: boolean; 
 type NotebookLoad = { list?: NotebookSummary[]; listFailed: boolean; pending: boolean; pages: Record<string, NotebookPages>; retry: () => void };
 
 // useNotebooks reads the notebook list, then each notebook's pages, three at a time. A notebook whose pages cannot be read
-// is marked failed and the rest still show.
-function useNotebooks(): NotebookLoad {
+// is marked failed and the rest still show. It reads again when the session's folders change.
+function useNotebooks(folders: string): NotebookLoad {
   const [list, setList] = useState<NotebookSummary[]>();
   const [listFailed, setListFailed] = useState(false);
   const [pending, setPending] = useState(true);
@@ -134,7 +135,7 @@ function useNotebooks(): NotebookLoad {
       if (!signal.aborted) setPending(false);
     })();
     return () => controller.abort();
-  }, [attempt]);
+  }, [attempt, folders]);
   return { list, listFailed, pending, pages, retry: () => setAttempt((value) => value + 1) };
 }
 
@@ -174,7 +175,7 @@ function usePageSearch(term: string): SearchLoad {
 
 type Row = {
   key: string; kind: RowKind; title: string; project: string; label: FolderLabel; updated: number; href: string; rank: number;
-  page?: PageInfo; contents?: PageInfo[]; picture?: string; preview?: string;
+  page?: PageInfo; contents?: PageInfo[]; count?: string; picture?: string; preview?: string;
   status?: Status; agent?: string; owner?: string; textMatch: boolean; type?: string;
 };
 
@@ -199,11 +200,13 @@ function buildRows(threads: Thread[], list: NotebookSummary[] | undefined, pages
   }
   const newest = new Map<string, number>();
   for (const notebook of list ?? []) {
-    const loaded = pages[notebook.name]?.pages ?? [];
+    const book = pages[notebook.name];
+    const loaded = book?.pages ?? [];
     const latest = loaded.reduce((most, page) => Math.max(most, Date.parse(page.updated_at) || 0), 0);
     rows.push({
       key: `notebook:${notebook.name}`, kind: 'notebook', title: notebook.title || notebook.name, project: notebook.name, label: labelOf(notebook.name),
-      picture: pages[notebook.name]?.picture, contents: loaded.slice(0, 3),
+      picture: book?.picture, contents: loaded.slice(0, 3),
+      count: book && !book.failed ? String(loaded.length) + (book.truncated ? '+' : '') : undefined,
       updated: latest, href: notebookHref(notebook.name), rank: 2, textMatch: false,
     });
   }
@@ -302,7 +305,8 @@ function EverythingRow({ row, gap, term, scoped, cache }: { cache?: PreviewCache
   </>;
   const details = <>
     {!scoped && (project || !own) && <span className="every-project"><span className="every-project-name">{own ? project!.name : <FolderName label={row.label} />}</span>{!own && <ProjectLock name={row.project} />}</span>}
-    <span className="every-face">{row.agent ? <Face name={row.agent} agent /> : row.owner ? <Face name={row.owner} /> : null}</span>
+    {row.count ? <span className="every-face every-count"><Icon name="page"/>{row.count}<span className="sr-only">{row.count === '1' ? ' page' : ' pages'}</span></span>
+      : <span className="every-face">{row.agent ? <Face name={row.agent} agent /> : row.owner ? <Face name={row.owner} /> : null}</span>}
     {row.updated > 0 && <time className="every-time" dateTime={new Date(row.updated).toISOString()} title={new Date(row.updated).toLocaleString()}>{shortAge(row.updated)}</time>}
   </>;
   return <li className={cache ? 'canvas-card asset-card' : gap ? 'every-row every-gap' : 'every-row'} data-kind={row.kind} data-scoped={scoped || undefined} data-priority={row.rank < 2 || undefined}>
@@ -341,13 +345,13 @@ function useGroup(id: string, { stored, read, refresh }: Directory) {
 
 const projectsFailure = 'Projects could not be loaded.';
 
-export function EverythingPage({ directory, csrf, role, hash, onNewRequest }: { directory: Directory; csrf: string; role: string; hash: string; onNewRequest: () => void }) {
+export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequest, changed }: { directory: Directory; csrf: string; role: string; hash: string; folders: string; onNewRequest: () => void; changed: () => void }) {
   const [cards, toggle] = useAssetView();
   const [cache] = useState<PreviewCache>(() => new Map());
   const address = useMemo(() => readAddress(hash), [hash]);
   const term = address.q.trim();
   const requests = useRequests(role);
-  const notebooks = useNotebooks();
+  const notebooks = useNotebooks(folders);
   const search = usePageSearch(term);
   const tooLong = [...term].length > searchLimit;
   const { nameOf, stored, projects } = directory;
@@ -444,10 +448,16 @@ export function EverythingPage({ directory, csrf, role, hash, onNewRequest }: { 
   const emptyWords = group.missing ? 'Not available' : narrowed ? (incomplete ? 'Nothing found in what loaded.' : 'Nothing found.') : (incomplete ? 'Nothing yet in what loaded.' : 'Nothing yet.');
   const showEmpty = shown.length === 0 && !group.unread && (!waiting || group.missing);
   function clearAll() { openAddress({ q: '', project: '', group: '', kind: 'all' }); }
-  const emptyAction = narrowed
+  const [creating, setCreating] = useState(false);
+  const newNotebook = () => setCreating(true);
+  function closeNotebook() {
+    setCreating(false);
+    if (window.location.hash === createNotebook) window.location.replace(notebookAssets);
+  }
+  const emptyAction = narrowed && (address.kind !== 'notebook' || term || group.missing)
     ? <button type="button" className="secondary" onClick={clearAll}>Clear</button>
     : address.kind === 'notebook'
-      ? <button type="button" className="secondary" onClick={() => { window.location.hash = '#notebooks/new'; }}>New notebook</button>
+      ? <button type="button" className="secondary" onClick={newNotebook}>New notebook</button>
       : startType && newNote
         ? !writing && <button type="button" className="secondary" onClick={newNote}>New note</button>
         : <button type="button" className="secondary" onClick={onNewRequest}>New request</button>;
@@ -457,9 +467,10 @@ export function EverythingPage({ directory, csrf, role, hash, onNewRequest }: { 
 
   return <Page id="everything" className="everything-page" title="Assets" tools={<>
     <IconButton icon={cards ? 'bulletList' : 'everything'} label={cards ? 'Show rows' : 'Show cards'} onClick={toggle}/>
-    <IconLink icon="book" label="Notebooks" href="#notebooks" />
-    <ProjectAdd label="Add an asset" newRequest={onNewRequest} newNote={newNote}/>
+    <ProjectAdd label="Add an asset" newRequest={onNewRequest} newNote={newNote} newNotebook={newNotebook}/>
   </>}>
+    {(creating || hash === createNotebook) && <NewNotebook directory={directory} csrf={csrf} changed={changed} onClose={closeNotebook}
+      initial={address.group || stored.find(item => item.folders.includes(address.project))?.id}/>}
     {writing && <NewPage csrf={csrf} cancel={cancel} startType={startType}
       name={destination && noteNotebook(destination.main, destination.books, alias => notebooks.pages[alias])}
       project={busy => destinations.length > 1 && <Select id="note-project" listboxLabel="Project" triggerLabel="Project" searchable

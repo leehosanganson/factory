@@ -72,11 +72,6 @@ function AccountMenu({ pages, current, theme, passwordLogin, signInOff, canInvit
   </div>;
 }
 
-// openCommandMenu opens the menu Ctrl+K opens, for a button on a screen.
-export function openCommandMenu() {
-  document.dispatchEvent(new Event('factory:commands'));
-}
-
 // highlight marks the words of a search in text.
 function highlight(text: string, query: string) {
   const terms = query.split(/\s+/).map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
@@ -174,11 +169,8 @@ export function AppShell({ pages, projects, activeProject, unread, current, them
       event.preventDefault();
       setPanel('commands');
     }
-    const open = () => setPanel('commands');
-    document.addEventListener('factory:commands', open);
     document.addEventListener('keydown', command);
     return () => {
-      document.removeEventListener('factory:commands', open);
       document.removeEventListener('keydown', command);
     };
   }, []);

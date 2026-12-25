@@ -123,7 +123,7 @@
 .change-bar > [data-side="added"] { background: var(--ok); }
 .change-bar > [data-side="deleted"] { background: var(--bad); }
 @media (width < 941px) { .workbench .thread-review .changed-files summary { min-height: 44px; } }
-.working-list a, .delivery-line a, .job-link, .schedule-run-link { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+.delivery-line a, .job-link, .schedule-run-link { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
 .changed-files summary code { word-break: break-all; }
 .job-changes .secondary-action { margin: 8px 0 0; }
 .job-changes .unfinished-caution { margin: 0 0 12px; font-size: .875rem; }

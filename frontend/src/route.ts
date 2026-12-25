@@ -1,7 +1,16 @@
-export type Route = 'project' | 'everything' | 'inbox' | 'workbench' | 'operations' | 'harness' | 'digest' | 'goals' | 'goal' | 'notebooks' | 'notebook' | 'account' | 'agents';
+export type Route = 'project' | 'everything' | 'inbox' | 'workbench' | 'operations' | 'harness' | 'digest' | 'goals' | 'goal' | 'notebook' | 'account' | 'agents';
 
 export function decodeRequestID(value: string) {
   try { return decodeURIComponent(value); } catch { return value; }
+}
+
+export const notebookAssets = '#everything?kind=notebook';
+export const createNotebook = notebookAssets + '&new=notebook';
+
+export function replaceNotebookLinks() {
+  const hash = window.location.hash;
+  if (hash === '#notebooks/new') window.history.replaceState(null, '', createNotebook);
+  else if (hash === '#notebooks' || hash === '#notebook/') window.history.replaceState(null, '', notebookAssets);
 }
 
 export function routeFromHash(hash: string): Route {
@@ -12,7 +21,6 @@ export function routeFromHash(hash: string): Route {
   if (hash === '#goals') return 'goals';
   if (hash.startsWith('#goal/')) return 'goal';
   if (hash === '#settings' || hash.startsWith('#settings/') || hash === '#notifications' || hash === '#alerts' || hash === '#harness' || hash === '#setup' || hash === '#ai-model' || hash === '#add-project' || hash === '#github' || hash === '#teammates') return 'harness';
-  if (hash === '#notebooks' || hash === '#notebooks/new') return 'notebooks';
   if (hash.startsWith('#notebook/')) return 'notebook';
   if (hash === '#operations') return 'operations';
   if (hash === '#account') return 'account';

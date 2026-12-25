@@ -46,7 +46,6 @@ const mainPages = [
   ['Account', '#account', 'Account'],
   ['Agents', '#agents', 'Agents'],
   ['Notebook', '#notebook/house-plan', 'House renovation plan'],
-  ['Notebooks', '#notebooks', 'Notebooks'],
   ['Goals', '#goals', 'Goals'],
   ['Goal page', '#goal/goal_launch', 'Launch the spring menu'],
   ['This week', '#digest', /This week|\d/],
@@ -116,7 +115,7 @@ for (const [width, height] of [[1280, 900], [1920, 1080], [390, 844]] as const) 
         // The tools never wrap under the title, at any width.
         if (measured.singleLine) heights.set(name, measured.height);
         expect(measured.content).toBe(measured.left);
-        if (name === 'Board' || name === 'Notebooks') {
+        if (name === 'Board') {
           const body = (await frame.locator('.page-content').boundingBox())!;
           const whole = (await frame.boundingBox())!;
           expect(body.width).toBeCloseTo(whole.width - 2 * (body.x - whole.x));

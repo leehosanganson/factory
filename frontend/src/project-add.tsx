@@ -50,16 +50,16 @@ export function useNewNote(destination?: string) {
 
 // ProjectAdd is the + of a project's page and of Assets: everything that can be started or put in there. With nothing
 // but a request to start, it is a plain button.
-export function ProjectAdd({ label = 'Add to project', newRequest, newNote, adding }: { label?: string; newRequest?: () => void; newNote?: () => void; adding?: Adding }) {
+export function ProjectAdd({ label = 'Add to project', newRequest, newNote, newNotebook, adding }: { newNotebook?: () => void; label?: string; newRequest?: () => void; newNote?: () => void; adding?: Adding }) {
   const [open, setOpen] = useState<'folders' | 'notebook'>();
   const box = useRef<HTMLSpanElement>(null);
   const close = () => setOpen(undefined);
-  if (!adding && !newNote) return newRequest && <IconButton icon="plus" className="project-new" label="New request" onClick={newRequest}/>;
+  if (!adding && !newNote && !newNotebook) return newRequest && <IconButton icon="plus" className="project-new" label="New request" onClick={newRequest}/>;
   return <span ref={box} className="project-add">
     <MenuButton label={label} icon="plus" className="page-more" menuClassName="page-more-menu">
       {newRequest && <button type="button" onClick={newRequest}>New request</button>}
       {newNote && <button type="button" onClick={newNote}>New note</button>}
-      {adding && <button type="button" onClick={() => setOpen('notebook')}>New notebook</button>}
+      {(adding || newNotebook) && <button type="button" onClick={newNotebook ?? (() => setOpen('notebook'))}>New notebook</button>}
       {adding && <button type="button" onClick={() => setOpen('folders')}>Add folders</button>}
     </MenuButton>
     {adding && open === 'folders' && <FolderChoices {...adding} button={() => box.current?.querySelector('button') ?? null} onClose={close}/>}
@@ -76,38 +76,49 @@ export function NewNotebookButton(adding: Adding) {
   </>;
 }
 
-// NewNotebook makes a notebook in a project and opens it. In an empty project the form itself says who will see the
+// NewNotebook makes a notebook with or without a project and opens it. In an empty project the form itself says who will see the
 // project, so the notebook becomes the main folder only as ticked there. One that is made but could not be put in stays,
 // and is said to, with a second try.
-function NewNotebook({ project, directory, csrf, changed, onClose }: Adding & { onClose: () => void }) {
+export function NewNotebook({ project: fixed, initial, directory, csrf, changed, onClose }: Omit<Adding, 'project'> & { project?: Editing['project']; initial?: string; onClose: () => void }) {
+  const [selected, setSelected] = useState(initial ?? '');
+  const choices = !fixed && directory.editable ? directory.stored : [];
+  const project = fixed ?? choices.find(item => item.id === selected);
   const [text, setText] = useState('');
   const [template, setTemplate] = useState('blank');
   const [error, setError] = useState('');
   const [shown, setShown] = useState(true);
   const [busy, setBusy] = useState(false);
-  const empty = !project.main && !project.folders.length;
+  const empty = project && !project.main && !project.folders.length;
   const sending = useRef(false);
   const open = useOpen();
   const field = useRef<HTMLInputElement>(null);
   useAnnounce(error, 'assertive');
   async function create(title: string, signedIn: () => boolean) {
     // The project can have been filled meanwhile, and closing the form before anything was sent takes it back.
-    const into = (await directory.refresh())?.find(item => item.id === project.id) ?? project;
-    const first = empty && shown && !into.main && !into.folders.length;
+    const into = project && ((await directory.refresh())?.find(item => item.id === project.id) ?? project);
+    const first = into && empty && shown && !into.main && !into.folders.length;
     if (!open.current || !signedIn()) return;
     endToast();
     let made: { name: string; placed: boolean };
     try {
-      made = await notebookCall('', 'POST', csrf, { title, template, project: project.id });
+      made = await notebookCall('', 'POST', csrf, { title, template, project: project?.id });
     } catch (failure) {
       const why = failure instanceof NotebookError && failure.code === 'not_found' ? 'This project is not available.' : messageOf(failure);
       if (!signedIn()) return;
       if (open.current) setError(why);
       else notify(`${title} was not made. ${why}`, 'error');
-      void directory.refresh();
+      if (project) void directory.refresh();
       return;
     }
     if (!signedIn()) return;
+    if (!into) {
+      changed();
+      if (open.current) {
+        onClose();
+        window.location.hash = notebookHref(made.name);
+      } else notify(`${title} is made`);
+      return;
+    }
     let problem = made.placed ? '' : `${title} is made, but it is not in ${into.name}.`;
     if (made.placed && first) {
       try { await makeMain({ directory, csrf }, into, { alias: made.name, title }, 'Someone changed this project first.'); } catch (failure) {
@@ -160,6 +171,13 @@ function NewNotebook({ project, directory, csrf, changed, onClose }: Adding & { 
       <Select listboxLabel="Start from" id="new-notebook-template" value={template} onChange={event => setTemplate(event.target.value)}>
         {notebookTemplates.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
       </Select>
+      {choices.length > 0 && <>
+        <label htmlFor="new-notebook-project">Project</label>
+        <Select id="new-notebook-project" listboxLabel="Project" searchable value={project?.id ?? ''} disabled={busy} onChange={event => setSelected(event.target.value)}>
+          <option value="">No project</option>
+          {choices.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </Select>
+      </>}
       {empty && <label className="project-shown"><input type="checkbox" checked={shown} onChange={event => setShown(event.target.checked)}/> <span>Show {project.name} to everyone who can open this notebook</span></label>}
       {error && <p id="new-notebook-error" data-message="error">{error}</p>}
       <div className="confirm-layer-actions">

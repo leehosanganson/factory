@@ -51,8 +51,9 @@ test('a filtered project without a notebook starts a request, not a note in anot
   await openProjects(page, setup);
   await expect(plus(page)).toBeVisible();
   await page.evaluate(() => { window.location.hash = '#everything?group=p2'; });
-  await expect(plus(page)).toHaveCount(0);
-  await page.locator('.everything-page .page-actions').getByRole('button', { name: 'New request' }).click();
+  await plus(page).click();
+  await expect(page.locator('.project-add').getByRole('button', { name: 'New note', exact: true })).toHaveCount(0);
+  await page.locator('.project-add').getByRole('button', { name: 'New request' }).click();
   await expect(page.getByRole('dialog').first()).toBeVisible();
 });
 
@@ -109,14 +110,10 @@ test('empty Decisions starts a decision in a standalone project', async ({ page 
   await create(page, 'recipes', '---\ntype: decision\n---\n');
 });
 
-for (const available of [true, false]) test(`New request ${available ? 'in the menu' : 'directly without notebooks'}`, async ({ page }) => {
+for (const available of [true, false]) test(`New request ${available ? 'in the menu' : 'in the menu without notebooks'}`, async ({ page }) => {
   await openProjects(page, available ? setup : { names: [site] });
-  if (available) await plus(page).click();
-  else {
-    await expect(page.locator('.every-row').first()).toBeVisible();
-    await expect(plus(page)).toHaveCount(0);
-  }
-  await page.locator('.everything-page .page-actions').getByRole('button', { name: 'New request' }).click();
+  await plus(page).click();
+  await page.locator('.project-add').getByRole('button', { name: 'New request' }).click();
   await expect(page.getByRole('dialog').first()).toBeVisible();
 });
 
@@ -133,7 +130,7 @@ test('phone: long projects fit and the form has 44px targets', async ({ page }) 
   }
 });
 
-for (const state of ['loading', 'failed'] as const) test(`+ starts a request while the notebook list is ${state}`, async ({ page }) => {
+for (const state of ['loading', 'failed'] as const) test(`+ offers no note while the notebook list is ${state}`, async ({ page }) => {
   await openProjects(page, { ...setup, address: '#workbench' });
   let ready = false;
   const asked: (() => void)[] = [];
@@ -144,14 +141,18 @@ for (const state of ['loading', 'failed'] as const) test(`+ starts a request whi
     await route.fallback();
   });
   await visitPage(page, 'Assets');
-  await expect(page.locator('.everything-page').getByRole('button', { name: 'New request' })).toBeVisible();
+  const noteChoice = page.locator('.project-add').getByRole('button', { name: 'New note', exact: true });
   if (state === 'loading') await expect.poll(() => asked.length).toBeGreaterThan(0);
   else await expect(page.locator('.everything-page').getByRole('button', { name: 'Try again' })).toBeVisible();
-  await expect(plus(page)).toHaveCount(0);
+  await plus(page).click();
+  await expect(page.locator('.project-add').getByRole('button', { name: 'New notebook', exact: true })).toBeVisible();
+  await expect(noteChoice).toHaveCount(0);
+  await page.keyboard.press('Escape');
   ready = true;
   if (state === 'loading') asked.forEach(done => done());
   else await page.locator('.everything-page').getByRole('button', { name: 'Try again' }).click();
-  await expect(plus(page)).toBeVisible();
+  await plus(page).click();
+  await expect(noteChoice).toBeVisible();
 });
 
 test('without a main notebook nothing is made until every page list is read', async ({ page }) => {
@@ -193,11 +194,23 @@ test('Try again on the list keeps the typed title and its project', async ({ pag
   await create(page, 'bakery');
 });
 
-test('Cancel returns to plus when the list now shows a project without a notebook', async ({ page }) => {
-  await openProjects(page, setup);
+test('a folder someone else adds keeps the typed titles and joins the list', async ({ page }) => {
+  const state = await openProjects(page, setup);
+  const rows = page.locator('.every-row');
+  await expect(rows.first()).toBeVisible();
   await newNote(page);
-  await page.evaluate(() => { window.location.hash = '#everything?group=p2'; });
-  await expect(plus(page)).toHaveCount(0);
+  await title(page).fill('Doors');
+  state.names = [...state.names, 'garden'];
+  await page.evaluate(() => { window.dispatchEvent(new Event('focus')); });
+  await expect(rows.filter({ hasText: 'garden' })).not.toHaveCount(0);
+  await expect(title(page)).toHaveValue('Doors');
   await form(page).getByRole('button', { name: 'Cancel' }).click();
-  await expect(page.locator('.everything-page .page-actions').getByRole('button', { name: 'New request' })).toBeFocused();
+  await plus(page).click();
+  await page.locator('.project-add').getByRole('button', { name: 'New notebook', exact: true }).click();
+  const field = page.getByRole('dialog', { name: 'New notebook' }).getByRole('textbox', { name: 'Title', exact: true });
+  await field.fill('Launch');
+  state.names = [...state.names, 'cafe'];
+  await page.evaluate(() => { window.dispatchEvent(new Event('focus')); });
+  await expect(rows.filter({ hasText: 'cafe' })).not.toHaveCount(0);
+  await expect(field).toHaveValue('Launch');
 });

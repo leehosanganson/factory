@@ -213,9 +213,9 @@ test('a change of who can open a project reaches a signed-in member without a re
   await expect(page.locator('[data-thread-id="fixture"]')).toBeVisible();
 
   await visitPage(page, 'Notebooks');
-  const row = (title: string) => page.locator('.notebook-list li').filter({ hasText: title });
+  const row = (title: string) => page.locator('.every-row').filter({ hasText: title });
   await expect(row('House plan')).toBeVisible();
-  await expect(lock(page.locator('.notebook-list'))).toHaveCount(0);
+  await expect(lock(page.locator('.everything-page'))).toHaveCount(0);
   world.repositories = ['fixture', 'cafe'];
   world.limited = ['cafe'];
   world.notebooks = [{ name: 'cafe', title: 'Spring at the cafe' }];

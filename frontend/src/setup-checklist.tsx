@@ -145,7 +145,7 @@ export function SetupChecklist({ csrf, team, modelFailed, executionReady, reposi
           : { state: 'todo', detail: 'Needed to start requests' }),
     },
     {
-      key: 'projects', name: loading ? 'Checking…' : notebookOnly ? 'Notebooks' : 'Your projects', required: true, href: notebookOnly ? '#notebooks' : '#add-project', link: notebookOnly ? 'Open notebooks' : 'Go to project settings',
+      key: 'projects', name: loading ? 'Checking…' : notebookOnly ? 'Notebooks' : 'Your projects', required: true, href: notebookOnly ? '#everything?kind=notebook' : '#add-project', link: notebookOnly ? 'Open notebooks' : 'Go to project settings',
       ...(loading ? { state: 'checking', detail: '' } : folders.length && !notebooks ? failedStep
         : projects.length ? { state: 'done', detail: notebookOnly ? plural(projects.length, 'notebook') : plural(projects.filter(name => !notebooks?.includes(name)).length, 'project') }
         : { state: 'todo', detail: 'Practice only' }),

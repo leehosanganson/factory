@@ -172,7 +172,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
       await mockNotebooks(page);
       await signIn(page, fixture, fixture.token);
       await visitPage(page, 'Notebooks');
-      await expect(page.getByRole('heading', { name: 'Notebooks', exact: true, level: 1 })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Assets', exact: true, level: 1 })).toBeVisible();
     },
   },
   {
@@ -181,8 +181,9 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
       await mockNotebooks(page);
       await signIn(page, fixture, fixture.token);
       await visitPage(page, 'Notebooks');
-      await page.getByRole('button', { name: 'New notebook', exact: true }).click();
-      await expect(page.getByRole('form', { name: 'New notebook', exact: true })).toBeVisible();
+      await page.getByRole('button', { name: 'Add an asset' }).click();
+      await page.locator('.project-add').getByRole('button', { name: 'New notebook', exact: true }).click();
+      await expect(page.getByRole('dialog', { name: 'New notebook', exact: true })).toBeVisible();
     },
   },
   {

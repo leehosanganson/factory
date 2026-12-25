@@ -202,7 +202,7 @@ test('a zip that cannot be made shows the Factory message and saves nothing', as
 
 test('printing another notebook screen keeps the app chrome', async ({ page }) => {
   await signIn(page);
-  await expect(page.getByRole('heading', { name: 'Notebooks', exact: true, level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Assets', exact: true, level: 1 })).toBeVisible();
   await page.emulateMedia({ media: 'print' });
   await expect(page.getByRole('navigation', { name: 'Pages' })).toBeVisible();
   await expect(page.getByRole('complementary', { name: 'Workspace navigation', includeHidden: true })).toBeVisible();

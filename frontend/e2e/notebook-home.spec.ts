@@ -56,7 +56,7 @@ async function signIn(page: Page, options: Options): Promise<() => number> {
 }
 
 const requestsHeading = (page: Page) => page.getByRole('heading', { name: 'Board', exact: true });
-const notebooksHeading = (page: Page) => page.getByRole('heading', { name: 'Notebooks', exact: true, level: 1 });
+const notebooksHeading = (page: Page) => page.getByRole('heading', { name: 'Assets', exact: true, level: 1 });
 const pageLink = (page: Page, name: string) => page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name, exact: true });
 
 test('an operator whose only projects are notebooks opens on Notebooks', async ({ page }) => {
@@ -65,7 +65,7 @@ test('an operator whose only projects are notebooks opens on Notebooks', async (
   await expect(page.getByRole('main').getByRole('link', { name: 'Home renovation' })).toBeVisible();
   await expect(pageLink(page, 'Assets')).toHaveAttribute('aria-current', 'page');
   await expect(requestsHeading(page)).toHaveCount(0);
-  expect(new URL(page.url()).hash).toBe('#notebooks');
+  expect(new URL(page.url()).hash).toBe('#everything?kind=notebook');
 });
 
 for (const [name, options] of [
@@ -121,7 +121,7 @@ const onlyNotebooks = { repositories: ['local', 'home-reno'], folders: ['home-re
 const pageLinks = (page: Page) => page.getByRole('navigation', { name: 'Pages' }).getByRole('link');
 const usualOrder = ['Inbox', 'Board', 'Assets', 'Goals', 'Schedules'];
 
-for (const [hash, heading] of [['#notebooks', notebooksHeading], ['#workbench', requestsHeading]] as const) {
+for (const [hash, heading] of [['#everything?kind=notebook', notebooksHeading], ['#workbench', requestsHeading]] as const) {
   test(`a notebook-only operator opening ${hash} keeps that page and the usual page links`, async ({ page }) => {
     await signIn(page, { ...onlyNotebooks, hash });
     await expect(heading(page)).toBeVisible();
@@ -210,8 +210,8 @@ test('Back after landing on Notebooks does not return to Notebooks again', async
   await expect(requestsHeading(page)).toBeVisible();
   await page.goBack();
   await expect(notebooksHeading(page)).toBeVisible();
-  expect(new URL(page.url()).hash).toBe('#notebooks');
-  // The plain address was replaced, not added to, so one more Back leaves Factory instead of landing again.
+  expect(new URL(page.url()).hash).toBe('#everything?kind=notebook');
+  // Back leaves Factory rather than landing again.
   await page.goBack();
   await expect(page).toHaveURL('about:blank');
 });

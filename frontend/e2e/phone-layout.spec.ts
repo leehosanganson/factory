@@ -47,7 +47,7 @@ test('the Board fits a phone without sideways scrolling and its key buttons are 
 });
 
 const pageLinks = ['Inbox', 'Board', 'Assets', 'Goals', 'Schedules', 'Settings'];
-const pageIDs: Record<string, string> = { Board: 'requests', Assets: 'everything', Schedules: 'operations', 'This week': 'digest' };
+const pageIDs: Record<string, string> = { Board: 'requests', Assets: 'everything', Notebooks: 'everything', Schedules: 'operations', 'This week': 'digest' };
 for (const scheme of ['light', 'dark'] as const) {
   test(`the drawer fits a phone with whole labels on every page, ${scheme}`, async ({ page }) => {
     const fixture = await runtime();

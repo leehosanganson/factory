@@ -19,7 +19,7 @@ const askJobID = 'review-job-2';
 const askShots = resolve(process.cwd(), '..', '.local', 'ask-changes-shots');
 const askShotsOn = Boolean(process.env.ASK_CHANGES_SHOTS);
 const askInstruction = 'Compare these two mortgages again with a 25-year term.';
-const askSent = 'Sent. When the new result is ready, find it under Working on or on the Board.';
+const askSent = 'Sent. When the new result is ready, find it on the Board.';
 const finishedWords = "This request is finished, so it can't take more changes. Start a new request from the notebook.";
 const reviewHandOff = { notebook: 'house-plan', job_id: jobID, thread_id: askThread, status: 'succeeded', changes_waiting: true, request: task };
 const reviewShots = resolve(process.cwd(), '..', '.local', 'notebooks-f1');
@@ -50,7 +50,7 @@ type Mock = {
   load?: Refusal;
   delayMs?: number;
   pages: ReviewPage[];
-  // handOffs is the Working on list the review reads to find its Thread. ask refuses a follow-up request; asks records each one.
+  // handOffs is the hand-off list the review reads to find its Thread. ask refuses a follow-up request; asks records each one.
   handOffs?: object[];
   working?: Refusal;
   ask?: Refusal;
@@ -1082,7 +1082,7 @@ test('reopening Change this after a sent change clears the Sent line', async ({ 
   await expect(page.locator('[data-message="note"]').filter({ hasText: askSent })).toHaveCount(0);
 });
 
-test('a result with no matching hand-off in Working on offers no Change this, and Keep still works', async ({ page }) => {
+test('a result with no matching hand-off in the hand-off list offers no Change this, and Keep still works', async ({ page }) => {
   const mock = keepableMock();
   mock.handOffs = [{ ...reviewHandOff, job_id: 'other-job-9' }];
   await askRoutes(page, mock);
@@ -1092,7 +1092,7 @@ test('a result with no matching hand-off in Working on offers no Change this, an
   expect(mock.asks).toHaveLength(0);
 });
 
-test('a failed Working on lookup offers no Change this, and the review still loads', async ({ page }) => {
+test('a failed hand-off lookup offers no Change this, and the review still loads', async ({ page }) => {
   const mock = keepableMock();
   mock.working = { status: 503, code: 'working_unavailable', message: 'Could not read what is being worked on. Try again.' };
   await askRoutes(page, mock);

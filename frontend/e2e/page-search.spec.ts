@@ -129,22 +129,13 @@ test('a failed search says so in one line and leaves the commands usable', async
   await expect(page).toHaveURL(/#goals$/);
 });
 
-test('the search icon on Notebooks opens the same menu on a phone', async ({ page }) => {
+test('the command menu finds pages in a phone-sized window with a keyboard and keeps its query when resized', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openEditor(page, 'Text\n');
   await answerSearch(page, (_, route) => route.fulfill({ json: { results: [budget, paint], truncated: true } }));
   await visitPage(page, 'Notebooks');
-  const search = page.getByRole('button', { name: 'Search pages', exact: true });
-  await search.focus();
-  await page.keyboard.press('Tab');
-  await page.keyboard.press('Shift+Tab');
-  await expect(search.getByRole('tooltip')).toBeVisible();
-  await expect(search.getByRole('tooltip')).toHaveText('Search pages');
-  const size = (await search.boundingBox())!;
-  expect(Math.min(size.width, size.height)).toBeGreaterThanOrEqual(44);
-  await checkScreen(page, 'notebooks', { dir, dark: true });
-  await page.setViewportSize({ width: 390, height: 844 });
-  await search.click();
+  await expect(page.locator('.everything-page')).toBeVisible();
+  await page.keyboard.press('Control+k');
   await expect(box(page)).toBeFocused();
   for (const query of ['s', 'budget 900']) {
     await box(page).fill(query);

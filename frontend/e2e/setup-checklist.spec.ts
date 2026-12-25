@@ -135,7 +135,7 @@ test('someone with only a notebook has that step done, and all setup steps open 
   await summaryLine(page).getByRole('link', { name: 'See all setup steps' }).click();
   await expectStep(page, 'Notebooks', 'Done', '1 notebook');
   await step(page, 'Notebooks').getByRole('link').click();
-  await expect(page).toHaveURL(/#notebooks$/);
+  await expect(page).toHaveURL(/#everything\?kind=notebook$/);
 });
 
 test('a submitter sees no setup line and no checklist', async ({ page }) => {
