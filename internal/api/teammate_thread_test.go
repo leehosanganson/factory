@@ -509,9 +509,15 @@ func TestTeammatesReadRequestsOfTheProjectsFolder(t *testing.T) {
 	if response := w.ask(danaHere, "GET", "/v1/threads/"+kitchen+"/entries", ""); response.Code != http.StatusOK {
 		t.Errorf("with the Worker away, the discussion answers %d", response.Code)
 	}
-	if response := w.ask(danaHere, "POST", "/v1/threads", `{"repository":"kitchen","task":"New work"}`); response.Code < 400 {
-		t.Errorf("with the Worker away, new work answers %d", response.Code)
+	starts := func(when string, want int) {
+		t.Helper()
+		if response := w.ask(danaHere, "POST", "/v1/threads", `{"repository":"kitchen","task":"New work","start":false}`); response.Code != want {
+			t.Errorf("%s, new work answers %d %s, want %d", when, response.Code, response.Body, want)
+		}
 	}
+	starts("with the Worker away", http.StatusBadRequest)
+	report("kitchen", limitedNotebook)
+	starts("with the Worker back", http.StatusAccepted)
 
 	report(limitedNotebook)
 	reads("without the folder", danaHere, kitchen, false)
