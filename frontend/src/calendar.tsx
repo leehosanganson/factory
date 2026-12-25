@@ -33,19 +33,23 @@ function useCalendar(from: string, to: string) {
   const [seen, setSeen] = useState<{ key: string; answer: CalendarAnswer }>();
   const [failed, setFailed] = useState(false);
   const [pending, setPending] = useState(false);
-  const asked = useRef(0);
+  const asked = useRef(0), newest = useRef<Promise<void>>(undefined);
   useLayoutEffect(() => { latest.current = key; });
-  const load = useCallback(async () => {
+  // load ends when the calendar shows what the server had after it was called.
+  const load = useCallback(() => newest.current = (async () => {
     const turn = ++asked.current, wanted = latest.current, [first, last] = wanted.split('/');
     setPending(true);
     try {
       const answer = await api<CalendarAnswer>(`/v1/calendar?from=${first}&to=${last}&time_zone=${encodeURIComponent(viewerZone())}`);
-      if (turn !== asked.current) return;
+      if (turn !== asked.current) return newest.current;
       known.current.set(wanted, answer);
       setSeen({ key: wanted, answer }); setFailed(false);
-    } catch { if (turn === asked.current) setFailed(true); }
-    if (turn === asked.current) setPending(false);
-  }, []);
+    } catch {
+      if (turn !== asked.current) return newest.current;
+      setFailed(true);
+    }
+    setPending(false);
+  })(), []);
   useEffect(() => { void load(); }, [key, load]);
   useEffect(() => {
     let wait: number | undefined;
@@ -201,30 +205,34 @@ export function CalendarPage({ csrf, operator, repositories }: { csrf: string; o
   const [draft, setDraft] = useState<EventDraft>();
   const [listed, setListed] = useState<string>();
   const [moving, setMoving] = useState<Moving>();
-  // held is where a thing was put down, until the server's answer has it there.
-  const [held, setHeld] = useState<Moving>();
+  // held is where things were put down, until the server's answer has them there.
+  const [held, setHeld] = useState<Moving[]>([]);
+  const isHeld = (item: Item) => held.some((one) => one.item.key === item.key);
   const surface = useRef<HTMLDivElement>(null);
 
   const read = useMemo(() => itemsOf(answer ?? none), [answer]);
   const items = useMemo(() => {
-    const away = moving ?? held;
-    return read.filter((item) => (!project || item.repository === project) && !off.includes(item.kind)).map((item) => away?.item.key === item.key ? shifted(item, away.shift) : item);
+    const moved = moving ? [moving, ...held] : held;
+    return read.filter((item) => (!project || item.repository === project) && !off.includes(item.kind)).map((item) => {
+      const away = moved.find((one) => one.item.key === item.key);
+      return away ? shifted(away.item, away.shift) : item;
+    });
   }, [read, project, off, moving, held]);
 
   useAnnounce(failed && 'Factory could not load the calendar.', 'assertive');
   useAnnounce(!failed && !answer && 'Loading the calendar', 'polite', 1000);
 
   // home is where the focus belongs after a change: on the thing, or on its day when the thing is not drawn there. It
-  // holds until the person presses a key or a button.
+  // holds until the person presses a key or a button. The page's heading takes a focus that would be lost.
   const home = useRef<{ key?: string; day: string; at?: Element }>(undefined);
   const atHome = ({ key, day }: { key?: string; day: string }) => (key && surface.current?.querySelector<HTMLElement>(`[data-item=${JSON.stringify(key)}]`))
-    || surface.current?.querySelector<HTMLElement>(`[data-day="${day}"] .calendar-date, .calendar-week-day[data-day="${day}"]`) || null;
+    || surface.current?.querySelector<HTMLElement>(`[data-day="${day}"] .calendar-date, .calendar-week-day[data-day="${day}"], h2[data-day="${day}"]`) || null;
   useLayoutEffect(() => {
     const at = document.activeElement;
     if (!home.current || (at !== document.body && at !== home.current.at)) return;
-    const target = atHome(home.current);
-    if (target && target !== at) target.focus();
-    home.current.at = target ?? undefined;
+    const target = atHome(home.current) ?? (at === document.body ? document.querySelector<HTMLElement>('main h1') : null) ?? at;
+    if (target !== at) (target as HTMLElement).focus({ preventScroll: target.tagName === 'H1' });
+    home.current.at = target;
   });
   useEffect(() => {
     const leave = () => { home.current = undefined; };
@@ -232,10 +240,11 @@ export function CalendarPage({ csrf, operator, repositories }: { csrf: string; o
     return () => { window.removeEventListener('keydown', leave, true); window.removeEventListener('pointerdown', leave, true); };
   }, []);
 
-  async function put({ item, shift, keys }: Moving) {
+  async function put(moved: Moving) {
+    const { item, shift, keys } = moved;
     if (item.kind === 'run' || (!shift.days && !shift.minutes)) return;
     if (item.kind === 'event' && item.shown.event.repeat) { setDraft({ shown: item.shown, moved: shift }); return; }
-    setHeld({ item, shift });
+    setHeld((all) => [...all, moved]);
     if (keys) home.current = { key: item.key, day: shifted(item, shift).from };
     const label = `Moved to ${longDay(shifted(item, shift).from)}.`;
     if (item.kind === 'event') {
@@ -248,7 +257,7 @@ export function CalendarPage({ csrf, operator, repositories }: { csrf: string; o
       await runAction<unknown>({ label, run: () => write(shift.days), undo: async () => { await write(0); await load(); } });
     }
     await load();
-    setHeld(undefined);
+    setHeld((all) => all.filter((one) => one !== moved));
   }
 
   // A press that moved something is not also a click on what lies below.
@@ -257,7 +266,7 @@ export function CalendarPage({ csrf, operator, repositories }: { csrf: string; o
   useEffect(() => () => drag.current?.(), []);
   function press(event: PointerEvent, item: Item) {
     justMoved.current = false;
-    if (event.button || event.pointerType === 'touch' || held) return;
+    if (event.button || event.pointerType === 'touch' || isHeld(item)) return;
     const dayAt = (x: number, y: number) => document.elementsFromPoint(x, y).find((one) => one instanceof HTMLElement && one.dataset.day && surface.current?.contains(one)) as HTMLElement | undefined;
     const from = dayAt(event.clientX, event.clientY)?.dataset.day;
     if (!from) return;
@@ -291,7 +300,7 @@ export function CalendarPage({ csrf, operator, repositories }: { csrf: string; o
   const carried = useRef<Moving>(undefined);
   function key(event: KeyboardEvent, item: Item) {
     if (event.key === 'Escape' && carried.current) { event.preventDefault(); event.stopPropagation(); carried.current = undefined; setMoving(undefined); return; }
-    if (!event.shiftKey || held) return;
+    if (!event.shiftKey || isHeld(item)) return;
     const among = !!(event.currentTarget as HTMLElement).closest('.calendar-hours'), week = shownView === 'week';
     const step: Shift | undefined = { ArrowLeft: { days: -1, minutes: 0 }, ArrowRight: { days: 1, minutes: 0 }, ArrowUp: among ? { days: 0, minutes: -15 } : week ? undefined : { days: -7, minutes: 0 }, ArrowDown: among ? { days: 0, minutes: 15 } : week ? undefined : { days: 7, minutes: 0 } }[event.key];
     if (!step) return;
@@ -376,7 +385,7 @@ export function CalendarPage({ csrf, operator, repositories }: { csrf: string; o
       {shownView === 'week' && <WeekView day={day} now={now} items={items} handlers={handlers} add={add} more={setListed}/>}
       {shownView === 'list' && !answer && !failed && <LoadingRows/>}
       {shownView === 'list' && listDays.map((one) => <section key={one} className="calendar-list-day" data-past={one < today || undefined}>
-        <h2 ref={one === upcoming ? start : undefined} aria-current={one === today ? 'date' : undefined}>{longDay(one)}</h2><DayItems day={one} items={onDay(items, one)} handlers={handlers}/></section>)}
+        <h2 ref={one === upcoming ? start : undefined} data-day={one} tabIndex={-1} aria-current={one === today ? 'date' : undefined}>{longDay(one)}</h2><DayItems day={one} items={onDay(items, one)} handlers={handlers}/></section>)}
       {shownView === 'list' && answer && !listDays.length && <QuietEmpty icon="calendar">Nothing this month.</QuietEmpty>}
     </div>
     {listed && <Sheet open onClose={() => setListed(undefined)} className="request-composer calendar-day-sheet" labelledBy="calendar-day-title">
@@ -386,8 +395,10 @@ export function CalendarPage({ csrf, operator, repositories }: { csrf: string; o
     </Sheet>}
     {draft && <EventSheet draft={draft} csrf={csrf} repositories={repositories} close={() => setDraft(undefined)}
       saved={(event) => {
-        const day = event?.start.slice(0, 10) ?? ('shown' in draft ? draft.shown.occurrence : '');
-        home.current = { key: event && eventKey({ event, occurrence: 'shown' in draft && draft.shown.event.id === event.id ? draft.shown.occurrence : day }), day };
+        // A series that moved takes the day that was open along.
+        const shown = 'shown' in draft ? draft.shown : undefined, first = event?.start.slice(0, 10);
+        const day = !shown ? first! : !event ? shown.occurrence : shown.event.id === event.id ? addDays(shown.occurrence, daysBetween(shown.event.start.slice(0, 10), first!)) : first!;
+        home.current = { key: event && eventKey({ event, occurrence: day }), day };
         void load();
       }}
       returnFocus={() => {

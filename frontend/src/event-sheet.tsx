@@ -54,7 +54,8 @@ export function EventSheet({ draft, close, saved, returnFocus, csrf, repositorie
   const title = useRef<HTMLInputElement>(null);
   const folderLabel = useFolderLabel();
   const { options } = useProjectOptions(fields.repository && !repositories.includes(fields.repository) ? [fields.repository, ...repositories] : repositories);
-  useAnnounce(error, 'assertive');
+  const wrong = gone ? 'Somebody deleted this event.' : error;
+  useAnnounce(wrong, 'assertive');
 
   const change = (more: Partial<EventFields>) => { setFields((last) => ({ ...last, ...more })); setTouched(true); setError(''); };
   function choose(all: boolean) {
@@ -77,19 +78,22 @@ export function EventSheet({ draft, close, saved, returnFocus, csrf, repositorie
     close();
   }
   async function failed(failure: unknown) {
-    if (event && (failure as ApiError).code === 'conflict') {
-      // The form goes on from the event as it is now, with what this person wrote on top.
+    const missing = (failure as ApiError).status === 404;
+    if (event && (missing || (failure as ApiError).code === 'conflict')) {
+      // The form goes on from the event as it is now, with what this person wrote on top. One day of a series can be
+      // missing while the event is still there.
       try {
         const now = await reached(api<CalendarEvent>(`/v1/events/${encodeURIComponent(event.id)}`));
-        const next = { ...shown!, event: now, ...(!repeats && { occurrence: now.start.slice(0, 10) }) };
-        setShown(next); setFields((written) => rebase(stored(shown!, whole), written, stored(next, whole)));
-        setError(`Somebody changed this event since you opened it. ${touched || 'moved' in draft ? 'What you wrote is kept. ' : ''}Look at it, then try again.`);
+        const all = whole || !repeats, next = { ...shown!, event: now, ...((!repeats || !now.repeat) && { occurrence: now.start.slice(0, 10) }) };
+        setShown(next); setWhole(all); setFields((written) => rebase(stored(shown!, whole), written, stored(next, all)));
+        setError(missing && now.repeat && !all ? `This event no longer takes place on ${longDay(next.occurrence)}. Choose All days to change the others.`
+          : `Somebody changed this event since you opened it. ${touched || 'moved' in draft ? 'What you wrote is kept. ' : ''}Look at it, then try again.`);
         return;
       } catch (error) { failure = error; }
     }
     const { status, message } = failure as ApiError;
     setGone(!!event && status === 404);
-    setError(event && status === 404 ? 'Somebody deleted this event.' : message || 'The event was not saved. Try again.');
+    setError(message || 'The event was not saved. Try again.');
   }
   async function submit(submitted: FormEvent<HTMLFormElement>) {
     submitted.preventDefault();
@@ -173,7 +177,7 @@ export function EventSheet({ draft, close, saved, returnFocus, csrf, repositorie
       <input id="event-place" maxLength={200} value={fields.place} onChange={(typed) => change({ place: typed.target.value })}/>
       <label htmlFor="event-notes">Notes (optional)</label>
       <textarea id="event-notes" rows={3} maxLength={4000} value={fields.notes} onChange={(typed) => change({ notes: typed.target.value })}/>
-      {error && <p className="error" data-message="error">{error}</p>}
+      {wrong && <p className="error" data-message="error">{wrong}</p>}
       <div className="composer-actions">
         {event && <IconButton icon="trash" label="Delete event" className="danger-icon event-delete" disabled={pending || gone} onClick={() => void remove()}/>}
         <button type="button" className="secondary" disabled={pending} onClick={() => void leave()}>Cancel</button>

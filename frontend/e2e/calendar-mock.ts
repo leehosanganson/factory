@@ -30,13 +30,15 @@ function occurrences(event: CalendarEvent, from: string, to: string, skipped: Se
 
 export type CalendarState = {
   events: CalendarEvent[]; tickets: Row[]; runs: Run[]; truncated: boolean; fail: boolean;
-  // writes records each change as it arrived; refuse answers the next ones with a conflict.
-  writes: { method: string; path: string; body: Record<string, unknown> | null; key?: string }[]; refuse?: 'conflict' | 'abort' | 'missing'; reads: string[];
+  // skipped holds the days that a series leaves out, as "id/day". writes records each change as it arrived; refuse
+  // answers the next one with a conflict, or not at all.
+  skipped: Set<string>;
+  writes: { method: string; path: string; body: Record<string, unknown> | null; key?: string }[]; refuse?: 'conflict' | 'abort'; reads: string[];
 };
 
 export async function mockCalendar(page: Page, start: Partial<CalendarState> = {}): Promise<CalendarState> {
-  const state: CalendarState = { events: [], tickets: [], runs: [], truncated: false, fail: false, writes: [], reads: [], ...start };
-  const skipped = new Set<string>();
+  const state: CalendarState = { events: [], tickets: [], runs: [], truncated: false, fail: false, skipped: new Set(), writes: [], reads: [], ...start };
+  const { skipped } = state;
   let made = 0;
   await page.route('**/ui/api/v1/calendar?**', (route) => {
     const query = new URL(route.request().url()).searchParams, from = query.get('from')!, to = query.get('to')!;
@@ -58,7 +60,7 @@ export async function mockCalendar(page: Page, start: Partial<CalendarState> = {
     const body = request.method() === 'DELETE' ? null : request.postDataJSON() as Record<string, unknown>;
     state.writes.push({ method: request.method(), path: url.pathname.slice('/ui/api/v1'.length) + url.search, body, key: request.headers()['idempotency-key'] });
     if (state.refuse === 'abort') { state.refuse = undefined; return route.abort('failed'); }
-    if (state.refuse === 'missing') { state.refuse = undefined; return missing(); }
+    if (request.method() !== 'POST' && (!found || (occurrence && skipped.has(`${id}/${occurrence}`)))) return missing();
     if (state.refuse === 'conflict') { state.refuse = undefined; return route.fulfill({ status: 409, json: { error: { code: 'conflict', message: 'The event changed.' } } }); }
     if (request.method() === 'POST' || (occurrence && body)) {
       const { revision: _revision, ...fields } = body!;
