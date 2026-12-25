@@ -152,6 +152,7 @@ rec {
     instance.environmentFiles
     ++ lib.optionals (s != null) (
       [ s.shared_secret_file ]
+      ++ lib.optional (s.client_key_file != null) s.client_key_file
       ++ lib.optional (s.provider != null) s.provider.token_file
       ++ lib.optional (s.sandbox != null) s.sandbox.gateway.admin_secret_file
     );

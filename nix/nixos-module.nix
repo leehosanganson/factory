@@ -109,7 +109,7 @@ in
       description = ''
         Account the Workers run as. It is created when left at the default.
         Secret files must be owned by it with mode 0400 or 0600, or be owned
-        by root and not group or other writable.
+        by root and not group or other writable. client_key_file must be owned by it.
       '';
     };
 

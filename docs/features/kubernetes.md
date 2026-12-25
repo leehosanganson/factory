@@ -225,7 +225,7 @@ In your overlay:
 
 This opens `/v1/worker/` at the same `https://` address, for those addresses only. Everyone else gets error 403. The Worker secret is always required. Anyone who has it can take jobs and receives the keys that go with them.
 
-The list goes by the address that the Ingress controller sees. If it sees the address of a node or a load balancer instead of the Worker's, do not put that one in the list, or everyone is let in. Fix it first, as under [If something is wrong](#if-something-is-wrong). A Pod in `FACTORY_INGRESS_ADDRESSES` can claim any address, so for other Pods in the cluster only the secret counts.
+The list goes by the address that the Ingress controller sees. If it sees the address of a node or a load balancer instead of the Worker's, do not put that one in the list, or everyone is let in. Fix it first, as under [If something is wrong](#if-something-is-wrong), or use [a certificate](#a-certificate-for-the-worker). A Pod in `FACTORY_INGRESS_ADDRESSES` can claim any address, so for other Pods in the cluster only the secret counts.
 
 On the other machine, set up a [NixOS or Mac Worker](nix-worker.md), or [any other standalone Worker](rest-worker.md#standalone-http-worker):
 
@@ -238,6 +238,24 @@ On the other machine, set up a [NixOS or Mac Worker](nix-worker.md), or [any oth
 On an installation that already has a Worker, let its work finish and [back up](#back-up) first. Flux and Argo CD can then delete the old Worker and its `worker-data` volume. `kubectl apply` leaves them, and both Workers take jobs. Delete the old one yourself: `kubectl -n factory delete deploy/worker networkpolicy/worker pvc/worker-data`. Projects and conversations are not copied to the other machine.
 
 In every other command on this page, leave out the Worker: `deploy/worker`, `pod/backup-worker`, the `worker` part and `worker.tar.gz`. Also remove `backup-worker` from your copy of `backup-pods.yaml`. Back up the other machine's Worker folder there.
+
+### A certificate for the Worker
+
+The address list does not help when the cluster hides visitors' addresses. The Worker can then show a certificate of its own at a second host name. Whoever has no such certificate cannot even send a request there. The Worker secret is still required.
+
+1. On the Worker's machine, make the pair. The key never leaves that machine:
+
+   ```bash
+   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -keyout worker.key -out worker.crt \
+     -days 365 -subj /CN=factory-worker -addext basicConstraints=critical,CA:FALSE -addext extendedKeyUsage=clientAuth
+   ```
+
+2. In the Ingress controller, make an entrance for the second host name that requires a client certificate and trusts `worker.crt` only. Send `POST` requests below `/v1/worker/`, and nothing else, to the Service `controller` on port 8080. In Traefik that is a `TLSOption` with `RequireAndVerifyClientCert` and an `IngressRoute`; do not name the option `default`, which applies to every application. In ingress-nginx, use the `auth-tls-secret` and `auth-tls-verify-client` annotations.
+3. Add a NetworkPolicy that lets the Ingress controller's Pods reach the Controller on port 8080.
+4. Set `FACTORY_WORKER_ADDRESSES` to `255.255.255.255/32`, which matches nobody, so the main address refuses every Worker.
+5. In the Worker's settings, use the second host name in `controller_base_url`, and set `client_cert_file` and `client_key_file`. The key must belong to the Worker's account with mode `0600`.
+
+Check it: without a certificate, `curl https://SECOND-HOST-NAME/v1/worker/claims` must fail before any answer arrives. To shut a Worker out, remove its certificate from the entrance. Write down when it expires; the Worker stops getting work on that day.
 
 ## Your own PostgreSQL
 
