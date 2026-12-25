@@ -16,6 +16,7 @@ import { ThreadGoalControl, type GoalRef } from './goals';
 import { NotebookReview } from './notebook-review';
 import { isNotebookRepository } from './notebook-api';
 import { useFolderLabel } from './folder-names';
+import { GivenNotes, type GivenNote } from './given-notes';
 import { Discussion, ViaByline, type DiscussionProps } from './discussion';
 import { threadAgentLabel, type AgentChoice } from './agent-field';
 import { StopRequest } from './stop-request';
@@ -86,6 +87,9 @@ export type Job = RunDetails & {
   reply_truncated?: boolean;
   changes?: ChangedFile[];
   changes_truncated?: boolean;
+  // notes are the project's notes the agent got copies of, as far as this viewer can open them; notes_total also counts those that a long list leaves out.
+  notes?: GivenNote[];
+  notes_total?: number;
   // can_merge is true when this viewer may approve, which merges the pull request. A missing value means no.
   pull_request?: { url: string; number: number; review?: PullRequestReview; can_merge?: boolean };
   download?: boolean;
@@ -660,6 +664,7 @@ export function RequestReview(props: ReviewProps) {
         )}
         {thread.due_date && <span className="meta-due"><Icon name="digest"/><span className="visually-hidden">Due date: </span><DueSummary due={thread.due_date} done={status.key === 'done'} /></span>}
       </div>}
+      {latest && <GivenNotes notes={latest.notes} total={latest.notes_total} key={latest.id}/>}
     </>
   );
   return (
@@ -958,6 +963,7 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
             <StatusChip status={jobStatus(job)} className="status"/>
             <TrustLine job={job}/>
           </div>
+          <GivenNotes notes={job.notes} total={job.notes_total}/>
           {job.interrupted && <p className="interrupted-note">{interruptedWords}</p>}
           {job.failure_reason && <p>{job.failure_reason}</p>}
         </>

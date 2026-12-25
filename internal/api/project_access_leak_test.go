@@ -326,6 +326,7 @@ func (w *leakWorld) finish(status restjobs.Status, text string) {
 		Checks:  []restjobs.VerificationCheck{{Name: "tests", Outcome: restjobs.VerificationPassed, Detail: text, Output: text, DurationMS: 1200}},
 		Reply:   text,
 		Changes: []restjobs.ChangedFile{{Path: text + ".txt", Added: 3, Preview: "+" + text}},
+		Notes:   []restjobs.RunNote{{Folder: openNotebook, File: text + ".md", Title: text}},
 	}
 	if status == restjobs.StatusFailed {
 		evidence.Checks[0].Outcome = restjobs.VerificationFailed // Its detail is the failure text.
@@ -1097,7 +1098,7 @@ func TestLeakReadersReadTheirRoutes(t *testing.T) {
 func TestPostgresLimitedProjects(t *testing.T) {
 	tests := map[string]func(*testing.T){}
 	for _, test := range append(slices.Collect(maps.Values(leakReaders)),
-		TestLimitedProjectsAnswerLikeMissingOnes, TestLeakExamplesReachTheProject, TestUnreadProjectAccessRefuses, TestATicketNeedsTheProjectsOfAllItsRuns,
+		TestLimitedProjectsAnswerLikeMissingOnes, TestLeakExamplesReachTheProject, TestUnreadProjectAccessRefuses, TestATicketNeedsTheProjectsOfAllItsRuns, TestNotesOfARunFromAHiddenNotebook,
 		TestMembersAndAdminOpenLimitedProjects, TestMembersAndAdminUseWhatLimitedProjectsHold, TestScheduleRunsOfALimitedProject, TestScheduleChangesInALimitedProject, TestPushOfLimitedProjects,
 		TestCardsStayWhereAnyoneMovedThem, TestCanvasOfAFolderInAHiddenProject, TestCanvasOfRequestsSomeoneCannotRead, TestACanvasIsDecidedWithTheAccessOfTheMoment, TestCanvasEventsReachWhoSeesTheCard,
 		TestCalendarEventsReachWhoSeesThem,
@@ -1353,6 +1354,116 @@ func TestATicketNeedsTheProjectsOfAllItsRuns(t *testing.T) {
 	response := httptest.NewRecorder()
 	w.handler.ServeHTTP(response, r)
 	assertError(t, response, http.StatusNotFound, "not_found")
+}
+
+// A run in an open project can have been given notes from a notebook that was limited since. Who may not open it now is not
+// told of them, by a name, a title or a number.
+func TestNotesOfARunFromAHiddenNotebook(t *testing.T) {
+	w := newLeakWorld(t)
+	secret := restjobs.RunNote{Folder: limitedNotebook, File: leakMarker + ".md", Title: leakMarker, Kind: "decision"}
+	short := []restjobs.RunNote{secret, {Folder: openNotebook, File: "colours.md", Title: "Colours"}}
+	// In the long lists some of the notes that did not fit are of the hidden notebook. In open all the listed ones can be read.
+	full, opened := []restjobs.RunNote{secret}, []restjobs.RunNote{}
+	for i := range restjobs.MaxRunNotes - 1 {
+		full = append(full, restjobs.RunNote{Folder: openNotebook, File: fmt.Sprintf("page-%d.md", i), Title: "Page"})
+	}
+	opened = append(append(opened, full[1:]...), short[1])
+	cut := map[string]int{limitedNotebook: 100, openNotebook: 21}
+	type run struct {
+		thread, job string
+		notes       []restjobs.RunNote
+		leftOut     map[string]int
+	}
+	add := func(person string, status restjobs.Status, notes []restjobs.RunNote, leftOut map[string]int) run {
+		t.Helper()
+		thread, job := w.run(person, "widget", "Paint")
+		claim, err := w.store.ClaimNextAttempt()
+		w.check(err)
+		w.check(w.store.RecordVerificationEvidenceForAttempt(claim.Attempt, restjobs.VerificationEvidence{Checks: []restjobs.VerificationCheck{}, Limitations: []string{}, Notes: notes, NotesLeftOut: leftOut}))
+		w.check(w.store.FinishAttempt(claim.Attempt, status))
+		return run{thread, job, notes, leftOut}
+	}
+	own, failed, long := add("bob", restjobs.StatusSucceeded, short, nil), add("bob", restjobs.StatusFailed, short, nil), add("bob", restjobs.StatusSucceeded, full, cut)
+	assigned, admins := add("alice", restjobs.StatusSucceeded, short, nil), add("admin", restjobs.StatusSucceeded, short, nil)
+	hiddenRest := add("bob", restjobs.StatusSucceeded, opened, cut)
+	secrets := make([]restjobs.RunNote, len(opened))
+	for i := range secrets {
+		secrets[i] = restjobs.RunNote{Folder: limitedNotebook, File: fmt.Sprintf("%s-%d.md", leakMarker, i), Title: leakMarker}
+	}
+	hiddenAll := add("bob", restjobs.StatusSucceeded, secrets, cut)
+	runs := []run{own, failed, long, hiddenRest, hiddenAll, assigned, admins}
+	w.must(leakCaller{"alice", true}, "PUT", "/v1/threads/"+assigned.thread+"/owner", `{"owner":"bob"}`)
+
+	type listed struct {
+		Notes      []restjobs.RunNote `json:"notes"`
+		NotesTotal int                `json:"notes_total"`
+	}
+	bob, dana, alice, admin := leakCaller{"bob", true}, leakCaller{"dana", true}, leakCaller{"alice", true}, leakCaller{"admin", true}
+	// ofThread and ofJob are the notes a person sees at a ticket and at a run.
+	ofThread := func(caller leakCaller, run run) listed {
+		t.Helper()
+		var answer struct {
+			Jobs []listed `json:"jobs"`
+		}
+		w.check(json.Unmarshal(w.must(caller, "GET", "/v1/threads/"+run.thread, "").Body.Bytes(), &answer))
+		return answer.Jobs[0]
+	}
+	ofJob := func(caller leakCaller, run run) (answer listed) {
+		t.Helper()
+		w.check(json.Unmarshal(w.must(caller, "GET", "/v1/jobs/"+run.job, "").Body.Bytes(), &answer))
+		return answer
+	}
+	all := func(run run) listed {
+		return listed{run.notes, len(run.notes) + run.leftOut[limitedNotebook] + run.leftOut[openNotebook]}
+	}
+	open := func(run run) listed {
+		var seen []restjobs.RunNote
+		for _, note := range run.notes {
+			if note.Folder != limitedNotebook {
+				seen = append(seen, note)
+			}
+		}
+		if len(seen) < len(run.notes) {
+			return listed{seen, len(seen)}
+		}
+		return listed{seen, len(seen) + run.leftOut[openNotebook]}
+	}
+	want := func(when string, caller leakCaller, run run, got, want listed) {
+		t.Helper()
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s, %s sees %d notes of %d, want %d of %d", when, caller, len(got.Notes), got.NotesTotal, len(want.Notes), want.NotesTotal)
+		}
+	}
+	for _, run := range runs {
+		want("before", bob, run, ofThread(bob, run), all(run))
+	}
+	w.limit("alice")
+	for _, run := range runs {
+		for _, caller := range []leakCaller{bob, dana} {
+			want("after", caller, run, ofThread(caller, run), open(run))
+		}
+		want("after", alice, run, ofThread(alice, run), all(run))
+	}
+	for _, run := range []run{own, failed, long, hiddenRest, hiddenAll} {
+		want("after", bob, run, ofJob(bob, run), open(run))
+	}
+	want("after", alice, assigned, ofJob(alice, assigned), all(assigned))
+	want("after", admin, admins, ofThread(admin, admins), all(admins))
+	// An administrator sees no more of the runs of others than their status, and an API token never sees the notes.
+	want("after", admin, own, ofThread(admin, own), listed{})
+	for _, run := range runs {
+		for _, path := range []string{"/v1/threads/" + run.thread, "/v1/threads/" + run.thread + "/entries", "/v1/threads?limit=50", "/v1/threads?scope=project&limit=50", "/v1/jobs?limit=50", "/v1/jobs/" + run.job, "/v1/jobs/" + run.job + "/history", "/v1/jobs/" + run.job + "/events"} {
+			for _, caller := range []leakCaller{bob, dana, {"bob", false}, {"dana", false}, {"alice", false}, {"admin", false}} {
+				answer := w.ask(caller, "GET", path, "").Body.String()
+				if strings.Contains(answer, leakMarker) || !caller.dashboard && strings.Contains(answer, `"notes`) {
+					t.Errorf("%s: %s tells of the notes: %s", caller, path, answer)
+				}
+			}
+			if answer := w.ask(admin, "GET", path, "").Body.String(); run.thread != admins.thread && strings.Contains(answer, leakMarker) {
+				t.Errorf("%s: %s tells of the notes: %s", admin, path, answer)
+			}
+		}
+	}
 }
 
 func TestRunStreamRefusesWhatItReadAsAccessWasLost(t *testing.T) {

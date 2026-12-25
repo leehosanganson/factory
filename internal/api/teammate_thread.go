@@ -36,6 +36,9 @@ type teammateThreadJobResponse struct {
 	PullRequest      *ownerPullRequest              `json:"pull_request,omitempty"`
 	Changes          []restjobs.ChangedFile         `json:"changes,omitempty"`
 	ChangesTruncated bool                           `json:"changes_truncated,omitempty"`
+	// Notes are the project's notes the run was given, from the notebooks the reader may open.
+	Notes      []restjobs.RunNote `json:"notes,omitempty"`
+	NotesTotal int                `json:"notes_total,omitempty"`
 	// Interrupted is true while a running Job that a restart cut off waits for an operator.
 	Interrupted    bool                     `json:"interrupted,omitempty"`
 	AwaitingAnswer *restjobs.AwaitingAnswer `json:"awaiting_answer,omitempty"`
@@ -111,6 +114,7 @@ func projectTeammateThreadJob(job restjobs.Snapshot, latest bool) teammateThread
 	result := teammateThreadJobResponse{ID: job.ID, FailureReason: job.Failure().Reason(), Status: job.Status, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt, Verification: terminalVerification(job)}
 	if job.Status.Terminal() && job.Verification != nil {
 		result.Changes, result.ChangesTruncated = job.Verification.Changes, job.Verification.ChangesTruncated
+		result.Notes, result.NotesTotal = job.Verification.Notes, job.Verification.NotesTotal()
 	}
 	if job.Status == restjobs.StatusSucceeded && job.Provider != nil && job.Provider.URL != "" {
 		result.PullRequest = &ownerPullRequest{URL: job.Provider.URL, Number: job.Provider.Number}

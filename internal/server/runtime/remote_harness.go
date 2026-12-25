@@ -146,7 +146,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	dropNotes()
 	defer dropNotes()
-	notesDir, err := prepareProjectNotes(ctx, config.ProjectsFolder, claim, ws.OutputPath)
+	notesDir, notes, err := prepareProjectNotes(ctx, config.ProjectsFolder, claim, ws.OutputPath)
 	if err != nil {
 		// Notes help, but the ticket can be done without them.
 		log.Printf("job %s: its project's notes could not be prepared, so the agent works without them", job.ID)
@@ -271,6 +271,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	if sandboxed {
 		evidence.Run.Isolation = restjobs.IsolationSandbox
 	}
+	evidence.Notes, evidence.NotesLeftOut = restjobs.ListRunNotes(notes)
 	if research && len(webSources) == 0 {
 		evidence.Limitations = append(evidence.Limitations, restjobs.LimitationWebResearchEmpty)
 	}

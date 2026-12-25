@@ -136,3 +136,14 @@
 .workbench .thread-review :is(.pr-link, .download-link).secondary { background: var(--panel); color: var(--ink-soft); border: 1px solid var(--control-line); }
 .workbench .thread-review :is(.pr-link, .download-link).secondary:hover { background: var(--hover); }
 .result-destination { margin: 0; font-size: .875rem; }
+.given-notes summary { width: fit-content; color: var(--ink-soft); }
+/* The hidden words of a row stay inside the list that scrolls. */
+.given-notes ul { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 0 var(--space-4); max-height: calc(var(--row-height) * 6.5); margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.given-notes a { display: flex; align-items: center; gap: var(--space-2); min-height: var(--row-height); padding-inline: var(--space-2); border-radius: var(--radius); color: var(--ink); font-size: .875rem; text-decoration: none; }
+.given-notes a:hover { background: var(--hover); }
+.given-notes svg { flex: none; color: var(--muted); }
+.given-notes a > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.given-notes ul.with-notebooks { grid-template-columns: auto fit-content(55%) minmax(0, 1fr); gap: 0 var(--space-2); }
+.given-notes ul.with-notebooks :is(li, a) { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+.given-notes-from { padding-left: var(--space-3); color: var(--muted); }
+.given-notes ul li.muted { display: flex; align-items: center; min-height: var(--row-height); padding-inline: var(--space-2); font-size: .875rem; }

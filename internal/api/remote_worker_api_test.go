@@ -423,6 +423,13 @@ func TestRemoteWorkerFinishRejectsInvalidPayloadBeforeStoreCall(t *testing.T) {
 		{"duplicate named check", `"name":"check-01"`, `"name":"tests"},{"name":"tests"`},
 		{"mixed generated and named checks", `"name":"check-01"`, `"name":"tests"},{"name":"check-02"`},
 		{"over-cap check list", `"checks":[{"name":"check-01","outcome":"passed"}]`, `"checks":[` + strings.Join(overCap, ",") + `]`},
+		{"a note with a path", `"checks":`, `"notes":[{"folder":"plan","file":"../a.md","title":"A"}],"checks":`},
+		{"a note without a title", `"checks":`, `"notes":[{"folder":"plan","file":"a.md","title":""}],"checks":`},
+		{"a note of an unknown type", `"checks":`, `"notes":[{"folder":"plan","file":"a.md","title":"A","kind":"secret"}],"checks":`},
+		{"a note with an unknown field", `"checks":`, `"notes":[{"folder":"plan","file":"a.md","title":"A","text":"words"}],"checks":`},
+		{"a note twice", `"checks":`, `"notes":[{"folder":"plan","file":"a.md","title":"A"},{"folder":"plan","file":"a.md","title":"B"}],"checks":`},
+		{"left out notes without a list", `"checks":`, `"notes_left_out":{"plan":3},"checks":`},
+		{"a note and others left out", `"checks":`, `"notes":[{"folder":"plan","file":"a.md","title":"A"}],"notes_left_out":{"plan":3},"checks":`},
 		{"invalid limitation", `"` + restjobs.LimitationAgentNotVerdict + `"`, `"not an allowed limitation"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -546,6 +553,35 @@ func TestRemoteWorkerFinishEscapedReplyUsesSeparateBodyLimit(t *testing.T) {
 	post(http.StatusRequestEntityTooLarge)
 	if store.finishCalls != 1 {
 		t.Fatalf("finish store calls=%d, want one", store.finishCalls)
+	}
+}
+
+// The longest list a Worker may send, in its longest JSON, fits and reaches the store as it is.
+func TestRemoteWorkerFinishStoresTheNotesOfARun(t *testing.T) {
+	notes := make([]restjobs.RunNote, restjobs.MaxRunNotes)
+	for i := range notes {
+		file := fmt.Sprintf("%d%s.md", i, strings.Repeat("&", 110))
+		notes[i] = restjobs.RunNote{Folder: strings.Repeat("a", 39), File: file, Title: strings.Repeat("&", restjobs.MaxRunNoteTitleRunes), Kind: "decision"}
+	}
+	leftOut := map[string]int{}
+	for i := range restjobs.MaxRunNotesTotal - restjobs.MaxRunNotes {
+		leftOut[fmt.Sprintf("%03d%s", i, strings.Repeat("a", 36))] = 1
+	}
+	body, err := json.Marshal(remoteFinishRequest{
+		remoteAttemptRequest: remoteAttemptRequest{Generation: 1, OwnerToken: remoteTestToken, WorkerID: "worker-1", BootID: "boot-1"},
+		Status:               restjobs.StatusFailed,
+		Evidence:             &remoteEvidenceDTO{Checks: []remoteVerificationCheckDTO{}, Limitations: []string{}, Notes: notes, NotesLeftOut: leftOut},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(body) > maxRemoteRunNotesBytes {
+		t.Errorf("%d bytes of notes, but room is only made for %d", len(body), maxRemoteRunNotesBytes)
+	}
+	store := &remoteWorkerStoreFake{}
+	response := remoteRequest(newRemoteWorkerHandler(t, store), "/v1/worker/attempts/"+remoteTestJobID+"/finish", string(body), remoteTestSecret)
+	if response.Code != http.StatusOK || !reflect.DeepEqual(store.storedEvidence.Notes, notes) || !reflect.DeepEqual(store.storedEvidence.NotesLeftOut, leftOut) {
+		t.Fatalf("finish = %d %s, stored %d notes of %d", response.Code, response.Body, len(store.storedEvidence.Notes), store.storedEvidence.NotesTotal())
 	}
 }
 

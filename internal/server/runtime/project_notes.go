@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode"
 
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
@@ -25,9 +26,9 @@ import (
 const (
 	projectNotesPrefix   = "project-notes-" // Each copy gets a folder of its own, so one left behind is in nobody's way.
 	projectNotesIndex    = "index.md"
-	maxProjectNotesPages = 500
+	maxProjectNotesPages = restjobs.MaxRunNotesTotal
 	maxProjectNotesBytes = 8 << 20
-	maxNoteTitleRunes    = 200
+	maxNoteTitleRunes    = restjobs.MaxRunNoteTitleRunes
 	// The pictures of the notes have limits of their own, so they never take the place of a page.
 	maxProjectNotesPictures     = 100
 	maxProjectNotesPictureBytes = 32 << 20
@@ -36,11 +37,12 @@ const (
 )
 
 type projectNote struct {
-	title, notebook string
-	kind            string // kind is one of projectsfolder.PageTypes.
-	file            string // file is the page's path in the copy.
-	content         string
-	changed         time.Time
+	title    string // title is what a person wrote, as it is.
+	notebook string
+	kind     string // kind is one of projectsfolder.PageTypes.
+	file     string // file is the page's path in the copy.
+	content  string
+	changed  time.Time
 }
 
 type projectPicture struct {
@@ -50,23 +52,23 @@ type projectPicture struct {
 
 func (p projectPicture) path() string { return path.Join(p.alias, p.File) }
 
-// prepareProjectNotes writes the notes the claim names to a new folder in outputDir. It returns that folder, or nothing
-// when there are no notes.
-func prepareProjectNotes(ctx context.Context, projectsFolder string, claim remoteWorkerClaim, outputDir string) (string, error) {
+// prepareProjectNotes writes the notes the claim names to a new folder in outputDir. It returns that folder and
+// the pages in it, or nothing when there are no notes.
+func prepareProjectNotes(ctx context.Context, projectsFolder string, claim remoteWorkerClaim, outputDir string) (string, []restjobs.RunNote, error) {
 	if len(claim.ProjectNotes) == 0 {
-		return "", nil
+		return "", nil, nil
 	}
 	folder, err := openProjectsFolder(projectsFolder)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	notes, pictures, leftOut, err := readProjectNotes(ctx, folder, claim)
 	if err != nil || len(notes) == 0 {
-		return "", err
+		return "", nil, err
 	}
 	dir, err := os.MkdirTemp(outputDir, projectNotesPrefix)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	write := func(name string, content []byte) error {
 		name = filepath.Join(dir, name)
@@ -77,7 +79,7 @@ func prepareProjectNotes(ctx context.Context, projectsFolder string, claim remot
 	}
 	for _, note := range notes {
 		if err := write(note.file, []byte(note.content)); err != nil {
-			return "", err
+			return "", nil, err
 		}
 	}
 	// Each picture is read and written on its own, so only one is in memory.
@@ -90,14 +92,14 @@ func prepareProjectNotes(ctx context.Context, projectsFolder string, claim remot
 			content, err = folder.PictureFile(ctx, picture.alias, picture.File)
 		}
 		if ctx.Err() != nil {
-			return "", ctx.Err()
+			return "", nil, ctx.Err()
 		}
 		if err != nil {
 			missing = append(missing, picture.path())
 			continue
 		}
 		if err := write(picture.path(), content); err != nil {
-			return "", err
+			return "", nil, err
 		}
 		size += int64(len(content))
 		copied = append(copied, picture)
@@ -105,7 +107,20 @@ func prepareProjectNotes(ctx context.Context, projectsFolder string, claim remot
 	if len(missing) > 0 {
 		leftOut = append(leftOut, picturesLeftOut(missing))
 	}
-	return dir, write(projectNotesIndex, []byte(projectNotesIndexText(notes, copied, leftOut)))
+	return dir, runNotes(notes), write(projectNotesIndex, []byte(projectNotesIndexText(notes, copied, leftOut)))
+}
+
+// runNotes lists the pages of the copy as the run records them.
+func runNotes(notes []projectNote) []restjobs.RunNote {
+	list := make([]restjobs.RunNote, len(notes))
+	for i, note := range notes {
+		file := path.Base(note.file)
+		list[i] = restjobs.RunNote{Folder: path.Dir(note.file), File: file, Title: cmp.Or(oneLine(note.title), file)}
+		if note.kind != "note" {
+			list[i].Kind = note.kind
+		}
+	}
+	return list
 }
 
 // picturesLeftOut names the pictures the copy does not hold. No picture name holds a quote, "<", ">" or a line break.
@@ -171,7 +186,7 @@ func readProjectNotes(ctx context.Context, folder *projectsfolder.Folder, claim 
 			leftOut = append(leftOut, "Factory could not copy every page and picture of the notebook \""+title+"\".")
 		}
 		for _, page := range list.Pages {
-			notes = append(notes, projectNote{title: noteTitle(page.Title), kind: page.Type, notebook: title, file: path.Join(notebook.Alias, path.Base(page.Path)), content: contents[page.Path], changed: page.UpdatedAt})
+			notes = append(notes, projectNote{title: page.Title, kind: page.Type, notebook: title, file: path.Join(notebook.Alias, path.Base(page.Path)), content: contents[page.Path], changed: page.UpdatedAt})
 		}
 		for _, picture := range list.Pictures {
 			pictures = append(pictures, projectPicture{notebook: title, alias: notebook.Alias, Picture: picture})
@@ -206,7 +221,7 @@ func projectNotesIndexText(notes []projectNote, pictures []projectPicture, leftO
 	}
 	for _, note := range notes {
 		// The file is written as it is, so the agent can open it. No page name holds a quote, "<", ">" or a line break.
-		fmt.Fprintf(&out, "<page type=\"%s\" title=\"%s\" notebook=\"%s\" file=\"%s\" changed=\"%s\"/>\n", note.kind, note.title, note.notebook, note.file, note.changed.UTC().Format(time.RFC3339))
+		fmt.Fprintf(&out, "<page type=\"%s\" title=\"%s\" notebook=\"%s\" file=\"%s\" changed=\"%s\"/>\n", note.kind, noteTitle(note.title), note.notebook, note.file, note.changed.UTC().Format(time.RFC3339))
 	}
 	for _, picture := range pictures {
 		fmt.Fprintf(&out, "<picture notebook=\"%s\" file=\"%s\" changed=\"%s\"/>\n", picture.notebook, picture.path(), picture.UpdatedAt.UTC().Format(time.RFC3339))
@@ -216,16 +231,21 @@ func projectNotesIndexText(notes []projectNote, pictures []projectPicture, leftO
 
 // noteTitle makes a title that people wrote safe to put in the index: one line, no markup, and no ask marker.
 func noteTitle(title string) string {
+	return html.EscapeString(oneLine(strings.ReplaceAll(title, "FACTORY-ASK-", " ")))
+}
+
+// oneLine is a title without line breaks and other characters that cannot be seen, cut to its longest length.
+func oneLine(title string) string {
 	title = strings.Join(strings.Fields(strings.Map(func(r rune) rune {
 		if !unicode.IsPrint(r) {
 			return ' '
 		}
 		return r
-	}, strings.ReplaceAll(title, "FACTORY-ASK-", " "))), " ")
+	}, title)), " ")
 	if runes := []rune(title); len(runes) > maxNoteTitleRunes {
 		title = string(runes[:maxNoteTitleRunes])
 	}
-	return html.EscapeString(title)
+	return title
 }
 
 // projectNotesPrompt goes before the task. dir is the folder as the agent sees it. No title is in it.

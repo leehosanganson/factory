@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"regexp"
 	"slices"
@@ -331,6 +332,22 @@ type ChangedFile struct {
 	PreviewTruncated bool   `json:"preview_truncated,omitempty"`
 }
 
+const (
+	// MaxRunNotes bounds the notes listed for one run, and MaxRunNotesTotal how many a run is given.
+	MaxRunNotes      = 200
+	MaxRunNotesTotal = 500
+	// MaxRunNoteTitleRunes bounds the title of one listed note.
+	MaxRunNoteTitleRunes = 200
+)
+
+// RunNote is a page of a notebook the run got a copy of, with the title it had then.
+type RunNote struct {
+	Folder string `json:"folder"` // Folder is the alias of the notebook.
+	File   string `json:"file"`   // File is the page's file in that notebook, as the notebook API names it.
+	Title  string `json:"title"`
+	Kind   string `json:"kind,omitempty"` // Kind is one of projectsfolder.PageTypes, or empty for a plain note.
+}
+
 // RunSummary records the execution mode and the Controller's choice of AI service and model.
 type RunSummary struct {
 	Service   string `json:"service"`
@@ -354,7 +371,11 @@ type VerificationEvidence struct {
 	ReplyTruncated   bool                `json:"reply_truncated,omitempty"`
 	Changes          []ChangedFile       `json:"changes,omitempty"`
 	ChangesTruncated bool                `json:"changes_truncated,omitempty"`
-	AwaitingAnswer   *AwaitingAnswer     `json:"awaiting_answer,omitempty"`
+	// Notes are the project's notes the run was given, the newest change first. NotesLeftOut counts, by notebook, the
+	// ones a full list has no room for, so that a person is told only of those in notebooks they may open.
+	Notes          []RunNote       `json:"notes,omitempty"`
+	NotesLeftOut   map[string]int  `json:"notes_left_out,omitempty"`
+	AwaitingAnswer *AwaitingAnswer `json:"awaiting_answer,omitempty"`
 }
 
 // MaxAwaitingQuestionRunes bounds the question an agent asks the person.
@@ -418,6 +439,56 @@ func validChangedFilePath(path string) bool {
 	return true
 }
 
+// ListRunNotes splits what a run was given into the notes its evidence lists and the numbers of the others by notebook.
+func ListRunNotes(given []RunNote) (notes []RunNote, leftOut map[string]int) {
+	if len(given) <= MaxRunNotes {
+		return given, nil
+	}
+	leftOut = map[string]int{}
+	for _, note := range given[MaxRunNotes:] {
+		leftOut[note.Folder]++
+	}
+	return given[:MaxRunNotes], leftOut
+}
+
+// NotesTotal is how many notes the run was given, as far as this evidence tells.
+func (e VerificationEvidence) NotesTotal() int {
+	total := len(e.Notes)
+	for _, count := range e.NotesLeftOut {
+		total += count
+	}
+	return total
+}
+
+// ValidRunNotes reports whether notes lists distinct pages of notebooks, and leftOut others only when that list is full.
+func ValidRunNotes(notes []RunNote, leftOut map[string]int) bool {
+	if len(notes) > MaxRunNotes || len(leftOut) > 0 && len(notes) < MaxRunNotes {
+		return false
+	}
+	room := MaxRunNotesTotal - len(notes)
+	for folder, count := range leftOut {
+		if !projectsfolder.ValidName(folder) || count < 1 || count > room {
+			return false
+		}
+		room -= count
+	}
+	type page struct{ folder, file string }
+	seen := make(map[page]bool, len(notes))
+	for _, note := range notes {
+		key := page{note.Folder, note.File}
+		if seen[key] || !projectsfolder.ValidName(note.Folder) || !projectsfolder.ValidPagePath("pages/"+note.File) || !validRunNoteTitle(note.Title) ||
+			note.Kind != "" && !slices.Contains(projectsfolder.PageTypes, note.Kind) {
+			return false
+		}
+		seen[key] = true
+	}
+	return true
+}
+
+func validRunNoteTitle(title string) bool {
+	return validText(title, 1, 4*MaxRunNoteTitleRunes, false) && utf8.RuneCountInString(title) <= MaxRunNoteTitleRunes && !strings.ContainsAny(title, "\u2028\u2029")
+}
+
 func validateVerificationEvidence(evidence VerificationEvidence) error {
 	if evidence.Failure != "" && evidence.Failure.Reason() == "" {
 		return ErrInvalidInput
@@ -425,7 +496,7 @@ func validateVerificationEvidence(evidence VerificationEvidence) error {
 	if run := evidence.Run; run != nil && run.Isolation != IsolationSandbox && run.Isolation != IsolationProcess {
 		return ErrInvalidInput
 	}
-	if !ValidTaskReply(evidence.Reply, evidence.ReplyTruncated) || !ValidChangedFiles(evidence.Changes, evidence.ChangesTruncated) {
+	if !ValidTaskReply(evidence.Reply, evidence.ReplyTruncated) || !ValidChangedFiles(evidence.Changes, evidence.ChangesTruncated) || !ValidRunNotes(evidence.Notes, evidence.NotesLeftOut) {
 		return ErrInvalidInput
 	}
 	if !ValidVerificationChecks(evidence.Checks) || !ValidVerificationLimitations(evidence.Limitations) || !ValidAwaitingAnswer(evidence.AwaitingAnswer) {
@@ -609,6 +680,7 @@ func (s Snapshot) MarshalJSON() ([]byte, error) {
 		evidence := *s.Verification
 		evidence.Reply, evidence.ReplyTruncated = "", false
 		evidence.Changes, evidence.ChangesTruncated = nil, false
+		evidence.Notes, evidence.NotesLeftOut = nil, nil
 		evidence.Failure = ""
 		evidence.Run = nil
 		evidence.AwaitingAnswer = nil
@@ -2369,6 +2441,7 @@ func cloneVerificationEvidence(evidence VerificationEvidence) VerificationEviden
 	evidence.Checks = slices.Clone(evidence.Checks)
 	evidence.Limitations = slices.Clone(evidence.Limitations)
 	evidence.Changes = slices.Clone(evidence.Changes)
+	evidence.Notes, evidence.NotesLeftOut = slices.Clone(evidence.Notes), maps.Clone(evidence.NotesLeftOut)
 	if evidence.AwaitingAnswer != nil {
 		answer := *evidence.AwaitingAnswer
 		evidence.AwaitingAnswer = &answer

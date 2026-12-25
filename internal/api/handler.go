@@ -1127,7 +1127,7 @@ func (h *Handler) cancelJob(w http.ResponseWriter, r *http.Request, id string, c
 		status = http.StatusOK
 	}
 	if caller.Role == "submitter" {
-		writeJSON(w, status, projectSubmitterDashboardJob(snapshot, h.agentStatuses()))
+		writeJSON(w, status, projectSubmitterDashboardJob(h.viewer(r, caller).withOpenNotes(snapshot), h.agentStatuses()))
 		return
 	}
 	writeJSON(w, status, snapshot)

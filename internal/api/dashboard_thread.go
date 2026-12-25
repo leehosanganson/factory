@@ -179,7 +179,10 @@ type submitterDashboardJobResponse struct {
 	AwaitingAnswer   *restjobs.AwaitingAnswer `json:"awaiting_answer,omitempty"`
 	Changes          []restjobs.ChangedFile   `json:"changes,omitempty"`
 	ChangesTruncated bool                     `json:"changes_truncated,omitempty"`
-	PullRequest      *ownerPullRequest        `json:"pull_request,omitempty"`
+	// Notes are the project's notes the run was given, from the notebooks the reader may open.
+	Notes       []restjobs.RunNote `json:"notes,omitempty"`
+	NotesTotal  int                `json:"notes_total,omitempty"`
+	PullRequest *ownerPullRequest  `json:"pull_request,omitempty"`
 	// Download is true when the owner can download the change as a zip.
 	Download bool `json:"download,omitempty"`
 }
@@ -523,6 +526,7 @@ func projectSubmitterDashboardJob(job restjobs.Snapshot, statuses map[string]age
 	if job.Status.Terminal() && job.Verification != nil {
 		result.Run = projectRun(job.Verification.Run)
 		result.Changes, result.ChangesTruncated = job.Verification.Changes, job.Verification.ChangesTruncated
+		result.Notes, result.NotesTotal = job.Verification.Notes, job.Verification.NotesTotal()
 	}
 	// The published pull request is shown to the owner only once the Job succeeded.
 	if job.Status == restjobs.StatusSucceeded && job.Provider != nil && job.Provider.URL != "" {
@@ -587,6 +591,7 @@ func operatorTerminalVerification(job restjobs.Snapshot) *restjobs.VerificationE
 		evidence.Run = nil
 		evidence.AwaitingAnswer = nil
 		evidence.Changes, evidence.ChangesTruncated = nil, false
+		evidence.Notes, evidence.NotesLeftOut = nil, nil
 		evidence.Checks = slices.Clone(evidence.Checks)
 		return &evidence
 	}
