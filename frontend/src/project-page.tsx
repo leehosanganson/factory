@@ -284,7 +284,7 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
     {canvas ? <>
       {error && <ListError message={error} pending={requests.pending} retry={retry}/>}
       {directory.failed && <ListError message="Notebooks unavailable." pending={directory.pending} retry={retryList}/>}
-      {directory.loading || requests.state === 'loading' ? <LoadingRows/> : <ProjectCanvas folders={folders.map(directory.folderOf)} requests={open} directory={directory}/>}
+      {directory.loading || requests.state === 'loading' ? <LoadingRows/> : <ProjectCanvas home={stored ? { project: stored.id } : { folder: main }} folders={folders.map(directory.folderOf)} requests={open} {...{ directory, csrf }}/>}
     </> : <div className="project-desk">
       <aside aria-label="Project activity">
         <ProjectGoals folders={folders} version={directory.version}/>
