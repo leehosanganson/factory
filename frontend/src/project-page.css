@@ -1,4 +1,6 @@
-.project-nav { border-top: 1px solid var(--line); padding-top: var(--space-3); grid-template-columns: minmax(0, 1fr); }
+.sidebar .project-nav { display: flex; flex-direction: column; min-height: 160px; border-top: 1px solid var(--line); padding-top: var(--space-3); }
+/* The space at the sides keeps the focus ring whole where the list cuts off what scrolls. */
+.project-nav-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-height: 0; margin: 0 -4px; padding: 3px 4px; overflow-y: auto; scrollbar-width: thin; scroll-padding-block: 3px; }
 .project-nav-head { display: flex; align-items: center; justify-content: space-between; min-height: var(--icon-size); padding-left: 10px; color: var(--muted); font-weight: 500; }
 .project-nav a span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .project-tile { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: var(--radius); background: color-mix(in srgb, var(--accent) 14%, var(--panel)); color: var(--accent); }

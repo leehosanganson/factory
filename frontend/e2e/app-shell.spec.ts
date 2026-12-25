@@ -10,8 +10,9 @@ async function signIn(page: Page, role: 'operator' | 'submitter') {
   await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
 }
 
-for (const count of [1, 6, 30]) {
-  test(`a sidebar of ${count} projects shows at most six, in name order, including current and recent`, async ({ page }) => {
+for (const [count, width] of [[1, 1280], [7, 1280], [30, 1280], [30, 390]]) {
+  test(`the menu lists all of ${count} projects in name order, and keeps the open one in sight, at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
     const names = Array.from({ length: count }, (_, i) => 'Site ' + String(i + 1).padStart(2, '0'));
     await signIn(page, 'operator');
     await page.route('**/ui/session', async route => {
@@ -19,26 +20,32 @@ for (const count of [1, 6, 30]) {
       await route.fulfill({ response, json: { ...await response.json(), repositories: ['local', ...names.slice().reverse()] } });
     });
     await reopen(page);
-    await expect(page.getByRole('navigation', { name: 'Pages' })).toBeVisible();
-    const nav = page.getByRole('navigation', { name: 'Projects' });
-    await expect(nav.getByRole('link')).toHaveText(names.slice(0, 6));
-    await expect(nav.getByRole('button', { name: 'New project' })).toBeVisible();
-    await page.keyboard.press('Control+k');
-    await page.getByRole('combobox', { name: 'Search commands and pages' }).fill(names[count - 1]);
-    await page.keyboard.press('Enter');
-    await expect(page.locator('h1')).toHaveText(names[count - 1]);
+    const menu = page.getByRole('complementary', { name: 'Workspace navigation' });
+    const nav = menu.getByRole('navigation', { name: 'Projects' });
+    const openMenu = async () => { if (width < 941) await page.getByRole('button', { name: 'More', exact: true }).click(); };
+    const openProject = async (name: string) => {
+      await page.evaluate(value => { location.hash = '#project/folder/' + encodeURIComponent(value); }, name);
+      await expect(page.locator('h1')).toHaveText(name);
+    };
+    await openMenu();
+    await expect(nav.getByRole('link')).toHaveText(names);
+    await expect(nav.getByRole('button', { name: 'New project' })).toBeInViewport({ ratio: 1 });
     if (count > 1) {
-      await expect(nav.getByRole('link').last()).toHaveAttribute('aria-current', 'page');
-      await nav.getByRole('link', { name: names[1] }).click();
-      await expect(page.locator('h1')).toHaveText(names[1]);
-      await expect(nav.getByRole('link')).toHaveText([...names.slice(0, 5), names[count - 1]]);
-      if (count === 30) {
-        for (const name of names.slice(2, 7)) {
-          await page.evaluate(value => { location.hash = '#project/folder/' + encodeURIComponent(value); }, name);
-          await expect(page.locator('h1')).toHaveText(name);
-        }
-        await expect(nav.getByRole('link')).toHaveText(names.slice(1, 7));
-      }
+      const last = nav.getByRole('link', { name: names[count - 1], exact: true });
+      if (count === 30) await expect(last).not.toBeInViewport();
+      if (width < 941) await page.getByRole('button', { name: 'Close menu' }).click();
+      // A project opened from elsewhere comes into sight, on a phone when its menu opens.
+      await openProject(names[count - 1]);
+      await openMenu();
+      // The names scroll by themselves: the pages above and the account below stay where they are.
+      await expect(last).toHaveAttribute('aria-current', 'page');
+      await expect(last).toBeInViewport({ ratio: 1 });
+      await expect(menu.getByRole('link', { name: 'Inbox' })).toBeInViewport({ ratio: 1 });
+      await expect(menu.getByRole('button', { name: 'Your account' })).toBeInViewport({ ratio: 1 });
+    }
+    if (width >= 941) {
+      await openProject(names[0]);
+      await expect(nav.getByRole('link', { name: names[0], exact: true })).toBeInViewport({ ratio: 1 });
     }
   });
 }

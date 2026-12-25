@@ -4,7 +4,7 @@ A notebook is a project in the projects folder that holds written pages, such as
 
 ## Project pages
 
-Open a project from the sidebar, **More** on a phone, or Ctrl+K (Command+K on Mac). The sidebar shows up to six names in alphabetical order. It includes the open project and the ones you opened most recently, then fills any spaces from A to Z. Neither list includes the practice project.
+Open a project from the sidebar, **More** on a phone, or Ctrl+K (Command+K on Mac). The sidebar lists every project you can open, from A to Z; a long list scrolls by itself. It leaves out the practice project.
 
 A project page (`#project/folder/<alias>`) shows the open goals and requests you can see. Each request shows when it last changed and ends with the face of the person who must act next, else its agent or owner. **Search this project** opens Assets filtered to this folder, or to all visible folders in a project you made. In lists, **Notes**, **Decisions** and **Research** each show up to six pages from across the project, newest change first. Select a preview to open the page or **View all** to see more of that type in Assets. If a notebook fails to load, retry it by name; the pages it showed before stay. **Finished requests** shows the five most recent across the project. For a notebook on its own, **Open notebook** opens the full page list.
 

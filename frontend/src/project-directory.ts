@@ -72,7 +72,7 @@ function useStoredProjects(session: string, active: string, folders: string, ver
 export function useProjects(names: string[], folders: string[], session: string, active: string) {
   const version = useTabReturn(active);
   const [cache, setCache] = useState<PreviewCache>(() => new Map());
-  const [recent, setRecent] = useState<string[]>([]);
+  const [lastOpened, setLastOpened] = useState<string>();
   const [last, setLast] = useState<{ session: string; project: Project }>();
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{ session: string; list: NotebookSummary[] | null; pending: boolean }>();
@@ -80,7 +80,7 @@ export function useProjects(names: string[], folders: string[], session: string,
   const hasFolders = folders.length > 0;
   useEffect(() => {
     setCache(new Map());
-    setRecent([]);
+    setLastOpened(undefined);
     setLast(undefined);
     setResult(undefined);
   }, [session]);
@@ -154,13 +154,9 @@ export function useProjects(names: string[], folders: string[], session: string,
     }
     setChecking(false);
     setLast(folder ? { session, project: selected } : undefined);
-    setRecent(prev => [active, ...prev.filter(item => item !== active)].slice(0, 6));
+    setLastOpened(active);
   }, [active, selected, session, missing, folder]);
-  const order = [active, ...recent];
-  const rank = (href: string) => order.includes(href) ? order.indexOf(href) : order.length;
-  const ranked = [...projects].sort((a, b) => rank(a.href) - rank(b.href) || byName(a, b));
-  const visible = ranked.slice(0, 6).sort(byName);
-  const links: ProjectLink[] = [...visible, ...ranked.slice(6)];
+  const links: ProjectLink[] = [...projects].sort(byName);
   function retry() {
     setResult(old => old && { ...old, pending: true });
     setAttempt(value => value + 1);
@@ -173,7 +169,7 @@ export function useProjects(names: string[], folders: string[], session: string,
   const unread = !!active && !current && !active.startsWith(folderAddress) && !!groups?.failed;
   const waiting = !!active && !current && (!groups || !!home || (!active.startsWith(folderAddress) && groups.active !== active));
   const needsList = folder || current?.stored?.folders.some(alias => folders.includes(alias));
-  return { session, signedIn, links, projects, lastOpened: recent[0], current, waiting, unread, editable: !!groups?.editable, stored: stored ?? noProjects, read: groups && (groups.failed ? 'failed' as const : 'done' as const), nameOf, stale: !!groups?.failed && !!current?.stored, refresh: read,
+  return { session, signedIn, links, projects, lastOpened, current, waiting, unread, editable: !!groups?.editable, stored: stored ?? noProjects, read: groups && (groups.failed ? 'failed' as const : 'done' as const), nameOf, stale: !!groups?.failed && !!current?.stored, refresh: read,
     folderOf, aliases: names.filter(alias => alias !== practiceProject), missing, checking, retryAccess, cache, retry, version, reads: version + attempt,
     pending: result?.pending, loading: needsList && list === undefined, failed: needsList && list === null };
 }
