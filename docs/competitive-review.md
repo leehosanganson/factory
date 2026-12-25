@@ -285,3 +285,50 @@ Since run 5, these shipped: a real phone layout and plain ntfy steps; plain-word
 2. The launcher is unreleased, so switching today means Docker plus a terminal command. Four of the five ranked a published release as their top change; a release is the owner's decision.
 
 Smaller items raised: the launcher failure screen points to a log file instead of naming the failed step and its fix; the project shows only as "local" and the five-minute limit is not shown; the "Finished" column and badge do not say when work was not checked; and the AI model is typed rather than picked from a list.
+
+### 2026-12-23 and 2026-12-24, runs 22 to 26
+
+These runs used the section "Council from run 22". Only the averages are kept here. Factory scored 6.54 in run 23, 6.39 in run 24, 6.67 in run 25 and 6.99 in run 26. In run 26 Notion averaged 6.12, Linear 6.14, Orca 5.76, T3 Code 4.69 and Obsidian 3.79, and 2 of 17 answers to "would you switch?" were yes. Five seats of run 26 got a second look at Factory only; their first reports averaged 6.65. The question changed after run 26, so do not compare these numbers with run 27.
+
+### 2026-12-25, run 27, Factory commit 16e5966
+
+Seven reviewers, using the draft panel, criteria and weights above; the owner had not confirmed them. Verdict: **no**. Nobody would move all their projects yet. Factory scored higher than the reviewer's tools of today for six of seven reviewers, and at least 1.0 higher for five. It scored above every single rival for six of seven, but the lead of 1.0 over every rival was reached by one, the developer.
+
+| Reviewer | Factory | Tools of today | Notion | Linear | Other rival | Would you move? | Blocker |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1. Solo founder | 6.33 | 4.63 | 5.67 | 6.00 | | no | none |
+| 2. Obsidian power user | 6.13 | 4.83 | | 5.96 | Obsidian 4.42 | no | none |
+| 3. Product manager | 6.71 | 5.83 | 6.46 | 6.13 | | no | none |
+| 4. Developer | 6.58 | 5.50 | | 5.58 | Orca 3.79 | no | none for their own work |
+| 5. Two people, one plan | 6.92 | 4.13 | 6.54 | | Obsidian 4.67 | no | none |
+| 6. Design and accessibility | 6.88 | 5.79 | 6.08 | 6.29 | | no | none |
+| 7. Self-hosting hobbyist | 5.33 | 5.58 | 6.79 | 6.21 | | no | no published images |
+| **Average** | **6.41** | **5.18** | **6.31** | **6.03** | | 0 of 7 | |
+
+Factory's average per criterion: one home 6.0, team memory 5.6, agents as teammates 7.3, live 7.4, notes 6.6, moving work along 6.4, results 6.3, craft 7.1, getting started 5.7, own servers and any agent 5.0.
+
+**What they could close** (question 2). Linear (three reviewers), Notion (three), and one each: Todoist, Obsidian Sync, Google Docs, a chat with an AI in the browser, a paper notebook, a separate agent app, a self-hosted chat agent, Orca and a task board. **What must stay open:** GitHub (six reviewers), Obsidian or its Sync (four), and one each: Linear, WhatsApp with Google Sheets, Figma, Claude Code in a terminal.
+
+**Screens that feel like a copy** (question 5). Six of seven said the Board looks like Linear's. Two each said that the slash menu and the one-by-one review of changes look like Notion's, and that the canvas looks like Obsidian's. Most called these shared patterns rather than copies and lowered no score for them, but the Board is the first screen people see.
+
+**Hero moment** (question 4). All seven reached it on the prepared copy, in about 25 seconds to 2 minutes. The hobbyist did not reach it on an empty server, because the AI model was not in use yet.
+
+Shared reasons, most cited first, become the next work items:
+
+1. Factory does not show which notes an agent was given for a run. The agent sometimes says so in its own words, and sometimes does not (all seven).
+2. The left bar listed only six projects, so a seventh could not be seen (four reviewers). Fixed after this run.
+3. A result does not say enough: no file names beside a pull request, no word on where a result was saved, no link to open the app, and passed checks shown as "did not finish" when the run itself failed (four reviewers).
+4. No published images, so every install starts with a build from source (four reviewers). A release is the owner's decision.
+5. History shows saved versions that all look alike, and its view of changes is slow and easy to miss (two reviewers).
+6. Schedules are for the admin only, and nothing explains that to others (four reviewers).
+7. A tested AI model is not used when the person leaves the page during the test: the test says "Passed" while the setup list still says "Not done" (one reviewer).
+8. No search inside a long note, and requests and goals are missing from the global search (one reviewer each).
+9. Members cannot invite others and see no way to ask (one reviewer).
+
+How the run was done, and its limits:
+
+- The reviewers were agents that used the real app in a browser, on a copy with example data and a scripted model. They read public pages for the rivals and did not sign in to them.
+- One first report, for the product manager, broke the brief and was thrown away; a new reviewer took that seat. Every seat then got one neutral second round to finish what they had not found or tested, for Factory and for the others, so all scores above come from that round.
+- The hobbyist first got a server that already had an owner. That was our mistake. They repeated the first run on an empty server, which raised Factory's score for getting started from 2 to 3.
+- We checked claims against the app before listing them. Three did not hold: that there is no picker for links between notes, that "Linked from" does not show, and that there is no step to create the first owner. The scores were not changed for these.
+- The founder's finding that a line such as `@Codex Add prices` does nothing in a shared note was right, and the guide promised it. It is being fixed.
