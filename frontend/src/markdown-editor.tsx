@@ -288,8 +288,9 @@ export function MarkdownEditor({ value, onChange, readOnly = false, label, id, d
           livePreview,
           keepHeading,
           // The sticky page tools above and the formatting bar below stay clear of the cursor line.
-          // The page's title row stays on top, and so does the bar of suggestions when there is one.
-          EditorView.scrollMargins.of(() => ({ top: document.querySelector('.live-suggest-bar') ? 124 : 72, bottom: 96 })),
+          // The page's title stays on top, one to three rows tall, and so does the bar of suggestions when there is one.
+          // An open form under the title makes that box much taller, which must not push the text away.
+          EditorView.scrollMargins.of(() => ({ top: Math.min(document.querySelector<HTMLElement>('.writing-page .page-tools')?.offsetHeight ?? 52, 120) + (document.querySelector('.live-suggest-bar') ? 72 : 20), bottom: 96 })),
           settings.current.of(attributes(readOnly)),
           extensions,
           start?.extensions ?? [],

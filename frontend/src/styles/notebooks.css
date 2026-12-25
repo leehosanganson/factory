@@ -15,7 +15,7 @@
 @media (min-width: 641px) {
   .workbench .writing-page .long-title { flex-wrap: wrap; row-gap: 0; }
   .workbench .writing-page .long-title > .icon-action:first-child { margin-right: auto; }
-  .workbench .writing-page .long-title h1 { order: 1; flex: 1 0 calc(100% - 64px); padding: 0 0 var(--space-2) 44px; }
+  .workbench .writing-page .long-title h1 { order: 1; flex: 1 0 calc(100% - 64px); padding: 0 0 var(--space-2) 48px; }
   .workbench .writing-page .long-title > :is(.page-type, .row-mark) { order: 1; }
   .workbench .writing-page .long-title > .hand-off { order: 2; }
 }
