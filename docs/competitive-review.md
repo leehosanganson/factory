@@ -301,34 +301,35 @@ Seven reviewers, using the draft panel, criteria and weights above; the owner ha
 | 3. Product manager | 6.71 | 5.83 | 6.46 | 6.13 | | no | none |
 | 4. Developer | 6.58 | 5.50 | | 5.58 | Orca 3.79 | no | none for their own work |
 | 5. Two people, one plan | 6.92 | 4.13 | 6.54 | | Obsidian 4.67 | no | none |
-| 6. Design and accessibility | 6.88 | 5.79 | 6.08 | 6.29 | | no | none |
-| 7. Self-hosting hobbyist | 5.33 | 5.58 | 6.79 | 6.21 | | no | no published images |
+| 6. Design and accessibility | 6.88 | 5.79 | 6.08 | 6.29 | | no | none for their own work; no published images for anyone who hosts it |
+| 7. Self-hosting hobbyist | 5.33 | 5.58 | 6.79 | 6.21 | | no | no published images; the first request could not start on an empty server |
 | **Average** | **6.41** | **5.18** | **6.31** | **6.03** | | 0 of 7 | |
 
 Factory's average per criterion: one home 6.0, team memory 5.6, agents as teammates 7.3, live 7.4, notes 6.6, moving work along 6.4, results 6.3, craft 7.1, getting started 5.7, own servers and any agent 5.0.
 
 **What they could close** (question 2). Linear (three reviewers), Notion (three), and one each: Todoist, Obsidian Sync, Google Docs, a chat with an AI in the browser, a paper notebook, a separate agent app, a self-hosted chat agent, Orca and a task board. **What must stay open:** GitHub (six reviewers), Obsidian or its Sync (four), and one each: Linear, WhatsApp with Google Sheets, Figma, Claude Code in a terminal.
 
-**Screens that feel like a copy** (question 5). Six of seven said the Board looks like Linear's. Two each said that the slash menu and the one-by-one review of changes look like Notion's, and that the canvas looks like Obsidian's. Most called these shared patterns rather than copies and lowered no score for them, but the Board is the first screen people see.
+**Screens that feel like a copy** (question 5). All seven said the Board looks like Linear's. Two each said that the slash menu and the one-by-one review of changes look like Notion's, and that the canvas looks like Obsidian's. Several called these shared patterns rather than copies, but the Board is the first screen people see.
 
 **Hero moment** (question 4). All seven reached it on the prepared copy, in about 25 seconds to 2 minutes. The hobbyist did not reach it on an empty server, because the AI model was not in use yet.
 
 Shared reasons, most cited first, become the next work items:
 
 1. Factory does not show which notes an agent was given for a run. The agent sometimes says so in its own words, and sometimes does not (all seven).
-2. The left bar listed only six projects, so a seventh could not be seen (four reviewers). Fixed after this run.
+2. The left bar listed only six projects, so a seventh could not be seen (four reviewers). Fixed in #902.
 3. A result does not say enough: no file names beside a pull request, no word on where a result was saved, no link to open the app, and passed checks shown as "did not finish" when the run itself failed (four reviewers).
-4. No published images, so every install starts with a build from source (four reviewers). A release is the owner's decision.
-5. History shows saved versions that all look alike, and its view of changes is slow and easy to miss (two reviewers).
-6. Schedules are for the admin only, and nothing explains that to others (four reviewers).
-7. A tested AI model is not used when the person leaves the page during the test: the test says "Passed" while the setup list still says "Not done" (one reviewer).
+4. No published images, so an install with Compose or Kubernetes starts with a build from source (five reviewers). A release is the owner's decision.
+5. History shows saved versions that all look alike, and its view of changes is slow and easy to miss (three reviewers touched on this).
+6. Schedules are for the admin only, and nothing in the app explains that to others (four reviewers).
+7. On an empty server the test of the AI model said "Passed", but the setup list still said "Not done" and the first request could not start (one reviewer, who thought it could be the test copy). Our own check found a real cause: a person who leaves the page during the test has a tested model that is never put to use.
 8. No search inside a long note, and requests and goals are missing from the global search (one reviewer each).
-9. Members cannot invite others and see no way to ask (one reviewer).
+9. By default members cannot invite others, and little tells them whom to ask (three reviewers).
 
 How the run was done, and its limits:
 
-- The reviewers were agents that used the real app in a browser, on a copy with example data and a scripted model. They read public pages for the rivals and did not sign in to them.
-- One first report, for the product manager, broke the brief and was thrown away; a new reviewer took that seat. Every seat then got one neutral second round to finish what they had not found or tested, for Factory and for the others, so all scores above come from that round.
+- The reviewers were agents that used the real app in a browser, on a copy with example data and a scripted model. They did not use the rivals: those scores come from public pages, sometimes read as a summary, and in part from what the reviewer already knew. The "tools of today" are the set we gave each reviewer, also not used in this run.
+- Only two reviewers made a fresh install; the others read the guides. The agents in the copy ran without a sandbox, so nobody tested that.
+- One first report, for the product manager, broke the brief and was thrown away; a new reviewer took that seat. Reviewers were then sent back to look again at what they had marked "not found" or "not tested", for Factory and for the others, and the hobbyist a third time. Factory's score rose for five reviewers in these extra looks, by 0.1 to 0.5, so a single look would have given a lower score.
 - The hobbyist first got a server that already had an owner. That was our mistake. They repeated the first run on an empty server, which raised Factory's score for getting started from 2 to 3.
 - We checked claims against the app before listing them. Three did not hold: that there is no picker for links between notes, that "Linked from" does not show, and that there is no step to create the first owner. The scores were not changed for these.
-- The founder's finding that a line such as `@Codex Add prices` does nothing in a shared note was right, and the guide promised it. It is being fixed.
+- The founder found that a line in a shared note that starts with an agent's name, such as `@Claude Code Add one line`, did not open the form to hand it over. They were right, and the guide promises it. A fix is in progress.
