@@ -222,18 +222,24 @@ func TestACanvasNeedsAFolderThatIsThere(t *testing.T) {
 	}
 }
 
-// Someone may open a folder and still not read every request in it: one of a notebook is its people's, and one with a
-// run in a limited project needs that too. Its card is left out like that of a request that does not exist.
+// mixed is a finished request in an open folder with a follow-up in the limited project, so only who may open both reads it.
+func (w *leakWorld) mixed(person, alias string) string {
+	w.t.Helper()
+	thread, _ := w.run(person, alias, "Mixed")
+	w.finish(restjobs.StatusSucceeded, "open")
+	_, _, _, err := w.store.AdmitThreadJobAs(thread, w.key(), person, restjobs.Request{Repository: limitedProject, Task: leakMarker})
+	w.check(err)
+	return thread
+}
+
+// Someone may open a folder and still not read every request in it: one with a run in a limited project needs that too.
+// Its card is left out like that of a request that does not exist.
 func TestCanvasOfRequestsSomeoneCannotRead(t *testing.T) {
 	w := newLeakWorld(t)
-	private, _ := w.run("alice", openNotebook, "Mine")
-	w.finish(restjobs.StatusSucceeded, "open")
+	private := w.mixed("alice", openNotebook)
 	shared, _ := w.run("alice", "widget", "Shared")
 	w.finish(restjobs.StatusSucceeded, "open")
-	mixed, _ := w.run("alice", "widget", "Mixed")
-	w.finish(restjobs.StatusSucceeded, "open")
-	_, _, _, err := w.store.AdmitThreadJobAs(mixed, w.key(), "alice", restjobs.Request{Repository: limitedProject, Task: leakMarker})
-	w.check(err)
+	mixed := w.mixed("alice", "widget")
 	id := w.group(aliceHere, "Plan", "widget", openNotebook)
 	plan := projectCanvas(id)
 	w.limit("alice")
@@ -269,8 +275,8 @@ func TestCanvasOfRequestsSomeoneCannotRead(t *testing.T) {
 // nor loses its own, whoever moves first.
 func TestTheLimitTellsNothingOfRequestsSomeoneCannotRead(t *testing.T) {
 	w := newLeakWorld(t)
-	private, _ := w.run("alice", openNotebook, "Mine")
-	w.finish(restjobs.StatusSucceeded, "open")
+	private := w.mixed("alice", openNotebook)
+	w.limit("alice")
 	path, hers := folderCanvas(openNotebook), card(openNotebook, "request:"+private, 1, 1)
 	pages := func(from, to int) (cards []string) {
 		for i := from; i < to; i++ {
@@ -384,8 +390,7 @@ func (s *boardStream) wantCanvas(kind, name string) {
 // Who sees a card that moved hears that its canvas changed, and nobody else hears anything.
 func TestCanvasEventsReachWhoSeesTheCard(t *testing.T) {
 	w := newLeakWorld(t)
-	private, _ := w.run("alice", openNotebook, "Mine")
-	w.finish(restjobs.StatusSucceeded, "open")
+	private := w.mixed("alice", openNotebook)
 	plan := w.group(aliceHere, "Plan", "widget", limitedNotebook)
 	secret := w.group(aliceHere, leakMarker, limitedProject, openNotebook)
 	w.limit("alice")

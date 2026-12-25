@@ -166,9 +166,10 @@ func (v viewer) openedThread(thread restjobs.ThreadSnapshot, err error) (restjob
 }
 
 // ReadsProject reports whether the person may read what teammates did in a project. A submitter
-// may only while the project is available; an operator also reads what a removed project left behind.
+// may only while the project is available, and a project of the projects folder stays readable while its
+// Worker is away; an operator also reads what a removed project left behind.
 func (v viewer) ReadsProject(alias string) bool {
-	return v.CanOpen(alias) && (v.operator() || v.h.repositoryAllowed(alias))
+	return v.CanOpen(alias) && (v.operator() || v.h.repositoryAllowed(alias) || slices.Contains(v.h.folderAliases(), alias))
 }
 
 // CanStartIn reports whether the person may give a project new work now.
@@ -176,7 +177,7 @@ func (v viewer) CanStartIn(alias string) bool {
 	return v.CanOpen(alias) && v.h.repositoryAllowed(alias)
 }
 
-// Projects lists the projects whose tickets a teammate reads. It leaves out projects of the projects folder.
+// Projects lists the projects whose tickets a teammate reads.
 func (v viewer) Projects() []string {
 	h := v.h
 	aliases := make([]string, 0, len(h.config.RepositoryAliases))
@@ -191,7 +192,7 @@ func (v viewer) Projects() []string {
 	if h.gitLinkOffered() {
 		aliases = append(aliases, h.gitLinks.aliases()...)
 	}
-	return v.openNames(aliases)
+	return v.openNames(append(aliases, h.folderAliases()...))
 }
 
 func (v viewer) openNames(aliases []string) []string {
