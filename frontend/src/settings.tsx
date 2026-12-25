@@ -40,7 +40,7 @@ export const notificationSettings = '#settings/notifications';
 export const settingsTitle = (section: Section) => sections[section];
 
 const identities = {
-  'ai-model': 'progress', teammates: 'people', notifications: 'notifications',
+  'ai-model': 'key', teammates: 'people', notifications: 'notifications',
   code: 'code', 'code/github': 'pullRequest', 'code/folder': 'folder', 'code/link': 'link',
   checks: 'checklist', issues: 'tag',
 } as const;
@@ -130,7 +130,7 @@ export function CodeOverview({ session, source, retry, changed }: { session: Ses
       <h2>Add a project</h2>
       <ul className="settings-list">
         <Row section="code/github" status={failure ? 'Status unavailable' : source?.github === 'unavailable' ? 'Not available on this server' : 'Opens pull requests'}/>
-        <Row section="code/folder" label="Folder on your server" status="Approve before saving"/>
+        <Row section="code/folder" label="Folder on your server" status="Approval first"/>
         <Row section="code/link" status="Download the result"/>
       </ul>
     </section>
