@@ -164,13 +164,9 @@ func (s *s3) request(ctx context.Context, method, key string, payload []byte, su
 	}
 	defer resp.Body.Close()
 	io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-	if resp.StatusCode == 404 {
-		if method == "GET" {
-			return nil, ErrNotFound
-		}
-		if method == "DELETE" {
-			return nil, nil
-		}
+	// S3 answers a delete of a missing object with 204, so a 404 there is a wrong bucket or address.
+	if resp.StatusCode == 404 && method == "GET" {
+		return nil, ErrNotFound
 	}
 	return nil, fmt.Errorf("S3 returned HTTP %d", resp.StatusCode)
 }

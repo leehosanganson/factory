@@ -27,18 +27,25 @@ func cleanFiles(ctx context.Context, done chan<- struct{}, files restjobs.FileRe
 		}
 	}
 }
+
 func removeExpiredFiles(ctx context.Context, files restjobs.FileRegistry, objects filestore.Store, now time.Time) error {
 	keys, err := files.ExpiredFiles(ctx, now.Add(-7*24*time.Hour))
 	if err != nil {
 		return err
 	}
+	// A file that cannot be removed must not keep the others.
+	var failed error
 	for _, key := range keys {
-		if err := objects.Delete(ctx, key); err != nil {
-			return err
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
-		if err := files.ForgetFile(ctx, key); err != nil {
-			return err
+		err := objects.Delete(ctx, key)
+		if err == nil {
+			err = files.ForgetFile(ctx, key)
+		}
+		if err != nil && failed == nil {
+			failed = err
 		}
 	}
-	return nil
+	return failed
 }

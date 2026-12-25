@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -9,6 +10,18 @@ import (
 	"github.com/leehosanganson/factory/internal/filestore"
 	"github.com/leehosanganson/factory/internal/jobs"
 )
+
+type oneStuckFile struct {
+	filestore.Store
+	key string
+}
+
+func (s oneStuckFile) Delete(ctx context.Context, key string) error {
+	if key == s.key {
+		return errors.New("stuck")
+	}
+	return s.Store.Delete(ctx, key)
+}
 
 func TestFileCleanupRetriesWithoutRemovingReadyObjects(t *testing.T) {
 	ctx := t.Context()
@@ -38,6 +51,13 @@ func TestFileCleanupRetriesWithoutRemovingReadyObjects(t *testing.T) {
 	}
 	if keys, err := files.ExpiredFiles(ctx, later); err != nil || len(keys) != 2 {
 		t.Fatal("lost retry", err)
+	}
+	first := oneStuckFile{objects, deleted}
+	if err := removeExpiredFiles(ctx, files, first, later); err == nil {
+		t.Fatal("expected failure")
+	}
+	if keys, err := files.ExpiredFiles(ctx, later); err != nil || len(keys) != 1 || keys[0] != deleted {
+		t.Fatal("one stuck file kept the others", keys, err)
 	}
 	if err := removeExpiredFiles(ctx, files, objects, later); err != nil {
 		t.Fatal(err)

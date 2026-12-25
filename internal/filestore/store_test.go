@@ -151,6 +151,7 @@ func TestS3(t *testing.T) {
 			files.Store(r.URL.Path, data)
 		case "DELETE":
 			files.Delete(r.URL.Path)
+			w.WriteHeader(204)
 		}
 	})
 	contract(t, s)
@@ -172,10 +173,13 @@ func TestS3Failure(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		key := NewKey()
 		_, err := s.Get(ctx, key)
-		cancel()
 		if err == nil || errors.Is(err, ErrNotFound) != (code == 404) {
 			t.Fatalf("unexpected result for %d", code)
 		}
+		if s.Delete(ctx, key) == nil || s.Put(ctx, key, strings.NewReader(""), 0, fmt.Sprintf("%x", sha256.Sum256(nil))) == nil {
+			t.Fatalf("a refused change passed for %d", code)
+		}
+		cancel()
 		for _, secret := range []string{key, "test-id", "test-secret", "Signature", "private response"} {
 			if strings.Contains(err.Error(), secret) {
 				t.Fatal("leak")
