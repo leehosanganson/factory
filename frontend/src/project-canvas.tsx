@@ -1,4 +1,4 @@
-import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
+import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { useAnnounce } from './announcer';
 import { phoneLayout } from './app-shell';
 import { freePath, placeCanvas, wirePath, type CanvasItem, type CanvasLayout, type Place, type Point, type Wire } from './canvas-layout';
@@ -150,9 +150,12 @@ const least = 0.1;
 const most = 2;
 const edge = 32;
 const under = 72; // the room of the buttons at the bottom
+const readable = 0.7; // from this size on, the words of a note are large enough to read
+const zoomKeys: Record<string, number> = { '+': 1.3, '=': 1.3, '-': 1 / 1.3 };
 
-type Props = { home: CanvasHome; folders: Folder[]; requests: Thread[]; directory: Directory; csrf: string };
-export function ProjectCanvas({ home, folders, requests, directory, csrf }: Props) {
+type Props = { home: CanvasHome; folders: Folder[]; requests: Thread[]; directory: Directory; csrf: string; children: ReactNode };
+// The children are what can be started while the canvas is empty.
+export function ProjectCanvas({ home, folders, requests, directory, csrf, children }: Props) {
   const notes = useNotes(folders.filter(({ notebook, there }) => notebook && there).map(({ alias }) => alias), directory.version);
   const put = usePlaces(home, csrf, directory.version);
   const read = put.ready ? notes.read : undefined;
@@ -165,7 +168,7 @@ export function ProjectCanvas({ home, folders, requests, directory, csrf }: Prop
   return <>
     {failure && <ListError message={failure} pending={pending} retry={() => { notes.retry(); put.retry(); }}/>}
     {cards.length ? <Board cards={cards} cache={directory.cache} put={put}/>
-      : <div className="project-canvas is-empty"><EmptyProject/><span>Nothing here yet.</span></div>}
+      : <div className="project-canvas is-empty"><EmptyProject/><span>Nothing here yet.</span><div className="project-starts">{children}</div></div>}
   </>;
 }
 
@@ -248,7 +251,8 @@ function Board({ cards: given, cache, put }: { cards: Card[]; cache: PreviewCach
   const room = { w: size.w - 2 * edge, h: size.h - edge - under };
   const fits = around(bounds, Math.max(least, Math.min(1, room.w / bounds.w, room.h / bounds.h)));
   // Until the person moves the canvas it shows everything, or the largest group when everything would be too small to read.
-  const now = view ?? (fits.z >= 0.7 ? fits : around(layout.start, 0.8));
+  // On a phone the titles alone are enough for that.
+  const now = view ?? (fits.z >= (phone ? 0.5 : readable) ? fits : around(layout.start, 0.8));
   const latest = useRef(now);
   // A card that somebody else moved does not change what this person looks at.
   // But when it left them with empty space only, the canvas shows what it shows at first.
@@ -370,11 +374,20 @@ function Board({ cards: given, cache, put }: { cards: Card[]; cache: PreviewCach
     follow();
     return true;
   }
-  // The arrow keys move the card that has the focus.
-  function nudge(event: KeyboardEvent) {
+  // The arrow keys move the canvas, and with Shift the card that has the focus.
+  function keys(event: KeyboardEvent) {
+    // A picture that is open stands outside the canvas.
+    if (event.ctrlKey || event.altKey || event.metaKey || press.current || !event.currentTarget.contains(event.target as Node)) return;
     const step = steps[event.key];
     const id = idOf(event.target);
-    if (!step || !id || !movable || !event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || press.current) return;
+    if (step && event.shiftKey) { if (id && movable) nudge(event, id, step); return; }
+    if (step) move((old) => ({ ...old, x: old.x - 3 * step[0], y: old.y - 3 * step[1] }));
+    else if (zoomKeys[event.key]) zoomAt(zoomKeys[event.key], size.w / 2, size.h / 2);
+    else if (event.key === '0') setView(fits);
+    else return;
+    event.preventDefault();
+  }
+  function nudge(event: KeyboardEvent, id: string, step: [number, number]) {
     event.preventDefault();
     const place = motion.held() === id ? motion.get(id)! : layout.places.get(id)!;
     const next = { ...place, x: place.x + step[0], y: place.y + step[1] };
@@ -459,7 +472,7 @@ function Board({ cards: given, cache, put }: { cards: Card[]; cache: PreviewCach
     put.tidy(() => setView(old));
   }
 
-  const close = now.z >= 0.5;
+  const close = now.z >= readable;
   // The dots move with the cards, about 24 px apart at every size, and step back when the cards are small.
   const dots = 24 * now.z * 2 ** Math.round(Math.log2(1 / now.z));
   const dot = `color-mix(in srgb, var(--dot) ${Math.round(Math.max(40, Math.min(100, now.z * 125)))}%, transparent)`;
@@ -467,12 +480,12 @@ function Board({ cards: given, cache, put }: { cards: Card[]; cache: PreviewCach
   const type = types.some((one) => one.type === picked && cards.some((card) => card.type === picked)) ? picked : undefined;
   const lit = (card: Card) => (!type || card.type === type) && (!over || card.id === over || !!near.get(over)?.includes(card.id));
   const shown = types.filter((one) => cards.some((card) => card.type === one.type));
-  return <section aria-label="Canvas" className="project-canvas">
-    <div ref={frame} className="canvas-frame" data-dragging={dragging} data-movable={movable} data-far={!close} style={{ backgroundPosition: `${now.x}px ${now.y}px`, backgroundSize: `${dots}px ${dots}px`, backgroundImage: `radial-gradient(circle, ${dot} 1px, transparent 1.5px)` }}
+  return <section aria-label="Canvas" className="project-canvas" onKeyDown={keys}>
+    <div ref={frame} className="canvas-frame" tabIndex={0} role="group" aria-label="Cards" data-dragging={dragging} data-movable={movable} data-far={!close} style={{ backgroundPosition: `${now.x}px ${now.y}px`, backgroundSize: `${dots}px ${dots}px`, backgroundImage: `radial-gradient(circle, ${dot} 1px, transparent 1.5px)` }}
       onPointerDown={down} onPointerMove={drag} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up} onDragStart={(event) => event.preventDefault()}
       onPointerOver={(event) => { if (event.pointerType === 'mouse' && !dragging) light(event.target); }} onPointerLeave={() => setOver(undefined)}
-      onFocus={focus} onBlur={() => { setOver(undefined); if (!press.current?.carried) letGo(); }} onKeyDown={nudge}>
-      <div className="canvas-plane" style={{ transform: `translate(${now.x}px, ${now.y}px) scale(${now.z})`, visibility: size.w ? undefined : 'hidden' }}>
+      onFocus={focus} onBlur={() => { setOver(undefined); if (!press.current?.carried) letGo(); }}>
+      <div className="canvas-plane" data-lighting={!!over || !!type} style={{ transform: `translate(${now.x}px, ${now.y}px) scale(${now.z})`, visibility: size.w ? undefined : 'hidden' }}>
         <svg className="canvas-wires" aria-hidden="true">
           {layout.wires.map((wire) => <Line key={wire.from + wire.to} wire={wire} places={layout.places} motion={motion}
             lit={over === wire.from || over === wire.to || lifted === wire.from || lifted === wire.to} dim={!!over && over !== wire.from && over !== wire.to}/>)}

@@ -18,7 +18,16 @@ export const editorShortcuts = {
   'Instruct in a live session': 'Ctrl / ⌘ Shift Enter',
 };
 
-const keysByAction = new Map(Object.entries({ ...shortcuts, ...editorShortcuts }));
+// These work while the focus is on the canvas of a project.
+export const canvasShortcuts = {
+  'Move the canvas': '← ↑ ↓ →',
+  'Move a card on the canvas': 'Shift ← ↑ ↓ →',
+  'Zoom in': '+',
+  'Zoom out': '-',
+  'Show everything': '0',
+};
+
+const keysByAction = new Map(Object.entries({ ...shortcuts, ...editorShortcuts, ...canvasShortcuts }));
 
 export function Kbd({ action }: { action: string }) {
   const keys = keysByAction.get(action);

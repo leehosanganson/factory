@@ -171,7 +171,7 @@ async function dropFolder(page: Page, code: 'not_found' | 'notebook_unavailable'
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...await response.json(), repositories: ['acme/site'], folder_projects: [] } });
   });
-  await page.route('**/notebooks/bakery/pages', route => route.fulfill({ status: code === 'not_found' ? 404 : 503, json: { error: { code } } }));
+  await page.route('**/notebooks/bakery/pages{,?links=true}', route => route.fulfill({ status: code === 'not_found' ? 404 : 503, json: { error: { code } } }));
   await page.route('**/folder/notebooks', route => route.fulfill({ status: 503, json: { error: { code: 'folder_unavailable' } } }));
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
 }
@@ -210,7 +210,7 @@ for (const kind of ['notebook', 'code', 'linked']) test('access during Worker ou
   await dropFolder(page, 'folder_unavailable');
   await probe;
   let checks = 0;
-  await page.route('**/notebooks/bakery/pages', route => {
+  await page.route('**/notebooks/bakery/pages{,?links=true}', route => {
     checks++;
     if (checks === 1) return route.abort();
     if (checks === 2) return;
@@ -233,7 +233,7 @@ for (const kind of ['notebook', 'code', 'linked']) test('access during Worker ou
 test('a preview shows the type of its page beside the title, not in the text', async ({ page }) => {
   await open(page, 'notebook', async () => {
     const typed = [{ ...pages[0], type: 'decision' }, pages[1]];
-    await page.route('**/notebooks/bakery/pages', route => route.fulfill({ json: { pages: typed } }));
+    await page.route('**/notebooks/bakery/pages{,?links=true}', route => route.fulfill({ json: { pages: typed } }));
     await page.route(`**/notebooks/bakery/pages/${pages[0].file}`, route => route.fulfill({ json: { page: typed[0], content: `---\ntype: decision\n---\n# ${pages[0].title}\n\nWe bake at night.\n` } }));
   });
   const first = page.getByRole('region', { name: 'Decisions' }).locator('.project-card');
@@ -253,14 +253,14 @@ for (const answer of [{ json: { pages } }, { status: 422, json: { error: { code:
     await probe;
     await expect(page.getByRole('main').getByText('Notebook unavailable.')).toBeVisible();
     let checks = 0;
-    await page.route('**/notebooks/bakery/pages', route => { checks++; return route.fulfill(answer); });
+    await page.route('**/notebooks/bakery/pages{,?links=true}', route => { checks++; return route.fulfill(answer); });
     for (const count of [1, 2]) {
       await page.clock.fastForward(30000);
       await expect.poll(() => checks).toBe(count);
       await expect(page.locator('h1')).toHaveText('Bakery');
     }
     await expect(page.getByText('Order the oven')).toBeVisible();
-    await page.route('**/notebooks/bakery/pages', route => route.fulfill({ status: 404, json: { error: { code: 'not_found' } } }));
+    await page.route('**/notebooks/bakery/pages{,?links=true}', route => route.fulfill({ status: 404, json: { error: { code: 'not_found' } } }));
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await expect(page.locator('h1')).toHaveText('Not available');
   });
@@ -270,7 +270,7 @@ for (const via of ['button', 'tab', 'list']) test('stale preview retries by ' + 
   await open(page, 'notebook');
   await expect(page.getByText(/Sign the lease/)).toBeVisible();
   const changed = { ...pages[0], hash: 'changed' };
-  await page.route('**/notebooks/bakery/pages', route => route.fulfill({ json: { pages: [changed] } }));
+  await page.route('**/notebooks/bakery/pages{,?links=true}', route => route.fulfill({ json: { pages: [changed] } }));
   let broken = true;
   await page.route('**/pages/plan0.md', route => broken ? route.abort() : route.fulfill({ json: { page: changed, content: 'Doors open tomorrow' } }));
   await returnAfter(page, 61);
@@ -350,7 +350,7 @@ test('return refreshes in place after a minute away, keeps scroll, focus and unc
   expect(y).toBeGreaterThan(0);
   expect(calls.paths.filter(path => path === '/bakery/pages')).toHaveLength(1);
   const changed = { ...pages[1], hash: 'new' };
-  await page.route('**/notebooks/bakery/pages', route => route.fulfill({ json: { pages: [pages[0], changed, ...pages.slice(2)] } }));
+  await page.route('**/notebooks/bakery/pages{,?links=true}', route => route.fulfill({ json: { pages: [pages[0], changed, ...pages.slice(2)] } }));
   await page.route('**/pages/plan1.md', route => route.fulfill({ json: { page: changed, content: 'New supplier' } }));
   await page.route('**/folder/notebooks', route => route.abort());
   await returnAfter(page, 61);
@@ -360,10 +360,10 @@ test('return refreshes in place after a minute away, keeps scroll, focus and unc
   await expect(page.getByText('Test the new till')).toBeVisible();
   expect(await page.evaluate(() => window.scrollY)).toBe(y);
   expect(calls.paths.filter(path => path.endsWith('/plan0.md'))).toHaveLength(1);
-  await page.route('**/notebooks/bakery/pages', route => route.abort());
+  await page.route('**/notebooks/bakery/pages{,?links=true}', route => route.abort());
   await page.route('**/ui/api/v1/goals**', route => route.abort());
   await page.route('**/ui/api/v1/threads?**', route => route.abort());
-  const failed = page.waitForEvent('requestfailed', request => request.url().endsWith('/bakery/pages'));
+  const failed = page.waitForEvent('requestfailed', request => request.url().endsWith('/bakery/pages?links=true'));
   await returnAfter(page, 61);
   await failed;
   await expect(page.getByText('New supplier')).toBeVisible();
@@ -398,7 +398,7 @@ test('a different project and tab return leave unsaved access choices alone', as
 
 for (const [target, path, message, button] of [
   ['notebook list', '**/folder/notebooks', 'Notebooks unavailable', 'Try again'],
-  ['page list', '**/notebooks/bakery/pages', 'Notebook unavailable', 'Retry notebook'],
+  ['page list', '**/notebooks/bakery/pages{,?links=true}', 'Notebook unavailable', 'Retry notebook'],
   ['preview', '**/pages/plan0.md', 'Could not preview Opening plan', 'Retry preview of Opening plan'],
   ['goals', '**/ui/api/v1/goals**', 'Goals could not be loaded', 'Try again'],
   ['requests', '**/ui/api/v1/threads?**', 'Requests could not be loaded', 'Try again'],
@@ -442,7 +442,7 @@ test('leaving drops queued and running previews and frees the next notebook', as
   try {
     await open(page, 'notebook', async () => {
       await page.route('**/bakery/pages/*', async route => { starts.push(route.request().url()); await wait; await route.abort(); });
-      await page.route('**/market/pages', route => route.fulfill({ json: { pages: [pages[0]] } }));
+      await page.route('**/market/pages{,?links=true}', route => route.fulfill({ json: { pages: [pages[0]] } }));
     });
     await expect.poll(() => starts.length).toBe(3);
     await page.locator('.project-nav').getByText('Market stall').click();

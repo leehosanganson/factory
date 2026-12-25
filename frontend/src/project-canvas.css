@@ -7,13 +7,15 @@
 .has-canvas > .page-content { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 0; }
 .has-canvas :is(.list-error, .new-page) { margin: 0 var(--space-6) var(--space-3); }
 .project-canvas { position: relative; flex: 1; min-height: 0; border-top: 1px solid var(--line); overflow: clip; background: var(--ground); }
-.project-canvas.is-empty { display: grid; place-content: center; justify-items: center; gap: var(--space-2); color: var(--muted); }
+.project-canvas.is-empty { display: grid; place-content: center; justify-items: center; gap: var(--space-2); color: var(--muted); background: var(--ground) radial-gradient(circle, var(--dot) 1px, transparent 1.5px) 0 0 / 24px 24px; }
+.is-empty .project-starts { margin-top: var(--space-2); }
 .canvas-frame { position: absolute; inset: 0; overflow: clip; touch-action: none; cursor: grab; user-select: none; text-rendering: geometricPrecision; }
 /* The words of a card are its link. Everywhere else a hand takes hold of the card. */
 .canvas-frame[data-movable="true"]:not([data-dragging="true"]) .canvas-card a::after,
 .canvas-frame[data-movable="true"]:not([data-dragging="true"]) .page-picture { cursor: grab; }
 .canvas-frame[data-movable="true"] .canvas-card a > span { position: relative; z-index: 1; }
 .canvas-frame[data-dragging="true"], .canvas-frame[data-dragging="true"] * { cursor: grabbing; }
+.canvas-frame:focus-visible { outline-offset: -3px; }
 .canvas-plane { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
 .canvas-frame[data-gliding] { transition: background-position .2s cubic-bezier(.33, 1, .68, 1); }
 .canvas-frame[data-gliding] .canvas-plane { transition: transform .2s cubic-bezier(.33, 1, .68, 1); }
@@ -28,10 +30,12 @@
 .canvas-card[data-dim="true"] > :not(.sr-only) { opacity: .4; }
 /* A picture is brighter than words, most of all on a dark page. */
 .canvas-card[data-dim="true"][data-kind="picture"]::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: light-dark(#fff0, #151c2799); }
-.canvas-card[data-dim="true"] { box-shadow: 0 0 0 1px light-dark(#111f3412, #ffffff12); }
 .canvas-card { position: absolute; display: flex; flex-direction: column; overflow: hidden; overflow-wrap: anywhere; isolation: isolate; border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 0 0 1px light-dark(#111f341a, #ffffff1c), 0 1px 2px light-dark(#111f340f, #0006), 0 6px 16px -6px light-dark(#111f341a, #0008); }
 .canvas-card:is(:hover, :focus-within) { box-shadow: 0 0 0 1.5px var(--accent), 0 2px 4px light-dark(#111f3414, #0006), 0 12px 28px -8px light-dark(#111f3433, #000a); }
-.canvas-card:has(a:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* While some cards are lit, the others sink into the ground, so the two are told apart by more than their words. */
+.canvas-card[data-dim="true"] { background: color-mix(in srgb, var(--panel) 30%, var(--ground)); box-shadow: 0 0 0 1px var(--line); }
+.canvas-plane[data-lighting="true"] .canvas-card[data-dim="false"]:not(:hover, :focus-within) { box-shadow: 0 0 0 1px var(--accent), 0 6px 16px -6px light-dark(#111f341a, #0008); }
+.canvas-card:has(a:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; box-shadow: 0 0 0 1px var(--line); }
 .canvas-card a:focus-visible { outline: none; }
 .canvas-card a { color: var(--ink); text-decoration: none; min-width: 0; min-height: 0; }
 .canvas-card a::after { content: ''; position: absolute; inset: 0; }

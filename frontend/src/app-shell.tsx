@@ -11,7 +11,7 @@ import { useNarrowScreen } from './phone-fold';
 import { Icon, IconButton, Tooltip, type IconName } from './icons';
 import type { ProjectLink } from './project-directory';
 import { ProjectMark } from './project-pictures';
-import { editorShortcuts, Kbd, shortcuts } from './shortcuts';
+import { canvasShortcuts, editorShortcuts, Kbd, shortcuts } from './shortcuts';
 
 // A page is listed at the top of the sidebar, at its foot, or only in the command menu.
 export type ShellPage = [key: string, label: string, hash: string, place?: 'foot' | 'commands'];
@@ -250,6 +250,8 @@ export function AppShell({ role, pages, projects, activeProject, unread, current
       {Object.keys(shortcuts).map(action => <p key={action}>{action} <Kbd action={action} /></p>)}
       <h3>Notebook editor</h3>
       {Object.keys(editorShortcuts).map(action => <p key={action}>{action} <Kbd action={action} /></p>)}
+      <h3>Project canvas</h3>
+      {Object.keys(canvasShortcuts).map(action => <p key={action}>{action} <Kbd action={action} /></p>)}
       <button className="secondary" onClick={dismiss}>Close</button>
     </Sheet>}
   </>;

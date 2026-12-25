@@ -7,8 +7,8 @@ const asset = (title: string, day: number, type = 'note') => ({ title, file: tit
 
 async function open(page: Page, folders: string[], standalone = false) {
   await openProjects(page, { projects: standalone ? [] : [project('p1', 'Bakery', folders)], address: '#workbench' });
-  await page.route('**/bakery/pages', route => route.fulfill({ json: { pages: [asset('Lease', 2, 'decision'), asset('Opening', 3)] } }));
-  await page.route('**/suppliers/pages', route => route.fulfill({ json: { pages: [
+  await page.route('**/bakery/pages{,?links=true}', route => route.fulfill({ json: { pages: [asset('Lease', 2, 'decision'), asset('Opening', 3)] } }));
+  await page.route('**/suppliers/pages{,?links=true}', route => route.fulfill({ json: { pages: [
     ...Array.from({ length: 6 }, (_, i) => asset('Order' + i, i + 1)), asset('Mill', 8, 'research'), asset('Quote', 7, 'decision'),
   ] } }));
   await page.evaluate(hash => { location.hash = hash; }, standalone ? '#project/folder/bakery' : '#project/p1');
@@ -33,7 +33,7 @@ test('a slow or broken notebook leaves the others usable, with three list reads 
   const names = ['bakery', 'suppliers', 'recipes', 'market', 'names'];
   await openProjects(page, { projects: [project('p1', 'Bakery', names)], address: '#workbench' });
   const reads: string[] = [];
-  await page.route('**/notebooks/*/pages', async route => {
+  await page.route('**/notebooks/*/pages{,?links=true}', async route => {
     const alias = route.request().url().split('/').at(-2)!;
     reads.push(alias);
     peak = Math.max(peak, ++active);
@@ -121,7 +121,7 @@ test('the canvas offers New note too, without a second read of every notebook', 
 
 test('a project without pages starts its first note from the empty place', async ({ page }) => {
   await open(page, ['bakery']);
-  await page.route('**/bakery/pages', route => route.fulfill({ json: { pages: [] } }));
+  await page.route('**/bakery/pages{,?links=true}', route => route.fulfill({ json: { pages: [] } }));
   await page.reload();
   await expect(page.getByText('No pages yet.')).toBeVisible();
   await note(page).click();
@@ -133,7 +133,7 @@ test('cards stay when their notebook cannot be read again, also after a failed r
   await open(page, ['bakery', 'suppliers']);
   await expect(page.locator('.project-card a')).toHaveCount(9);
   let reads = 0;
-  await page.route('**/bakery/pages', route => { reads++; return route.fulfill({ status: 503, json: { error: { code: 'folder_unavailable' } } }); });
+  await page.route('**/bakery/pages{,?links=true}', route => { reads++; return route.fulfill({ status: 503, json: { error: { code: 'folder_unavailable' } } }); });
   await comeBack(page);
   const retry = page.getByRole('button', { name: 'Retry notebook Opening plan' });
   await expect(retry).toBeVisible();
@@ -158,7 +158,7 @@ async function comeBack(page: Page) {
 test('cards of a notebook the person may no longer open go away', async ({ page }) => {
   await open(page, ['bakery', 'suppliers']);
   await expect(page.locator('.project-card a')).toHaveCount(9);
-  await page.route('**/bakery/pages', route => route.fulfill({ status: 404, json: { error: { code: 'not_found' } } }));
+  await page.route('**/bakery/pages{,?links=true}', route => route.fulfill({ status: 404, json: { error: { code: 'not_found' } } }));
   await comeBack(page);
   await expect(page.locator('.project-card a')).toHaveCount(8);
   await expect(page.locator('.project-card').filter({ hasText: /Lease|Opening/ })).toHaveCount(0);
@@ -174,7 +174,7 @@ test('pages show while the list of notebooks fails, with one error, and Try agai
   await open(page, ['bakery', 'suppliers']);
   let broken = true;
   await page.route('**/folder/notebooks', route => broken ? route.fulfill({ status: 503, json: { error: { code: 'folder_unavailable' } } }) : route.fallback());
-  await page.route('**/bakery/pages', route => broken ? route.fulfill({ status: 503, json: { error: { code: 'folder_unavailable' } } }) : route.fallback());
+  await page.route('**/bakery/pages{,?links=true}', route => broken ? route.fulfill({ status: 503, json: { error: { code: 'folder_unavailable' } } }) : route.fallback());
   await page.reload();
   await expect(page.locator('.project-card a')).toHaveCount(8);
   const folders = page.locator('.project-folders');
@@ -195,4 +195,50 @@ test('one card is as wide as its neighbours above', async ({ page }) => {
   const width = async (name: string) => (await page.locator('.project-card').filter({ has: page.getByRole('link', { name, exact: true }) }).boundingBox())!.width;
   await expect(page.locator('.project-card')).toHaveCount(9);
   expect(await width('Mill')).toBe(await width('Order5'));
+});
+
+test('a card names the pages linked with it, and a type with one page stands beside the next', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openProjects(page, { projects: [project('p1', 'Bakery', ['bakery'])], address: '#workbench' });
+  const picture = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><rect width="40" height="30" fill="#cfe0ea"/></svg>';
+  await page.route('**/bakery/pictures/*', route => route.fulfill({ body: picture, contentType: 'image/svg+xml' }));
+  await page.route('**/bakery/pages?links=true', route => route.fulfill({ json: {
+    pages: [{ ...asset('Plan', 4), links: ['Oven.md', 'gone.md', 'Mill.md', 'Menu.md', 'p0.png'] }, asset('Menu', 3), asset('Oven', 2, 'decision'), { ...asset('Mill', 1, 'research'), links: ['Oven.md'] }],
+    pictures: Array.from({ length: 13 }, (_, i) => ({ file: `p${i}.png`, size: 9 })),
+  } }));
+  await page.evaluate(() => { location.hash = '#project/p1'; });
+  const linked = (title: string) => page.getByRole('group', { name: 'Linked to ' + title });
+  await expect(linked('Plan').getByRole('link')).toHaveText(['Oven', 'Mill']);
+  await expect(linked('Plan')).toContainText('+1');
+  // Also a page that others link to, and no page twice.
+  await expect(linked('Oven').getByRole('link')).toHaveText(['Plan', 'Mill']);
+  await expect(linked('Menu').getByRole('link')).toHaveText(['Plan']);
+  const [decision, research] = await Promise.all(['Decisions', 'Research'].map(async name => (await page.getByRole('region', { name }).boundingBox())!));
+  expect(research.y).toBe(decision.y);
+  expect(research.x).toBeGreaterThan(decision.x + decision.width);
+
+  const pictures = page.getByRole('region', { name: 'Pictures' });
+  await expect(pictures.locator('.page-picture')).toHaveCount(12);
+  await pictures.getByRole('button', { name: 'Show all' }).click();
+  await expect(pictures.locator('.page-picture')).toHaveCount(13);
+  await pictures.getByRole('button', { name: 'p0.png' }).click();
+  await expect(page.getByRole('dialog', { name: 'p0.png' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await linked('Menu').getByRole('link', { name: 'Plan' }).click();
+  await expect(page).toHaveURL(/#notebook\/bakery\/Plan\.md$/);
+});
+
+test('cards keep their height when their words arrive', async ({ page }) => {
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  await openProjects(page, { projects: [project('p1', 'Bakery', ['bakery'])], address: '#workbench' });
+  await page.route('**/bakery/pages/*', async route => { await wait; await route.fallback(); });
+  await page.evaluate(() => { location.hash = '#project/p1'; });
+  const card = page.locator('.project-card').first();
+  await expect(card).toBeVisible();
+  const before = (await card.boundingBox())!.height;
+  release();
+  await expect(card.locator('.project-excerpt')).toBeVisible();
+  expect((await card.boundingBox())!.height).toBe(before);
 });

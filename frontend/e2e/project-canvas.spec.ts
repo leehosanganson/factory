@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { layCanvas, placeCanvas, type CanvasItem, type Place } from '../src/canvas-layout.js';
+import { colour } from './colours.js';
 import { expect, test, type Page } from './fixture.js';
 import { expectNoHorizontalScroll } from './notebook-screens.js';
 import { openProjects, project, site } from './projects-mock.js';
@@ -73,6 +74,7 @@ async function openCanvas(page: Page, { notes = plan, view = 'canvas', failed = 
 const canvas = (page: Page) => page.getByRole('region', { name: 'Canvas' });
 const cards = (page: Page) => page.locator('.canvas-card');
 const card = (page: Page, text: string) => cards(page).filter({ has: page.getByRole('link', { name: text, exact: true }) });
+const canvasPlace = (page: Page) => page.locator('.project-canvas.is-empty');
 const tool = (page: Page, name: string) => canvas(page).getByRole('button', { name, exact: true });
 const box = async (page: Page, text: string) => (await card(page, text).boundingBox())!;
 
@@ -201,6 +203,72 @@ test('pointing at a card shows what it is linked to', async ({ page }) => {
   await expect(page.locator('.canvas-wires g[data-lit="true"]')).toHaveCount(2);
   await page.mouse.move(0, 0);
   await expect(page.locator('.canvas-card[data-dim="true"]')).toHaveCount(0);
+});
+
+test('the keyboard moves and zooms the canvas', async ({ page }) => {
+  await openCanvas(page);
+  await page.locator('.canvas-frame').focus();
+  const before = await box(page, 'Opening plan');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowDown');
+  const moved = await box(page, 'Opening plan');
+  expect(moved.x - before.x).toBeCloseTo(-72, 0);
+  expect(moved.y - before.y).toBeCloseTo(-72, 0);
+  await page.keyboard.press('+');
+  await expect.poll(async () => (await box(page, 'Opening plan')).width).toBeGreaterThan(moved.width * 1.2);
+  // Without Shift the arrows leave a card where it is, also when it has the focus.
+  const place = await where(page, 'Menu');
+  await card(page, 'Menu').getByRole('link').focus();
+  await page.keyboard.press('ArrowLeft');
+  expect(await where(page, 'Menu')).toEqual(place);
+  await page.keyboard.press('0');
+  const frame = (await canvas(page).boundingBox())!;
+  for (const one of await cards(page).all()) expect((await one.boundingBox())!.x).toBeGreaterThanOrEqual(frame.x);
+  // An open picture keeps its keys to itself.
+  const whole = await box(page, 'Opening plan');
+  await cards(page).getByRole('button', { name: 'shop.png' }).click();
+  await expect(page.getByRole('dialog', { name: 'shop.png' })).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  expect(await box(page, 'Opening plan')).toEqual(whole);
+});
+
+test('a focused card has one ring, and cards that step back have another ground', async ({ page }) => {
+  await openCanvas(page);
+  await page.getByRole('button', { name: 'Show lists' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(async () => {
+    await page.keyboard.press('Tab');
+    await expect(card(page, 'Opening plan').getByRole('link')).toBeFocused({ timeout: 200 });
+  }).toPass();
+  const plan = card(page, 'Opening plan');
+  await expect(plan).toHaveCSS('outline-style', 'solid');
+  await expect(plan).toHaveCSS('box-shadow', new RegExp(`^${(await colour(page, 'line')).replace(/[()]/g, '\\$&')} 0px 0px 0px 1px$`));
+  const ground = (title: string) => card(page, title).evaluate((node) => getComputedStyle(node).backgroundColor);
+  expect(await ground('Names for the shop')).not.toBe(await ground('Menu'));
+});
+
+test('an empty canvas starts the first note and the first request', async ({ page }) => {
+  await openCanvas(page, { notes: [], alone: true });
+  await canvasPlace(page).getByRole('button', { name: 'New request' }).click();
+  await expect(page.getByLabel('Request', { exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await canvasPlace(page).getByRole('button', { name: 'New note' }).click();
+  await expect(page.getByLabel('Page title', { exact: true })).toBeFocused();
+});
+
+test('a phone shows a small canvas whole, with titles large enough to read', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openCanvas(page, { notes: plan.slice(0, 3), alone: true, view: 'lists' });
+  await page.getByRole('button', { name: 'Show canvas' }).click();
+  await expect(cards(page)).toHaveCount(3);
+  for (const one of await cards(page).all()) {
+    const { x, width } = (await one.boundingBox())!;
+    expect(x).toBeGreaterThanOrEqual(0);
+    expect(x + width).toBeLessThanOrEqual(390);
+  }
+  const { width } = await box(page, 'Opening plan');
+  const size = await card(page, 'Opening plan').getByRole('link').evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
+  expect(size * width / 240).toBeGreaterThanOrEqual(14);
 });
 
 test('two fingers zoom the canvas', async ({ page }) => {

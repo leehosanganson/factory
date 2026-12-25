@@ -10,6 +10,7 @@ import { PageTypeMark } from './page-type-mark';
 import type { PageInfo } from './notebook-api';
 import { pageTypes, typeOf } from './page-types';
 import { notebookHref, pageHref } from './notebook-links';
+import { Picture } from './picture';
 import { ListError, LoadingRows, Page } from './page';
 import { useNarrowScreen } from './phone-fold';
 import { byTitle, startFolder, type Folder, type useProjects } from './project-directory';
@@ -112,7 +113,23 @@ function Finished({ rows }: { rows: Thread[] }) {
   </section>;
 }
 
-function PageCard({ folder, page, cache }: { folder: string; page: PageInfo; cache: PreviewCache }) {
+type Item = { folder: string; page: PageInfo };
+const titleOf = ({ page }: Item) => page.title || page.file;
+
+// linksOf gives each page the pages it links to, and after them those that link to it.
+function linksOf(pages: Item[]) {
+  const byHref = new Map(pages.map(item => [pageHref(item.folder, item.page.file), item]));
+  const wires = pages.flatMap(from => (from.page.links ?? []).flatMap(file => {
+    const to = byHref.get(pageHref(from.folder, file));
+    return to && to !== from ? [[from, to]] : [];
+  }));
+  const near = new Map(pages.map(item => [item.page, new Set<Item>()]));
+  for (const [from, to] of wires) near.get(from.page)!.add(to);
+  for (const [from, to] of wires) near.get(to.page)!.add(from);
+  return near;
+}
+
+function PageCard({ folder, page, linked, cache }: Item & { linked: Item[]; cache: PreviewCache }) {
   const { target, failed, text, retry, pending } = usePreview(folder, page, cache);
   const title = page.title || page.file;
   const href = pageHref(folder, page.file);
@@ -120,14 +137,34 @@ function PageCard({ folder, page, cache }: { folder: string; page: PageInfo; cac
   const refresh = <IconButton icon="refresh" label={`Retry preview of ${title}`} aria-disabled={pending} onClick={again}/>;
   return <div ref={target} className="project-card">
     <div className="project-caption">
-      <PageTypeMark type={page.type}/><a href={href}>{title}</a><Updated time={page.updated_at}/>
+      <PageTypeMark type={page.type}/><a href={href}><span className="two-lines">{title}</span></a><Updated time={page.updated_at}/>
       {failed && text !== undefined && refresh}
     </div>
     <div className="project-paper">
       {failed && text === undefined ? <div className="project-retry" data-message="error"><Icon name="page"/>{refresh}</div>
-        : text === undefined ? <LoadingRows/> : <Excerpt text={text} title={title}/>}
+        : text !== undefined && <Excerpt text={text} title={title}/>}
     </div>
+    {!!linked.length && <div className="project-links" role="group" aria-label={'Linked to ' + title}>
+      <Icon name="link"/>
+      {linked.slice(0, 2).map(item => <a key={pageHref(item.folder, item.page.file)} href={pageHref(item.folder, item.page.file)}><span>{titleOf(item)}</span></a>)}
+      {linked.length > 2 && <span title={linked.slice(2).map(titleOf).join(', ')}>+{linked.length - 2}</span>}
+    </div>}
   </div>;
+}
+
+const picturesAtFirst = 12;
+
+function Pictures({ pictures }: { pictures: { folder: string; file: string }[] }) {
+  const [all, setAll] = useState(false);
+  if (!pictures.length) return null;
+  return <section aria-label="Pictures">
+    <div className="project-section-head"><h2>Pictures</h2>
+      {!all && pictures.length > picturesAtFirst && <button type="button" className="quiet" onClick={() => setAll(true)}>Show all</button>}
+    </div>
+    <div className="project-pictures">
+      {(all ? pictures : pictures.slice(0, picturesAtFirst)).map(({ folder, file }) => <Picture key={folder + '/' + file} address={file} alt={file} notebook={folder}/>)}
+    </div>
+  </section>;
 }
 
 function BookError({ title, error, pending, retry }: { title: string; error?: string; pending?: boolean; retry: () => void }) {
@@ -141,7 +178,8 @@ function BookError({ title, error, pending, retry }: { title: string; error?: st
 function Assets({ books, lists, directory, search, newNote }: {
   books: Folder[]; lists: ReturnType<typeof useProjectPages>; directory: Directory; search: string; newNote?: () => void;
 }) {
-  const { pages, loading } = lists;
+  const { pages, pictures, loading } = lists;
+  const linked = linksOf(pages);
   const standalone = !directory.current?.stored;
   const empty = books.length > 0 && !loading && !pages.length && books.every(book => lists.books.get(book.alias)?.pages);
   useAnnounce(loading && 'Loading pages', 'polite', 1000);
@@ -151,19 +189,21 @@ function Assets({ books, lists, directory, search, newNote }: {
       return <BookError key={alias} title={title} error={directory.missing ? unavailable : directory.failed && list?.error === unavailable ? undefined : list?.error}
         pending={directory.missing ? directory.checking : list?.pending} retry={directory.missing ? directory.retryAccess : () => void lists.retry(alias)}/>;
     })}
-    {pageTypes.map(type => {
+    <div className="project-types">{pageTypes.map(type => {
       const items = pages.filter(({ page }) => typeOf(page.type) === type);
       if (!items.length) return null;
-      return <section key={type.value} aria-label={type.many}>
+      return <section key={type.value} aria-label={type.many} data-single={items.length === 1}>
         <div className="project-section-head">
           <h2>{type.many}</h2>
+          {items.length > 6 && <span className="project-count">{items.length}</span>}
           {items.length > 6 && <a href={search + '&kind=' + type.value} aria-label={'View all ' + type.many.toLowerCase()}>View all</a>}
         </div>
         <div className="project-pages">
-          {items.slice(0, 6).map(({ folder, page }) => <PageCard key={pageHref(folder, page.file)} folder={folder} page={page} cache={directory.cache}/>)}
+          {items.slice(0, 6).map(({ folder, page }) => <PageCard key={pageHref(folder, page.file)} folder={folder} page={page} linked={[...linked.get(page)!]} cache={directory.cache}/>)}
         </div>
       </section>;
-    })}
+    })}</div>
+    <Pictures pictures={pictures}/>
     {loading && <LoadingRows/>}
     {empty && <div className="project-paper project-empty"><EmptyProject/><span>No pages yet.</span>
       {newNote && <div className="project-starts"><button type="button" className="project-start" onClick={newNote}>New note</button></div>}</div>}
@@ -282,7 +322,10 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
     {canvas ? <>
       {error && <ListError message={error} pending={requests.pending} retry={retry}/>}
       {directory.failed && <ListError message="Notebooks unavailable." pending={directory.pending} retry={retryList}/>}
-      {directory.loading || requests.state === 'loading' ? <LoadingRows/> : <ProjectCanvas home={stored ? { project: stored.id } : { folder: main }} folders={folders.map(directory.folderOf)} requests={open} {...{ directory, csrf }}/>}
+      {directory.loading || requests.state === 'loading' ? <LoadingRows/> : <ProjectCanvas home={stored ? { project: stored.id } : { folder: main }} folders={folders.map(directory.folderOf)} requests={open} {...{ directory, csrf }}>
+        {newNote && !writing && <button type="button" className="project-start" onClick={newNote}>New note</button>}
+        {newRequest && <button type="button" className="project-start" onClick={newRequest}>New request</button>}
+      </ProjectCanvas>}
     </> : <div className="project-desk">
       <aside aria-label="Project activity">
         <ProjectGoals folders={folders} version={directory.version}/>

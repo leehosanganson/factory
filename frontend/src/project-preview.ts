@@ -9,12 +9,12 @@ export const previewLoad = <T>(path: string, signal: AbortSignal, limit = notebo
   queued(() => notebookLoad<T>(path, signal), limit, signal);
 
 export const unavailable = 'Notebook unavailable.';
-type Book = { pages?: PageInfo[]; error?: string; pending?: boolean };
+type Book = { pages?: PageInfo[]; pictures?: string[]; error?: string; pending?: boolean };
 
 async function readBook(alias: string, signal: AbortSignal): Promise<Book> {
   try {
-    const { pages } = await previewLoad<PageList>(`/${encodeURIComponent(alias)}/pages`, signal);
-    if (Array.isArray(pages)) return { pages };
+    const { pages, pictures } = await previewLoad<PageList>(`/${encodeURIComponent(alias)}/pages?links=true`, signal);
+    if (Array.isArray(pages)) return { pages, pictures: pictures?.map(({ file }) => file) };
   } catch (error) {
     if (error instanceof NotebookError && error.code === 'not_found') return { error: 'Not available' };
   }
@@ -22,7 +22,7 @@ async function readBook(alias: string, signal: AbortSignal): Promise<Book> {
 }
 
 // A notebook that cannot be read now keeps the pages it showed. One the person may no longer open does not.
-const keepPages = (answer: Book, before?: Book): Book => answer.error === unavailable ? { ...answer, pages: before?.pages } : answer;
+const keepPages = (answer: Book, before?: Book): Book => answer.error === unavailable ? { ...answer, pages: before?.pages, pictures: before?.pictures } : answer;
 
 // Publish fast answers together so the grid doesn't shuffle once per notebook. A slow
 // notebook must not hold up the others, and refresh failures keep the last good cards.
@@ -68,7 +68,8 @@ export function useProjectPages(aliases: string[], version: number) {
   }
   const pages = aliases.flatMap(folder => (books.get(folder)?.pages ?? []).map(page => ({ folder, page })))
     .sort((a, b) => Date.parse(b.page.updated_at) - Date.parse(a.page.updated_at));
-  return { books, pages, retry, loading: aliases.some(alias => !books.has(alias)) };
+  const pictures = aliases.flatMap(folder => (books.get(folder)?.pictures ?? []).map(file => ({ folder, file })));
+  return { books, pages, pictures, retry, loading: aliases.some(alias => !books.has(alias)) };
 }
 
 // The cache belongs to one signed-in directory. Always recheck the page list before reusing text.

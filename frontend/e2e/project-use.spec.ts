@@ -264,7 +264,7 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
   test('a preview names its page when the notebook has another name', async ({ page }) => {
     const info = { file: 'plan.md', title: 'Week one', hash: 'w', updated_at: new Date(2026, 1, 3).toISOString() };
     await openProjects(page, { projects: [bakery(), garden()] });
-    await page.route('**/folder/notebooks/bakery/pages', route => route.fulfill({ json: { pages: [info], truncated: false, skipped: [] } }));
+    await page.route('**/folder/notebooks/bakery/pages{,?links=true}', route => route.fulfill({ json: { pages: [info], truncated: false, skipped: [] } }));
     await page.evaluate(() => { window.location.hash = 'project/p1'; });
     const card = page.locator('.project-card').filter({ hasText: 'Week one' });
     await expect(card.getByRole('link')).toHaveText('Week one');
