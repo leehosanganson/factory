@@ -189,9 +189,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.route('**/ui/api/v1/threads/shipped', route => route.fulfill({ json: { thread: done, jobs: [{ id: 'job-1', status: 'succeeded', created_at: created, updated_at: created, changes: [{ path: 'footer.html', added: 1, deleted: 1 }], pull_request: { url: prLink, number: 3 } }] } }));
     await signIn(page);
     await page.locator('[data-thread-id="shipped"]').click();
-    const row = page.locator('.decision-actions');
-    await expect(row.locator('.file-total')).toHaveText('1 file');
-    await expect(row.getByRole('link', { name: /pull request #3/ })).toBeVisible();
+    const decision = page.locator('.decision-actions');
+    await expect(decision.locator('.file-total')).toHaveText('1 file');
+    await expect(decision.getByRole('link', { name: /pull request #3/ })).toBeVisible();
     const disabled = page.locator('.thread-review button:disabled').filter({ visible: true });
     await expect(disabled.first()).toBeVisible();
     const looks = await disabled.evaluateAll(elements => elements.map(element => {

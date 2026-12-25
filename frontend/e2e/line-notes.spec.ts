@@ -82,7 +82,7 @@ const preview = async (page: Page, changes: { path: string; preview: string }[])
 
 test('a missing last newline is not counted as a block and takes no note', async ({ page }) => {
   const mock = await preview(page, [{ path: 'a.md', preview: '@@ -1 +1 @@\n-two\n\\ No newline at end of file\n+three\n\\ No newline at end of file\n' }]);
-  await expect(diff(page, 'a.md').locator('.line-note-add')).toHaveCount(1);
+  await expect(diff(page, 'a.md').locator('.line-note-add')).toHaveCount(2);
   await addNote(page, '“three”', 'Count to four.', 'a.md');
   await page.getByRole('button', { name: 'Send back with 1 note', exact: true }).click();
   await expect.poll(() => mock.bodies).toEqual(['Notes on lines of the change:\n\n- `a.md`, line 1: `three`\n  Count to four.']);
@@ -98,9 +98,7 @@ test('deleted document blocks take notes by their old number', async ({ page }) 
 
 test('backticks and Windows line ends do not break the quoted words', async ({ page }) => {
   const mock = await preview(page, [{ path: 'a`b.md', preview: '@@ -1 +1 @@\n-old\r\n+`` x ` y\r\n' }]);
-  await diff(page, 'a`b.md').locator('.line-note-add').click();
-  await page.locator('.line-note-box textarea').fill('Too many marks.');
-  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await addNote(page, '“` x y”', 'Too many marks.', 'a`b.md');
   await page.getByRole('button', { name: 'Send back with 1 note', exact: true }).click();
   await expect.poll(() => mock.bodies).toEqual(['Notes on lines of the change:\n\n- ``a`b.md``, line 1: ``` `` x ` y ```\n  Too many marks.']);
 });

@@ -59,6 +59,7 @@ export const diff = (page: Page, path = 'README.md') => review(page).getByRole('
 
 export async function savedNotes(page: Page, notes: { path: string; line: number; text: string; note: string; side?: 'old' | 'new' }[]) {
   await page.addInitScript(({ key, notes }) => {
+    if (sessionStorage.getItem(key)) return;
     sessionStorage.setItem(key, JSON.stringify(notes.map((note) => ({ jobID: 'run-1', side: 'new', ...note }))));
   }, { key: 'factory.notes.v1:' + requestID, notes });
 }
