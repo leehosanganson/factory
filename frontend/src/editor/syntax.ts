@@ -18,6 +18,9 @@ export function isVerbatim(state: EditorState, pos: number): boolean {
   return (before.split('`').length - 1) % 2 === 1 || /[a-z][a-z0-9+.-]*:\/\/\S*$/i.test(before);
 }
 
+// hiddenMarks are the Markdown marks the editor hides off the cursor line. A URL hides only inside a [text](url) link.
+export const hiddenMarks = new Set(['HeaderMark', 'EmphasisMark', 'CodeMark', 'CodeInfo', 'QuoteMark', 'StrikethroughMark', 'LinkMark', 'URL']);
+
 // activeLines are the lines holding the cursor or the selection while the editor has focus. Their marks stay visible.
 export function activeLines(view: EditorView) {
   const lines = new Set<number>();

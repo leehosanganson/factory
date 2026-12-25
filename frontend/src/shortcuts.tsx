@@ -14,6 +14,7 @@ export const editorShortcuts = {
   Save: 'Ctrl / ⌘ S',
   Bold: 'Ctrl / ⌘ B',
   Italic: 'Ctrl / ⌘ I',
+  'Find in a note': 'Ctrl / ⌘ F',
   'Instruct in a live session': 'Ctrl / ⌘ Shift Enter',
 };
 
