@@ -13,7 +13,8 @@ import { Select } from './select';
 // changed reads the folders of the session again, so a new notebook is known at once.
 type Adding = Editing & { changed: () => void };
 
-// Only projects with several notebooks and no main notebook need the page lists.
+// noteNotebook is the notebook a project's new note goes in: the main folder, else the one with the newest page. Only a
+// project with several notebooks and no main one needs the page lists, and it has no answer until they are all read.
 export function noteNotebook(main: string, books: string[], list?: (alias: string) => { pages?: PageInfo[] } | undefined) {
   if (books.includes(main)) return main;
   if (books.length <= 1) return books[0];
@@ -31,6 +32,8 @@ export function noteNotebook(main: string, books: string[], list?: (alias: strin
   return newest;
 }
 
+// useNewNote opens the form for a new note and moves the focus into it and back. writing is the destination the form was
+// opened with, and stays while the form is open.
 export function useNewNote(destination?: string) {
   const [writing, setWriting] = useState<string>();
   const newNote = destination ? () => {
@@ -45,13 +48,15 @@ export function useNewNote(destination?: string) {
   return { writing, setWriting, newNote, cancel };
 }
 
-export function ProjectAdd({ newRequest, newNote, adding }: { newRequest?: () => void; newNote?: () => void; adding?: Adding }) {
+// ProjectAdd is the + of a project's page and of Assets: everything that can be started or put in there. With nothing
+// but a request to start, it is a plain button.
+export function ProjectAdd({ label = 'Add to project', newRequest, newNote, adding }: { label?: string; newRequest?: () => void; newNote?: () => void; adding?: Adding }) {
   const [open, setOpen] = useState<'folders' | 'notebook'>();
   const box = useRef<HTMLSpanElement>(null);
   const close = () => setOpen(undefined);
   if (!adding && !newNote) return newRequest && <IconButton icon="plus" className="project-new" label="New request" onClick={newRequest}/>;
   return <span ref={box} className="project-add">
-    <MenuButton label="Add to project" icon="plus" className="page-more" menuClassName="page-more-menu">
+    <MenuButton label={label} icon="plus" className="page-more" menuClassName="page-more-menu">
       {newRequest && <button type="button" onClick={newRequest}>New request</button>}
       {newNote && <button type="button" onClick={newNote}>New note</button>}
       {adding && <button type="button" onClick={() => setOpen('notebook')}>New notebook</button>}

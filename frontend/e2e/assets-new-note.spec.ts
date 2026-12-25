@@ -3,7 +3,7 @@ import { expectNoHorizontalScroll } from './notebook-screens.js';
 import { openProjects, project, site } from './projects-mock.js';
 import { visitPage } from './navigation.js';
 
-const plus = (page: Page) => page.getByRole('button', { name: 'Add to project' });
+const plus = (page: Page) => page.getByRole('button', { name: 'Add an asset' });
 const form = (page: Page) => page.getByRole('form', { name: 'New page' });
 const title = (page: Page) => form(page).getByLabel('Page title');
 const choice = (page: Page) => form(page).getByRole('button', { name: 'Project', exact: true });
@@ -45,6 +45,15 @@ test('the filtered project and Research type determine where and what is written
   await expect(choice(page)).toHaveText('Shop');
   await expect(form(page).getByRole('button', { name: 'Type: Research' })).toBeVisible();
   await create(page, 'bakery', '---\ntype: research\n---\n');
+});
+
+test('a filtered project without a notebook starts a request, not a note in another project', async ({ page }) => {
+  await openProjects(page, setup);
+  await expect(plus(page)).toBeVisible();
+  await page.evaluate(() => { window.location.hash = '#everything?group=p2'; });
+  await expect(plus(page)).toHaveCount(0);
+  await page.locator('.everything-page .page-actions').getByRole('button', { name: 'New request' }).click();
+  await expect(page.getByRole('dialog').first()).toBeVisible();
 });
 
 test('All projects starts in the last project opened', async ({ page }) => {

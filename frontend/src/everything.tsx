@@ -359,8 +359,10 @@ export function EverythingPage({ directory, csrf, role, hash, onNewRequest }: { 
       return books.length ? [{ ...project, books }] : [];
     }).sort((a, b) => a.name.localeCompare(b.name));
   }, [projects, folderOf, notebooks.list]);
-  const initial = destinations.find(item => address.group ? item.stored?.id === address.group : item.folders.includes(address.project))
-    ?? destinations.find(item => item.href === directory.lastOpened) ?? destinations[0];
+  // A list narrowed to one project starts the note there or not at all.
+  const initial = address.group ? destinations.find(item => item.stored?.id === address.group)
+    : address.project ? destinations.find(item => item.folders.includes(address.project))
+      : destinations.find(item => item.href === directory.lastOpened) ?? destinations[0];
   const { writing, setWriting, newNote, cancel } = useNewNote(initial?.href);
   const destination = destinations.find(item => item.href === writing);
   const startType = pageTypes.find(type => type.value === address.kind)?.value;
@@ -456,7 +458,7 @@ export function EverythingPage({ directory, csrf, role, hash, onNewRequest }: { 
   return <Page id="everything" className="everything-page" title="Assets" tools={<>
     <IconButton icon={cards ? 'bulletList' : 'everything'} label={cards ? 'Show rows' : 'Show cards'} onClick={toggle}/>
     <IconLink icon="book" label="Notebooks" href="#notebooks" />
-    <ProjectAdd newRequest={onNewRequest} newNote={newNote}/>
+    <ProjectAdd label="Add an asset" newRequest={onNewRequest} newNote={newNote}/>
   </>}>
     {destination && <NewPage csrf={csrf} cancel={cancel} startType={startType}
       name={noteNotebook(destination.main, destination.books, alias => notebooks.pages[alias])}
