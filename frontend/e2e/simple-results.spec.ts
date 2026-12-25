@@ -42,7 +42,7 @@ test('names stand in for an address that is not https, read as plain text and sa
 });
 
 test('a merge request that waits for review is not said to be on GitHub', async ({ page }) => {
-  await page.route('**/ui/session', async (route) => {
+  await page.route(/\/ui\/(login|session)$/, async (route) => {
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...await response.json(), provider: 'gitlab' } });
   });
