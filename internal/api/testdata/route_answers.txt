@@ -326,8 +326,20 @@
 /v1/project-folders/
 /v1/project-folders/{project}/extra
 /v1/project-folders/a/b
+/v1/project-groups/{project}/canvas/
+/v1/project-groups/{project}/canvas/extra
+/v1/project-groups//canvas
+/v1/project-folders/{project}/canvas/
+/v1/project-folders/{project}/canvas/extra
+/v1/project-folders//canvas
 /v1/folder/notebooks/{project}/pictures/plan.md
 /v1/folder/notebooks/{project}/pictures/plan.png/extra
+
+  dashboard admin, dashboard submitter: GET 200; HEAD POST PATCH OPTIONS 404 not_found; PUT 400 malformed_json; DELETE 503 durable_store_required
+  operator token, submitter token, shared key: any 404 not_found
+  worker token, no sign-in: any 401 unauthenticated
+/v1/project-groups/{project}/canvas
+/v1/project-folders/{project}/canvas
 
   dashboard admin, dashboard submitter: GET HEAD PUT PATCH DELETE OPTIONS 404 not_found; POST 400 malformed_json
   operator token, submitter token, shared key: any 404 not_found

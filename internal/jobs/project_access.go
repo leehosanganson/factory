@@ -529,13 +529,17 @@ func storedProjectAliases(ctx context.Context, tx *sql.Tx, jobAlias string) ([]s
 }
 
 // removeProjectAccessTx keeps the row, so its revision never starts again and an old page cannot overwrite a newer choice.
-// It also takes the alias out of its project, so a new folder of that name does not appear there.
+// It also takes the alias out of its project and forgets its canvas, so a new folder of that name does not appear there
+// and does not show the pages of the old one.
 func removeProjectAccessTx(ctx context.Context, tx *sql.Tx, alias, actor string) error {
 	access, err := readProjectAccess(ctx, tx) // Before the members go: who could open the folder decides who keeps the project.
 	if err != nil {
 		return err
 	}
 	if err := leaveProjectGroupTx(ctx, tx, access, alias); err != nil {
+		return err
+	}
+	if err := clearCanvasTx(ctx, tx, FolderCanvas(alias)); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM factory_project_members WHERE alias=$1`, alias); err != nil {
