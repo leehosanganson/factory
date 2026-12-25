@@ -465,6 +465,7 @@ test('a request list that has not answered shows loading rows, not an empty list
   await signIn(page, { list: 'never', requestsHold: held });
   await openEverything(page);
   await expect(page.locator('.loading-rows')).toBeVisible();
+  await expect(page.locator('[data-announcer="polite"]')).toHaveText('Loading assets');
   await expect(page.getByText('Nothing yet.', { exact: true })).toHaveCount(0);
   release();
   await expect(rows(page).first()).toBeVisible();

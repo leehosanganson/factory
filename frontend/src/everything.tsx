@@ -464,7 +464,8 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
   useAnnounce(requests.state === 'failed' && requestsFailure, 'assertive');
   useAnnounce(group.unread && projectsFailure, 'assertive');
   useAnnounce(showEmpty && emptyWords);
-  useAnnounce(waiting && 'Loading assets', 'polite', 1000);
+  const loading = waiting && !showEmpty && !group.unread;
+  useAnnounce(loading && 'Loading assets', 'polite', 1000);
 
   return <Page id="everything" className="everything-page" title="Assets" tools={<>
     <IconButton icon={cards ? 'bulletList' : 'everything'} label={cards ? 'Show rows' : 'Show cards'} onClick={toggle}/>
@@ -515,7 +516,7 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
       {shown.map((row, index) => <EverythingRow cache={cards ? cache : undefined} key={row.key} row={row} term={term} scoped={!!address.project} gap={index > 0 && shown[index - 1].rank < 2 && row.rank === 2} />)}
     </ul>}
     {/* Loading shows under the rows, so nothing moves under a pointer when it ends. */}
-    {waiting && !showEmpty && !group.unread && <LoadingRows />}
+    {loading && <LoadingRows />}
     {showEmpty && <div className="empty every-empty" data-message="note"><p>{emptyWords}</p>{emptyAction}</div>}
     {!waiting && visible.length > shown.length && <div className="every-more">
       <span className="muted">{`Showing ${shown.length} of ${visible.length}`}</span>
