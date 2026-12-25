@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -346,13 +347,13 @@ func removeStaleSaveFiles(dir string) {
 // ListPages lists a notebook's valid pages in name order. Entries that are not valid pages are
 // returned in Skipped with a plain reason, and do not fail the list.
 func (f *Folder) ListPages(ctx context.Context, name string) (PageList, error) {
-	list, _, err := f.scanPages(ctx, name, false)
+	list, _, err := f.scanPages(ctx, name, 0)
 	return list, err
 }
 
 // PagesWithText is ListPages with the text of each listed page, by its path.
 func (f *Folder) PagesWithText(ctx context.Context, name string) (PageList, map[string]string, error) {
-	return f.scanPages(ctx, name, true)
+	return f.scanPages(ctx, name, keepAll)
 }
 
 // PageText is one page's file name and text, as a download sends it.
@@ -364,7 +365,7 @@ type PageText struct {
 // ExportPages returns the text of each page ListPages lists, in the same order. A notebook with more pages
 // than ListPages shows, or more text than MaxExportBytes, is refused, so a download never leaves pages out.
 func (f *Folder) ExportPages(ctx context.Context, name string) ([]PageText, error) {
-	list, contents, err := f.scanPages(ctx, name, true)
+	list, contents, err := f.scanPages(ctx, name, keepAll)
 	if err != nil {
 		return nil, err
 	}
@@ -384,15 +385,19 @@ func (f *Folder) ExportPages(ctx context.Context, name string) ([]PageText, erro
 	return pages, nil
 }
 
-// scanPages lists the valid pages of a notebook. When keep is set, it also returns each listed page's text.
-func (f *Folder) scanPages(ctx context.Context, name string, keep bool) (PageList, map[string]string, error) {
+// keepAll has scanPages return the text of every listed page.
+const keepAll = math.MaxInt64
+
+// scanPages lists the valid pages of a notebook. It also returns the text of the listed pages, up to the first one
+// with which that text would be more than keep bytes.
+func (f *Folder) scanPages(ctx context.Context, name string, keep int64) (PageList, map[string]string, error) {
 	return f.scanPagesWithin(ctx, name, keep, nil)
 }
 
 // scanPagesWithin is scanPages with a limit on the bytes it reads, shared between calls. It counts each page
 // against remaining, and stops with a truncated list and remaining at zero at the first page that does not fit.
 // With remaining set, it answers errInUse for a notebook that stays in use, and does not wait for it.
-func (f *Folder) scanPagesWithin(ctx context.Context, name string, keep bool, remaining *int64) (PageList, map[string]string, error) {
+func (f *Folder) scanPagesWithin(ctx context.Context, name string, keep int64, remaining *int64) (PageList, map[string]string, error) {
 	if remaining == nil {
 		defer f.lockProject(name)()
 	} else {
@@ -481,7 +486,7 @@ func (f *Folder) scanPagesWithin(ctx context.Context, name string, keep bool, re
 			continue
 		}
 		list.Pages = append(list.Pages, page)
-		if keep {
+		if keep -= int64(len(content)); keep >= 0 {
 			contents[rel] = content
 		}
 	}
