@@ -21,7 +21,7 @@ var rawReads = []string{
 	"notebookCall", "awaitNotebookCall", "answerNotebookCall", "callNotebook", "enqueue",
 	"readyNotebooks", "readyNotebookNames", "claimableFolderNames", "readyNames",
 	"ProjectNames",
-	"StoredProjectGroups", "ChangeProjectGroups",
+	"StoredProjectGroups", "StoredCanvas", "ChangeProjectGroups",
 }
 
 // rawReadsAllowed lists the only places outside access.go that may use rawReads, and why. A key is a whole

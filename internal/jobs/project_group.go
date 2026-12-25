@@ -38,10 +38,12 @@ type ProjectGroup struct {
 	Folders []string // Folders are sorted.
 }
 
-// ProjectGroupStore keeps projects. Both methods return everything there is, also what nobody may be shown, together
+// ProjectGroupStore keeps projects. Its methods return everything there is, also what nobody may be shown, together
 // with the project access of the same moment, so a caller never decides with an older one.
 type ProjectGroupStore interface {
 	StoredProjectGroups(ctx context.Context) (ProjectAccessState, []ProjectGroup, error)
+	// StoredCanvas also returns one canvas. A canvas nobody has is empty.
+	StoredCanvas(ctx context.Context, home CanvasHome) (ProjectAccessState, []ProjectGroup, Canvas, error)
 	// ChangeProjectGroups runs change in one transaction, while no other change of a project or of its access can
 	// run. An error from change is returned as it is, and nothing is stored. change must not use the store.
 	ChangeProjectGroups(ctx context.Context, actor string, change func(context.Context, *ProjectGroupTx) error) error
@@ -84,31 +86,32 @@ func (s *SQLiteStore) StoredProjectGroups(ctx context.Context) (ProjectAccessSta
 		return ProjectAccessState{}, nil, err
 	}
 	// Every read of a SQLite transaction is from the same moment.
-	return readStoredProjectGroups(ctx, s.db, &sql.TxOptions{ReadOnly: true})
+	return readStoredProjectGroups(ctx, s.db, &sql.TxOptions{ReadOnly: true}, nil)
 }
 
 func (s *SQLiteStore) ChangeProjectGroups(ctx context.Context, actor string, change func(context.Context, *ProjectGroupTx) error) error {
 	if err := s.checkAccepting(); err != nil {
 		return err
 	}
-	return changeProjectGroups(ctx, s.db, "", actor, change)
+	return changeProjectGroups(ctx, s.db, sqliteProjectSQL, "", actor, change)
 }
 
 func (s *PostgresStore) StoredProjectGroups(ctx context.Context) (ProjectAccessState, []ProjectGroup, error) {
 	if err := s.checkOpen(); err != nil {
 		return ProjectAccessState{}, nil, err
 	}
-	return readStoredProjectGroups(ctx, s.db, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	return readStoredProjectGroups(ctx, s.db, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}, nil)
 }
 
 func (s *PostgresStore) ChangeProjectGroups(ctx context.Context, actor string, change func(context.Context, *ProjectGroupTx) error) error {
 	if err := s.checkAccepting(); err != nil {
 		return err
 	}
-	return changeProjectGroups(ctx, s.db, lockProjectAccess, actor, change)
+	return changeProjectGroups(ctx, s.db, postgresProjectSQL, lockProjectAccess, actor, change)
 }
 
-func readStoredProjectGroups(ctx context.Context, db *sql.DB, options *sql.TxOptions) (ProjectAccessState, []ProjectGroup, error) {
+// readStoredProjectGroups reads the projects with their access. also reads more of the same moment, unless it is nil.
+func readStoredProjectGroups(ctx context.Context, db *sql.DB, options *sql.TxOptions, also func(context.Context, *sql.Tx) error) (ProjectAccessState, []ProjectGroup, error) {
 	ctx, cancel := context.WithTimeout(ctx, projectAccessTimeout)
 	defer cancel()
 	tx, err := db.BeginTx(ctx, options)
@@ -124,10 +127,15 @@ func readStoredProjectGroups(ctx context.Context, db *sql.DB, options *sql.TxOpt
 	if err != nil {
 		return ProjectAccessState{}, nil, err
 	}
+	if also != nil {
+		if err := also(ctx, tx); err != nil {
+			return ProjectAccessState{}, nil, err
+		}
+	}
 	return access, groups, nil
 }
 
-func changeProjectGroups(ctx context.Context, db *sql.DB, lock, actor string, change func(context.Context, *ProjectGroupTx) error) error {
+func changeProjectGroups(ctx context.Context, db *sql.DB, project projectSQL, lock, actor string, change func(context.Context, *ProjectGroupTx) error) error {
 	actor, err := normalizeProjectPerson(actor)
 	if err != nil {
 		return err
@@ -137,7 +145,7 @@ func changeProjectGroups(ctx context.Context, db *sql.DB, lock, actor string, ch
 		if err != nil {
 			return err
 		}
-		return change(ctx, &ProjectGroupTx{tx: tx, access: access, actor: actor})
+		return change(ctx, &ProjectGroupTx{tx: tx, project: project, access: access, actor: actor})
 	})
 }
 
@@ -179,9 +187,10 @@ func readProjectGroups(ctx context.Context, db replyReader) ([]ProjectGroup, err
 
 // ProjectGroupTx changes projects inside ChangeProjectGroups. It checks no permission.
 type ProjectGroupTx struct {
-	tx     *sql.Tx
-	access ProjectAccessState
-	actor  string
+	tx      *sql.Tx
+	project projectSQL
+	access  ProjectAccessState
+	actor   string
 }
 
 // Access is who may open each folder. It stays true until the change is stored.
@@ -222,8 +231,11 @@ func (t *ProjectGroupTx) Relabel(ctx context.Context, id, name, picture string) 
 	return t.write(ctx, `UPDATE factory_project_groups SET name=$2,picture=$3,revision=revision+1,changed_by=$4,changed_at=$5 WHERE id=$1`, id, name, picture, t.actor, projectGroupTime())
 }
 
-// Delete removes a project. Its folders stand alone again.
+// Delete removes a project and its canvas. Its folders stand alone again.
 func (t *ProjectGroupTx) Delete(ctx context.Context, id string) error {
+	if err := clearCanvasTx(ctx, t.tx, ProjectCanvas(id)); err != nil {
+		return err
+	}
 	return t.write(ctx, `DELETE FROM factory_project_groups WHERE id=$1`, id)
 }
 
@@ -259,10 +271,10 @@ func (t *ProjectGroupTx) write(ctx context.Context, statement string, args ...an
 
 func projectGroupTime() string { return time.Now().UTC().Format(time.RFC3339Nano) }
 
-// leaveProjectGroupTx takes a folder out of its project. A project without a main folder is seen by its maker. So when
-// the main folder leaves and the maker cannot open it, the project loses its maker too: the name may have changed since
-// they last saw it. A main folder that leaves gives the project a new revision; any other one does not, because the
-// number would tell of folders a person cannot open.
+// leaveProjectGroupTx takes a folder out of its project, and its cards off that canvas. A project without a main folder
+// is seen by its maker. So when the main folder leaves and the maker cannot open it, the project loses its maker too: the
+// name may have changed since they last saw it. A main folder that leaves gives the project a new revision; any other one
+// does not, because the number would tell of folders a person cannot open.
 func leaveProjectGroupTx(ctx context.Context, tx *sql.Tx, access ProjectAccessState, alias string) error {
 	var id, maker string
 	var main bool
@@ -274,6 +286,9 @@ func leaveProjectGroupTx(ctx context.Context, tx *sql.Tx, access ProjectAccessSt
 		return errProjectGroupsUnavailable
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM factory_project_group_folders WHERE alias=$1`, alias); err != nil {
+		return errProjectGroupsUnavailable
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM factory_canvas_places WHERE home=$1 AND folder=$2`, string(ProjectCanvas(id)), alias); err != nil {
 		return errProjectGroupsUnavailable
 	}
 	if !main {
