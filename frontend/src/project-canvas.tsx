@@ -175,21 +175,24 @@ const pauseMs = 600; // after the last key, the card is saved
 
 // useSteady gives back the same item while it looks the same, and the same list while all of them do. The app renders
 // every few seconds, also while a person carries a card, and only what changed is then drawn again.
-function useSteady<T extends { id: string }>(items: T[], look: (item: T) => string): T[] {
-  const last = useRef({ list: [] as T[], looks: new Map<string, { item: T; text: string }>() });
+function useSteady<T extends { id: string }>(items: T[], look: (item: T) => unknown[]): T[] {
+  const last = useRef({ given: [] as T[], list: [] as T[], looks: new Map<string, { item: T; is: unknown[] }>() });
+  if (items === last.current.given) return last.current.list;
   const looks: typeof last.current.looks = new Map();
   for (const item of items) {
-    const text = look(item);
+    const is = look(item);
     const old = last.current.looks.get(item.id);
-    looks.set(item.id, old?.text === text ? old : { item, text });
+    looks.set(item.id, old?.is.every((one, i) => one === is[i]) ? old : { item, is });
   }
   const list = [...looks.values()].map(({ item }) => item);
   const same = list.length === last.current.list.length && list.every((item, i) => item === last.current.list[i]);
-  last.current = { list: same ? last.current.list : list, looks };
+  last.current = { given: items, list: same ? last.current.list : list, looks };
   return last.current.list;
 }
-// A request also shows how long ago it changed.
-const lookOf = (card: Card) => JSON.stringify([card, card.kind === 'request' && shortAge(Date.parse(card.thread.updated_at))]);
+// A note that was read again is a new one, so that words that could not be loaded are tried again. A request also shows
+// how long ago it changed.
+const lookOf = (card: Card) => [JSON.stringify(card), card.kind === 'page' && card.page, card.kind === 'request' && shortAge(Date.parse(card.thread.updated_at))];
+const boxOf = (item: CanvasItem) => [JSON.stringify(item)];
 
 function Board({ cards: given, cache, put }: { cards: Card[]; cache: PreviewCache; put: ReturnType<typeof usePlaces> }) {
   const phone = useNarrowScreen(phoneLayout);
@@ -202,7 +205,7 @@ function Board({ cards: given, cache, put }: { cards: Card[]; cache: PreviewCach
   const movable = put.editable;
   const places = movable ? put.places : nobody;
   const cards = useSteady(given, lookOf);
-  const items = useSteady(cards.map(({ id, at, w, h, links }) => ({ id, at, w, h, links })), JSON.stringify);
+  const items = useSteady(useMemo(() => cards.map(({ id, at, w, h, links }) => ({ id, at, w, h, links })), [cards]), boxOf);
   const layout = useMemo(() => placeCanvas(items, new Map(items.flatMap(({ id, at }) => places.has(at) ? [[id, places.get(at)!]] : [])), phone ? 0.7 : 1.7), [items, places, phone]);
   const near = useMemo(() => {
     const map = new Map<string, string[]>();

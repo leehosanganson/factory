@@ -243,6 +243,27 @@ test('notes that cannot be read leave the rest and can be tried again', async ({
   await expect(page.getByText('Some notes could not be loaded.')).toHaveCount(0);
 });
 
+test('words that could not be loaded are tried again with the next list of notes', async ({ page }) => {
+  await openCanvas(page);
+  await tool(page, 'Zoom in').click();
+  await expect(card(page, 'Menu')).toContainText('Rye loaf');
+  let broken = true, tried = 0;
+  await page.route('**/notebooks/bakery/pages/menu.md', (route) => { tried++; return broken ? route.abort() : route.fallback(); });
+  await page.reload();
+  await expect.poll(() => tried).toBeGreaterThan(0);
+  await expect(card(page, 'Menu')).not.toContainText('Rye loaf');
+  broken = false;
+  // The person comes back after a minute, and the list says the same.
+  await page.evaluate(() => {
+    const now = Date.now;
+    window.dispatchEvent(new Event('blur'));
+    Date.now = () => now() + 61_000;
+    window.dispatchEvent(new Event('focus'));
+    Date.now = now;
+  });
+  await expect(card(page, 'Menu')).toContainText('Rye loaf');
+});
+
 test('the canvas works after its first card arrives', async ({ page }) => {
   const state = await openCanvas(page, { notes: [{ file: 'first.md', title: 'First note', text: 'Words' }], alone: true, failed: true });
   state.failed = false;
@@ -323,7 +344,6 @@ test('from far away a request shows its title in larger words, and no date', asy
 // where is the place of a card on the canvas, however the canvas is moved or zoomed.
 const where = (page: Page, text: string) => card(page, text).evaluate((node: HTMLElement) => ({ x: parseFloat(node.style.left), y: parseFloat(node.style.top) }));
 const everywhere = (page: Page) => cards(page).evaluateAll((all) => Object.fromEntries(all.map((node) => [(node as HTMLElement).dataset.id!, [(node as HTMLElement).style.left, (node as HTMLElement).style.top].map(parseFloat)])));
-// take presses a card on its words and carries it, without letting go.
 // drawnAgain tells which cards and lines React draws again from now on. It gives such a node new properties, also when
 // nothing about it changed.
 async function drawnAgain(page: Page) {
@@ -336,6 +356,7 @@ async function drawnAgain(page: Page) {
   return () => page.evaluate(() => (window as unknown as { again: () => string[] }).again());
 }
 
+// take presses a card on its words and carries it, without letting go.
 async function take(page: Page, text: string, dx: number, dy: number) {
   const { x, y } = (await card(page, text).getByRole('link').locator('span').first().boundingBox())!;
   await page.mouse.move(x + 8, y + 8);
@@ -775,7 +796,7 @@ test.describe('cards that others move', () => {
     // The app also reads its other lists every five seconds.
     await page.waitForTimeout(6000);
     expect(await again()).toEqual([]);
-    // Only a card that changed is drawn again.
+    // A place that changed still arrives.
     state.places = [spot('menu.md', 0, 0), spot('plan.md', 520, 0)];
     await say('canvas', { project: 'p1' });
     await expect.poll(() => where(page, 'Opening plan')).toEqual({ x: 520, y: 0 });
