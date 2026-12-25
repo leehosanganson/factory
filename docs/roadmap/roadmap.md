@@ -16,6 +16,8 @@ The [product brief](product-brief.md) states what makes Factory special: it is t
 
 The [live editing and delegation contract](live-editing-contract.md) is the target API and stream contract that the frontend and backend build live page editing and agent delegation against; it is not shipped behavior.
 
+The [storage design](storage-design.md) is a proposal for where notes, files and code are kept, so that losing a Worker loses nothing; it is not shipped behavior.
+
 ## Hosting and LLM provider direction
 
 The [hosting and LLM provider model](hosting-and-llm-model.md) is future direction, not shipped behavior. Open-source self-hosting is the primary product, and making it robust comes first. Managed hosting, where people sign up with no setup, is not planned for the first release and may never be built unless there is demand. Users either bring their own LLM provider or use a Factory-managed one. The document lists the gaps for managed hosting, the rules that keep current self-hosted work from blocking it, the open decisions, and a phased path.
