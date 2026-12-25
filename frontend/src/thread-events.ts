@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import { heardCanvas } from './canvas-places';
 import { doubtPresence, forgetPresence, readPresence } from './ticket-presence';
 
 const busyWaitMs = 250;
@@ -30,6 +31,7 @@ export function useThreadEvents(enabled: boolean, changed: (ids?: string[]) => b
       source.addEventListener('ready', () => {
         live.current = true;
         doubtPresence();
+        heardCanvas();
         tell();
       });
       source.addEventListener('threads', (event) => {
@@ -38,6 +40,7 @@ export function useThreadEvents(enabled: boolean, changed: (ids?: string[]) => b
         tell(ids);
       });
       source.addEventListener('presence', (event) => readPresence((event as MessageEvent<string>).data));
+      source.addEventListener('canvas', (event) => heardCanvas((event as MessageEvent<string>).data));
       source.addEventListener('error', () => {
         live.current = false;
         doubtPresence();

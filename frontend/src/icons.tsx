@@ -57,6 +57,7 @@ const icons = {
   bold: 'M7 4h6a4 4 0 0 1 0 8H7z M7 12h7a4 4 0 0 1 0 8H7z',
   italic: 'M10 4h8 M6 20h8 M14 4l-4 16',
   canvas: 'M3 4h8v6H3z M13 14h8v6h-8z M7 10v7h6',
+  tidy: 'M3 9h6v6H3z M15 3h6v6h-6z M15 15h6v6h-6z M9 12h3 M15 6h-3v12h3',
   minus: 'M4 12h16',
   bulletList: 'M9 6h12 M9 12h12 M9 18h12 M4 6h.1 M4 12h.1 M4 18h.1',
   numberList: 'M10 6h11 M10 12h11 M10 18h11 M3 5l2-1v6 M3 15q3-2 3 0 0 1-3 4h3',

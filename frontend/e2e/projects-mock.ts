@@ -132,6 +132,8 @@ export async function openProjects(page: Page, setup: Setup = {}) {
     if (to) to.folders = [...to.folders, alias];
     await route.fulfill({ json: { folder: alias, project: body.project, left_revision: left } });
   });
+  // Nobody moved a card of a canvas yet.
+  await page.route('**/ui/api/v1/project-*/*/canvas', route => route.fulfill({ json: { editable: true, places: [] } }));
   await page.goto(runtime.url + (setup.address ?? '#everything'));
   const signIn = async () => {
     await page.getByLabel('Access token').fill(setup.role === 'submitter' ? runtime.submitterToken : runtime.token);

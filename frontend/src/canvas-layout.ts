@@ -1,11 +1,15 @@
-// Where the cards of a project's canvas stand. The same cards always get the same places, so nobody has to tidy it.
+// Where the cards of a project's canvas stand: where people put them, and otherwise where the links between them say.
+// The same cards always get the same places.
 
 export type CanvasItem = { id: string; w: number; h: number; links: string[] };
 export type Place = { x: number; y: number; w: number; h: number };
 // A line of the tree has its own way between the cards. One that is over joins two cards the tree put elsewhere.
-// A card behind the first column is reached by a lane, the space above its row.
-export type Wire = { from: string; to: string; over?: boolean; lane?: Lane };
+// A card behind the first column is reached by a lane, the space above its row. Between cards that people put somewhere
+// there is no tree, so a line is free to go the short way, and it is over when it runs behind another card.
+export type Wire = { from: string; to: string; over?: boolean; lane?: Lane; free?: boolean };
 type Lane = { run: number; rise: number; back?: boolean };
+export type Point = { x: number; y: number };
+// start is what a canvas too large to read at once shows first.
 export type CanvasLayout = { places: Map<string, Place>; wires: Wire[]; bounds: Place; start: Place };
 
 const between = 96; // from a card to those it links to
@@ -129,8 +133,8 @@ function grid(items: CanvasItem[], width: number): Block {
   return boxOf(places);
 }
 
-// layCanvas places every card. shape is the width of the screen for each unit of its height.
-export function layCanvas(items: CanvasItem[], shape: number): CanvasLayout {
+// linksOf joins each pair of cards once, whichever of them has the link.
+function linksOf(items: CanvasItem[]) {
   const near = new Map(items.map(({ id }) => [id, new Set<string>()]));
   const wires: Wire[] = [];
   for (const { id, links } of items) for (const to of links) {
@@ -139,6 +143,12 @@ export function layCanvas(items: CanvasItem[], shape: number): CanvasLayout {
     near.get(to)!.add(id);
     wires.push({ from: id, to });
   }
+  return { near, wires };
+}
+
+// layCanvas places every card. shape is the width of the screen for each unit of its height.
+export function layCanvas(items: CanvasItem[], shape: number): CanvasLayout {
+  const { near, wires } = linksOf(items);
   const seen = new Set<string>();
   const groups: CanvasItem[][] = [];
   const byID = new Map(items.map((item) => [item.id, item]));
@@ -175,9 +185,109 @@ export function layCanvas(items: CanvasItem[], shape: number): CanvasLayout {
   return { places, wires, bounds: { x: 0, y: 0, w: right, h: y + height }, start: { x: 0, y: 0, w: first?.w ?? 0, h: first?.h ?? 0 } };
 }
 
+const reach = 480; // how far up or down a new card may stand from the one it is linked with
+const least = 1100; // the width of a row of new cards, when the others stand in a narrower space
+
+const around = (places: Place[]): Place => {
+  const x = Math.min(...places.map((one) => one.x)), y = Math.min(...places.map((one) => one.y));
+  return { x, y, w: Math.max(...places.map((one) => one.x + one.w)) - x, h: Math.max(...places.map((one) => one.y + one.h)) - y };
+};
+const clear = (a: Place, b: Place) => a.x >= b.x + b.w + gap || b.x >= a.x + a.w + gap || a.y >= b.y + b.h + gap || b.y >= a.y + a.h + gap;
+
+// beside is the free spot right or left of a card that is nearest to its middle, if there is one within reach.
+function beside(card: Place, { w, h }: CanvasItem, all: Place[]): Place | undefined {
+  const middle = Math.round(card.y + (card.h - h) / 2);
+  const spots = [card.x + card.w + between, card.x - between - w].flatMap((x) => {
+    const others = all.filter((one) => one.x < x + w + gap && x < one.x + one.w + gap);
+    return [middle, ...others.flatMap((one) => [one.y + one.h + gap, one.y - gap - h])]
+      .map((y) => ({ x, y, w, h })).filter((spot) => others.every((one) => clear(one, spot)));
+  });
+  const far = (spot: Place) => Math.abs(spot.y - middle);
+  const best = spots.reduce<Place | undefined>((one, other) => !one || far(other) < far(one) ? other : one, undefined);
+  return best && far(best) <= reach ? best : undefined;
+}
+
+// placeCanvas leaves the cards that have a saved place where they are. Any other goes beside a card it is linked with, or
+// below them all. Without a saved place it is layCanvas.
+export function placeCanvas(items: CanvasItem[], saved: Map<string, Point>, shape: number): CanvasLayout {
+  if (!items.some(({ id }) => saved.has(id))) return layCanvas(items, shape);
+  const { near, wires } = linksOf(items);
+  const places = new Map<string, Place>();
+  for (const { id, w, h } of items) {
+    const at = saved.get(id);
+    if (at) places.set(id, { x: at.x, y: at.y, w, h });
+  }
+  // By name, so a note that somebody else changes does not move a new card.
+  const rest = items.filter(({ id }) => !places.has(id)).sort((a, b) => a.id < b.id ? -1 : 1);
+  const linked = (id: string) => [...near.get(id)!].filter((to) => places.has(to)).sort();
+  let last: Place | undefined;
+  while (rest.length) {
+    const next = rest.findIndex(({ id }) => linked(id).length);
+    const [item] = rest.splice(Math.max(next, 0), 1);
+    const all = [...places.values()];
+    let spot: Place | undefined;
+    for (const id of linked(item.id)) spot ??= beside(places.get(id)!, item, all);
+    if (!spot) {
+      const { x, y, w, h } = around(all);
+      const right: Place | undefined = last && { x: last.x + last.w + gap, y: last.y, w: item.w, h: item.h };
+      spot = right && right.x + right.w <= x + Math.max(w, least) && all.every((one) => clear(one, right)) ? right
+        : { x, y: y + h + (last ? gap : apart), w: item.w, h: item.h };
+      last = spot;
+    }
+    places.set(item.id, spot);
+  }
+  for (const wire of wires) {
+    wire.free = true;
+    wire.over = isBehind(curveOf(places.get(wire.from)!, places.get(wire.to)!), wire, places);
+  }
+  const hub = items.reduce((best, item) => near.get(item.id)!.size > near.get(best.id)!.size ? item : best);
+  return { places, wires, bounds: around([...places.values()]), start: places.get(hub.id)! };
+}
+
+type Curve = [Point, Point, Point, Point];
+
+// curveOf joins the sides of two cards that have the most space between them.
+function curveOf(a: Place, b: Place): Curve {
+  const across = Math.max(b.x - a.x - a.w, a.x - b.x - b.w), down = Math.max(b.y - a.y - a.h, a.y - b.y - b.h);
+  if (across >= down) {
+    const side = b.x + b.w / 2 > a.x + a.w / 2 ? 1 : -1;
+    const from = { x: side > 0 ? a.x + a.w : a.x, y: a.y + a.h / 2 }, to = { x: side > 0 ? b.x : b.x + b.w, y: b.y + b.h / 2 };
+    const bend = side * Math.max(24, across / 2);
+    return [from, { x: from.x + bend, y: from.y }, { x: to.x - bend, y: to.y }, to];
+  }
+  const side = b.y > a.y ? 1 : -1;
+  const from = { x: a.x + a.w / 2, y: side > 0 ? a.y + a.h : a.y }, to = { x: b.x + b.w / 2, y: side > 0 ? b.y : b.y + b.h };
+  const bend = side * Math.max(24, down / 2);
+  return [from, { x: from.x, y: from.y + bend }, { x: to.x, y: to.y - bend }, to];
+}
+
+// isBehind tells whether a line runs behind a card that is not one of its own two.
+function isBehind(curve: Curve, { from, to }: Pick<Wire, 'from' | 'to'>, places: Map<string, Place>) {
+  const { x, y, w, h } = around(curve.map((point) => ({ ...point, w: 0, h: 0 })));
+  const near = [...places].filter(([id, one]) => id !== from && id !== to && one.x < x + w && x < one.x + one.w && one.y < y + h && y < one.y + one.h);
+  if (!near.length) return false;
+  const steps = Math.ceil((w + h) / 6);
+  const at = (t: number, key: 'x' | 'y') => curve[0][key] * (1 - t) ** 3 + 3 * curve[1][key] * t * (1 - t) ** 2 + 3 * curve[2][key] * t ** 2 * (1 - t) + curve[3][key] * t ** 3;
+  for (let step = 0; step <= steps; step++) {
+    const px = at(step / steps, 'x'), py = at(step / steps, 'y');
+    if (near.some(([, one]) => px > one.x && px < one.x + one.w && py > one.y && py < one.y + one.h)) return true;
+  }
+  return false;
+}
+
+// freePath is the line between two cards while one of them moves.
+export function freePath(a: Place, b: Place, wire: Pick<Wire, 'from' | 'to'>, places: Map<string, Place>) {
+  return pathOf(a, b, isBehind(curveOf(a, b), wire, places));
+}
+function pathOf(a: Place, b: Place, faint = false) {
+  const [from, one, two, to] = curveOf(a, b);
+  return { d: `M${from.x} ${from.y}C${one.x} ${one.y} ${two.x} ${two.y} ${to.x} ${to.y}`, x: to.x, y: to.y, faint };
+}
+
 // wirePath is the curve from one card to another, from the sides that face each other. A line that is over and not short
 // may run behind other cards, so it is drawn faint.
-export function wirePath(a: Place, b: Place, { over = false, lane }: Pick<Wire, 'over' | 'lane'> = {}) {
+export function wirePath(a: Place, b: Place, { over = false, lane, free }: Pick<Wire, 'over' | 'lane' | 'free'> = {}) {
+  if (free) return pathOf(a, b, over);
   if (lane) {
     const [from, to] = lane.back ? [b, a] : [a, b];
     const side = to.x > from.x ? 1 : -1;
