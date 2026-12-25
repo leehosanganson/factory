@@ -226,6 +226,44 @@ test('a line that starts with an agent\'s name opens the form, and only that lin
   await expect.poll(() => pageValue(editor)).toBe('Soon\nBuy tiles\n\nPaint\n');
 });
 
+for (const [how, find, more] of [['changed', '@codex Add', ' two'], ['made longer', '@codex Add prices', ' now']] as const) {
+  test(`a line somebody ${how} while the form is open stays, and so does another line with the same words`, async ({ page }) => {
+    await page.route('**/ui/api/v1/threads', (route) => (route.request().method() === 'POST'
+      ? route.fulfill({ status: 201, json: { thread: { id: 'hand-1' }, job: { id: 'job-1', status: 'queued', created_at: '2026-12-10T09:00:00Z', updated_at: '2026-12-10T09:00:00Z', specification: { repository: 'house-plan', task: 'Add prices' } } } })
+      : route.fallback()));
+    const line = '@codex Add prices', body = `${line}\n\nPaint\n\n${line}\n`;
+    const mock = new LiveMock(title + body);
+    const { editor } = await openEditor(page, body, mock);
+    await placePageCursor(editor, body.length - 1);
+    await page.keyboard.press('Enter');
+    const request = page.getByPlaceholder('Describe the work');
+    await expect(request).toHaveValue('Add prices');
+    mock.remote(insertStep(mock.text.length, title.length + body.lastIndexOf(find) + find.length, more));
+    const kept = `${line}\n\nPaint\n\n${line.replace(find, find + more)}\n`;
+    await expect.poll(() => pageValue(editor)).toBe(kept);
+    await request.press('Enter');
+    await expect(page.getByRole('region', { name: 'Sent to the agent', exact: true })).toBeVisible();
+    await expect.poll(() => pageValue(editor)).toBe(kept);
+    // What the person types next arrives, so nothing else was on its way before it.
+    await placePageCursor(editor, 0);
+    await page.keyboard.type('Last ');
+    await expect.poll(() => mock.text).toBe(title + 'Last ' + kept);
+  });
+}
+
+test('a line that starts with another name is only text', async ({ page }) => {
+  const body = 'Buy tiles\n';
+  const mock = new LiveMock(title + body);
+  const { editor } = await openEditor(page, body, mock);
+  await placePageCursor(editor, 9);
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('@Nobody Add prices');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Paint');
+  await expect.poll(() => mock.text).toBe(title + 'Buy tiles\n@Nobody Add prices\nPaint\n');
+  await expect(page.getByPlaceholder('Describe the work')).toHaveCount(0);
+});
+
 test('on a page saved by hand, Assign opens the form with the section and the agent', async ({ page }) => {
   const body = '## Kitchen\n\nBuy tiles\n\n## Hall\n\nPaint\n';
   const { editor } = await openEditor(page, body);
