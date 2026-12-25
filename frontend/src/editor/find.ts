@@ -1,7 +1,8 @@
 import { StateEffect, StateField, type EditorState, type Extension } from '@codemirror/state';
-import { Decoration, EditorView, ViewPlugin } from '@codemirror/view';
+import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import { hiddenMarks } from './syntax';
+import { cellsOf, tableAt } from './tables';
 
 // Finding words in the page editor. The editor draws only the part of a page that is on the screen, so the browser's
 // own search misses the rest. Words are found as they read: Markdown marks, link addresses and pictures do not count.
@@ -13,19 +14,48 @@ export type FindStatus = { at: number; total: number };
 const nothing: Found = { query: '', matches: [], at: -1 };
 const setFound = StateEffect.define<Found>();
 
-// hiddenIn are the parts of the text that the page does not show, in order.
-function hiddenIn(state: EditorState): Match[] {
-  const hidden: Match[] = [];
+// A part of the text that the page does not show. A gap also keeps the words around it apart, as a picture does.
+type Hidden = Match & { gap: boolean };
+
+// gaps are what the page draws as something else than words. A bullet and the lines of a table are gaps too.
+const gaps = new Set(['Image', 'HorizontalRule', 'TaskMarker']);
+
+// tableLines are the pipes of the tables in a paragraph, and the row under each header.
+function tableLines(state: EditorState, from: number, to: number): Hidden[] {
+  const lines: Hidden[] = [], { doc } = state;
+  const last = doc.lineAt(to).number;
+  for (let number = doc.lineAt(from).number; number <= last; number++) {
+    const table = tableAt(state, number);
+    if (!table) continue;
+    for (; number <= table.last; number++) {
+      const line = doc.line(number);
+      let at = 0;
+      for (const cell of number === table.header + 1 ? [] : cellsOf(line.text)) {
+        if (cell.from > at) lines.push({ from: line.from + at, to: line.from + cell.from, gap: true });
+        at = cell.to;
+      }
+      if (at < line.length) lines.push({ from: line.from + at, to: line.to, gap: true });
+    }
+    number--;
+  }
+  return lines;
+}
+
+function hiddenIn(state: EditorState): Hidden[] {
+  const hidden: Hidden[] = [];
   const tree = ensureSyntaxTree(state, state.doc.length, 200) ?? syntaxTree(state);
   tree.iterate({
     enter(node) {
       const { name, from, to } = node;
-      if (name !== 'Image' && !(name === 'URL' ? node.node.parent?.name === 'Link' : hiddenMarks.has(name))) return;
-      hidden.push({ from, to });
+      if (name === 'Paragraph') hidden.push(...tableLines(state, from, to));
+      const gap = gaps.has(name) || (name === 'ListMark' && node.node.parent?.parent?.name === 'BulletList');
+      if (!gap && !(name === 'URL' ? node.node.parent?.name === 'Link' : hiddenMarks.has(name))) return;
+      const space = (name === 'HeaderMark' || name === 'QuoteMark') && state.sliceDoc(to, to + 1) === ' ';
+      hidden.push({ from, to: space ? to + 1 : to, gap });
       return false;
     },
   });
-  return hidden;
+  return hidden.sort((a, b) => a.from - b.from);
 }
 
 function matchesOf(state: EditorState, query: string): Match[] {
@@ -33,11 +63,13 @@ function matchesOf(state: EditorState, query: string): Match[] {
   // starts holds where each shown piece begins in shown and in the text.
   const starts: { shown: number; from: number }[] = [];
   let shown = '', from = 0;
-  for (const { from: start, to } of [...hiddenIn(state), { from: text.length, to: text.length }]) {
+  for (const { from: start, to, gap } of [...hiddenIn(state), { from: text.length, to: text.length, gap: false }]) {
     if (start > from) {
       starts.push({ shown: shown.length, from });
       shown += text.slice(from, start);
     }
+    // The words to find are one line, so nothing is found across a line end.
+    if (gap) shown += '\n';
     from = Math.max(from, to);
   }
   let piece = 0;
@@ -64,9 +96,15 @@ const found = StateField.define<Found>({
     if (!tr.docChanged || !value.query) return value;
     return find(tr.state, value.query, value.at < 0 ? 0 : tr.changes.mapPos(value.matches[value.at].from));
   },
-  provide: (field) => EditorView.decorations.from(field, ({ matches, at }) => Decoration.set(
-    matches.map(({ from, to }, index) => Decoration.mark({ class: index === at ? 'cm-find is-current' : 'cm-find' }).range(from, to)))),
 });
+
+// Only the matches in the part that is drawn are marked: a long page can hold thousands.
+function marksOf(view: EditorView): DecorationSet {
+  const { matches, at } = view.state.field(found);
+  const { from: top, to: bottom } = view.viewport;
+  return Decoration.set(matches.flatMap(({ from, to }, index) => to <= top || from >= bottom ? []
+    : [Decoration.mark({ class: index === at ? 'cm-find is-current' : 'cm-find' }).range(from, to)]));
+}
 
 // EditorFind is the search of one page's editor. It keeps its words when the editor is made again.
 export class EditorFind {
@@ -78,12 +116,23 @@ export class EditorFind {
     found,
     ViewPlugin.define((view) => {
       this.view = view;
-      queueMicrotask(() => { if (this.query && this.view === view) this.look(this.query); });
-      return {
-        update: () => this.tell(view.state),
+      // An editor that was made again keeps the match that was shown, and does not scroll.
+      const { at } = this.now;
+      queueMicrotask(() => {
+        if (!this.query || this.view !== view) return;
+        const value = find(view.state, this.query, 0);
+        view.dispatch({ effects: setFound.of({ ...value, at: Math.min(Math.max(at - 1, 0), value.matches.length - 1) }) });
+      });
+      const plugin = {
+        marks: marksOf(view),
+        update: (update: ViewUpdate) => {
+          if (update.viewportChanged || update.startState.field(found) !== update.state.field(found)) plugin.marks = marksOf(view);
+          this.tell(update.state);
+        },
         destroy: () => { if (this.view === view) this.view = null; },
       };
-    }),
+      return plugin;
+    }, { decorations: (plugin) => plugin.marks }),
   ];
 
   readonly subscribe = (listener: () => void) => {
@@ -92,10 +141,12 @@ export class EditorFind {
   };
   readonly status = () => this.now;
 
-  // look marks every match and shows the first one from the cursor on.
+  // look marks every match and shows the first one from the match that was shown on, or else from the cursor on.
   look(query: string) {
     this.query = query;
-    if (this.view) this.show(find(this.view.state, query, this.view.state.selection.main.from));
+    if (!this.view) return;
+    const { matches, at } = this.view.state.field(found);
+    this.show(find(this.view.state, query, at < 0 ? this.view.state.selection.main.from : matches[at].from));
   }
 
   step(by: 1 | -1) {
