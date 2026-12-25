@@ -1,4 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
+import { layCanvas } from '../src/canvas-layout.js';
 import { expect, test, type Page } from './fixture.js';
 import { expectNoHorizontalScroll } from './notebook-screens.js';
 import { openProjects, project, site } from './projects-mock.js';
@@ -25,9 +26,10 @@ async function openCanvas(page: Page, { notes = plan, view = 'canvas', failed = 
     state.read.push(file + search);
     if (file === 'shop.png') return route.fulfill({ body: shop, contentType: 'image/svg+xml' });
     if (state.failed) return route.fulfill({ status: 503, json: { error: { code: 'folder_unavailable' } } });
-    const infos = state.notes.map(({ file, title, type, links }, i) => ({ file, title, type, links, hash: file, size: 10, updated_at: day(10 - i) }));
+    const infos = state.notes.map(({ file, title, type, links }, i) => ({ file, title, type, links, hash: file, size: (state.notes[i].text ?? '').length + title.length + 5, updated_at: day(10 - i) }));
     if (file === 'pages') return route.fulfill({ json: { pages: infos, pictures: [{ file: 'shop.png', size: 9 }], truncated: false, skipped: [] } });
     const at = state.notes.findIndex((note) => note.file === file);
+    if (at < 0) return route.fulfill({ status: 404, json: { error: { code: 'page_not_found' } } });
     return route.fulfill({ json: { page: infos[at], content: `# ${infos[at].title}\n\n${state.notes[at].text ?? ''}\n` } });
   });
   await page.evaluate(() => { location.hash = '#project/p1'; });
@@ -209,4 +211,12 @@ test('notes that cannot be read leave the rest and can be tried again', async ({
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(card(page, 'Opening plan')).toHaveCount(1);
   await expect(page.getByText('Some notes could not be loaded.')).toHaveCount(0);
+});
+
+test('notes that are linked with each other stand on one side, so no line runs behind a card', async () => {
+  const card = (id: string, ...links: string[]) => ({ id, w: 240, h: 148, links });
+  const { places, wires } = layCanvas([card('plan', 'menu', 'mill', 'oven', 'rota'), card('menu'), card('mill', 'oven'), card('oven'), card('rota')], 1.6);
+  const plan = places.get('plan')!;
+  expect(wires).toHaveLength(5);
+  expect(places.get('mill')!.x > plan.x).toBe(places.get('oven')!.x > plan.x);
 });

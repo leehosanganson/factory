@@ -72,6 +72,9 @@ const types: { type: string; icon: IconName; label: string }[] = [
   { type: 'file', icon: 'picture', label: 'Pictures' },
 ];
 
+// tall is the height of a note's card: a longer note shows more of its words.
+const tall = (size = 0) => size < 90 ? 104 : size < 400 ? 148 : 192;
+
 const cardID = (folder: string, file = '') => JSON.stringify([folder, file]);
 
 function cardsOf(folders: Folder[], notes: Map<string, Read>, requests: Thread[]): Card[] {
@@ -82,7 +85,7 @@ function cardsOf(folders: Folder[], notes: Map<string, Read>, requests: Thread[]
     else if (!notebook) cards.push({ kind: 'code', type: 'code', id: cardID(alias), title, folder: alias, w: 220, h: 48, links: [] });
     for (const page of found?.pages ?? []) cards.push({
       kind: 'page', type: typeOf(page.type).value, id: cardID(alias, page.file), title: page.title || page.file, folder: alias, page,
-      w: 240, h: 148, links: (page.links ?? []).map((file) => cardID(alias, file)),
+      w: 240, h: tall(page.size), links: (page.links ?? []).map((file) => cardID(alias, file)),
     });
     for (const file of found?.pictures ?? []) cards.push({ kind: 'picture', type: 'file', id: cardID(alias, file), title: file, folder: alias, file, w: 200, h: 140, links: [] });
   }
@@ -166,7 +169,7 @@ function Board({ cards, cache }: { cards: Card[]; cache: PreviewCache }) {
   const room = { w: size.w - 2 * edge, h: size.h - edge - under };
   const fits = around(layout.bounds, Math.max(least, Math.min(1, room.w / layout.bounds.w, room.h / layout.bounds.h)));
   // Until the person moves the canvas it shows everything, or the largest group when everything would be too small to read.
-  const now = view ?? (fits.z >= 0.6 ? fits : around(layout.start, 0.8));
+  const now = view ?? (fits.z >= 0.7 ? fits : around(layout.start, 0.8));
   const latest = useRef(now);
   latest.current = now;
   const move = (change: (old: View) => View) => { latest.current = change(latest.current); setView(latest.current); };
@@ -244,13 +247,15 @@ function Board({ cards, cache }: { cards: Card[]; cache: PreviewCache }) {
   }
 
   const close = now.z >= 0.5;
+  // The dots grow apart with the cards. From far away every second one is left out, so they never become a grey haze.
+  const dots = 24 * now.z * 2 ** Math.max(0, Math.ceil(Math.log2(0.75 / now.z)));
   const titles = useMemo(() => new Map(cards.map(({ id, title }) => [id, title])), [cards]);
   const type = types.some((one) => one.type === picked && cards.some((card) => card.type === picked)) ? picked : undefined;
   const lit = (card: Card) => (!type || card.type === type) && (!over || card.id === over || !!near.get(over)?.includes(card.id));
   const shown = types.filter((one) => cards.some((card) => card.type === one.type));
   if (!cards.length) return <div ref={frame} className="project-canvas is-empty"><EmptyProject/><span>Nothing here yet.</span></div>;
   return <section aria-label="Canvas" className="project-canvas">
-    <div ref={frame} className="canvas-frame" data-dragging={dragging} data-far={!close} style={{ backgroundPosition: `${now.x}px ${now.y}px`, backgroundSize: `${24 * Math.max(0.5, now.z)}px ${24 * Math.max(0.5, now.z)}px` }}
+    <div ref={frame} className="canvas-frame" data-dragging={dragging} data-far={!close} style={{ backgroundPosition: `${now.x}px ${now.y}px`, backgroundSize: `${dots}px ${dots}px` }}
       onPointerDown={down} onPointerMove={drag} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up} onDragStart={(event) => event.preventDefault()}
       onPointerOver={(event) => { if (event.pointerType === 'mouse' && !dragging) light(event.target); }} onPointerLeave={() => setOver(undefined)}
       onFocus={focus} onBlur={() => setOver(undefined)}>
@@ -258,7 +263,7 @@ function Board({ cards, cache }: { cards: Card[]; cache: PreviewCache }) {
         <svg className="canvas-wires" aria-hidden="true">
           {layout.wires.map(({ from, to }) => {
             const { d, x, y } = wirePath(layout.places.get(from)!, layout.places.get(to)!);
-            return <g key={from + to} data-lit={over === from || over === to} data-dim={!!over && over !== from && over !== to}><path d={d}/><circle cx={x} cy={y} r="4"/></g>;
+            return <g key={from + to} data-lit={over === from || over === to} data-dim={!!over && over !== from && over !== to}><path d={d}/><circle cx={x} cy={y} r="3.5"/></g>;
           })}
         </svg>
         {cards.map((card) => <CanvasCard key={card.id} card={card} place={layout.places.get(card.id)!} dim={!lit(card)} close={close} cache={cache}

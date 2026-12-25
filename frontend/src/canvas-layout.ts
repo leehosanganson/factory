@@ -59,10 +59,22 @@ function tree(group: CanvasItem[], near: Map<string, Set<string>>): Block {
   const places = new Map([[root.id, { x: -root.w / 2, y: -root.h / 2, w: root.w, h: root.h }]]);
   const first = next.get(root.id)!;
   const sides: { side: 1 | -1; size: number; ids: string[] }[] = [{ side: 1, size: 0, ids: [] }, { side: -1, size: 0, ids: [] }];
-  for (const id of first) {
+  // Branches with a link between them stay on one side, so that line does not run behind the card in the middle.
+  const owner = new Map<string, string>();
+  const own = (id: string, top: string) => { owner.set(id, top); for (const to of next.get(id)!) own(to, top); };
+  for (const id of first) own(id, id);
+  const placed = new Set<string>();
+  for (const start of first) {
+    if (placed.has(start)) continue;
+    const bundle = [start];
+    placed.add(start);
+    for (const top of bundle) for (const [id, of] of owner) if (of === top) for (const to of near.get(id)!) {
+      const other = owner.get(to);
+      if (other && !placed.has(other)) { placed.add(other); bundle.push(other); }
+    }
     const into = first.length < 3 || sides[0].size <= sides[1].size ? sides[0] : sides[1];
-    into.ids.push(id);
-    into.size += next.get(id)!.length ? branch(id, 1).h : byID.get(id)!.h;
+    into.ids.push(...bundle);
+    for (const id of bundle) into.size += next.get(id)!.length ? branch(id, 1).h : byID.get(id)!.h;
   }
   for (const { side, ids } of sides) if (ids.length) {
     const all = stack(ids, side);

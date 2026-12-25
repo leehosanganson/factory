@@ -1,51 +1,62 @@
-/* The canvas of a project: its cards and the lines between them. It fills the screen under the header, so the page does not scroll. */
-.workbench main:has(> .has-canvas) { max-width: none; margin-bottom: 0; }
-.workbench .page-frame.has-canvas { display: flex; flex-direction: column; max-width: none; height: calc(100dvh - 32px - var(--space-6)); min-height: 420px; }
-.has-canvas > .page-content { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.project-canvas { position: relative; flex: 1; min-height: 0; border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: clip; background: var(--paper); }
+/* The canvas of a project: its cards and the lines between them. It fills the screen from the sidebar to the edge under
+   the header, so the page does not scroll. */
+.workbench main:has(> .has-canvas) { max-width: none; margin: 0; padding-inline: 0; }
+.workbench .page-frame.has-canvas { display: flex; flex-direction: column; gap: 0; max-width: none; height: 100dvh; min-height: 420px; }
+.has-canvas > .page-head { flex: none; padding: var(--space-4) var(--space-6); }
+.has-canvas > .page-messages { padding: 0 var(--space-6) var(--space-3); }
+.has-canvas > .page-content { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 0; }
+.has-canvas .list-error { margin: 0 var(--space-6) var(--space-3); }
+.project-canvas { --ground: light-dark(#f6f6f8, #0b0c0e); --dot: light-dark(#d3d3db, #2a2b31); --wire: light-dark(#b9bac4, #4a4b53);
+  position: relative; flex: 1; min-height: 0; border-top: 1px solid var(--line); overflow: clip; background: var(--ground); }
 .project-canvas.is-empty { display: grid; place-content: center; justify-items: center; gap: var(--space-2); color: var(--muted); }
-.canvas-frame { position: absolute; inset: 0; overflow: clip; touch-action: none; cursor: grab; user-select: none; background-image: radial-gradient(var(--line) 1px, transparent 1.4px); }
+.canvas-frame { position: absolute; inset: 0; overflow: clip; touch-action: none; cursor: grab; user-select: none; background-image: radial-gradient(circle, var(--dot) 1px, transparent 1.5px); text-rendering: geometricPrecision; }
 .canvas-frame[data-dragging="true"], .canvas-frame[data-dragging="true"] * { cursor: grabbing; }
 .canvas-plane { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
 .canvas-wires { position: absolute; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
-.canvas-wires path { fill: none; stroke: var(--control-line); stroke-width: 1.8; }
-.canvas-wires circle { fill: var(--control-line); }
-.canvas-wires [data-lit="true"] path { stroke: var(--accent); }
-.canvas-wires [data-lit="true"] circle { fill: var(--accent); }
-.canvas-wires g, .canvas-card { transition: opacity .15s; }
-.canvas-wires g[data-dim="true"], .canvas-card[data-dim="true"] { opacity: .3; }
-.canvas-card { position: absolute; display: flex; flex-direction: column; overflow: hidden; overflow-wrap: anywhere; border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 1px 3px #0001; }
-.canvas-card:is(:hover, :focus-within) { border-color: var(--accent); }
+.canvas-wires path { fill: none; stroke: var(--wire); stroke-width: 1.5; }
+.canvas-wires circle { fill: var(--panel); stroke: var(--wire); stroke-width: 1.5; }
+.canvas-wires [data-lit="true"] :is(path, circle) { stroke: var(--accent); }
+.canvas-wires g, .canvas-card > * { transition: opacity .15s; }
+.canvas-card { transition: box-shadow .15s; }
+.canvas-wires g[data-dim="true"], .canvas-card[data-dim="true"] > :not(.sr-only) { opacity: .3; }
+.canvas-card[data-dim="true"] { box-shadow: 0 0 0 1px light-dark(#1b1b1f12, #ffffff12); }
+.canvas-card { position: absolute; display: flex; flex-direction: column; overflow: hidden; overflow-wrap: anywhere; border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 0 0 1px light-dark(#1b1b1f1a, #ffffff1c), 0 1px 2px light-dark(#1b1b1f0f, #0006), 0 6px 16px -6px light-dark(#1b1b1f1a, #0008); }
+.canvas-card:is(:hover, :focus-within) { box-shadow: 0 0 0 1.5px var(--accent), 0 2px 4px light-dark(#1b1b1f14, #0006), 0 12px 28px -8px light-dark(#1b1b1f33, #000a); }
 .canvas-card:has(a:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
 .canvas-card a:focus-visible { outline: none; }
 .canvas-card a { color: var(--ink); text-decoration: none; min-width: 0; min-height: 0; }
 .canvas-card a::after { content: ''; position: absolute; inset: 0; }
 .canvas-card[data-kind="request"] { justify-content: center; padding: 0 var(--space-3); }
 .canvas-card[data-kind="request"] time { color: var(--muted); font-size: .875rem; }
-.canvas-caption { display: flex; align-items: center; gap: var(--space-2); flex: none; min-height: 46px; padding: var(--space-1) var(--space-3); font-weight: 600; line-height: 1.3; }
-.canvas-card[data-kind="away"] { color: var(--muted); border-style: dashed; }
+.canvas-caption { display: flex; align-items: center; gap: var(--space-2); flex: none; min-height: 50px; padding: var(--space-2) var(--space-3); font-size: .9375rem; font-weight: 600; line-height: 1.3; }
+.canvas-caption > .row-mark { width: 26px; height: 26px; border-radius: 8px; background: var(--sunk); color: var(--ink-soft); }
+.canvas-caption > .row-mark:is([data-type="decision"], [data-type="research"]) { background: var(--accent-tint); color: var(--accent); }
+.canvas-card[data-kind="away"] { color: var(--muted); border: 1px dashed var(--control-line); background: transparent; box-shadow: none; }
 .canvas-away { margin-left: auto; font-weight: 400; font-size: .875rem; }
 /* From far away a card is only its title, large enough to read. */
 [data-far="true"] .canvas-caption { flex: 1; align-items: center; padding: var(--space-2) var(--space-3); font-size: 28px; line-height: 1.15; }
 [data-far="true"] .canvas-card[data-kind="page"] .two-lines { -webkit-line-clamp: 4; line-clamp: 4; }
 [data-far="true"] .canvas-card[data-kind="page"] .canvas-caption > .row-mark { display: none; }
-.canvas-text { flex: 1; min-height: 0; padding: 0 var(--space-3); overflow: hidden; }
+.canvas-text { flex: 1; min-height: 0; padding: 0 var(--space-3) var(--space-2); overflow: hidden; }
 .canvas-text .project-excerpt { max-height: 100%; height: 100%; }
 .canvas-text .markdown { gap: var(--space-1); max-width: none; font-size: .875rem; line-height: 1.45; color: var(--ink-soft); }
 .canvas-text .markdown > :first-child { margin-top: 0; }
 .workbench .canvas-card .page-picture { display: block; width: 100%; height: 100%; max-width: none; margin: 0; padding: 0; border: 0; border-radius: 0; }
 .workbench .canvas-card .page-picture img { width: 100%; height: 100%; max-height: none; object-fit: cover; border: 0; border-radius: 0; }
-.canvas-tools { position: absolute; bottom: var(--space-3); display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 1px 3px #0002; }
-.canvas-types { left: var(--space-3); }
-.canvas-zoom { right: var(--space-3); }
+.canvas-tools { position: absolute; bottom: var(--space-4); display: flex; gap: 2px; padding: 3px; border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 0 0 1px light-dark(#1b1b1f1a, #ffffff1c), 0 6px 20px -6px light-dark(#1b1b1f2e, #000a); }
+.canvas-types { left: var(--space-4); }
+.canvas-zoom { right: var(--space-4); }
 .canvas-tools [aria-pressed="true"] { background: var(--accent-tint); color: var(--accent); }
 @media (width < 941px) {
-  .workbench .page-frame.has-canvas { height: calc(100dvh - 24px - 12px - var(--phone-bar-height, 0px) - env(safe-area-inset-top)); }
-  .project-canvas { margin-inline: -4px; }
+  .workbench .page-frame.has-canvas { height: calc(100dvh - var(--phone-bar-height, 0px) - env(safe-area-inset-top)); }
+  .has-canvas > .page-head { padding: var(--space-3); }
+  .has-canvas > .page-messages { padding-inline: var(--space-3); }
+  .has-canvas .list-error { margin-inline: var(--space-3); }
 }
 @media (width < 560px) {
   .canvas-tools { bottom: var(--space-2); }
   .canvas-types { left: var(--space-2); }
   .canvas-zoom { right: var(--space-2); flex-direction: column-reverse; }
 }
-@media (prefers-reduced-motion: reduce) { .canvas-wires g, .canvas-card { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .canvas-wires g, .canvas-card, .canvas-card > * { transition: none; } }
+@media (forced-colors: active) { .canvas-card, .canvas-tools { border: 1px solid; } }
