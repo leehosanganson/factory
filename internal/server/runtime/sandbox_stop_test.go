@@ -105,7 +105,7 @@ func (s *stopTicket) run(parent context.Context, agent sandbox.HarnessFunc) (*re
 	jobCtx, cancelCause := context.WithCancelCause(parent)
 	cancel := func() { cancelCause(nil) }
 	defer cancel()
-	heartbeat := monitorRemoteAttempt(jobCtx, cancelCause, s.client, claim.Attempt, 10*time.Millisecond)
+	heartbeat := monitorRemoteAttempt(jobCtx, cancelCause, s.client, claim.Attempt, 10*time.Millisecond, 100*time.Millisecond)
 	before := len(s.finishes)
 	err := runRemoteHarnessAttempt(parent, jobCtx, cancel, heartbeat, config, s.client, claim, s.runner, s.root, s.results, s.publisher, "")
 	if len(s.finishes) == before {
