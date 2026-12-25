@@ -2,7 +2,7 @@
 
 This page is for operators and developers who run Factory on their own computer. Teammates do not need the launcher or Docker: they open the web app at the address their team's Factory server gives them, sign in, and can install it from the browser, as described in [Install the web app](rest-web-ui.md#install-the-web-app).
 
-The `factory` binary can start the local Compose stack without a terminal: `factory start`, `factory stop` and `factory status`. A run with no arguments and no terminal (a double-click) shows a status page in the browser and starts Factory behind it, as described below; with a terminal, the no-argument behaviour is unchanged. Images and the two downloads are built only with a release tag (a stable `vX.Y.Z` or a prerelease), and no release has been made yet.
+The `factory` binary can start the local Compose stack without a terminal: `factory start`, `factory stop` and `factory status`. A run with no arguments and no terminal (a double-click) shows a status page in the browser and starts Factory behind it, as described below; with a terminal, the no-argument behaviour is unchanged. The two downloads and the versioned images are built only with a release tag (a stable `vX.Y.Z` or a prerelease), and no release has been made yet. `dev` and `nightly` images follow `main`; see [Images and tags](#images-and-tags).
 
 ## What `factory start` does
 
@@ -31,9 +31,20 @@ With `FACTORY_NO_BROWSER=1` the page is not opened. Its address is printed and w
 
 Images are `${FACTORY_REGISTRY:-ghcr.io/leehosanganson}/factory-{controller,worker,ui}:${FACTORY_IMAGE_TAG}`. The launcher sets `FACTORY_CONTROLLER_IMAGE`, `FACTORY_WORKER_IMAGE` and `FACTORY_UI_IMAGE` from this registry and tag, replacing any values from the shell. The default tag is the build version, but only when that version is a release such as `v1.2.3` or `v1.2.3-rc.1`. A launcher built from a prerelease tag therefore pulls the images for its own version, never `latest`. Any other build (`dev`, a bare commit hash, or a dirty tree) must set `FACTORY_IMAGE_TAG`, or the launcher refuses to start.
 
-The release workflow (`.github/workflows/release.yml`) publishes these three images and `factory-sandbox-agent`, which [`factory install`](server-install.md) uses, to GHCR at `ghcr.io/leehosanganson` for `linux/amd64` and `linux/arm64` only when a `vX.Y.Z` or `vX.Y.Z-<prerelease>` tag is pushed and the tests pass. The images are built by `.github/workflows/images.yml`, which the release workflow calls before it publishes the GitHub release. Each image gets the exact tag. Only a stable `vX.Y.Z` tag also gets `latest`, which the launcher does not use. A prerelease tag such as `v0.1.0-alpha.1` gets its exact tag only and never moves `latest`. A manual `workflow_dispatch` run of `images.yml` builds both platforms and pushes nothing. No release has been made yet, so no images are published yet.
+The release workflow (`.github/workflows/release.yml`) publishes these three images and `factory-sandbox-agent`, which [`factory install`](server-install.md) uses, to GHCR at `ghcr.io/leehosanganson` for `linux/amd64` and `linux/arm64` when a `vX.Y.Z` or `vX.Y.Z-<prerelease>` tag is pushed and the tests pass. The images are built by `.github/workflows/images.yml`, which the release workflow calls before it publishes the GitHub release. Each image gets the exact tag. Only a stable `vX.Y.Z` tag also gets `latest`, which the launcher does not use. A prerelease tag such as `v0.1.0-alpha.1` gets its exact tag only and never moves `latest`. A manual `workflow_dispatch` run of `images.yml` builds both platforms and pushes nothing. No release has been made yet.
 
-GHCR packages default to private. After the first tagged push, an operator must set each of `factory-controller`, `factory-worker`, `factory-ui` and `factory-sandbox-agent` to public once in the package settings, or a pull without a login fails.
+Two more tags follow `main`, for installations that test Factory before a release:
+
+| Tag | Moves | To |
+| --- | --- | --- |
+| `dev` | After each merge | The newest commit on `main`, once all its checks passed (the last job of `.github/workflows/ci.yml`) |
+| `nightly` | Once a day, at 03:23 UTC | The newest `dev` build, unchanged (`.github/workflows/nightly.yml`). Each move also gets a dated tag, such as `nightly-20261226` |
+
+The launcher treats `FACTORY_IMAGE_TAG=dev` as images you built yourself: when they are already on the computer it does not download newer ones. Run `docker pull` for each image first, or use `nightly`.
+
+Both tags move, so pin the digest as well if an installation must not change by itself. The label `org.opencontainers.image.revision` on an image names its commit. A database that a newer build has changed may not work with an older one.
+
+GHCR packages default to private. After the first push, an operator must set each of `factory-controller`, `factory-worker`, `factory-ui` and `factory-sandbox-agent` to public once in the package settings, or a pull without a login fails.
 
 To pull other images, set `FACTORY_REGISTRY` to another image name prefix and `FACTORY_IMAGE_TAG` to the tag to pull, for example `FACTORY_IMAGE_TAG=v1.2.3`.
 
@@ -84,7 +95,7 @@ The macOS app has not been run on a Mac yet, and Apple Silicon and Gatekeeper be
 ## Not done
 
 - The macOS app has not been run on a Mac; only the `open` command selection and the bundle layout are checked.
-- Images and the two downloads are built only on release tags (stable or prerelease) after the tests pass, and no release has been made yet. The prerelease path (Pre-release marking, no `latest`) is checked only by the GoReleaser config check and the workflow file review, not by a real prerelease.
+- The two downloads and the versioned images are built only on release tags (stable or prerelease) after the tests pass, and no release has been made yet. The prerelease path (Pre-release marking, no `latest`) is checked only by the GoReleaser config check and the workflow file review, not by a real prerelease.
 - The macOS app is unsigned and not notarised; no app icon is included.
 - The status page was not checked in a real browser for its certificate warning, and its screens were checked only by screenshot.
 - Launcher CI is a later slice.
