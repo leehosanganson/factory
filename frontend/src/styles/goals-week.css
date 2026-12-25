@@ -32,13 +32,11 @@
 .goal-identity > .goal-link { min-width: 0; }
 .goal-progress { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr) 6rem; font-variant-numeric: tabular-nums; font-size: .875rem; }
 .goal-progress progress:not(.visually-hidden) { width: 100%; max-width: none; height: 10px; }
-.goal-progress .visually-hidden { flex: none; }
 .goal-steps { display: flex; gap: 3px; height: 10px; }
 .goal-steps > i { flex: 1; background: var(--line); border-radius: 2px; }
 .goal-steps > [data-done] { background: var(--accent); }
 .goal-steps:has(:last-child[data-done]) > i { background: var(--ok); }
-.goal-total { color: var(--ink-soft); font-weight: 500; }
-.goal-progress:not(:has(.goal-counts)) { grid-template-columns: 6.5rem minmax(0, 1fr); }
+.goal-list .goal-progress:not(:has(.goal-counts)) { grid-template-columns: 6.5rem minmax(0, 1fr); }
 .goal-status .goal-facts:empty { display: none; }
 .goal-progress > .muted { grid-column: 1 / -1; }
 .goal-counts, .goal-counts > span, .goal-request-state { display: flex; align-items: center; gap: var(--space-2); }
