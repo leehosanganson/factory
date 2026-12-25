@@ -60,12 +60,13 @@ async function readRequests(submitter: boolean, scope: string, signal: AbortSign
 
 type RequestLoad = { threads: Thread[]; state: 'loading' | 'done' | 'partial' | 'failed'; pending: boolean; retry: () => void };
 
-export function useRequests(role: string, version?: number): RequestLoad {
+export function useRequests(role: string | undefined, version?: number): RequestLoad {
   const [pending, setPending] = useState(false);
   const [threads, setThreads] = useState<Thread[]>([]);
   const [state, setState] = useState<RequestLoad['state']>('loading');
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
+    if (role === undefined) return;
     const controller = new AbortController();
     const submitter = role === 'submitter';
     const scopes = submitter ? ['', 'project'] : [''];

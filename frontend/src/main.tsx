@@ -1110,6 +1110,7 @@ function App() {
     <ProjectSourceContext.Provider value={session.role === 'operator' ? projectSource : null}>
       <div className="workbench">
         <AppShell
+          role={session.role ?? ''}
           pages={pages}
           projects={directory.links}
           activeProject={directory.current?.href}
