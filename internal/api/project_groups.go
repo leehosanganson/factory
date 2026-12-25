@@ -367,14 +367,17 @@ func (h *Handler) placeNotebook(ctx context.Context, notebook, id string, maker 
 	return err == nil
 }
 
-// leaveOldProject takes a new notebook out of the project that an older folder of the same name was in. A folder deleted
-// on disk tells nobody, so its place in the project can still be there.
+// leaveOldProject takes a new notebook out of the project that an older folder of the same name was in, and forgets the
+// canvas of that folder, which names its pages. A folder deleted on disk tells nobody, so both can still be there.
 func (h *Handler) leaveOldProject(ctx context.Context, notebook string, maker viewer) {
 	if notebook == "" {
 		return
 	}
 	err := maker.changeProjectGroups(ctx, func(ctx context.Context, change projectGroupChange) error {
-		return change.PlaceFolder(ctx, notebook, "", false)
+		if err := change.PlaceFolder(ctx, notebook, "", false); err != nil {
+			return err
+		}
+		return change.ForgetFolderCanvas(ctx, notebook)
 	})
 	if err != nil && !errors.Is(err, restjobs.ErrProjectGroupsUnsupported) {
 		log.Printf("a new notebook may still be in the project of an older one with the same name")

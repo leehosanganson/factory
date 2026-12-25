@@ -263,7 +263,7 @@ func (s *PostgresStore) ThreadReaders(ctx context.Context, ids []string) (map[st
 	return threadReaders(ctx, s.db, postgresProjectSQL, ids)
 }
 
-func threadReaders(ctx context.Context, db *sql.DB, project projectSQL, ids []string) (map[string]ThreadReaders, error) {
+func threadReaders(ctx context.Context, db replyReader, project projectSQL, ids []string) (map[string]ThreadReaders, error) {
 	encoded, err := json.Marshal(ids)
 	if err != nil {
 		return nil, ErrInvalidInput

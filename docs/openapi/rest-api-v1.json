@@ -305,13 +305,109 @@
         "operationId": "deleteProjectGroup",
         "summary": "Delete a project and keep its folders",
         "x-allowed-roles": [ "anyone signed in to the dashboard" ],
-        "description": "Removes the grouping only. Every folder, with its tickets, pages and access, stays and stands alone again. The maker and the administrator can do this. Only the dashboard serves this address, at /ui/api/v1/project-groups/{id}; a bearer token gets 404.",
+        "description": "Removes the grouping and the places of the cards on its canvas. Every folder, with its tickets, pages and access, stays and stands alone again. The maker and the administrator can do this. Only the dashboard serves this address, at /ui/api/v1/project-groups/{id}; a bearer token gets 404.",
         "security": [{ "dashboardSession": [] }],
         "responses": {
           "204": { "description": "The project is gone." },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "403": { "description": "Only the maker or an administrator can delete it (forbidden).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "description": "Not sent here: another method gets 404, as every address only the dashboard serves." },
+          "503": { "description": "Projects cannot be read or changed now (projects_unavailable), or the server keeps no database (durable_store_required).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+        }
+      }
+    },
+    "/v1/project-groups/{id}/canvas": {
+      "parameters": [ { "name": "id", "in": "path", "required": true, "description": "A project of the list.", "schema": { "type": "string" } } ],
+      "get": {
+        "operationId": "getProjectCanvas",
+        "summary": "Read where the cards of a project stand on its canvas",
+        "x-allowed-roles": [ "anyone signed in to the dashboard" ],
+        "description": "Lists the places people gave the cards, by folder and item. Everyone who sees the project page sees the same places. The places are of the folders the caller sees in the project. Cards the caller cannot open are left out, and nothing says so. A card that is not listed has no place yet, and the browser places it. A place can also name a page, a picture or a request that is gone. Only the dashboard serves this address, at /ui/api/v1/project-groups/{id}/canvas; a bearer token gets 404.",
+        "security": [{ "dashboardSession": [] }],
+        "responses": {
+          "200": { "description": "The places.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Canvas" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "The project does not exist or the caller cannot see it.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "405": { "description": "Not sent here: another method gets 404, as every address only the dashboard serves." },
+          "503": { "$ref": "#/components/responses/ProjectsUnavailable" }
+        }
+      },
+      "put": {
+        "operationId": "moveProjectCards",
+        "summary": "Move cards of a project",
+        "x-allowed-roles": [ "anyone signed in to the dashboard" ],
+        "description": "Stores where cards stand, for everyone who sees the project page. A card in moved goes there; when two people move the same card, the last one wins. A card in rest gets its place only when it has none, so sending the cards the browser placed by itself keeps them where the person saw them and never undoes a move of someone else. All of it is stored, or nothing. The server checks only the form of a page or picture, not that it exists. It passes over the card of a request that the caller cannot read, that does not exist or that belongs to another folder, and still answers 204. It keeps 5,000 places for each folder on a canvas, without those of requests; the cards moved longest ago lose theirs first. Only the dashboard serves this address, at /ui/api/v1/project-groups/{id}/canvas; a bearer token gets 404.",
+        "security": [{ "dashboardSession": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CanvasChange" } } } },
+        "responses": {
+          "204": { "description": "The places are stored." },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "The project does not exist or the caller cannot see it. Or a card is of a folder the caller does not see on this canvas. Nothing was stored.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "405": { "description": "Not sent here: another method gets 404, as every address only the dashboard serves." },
+          "415": { "$ref": "#/components/responses/UnsupportedMediaType" },
+          "503": { "description": "Projects cannot be read or changed now (projects_unavailable), or the server keeps no database (durable_store_required).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+        }
+      },
+      "delete": {
+        "operationId": "clearProjectCanvas",
+        "summary": "Forget where the cards of a project stand",
+        "x-allowed-roles": [ "anyone signed in to the dashboard" ],
+        "description": "Forgets the places of the cards the caller sees, and returns them. Sending them back as moved undoes it, at most 2,000 at a time. Cards the caller cannot open keep their places, and nothing says so. Only the dashboard serves this address, at /ui/api/v1/project-groups/{id}/canvas; a bearer token gets 404.",
+        "security": [{ "dashboardSession": [] }],
+        "responses": {
+          "200": { "description": "The places that are forgotten.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Canvas" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "The project does not exist or the caller cannot see it.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "405": { "description": "Not sent here: another method gets 404, as every address only the dashboard serves." },
+          "503": { "description": "Projects cannot be read or changed now (projects_unavailable), or the server keeps no database (durable_store_required).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+        }
+      }
+    },
+    "/v1/project-folders/{alias}/canvas": {
+      "parameters": [ { "name": "alias", "in": "path", "required": true, "description": "The alias of a code project or notebook that stands alone.", "schema": { "type": "string" } } ],
+      "get": {
+        "operationId": "getFolderCanvas",
+        "summary": "Read where the cards of a folder that stands alone stand on its canvas",
+        "x-allowed-roles": [ "anyone signed in to the dashboard" ],
+        "description": "Lists the places people gave the cards, by folder and item. Everyone who sees the project page sees the same places. A folder in a project the caller cannot see stands alone to the caller. Cards the caller cannot open are left out, and nothing says so. A card that is not listed has no place yet, and the browser places it. A place can also name a page, a picture or a request that is gone. Only the dashboard serves this address, at /ui/api/v1/project-folders/{alias}/canvas; a bearer token gets 404.",
+        "security": [{ "dashboardSession": [] }],
+        "responses": {
+          "200": { "description": "The places.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Canvas" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "The folder does not exist, the caller cannot open it, or the caller sees it in a project, whose canvas has its cards.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "405": { "description": "Not sent here: another method gets 404, as every address only the dashboard serves." },
+          "503": { "$ref": "#/components/responses/ProjectsUnavailable" }
+        }
+      },
+      "put": {
+        "operationId": "moveFolderCards",
+        "summary": "Move cards of a folder that stands alone",
+        "x-allowed-roles": [ "anyone signed in to the dashboard" ],
+        "description": "Stores where cards stand, for everyone who sees the project page. A card in moved goes there; when two people move the same card, the last one wins. A card in rest gets its place only when it has none, so sending the cards the browser placed by itself keeps them where the person saw them and never undoes a move of someone else. All of it is stored, or nothing. The server checks only the form of a page or picture, not that it exists. It passes over the card of a request that the caller cannot read, that does not exist or that belongs to another folder, and still answers 204. It keeps 5,000 places for each folder on a canvas, without those of requests; the cards moved longest ago lose theirs first. Only the dashboard serves this address, at /ui/api/v1/project-folders/{alias}/canvas; a bearer token gets 404.",
+        "security": [{ "dashboardSession": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CanvasChange" } } } },
+        "responses": {
+          "204": { "description": "The places are stored." },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "The folder does not exist, the caller cannot open it, or the caller sees it in a project, whose canvas has its cards. Or a card is of a folder the caller does not see on this canvas. Nothing was stored.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "405": { "description": "Not sent here: another method gets 404, as every address only the dashboard serves." },
+          "415": { "$ref": "#/components/responses/UnsupportedMediaType" },
+          "503": { "description": "Projects cannot be read or changed now (projects_unavailable), or the server keeps no database (durable_store_required).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+        }
+      },
+      "delete": {
+        "operationId": "clearFolderCanvas",
+        "summary": "Forget where the cards of a folder that stands alone stand",
+        "x-allowed-roles": [ "anyone signed in to the dashboard" ],
+        "description": "Forgets the places of the cards the caller sees, and returns them. Sending them back as moved undoes it, at most 2,000 at a time. Cards the caller cannot open keep their places, and nothing says so. Only the dashboard serves this address, at /ui/api/v1/project-folders/{alias}/canvas; a bearer token gets 404.",
+        "security": [{ "dashboardSession": [] }],
+        "responses": {
+          "200": { "description": "The places that are forgotten.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Canvas" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "The folder does not exist, the caller cannot open it, or the caller sees it in a project, whose canvas has its cards.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "405": { "description": "Not sent here: another method gets 404, as every address only the dashboard serves." },
           "503": { "description": "Projects cannot be read or changed now (projects_unavailable), or the server keeps no database (durable_store_required).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
         }
@@ -1376,10 +1472,10 @@
         "operationId": "streamThreadEvents",
         "summary": "Stream which requests changed",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
-        "description": "Server-Sent Events stream that tells an open board which requests to read again. A ready event with empty data comes first, once later changes will be seen; there is no replay, so read the list after each ready. A threads event then carries the IDs of requests the caller can read that were created or changed: fields, order, comments, status or run state. Changes made by another API or worker process on the same database are included. A connection gets at most one threads event per second, with the IDs merged, and never an ID the caller cannot read nor any request content. On a dashboard session's stream, while a tab of that person has a Thread open, a presence event carries that Thread and everyone else who has it open: once when the tab opens it, also when nobody else is there, and then each time this changes. After each ready the whole list comes again within about a second; forget who was there when it does not. While the server cannot read its projects to decide this, the changes wait and the stream stays open. A comment is sent every 15 seconds as a heartbeat. A stream ends after 10 minutes, when the dashboard session behind it ends, when the server shuts down, or when the server can no longer watch its store; reconnect then. One API process holds at most 256 streams and 16 for each person. The route takes no query parameters.",
+        "description": "Server-Sent Events stream that tells an open board which requests to read again. A ready event with empty data comes first, once later changes will be seen; there is no replay, so read the list after each ready. A threads event then carries the IDs of requests the caller can read that were created or changed: fields, order, comments, status or run state. Changes made by another API or worker process on the same database are included. A connection gets at most one threads event per second, with the IDs merged, and never an ID the caller cannot read nor any request content. On a dashboard session's stream, while a tab of that person has a Thread open, a presence event carries that Thread and everyone else who has it open: once when the tab opens it, also when nobody else is there, and then each time this changes. After each ready the whole list comes again within about a second; forget who was there when it does not. While the server cannot read its projects to decide this, the changes wait and the stream stays open. When cards move on a project's canvas, a canvas event names the project, or the folder that stands alone, in every dashboard tab of the people who see one of those cards, also of the person who moved them; read the canvas again then. It never goes to a bearer token. It covers only changes made through the API process that holds the stream. A comment is sent every 15 seconds as a heartbeat. A stream ends after 10 minutes, when the dashboard session behind it ends, when the server shuts down, or when the server can no longer watch its store; reconnect then. One API process holds at most 256 streams and 16 for each person. The route takes no query parameters.",
         "security": [ { "bearerAuth": [] } ],
         "responses": {
-          "200": { "description": "The event stream.", "content": { "text/event-stream": { "schema": { "type": "string", "description": "ready, threads and presence events. The data of threads is a ThreadChangesEvent, that of presence a ThreadPresenceEvent." }, "x-sse-control-frame-schemas": [ { "$ref": "#/components/schemas/ThreadChangesEvent" }, { "$ref": "#/components/schemas/ThreadPresenceEvent" } ] } } },
+          "200": { "description": "The event stream.", "content": { "text/event-stream": { "schema": { "type": "string", "description": "ready, threads, presence and canvas events. The data of threads is a ThreadChangesEvent, that of presence a ThreadPresenceEvent, that of canvas a CanvasChangedEvent." }, "x-sse-control-frame-schemas": [ { "$ref": "#/components/schemas/ThreadChangesEvent" }, { "$ref": "#/components/schemas/ThreadPresenceEvent" }, { "$ref": "#/components/schemas/CanvasChangedEvent" } ] } } },
           "400": { "$ref": "#/components/responses/InvalidRequest" },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "405": { "description": "Only GET is supported on this path." },
@@ -2922,6 +3018,36 @@
           "revision": { "type": "integer", "minimum": 1, "description": "Goes up with each change of the name, the picture or the main folder. Adding or taking out another folder does not change it." }
         }
       },
+      "Canvas": {
+        "type": "object",
+        "required": [ "editable", "places" ],
+        "additionalProperties": false,
+        "properties": {
+          "editable": { "type": "boolean", "description": "False when the server keeps no database, and so no places." },
+          "places": { "type": "array", "items": { "$ref": "#/components/schemas/CanvasPlace" } }
+        }
+      },
+      "CanvasPlace": {
+        "type": "object",
+        "required": [ "folder", "item", "x", "y" ],
+        "additionalProperties": false,
+        "properties": {
+          "folder": { "type": "string", "description": "The alias of the folder the card is of." },
+          "item": { "type": "string", "pattern": "^$|^(page|picture|request):.", "description": "Empty for the folder itself, page: or picture: with a file name, or request: with a Thread ID. At most 512 bytes." },
+          "x": { "type": "integer", "minimum": -1000000, "maximum": 1000000 },
+          "y": { "type": "integer", "minimum": -1000000, "maximum": 1000000 }
+        }
+      },
+      "CanvasChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "At least one card and at most 2,000 in both lists together, none of them twice.",
+        "properties": {
+          "moved": { "type": "array", "items": { "$ref": "#/components/schemas/CanvasPlace" }, "description": "Cards the person moved." },
+          "rest": { "type": "array", "items": { "$ref": "#/components/schemas/CanvasPlace" }, "description": "Cards the browser placed. One that has a place already keeps it." }
+        }
+      },
+      "CanvasChangedEvent": { "type": "object", "additionalProperties": false, "minProperties": 1, "maxProperties": 1, "properties": { "project": { "type": "string", "description": "The ID of the project." }, "folder": { "type": "string", "description": "The alias of the folder that stands alone." } } },
       "ProjectGroupCreate": {
         "type": "object",
         "required": [ "name" ],

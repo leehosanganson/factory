@@ -237,6 +237,12 @@
 /v1/project-folders/
 /v1/project-folders/{project}/extra
 /v1/project-folders/a/b
+/v1/project-groups/{project}/canvas/
+/v1/project-groups/{project}/canvas/extra
+/v1/project-groups//canvas
+/v1/project-folders/{project}/canvas/
+/v1/project-folders/{project}/canvas/extra
+/v1/project-folders//canvas
 /v1/folder/notebooks/{project}/pictures/plan.png/extra
 /v1/goals/
 /v1/goals/{goal}/
@@ -486,6 +492,12 @@
 /v1/threads/{thread}/merge
 /v1/folder/notebooks/{project}/pages/plan.md/history/v1/restore
 /v1/folder/notebooks/{project}/delegations/d-1/cancel
+
+  admin: GET 200; HEAD POST PATCH OPTIONS 404 refused; PUT 400 malformed_json; DELETE 503 durable_store_required
+  submitter: GET 200; HEAD POST PATCH OPTIONS 404 refused; PUT 400 malformed_json; DELETE 503 durable_store_required
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/project-groups/{project}/canvas
+/v1/project-folders/{project}/canvas
 
   admin: GET HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 malformed_json
   submitter: GET HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 malformed_json

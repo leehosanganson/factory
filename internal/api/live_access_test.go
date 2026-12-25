@@ -118,6 +118,7 @@ func TestLivePageEndsWhenItsPersonMayNotSeeIt(t *testing.T) {
 			}
 
 			tc.lose(x)
+			time.Sleep(5 * time.Millisecond) // Past the reuse of the last read.
 			if tc.event {
 				x.mustStep("alice", alice, 1, "a1", `[[0,"later "],10]`)
 			}

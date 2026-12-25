@@ -97,6 +97,14 @@ func (s *leakStore) StoredProjectGroups(ctx context.Context) (restjobs.ProjectAc
 	return s.leakDatabase.StoredProjectGroups(ctx)
 }
 
+func (s *leakStore) StoredCanvas(ctx context.Context, home restjobs.CanvasHome) (restjobs.ProjectAccessState, []restjobs.ProjectGroup, restjobs.Canvas, error) {
+	s.runLate()
+	if s.failGroups.Load() {
+		return restjobs.ProjectAccessState{AllOpen: true}, nil, restjobs.Canvas{}, errors.New("the database is away")
+	}
+	return s.leakDatabase.StoredCanvas(ctx, home)
+}
+
 func (s *leakStore) ChangeProjectGroups(ctx context.Context, actor string, change func(context.Context, *restjobs.ProjectGroupTx) error) error {
 	s.runLate()
 	if s.failGroups.Load() {
@@ -429,6 +437,7 @@ func (w *leakWorld) addLimitedWork() {
 	// A project is as hidden as its main folder, also what is open in it. Without one only its maker and the admin see it.
 	mine.group = w.group(bob, leakMarker, limitedProject, "widget")
 	owned.group = w.group(alice, leakMarker)
+	w.must(bob, "PUT", projectCanvas(mine.group), movedBody(card(limitedProject, "page:"+leakMarker+".md", 1, 1), card("widget", "", 2, 2)))
 	w.holdings = append(w.holdings, mine, owned)
 	for i := range w.targets {
 		w.targets[i].goal = mine.goal
@@ -518,17 +527,21 @@ var leakAnswers = []string{
 // leakReaders are the tests that read a route whose answer is a list, a stream or a name, by method and path.
 // TestLeakReadersReadTheirRoutes checks that they do.
 var leakReaders = map[string]func(*testing.T){
-	"GET /v1/threads":                  TestListsOfLimitedProjects,
-	"GET /v1/threads/events":           TestStreamsStopWhenAccessIsLost,
-	"GET /v1/jobs":                     TestListsOfLimitedProjects,
-	"GET /v1/digest":                   TestDigestOfLimitedProjects,
-	"GET /v1/notifications":            TestInboxOfLimitedProjects,
-	"GET /v1/project-groups":           TestProjectGroupsOfLimitedFolders,
-	"GET /v1/schedules":                TestHoldingsOfLimitedProjects,
-	"GET /v1/folder/notebooks":         TestListsOfLimitedNotebooks,
-	"POST /v1/folder/notebooks":        TestANewNotebookIsItsMakers,
-	"GET /v1/folder/notebooks/search":  TestSearchOfLimitedNotebooks,
-	"GET /v1/folder/notebooks/working": TestListsOfLimitedNotebooks,
+	"GET /v1/threads":        TestListsOfLimitedProjects,
+	"GET /v1/threads/events": TestStreamsStopWhenAccessIsLost,
+	"GET /v1/jobs":           TestListsOfLimitedProjects,
+	"GET /v1/digest":         TestDigestOfLimitedProjects,
+	"GET /v1/notifications":  TestInboxOfLimitedProjects,
+	"GET /v1/project-groups": TestProjectGroupsOfLimitedFolders,
+	// A folder of a project has its cards there, so also a member finds none of the limited ones at these.
+	"GET /v1/project-folders/{alias}/canvas":    TestCanvasOfLimitedFolders,
+	"PUT /v1/project-folders/{alias}/canvas":    TestCanvasOfLimitedFolders,
+	"DELETE /v1/project-folders/{alias}/canvas": TestCanvasOfLimitedFolders,
+	"GET /v1/schedules":                         TestHoldingsOfLimitedProjects,
+	"GET /v1/folder/notebooks":                  TestListsOfLimitedNotebooks,
+	"POST /v1/folder/notebooks":                 TestANewNotebookIsItsMakers,
+	"GET /v1/folder/notebooks/search":           TestSearchOfLimitedNotebooks,
+	"GET /v1/folder/notebooks/working":          TestListsOfLimitedNotebooks,
 }
 
 // leakExamples has the calls of every other route, by method and path. A change to a route adds its calls here, and a
@@ -605,7 +618,16 @@ var leakExamples = map[string][]leakCall{
 		{"/v1/project-groups/{group}", `{"name":"Mine","main":"widget","revision":1}`},
 		{"/v1/project-groups/{openGroup}", `{"name":"Mine","main":"{project}","revision":1}`},
 	},
-	"DELETE /v1/project-groups/{id}": {{path: "/v1/project-groups/{group}"}},
+	"DELETE /v1/project-groups/{id}":     {{path: "/v1/project-groups/{group}"}},
+	"GET /v1/project-groups/{id}/canvas": {{path: "/v1/project-groups/{group}/canvas"}},
+	"PUT /v1/project-groups/{id}/canvas": {
+		{"/v1/project-groups/{group}/canvas", `{"moved":[{"folder":"{project}","item":"","x":1,"y":1}]}`},
+		{"/v1/project-groups/{group}/canvas", `{"rest":[{"folder":"widget","item":"request:{thread}","x":1,"y":1}]}`},
+		{"/v1/project-groups/{group}/canvas", `{"moved":[{"folder":"{project}","item":"other","x":1,"y":1}]}`},
+		{"/v1/project-groups/{openGroup}/canvas", `{"moved":[{"folder":"{project}","item":"","x":1,"y":1}]}`},
+		{"/v1/project-groups/{openGroup}/canvas", `{"rest":[{"folder":"{notebook}","item":"","x":1,"y":1}]}`},
+	},
+	"DELETE /v1/project-groups/{id}/canvas": {{path: "/v1/project-groups/{group}/canvas"}},
 	// Who sees the project makes a notebook, so TestANewNotebookIsPutInItsProject reads that answer.
 	"POST /v1/folder/notebooks": {{body: `{"title":"Mine","project":"{group}"}`}},
 	"PUT /v1/project-folders/{alias}": {
@@ -1021,6 +1043,7 @@ func TestPostgresLimitedProjects(t *testing.T) {
 	for _, test := range append(slices.Collect(maps.Values(leakReaders)),
 		TestLimitedProjectsAnswerLikeMissingOnes, TestLeakExamplesReachTheProject, TestUnreadProjectAccessRefuses, TestATicketNeedsTheProjectsOfAllItsRuns,
 		TestMembersAndAdminOpenLimitedProjects, TestMembersAndAdminUseWhatLimitedProjectsHold, TestScheduleRunsOfALimitedProject, TestScheduleChangesInALimitedProject, TestPushOfLimitedProjects,
+		TestCardsStayWhereAnyoneMovedThem, TestCanvasOfAFolderInAHiddenProject, TestCanvasOfRequestsSomeoneCannotRead, TestACanvasIsDecidedWithTheAccessOfTheMoment, TestCanvasEventsReachWhoSeesTheCard,
 	) {
 		tests[runtime.FuncForPC(reflect.ValueOf(test).Pointer()).Name()] = test
 	}
@@ -1101,6 +1124,9 @@ func (w *leakWorld) stored() []any {
 	w.check(err)
 	_, groups, err := w.store.StoredProjectGroups(context.Background())
 	w.check(err)
+	for _, group := range groups {
+		all = append(all, w.storedPlaces(restjobs.ProjectCanvas(group.ID)))
+	}
 	return append(append(all, len(page.Threads), goals, templates, schedules, groups), w.storedNotes()...)
 }
 
