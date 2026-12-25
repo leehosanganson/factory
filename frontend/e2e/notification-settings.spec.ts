@@ -127,6 +127,8 @@ for (const role of ['operator', 'submitter'] as const) {
     await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
     await page.keyboard.press('Control+k');
     await page.route('**/ui/api/v1/folder/notebooks/search?**', route => route.fulfill({ json: { results: [], truncated: false } }));
+    await page.route('**/ui/api/v1/goals', route => route.fulfill({ json: { goals: [] } }));
+    await page.route('**/ui/api/v1/threads?*scope=project*', route => route.fulfill({ json: { threads: [], has_more: false } }));
     const menu = page.getByRole('dialog', { name: 'Command menu' });
     await menu.getByRole('combobox').fill('notif');
     await expect(menu.getByRole('option', { name: 'Notifications', exact: true })).toHaveCount(0);

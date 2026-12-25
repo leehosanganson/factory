@@ -200,6 +200,7 @@ test('the command menu finds pages in a phone-sized window with a keyboard and k
   await page.setViewportSize({ width: 390, height: 844 });
   await openEditor(page, 'Text\n');
   await answerSearch(page, (_, route) => route.fulfill({ json: { results: [budget, paint], truncated: true } }));
+  await page.route('**/ui/api/v1/goals', route => route.fulfill({ json: { goals: [] } }));
   await visitPage(page, 'Notebooks');
   await expect(page.locator('.everything-page')).toBeVisible();
   await page.keyboard.press('Control+k');
