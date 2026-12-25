@@ -175,7 +175,7 @@ function usePageSearch(term: string): SearchLoad {
 
 type Row = {
   key: string; kind: RowKind; title: string; project: string; label: FolderLabel; updated: number; href: string; rank: number;
-  page?: PageInfo; contents?: PageInfo[]; picture?: string; preview?: string;
+  page?: PageInfo; contents?: PageInfo[]; count?: string; picture?: string; preview?: string;
   status?: Status; agent?: string; owner?: string; textMatch: boolean; type?: string;
 };
 
@@ -200,11 +200,13 @@ function buildRows(threads: Thread[], list: NotebookSummary[] | undefined, pages
   }
   const newest = new Map<string, number>();
   for (const notebook of list ?? []) {
-    const loaded = pages[notebook.name]?.pages ?? [];
+    const book = pages[notebook.name];
+    const loaded = book?.pages ?? [];
     const latest = loaded.reduce((most, page) => Math.max(most, Date.parse(page.updated_at) || 0), 0);
     rows.push({
       key: `notebook:${notebook.name}`, kind: 'notebook', title: notebook.title || notebook.name, project: notebook.name, label: labelOf(notebook.name),
-      picture: pages[notebook.name]?.picture, contents: loaded.slice(0, 3),
+      picture: book?.picture, contents: loaded.slice(0, 3),
+      count: book && !book.failed ? String(loaded.length) + (book.truncated ? '+' : '') : undefined,
       updated: latest, href: notebookHref(notebook.name), rank: 2, textMatch: false,
     });
   }
@@ -303,7 +305,8 @@ function EverythingRow({ row, gap, term, scoped, cache }: { cache?: PreviewCache
   </>;
   const details = <>
     {!scoped && (project || !own) && <span className="every-project"><span className="every-project-name">{own ? project!.name : <FolderName label={row.label} />}</span>{!own && <ProjectLock name={row.project} />}</span>}
-    <span className="every-face">{row.agent ? <Face name={row.agent} agent /> : row.owner ? <Face name={row.owner} /> : null}</span>
+    {row.count ? <span className="every-face every-count"><Icon name="page"/>{row.count}<span className="sr-only">{row.count === '1' ? ' page' : ' pages'}</span></span>
+      : <span className="every-face">{row.agent ? <Face name={row.agent} agent /> : row.owner ? <Face name={row.owner} /> : null}</span>}
     {row.updated > 0 && <time className="every-time" dateTime={new Date(row.updated).toISOString()} title={new Date(row.updated).toLocaleString()}>{shortAge(row.updated)}</time>}
   </>;
   return <li className={cache ? 'canvas-card asset-card' : gap ? 'every-row every-gap' : 'every-row'} data-kind={row.kind} data-scoped={scoped || undefined} data-priority={row.rank < 2 || undefined}>

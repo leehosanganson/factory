@@ -157,7 +157,7 @@ async function open(page: Page, mock: Mock, answer: (route: Route) => unknown = 
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await visitPage(page, 'Notebooks');
-  await expect(page.getByRole('heading', { name: 'Notebooks', exact: true, level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Assets', exact: true, level: 1 })).toBeVisible();
 }
 
 async function openPlan(page: Page) {
@@ -188,14 +188,14 @@ test('lists notebooks, creates one from a template, and opens it', async ({ page
   await open(page, mock);
   await expect(page.getByRole('link', { name: 'House renovation plan', exact: true })).toBeVisible();
   await checkAt(page, 'list');
-  await page.getByRole('button', { name: 'New notebook', exact: true }).click();
-  await expect(page.getByRole('form', { name: 'New notebook', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Add an asset' }).click();
+  await page.locator('.project-add').getByRole('button', { name: 'New notebook', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'New notebook', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'New notebook', exact: true, level: 2 })).toBeVisible();
-  const create = page.getByRole('button', { name: 'Create notebook', exact: true });
-  await expect(create).toBeDisabled();
-  await expect(create).toHaveAccessibleDescription('Add a title first.');
+  await page.getByRole('button', { name: 'Create notebook', exact: true }).click();
+  await expect(page.getByText('Give the notebook a title.')).toBeVisible();
   await checkAt(page, 'new-notebook');
-  await page.getByLabel('Notebook title').fill('Garden plan');
+  await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Garden plan');
   await chooseOption(page.getByLabel('Start from'), { label: 'Product research' });
   await page.getByRole('button', { name: 'Create notebook', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Garden plan', exact: true, level: 1 })).toBeVisible();
@@ -206,8 +206,9 @@ test('lists notebooks, creates one from a template, and opens it', async ({ page
 test('New notebook offers Compare options, and creates from it', async ({ page }) => {
   const mock = freshMock();
   await open(page, mock);
-  await page.getByRole('button', { name: 'New notebook', exact: true }).click();
-  await page.getByLabel('Notebook title').fill('Kettle choice');
+  await page.getByRole('button', { name: 'Add an asset' }).click();
+  await page.locator('.project-add').getByRole('button', { name: 'New notebook', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Kettle choice');
   await chooseOption(page.getByLabel('Start from'), { label: 'Compare options' });
   await page.getByRole('button', { name: 'Create notebook', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Kettle choice', exact: true, level: 1 })).toBeVisible();
@@ -641,7 +642,8 @@ test('Sign out keeps the page open while unsaved text is not confirmed', async (
 test('the notebook screens pass the wording and layout checks at both widths', async ({ page }) => {
   await open(page, freshMock());
   await checkAt(page, 'wording', false);
-  await page.getByRole('button', { name: 'New notebook', exact: true }).click();
+  await page.getByRole('button', { name: 'Add an asset' }).click();
+  await page.locator('.project-add').getByRole('button', { name: 'New notebook', exact: true }).click();
   await expectNoBannedNotebookWords(page);
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
@@ -655,7 +657,6 @@ test('a notebook list that cannot load says so, and Try again loads it', async (
   await page.route('**/ui/api/v1/folder/notebooks**', (route) => (failing && route.request().method() === 'GET'
     ? route.fulfill({ status: 500, body: 'unreadable' })
     : serveNotebooks(route, mock)));
-  await page.route('**/ui/api/v1/folder/notebooks/working**', route => route.fulfill({ json: { hand_offs: [] } }));
   await page.goto(runtime.url);
   await page.getByLabel('Access token').fill(runtime.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -707,8 +708,7 @@ test('repeated unavailable answers end in the plain message after the bounded re
   await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await visitPage(page, 'Notebooks');
   await expect(page.getByRole('link', { name: 'House renovation plan', exact: true })).toBeVisible();
-  // The shelf reads this notebook's pages for its preview. That read must be over before the calls are counted.
-  await expect(page.locator('.shelf-count').first()).toBeVisible();
+  await expect(page.locator('.every-row time').first()).toBeVisible();
   failing = true;
   await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
   await expect(page.locator('[data-message="error"]').filter({ hasText: unavailableText })).toBeVisible({ timeout: 15_000 });

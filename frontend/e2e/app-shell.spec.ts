@@ -160,16 +160,12 @@ test('phone menu restores focus, dismisses on backdrop taps and navigates withou
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
-test('Notebooks opens from Assets and This week from the Board, and each leads back', async ({ page }) => {
+test('This week opens from the Board and leads back', async ({ page }) => {
   await signIn(page, 'operator');
   const pages = page.getByRole('navigation', { name: 'Pages' });
-  for (const [home, id, name, back] of [['Board', 'requests', 'This week', 'Back to the Board'], ['Assets', 'everything', 'Notebooks', 'Back to assets']]) {
-    await pages.getByRole('link', { name: home, exact: true }).click();
-    await page.locator(`[data-page="${id}"] .page-head`).getByRole('link', { name, exact: true }).click();
-    await expect(page.locator(`[data-page="${id}"]`)).toHaveCount(0);
-    // The sidebar keeps the place it belongs to marked.
-    await expect(pages.locator('[aria-current="page"]')).toHaveText(home);
-    await page.getByRole('link', { name: back, exact: true }).click();
-    await expect(page.locator(`[data-page="${id}"]`)).toBeVisible();
-  }
+  await page.locator('[data-page="requests"] .page-head').getByRole('link', { name: 'This week' }).click();
+  await expect(page.locator('[data-page="requests"]')).toHaveCount(0);
+  await expect(pages.locator('[aria-current="page"]')).toHaveText('Board');
+  await page.getByRole('link', { name: 'Back to the Board' }).click();
+  await expect(page.locator('[data-page="requests"]')).toBeVisible();
 });
