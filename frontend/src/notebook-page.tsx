@@ -7,7 +7,9 @@ import { flushSync } from 'react-dom';
 import { Markdown } from './markdown';
 import { PageLinks, usePages } from './page-links';
 import { editorPictures } from './editor/pictures';
+import { EditorFind } from './editor/find';
 import { EditorLinks } from './editor/links';
+import { FindBar } from './find-bar';
 import { cellAt, cellForFormat, tableKey } from './editor/tables';
 import { tableGrid } from './editor/table-grid';
 import { moveSelected, type MoveOutcome } from './editor/blocks';
@@ -223,6 +225,26 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   const [menu] = useState(() => new EditorMenu());
   const [pictureError, setPictureError] = useState('');
   const [links] = useState(() => new EditorLinks(name));
+  const [find] = useState(() => new EditorFind());
+  // finding is what the find bar opens with: the selected words, and a number that is new each time it opens.
+  const [finding, setFinding] = useState<{ words: string; id: number } | null>(null);
+  const openFind = () => {
+    const state = pageEditor.current?.state;
+    const words = state?.sliceDoc(state.selection.main.from, state.selection.main.to) ?? '';
+    setFinding((now) => ({ words: words.length <= 100 && !words.includes('\n') ? words : '', id: (now?.id ?? 0) + 1 }));
+  };
+  useEffect(() => {
+    if (preview) return;
+    const key = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'f') return;
+      // Pressed again inside the bar, the browser's own search opens. A dialog over the page keeps that search too.
+      if (!pageEditor.current || document.activeElement?.closest('.find-bar, [role="dialog"]')) return;
+      event.preventDefault();
+      openFind();
+    };
+    document.addEventListener('keydown', key);
+    return () => document.removeEventListener('keydown', key);
+  }, [preview]);
   const { list: pageList, pages, load: loadPages } = usePages(name, draft);
   useEffect(() => {
     links.setPages(pages);
@@ -797,7 +819,8 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
         {liveSession && livePeople && <CommentList session={liveSession} people={livePeople} />}
         {dirty && <IconButton icon="save" label="Save" title="Save" aria-keyshortcuts="Control+S Meta+S" disabled={saving || handing} onClick={() => void save()} />}
         <PageMenu>
-          <button type="button" aria-pressed={preview} onClick={() => { setPreview(!preview); setSelection(null); }}>{preview ? 'Write' : 'Preview'}</button>
+          <button type="button" aria-pressed={preview} onClick={() => { setPreview(!preview); setSelection(null); find.close(false); setFinding(null); }}>{preview ? 'Write' : 'Preview'}</button>
+          {!preview && <button type="button" aria-keyshortcuts="Control+F Meta+F" onClick={() => window.setTimeout(openFind)}>Find</button>}
           <button type="button" aria-pressed={formatting} onClick={() => setFormatting(!formatting)}>Formatting</button>
           {(titleHidden(pageBody(draft)) || raw) && <button type="button" onClick={() => { setRaw(!raw); setSelection(null); }}>{raw ? 'Hide repeated title' : 'Edit Markdown title'}</button>}
           <a href={historyHref(name, file)}>History</a>
@@ -809,6 +832,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
           {dirty && <button type="button" disabled={saving || handing} onClick={() => void cancelEditing()}>Discard edits</button>}
         </PageMenu>
         <button type="button" aria-description={agent} title={`Assign to ${agent}`} className={live ? 'page-agent live' : 'page-agent'} ref={toolRef} disabled={saving || handing} aria-expanded={handing} onClick={() => setHanding(true)}>Assign</button>
+        {finding && <FindBar key={finding.id} find={find} words={finding.words} onClose={() => setFinding(null)} />}
         {handing && <HandToAgent csrf={csrf} name={name} text={handText} onText={setHandText} onCancel={() => void cancelHanding()}
           onClear={clearHighlight} highlight={handHighlight} setup={setup} initialAgent={mention?.agent || ''}
           unsaved={liveStatus ? !liveStatus.saved : (mention?.remaining ?? draft) !== loaded.content}
@@ -857,7 +881,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
           <MarkdownEditor id="page-text" label="Page text" describedBy="page-text-hint" autoFocus={!matchMedia(phoneLayout).matches}
             key={liveSession ? `live-${editorGeneration}-${raw}-${prefix.length - headSize(draft)}` : undefined}
             live={liveSession ? () => openLiveEditor(liveSession) : undefined}
-            extensions={[menu.extension, links.extension, editorPictures({ name, csrf, error: setPictureError }), grip, tableGrid]}
+            extensions={[menu.extension, links.extension, find.extension, editorPictures({ name, csrf, error: setPictureError }), grip, tableGrid]}
             value={body} readOnly={saving || handing || offer !== null || (!!liveStatus && !liveStatus.canEdit)}
             onView={(view) => { pageEditor.current = view; }}
             onSelectionChange={readSelection}

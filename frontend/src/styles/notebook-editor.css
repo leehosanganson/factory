@@ -450,3 +450,14 @@
   .writing-page .page-tools { top: env(safe-area-inset-top); }
   .notebook-page .markdown td { max-width: 36ch; overflow-wrap: anywhere; }
 }
+
+.workbench .find-bar { position: absolute; z-index: 1; top: calc(100% + var(--space-1)); right: 0; display: flex; align-items: center; box-sizing: border-box; width: min(340px, 100%); padding: 2px 4px; border: 1px solid var(--raised-line); border-radius: var(--radius-lg); background: var(--raised); box-shadow: var(--shadow); }
+.workbench .find-bar:has(input:focus-visible) { border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus), var(--shadow); }
+.workbench .find-bar input, .workbench .find-bar input:focus-visible { flex: 1; min-width: 0; min-height: var(--icon-size); height: var(--icon-size); margin: 0; padding: 0 var(--space-2); border: 0; outline: 0; box-shadow: none; background: transparent; }
+.workbench .find-bar .icon-action { width: var(--icon-size); min-width: var(--icon-size); height: var(--icon-size); min-height: var(--icon-size); }
+/* The bar would hide words at the very top of the page, which cannot scroll any lower. */
+.writing-page:has(.find-bar) .page-editor-panes { padding-top: 52px; }
+.find-count { flex: none; margin-inline: var(--space-1) var(--space-2); color: var(--muted); font-size: .875rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cm-find { border-radius: 2px; background: var(--accent-tint-strong); }
+.cm-find.is-current { background: var(--accent); color: var(--on-accent); }
+.cm-find.is-current * { color: inherit; }

@@ -6,7 +6,7 @@ import { Language, defineLanguageFacet, syntaxHighlighting, syntaxTree } from '@
 import { parser as markdownParser, Strikethrough, TaskList } from '@lezer/markdown';
 import { tagHighlighter, tags } from '@lezer/highlight';
 import { notebookName, PictureWidget } from './editor/pictures';
-import { activeLines } from './editor/syntax';
+import { activeLines, hiddenMarks } from './editor/syntax';
 import { cellAt } from './editor/tables';
 
 // Pipe rows stay paragraphs in the syntax tree. The notebook wraps their text in a grid.
@@ -27,7 +27,6 @@ const highlight = tagHighlighter([
 ]);
 
 // Marks hidden off the active lines. A heading or quote mark also hides the space after it.
-const hiddenMarks = new Set(['HeaderMark', 'EmphasisMark', 'CodeMark', 'CodeInfo', 'QuoteMark', 'StrikethroughMark', 'LinkMark', 'URL']);
 const headingLines: Record<string, string> = {
   ATXHeading1: 'cm-md-h1', ATXHeading2: 'cm-md-h2', ATXHeading3: 'cm-md-h3',
   ATXHeading4: 'cm-md-h4', ATXHeading5: 'cm-md-h5', ATXHeading6: 'cm-md-h6',
@@ -290,7 +289,7 @@ export function MarkdownEditor({ value, onChange, readOnly = false, label, id, d
           // The sticky page tools above and the formatting bar below stay clear of the cursor line.
           // The page's title stays on top, one to three rows tall, and so does the bar of suggestions when there is one.
           // An open form under the title makes that box much taller, which must not push the text away.
-          EditorView.scrollMargins.of(() => ({ top: Math.min(document.querySelector<HTMLElement>('.writing-page .page-tools')?.offsetHeight ?? 52, 120) + (document.querySelector('.live-suggest-bar') ? 72 : 20), bottom: 96 })),
+          EditorView.scrollMargins.of(() => ({ top: Math.min(document.querySelector<HTMLElement>('.writing-page .page-tools')?.offsetHeight ?? 52, 120) + (document.querySelector('.live-suggest-bar') ? 72 : 20) + (document.querySelector('.find-bar') ? 52 : 0), bottom: 96 })),
           settings.current.of(attributes(readOnly)),
           extensions,
           start?.extensions ?? [],
