@@ -275,7 +275,7 @@ func (h *Handler) setLatestJob(row *dashboardThreadResponse, thread restjobs.Thr
 		row.Stopping, row.Queued = thread.Stopping, thread.Queued
 		row.Question = thread.Question
 		if thread.Queued && !thread.Stopping {
-			row.Waiting = cmp.Or(waitingFor(thread.LatestAgent, row.RunAgent, statuses), h.sandboxWait(thread.Repository))
+			row.Waiting = cmp.Or(waitingFor(thread.LatestAgent, row.RunAgent, statuses), h.filesWait(thread.LatestJob, thread.LatestAgent, thread.Repository), h.sandboxWait(thread.Repository))
 		}
 	}
 }

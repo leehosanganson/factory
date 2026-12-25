@@ -370,6 +370,9 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	if request.ExecutionReady != nil {
 		h.recordWorkerReadiness(*request.ExecutionReady)
 		if !*request.ExecutionReady {
+			h.harness.mu.Lock()
+			h.recordOfferLocked(request.WorkerID, nil, nil)
+			h.harness.mu.Unlock()
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
@@ -419,6 +422,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	if gitProjectsClaimable {
 		repositories = append(append([]string(nil), repositories...), h.gitLinks.aliases()...)
 	}
+	h.recordOfferLocked(request.WorkerID, selections, slices.Concat(repositories, folders.Names))
 	var claim restjobs.AttemptClaim
 	var err error
 	if capable, ok := store.(interface {

@@ -48,7 +48,7 @@ Both modules share these options under `services.factory-worker`:
 
 NixOS adds `instances.<name>.supplementaryGroups` (for example `[ "docker" ]`) and `instances.<name>.readWritePaths`. nix-darwin adds `uid` and `gid` for the created account, default 461; pick free ones with `dscl . -list /Users UniqueID`.
 
-Each instance needs its own `stateDir` and `worker_id`. The Worker reads its config and secrets only at start, so restart the unit or daemon after you rotate a secret.
+Each instance needs its own `stateDir` and `worker_id`. Keep the `worker_id`: the next run of a ticket waits for the Worker [that has its files](rest-worker.md). The Worker reads its config and secrets only at start, so restart the unit or daemon after you rotate a secret.
 
 ## NixOS server
 

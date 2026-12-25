@@ -203,3 +203,34 @@ func (s *PostgresStore) threadMembersTx(ctx context.Context, tx *sql.Tx, id, pri
 	}
 	return ThreadSnapshot{Thread: thread, Jobs: jobs}, nil
 }
+
+// postgresFilesWorker selects the Worker that has the files the next run of a session Thread goes on from, or NULL when
+// any Worker can take it. The run is j, its membership m and its Thread t. Only the Worker of the Thread's first run in a
+// project has the workspace, so only it can finish later ones there. A later failure on another Worker left nothing.
+// A notebook run has a workspace of its own and goes on only from an earlier result, so failures leave it free.
+func postgresFilesWorker(notebook string) string {
+	return `(SELECT owner.worker_id FROM factory_thread_jobs earlier
+		JOIN factory_jobs run ON run.id=earlier.job_id
+		JOIN factory_rest_worker_ownership owner ON owner.job_id=run.id
+		WHERE t.thread_sessions AND earlier.thread_id=m.thread_id AND earlier.position<m.position
+		AND run.request_json::jsonb->>'repository'=j.request_json::jsonb->>'repository'
+		AND (run.status='succeeded' OR NOT ` + notebook + `)
+		ORDER BY run.status='succeeded' DESC, CASE WHEN run.status='succeeded' THEN -earlier.position ELSE earlier.position END LIMIT 1)`
+}
+
+// FilesWorker returns the only Worker that may claim a queued run, because it has the files the run goes on from. It is
+// empty when any Worker may. The other stores have no such run: they cannot have remote Workers.
+func (s *PostgresStore) FilesWorker(id string, notebook bool) (string, error) {
+	if err := s.checkOpen(); err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var worker string
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(`+postgresFilesWorker("$2::boolean")+`,'') FROM factory_jobs j
+		JOIN factory_thread_jobs m ON m.job_id=j.id JOIN factory_threads t ON t.id=m.thread_id WHERE j.id=$1`, id, notebook).Scan(&worker)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", errors.New("read PostgreSQL Thread files")
+	}
+	return worker, nil
+}

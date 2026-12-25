@@ -615,7 +615,8 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 					JOIN factory_jobs predecessor ON predecessor.id=earlier.job_id
 					WHERE member.job_id=j.id AND predecessor.status IN ('queued','running')
 				)
-				ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, postgresTextArray(repositories), threadSessions, postgresTextArray(agentNames), postgresTextArray(folders.ResearchNotebooks), after).Scan(&id, &sequence, &requestedAgent)
+				AND COALESCE(`+postgresFilesWorker("j.request_json::jsonb->>'repository'=ANY($6::text[])")+`,$7::text)=$7::text
+				ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, postgresTextArray(repositories), threadSessions, postgresTextArray(agentNames), postgresTextArray(folders.ResearchNotebooks), after, postgresTextArray(folders.Notebooks), workerID).Scan(&id, &sequence, &requestedAgent)
 		}
 		return id, sequence, err
 	})

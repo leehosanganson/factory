@@ -1,6 +1,7 @@
 package restapi
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -129,11 +130,19 @@ type workerIsolation struct {
 	sandboxed, folders bool
 	// ready are the agents the Worker said it can run when it last asked for a run.
 	ready []string
+	// offer is what the Worker could run when it last asked. It is nil until it asks.
+	offer *workerOffer
 }
+
+type workerOffer struct{ agents, projects []string }
 
 // workerIsolationLifetime is how long a silent Worker's report counts. A Worker
 // sends no report while it checks agents, which can take several minutes.
 const workerIsolationLifetime = 10 * time.Minute
+
+// filesWorkerLifetime is how long a silent Worker counts as there for the ticket whose files it has. It is shorter, so
+// that a person soon reads why the ticket waits.
+const filesWorkerLifetime = 2 * time.Minute
 
 // harnessAgentReport is one agent's state in a Worker report.
 type harnessAgentReport struct {
@@ -452,17 +461,68 @@ func (h *Handler) signedInLocked(name string, agent *agentHarness) bool {
 	return false
 }
 
+// recordOfferLocked keeps which agents and projects a Worker could run when it asked for a run.
+func (h *Handler) recordOfferLocked(workerID string, selections []restjobs.HarnessSelection, projects []string) {
+	offer := &workerOffer{projects: projects}
+	for _, selection := range selections {
+		offer.agents = append(offer.agents, selection.Agent)
+	}
+	worker := h.harness.isolation[workerID]
+	worker.offer = offer
+	h.harness.isolation[workerID] = worker
+}
+
+// filesWait says why a ticket's next run waits for the computer that has the ticket's files, while others may be there.
+// It is empty when any computer can take the run, and when the one with the files can. Ask it only about a run that is
+// already open to the person who reads the answer.
+func (h *Handler) filesWait(job, agent, project string) string {
+	store, ok := h.manager.(interface {
+		FilesWorker(id string, notebook bool) (string, error)
+	})
+	if !ok {
+		return ""
+	}
+	id, err := store.FilesWorker(job, h.folders.isNotebook(project))
+	if err != nil || id == "" {
+		return ""
+	}
+	h.harness.mu.Lock()
+	worker, known := h.harness.isolation[id]
+	h.harness.mu.Unlock()
+	const place = " on the computer with this ticket's files. This starts when "
+	switch offer := worker.offer; {
+	case !known || h.now().Sub(worker.seen) >= filesWorkerLifetime:
+		return "The computer with this ticket's files is not available right now. This starts when it is back. If it is gone for good, make a new ticket."
+	case !worker.sandboxed && h.sandboxOffered() && h.limitedProject(project):
+		return "This project's runs need the sandbox, which is not available" + place + "it is."
+	case offer == nil:
+		return ""
+	case agent == "" && len(offer.agents) == 0:
+		return "No agent is available" + place + "one is back."
+	case agent != "" && !slices.Contains(offer.agents, agent):
+		return cmp.Or(agentLabel(agent, h.agentStatuses()), "The agent") + " is not available" + place + "it is back."
+	case !slices.Contains(offer.projects, project):
+		return "This project is not available" + place + "it is back."
+	}
+	return ""
+}
+
 // sandboxWait says that a queued run waits because its project is limited and no Worker offers the sandbox. A Worker
 // that is busy still counts while it reports. It is empty when the project access cannot be read.
 func (h *Handler) sandboxWait(project string) string {
-	if h.live == nil || h.sandboxOffered() {
-		return ""
-	}
-	// Lists ask this for each queued run, so they share one read.
-	if access, err := h.recentAccessReader()(); err != nil || !access.Limited(project) {
+	if h.sandboxOffered() || !h.limitedProject(project) {
 		return ""
 	}
 	return "This project's runs need the sandbox, which is not available right now. This starts when it is."
+}
+
+func (h *Handler) limitedProject(project string) bool {
+	if h.live == nil {
+		return false
+	}
+	// Lists ask this for each queued run, so they share one read.
+	access, err := h.recentAccessReader()()
+	return err == nil && access.Limited(project)
 }
 
 func (h *Handler) sandboxOffered() bool {
@@ -498,12 +558,12 @@ func (h *Handler) folderWorkers() (workers []string) {
 	return workers
 }
 
-// waitingRun adds sandboxWait to what waitingFor said about a run.
+// waitingRun adds filesWait and sandboxWait to what waitingFor said about a run.
 func (h *Handler) waitingRun(job restjobs.Snapshot, waiting string) string {
 	if waiting != "" || job.Status != restjobs.StatusQueued || job.CancellationRequested {
 		return waiting
 	}
-	return h.sandboxWait(job.Request.Repository)
+	return cmp.Or(h.filesWait(job.ID, job.Request.Agent, job.Request.Repository), h.sandboxWait(job.Request.Repository))
 }
 
 // isolationLocked returns where the named agent runs, or "" when no Worker
