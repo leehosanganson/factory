@@ -707,6 +707,8 @@ test('repeated unavailable answers end in the plain message after the bounded re
   await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await visitPage(page, 'Notebooks');
   await expect(page.getByRole('link', { name: 'House renovation plan', exact: true })).toBeVisible();
+  // The shelf reads this notebook's pages for its preview. That read must be over before the calls are counted.
+  await expect(page.locator('.shelf-count').first()).toBeVisible();
   failing = true;
   await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
   await expect(page.locator('[data-message="error"]').filter({ hasText: unavailableText })).toBeVisible({ timeout: 15_000 });
