@@ -14,7 +14,7 @@ const paint = { notebook: 'search', notebook_title: 'Search', file: 'paint-colou
 const found = (...results: object[]) => ({ json: { results, truncated: false } });
 
 const menu = (page: Page) => page.getByRole('dialog', { name: 'Command menu', exact: true });
-const box = (page: Page) => menu(page).getByRole('combobox', { name: 'Search commands and pages', exact: true });
+const box = (page: Page) => menu(page).getByRole('combobox', { name: 'Search Factory', exact: true });
 const pages = (page: Page) => menu(page).getByRole('group', { name: 'Pages', exact: true }).getByRole('option');
 
 // answerSearch answers each search with answer, and returns the searches asked for.
@@ -44,7 +44,7 @@ test('typing in the command menu finds pages, and Enter opens the chosen one', a
   expect(queries.at(-1)).toBe('Budget 900');
   expect(queries.length, 'it waits until the typing stops').toBeLessThan('Budget 900'.length);
 
-  await expect(pages(page).first()).toHaveAccessibleName(/^Paint colours\s+Search\s+Stay inside the budget \(900\)\.$/);
+  await expect(pages(page).first()).toHaveAccessibleName(/^Note\s+Paint colours\s+Search\s+Stay inside the budget \(900\)\.$/);
   await expect(pages(page).first().locator('mark')).toHaveText(['budget', '900']);
   await expect(pages(page).first()).toHaveAttribute('aria-selected', 'true');
   await box(page).press('ArrowDown');
@@ -55,6 +55,132 @@ test('typing in the command menu finds pages, and Enter opens the chosen one', a
   await expect(menu(page)).toBeHidden();
   await expect(page.getByRole('heading', { level: 1, name: 'Budget', exact: true })).toBeVisible();
   await expect(page).toHaveURL(/#notebook\/house-plan\/budget\.md$/);
+});
+
+test('a late request joins goals and pages without moving the choice', async ({ page }) => {
+  await openEditor(page, 'Text\n');
+  let release = () => {};
+  const held = new Promise<void>(done => { release = done; });
+  await page.route('**/ui/api/v1/threads?limit=100*', async route => {
+    await held;
+    await route.fulfill({ json: { threads: [{ id: 'renew', title: 'Paint the door', project: 'house-plan' }] } });
+  });
+  await page.route('**/ui/api/v1/goals', route => route.fulfill({ json: { goals: [{ id: 'finish', name: 'Finish painting', project: 'house-plan' }] } }));
+  await answerSearch(page, (_, route) => route.fulfill(found({ ...paint, type: 'decision' })));
+  await page.keyboard.press('Control+k');
+  await box(page).fill('paint');
+  const goal = menu(page).getByRole('option', { name: /Goal Finish painting/ });
+  await expect(goal).toBeVisible();
+  await expect(pages(page).getByRole('img', { name: 'Decision' })).toBeVisible();
+  await box(page).press('ArrowDown');
+  release();
+  const request = menu(page).getByRole('option', { name: /Request: Queued Paint the door/ });
+  await expect(request).toBeVisible();
+  await expect(pages(page)).toHaveAttribute('aria-selected', 'true');
+  await box(page).press('ArrowUp');
+  await expect(request).toHaveAttribute('aria-selected', 'true');
+  await box(page).press('ArrowUp');
+  await expect(goal).toHaveAttribute('aria-selected', 'true');
+  await box(page).press('Enter');
+  await expect(page).toHaveURL(/#goal\/finish$/);
+  await page.keyboard.press('Control+k');
+  await box(page).fill('door');
+  await request.click();
+  await expect(page).toHaveURL(/#request\/renew$/);
+});
+
+test('a late request does not take the place of the first page under Enter', async ({ page }) => {
+  await openEditor(page, 'Text\n');
+  let release = () => {};
+  const held = new Promise<void>(done => { release = done; });
+  await page.route('**/ui/api/v1/threads?limit=100*', async route => {
+    await held;
+    await route.fulfill({ json: { threads: [{ id: 'renew', title: 'Paint the door', project: 'house-plan' }] } });
+  });
+  await answerSearch(page, (_, route) => route.fulfill(found(budget)));
+  await page.keyboard.press('Control+k');
+  await box(page).fill('paint');
+  await expect(pages(page).first()).toHaveAttribute('aria-selected', 'true');
+  release();
+  await expect(menu(page).getByRole('option', { name: /Request: Queued Paint the door/ })).toBeVisible();
+  await expect(pages(page).first()).toHaveAttribute('aria-selected', 'true');
+  await box(page).press('Enter');
+  await expect(page).toHaveURL(/#notebook\/house-plan\/budget\.md$/);
+});
+
+test('a result that stays first after another letter keeps its place under Enter', async ({ page }) => {
+  await openEditor(page, 'Text\n');
+  let release = () => {};
+  const held = new Promise<void>(done => { release = done; });
+  await page.route('**/ui/api/v1/threads?limit=100*', route => route.fulfill({ json: { threads: [{ id: 'renew', title: 'Painting the door', project: 'house-plan' }] } }));
+  await page.route('**/ui/api/v1/goals', async route => {
+    await held;
+    await route.fulfill({ json: { goals: [{ id: 'finish', name: 'Finish painting', project: 'house-plan' }] } });
+  });
+  await answerSearch(page, (_, route) => route.fulfill(found()));
+  await page.keyboard.press('Control+k');
+  await box(page).fill('paint');
+  const request = menu(page).getByRole('option', { name: /Request: Queued Painting the door/ });
+  await expect(request).toHaveAttribute('aria-selected', 'true');
+  await box(page).press('i');
+  await expect(box(page)).toHaveValue('painti');
+  release();
+  await expect(menu(page).getByRole('option', { name: /Goal Finish painting/ })).toBeVisible();
+  await expect(request).toHaveAttribute('aria-selected', 'true');
+  await box(page).press('Enter');
+  await expect(page).toHaveURL(/#request\/renew$/);
+});
+
+test('results show the state of a request and the title of its project', async ({ page }) => {
+  await openEditor(page, 'Text\n');
+  // The left bar lists the project, as it does for anyone who can read its requests.
+  await page.route('**/ui/session', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), repositories: ['local', 'house-plan'], folder_projects: ['house-plan'] } });
+  });
+  await page.reload();
+  await expect(page.getByRole('navigation', { name: 'Projects' }).getByRole('link', { name: 'House renovation plan' })).toBeVisible();
+  await page.route('**/ui/api/v1/threads?limit=100*', route => route.fulfill({ json: { threads: [
+    { id: 'door', title: 'Paint the door', project: 'house-plan', state: 'todo', status: 'todo' },
+    { id: 'wall', title: 'Paint the wall', project: 'house-plan', state: 'done', status: 'done' },
+  ] } }));
+  await page.route('**/ui/api/v1/goals', route => route.fulfill({ json: { goals: [{ id: 'finish', name: 'Finish painting', project: 'house-plan' }] } }));
+  await answerSearch(page, (_, route) => route.fulfill(found({ ...budget, title: 'Paint budget' })));
+  await page.keyboard.press('Control+k');
+  await box(page).fill('paint');
+  await expect(pages(page)).toHaveCount(1);
+  await expect(menu(page).getByRole('img', { name: 'Request: Todo', exact: true })).toBeVisible();
+  await expect(menu(page).getByRole('img', { name: 'Request: Done', exact: true })).toBeVisible();
+  await expect(menu(page).locator('.command-title > .muted')).toHaveText(Array(4).fill('House renovation plan'));
+});
+
+test('requests that cannot be read are not told as no matches', async ({ page }) => {
+  await openEditor(page, 'Text\n');
+  await page.route('**/ui/api/v1/threads?limit=100*', route => route.fulfill({ status: 500, body: 'Broken' }));
+  await page.route('**/ui/api/v1/goals', route => route.fulfill({ json: { goals: [] } }));
+  await answerSearch(page, (_, route) => route.fulfill(found()));
+  await page.keyboard.press('Control+k');
+  await box(page).fill('paint');
+  await expect(menu(page).getByText('Some requests or goals could not be searched.', { exact: true })).toBeVisible();
+  await expect(menu(page).getByText('No matches')).toHaveCount(0);
+});
+
+test('many matching requests come after goals, and the last row shows the rest in Assets', async ({ page }) => {
+  await openEditor(page, 'Text\n');
+  const threads = Array.from({ length: 40 }, (_, n) => ({ id: 'paint-' + n, title: 'Paint wall ' + n, project: 'house-plan' }));
+  await page.route('**/ui/api/v1/threads?limit=100*', route => route.fulfill({ json: { threads } }));
+  await page.route('**/ui/api/v1/goals', route => route.fulfill({ json: { goals: [{ id: 'finish', name: 'Finish painting', project: 'house-plan' }] } }));
+  await answerSearch(page, (_, route) => route.fulfill(found()));
+  await page.keyboard.press('Control+k');
+  await box(page).fill('paint');
+  const work = menu(page).getByRole('group', { name: 'Goals and requests', exact: true }).getByRole('option');
+  await expect(work).toHaveCount(8);
+  await expect(work.first()).toContainText('Finish painting');
+  await expect(work.last()).toHaveText('Show all 40 requests');
+  await expect(page.getByRole('status').filter({ hasText: '7 results found' })).toHaveCount(1);
+  await expect(work.filter({ hasText: 'Show all 40 requests' }).locator('mark')).toHaveCount(0);
+  await work.filter({ hasText: 'Show all 40 requests' }).click();
+  await expect(page).toHaveURL(/#everything\?q=paint&kind=request$/);
 });
 
 test('commands come before pages and work while pages load, and Escape closes the menu', async ({ page }) => {
@@ -108,6 +234,8 @@ test('an answer to an older search is dropped', async ({ page }) => {
 
 test('a failed search says so in one line and leaves the commands usable', async ({ page }) => {
   await openEditor(page, 'Text\n');
+  await page.route('**/ui/api/v1/goals', route => route.fulfill({ json: { goals: [] } }));
+  await page.route('**/ui/api/v1/threads?limit=100*', route => route.fulfill({ json: { threads: [] } }));
   const outdated = "Factory's helper for your notebooks is an older version. Update it to search pages and see links between them.";
   await answerSearch(page, (query, route) => query === 'notebooks'
     ? route.fulfill({ status: 409, json: { error: { code: 'worker_outdated', message: outdated } } })
@@ -133,6 +261,7 @@ test('the command menu finds pages in a phone-sized window with a keyboard and k
   await page.setViewportSize({ width: 390, height: 844 });
   await openEditor(page, 'Text\n');
   await answerSearch(page, (_, route) => route.fulfill({ json: { results: [budget, paint], truncated: true } }));
+  await page.route('**/ui/api/v1/goals', route => route.fulfill({ json: { goals: [] } }));
   await visitPage(page, 'Notebooks');
   await expect(page.locator('.everything-page')).toBeVisible();
   await page.keyboard.press('Control+k');

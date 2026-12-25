@@ -14,7 +14,7 @@ export function replaceNotebookLinks() {
 }
 
 export function routeFromHash(hash: string): Route {
-  if (hash === '#everything' || hash.startsWith('#everything?')) return 'everything';
+  if (/^#(?:everything|assets)(?:\?|$)/.test(hash)) return 'everything';
   if (hash.startsWith('#project/')) return 'project';
   if (hash === '#inbox-title') return 'inbox';
   if (hash === '#digest') return 'digest';

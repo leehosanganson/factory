@@ -1,4 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCommandResults, useResultProject } from './command-results';
+import { typeOf } from './page-types';
 import { useAnnounce } from './announcer';
 import { findPages, NotebookError, type PageResult, type PageSearch } from './notebook-api';
 import { pageHref } from './notebook-links';
@@ -14,6 +16,7 @@ import { editorShortcuts, Kbd, shortcuts } from './shortcuts';
 export type ShellPage = [key: string, label: string, hash: string, place?: 'foot' | 'commands'];
 
 type Props = {
+  role: string;
   pages: ShellPage[];
   projects: ProjectLink[];
   activeProject?: string;
@@ -69,7 +72,7 @@ function ProjectLinks({ projects, active, shown, onOpen }: { projects: ProjectLi
   </div>;
 }
 
-function AccountMenu({ pages, current, theme, passwordLogin, signInOff, canInvite, onSignOut, showHelp, closeDrawer }: Omit<Props, 'projects' | 'activeProject' | 'unread' | 'onNewRequest' | 'onNewProject' | 'onSwitchTheme'> & { showHelp: () => void; closeDrawer: () => void }) {
+function AccountMenu({ pages, current, theme, passwordLogin, signInOff, canInvite, onSignOut, showHelp, closeDrawer }: Omit<Props, 'role' | 'projects' | 'activeProject' | 'unread' | 'onNewRequest' | 'onNewProject' | 'onSwitchTheme'> & { showHelp: () => void; closeDrawer: () => void }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const wrapper = useRef<HTMLDivElement>(null);
@@ -106,11 +109,11 @@ function highlight(text: string, query: string) {
   return text.split(new RegExp('(' + terms.join('|') + ')', 'giu')).map((part, i) => i % 2 ? <mark key={i}>{part}</mark> : part);
 }
 
-type Command = { href?: string; navigation?: boolean; page?: PageResult; name: string; run: () => void };
+type Command = { href?: string; navigation?: boolean; page?: PageResult; result?: { kind: string; icon: IconName; project: string; tone?: string; more?: boolean }; name: string; run: () => void };
 
-function CommandMenu({ commands, close }: { commands: Command[]; close: () => void }) {
+function CommandMenu({ role, projects, commands, close }: { role: string; projects: ProjectLink[]; commands: Command[]; close: () => void }) {
   const [query, setQuery] = useState('');
-  const [index, setIndex] = useState(0);
+  const [selected, setSelected] = useState<string>();
   const term = query.trim();
   const [answer, setAnswer] = useState<PageSearch>();
   const [failure, setFailure] = useState('');
@@ -129,17 +132,39 @@ function CommandMenu({ commands, close }: { commands: Command[]; close: () => vo
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [term, tooLong]);
   const matches = commands.filter(item => item.name.toLowerCase().includes(term.toLowerCase()));
+  const projectOf = useResultProject(projects);
+  const { results, pending, incomplete } = useCommandResults(role, tooLong ? '' : term, projectOf);
+  const firstResult = matches.length;
+  for (const result of results) {
+    matches.push({ result, href: result.href, name: result.name, run: () => { location.hash = result.href; } });
+  }
   const firstPage = matches.length;
   const found = answer?.results ?? [];
   for (const page of found) {
-    matches.push({ page, name: page.title, run: () => { location.hash = pageHref(page.notebook, page.file); } });
+    const href = pageHref(page.notebook, page.file);
+    const type = typeOf(page.type);
+    const result = { kind: type.name, icon: type.icon, project: projectOf(page.notebook, page.notebook_title) };
+    matches.push({ page, result, href, name: page.title, run: () => { location.hash = href; } });
   }
+  // Keep the chosen item, even if a slower source inserts matches above it.
+  const keyOf = (item: Command) => item.href ?? item.name;
+  const index = Math.max(0, matches.findIndex(item => keyOf(item) === selected));
+  // The first item shown is a choice too, also when it stays first after a letter: Enter must not open what a slower
+  // source puts in its place.
+  const first = matches[index] && keyOf(matches[index]);
+  useEffect(() => { if (first !== undefined) setSelected(first); }, [first, selected]);
+  useEffect(() => { document.getElementById('command-' + index)?.scrollIntoView({ block: 'nearest' }); }, [index]);
   const searching = !!term && !tooLong && !failure && !answer;
+  const gaps = [
+    answer?.truncated && (found.length ? 'More pages may match.' : 'No pages found yet. Some pages were not searched.'),
+    incomplete && 'Some requests or goals could not be searched.',
+  ].filter(Boolean).join(' ');
   const message = tooLong ? 'Use up to 200 characters to search pages.'
     : failure || (searching ? !matches.length && 'Searching pages…'
-      : answer?.truncated ? (found.length ? 'More pages may match.' : 'No pages found yet. Some pages were not searched.')
-      : answer && !matches.length && 'No matches');
+      : gaps || (answer && !pending && !matches.length && 'No matches'));
   useAnnounce(!searching && message);
+  const shown = results.filter(result => !('more' in result)).length;
+  useAnnounce(shown > 0 && !pending && (shown === 1 ? '1 result found' : shown + ' results found'));
   useAnnounce(found.length > 0 && (found.length === 1 ? '1 page found' : `${found.length} pages found`));
   useAnnounce(searching && 'Searching pages…', 'polite', 1000);
   function run(item: Command) {
@@ -147,36 +172,42 @@ function CommandMenu({ commands, close }: { commands: Command[]; close: () => vo
     item.run();
   }
   const option = (item: Command, i: number) => (
-    <div role="option" id={'command-' + i} key={item.page ? pageHref(item.page.notebook, item.page.file) : item.href ?? item.name} data-navigation={item.navigation} aria-selected={index === i}
-      onMouseMove={() => setIndex(i)} onClick={() => run(item)}>
-      {item.page ? <div className="command-page">
-        {highlight(item.name, term)} <span className="muted">{item.page.notebook_title}</span>
-        <div className="muted">{highlight(item.page.snippet, term)}</div>
-      </div> : <>{item.name}<Kbd action={item.name} /></>}
+    <div role="option" id={'command-' + i} key={keyOf(item)} data-navigation={item.navigation} data-more={item.result?.more} aria-selected={index === i}
+      onMouseMove={() => setSelected(keyOf(item))} onClick={() => run(item)}>
+      {item.result ? <>
+        <span className="command-mark" data-tone={item.result.tone} role="img" aria-label={item.result.kind} title={item.result.kind}><Icon name={item.result.icon}/></span>
+        <div className="command-page">
+          <div className="command-title"><span>{item.result.more ? item.name : highlight(item.name, term)}</span> <span className="muted">{item.result.project}</span></div>
+          {item.page && <div className="muted">{highlight(item.page.snippet, term)}</div>}
+        </div>
+      </> : <>{item.name}<Kbd action={item.name} /></>}
     </div>
   );
   return <Sheet open label="Command menu" className="confirm-layer command-menu" onClose={close}>
     <div className="command-search">
       <Icon name="search" />
-      <input role="combobox" aria-label="Search commands and pages" placeholder="Search commands and pages…" autoComplete="off"
+      <input role="combobox" aria-label="Search Factory" placeholder="Search Factory…" autoComplete="off"
         aria-expanded="true" aria-controls="commands" aria-activedescendant={matches[index] ? 'command-' + index : undefined}
         value={query} onChange={event => {
           if (event.target.value.trim() !== term) { setAnswer(undefined); setFailure(''); }
           setQuery(event.target.value);
-          setIndex(0);
+          setSelected(undefined);
         }} onKeyDown={event => {
           if (event.nativeEvent.isComposing || !matches.length) return;
           if (event.key === 'Enter') run(matches[index]);
           else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault();
             const next = (index + (event.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length;
-            setIndex(next);
-            document.getElementById('command-' + next)?.scrollIntoView({ block: 'nearest' });
+            setSelected(keyOf(matches[next]));
           }
         }} />
     </div>
     <div id="commands" role="listbox" aria-label="Commands and pages">
-      {matches.slice(0, firstPage).map(option)}
+      {matches.slice(0, firstResult).map(option)}
+      {results.length > 0 && <div role="group" aria-labelledby="command-work">
+        <div id="command-work" className="command-pages">Goals and requests</div>
+        {matches.slice(firstResult, firstPage).map((item, i) => option(item, firstResult + i))}
+      </div>}
       {found.length > 0 && <div role="group" aria-labelledby="command-pages">
         <div id="command-pages" className="command-pages">Pages</div>
         {matches.slice(firstPage).map((item, i) => option(item, firstPage + i))}
@@ -186,7 +217,7 @@ function CommandMenu({ commands, close }: { commands: Command[]; close: () => vo
   </Sheet>;
 }
 
-export function AppShell({ pages, projects, activeProject, unread, current, theme, passwordLogin, signInOff, canInvite, onNewRequest, onNewProject, onSignOut, onSwitchTheme }: Props) {
+export function AppShell({ role, pages, projects, activeProject, unread, current, theme, passwordLogin, signInOff, canInvite, onNewRequest, onNewProject, onSignOut, onSwitchTheme }: Props) {
   const [panel, setPanel] = useState<'commands' | 'help' | null>(null);
   const dismiss = () => setPanel(null);
   const showHelp = () => setPanel('help');
@@ -210,7 +241,7 @@ export function AppShell({ pages, projects, activeProject, unread, current, them
   if (!signInOff) commands.push({ name: 'Sign out', run: onSignOut });
   for (const { href, name } of projects) commands.push({ href, name, run: () => { location.hash = href; } });
   const panels = <>
-    {panel === 'commands' && <CommandMenu commands={commands} close={dismiss} />}
+    {panel === 'commands' && <CommandMenu role={role} projects={projects} commands={commands} close={dismiss} />}
     {panel === 'help' && <Sheet open className="confirm-layer shortcuts" labelledBy="shortcut-title" onClose={dismiss}>
       <h2 id="shortcut-title">Keyboard shortcuts</h2>
       {Object.keys(shortcuts).map(action => <p key={action}>{action} <Kbd action={action} /></p>)}

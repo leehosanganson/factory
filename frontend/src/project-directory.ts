@@ -13,7 +13,7 @@ export type Folder = { alias: string; title: string; notebook: boolean; there: b
 export type Project = { main: string; folders: string[]; name: string; href: string; mark: Mark; stored?: StoredProject };
 export type ProjectLink = Pick<Project, 'href' | 'name' | 'mark'>;
 const noProjects: StoredProject[] = [];
-const folderAddress = '#project/folder/';
+export const folderAddress = '#project/folder/';
 export const byTitle = (a: Folder, b: Folder) => a.title.localeCompare(b.title, undefined, { numeric: true });
 const byName = (a: Project, b: Project) => a.name.localeCompare(b.name, undefined, { numeric: true });
 

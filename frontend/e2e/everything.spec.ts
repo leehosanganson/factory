@@ -46,7 +46,7 @@ test('asset cards remember the view and preview only visible pages', async ({ pa
   });
   await visitPage(page, 'Assets');
   const pagesButton = kindButton(page, 'Notes');
-  await expect(pagesButton.locator('svg')).toBeVisible();
+  await expect(pagesButton).toHaveText('Notes');
   await pagesButton.click();
   await expect(rows(page)).toHaveCount(40);
   expect(reads).toHaveLength(0);
@@ -226,6 +226,52 @@ async function openEverything(page: Page, hash = '') {
   await page.goto(page.url().split('#')[0] + '#everything' + hash);
   await expect(page.getByRole('heading', { level: 1, name: 'Assets', exact: true })).toBeVisible();
 }
+
+test('the assets alias keeps filters and tells same-named notebooks apart', async ({ page }) => {
+  const welcome = { ...pages.shop[0], title: 'Welcome' };
+  await signIn(page, { notebooks: renovation.map(book => ({ ...book, title: 'Welcome' })), pages: { shop: [welcome], 'home-reno': [welcome] } });
+  await page.goto(page.url().split('#')[0] + '#assets?kind=note');
+  await expect(rows(page)).toHaveCount(2);
+  await expect(page.locator('.every-project')).toHaveText([/Welcome \(.+\)/, /Welcome \(.+\)/]);
+  expect((await page.locator('.every-project').allTextContents()).sort()).toEqual(['Welcome (home-reno)', 'Welcome (shop)']);
+});
+
+test('desktop makes room for longer project names', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await signIn(page, { notebooks: [{ name: 'shop', title: 'Shop plan and retail operations' }] });
+  await openEverything(page);
+  const name = rows(page).filter({ hasText: 'Window ideas' }).locator('.every-project-name');
+  await expect(name).toHaveText('Shop plan and retail operations');
+  expect(await name.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+});
+
+test('cards show their identity before text, read two at once and use search snippets', async ({ page }) => {
+  const many = Array.from({ length: 20 }, (_, n) => ({ ...pages.shop[0], file: n + '.md', title: 'Plan ' + n, updated_at: minutes(n) }));
+  await signIn(page, { pages: { shop: many, 'home-reno': pages['home-reno'] } });
+  const reads: string[] = [];
+  await page.route('**/pages/*.md', route => { reads.push(route.request().url().split('/').pop()!); });
+  await openEverything(page, '?kind=note');
+  await expect(rows(page)).toHaveCount(22);
+  await page.getByRole('button', { name: 'Show cards' }).click();
+  await expect(rows(page).first().getByRole('img', { name: 'Note' })).toBeVisible();
+  await expect(rows(page).first().getByRole('link')).toHaveText('Plan 0');
+  await expect.poll(() => reads).toEqual(['0.md', '1.md']);
+  await search(page).fill('tiles');
+  await expect(rows(page)).toContainText(['Tiles for the kitchen cost 400.']);
+});
+
+test('a late list error leaves the first link in place and ends the loading announcement', async ({ page }) => {
+  let release = () => {};
+  const held = new Promise<void>(done => { release = done; });
+  await signIn(page, { requestsHold: held, requestsFail: true });
+  await openEverything(page);
+  await expect(page.locator('[data-announcer="polite"]')).toHaveText('Loading assets.');
+  const top = (await rows(page).first().boundingBox())!.y;
+  release();
+  await expect(page.locator('.every-error')).toBeVisible();
+  await expect(page.locator('[data-announcer="polite"]')).toHaveText('3 assets.');
+  expect((await rows(page).first().boundingBox())!.y).toBe(top);
+});
 
 test('Assets lists needs-you requests come first, then ready to review, then the newest', async ({ page }) => {
   await signIn(page);
@@ -714,7 +760,7 @@ for (const width of [1280, 390]) {
   });
 }
 
-test('the notebook error sits under the filters, with the warning mark, and does not push the filters down', async ({ page }) => {
+test('the notebook error sits between the filters and the list, with the warning mark', async ({ page }) => {
   await signIn(page, { list: 'unavailable' });
   await openEverything(page);
   const error = page.locator('.every-error');
@@ -785,11 +831,7 @@ test('a phone shows the project under each title and does not scroll sideways', 
   await expect(rows(page)).toHaveCount(8);
   await expect(rows(page).nth(1).locator('.every-project')).toHaveText('site');
   await expectNoHorizontalScroll(page);
-  // Measure the tooltip at rest, not halfway through its fade.
-  await kindButton(page, 'Requests').hover();
-  const tip = kindButton(page, 'Requests').getByRole('tooltip');
-  await expect(tip).toBeVisible();
-  await expect(tip).toHaveCSS('opacity', '1');
+  await expect(kindButton(page, 'Requests')).toHaveText('Requests');
   const found = await new AxeBuilder({ page }).include('.everything-page').withTags(['wcag2a', 'wcag2aa']).analyze();
   expect(found.violations.map(({ id, nodes }) => ({ id, nodes: nodes.map(({ target, failureSummary }) => ({ target, failureSummary })) }))).toEqual([]);
 });
