@@ -35,7 +35,7 @@ test('a ticket assigned to me is one Inbox line with its title', async ({ page }
   const inbox = page.locator('.sidebar').getByRole('link', { name: 'Inbox' });
   await expect(inbox).toHaveAccessibleDescription('3 unread');
   await page.evaluate(() => { location.hash = '#inbox-title'; });
-  await expect(inbox).toHaveAccessibleDescription('');
+  await expect(inbox).toHaveAccessibleDescription('3 unread');
   await expect(page.locator('.notice-row')).toHaveCount(3);
   await expect(page.locator('.notice-row').first().getByRole('img', { name: 'Needs you', exact: true })).toBeVisible();
   const row = page.locator('.notice-row', { hasText: 'Order the new chairs' });

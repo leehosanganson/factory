@@ -67,9 +67,11 @@ test('an Inbox row shows why, who and when, and no face the notice does not give
   // Who wrote the comments is not in the notice, no agent was picked, and the last ticket is not loaded.
   for (const row of [1, 2, 3]) await expect(rows.nth(row).locator('.ticket-face')).toHaveCount(0);
   await expect(rows.nth(1).getByRole('button', { name: `4 new comments on ${word}`, exact: true })).toBeVisible();
-  const reasons = await rows.locator('.notice-ask').evaluateAll(items => items.map(item => item.getBoundingClientRect().left));
+  const reasons = await page.locator('.notice-row:not([data-question]) .notice-ask').evaluateAll(items => items.map(item => item.getBoundingClientRect().left));
   expect(new Set(reasons).size).toBe(1);
   await fitsPhone(page, '.notice-row, .notice-title');
+  await page.getByRole('link', { name: 'This week', exact: true }).click();
+  await expect(page).toHaveURL(/#digest$/);
 });
 
 test('unread rows stay marked while the Inbox is open, and are read on the next visit', async ({ page }) => {
@@ -105,7 +107,7 @@ test('the Inbox loads, says it is empty, and offers Try again when it cannot loa
   await expect(inbox.getByRole('button', { name: 'Try again', exact: true })).toBeVisible();
   rows = [];
   await inbox.getByRole('button', { name: 'Try again', exact: true }).click();
-  await expect(inbox).toContainText('Nothing new yet.');
+  await expect(inbox).toContainText('All caught up');
   await expect(inbox.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0);
 });
 

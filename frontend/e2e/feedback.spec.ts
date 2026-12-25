@@ -61,7 +61,7 @@ for (const [title, path] of [['Board', threads], ['Inbox', notices]]) {
     }
     await error.getByRole('button', { name: 'Try again' }).click();
     await expect(error).toHaveCount(0);
-    const empty: Record<string, string> = { Inbox: 'Nothing new yet.' };
+    const empty: Record<string, string> = { Inbox: 'All caught up' };
     await expect(title === 'Board' ? page.locator('.request-path') : page.getByText(empty[title], { exact: true })).toBeVisible();
     if (title === 'Board') {
       await expect(extras).toHaveCount(0);
@@ -85,7 +85,7 @@ test('Inbox counts grouped comments once and opens the request discussion', asyn
   const inbox = page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Inbox' });
   await expect(inbox).toHaveAccessibleDescription('1 unread');
   await inbox.click();
-  await expect(inbox).toHaveAccessibleDescription('');
+  await expect(inbox).toHaveAccessibleDescription('1 unread');
   // The mark says these are comments, and the row says how many.
   await expect(page.locator('.notice-row .row-mark')).toHaveAttribute('title', '2 new comments');
   await expect(page.locator('.notice-row .notice-ask')).toHaveText('2 new comments');
@@ -106,7 +106,7 @@ test('Inbox remembers the highest seen notice after reload until a newer one arr
   const badge = nav.locator('.count-badge');
   await expect(badge).toHaveAttribute('data-count', '1');
   await nav.getByRole('link', { name: 'Inbox' }).click();
-  await expect(badge).toHaveCount(0);
+  await expect(badge).toHaveAttribute('data-count', '1');
   await nav.getByRole('link', { name: 'Board' }).click();
   await expect(page.locator('#requests-title')).toBeVisible();
   const loaded = page.waitForResponse(notices);
@@ -259,8 +259,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await nav.getByRole('link', { name: 'Inbox' }).click();
     await expect(current).toHaveAccessibleName('Inbox');
     await expect(page.getByRole('button', { name: row.title })).toBeVisible();
-    await expect(nav.locator('.count-badge')).toHaveCount(0);
+    await expect(nav.locator('.count-badge')).toBeVisible();
     await nav.getByRole('link', { name: 'Assets' }).click();
+    await expect(nav.locator('.count-badge')).toHaveCount(0);
     await expect(current).toHaveAccessibleName('Assets');
   });
 }

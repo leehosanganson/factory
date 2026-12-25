@@ -17,6 +17,7 @@ import { announce, useAnnounce } from './announcer';
 import { AssigneePicker, assigneeOptions, parseAssignee, personValue } from './assignee-picker';
 import { compareDue, DueDateInput, DueLine, dueWords } from './thread-due-date';
 import { Face } from './face';
+import type { Thread } from './thread-card';
 import type { Person } from './thread-owner';
 
 type GoalPeople = { people: Person[]; creator?: string };
@@ -69,7 +70,7 @@ function GoalProgress({ progress }: { progress: Progress }) {
       <span className="goal-total">{summary}</span>
       <progress className={small ? 'visually-hidden' : undefined} value={progress.done} max={progress.total} aria-label={summary}/>
       {small && <span className="goal-steps" aria-hidden="true">
-        {Array.from({ length: progress.total }, (_, i) => <i key={i} data-done={i < progress.done || undefined}/>)}
+        {Array.from({ length: progress.total }, (_, i) => <i key={i} data-done={i < progress.done || undefined} data-blocked={i >= progress.total - progress.needs_attention || undefined}/>)}
       </span>}
       {counts.length > 0 && <div className="goal-counts">{counts.map(({ n, status, word }) => {
         const label = `${n} ${word}`;
@@ -245,7 +246,9 @@ function GoalAssignment({ goal, people, pending, update }: {
 }
 
 // GoalPage shows one Goal with its progress, requests and pull requests.
-export function GoalPage({ csrf, id, people }: { people: Person[]; csrf: string; id: string }) {
+export function GoalPage({ csrf, id, people, threads, agentOf }: {
+  people: Person[]; csrf: string; id: string; threads: Thread[]; agentOf: (id: string) => string | undefined;
+}) {
   const cr = useChangeRequest();
   const folderName = useContext(FolderNames);
   const [detail, setDetail] = useState<GoalDetail>();
@@ -347,9 +350,15 @@ export function GoalPage({ csrf, id, people }: { people: Person[]; csrf: string;
                 const title = request.title || (request.mine ? 'Untitled request' : 'Teammate request');
                 const name = <span className="two-lines" title={title}>{title}</span>;
                 // An older server does not say which requests open, so only the reader's own are links there.
+                const thread = (request.can_open ?? request.mine) && threads.find(item => item.id === request.id);
+                const agent = thread && agentOf(request.id);
                 return <li key={request.id}>
                   <span>{request.can_open ?? request.mine ? <a href={'#request/' + encodeURIComponent(request.id)}>{name}</a> : name}<Comma/></span>
                   <span className="goal-request-state">
+                    {thread && <span className="goal-team">
+                      {agent && <Face name={agent} agent/>}
+                      {thread.owner && <Face name={ownerName(thread.owner, thread.owner_name ?? '')}/>}
+                    </span>}
                     <span><Updated time={request.updated_at}/><Comma/></span>
                     <StatusChip status={requestStatus(request)} className="status"/>
                   </span>

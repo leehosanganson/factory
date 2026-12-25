@@ -237,15 +237,16 @@ test('a schedule Factory paused has an amber mark that says why, and the words w
   await expect(listed(page, 'mine').locator('.schedule-more')).not.toContainText('open this project');
 });
 
-test('another person\'s schedule is named by who set it up', async ({ page }) => {
+test('another person\'s schedule shows both the task and who set it up', async ({ page }) => {
   const fixture = JSON.parse(await readFile(dashboardRuntimeFile(test.info()), 'utf8')) as Runtime;
   await page.goto(fixture.url);
   await page.route('**/ui/api/v1/people', (route) => route.fulfill({ json: { people: [{ id: 'mia', name: 'Mia Chen' }] } }));
   await openRows(page, [row('theirs', { owner: 'mia', task: 'Water the plants.' }), row('stranger', { owner: 'gone' })]);
-  await expect(listed(page, 'theirs').locator('h3')).toHaveText('Schedule by Mia Chen');
-  await expect(listed(page, 'stranger').locator('h3')).toHaveText('Schedule by another person');
+  await expect(listed(page, 'theirs').locator('h3')).toHaveText('Water the plants.');
+  await expect(listed(page, 'theirs').getByText('By Mia Chen')).toBeVisible();
+  await expect(listed(page, 'stranger')).toContainText('By another person');
   await listed(page, 'theirs').locator('.schedule-open').click();
-  await expect(listed(page, 'theirs').locator('.schedule-task')).toHaveText('Water the plants.');
+  await expect(listed(page, 'theirs').locator('.schedule-task')).toHaveCount(0);
 });
 
 test('on a phone each fact stays whole and no line shows a separator at its edge', async ({ page }) => {

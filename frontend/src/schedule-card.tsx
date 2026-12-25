@@ -10,7 +10,7 @@ import { ListError } from './page';
 import { shorten } from './recent-requests';
 import { FolderName, useFolderLabel } from './folder-names';
 import { EditScheduleSheet, type ScheduleDefinition, type ScheduleAssignee } from './schedule-sheet';
-import { customTiming, describeCron, describeSchedule, type Fact, Facts, nextWords, onReaderClock, otherZone, plainCron, ScheduleWhen } from './schedule-words';
+import { describeCron, describeSchedule, type Fact, Facts, nextWords, onReaderClock, otherZone, plainCron, ScheduleWhen } from './schedule-words';
 import { jobStatus, StatusChip, type StatusKey } from './status';
 import type { Person } from './thread-owner';
 
@@ -187,13 +187,12 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
   const failure = definition === null ? definitionFailure : stale && staleFailure;
   useAnnounce(open && failure, 'assertive');
   const { cron, zone } = onReaderClock(schedule);
-  const other = otherZone(zone);
-  // Another person's request is named by who set it up; opening the row shows its words.
+  // Keep attribution separate so two schedules by the same person are distinguishable.
   const author = definition?.owner && definition.owner !== me ? definition.owner : '';
-  const name = author ? `Schedule by ${people.find((person) => person.id === author)?.name || 'another person'}`
-    : definition ? definition.task.trim().split('\n')[0].slice(0, 300) : definition === null ? 'Schedule' : 'Loading…';
+  const creator = author && `By ${people.find((person) => person.id === author)?.name || 'another person'}`;
+  const name = definition ? definition.task.trim().split('\n')[0].slice(0, 300) : definition === null ? 'Schedule' : 'Loading…';
   // A short request is its own title, which wraps when the row opens; a longer one is shown whole inside.
-  const whole = !!definition && !author && shorten(definition.task) === definition.task.trim();
+  const whole = !!definition && shorten(definition.task) === definition.task.trim();
   const last = !removed && runs?.length && !runs[0].thread_id ? jobStatus(runs[0]) : null;
   const lastWords = last && lastRunWords[last.key];
   const mark: { icon: IconName; words: string; tone?: string } = removed ? { icon: 'trash', words: 'Removed' }
@@ -210,7 +209,7 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
   const automatic = !!(pick || definition) && (pick?.kind ?? 'automatic') === 'automatic' && !schedule.needs_assignee;
   const project = definition && folderLabel(definition.repository);
   // What a picture cannot say, or what needs a person, stays in words beside the name.
-  const notes = [schedule.needs_assignee && !removed && { words: 'needs a new assignee', tone: 'warn' }, schedule.pending_occurrence_at && 'waiting to start',
+  const notes = [creator, schedule.needs_assignee && !removed && { words: 'needs a new assignee', tone: 'warn' }, schedule.pending_occurrence_at && 'waiting to start',
     skipped && { words: `skipped ${skipped.count} run${skipped.count === 1 ? '' : 's'}`, tone: 'warn' },
     // A paused schedule spends its mark on that, so a last run that needs a look is said here.
     paused && last && lastWords && (last.key === 'failed' ? { words: lastWords.toLowerCase(), tone: 'bad' } : ['needs_you', 'working'].includes(last.key) && lastWords.toLowerCase())].filter((fact): fact is Fact => !!fact);
@@ -244,8 +243,6 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
         {/* In one column the face has no tooltip to name it. */}
         {(assigned || automatic) && <p className="muted schedule-who">{assigned || 'Any agent'}</p>}
         {schedule.needs_assignee && !removed && <p className="muted">New tickets have no assignee.</p>}
-        {/* Custom timing already has its next run on the closed line. */}
-        {next && describeCron(cron) !== customTiming && <p className="muted">{next.replace('next', 'Next run')}{other && ` (${other})`}</p>}
         {/* The closed line says how many runs were skipped; these are their dates, right under it. */}
         {skipped && <p className="muted schedule-skipped" title={`${date(skipped.first_at)} to ${date(skipped.last_at)}`}>
           {skipped.count === 1 ? `Skipped ${shortDate(skipped.first_at)}` : `Skipped between ${shortDate(skipped.first_at)} and ${shortDate(skipped.last_at)}`}

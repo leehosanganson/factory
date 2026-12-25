@@ -241,9 +241,9 @@ for (const phone of [false, true]) {
     const row = page.locator('.notice-row').first();
     await expect(row.getByRole('button', { name: 'Pick a colour', exact: true })).toHaveAccessibleDescription('Blue or green?');
     const [title, ask] = [(await row.locator('.notice-title > :first-child').boundingBox())!, (await row.locator('.notice-ask').boundingBox())!];
-    // Beside the title on a computer, under it on a phone.
-    if (phone) expect(ask.y).toBeGreaterThanOrEqual(title.y + title.height);
-    else expect(Math.abs(ask.y - title.y)).toBeLessThanOrEqual(2);
+    expect(ask.y).toBeGreaterThanOrEqual(title.y + title.height);
+    await row.getByRole('button', { name: 'Answer: Pick a colour' }).click();
+    await expect(page).toHaveURL(/#request\/ask$/);
   });
 }
 

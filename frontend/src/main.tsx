@@ -313,7 +313,7 @@ function App() {
   }
   const inboxRows = [...notices.values()];
   const unreadSince = (seen: number) => (item: Notification) => item.id > seen && !opened.includes(item.id);
-  const unread = inboxRows.filter(unreadSince(lastSeen)).length;
+  const unread = inboxRows.filter(unreadSince(visit?.seen ?? lastSeen)).length;
   const [threadPending, setThreadPending] = useState(false);
   const threadMutationGeneration = useRef(0);
   const mounted = useRef(true);
@@ -1126,11 +1126,11 @@ function App() {
   };
   const inbox = <InboxList rows={notifications && inboxRows} asked={(id) => transitions.get(id) === 'needs_answer'}
     unread={unreadSince(visit?.seen ?? lastSeen)} threads={threads} agentOf={agentOf} error={inboxError} retry={() => void refreshInbox()}
-    open={(id) => void selectThread(id)}/>;
+    open={selectThread} canAnswer={!operator}/>;
   const notificationLink = <IconLink icon="notifications" label="Notification settings" href={notificationSettings} />;
   if (current === 'project') return frame(<ProjectPage key={hash + directory.session} directory={directory} onNewRequest={(project, folders) => { startNextRequestFrom({ project, folders }); openNewRequest(); }} role={session.role ?? ''} csrf={session.csrf ?? ''} changed={() => checkSession.current()} />);
   if (current === 'everything') return frame(<EverythingPage key={session.principal_id ?? ''} folders={projectsOf(session)} changed={() => checkSession.current()} csrf={session.csrf ?? ''} directory={directory} role={session.role ?? ''} hash={hash} onNewRequest={openNewRequest} />);
-  if (current === 'inbox') return frame(<Page id="inbox" title="Inbox" tools={notificationLink}>{inbox}</Page>);
+  if (current === 'inbox') return frame(<Page id="inbox" title="Inbox" tools={<><a className="inbox-week" href="#digest">This week</a>{notificationLink}</>}>{inbox}</Page>);
   if (current === 'digest') return frame(<WeeklyDigest />);
   if (current === 'account') return frame(<Page id="account" title="Account">
     {session.account_name && !session.sign_in_off && <AccountName name={session.account_name} csrf={session.csrf || ''} saved={name => setSession(previous => ({ ...previous, account_name: name }))}/>}
@@ -1140,7 +1140,7 @@ function App() {
   if (current === 'calendar') return frame(<CalendarPage key={session.principal_id ?? ''} operator={session.role === 'operator'} csrf={session.csrf || ''} repositories={session.repositories ?? noFolders}/>);
   if (current === 'goals') return frame(<GoalsPage people={people} creator={session.principal_id} csrf={session.csrf || ''} repositories={session.repositories}/>);
   if (current === 'notebook') return frame(<NotebookScreen csrf={session.csrf || ''} hash={hash} setup={{ agents: session.agents, role: session.role, blocked: session.execution_ready === false, refresh: refreshReadiness }}/>);
-  if (current === 'goal') { const goalID = goalIDFromHash(hash); return frame(<GoalPage people={people} key={goalID} csrf={session.csrf || ''} id={goalID}/>); }
+  if (current === 'goal') { const goalID = goalIDFromHash(hash); return frame(<GoalPage threads={threads} agentOf={agentOf} people={people} key={goalID} csrf={session.csrf || ''} id={goalID}/>); }
   const review = (
     <section className="thread-review" aria-label={fullPage ? "Request review" : undefined}>
       {notice && <div className="notice error" data-message="error">{notice}</div>}

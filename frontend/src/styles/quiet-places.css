@@ -16,6 +16,9 @@
 .quiet-empty > .row-mark > svg { width: 24px; height: 24px; }
 
 /* Inbox: why, the ticket, what it asks, then the agent and who acts next, and when, in columns down the page. */
+.inbox-week { display: inline-flex; align-items: center; min-height: var(--button-height); padding-inline: var(--space-2); color: var(--accent); font-size: .875rem; font-weight: 500; text-decoration: none; border-radius: var(--radius); }
+.inbox-week:hover { background: var(--hover); }
+.notification-list .quiet-empty > .row-mark { color: var(--ok); background: var(--ok-tint); }
 .notification-list { display: grid; grid-template-columns: 24px minmax(0, 1fr) minmax(var(--face-size), max-content) max-content; column-gap: var(--space-3); }
 .notification-list > * { grid-column: 1 / -1; }
 .notice-row { position: relative; display: grid; grid-template-columns: subgrid; align-items: center; min-height: var(--row-height); padding: var(--space-1) 0; border-bottom: 1px solid var(--line); cursor: pointer; }
@@ -30,6 +33,14 @@
 .workbench .notice-title:hover { background: transparent; }
 .notice-row[data-unread] .notice-title { color: var(--ink); font-weight: 600; }
 .notice-row[data-unread] > .row-mark { box-shadow: 0 0 0 1px currentColor; }
+.notice-row[data-question] { padding-block: var(--space-2); }
+.workbench [data-question] .notice-title { flex-direction: column; align-items: stretch; gap: 2px; }
+[data-question] .notice-title > span { flex: none; white-space: normal; overflow-wrap: anywhere; }
+[data-question] .notice-title > :first-child { white-space: nowrap; }
+[data-question] .notice-title > .notice-ask { font-weight: 500; }
+.workbench .notice-answer { grid-column: 4; grid-row: 1; color: var(--accent); }
+.notice-row:has(.notice-answer) time { grid-row: 1; align-self: start; }
+.notice-row:has(.notice-answer) .notice-answer { align-self: end; margin-top: 22px; }
 .notice-row .notice-ask[data-tone="warn"] { color: var(--warn); }
 .notice-row .notice-ask[data-tone="bad"] { color: var(--bad); }
 .notice-faces { grid-column: 3; display: flex; --turn-gap: var(--paper); }
@@ -122,6 +133,9 @@
 
 @media (width < 941px) {
   .notice-row { min-height: 48px; }
+  .workbench .notice-answer, .inbox-week { min-height: 44px; }
+  .notice-row > * { grid-row: 1; }
+  [data-question] .notice-title > :first-child { white-space: normal; }
   .notice-unread { left: -9px; }
   .workbench .notice-title { flex-direction: column; align-items: stretch; gap: 2px; min-height: 44px; }
   .notice-title > :first-child { display: -webkit-box; flex: none; max-width: none; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }

@@ -150,11 +150,12 @@ test.describe('in New York in winter', () => {
     await expect(when(page).nth(4)).toHaveAccessibleName('Every hour, at 20 minutes past, next at 7:20 AM');
     await expect(page.locator('.schedules-panel .schedule-project')).toHaveText(Array(5).fill('fixture'));
     const rows = page.locator('.schedules-panel .schedule-row');
+    await expect(rows.nth(0).getByText('Next today', { exact: true })).toBeVisible();
+    await expect(rows.nth(1).getByText('Next Mon, Jan 19')).toBeVisible();
     // The stored cron is inside the row, and only where the sheet has no plain choice for it.
     await rows.nth(0).locator('.schedule-open').click();
     await expect(rows.nth(0).getByRole('heading', { name: 'Recent runs' })).toBeVisible();
-    // The open row adds the next run and does not say again what the closed line shows.
-    await expect(rows.nth(0).locator('.schedule-more > p:visible').first()).toHaveText('Next run today');
+    // The open row does not repeat the time.
     expect(await rows.nth(0).locator('.schedule-more').innerText()).not.toMatch(/9:00 AM|fixture|Any agent/);
     await expect(rows.nth(0).locator('code')).toHaveCount(0);
     await rows.nth(3).locator('.schedule-open').click();
