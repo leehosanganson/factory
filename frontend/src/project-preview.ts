@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { type PageInfo, type PageRead } from './notebook-api';
+import { NotebookError, type PageInfo, type PageList, type PageRead } from './notebook-api';
 import { notebookLoad, notebookLoadsAtOnce } from './resource-loads';
 
 // One queue across cards. Wait for a slot before starting the read's timeout.
@@ -26,6 +26,66 @@ export function previewLoad<T>(path: string, signal: AbortSignal): Promise<T> {
       signal.addEventListener('abort', drop, { once: true });
     }
   });
+}
+
+type Book = { pages?: PageInfo[]; error?: string; pending?: boolean };
+
+async function readBook(alias: string, signal: AbortSignal): Promise<Book> {
+  try {
+    const { pages } = await previewLoad<PageList>(`/${encodeURIComponent(alias)}/pages`, signal);
+    if (Array.isArray(pages)) return { pages };
+  } catch (error) {
+    if (error instanceof NotebookError && error.code === 'not_found') return { error: 'Not available' };
+  }
+  return { error: 'Notebook unavailable.' };
+}
+
+// Publish fast answers together so the grid doesn't shuffle once per notebook. A slow
+// notebook must not hold up the others, and refresh failures keep the last good cards.
+export function useProjectPages(aliases: string[], version: number) {
+  const key = JSON.stringify(aliases);
+  const [books, setBooks] = useState(new Map<string, Book>());
+  const controller = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const request = new AbortController();
+    controller.current = request;
+    const { signal } = request;
+    const names: string[] = JSON.parse(key);
+    const answers = new Map<string, Book>();
+    let timer: number | undefined;
+    function publish() {
+      window.clearTimeout(timer);
+      timer = undefined;
+      if (signal.aborted || !answers.size) return;
+      const batch = new Map(answers);
+      answers.clear();
+      setBooks(previous => {
+        const next = new Map(previous);
+        for (const [alias, result] of batch) {
+          const pages = result.error === 'Notebook unavailable.' ? previous.get(alias)?.pages : result.pages;
+          next.set(alias, { ...result, pages });
+        }
+        return next;
+      });
+    }
+    setBooks(previous => new Map([...previous].filter(([alias]) => names.includes(alias))));
+    void Promise.all(names.map(async alias => {
+      const answer = await readBook(alias, signal);
+      if (signal.aborted) return;
+      answers.set(alias, answer);
+      timer ??= window.setTimeout(publish, 300);
+    })).then(publish);
+    return () => { request.abort(); window.clearTimeout(timer); };
+  }, [key, version]);
+  async function retry(alias: string) {
+    const signal = controller.current!.signal;
+    setBooks(previous => new Map(previous).set(alias, { ...previous.get(alias), pending: true }));
+    const answer = await readBook(alias, signal);
+    if (!signal.aborted) setBooks(previous => new Map(previous).set(alias, answer));
+  }
+  const pages = aliases.flatMap(folder => (books.get(folder)?.pages ?? []).map(page => ({ folder, page })))
+    .sort((a, b) => Date.parse(b.page.updated_at) - Date.parse(a.page.updated_at));
+  return { books, pages, retry, loading: aliases.some(alias => !books.has(alias)) };
 }
 
 // The cache belongs to one signed-in directory. Always recheck the page list before reusing text.
