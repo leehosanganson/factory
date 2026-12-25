@@ -9,7 +9,7 @@ type Lane = { run: number; rise: number; back?: boolean };
 export type CanvasLayout = { places: Map<string, Place>; wires: Wire[]; bounds: Place; start: Place };
 
 const between = 96; // from a card to those it links to
-const gap = 24; // between cards beside each other
+const gap = 32; // between cards beside each other
 const apart = 72; // between groups that nothing links
 const rows = 5; // cards above each other before a new column
 

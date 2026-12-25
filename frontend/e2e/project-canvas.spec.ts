@@ -237,7 +237,7 @@ test('a line never runs behind a card, however many a note links to', async ({ p
   // A hub with three columns on each side, one of its notes with more of its own, and two links across.
   const notes = Array.from({ length: 34 }, (_, i): Note => ({
     file: `n${i}.md`, title: `Note ${i}`, text: i % 4 ? 'Words' : 'Words '.repeat(80),
-    links: i === 0 ? Array.from({ length: 24 }, (_, to) => `n${to + 1}.md`) : i === 5 ? ['n14.md'] : i === 30 ? ['n1.md', 'n9.md'] : i > 24 ? ['n1.md'] : [],
+    links: i === 0 ? Array.from({ length: 24 }, (_, to) => `n${to + 1}.md`) : i === 5 ? ['n22.md'] : i === 30 ? ['n1.md', 'n9.md'] : i > 24 ? ['n1.md'] : [],
   }));
   await openCanvas(page, { notes });
   await tool(page, 'Show everything').click();

@@ -33,9 +33,9 @@ export function Excerpt({ text, title }: { text: string; title: string }) {
       const edge = node.getBoundingClientRect().bottom + 1;
       let rows = false;
       for (const row of node.querySelectorAll('tr')) {
-        const cut = row.getBoundingClientRect().bottom > edge;
-        row.style.visibility = cut ? 'hidden' : '';
-        rows ||= cut;
+        const { top, bottom } = row.getBoundingClientRect();
+        row.style.visibility = bottom > edge ? 'hidden' : '';
+        rows ||= bottom > edge && top < edge;
       }
       node.classList.toggle('cut', !rows && (node.scrollHeight > node.clientHeight || text.length === 1200));
     };
