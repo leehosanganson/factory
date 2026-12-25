@@ -179,14 +179,14 @@ export const checkRequestTask =
   'Add a test that proves this change works, or run the test that already covers it. Report what the test showed in your reply.';
 export type ChangedFile = { path: string; added: number; deleted: number; binary?: boolean; preview?: string; preview_truncated?: boolean };
 function DocumentChange({ file, jobID, notes }: { file: ChangedFile; jobID?: string; notes?: NoteScope }) {
-  const place = useRef<HTMLDetailsElement>(null);
+  const place = useRef<HTMLDivElement>(null);
   const { lines, cut } = useFileLines(file, place, jobID);
   const parts = useMemo(() => documentParts(file, lines), [file, lines]);
   const removed = isRemovedDocument(file);
   return (
-    <details ref={place} open={!removed}>
+    <details open={!removed}>
       <summary>{removed ? <code className="removed-name"><span className="visually-hidden">Removed: </span>{file.path}</code> : <code>{file.path}</code>}</summary>
-      {parts && <DocumentPreview file={file} lines={lines} parts={parts} cut={cut} notes={notes} />}
+      <div ref={place}>{parts && <DocumentPreview file={file} lines={lines} parts={parts} cut={cut} notes={notes} />}</div>
     </details>
   );
 }
@@ -257,8 +257,9 @@ function HtmlPreview({ jobID, file }: { jobID: string; file: ChangedFile }) {
   useAnnounce(state.status === 'failed' && 'The preview could not be loaded. Download the changed files (.zip) to open this page on your computer.', 'assertive');
   return (
     <div className="html-preview-row">
-      <span>{file.path}</span>
+      <span id={panelID + '-name'}>{file.path}</span>
       <button
+        aria-describedby={panelID + '-name'}
         ref={previewButton}
         type="button"
         className="secondary"
@@ -270,7 +271,6 @@ function HtmlPreview({ jobID, file }: { jobID: string; file: ChangedFile }) {
       </button>
       {open && (
         <section id={panelID} className="html-preview" aria-label={`Preview of ${file.path}`}>
-
           <p className="muted">{htmlPreviewNote}</p>
           {state.status === 'loading' && <p data-message="note">Loading the preview…</p>}
           {state.status === 'failed' && (
@@ -302,7 +302,7 @@ function ReviewLine({ review, documents }: { review: PullRequestReview; document
   }
 }
 
-const pullLink = (job: Job) => job.pull_request?.url.startsWith('https://') ? job.pull_request : undefined;
+const pullLink = (job: Job) => job.pull_request?.url?.startsWith('https://') ? job.pull_request : undefined;
 const showNames = (job: Job) => !job.download && (!pullLink(job) || job.folder_result?.can_approve);
 
 // ResultLinks is where a result is: its pull request and its download. Beside Approve they are small marks, and lands
@@ -314,7 +314,7 @@ function ResultLinks({ job, secondary = false, teammate = false, lands = false }
   const pull = pullLink(job);
   const count = job.changes?.length ?? 0;
   const base = lands && pull?.review?.base;
-  const name = pull && (needsReview ? `Review on GitHub (#${pull.number})` : cr.open(pull.number)) + (base ? `, into ${base}` : '');
+  const name = pull && (needsReview && !cr.gitlab ? `Review on GitHub (#${pull.number})` : cr.open(pull.number)) + (base ? `, into ${base}` : '');
   return (
     <>
       {pull && (secondary ? (

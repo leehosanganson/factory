@@ -37,7 +37,7 @@ async function openThread(page: Page, jobs: Record<string, unknown>[], readOnly 
 test('an interrupted request says Factory restarted, shows no work in progress, and offers Start again', async ({ page }) => {
   await openThread(page, [{ ...interrupted, changes: [{ path: 'footer.html', added: 1, deleted: 0 }] }]);
   const job = page.locator('.thread-job');
-  await expect(job.locator('.changed-files')).toBeVisible();
+  await expect(job.locator('.changed-files')).toHaveText('footer.html');
   await expect(job.locator('.unfinished-changes')).toHaveCount(0);
   await expect(page.locator('.request-context .status')).toHaveText('Needs you');
   await expect(job.getByText(restartWords, { exact: true })).toBeVisible();

@@ -107,7 +107,8 @@
 .phone-alerts-qr { display: block; width: 100%; max-width: 240px; height: auto; border-radius: var(--radius); }
 .notify-choice > .phone-alerts-qr { margin-top: 10px; max-width: 200px; }
 .phone-alerts-other, .phone-alerts-public { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
-.file-total { color: var(--muted); font-size: .875rem; white-space: nowrap; }
+.file-total { color: var(--muted); font-size: .875rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.changed-files > li > code { font: inherit; color: var(--muted); }
 .workbench .changed-files details > summary { display: flex; align-items: center; gap: var(--space-2); min-height: 36px; padding: 6px 0; border-radius: var(--radius); font-weight: 400; }
 .workbench .changed-files details > summary::before { flex: none; margin: 0 4.5px; }
 .workbench .thread-review .changed-files summary { min-height: 36px; padding-block: 6px; }

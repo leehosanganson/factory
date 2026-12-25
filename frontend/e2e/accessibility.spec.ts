@@ -68,7 +68,7 @@ async function openRequestResult(page: Page, fixture: Runtime) {
   const job = {
     id: 'accessibility-job', status: 'succeeded', created_at: created, updated_at: created,
     specification: { repository: 'fixture', task: 'Add a greeting to hello.txt.' }, reply: 'Done.',
-    download: true, changes: [], verification: { checks: [{ name: 'exact-content', outcome: 'passed' }] },
+    download: true, changes: [{ path: 'hello.txt', added: 1, deleted: 0, preview: '@@ -0,0 +1 @@\n+Hello!\n' }], verification: { checks: [{ name: 'exact-content', outcome: 'passed' }] },
   };
   await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: { threads: [thread] } }));
   await page.route(`**/ui/api/v1/threads/${threadID}`, (route) => route.fulfill({ json: { thread, jobs: [job] } }));

@@ -29,7 +29,7 @@ export function diffLines(preview: string): DiffLine[] {
   });
 }
 
-export const isDocument = (file: ChangedFile) => !file.binary && !!file.preview && /\.(md|markdown)$/i.test(file.path);
+const isDocument = (file: ChangedFile) => !file.binary && !!file.preview && /\.(md|markdown)$/i.test(file.path);
 export const isNew = (preview = '') => /^@@ -0,0 /.test(preview);
 export const isRemovedDocument = (file: ChangedFile) => isDocument(file) && /^@@ -\S+ \+0,0 @@/.test(file.preview ?? '');
 
@@ -38,6 +38,7 @@ export type Parts = { page: string } | { changes: DocumentPart[] };
 export function documentParts(file: ChangedFile, lines?: DiffLine[]): Parts | undefined {
   if (!isDocument(file)) return undefined;
   const recorded = lines ?? diffLines(file.preview!);
+  if (!recorded.some((line) => line.side)) return undefined;
   if (isNew(file.preview)) return { page: recorded.filter(({ kind }) => kind === 'added').map(({ text }) => text).join('\n') };
   const changes = changedParts(recorded);
   return changes?.length ? { changes } : undefined;
@@ -46,7 +47,7 @@ export function documentParts(file: ChangedFile, lines?: DiffLine[]): Parts | un
 // A part is one block of a document's change. lines are the recorded lines it draws, by their index, and stop is the one a note on the
 // block is kept on. It has none when the recorded lines hold nothing of its own. A gap is where lines were left out.
 type Drawn = Exclude<Change, { kind: 'hidden' }>;
-export type DocumentPart = { change: Drawn; lines: number[]; stop?: number } | { gap: string };
+type DocumentPart = { change: Drawn; lines: number[]; stop?: number } | { gap: string };
 
 const divider = (line: string) => tableCells(line).every((cell) => /^:?-+:?$/.test(cell));
 
@@ -65,7 +66,7 @@ function opening(texts: string[]): string[] {
 }
 
 // changedParts compares the old and the new text of each recorded part of a changed document. It is undefined when that is too much to show, or nothing says which part of the file the lines are from.
-export function changedParts(lines: DiffLine[]): DocumentPart[] | undefined {
+function changedParts(lines: DiffLine[]): DocumentPart[] | undefined {
   const parts: DocumentPart[] = [];
   const hunks: { text: string; own: number[] }[] = [];
   lines.forEach(({ kind, text, line }, index) => {

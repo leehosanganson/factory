@@ -50,7 +50,7 @@ export const canSendBack = (thread: Thread, jobs: Job[], readOnly: boolean) =>
   !jobs.at(-1)!.awaiting_answer && !jobs.some((job) => job.status === 'running' || job.status === 'queued');
 
 export const lineName = ({ side, line }: Pick<Line, 'side' | 'line'>) => (side === 'old' ? `removed line ${line}` : `line ${line}`);
-const countNotes = (count: number) => (count === 1 ? '1 note on a line' : `${count} notes on lines`);
+const countNotes = (count: number) => (count === 1 ? '1 note' : `${count} notes`);
 
 // inlineCode quotes text as Markdown code. Its marks are longer than any run of backticks inside, so the text cannot end the quote.
 function inlineCode(text: string) {
