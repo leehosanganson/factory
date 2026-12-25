@@ -30,6 +30,7 @@ func ValidPageQuery(q string) bool {
 type PageMatch struct {
 	File    string `json:"file"`
 	Title   string `json:"title"`
+	Type    string `json:"type,omitempty"` // missing from a Worker that does not know types
 	Snippet string `json:"snippet"`
 }
 
@@ -95,7 +96,7 @@ func (f *Folder) SearchPages(ctx context.Context, q string, only []string) (Page
 		}
 		answer.Truncated = answer.Truncated || list.Truncated
 		for _, page := range list.Pages {
-			content := contents[page.Path]
+			content := PageBody(contents[page.Path])
 			found, titleMatch := matchWords(strings.ToLower(page.Title), strings.ToLower(content), words)
 			if found {
 				answer.Results = append(answer.Results, SearchResult{PageMatch: pageMatch(page), Notebook: name, NotebookTitle: meta.Title, content: content, titleMatch: titleMatch, updated: page.UpdatedAt})
@@ -149,7 +150,7 @@ func pageMatch(page Page) PageMatch {
 	if utf8.RuneCountInString(title) > 200 {
 		title = string([]rune(title)[:199]) + "…"
 	}
-	return PageMatch{File: strings.TrimPrefix(page.Path, "pages/"), Title: title}
+	return PageMatch{File: strings.TrimPrefix(page.Path, "pages/"), Title: title, Type: page.Type}
 }
 
 var (
@@ -220,7 +221,7 @@ func (f *Folder) PageLinks(ctx context.Context, name, target string) ([]PageMatc
 		if page.Path == target {
 			continue
 		}
-		if line := linkLine(contents[page.Path], file, title); line != "" {
+		if line := linkLine(PageBody(contents[page.Path]), file, title); line != "" {
 			match := pageMatch(page)
 			match.Snippet = pageSnippet(line, []string{strings.ToLower(title), strings.ToLower(strings.TrimSuffix(file, ".md"))})
 			links = append(links, match)

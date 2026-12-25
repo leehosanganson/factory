@@ -12,6 +12,8 @@ import { ListError, LoadingRows, Page } from './page';
 import { decodePart, downloadFailure, messageOf, notebookCall, NotebookError, notebookZip, saveFile, type NotebookSummary, type PageList, type WorkingHandOff } from './notebook-api';
 import { notebookHref, notebookResultHref, pageHref } from './notebook-links';
 import { pageFileName } from './page-names';
+import { PageTypeButton, PageTypeFilter, PageTypeMark } from './page-type-mark';
+import { typeHead, typeOf, type PageType } from './page-types';
 import { handService, type HandSetup } from './notebook-hand';
 import { NotebookPage, PageBoundary } from './notebook-page';
 import { OldVersion, PageHistory } from './notebook-history';
@@ -245,9 +247,10 @@ function NewNotebook({ csrf, cancel }: { csrf: string; cancel: () => void }) {
 const maxPageNames = 20;
 
 // NewPage takes a title, which is also the name of the page's file. Success opens the new page. An empty notebook
-// always shows it, so it has no cancel there.
-function NewPage({ csrf, name, cancel }: { csrf: string; name: string; cancel?: () => void }) {
+// always shows it, so it has no cancel there. startType is the type the list is narrowed to.
+function NewPage({ csrf, name, startType = 'note', cancel }: { csrf: string; name: string; startType?: PageType; cancel?: () => void }) {
   const [title, setTitle] = useState('');
+  const [type, setType] = useState(startType);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const words = title.trim();
@@ -260,7 +263,7 @@ function NewPage({ csrf, name, cancel }: { csrf: string; name: string; cancel?: 
       const file = pageFileName(words, attempt);
       try {
         // A save without a base hash never replaces a page.
-        await notebookCall(`/${encodeURIComponent(name)}/pages/${encodeURIComponent(file)}`, 'PUT', csrf, { content: `# ${words}\n\n`, base_hash: '' });
+        await notebookCall(`/${encodeURIComponent(name)}/pages/${encodeURIComponent(file)}`, 'PUT', csrf, { content: `${typeHead(type)}# ${words}\n\n`, base_hash: '' });
         window.location.hash = pageHref(name, file);
         return;
       } catch (caught) {
@@ -275,6 +278,7 @@ function NewPage({ csrf, name, cancel }: { csrf: string; name: string; cancel?: 
   return (
     <form className="new-page" onSubmit={submit} aria-label="New page"
       onKeyDown={(event) => { if (event.key === 'Escape' && !event.nativeEvent.isComposing && !busy) cancel?.(); }}>
+      <PageTypeButton type={type} disabled={busy} onPick={setType} />
       <input aria-label="Page title" placeholder="Page title" value={title} maxLength={120} required autoComplete="off" autoFocus={Boolean(cancel)}
         aria-invalid={error ? true : undefined} aria-describedby={error ? 'new-page-error' : undefined} onChange={(event) => setTitle(event.target.value)} />
       <button type="submit" disabled={busy || !words}>{busy ? 'Creating…' : 'Create'}</button>
@@ -294,6 +298,7 @@ function NotebookPages({ csrf, name, serviceLabel }: { csrf: string; name: strin
   // creating is false once the form was closed, and then its button has the focus again.
   const [creating, setCreating] = useState<boolean>();
   const [actionError, setActionError] = useState('');
+  const [type, setType] = useState<PageType | null>(null);
   useEffect(() => {
     let active = true;
     Promise.all([
@@ -319,6 +324,8 @@ function NotebookPages({ csrf, name, serviceLabel }: { csrf: string; name: strin
       setDownloading(false);
     }
   };
+  const shown = (list?.pages ?? []).filter((page) => !type || typeOf(page.type).value === type)
+    .sort((a, b) => (Date.parse(b.updated_at) || 0) - (Date.parse(a.updated_at) || 0));
   useAnnounce(failed, 'assertive');
   useAnnounce(!failed && !list && 'Loading pages', 'polite', 1000);
   useAnnounce(actionError, 'assertive');
@@ -336,11 +343,13 @@ function NotebookPages({ csrf, name, serviceLabel }: { csrf: string; name: strin
         {actionError && <p data-message="error" className="notebook-error">{actionError}</p>}
       </>}>
       {list && list.pages.length === 0 && <NewPage csrf={csrf} name={name} />}
-      {list && list.pages.length > 0 && creating && <NewPage csrf={csrf} name={name} cancel={() => setCreating(false)} />}
+      {list && list.pages.length > 0 && creating && <NewPage csrf={csrf} name={name} startType={type ?? undefined} cancel={() => setCreating(false)} />}
+      {list && <PageTypeFilter types={list.pages.map((page) => page.type)} value={type} onPick={setType} />}
       {list && list.pages.length > 0 && (
         <ul className="page-list" aria-label="Pages">
-          {list.pages.map((page) => (
+          {shown.map((page) => (
             <li key={page.file}>
+              <PageTypeMark type={page.type} />
               <a className="page-link" href={pageHref(name, page.file)}>{page.title || page.file}</a>
               <time dateTime={page.updated_at} title={date(page.updated_at)}>{shortAgo(page.updated_at)}</time>
             </li>

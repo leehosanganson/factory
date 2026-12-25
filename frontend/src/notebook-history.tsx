@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { IconLink } from './icons';
 import { Markdown } from './markdown';
+import { pageBody } from './page-types';
 import { LoadedPageLinks } from './page-links';
 import { useAnnounce } from './announcer';
 import { PageChange, SameBlock } from './page-change-view';
@@ -291,7 +292,7 @@ export function OldVersion({ csrf, name, file, version }: { csrf: string; name: 
         <article ref={article} tabIndex={-1} className="page-body" aria-label={comparing ? 'Page changes' : newest ? 'Current version text' : 'Old version text'}>
           <PageBoundary>
             <LoadedPageLinks name={name} text={shown.old.content}>
-              {comparing ? <ChangesText {...comparing} /> : <Markdown source={shown.old.content} shift={1} skipTitle={shown.page.page.title} />}
+              {comparing ? <ChangesText {...comparing} /> : <Markdown source={pageBody(shown.old.content)} shift={1} skipTitle={shown.page.page.title} />}
             </LoadedPageLinks>
           </PageBoundary>
         </article>

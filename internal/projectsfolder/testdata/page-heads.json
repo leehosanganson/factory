@@ -1,0 +1,200 @@
+[
+  {
+    "name": "no head",
+    "content": "# Title\ntype: decision\n",
+    "type": "note",
+    "text": "# Title\ntype: decision\n"
+  },
+  {
+    "name": "a decision",
+    "content": "---\ntype: decision\n---\n\n# Title\n",
+    "type": "decision",
+    "text": "\n# Title\n"
+  },
+  {
+    "name": "other names, a list, quotes",
+    "content": "---\ntags:\n  - a\n- b\n# remark\n\nType: \"Research\"\ncreated_on: 2026-12-24\n---\nText",
+    "type": "research",
+    "text": "Text"
+  },
+  {
+    "name": "line ends of Windows",
+    "content": "---\r\ntype: research\r\n---\r\n# Title\r\n",
+    "type": "research",
+    "text": "# Title\r\n"
+  },
+  {
+    "name": "nothing after it",
+    "content": "---\ntype: decision\n---",
+    "type": "decision",
+    "text": ""
+  },
+  {
+    "name": "a type Factory does not have",
+    "content": "---\ntype: recipe\n---\n# Title\n",
+    "type": "note",
+    "text": "---\ntype: recipe\n---\n# Title\n"
+  },
+  {
+    "name": "the first type counts",
+    "content": "---\ntype: recipe\ntype: decision\n---\n",
+    "type": "note",
+    "text": "---\ntype: recipe\ntype: decision\n---\n"
+  },
+  {
+    "name": "a type inside a value",
+    "content": "---\nabout:\n  type: decision\n---\n",
+    "type": "note",
+    "text": "---\nabout:\n  type: decision\n---\n"
+  },
+  {
+    "name": "a head without a type",
+    "content": "---\ntags: a\n---\n# Title\n",
+    "type": "note",
+    "text": "---\ntags: a\n---\n# Title\n"
+  },
+  {
+    "name": "text between two dividers",
+    "content": "---\nWe chose blue.\n---\n",
+    "type": "note",
+    "text": "---\nWe chose blue.\n---\n"
+  },
+  {
+    "name": "a list between two dividers",
+    "content": "---\n- blue\n---\n",
+    "type": "note",
+    "text": "---\n- blue\n---\n"
+  },
+  {
+    "name": "no end",
+    "content": "---\ntype: decision\n# Title\n",
+    "type": "note",
+    "text": "---\ntype: decision\n# Title\n"
+  },
+  {
+    "name": "not at the start",
+    "content": "\n---\ntype: decision\n---\n",
+    "type": "note",
+    "text": "\n---\ntype: decision\n---\n"
+  },
+  {
+    "name": "a sentence with a colon",
+    "content": "---\nWe chose: blue\n---\n",
+    "type": "note",
+    "text": "---\nWe chose: blue\n---\n"
+  },
+  {
+    "name": "spaces after the dashes",
+    "content": "--- \ntype: decision \n---\t\n# Title\n",
+    "type": "decision",
+    "text": "# Title\n"
+  },
+  {
+    "name": "a non-breaking space",
+    "content": "---\n a\n---\n",
+    "type": "note",
+    "text": "---\n a\n---\n"
+  },
+  {
+    "name": "a line separator",
+    "content": "---\na: b c\ntype: decision\n---\n",
+    "type": "decision",
+    "text": ""
+  },
+  {
+    "name": "letters of other alphabets",
+    "content": "---\nТема: дом\ntype: research\n---\n",
+    "type": "research",
+    "text": ""
+  },
+  {
+    "name": "an empty head",
+    "content": "---\n---\n# Title\n",
+    "type": "note",
+    "text": "---\n---\n# Title\n"
+  },
+  {
+    "name": "a type with more words",
+    "content": "---\ntype: decision log\n---\n",
+    "type": "note",
+    "text": "---\ntype: decision log\n---\n"
+  },
+  {
+    "name": "sixty lines",
+    "content": "---\ntype: decision\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\n---\n",
+    "type": "decision",
+    "text": ""
+  },
+  {
+    "name": "sixty-one lines",
+    "content": "---\ntype: decision\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\n---\n",
+    "type": "note",
+    "text": "---\ntype: decision\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\n---\n"
+  },
+  {
+    "name": "a word with a colon between two dividers",
+    "content": "---\nWarning: draft\n---\n# Plan\n",
+    "type": "note",
+    "text": "---\nWarning: draft\n---\n# Plan\n"
+  },
+  {
+    "name": "a list with a colon between two dividers",
+    "content": "---\n- Budget: 400\n---\n",
+    "type": "note",
+    "text": "---\n- Budget: 400\n---\n"
+  },
+  {
+    "name": "a type without a value",
+    "content": "---\ntype:\ntype: decision\n---\n",
+    "type": "note",
+    "text": "---\ntype:\ntype: decision\n---\n"
+  },
+  {
+    "name": "a type in capitals",
+    "content": "---\nTYPE: DECISION\n---\nText",
+    "type": "decision",
+    "text": "Text"
+  },
+  {
+    "name": "a letter that only looks like s",
+    "content": "---\ntype: reſearch\ntype: decision\n---\n",
+    "type": "note",
+    "text": "---\ntype: reſearch\ntype: decision\n---\n"
+  },
+  {
+    "name": "a lone return inside a value",
+    "content": "---\nowner: Ana\rtype: decision\n---\n",
+    "type": "note",
+    "text": "---\nowner: Ana\rtype: decision\n---\n"
+  },
+  {
+    "name": "a lone return, then a type",
+    "content": "---\nowner: Ana\rx\ntype: decision\n---\n",
+    "type": "decision",
+    "text": ""
+  },
+  {
+    "name": "a line separator before the type",
+    "content": "---\na: b type: decision\n---\n",
+    "type": "note",
+    "text": "---\na: b type: decision\n---\n"
+  },
+  {
+    "name": "Windows and nothing after it",
+    "content": "---\r\ntype: research\r\n---\r",
+    "type": "research",
+    "text": ""
+  },
+  {
+    "name": "a head under a head",
+    "content": "---\ntype: note\n---\n---\ntype: decision\n---\n",
+    "type": "note",
+    "text": "---\ntype: decision\n---\n"
+  },
+  {
+    "name": "no line after the dashes",
+    "content": "---",
+    "type": "note",
+    "text": "---"
+  }
+]

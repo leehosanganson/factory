@@ -302,6 +302,12 @@ test('on a phone, people, comments and offline status leave Assign on the same r
   const back = await page.getByRole('link', { name: 'Back to pages' }).boundingBox();
   const assign = await page.getByRole('button', { name: 'Assign', exact: true }).boundingBox();
   expect(assign!.y).toBeCloseTo(back!.y, 0);
+  // The page's type is beside the title under them.
+  const type = await page.getByRole('button', { name: 'Type: Note', exact: true }).boundingBox();
+  const heading = await page.getByRole('heading', { level: 1 }).boundingBox();
+  expect(heading!.y).toBeGreaterThan(assign!.y);
+  expect(type!.y).toBeGreaterThanOrEqual(heading!.y - 8);
+  expect(type!.x).toBeGreaterThanOrEqual(heading!.x + heading!.width - 1);
   await expectNoHorizontalScroll(page);
 });
 

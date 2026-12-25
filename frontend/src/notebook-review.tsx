@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { StatusChip } from './status';
 import { Markdown } from './markdown';
+import { splitHead } from './page-types';
 import { LoadedPageLinks, PageLinks } from './page-links';
 import { isPagePath, isPicturePath } from './page-names';
 import { Picture, PictureFolder } from './picture';
@@ -211,6 +212,13 @@ function pageFile(path: string): string {
 // hasHistory is false for a picture: only pages have a History to open.
 const hasHistory = (file: string) => !isPicturePath(`pages/${file}`);
 
+// readRegion splits what a page's head says, such as its type, from the text under it. The dashes around a head are left
+// out. Only a change that starts at the page's first line can hold its head.
+function readRegion(source: string, start: number): [facts: string, text: string] {
+  const [head, text] = start > 1 ? ['', source.trimEnd()] : splitHead(source.trimEnd());
+  return [head && head.split('\n').slice(1).filter((line) => line.trim() && line.trim() !== '---').join('\n\n') + '\n\n', text.replace(/^\n+/, '')];
+}
+
 // ReviewRegionBlocks shows one changed place in a page. The text is shown with the bounded Markdown renderer, so a
 // heading or list reads as one, and a region that starts or ends inside a list or code block still shows its text.
 // Removed text is struck through and new text is underlined; a screen reader hears the words instead.
@@ -218,14 +226,15 @@ const hasHistory = (file: string) => !isPicturePath(`pages/${file}`);
 function ReviewRegionBlocks({ region, title, folder }: { region: ReviewRegion; title?: string; folder: string }) {
   const added = region.before === '';
   const removed = region.after === '';
-  const [first, ...rest] = region.after.trimEnd().split('\n');
-  const after = title && rest.join('').trim() && first.trim() === `# ${title}` ? rest.join('\n') : region.after.trimEnd();
+  const [facts, text] = readRegion(region.after, region.after_start);
+  const [first, ...rest] = text.split('\n');
+  const after = facts + (title && rest.join('').trim() && first.trim() === `# ${title}` ? rest.join('\n') : text);
   return (
     <div className="review-region">
       {!added && (
         <div className="review-block">
           <span className="visually-hidden">Before</span>
-          <div className="review-text"><PictureFolder value={`${folder}/before`}><Markdown source={region.before.trimEnd()} shift={3} /></PictureFolder></div>
+          <div className="review-text"><PictureFolder value={`${folder}/before`}><Markdown source={readRegion(region.before, region.before_start).join('')} shift={3} /></PictureFolder></div>
         </div>
       )}
       {!removed && (

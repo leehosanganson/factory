@@ -65,6 +65,8 @@ const icons = {
   goal: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
   picture: 'M3 4h18v16H3z M3 16l5-5 4 4 4-5 5 6 M13 8a1 1 0 1 1-2 0 1 1 0 1 1 2 0',
   page: 'M14 3H5v18h14V8z M14 3v5h5 M8.5 12.5h7 M8.5 16.5h7',
+  decision: 'M14 3H5v18h14V8z M14 3v5h5 M8.5 14.5l2.5 2.5 4.5-5',
+  research: 'M11 21H5V3h9l5 5v2 M14 3v5h5 M18.5 16a3 3 0 1 1-6 0 3 3 0 1 1 6 0 M17.7 18.2l3 3',
   diff: 'M3 7h6 M6 4v6 M3 17h6 M13 7h8 M13 12h8 M13 17h8',
   pageNew: 'M14 3H5v18h14V8z M14 3v5h5 M12 11.5v6 M9 14.5h6',
   book: 'M4 4h6a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H4z M20 4h-6a2 2 0 0 0-2 2v14a2 2 0 0 1 2-2h6z',

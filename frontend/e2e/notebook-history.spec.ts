@@ -150,6 +150,19 @@ test('note pictures in Changes and Whole page', async ({ page }) => {
   await expect(page.getByAltText('Oak')).toBeVisible();
 });
 
+test('Changes names a new type, and Whole page leaves it out', async ({ page }) => {
+  const mock = freshMock();
+  mock.history[1].content = '# Renovation plan\n\nBlue it is.\n';
+  mock.history[0].content = mock.current = '---\ntype: decision\n---\n# Renovation plan\n\nBlue it is.\n';
+  await open(page, mock);
+  await openHistory(page);
+  await openVersion(page, mock.history[0].description, 'Current version');
+  await expect(page.getByRole('article')).toContainText('type: decision');
+  await page.getByRole('button', { name: 'Whole page' }).click();
+  await expect(page.getByRole('article')).toHaveText('Blue it is.');
+  await expect(page.getByRole('article').locator('hr')).toHaveCount(0);
+});
+
 test('Changes keeps table cells, link destinations and formatting changes visible', async ({ page }) => {
   const mock = freshMock();
   mock.history[1].content = 'Room | Cost\n--- | ---\nBath | 42\n\nBudget\n\n[Plan](a.md)';

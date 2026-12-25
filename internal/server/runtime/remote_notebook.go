@@ -177,13 +177,14 @@ const notebookTimeoutMessage = "Factory couldn't reach your notebook folder in t
 type notebookPageDTO struct {
 	File      string    `json:"file"`
 	Title     string    `json:"title"`
+	Type      string    `json:"type"`
 	Hash      string    `json:"hash"`
 	Size      int64     `json:"size"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
 func notebookPageFor(page projectsfolder.Page) notebookPageDTO {
-	return notebookPageDTO{File: strings.TrimPrefix(page.Path, "pages/"), Title: page.Title, Hash: page.Hash, Size: page.Size, UpdatedAt: page.UpdatedAt}
+	return notebookPageDTO{File: strings.TrimPrefix(page.Path, "pages/"), Title: page.Title, Type: page.Type, Hash: page.Hash, Size: page.Size, UpdatedAt: page.UpdatedAt}
 }
 
 // runNotebookCall runs one notebook operation against the projects folder and returns its data.

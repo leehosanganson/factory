@@ -229,6 +229,18 @@ for (const kind of ['notebook', 'code', 'linked']) test('access during Worker ou
   expect(checks).toBe(3);
 });
 
+test('a preview shows the type of its page beside the title, not in the text', async ({ page }) => {
+  await open(page, 'notebook', async () => {
+    const typed = [{ ...pages[0], type: 'decision' }, pages[1]];
+    await page.route('**/notebooks/bakery/pages', route => route.fulfill({ json: { pages: typed } }));
+    await page.route(`**/notebooks/bakery/pages/${pages[0].file}`, route => route.fulfill({ json: { page: typed[0], content: `---\ntype: decision\n---\n# ${pages[0].title}\n\nWe bake at night.\n` } }));
+  });
+  const first = page.locator('.project-card').first();
+  await expect(first.getByRole('img', { name: 'Decision', exact: true })).toBeVisible();
+  await expect(first.locator('.project-excerpt')).toHaveText('We bake at night.');
+  await expect(page.locator('.project-card').nth(1).getByRole('img', { name: 'Note', exact: true })).toBeVisible();
+});
+
 for (const answer of [{ json: { pages } }, { status: 422, json: { error: { code: 'unsupported' } } }]) {
   test('page stays when the Worker answers before the session lists the folder: ' + (answer.status ?? 200), async ({ page }) => {
     await page.clock.install();

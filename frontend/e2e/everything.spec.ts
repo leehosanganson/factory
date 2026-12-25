@@ -12,7 +12,7 @@ const hours = (count: number) => new Date(Date.now() - count * 3600_000).toISOSt
 const minutes = (count: number) => new Date(Date.now() - count * 60_000).toISOString();
 const days = (count: number) => hours(count * 24);
 type Notebook = { name: string; title: string };
-type NotebookPage = { file: string; title: string; hash: string; size: number; updated_at: string };
+type NotebookPage = { file: string; title: string; hash: string; size: number; updated_at: string; type?: string };
 const renovation: Notebook[] = [{ name: 'home-reno', title: 'Home renovation' }, { name: 'shop', title: 'Shop plan' }];
 const request = (id: string, title: string, state: string, project: string, updated: string, fields: Record<string, unknown> = {}) => ({
   id, task: title, title, status: state === 'todo' ? 'todo' : 'in_progress', state, mine: true, project, created_at: updated, updated_at: updated, ...fields,
@@ -32,6 +32,7 @@ const pages: Record<string, NotebookPage[]> = {
   shop: [{ file: 'windows.md', title: 'Window ideas', hash: 'c', size: 10, updated_at: hours(26) }],
 };
 const searchAnswers: Record<string, unknown[]> = {
+  slate: [{ notebook: 'shop', notebook_title: 'Shop plan', file: 'roof.md', title: 'Roof', type: 'decision', snippet: 'We take slate.' }],
   tiles: [{ notebook: 'home-reno', notebook_title: 'Home renovation', file: 'budget.md', title: 'Kitchen budget', snippet: 'Tiles for the kitchen cost 400.' }],
 };
 const requestTitles = ['Pay the plumber', 'Check the roof quote', 'Order tiles', 'Plan the shop window', 'Fix the login bug'];
@@ -214,6 +215,18 @@ test('Everything is the first page, and needs-you requests come first, then read
   await expect(rows(page).nth(3).getByRole('img', { name: 'Notebook', exact: true })).toBeVisible();
   await expect(rows(page).nth(4).getByRole('img', { name: 'Page', exact: true })).toBeVisible();
   expect(new URL(page.url()).hash).toBe('#everything');
+});
+
+test('a page shows its type, also when only the search found it', async ({ page }) => {
+  await signIn(page, {
+    pages: { ...pages, 'home-reno': pages['home-reno'].map((item, i) => ({ ...item, type: i ? 'research' : 'decision' })) },
+  });
+  await openEverything(page);
+  await expect(rows(page).filter({ hasText: 'Renovation plan' }).getByRole('img', { name: 'Decision', exact: true })).toBeVisible();
+  await expect(rows(page).filter({ hasText: 'Kitchen budget' }).getByRole('img', { name: 'Research', exact: true })).toBeVisible();
+  await expect(rows(page).filter({ hasText: 'Window ideas' }).getByRole('img', { name: 'Page', exact: true })).toBeVisible();
+  await search(page).fill('slate');
+  await expect(rows(page).filter({ hasText: 'Roof' }).getByRole('img', { name: 'Decision', exact: true })).toBeVisible();
 });
 
 test('every row names its project, and a row opens the thing it shows', async ({ page }) => {
