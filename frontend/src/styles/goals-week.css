@@ -92,7 +92,7 @@
 .digest-list [data-lines-failed] { display: flex; align-items: center; gap: var(--space-1); }
 .digest-list [data-lines-failed] > svg { flex: none; color: var(--warn); }
 .workbench .digest-list [data-lines-failed] .icon-action { position: static; margin-block: calc((1lh - var(--icon-size)) / 2); }
-.digest-count { flex: none; font-variant-numeric: tabular-nums; padding-inline-start: var(--space-1); }
+.digest-count { flex: none; font-variant-numeric: tabular-nums; padding-inline: 6px; border-radius: var(--radius); background: var(--sunk); }
 .team-work .notebook-list { grid-template-columns: minmax(0, 1fr); }
 .team-work-person { display: flex; align-items: center; gap: var(--space-2); width: 9rem; }
 /* The initials repeat the name beside them, so copied text leaves them out. */
