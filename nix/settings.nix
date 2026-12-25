@@ -101,6 +101,8 @@ in
 strict {
   controller_base_url = req types.str "HTTPS origin of the Controller (HTTP only for loopback or with allow_insecure_http).";
   shared_secret_file = req types.str "Absolute path of the Worker API shared secret. Never a Nix store path.";
+  client_cert_file = opt types.str "Absolute path of the certificate this Worker shows to a Controller entrance that asks for one.";
+  client_key_file = opt types.str "Absolute path of the private key for client_cert_file. Never a Nix store path.";
   allow_insecure_http = opt types.bool "Allow a non-loopback HTTP Controller URL. Only on a trusted network.";
   worker_id = req types.str "Worker identity, 1-128 characters of [A-Za-z0-9._:-].";
   max_concurrent_jobs = opt (types.ints.between 1 2) "Jobs run at once (1 or 2).";

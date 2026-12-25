@@ -179,6 +179,15 @@ let
       darwin.users.users.factory-worker.isHidden && lib.elem "factory-worker" darwin.users.knownUsers;
     "darwin assertions pass" = failedAssertions darwin == [ ];
     "darwin rejects a store secret" = failedAssertions (darwinWith storeSecret).config != [ ];
+    "darwin rejects a store certificate key" =
+      failedAssertions
+        (darwinWithSettings (
+          settings "/var/lib/factory-worker/secrets/shared"
+          // {
+            client_cert_file = "/etc/factory/worker.crt";
+            client_key_file = storeSecret;
+          }
+        )).config != [ ];
     "nixos unit runs the remote worker" =
       lib.hasInfix "worker remote --config" unit.serviceConfig.ExecStart;
     "nixos unit joins the docker group" = unit.serviceConfig.SupplementaryGroups == [ "docker" ];
