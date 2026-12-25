@@ -44,6 +44,12 @@ import (
 const remoteWorkerPollInterval = time.Second
 const remoteWorkerHeartbeatInterval = 5 * time.Second
 const remoteWorkerHTTPTimeout = 15 * time.Second
+
+// remoteWorkerHeartbeatGrace is how long an attempt goes on without a
+// confirmed heartbeat, such as while the Controller restarts. The Controller's
+// lease lasts one minute, and it can start one claim request before the Worker
+// counts. The rest leaves time to stop the agent before the lease ends.
+const remoteWorkerHeartbeatGrace = time.Minute - remoteWorkerHTTPTimeout - 5*time.Second
 const remoteWorkerResponseLimit = 512 << 10
 
 type remoteWorkerClient struct {
@@ -1047,16 +1053,25 @@ func stopRequested(ctx context.Context) bool {
 	return errors.Is(context.Cause(ctx), errStopRequested)
 }
 
-func monitorRemoteAttempt(ctx context.Context, cancel context.CancelCauseFunc, client *remoteWorkerClient, attempt remoteWorkerAttempt, interval time.Duration) <-chan remoteHeartbeatResult {
+// monitorRemoteAttempt renews the attempt's lease until ctx ends. A Controller
+// that cannot be reached is asked again until grace has passed since the last
+// confirmed heartbeat; a refusal ends the attempt at once.
+func monitorRemoteAttempt(ctx context.Context, cancel context.CancelCauseFunc, client *remoteWorkerClient, attempt remoteWorkerAttempt, interval, grace time.Duration) <-chan remoteHeartbeatResult {
 	done := make(chan remoteHeartbeatResult, 1)
 	go func() {
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
+		deadline := time.Now().Add(grace)
 		for {
-			requestCtx, stopRequest := context.WithTimeout(ctx, remoteWorkerHTTPTimeout)
+			sent := time.Now()
+			requestCtx, stopRequest := context.WithTimeout(ctx, min(remoteWorkerHTTPTimeout, time.Until(deadline)))
 			requested, err := client.heartbeat(requestCtx, attempt)
 			stopRequest()
 			if err != nil {
+				var retryable remoteWorkerRetryableError
+				if errors.As(err, &retryable) && time.Until(deadline) > remoteWorkerPollInterval && waitRemoteWorkerRetry(ctx) {
+					continue
+				}
 				if ctx.Err() != nil {
 					done <- remoteHeartbeatResult{}
 					return
@@ -1065,6 +1080,7 @@ func monitorRemoteAttempt(ctx context.Context, cancel context.CancelCauseFunc, c
 				done <- remoteHeartbeatResult{err: err}
 				return
 			}
+			deadline = sent.Add(grace)
 			if requested {
 				cancel(errStopRequested)
 				done <- remoteHeartbeatResult{cancellationRequested: true}
@@ -1094,7 +1110,7 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 	jobCtx, cancelCause := context.WithCancelCause(parent)
 	cancel := func() { cancelCause(nil) }
 	defer cancel()
-	heartbeatDone := monitorRemoteAttempt(jobCtx, cancelCause, client, claim.Attempt, remoteWorkerHeartbeatInterval)
+	heartbeatDone := monitorRemoteAttempt(jobCtx, cancelCause, client, claim.Attempt, remoteWorkerHeartbeatInterval, remoteWorkerHeartbeatGrace)
 	if claim.Job.Request.Reply {
 		// A reply has no project DTO or local repository requirement.
 		_, profile, err := selectClaimedHarness(config, claim, true)
