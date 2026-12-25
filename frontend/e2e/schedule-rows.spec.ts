@@ -398,12 +398,12 @@ test('Pause works when another refresh overtakes its own, and tells a failed rea
   await expect(page.locator('main').getByText('Schedule is no longer available. The list has been refreshed.')).toBeVisible();
 });
 
-async function schedulePeople(page: Page, name = 'Mia Chen') {
+async function schedulePeople(page: Page, name = 'Mia Chen', agents = [{ name: 'claude', label: 'Claude', ready: true }]) {
   await page.route('**/ui/api/v1/people', (route) => route.fulfill({ json: { people: [{ id: 'mia', name }] } }));
   for (const path of ['**/ui/session', '**/ui/login']) {
     await page.route(path, async (route) => {
       const response = await route.fetch();
-      await route.fulfill({ response, json: { ...await response.json(), agents: [{ name: 'claude', label: 'Claude', ready: true }] } });
+      await route.fulfill({ response, json: { ...await response.json(), agents } });
     });
   }
 }
@@ -419,7 +419,7 @@ test('one column names the assignee in the opened row, where the face has no too
   await expect(who).toBeVisible();
 });
 
-test('the schedule form chooses a person or an agent and can return to automatic', async ({ page }) => {
+test('the schedule form chooses a person or an agent', async ({ page }) => {
   await schedulePeople(page);
   const state = await openRows(page, [row('one', { assignee: { kind: 'person', owner: 'mia' } })]);
   const item = listed(page, 'one');
@@ -427,23 +427,38 @@ test('the schedule form chooses a person or an agent and can return to automatic
   await expect(face).toHaveAccessibleName('Mia Chen');
   const edit = await openEdit(page, 'one');
   await edit.getByRole('button', { name: 'Assignee: Mia Chen' }).click();
+  await expect(page.getByRole('menuitemradio')).toHaveText([/Mia Chen/, /Claude/]);
   await page.getByRole('menuitemradio', { name: 'Claude' }).click();
   await edit.getByRole('button', { name: 'Save schedule' }).click();
   await expect(face).toHaveAccessibleName('Claude');
   expect(state.saves[0].body.assignee).toEqual({ kind: 'agent', agent: 'claude' });
-  await openEdit(page, 'one');
-  await edit.getByRole('button', { name: 'Assignee: Claude' }).click();
-  await page.getByRole('menuitemradio', { name: 'Any agent' }).click();
-  await edit.getByRole('button', { name: 'Save schedule' }).click();
-  await expect(face).toHaveAccessibleName('Any agent');
-  expect(state.saves[1].body.assignee).toEqual({ kind: 'automatic' });
   await page.getByRole('button', { name: 'New schedule', exact: true }).click();
   await page.locator('#schedule-task').fill('Count stock');
-  await page.getByRole('button', { name: 'Assignee: Any agent' }).click();
+  await page.getByRole('button', { name: 'Assignee: Claude' }).click();
   await page.getByRole('menuitemradio', { name: 'Mia Chen' }).click();
   const posted = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/schedules'));
   await page.getByRole('button', { name: 'Create schedule' }).click();
   expect((await posted).postDataJSON().assignee).toEqual({ kind: 'person', owner: 'mia' });
+});
+
+test('a new schedule starts with an agent that is ready, and Any agent stays only where it already was', async ({ page }) => {
+  await schedulePeople(page, 'Mia Chen', [{ name: 'codex', label: 'Codex', ready: false }, { name: 'claude', label: 'Claude', ready: true }]);
+  const state = await openRows(page, [row('old', { assignee: { kind: 'automatic' } })]);
+  await expect(listed(page, 'old').locator('.schedule-glance').getByRole('img').last()).toHaveAccessibleName('Any agent');
+  const edit = await openEdit(page, 'old');
+  await expect(edit.getByRole('button', { name: 'Assignee: Any agent' })).toBeVisible();
+  await edit.getByRole('button', { name: 'Save schedule' }).click();
+  await expect(edit).toHaveCount(0);
+  expect(state.saves[0].body).not.toHaveProperty('assignee');
+
+  await page.getByRole('button', { name: 'New schedule', exact: true }).click();
+  await page.locator('#schedule-task').fill('Count stock');
+  await page.getByRole('button', { name: 'Assignee: Claude' }).click();
+  await expect(page.getByRole('menuitemradio')).toHaveText([/Mia Chen/, /Codex \(not ready\)/, /Claude/]);
+  await page.keyboard.press('Escape');
+  const posted = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/schedules'));
+  await page.getByRole('button', { name: 'Create schedule' }).click();
+  expect((await posted).postDataJSON().assignee).toEqual({ kind: 'agent', agent: 'claude' });
 });
 
 test.describe('removed schedules', () => {

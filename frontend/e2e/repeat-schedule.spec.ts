@@ -29,7 +29,7 @@ async function openResult(page: Page, testInfo: { config: { metadata: Record<str
 test.describe('in London in summer', () => {
   test.use({ timezoneId: 'Europe/London', locale: 'en-US' });
 
-  // The saved result reads in the person's own time; the server still receives UTC cron.
+  // The schedule is kept at the person's own time, with their zone.
   test('the operator repeats a finished request on a schedule from its result', async ({ page }, testInfo) => {
     await page.clock.setFixedTime(new Date('2026-07-01T12:00:00Z'));
     await openResult(page, testInfo, 'operator', [
@@ -45,7 +45,7 @@ test.describe('in London in summer', () => {
     await expect(nativeField(page.locator('#schedule-repository'))).toHaveValue('fixture');
     await expect(page.locator('#schedule-task')).toHaveValue(firstTask);
 
-    let posted: { cron?: string; repository?: string; task?: string } = {};
+    let posted: { cron?: string; time_zone?: string; repository?: string; task?: string } = {};
     await page.route('**/ui/api/v1/schedules', (route) => {
       if (route.request().method() !== 'POST') return route.fallback();
       posted = route.request().postDataJSON() as typeof posted;
@@ -57,7 +57,8 @@ test.describe('in London in summer', () => {
     await expect(page.getByText('Schedule created. It runs every day at 9:00 AM.', { exact: true })).toBeVisible();
     expect(posted.repository).toBe('fixture');
     expect(posted.task).toBe(firstTask);
-    expect(posted.cron).toBe('0 8 * * *');
+    expect(posted.cron).toBe('0 9 * * *');
+    expect(posted.time_zone).toBe('Europe/London');
     await expect(sheet).toBeHidden();
     // The request was used once, so the next schedule starts empty.
     await page.getByRole('button', { name: 'New schedule', exact: true }).click();

@@ -100,11 +100,11 @@ func TestScheduleListingScopesOwnersAndRetainsRemovedSchedules(t *testing.T) {
 			t.Errorf("%s schedule count=%d; want %d: %+v", principal, len(body.Schedules), len(expected), body.Schedules)
 		}
 		allowedFields := map[string]bool{
-			"id": true, "owner": true, "cron": true, "repository": true, "task": true,
+			"id": true, "owner": true, "cron": true, "time_zone": true, "repository": true, "task": true,
 			"status": true, "revision": true, "created_at": true, "updated_at": true,
 			"assignee": true, "needs_assignee": true, "next_run_at": true, "pending_occurrence_at": true, "skipped_occurrences": true,
 		}
-		requiredFields := []string{"id", "owner", "cron", "repository", "task", "status", "revision", "created_at", "updated_at"}
+		requiredFields := []string{"id", "owner", "cron", "time_zone", "repository", "task", "status", "revision", "created_at", "updated_at"}
 		for i, fields := range body.Schedules {
 			if i >= len(expected) {
 				break

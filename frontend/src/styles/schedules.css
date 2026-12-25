@@ -29,7 +29,7 @@
 .schedule-name { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); padding-block: var(--space-1); }
 .schedule-name > * { min-width: 0; max-width: 100%; }
 .schedule-glance { display: contents; }
-.schedule-when { display: grid; grid-column: 3 / 5; grid-template-columns: 128px minmax(0, 1fr); align-items: center; gap: 0 var(--schedule-gap); font-size: .875rem; font-variant-numeric: tabular-nums; }
+.schedule-when { display: grid; grid-column: 3 / 5; grid-template-columns: 128px minmax(0, 1fr); align-items: center; gap: 0 var(--schedule-gap); padding-block: var(--space-2); font-size: .875rem; font-variant-numeric: tabular-nums; }
 /* Seven dots from Monday, the weekend a little apart: a filled one runs. The letters above keep the same steps. */
 .day-marks, .day-letters { display: grid; grid-template-columns: repeat(7, 12px); gap: 5px; width: max-content; }
 .day-marks > i:nth-child(6), .day-letters > i:nth-child(6) { margin-left: 5px; margin-right: -5px; }
@@ -42,6 +42,8 @@
 .schedules-panel:not(:has(.schedule-when .day-marks)) .day-letters { display: none; }
 .month-mark, .custom-mark { display: flex; align-items: center; gap: var(--space-2); }
 .custom-mark { grid-column: 1 / -1; }
+/* The zone's name, where a schedule keeps another one's time. */
+.schedule-when small { color: var(--muted); font-size: inherit; white-space: nowrap; }
 .custom-mark > svg { flex: none; color: var(--muted); }
 /* A calendar leaf with the day it runs on. */
 .month-mark > b { display: grid; place-items: center; width: 26px; height: 24px; border: 1.5px solid var(--accent); border-top-width: 5px; border-radius: 4px; color: var(--accent); font-weight: 600; line-height: 1; }
@@ -181,7 +183,7 @@
   /* The face ends the line, under the menu button, wherever the words before it wrap. */
   .schedule-glance { --face-inset: calc((var(--icon-size) - var(--face-size)) / 2); grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-height: var(--face-size); padding-right: calc(var(--face-inset) + var(--face-size) + var(--space-2)); }
   .schedules-page .schedule-glance > .ticket-face { position: absolute; right: var(--face-inset); bottom: var(--space-3); }
-  .schedule-when { display: flex; gap: var(--space-4); }
+  .schedule-when { display: flex; gap: var(--space-4); padding-block: 0; }
   .schedule-project { flex: 1 1 60px; }
   /* A project and its folder get a line of their own, so neither is cut. */
   .schedule-project:has(.folder-name-project) { order: 1; flex-basis: 100%; }

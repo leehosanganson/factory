@@ -38,7 +38,7 @@ The range answer has three lists:
 
 - `events`: each time an event takes place, with the event itself. An event that began before the range and still runs is included.
 - `tickets`: the tickets you can read whose days from start to due date touch the range. One date alone counts as that day. Each names its project.
-- `runs`: when active schedules run, never before now, with the first line of the task and who does it. Schedules run in UTC. Nothing else of a schedule is shown.
+- `runs`: when active schedules run, never before now, with the first line of the task and who does it. A schedule runs by the clock of its own time zone. Nothing else of a schedule is shown.
 
 The browser dashboard uses the same routes under `/ui/api/v1`. The [board event stream](rest-server-operations.md#board-event-stream) sends a `calendar` event when something you can see changes, and the client then reads the range again. A [connected agent](connected-agents.md) can read the calendar and keep events for you.
 
