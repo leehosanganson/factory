@@ -155,6 +155,7 @@ button.secondary:disabled { box-shadow: none; }
 @media (min-width: 1200px) {
   .workbench { transition: none; }
   .workbench:has(.request-peek) { margin-right: var(--peek-width); }
+  .workbench:has(.request-peek) .board-filters { right: calc(var(--peek-width) + var(--page-gutter)); }
 }
 @media (width < 941px) {
   .request-peek { width: 100%; border: 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
@@ -187,6 +188,10 @@ button.secondary:disabled { box-shadow: none; }
 .workbench .board-owner-note { display: block; margin: 8px 0 0; font-size: .875rem; }
 .workbench .board-filter-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .workbench .board-filters { position: fixed; z-index: 10; top: calc(var(--page-head-height) + env(safe-area-inset-top)); right: var(--page-gutter); width: min(100%, 360px); padding: 12px; }
+@media (height < 560px) {
+  /* The popover keeps its place while the page scrolls, so on a short screen it scrolls itself. */
+  .workbench .board-filters { max-height: calc(100dvh - var(--page-head-height) - env(safe-area-inset-top) - var(--phone-bar-height, 0px) - var(--space-2)); overflow-y: auto; overscroll-behavior: contain; }
+}
 .board-owner .select-picker { flex: 1; }
 .filter-count { display: grid; place-items: center; flex: none; border-radius: 50%; width: 20px; height: 20px; background: var(--action); color: var(--on-action); font-variant-numeric: tabular-nums; }
 .workbench .board-owner .select-picker .select-trigger { min-height: 44px; padding-inline: 0; text-align: right; background: transparent; border: 0; box-shadow: none; }

@@ -104,7 +104,8 @@ function ShelfBook({ notebook }: { notebook: NotebookSummary }) {
     const observer = new IntersectionObserver(entries => {
       if (!entries.some(entry => entry.isIntersecting)) return;
       observer.disconnect();
-      previewLoad<PageList>('/' + encodeURIComponent(name) + '/pages', controller.signal).then(({ pages, truncated }) => {
+      previewLoad<PageList>('/' + encodeURIComponent(name) + '/pages', controller.signal).then(({ pages: listed, truncated }) => {
+        const pages = listed ?? [];
         const latest = pages.reduce((last, page) => Math.max(last, Date.parse(page.updated_at) || 0), 0);
         setInfo({ contents: pages.slice(0, 3), count: String(pages.length) + (truncated ? '+' : ''), latest: latest ? new Date(latest).toISOString() : undefined });
       }).catch(() => { /* The notebook still opens without a preview. */ });
