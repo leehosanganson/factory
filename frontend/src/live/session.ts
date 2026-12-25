@@ -290,6 +290,7 @@ export class LiveSession {
   private reconnectTimer: number | undefined;
   private reconnectAttempt = 0;
   private resyncing = false;
+  private followed = new Set<{ from: number; to: number }>();
   private closed = false;
   private binding: Binding | null = null;
   // caret is where the selection was in the whole page. It is set only while the page makes the editor again.
@@ -1183,6 +1184,7 @@ export class LiveSession {
       const kept = diff(this.text(), wanted);
       if (!kept.empty) {
         this.state = this.state.update({ changes: kept }).state;
+        this.moveFollowed(kept);
         this.cancelInFlight();
         this.queued = true;
       }
@@ -1195,10 +1197,22 @@ export class LiveSession {
       return false;
     }
     this.state = this.state.update({ changes }).state;
+    this.moveFollowed(changes);
     if (this.offline && !this.queued) this.queued = true;
     this.notify();
     this.trySend();
     return true;
+  }
+
+  // follow keeps a range of the page in its place while this person and others write around it, until it is let go.
+  follow(from: number, to: number) {
+    const range = { from, to };
+    this.followed.add(range);
+    return { range, letGo: () => void this.followed.delete(range) };
+  }
+
+  private moveFollowed(changes: ChangeSet) {
+    for (const range of this.followed) [range.from, range.to] = mapRange(changes, range.from, range.to);
   }
 
   // change takes one change of the whole page that this tab makes outside the editor, such as a new type.
@@ -1372,6 +1386,7 @@ export class LiveSession {
 
   // toEditor applies a change of the whole page to the bound editor, which shows the page from its offset on.
   private toEditor(changes: ChangeSet) {
+    this.moveFollowed(changes);
     const binding = this.binding;
     if (!binding || changes.empty) return;
     let title = binding.hidden(this.text()) !== binding.offset;
