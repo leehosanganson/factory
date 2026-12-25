@@ -382,7 +382,7 @@ type threadWriter interface {
 	AdmitThreadAs(idempotencyKey, principalID string, request restjobs.Request) (restjobs.ThreadSnapshot, bool, error)
 	AdmitThreadJobAs(threadID, idempotencyKey, principalID string, request restjobs.Request) (restjobs.ThreadSnapshot, restjobs.Snapshot, bool, error)
 	AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string) (restjobs.AgentAssignment, error)
-	AssignThreadDueDateAs(id, actorID string, operator bool, dueDate string) (restjobs.ThreadSnapshot, error)
+	AssignThreadDatesAs(id, actorID string, operator bool, dueDate string, startDate *string) (restjobs.ThreadSnapshot, error)
 	AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string) (restjobs.ThreadSnapshot, error)
 	CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (restjobs.ThreadSnapshot, error)
 	CompleteThreadAs(id, principalID string, operator bool) (restjobs.ThreadSnapshot, error)
@@ -486,9 +486,9 @@ func (t threadChanges) change(id string, change func() (restjobs.ThreadSnapshot,
 	return change()
 }
 
-func (t threadChanges) AssignThreadDueDateAs(id, actorID string, operator bool, dueDate string) (restjobs.ThreadSnapshot, error) {
+func (t threadChanges) AssignThreadDatesAs(id, actorID string, operator bool, dueDate string, startDate *string) (restjobs.ThreadSnapshot, error) {
 	return t.change(id, func() (restjobs.ThreadSnapshot, error) {
-		return t.store.AssignThreadDueDateAs(id, actorID, operator, dueDate)
+		return t.store.AssignThreadDatesAs(id, actorID, operator, dueDate, startDate)
 	})
 }
 

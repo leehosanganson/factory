@@ -62,7 +62,7 @@ func teammateStatus(status restjobs.ThreadStatus) restjobs.ThreadStatus {
 func (h *Handler) projectTeammateThreadRow(thread restjobs.ThreadSummary, callerID string) teammateThreadRow {
 	mine := thread.Submitter == callerID
 	holds := restjobs.HoldsThread(callerID, thread.Submitter, thread.Owner)
-	row := dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt, Title: thread.Title, threadCheckFields: summaryCheck(thread), threadOwnerFields: h.threadOwner(thread.Owner, callerID), threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate}, threadBoardFields: summaryBoardFields(thread)}
+	row := dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt, Title: thread.Title, threadCheckFields: summaryCheck(thread), threadOwnerFields: h.threadOwner(thread.Owner, callerID), threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate, StartDate: thread.StartDate}, threadBoardFields: summaryBoardFields(thread)}
 	row.Project = thread.Repository
 	h.setTicketFields(&row, thread.Task, thread.Agent, holds)
 	if !holds {
@@ -89,7 +89,7 @@ func (h *Handler) projectTeammateThreadDetail(snapshot restjobs.ThreadSnapshot, 
 			ID: snapshot.Thread.ID, Via: snapshot.Thread.Via, ViaFor: h.filedFor(snapshot.Thread), Status: teammateStatus(snapshot.Thread.Status), CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
 			Completed: snapshot.Thread.CompletedAt, Title: summary.Title, threadCheckFields: summaryCheck(summary),
 			threadOwnerFields:   h.threadOwner(snapshot.Thread.Owner, callerID),
-			threadDueDateFields: threadDueDateFields{DueDate: snapshot.Thread.DueDate},
+			threadDueDateFields: threadDueDateFields{DueDate: snapshot.Thread.DueDate, StartDate: snapshot.Thread.StartDate},
 			threadBoardFields:   boardFields(snapshot.Thread),
 		},
 	}

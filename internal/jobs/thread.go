@@ -46,6 +46,8 @@ type Thread struct {
 	OwnerChangedAt *time.Time `json:"owner_changed_at,omitempty"`
 	// DueDate is the calendar day the request should be done by, as YYYY-MM-DD with no time zone. Empty when none is set.
 	DueDate string `json:"due_date,omitempty"`
+	// StartDate is the calendar day the request should start, in the form of DueDate and never after it.
+	StartDate string `json:"start_date,omitempty"`
 	// Task is the ticket text of a Thread created without a run. It is empty for a Thread created with a run.
 	Task string `json:"task,omitempty"`
 	// Repository is the project alias of a Thread created without a run; its first Job runs there.
@@ -87,6 +89,8 @@ type ThreadSummary struct {
 	Owner string `json:"-"`
 	// DueDate is the calendar due date, YYYY-MM-DD; empty when none is set.
 	DueDate string `json:"-"`
+	// StartDate is the calendar start date; see Thread.
+	StartDate string `json:"-"`
 	// Task and Agent are the ticket text and the assigned agent; see Thread.
 	Task  string `json:"-"`
 	Agent string `json:"-"`
@@ -273,7 +277,7 @@ type ThreadStore interface {
 	FinishKeptThreadAs(id, principalID string, operator bool, latestID, keptID string) (ThreadSnapshot, error)
 	ReopenKeptThreadAs(id, principalID string, operator bool, keptID string) (ThreadSnapshot, error)
 	AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string) (ThreadSnapshot, error)
-	AssignThreadDueDateAs(id, actorID string, operator bool, dueDate string) (ThreadSnapshot, error)
+	AssignThreadDatesAs(id, actorID string, operator bool, dueDate string, startDate *string) (ThreadSnapshot, error)
 	SetThreadPriorityAs(id, actorID string, operator bool, priority string) (ThreadSnapshot, error)
 	SetThreadLabelsAs(id, actorID string, operator bool, labels []string) (ThreadSnapshot, error)
 	MoveThreadAs(id, actorID string, operator bool, above, below string) (ThreadSnapshot, error)
@@ -321,6 +325,7 @@ type threadRecord struct {
 	ownerBy      string
 	ownerAt      *time.Time
 	dueDate      string
+	startDate    string
 	priority     string
 	labels       []string
 	position     int64
@@ -448,7 +453,7 @@ func SummarizeThread(snapshot ThreadSnapshot) ThreadSummary { return threadSumma
 func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 	summary := ThreadSummary{
 		ID: snapshot.Thread.ID, Status: snapshot.Thread.Status, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
-		Submitter: snapshot.Thread.Submitter, Owner: snapshot.Thread.Owner, DueDate: snapshot.Thread.DueDate,
+		Submitter: snapshot.Thread.Submitter, Owner: snapshot.Thread.Owner, DueDate: snapshot.Thread.DueDate, StartDate: snapshot.Thread.StartDate,
 		Priority: snapshot.Thread.Priority, Labels: snapshot.Thread.Labels, Position: snapshot.Thread.Position, Title: SnapshotTitle(snapshot), Stopping: ThreadStopping(snapshot.Jobs), Queued: ThreadQueued(snapshot.Jobs),
 		Task: snapshot.Thread.Task, Agent: snapshot.Thread.Agent, Repository: ThreadRepository(snapshot),
 	}
@@ -611,16 +616,16 @@ func (m *LocalManager) AssignThreadOwnerAs(id, actorID string, operator bool, ne
 	return m.threadSnapshotLocked(thread), nil
 }
 
-// AssignThreadDueDateAs sets or clears a Thread's due date. dueDate must already be a
-// valid YYYY-MM-DD day, or empty to clear it. The actor rules are the same as for the
-// owner label: the submitter, the current owner, or an operator; anyone else, or a
+// AssignThreadDatesAs sets or clears a Thread's due date and, when startDate is not nil, its start date. Each is a
+// valid YYYY-MM-DD day, or empty to clear it. A start after the due date is ErrStartAfterDue. The actor rules
+// are the same as for the owner label: the submitter, the current owner, or an operator; anyone else, or a
 // missing Thread, gets ErrNotFound.
-func (m *LocalManager) AssignThreadDueDateAs(id, actorID string, operator bool, dueDate string) (ThreadSnapshot, error) {
+func (m *LocalManager) AssignThreadDatesAs(id, actorID string, operator bool, dueDate string, startDate *string) (ThreadSnapshot, error) {
 	actorID, err := normalizePrincipalID(actorID)
 	if err != nil {
 		return ThreadSnapshot{}, err
 	}
-	if dueDate, err = normalizeThreadDueDate(dueDate); err != nil {
+	if err := normalizeThreadDates(dueDate, startDate); err != nil {
 		return ThreadSnapshot{}, err
 	}
 	m.mu.Lock()
@@ -632,8 +637,12 @@ func (m *LocalManager) AssignThreadDueDateAs(id, actorID string, operator bool, 
 	if thread == nil || !threadOwnerMayChange(actorID, operator, thread.submitter, thread.owner) {
 		return ThreadSnapshot{}, ErrNotFound
 	}
-	if thread.dueDate != dueDate {
-		thread.dueDate = dueDate
+	start, err := newStartDate(dueDate, startDate, thread.startDate)
+	if err != nil {
+		return ThreadSnapshot{}, err
+	}
+	if thread.dueDate != dueDate || thread.startDate != start {
+		thread.dueDate, thread.startDate = dueDate, start
 		m.touchThreadLocked(id)
 	}
 	return m.threadSnapshotLocked(thread), nil
@@ -804,7 +813,7 @@ func (m *LocalManager) threadSnapshotLocked(thread *threadRecord) ThreadSnapshot
 		Thread: Thread{
 			ID: thread.id, Submitter: thread.submitter, CreatedAt: thread.createdAt,
 			UpdatedAt: thread.createdAt, JobIDs: append([]string{}, thread.jobIDs...), CompletedBy: thread.completedBy, KeptJobID: thread.keptJobID,
-			Owner: thread.owner, OwnerChangedBy: thread.ownerBy, DueDate: thread.dueDate,
+			Owner: thread.owner, OwnerChangedBy: thread.ownerBy, DueDate: thread.dueDate, StartDate: thread.startDate,
 			Task: thread.task, Repository: thread.repository, Agent: thread.agent, Via: thread.via,
 			Priority: thread.priority, Labels: append([]string(nil), thread.labels...), Position: thread.position,
 		},

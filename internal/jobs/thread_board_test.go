@@ -68,7 +68,7 @@ func rewindBoardMigration(t *testing.T, db *sql.DB, postgres bool) {
 		}
 		statements = append(statements, `DROP TABLE factory_schedule_runs`, string(runs))
 	}
-	statements = append(statements, `ALTER TABLE factory_thread_entries DROP COLUMN stop_agent`, `DROP INDEX factory_threads_position_idx`,
+	statements = append(statements, `ALTER TABLE factory_threads DROP COLUMN start_date`, `ALTER TABLE factory_thread_entries DROP COLUMN stop_agent`, `DROP INDEX factory_threads_position_idx`,
 		`ALTER TABLE factory_threads DROP COLUMN priority`, `ALTER TABLE factory_threads DROP COLUMN labels`, `ALTER TABLE factory_threads DROP COLUMN position`,
 		fmt.Sprintf(`DELETE FROM %s WHERE version>=%d`, ledger, version))
 	for _, statement := range statements {

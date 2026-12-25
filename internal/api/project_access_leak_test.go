@@ -452,7 +452,7 @@ func (w *leakWorld) addLimitedWork() {
 		path := "/v1/threads/" + id
 		w.must(admin, "PUT", path+"/labels", `{"labels":["`+leakMarker+`"]}`)
 		w.must(admin, "PUT", path+"/priority", `{"priority":"urgent"}`)
-		w.must(admin, "PUT", path+"/due-date", `{"due_date":"2027-01-02"}`)
+		w.must(admin, "PUT", path+"/due-date", `{"due_date":"2027-01-02","start_date":"2027-01-01"}`)
 		w.must(admin, "PUT", path+"/goal", `{"goal_id":"`+mine.goal+`"}`)
 		w.must(alice, "POST", path+"/comments", `{"body":"`+leakMarker+`"}`)
 	}
@@ -759,7 +759,8 @@ var leakExamples = map[string][]leakCall{
 		{"/v1/threads/{thread}/agent", `{"agent":"automatic"}`},
 		{"/v1/threads/{thread}/agent", `{"agent":"codex"}`},
 	},
-	"PUT /v1/threads/{id}/due-date": {{"/v1/threads/{thread}/due-date", `{"due_date":"2027-02-03"}`}, {"/v1/threads/{thread}/due-date", `{"due_date":"soon"}`}},
+	"PUT /v1/threads/{id}/due-date": {{"/v1/threads/{thread}/due-date", `{"due_date":"2027-02-03"}`}, {"/v1/threads/{thread}/due-date", `{"due_date":"soon"}`},
+		{"/v1/threads/{thread}/due-date", `{"due_date":"2027-02-03","start_date":"2027-02-04"}`}},
 	"PUT /v1/threads/{id}/priority": {{"/v1/threads/{thread}/priority", `{"priority":"low"}`}, {"/v1/threads/{thread}/priority", `{"priority":"most"}`}},
 	"PUT /v1/threads/{id}/labels":   {{"/v1/threads/{thread}/labels", `{"labels":["Design"]}`}},
 	"PUT /v1/threads/{id}/position": {

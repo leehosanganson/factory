@@ -31,23 +31,23 @@ func runThreadDueDateStore(t *testing.T, store ThreadStore) {
 		t.Fatalf("new Thread due date=%q, want none", created.Thread.DueDate)
 	}
 
-	set, err := store.AssignThreadDueDateAs(id, "alice", false, "2026-12-15")
+	set, err := store.AssignThreadDatesAs(id, "alice", false, "2026-12-15", nil)
 	if err != nil || set.Thread.DueDate != "2026-12-15" || set.Thread.Owner != "" {
 		t.Fatalf("submitter sets due date=(%+v,%v), want 2026-12-15 and no owner change", set.Thread, err)
 	}
 	if _, err := store.AssignThreadOwnerAs(id, "alice", false, "bob"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.AssignThreadDueDateAs(id, "bob", false, "2027-01-04"); err != nil {
+	if _, err := store.AssignThreadDatesAs(id, "bob", false, "2027-01-04", nil); err != nil {
 		t.Fatalf("owner sets due date: %v", err)
 	}
-	if _, err := store.AssignThreadDueDateAs(id, "mallory", false, "2027-01-05"); !errors.Is(err, ErrNotFound) {
+	if _, err := store.AssignThreadDatesAs(id, "mallory", false, "2027-01-05", nil); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("stranger set error=%v, want ErrNotFound", err)
 	}
-	if _, err := store.AssignThreadDueDateAs(id, "bob", false, "2027-02-30"); !errors.Is(err, ErrInvalidInput) {
+	if _, err := store.AssignThreadDatesAs(id, "bob", false, "2027-02-30", nil); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("impossible date error=%v, want ErrInvalidInput", err)
 	}
-	if _, err := store.AssignThreadDueDateAs(id, "ops", true, "2027-01-06"); err != nil {
+	if _, err := store.AssignThreadDatesAs(id, "ops", true, "2027-01-06", nil); err != nil {
 		t.Fatalf("operator sets due date: %v", err)
 	}
 	fetched, err := store.GetThreadForPrincipal(id, "alice")
@@ -58,15 +58,53 @@ func runThreadDueDateStore(t *testing.T, store ThreadStore) {
 	if err != nil || len(summaries.Threads) != 1 || summaries.Threads[0].DueDate != "2027-01-06" {
 		t.Fatalf("listing=(%+v,%v), want one row due 2027-01-06", summaries.Threads, err)
 	}
-	if _, err := store.AssignThreadDueDateAs(id, "ops", true, ""); err != nil {
+	if _, err := store.AssignThreadDatesAs(id, "ops", true, "", nil); err != nil {
 		t.Fatalf("operator clears due date: %v", err)
 	}
 	cleared, err := store.GetThread(id)
 	if err != nil || cleared.Thread.DueDate != "" || cleared.Thread.Owner != "bob" {
 		t.Fatalf("after clear=(%+v,%v), want no due date and owner bob kept", cleared.Thread, err)
 	}
-	if _, err := store.AssignThreadDueDateAs("missing-thread", "ops", true, "2027-01-06"); !errors.Is(err, ErrNotFound) {
+	if _, err := store.AssignThreadDatesAs("missing-thread", "ops", true, "2027-01-06", nil); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing Thread error=%v, want ErrNotFound", err)
+	}
+}
+
+// The start date is saved in the same write as the due date, and never stands after it.
+func runThreadStartDateStore(t *testing.T, store ThreadStore) {
+	t.Helper()
+	id := boardTicket(t, store, "started")
+	day := func(value string) *string { return &value }
+	for _, step := range []struct {
+		name, actor, due string
+		start            *string
+		wantErr          error
+		wantDue, want    string
+	}{
+		{name: "a start without a due date", actor: "alice", start: day("2026-12-28"), want: "2026-12-28"},
+		{name: "a due date leaves the start", actor: "alice", due: "2026-12-30", wantDue: "2026-12-30", want: "2026-12-28"},
+		{name: "a due date before the stored start", actor: "alice", due: "2026-12-27", wantErr: ErrStartAfterDue, wantDue: "2026-12-30", want: "2026-12-28"},
+		{name: "a start after the due date", actor: "alice", due: "2026-12-30", start: day("2026-12-31"), wantErr: ErrStartAfterDue, wantDue: "2026-12-30", want: "2026-12-28"},
+		{name: "one day", actor: "alice", due: "2026-12-30", start: day("2026-12-30"), wantDue: "2026-12-30", want: "2026-12-30"},
+		{name: "both move", actor: "alice", due: "2026-02-28", start: day("2026-02-01"), wantDue: "2026-02-28", want: "2026-02-01"},
+		{name: "no real day", actor: "alice", due: "2026-02-28", start: day("2026-02-29"), wantErr: ErrInvalidInput, wantDue: "2026-02-28", want: "2026-02-01"},
+		{name: "somebody else", actor: "mallory", due: "2026-02-28", start: day("2026-02-02"), wantErr: ErrNotFound, wantDue: "2026-02-28", want: "2026-02-01"},
+		{name: "somebody else with a wrong order", actor: "mallory", due: "2026-01-01", wantErr: ErrNotFound, wantDue: "2026-02-28", want: "2026-02-01"},
+		{name: "no due date leaves the start", actor: "alice", wantDue: "", want: "2026-02-01"},
+		{name: "no start", actor: "alice", due: "2026-02-28", start: day(""), wantDue: "2026-02-28"},
+	} {
+		saved, err := store.AssignThreadDatesAs(id, step.actor, false, step.due, step.start)
+		if !errors.Is(err, step.wantErr) || step.wantErr == nil && (saved.Thread.DueDate != step.wantDue || saved.Thread.StartDate != step.want) {
+			t.Fatalf("%s: (%q to %q, %v), want (%q to %q, %v)", step.name, saved.Thread.StartDate, saved.Thread.DueDate, err, step.want, step.wantDue, step.wantErr)
+		}
+		held, err := store.GetThreadForPrincipal(id, "alice")
+		if err != nil || held.Thread.DueDate != step.wantDue || held.Thread.StartDate != step.want {
+			t.Fatalf("%s: stored (%q to %q, %v), want (%q to %q)", step.name, held.Thread.StartDate, held.Thread.DueDate, err, step.want, step.wantDue)
+		}
+		page, err := store.ListThreads(t.Context(), 0, 0, 1)
+		if err != nil || len(page.Threads) != 1 || page.Threads[0].StartDate != step.want {
+			t.Fatalf("%s: listed %+v (%v), want start %q", step.name, page.Threads, err, step.want)
+		}
 	}
 }
 
@@ -77,6 +115,7 @@ func TestThreadDueDateMemory(t *testing.T) {
 	}
 	defer manager.Close()
 	runThreadDueDateStore(t, manager)
+	runThreadStartDateStore(t, manager)
 }
 
 func TestThreadDueDateSQLiteReopen(t *testing.T) {
@@ -86,11 +125,12 @@ func TestThreadDueDateSQLiteReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	runThreadDueDateStore(t, store)
+	runThreadStartDateStore(t, store)
 	created, _, err := store.AdmitThreadAs("due-reopen", "alice", Request{Repository: "widget", Task: "reopen work"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.AssignThreadDueDateAs(created.Thread.ID, "alice", false, "2026-12-20"); err != nil {
+	if _, err := store.AssignThreadDatesAs(created.Thread.ID, "alice", false, "2026-12-20", nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.CloseStore(); err != nil {
@@ -149,10 +189,10 @@ func TestThreadDueDateSQLiteMigrationLeavesOldThreadsUndated(t *testing.T) {
 	}
 	defer reopened.CloseStore()
 	got, err := reopened.GetThread(created.Thread.ID)
-	if err != nil || got.Thread.DueDate != "" || got.Thread.Submitter != "alice" {
+	if err != nil || got.Thread.DueDate != "" || got.Thread.StartDate != "" || got.Thread.Submitter != "alice" {
 		t.Fatalf("migrated Thread=(%+v,%v), want no due date and submitter alice", got.Thread, err)
 	}
-	if _, err := reopened.AssignThreadDueDateAs(created.Thread.ID, "alice", false, "2026-12-21"); err != nil {
+	if _, err := reopened.AssignThreadDatesAs(created.Thread.ID, "alice", false, "2026-12-21", nil); err != nil {
 		t.Fatalf("set after migration: %v", err)
 	}
 }
@@ -176,4 +216,5 @@ func TestPostgresThreadDueDate(t *testing.T) {
 	}
 	defer store.CloseStore()
 	runThreadDueDateStore(t, store)
+	runThreadStartDateStore(t, store)
 }

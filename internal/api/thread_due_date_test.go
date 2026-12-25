@@ -30,6 +30,9 @@ func TestDueDateRouteRejectsInvalidDates(t *testing.T) {
 		`{"due_date":20261215}`,
 		`{"due_date":["2026-12-15"]}`,
 		`{"due_date":"2026-12-15","extra":true}`,
+		`{"start_date":"2026-12-15"}`,
+		`{"due_date":"2026-12-15","start_date":"2026-02-30"}`,
+		`{"due_date":"2026-12-15","start_date":20261215}`,
 	}
 	for _, body := range bodies {
 		res := jsonRequest(handler, http.MethodPut, path, body, namedPrincipalToken("alice"))
@@ -95,18 +98,48 @@ func TestDueDateRouteClearsWithNullOrEmpty(t *testing.T) {
 	}
 }
 
-// The submitter sees the date on their request, and a teammate sees it read-only on the project listing and detail, with no submitter.
+// Both dates are saved together. Without the start_date key the start stays, and it never stands after the due date.
+func TestDueDateRouteSetsTheStartDate(t *testing.T) {
+	manager := newTestManager(t, managerConfig(4, 8, 8))
+	admitted, _, err := manager.AdmitThreadAs("due-start", "alice", restjobs.Request{Repository: "widget", Task: "dated work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := ownerControlHandler(t, manager)
+	id := admitted.Thread.ID
+	const after = `{"error":{"code":"invalid_request","message":"The start date must not be after the due date."}}`
+	for _, step := range []struct {
+		body string
+		code int
+		want string
+	}{
+		{`{"due_date":"2026-12-30","start_date":"2026-12-28"}`, 200, `{"id":"` + id + `","due_date":"2026-12-30","start_date":"2026-12-28"}`},
+		{`{"due_date":"2026-12-29"}`, 200, `{"id":"` + id + `","due_date":"2026-12-29","start_date":"2026-12-28"}`},
+		{`{"due_date":"2026-12-27"}`, 400, after},
+		{`{"due_date":"2026-12-29","start_date":"2026-12-30"}`, 400, after},
+		{`{"due_date":""}`, 200, `{"id":"` + id + `","start_date":"2026-12-28"}`},
+		{`{"due_date":"2026-12-29","start_date":""}`, 200, `{"id":"` + id + `","due_date":"2026-12-29"}`},
+	} {
+		res := jsonRequest(handler, http.MethodPut, "/v1/threads/"+id+"/due-date", step.body, namedPrincipalToken("alice"))
+		if res.Code != step.code || strings.TrimSpace(res.Body.String()) != step.want {
+			t.Errorf("%s = %d %s, want %d %s", step.body, res.Code, res.Body.String(), step.code, step.want)
+		}
+	}
+}
+
+// The submitter sees the dates on their request, and a teammate sees it read-only on the project listing and detail, with no submitter.
 func TestDueDateProjectsToSubmitterAndTeammateViews(t *testing.T) {
 	manager := newTestManager(t, managerConfig(4, 8, 8))
 	threadID := answeredTeammateThread(t, manager, "alice", "widget", "private prompt", restjobs.StatusSucceeded)
-	if _, err := manager.AssignThreadDueDateAs(threadID, "alice", false, "2026-12-15"); err != nil {
+	start := "2026-12-14"
+	if _, err := manager.AssignThreadDatesAs(threadID, "alice", false, "2026-12-15", &start); err != nil {
 		t.Fatal(err)
 	}
 	handler := newOwnerTestHandler(t, manager, ownerTestPeople...)
 	bob := restserver.Principal{ID: "bob", Role: "submitter"}
 
 	detail := teammateGet(t, handler, "/v1/threads/"+threadID, bob).Body.String()
-	if !strings.Contains(detail, `"due_date":"2026-12-15"`) {
+	if !strings.Contains(detail, `"due_date":"2026-12-15","start_date":"2026-12-14"`) {
 		t.Errorf("teammate detail lacks due date: %s", detail)
 	}
 	if strings.Contains(detail, "alice") {
@@ -115,12 +148,12 @@ func TestDueDateProjectsToSubmitterAndTeammateViews(t *testing.T) {
 
 	res := httptest.NewRecorder()
 	handler.ServeAsDashboardSubmitter(res, httptest.NewRequest(http.MethodGet, "/v1/threads?scope=project", nil), bob)
-	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"due_date":"2026-12-15"`) {
+	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"due_date":"2026-12-15","start_date":"2026-12-14"`) {
 		t.Errorf("teammate project listing = %d %s, want the due date", res.Code, res.Body.String())
 	}
 
 	own := teammateGet(t, handler, "/v1/threads/"+threadID, restserver.Principal{ID: "alice", Role: "submitter"}).Body.String()
-	if !strings.Contains(own, `"due_date":"2026-12-15"`) {
+	if !strings.Contains(own, `"due_date":"2026-12-15","start_date":"2026-12-14"`) {
 		t.Errorf("submitter detail lacks due date: %s", own)
 	}
 }

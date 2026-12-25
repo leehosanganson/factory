@@ -251,6 +251,10 @@ func TestCreateTicket(t *testing.T) {
 	api.called(`POST /v1/threads {"owner":"p1","repository":"web","start":false,"task":"Fix it"}`, `PUT /v1/threads/t1/priority {"priority":"soon"}`,
 		`PUT /v1/threads/t1/due-date {"due_date":"2027-01-02"}`, `PUT /v1/threads/t1/labels {"labels":["ui"]}`, `PUT /v1/threads/t1/goal {"goal_id":"o1"}`, `PUT /v1/threads/t1/agent {"agent":"pi"}`)
 
+	// Both days go in one request, so the start is checked against the new due date.
+	api.want("create_ticket", `{"folder":"web","text":"Fix it","start_date":"2027-01-01","due_date":"2027-01-02"}`, `{"id":"t1","link":"https://factory.example/ui#request/t1"}`)
+	api.called(`POST /v1/threads {"repository":"web","start":false,"task":"Fix it"}`, `PUT /v1/threads/t1/due-date {"due_date":"2027-01-02","start_date":"2027-01-01"}`)
+
 	// What is wrong from the start leaves no half-made ticket behind.
 	api.refused("create_ticket", `{"folder":"web","text":"x","assignee":"Sam"}`, "More than one person")
 	api.called("GET /v1/people")
@@ -271,6 +275,14 @@ func TestUpdateTicket(t *testing.T) {
 		`PUT /v1/threads/t1/labels {"labels":[]}`, `PUT /v1/threads/t1/goal {"goal_id":null}`, `PUT /v1/threads/t1/agent {"agent":""}`)
 	api.want("update_ticket", `{"id":"t1","assignee":"Dana"}`, `{"id":"t1","link":"https://factory.example/ui#request/t1"}`)
 	api.called("GET /v1/people", `PUT /v1/threads/t1/owner {"owner":"p1"}`)
+
+	api.want("update_ticket", `{"id":"t1","due_date":"2027-01-02","start_date":""}`, `{"id":"t1","link":"https://factory.example/ui#request/t1"}`)
+	api.called(`PUT /v1/threads/t1/due-date {"due_date":"2027-01-02","start_date":""}`)
+	api.on("GET /v1/threads/t1", 200, `{"thread":{"id":"t1","due_date":"2027-01-05"}}`)
+	api.want("update_ticket", `{"id":"t1","start_date":"2027-01-03"}`, `{"id":"t1","link":"https://factory.example/ui#request/t1"}`)
+	api.called("GET /v1/threads/t1", `PUT /v1/threads/t1/due-date {"due_date":"2027-01-05","start_date":"2027-01-03"}`)
+	api.on("PUT /v1/threads/t1/due-date", 400, `{"error":{"code":"invalid_request","message":"The start date must not be after the due date."}}`)
+	api.refused("update_ticket", `{"id":"t1","start_date":"2027-01-06"}`, "Nothing was saved. dates: The start date must not be after the due date.")
 
 	api.on("PUT /v1/threads/t1/agent", 409, `{"error":{"code":"agent_not_ready","message":"Pi is not ready."}}`)
 	api.refused("update_ticket", `{"id":"t1","agent":"pi"}`, "Nothing was saved. agent: Pi is not ready.")
