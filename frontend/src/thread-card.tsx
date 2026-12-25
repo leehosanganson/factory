@@ -151,6 +151,9 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
   // The due line words itself from today's date, so the card draws again when those words change.
   const status = requestStatus(thread);
   useClockWords(() => dueWords(thread.due_date, status.key === 'done')?.text ?? '');
+  // A range within one month names the month once, at its end: 26 – 28 Dec.
+  const [, startDay, startMonth] = thread.start_date ? dueDayWords(thread.start_date).split(' ') : [];
+  const sameMonth = thread.start_date?.slice(0, 7) === thread.due_date?.slice(0, 7) && dueWords(thread.due_date, status.key === 'done')!.text.endsWith(startMonth);
   const lane = threadLane(thread);
   const live = status.key === 'working';
   const running = live || status.key === 'queued';
@@ -246,7 +249,7 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
       {project && <span className="ticket-project">{project}</span>}
       <CardLabels labels={thread.labels}/>
       {thread.start_date && thread.start_date !== thread.due_date && <span className="ticket-start">
-        <Icon name="digest"/><time dateTime={thread.start_date}><span className={thread.due_date ? 'visually-hidden' : undefined}>From </span>{dueDayWords(thread.start_date).replace(/^\S+ /, '')}</time>
+        <Icon name="digest"/><time dateTime={thread.start_date}><span className={thread.due_date ? 'visually-hidden' : undefined}>From </span>{startDay}<span className={sameMonth ? 'visually-hidden' : undefined}> {startMonth}</span></time>
         {thread.due_date && <span aria-hidden="true">–</span>}
       </span>}
       <DueLine mark due={thread.due_date} done={status.key === 'done'} />

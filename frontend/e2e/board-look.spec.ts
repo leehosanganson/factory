@@ -37,6 +37,9 @@ test('phone cards keep the start, deadline and turn legible', async ({ page }) =
   expect((await span.locator('.ticket-start').boundingBox())!.width).toBeGreaterThan(30);
   expect((await span.locator('.ticket-due').boundingBox())!.width).toBeGreaterThan(30);
   await expect(card(page, 'start').locator('.ticket-start')).toHaveText('From 10 Jan');
+  // The month stands once, so a label still has room; the start alone keeps its month.
+  await expect(span.locator('.ticket-start .visually-hidden')).toHaveText(['From ', ' Mar']);
+  await expect(card(page, 'start').locator('.ticket-start .visually-hidden')).toHaveCount(0);
   const live = card(page, 'late');
   await expect(live.locator('.ticket-due')).toHaveCSS('background-color', await colour(page, 'bad-tint'));
   await expect(live.locator('.agent-face')).toHaveCSS('background-color', await colour(page, 'accent'));
