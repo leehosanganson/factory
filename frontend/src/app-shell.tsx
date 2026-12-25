@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
-import { useCommandResults } from './command-results';
+import { useCommandResults, useResultProject } from './command-results';
 import { typeOf } from './page-types';
 import { useAnnounce } from './announcer';
 import { findPages, NotebookError, type PageResult, type PageSearch } from './notebook-api';
@@ -109,9 +109,9 @@ function highlight(text: string, query: string) {
   return text.split(new RegExp('(' + terms.join('|') + ')', 'giu')).map((part, i) => i % 2 ? <mark key={i}>{part}</mark> : part);
 }
 
-type Command = { href?: string; navigation?: boolean; page?: PageResult; result?: { kind: string; icon: IconName; project: string; more?: boolean }; name: string; run: () => void };
+type Command = { href?: string; navigation?: boolean; page?: PageResult; result?: { kind: string; icon: IconName; project: string; tone?: string; more?: boolean }; name: string; run: () => void };
 
-function CommandMenu({ role, commands, close }: { role: string; commands: Command[]; close: () => void }) {
+function CommandMenu({ role, projects, commands, close }: { role: string; projects: ProjectLink[]; commands: Command[]; close: () => void }) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<string>();
   const term = query.trim();
@@ -132,7 +132,8 @@ function CommandMenu({ role, commands, close }: { role: string; commands: Comman
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [term, tooLong]);
   const matches = commands.filter(item => item.name.toLowerCase().includes(term.toLowerCase()));
-  const { results, pending, incomplete } = useCommandResults(role, tooLong ? '' : term);
+  const projectOf = useResultProject(projects);
+  const { results, pending, incomplete } = useCommandResults(role, tooLong ? '' : term, projectOf);
   const firstResult = matches.length;
   for (const result of results) {
     matches.push({ result, href: result.href, name: result.name, run: () => { location.hash = result.href; } });
@@ -142,7 +143,7 @@ function CommandMenu({ role, commands, close }: { role: string; commands: Comman
   for (const page of found) {
     const href = pageHref(page.notebook, page.file);
     const type = typeOf(page.type);
-    const result = { kind: type.name, icon: type.icon, project: page.notebook_title };
+    const result = { kind: type.name, icon: type.icon, project: projectOf(page.notebook, page.notebook_title) };
     matches.push({ page, result, href, name: page.title, run: () => { location.hash = href; } });
   }
   // Keep the chosen item, even if a slower source inserts matches above it.
@@ -171,10 +172,10 @@ function CommandMenu({ role, commands, close }: { role: string; commands: Comman
     item.run();
   }
   const option = (item: Command, i: number) => (
-    <div role="option" id={'command-' + i} key={keyOf(item)} data-navigation={item.navigation} aria-selected={index === i}
+    <div role="option" id={'command-' + i} key={keyOf(item)} data-navigation={item.navigation} data-more={item.result?.more} aria-selected={index === i}
       onMouseMove={() => setSelected(keyOf(item))} onClick={() => run(item)}>
       {item.result ? <>
-        <span className="command-mark" role="img" aria-label={item.result.kind} title={item.result.kind}><Icon name={item.result.icon}/></span>
+        <span className="command-mark" data-tone={item.result.tone} role="img" aria-label={item.result.kind} title={item.result.kind}><Icon name={item.result.icon}/></span>
         <div className="command-page">
           {item.result.more ? item.name : highlight(item.name, term)} <span className="muted">{item.result.project}</span>
           {item.page && <div className="muted">{highlight(item.page.snippet, term)}</div>}
@@ -204,7 +205,7 @@ function CommandMenu({ role, commands, close }: { role: string; commands: Comman
     <div id="commands" role="listbox" aria-label="Commands and pages">
       {matches.slice(0, firstResult).map(option)}
       {results.length > 0 && <div role="group" aria-labelledby="command-work">
-        <div id="command-work" className="command-pages">Requests and goals</div>
+        <div id="command-work" className="command-pages">Goals and requests</div>
         {matches.slice(firstResult, firstPage).map((item, i) => option(item, firstResult + i))}
       </div>}
       {found.length > 0 && <div role="group" aria-labelledby="command-pages">
@@ -240,7 +241,7 @@ export function AppShell({ role, pages, projects, activeProject, unread, current
   if (!signInOff) commands.push({ name: 'Sign out', run: onSignOut });
   for (const { href, name } of projects) commands.push({ href, name, run: () => { location.hash = href; } });
   const panels = <>
-    {panel === 'commands' && <CommandMenu role={role} commands={commands} close={dismiss} />}
+    {panel === 'commands' && <CommandMenu role={role} projects={projects} commands={commands} close={dismiss} />}
     {panel === 'help' && <Sheet open className="confirm-layer shortcuts" labelledBy="shortcut-title" onClose={dismiss}>
       <h2 id="shortcut-title">Keyboard shortcuts</h2>
       {Object.keys(shortcuts).map(action => <p key={action}>{action} <Kbd action={action} /></p>)}

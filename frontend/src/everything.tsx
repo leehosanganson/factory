@@ -39,7 +39,7 @@ const kinds = [
   { value: 'notebook', many: 'Notebooks' },
 ] as const;
 // A needs-you request shows a warning mark here, not the chat-style mark the status table uses elsewhere.
-const statusIcons: Record<StatusKey, IconName> = { todo: 'todo', needs_you: 'warning', working: 'progress', queued: 'clock', review: 'eye', done: 'checkCircle', stopped: 'stop', failed: 'failed' };
+export const statusIcons: Record<StatusKey, IconName> = { todo: 'todo', needs_you: 'warning', working: 'progress', queued: 'clock', review: 'eye', done: 'checkCircle', stopped: 'stop', failed: 'failed' };
 const pageSize = 100;
 const searchPauseMs = 250;
 const searchLimit = 200;

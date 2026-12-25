@@ -74,9 +74,11 @@ test('a late request joins goals and pages without moving the choice', async ({ 
   await expect(pages(page).getByRole('img', { name: 'Decision' })).toBeVisible();
   await box(page).press('ArrowDown');
   release();
-  const request = menu(page).getByRole('option', { name: /Request Paint the door/ });
+  const request = menu(page).getByRole('option', { name: /Request: Queued Paint the door/ });
   await expect(request).toBeVisible();
   await expect(pages(page)).toHaveAttribute('aria-selected', 'true');
+  await box(page).press('ArrowUp');
+  await expect(request).toHaveAttribute('aria-selected', 'true');
   await box(page).press('ArrowUp');
   await expect(goal).toHaveAttribute('aria-selected', 'true');
   await box(page).press('Enter');
@@ -100,7 +102,7 @@ test('a late request does not take the place of the first page under Enter', asy
   await box(page).fill('paint');
   await expect(pages(page).first()).toHaveAttribute('aria-selected', 'true');
   release();
-  await expect(menu(page).getByRole('option', { name: /Request Paint the door/ })).toBeVisible();
+  await expect(menu(page).getByRole('option', { name: /Request: Queued Paint the door/ })).toBeVisible();
   await expect(pages(page).first()).toHaveAttribute('aria-selected', 'true');
   await box(page).press('Enter');
   await expect(page).toHaveURL(/#notebook\/house-plan\/budget\.md$/);
@@ -110,23 +112,39 @@ test('a result that stays first after another letter keeps its place under Enter
   await openEditor(page, 'Text\n');
   let release = () => {};
   const held = new Promise<void>(done => { release = done; });
-  await page.route('**/ui/api/v1/threads?limit=100*', async route => {
+  await page.route('**/ui/api/v1/threads?limit=100*', route => route.fulfill({ json: { threads: [{ id: 'renew', title: 'Painting the door', project: 'house-plan' }] } }));
+  await page.route('**/ui/api/v1/goals', async route => {
     await held;
-    await route.fulfill({ json: { threads: [{ id: 'renew', title: 'Painting the door', project: 'house-plan' }] } });
+    await route.fulfill({ json: { goals: [{ id: 'finish', name: 'Finish painting', project: 'house-plan' }] } });
   });
-  await page.route('**/ui/api/v1/goals', route => route.fulfill({ json: { goals: [{ id: 'finish', name: 'Finish painting', project: 'house-plan' }] } }));
   await answerSearch(page, (_, route) => route.fulfill(found()));
   await page.keyboard.press('Control+k');
   await box(page).fill('paint');
-  const goal = menu(page).getByRole('option', { name: /Goal Finish painting/ });
-  await expect(goal).toHaveAttribute('aria-selected', 'true');
+  const request = menu(page).getByRole('option', { name: /Request: Queued Painting the door/ });
+  await expect(request).toHaveAttribute('aria-selected', 'true');
   await box(page).press('i');
   await expect(box(page)).toHaveValue('painti');
   release();
-  await expect(menu(page).getByRole('option', { name: /Request Painting the door/ })).toBeVisible();
-  await expect(goal).toHaveAttribute('aria-selected', 'true');
+  await expect(menu(page).getByRole('option', { name: /Goal Finish painting/ })).toBeVisible();
+  await expect(request).toHaveAttribute('aria-selected', 'true');
   await box(page).press('Enter');
-  await expect(page).toHaveURL(/#goal\/finish$/);
+  await expect(page).toHaveURL(/#request\/renew$/);
+});
+
+test('results show the state of a request and the title of its project', async ({ page }) => {
+  await openEditor(page, 'Text\n');
+  await page.route('**/ui/api/v1/threads?limit=100*', route => route.fulfill({ json: { threads: [
+    { id: 'door', title: 'Paint the door', project: 'house-plan', state: 'todo', status: 'todo' },
+    { id: 'wall', title: 'Paint the wall', project: 'house-plan', state: 'done', status: 'done' },
+  ] } }));
+  await page.route('**/ui/api/v1/goals', route => route.fulfill({ json: { goals: [{ id: 'finish', name: 'Finish painting', project: 'house-plan' }] } }));
+  await answerSearch(page, (_, route) => route.fulfill(found({ ...budget, title: 'Paint budget' })));
+  await page.keyboard.press('Control+k');
+  await box(page).fill('paint');
+  await expect(pages(page)).toHaveCount(1);
+  await expect(menu(page).getByRole('img', { name: 'Request: Todo', exact: true })).toBeVisible();
+  await expect(menu(page).getByRole('img', { name: 'Request: Done', exact: true })).toBeVisible();
+  await expect(menu(page).locator('.command-page > .muted')).toHaveText(Array(4).fill('House renovation plan'));
 });
 
 test('requests that cannot be read are not told as no matches', async ({ page }) => {
@@ -140,7 +158,7 @@ test('requests that cannot be read are not told as no matches', async ({ page })
   await expect(menu(page).getByText('No matches')).toHaveCount(0);
 });
 
-test('many matching requests leave goals in sight, and Assets shows the rest', async ({ page }) => {
+test('many matching requests come after goals, and the last row shows the rest in Assets', async ({ page }) => {
   await openEditor(page, 'Text\n');
   const threads = Array.from({ length: 40 }, (_, n) => ({ id: 'paint-' + n, title: 'Paint wall ' + n, project: 'house-plan' }));
   await page.route('**/ui/api/v1/threads?limit=100*', route => route.fulfill({ json: { threads } }));
@@ -148,9 +166,10 @@ test('many matching requests leave goals in sight, and Assets shows the rest', a
   await answerSearch(page, (_, route) => route.fulfill(found()));
   await page.keyboard.press('Control+k');
   await box(page).fill('paint');
-  const work = menu(page).getByRole('group', { name: 'Requests and goals', exact: true }).getByRole('option');
+  const work = menu(page).getByRole('group', { name: 'Goals and requests', exact: true }).getByRole('option');
   await expect(work).toHaveCount(8);
-  await expect(work.last()).toContainText('Finish painting');
+  await expect(work.first()).toContainText('Finish painting');
+  await expect(work.last()).toHaveText('Show all 40 requests');
   await expect(page.getByRole('status').filter({ hasText: '7 results found' })).toHaveCount(1);
   await expect(work.filter({ hasText: 'Show all 40 requests' }).locator('mark')).toHaveCount(0);
   await work.filter({ hasText: 'Show all 40 requests' }).click();
