@@ -709,6 +709,11 @@ var leakExamples = map[string][]leakCall{
 		{"/v1/threads/{thread}/comments", `{"body":"Use blue","steer_job_id":"{job}"}`},
 		{"/v1/threads/{thread}/comments", `{"body":"Stop","steer_job_id":"{job}","stop":true}`},
 	},
+	"POST /v1/threads/{id}/presence": {
+		{"/v1/threads/{thread}/presence", `{"client_id":"tab-1","state":"open"}`},
+		{"/v1/threads/{thread}/presence", `{"client_id":"tab-1","state":"typing"}`},
+		{"/v1/threads/{thread}/presence", `{"client_id":"tab-1","state":"closed"}`},
+	},
 	"POST /v1/threads/{id}/jobs": {
 		{"/v1/threads/{thread}/jobs", `{"repository":"widget","task":"Again"}`},
 		{"/v1/threads/{thread}/jobs", `{"repository":"{project}","task":"Again"}`},
