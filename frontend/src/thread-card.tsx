@@ -153,7 +153,7 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
   useClockWords(() => dueWords(thread.due_date, status.key === 'done')?.text ?? '');
   // A range within one month names the month once, at its end: 26 – 28 Dec.
   const [, startDay, startMonth] = thread.start_date ? dueDayWords(thread.start_date).split(' ') : [];
-  const sameMonth = thread.start_date?.slice(0, 7) === thread.due_date?.slice(0, 7) && dueWords(thread.due_date, status.key === 'done')!.text.endsWith(startMonth);
+  const sameMonth = !!startMonth && thread.start_date?.slice(0, 7) === thread.due_date?.slice(0, 7) && !!dueWords(thread.due_date, status.key === 'done')?.text.endsWith(startMonth);
   const lane = threadLane(thread);
   const live = status.key === 'working';
   const running = live || status.key === 'queued';
