@@ -49,7 +49,21 @@ function ProjectLinks({ projects, active, shown, onOpen }: { projects: ProjectLi
   useEffect(() => {
     if (shown && listed) list.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
   }, [active, listed, shown]);
-  return <div className="project-nav-list" ref={list}>
+  const [hidden, setHidden] = useState({ above: false, below: false });
+  useEffect(() => {
+    const element = list.current;
+    if (!element) return;
+    const measure = () => {
+      const above = element.scrollTop > 1, below = element.scrollTop + element.clientHeight < element.scrollHeight - 1;
+      setHidden(last => last.above === above && last.below === below ? last : { above, below });
+    };
+    measure();
+    const sizes = new ResizeObserver(measure);
+    sizes.observe(element);
+    element.addEventListener('scroll', measure, { passive: true });
+    return () => { sizes.disconnect(); element.removeEventListener('scroll', measure); };
+  }, [projects.length]);
+  return <div className="project-nav-list" ref={list} data-above={hidden.above || undefined} data-below={hidden.below || undefined}>
     {projects.map(({ href, name, mark }) => <a key={href} href={href} title={name}
       aria-current={active === href ? 'page' : undefined} onClick={onOpen}><ProjectMark mark={mark}/><span>{name}</span></a>)}
   </div>;
