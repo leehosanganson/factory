@@ -108,7 +108,7 @@ test('opening and closing the bar leaves the text where it was', async ({ page }
   const line = editor.getByText('Line 30 of the garden diary.');
   await expect(line).toBeInViewport();
   const top = async () => Math.round((await line.boundingBox())!.y);
-  const before = await top(); console.log('B', await page.evaluate(() => [scrollY, innerHeight, document.body.scrollHeight]));
+  const before = await top();
   await page.keyboard.press('Control+f');
   await expect(field(page)).toBeFocused();
   expect(await top()).toBe(before);

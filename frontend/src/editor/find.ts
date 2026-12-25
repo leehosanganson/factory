@@ -2,6 +2,7 @@ import { StateEffect, StateField, type EditorState, type Extension } from '@code
 import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import { hiddenMarks } from './syntax';
+import { tableStart } from '../markdown-lines';
 import { cellsOf, tableAt } from './tables';
 
 // Finding words in the page editor. The editor draws only the part of a page that is on the screen, so the browser's
@@ -25,7 +26,8 @@ function tableLines(state: EditorState, from: number, to: number): Hidden[] {
   const lines: Hidden[] = [], { doc } = state;
   const last = doc.lineAt(to).number;
   for (let number = doc.lineAt(from).number; number <= last; number++) {
-    const table = tableAt(state, number);
+    // Only a header row starts a table, so tableAt is not asked for every line of a long paragraph.
+    const table = number < last && tableStart([doc.line(number).text, doc.line(number + 1).text], 0) && tableAt(state, number);
     if (!table) continue;
     for (; number <= table.last; number++) {
       const line = doc.line(number);
