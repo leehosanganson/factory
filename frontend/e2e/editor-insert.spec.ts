@@ -186,6 +186,46 @@ test('Assign to an agent selects the section and names the agent in the instruct
   await expect(page.locator('.live-instruct-chip')).toHaveCount(0);
 });
 
+test('a line that starts with an agent\'s name opens the form, and only that line leaves the page once it is sent', async ({ page }) => {
+  const posted: object[] = [];
+  await page.route('**/ui/api/v1/threads', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    posted.push(route.request().postDataJSON() as object);
+    return route.fulfill({ status: 201, json: { thread: { id: 'hand-1' }, job: { id: 'job-1', status: 'queued', created_at: '2026-12-10T09:00:00Z', updated_at: '2026-12-10T09:00:00Z', specification: { repository: 'house-plan', task: 'Add prices' } } } });
+  });
+  const body = 'Buy tiles\n\nPaint\n';
+  const mock = new LiveMock(title + body);
+  const { editor } = await openEditor(page, body, mock);
+  await placePageCursor(editor, at(body, 'Paint'));
+  await page.keyboard.type('@codex Add prices');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  const request = page.getByPlaceholder('Describe the work');
+  await expect(request).toBeFocused();
+  await expect(request).toHaveValue('Add prices');
+  await expect(page.getByRole('form', { name: 'Assign to an agent' }).getByRole('button', { name: 'Assign to: Codex' })).toBeVisible();
+  const line = '@codex Add prices\n';
+  await expect.poll(() => mock.text).toBe(title + 'Buy tiles\n\n' + line + 'Paint\n');
+  expect(posted).toHaveLength(0);
+  // Cancel leaves the line, and Enter offers the form again.
+  await page.getByRole('form', { name: 'Assign to an agent' }).getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Discard your text?' }).getByRole('button', { name: 'Discard', exact: true }).click();
+  await expect(request).toHaveCount(0);
+  expect(mock.text).toBe(title + 'Buy tiles\n\n' + line + 'Paint\n');
+  await placePageCursor(editor, at(body, 'Paint') + line.length - 1);
+  await page.keyboard.press('Enter');
+  await expect(request).toBeFocused();
+  // Somebody writes above the line while the form is open.
+  mock.remote(insertStep(mock.text.length, title.length, 'Soon\n'));
+  await request.press('Enter');
+  await expect(page.getByRole('region', { name: 'Sent to the agent', exact: true })).toBeVisible();
+  expect(posted).toEqual([{ repository: 'house-plan', task: 'Add prices', agent: 'codex' }]);
+  await expect.poll(() => mock.text).toBe(title + 'Soon\nBuy tiles\n\nPaint\n');
+  await expect.poll(() => pageValue(editor)).toBe('Soon\nBuy tiles\n\nPaint\n');
+});
+
 test('on a page saved by hand, Assign opens the form with the section and the agent', async ({ page }) => {
   const body = '## Kitchen\n\nBuy tiles\n\n## Hall\n\nPaint\n';
   const { editor } = await openEditor(page, body);
