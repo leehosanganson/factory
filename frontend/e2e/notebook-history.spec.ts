@@ -17,7 +17,7 @@ const draftText = '# Renovation plan\n\nA first draft with *rough* numbers.';
 const startText = '# Renovation plan\n\nStart here.';
 const newestID = 'a'.repeat(40);
 const oldestID = 'b'.repeat(40);
-const staleRestore = 'This page changed since you opened its History. Reload the History to see the newest versions, then restore again.';
+const staleRestore = 'This page changed since you opened its History. Look at the newest version first, then restore again if you still want to.';
 const restored = 'Restored. The page shows the earlier version now, and the newer text is still in its History.';
 const leaveText = 'Your unsaved text stays in this tab until you save or discard it.';
 
@@ -581,7 +581,7 @@ test('Restore saves the old version as a new save and returns to the page with a
   await expect(page.locator('[data-message="note"]').filter({ hasText: restored })).toHaveCount(0);
 });
 
-test('a stale Restore is refused, writes nothing, and offers Reload History', async ({ page }) => {
+test('a stale Restore is refused, writes nothing, and offers Open History', async ({ page }) => {
   const mock = freshMock();
   await open(page, mock);
   await openHistory(page);
@@ -592,13 +592,13 @@ test('a stale Restore is refused, writes nothing, and offers Reload History', as
   await page.getByRole('region', { name: 'Confirm restore', exact: true }).getByRole('button', { name: 'Restore', exact: true }).click();
   await expect(page.locator('[data-message="error"] > span')).toHaveText(staleRestore);
   await expect(page.locator('[data-message="error"]')).toHaveCSS('color', await colour(page, 'ink'));
-  await expect(page.getByRole('button', { name: 'Reload History', exact: true })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Open History', exact: true })).toBeFocused();
   await expect(page.getByRole('button', { name: 'Restore', exact: true })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Confirm restore', exact: true })).toHaveCount(0);
   expect(mock.restores).toEqual([{ version: oldestID, baseHash: sha(currentText) }]);
   expect(mock.current).toBe('# Renovation plan\n\nChanged by someone else.');
   await checkScreen(page, 'stale-restore', { tap: 'phone' });
-  await page.getByRole('button', { name: 'Reload History', exact: true }).click();
+  await page.getByRole('button', { name: 'Open History', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'History', exact: true, level: 1 })).toBeVisible();
   await expect(page.getByRole('list', { name: 'Versions' }).getByRole('listitem')).toHaveCount(2);
 });

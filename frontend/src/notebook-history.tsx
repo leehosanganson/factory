@@ -16,7 +16,7 @@ import { makerWords } from './version-makers';
 
 // A page's History: the list of its saved versions, and one version, read-only. An old version can be restored.
 
-const staleRestoreMessage = 'This page changed since you opened its History. Reload the History to see the newest versions, then restore again.';
+const staleRestoreMessage = 'This page changed since you opened its History. Look at the newest version first, then restore again if you still want to.';
 // Why a version shows whole, with no changes marked.
 const notListed = "This is the whole version. The one before it is no longer listed, so Factory can't show what changed.";
 const notRead = "This is the whole version. Factory could not read the one before it, so it can't show what changed.";
@@ -306,7 +306,7 @@ export function OldVersion({ csrf, name, file, version }: { csrf: string; name: 
         </div>
         {restoreError && <p ref={problem} tabIndex={-1} data-message="error" className={stale ? undefined : 'notebook-error'}>
           <span>{restoreError}</span>
-          {stale && <button type="button" onClick={() => { window.location.hash = historyHref(name, file); }}>Reload History</button>}
+          {stale && <button type="button" onClick={() => { window.location.hash = historyHref(name, file); }}>Open History</button>}
         </p>}
         {note && <p className="muted" data-message="note">{note}</p>}
       </>}>
