@@ -61,7 +61,7 @@ func TestNextScheduleOccurrenceIsStrictlyAfterInUTCAndUsesDOMDOWOr(t *testing.T)
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := NextScheduleOccurrence(tc.expr, tc.after)
+			got, err := NextScheduleOccurrence(tc.expr, time.UTC, tc.after)
 			if err != nil || !got.Equal(tc.want) || got.Location() != time.UTC {
 				t.Fatalf("NextScheduleOccurrence(%q, %s) = %s, %v; want %s UTC", tc.expr, tc.after, got, err, tc.want)
 			}

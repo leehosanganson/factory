@@ -546,7 +546,7 @@ test('operator can create, edit, pause and remove a schedule', { tag: '@core' },
   await page.getByRole('button', { name: 'New schedule', exact: true }).click();
   await page.locator('#schedule-task').fill(marker);
   await page.locator('#schedule-repeat').getByRole('radio', { name: 'Custom', exact: true }).check();
-  await page.getByLabel('Cron (UTC)').fill('0 9 * * 1-5');
+  await page.getByLabel('Cron', { exact: true }).fill('0 9 * * 1-5');
   await chooseOption(page.locator('#schedule-repository'), 'fixture');
   await page.getByRole('button', { name: 'Create schedule' }).click();
   const createdRow = page.locator('.schedule-row').filter({ has: page.getByRole('heading', { name: marker, exact: true }) });
@@ -555,8 +555,7 @@ test('operator can create, edit, pause and remove a schedule', { tag: '@core' },
   expect(scheduleID).toBeTruthy();
   const row = page.locator('.schedule-row').filter({ has: page.locator(`.schedule-id[title="${scheduleID!}"]`) });
   await expect(row.locator('h3')).toHaveText(marker);
-  // The row gives the stored UTC time in the browser's own.
-  const clock = (hour: number, minute: number) => page.evaluate(([h, m]) => { const at = new Date(); at.setUTCHours(h, m); return at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }, [hour, minute]);
+  const clock = (hour: number, minute: number) => page.evaluate(([h, m]) => new Date(2026, 0, 1, h, m).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), [hour, minute]);
   const when = row.locator('.schedule-line .schedule-when');
   await expect(when).toHaveAccessibleName(new RegExp(` at ${await clock(9, 0)}`));
 
@@ -569,7 +568,7 @@ test('operator can create, edit, pause and remove a schedule', { tag: '@core' },
   const editForm = page.getByRole('form', { name: `Edit schedule ${scheduleID}` });
   await expect(editForm.getByLabel('Request', { exact: true })).toHaveValue(marker);
   await editForm.getByRole('radio', { name: 'Custom', exact: true }).check();
-  await editForm.getByLabel('Cron (UTC)').fill('30 10 * * 1-5');
+  await editForm.getByLabel('Cron', { exact: true }).fill('30 10 * * 1-5');
   await editForm.getByLabel('Request', { exact: true }).fill('updated schedule task');
   await editForm.getByRole('button', { name: 'Save schedule' }).click();
   await expect(editForm).toHaveCount(0);

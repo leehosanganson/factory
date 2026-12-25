@@ -340,7 +340,7 @@ func comingRuns(schedules []restjobs.Schedule, window restjobs.CalendarRange, no
 	for _, schedule := range schedules {
 		found := calendarRuns{ScheduleID: schedule.ID, Title: restjobs.TaskTitle(schedule.Task), Repository: schedule.Repository, Assignee: schedule.Assignee}
 		for at := after; ; {
-			next, err := restjobs.NextScheduleOccurrence(schedule.Cron, at)
+			next, err := schedule.NextAfter(at)
 			if err != nil || !next.Before(window.To) {
 				break
 			}

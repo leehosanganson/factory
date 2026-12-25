@@ -5,13 +5,13 @@ import { api, idempotency, type ApiError } from './api';
 import { longDay, shortWeekday, weekday } from './calendar-days';
 import type { CalendarEvent, Occurrence, Repeat } from './calendar-event';
 import { complete, fieldsOf, follow, moveEvent, oneDay, otherDays, rebase, withClock, withoutClock, type Clock, type EventFields, type Shift } from './calendar-layout';
+import { viewerZone, zoneName } from './dates';
 import { FolderName, useFolderLabel } from './folder-names';
 import { Icon, IconButton } from './icons';
 import { confirmLayer, Sheet } from './layer';
 import { useProjectOptions } from './repository-field';
 import { Select } from './select';
 
-export const viewerZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 export const saveEvent = (event: Pick<CalendarEvent, 'id' | 'revision'>, fields: EventFields, csrf: string) => sendEvent('PUT', `/${encodeURIComponent(event.id)}`, { ...fields, revision: event.revision }, csrf);
 function sendEvent(method: string, path: string, body: object, csrf: string, key?: string) {
   return reached(api<CalendarEvent>(`/v1/events${path}`, {
@@ -138,7 +138,7 @@ export function EventSheet({ draft, close, saved, returnFocus, csrf, repositorie
   return <Sheet open onClose={() => void leave()} className="request-composer event-sheet" labelledBy="event-sheet-title" initialFocus={() => readOnly ? null : title.current} returnFocus={returnFocus}>
     <h2 id="event-sheet-title">{readOnly ? event.title : event ? 'Event' : 'New event'}</h2>
     {readOnly ? <div className="event-facts">
-      <p><Icon name="clock"/><span>{eventTime(oneDay(event, shown!.occurrence))}{event.repeat && <> · {repeatWords(event.start).find(([value]) => value === event.repeat)?.[1]}</>}{otherZone && <> ({zoneWords(fields.time_zone!)})</>}</span></p>
+      <p><Icon name="clock"/><span>{eventTime(oneDay(event, shown!.occurrence))}{event.repeat && <> · {repeatWords(event.start).find(([value]) => value === event.repeat)?.[1]}</>}{otherZone && <> ({zoneName(fields.time_zone!)})</>}</span></p>
       {event.place && <p><Icon name="pin"/><span>{event.place}</span></p>}
       <p><Icon name="people"/><span>{event.repository ? <FolderName label={folderLabel(event.repository)}/> : 'Everyone'}</span></p>
       {event.notes && <p className="event-notes">{event.notes}</p>}
@@ -160,7 +160,7 @@ export function EventSheet({ draft, close, saved, returnFocus, csrf, repositorie
         <input id="event-end" type="date" required min={startDay} value={endDay} onChange={(typed) => change({ end: join(typed.target.value, endTime) })}/>
         {!fields.all_day && <input type="time" required aria-label="End time" value={endTime} onChange={(typed) => change({ end: join(endDay, typed.target.value) })}/>}
       </div>
-      {otherZone && <p className="muted">{zoneWords(fields.time_zone!)} time</p>}
+      {otherZone && <p className="muted">{zoneName(fields.time_zone!)} time</p>}
       {(!repeats || whole) && <div className="event-pair">
         <div><label htmlFor="event-repeat">Repeats</label>
           <Select listboxLabel="Repeats" id="event-repeat" value={fields.repeat} onChange={(typed) => change({ repeat: typed.target.value as Repeat })}>
@@ -187,7 +187,6 @@ export function EventSheet({ draft, close, saved, returnFocus, csrf, repositorie
   </Sheet>;
 }
 
-const zoneWords = (zone: string) => zone.split('/').at(-1)!.replaceAll('_', ' ');
 function eventTime({ all_day, start, end }: EventFields) {
   const [startDay, startTime] = start.split('T'), [endDay, endTime] = end.split('T');
   if (startDay === endDay) return longDay(startDay) + (all_day ? '' : `, ${startTime} – ${endTime}`);

@@ -1,6 +1,10 @@
 export const date = (value: string) => new Date(value).toLocaleString();
 export const shortDate = (value: string) => new Date(value).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
+// viewerZone is the time zone this browser is set to; zoneName is a zone's short name, such as New York.
+export const viewerZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+export const zoneName = (zone: string) => zone.split('/').at(-1)!.replaceAll('_', ' ');
+
 // shortAgo is a time for a narrow column: 5m or 3h, then the weekday within a week, then the date.
 export function shortAgo(value: string, now = new Date()): string {
   const time = new Date(value);

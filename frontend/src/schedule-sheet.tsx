@@ -9,12 +9,12 @@ import { Sheet } from './layer';
 import { shorten } from './recent-requests';
 import { useFolderLabel } from './folder-names';
 import { RepositoryField } from './repository-field';
-import { SchedulePicker, describeCron } from './schedule-words';
+import { SchedulePicker, describeSchedule, onReaderClock } from './schedule-words';
 
 // ScheduleStart is a request to repeat, carried from a finished request or a saved one.
 export type ScheduleStart = { repository: string; task: string };
 export type ScheduleAssignee = { kind: 'automatic' } | { kind: 'agent'; agent: string } | { kind: 'person'; owner: string };
-export type ScheduleDefinition = ScheduleStart & { assignee?: ScheduleAssignee; id: string; status: string; cron: string; owner?: string };
+export type ScheduleDefinition = ScheduleStart & { assignee?: ScheduleAssignee; id: string; status: string; cron: string; time_zone?: string; owner?: string };
 
 const assigneeValue = (saved?: ScheduleAssignee) => saved?.kind === 'person' ? personValue(saved.owner) : agentValue(saved?.kind === 'agent' ? saved.agent : anyAgent);
 
@@ -23,7 +23,7 @@ function values(form: HTMLFormElement) {
   const pick = parseAssignee(String(data.get('assignee')));
   const assignee: ScheduleAssignee = pick.kind === 'person' ? { kind: 'person', owner: pick.id }
     : pick.kind === 'agent' && pick.name !== anyAgent ? { kind: 'agent', agent: pick.name } : { kind: 'automatic' };
-  return { assignee, cron: String(data.get('cron') || '').trim(), repository: String(data.get('repository') || '').trim(), task: String(data.get('task') || '') };
+  return { assignee, cron: String(data.get('cron') || '').trim(), time_zone: String(data.get('time_zone')), repository: String(data.get('repository') || '').trim(), task: String(data.get('task') || '') };
 }
 
 // ScheduleFields are the fields New schedule and Edit schedule share: the request, when it runs, then where and who for.
@@ -42,16 +42,18 @@ function ScheduleFields({ picker, repositoryID, taskID, repositories, people, ag
 }) {
   useAnnounce(error, 'assertive');
   const saved = initial?.assignee;
-  const [value, setValue] = useState(assigneeValue(saved));
   const automatic = agentValue(anyAgent);
+  // A new schedule starts with an agent. Any agent stays only for a schedule that already has it, or while no agent is known.
+  const [first] = useState(initial?.id ? assigneeValue(saved) : agentValue((agents?.find((agent) => agent.ready) ?? agents?.[0])?.name ?? anyAgent));
+  const [value, setValue] = useState(first);
   const options = assigneeOptions(people, agents, { keep: [
     { value: automatic, name: 'Any agent', agent: true },
     { value, name: saved?.kind === 'agent' ? saved.agent : 'Choose a teammate', agent: saved?.kind === 'agent', disabled: true },
-  ] }).filter((option) => option.value);
+  ] }).filter((option) => option.value && (option.value !== automatic || first === automatic));
   return <>
     <label className="visually-hidden" htmlFor={taskID}>Request</label>
     <textarea id={taskID} name="task" rows={4} maxLength={262144} required placeholder="What needs doing each time?" defaultValue={initial?.task}/>
-    <SchedulePicker id={picker} initialCron={initial?.cron} run={run}>
+    <SchedulePicker id={picker} saved={initial} run={run}>
       <div className="schedule-where">
         <RepositoryField id={repositoryID} label="Project" repositories={repositories} defaultValue={initial?.repository}/>
         <input type="hidden" name="assignee" value={value}/>
@@ -92,7 +94,7 @@ export function NewScheduleSheet({ open, start, repositories, people, agents, cs
     const key = attempt.current.key;
     setPending(true);
     setError('');
-    const runs = describeCron(input.cron).replace(/^./, (first) => first.toLowerCase());
+    const runs = describeSchedule({ cron: input.cron, zone: input.time_zone }).replace(/^./, (first) => first.toLowerCase());
     const outcome = await runAction({
       label: (response) => `Schedule ${response.replayed ? 'was already created' : 'created'}. It runs ${runs}.`,
       run: () => api<{ replayed?: boolean }>('/v1/schedules', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: fingerprint }, csrf),
@@ -138,7 +140,7 @@ export function EditScheduleSheet({ definition, newer, repositories, people, age
   const cancel = useRef<HTMLButtonElement>(null);
   const removed = newer?.status === 'removed';
   const conflict = newer && (removed ? 'This schedule was removed while you were editing, so your changes cannot be saved.'
-    : `This schedule changed while you were editing. Your changes are not saved. It now reads “${shorten(newer.task)}”, ${describeCron(newer.cron).replace(/^./, (first) => first.toLowerCase())}, in ${folderLabel(newer.repository).text}.`);
+    : `This schedule changed while you were editing. Your changes are not saved. It now reads “${shorten(newer.task)}”, ${describeSchedule(onReaderClock(newer)).replace(/^./, (first) => first.toLowerCase())}, in ${folderLabel(newer.repository).text}.`);
   useAnnounce(conflict, 'assertive');
   // The safe choice has the focus, so Enter never saves over the newer version by surprise.
   useEffect(() => { if (newer) cancel.current?.focus(); }, [newer]);

@@ -10,11 +10,11 @@ import { ListError } from './page';
 import { shorten } from './recent-requests';
 import { FolderName, useFolderLabel } from './folder-names';
 import { EditScheduleSheet, type ScheduleDefinition, type ScheduleAssignee } from './schedule-sheet';
-import { customTiming, describeCron, type Fact, Facts, nextWords, plainCron, ScheduleWhen } from './schedule-words';
+import { customTiming, describeCron, describeSchedule, type Fact, Facts, nextWords, onReaderClock, otherZone, plainCron, ScheduleWhen } from './schedule-words';
 import { jobStatus, StatusChip, type StatusKey } from './status';
 import type { Person } from './thread-owner';
 
-export type Schedule = { assignee?: ScheduleAssignee; needs_assignee?: boolean; id: string; status: string; cron: string; revision: number; pause_reason?: string; next_run_at?: string; pending_occurrence_at?: string; skipped_occurrences?: { count: number; first_at: string; last_at: string } };
+export type Schedule = { assignee?: ScheduleAssignee; needs_assignee?: boolean; id: string; status: string; cron: string; time_zone?: string; revision: number; pause_reason?: string; next_run_at?: string; pending_occurrence_at?: string; skipped_occurrences?: { count: number; first_at: string; last_at: string } };
 type ScheduleRun = { occurrence_at: string; status: string; waiting?: string } & ({ job_id: string; thread_id?: never } | { thread_id: string; job_id?: never });
 
 // The mark in front of a row is its newest run. The words name the run, so they are never read as the schedule being
@@ -109,7 +109,7 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
   // saveEdit saves over the version the sheet knows. When a newer one is in the way nothing is saved: the sheet stays
   // open with the typed text, shows the newer version, and only a second, knowing save replaces it. An answer that comes
   // after its sheet was closed never touches a sheet opened since; it is told as a notice.
-  async function saveEdit(values: { cron: string; repository: string; task: string; assignee?: ScheduleAssignee }) {
+  async function saveEdit(values: { cron: string; time_zone: string; repository: string; task: string; assignee?: ScheduleAssignee }) {
     if (!edit) return;
     const showing = () => mounted.current && sheet.current === edit;
     try {
@@ -186,13 +186,14 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
   // A name read earlier stays when a newer version could not be read; the open row says so.
   const failure = definition === null ? definitionFailure : stale && staleFailure;
   useAnnounce(open && failure, 'assertive');
-  const when = describeCron(schedule.cron);
+  const { cron, zone } = onReaderClock(schedule);
+  const other = otherZone(zone);
   // Another person's request is named by who set it up; opening the row shows its words.
-  const other = definition?.owner && definition.owner !== me ? definition.owner : '';
-  const name = other ? `Schedule by ${people.find((person) => person.id === other)?.name || 'another person'}`
+  const author = definition?.owner && definition.owner !== me ? definition.owner : '';
+  const name = author ? `Schedule by ${people.find((person) => person.id === author)?.name || 'another person'}`
     : definition ? definition.task.trim().split('\n')[0].slice(0, 300) : definition === null ? 'Schedule' : 'Loading…';
   // A short request is its own title, which wraps when the row opens; a longer one is shown whole inside.
-  const whole = !!definition && !other && shorten(definition.task) === definition.task.trim();
+  const whole = !!definition && !author && shorten(definition.task) === definition.task.trim();
   const last = !removed && runs?.length && !runs[0].thread_id ? jobStatus(runs[0]) : null;
   const lastWords = last && lastRunWords[last.key];
   const mark: { icon: IconName; words: string; tone?: string } = removed ? { icon: 'trash', words: 'Removed' }
@@ -200,7 +201,7 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
     : paused && schedule.pause_reason ? { icon: 'warning', words: schedule.pause_reason, tone: 'warn' }
     : paused ? { icon: 'pause', words: 'Paused' }
     : last && lastWords ? { icon: last.icon, words: lastWords, tone: last.tone } : { icon: 'clock', words: 'Active' };
-  const next = schedule.status === 'active' ? nextWords(schedule.cron, schedule.next_run_at) : '';
+  const next = schedule.status === 'active' ? nextWords(cron, zone, schedule.next_run_at) : '';
   const skipped = schedule.skipped_occurrences;
   const pick = schedule.assignee ?? definition?.assignee;
   // A teammate who left has no name to show; the note beside the title asks for another one.
@@ -226,7 +227,7 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
           {notes.length > 0 && <Facts facts={notes}/>}
         </div>
         <div className="schedule-glance">
-          <ScheduleWhen cron={schedule.cron} next={next} label={[when, next].filter(Boolean).join(', ')}/>
+          <ScheduleWhen cron={cron} zone={zone} next={next} label={[describeSchedule({ cron, zone }), next].filter(Boolean).join(', ')}/>
           <span className="schedule-project">{project && <FolderName label={project}/>}</span>
           {assigned ? <Face name={assigned} agent={pick?.kind === 'agent'}/> : automatic && <Face name="Any agent" agent/>}
         </div>
@@ -244,7 +245,7 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
         {(assigned || automatic) && <p className="muted schedule-who">{assigned || 'Any agent'}</p>}
         {schedule.needs_assignee && !removed && <p className="muted">New tickets have no assignee.</p>}
         {/* Custom timing already has its next run on the closed line. */}
-        {next && when !== customTiming && <p className="muted">{next.replace('next', 'Next run')}</p>}
+        {next && describeCron(cron) !== customTiming && <p className="muted">{next.replace('next', 'Next run')}{other && ` (${other})`}</p>}
         {/* The closed line says how many runs were skipped; these are their dates, right under it. */}
         {skipped && <p className="muted schedule-skipped" title={`${date(skipped.first_at)} to ${date(skipped.last_at)}`}>
           {skipped.count === 1 ? `Skipped ${shortDate(skipped.first_at)}` : `Skipped between ${shortDate(skipped.first_at)} and ${shortDate(skipped.last_at)}`}
@@ -252,7 +253,7 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
         {definition && !whole && <p className="schedule-task">{definition.task}</p>}
         {failure && <ListError message={failure} retry={retryDefinition}/>}
         {schedule.pending_occurrence_at && <p className="muted">Waiting to start: the run due <time dateTime={schedule.pending_occurrence_at} title={date(schedule.pending_occurrence_at)}>{shortDate(schedule.pending_occurrence_at)}</time></p>}
-        {!plainCron(schedule.cron) && <p className="muted">Set as cron, in UTC: <code>{schedule.cron}</code></p>}
+        {!plainCron(cron) && <p className="muted">Set as cron: <code>{cron}</code>{other && ` (${other})`}</p>}
         <h4>Recent runs</h4>
         {!runs ? <p className="muted">{runsFailed ? 'Factory could not load the runs. Try Refresh.' : 'Loading…'}</p>
           : !runs.length ? <p className="muted">No runs yet.</p>

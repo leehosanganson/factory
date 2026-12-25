@@ -445,7 +445,7 @@ func TestSQLiteScheduleDispatchRollsBackAndRetriesFailedAdmission(t *testing.T) 
 }
 
 func TestCountScheduleOccurrencesHandlesLongDowntimeWithoutMinuteByMinuteWalk(t *testing.T) {
-	first, last, count, err := countScheduleOccurrences("* * * * *", time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	first, last, count, err := countScheduleOccurrences("* * * * *", time.UTC, time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	if err != nil {
 		t.Fatal(err)
 	}
