@@ -179,6 +179,7 @@ function Board({ cards, cache, put }: { cards: Card[]; cache: PreviewCache; put:
   const [picked, setPicked] = useState<string>();
   const [over, setOver] = useState<string>();
   const [view, setView] = useState<View>();
+  const [lifted, setLifted] = useState<string>();
   const movable = put.editable;
   const places = movable ? put.places : nobody;
   const layout = useMemo(() => placeCanvas(cards, new Map(cards.flatMap(({ id, at }) => places.has(at) ? [[id, places.get(at)!]] : [])), phone ? 0.7 : 1.7), [cards, places, phone]);
@@ -226,10 +227,16 @@ function Board({ cards, cache, put }: { cards: Card[]; cache: PreviewCache; put:
   const now = view ?? (fits.z >= 0.7 ? fits : around(layout.start, 0.8));
   const latest = useRef(now);
   // A card that somebody else moved does not change what this person looks at.
-  const [known, setKnown] = useState(places);
-  if (known !== places) {
-    setKnown(places);
-    if (!view && places.size) setView(latest.current);
+  // But when it left them with empty space only, the canvas shows what it shows at first.
+  const inSight = (all: Map<string, Place>) => [...all.values()].some((one) => {
+    const { x, y, z } = latest.current;
+    return one.x * z + x < size.w && (one.x + one.w) * z + x > 0 && one.y * z + y < size.h && (one.y + one.h) * z + y > 0;
+  });
+  const [known, setKnown] = useState({ places, layout });
+  if (known.layout !== layout) {
+    setKnown({ places, layout });
+    if (!lifted && inSight(known.layout.places) && !inSight(layout.places)) setView(undefined);
+    else if (!view && known.places !== places && places.size) setView(latest.current);
   }
   latest.current = now;
   const move = (change: (old: View) => View) => { stay(); latest.current = change(latest.current); setView(latest.current); follow(); };
@@ -266,7 +273,6 @@ function Board({ cards, cache, put }: { cards: Card[]; cache: PreviewCache; put:
   // press is the card under the pointer. It is carried once the pointer went further than a slip. After Escape it is over,
   // but the pointer stays taken until it is let go, so that opens nothing.
   const press = useRef<{ id: string; pointer: number; from: Point; at: Point; grip: Point; carried?: boolean; over?: boolean }>(undefined);
-  const [lifted, setLifted] = useState<string>();
   const [front, setFront] = useState<string>();
   const pointAt = ({ x, y }: Point): Point => {
     const { left, top } = frame.current!.getBoundingClientRect();

@@ -718,6 +718,25 @@ test.describe('cards that others move', () => {
     expect(await stops(page)).toEqual([333]);
   });
 
+  test('when somebody moves everything out of sight, the canvas shows the cards again', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const say = await mockCanvasEvents(page);
+    const state = await openCanvas(page, { places: plan.map(({ file }, i) => spot(file, i * 300, 0)) });
+    const inSight = () => card(page, 'Opening plan').evaluate((node) => {
+      const a = node.getBoundingClientRect(), b = node.closest('.canvas-frame')!.getBoundingClientRect();
+      return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    });
+    // Once for a canvas nobody touched, and once for one this person moved.
+    for (const y of [20_000, -20_000]) {
+      expect(await inSight()).toBe(true);
+      state.places = [...plan.map(({ file }, i) => spot(file, i * 300, y)), ...state.places.filter(({ item }) => !item.startsWith('page:'))];
+      await say('canvas', { project: 'p1' });
+      await expect.poll(() => where(page, 'Opening plan')).toEqual({ x: 0, y });
+      await expect.poll(inSight).toBe(true);
+      await tool(page, 'Zoom in').click();
+    }
+  });
+
   test('the places are read again for this canvas and after a new connection only', async ({ page }) => {
     const say = await mockCanvasEvents(page);
     const state = await openCanvas(page);
