@@ -29,7 +29,7 @@ async function openCanvas(page: Page, { notes = plan, view = 'canvas', failed = 
     hold: undefined as Promise<void> | undefined, wait: undefined as Promise<void> | undefined,
     sent: [] as { method: string; path: string; moved: Spot[]; rest: Spot[] }[],
   };
-  await openProjects(page, { projects: [project('p1', 'Bakery', alone ? ['bakery'] : ['bakery', 'suppliers', site], { picture: 'bread' })] });
+  await openProjects(page, { projects: address !== '#project/p1' ? [] : [project('p1', 'Bakery', alone ? ['bakery'] : ['bakery', 'suppliers', site], { picture: 'bread' })] });
   if (alone) await page.route('**/ui/api/v1/threads?**', (route) => route.fulfill({ json: { threads: [], has_more: false } }));
   await page.route('**/ui/api/v1/folder/notebooks/bakery/**', (route) => {
     const { pathname, search } = new URL(route.request().url());
@@ -625,7 +625,6 @@ test.describe('moving cards', () => {
   });
 
   test('a folder on its own has its own address', async ({ page }) => {
-    await page.route('**/ui/api/v1/project-groups', (route) => route.fulfill({ json: { editable: true, projects: [] } }));
     const state = await openCanvas(page, { address: '#project/folder/bakery' });
     await carry(page, 'Menu', 100, 60);
     await expect.poll(() => state.sent.map(({ method, path }) => method + ' ' + path)).toEqual(['PUT project-folders/bakery/canvas']);
@@ -667,6 +666,14 @@ test.describe('cards that others move', () => {
     };
   }
 
+  // record notes every place on the way of the menu from now on.
+  const record = (page: Page) => card(page, 'Menu').evaluate((node: HTMLElement) => {
+    const all: number[] = [];
+    Object.assign(window, { stops: all });
+    new MutationObserver(() => all.push(parseFloat(node.style.left))).observe(node, { attributeFilter: ['style'] });
+  });
+  const stops = (page: Page) => page.evaluate(() => (window as unknown as { stops: number[] }).stops);
+
   test('a card glides to where somebody put it, and the view stays', async ({ page }) => {
     const say = await mockCanvasEvents(page);
     const state = await openCanvas(page, { places: [spot('menu.md', 0, 0), spot('plan.md', 500, 0)] });
@@ -677,31 +684,21 @@ test.describe('cards that others move', () => {
       const from = x;
       x = x ? 0 : -900;
       state.places = [spot('menu.md', x, 300), spot('plan.md', 500, 0)];
-      const way = card(page, 'Menu').evaluate((node: HTMLElement, to) => new Promise<number[]>((done) => {
-        const all: number[] = [];
-        const look = () => {
-          const at = parseFloat(node.style.left);
-          all.push(at);
-          if (at === to) done(all); else requestAnimationFrame(look);
-        };
-        look();
-      }), x);
+      await record(page);
       await say('canvas', { project: 'p1' });
-      const between = (await way).filter((at) => at > Math.min(from, x) + 1 && at < Math.max(from, x) - 1);
+      await expect.poll(async () => (await stops(page)).at(-1)).toBe(x);
+      const between = (await stops(page)).filter((at) => at > Math.min(from, x) + 1 && at < Math.max(from, x) - 1);
       expect(between.length).toBeGreaterThan(1);
     }).toPass({ timeout: 20_000 });
     near((await box(page, 'Opening plan')).x, seen.x);
     near((await box(page, 'Opening plan')).y, seen.y);
     // With reduced motion it is there at once.
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    const stops = card(page, 'Menu').evaluate((node: HTMLElement) => new Promise<string[]>((done) => {
-      const all: string[] = [];
-      new MutationObserver(() => all.push(node.style.left)).observe(node, { attributeFilter: ['style'] });
-      window.setTimeout(() => done(all), 1500);
-    }));
+    await record(page);
     state.places = [spot('menu.md', 333, 300), spot('plan.md', 500, 0)];
     await say('canvas', { project: 'p1' });
-    expect(await stops).toEqual(['333px']);
+    await expect.poll(async () => (await stops(page)).at(-1)).toBe(333);
+    expect(await stops(page)).toEqual([333]);
   });
 
   test('the places are read again for this canvas and after a new connection only', async ({ page }) => {
