@@ -283,6 +283,19 @@ func (f *folderRegistry) readyNames() []string {
 	return names
 }
 
+// reportedNames returns the names of ready projects from the last report, also when that report is old.
+func (f *folderRegistry) reportedNames() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var names []string
+	for _, project := range f.projects {
+		if project.State == string(projectsfolder.StateReady) {
+			names = append(names, project.Name)
+		}
+	}
+	return names
+}
+
 // folderSyncRequest is what the Worker sends on each sync.
 type folderSyncRequest struct {
 	WorkerID  string            `json:"worker_id"`
@@ -541,6 +554,14 @@ func (h *Handler) folderTaken() func(string) bool {
 		_, ok := taken[alias]
 		return ok
 	}
+}
+
+// folderAliases are the projects of the projects folder that a request can name, as last reported.
+func (h *Handler) folderAliases() []string {
+	if h.folders == nil {
+		return nil
+	}
+	return slices.DeleteFunc(h.folders.reportedNames(), h.folderTaken())
 }
 
 // remoteFolderSync is the Worker's sync endpoint. It accepts the Worker's report

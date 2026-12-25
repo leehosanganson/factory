@@ -52,7 +52,7 @@ The creator reads and controls every Job in the Thread. A current owner who did 
 
 An operator may inspect, change, complete or approve any Thread. Even without holding it, an operator can assign an agent to a ticket. On a todo ticket this starts the first run under the operator's name. Only holders can send follow-up runs, including when the caller is an operator. Operator access to Jobs is independent of assignment.
 
-Project teammates who do not hold the Thread can read its title and read-only fields and join the discussion. They see comments, follow-ups and replies, but not the first task beyond its title. Anyone without access gets the same 404 as a missing ID.
+Project teammates who do not hold the Thread can read its title and read-only fields and join the discussion. This holds for connected repositories, linked repositories, and projects and notebooks of the projects folder, which stay readable from the Worker's last report while the Worker is away. They see comments, follow-ups and replies, but not the first task beyond its title. Anyone without access gets the same 404 as a missing ID.
 
 ### Tickets
 

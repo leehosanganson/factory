@@ -19,7 +19,7 @@ import (
 var rawReads = []string{
 	"manager", "pages",
 	"notebookCall", "awaitNotebookCall", "answerNotebookCall", "callNotebook", "enqueue",
-	"readyNotebooks", "readyNotebookNames", "claimableFolderNames", "readyNames",
+	"readyNotebooks", "readyNotebookNames", "claimableFolderNames", "readyNames", "reportedNames", "folderAliases",
 	"ProjectNames",
 	"StoredProjectGroups", "StoredCanvas", "ChangeProjectGroups",
 }

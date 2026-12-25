@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restserver "github.com/leehosanganson/factory/internal/server"
@@ -467,4 +468,57 @@ func TestTeammateCannotReachOwnerOnlyRoutes(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A request in a project of the projects folder is open to the team, as one in a connected repository is, also while the
+// Worker is away. Who cannot open the project, or a folder that is gone, still finds nothing.
+func TestTeammatesReadRequestsOfTheProjectsFolder(t *testing.T) {
+	w := newLeakWorld(t)
+	report := func(aliases ...string) {
+		projects := make([]FolderProject, 0, len(aliases))
+		for _, alias := range aliases {
+			projects = append(projects, FolderProject{Name: alias, State: "ready", Versioned: true})
+		}
+		w.handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: projects})
+	}
+	report("kitchen", limitedNotebook)
+	kitchen, _ := w.run("alice", "kitchen", "Order the tiles")
+	w.finish(restjobs.StatusSucceeded, "open")
+	limited, _ := w.run("alice", limitedNotebook, leakMarker)
+	w.finish(restjobs.StatusSucceeded, "open")
+	w.limit("alice")
+	reads := func(when string, caller leakCaller, thread string, want bool) {
+		t.Helper()
+		if code := w.ask(caller, "GET", "/v1/threads/"+thread, "").Code; (code == http.StatusOK) != want || !want && code != http.StatusNotFound {
+			t.Errorf("%s, the request answers %s with %d", when, caller, code)
+		}
+		if listed := strings.Contains(w.must(caller, "GET", "/v1/threads?scope=project", "").Body.String(), thread); listed != want {
+			t.Errorf("%s, %s finds the request in the list = %v", when, caller, listed)
+		}
+	}
+	reads("at first", danaHere, kitchen, true)
+	reads("at first", danaHere, limited, false)
+	if response := w.ask(danaHere, "POST", "/v1/threads/"+kitchen+"/complete", ""); response.Code != http.StatusNotFound {
+		t.Errorf("a teammate completes the request: %d", response.Code)
+	}
+
+	now := time.Now()
+	w.handler.folders.now = func() time.Time { return now.Add(2 * folderReportTTL) }
+	reads("with the Worker away", danaHere, kitchen, true)
+	reads("with the Worker away", danaHere, limited, false)
+	if response := w.ask(danaHere, "GET", "/v1/threads/"+kitchen+"/entries", ""); response.Code != http.StatusOK {
+		t.Errorf("with the Worker away, the discussion answers %d", response.Code)
+	}
+	starts := func(when string, want int) {
+		t.Helper()
+		if response := w.ask(danaHere, "POST", "/v1/threads", `{"repository":"kitchen","task":"New work","start":false}`); response.Code != want {
+			t.Errorf("%s, new work answers %d %s, want %d", when, response.Code, response.Body, want)
+		}
+	}
+	starts("with the Worker away", http.StatusBadRequest)
+	report("kitchen", limitedNotebook)
+	starts("with the Worker back", http.StatusAccepted)
+
+	report(limitedNotebook)
+	reads("without the folder", danaHere, kitchen, false)
 }
