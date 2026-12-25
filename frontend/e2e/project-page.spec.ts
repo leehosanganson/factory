@@ -81,9 +81,10 @@ for (const width of [1280, 390]) test.describe(`project at ${width}`, () => {
     await expect(requests.getByRole('link')).toHaveText([1, 2, 0, 3].map(i => threads[i].title));
     await expectNoHorizontalScroll(page);
     const cards = page.locator('.project-card');
-    const first = await cards.first().locator('.project-paper').boundingBox();
-    const next = await cards.nth(1).locator('.project-caption').boundingBox();
-    expect(next!.y - first!.y - first!.height).toBeGreaterThanOrEqual(16);
+    const first = await cards.first().boundingBox();
+    const next = await cards.nth(1).boundingBox();
+    expect(width === 390 ? next!.y - first!.y - first!.height : next!.x - first!.x - first!.width).toBeGreaterThanOrEqual(8);
+    await expect(page.getByRole('link', { name: 'View all notes' })).toHaveAttribute('href', '#everything?project=bakery&kind=note');
     if (width === 390) expect(calls.paths).not.toContain('/bakery/pages/plan5.md');
     await page.getByRole('link', { name: 'Open notebook' }).scrollIntoViewIfNeeded();
     await expect(page.getByText('Three dozen rolls')).toBeVisible();
@@ -235,10 +236,10 @@ test('a preview shows the type of its page beside the title, not in the text', a
     await page.route('**/notebooks/bakery/pages', route => route.fulfill({ json: { pages: typed } }));
     await page.route(`**/notebooks/bakery/pages/${pages[0].file}`, route => route.fulfill({ json: { page: typed[0], content: `---\ntype: decision\n---\n# ${pages[0].title}\n\nWe bake at night.\n` } }));
   });
-  const first = page.locator('.project-card').first();
+  const first = page.getByRole('region', { name: 'Decisions' }).locator('.project-card');
   await expect(first.getByRole('img', { name: 'Decision', exact: true })).toBeVisible();
   await expect(first.locator('.project-excerpt')).toHaveText('We bake at night.');
-  await expect(page.locator('.project-card').nth(1).getByRole('img', { name: 'Note', exact: true })).toBeVisible();
+  await expect(page.locator('.project-card').first().getByRole('img', { name: 'Note', exact: true })).toBeVisible();
 });
 
 for (const answer of [{ json: { pages } }, { status: 422, json: { error: { code: 'unsupported' } } }]) {
@@ -288,6 +289,7 @@ test('project plus keeps draft text and chooses the project', async ({ page }) =
   await task.fill('Keep my words');
   await page.keyboard.press('Escape');
   await page.locator('.project-nav').getByText('Bakery').click();
+  await page.getByRole('button', { name: 'Add to project' }).click();
   await page.locator('.project-page').getByRole('button', { name: 'New request' }).click();
   await expect(task).toHaveValue('Keep my words');
   await expect(page.locator('#draft-repository-value')).toContainText('bakery');
@@ -415,6 +417,7 @@ test('empty goal and project preset in New request', async ({ page }) => {
     await page.route('**/ui/api/v1/goals**', route => route.fulfill({ json: { goals: [{ id: 'new', name: 'Plan', project: 'bakery', progress: { total: 0, done: 0 } }] } }));
   });
   await expect(page.getByRole('link', { name: /Plan, No requests yet/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Add to project' }).click();
   await page.locator('.project-page').getByRole('button', { name: 'New request' }).click();
   await expect(page.locator('#draft-repository-value')).toContainText('bakery');
 });
@@ -461,22 +464,19 @@ test('signing in as someone else clears recents, titles and preview text even wi
   await expect(page.getByRole('main')).not.toContainText('Sign the lease');
 });
 
-for (const allowed of [true, false]) test('only the newest finished request is read for changes, allowed: ' + allowed, async ({ page }) => {
+test('finished requests show no file changes and read no runs', async ({ page }) => {
   let reads = 0;
   await open(page, 'code', async () => {
     const finished = Array.from({ length: 6 }, (_, i) => ({ ...threads[5], id: 'done' + i, title: 'Change ' + i, updated_at: pages[i].updated_at }));
     await page.route('**/ui/api/v1/threads?**', route => route.fulfill({ json: { threads: finished.reverse() } }));
     await page.route('**/ui/api/v1/threads/done*', route => {
       reads++;
-      expect(route.request().url()).toMatch(/done0$/);
-      return route.fulfill({ status: allowed ? 200 : 404, json: { jobs: [{ status: 'succeeded', specification: { repository: 'acme/site' },
-        changes: [{ path: 'menu.html', preview: '@@ -1 +1 @@\n-Old menu\n+New menu' }] }] } });
+      return route.abort();
     });
   });
   const list = page.getByRole('region', { name: 'Finished requests' });
   await expect(list.getByRole('link')).toHaveText(['Change 0', 'Change 1', 'Change 2', 'Change 3', 'Change 4']);
   await expect(list.locator('time')).toHaveCount(5);
-  await expect.poll(() => reads).toBe(1);
-  await expect(list.getByText(/New menu/)).toHaveCount(allowed ? 1 : 0);
+  expect(reads).toBe(0);
   await expect(list).not.toContainText('acme/site');
 });
