@@ -133,7 +133,9 @@ function createPlaces(home: string, csrf: string) {
     const moved = new Map([[key, wholePoint(to)]]);
     const before = new Map([[key, wholePoint(standing.get(key)!)]]);
     void attempt({
-      label: 'Moved', quiet: true, run: () => save({ moved, rest }), undo: () => save({ moved: before, rest: new Map() }),
+      label: 'Moved', quiet: true, run: () => save({ moved, rest }),
+      // The others go along: somebody may have tidied up since, and one card alone would then draw the whole canvas anew.
+      undo: () => save({ moved: before, rest: new Map([...standing].map(([other, place]) => [other, wholePoint(place)])) }),
     }, 'The card was not moved.', () => move(key, to, standing));
   }
 

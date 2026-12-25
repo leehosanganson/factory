@@ -4,6 +4,7 @@ import { phoneLayout } from './app-shell';
 import { freePath, placeCanvas, wirePath, type CanvasItem, type CanvasLayout, type Place, type Point, type Wire } from './canvas-layout';
 import { createMotion, useShown, type Motion } from './canvas-motion';
 import { placeKey, usePlaces, wholePoint, type CanvasHome, type Places } from './canvas-places';
+import { shortAge } from './everything';
 import { Icon, IconButton, type IconName } from './icons';
 import type { PageInfo, PageList } from './notebook-api';
 import { pageHref } from './notebook-links';
@@ -172,7 +173,25 @@ const nobody: Places = new Map();
 const slip = 5; // px that a press may move and still be a click
 const pauseMs = 600; // after the last key, the card is saved
 
-function Board({ cards, cache, put }: { cards: Card[]; cache: PreviewCache; put: ReturnType<typeof usePlaces> }) {
+// useSteady gives back the same item while it looks the same, and the same list while all of them do. The app renders
+// every few seconds, also while a person carries a card, and only what changed is then drawn again.
+function useSteady<T extends { id: string }>(items: T[], look: (item: T) => string): T[] {
+  const last = useRef({ list: [] as T[], looks: new Map<string, { item: T; text: string }>() });
+  const looks: typeof last.current.looks = new Map();
+  for (const item of items) {
+    const text = look(item);
+    const old = last.current.looks.get(item.id);
+    looks.set(item.id, old?.text === text ? old : { item, text });
+  }
+  const list = [...looks.values()].map(({ item }) => item);
+  const same = list.length === last.current.list.length && list.every((item, i) => item === last.current.list[i]);
+  last.current = { list: same ? last.current.list : list, looks };
+  return last.current.list;
+}
+// A request also shows how long ago it changed.
+const lookOf = (card: Card) => JSON.stringify([card, card.kind === 'request' && shortAge(Date.parse(card.thread.updated_at))]);
+
+function Board({ cards: given, cache, put }: { cards: Card[]; cache: PreviewCache; put: ReturnType<typeof usePlaces> }) {
   const phone = useNarrowScreen(phoneLayout);
   const frame = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -182,7 +201,9 @@ function Board({ cards, cache, put }: { cards: Card[]; cache: PreviewCache; put:
   const [lifted, setLifted] = useState<string>();
   const movable = put.editable;
   const places = movable ? put.places : nobody;
-  const layout = useMemo(() => placeCanvas(cards, new Map(cards.flatMap(({ id, at }) => places.has(at) ? [[id, places.get(at)!]] : [])), phone ? 0.7 : 1.7), [cards, places, phone]);
+  const cards = useSteady(given, lookOf);
+  const items = useSteady(cards.map(({ id, at, w, h, links }) => ({ id, at, w, h, links })), JSON.stringify);
+  const layout = useMemo(() => placeCanvas(items, new Map(items.flatMap(({ id, at }) => places.has(at) ? [[id, places.get(at)!]] : [])), phone ? 0.7 : 1.7), [items, places, phone]);
   const near = useMemo(() => {
     const map = new Map<string, string[]>();
     for (const { from, to } of layout.wires) for (const [a, b] of [[from, to], [to, from]]) map.set(a, [...(map.get(a) ?? []), b]);
@@ -229,13 +250,14 @@ function Board({ cards, cache, put }: { cards: Card[]; cache: PreviewCache; put:
   // A card that somebody else moved does not change what this person looks at.
   // But when it left them with empty space only, the canvas shows what it shows at first.
   const inSight = (all: Map<string, Place>) => [...all.values()].some((one) => {
-    const { x, y, z } = latest.current;
+    const { x, y, z } = view ?? latest.current;
     return one.x * z + x < size.w && (one.x + one.w) * z + x > 0 && one.y * z + y < size.h && (one.y + one.h) * z + y > 0;
   });
   const [known, setKnown] = useState({ places, layout });
-  if (known.layout !== layout) {
+  // While a card is in the person's hand this waits.
+  if (known.layout !== layout && !lifted && !motion.held()) {
     setKnown({ places, layout });
-    if (!lifted && inSight(known.layout.places) && !inSight(layout.places)) setView(undefined);
+    if (inSight(known.layout.places) && !inSight(layout.places)) setView(undefined);
     else if (!view && known.places !== places && places.size) setView(latest.current);
   }
   latest.current = now;
@@ -363,7 +385,9 @@ function Board({ cards, cache, put }: { cards: Card[]; cache: PreviewCache; put:
   }
 
   function down(event: PointerEvent) {
-    if (event.button !== 0 || press.current) return;
+    // A pen that was lifted where nobody told this page leaves a press behind.
+    if (event.button !== 0 || press.current?.carried) return;
+    press.current = undefined;
     letGo();
     const id = idOf(event.target);
     if (movable && id && event.pointerType !== 'touch' && !fingers.current.size) {

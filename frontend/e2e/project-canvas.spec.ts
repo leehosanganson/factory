@@ -324,6 +324,18 @@ test('from far away a request shows its title in larger words, and no date', asy
 const where = (page: Page, text: string) => card(page, text).evaluate((node: HTMLElement) => ({ x: parseFloat(node.style.left), y: parseFloat(node.style.top) }));
 const everywhere = (page: Page) => cards(page).evaluateAll((all) => Object.fromEntries(all.map((node) => [(node as HTMLElement).dataset.id!, [(node as HTMLElement).style.left, (node as HTMLElement).style.top].map(parseFloat)])));
 // take presses a card on its words and carries it, without letting go.
+// drawnAgain tells which cards and lines React draws again from now on. It gives such a node new properties, also when
+// nothing about it changed.
+async function drawnAgain(page: Page) {
+  await page.evaluate(() => {
+    const nodes = [...document.querySelectorAll('.canvas-card, .canvas-wires g')];
+    const drawn = (node: Element) => (node as unknown as Record<string, unknown>)[Object.keys(node).find((key) => key.startsWith('__reactProps'))!];
+    const before = nodes.map(drawn);
+    Object.assign(window, { again: () => nodes.filter((node, i) => drawn(node) !== before[i]).map((node) => node.getAttribute('data-id') ?? 'line') });
+  });
+  return () => page.evaluate(() => (window as unknown as { again: () => string[] }).again());
+}
+
 async function take(page: Page, text: string, dx: number, dy: number) {
   const { x, y } = (await card(page, text).getByRole('link').locator('span').first().boundingBox())!;
   await page.mouse.move(x + 8, y + 8);
@@ -580,6 +592,27 @@ test.describe('moving cards', () => {
     await expect(tool(page, 'Tidy up')).toBeVisible();
   });
 
+  test('Undo of Tidy up also brings back what this person looked at', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openCanvas(page, { places: plan.map(({ file }, i) => spot(file, 30_000 + i * 300, 30_000)) });
+    await card(page, 'Menu').getByRole('link').focus();
+    await tool(page, 'Zoom in').click();
+    const seen = await box(page, 'Menu');
+    await tool(page, 'Tidy up').click();
+    await expect.poll(async () => (await where(page, 'Menu')).x).toBeLessThan(20_000);
+    await page.locator('.action-toast').getByRole('button', { name: 'Undo' }).click();
+    await expect.poll(async () => (await where(page, 'Menu')).x).toBeGreaterThan(20_000);
+    await expect.poll(async () => (await box(page, 'Menu')).x).toBeCloseTo(seen.x, 0);
+    expect((await box(page, 'Menu')).width).toBeCloseTo(seen.width, 0);
+  });
+
+  test('a pen that was lifted outside does not stop the next press', async ({ page }) => {
+    const state = await openCanvas(page);
+    await card(page, 'Menu').evaluate((node) => node.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 77, pointerType: 'pen', button: 0, buttons: 1 })));
+    await carry(page, 'Menu', 60, 40);
+    await expect.poll(() => state.sent.length).toBe(1);
+  });
+
   test('a message holds at most 2,000 places', async ({ page }) => {
     const many = Array.from({ length: 2100 }, (_, i): Note => ({ file: `n${i}.md`, title: `Note ${i}` }));
     const state = await openCanvas(page, { notes: many });
@@ -652,18 +685,12 @@ test.describe('moving cards', () => {
     await openCanvas(page, { notes: many });
     await expect(cards(page)).toHaveCount(206);
     await take(page, 'Note 1', 20, 20);
-    // React gives a node that it draws again new properties, also when nothing about it changed.
-    await page.evaluate(() => {
-      const nodes = [...document.querySelectorAll('.canvas-card, .canvas-wires g')];
-      const drawn = (node: Element) => (node as unknown as Record<string, unknown>)[Object.keys(node).find((key) => key.startsWith('__reactProps'))!];
-      const before = nodes.map(drawn);
-      Object.assign(window, { again: () => nodes.filter((node, i) => drawn(node) !== before[i]).map((node) => node.getAttribute('data-id') ?? 'line') });
-    });
+    const again = await drawnAgain(page);
     await page.mouse.move(700, 500, { steps: 10 });
-    const again = await page.evaluate(() => (window as unknown as { again: () => string[] }).again());
-    expect(again.filter((one) => one !== 'line')).toEqual([JSON.stringify(['bakery', 'n1.md'])]);
+    const drawn = await again();
+    expect(drawn.filter((one) => one !== 'line')).toEqual([JSON.stringify(['bakery', 'n1.md'])]);
     // Note 1 is linked with note 0, and with six others.
-    expect(again.filter((one) => one === 'line')).toHaveLength(7);
+    expect(drawn.filter((one) => one === 'line')).toHaveLength(7);
     await page.mouse.up();
   });
 });
@@ -735,6 +762,60 @@ test.describe('cards that others move', () => {
       await expect.poll(inSight).toBe(true);
       await tool(page, 'Zoom in').click();
     }
+  });
+
+  test('news that changes nothing draws no card again, also while one is carried', async ({ page }) => {
+    const say = await mockCanvasEvents(page);
+    const state = await openCanvas(page, { places: [spot('menu.md', 0, 0), spot('plan.md', 500, 0)] });
+    await take(page, 'Menu', 40, 40);
+    const again = await drawnAgain(page);
+    const { reads } = state;
+    await say('canvas', { project: 'p1' });
+    await expect.poll(() => state.reads).toBe(reads + 1);
+    // The app also reads its other lists every five seconds.
+    await page.waitForTimeout(6000);
+    expect(await again()).toEqual([]);
+    // Only a card that changed is drawn again.
+    state.places = [spot('menu.md', 0, 0), spot('plan.md', 520, 0)];
+    await say('canvas', { project: 'p1' });
+    await expect.poll(() => where(page, 'Opening plan')).toEqual({ x: 520, y: 0 });
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+  });
+
+  test('Undo of a move after somebody tidied up brings the whole picture back', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const say = await mockCanvasEvents(page);
+    const state = await openCanvas(page);
+    const first = await everywhere(page);
+    await carry(page, 'Menu', 60, 300);
+    await expect(page.locator('[data-announcer="polite"]')).toHaveText('Moved.');
+    // The automatic picture may be another one by then.
+    state.places = [];
+    await say('canvas', { project: 'p1' });
+    await expect(tool(page, 'Tidy up')).toHaveCount(0);
+    await page.keyboard.press('z');
+    await expect.poll(() => state.sent.length).toBe(2);
+    expect(state.sent[1].moved).toHaveLength(1);
+    expect(state.sent[1].moved.length + state.sent[1].rest.length).toBe(Object.keys(first).length);
+    await expect(tool(page, 'Tidy up')).toBeVisible();
+    const rounded = (all: Awaited<ReturnType<typeof everywhere>>) => JSON.stringify(all).replace(/-?\d+\.\d+/g, (n) => String(Math.round(+n)));
+    expect(rounded(await everywhere(page))).toBe(rounded(first));
+  });
+
+  test('when everything went out of sight during a drag, Escape shows the cards again', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const say = await mockCanvasEvents(page);
+    const state = await openCanvas(page, { places: plan.map(({ file }, i) => spot(file, i * 300, 0)) });
+    await take(page, 'Menu', 40, 40);
+    const held = await where(page, 'Menu');
+    state.places = plan.map(({ file }, i) => spot(file, i * 300, 20_000));
+    await say('canvas', { project: 'p1' });
+    await expect.poll(async () => (await where(page, 'Opening plan')).y).toBe(20_000);
+    expect(await where(page, 'Menu')).toEqual(held);
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await expect(card(page, 'Menu').getByRole('link')).toBeInViewport();
   });
 
   test('the places are read again for this canvas and after a new connection only', async ({ page }) => {
