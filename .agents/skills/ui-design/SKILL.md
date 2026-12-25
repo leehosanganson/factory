@@ -53,7 +53,7 @@ These budgets are Factory's own rules, not industry numbers. Exceed one only wit
 - Reach for an icon first. If a familiar glyph can say it, show the glyph and drop the word; keep the word in the `label` (tooltip and `aria-label`).
 - Icon only: secondary actions (close, back, more, refresh, filter, copy, download, expand, edit, delete of one item in a list that can be undone or confirmed, Send back in a sticky bar next to a labelled primary; add a glyph such as search to the set before using it). `IconButton` gives the `aria-label` and tooltip from `label`; the label is the text the button would otherwise show.
 - Never an icon beside words in a button, link, menu item, option or `<summary>`. If the words are needed, the icon adds nothing: drop it. If the icon is clear, drop the words. `frontend/e2e/icon-or-words.spec.ts` checks this and lists each exception with its reason: disclosure and select chevrons, the tick on a chosen option, the search glyph in a search field, the page icons in the sidebar (the owner's own request), faces beside names, and status marks (chips, lane and group headings).
-- Words only: primary actions, actions that cannot be undone, menus, page navigation (sidebar, drawer and phone bar), setup, security, and sign-in screens, and dialog bodies.
+- Words only: primary actions, actions that cannot be undone, menus, setup, security, and sign-in screens, and dialog bodies.
 - Every status has an icon. Lane headings and status chips lead with their status icon, so a person can scan by shape before reading.
 
 ## 3a. The icons-and-colour pattern
