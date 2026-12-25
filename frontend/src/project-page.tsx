@@ -166,7 +166,7 @@ function Assets({ books, lists, directory, search, newNote }: {
     })}
     {loading && <LoadingRows/>}
     {empty && <div className="project-paper project-empty"><EmptyProject/><span>No pages yet.</span>
-      {newNote && <button type="button" className="project-start" onClick={newNote}>New note</button>}</div>}
+      {newNote && <div className="project-starts"><button type="button" className="project-start" onClick={newNote}>New note</button></div>}</div>}
     {standalone && books.length > 0 && lists.books.get(books[0].alias)?.pages && <a className="project-open" href={notebookHref(books[0].alias)}>Open notebook</a>}
   </>;
 }
