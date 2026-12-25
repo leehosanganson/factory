@@ -105,6 +105,10 @@ func AdoptRestored(restored Restored) error {
 			return err
 		}
 		values[envGatewayContainer] = name
+		// Both copies may run on one computer, and Docker refuses a network that is in use.
+		if values[envSandboxSubnet], err = randomSandboxSubnet(env[envSandboxSubnet]); err != nil {
+			return err
+		}
 		// Init recognizes its own sandbox block by this name.
 		if container == old {
 			gateway["container"] = mustJSON(name)
