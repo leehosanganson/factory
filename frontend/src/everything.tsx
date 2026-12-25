@@ -92,8 +92,8 @@ type NotebookPages = { pages: PageInfo[]; picture?: string; truncated: boolean; 
 type NotebookLoad = { list?: NotebookSummary[]; listFailed: boolean; pending: boolean; pages: Record<string, NotebookPages>; retry: () => void };
 
 // useNotebooks reads the notebook list, then each notebook's pages, three at a time. A notebook whose pages cannot be read
-// is marked failed and the rest still show.
-function useNotebooks(): NotebookLoad {
+// is marked failed and the rest still show. It reads again when the session's folders change.
+function useNotebooks(folders: string): NotebookLoad {
   const [list, setList] = useState<NotebookSummary[]>();
   const [listFailed, setListFailed] = useState(false);
   const [pending, setPending] = useState(true);
@@ -135,7 +135,7 @@ function useNotebooks(): NotebookLoad {
       if (!signal.aborted) setPending(false);
     })();
     return () => controller.abort();
-  }, [attempt]);
+  }, [attempt, folders]);
   return { list, listFailed, pending, pages, retry: () => setAttempt((value) => value + 1) };
 }
 
@@ -345,24 +345,24 @@ function useGroup(id: string, { stored, read, refresh }: Directory) {
 
 const projectsFailure = 'Projects could not be loaded.';
 
-export function EverythingPage({ directory, csrf, role, hash, onNewRequest, changed }: { changed: () => void; directory: Directory; csrf: string; role: string; hash: string; onNewRequest: () => void }) {
+export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequest, changed }: { directory: Directory; csrf: string; role: string; hash: string; folders: string; onNewRequest: () => void; changed: () => void }) {
   const [cards, toggle] = useAssetView();
   const [cache] = useState<PreviewCache>(() => new Map());
   const address = useMemo(() => readAddress(hash), [hash]);
   const term = address.q.trim();
   const requests = useRequests(role);
-  const notebooks = useNotebooks();
+  const notebooks = useNotebooks(folders);
   const search = usePageSearch(term);
   const tooLong = [...term].length > searchLimit;
-  const { nameOf, stored, projects, folderOf } = directory;
+  const { nameOf, stored, projects } = directory;
   const group = useGroup(address.group, directory);
   const destinations = useMemo(() => {
     const available = new Set(notebooks.list?.map(book => book.name));
     return projects.flatMap(project => {
-      const books = project.folders.filter(alias => available.has(alias) && folderOf(alias).there);
+      const books = project.folders.filter(alias => available.has(alias));
       return books.length ? [{ ...project, books }] : [];
     }).sort((a, b) => a.name.localeCompare(b.name));
-  }, [projects, folderOf, notebooks.list]);
+  }, [projects, notebooks.list]);
   // A list narrowed to one project starts the note there or not at all.
   const initial = address.group ? destinations.find(item => item.stored?.id === address.group)
     : address.project ? destinations.find(item => item.folders.includes(address.project))
@@ -471,10 +471,10 @@ export function EverythingPage({ directory, csrf, role, hash, onNewRequest, chan
   </>}>
     {(creating || hash === createNotebook) && <NewNotebook directory={directory} csrf={csrf} changed={changed} onClose={closeNotebook}
       initial={address.group || stored.find(item => item.folders.includes(address.project))?.id}/>}
-    {destination && <NewPage csrf={csrf} cancel={cancel} startType={startType}
-      name={noteNotebook(destination.main, destination.books, alias => notebooks.pages[alias])}
+    {writing && <NewPage csrf={csrf} cancel={cancel} startType={startType}
+      name={destination && noteNotebook(destination.main, destination.books, alias => notebooks.pages[alias])}
       project={busy => destinations.length > 1 && <Select id="note-project" listboxLabel="Project" triggerLabel="Project" searchable
-        value={destination.href} disabled={busy} onChange={event => setWriting(event.target.value)}>
+        value={destination?.href ?? ''} disabled={busy} onChange={event => setWriting(event.target.value)}>
         {destinations.map(item => <option key={item.href} value={item.href}>{item.name}</option>)}
       </Select>}/>}
     <div className="every-tools">

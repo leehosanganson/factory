@@ -84,6 +84,20 @@ test('Refresh shows the same hint on hover and keyboard focus', async ({ page })
   await expect(refresh).toHaveAccessibleName('Refresh');
 });
 
+test('a hint does not open when its button slides under a still mouse', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await board(page);
+  const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
+  const box = (await refresh.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 200);
+  await refresh.evaluate(element => { element.style.translate = '0 200px'; });
+  await expect.poll(() => refresh.evaluate(element => element.matches(':hover'))).toBe(true);
+  await page.waitForTimeout(700);
+  await expect(refresh.locator('.icon-hint')).toBeHidden();
+  await page.mouse.move(box.x + box.width / 2 - 2, box.y + box.height / 2 + 200);
+  await expect(refresh.locator('.icon-hint')).toBeVisible();
+});
+
 test.describe('touch controls', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
