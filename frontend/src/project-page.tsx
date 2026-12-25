@@ -262,8 +262,12 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
     : 'notebook' in mark && mark.notebook ? [{ alias: main, title: name, notebook: true, there: !directory.missing }] : [];
   const lists = useProjectPages(books.filter(book => book.there).map(book => book.alias), directory.version);
   const [writing, setWriting] = useState<string>();
-  const target = books.find(book => book.alias === main)?.alias ?? lists.pages[0]?.folder ?? books[0]?.alias;
-  const newNote = target ? () => setWriting(target) : undefined;
+  const primary = books.find(book => book.alias === main) ?? (books.length === 1 ? books[0] : undefined);
+  const target = primary?.alias ?? (lists.loading ? undefined : lists.pages[0]?.folder ?? books[0]?.alias);
+  const newNote = target ? () => {
+    setWriting(target);
+    document.querySelector<HTMLInputElement>('.project-page .new-page input')?.focus();
+  } : undefined;
   const adding = editable && folders.length ? { project: stored, directory, csrf, changed } : undefined;
   return <Page id="project" className={'project-page' + (stored ? ' project-made' : '') + (canvas ? ' has-canvas' : '')}
     title={editable ? <ProjectName {...{ project: stored, directory, csrf, setProblem }} editing={renaming} setEditing={setRenaming}/> : name}
