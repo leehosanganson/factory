@@ -434,7 +434,8 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
     const looks = new Map<string, Look & { text: string }>();
     for (const { id, name, picture } of [...stored].sort((a, b) => a.name.localeCompare(b.name))) looks.set(projectValue(id), { text: name, mark: { picture, name } });
     const books = new Set(notebooks.list?.map((notebook) => notebook.name));
-    for (const label of sorted) looks.set(folderValue(label.alias), { text: label.text, label, mark: notebooks.list ? { notebook: books.has(label.alias) } : undefined });
+    // A folder called like its project would read as the project a second time.
+    for (const label of sorted) if (label.text !== label.project?.name || label.alias === address.project) looks.set(folderValue(label.alias), { text: label.text, label, mark: notebooks.list ? { notebook: books.has(label.alias) } : undefined });
     return looks;
   }, [rows, address.project, nameOf, stored, notebooks.list]);
   const chosen = address.group ? projectValue(address.group) : address.project && folderValue(address.project);

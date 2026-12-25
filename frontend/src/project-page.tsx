@@ -12,7 +12,7 @@ import { pageTypes, typeOf } from './page-types';
 import { notebookHref, pageHref } from './notebook-links';
 import { ListError, LoadingRows, Page } from './page';
 import { useNarrowScreen } from './phone-fold';
-import { byTitle, type Folder, type useProjects } from './project-directory';
+import { byTitle, startFolder, type Folder, type useProjects } from './project-directory';
 import type { StoredProject } from './project-groups';
 import { NewNotebookButton, noteNotebook, ProjectAdd, useNewNote } from './project-add';
 import { AddFolders, FolderMenu, MainMark, ProjectMenu, ProjectName, ProjectPicture } from './project-edit';
@@ -235,10 +235,8 @@ const phoneRequests = 4;
 function ProjectContents({ directory, role, csrf, changed, project, unread, onNewRequest }: Props & { project: NonNullable<Directory['current']>; unread: ReactNode }) {
   const { main, name, folders, mark, stored } = project;
   const editable = !!stored && directory.editable;
-  // A request starts in the folder this person used last here, else in the main one, else in the first.
   const { recent } = useRecentFolders();
-  const there = stored ? folders.filter(alias => directory.folderOf(alias).there) : folders;
-  const start = recent.find(alias => there.includes(alias)) ?? (there.includes(main) ? main : there[0]);
+  const start = startFolder(project, directory.folderOf, recent);
   const newRequest = start ? () => onNewRequest(start, folders) : undefined;
   const [renaming, setRenaming] = useState(false);
   const [problem, setProblem] = useState('');

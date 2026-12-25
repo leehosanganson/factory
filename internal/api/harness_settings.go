@@ -127,6 +127,8 @@ type workerIsolation struct {
 	// sandboxed and folders are what the Worker said when it last asked for a run: that its agents use the sandbox, and
 	// that it has the projects folder.
 	sandboxed, folders bool
+	// ready are the agents the Worker said it can run when it last asked for a run.
+	ready []string
 }
 
 // workerIsolationLifetime is how long a silent Worker's report counts. A Worker
@@ -180,6 +182,8 @@ type harnessAgentView struct {
 	Settings        HarnessSettings `json:"settings"`
 	WorkerModels    []HarnessModel  `json:"worker_models"`
 	APIKeyProviders []string        `json:"api_key_providers"`
+	// SignedIn says that a connected Worker has its own login for this agent, so it needs no API key here.
+	SignedIn bool `json:"signed_in"`
 }
 
 // harnessFile is the persisted choice. Agents holds every agent; the flat
@@ -424,14 +428,28 @@ func (h *Handler) recordIsolationLocked(workerID string, reports []harnessAgentR
 	h.harness.isolation[workerID] = worker
 }
 
-// recordSandboxedLocked keeps what a Worker says about the sandbox and the projects folder when it asks for a run.
-func (h *Handler) recordSandboxedLocked(workerID string, sandboxed, folders bool) {
+// recordSandboxedLocked keeps what a Worker says about the sandbox, the projects folder and its ready agents when it asks for a run.
+func (h *Handler) recordSandboxedLocked(workerID string, sandboxed, folders bool, ready []string) {
 	if h.harness.isolation == nil {
 		h.harness.isolation = map[string]workerIsolation{}
 	}
 	worker := h.harness.isolation[workerID]
-	worker.seen, worker.sandboxed, worker.folders = h.now(), sandboxed, folders
+	worker.seen, worker.sandboxed, worker.folders, worker.ready = h.now(), sandboxed, folders, ready
 	h.harness.isolation[workerID] = worker
+}
+
+// signedInLocked reports whether a connected Worker has its own login for the agent. A Worker also names an agent ready
+// for a key saved here, and one that does not check logins names every agent but no key provider: neither shows a login.
+func (h *Handler) signedInLocked(name string, agent *agentHarness) bool {
+	if len(agent.keyProviders) == 0 || slices.ContainsFunc(agent.keyProviders, func(provider string) bool { return h.harness.keys[provider].value != "" }) {
+		return false
+	}
+	for _, worker := range h.harness.isolation {
+		if h.now().Sub(worker.seen) < workerIsolationLifetime && slices.Contains(worker.ready, name) {
+			return true
+		}
+	}
+	return false
 }
 
 // sandboxWait says that a queued run waits because its project is limited and no Worker offers the sandbox. A Worker
@@ -920,7 +938,7 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 			if h.harness.keyStore != nil {
 				keyProviders = append(keyProviders, agent.keyProviders...)
 			}
-			views = append(views, harnessAgentView{Name: name, Label: HarnessAgentLabel(agent.adapter), Adapter: agent.adapter, Ready: h.agentReadyLocked(agent), Settings: agent.settings, WorkerModels: append([]HarnessModel{}, agent.models...), APIKeyProviders: keyProviders})
+			views = append(views, harnessAgentView{Name: name, Label: HarnessAgentLabel(agent.adapter), Adapter: agent.adapter, Ready: h.agentReadyLocked(agent), Settings: agent.settings, WorkerModels: append([]HarnessModel{}, agent.models...), APIKeyProviders: keyProviders, SignedIn: h.signedInLocked(name, agent)})
 		}
 		first := harnessAgentView{Settings: HarnessSettings{}, WorkerModels: []HarnessModel{}, APIKeyProviders: []string{}}
 		if len(views) > 0 {

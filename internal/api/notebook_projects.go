@@ -1139,9 +1139,9 @@ func (h *Handler) callNotebook(ctx context.Context, kind, notebook string, args 
 	return data, nil
 }
 
-// noteNotebookCreated adds a notebook the Worker just created to the folder list the API serves.
-// Without it the list stays empty until the Worker's next folder report. The next report replaces
-// this entry with the Worker's own. It returns the notebook's folder name.
+// noteNotebookCreated adds a notebook the Worker just created to the folder list the API serves, and asks the Worker to look at
+// its folder again. The first report that names it replaces this entry with the Worker's own. It returns the notebook's folder
+// name.
 func (h *Handler) noteNotebookCreated(data json.RawMessage) string {
 	var created struct {
 		Name  string `json:"name"`
@@ -1154,6 +1154,8 @@ func (h *Handler) noteNotebookCreated(data json.RawMessage) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	entry := FolderProject{Name: created.Name, Versioned: true, State: string(projectsfolder.StateReady), Kind: projectsfolder.NotebookKind, Title: created.Title}
+	f.made = append(f.made, madeFolder{project: entry, at: f.now()})
+	f.refresh = true
 	for i := range f.projects {
 		if f.projects[i].Name == created.Name {
 			f.projects[i] = entry

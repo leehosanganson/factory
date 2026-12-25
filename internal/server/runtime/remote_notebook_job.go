@@ -31,6 +31,7 @@ func notebookTaskPrompt(jobID, task string, sources []string, webSources ...stri
 	var preamble strings.Builder
 	preamble.WriteString("You are a colleague working in this person's notebook. A notebook is a folder of Markdown pages, and the pages are under pages/. You may read any page in the notebook.\n\n")
 	preamble.WriteString("When you add new material, put it in a new page named pages/" + shortID + "-<short-name>.md. The short name is at most 60 characters, uses only lowercase letters, digits and dashes, and starts with a letter or digit. When you are asked to change existing text, edit that text in place in its page instead of adding a copy.\n\n")
+	preamble.WriteString("When you tell the person about a page, use its title, not its file name.\n\n")
 	preamble.WriteString("Cite a source for each fact you add, such as a title and link. Write in plain language. Keep your work to Markdown pages under pages/ and the pictures they show, and do not create any other files.\n\n")
 	preamble.WriteString(notebookPicturesNote)
 	preamble.WriteString(notebookSourcesNote(sources))
