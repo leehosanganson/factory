@@ -1,7 +1,7 @@
 import type { Page, Route } from '@playwright/test';
 
 // Shared by the first-run AI setup specs. The helper's session readiness and AI model settings are a small stateful fake:
-// saving stores the choice, testing passes it, and confirming makes the helper ready. No model is called.
+// saving stores the choice, and testing passes it and makes the helper ready when asked to use it. No model is called.
 const unsaved = { revision: 0, validation: 0, provider: '', model: '', status: '', confirmed: false };
 export const reportedModels = [{ provider: 'anthropic', model: 'sonnet' }];
 
@@ -21,11 +21,12 @@ export async function mockAISetup(page: Page, options: { ready?: boolean; reposi
   await page.route('**/ui/login', withReadiness);
   await page.route('**/ui/api/v1/harness', async (route: Route) => {
     if (route.request().method() === 'POST') {
-      const body = route.request().postDataJSON() as { action: string; provider?: string; model?: string };
+      const body = route.request().postDataJSON() as { action: string; provider?: string; model?: string; use?: boolean };
       const current = state.settings;
       if (body.action === 'save') state.settings = { ...current, revision: current.revision + 1, provider: body.provider ?? '', model: body.model ?? '', status: '', confirmed: false };
-      if (body.action === 'validate') state.settings = { ...current, validation: current.validation + 1, status: 'passed' };
-      if (body.action === 'confirm') { state.settings = { ...current, confirmed: true }; state.ready = true; }
+      if (body.action === 'validate') state.settings = { ...current, validation: current.validation + 1, status: 'passed', confirmed: !!body.use };
+      if (body.action === 'confirm') state.settings = { ...current, confirmed: true };
+      state.ready = state.settings.confirmed;
       return route.fulfill({ json: state.settings });
     }
     return route.fulfill({ json: { settings: state.settings, worker_online: true, execution_ready: state.ready, worker_models: reportedModels } });

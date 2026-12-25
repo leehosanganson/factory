@@ -149,7 +149,7 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
   const preselected = useRef(false);
   // The model the form started from when the helper's first model was preselected; it is not an edit by the operator.
   const [preset, setPreset] = useState<WorkerModel>();
-  // Aborted on unmount, so a running check stops polling and never confirms.
+  // Aborted on unmount, so the page stops watching a running check. The check itself goes on.
   const lifetime = useRef<AbortController | null>(null);
   useEffect(() => {
     const controller = new AbortController();
@@ -229,20 +229,20 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
       }
     }
   };
-  // The Worker answers a test later, so wait for its result before the confirm step.
-  const awaitCheck = async (validation: number, signal: AbortSignal): Promise<Settings | undefined> => {
+  // The Worker answers a test later, so watch for its result.
+  const awaitCheck = async (validation: number, signal: AbortSignal): Promise<void> => {
     for (let attempt = 0; attempt < 120; attempt++) {
       await pause(1000, signal);
       const value = await fetchCheck(signal);
-      if (signal.aborted) return undefined;
+      if (signal.aborted) return;
       const scoped = scopeView(value, agentName);
       commit(() => scoped);
       if (scoped.settings.validation !== validation) throw new Error('A newer test started, perhaps from another window. Its result appears below.');
-      if (scoped.settings.status !== 'pending') return scoped.settings;
+      if (scoped.settings.status !== 'pending') return;
     }
     throw new Error('The test is still running. This page updates when it finishes.');
   };
-  // One press saves, tests and, only after a passed test, confirms the model for new work.
+  // One press saves and tests. The server puts the model to use once the test passes, also when this page is gone.
   const saveAndCheck = () => void run(async () => {
     const signal = lifetime.current?.signal;
     if (!settings || !signal) return;
@@ -254,10 +254,9 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
       update(current);
       if (keyOffered && apiKey) { setApiKey(''); markKeySaved(provider); }
     }
-    const tested = await send({ action: 'validate', revision: current.revision, validation: current.validation });
+    const tested = await send({ action: 'validate', use: true, revision: current.revision, validation: current.validation });
     update(tested);
-    const result = await awaitCheck(tested.validation, signal);
-    if (result?.status === 'passed' && !signal.aborted) update(await send({ action: 'confirm', revision: result.revision, validation: result.validation }));
+    await awaitCheck(tested.validation, signal);
   }, 'Testing');
   const markKeySaved = (name: string, removed = false) => setSnapshot((previous) => previous ? { ...previous, saved_keys: [...(previous.saved_keys ?? []).filter((item) => item.provider !== name), ...(removed ? [] : [{ provider: name, saved_at: new Date().toISOString() }])] } : previous);
   const removeKey = () => void run(async () => {
