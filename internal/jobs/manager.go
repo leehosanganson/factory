@@ -2104,6 +2104,7 @@ func (m *LocalManager) removeThreadForJobLocked(entry *job) {
 func (m *LocalManager) removeJobLocked(entry *job) {
 	m.registryBytes -= entry.accountedBytes
 	delete(m.jobs, entry.snapshot.ID)
+	m.retireJobFilesLocked(entry.snapshot.ID)
 	delete(m.replies, entry.snapshot.ID)
 	m.removeThreadForJobLocked(entry)
 	if entry.snapshot.Request.IssueProvenance != nil {
@@ -2220,6 +2221,7 @@ func (m *LocalManager) evictOldestTerminalExceptLocked(protected *job) bool {
 	}
 	m.registryBytes -= oldest.accountedBytes
 	delete(m.jobs, oldestID)
+	m.retireJobFilesLocked(oldestID)
 	m.removeThreadForJobLocked(oldest)
 	if oldest.snapshot.Request.IssueProvenance != nil {
 		delete(m.provenance, keyForIssueProvenance(*oldest.snapshot.Request.IssueProvenance))

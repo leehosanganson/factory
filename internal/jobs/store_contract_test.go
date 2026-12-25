@@ -384,9 +384,14 @@ func setListTestCreatedAt(t *testing.T, store Store, ids ...string) {
 }
 
 func runStoreContract(t *testing.T, newStore func(*testing.T) Store) {
+	t.Helper()
 	t.Run("job downloads replace atomically and expire only after retirement", func(t *testing.T) {
 		s := newStore(t)
-		defer s.Close()
+		if db, ok := s.(interface{ CloseStore() error }); ok {
+			defer db.CloseStore()
+		} else {
+			defer s.Close()
+		}
 		ctx := t.Context()
 		files := s.(FileRegistry)
 		job, _, err := s.AdmitAs("file-job", "alice", Request{Repository: "widget", Task: "download"})
@@ -448,7 +453,6 @@ func runStoreContract(t *testing.T, newStore func(*testing.T) Store) {
 			t.Fatal(keys, err)
 		}
 	})
-	t.Helper()
 	t.Run("requested agent persists, is validated, and is part of idempotent replay", func(t *testing.T) {
 		store := newStore(t)
 		defer func() {

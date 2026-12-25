@@ -42,6 +42,15 @@ func (m *LocalManager) BeginFile(ctx context.Context, f JobFile) error {
 	m.files[f.Key] = f
 	return nil
 }
+func (m *LocalManager) retireJobFilesLocked(id string) {
+	for key, f := range m.files {
+		if f.JobID == id && f.state != "deleted" {
+			f.state, f.ChangedAt = "deleted", time.Now().UTC()
+			m.files[key] = f
+		}
+	}
+}
+
 func (m *LocalManager) PublishFile(ctx context.Context, key string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
