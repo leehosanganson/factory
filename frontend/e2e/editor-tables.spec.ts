@@ -5,6 +5,7 @@ import { devices, type Locator, type Page } from '@playwright/test';
 import { at, insertStep, openEditor, shoot, title } from './editor-page.js';
 import { LiveMock } from './live-mock.js';
 import { expectPageValue, placePageCursor, selectPageText } from './page-editor.js';
+import { colour } from './colours.js';
 
 type Content = HTMLElement & { cmTile: { root: { view: EditorView } } };
 
@@ -772,12 +773,12 @@ test('cell focus and destructive hover use theme colours without moving the grid
     await page.emulateMedia({ colorScheme });
     const before = await cell.boundingBox();
     await put(editor, short, '2');
-    await expect(cell).toHaveCSS('outline-color', colorScheme === 'light' ? 'rgb(75, 82, 196)' : 'rgb(154, 160, 255)');
+    await expect(cell).toHaveCSS('outline-color', await colour(page, 'accent'));
     await expect(cell).toHaveCSS('outline-offset', '-2px');
     const trash = editor.getByRole('button', { name: 'Delete table' });
     await trash.hover();
     await expect(trash).toHaveCSS('margin-left', '8px');
-    await expect(trash).toHaveCSS('color', colorScheme === 'light' ? 'rgb(179, 56, 64)' : 'rgb(250, 132, 132)');
+    await expect(trash).toHaveCSS('color', await colour(page, 'bad'));
     expect(await cell.boundingBox()).toEqual(before);
     await page.keyboard.press('Escape');
   }

@@ -62,7 +62,7 @@ test('drags a card into a gap its own size, and Z puts it back', async ({ page }
   await page.mouse.up();
   await expect.poll(() => order(page)).toEqual(['Charlie', 'Alpha', 'Bravo']);
   await expect(page.locator('.request-peek')).toHaveCount(0);
-  expect(state.fieldPuts).toEqual([{ id: 'c', field: 'position', body: { above: null, below: 'a' } }]);
+  await expect.poll(() => state.fieldPuts).toEqual([{ id: 'c', field: 'position', body: { above: null, below: 'a' } }]);
   await said(page, 'Moved to 1 of 3 in Todo');
   await page.keyboard.press('z');
   await expect.poll(() => order(page)).toEqual(['Alpha', 'Bravo', 'Charlie']);
@@ -127,7 +127,7 @@ test('moves cards from the keyboard and keeps focus on the card', async ({ page 
   await expect.poll(() => order(page)).toEqual(['Bravo', 'Charlie', 'Alpha']);
   await said(page, 'Moved to 3 of 3 in Todo');
   await expect(button).toBeFocused();
-  expect(state.fieldPuts.map((put) => put.body)).toEqual([{ above: 'b', below: 'c' }, { above: 'c', below: null }]);
+  await expect.poll(() => state.fieldPuts.map((put) => put.body)).toEqual([{ above: 'b', below: 'c' }, { above: 'c', below: null }]);
   await page.keyboard.press('Shift+ArrowRight');
   await expect(page.locator('#assignee-a')).toHaveAttribute('aria-expanded', 'true');
   await page.keyboard.press('Escape');
@@ -500,7 +500,7 @@ test.describe('phone', () => {
     await expect(sheet.getByRole('menuitem')).toHaveText(['Set due date', 'Priority', 'Labels', 'Move to Working', 'Move to top', 'Move up']);
     await sheet.getByRole('menuitem', { name: 'Move to top' }).tap();
     await expect.poll(() => order(page)).toEqual(['Charlie', 'Alpha', 'Bravo']);
-    expect(state.fieldPuts).toHaveLength(1);
+    await expect.poll(() => state.fieldPuts).toHaveLength(1);
   });
 });
 

@@ -93,7 +93,7 @@ button:not(.icon-action) > svg[aria-hidden] { flex: none; }
 .command-menu.confirm-layer { padding: 4px; width: min(460px, 100vw - 32px); }
 .command-menu.confirm-layer::backdrop { background: var(--scrim-strong); }
 .command-search { display: flex; align-items: center; gap: 8px; padding: 0 10px; border-bottom: 1px solid var(--line); color: var(--muted); }
-/* The search row fills the menu's top, so focus shows as its indigo underline, not a box around the words. */
+/* The search row fills the menu's top, so focus shows as its blue underline, not a box around the words. */
 .command-search:focus-within { border-bottom-color: var(--accent); box-shadow: 0 1px 0 var(--accent); }
 .command-menu .command-search input, .command-menu .command-search input:focus-visible { border: 0; padding: 12px 0; outline: none; box-shadow: none; }
 @media (forced-colors: active) { .command-search:focus-within { outline: 2px solid Highlight; outline-offset: -2px; } }

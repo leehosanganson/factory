@@ -41,7 +41,7 @@
   .start-again button { min-height: 44px; }
 }
 .start-again .error { margin: 8px 0 0; }
-/* Approve is the request's primary action: the shared indigo button, with the refusal in plain words below the row. */
+/* Approve is the request's primary action: the shared blue button, with the refusal in plain words below the row. */
 .decision-actions .approve-button { display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; }
 .workbench main .decision-actions .approve-button[aria-disabled="true"] { cursor: wait; }
 .decision-block > .approve-error { color: var(--bad); }

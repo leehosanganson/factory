@@ -98,7 +98,7 @@ test.describe('Approve on the review sheet', () => {
     // The review happens here, so nothing says it waits on GitHub.
     await expect(sheet(page)).not.toContainText('Waiting for your review');
     await expect(sheet(page).locator('.outcome-sentence')).toHaveCount(0);
-    // Approve is the indigo primary action; Send back below is plain secondary.
+    // Approve is the primary action; Send back below is plain secondary.
     const colours = await approve.evaluate((button) => {
       const probe = document.createElement('span');
       probe.style.color = 'var(--action)';

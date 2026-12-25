@@ -9,18 +9,17 @@
 
 :root {
   color-scheme: light;
-  --paper: #f4efe4;
-  --ink: #201c17;
-  --ink-soft: #3c352c;
-  --muted: #655b4e;
-  --line: #d6cab3;
-  --action: #1f3f73;
-  --action-strong: #15305c;
-  --on-action: #fbf8f1;
-  --focus: #1f3f73;
-  --warn: #744a0e;
-  --warn-tint: #f5e8cc;
-  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .32 0 0 0 0 .26 0 0 0 0 .18 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --paper: #fbfcfe;
+  --ink: #0f1929;
+  --ink-soft: #373e49;
+  --muted: #4f5766;
+  --line: #dbe1eb;
+  --action: #334bd7;
+  --action-strong: #2637bb;
+  --on-action: #fff;
+  --focus: #2c40c5;
+  --warn: #6b4903;
+  --warn-tint: #f4e8d6;
   --font-serif: var(--font-ui);
   --font-ui: Inter, ui-sans-serif, system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   font: 16px/1.55 var(--font-ui);
@@ -29,19 +28,17 @@
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --paper: #201c17;
-    --ink: #f1e9d9;
-    --ink-soft: #ddd4c2;
-    --muted: #b5aa95;
-    --line: #5c5242;
-    /* A step lighter than the dashboard's dark button, so it stands out on this bare page. */
-    --action: #3b62a3;
-    --action-strong: #4872b8;
-    --on-action: #f6efe0;
-    --focus: #cddcf7;
-    --warn: #e9c57f;
-    --warn-tint: #3a2d18;
-    --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .95 0 0 0 0 .9 0 0 0 0 .82 0 0 0 .05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    --paper: #0a101a;
+    --ink: #e9f2ff;
+    --ink-soft: #c8d1de;
+    --muted: #a5afbe;
+    --line: #2d3747;
+    --action: #405de2;
+    --action-strong: #3148cd;
+    --on-action: #fff;
+    --focus: #a2bafe;
+    --warn: #d4af76;
+    --warn-tint: #322510;
   }
 }
 
@@ -50,7 +47,7 @@
 body {
   margin: 0;
   min-height: 100vh;
-  background: var(--paper) var(--grain);
+  background: var(--paper);
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
 }

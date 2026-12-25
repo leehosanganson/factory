@@ -2,6 +2,7 @@ import { expect, test } from './fixture.js';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import process from 'node:process';
+import { colour } from './colours.js';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // Chrome fetches service workers outside the page, so the test server's own
@@ -41,6 +42,7 @@ test('the installed app shows a "can\'t reach Factory" page while offline and re
   // Only the offline page and its own files are stored: no app page, sign-in page or API reply.
   expect(await storedFiles(page)).toEqual(['/ui/assets/InterVariable.woff2', '/ui/assets/offline.css', '/ui/assets/offline.html', '/ui/assets/offline.js']);
 
+  const paper = await colour(page, 'paper');
   await context.setOffline(true);
   // The installed app opens at /ui/, its start URL and the worker's scope.
   await page.goto(new URL('/ui/', fixture.url).href);
@@ -50,7 +52,7 @@ test('the installed app shows a "can\'t reach Factory" page while offline and re
   // No app data is shown from a stored copy.
   await expect(page.getByRole('heading', { name: 'Board', exact: true })).toHaveCount(0);
   // The page's styles load from the stored copy, so it matches the app rather than the browser's defaults.
-  expect(await page.locator('body').evaluate((body) => getComputedStyle(body).backgroundColor)).toBe('rgb(244, 239, 228)');
+  expect(await page.locator('body').evaluate((body) => getComputedStyle(body).backgroundColor)).toBe(paper);
 
   // Try again while still offline asks the server again and shows the same page.
   const retry = page.getByRole('button', { name: 'Try again' });

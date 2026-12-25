@@ -15,8 +15,16 @@ test('Theme overrides the system, persists on reload and can follow system chang
   await expect(page.getByRole('link', { name: 'Agents', exact: true })).toBeFocused();
   const theme = page.getByRole('radiogroup', { name: 'Theme' });
   const canvas = page.locator('body');
-  const dark = 'rgb(14, 15, 17)';
-  const light = 'rgb(252, 252, 253)';
+  const dark = 'rgb(10, 16, 26)';
+  const light = 'rgb(251, 252, 254)';
+  // The browser's own bar has the colour of the page: the first bar in force counts.
+  const bar = () => page.evaluate(() => {
+    const probe = document.body.appendChild(document.createElement('i'));
+    probe.style.color = [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')].find(({ media }) => matchMedia(media).matches)?.content ?? '';
+    const { color } = getComputedStyle(probe);
+    probe.remove();
+    return color;
+  });
   await expect(theme.getByLabel('System')).toBeChecked();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'Keyboard shortcuts' })).toBeFocused();
@@ -27,16 +35,21 @@ test('Theme overrides the system, persists on reload and can follow system chang
   await page.keyboard.press('Escape');
   await expect(trigger).toBeFocused();
   await expect(canvas).toHaveCSS('background-color', dark);
+  expect(await bar()).toBe(dark);
   await reopen(page);
   await trigger.press('Space');
   await expect(theme.getByLabel('Dark')).toBeChecked();
   await expect(canvas).toHaveCSS('background-color', dark);
+  expect(await bar()).toBe(dark);
 
   await page.emulateMedia({ colorScheme: 'dark' });
   await theme.getByLabel('Light').check();
   await expect(canvas).toHaveCSS('background-color', light);
+  expect(await bar()).toBe(light);
   await theme.getByLabel('System').check();
   await expect(canvas).toHaveCSS('background-color', dark);
+  expect(await bar()).toBe(dark);
   await page.emulateMedia({ colorScheme: 'light' });
   await expect(canvas).toHaveCSS('background-color', light);
+  expect(await bar()).toBe(light);
 });

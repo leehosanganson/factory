@@ -8,6 +8,7 @@ import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 import { expectPageValue } from './page-editor.js';
 import { checkScreen } from './notebook-screens.js';
+import { colour } from './colours.js';
 
 // The History screens of a page, against mocked folder routes. The mock keeps versions in memory and checks the
 // base hash the way the Worker does, so a stale restore is refused for real.
@@ -120,12 +121,12 @@ test('Changes shows words, rewrites and nearby text by default', async ({ page }
   await expect(article.locator('time')).toHaveAttribute('datetime', mock.history[1].time);
   await expect(article.locator('del')).toHaveText(['Removed: blue', 'Removed: Check the delivery date.']);
   await expect(article.locator('ins')).toHaveText(['Added: green', 'Added: Measure the windows.']);
-  // The page editor's tracked-change colours: indigo on its tint for new text, muted grey for removed text.
+  // The page editor's tracked-change colours: the accent on its tint for new text, muted grey for removed text.
   await expect(article.locator('del').first()).toHaveCSS('text-decoration-line', 'line-through');
-  await expect(article.locator('del').first()).toHaveCSS('color', 'rgb(79, 80, 88)');
+  await expect(article.locator('del').first()).toHaveCSS('color', await colour(page, 'muted'));
   await expect(article.locator('ins').first()).toHaveCSS('text-decoration-line', 'underline');
-  await expect(article.locator('ins').first()).toHaveCSS('color', 'rgb(75, 82, 196)');
-  await expect(article.locator('ins').first()).toHaveCSS('background-color', 'rgb(239, 240, 255)');
+  await expect(article.locator('ins').first()).toHaveCSS('color', await colour(page, 'accent'));
+  await expect(article.locator('ins').first()).toHaveCSS('background-color', await colour(page, 'accent-tint'));
   await expect(article.getByRole('heading', { name: 'Kitchen' })).toBeVisible();
   await expect(article.getByRole('listitem')).toHaveCount(2);
   await expect(article).not.toContainText('Confirm estimates.');
@@ -385,7 +386,7 @@ test('the header of an old version holds its tools, with Restore as the one soli
   const head = page.locator('.old-version > .page-head');
   const tools = head.getByRole('button');
   await expect(tools).toHaveText(['Changes', 'Whole page', 'Restore']);
-  const solid = () => page.locator('.old-version button').evaluateAll((buttons) => buttons.filter((button) => getComputedStyle(button).backgroundColor === 'rgb(75, 82, 196)').map((button) => button.textContent));
+  const solid = async () => page.locator('.old-version button').evaluateAll((buttons, fill) => buttons.filter((button) => getComputedStyle(button).backgroundColor === fill).map((button) => button.textContent), await colour(page, 'action'));
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
     await expect.poll(solid).toEqual(['Restore']);
@@ -526,7 +527,7 @@ test('a stale Restore is refused, writes nothing, and offers Reload History', as
   await page.getByRole('button', { name: 'Restore', exact: true }).click();
   await page.getByRole('region', { name: 'Confirm restore', exact: true }).getByRole('button', { name: 'Restore', exact: true }).click();
   await expect(page.locator('[data-message="error"] > span')).toHaveText(staleRestore);
-  await expect(page.locator('[data-message="error"]')).toHaveCSS('color', 'rgb(27, 27, 31)');
+  await expect(page.locator('[data-message="error"]')).toHaveCSS('color', await colour(page, 'ink'));
   await expect(page.getByRole('button', { name: 'Reload History', exact: true })).toBeFocused();
   await expect(page.getByRole('button', { name: 'Restore', exact: true })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Confirm restore', exact: true })).toHaveCount(0);
@@ -749,7 +750,7 @@ test('a very long page with one changed word opens on that change', async ({ pag
   const article = await compare(page, text('blue'), text('green'));
   await expect(article.locator('.edited-text')).toHaveText('Step 700 is Removed: blueAdded: green.');
   await expect(article.getByRole('button')).toHaveText([/^Show 699 unchanged paragraphs/, /^Show 798 unchanged paragraphs/]);
-  await expect(article.getByRole('button').first()).toHaveCSS('color', 'rgb(75, 82, 196)');
+  await expect(article.getByRole('button').first()).toHaveCSS('color', await colour(page, 'accent'));
 });
 
 test('unchanged text takes focus where it opens, without moving the page', async ({ page }) => {
@@ -896,7 +897,7 @@ test('a failed restore puts focus on its reason', async ({ page }) => {
   await page.getByRole('region', { name: 'Confirm restore', exact: true }).getByRole('button', { name: 'Restore', exact: true }).click();
   const problem = page.locator('.old-version .page-messages [data-message="error"]');
   await expect(problem).toBeFocused();
-  await expect(problem).toHaveCSS('color', 'rgb(179, 56, 64)');
+  await expect(problem).toHaveCSS('color', await colour(page, 'bad'));
   await expect(page.getByRole('button', { name: 'Restore', exact: true })).toBeVisible();
 });
 

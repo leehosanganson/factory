@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixture.js';
 import { addNote, savedNotes, diff, openReview, result, review } from './review-mock.js';
+import { colour } from './colours.js';
 
 // A document an agent wrote is shown as a page in the ticket's result, and notes on it are the notes on its lines.
 
@@ -272,7 +273,7 @@ test.describe('on a phone', () => {
     await expect(plus('Moving guide')).toHaveCSS('opacity', '0');
   });
 
-  for (const [scheme, tint] of [['light', 'rgb(239, 240, 255)'], ['dark', 'rgb(32, 33, 58)']] as const) {
+  for (const scheme of ['light', 'dark'] as const) {
     test(`a pressed block has our own tint in ${scheme}, not the flash of the browser`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: scheme });
       await open(page, [added('guide.md', guide)]);
@@ -283,11 +284,11 @@ test.describe('on a phone', () => {
       const box = (await block.boundingBox())!;
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await page.mouse.down();
-      await expect(block).toHaveCSS('background-color', tint);
+      await expect(block).toHaveCSS('background-color', await colour(page, 'accent-tint'));
       await page.mouse.up();
       // It stays while the note is written, and ends with it.
       await expect(page.getByLabel('Note on “Pack the kitchen first.”', { exact: true })).toBeFocused();
-      await expect(block).toHaveCSS('background-color', tint);
+      await expect(block).toHaveCSS('background-color', await colour(page, 'accent-tint'));
       await page.getByRole('button', { name: 'Done', exact: true }).tap();
       await expect(block).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     });
