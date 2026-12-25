@@ -7,6 +7,7 @@
 .every-search input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .every-kinds { display: inline-flex; flex: none; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--sunk); }
 .workbench .every-kinds button { min-height: var(--button-height); max-width: none; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--muted); font: inherit; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.workbench .every-kinds .every-all { padding-inline: 10px; font-size: .875rem; }
 .workbench .every-kinds button[aria-pressed="true"] { background: var(--panel); color: var(--ink); box-shadow: 0 1px 2px #0001; }
 .every-kinds button:not([aria-pressed="true"]):hover { background: var(--hover); color: var(--ink); }
 .workbench .every-kinds.filtered button[aria-pressed="true"] { color: var(--accent); }

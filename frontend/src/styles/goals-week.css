@@ -36,7 +36,6 @@
 .goal-steps > i { flex: 1; background: var(--line); border-radius: 2px; }
 .goal-steps > [data-done] { background: var(--accent); }
 .goal-steps:has(:last-child[data-done]) > i { background: var(--ok); }
-.goal-list .goal-progress:not(:has(.goal-counts)) { grid-template-columns: 6.5rem minmax(0, 1fr); }
 .goal-status .goal-facts:empty { display: none; }
 .goal-progress > .muted { grid-column: 1 / -1; }
 .goal-counts, .goal-counts > span, .goal-request-state { display: flex; align-items: center; gap: var(--space-2); }
@@ -106,8 +105,9 @@
   .goal-list .goal-progress, .goal-list .ticket-due { grid-column: 1 / -1; }
   .goal-assignment > div { justify-items: start; }
   .workbench .digest-panel .digest-group { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
-  .goal-identity { display: flex; align-items: center; gap: var(--space-2); justify-content: space-between; }
-  .goal-identity .muted { flex: none; max-width: 40%; }
+  /* A project that does not fit beside the title goes under it. */
+  .goal-identity { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); justify-content: space-between; }
+  .goal-identity .muted { max-width: 100%; }
   .goal-identity .goal-link, .goal-requests a, .goal-pulls .goal-link { min-height: 44px; }
   .workbench .digest-panel .digest-list a:not(.icon-action) { --above: 3px; --below: 20px; min-width: 44px; }
   .workbench .digest-panel .digest-list a.digest-open { --above: 21px; --below: 3px; }

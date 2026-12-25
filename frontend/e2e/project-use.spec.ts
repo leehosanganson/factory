@@ -298,6 +298,19 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     await expectNoHorizontalScroll(page);
   });
 
+  test('goals show their project in full and bars of one length', async ({ page }) => {
+    const goal = (id: string, name: string, done: number) => ({ id, name, project: 'bakery', closed: false, progress: { total: 3, done, in_progress: 3 - done, needs_attention: 0 } });
+    await openProjects(page, { projects: [bakery()] });
+    await page.route('**/ui/api/v1/goals', route => route.fulfill({ json: { goals: [goal('g1', 'Grow wholesale orders', 1), goal('g2', 'Publish the summer menu for the whole neighbourhood', 3)] } }));
+    await visitPage(page, 'Goals');
+    const names = page.locator('.goal-card .folder-name');
+    await expect(names).toHaveText(['Bakery / Opening plan', 'Bakery / Opening plan']);
+    for (const part of await names.locator('span').all()) expect(await part.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    const bars = await page.locator('.goal-steps').evaluateAll(found => found.map(bar => Math.round(bar.getBoundingClientRect().width)));
+    expect(bars[0]).toBe(bars[1]);
+    await expectNoHorizontalScroll(page);
+  });
+
   test('a request started in a project has its folder chosen', async ({ page }) => {
     await openProjects(page, { projects: [bakery(), garden()], address: '#project/p1' });
     await start(page, 'New request');

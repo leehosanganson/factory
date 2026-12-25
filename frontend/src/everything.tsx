@@ -31,7 +31,6 @@ export type Address = { q: string; project: string; group: string; kind: Kind };
 const rowWords: Record<RowKind, string> = { request: 'Request', notebook: 'Notebook', page: 'Page' };
 const rowIcons: Record<RowKind, IconName> = { request: 'checkCircle', notebook: 'book', page: 'page' };
 const kinds = [
-  { value: 'all', many: 'All', icon: 'canvas' },
   { value: 'request', many: 'Requests', icon: rowIcons.request },
   ...pageTypes,
   { value: 'notebook', many: 'Notebooks', icon: rowIcons.notebook },
@@ -448,6 +447,7 @@ export function EverythingPage({ directory, role, hash, onNewRequest }: { direct
         <input type="search" aria-label="Search" placeholder="Search" autoComplete="off" value={draft} onChange={(event) => setDraft(event.target.value)} />
       </form>
       <div className={`every-kinds${address.kind !== 'all' ? ' filtered' : ''}`} role="group" aria-label="Kind">
+        <button type="button" className="every-all" aria-pressed={address.kind === 'all'} onClick={() => openAddress({ ...address, kind: 'all' })}>All</button>
         {kinds.map(({ value: kind, icon, many }) => <IconButton key={kind} icon={icon} label={many}
           aria-pressed={address.kind === kind || (address.kind === 'page' && pageTypes.some(type => type.value === kind))}
           onClick={() => openAddress({ ...address, kind })}/>)}
