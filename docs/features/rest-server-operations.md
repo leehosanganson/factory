@@ -102,6 +102,12 @@ A stream ends after 10 minutes, when the server shuts down, and within about a s
 
 Changes made by another process on the same database count too, such as a separate Worker. However many people are connected, one API process watches the store once, and only while someone is connected. With PostgreSQL it keeps one connection that listens for notifications sent when a change commits, so it does not poll; a proxy that pools connections per transaction does not pass notifications on, so point Factory at PostgreSQL itself or at a session-pooling port. With SQLite it reads a small table of changed Threads once a second. When the server can no longer watch, for example after a lost database connection, it ends the streams, and clients reconnect and read the list again. A run whose Worker stopped renewing its lease shows as needing attention without any write, so that alone sends no event.
 
+### When a schedule runs
+
+A schedule has a `cron` of five fields and a `time_zone`, an IANA name such as `Europe/London`. The cron is read on the clock of that zone, so 09:00 stays 09:00 all year. Every time the server stores or returns is UTC. A create without `time_zone` means `UTC`, which schedules from before time zones also keep, and an edit without it leaves the zone as it is. A name the server does not know is refused with 400 `invalid_time_zone`.
+
+When the clocks change, a time that does not exist that day runs at the next moment that does: 01:30 runs at 02:00. A time that comes twice runs once, the first time, so a schedule that repeats every few minutes pauses for the repeated hour.
+
 ### Who does the repeating work
 
 A schedule has an optional `assignee`, sent on create and edit and returned in every schedule answer. It is one of `{"kind":"automatic"}`, `{"kind":"agent","agent":"claude"}` or `{"kind":"person","owner":"<principal ID>"}`. A create without it means `automatic`, and an edit without it leaves the assignee as it is, so older clients keep working. An unknown agent, or a person who cannot be assigned, is refused with 400 `invalid_request`. Who may see and change a schedule is unchanged.

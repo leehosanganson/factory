@@ -46,6 +46,7 @@ type dashboardScheduleResponse struct {
 	NeedsAssignee bool                      `json:"needs_assignee,omitempty"`
 	ID            string                    `json:"id"`
 	Cron          string                    `json:"cron"`
+	TimeZone      string                    `json:"time_zone"`
 	Status        restjobs.ScheduleStatus   `json:"status"`
 	Revision      int64                     `json:"revision"`
 	// PauseReason says why Factory itself paused the schedule. It is empty when a person did.
@@ -63,6 +64,7 @@ type scheduleResponse struct {
 	ID                string                               `json:"id"`
 	Owner             string                               `json:"owner"`
 	Cron              string                               `json:"cron"`
+	TimeZone          string                               `json:"time_zone"`
 	Repository        string                               `json:"repository"`
 	Task              string                               `json:"task"`
 	Status            restjobs.ScheduleStatus              `json:"status"`
@@ -82,7 +84,7 @@ func (h *Handler) scheduleNeedsAssignee(r *http.Request, schedule restjobs.Sched
 
 func (h *Handler) scheduleView(r *http.Request, schedule restjobs.Schedule) scheduleResponse {
 	return scheduleResponse{
-		Assignee: schedule.Assignee, NeedsAssignee: h.scheduleNeedsAssignee(r, schedule), ID: schedule.ID, Owner: schedule.Owner, Cron: schedule.Cron, Repository: schedule.Repository,
+		Assignee: schedule.Assignee, NeedsAssignee: h.scheduleNeedsAssignee(r, schedule), ID: schedule.ID, Owner: schedule.Owner, Cron: schedule.Cron, TimeZone: schedule.TimeZone, Repository: schedule.Repository,
 		Task: schedule.Task, Status: schedule.Status, Revision: schedule.Revision,
 		CreatedAt: schedule.CreatedAt, UpdatedAt: schedule.UpdatedAt,
 		PauseReason: schedule.PauseReason.Reason(), NextRunAt: schedule.NextRunAt(), PendingOccurrence: schedule.PendingOccurrence(), Skipped: schedule.SkippedOccurrences(),
@@ -111,7 +113,7 @@ func (h *Handler) handleDashboardScheduleList(w http.ResponseWriter, r *http.Req
 	response := make([]dashboardScheduleResponse, 0, len(schedules))
 	for _, schedule := range schedules {
 		response = append(response, dashboardScheduleResponse{
-			Assignee: schedule.Assignee, NeedsAssignee: h.scheduleNeedsAssignee(r, schedule), ID: schedule.ID, Cron: schedule.Cron, Status: schedule.Status, Revision: schedule.Revision,
+			Assignee: schedule.Assignee, NeedsAssignee: h.scheduleNeedsAssignee(r, schedule), ID: schedule.ID, Cron: schedule.Cron, TimeZone: schedule.TimeZone, Status: schedule.Status, Revision: schedule.Revision,
 			PauseReason: schedule.PauseReason.Reason(), NextRunAt: schedule.NextRunAt(), Pending: schedule.PendingOccurrence(), Skipped: schedule.SkippedOccurrences(),
 			CreatedAt: schedule.CreatedAt, UpdatedAt: schedule.UpdatedAt,
 		})
@@ -381,6 +383,7 @@ func (h *Handler) createSchedule(w http.ResponseWriter, r *http.Request, person 
 	}
 	var body struct {
 		Cron       string          `json:"cron"`
+		TimeZone   string          `json:"time_zone"`
 		Repository string          `json:"repository"`
 		Task       string          `json:"task"`
 		Assignee   json.RawMessage `json:"assignee"`
@@ -397,14 +400,17 @@ func (h *Handler) createSchedule(w http.ResponseWriter, r *http.Request, person 
 		return
 	}
 	if err := restjobs.ValidateScheduleCron(body.Cron); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_cron", "Cron must be a valid five-field UTC expression.")
+		writeError(w, http.StatusBadRequest, "invalid_cron", "Cron must be a valid five-field expression.")
+		return
+	}
+	if !validScheduleZone(w, body.TimeZone) {
 		return
 	}
 	if !person.CanStartIn(strings.TrimSpace(body.Repository)) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	schedule, replayed, err := changes.Create(keys[0], restjobs.ScheduleInput{Assignee: assignee, Cron: body.Cron, Repository: body.Repository, Task: body.Task})
+	schedule, replayed, err := changes.Create(keys[0], restjobs.ScheduleInput{Assignee: assignee, Cron: body.Cron, TimeZone: body.TimeZone, Repository: body.Repository, Task: body.Task})
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
@@ -416,7 +422,7 @@ func (h *Handler) createSchedule(w http.ResponseWriter, r *http.Request, person 
 	}
 	if dashboard {
 		projected := dashboardScheduleResponse{
-			Assignee: schedule.Assignee, NeedsAssignee: h.scheduleNeedsAssignee(r, schedule), ID: schedule.ID, Cron: schedule.Cron, Status: schedule.Status, Revision: schedule.Revision,
+			Assignee: schedule.Assignee, NeedsAssignee: h.scheduleNeedsAssignee(r, schedule), ID: schedule.ID, Cron: schedule.Cron, TimeZone: schedule.TimeZone, Status: schedule.Status, Revision: schedule.Revision,
 			PauseReason: schedule.PauseReason.Reason(), NextRunAt: schedule.NextRunAt(), Pending: schedule.PendingOccurrence(), Skipped: schedule.SkippedOccurrences(),
 			CreatedAt: schedule.CreatedAt, UpdatedAt: schedule.UpdatedAt,
 		}
@@ -431,6 +437,16 @@ func (h *Handler) createSchedule(w http.ResponseWriter, r *http.Request, person 
 		Replayed bool             `json:"replayed"`
 	}{h.scheduleView(r, schedule), replayed})
 }
+
+// validScheduleZone allows no zone too: a new schedule is then on UTC, and an edited one keeps its own.
+func validScheduleZone(w http.ResponseWriter, name string) bool {
+	if name == "" || restjobs.ValidateScheduleZone(name) == nil {
+		return true
+	}
+	writeError(w, http.StatusBadRequest, "invalid_time_zone", "Give a time zone by its name, such as Europe/London.")
+	return false
+}
+
 func (h *Handler) mutateSchedule(w http.ResponseWriter, r *http.Request, id string, person viewer, changes scheduleChanges) {
 	revision, ok := scheduleIfMatch(w, r)
 	if !ok {
@@ -439,6 +455,7 @@ func (h *Handler) mutateSchedule(w http.ResponseWriter, r *http.Request, id stri
 	var body struct {
 		Action     string          `json:"action"`
 		Cron       string          `json:"cron"`
+		TimeZone   string          `json:"time_zone"`
 		Repository string          `json:"repository"`
 		Task       string          `json:"task"`
 		Assignee   json.RawMessage `json:"assignee"`
@@ -454,13 +471,16 @@ func (h *Handler) mutateSchedule(w http.ResponseWriter, r *http.Request, id stri
 	var input *restjobs.ScheduleInput
 	switch mutation {
 	case restjobs.SchedulePause, restjobs.ScheduleResume:
-		if assignee != nil || body.Cron != "" || body.Repository != "" || body.Task != "" {
+		if assignee != nil || body.Cron != "" || body.TimeZone != "" || body.Repository != "" || body.Task != "" {
 			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 			return
 		}
 	case restjobs.ScheduleEdit:
 		if err := restjobs.ValidateScheduleCron(body.Cron); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid_cron", "Cron must be a valid five-field UTC expression.")
+			writeError(w, http.StatusBadRequest, "invalid_cron", "Cron must be a valid five-field expression.")
+			return
+		}
+		if !validScheduleZone(w, body.TimeZone) {
 			return
 		}
 		if !person.CanStartIn(strings.TrimSpace(body.Repository)) {
@@ -471,7 +491,7 @@ func (h *Handler) mutateSchedule(w http.ResponseWriter, r *http.Request, id stri
 			writeScheduleAssigneeRefused(w)
 			return
 		}
-		input = &restjobs.ScheduleInput{Assignee: assignee, Cron: body.Cron, Repository: body.Repository, Task: body.Task}
+		input = &restjobs.ScheduleInput{Assignee: assignee, Cron: body.Cron, TimeZone: body.TimeZone, Repository: body.Repository, Task: body.Task}
 	default:
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
@@ -553,7 +573,7 @@ func decodeScheduleJSON(w http.ResponseWriter, r *http.Request, max int, destina
 		writeError(w, http.StatusBadRequest, "malformed_json", "Request body is invalid.")
 		return false
 	}
-	allowed := map[string]bool{"cron": true, "repository": true, "task": true, "action": true, "assignee": true}
+	allowed := map[string]bool{"cron": true, "time_zone": true, "repository": true, "task": true, "action": true, "assignee": true}
 	for name := range fields {
 		if !allowed[name] {
 			writeError(w, http.StatusBadRequest, "unknown_field", "Request contains an unsupported field.")

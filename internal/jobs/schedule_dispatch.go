@@ -155,7 +155,7 @@ func (s *SQLiteStore) dispatchScheduleOccurrence(ctx context.Context, now time.T
 		return errors.New("begin SQLite schedule dispatch")
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, `SELECT id,owner,cron,repository,task,status,revision,created_at,updated_at,next_occurrence_at,pending_occurrence_at,skipped_revision,skipped_first_at,skipped_last_at,skipped_count,assignee_kind,assignee_agent,assignee_owner,pause_reason FROM factory_schedules WHERE status='active' AND (pending_occurrence_at IS NOT NULL OR next_occurrence_at<=?) AND (?='' OR id=?) ORDER BY COALESCE(pending_occurrence_at,next_occurrence_at),id LIMIT 1`, now.UTC().Format(time.RFC3339Nano), scheduleID, scheduleID)
+	rows, err := tx.QueryContext(ctx, `SELECT id,owner,cron,repository,task,status,revision,created_at,updated_at,next_occurrence_at,pending_occurrence_at,skipped_revision,skipped_first_at,skipped_last_at,skipped_count,assignee_kind,assignee_agent,assignee_owner,pause_reason,time_zone FROM factory_schedules WHERE status='active' AND (pending_occurrence_at IS NOT NULL OR next_occurrence_at<=?) AND (?='' OR id=?) ORDER BY COALESCE(pending_occurrence_at,next_occurrence_at),id LIMIT 1`, now.UTC().Format(time.RFC3339Nano), scheduleID, scheduleID)
 	if err != nil {
 		return errors.New("read due SQLite schedules")
 	}
@@ -235,7 +235,7 @@ func (s *PostgresStore) dispatchScheduleOccurrence(ctx context.Context, now time
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, postgresStoreMigrationLock+1); err != nil {
 		return errors.New("lock PostgreSQL schedule admission")
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT id,owner,cron,repository,task,status,revision,created_at,updated_at,next_occurrence_at,pending_occurrence_at,skipped_revision,skipped_first_at,skipped_last_at,skipped_count,assignee_kind,assignee_agent,assignee_owner,pause_reason FROM factory_schedules WHERE status='active' AND (pending_occurrence_at IS NOT NULL OR next_occurrence_at<=$1) AND ($2='' OR id=$2) ORDER BY COALESCE(pending_occurrence_at,next_occurrence_at),id LIMIT 1 FOR UPDATE SKIP LOCKED`, now.UTC(), scheduleID)
+	rows, err := tx.QueryContext(ctx, `SELECT id,owner,cron,repository,task,status,revision,created_at,updated_at,next_occurrence_at,pending_occurrence_at,skipped_revision,skipped_first_at,skipped_last_at,skipped_count,assignee_kind,assignee_agent,assignee_owner,pause_reason,time_zone FROM factory_schedules WHERE status='active' AND (pending_occurrence_at IS NOT NULL OR next_occurrence_at<=$1) AND ($2='' OR id=$2) ORDER BY COALESCE(pending_occurrence_at,next_occurrence_at),id LIMIT 1 FOR UPDATE SKIP LOCKED`, now.UTC(), scheduleID)
 	if err != nil {
 		return errors.New("read due PostgreSQL schedules")
 	}
@@ -298,7 +298,7 @@ func (s *SQLiteStore) dispatchSchedule(ctx context.Context, tx *sql.Tx, schedule
 			return nil
 		}
 	}
-	_, _, count, err := countScheduleOccurrences(schedule.Cron, occurrence.Add(-time.Minute), now)
+	_, _, count, err := schedule.occurrences(occurrence.Add(-time.Minute), now)
 	if err != nil {
 		return err
 	}
@@ -317,7 +317,7 @@ func (s *SQLiteStore) dispatchSchedule(ctx context.Context, tx *sql.Tx, schedule
 	if schedule.pendingOccurrenceAt != nil && schedule.skippedRevision == schedule.Revision && schedule.skippedLastAt != nil {
 		skipAfter = *schedule.skippedLastAt
 	}
-	_, lastDue, laterCount, err := countScheduleOccurrences(schedule.Cron, skipAfter, now)
+	_, lastDue, laterCount, err := schedule.occurrences(skipAfter, now)
 	if err != nil {
 		return err
 	}
@@ -335,7 +335,7 @@ func (s *SQLiteStore) dispatchSchedule(ctx context.Context, tx *sql.Tx, schedule
 		pending = occurrence.Format(time.RFC3339Nano)
 	}
 	if laterCount > 0 {
-		first, _, _, err := countScheduleOccurrences(schedule.Cron, skipAfter, lastDue)
+		first, _, _, err := schedule.occurrences(skipAfter, lastDue)
 		if err != nil {
 			return err
 		}
@@ -344,7 +344,7 @@ func (s *SQLiteStore) dispatchSchedule(ctx context.Context, tx *sql.Tx, schedule
 		}
 		lastSkipped, skippedCount = &lastDue, skippedCount+laterCount
 	}
-	next, err := NextScheduleOccurrence(schedule.Cron, now)
+	next, err := schedule.NextAfter(now)
 	if err != nil {
 		return err
 	}
@@ -376,11 +376,11 @@ func agentRunWaiting(ctx context.Context, tx *sql.Tx, schedule Schedule) (bool, 
 
 func skipMissedSQLiteOccurrences(ctx context.Context, tx *sql.Tx, schedule Schedule, now time.Time) (Schedule, error) {
 	missedThrough := now.Truncate(time.Minute).Add(-time.Minute)
-	first, last, count, err := countScheduleOccurrences(schedule.Cron, schedule.nextOccurrenceAt.Add(-time.Minute), missedThrough)
+	first, last, count, err := schedule.occurrences(schedule.nextOccurrenceAt.Add(-time.Minute), missedThrough)
 	if err != nil {
 		return Schedule{}, err
 	}
-	next, err := NextScheduleOccurrence(schedule.Cron, missedThrough)
+	next, err := schedule.NextAfter(missedThrough)
 	if err != nil {
 		return Schedule{}, err
 	}
@@ -421,7 +421,7 @@ func (s *PostgresStore) dispatchSchedule(ctx context.Context, tx *sql.Tx, schedu
 			return nil
 		}
 	}
-	_, _, count, err := countScheduleOccurrences(schedule.Cron, occurrence.Add(-time.Minute), now)
+	_, _, count, err := schedule.occurrences(occurrence.Add(-time.Minute), now)
 	if err != nil {
 		return err
 	}
@@ -440,7 +440,7 @@ func (s *PostgresStore) dispatchSchedule(ctx context.Context, tx *sql.Tx, schedu
 	if schedule.pendingOccurrenceAt != nil && schedule.skippedRevision == schedule.Revision && schedule.skippedLastAt != nil {
 		skipAfter = *schedule.skippedLastAt
 	}
-	_, lastDue, laterCount, err := countScheduleOccurrences(schedule.Cron, skipAfter, now)
+	_, lastDue, laterCount, err := schedule.occurrences(skipAfter, now)
 	if err != nil {
 		return err
 	}
@@ -458,7 +458,7 @@ func (s *PostgresStore) dispatchSchedule(ctx context.Context, tx *sql.Tx, schedu
 		pending = occurrence
 	}
 	if laterCount > 0 {
-		first, _, _, err := countScheduleOccurrences(schedule.Cron, skipAfter, lastDue)
+		first, _, _, err := schedule.occurrences(skipAfter, lastDue)
 		if err != nil {
 			return err
 		}
@@ -467,7 +467,7 @@ func (s *PostgresStore) dispatchSchedule(ctx context.Context, tx *sql.Tx, schedu
 		}
 		lastSkipped, skippedCount = &lastDue, skippedCount+laterCount
 	}
-	next, err := NextScheduleOccurrence(schedule.Cron, now)
+	next, err := schedule.NextAfter(now)
 	if err != nil {
 		return err
 	}
@@ -484,11 +484,11 @@ func (s *PostgresStore) dispatchSchedule(ctx context.Context, tx *sql.Tx, schedu
 
 func skipMissedPostgresOccurrences(ctx context.Context, tx *sql.Tx, schedule Schedule, now time.Time) (Schedule, error) {
 	missedThrough := now.Truncate(time.Minute).Add(-time.Minute)
-	first, last, count, err := countScheduleOccurrences(schedule.Cron, schedule.nextOccurrenceAt.Add(-time.Minute), missedThrough)
+	first, last, count, err := schedule.occurrences(schedule.nextOccurrenceAt.Add(-time.Minute), missedThrough)
 	if err != nil {
 		return Schedule{}, err
 	}
-	next, err := NextScheduleOccurrence(schedule.Cron, missedThrough)
+	next, err := schedule.NextAfter(missedThrough)
 	if err != nil {
 		return Schedule{}, err
 	}
@@ -634,17 +634,13 @@ func sortedCronValues(field cronField) []int {
 	return values
 }
 
-func countScheduleOccurrences(expression string, after, through time.Time) (time.Time, time.Time, int64, error) {
+// countScheduleOccurrences returns the first and last moments the cron runs after after and through through, and how many.
+func countScheduleOccurrences(expression string, zone *time.Location, after, through time.Time) (time.Time, time.Time, int64, error) {
 	cron, err := parseScheduleCron(expression)
 	if err != nil {
 		return time.Time{}, time.Time{}, 0, ErrInvalidInput
 	}
-	after, through = after.UTC(), through.UTC()
 	if !through.After(after) {
-		return time.Time{}, time.Time{}, 0, nil
-	}
-	start, end := after.Truncate(time.Minute).Add(time.Minute), through.Truncate(time.Minute)
-	if end.Before(start) {
 		return time.Time{}, time.Time{}, 0, nil
 	}
 	var first, last time.Time
@@ -652,37 +648,41 @@ func countScheduleOccurrences(expression string, after, through time.Time) (time
 	minuteValues := sortedCronValues(cron.minute)
 	hourValues := sortedCronValues(cron.hour)
 	perDay := int64(len(minuteValues) * len(hourValues))
-	firstMinute := hourValues[0]*60 + minuteValues[0]
-	lastMinute := hourValues[len(hourValues)-1]*60 + minuteValues[len(minuteValues)-1]
-	for day := time.Date(start.Year(), start.Month(), start.Day(), 0, 0, 0, 0, time.UTC); !day.After(end); day = day.AddDate(0, 0, 1) {
+	at := func(day time.Time, hour, minute int) time.Time {
+		return scheduleMoment(day.Add(time.Duration(hour)*time.Hour+time.Duration(minute)*time.Minute), zone)
+	}
+	// One day more: a clock set back over midnight shows an earlier day again.
+	lastDay := dayOf(onClock(through.In(zone))).Add(eventDay)
+	for day := dayOf(onClock(after.In(zone))); !day.After(lastDay); day = day.Add(eventDay) {
 		if !scheduleCronDayMatches(cron, day) {
 			continue
 		}
-		dayStart := day
-		dayEnd := day.Add(24*time.Hour - time.Minute)
-		if dayEnd.Before(start) || dayStart.After(end) {
+		dayFirst := at(day, hourValues[0], minuteValues[0])
+		dayLast := at(day, hourValues[len(hourValues)-1], minuteValues[len(minuteValues)-1])
+		if dayFirst.After(through) || !dayLast.After(after) {
 			continue
 		}
-		dayFirst, dayLast := dayStart.Add(time.Duration(firstMinute)*time.Minute), dayStart.Add(time.Duration(lastMinute)*time.Minute)
-		if dayFirst.Before(start) || dayLast.After(end) {
-			for _, hour := range hourValues {
-				for _, minute := range minuteValues {
-					candidate := day.Add(time.Duration(hour)*time.Hour + time.Duration(minute)*time.Minute)
-					if candidate.Before(start) || candidate.After(end) {
-						continue
-					}
-					if count == 0 {
-						first = candidate
-					}
-					last, count = candidate, count+1
-				}
+		// On a day of 24 hours every time comes once, so there is no need to look at each.
+		whole := at(day.Add(eventDay), 0, 0).Sub(at(day, 0, 0)) == eventDay
+		if whole && dayFirst.After(after) && !dayLast.After(through) && dayFirst.After(last) {
+			if count == 0 {
+				first = dayFirst
 			}
+			last, count = dayLast, count+perDay
 			continue
 		}
-		if count == 0 {
-			first = dayFirst
+		for _, hour := range hourValues {
+			for _, minute := range minuteValues {
+				candidate := at(day, hour, minute)
+				if !candidate.After(after) || candidate.After(through) || !candidate.After(last) {
+					continue
+				}
+				if count == 0 {
+					first = candidate
+				}
+				last, count = candidate, count+1
+			}
 		}
-		last, count = dayLast, count+perDay
 	}
 	return first, last, count, nil
 }

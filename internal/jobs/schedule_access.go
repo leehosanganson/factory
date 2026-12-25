@@ -55,7 +55,7 @@ func (p *projectAdmin) scheduleBlocked(ctx context.Context, tx *sql.Tx, schedule
 // pauseBlockedSchedule pauses a due schedule as a person would. It stays paused when the access comes back, until a
 // person resumes it.
 func pauseBlockedSchedule(ctx context.Context, tx *sql.Tx, schedule Schedule, reason SchedulePauseReason, now time.Time, postgres bool) error {
-	next, err := NextScheduleOccurrence(schedule.Cron, now)
+	next, err := schedule.NextAfter(now)
 	if err != nil {
 		return err
 	}

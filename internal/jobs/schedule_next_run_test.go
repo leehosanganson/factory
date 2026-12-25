@@ -49,7 +49,7 @@ func checkScheduleNextRunAt(t *testing.T, store ScheduleStore) {
 		t.Helper()
 		var want *time.Time
 		if cron != "" {
-			next, err := NextScheduleOccurrence(cron, schedule.UpdatedAt)
+			next, err := NextScheduleOccurrence(cron, time.UTC, schedule.UpdatedAt)
 			if err != nil {
 				t.Fatal(err)
 			}

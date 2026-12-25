@@ -1,6 +1,7 @@
 package restjobs
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -17,7 +18,8 @@ var (
 	ErrScheduleConflict    = errors.New("schedule revision conflict")
 	ErrScheduleIDConflict  = errors.New("schedule idempotency conflict")
 	ErrScheduleTransition  = errors.New("invalid schedule transition")
-	ErrInvalidScheduleCron = errors.New("invalid five-field UTC cron expression")
+	ErrInvalidScheduleCron = errors.New("invalid five-field cron expression")
+	ErrInvalidScheduleZone = errors.New("unknown schedule time zone")
 )
 
 type ScheduleStatus string
@@ -80,6 +82,7 @@ type Schedule struct {
 	ID                  string                      `json:"id"`
 	Owner               string                      `json:"owner"`
 	Cron                string                      `json:"cron"`
+	TimeZone            string                      `json:"time_zone"` // The cron is read on this clock. Every stored time is UTC.
 	Repository          string                      `json:"repository"`
 	Task                string                      `json:"task"`
 	Status              ScheduleStatus              `json:"status"`
@@ -206,11 +209,19 @@ func (s Schedule) SkippedOccurrences() *SkippedScheduleOccurrences {
 	return &SkippedScheduleOccurrences{Revision: s.skippedRevision, FirstAt: *s.skippedFirstAt, LastAt: *s.skippedLastAt, Count: s.skippedCount}
 }
 
-const maxScheduleCronLength = 128
+const (
+	maxScheduleCronLength   = 128
+	defaultScheduleTimeZone = "UTC"
+)
 
 type ScheduleInput struct {
 	Cron, Repository, Task string
 	Assignee               *ScheduleAssignee `json:",omitempty"`
+	TimeZone               string            `json:",omitempty"` // Empty is UTC for a new schedule, and no change for an edit.
+}
+
+func (input ScheduleInput) initialTimeZone() string {
+	return cmp.Or(input.TimeZone, defaultScheduleTimeZone)
 }
 
 func (input ScheduleInput) initialAssignee() ScheduleAssignee {
@@ -260,11 +271,19 @@ func scheduleAuditAction(mutation ScheduleMutation) ScheduleAction {
 	}
 }
 
+// ValidateScheduleZone reports whether name is a time zone a schedule can use, such as Europe/London.
+func ValidateScheduleZone(name string) error {
+	if _, err := loadCalendarZone(name); err != nil {
+		return ErrInvalidScheduleZone
+	}
+	return nil
+}
+
 func ValidateScheduleCron(expression string) error {
 	if _, err := parseScheduleCron(expression); err != nil {
 		return ErrInvalidScheduleCron
 	}
-	_, err := NextScheduleOccurrence(expression, time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC))
+	_, err := NextScheduleOccurrence(expression, time.UTC, time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC))
 	if err != nil {
 		return ErrInvalidScheduleCron
 	}
@@ -355,42 +374,67 @@ func parseCronField(text string, min, max int) (cronField, error) {
 	return field, nil
 }
 
-// NextScheduleOccurrence returns the next matching minute strictly after after.
-// Schedule time is always UTC; DOM and DOW use cron's OR rule when both are
+// NextAfter is when the schedule runs next after a moment, in UTC, whether or not it is paused.
+func (s Schedule) NextAfter(after time.Time) (time.Time, error) {
+	zone, err := loadCalendarZone(s.TimeZone)
+	if err != nil {
+		return time.Time{}, ErrInvalidScheduleZone
+	}
+	return NextScheduleOccurrence(s.Cron, zone, after)
+}
+
+func (s Schedule) occurrences(after, through time.Time) (first, last time.Time, count int64, err error) {
+	zone, err := loadCalendarZone(s.TimeZone)
+	if err != nil {
+		return time.Time{}, time.Time{}, 0, ErrInvalidScheduleZone
+	}
+	return countScheduleOccurrences(s.Cron, zone, after, through)
+}
+
+// scheduleMoment is the moment, in UTC, at which a schedule runs for wall, a time written in UTC. A time the clock
+// skips runs at the next moment that exists, and a time the clock shows twice runs the first time. A later wall never
+// gives an earlier moment.
+func scheduleMoment(wall time.Time, zone *time.Location) time.Time {
+	at := time.Date(wall.Year(), wall.Month(), wall.Day(), wall.Hour(), wall.Minute(), 0, 0, zone)
+	start, end := at.ZoneBounds()
+	switch shown := onClock(at); {
+	case shown.Before(wall):
+		at = end
+	case shown.After(wall):
+		at = start
+	case !start.IsZero():
+		_, offset := at.Zone()
+		_, before := start.Add(-time.Second).Zone()
+		if earlier := at.Add(time.Duration(offset-before) * time.Second); earlier.Before(start) {
+			at = earlier
+		}
+	}
+	return at.UTC()
+}
+
+// NextScheduleOccurrence returns the next matching minute strictly after after, in UTC.
+// The clock of zone decides which minutes match; DOM and DOW use cron's OR rule when both are
 // restricted. Five fields guarantee no occurrence can be closer than a minute.
-func NextScheduleOccurrence(expression string, after time.Time) (time.Time, error) {
+func NextScheduleOccurrence(expression string, zone *time.Location, after time.Time) (time.Time, error) {
 	cron, err := parseScheduleCron(expression)
 	if err != nil {
 		return time.Time{}, err
 	}
-	start := after.UTC().Truncate(time.Minute).Add(time.Minute)
-	startDay := time.Date(start.Year(), start.Month(), start.Day(), 0, 0, 0, 0, time.UTC)
-	for day := startDay; day.Before(startDay.AddDate(8, 0, 0)); day = day.AddDate(0, 0, 1) {
-		if !cron.month.values[int(day.Month())] {
+	startDay := dayOf(onClock(after.In(zone)))
+	for day := startDay; day.Before(startDay.AddDate(8, 0, 0)); day = day.Add(eventDay) {
+		if !scheduleCronDayMatches(cron, day) || !scheduleMoment(day.Add(eventDay-time.Minute), zone).After(after) {
 			continue
 		}
-		dom, dow := cron.dom.values[day.Day()], cron.dow.values[int(day.Weekday())]
-		var dayMatches bool
-		if !cron.dom.wildcard && !cron.dow.wildcard {
-			dayMatches = dom || dow
-		} else if cron.dom.wildcard {
-			dayMatches = dow
-		} else {
-			dayMatches = dom
-		}
-		if !dayMatches {
-			continue
-		}
-		for hour := 0; hour < 24; hour++ {
+		for hour := range 24 {
 			if !cron.hour.values[hour] {
 				continue
 			}
-			for minute := 0; minute < 60; minute++ {
+			for minute := range 60 {
 				if !cron.minute.values[minute] {
 					continue
 				}
-				candidate := day.Add(time.Duration(hour)*time.Hour + time.Duration(minute)*time.Minute)
-				if candidate.After(after.UTC()) {
+				candidate := scheduleMoment(day.Add(time.Duration(hour)*time.Hour+time.Duration(minute)*time.Minute), zone)
+				if candidate.After(after) {
 					return candidate, nil
 				}
 			}

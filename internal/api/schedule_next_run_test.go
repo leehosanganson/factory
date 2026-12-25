@@ -69,7 +69,7 @@ func TestScheduleAnswersSayWhenAnActiveScheduleRunsNext(t *testing.T) {
 			}
 			return
 		}
-		want, err := restjobs.NextScheduleOccurrence(cron, got.UpdatedAt)
+		want, err := restjobs.NextScheduleOccurrence(cron, time.UTC, got.UpdatedAt)
 		if err != nil {
 			t.Fatal(err)
 		}
