@@ -154,7 +154,7 @@ Without the sandbox, agents run directly as `factory-worker` on the Mac; see the
 
 ## Secrets
 
-Secret file settings (`shared_secret_file`, `client_key_file`, `provider.token_file`, `sandbox.gateway.admin_secret_file`) and `environmentFiles` take paths, never values, and both modules refuse paths in the Nix store, which every local user can read. Factory accepts a secret file that is either a regular file owned by the Worker account with mode 0400 or 0600 and reached without a symbolic link as its last component, or a file owned by root that no group or other user can write (see [secret files](rest-server-config.md)).
+Secret file settings (`shared_secret_file`, `client_key_file`, `provider.token_file`, `sandbox.gateway.admin_secret_file`) and `environmentFiles` take paths, never values, and both modules refuse paths in the Nix store, which every local user can read. Factory accepts a secret file that is either a regular file owned by the Worker account with mode 0400 or 0600 and reached without a symbolic link as its last component, or a file owned by root that no group or other user can write (see [secret files](rest-server-config.md)). `client_key_file` is stricter: it must belong to the Worker account, and no part of its path may be a symbolic link.
 
 With [agenix](https://github.com/ryantm/agenix), which also has a nix-darwin module:
 
