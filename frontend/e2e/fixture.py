@@ -53,7 +53,7 @@ class Proxy(http.server.BaseHTTPRequestHandler):
             or self.command == "GET" and re.fullmatch(r"/ui/api/v1/threads/[A-Za-z0-9_-]+", path) and not parsed.query
             or self.command == "GET" and path == "/ui/api/v1/worker-sessions" and parsed.query in ("limit=50", "limit=50&before_created_at=2025-01-02T23%3A11%3A00Z&before_id=session-48")
             or self.command == "POST" and path == "/ui/api/v1/threads" and not parsed.query
-            or self.command == "POST" and re.fullmatch(r"/ui/api/v1/threads/[A-Za-z0-9_-]+/(complete|jobs|comments)", path) and not parsed.query
+            or self.command == "POST" and re.fullmatch(r"/ui/api/v1/threads/[A-Za-z0-9_-]+/(complete|jobs|comments|presence)", path) and not parsed.query
             or self.command == "PUT" and re.fullmatch(r"/ui/api/v1/threads/[A-Za-z0-9_-]+/(priority|labels|position)", path) and not parsed.query
             or self.command == "GET" and re.fullmatch(r"/ui/api/v1/threads/[A-Za-z0-9_-]+/entries", path) and re.fullmatch(r"limit=100(&after=[A-Za-z0-9_%.-]+)?", parsed.query)
             or self.command == "POST" and re.fullmatch(r"/ui/api/v1/jobs/[A-Za-z0-9_-]+/cancel", path) and not parsed.query

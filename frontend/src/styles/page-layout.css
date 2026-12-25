@@ -144,7 +144,7 @@ button.secondary:disabled { box-shadow: none; }
 .draft-kept:has(button) { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); }
 .workbench .draft-kept button { width: auto; min-width: 0; min-height: 32px; margin: 0; padding: 0 var(--space-2); overflow-wrap: anywhere; text-align: left; }
 @media (width < 941px) { .workbench .draft-kept button { min-height: 44px; } }
-.peek-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; position: sticky; top: 0; z-index: 2; padding: 4px 12px 4px 24px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.peek-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; position: sticky; top: 0; z-index: 2; padding: 4px 12px 4px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .request-back { display: inline-flex; min-height: 44px; align-items: center; gap: 8px; color: var(--accent); font-size: .875rem; font-weight: 500; }
 .request-back { text-decoration: none; }
 @media (hover: hover) {

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import { doubtPresence, forgetPresence, readPresence } from './ticket-presence';
 
 const busyWaitMs = 250;
 const retryMs = 60_000;
@@ -28,6 +29,7 @@ export function useThreadEvents(enabled: boolean, changed: (ids?: string[]) => b
       source = new EventSource('/ui/api/v1/threads/events');
       source.addEventListener('ready', () => {
         live.current = true;
+        doubtPresence();
         tell();
       });
       source.addEventListener('threads', (event) => {
@@ -35,8 +37,10 @@ export function useThreadEvents(enabled: boolean, changed: (ids?: string[]) => b
         try { ids = (JSON.parse((event as MessageEvent<string>).data) as { ids?: string[] }).ids; } catch { /* Without ids everything is read again. */ }
         tell(ids);
       });
+      source.addEventListener('presence', (event) => readPresence((event as MessageEvent<string>).data));
       source.addEventListener('error', () => {
         live.current = false;
+        doubtPresence();
         // The browser reconnects a dropped stream itself; a refused one stays closed, so it is tried again later.
         if (source?.readyState === EventSource.CLOSED) retry = window.setTimeout(connect, retryMs);
       });
@@ -46,6 +50,7 @@ export function useThreadEvents(enabled: boolean, changed: (ids?: string[]) => b
       live.current = false;
       read.current = () => {};
       source?.close();
+      forgetPresence();
       window.clearTimeout(busy);
       window.clearTimeout(retry);
     };

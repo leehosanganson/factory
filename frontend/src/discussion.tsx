@@ -9,6 +9,7 @@ import { CommentField, mentionText, type Mention } from './mentions';
 import { announce } from './announcer';
 import { Icon, type IconName } from './icons';
 import { canSendBack, clearSentNotes, messageWithNotes, NotesToSend, useLineNotes } from './line-notes';
+import { noteTyping, TicketTyping } from './ticket-presence';
 import './discussion.css';
 
 type Entry = {
@@ -216,6 +217,7 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
   }, [readNow, canReadNow, running]);
   function change(value: string) {
     setText(value);
+    noteTyping(value);
     saveFollowup(thread.id, value);
     saveAnswer(thread.id, '');
   }
@@ -275,6 +277,7 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
   </ol>;
   const readNote = readNow === 'now' ? 'The agent pauses, reads this note and carries on with its work kept.' : 'The agent keeps working and reads this when it next starts.';
   const form = <form key="composer" ref={composer} className="comment-composer" data-answering={answering || undefined} data-notes={!!going.length || undefined} aria-label="Post to discussion" onSubmit={event => { event.preventDefault(); void send(); }}>
+    <TicketTyping id={thread.id} />
     <label className="visually-hidden" htmlFor="thread-comment">{answering ? 'Your answer' : 'Add a comment'}</label>
     <CommentField value={text} change={change} choices={choices} answering={answering} pending={threadPending} ready={ready} optional={!!going.length} />
     {answering

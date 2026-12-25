@@ -5,6 +5,7 @@ import type { FormEvent, ReactNode } from 'react';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { RequestPeek } from './request-peek';
+import { leavePresence, TicketPeople } from './ticket-presence';
 import { ConfirmHost, confirmLayer } from './layer';
 import { Announcer, useAnnounce, announce } from './announcer';
 import { forgetActions, leavePage, leaveToast, notify, runAction, ToastSlot, UndoShortcut } from './actions';
@@ -616,6 +617,7 @@ function App() {
     const read = threadListRead.current;
     threadListRead.current = null;
     read?.controller.abort();
+    await leavePresence();
     try { await fetch('/ui/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': session.csrf || '' }, cache: 'no-store' }); }
     finally {
       stream.current?.close(); stream.current = null; activeSelection.current = ''; selectionGeneration.current++; activeThreadID.current = ''; threadMutationGeneration.current++; loginGeneration.current++; jobRefreshGeneration.current++; scheduleRefreshGeneration.current++;
@@ -1179,7 +1181,7 @@ function App() {
       ) : <p data-message="note">Loading request…</p>}
     </section>
   );
-  if (fullPage) return frame(<><IconLink className="request-back" icon="back" label="← Board" href="#workbench" />{review}</>, false);
+  if (fullPage) return frame(<><div className="request-top"><IconLink className="request-back" icon="back" label="← Board" href="#workbench" />{requestID && <TicketPeople id={requestID} />}</div>{review}</>, false);
   const boardThreads = boardScope === 'project' ? projectThreads : threads;
   const emptyBoard = boardScope === 'mine' && 'extended' in threadPagination && !threads.length;
   const projectFailed = boardScope === 'project' && !!projectError;

@@ -142,7 +142,7 @@ test('drafts admit only from the Working drop zone or Queue, and retry a lost re
   const { url, submitterToken } = await fixture();
   const writes: { path: string; key: string; body: unknown }[] = [];
   page.on('request', (request) => {
-    if (request.method() === 'POST' && request.url().includes('/ui/api/')) {
+    if (request.method() === 'POST' && request.url().includes('/ui/api/') && !request.url().endsWith('/presence')) {
       writes.push({ path: new URL(request.url()).pathname, key: request.headers()['idempotency-key'], body: request.postDataJSON() });
     }
   });
@@ -215,7 +215,7 @@ test('a draft moves to Working from its card with the keyboard alone, the same w
   const { url, submitterToken } = await fixture();
   const writes: { path: string; key: string }[] = [];
   page.on('request', (request) => {
-    if (request.method() === 'POST' && request.url().includes('/ui/api/')) {
+    if (request.method() === 'POST' && request.url().includes('/ui/api/') && !request.url().endsWith('/presence')) {
       writes.push({ path: new URL(request.url()).pathname, key: request.headers()['idempotency-key'] });
     }
   });
