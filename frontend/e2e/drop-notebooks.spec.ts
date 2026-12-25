@@ -75,3 +75,19 @@ test('the empty filter selects its project and a refusal keeps the title and sho
   await expect(title(page)).toHaveValue('Stock');
   expect(state.sent[0].body.project).toBe('p1');
 });
+
+test('the sheet opens in the middle of the screen, not against its top edge', async ({ page }) => {
+  await openProjects(page, { names: [site] });
+  await start(page);
+  const box = (await sheet(page).boundingBox())!;
+  const below = page.viewportSize()!.height - box.y - box.height;
+  expect(Math.abs(box.y - below)).toBeLessThan(2);
+});
+
+test('the pages on a notebook card line up under its title', async ({ page }) => {
+  await openProjects(page, { address: filter, names: ['bakery'] });
+  await page.getByRole('button', { name: 'Show cards' }).click();
+  const left = async (part: string) => (await page.locator(`.asset-card ${part}`).first().boundingBox())!.x;
+  await expect(page.locator('.book-contents')).toBeVisible();
+  expect(Math.abs(await left('.every-link') - await left('.book-contents > div > :last-child'))).toBeLessThan(1);
+});
