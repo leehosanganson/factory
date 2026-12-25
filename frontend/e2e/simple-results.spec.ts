@@ -14,7 +14,7 @@ test('one file total beside the links opens names only from the keyboard', async
   await expect(sheet.locator('a[href$="/pull/3"]')).toHaveCount(1);
   await expect(sheet.locator('a[download]')).toHaveCount(1);
   await expect(sheet).not.toContainText(/app.ts|logo.png|const total/);
-  const count = sheet.locator('summary.file-total');
+  const count = sheet.locator('button.file-total');
   await count.focus();
   await page.keyboard.press('Enter');
   await expect(sheet.locator('.result-files li')).toHaveText(['app.ts', 'build.ts', 'logo.png']);

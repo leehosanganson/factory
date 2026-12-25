@@ -314,30 +314,38 @@ const pullLink = (job: Job) => job.pull_request?.url?.startsWith('https://') ? j
 const showNames = (job: Job) => !job.download && !pullLink(job);
 
 // Quote the run being reviewed, never a later reply or a teammate's private text.
-function ResultBrief({ job }: { job: Job }) {
+function ResultBrief({ job, mark }: { job?: Job; mark: ReactNode }) {
   const folderLabel = useFolderLabel();
-  if (job.status !== 'succeeded' || isNotebookJob(job) || job.awaiting_answer || !(job.changes?.length || job.download || pullLink(job))) return null;
+  if (!job || job.status !== 'succeeded' || isNotebookJob(job) || job.awaiting_answer || !(job.changes?.length || job.download || pullLink(job))) return mark;
   const project = !job.folder_result && job.specification?.repository;
   const line = job.reply?.trim().split('\n', 1)[0];
   const summary = line && !/^(?:```|~~~|\||https?:\/\/)/.test(line) && plainInline(line.replace(/^(?:#{1,6}|[-*])\s+/, ''));
   return <>
     {summary && <p className="result-summary">{summary}</p>}
-    {project && <span className="result-project"><Icon name="folder" /><span><span className="visually-hidden">Project: </span>{folderLabel(project).text}</span></span>}
+    {(mark || project) && <div className="result-evidence">
+      {mark}
+      {project && <span className="result-project"><Icon name="folder" /><span><span className="visually-hidden">Project: </span>{folderLabel(project).text}</span></span>}
+    </div>}
   </>;
 }
 
 function FileTotal({ job }: { job: Job }) {
   const [open, setOpen] = useState(false);
+  const id = useId();
   const files = job.changes;
   if (!files?.length || showNames(job)) return null;
   const count = job.changes_truncated ? files.length + '+ files' : plural(files.length, 'file');
   if (job.status !== 'succeeded') return <span className="file-total">{count}</span>;
   return (
-    <details className="result-files" onToggle={event => setOpen(event.currentTarget.open)}>
-      <summary className="file-total">{count}</summary>
-      {open && <ul>{files.map(file => <li key={file.path}><bdi>{file.path}</bdi></li>)}</ul>}
-      {open && job.changes_truncated && <span className="muted">More files not shown</span>}
-    </details>
+    <>
+      <button type="button" className="file-total" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>
+        {count}<Icon name="chevronDown" />
+      </button>
+      {open && <div id={id} className="result-files">
+        <ul>{files.map(file => <li key={file.path}><bdi>{file.path}</bdi></li>)}</ul>
+        {job.changes_truncated && <span className="muted">More files not shown</span>}
+      </div>}
+    </>
   );
 }
 
@@ -353,8 +361,8 @@ function ResultLinks({ job, secondary = false, teammate = false, lands = false }
     <>
       {pull && (secondary ? (
         <a className="pr-link result-place" href={pull.url} target="_blank" rel="noreferrer noopener" aria-label={name} title={name}>
-          {lands && <Icon name="arrow" />}<Icon name="pullRequest" /><span className="result-number">{cr.prefix}{pull.number}</span>
-          {base && <><Icon name="arrow" /><Icon name="merge" /><span className="result-place-name">{base}</span></>}
+          {!base && <Icon name="pullRequest" />}<span className="result-number">{cr.prefix}{pull.number}</span>
+          {base && <span className="result-place-name"> into {base}</span>}
         </a>
       ) : <a className="pr-link" href={pull.url} target="_blank" rel="noreferrer noopener">{name}</a>)}
       {job.download && (secondary || job.pull_request || job.folder_result ? (
@@ -904,12 +912,11 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
       {reasonFirst && said}
       {nextStep && <p className="check-next">{nextStep}</p>}
       {earlierChange && approval.shown && <EarlierChangeNote job={earlierChange} />}
-      {decided && <ResultBrief job={decided} />}
       {approvable && approval.question}
       <div className="decision-actions" ref={row}>
         {/* The mark is drawn before Approve, but the keyboard still reaches Approve first. */}
         {approvable && approval.button}
-        {checks.mark}
+        <ResultBrief job={decided} mark={checks.mark} />
         {preview && waiting && <HtmlPreview key={waiting.id} jobID={waiting.id} file={preview} />}
         {earlierChange && <ResultLinks job={earlierChange} secondary lands={!!approval.button} />}
         {saved?.status === 'succeeded' && !isNotebookJob(saved) && <FolderAction key={'folder-' + saved.id} job={saved} review={review} />}
@@ -993,7 +1000,8 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
   const earlier = index < threadJobs.length - 1;
   const showNotebookReview = isNotebookJob(job) && job.status === 'succeeded' && !!job.changes?.length && !!job.specification;
   // The run the page decides shows its checks beside the decision.
-  const decided = (approvalJob(thread, threadJobs) ?? (answerPending(thread) ? undefined : threadJobs.at(-1)))?.id === job.id;
+  const approval = approvalJob(thread, threadJobs);
+  const decided = (approval ?? (answerPending(thread) ? undefined : threadJobs.at(-1)))?.id === job.id;
   return (
     <>
       {earlier && (
@@ -1014,7 +1022,7 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
         <NotebookReview name={job.specification.repository} jobID={job.id} csrf={session.csrf || ''} level={3} threadID={thread.id} onUpdate={() => ticketChanged(thread.id)}
           keptAction={['review', 'failed', 'stopped'].includes(requestStatus(thread).key) && <button type="button" disabled={threadPending} onClick={() => void completeThread()}>Complete</button>} />
       )}
-      {!isNotebookJob(job) && <ChangedFiles job={job} previewed={!earlier && decided ? leadPage(approvalJob(thread, threadJobs)) : undefined} notes={earlier ? undefined : noteScope(review, job)} />}
+      {!isNotebookJob(job) && <ChangedFiles job={job} previewed={!earlier && decided ? leadPage(approval) : undefined} notes={earlier ? undefined : noteScope(review, job)} />}
     </>
   );
 }
