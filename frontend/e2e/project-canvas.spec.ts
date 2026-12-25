@@ -17,19 +17,19 @@ const plan: Note[] = [
 const shop = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="280"><rect width="400" height="280" fill="#cfe0ea"/><rect x="60" y="90" width="280" height="190" fill="#b5603c"/><rect x="50" y="70" width="300" height="50" fill="#f3e3c4"/><rect x="95" y="150" width="90" height="70" fill="#fff3d0"/><rect x="225" y="150" width="60" height="130" fill="#5a3322"/></svg>';
 
 type Spot = { folder: string; item: string; x: number; y: number };
-type Open = { notes?: Note[]; view?: string; failed?: boolean; alone?: boolean; editable?: boolean; places?: Spot[]; address?: string };
+type Open = { notes?: Note[]; view?: string; failed?: boolean; alone?: boolean; editable?: boolean; places?: Spot[]; address?: string; gone?: string[] };
 const spot = (file: string, x: number, y: number): Spot => ({ folder: 'bakery', item: 'page:' + file, x, y });
 
 // openCanvas opens a project of two notebooks and a code folder. notes can change what the server holds, and places is
 // where it keeps the cards. refuse makes changes of the places fail, unread makes reading them fail, and hold and wait
 // make a change or an answer wait. sent is every change that arrived.
-async function openCanvas(page: Page, { notes = plan, view = 'canvas', failed = false, alone = false, editable = true, places = [], address = '#project/p1' }: Open = {}) {
+async function openCanvas(page: Page, { notes = plan, view = 'canvas', failed = false, alone = false, editable = true, places = [], address = '#project/p1', gone = [] }: Open = {}) {
   const state = {
     notes, failed, read: [] as string[], editable, places, refuse: false, unread: false, reads: 0,
     hold: undefined as Promise<void> | undefined, wait: undefined as Promise<void> | undefined,
     sent: [] as { method: string; path: string; moved: Spot[]; rest: Spot[] }[],
   };
-  await openProjects(page, { projects: address !== '#project/p1' ? [] : [project('p1', 'Bakery', alone ? ['bakery'] : ['bakery', 'suppliers', site], { picture: 'bread' })] });
+  await openProjects(page, { projects: address !== '#project/p1' ? [] : [project('p1', 'Bakery', alone ? ['bakery'] : ['bakery', 'suppliers', site, ...gone], { picture: 'bread' })] });
   if (alone) await page.route('**/ui/api/v1/threads?**', (route) => route.fulfill({ json: { threads: [], has_more: false } }));
   await page.route('**/ui/api/v1/folder/notebooks/bakery/**', (route) => {
     const { pathname, search } = new URL(route.request().url());
@@ -375,7 +375,6 @@ test.describe('moving cards', () => {
         .some(([x, y]) => x >= left - 1 && x <= left + node.offsetWidth + 1 && y >= top - 1 && y <= top + node.offsetHeight + 1);
     });
     expect(await touches()).toBe(true);
-    expect(await page.evaluate(() => String(getSelection()))).toBe('');
     expect(state.sent).toEqual([]);
     await page.mouse.up();
     // One message: the card that moved, and where all the others stand.
@@ -403,6 +402,22 @@ test.describe('moving cards', () => {
     await carry(page, 'Menu', 40, 0);
     await expect.poll(() => state.sent.length).toBe(3);
     expect(state.sent[2].rest).toEqual([]);
+  });
+
+  test('a card without a link moves with the mouse, and its words are not selected', async ({ page }) => {
+    const state = await openCanvas(page, { gone: ['cellar'] });
+    const away = page.locator('.canvas-card[data-kind="away"]');
+    await expect(away).toContainText('Not available');
+    await expect(away.locator('a, button')).toHaveCount(0);
+    const { x, y } = (await away.locator('.canvas-caption > span').nth(1).boundingBox())!;
+    await page.mouse.move(x + 2, y + 6);
+    await page.mouse.down();
+    await page.mouse.move(x + 90, y - 80, { steps: 6 });
+    await expect(away).toHaveAttribute('data-lifted', 'true');
+    expect(await page.evaluate(() => String(getSelection()))).toBe('');
+    await page.mouse.up();
+    await expect.poll(() => state.sent.length).toBe(1);
+    expect(state.sent[0].moved).toMatchObject([{ folder: 'cellar', item: '' }]);
   });
 
   test('a click and a small slip open the card, and empty space moves the canvas', async ({ page }) => {
