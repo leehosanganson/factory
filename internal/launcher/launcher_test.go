@@ -673,7 +673,10 @@ func TestReleasePublishesEveryInstalledImage(t *testing.T) {
 	}
 	for _, ref := range append(imageRefs("r", "t"), imageRef("r", "sandbox-agent", "t")) {
 		name := strings.TrimSuffix(strings.TrimPrefix(ref, "r/"), ":t")
-		if !strings.Contains(string(workflow), "- image: "+name+"\n") {
+		if !strings.Contains(string(workflow), "- name: "+name+"\n") {
+			t.Errorf("images.yml does not build %s", name)
+		}
+		if !strings.Contains(string(workflow), "- "+name+"\n") {
 			t.Errorf("images.yml does not publish %s", name)
 		}
 	}
