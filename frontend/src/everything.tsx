@@ -350,15 +350,15 @@ export function EverythingPage({ directory, csrf, role, hash, onNewRequest }: { 
   const notebooks = useNotebooks();
   const search = usePageSearch(term);
   const tooLong = [...term].length > searchLimit;
-  const { nameOf, stored } = directory;
+  const { nameOf, stored, projects, folderOf } = directory;
   const group = useGroup(address.group, directory);
   const destinations = useMemo(() => {
     const available = new Set(notebooks.list?.map(book => book.name));
-    return directory.projects.flatMap(project => {
-      const books = project.folders.filter(alias => available.has(alias) && directory.folderOf(alias).there);
+    return projects.flatMap(project => {
+      const books = project.folders.filter(alias => available.has(alias) && folderOf(alias).there);
       return books.length ? [{ ...project, books }] : [];
     }).sort((a, b) => a.name.localeCompare(b.name));
-  }, [directory.projects, directory.folderOf, notebooks.list]);
+  }, [projects, folderOf, notebooks.list]);
   const initial = destinations.find(item => address.group ? item.stored?.id === address.group : item.folders.includes(address.project))
     ?? destinations.find(item => item.href === directory.lastOpened) ?? destinations[0];
   const { writing, setWriting, newNote, cancel } = useNewNote(initial?.href);
