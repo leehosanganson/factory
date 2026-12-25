@@ -22,7 +22,7 @@ test('Enter sends the ticket back, and Shift+Enter makes a new line', async ({ p
 
 test('Enter does nothing in an empty box, while a word is being composed, or when it repeats', async ({ page }) => {
   const mock = await openReview(page);
-  await addNote(page, 'line 12', 'Once is enough.');
+  await addNote(page, '“Use make run to start.”', 'Once is enough.');
   await box(page).focus();
   await page.keyboard.press('Enter');
   await expect(box(page)).toHaveValue('');

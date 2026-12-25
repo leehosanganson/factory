@@ -70,7 +70,7 @@ test('the question offers the check first and Approve anyway last, and says the 
 
 test('without a check to offer, Cancel comes first', async ({ page }) => {
   await openReview(page);
-  await addNote(page, 'line 12', 'Once is enough.');
+  await addNote(page, '“Use make run to start.”', 'Once is enough.');
   await approve(page).click();
   await expect(question(page).getByRole('button')).toHaveText(['Cancel', 'Approve anyway']);
   await expect(question(page).getByRole('button', { name: 'Cancel', exact: true })).not.toHaveClass(/secondary/);
@@ -83,14 +83,14 @@ test('Approve says that a folder change is applied', async ({ page }) => {
   await expect(question(page)).toContainText('If you approve, the change is applied to the project.');
 });
 
-test('Approve asks when notes on lines were not sent', async ({ page }) => {
+test('Approve asks when document notes were not sent', async ({ page }) => {
   const mock = await openReview(page);
-  await addNote(page, 'line 12', 'Once is enough.');
+  await addNote(page, '“Use make run to start.”', 'Once is enough.');
   await approve(page).click();
-  await expect(question(page)).toContainText('Your note on a line was not sent. Approving leaves it unsent.');
+  await expect(question(page)).toContainText('Your note was not sent. Approving leaves it unsent.');
   await expect(question(page)).not.toContainText('checks');
   // With the note gone there is nothing left to ask.
-  await page.getByRole('button', { name: 'Remove the note on line 12', exact: true }).click();
+  await page.getByRole('button', { name: 'Remove the note on “Use make run to start.”', exact: true }).click();
   await expect(question(page)).toHaveCount(0);
   await approve(page).click();
   await expect.poll(() => mock.merges).toBe(1);

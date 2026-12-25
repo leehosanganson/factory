@@ -18,17 +18,7 @@
 .document-result > .diff-marker { margin: var(--space-3) calc(-1 * var(--page-edge)) 0; padding: 10px var(--page-edge) 0; border-top: 1px dashed var(--control-line); }
 .document-result > .diff-marker:last-child { margin-bottom: -6px; }
 .changed-files .removed-name { color: var(--muted); text-decoration: line-through; }
-/* The switch stands at the end of the file's row, which keeps room for it while the file is open. */
-.changed-files details { position: relative; }
-.changed-files .view-switch { position: absolute; top: 3px; right: 0; display: flex; gap: 2px; }
-.workbench .changed-files .view-switch button { width: 30px; min-width: 30px; height: 30px; min-height: 30px; padding: 0; color: var(--muted); }
-.workbench .changed-files .view-switch button[aria-pressed="true"] { background: var(--hover); color: var(--ink); }
-.workbench .changed-files details[open]:has(> .view-switch) > summary { padding-right: 70px; }
-@media (width < 941px) {
-  .changed-files .view-switch { top: 0; gap: 0; }
-  .workbench .changed-files .view-switch button { width: 44px; min-width: 44px; height: 44px; min-height: 44px; }
-  .workbench .changed-files details[open]:has(> .view-switch) > summary { padding-right: 92px; }
-}
+
 @media (max-width: 640px) {
   .document-result, .document-result[data-notes] { --page-edge: 14px; }
   /* The plus stands in the narrow edge at the right, so the text keeps the whole width. */

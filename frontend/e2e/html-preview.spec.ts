@@ -95,8 +95,8 @@ async function shot(page: Page, target: Locator, name: string, scheme: string) {
 test('only changed .html and .htm pages get a Preview button', async ({ page }, testInfo) => {
   const changesSection = await openChanges(page, await runtime(testInfo));
   await expect(changesSection.getByRole('heading', { name: 'What changed', exact: true })).toBeVisible();
-  const files = changesSection.locator('.changed-files > li');
-  await expect(files).toHaveCount(4);
+  const files = changesSection.locator('.html-preview-row');
+  await expect(files).toHaveCount(2);
   await expect(files.filter({ hasText: 'index.html' }).getByRole('button', { name: 'Preview', exact: true })).toHaveCount(1);
   await expect(files.filter({ hasText: 'about.htm' }).getByRole('button', { name: 'Preview', exact: true })).toHaveCount(1);
   await expect(files.filter({ hasText: 'notes.txt' }).getByRole('button', { name: 'Preview', exact: true })).toHaveCount(0);
@@ -112,11 +112,10 @@ test('no Preview is offered when the request has no downloadable change', async 
 
 test('a Preview shows the page with its own styles in an empty sandbox, and says that nothing loads', async ({ page }, testInfo) => {
   const changesSection = await openChanges(page, await runtime(testInfo));
-  const row = changesSection.locator('.changed-files > li').filter({ hasText: 'index.html' });
+  const row = changesSection.locator('.html-preview-row').filter({ hasText: 'index.html' });
   await row.getByRole('button', { name: 'Preview', exact: true }).click();
   const panel = row.getByRole('region', { name: 'Preview of index.html' });
-  await expect(panel.getByText('Preview: index.html', { exact: true })).toBeVisible();
-  await expect(panel.getByText('Preview of the changed page. Scripts are off, and nothing loads from other files or websites, so some pictures or styles may not show.', { exact: true })).toBeVisible();
+  await expect(panel.getByText('Scripts and external files are blocked.', { exact: true })).toBeVisible();
   const frame = panel.locator('iframe.html-preview-frame');
   await expect(frame).toHaveAttribute('sandbox', '');
   await expect(frame).toHaveAttribute('src', `/ui/api/v1/jobs/${jobID}/files?path=index.html&view=page`);
@@ -134,7 +133,7 @@ test('an external picture or stylesheet in a changed page is never requested', a
     return route.fulfill({ status: 200, contentType: 'image/png', body: '' });
   });
   const changesSection = await openChanges(page, await runtime(testInfo), { indexBody: externalHTML });
-  const row = changesSection.locator('.changed-files > li').filter({ hasText: 'index.html' });
+  const row = changesSection.locator('.html-preview-row').filter({ hasText: 'index.html' });
   await row.getByRole('button', { name: 'Preview', exact: true }).click();
   await expect(page.frameLocator('iframe.html-preview-frame').getByRole('heading', { name: 'Visit' })).toBeVisible();
   await page.waitForTimeout(500);
@@ -143,7 +142,7 @@ test('an external picture or stylesheet in a changed page is never requested', a
 
 test('Close hides the preview and returns focus to the Preview button', async ({ page }, testInfo) => {
   const changesSection = await openChanges(page, await runtime(testInfo));
-  const row = changesSection.locator('.changed-files > li').filter({ hasText: 'index.html' });
+  const row = changesSection.locator('.html-preview-row').filter({ hasText: 'index.html' });
   const previewButton = row.getByRole('button', { name: 'Preview', exact: true });
   await previewButton.click();
   await expect(row.locator('iframe.html-preview-frame')).toBeVisible();
@@ -155,7 +154,7 @@ test('Close hides the preview and returns focus to the Preview button', async ({
 
 test('a page that cannot be loaded shows a plain error and no preview', async ({ page }, testInfo) => {
   const changesSection = await openChanges(page, await runtime(testInfo), { failAbout: true });
-  const row = changesSection.locator('.changed-files > li').filter({ hasText: 'about.htm' });
+  const row = changesSection.locator('.html-preview-row').filter({ hasText: 'about.htm' });
   await row.getByRole('button', { name: 'Preview', exact: true }).click();
   await expect(row.locator('[data-message="error"]')).toHaveText('The preview could not be loaded. Download the changed files (.zip) to open this page on your computer.');
   await expect(row.locator('iframe')).toHaveCount(0);
@@ -171,7 +170,7 @@ for (const width of [1280, 390]) {
         const changesSection = await openChanges(page, await runtime(testInfo));
         await page.setViewportSize({ width, height: 2000 });
         const card = page.locator('article.thread-job').filter({ has: changesSection });
-        const row = changesSection.locator('.changed-files > li').filter({ hasText: 'index.html' });
+        const row = changesSection.locator('.html-preview-row').filter({ hasText: 'index.html' });
         await expect(row.getByRole('button', { name: 'Preview', exact: true })).toBeVisible();
         await cardShot(page, card, 'html-preview-card-closed', scheme);
         await row.getByRole('button', { name: 'Preview', exact: true }).click();
@@ -189,7 +188,7 @@ for (const width of [1280, 390]) {
 test('the preview panel leaves no horizontal page scroll at 390px', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 900 });
   const changesSection = await openChanges(page, await runtime(testInfo));
-  const row = changesSection.locator('.changed-files > li').filter({ hasText: 'index.html' });
+  const row = changesSection.locator('.html-preview-row').filter({ hasText: 'index.html' });
   await row.getByRole('button', { name: 'Preview', exact: true }).click();
   await expect(row.locator('iframe.html-preview-frame')).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

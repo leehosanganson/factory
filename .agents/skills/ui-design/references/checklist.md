@@ -32,7 +32,7 @@ Check each item on screenshots at 390px and 1280px, in light and dark. A "no" is
 
 18. Are cards compact: a title, then one row of chips and avatars, with no sentence on the card?
 19. Are agents shown as rounded squares and people as circles with initials, never a bare letter in a box?
-20. Are counts (checks, files, lines changed) shown as short chips, with an icon only beside a bare number?
+20. Are file counts plain words beside the result links, with no code or line counts?
 
 ## Phone
 

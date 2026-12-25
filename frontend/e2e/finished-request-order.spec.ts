@@ -132,7 +132,8 @@ test('a finished request leads with download, checks and changes, then discussio
   await expect(asked.locator('.specification-text')).toBeHidden();
   const details = result.locator('.request-details');
   await expect(decision.locator('.check-mark')).toHaveText('Project check 1');
-  const order = [download, result.locator('.changed-files'), result.locator('.ticket-discussion'), details];
+  await expect(decision.locator('.file-total')).toHaveText('1 file');
+  const order = [download, result.locator('.html-preview-row'), result.locator('.ticket-discussion'), details];
   for (const item of order) await expect(item).toBeVisible();
   // Each part starts at or below the end of the one before it. The agent's result reply is the discussion's first entry.
   for (let i = 1; i < order.length; i++) {
@@ -416,13 +417,13 @@ for (const [status, label] of [['failed', 'failed'], ['canceled', 'stopped']] as
     await expect(job.locator('.unfinished-changes')).not.toHaveAttribute('open', '');
     const download = job.getByRole('link', { name: 'Download the changed files (.zip)', exact: true });
     await expect(job.locator('.download-link')).toBeHidden();
-    await expect(job.locator('.changed-files')).toBeHidden();
+    await expect(job.locator('.html-preview-row')).toBeHidden();
     await expect(caution).toBeHidden();
     await disclosure.click();
     await expect(caution).toBeVisible();
     expect(await top(job.getByRole('button', { name: 'Start again', exact: true }))).toBeLessThan(await top(caution));
     await expect(job.locator('.unfinished-changes')).toHaveAttribute('open', '');
-    await expect(job.locator('.changed-files')).toContainText('footer.html');
+    await expect(job.locator('.html-preview-row')).toContainText('footer.html');
     await expect(download).toBeVisible();
     await expect(download).toHaveAttribute('href', `/ui/api/v1/jobs/${status}-changes/download`);
     expect(await top(caution)).toBeLessThan(await top(download));
@@ -460,7 +461,7 @@ test('a finished request shows its changes and download without the caution or d
   const job = page.locator('.thread-job');
   await expect(job.locator('.unfinished-caution')).toHaveCount(0);
   await expect(job.locator('.unfinished-changes')).toHaveCount(0);
-  await expect(job.locator('.changed-files')).toContainText('footer.html');
+  await expect(job.locator('.html-preview-row')).toContainText('footer.html');
   await expect(job.getByRole('link', { name: 'Download the changed files (.zip)', exact: true })).toBeVisible();
 });
 

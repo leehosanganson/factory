@@ -38,28 +38,16 @@ async function openRequest(page: Page, testInfo: { config: { metadata: Record<st
   return page.locator('.job-changes');
 }
 
-test('each file is one row with the lines added and removed', async ({ page }, testInfo) => {
+test('a mixed result counts files and only draws the document', async ({ page }, testInfo) => {
   const changesSection = await openRequest(page, testInfo, {});
-  await expect(changesSection.getByRole('heading', { name: 'What changed', exact: true })).toBeVisible();
-  const rows = changesSection.locator('.changed-files summary');
-  await expect(rows).toHaveText(['hello.txt +3', 'README.md −1']);
-  await expect(rows.first().locator('.change-bar > [data-side="added"]')).toHaveCount(3);
-  await expect(rows.first().locator('.change-bar > [data-side="deleted"]')).toHaveCount(0);
-  await expect(rows.last().locator('.change-bar > [data-side="deleted"]')).toHaveCount(1);
-});
-
-test('each file change is readable inline without a download', async ({ page }, testInfo) => {
-  const changesSection = await openRequest(page, testInfo, {});
-  const greeting = changesSection.getByRole('group', { name: 'Change to hello.txt' });
-  await expect(greeting).toBeVisible();
-  await expect(greeting.locator('.diff-added').first()).toContainText('hello');
-  await expect(greeting.locator('.diff-number')).toHaveText(['1', '2', '3']);
+  await expect(page.locator('.decision-block .file-total')).toHaveText('2 files');
+  await expect(changesSection).not.toContainText('hello.txt');
   await expect(changesSection.getByRole('group', { name: 'Change to README.md' }).locator('del')).toContainText('old note');
 });
 
 test('a truncated change list says so and keeps the zip as the way to get the rest', async ({ page }, testInfo) => {
   const changesSection = await openRequest(page, testInfo, { changes_truncated: true });
-  await expect(changesSection.getByText('The list is cut short: only the first 2 files are shown. Download the changed files (.zip) to get the rest.', { exact: true })).toBeVisible();
+  await expect(page.locator('.decision-block .file-total')).toHaveText('2+ files');
   const zip = page.locator('.decision-block').getByRole('link', { name: 'Download the changed files (.zip)', exact: true });
   await expect(zip).toBeVisible();
   await expect(changesSection.locator('.download-link')).toHaveCount(0);

@@ -61,8 +61,8 @@ test("a queued draft runs on the Worker and the Thread shows the task and reply"
   await expect(review.getByText("Created hello.txt.")).toBeVisible();
   await expect(review.locator(".check-mark")).toContainText("Not checked");
   // The Worker records the change itself, so the owner can read it without opening git.
-  const diff = review.getByRole("group", { name: "Change to hello.txt" });
-  await expect(diff.locator(".diff-added")).toContainText("hello from e2e");
+  await expect(review.locator(".file-total")).toHaveText("1 file");
+  await expect(review.locator(".diff-line")).toHaveCount(0);
   // The tour's project has no GitHub connection, and the More menu offers it.
   const more = review.locator(".decision-block").getByRole("button", { name: "More actions", exact: true });
   await more.click();

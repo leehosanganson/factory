@@ -906,6 +906,7 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
   const passedCheck = job.getByRole('button', { name: '1 passed: Project check 1 passed', exact: true });
   await expect(passedCheck).toBeVisible();
   await expect(job.locator('.check-mark')).toHaveText('Project check 1');
+  await expect(job.locator('.diff-line, .change-bar')).toHaveCount(0);
   await expect(page.locator('.submitted-specification')).toContainText(sourceEditTask);
   await expect(page.locator('.ticket-board').getByText(sourceEditTask).first()).toBeVisible();
 

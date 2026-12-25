@@ -21,7 +21,7 @@ const states: State[] = [
   { id: 'words-attention', title: 'Look at the parser', word: 'Needs you', key: 'needs_you', thread: { status: 'need_attention' }, job: { status: 'succeeded' } },
   { id: 'words-queued', title: 'Wait for a helper', word: 'Queued', key: 'queued', thread: { status: 'in_progress', queued: true }, job: { status: 'queued' } },
   { id: 'words-working', title: 'Rename the heading', word: 'Working', key: 'working', thread: { status: 'in_progress' }, job: { status: 'running' } },
-  { id: 'words-review', title: 'Fix the footer', word: 'Ready to review', key: 'review', thread: { status: 'done', state: 'review', due_date: '2020-01-01', check: 'passed', check_count: 3 }, job: { status: 'succeeded' } },
+  { id: 'words-review', title: 'Fix the footer', word: 'Ready to review', key: 'review', thread: { status: 'done', state: 'review', due_date: '2020-01-01', check: 'passed', check_count: 3 }, job: { status: 'succeeded', download: true, changes: [{ path: 'site.css', added: 1, deleted: 0 }] } },
   { id: 'words-unchecked', title: 'Tidy the notes', word: 'Ready to review', key: 'review', thread: { status: 'done', check: 'not_checked' }, job: { status: 'succeeded' } },
   { id: 'words-done', title: 'Ship the menu', word: 'Done', key: 'done', thread: { status: 'done', completed_at: created }, job: { status: 'succeeded' } },
   { id: 'words-stopped', title: 'Drop the banner', word: 'Stopped', key: 'stopped', thread: { status: 'done', outcome: 'stopped' }, job: { status: 'canceled' } },
@@ -93,6 +93,7 @@ test('every request state is said once on the board, with the same word on the r
       await expect(card(page, state.id).locator('.is-overdue')).toContainText('Overdue');
       await expect(review.locator('.thread-meta-line')).toContainText('Overdue');
       await expect(review.locator('.outcome-sentence')).toHaveCount(0);
+      await expect(review.locator('.file-total')).toHaveText('1 file');
     }
     if (state.id === 'words-closed-failure') await expect(review.locator('.outcome-sentence')).toHaveText('The photo was too large.');
     if (state.key === 'done') await expect(review.getByRole('button', { name: /^(Answer|Start again|Stop)$/ })).toHaveCount(0);

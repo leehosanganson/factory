@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixture.js';
-import { addNote, diff, openReview, result, review } from './review-mock.js';
+import { addNote, savedNotes, diff, openReview, result, review } from './review-mock.js';
 
 // A document an agent wrote is shown as a page in the ticket's result, and notes on it are the notes on its lines.
 
@@ -17,9 +17,6 @@ const guide = '# Moving guide\n\nPack the **kitchen** first.\nLabel every box.\n
 const plan = '@@ -1,5 +1,5 @@\n # Plan\n \n-The van comes on Monday at nine.\n+The van comes on Friday at nine.\n \n - Keys\n@@ -20,4 +20,5 @@\n Call the movers.\n \n+Pay the deposit.\n+\n ## Later\n \n';
 
 const open = (page: Page, changes: Change[], fields = {}) => openReview(page, { jobs: [result({ changes, ...fields })] });
-const view = (page: Page, path: string) => review(page).getByRole('group', { name: 'View of ' + path });
-const showLines = (page: Page, path: string) => view(page, path).getByRole('button', { name: 'Lines', exact: true }).click();
-const showDocument = (page: Page, path: string) => view(page, path).getByRole('button', { name: 'Document', exact: true }).click();
 
 test('a new document is a page, with no marks and no signs', async ({ page }) => {
   await open(page, [added('guide.md', guide), added('notes.markdown', 'Short.'), added('src/a.go', 'package a')]);
@@ -36,10 +33,9 @@ test('a new document is a page, with no marks and no signs', async ({ page }) =>
   await expect(guidePage.locator('pre')).toHaveText('npm run pack');
   await expect(guidePage.locator('ins, del, .diff-line, .diff-marker')).toHaveCount(0);
   await expect(diff(page, 'notes.markdown').locator('p')).toHaveText('Short.');
-  // The row keeps its name and counts, and a file of another kind keeps its lines and has no switch.
-  await expect(review(page).locator('.changed-files summary').first()).toHaveText('guide.md +17');
-  await expect(diff(page, 'src/a.go').locator('.diff-added')).toHaveCount(1);
-  await expect(review(page).locator('.view-switch')).toHaveCount(2);
+  await expect(review(page).locator('.changed-files summary')).toHaveText(['guide.md', 'notes.markdown']);
+  await expect(diff(page, 'src/a.go')).toHaveCount(0);
+  await expect(review(page).getByRole('button', { name: 'Lines', exact: true })).toHaveCount(0);
 });
 
 test('text in a document is never HTML, a remote picture or an unsafe link', async ({ page }) => {
@@ -115,12 +111,10 @@ test('a deleted document is struck and folded', async ({ page }) => {
   await expect(row).not.toHaveAttribute('open');
   await expect(row.locator('summary code')).toHaveText('Removed: old.md');
   await expect(row.locator('summary code')).toHaveCSS('text-decoration-line', 'line-through');
-  await expect(view(page, 'old.md')).toBeHidden();
   await row.locator('summary').click();
   await expect(diff(page, 'old.md').locator('del')).toHaveText(['Removed: Old plan', 'Removed: Not needed.']);
   await addNote(page, 'removed “Not needed.”', 'Keep it.', 'old.md');
-  await showLines(page, 'old.md');
-  await expect(diff(page, 'old.md').getByRole('button', { name: 'Remove the note on removed line 3', exact: true })).toBeVisible();
+  await expect(diff(page, 'old.md').getByRole('button', { name: 'Remove the note on removed “Not needed.”', exact: true })).toBeVisible();
 });
 
 const notShown = "The rest of this file's change is not shown here.";
@@ -128,7 +122,7 @@ const start = '# Long guide\n\nThe start.';
 const cut = { preview_truncated: true, added: 6 };
 const unchecked = { verification: { checks: [], limitations: ['Factory found no tests or checks to run in this project.'] } };
 
-test('a new document that was cut short is read whole from the finished file, in both views', async ({ page }) => {
+test('a new document that was cut short is read whole from the finished file', async ({ page }) => {
   let reads = 0;
   await page.route('**/ui/api/v1/jobs/run-1/files?path=docs%2Flong%20guide.md', (route) => {
     reads++;
@@ -139,9 +133,7 @@ test('a new document that was cut short is read whole from the finished file, in
   await expect(drawn).toContainText('The end.');
   await expect(drawn).not.toContainText(notShown);
   await addNote(page, '“The end.”', 'Too short.', 'docs/long guide.md');
-  await showLines(page, 'docs/long guide.md');
-  await expect(drawn.locator('.diff-number')).toHaveText(['1', '2', '3', '4', '5']);
-  await expect(drawn).not.toContainText(notShown);
+
   await expect(drawn.locator('.line-note')).toContainText('Too short.');
   expect(reads).toBe(1);
   await page.getByRole('button', { name: 'Send back with 1 note', exact: true }).click();
@@ -163,13 +155,16 @@ for (const [name, change, fields, status] of [
     await open(page, [change], fields);
     if (status) await expect.poll(() => reads).toBe(1);
     await expect(diff(page, 'long.md').getByText(notShown, { exact: true })).toBeVisible();
-    await showLines(page, 'long.md');
-    await expect(diff(page, 'long.md').getByText(notShown, { exact: true })).toBeVisible();
+
     expect(reads).toBe(status ? 1 : 0);
   });
 }
 
-test('a note on a block goes with its line number, and notes show in both views', async ({ page }) => {
+test('a note on a block goes with its line number, and saved notes stay with their block', async ({ page }) => {
+  await savedNotes(page, [
+    { path: 'guide.md', line: 4, text: 'Label every box.', note: 'Which labels?' },
+    { path: 'guide.md', line: 5, text: '', note: 'More air here.' },
+  ]);
   const mock = await open(page, [added('guide.md', guide), changed('plan.md', plan)]);
   const drawn = diff(page, 'guide.md');
   await addNote(page, '“Pack the kitchen first.”', 'Why first?', 'guide.md');
@@ -177,12 +172,7 @@ test('a note on a block goes with its line number, and notes show in both views'
   await addNote(page, '“The van comes on Friday at nine.”', 'Ask for eight.', 'plan.md');
   // Under its own block, not at the end of the page.
   await expect(drawn.locator('.document-block', { hasText: 'Label every box' }).locator('+ .line-note')).toContainText('Why first?');
-  await showLines(page, 'guide.md');
-  await expect(drawn.locator('.diff-line', { hasText: 'Pack the' }).locator('+ .line-note')).toContainText('Why first?');
-  // A line inside a paragraph has a note of its own, and the paragraph shows it.
-  await addNote(page, 'line 4', 'Which labels?', 'guide.md');
-  await addNote(page, 'line 5', 'More air here.', 'guide.md');
-  await showDocument(page, 'guide.md');
+
   await expect(drawn.locator('.line-note p:first-child')).toHaveText(['Why first?', 'Which labels?', 'More air here.', 'And the loft.']);
   await drawn.getByRole('button', { name: 'Edit the note on “Label every box.”', exact: true }).click();
   await page.getByLabel('Note on “Label every box.”', { exact: true }).fill('Which label?');
@@ -201,10 +191,8 @@ test('a note on a block goes with its line number, and notes show in both views'
 });
 
 test('a note stays in sight when the change has no block to put it under', async ({ page }) => {
+  await savedNotes(page, [{ path: 'blank.md', line: 5, text: '', note: 'Why this space?' }]);
   await open(page, [changed('blank.md', '@@ -4,2 +4,3 @@\n \n+\n \n')]);
-  await showLines(page, 'blank.md');
-  await addNote(page, 'line 5', 'Why this space?', 'blank.md');
-  await showDocument(page, 'blank.md');
   const drawn = diff(page, 'blank.md');
   await expect(drawn).toContainText('Only spacing or line breaks changed.');
   await expect(drawn.locator('.line-note')).toContainText('Why this space?');
@@ -227,9 +215,7 @@ test('the page is one Tab stop, and the arrow keys move between its blocks', asy
   const drawn = diff(page, 'guide.md');
   await review(page).locator('.changed-files summary').focus();
   await page.keyboard.press('Tab');
-  await expect(view(page, 'guide.md').getByRole('button', { name: 'Document', exact: true })).toBeFocused();
-  await page.keyboard.press('Tab');
-  await page.keyboard.press('Tab');
+
   const add = (name: string) => drawn.getByRole('button', { name: 'Add a note to ' + name, exact: true });
   await expect(add('“Guide”')).toBeFocused();
   await page.keyboard.press('ArrowDown');
@@ -246,39 +232,20 @@ test('the page is one Tab stop, and the arrow keys move between its blocks', asy
   await expect(review(page)).toBeVisible();
 });
 
-test('the switch keeps its place and hides with the file', async ({ page }) => {
-  await open(page, [added('guide.md', guide)]);
-  const pair = view(page, 'guide.md');
-  await expect(pair.getByRole('button', { name: 'Document', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await pair.getByRole('button', { name: 'Lines', exact: true }).focus();
-  await page.keyboard.press('Enter');
-  await expect(pair.getByRole('button', { name: 'Lines', exact: true })).toBeFocused();
-  await expect(pair.getByRole('button', { name: 'Lines', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect(diff(page, 'guide.md').locator('.diff-line')).toHaveCount(17);
-  await review(page).locator('.changed-files summary').click();
-  await expect(pair).toBeHidden();
-  await review(page).locator('.changed-files summary').click();
-  await expect(diff(page, 'guide.md').locator('.diff-line')).toHaveCount(17);
-});
-
 test('an onlooker reads the document without note controls', async ({ page }) => {
   await openReview(page, { readOnly: true, jobs: [result({ changes: [added('guide.md', guide)] })], thread: { owner: 'alice', owner_name: 'Alice' } });
   await expect(diff(page, 'guide.md').getByRole('heading', { name: 'Moving guide', exact: true })).toBeVisible();
   await expect(page.locator('.line-note-add')).toHaveCount(0);
-  await showLines(page, 'guide.md');
-  await expect(diff(page, 'guide.md').locator('.diff-line')).toHaveCount(17);
+  await expect(review(page).locator('.view-switch, .diff-line')).toHaveCount(0);
 });
 
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test('a tap on a paragraph opens the note box, a tap on a link does not, and the switch is easy to tap', async ({ page }) => {
+  test('a tap on a paragraph opens the note box, a tap on a link does not', async ({ page }) => {
     await open(page, [added('a-long-name-for-a-moving-guide.md', guide + '\n\n[Movers](https://example.test/)')]);
     const drawn = diff(page, 'a-long-name-for-a-moving-guide.md');
-    for (const button of await view(page, 'a-long-name-for-a-moving-guide.md').getByRole('button').all()) {
-      const size = (await button.boundingBox())!;
-      expect(Math.min(size.width, size.height)).toBeGreaterThanOrEqual(44);
-    }
+
     await drawn.getByRole('link', { name: 'Movers' }).evaluate((link) => link.addEventListener('click', (event) => event.preventDefault()));
     await drawn.getByRole('link', { name: 'Movers' }).tap();
     await expect(page.locator('.line-note-box')).toHaveCount(0);
@@ -326,11 +293,11 @@ test.describe('on a phone', () => {
     });
   }
 
-  test('the switch, the icons of a note and the fold arrow are easy to tap', async ({ page }) => {
+  test('the icons of a note and the fold arrow are easy to tap', async ({ page }) => {
     await open(page, [added('guide.md', guide)]);
     const drawn = diff(page, 'guide.md');
     await addNote(page, '“Rooms”', 'Which rooms?', 'guide.md');
-    for (const button of [...await view(page, 'guide.md').getByRole('button').all(), ...await drawn.locator('.line-note').getByRole('button').all()]) {
+    for (const button of await drawn.locator('.line-note').getByRole('button').all()) {
       const size = (await button.boundingBox())!;
       expect(Math.min(size.width, size.height)).toBeGreaterThanOrEqual(44);
     }
@@ -396,7 +363,7 @@ test('a note that was not sent still makes Approve ask', async ({ page }) => {
   const mock = await open(page, [added('guide.md', guide)], unchecked);
   await addNote(page, '“Rooms”', 'Which rooms?', 'guide.md');
   await approve(page).click();
-  await expect(page.getByRole('group', { name: 'Approve anyway?' })).toContainText('Your note on a line was not sent.');
+  await expect(page.getByRole('group', { name: 'Approve anyway?' })).toContainText('Your note was not sent.');
   await expect(page.getByRole('group', { name: 'Approve anyway?' })).not.toContainText('No tests or checks ran');
   expect(mock.merges).toBe(0);
 });

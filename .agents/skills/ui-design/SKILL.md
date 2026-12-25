@@ -75,8 +75,8 @@ These eight request states are the only status words. `frontend/src/status.tsx` 
 
 - **Cards are compact.** Title (one or two lines, weight 500), then one row of chips and avatars. No sentence on a card. The project name and owner are small and muted, the project as plain words and the owner as a face, or hidden on phone.
 - **Agents are avatars.** Show agents as rounded squares; a coloured ring shows an agent is working. People are circles with initials. Never a bare letter in a box.
-- **Counts are chips.** Numbers (checks, files, +lines −lines) are short chips; an icon may stand beside a bare number, not beside words: green for additions and passes, red for removals and failures, in tabular numbers.
-- **Review screens are a short stack of plain rows:** checks, files changed, where it ran ("Sandboxed on your server"). One line each; tap a row for detail.
+- **Counts are short.** Use tabular numbers. Show the file count in plain words beside the result links.
+- **Review screens show the product:** checks and links beside the decision, then document pages and web previews. Without a link, show plain file names. Leave code review to the host.
 - **Phone has a bottom bar:** Inbox, Board, New request, Assets and More (drawer), as icons with accessible names. Show one title and a clear current page. Let the last card scroll above the bar. Keep the bar out of the way of editing and review. Show the unread count on Inbox, not a loaded count on the Board. The review actions include a labelled Send back button.
 
 ## 4. Colour
