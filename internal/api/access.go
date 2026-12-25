@@ -1111,7 +1111,8 @@ func (v viewer) ProjectGroups(ctx context.Context) ([]projectGroupView, error) {
 }
 
 // canvasGate decides what a person sees and moves on one canvas: the cards of folders they may open, and of the requests
-// among them those they may read. A request that does not exist is no different from one they may not read.
+// among them those they may read, on the card of their own folder. A request that does not exist is no different from
+// one they may not read.
 type canvasGate struct {
 	person viewer
 	at     canvasAddress
@@ -1158,7 +1159,7 @@ func (g canvasGate) sees(requests map[string]restjobs.ThreadReaders) func(restjo
 			return true
 		}
 		readers, ok := requests[id]
-		return ok && reads(readers)
+		return ok && readers.Repository == card.Folder && reads(readers)
 	}
 }
 
@@ -1191,13 +1192,24 @@ func (v viewer) Canvas(ctx context.Context, at canvasAddress) ([]restjobs.Canvas
 }
 
 // MoveCards stores where cards stand, and returns those that got a place. It is ErrNotFound, and nothing is stored, when
-// one is of a folder the person does not see on this canvas.
+// one is of a folder the person does not see on this canvas. The card of a request they cannot read is passed over without
+// a word: they neither move it nor fill the canvas with cards that nobody sees.
 func (v viewer) MoveCards(ctx context.Context, at canvasAddress, moved, rest []restjobs.CanvasPlace) (placed []restjobs.CanvasPlace, err error) {
 	err = v.changeCanvas(ctx, at, func(ctx context.Context, tx *restjobs.ProjectGroupTx, gate canvasGate) error {
 		for _, card := range slices.Concat(moved, rest) {
 			if !slices.Contains(gate.folders, card.Folder) {
 				return restjobs.ErrNotFound
 			}
+		}
+		requests, err := tx.ThreadReaders(ctx, restjobs.CanvasRequests(slices.Concat(moved, rest)))
+		if err != nil {
+			return err
+		}
+		sees := gate.sees(requests)
+		unseen := func(card restjobs.CanvasPlace) bool { return !sees(card) }
+		moved, rest := slices.DeleteFunc(slices.Clone(moved), unseen), slices.DeleteFunc(slices.Clone(rest), unseen)
+		if len(moved)+len(rest) == 0 {
+			return nil
 		}
 		placed, err = tx.PlaceCards(ctx, at.home(), moved, rest)
 		return err

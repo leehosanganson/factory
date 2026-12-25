@@ -52,8 +52,8 @@ type threadSubscriber struct {
 
 	mu      sync.Mutex
 	pending map[string]restjobs.ThreadReaders
-	// canvases are the cards that moved, by canvas.
-	canvases map[canvasAddress][]restjobs.CanvasPlace
+	// canvases are the cards that moved, by canvas. Only which cards, once each: their places are not sent.
+	canvases map[canvasAddress]map[restjobs.CanvasPlace]struct{}
 }
 
 func newThreadEvents() *threadEvents {
@@ -68,7 +68,7 @@ func (h *Handler) EndThreadEvents() {
 
 // subscribe adds a connection to the feed, and starts the feed for the first one.
 func (e *threadEvents) subscribe(store restjobs.ThreadChangeStore) (*threadFeed, *threadSubscriber) {
-	sub := &threadSubscriber{signal: make(chan struct{}, 1), pending: map[string]restjobs.ThreadReaders{}, canvases: map[canvasAddress][]restjobs.CanvasPlace{}}
+	sub := &threadSubscriber{signal: make(chan struct{}, 1), pending: map[string]restjobs.ThreadReaders{}, canvases: map[canvasAddress]map[restjobs.CanvasPlace]struct{}{}}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.feed == nil {
@@ -161,7 +161,12 @@ func (e *threadEvents) canvasChanged(at canvasAddress, cards []restjobs.CanvasPl
 
 func (s *threadSubscriber) addCanvas(at canvasAddress, cards []restjobs.CanvasPlace) {
 	s.mu.Lock()
-	s.canvases[at] = append(s.canvases[at], cards...)
+	if s.canvases[at] == nil {
+		s.canvases[at] = map[restjobs.CanvasPlace]struct{}{}
+	}
+	for _, card := range cards {
+		s.canvases[at][restjobs.CanvasPlace{Folder: card.Folder, Item: card.Item}] = struct{}{}
+	}
 	s.mu.Unlock()
 	select {
 	case s.signal <- struct{}{}:
@@ -173,7 +178,10 @@ func (s *threadSubscriber) addCanvas(at canvasAddress, cards []restjobs.CanvasPl
 func (s *threadSubscriber) takeCanvases() map[canvasAddress][]restjobs.CanvasPlace {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	taken := maps.Clone(s.canvases)
+	taken := make(map[canvasAddress][]restjobs.CanvasPlace, len(s.canvases))
+	for at, cards := range s.canvases {
+		taken[at] = slices.Collect(maps.Keys(cards))
+	}
 	clear(s.canvases)
 	return taken
 }

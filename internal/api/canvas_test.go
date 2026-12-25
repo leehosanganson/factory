@@ -234,29 +234,65 @@ func TestCanvasOfRequestsSomeoneCannotRead(t *testing.T) {
 	w.finish(restjobs.StatusSucceeded, "open")
 	_, _, _, err := w.store.AdmitThreadJobAs(mixed, w.key(), "alice", restjobs.Request{Repository: limitedProject, Task: leakMarker})
 	w.check(err)
-	plan := projectCanvas(w.group(aliceHere, "Plan", "widget", openNotebook))
+	id := w.group(aliceHere, "Plan", "widget", openNotebook)
+	plan := projectCanvas(id)
 	w.limit("alice")
 	seen := card("widget", "request:"+shared, 1, 1)
 	hidden := []string{card(openNotebook, "request:"+private, 1, 1), card("widget", "request:"+mixed, 1, 1), card("widget", "request:"+unknownID, 1, 1)}
-	w.must(aliceHere, "PUT", plan, movedBody(append(hidden, seen)...))
-	for caller, count := range map[leakCaller]int{aliceHere: 3, adminHere: 3, danaHere: 1} {
+	w.must(aliceHere, "PUT", plan, movedBody(append(hidden, seen, card(openNotebook, "request:"+shared, 1, 1))...))
+	for caller, count := range map[leakCaller]int{aliceHere: 3, adminHere: 3, danaHere: 1} { // Not the one that is nowhere, nor in another folder.
 		if body := w.must(caller, "GET", plan, "").Body.String(); strings.Count(body, "request:") != count || !strings.Contains(body, shared) {
 			t.Errorf("%s sees %s, want %d requests", caller, body, count)
 		}
 	}
 	w.wantCanvas(danaHere, plan, seen)
-	// Moving one she cannot read says nothing, and clearing leaves it where it is.
-	for _, id := range []string{private, unknownID} {
-		if response := w.ask(danaHere, "PUT", plan, restBody(card(openNotebook, "request:"+id, 2, 2))); response.Code != http.StatusNoContent {
-			t.Errorf("PUT = %d %s", response.Code, response.Body)
+	// Moving one she cannot read says nothing and does nothing, and clearing leaves it where it is.
+	all := w.storedPlaces(restjobs.ProjectCanvas(id))
+	for _, item := range []string{private, unknownID} {
+		for _, body := range []string{restBody(card(openNotebook, "request:"+item, 2, 2)), movedBody(card(openNotebook, "request:"+item, 2, 2))} {
+			if response := w.ask(danaHere, "PUT", plan, body); response.Code != http.StatusNoContent || response.Body.Len() != 0 {
+				t.Errorf("PUT = %d %s", response.Code, response.Body)
+			}
 		}
+	}
+	if got := w.storedPlaces(restjobs.ProjectCanvas(id)); got != all || strings.Contains(got, unknownID) {
+		t.Errorf("stored =\n  %s\n  want what alice stored\n  %s", got, all)
 	}
 	if body := strings.TrimSpace(w.must(danaHere, "DELETE", plan, "").Body.String()); body != `{"editable":true,"places":[`+seen+`]}` {
 		t.Errorf("dana cleared %s", body)
 	}
-	if body := w.must(aliceHere, "GET", plan, "").Body.String(); !strings.Contains(body, private) || !strings.Contains(body, mixed) {
-		t.Errorf("alice sees %s, want her two requests where they were", body)
+	left := []string{card(openNotebook, "request:"+private, 1, 1), card("widget", "request:"+mixed, 1, 1)}
+	w.wantCanvas(aliceHere, plan, left...)
+}
+
+// dana fills a notebook to its limit. A request of alice in it, which dana cannot read, neither takes a place from dana
+// nor loses its own, whoever moves first.
+func TestTheLimitTellsNothingOfRequestsSomeoneCannotRead(t *testing.T) {
+	w := newLeakWorld(t)
+	private, _ := w.run("alice", openNotebook, "Mine")
+	w.finish(restjobs.StatusSucceeded, "open")
+	path, hers := folderCanvas(openNotebook), card(openNotebook, "request:"+private, 1, 1)
+	pages := func(from, to int) (cards []string) {
+		for i := from; i < to; i++ {
+			cards = append(cards, card(openNotebook, fmt.Sprintf("page:%04d.md", i), i, i))
+		}
+		return cards
 	}
+	fill := func() {
+		for from := 0; from < 5000; from += restjobs.MaxCanvasChange {
+			w.must(danaHere, "PUT", path, movedBody(pages(from, min(from+restjobs.MaxCanvasChange, 5000))...))
+		}
+	}
+	w.must(aliceHere, "PUT", path, movedBody(hers))
+	fill()
+	w.wantCanvas(aliceHere, path, append(pages(0, 5000), hers)...)
+	w.must(danaHere, "DELETE", path, "")
+	fill()
+	w.must(aliceHere, "PUT", path, movedBody(hers))
+	w.wantCanvas(danaHere, path, pages(0, 5000)...)
+	w.must(danaHere, "PUT", path, movedBody(pages(5000, 5001)...))
+	w.wantCanvas(danaHere, path, pages(1, 5001)...)
+	w.wantCanvas(aliceHere, path, append(pages(1, 5001), hers)...)
 }
 
 // bob loses the limited folder after his request passed the check and before it reads or changes the canvas.

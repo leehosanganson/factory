@@ -272,10 +272,9 @@ func (t *ProjectGroupTx) write(ctx context.Context, statement string, args ...an
 func projectGroupTime() string { return time.Now().UTC().Format(time.RFC3339Nano) }
 
 // leaveProjectGroupTx takes a folder out of its project, and its cards off that canvas. A project without a main folder
-// is seen by its maker. So when
-// the main folder leaves and the maker cannot open it, the project loses its maker too: the name may have changed since
-// they last saw it. A main folder that leaves gives the project a new revision; any other one does not, because the
-// number would tell of folders a person cannot open.
+// is seen by its maker. So when the main folder leaves and the maker cannot open it, the project loses its maker too: the
+// name may have changed since they last saw it. A main folder that leaves gives the project a new revision; any other one
+// does not, because the number would tell of folders a person cannot open.
 func leaveProjectGroupTx(ctx context.Context, tx *sql.Tx, access ProjectAccessState, alias string) error {
 	var id, maker string
 	var main bool

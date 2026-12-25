@@ -19,7 +19,8 @@ const (
 
 	maxCanvasItemBytes = 512
 	// maxCanvasFolderPlaces is the most places kept for one folder on one canvas. It counts one folder only, so it tells
-	// nothing about the others.
+	// nothing about the others. It leaves out requests, which not everyone who opens the folder can read. A request has
+	// one place at most, so they need no limit.
 	maxCanvasFolderPlaces = 5000
 )
 
@@ -138,6 +139,18 @@ func readCanvas(ctx context.Context, tx *sql.Tx, project projectSQL, home Canvas
 	return canvas, nil
 }
 
+// ThreadReaders says who may read these tickets. One that does not exist is not in it.
+func (t *ProjectGroupTx) ThreadReaders(ctx context.Context, ids []string) (map[string]ThreadReaders, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	readers, err := threadReaders(ctx, t.tx, t.project, ids)
+	if err != nil {
+		return nil, errProjectGroupsUnavailable
+	}
+	return readers, nil
+}
+
 // Canvas reads a canvas, with the changes made so far.
 func (t *ProjectGroupTx) Canvas(ctx context.Context, home CanvasHome) (Canvas, error) {
 	return readCanvas(ctx, t.tx, t.project, home)
@@ -187,16 +200,18 @@ func (t *ProjectGroupTx) placeCards(ctx context.Context, home CanvasHome, places
 		` ON CONFLICT(home,folder,item) `+conflict+` RETURNING folder,item,x,y`, args...)
 }
 
-// dropOldPlaces keeps a folder within its limit. The cards moved longest ago lose their place, never one of cards.
+// dropOldPlaces keeps a folder within its limit. The cards moved longest ago lose their place, never one of cards or a
+// request.
 func (t *ProjectGroupTx) dropOldPlaces(ctx context.Context, home CanvasHome, folder string, cards []CanvasPlace) error {
+	const limited = ` FROM factory_canvas_places WHERE home=$1 AND folder=$2 AND item NOT LIKE '` + canvasRequestPrefix + `%'`
 	var count int
-	if err := t.tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM factory_canvas_places WHERE home=$1 AND folder=$2`, string(home), folder).Scan(&count); err != nil {
+	if err := t.tx.QueryRowContext(ctx, `SELECT COUNT(*)`+limited, string(home), folder).Scan(&count); err != nil {
 		return errProjectGroupsUnavailable
 	}
 	if count <= maxCanvasFolderPlaces {
 		return nil
 	}
-	old, err := readCanvasPlaces(ctx, t.tx, `SELECT folder,item,x,y FROM factory_canvas_places WHERE home=$1 AND folder=$2 ORDER BY moved_at_us,item`, string(home), folder)
+	old, err := readCanvasPlaces(ctx, t.tx, `SELECT folder,item,x,y`+limited+` ORDER BY moved_at_us,item`, string(home), folder)
 	if err != nil {
 		return err
 	}
