@@ -492,8 +492,8 @@ func TestCalendar(t *testing.T) {
 }
 
 const (
-	watering     = `{"id":"s1","revision":4,"status":"active","cron":"30 8 * * 1-5","repository":"web","task":"Water the plants","assignee":{"kind":"person","owner":"p2"},"owner":"p1","next_run_at":"2026-12-28T08:30:00Z"}`
-	wateringView = `{"id":"s1","status":"active","cron_utc":"30 8 * * 1-5","next_run_at":"2026-12-28T08:30:00Z","folder":"web","task":"Water the plants","assignee_id":"p2","created_by_id":"p1"`
+	watering     = `{"id":"s1","revision":4,"status":"active","cron":"30 8 * * 1-5","time_zone":"Europe/London","repository":"web","task":"Water the plants","assignee":{"kind":"person","owner":"p2"},"owner":"p1","next_run_at":"2026-12-28T08:30:00Z"}`
+	wateringView = `{"id":"s1","status":"active","cron":"30 8 * * 1-5","time_zone":"Europe/London","next_run_at":"2026-12-28T08:30:00Z","folder":"web","task":"Water the plants","assignee_id":"p2","created_by_id":"p1"`
 )
 
 // admin makes the person of the fake API the admin.
@@ -520,7 +520,7 @@ func (f *fakeAPI) refusedAdmin(name, arguments, part string) {
 func TestSchedulesAreForTheAdmin(t *testing.T) {
 	api := newFakeAPI(t)
 	for name, arguments := range map[string]string{
-		"list_schedules": `{}`, "get_schedule": `{"id":"s1"}`, "create_schedule": `{"folder":"web","task":"Water","cron_utc":"0 9 * * *","assignee":"Dana"}`,
+		"list_schedules": `{}`, "get_schedule": `{"id":"s1"}`, "create_schedule": `{"folder":"web","task":"Water","cron":"0 9 * * *","time_zone":"Europe/London","assignee":"Dana"}`,
 		"update_schedule": `{"id":"s1","paused":true}`, "delete_schedule": `{"id":"s1"}`, "run_schedule": `{"id":"s1"}`,
 	} {
 		api.refused(name, arguments, "Only the admin can see and change schedules")
@@ -532,8 +532,8 @@ func TestReadSchedules(t *testing.T) {
 	api := newFakeAPI(t)
 	long := strings.Repeat("a", maxListedTask+1)
 	api.on("GET /v1/schedules", 200, `{"schedules":[`+watering+`,{"id":"s2","status":"removed"},
-		{"id":"s3","status":"paused","cron":"0 9 * * *","repository":"till","task":"`+long+`","assignee":{"kind":"automatic"},"owner":"p2","needs_assignee":true,"pause_reason":"The owner can no longer open this project."}]}`)
-	api.wantAdmin("list_schedules", `{}`, `{"schedules":[`+wateringView+`},{"id":"s3","status":"paused","cron_utc":"0 9 * * *","folder":"till","task":"`+long[1:]+`…","agent":"automatic","needs_assignee":true,"created_by_id":"p2","pause_reason":"The owner can no longer open this project."}]}`)
+		{"id":"s3","status":"paused","cron":"0 9 * * *","time_zone":"UTC","repository":"till","task":"`+long+`","assignee":{"kind":"automatic"},"owner":"p2","needs_assignee":true,"pause_reason":"The owner can no longer open this project."}]}`)
+	api.wantAdmin("list_schedules", `{}`, `{"schedules":[`+wateringView+`},{"id":"s3","status":"paused","cron":"0 9 * * *","time_zone":"UTC","folder":"till","task":"`+long[1:]+`…","agent":"automatic","needs_assignee":true,"created_by_id":"p2","pause_reason":"The owner can no longer open this project."}]}`)
 
 	api.on("GET /v1/schedules/s1", 200, watering)
 	api.answers["GET /v1/schedules/s1/runs"] = func(call apiCall) (int, string) {
@@ -552,26 +552,28 @@ func TestCreateSchedule(t *testing.T) {
 	api := newFakeAPI(t)
 	api.on("POST /v1/schedules", 201, `{"schedule":`+watering+`,"replayed":false}`)
 	for who, sent := range map[string]string{
-		``:                      ``,
-		`,"agent":"automatic"`:  `"assignee":{"kind":"automatic"},`,
 		`,"agent":"pi"`:         `"assignee":{"agent":"pi","kind":"agent"},`,
 		`,"assignee":"me"`:      `"assignee":{"kind":"person","owner":"p1"},`,
 		`,"assignee":"Someone"`: `refused`,
 	} {
-		arguments := `{"folder":"web","task":"Water the plants","cron_utc":"30 8 * * 1-5"` + who + `}`
+		arguments := `{"folder":"web","task":"Water the plants","cron":"30 8 * * 1-5","time_zone":"Europe/London"` + who + `}`
 		if sent == "refused" {
 			api.refusedAdmin("create_schedule", arguments, "nobody called")
 			api.called("GET /v1/people")
 			continue
 		}
 		api.wantAdmin("create_schedule", arguments, wateringView+`}`)
-		api.called(`POST /v1/schedules {` + sent + `"cron":"30 8 * * 1-5","repository":"web","task":"Water the plants"}`)
+		api.called(`POST /v1/schedules {` + sent + `"cron":"30 8 * * 1-5","repository":"web","task":"Water the plants","time_zone":"Europe/London"}`)
 	}
-	api.refusedAdmin("create_schedule", `{"folder":"web","task":"x","cron_utc":"0 9 * * *","agent":"pi","assignee":"me"}`, "not both")
-	api.refusedAdmin("create_schedule", `{"folder":"web","task":"x","cron_utc":"0 9 * * *","agent":"claude"}`, "Choose one of: automatic, pi.")
+	api.refusedAdmin("create_schedule", `{"folder":"web","task":"x","cron":"0 9 * * *","time_zone":"Europe/London","agent":"pi","assignee":"me"}`, "not both")
+	api.refusedAdmin("create_schedule", `{"folder":"web","task":"x","cron":"0 9 * * *","time_zone":"Europe/London","agent":"claude"}`, "Choose one of: pi.")
+	// It belongs to one teammate, and a time without its zone would run at the wrong hour.
+	api.refusedAdmin("create_schedule", `{"folder":"web","task":"x","cron":"0 9 * * *","time_zone":"Europe/London"}`, "Say who does the work")
+	api.refusedAdmin("create_schedule", `{"folder":"web","task":"x","cron":"0 9 * * *","time_zone":"Europe/London","agent":"automatic"}`, "belongs to one teammate")
+	api.refusedAdmin("create_schedule", `{"folder":"web","task":"x","cron":"0 9 * * *","agent":"pi"}`, `"time_zone" is needed`)
 	api.called()
-	api.on("POST /v1/schedules", 400, `{"error":{"code":"invalid_cron","message":"Cron must be a valid five-field UTC expression."}}`)
-	api.refusedAdmin("create_schedule", `{"folder":"web","task":"x","cron_utc":"daily"}`, "five-field UTC")
+	api.on("POST /v1/schedules", 400, `{"error":{"code":"invalid_cron","message":"Cron must be a valid five-field expression."}}`)
+	api.refusedAdmin("create_schedule", `{"folder":"web","task":"x","cron":"daily","time_zone":"Europe/London","agent":"pi"}`, "five-field")
 }
 
 func TestUpdateSchedule(t *testing.T) {
@@ -598,23 +600,27 @@ func TestUpdateSchedule(t *testing.T) {
 			return 200, state(revision, status)
 		}
 	}
-	const edit = `PATCH /v1/schedules/s1 {"action":"edit","cron":"0 9 * * *","repository":"web","task":"Water the plants"} at `
+	const edit = `PATCH /v1/schedules/s1 {"action":"edit","cron":"0 9 * * *","repository":"web","task":"Water the plants","time_zone":"Europe/London"} at `
 
 	// What is not named goes back as it was, and who does the work is not sent.
 	start("active", "")
-	api.wantAdmin("update_schedule", `{"id":"s1","cron_utc":"0 9 * * *"}`, wateringView+`}`)
+	api.wantAdmin("update_schedule", `{"id":"s1","cron":"0 9 * * *"}`, wateringView+`}`)
 	api.called("GET "+path, edit+"4")
 	api.wantAdmin("update_schedule", `{"id":"s1","agent":"pi","task":"Dust","folder":"till"}`, wateringView+`}`)
-	api.called("GET "+path, `PATCH /v1/schedules/s1 {"action":"edit","assignee":{"agent":"pi","kind":"agent"},"cron":"30 8 * * 1-5","repository":"till","task":"Dust"} at 4`)
+	api.called("GET "+path, `PATCH /v1/schedules/s1 {"action":"edit","assignee":{"agent":"pi","kind":"agent"},"cron":"30 8 * * 1-5","repository":"till","task":"Dust","time_zone":"Europe/London"} at 4`)
+	api.wantAdmin("update_schedule", `{"id":"s1","time_zone":"Asia/Tokyo"}`, wateringView+`}`)
+	api.called("GET "+path, `PATCH /v1/schedules/s1 {"action":"edit","cron":"30 8 * * 1-5","repository":"web","task":"Water the plants","time_zone":"Asia/Tokyo"} at 4`)
+	api.refusedAdmin("update_schedule", `{"id":"s1","agent":"automatic"}`, "belongs to one teammate")
+	api.called("GET " + path)
 
 	// A change with a pause pauses first, and one with a resume resumes last.
 	start("active", "")
-	if text, failed := api.use(api.admin(), "update_schedule", `{"id":"s1","cron_utc":"0 9 * * *","paused":true}`); failed || !strings.Contains(text, `"status":"paused"`) {
+	if text, failed := api.use(api.admin(), "update_schedule", `{"id":"s1","cron":"0 9 * * *","paused":true}`); failed || !strings.Contains(text, `"status":"paused"`) {
 		t.Errorf("pause: %s", text)
 	}
 	api.called("GET "+path, `PATCH /v1/schedules/s1 {"action":"pause"} at 4`, edit+"5")
 	start("paused", "")
-	if text, failed := api.use(api.admin(), "update_schedule", `{"id":"s1","cron_utc":"0 9 * * *","paused":false}`); failed || !strings.Contains(text, `"status":"active"`) {
+	if text, failed := api.use(api.admin(), "update_schedule", `{"id":"s1","cron":"0 9 * * *","paused":false}`); failed || !strings.Contains(text, `"status":"active"`) {
 		t.Errorf("resume: %s", text)
 	}
 	api.called("GET "+path, edit+"4", `PATCH /v1/schedules/s1 {"action":"resume"} at 5`)
@@ -624,10 +630,10 @@ func TestUpdateSchedule(t *testing.T) {
 
 	// A refusal says what was saved.
 	start("active", "edit")
-	api.refusedAdmin("update_schedule", `{"id":"s1","cron_utc":"0 9 * * *"}`, "Schedule revision does not match")
-	api.refusedAdmin("update_schedule", `{"id":"s1","cron_utc":"0 9 * * *","paused":true}`, "The schedule is paused now, but the other changes were not saved. Schedule revision")
+	api.refusedAdmin("update_schedule", `{"id":"s1","cron":"0 9 * * *"}`, "Schedule revision does not match")
+	api.refusedAdmin("update_schedule", `{"id":"s1","cron":"0 9 * * *","paused":true}`, "The schedule is paused now, but the other changes were not saved. Schedule revision")
 	start("paused", "resume")
-	api.refusedAdmin("update_schedule", `{"id":"s1","cron_utc":"0 9 * * *","paused":false}`, "The other changes were saved, but the schedule is still paused. Schedule revision")
+	api.refusedAdmin("update_schedule", `{"id":"s1","cron":"0 9 * * *","paused":false}`, "The other changes were saved, but the schedule is still paused. Schedule revision")
 
 	api.refusedAdmin("update_schedule", `{"id":"s1"}`, "Say what to change")
 	api.called()

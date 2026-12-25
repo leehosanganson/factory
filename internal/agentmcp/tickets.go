@@ -368,7 +368,7 @@ func runCreateTicket(ctx context.Context, factory Factory, arguments createTicke
 		body["owner"] = owner
 	}
 	if arguments.Agent != "" {
-		if err := factory.checkAgent(arguments.Agent); err != nil {
+		if err := factory.checkAgent(arguments.Agent, "automatic"); err != nil {
 			return nil, err
 		}
 	}
@@ -487,7 +487,7 @@ func runUpdateTicket(ctx context.Context, factory Factory, arguments updateTicke
 	}
 	if arguments.Agent != nil {
 		if *arguments.Agent != "" {
-			if err := factory.checkAgent(*arguments.Agent); err != nil {
+			if err := factory.checkAgent(*arguments.Agent, "automatic"); err != nil {
 				return nil, err
 			}
 		}
@@ -503,8 +503,9 @@ func runUpdateTicket(ctx context.Context, factory Factory, arguments updateTicke
 	return savedTicket{ID: id, Link: factory.link("request", id), Problems: problems}, nil
 }
 
-func (f Factory) checkAgent(name string) error {
-	names := []string{"automatic"}
+// checkAgent refuses a name that is neither an agent nor one of the others that are fine here.
+func (f Factory) checkAgent(name string, others ...string) error {
+	names := others
 	for _, agent := range f.Agents {
 		names = append(names, agent.Name)
 	}

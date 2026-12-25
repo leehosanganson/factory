@@ -210,7 +210,7 @@ func testConnectedAgent(t *testing.T, database sessionDatabase) {
 		t.Errorf("delete_event again: %v %s", failed, text)
 	}
 
-	text, failed = useTool(t, c, ownerKey, "create_schedule", `{"folder":"widget","task":"Water the plants","cron_utc":"30 8 * * 1-5","assignee":"Dana Lee"}`)
+	text, failed = useTool(t, c, ownerKey, "create_schedule", `{"folder":"widget","task":"Water the plants","cron":"30 8 * * 1-5","time_zone":"Europe/London","assignee":"Dana Lee"}`)
 	var schedule struct {
 		ID         string `json:"id"`
 		AssigneeID string `json:"assignee_id"`
@@ -223,7 +223,7 @@ func testConnectedAgent(t *testing.T, database sessionDatabase) {
 		t.Errorf("list_schedules: %s", text)
 	}
 	// Changing one thing keeps the rest, and each change passes on the revision it starts from.
-	if text, failed = useTool(t, c, ownerKey, "update_schedule", `{"id":"`+schedule.ID+`","cron_utc":"0 9 * * *","paused":true}`); failed || !strings.Contains(text, `"status":"paused","cron_utc":"0 9 * * *",`+inFull) {
+	if text, failed = useTool(t, c, ownerKey, "update_schedule", `{"id":"`+schedule.ID+`","cron":"0 9 * * *","paused":true}`); failed || !strings.Contains(text, `"status":"paused","cron":"0 9 * * *","time_zone":"Europe/London",`+inFull) {
 		t.Errorf("update_schedule: %s", text)
 	}
 	if text, failed = useTool(t, c, ownerKey, "run_schedule", `{"id":"`+schedule.ID+`"}`); failed || !strings.Contains(text, `"ticket_id"`) {

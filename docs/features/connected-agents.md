@@ -32,7 +32,7 @@ If your server uses its own certificate, as the local Docker Compose setup does,
 - **It sees what you see.** A project that is hidden from you is hidden from it. When you lose access, it does too.
 - **Its work is signed with both names**, such as "Claude, for Dana Lee", on tickets, comments and pages. Schedules, their history and the work they start name only you, and so do goals and events.
 - **A comment starts no work by itself.** The agent has to say that it wants the work to start.
-- **A schedule starts work with nobody watching**, again and again, until someone pauses or deletes it. Its times are in UTC, so a run moves by an hour for you when your clocks change. The agent of anyone but the admin is told that it cannot use schedules, as those people have no **Schedules** page either.
+- **A schedule starts work with nobody watching**, again and again, until someone pauses or deletes it. It keeps your local time when your clocks change, and it always belongs to one agent or person. The agent of anyone but the admin is told that it cannot use schedules, as those people have no **Schedules** page either.
 - Each agent can make at most 120 calls a minute.
 
 An agent reads text that other people wrote, and such text can try to mislead it. Let your agent ask you before it changes something if you do not trust everyone who can write in your projects.

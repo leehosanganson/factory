@@ -16,6 +16,7 @@ type scheduleRow struct {
 	Revision int64  `json:"revision"`
 	Status   string `json:"status"`
 	Cron     string `json:"cron"`
+	TimeZone string `json:"time_zone"`
 	Folder   string `json:"repository"`
 	Task     string `json:"task"`
 	Assignee struct {
@@ -32,7 +33,8 @@ type scheduleRow struct {
 type scheduleView struct {
 	ID            string `json:"id"`
 	Status        string `json:"status"`
-	Cron          string `json:"cron_utc"`
+	Cron          string `json:"cron"`
+	TimeZone      string `json:"time_zone"`
 	NextRunAt     string `json:"next_run_at,omitempty"`
 	Folder        string `json:"folder"`
 	Task          string `json:"task"`
@@ -44,7 +46,7 @@ type scheduleView struct {
 }
 
 func (row scheduleRow) view() scheduleView {
-	view := scheduleView{ID: row.ID, Status: row.Status, Cron: row.Cron, NextRunAt: row.NextRunAt, Folder: row.Folder, Task: row.Task,
+	view := scheduleView{ID: row.ID, Status: row.Status, Cron: row.Cron, TimeZone: row.TimeZone, NextRunAt: row.NextRunAt, Folder: row.Folder, Task: row.Task,
 		Agent: row.Assignee.Agent, AssigneeID: row.Assignee.Owner, NeedsAssignee: row.NeedsAssignee, CreatedByID: row.Owner, PauseReason: row.PauseReason}
 	if row.Assignee.Kind == "automatic" {
 		view.Agent = "automatic"
@@ -139,16 +141,20 @@ type scheduleRunView struct {
 type createSchedule struct {
 	Folder   string `json:"folder" desc:"The folder the work is in, by its name from list_projects."`
 	Task     string `json:"task" desc:"What the agent does each time. It reads only this, so say everything it needs."`
-	Cron     string `json:"cron_utc" desc:"When it runs, as five cron fields in the time zone UTC: minute, hour, day of month, month, day of week. 30 8 * * 1-5 is every weekday at 08:30 UTC. Turn the person's local time into UTC. When their clocks change, the run moves by an hour for them."`
-	Agent    string `json:"agent,omitempty" desc:"The agent that does the work: a name from list_projects, or automatic for any agent. automatic when left out."`
-	Assignee string `json:"assignee,omitempty" desc:"A person instead of an agent: an id or a name from list_people, or me. Each time makes a ticket for them and starts no agent."`
+	Cron     string `json:"cron" desc:"When it runs, as five cron fields on the clock in time_zone: minute, hour, day of month, month, day of week. 30 8 * * 1-5 is every weekday at 08:30."`
+	TimeZone string `json:"time_zone" desc:"The person's time zone, such as Europe/London. Ask them when you do not know it."`
+	Agent    string `json:"agent,omitempty" desc:"The agent that does the work: a name from list_projects. Give this or assignee."`
+	Assignee string `json:"assignee,omitempty" desc:"The person who does the work: an id or a name from list_people, or me. Each time makes a ticket for them and starts no agent."`
 }
 
 func runCreateSchedule(ctx context.Context, factory Factory, arguments createSchedule) (any, error) {
 	if err := factory.schedules(); err != nil {
 		return nil, err
 	}
-	body := map[string]any{"repository": arguments.Folder, "task": arguments.Task, "cron": arguments.Cron}
+	body := map[string]any{"repository": arguments.Folder, "task": arguments.Task, "cron": arguments.Cron, "time_zone": arguments.TimeZone}
+	if arguments.Agent == "" && arguments.Assignee == "" {
+		return nil, refuse("Say who does the work: an agent or an assignee.")
+	}
 	if err := factory.addScheduleAssignee(ctx, body, arguments.Agent, arguments.Assignee); err != nil {
 		return nil, err
 	}
@@ -173,7 +179,7 @@ func (f Factory) addScheduleAssignee(ctx context.Context, body map[string]any, a
 		}
 		body["assignee"] = map[string]string{"kind": "person", "owner": owner}
 	case agent == "automatic":
-		body["assignee"] = map[string]string{"kind": "automatic"}
+		return refuse("A schedule belongs to one teammate. Name the agent or the person.")
 	case agent != "":
 		if err := f.checkAgent(agent); err != nil {
 			return err
@@ -188,7 +194,8 @@ type updateSchedule struct {
 	Paused   *bool  `json:"paused,omitempty" desc:"true stops the planned runs until it is resumed. false starts them again from the next planned time."`
 	Folder   string `json:"folder,omitempty" desc:"The folder the work is in."`
 	Task     string `json:"task,omitempty" desc:"What the agent does each time. It replaces the whole task."`
-	Cron     string `json:"cron_utc,omitempty" desc:"When it runs, in UTC, as in create_schedule."`
+	Cron     string `json:"cron,omitempty" desc:"When it runs, as in create_schedule."`
+	TimeZone string `json:"time_zone,omitempty" desc:"The time zone of cron."`
 	Agent    string `json:"agent,omitempty" desc:"The agent that does the work from now on, as in create_schedule."`
 	Assignee string `json:"assignee,omitempty" desc:"The person who gets a ticket each time from now on, as in create_schedule."`
 }
@@ -205,7 +212,7 @@ func runUpdateSchedule(ctx context.Context, factory Factory, arguments updateSch
 		return nil, err
 	}
 	// The API takes an edit as a whole, so what is not given goes back as it was read.
-	edit := map[string]any{"action": "edit", "repository": cmp.Or(arguments.Folder, schedule.Folder), "task": cmp.Or(arguments.Task, schedule.Task), "cron": cmp.Or(arguments.Cron, schedule.Cron)}
+	edit := map[string]any{"action": "edit", "repository": cmp.Or(arguments.Folder, schedule.Folder), "task": cmp.Or(arguments.Task, schedule.Task), "cron": cmp.Or(arguments.Cron, schedule.Cron), "time_zone": cmp.Or(arguments.TimeZone, schedule.TimeZone)}
 	if err := factory.addScheduleAssignee(ctx, edit, arguments.Agent, arguments.Assignee); err != nil {
 		return nil, err
 	}
