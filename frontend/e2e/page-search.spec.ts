@@ -87,6 +87,25 @@ test('a late request joins goals and pages without moving the choice', async ({ 
   await expect(page).toHaveURL(/#request\/renew$/);
 });
 
+test('a late request does not take the place of the first page under Enter', async ({ page }) => {
+  await openEditor(page, 'Text\n');
+  let release = () => {};
+  const held = new Promise<void>(done => { release = done; });
+  await page.route('**/ui/api/v1/threads?limit=100*', async route => {
+    await held;
+    await route.fulfill({ json: { threads: [{ id: 'renew', title: 'Paint the door', project: 'house-plan' }] } });
+  });
+  await answerSearch(page, (_, route) => route.fulfill(found(budget)));
+  await page.keyboard.press('Control+k');
+  await box(page).fill('paint');
+  await expect(pages(page).first()).toHaveAttribute('aria-selected', 'true');
+  release();
+  await expect(menu(page).getByRole('option', { name: /Request Paint the door/ })).toBeVisible();
+  await expect(pages(page).first()).toHaveAttribute('aria-selected', 'true');
+  await box(page).press('Enter');
+  await expect(page).toHaveURL(/#notebook\/house-plan\/budget\.md$/);
+});
+
 test('many matching requests leave goals in sight, and Assets shows the rest', async ({ page }) => {
   await openEditor(page, 'Text\n');
   const threads = Array.from({ length: 40 }, (_, n) => ({ id: 'paint-' + n, title: 'Paint wall ' + n, project: 'house-plan' }));
@@ -98,6 +117,7 @@ test('many matching requests leave goals in sight, and Assets shows the rest', a
   const work = menu(page).getByRole('group', { name: 'Requests and goals', exact: true }).getByRole('option');
   await expect(work).toHaveCount(8);
   await expect(work.last()).toContainText('Finish painting');
+  await expect(work.filter({ hasText: 'Show all 40 requests' }).locator('mark')).toHaveCount(0);
   await work.filter({ hasText: 'Show all 40 requests' }).click();
   await expect(page).toHaveURL(/#everything\?q=paint&kind=request$/);
 });

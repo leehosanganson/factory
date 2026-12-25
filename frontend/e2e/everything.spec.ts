@@ -760,7 +760,7 @@ for (const width of [1280, 390]) {
   });
 }
 
-test('the notebook error sits under the filters, with the warning mark, and does not push the filters down', async ({ page }) => {
+test('the notebook error sits between the filters and the list, with the warning mark', async ({ page }) => {
   await signIn(page, { list: 'unavailable' });
   await openEverything(page);
   const error = page.locator('.every-error');

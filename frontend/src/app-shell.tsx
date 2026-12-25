@@ -109,7 +109,7 @@ function highlight(text: string, query: string) {
   return text.split(new RegExp('(' + terms.join('|') + ')', 'giu')).map((part, i) => i % 2 ? <mark key={i}>{part}</mark> : part);
 }
 
-type Command = { href?: string; navigation?: boolean; page?: PageResult; result?: { kind: string; icon: IconName; project: string }; name: string; run: () => void };
+type Command = { href?: string; navigation?: boolean; page?: PageResult; result?: { kind: string; icon: IconName; project: string; more?: boolean }; name: string; run: () => void };
 
 function CommandMenu({ role, commands, close }: { role: string; commands: Command[]; close: () => void }) {
   const [query, setQuery] = useState('');
@@ -148,12 +148,18 @@ function CommandMenu({ role, commands, close }: { role: string; commands: Comman
   // Keep the chosen item, even if a slower source inserts matches above it.
   const keyOf = (item: Command) => item.href ?? item.name;
   const index = Math.max(0, matches.findIndex(item => keyOf(item) === selected));
+  // The first item shown is a choice too: Enter must not open what a slower source puts in its place.
+  const first = matches[index] && keyOf(matches[index]);
+  useEffect(() => { if (first !== undefined) setSelected(first); }, [first]);
+  useEffect(() => { document.getElementById('command-' + index)?.scrollIntoView({ block: 'nearest' }); }, [index]);
   const searching = !!term && !tooLong && !failure && !answer;
+  const gaps = [
+    answer?.truncated && (found.length ? 'More pages may match.' : 'No pages found yet. Some pages were not searched.'),
+    incomplete && 'Some requests or goals could not be searched.',
+  ].filter(Boolean).join(' ');
   const message = tooLong ? 'Use up to 200 characters to search pages.'
     : failure || (searching ? !matches.length && 'Searching pages…'
-      : answer?.truncated ? (found.length ? 'More pages may match.' : 'No pages found yet. Some pages were not searched.')
-      : incomplete ? 'Some requests or goals could not be searched.'
-      : answer && !pending && !matches.length && 'No matches');
+      : gaps || (answer && !pending && !matches.length && 'No matches'));
   useAnnounce(!searching && message);
   useAnnounce(results.length > 0 && !pending && (results.length === 1 ? '1 result found' : results.length + ' results found'));
   useAnnounce(found.length > 0 && (found.length === 1 ? '1 page found' : `${found.length} pages found`));
@@ -168,7 +174,7 @@ function CommandMenu({ role, commands, close }: { role: string; commands: Comman
       {item.result ? <>
         <span className="command-mark" role="img" aria-label={item.result.kind} title={item.result.kind}><Icon name={item.result.icon}/></span>
         <div className="command-page">
-          {highlight(item.name, term)} <span className="muted">{item.result.project}</span>
+          {item.result.more ? item.name : highlight(item.name, term)} <span className="muted">{item.result.project}</span>
           {item.page && <div className="muted">{highlight(item.page.snippet, term)}</div>}
         </div>
       </> : <>{item.name}<Kbd action={item.name} /></>}
@@ -190,7 +196,6 @@ function CommandMenu({ role, commands, close }: { role: string; commands: Comman
             event.preventDefault();
             const next = (index + (event.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length;
             setSelected(keyOf(matches[next]));
-            document.getElementById('command-' + next)?.scrollIntoView({ block: 'nearest' });
           }
         }} />
     </div>

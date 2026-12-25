@@ -1,32 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { NotebookError, type PageInfo, type PageList, type PageRead } from './notebook-api';
+import { readQueue } from './read-queue';
 import { notebookLoad, notebookLoadsAtOnce } from './resource-loads';
 
 // One queue across cards. Wait for a slot before starting the read's timeout.
-const waiting = new Set<() => void>();
-let running = 0;
-export function previewLoad<T>(path: string, signal: AbortSignal, limit = notebookLoadsAtOnce): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const drop = () => {
-      waiting.delete(start);
-      reject(signal.reason);
-    };
-    const start = () => {
-      waiting.delete(start);
-      signal.removeEventListener('abort', drop);
-      running++;
-      notebookLoad<T>(path, signal).then(resolve, reject).finally(() => {
-        running--;
-        waiting.values().next().value?.();
-      });
-    };
-    if (running < limit) start();
-    else {
-      waiting.add(start);
-      signal.addEventListener('abort', drop, { once: true });
-    }
-  });
-}
+const queued = readQueue();
+export const previewLoad = <T>(path: string, signal: AbortSignal, limit = notebookLoadsAtOnce) =>
+  queued(() => notebookLoad<T>(path, signal), limit, signal);
 
 export const unavailable = 'Notebook unavailable.';
 type Book = { pages?: PageInfo[]; error?: string; pending?: boolean };

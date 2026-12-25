@@ -35,7 +35,7 @@ export function useCommandResults(role: string, term: string) {
     })),
     ...(found.length > mostRequests ? [{
       name: `Show all ${found.length} requests`, href: '#everything?' + new URLSearchParams({ q: term, kind: 'request' }),
-      project: '', kind: 'Assets', icon: 'everything' as const,
+      project: '', kind: 'Assets', icon: 'everything' as const, more: true,
     }] : []),
     ...(goals ?? []).filter(goal => matches(goal.name)).map(goal => ({
       name: goal.name, href: '#goal/' + encodeURIComponent(goal.id),
