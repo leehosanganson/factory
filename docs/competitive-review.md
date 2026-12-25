@@ -168,7 +168,7 @@ Five reviewers, evidence as above. Factory has not yet opened a pull request wit
 
 The senior engineer answered yes against T3 Code, but both products scored 4.7, so the score condition still fails.
 
-Shared reasons, most cited first, become the next work items:
+The main reasons, which become the next work items:
 
 1. Results do not show what changed: no list of changed files, and checks are not named on the Thread (all five reviewers).
 2. First run needs a terminal: a setup token, and repositories connected outside the UI.
@@ -313,7 +313,7 @@ Factory's average per criterion: one home 6.0, team memory 5.6, agents as teamma
 
 **Hero moment** (question 4). All seven reached it on the prepared copy, in about 25 seconds to 2 minutes. The hobbyist did not reach it on an empty server, because the AI model was not in use yet.
 
-Shared reasons, most cited first, become the next work items:
+The main reasons, which become the next work items:
 
 1. Factory does not show which notes an agent was given for a run. The agent sometimes says so in its own words, and sometimes does not (all seven).
 2. The left bar listed only six projects, so a seventh could not be seen (four reviewers). Fixed in #902.
