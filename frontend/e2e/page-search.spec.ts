@@ -138,6 +138,8 @@ test('an answer to an older search is dropped', async ({ page }) => {
 
 test('a failed search says so in one line and leaves the commands usable', async ({ page }) => {
   await openEditor(page, 'Text\n');
+  await page.route('**/ui/api/v1/goals', route => route.fulfill({ json: { goals: [] } }));
+  await page.route('**/ui/api/v1/threads?limit=100*', route => route.fulfill({ json: { threads: [] } }));
   const outdated = "Factory's helper for your notebooks is an older version. Update it to search pages and see links between them.";
   await answerSearch(page, (query, route) => query === 'notebooks'
     ? route.fulfill({ status: 409, json: { error: { code: 'worker_outdated', message: outdated } } })

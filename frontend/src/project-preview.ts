@@ -5,7 +5,7 @@ import { notebookLoad, notebookLoadsAtOnce } from './resource-loads';
 // One queue across cards. Wait for a slot before starting the read's timeout.
 const waiting = new Set<() => void>();
 let running = 0;
-export function previewLoad<T>(path: string, signal: AbortSignal): Promise<T> {
+export function previewLoad<T>(path: string, signal: AbortSignal, limit = notebookLoadsAtOnce): Promise<T> {
   return new Promise((resolve, reject) => {
     const drop = () => {
       waiting.delete(start);
@@ -20,7 +20,7 @@ export function previewLoad<T>(path: string, signal: AbortSignal): Promise<T> {
         waiting.values().next().value?.();
       });
     };
-    if (running < notebookLoadsAtOnce) start();
+    if (running < limit) start();
     else {
       waiting.add(start);
       signal.addEventListener('abort', drop, { once: true });
@@ -93,7 +93,15 @@ export function useProjectPages(aliases: string[], version: number) {
 
 // The cache belongs to one signed-in directory. Always recheck the page list before reusing text.
 export type PreviewCache = Map<string, string>;
-export function usePreview(folder: string, page: PageInfo, cache: PreviewCache) {
+export type ObservePreview = (element: Element, notify: (entry: IntersectionObserverEntry) => void) => () => void;
+
+const observeOne: ObservePreview = (element, notify) => {
+  const observer = new IntersectionObserver(entries => entries.forEach(notify));
+  observer.observe(element);
+  return () => observer.disconnect();
+};
+
+export function usePreview(folder: string, page: PageInfo, cache: PreviewCache, limit = notebookLoadsAtOnce, observe = observeOne) {
   const target = useRef<HTMLDivElement>(null);
   const path = `/${encodeURIComponent(folder)}/pages/${encodeURIComponent(page.file)}`;
   const key = JSON.stringify([path, page.hash || page.updated_at]);
@@ -116,32 +124,29 @@ export function usePreview(folder: string, page: PageInfo, cache: PreviewCache) 
   useEffect(() => {
     if (!target.current || loaded || (failed && !pending)) return;
     let call: AbortController | undefined;
-    const observer = new IntersectionObserver(entries => {
-      for (const entry of entries) {
-        if (!entry.isIntersecting) {
-          call?.abort();
-          call = undefined;
-          continue;
-        }
-        if (call) continue;
-        call = new AbortController();
-        const { signal } = call;
-        previewLoad<PageRead>(path, signal).then(value => {
-          if (signal.aborted) return;
-          const excerpt = value.content.slice(0, 1200);
-          if (cache.size >= 60) cache.delete(cache.keys().next().value!);
-          const actual = JSON.stringify([path, value.page.hash || value.page.updated_at]);
-          cache.set(actual, excerpt);
-          setPreview({ key, text: excerpt });
-          setFailure(undefined);
-          setPending(false);
-        }).catch(() => {
-          if (!signal.aborted) { setFailure(page); setPending(false); }
-        });
+    const stop = observe(target.current, entry => {
+      if (!entry.isIntersecting) {
+        call?.abort();
+        call = undefined;
+        return;
       }
+      if (call) return;
+      call = new AbortController();
+      const { signal } = call;
+      previewLoad<PageRead>(path, signal, limit).then(value => {
+        if (signal.aborted) return;
+        const excerpt = value.content.slice(0, 1200);
+        if (cache.size >= 60) cache.delete(cache.keys().next().value!);
+        const actual = JSON.stringify([path, value.page.hash || value.page.updated_at]);
+        cache.set(actual, excerpt);
+        setPreview({ key, text: excerpt });
+        setFailure(undefined);
+        setPending(false);
+      }).catch(() => {
+        if (!signal.aborted) { setFailure(page); setPending(false); }
+      });
     });
-    observer.observe(target.current);
-    return () => { observer.disconnect(); call?.abort(); };
-  }, [path, key, page, cache, loaded, failed, pending]);
+    return () => { stop(); call?.abort(); };
+  }, [path, key, page, cache, loaded, failed, pending, limit, observe]);
   return { target, text, failed, pending, retry: () => setPending(true) };
 }
