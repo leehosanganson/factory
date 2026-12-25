@@ -203,16 +203,18 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .workbench .lane-heading[data-tone="warn"] .lane-count { color: var(--warn); background: var(--warn-tint); }
 .workbench .lane-heading[data-tone="ok"] .lane-count { color: var(--ok); background: var(--ok-tint); }
 .workbench .lane-heading[data-tone="bad"] .lane-count { color: var(--bad); background: var(--bad-tint); }
-.workbench .ticket-lanes .lane-heading > svg { width: 18px; height: 18px; }
+.workbench .ticket-lanes .lane-heading > svg { width: 16px; height: 16px; }
+.workbench .ticket-lanes .lane-heading[data-tone="warn"] h2 { color: var(--warn); }
+.workbench .ticket-lanes .lane-heading[data-tone="accent"] h2 { color: var(--accent); }
 .workbench .ticket-lanes .lane-heading { padding-block: 6px; }
 .workbench .ticket-lanes .ticket-stack { margin-top: 4px; }
 .request-card .ticket-progress[data-live="true"] :is(.assignee-trigger, .ticket-agent) > .agent-face { background: var(--accent); color: var(--on-accent); }
-.workbench .ticket-lanes .ticket-progress > .turn-face { margin-left: -4px; }
+.workbench .ticket-lanes .ticket-progress > .turn-face { margin-left: -8px; }
 
 /* Keep a range together. Overdue still has its warning shape when space is tight. */
 .ticket-label .ticket-start { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
 .workbench .ticket-label:not([data-drop~="start"]) .ticket-start + .ticket-due { margin-left: -4px; }
-.ticket-label:not([data-drop~="start"]) .ticket-start:has(+ .is-overdue) > svg,
+.ticket-label .ticket-start:has(+ .is-overdue) > span,
 .ticket-label:not([data-drop~="start"]) .ticket-start + .ticket-due:not(.is-overdue) > svg,
 .ticket-label:not([data-drop~="start"]) .ticket-start + .ticket-due .due-weekday,
 .ticket-label[data-drop~="start"] .ticket-start { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -222,7 +224,6 @@ body:has(.request-composer[open]) { overflow: hidden; }
 [data-page="requests"]:has(#team-work-requests) .board-scope button:last-child { position: relative; }
 [data-page="requests"]:has(#team-work-requests) .board-scope button:last-child::after { content: ''; position: absolute; top: 2px; right: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 @media (width < 941px) {
-  .workbench [data-page="requests"]:has(.board-tools.is-line) { row-gap: var(--space-2); }
   [data-page="requests"] .page-head:has(.board-tools.is-line) { row-gap: var(--space-1); }
 }
 

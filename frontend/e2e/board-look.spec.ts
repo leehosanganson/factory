@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './fixture.js';
+import { colour } from './colours.js';
 import { visitPage } from './navigation.js';
 import { chooseProject } from './controls.js';
 import { card, mockTickets, signIn, todoRow } from './tickets-mock.js';
@@ -22,6 +23,38 @@ async function openBoard(page: Page, list = rows(), phone = false) {
   await signIn(page, test.info());
   return state;
 }
+
+test('phone cards keep the start, deadline and turn legible', async ({ page }) => {
+  const title = 'Launch a new product with a regional manufacturing partner and organise a public preview for the design team';
+  await openBoard(page, [
+    todoRow('span', title, { start_date: '2031-03-02', due_date: '2031-03-12', owner: 'bob', owner_name: 'Bob Lee' }),
+    todoRow('start', 'Book venue', { start_date: '2031-01-10' }),
+    rows()[2],
+  ], true);
+  const span = card(page, 'span');
+  await expect(span.locator('.ticket-open')).toHaveAttribute('title', new RegExp(title));
+  await expect(span.locator('.ticket-start time')).toHaveText('From 2 Mar');
+  expect((await span.locator('.ticket-start').boundingBox())!.width).toBeGreaterThan(30);
+  expect((await span.locator('.ticket-due').boundingBox())!.width).toBeGreaterThan(30);
+  await expect(card(page, 'start').locator('.ticket-start')).toHaveText('From 10 Jan');
+  const live = card(page, 'late');
+  await expect(live.locator('.ticket-due')).toHaveCSS('background-color', await colour(page, 'bad-tint'));
+  await expect(live.locator('.agent-face')).toHaveCSS('background-color', await colour(page, 'accent'));
+  for (const face of [span.locator('.ticket-face'), live.locator('.agent-face')]) await expect(face).toHaveCSS('font-size', '14px');
+});
+
+test('an empty Mine points to Everyone when the team preview finds work', async ({ page }) => {
+  await page.route('**/ui/api/v1/threads?scope=project', route => route.fulfill({ json: { threads: [todoRow('other', 'Book venue', { mine: false })] } }));
+  await openBoard(page, []);
+  await expect(page.getByRole('heading', { name: 'Latest requests' })).toBeVisible();
+  const everyone = page.getByRole('button', { name: 'Everyone', exact: true });
+  const dot = await everyone.evaluate(button => getComputedStyle(button, '::after').backgroundColor);
+  expect(dot).toBe(await colour(page, 'accent'));
+  await page.locator('#new-request').click();
+  await page.getByRole('dialog', { name: 'New request' }).getByLabel('Request', { exact: true }).press('Escape');
+  await expect(page.locator('.empty-requests')).toBeVisible();
+  await expect(page.locator('.drafts-tray')).toHaveCount(0);
+});
 
 async function saveDraft(page: Page, words: string) {
   await page.locator('#new-request').click();

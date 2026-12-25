@@ -1,11 +1,11 @@
 import { requestStatus } from './status';
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
-import { updatedAgo, type Thread } from './thread-card';
+import { threadLabel, updatedAgo, type Thread } from './thread-card';
 import { dueDayWords, dueWords } from './thread-due-date';
 
 // A card's details stay on one line at every width. When they do not fit, whole items are left out, the least useful
 // first, and named in the card's tooltip; the sheet shows them all. A project name is shown whole or not at all, so it
-// is never cut to something two projects share. board-kanban.css hides what data-drop names. A lane card with a due date
+// is never cut to something two projects share. board-kanban.css hides what data-drop names. A lane card with a date
 // never shows the updated time, because two times side by side read as one; everywhere else it goes nearly last, so cards
 // side by side all show it. Last, a status pill gives up its fill and padding, and then the due date goes.
 const steps = (dueFirst: boolean) => ['weekday', 'label', 'project', 'labels', 'start', ...(dueFirst ? [] : ['time']), 'day', 'pill', 'due'];
@@ -38,7 +38,7 @@ export function useCardFit(card: RefObject<HTMLElement | null>, thread: Thread, 
       const row = card.current?.querySelector<HTMLElement>('.ticket-label');
       const button = card.current?.querySelector<HTMLElement>('.ticket-open');
       if (!row || !button || !row.clientWidth) return;
-      fitted.current = row.innerHTML;
+      fitted.current = threadLabel(thread) + row.innerHTML;
       const dueFirst = !!(thread.start_date || thread.due_date) && !row.closest('.ticket-rows');
       const dropped: string[] = dueFirst ? ['time'] : [];
       row.dataset.drop = dropped.join(' ');
@@ -49,7 +49,7 @@ export function useCardFit(card: RefObject<HTMLElement | null>, thread: Thread, 
       }
       // Leaving out a wide item can make room again for one dropped before it, but never for the updated time beside a due date.
       for (const step of [...dropped].reverse()) {
-        if (step === 'time' && dueFirst) continue;
+        if ((step === 'time' && dueFirst) || (step === 'start' && dropped.includes('due') && thread.due_date)) continue;
         const rest = dropped.filter((other) => other !== step);
         row.dataset.drop = rest.join(' ');
         if (fits(row)) dropped.splice(dropped.indexOf(step), 1);
@@ -61,7 +61,7 @@ export function useCardFit(card: RefObject<HTMLElement | null>, thread: Thread, 
       else button.removeAttribute('title');
     };
     // Measuring forces the browser to lay the page out, so a render that changed nothing in the row skips it.
-    if (card.current?.querySelector('.ticket-label')?.innerHTML !== fitted.current) refit.current();
+    if (threadLabel(thread) + card.current?.querySelector('.ticket-label')?.innerHTML !== fitted.current) refit.current();
   });
   useEffect(() => {
     const node = card.current!;

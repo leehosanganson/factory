@@ -246,7 +246,7 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
       {project && <span className="ticket-project">{project}</span>}
       <CardLabels labels={thread.labels}/>
       {thread.start_date && thread.start_date !== thread.due_date && <span className="ticket-start">
-        <Icon name="digest"/><time dateTime={thread.start_date}><span className={thread.due_date ? 'visually-hidden' : undefined}>From </span>{dueDayWords(thread.start_date).replace(/^S+ /, '')}</time>
+        <Icon name="digest"/><time dateTime={thread.start_date}><span className={thread.due_date ? 'visually-hidden' : undefined}>From </span>{dueDayWords(thread.start_date).replace(/^\S+ /, '')}</time>
         {thread.due_date && <span aria-hidden="true">–</span>}
       </span>}
       <DueLine mark due={thread.due_date} done={status.key === 'done'} />
