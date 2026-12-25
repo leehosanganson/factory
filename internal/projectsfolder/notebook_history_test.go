@@ -102,7 +102,7 @@ func TestPageHistoryShowsAMergeOnce(t *testing.T) {
 	if history.Versions[0].Description != "Kept the side work" {
 		t.Fatalf("newest version = %+v", history.Versions[0])
 	}
-	if history.Versions[0].Added != 1 || history.Versions[0].Removed == 0 {
+	if history.Versions[0].Added != 1 || history.Versions[0].Removed != 5 {
 		t.Fatalf("a merge does not count the lines it brought in: %+v", history.Versions[0])
 	}
 }
@@ -134,6 +134,25 @@ func TestPageHistoryCountsLines(t *testing.T) {
 	}
 	if len(got) != 4 || got[1] != "+0 -0" || got[2] != "+2 -1" || got[3] != "+2 -0" || history.Versions[0].Added != 0 || history.Versions[0].Removed < 2 {
 		t.Fatalf("counts = %q", got)
+	}
+}
+
+// A page's first version counts all its lines, in the notebook's first commit and under a name with a space.
+func TestPageHistoryCountsTheFirstVersion(t *testing.T) {
+	folder := openFolder(t, t.TempDir(), plentyLimits())
+	ctx := context.Background()
+	name := newNotebookForTest(t, folder, "First", "blank")
+	if _, err := folder.SavePage(ctx, name, "pages/Opening hours.md", "Monday\nTuesday\nFriday\n", "", ActorYou, ""); err != nil {
+		t.Fatal(err)
+	}
+	for path, added := range map[string]int{"pages/welcome.md": 5, "pages/Opening hours.md": 3} {
+		history, err := folder.PageHistory(ctx, name, path)
+		if err != nil || len(history.Versions) != 1 {
+			t.Fatalf("%s: history = %+v err=%v", path, history, err)
+		}
+		if first := history.Versions[0]; first.Added != added || first.Removed != 0 {
+			t.Errorf("%s: counts = +%d -%d, want +%d -0", path, first.Added, first.Removed, added)
+		}
 	}
 }
 

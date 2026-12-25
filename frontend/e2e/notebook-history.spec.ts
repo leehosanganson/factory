@@ -135,6 +135,52 @@ test('the page toolbar opens History, and a new save shows up in the open list',
   expect(live).toEqual([]);
 });
 
+test('no second refresh starts while one is running', async ({ page }) => {
+  const mock = freshMock();
+  await page.clock.install();
+  await open(page, mock);
+  await openHistory(page);
+  const rows = page.locator('.history-row');
+  await expect(rows).toHaveCount(2);
+  const held: Route[] = [];
+  await page.route('**/plan.md/history', route => { held.push(route); });
+  await page.clock.runFor(30_000);
+  await expect.poll(() => held.length).toBe(1);
+  await page.clock.runFor(60_000);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.waitForTimeout(200);
+  expect(held).toHaveLength(1);
+  // The answer shows, and the next refresh runs as usual.
+  withNewest(mock);
+  await held[0].fallback();
+  await expect(rows).toHaveCount(3);
+  await page.clock.runFor(30_000);
+  await expect.poll(() => held.length).toBe(2);
+});
+
+test('a slow older answer does not replace a newer list', async ({ page }) => {
+  const mock = freshMock();
+  await page.clock.install();
+  await open(page, mock);
+  const older = mock.history.map(versionInfo);
+  await page.route('**/plan.md/history', route => route.fulfill({ status: 500, json: { error: { message: 'History unavailable.' } } }), { times: 1 });
+  await openHistory(page);
+  const again = page.getByRole('button', { name: 'Try again' });
+  await expect(again).toBeVisible();
+  // A refresh waits for its answer while the person asks again.
+  const held: Route[] = [];
+  await page.route('**/plan.md/history', route => { held.push(route); }, { times: 1 });
+  await page.clock.runFor(30_000);
+  await expect.poll(() => held.length).toBe(1);
+  withNewest(mock);
+  await again.click();
+  const rows = page.locator('.history-row');
+  await expect(rows).toHaveCount(3);
+  await held[0].fulfill({ json: { versions: older, truncated: false } });
+  await page.waitForTimeout(200);
+  await expect(rows).toHaveCount(3);
+});
+
 test('a version says how many lines it added and removed', async ({ page }) => {
   const mock = withNewest(freshMock());
   mock.history[0].added = 2;

@@ -82,22 +82,32 @@ export function PageHistory({ name, file }: { name: string; file: string }) {
   const [history, setHistory] = useState<VersionList>();
   const [failed, setFailed] = useState('');
   const pagePath = `/${encodeURIComponent(name)}/pages/${encodeURIComponent(file)}`;
-  // load reads the list again. While a list shows, a read that fails says nothing, because the next one follows soon.
+  const latest = useRef(0), running = useRef(false);
+  // load reads the list again. Only the newest read may show its answer. While a list shows, a read that fails says
+  // nothing, because the next one follows soon.
   const load = useCallback(async () => {
+    const order = ++latest.current;
+    running.current = true;
     try {
-      const [, versions] = await Promise.all([readPage(pagePath, setPage), notebookCall<VersionList>(`${pagePath}/history`)]);
+      const [, versions] = await Promise.all([
+        readPage(pagePath, (loaded) => { if (order === latest.current) setPage(loaded); }),
+        notebookCall<VersionList>(`${pagePath}/history`),
+      ]);
+      if (order !== latest.current) return;
       setHistory(versions);
       setFailed('');
     } catch (caught) {
-      setFailed(messageOf(caught));
+      if (order === latest.current) setFailed(messageOf(caught));
+    } finally {
+      if (order === latest.current) running.current = false;
     }
   }, [pagePath]);
   useEffect(() => {
     void load();
-    const again = () => { if (!document.hidden) void load(); };
+    const again = () => { if (!document.hidden && !running.current) void load(); };
     const timer = window.setInterval(again, checkMs);
     window.addEventListener('focus', again);
-    return () => { window.clearInterval(timer); window.removeEventListener('focus', again); };
+    return () => { latest.current += 1; window.clearInterval(timer); window.removeEventListener('focus', again); };
   }, [load]);
   const problem = history ? '' : failed;
   useAnnounce(problem, 'assertive');
