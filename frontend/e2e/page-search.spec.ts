@@ -87,6 +87,21 @@ test('a late request joins goals and pages without moving the choice', async ({ 
   await expect(page).toHaveURL(/#request\/renew$/);
 });
 
+test('many matching requests leave goals in sight, and Assets shows the rest', async ({ page }) => {
+  await openEditor(page, 'Text\n');
+  const threads = Array.from({ length: 40 }, (_, n) => ({ id: 'paint-' + n, title: 'Paint wall ' + n, project: 'house-plan' }));
+  await page.route('**/ui/api/v1/threads?limit=100*', route => route.fulfill({ json: { threads } }));
+  await page.route('**/ui/api/v1/goals', route => route.fulfill({ json: { goals: [{ id: 'finish', name: 'Finish painting', project: 'house-plan' }] } }));
+  await answerSearch(page, (_, route) => route.fulfill(found()));
+  await page.keyboard.press('Control+k');
+  await box(page).fill('paint');
+  const work = menu(page).getByRole('group', { name: 'Requests and goals', exact: true }).getByRole('option');
+  await expect(work).toHaveCount(8);
+  await expect(work.last()).toContainText('Finish painting');
+  await work.filter({ hasText: 'Show all 40 requests' }).click();
+  await expect(page).toHaveURL(/#everything\?q=paint&kind=request$/);
+});
+
 test('commands come before pages and work while pages load, and Escape closes the menu', async ({ page }) => {
   await openEditor(page, 'Text\n');
   let answer = () => {};
