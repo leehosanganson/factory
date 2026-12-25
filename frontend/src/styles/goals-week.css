@@ -21,9 +21,8 @@
 .goal-status .goal-facts { justify-content: end; }
 .goal-team { display: flex; gap: var(--space-1); }
 .goal-request-state > .status { justify-self: end; }
-.goal-page .goal-request-state { display: grid; grid-template-columns: auto auto 8rem; }
+.goal-page .goal-request-state { display: grid; grid-template-columns: auto auto 9rem; margin-left: auto; }
 .goal-request-state > span:has(time) { grid-column: 2; }
-.goal-page .goal-request-state { margin-left: auto; }
 .goal-facts, .goal-assignment { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .goal-facts, .goal-assignment { --face-text: 14px; font-size: .875rem; }
 .workbench .goal-facts .ticket-due.is-overdue, .digest-panel .goal-overdue { color: var(--warn); }
@@ -104,7 +103,7 @@
 @media (max-width: 760px) {
   .goal-assignment .assignee-trigger { max-width: 8rem; }
   .goal-page .goal-progress, .goal-list .goal-progress { grid-template-columns: auto minmax(0, 1fr) auto; }
-  .goal-steps { min-width: 60px; }
+  .goal-steps { min-width: 0; gap: 2px; }
   .goal-page .goal-request-state { grid-template-columns: auto auto auto; }
   .goal-counts { max-width: 128px; }
   .goal-list .goal-card { grid-template-columns: auto minmax(0, 1fr); gap: var(--space-1) var(--space-2); }

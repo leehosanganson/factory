@@ -40,7 +40,7 @@
 [data-question] .notice-title > .notice-ask { font-weight: 500; }
 .workbench .notice-answer { grid-column: 4; grid-row: 1; color: var(--accent); }
 .notice-row:has(.notice-answer) time { grid-row: 1; align-self: start; }
-.notice-row:has(.notice-answer) .notice-answer { align-self: end; margin-top: 22px; }
+.notice-row:has(.notice-answer) .notice-answer { align-self: end; justify-self: end; margin-top: 22px; }
 .notice-row .notice-ask[data-tone="warn"] { color: var(--warn); }
 .notice-row .notice-ask[data-tone="bad"] { color: var(--bad); }
 .notice-faces { grid-column: 3; display: flex; --turn-gap: var(--paper); }
@@ -132,7 +132,7 @@
 .composer-row > .select-picker { flex: 1 1 180px; min-width: 0; }
 
 @media (width < 941px) {
-  .notice-row { min-height: 48px; }
+  .notice-row { min-height: 48px; grid-template-columns: 24px minmax(0, 1fr) auto auto; column-gap: var(--space-2); }
   .workbench .notice-answer, .inbox-week { min-height: 44px; }
   .notice-row > * { grid-row: 1; }
   [data-question] .notice-title > :first-child { white-space: normal; }
