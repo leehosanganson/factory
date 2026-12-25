@@ -42,6 +42,8 @@
 .schedules-panel:not(:has(.schedule-when .day-marks)) .day-letters { display: none; }
 .month-mark, .custom-mark { display: flex; align-items: center; gap: var(--space-2); }
 .custom-mark { grid-column: 1 / -1; }
+/* The zone's name, where a schedule keeps another one's time. */
+.schedule-when small { color: var(--muted); font-size: inherit; white-space: nowrap; }
 .custom-mark > svg { flex: none; color: var(--muted); }
 /* A calendar leaf with the day it runs on. */
 .month-mark > b { display: grid; place-items: center; width: 26px; height: 24px; border: 1.5px solid var(--accent); border-top-width: 5px; border-radius: 4px; color: var(--accent); font-weight: 600; line-height: 1; }

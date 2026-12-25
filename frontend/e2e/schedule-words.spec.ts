@@ -4,14 +4,18 @@ import type { Locator, Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
-// Schedules are chosen as days and a time in the viewer's own time and stored as UTC cron.
+type Saved = { cron: string; time_zone: string };
+
+// A schedule is days and a time on the clock of its own zone. A new one takes the viewer's zone. The list that comes back
+// holds every cron and zone the page saved, whether new or edited.
 async function openSchedules(page: Page, listed: object[]) {
   const runtimeFile = dashboardRuntimeFile(test.info());
   const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
-  const posted: string[] = [];
+  const posted: Saved[] = [];
+  const keep = (body: string | null) => { const { cron, time_zone } = JSON.parse(body || '{}') as Saved; posted.push({ cron, time_zone }); };
   await page.route('**/ui/api/v1/schedules', (route) => {
     if (route.request().method() === 'POST') {
-      posted.push(JSON.parse(route.request().postData() || '{}').cron);
+      keep(route.request().postData());
       return route.fulfill({ status: 201, json: { schedule: { id: `made-${posted.length}` } } });
     }
     return route.fulfill({ json: { schedules: listed } });
@@ -20,6 +24,7 @@ async function openSchedules(page: Page, listed: object[]) {
     const id = new URL(route.request().url()).pathname.split('/').pop();
     const found = (listed as { id: string; cron: string }[]).find((item) => item.id === id);
     if (!found) return route.fulfill({ status: 404, json: {} });
+    if (route.request().method() === 'PATCH') keep(route.request().postData());
     return route.fulfill({ headers: { ETag: '"1"' }, json: { ...found, repository: 'fixture', task: 'Check the links.' } });
   });
   await page.route('**/ui/api/v1/schedules/*/runs?*', (route) => route.fulfill({ json: { runs: [] } }));
@@ -64,10 +69,24 @@ async function create(page: Page) {
   await expect(page.getByText(/^Schedule created\. It runs .+\.$/)).toBeVisible();
 }
 
-const row = (cron: string, id = 'listed', next_run_at?: string) => ({ id, status: 'active', cron, revision: 1, next_run_at });
+const inZone = (time_zone: string) => (cron: string, id = 'listed', next_run_at?: string) => ({ id, status: 'active', cron, time_zone, revision: 1, next_run_at });
+
+async function openEdit(page: Page, index: number) {
+  await page.locator('.schedules-panel .schedule-row').nth(index).getByRole('button', { name: /^More for / }).click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const edit = page.getByRole('dialog', { name: 'Edit schedule', exact: true });
+  await expect(edit).toBeVisible();
+  return edit;
+}
+
+async function save(edit: Locator) {
+  await edit.getByRole('button', { name: 'Save schedule', exact: true }).click();
+  await expect(edit).toHaveCount(0);
+}
 
 test.describe('in New York in winter', () => {
   test.use({ timezoneId: 'America/New_York', locale: 'en-US' });
+  const row = inZone('America/New_York');
 
   test('the letters of the days stand above dots only', async ({ page }) => {
     await openSchedules(page, [row('0 14 1 * *', 'monthly')]);
@@ -81,10 +100,10 @@ test.describe('in New York in winter', () => {
     await expect(page.locator('.day-letters')).toBeVisible();
   });
 
-  test('plain choices become UTC cron, and stored cron reads in local time', async ({ page }) => {
+  test('plain choices become cron in the viewer\'s zone, and stored cron reads back the same', async ({ page }) => {
     // Thursday, 7:00 AM in New York.
     await page.clock.setFixedTime(new Date('2026-01-15T12:00:00Z'));
-    const posted = await openSchedules(page, [row('0 14 * * 1-5'), row('0 2 * * 2', 'weekly'), row('*/15 * * * *', 'custom'), row('0 * * * 1-5', 'hourly-weekdays'), row('20 * * * *', 'hourly')]);
+    const posted = await openSchedules(page, [row('0 9 * * 1-5'), row('0 21 * * 1', 'weekly'), row('*/15 * * * *', 'custom'), row('0 * * * 1-5', 'hourly-weekdays'), row('20 * * * *', 'hourly')]);
     const sheet = await newSchedule(page);
     await expect(kind(sheet, 'Days')).toBeChecked();
     expect(await picked(sheet)).toEqual(workdays);
@@ -92,7 +111,9 @@ test.describe('in New York in winter', () => {
     await expect(sheet.locator('.schedule-preview')).toContainText('First run Today');
     await sheet.getByRole('button', { name: 'Time zone', exact: true }).click();
     await expect(sheet.locator('#schedule-zone')).toBeVisible();
-    await expect(sheet.locator('#schedule-zone')).toHaveText('In your time (America/New_York). After a daylight-saving change it runs an hour earlier or later.');
+    await expect(sheet.locator('#schedule-zone')).toHaveText('America/New_York');
+    // The zone is the viewer's own, so it is not named beside the time.
+    await expect(sheet.locator('#schedule-clock')).toHaveCount(0);
     await create(page);
     await newSchedule(page);
     await pickDays(sheet, ['Monday']);
@@ -109,7 +130,7 @@ test.describe('in New York in winter', () => {
     await pickDays(sheet, ['Monday', 'Wednesday', 'Friday']);
     await create(page);
     await expect(page.getByText('Schedule created. It runs every Monday, Wednesday and Friday at 9:00 AM.', { exact: true })).toBeVisible();
-    expect(posted).toEqual(['0 14 * * 1-5', '0 2 * * 2', '0 2 * * 2-6', '0 14 * * 1,3,5']);
+    expect(posted).toEqual(['0 9 * * 1-5', '0 21 * * 1', '0 21 * * 1-5', '0 9 * * 1,3,5'].map((cron) => ({ cron, time_zone: 'America/New_York' })));
 
     await expect(when(page).nth(0)).toHaveAccessibleName('Every weekday at 9:00 AM, next today');
     await expect(when(page).nth(0)).toHaveText('9:00 AM');
@@ -137,49 +158,45 @@ test.describe('in New York in winter', () => {
     expect(await rows.nth(0).locator('.schedule-more').innerText()).not.toMatch(/9:00 AM|fixture|Any agent/);
     await expect(rows.nth(0).locator('code')).toHaveCount(0);
     await rows.nth(3).locator('.schedule-open').click();
-    await expect(rows.nth(3).locator('.schedule-more')).toContainText('Set as cron, in UTC: 0 * * * 1-5');
+    await expect(rows.nth(3).locator('.schedule-more')).toContainText('Set as cron: 0 * * * 1-5');
 
     // Edit opens on the plain choice that matches the stored cron, or on custom cron.
     const edit = page.getByRole('dialog', { name: 'Edit schedule', exact: true });
-    const opened = async (index: number) => {
-      await rows.nth(index).getByRole('button', { name: /^More for / }).click();
-      await page.getByRole('button', { name: 'Edit', exact: true }).click();
-      await expect(edit).toBeVisible();
-    };
     const close = async () => { await edit.getByRole('button', { name: 'Cancel', exact: true }).click(); await expect(edit).toHaveCount(0); };
-    await opened(0);
+    await openEdit(page, 0);
     await expect(kind(edit, 'Days')).toBeChecked();
     expect(await picked(edit)).toEqual(workdays);
     await expect(edit.getByLabel('Time', { exact: true })).toHaveValue('09:00');
     await expect(edit.locator('.schedule-preview')).toContainText('Next run Today');
     await close();
-    await opened(1);
+    await openEdit(page, 1);
     expect(await picked(edit)).toEqual(['Monday']);
     await expect(edit.getByLabel('Time', { exact: true })).toHaveValue('21:00');
     await close();
-    await opened(3);
+    await openEdit(page, 3);
     await expect(kind(edit, 'Custom')).toBeChecked();
-    await expect(edit.getByLabel('Cron (UTC)')).toHaveValue('0 * * * 1-5');
+    await expect(edit.getByLabel('Cron', { exact: true })).toHaveValue('0 * * * 1-5');
   });
 });
 
 test.describe('in New York, with the next run the server sends', () => {
   test.use({ timezoneId: 'America/New_York', locale: 'en-US' });
+  const row = inZone('America/New_York');
 
   test('every running schedule says when it runs next, in the reader\'s time', async ({ page }) => {
     // Thursday, 7:00 AM in New York.
     await page.clock.setFixedTime(new Date('2026-01-15T12:00:00Z'));
     await openSchedules(page, [
-      row('0 14 * * 1-5', 'named', '2026-01-15T14:00:00Z'),
-      row('0 14 * * *', 'moved', '2026-01-16T15:00:00Z'),
+      row('0 9 * * 1-5', 'named', '2026-01-15T14:00:00Z'),
+      row('0 9 * * *', 'moved', '2026-01-16T15:00:00Z'),
       row('20 * * * *', 'hourly', '2026-01-15T12:20:00Z'),
-      row('20 19 1 * *', 'monthly', '2026-02-01T19:20:00Z'),
-      row('*/20 14-17 * * 1-5', 'often', '2026-01-15T14:00:00Z'),
+      row('20 14 1 * *', 'monthly', '2026-02-01T19:20:00Z'),
+      row('*/20 9-12 * * 1-5', 'often', '2026-01-15T14:00:00Z'),
       row('*/7 * * * *', 'uneven', '2026-01-15T12:07:00Z'),
       // A time that has passed is never called next: the page reckons its own, or says nothing.
-      row('0 14 * * *', 'late', '2026-01-15T11:00:00Z'),
-      row('5 4 1 * *', 'late-custom', '2026-01-15T11:00:00Z'),
-      { ...row('*/20 14-17 * * 1-5', 'paused'), status: 'paused' },
+      row('0 9 * * *', 'late', '2026-01-15T11:00:00Z'),
+      row('5 4 31 * *', 'late-custom', '2026-01-15T11:00:00Z'),
+      { ...row('*/20 9-12 * * 1-5', 'paused'), status: 'paused' },
     ]);
     const reads = (index: number, words: string) => expect(when(page).nth(index)).toHaveAccessibleName(words);
     await reads(0, 'Every weekday at 9:00 AM, next today');
@@ -199,15 +216,13 @@ test.describe('in New York, with the next run the server sends', () => {
     await page.clock.setFixedTime(new Date('2026-01-15T12:00:00Z'));
     const said: [string, string][] = [
       ['* * * * *', 'Every minute'], ['*/30 * * * *', 'Every 30 minutes'], ['*/10 0-23 * * *', 'Every 10 minutes'],
-      ['*/15 13-13 * * *', 'Every 15 minutes from 8:00 AM to 8:45 AM'],
-      // Weekdays in UTC start and end on another day in New York.
-      ['*/15 * * * 1-5', 'Custom timing'], ['*/15 2-6 * * 1-5', 'Custom timing'],
-      // The first UTC hours of Tuesday to Saturday are the New York evenings of Monday to Friday.
-      ['*/15 1-2 * * 2-6', 'Every weekday, every 15 minutes from 8:00 PM to 9:45 PM'],
+      ['*/15 13-13 * * *', 'Every 15 minutes from 1:00 PM to 1:45 PM'],
+      ['*/15 * * * 1-5', 'Every weekday, every 15 minutes'], ['*/15 2-6 * * 1-5', 'Every weekday, every 15 minutes from 2:00 AM to 6:45 AM'],
+      ['*/15 1-2 * * 2-6', 'Custom timing'],
       ['*/45 * * * *', 'Custom timing'], ['*/20 6,9 * * 1-5', 'Custom timing'], ['*/20 6-9 1 * *', 'Custom timing'], ['*/20 9-6 * * *', 'Custom timing'], ['0 9 * 1 *', 'Custom timing'],
-      // A day of the month is named only where it is the same date here, and every month has it.
-      ['0 14 1 * *', 'Every month on day 1 at 9:00 AM'], ['0 2 1 * *', 'Custom timing'], ['0 14 31 * *', 'Custom timing'],
-      ['0 14 * * 1,3,5', 'Every Monday, Wednesday and Friday at 9:00 AM'], ['0 14 * * 1,3-5', 'Every Monday, Wednesday, Thursday and Friday at 9:00 AM'],
+      // A day of the month is named only where every month has it.
+      ['0 14 1 * *', 'Every month on day 1 at 2:00 PM'], ['0 2 1 * *', 'Every month on day 1 at 2:00 AM'], ['0 14 31 * *', 'Custom timing'],
+      ['0 9 * * 1,3,5', 'Every Monday, Wednesday and Friday at 9:00 AM'], ['0 9 * * 1,3-5', 'Every Monday, Wednesday, Thursday and Friday at 9:00 AM'],
     ];
     await openSchedules(page, said.map(([cron], index) => row(cron, `said-${index}`)));
     await expect(when(page)).toHaveCount(said.length);
@@ -220,11 +235,12 @@ test.describe('in New York, with the next run the server sends', () => {
 
 test.describe('in Los Angeles, when the UTC day is already the next one', () => {
   test.use({ timezoneId: 'America/Los_Angeles', locale: 'en-US' });
+  const row = inZone('America/Los_Angeles');
 
   test('days are the viewer\'s own, and midnight belongs to the day it starts', async ({ page }) => {
     // Thursday, 6:00 PM in Los Angeles; already Friday in UTC.
     await page.clock.setFixedTime(new Date('2026-01-16T02:00:00Z'));
-    const posted = await openSchedules(page, [row('0 4 * * 2-6'), row('0 1 * * 2-6', 'over'), row('0 8 * * 1-5', 'midnight'), row('0 8 * * 5', 'friday')]);
+    const posted = await openSchedules(page, [row('0 20 * * 1-5'), row('0 17 * * 1-5', 'over'), row('0 0 * * 1-5', 'midnight'), row('0 0 * * 5', 'friday')]);
     await expect(when(page).nth(0)).toHaveAccessibleName('Every weekday at 8:00 PM, next today');
     await expect(when(page).nth(1)).toHaveAccessibleName('Every weekday at 5:00 PM, next tomorrow');
     await expect(when(page).nth(2)).toHaveAccessibleName('Every weekday at 12:00 AM, next tomorrow');
@@ -238,45 +254,126 @@ test.describe('in Los Angeles, when the UTC day is already the next one', () => 
     await sheet.getByLabel('Time', { exact: true }).fill('00:00');
     await expect(sheet.locator('.schedule-preview')).toContainText('First run Tomorrow');
     await create(page);
-    expect(posted).toEqual(['0 4 * * 0', '0 8 * * 1-5']);
+    expect(posted.map(({ cron }) => cron)).toEqual(['0 20 * * 6', '0 0 * * 1-5']);
   });
 });
 
 test.describe('in New York around a daylight-saving change', () => {
   test.use({ timezoneId: 'America/New_York', locale: 'en-US' });
+  const row = inZone('America/New_York');
 
-  test('the next run after the change is given in the new local time', async ({ page }) => {
+  test('a time stays the same on the clock after the change', async ({ page }) => {
     // Friday noon; clocks go forward on Sunday, March 8.
     await page.clock.setFixedTime(new Date('2026-03-06T17:00:00Z'));
-    await openSchedules(page, []);
+    const posted = await openSchedules(page, [row('0 9 * * 1', 'monday', '2026-03-09T13:00:00Z')]);
+    await expect(when(page)).toHaveAccessibleName('Every Monday at 9:00 AM, next Mon, Mar 9');
     const sheet = await newSchedule(page);
     await pickDays(sheet, ['Monday']);
-    // 9:00 AM is stored with today's offset, so Monday's run comes an hour later on the clock, as the sheet says.
-    await expect(sheet.locator('.schedule-preview')).toContainText('First run Mon, Mar 9, 10:00 AM');
-    await expect(sheet.locator('#schedule-zone')).toContainText('After a daylight-saving change it runs an hour earlier or later.');
+    const first = sheet.locator('.schedule-preview time');
+    await expect(first).toHaveText('Mon, Mar 9');
+    await expect(first).toHaveAttribute('datetime', '2026-03-09T13:00:00.000Z');
+    // 2:30 AM does not come that Sunday, so the run is at the first moment that does.
+    await pickDays(sheet, ['Sunday']);
+    await sheet.getByLabel('Time', { exact: true }).fill('02:30');
+    await expect(first).toHaveText('Sun, Mar 8, 3:00 AM');
+    await expect(first).toHaveAttribute('datetime', '2026-03-08T07:00:00.000Z');
+    await pickDays(sheet, ['Monday']);
+    await sheet.getByLabel('Time', { exact: true }).fill('09:00');
+    await create(page);
+    expect(posted).toEqual([{ cron: '0 9 * * 1', time_zone: 'America/New_York' }]);
+  });
+
+  test('a time that comes twice is promised once, the first time', async ({ page }) => {
+    // Saturday noon; clocks go back on Sunday, November 1.
+    await page.clock.setFixedTime(new Date('2026-10-31T16:00:00Z'));
+    await openSchedules(page, []);
+    const sheet = await newSchedule(page);
+    await pickDays(sheet, ['Sunday']);
+    await sheet.getByLabel('Time', { exact: true }).fill('01:30');
+    await expect(sheet.locator('.schedule-preview time')).toHaveText('Tomorrow');
+    await expect(sheet.locator('.schedule-preview time')).toHaveAttribute('datetime', '2026-11-01T05:30:00.000Z');
+    // Between the two, the next one is a week away.
+    await page.clock.setFixedTime(new Date('2026-11-01T06:15:00Z'));
+    await sheet.getByLabel('Time', { exact: true }).fill('01:31');
+    await expect(sheet.locator('.schedule-preview time')).toHaveText('Sun, Nov 8');
   });
 
   test('the short day of the change still has a tomorrow', async ({ page }) => {
     // Sunday noon, a day of 23 hours.
     await page.clock.setFixedTime(new Date('2026-03-08T16:00:00Z'));
-    await openSchedules(page, [row('0 13 * * *')]);
+    await openSchedules(page, [row('0 9 * * *')]);
     await expect(when(page)).toHaveAccessibleName('Every day at 9:00 AM, next tomorrow');
+  });
+});
+
+test.describe('in New York, with schedules of other zones', () => {
+  test.use({ timezoneId: 'America/New_York', locale: 'en-US' });
+
+  test('a row and its form keep the schedule\'s own time and name its zone', async ({ page }) => {
+    // Wednesday, 8:00 AM in New York and 9:00 PM in Tokyo.
+    await page.clock.setFixedTime(new Date('2026-07-01T12:00:00Z'));
+    const tokyo = inZone('Asia/Tokyo');
+    const posted = await openSchedules(page, [tokyo('0 9 * * 1-5', 'daily', '2026-07-02T00:00:00Z'), tokyo('0 9 * 1 *', 'custom', '2027-01-01T00:00:00Z'), inZone('America/New_York')('0 9 * * *', 'own')]);
+    await expect(when(page).nth(0)).toHaveAccessibleName('Every weekday at 9:00 AM (Tokyo), next tomorrow');
+    await expect(when(page).nth(0)).toHaveText('9:00 AM Tokyo');
+    await expect(when(page).nth(1)).toHaveText('Fri, Jan 1 at 9:00 AM Tokyo');
+    await expect(when(page).nth(2)).toHaveText('9:00 AM');
+    await page.locator('.schedules-panel .schedule-open').nth(1).click();
+    await expect(page.locator('.schedules-panel .schedule-more')).toContainText('Set as cron: 0 9 * 1 * (Tokyo)');
+
+    const edit = await openEdit(page, 0);
+    await expect(edit.getByLabel('Time', { exact: true })).toHaveValue('09:00');
+    await expect(edit.getByLabel('Time', { exact: true })).toHaveAccessibleDescription('Tokyo');
+    expect(await picked(edit)).toEqual(workdays);
+    await expect(edit.locator('.schedule-preview time')).toHaveText('Tomorrow');
+    await expect(edit.locator('.schedule-preview time')).toHaveAttribute('datetime', '2026-07-02T00:00:00.000Z');
+    await edit.getByLabel('Time', { exact: true }).fill('09:30');
+    await save(edit);
+    // A new schedule is the viewer's own.
+    await newSchedule(page);
+    await create(page);
+    expect(posted).toEqual([{ cron: '30 9 * * 1-5', time_zone: 'Asia/Tokyo' }, { cron: '0 9 * * 1-5', time_zone: 'America/New_York' }]);
+  });
+
+  test('an old UTC schedule opens at the viewer\'s time and is saved with their zone', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-07-01T12:00:00Z'));
+    const utc = inZone('UTC');
+    const posted = await openSchedules(page, [utc('0 2 * * 2-6'), utc('0 9 31 * *', 'custom'), utc('0 14 * * *', 'plain')]);
+    await expect(when(page).nth(2)).toHaveText('2:00 PM UTC');
+    const edit = await openEdit(page, 0);
+    // 2:00 AM on Tuesday to Saturday in UTC is the evening before in New York.
+    await expect(edit.getByLabel('Time', { exact: true })).toHaveValue('22:00');
+    expect(await picked(edit)).toEqual(workdays);
+    await expect(edit).not.toContainText('UTC');
+    await expect(edit.locator('.schedule-preview time')).toHaveText('Today');
+    await save(edit);
+    // Custom cron cannot be moved, so it stays in UTC and says so.
+    await openEdit(page, 1);
+    await expect(edit.getByLabel('Cron', { exact: true })).toHaveValue('0 9 31 * *');
+    await expect(edit.locator('.schedule-times')).toContainText('UTC');
+    await save(edit);
+    // A plain choice made in its place is on the viewer's own clock.
+    await openEdit(page, 1);
+    await kind(edit, 'Days').check();
+    await expect(edit).not.toContainText('UTC');
+    await save(edit);
+    expect(posted).toEqual([{ cron: '0 22 * * 1-5', time_zone: 'America/New_York' }, { cron: '0 9 31 * *', time_zone: 'UTC' }, { cron: '0 9 * * 1-5', time_zone: 'America/New_York' }]);
   });
 });
 
 test.describe('in India, with a half-hour offset and no daylight saving', () => {
   test.use({ timezoneId: 'Asia/Kolkata', locale: 'en-US' });
+  const row = inZone('Asia/Kolkata');
 
-  test('an early local time moves to the previous UTC day', async ({ page }) => {
+  test('a zone half an hour off keeps its own hours', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-01-15T12:00:00Z'));
-    const posted = await openSchedules(page, [row('*/20 6-9 * * *', 'range', '2026-01-16T06:00:00Z'), row('*/20 * * * *', 'all')]);
-    // UTC hours start at half past here, so a range of them has no plain reading; every 20 minutes is the same anywhere.
-    await expect(when(page).nth(0)).toHaveAccessibleName('Custom timing, next tomorrow at 11:30 AM');
+    const posted = await openSchedules(page, [row('*/20 6-9 * * *', 'range', '2026-01-16T00:30:00Z'), row('*/20 * * * *', 'all')]);
+    await expect(when(page).nth(0)).toHaveAccessibleName('Every 20 minutes from 6:00 AM to 9:40 AM, next tomorrow at 6:00 AM');
     await expect(when(page).nth(1)).toHaveAccessibleName('Every 20 minutes');
     const sheet = await newSchedule(page);
     await sheet.getByLabel('Time', { exact: true }).fill('03:00');
     await expect(sheet.locator('.schedule-preview')).toContainText('First run Tomorrow');
-    await expect(sheet.locator('#schedule-zone')).toHaveText(/^In your time \(Asia\/(Kolkata|Calcutta)\)\.$/);
+    await expect(sheet.locator('#schedule-zone')).toHaveText(/^Asia\/(Kolkata|Calcutta)$/);
     await create(page);
     await newSchedule(page);
     await kind(sheet, 'Hourly').check();
@@ -284,23 +381,24 @@ test.describe('in India, with a half-hour offset and no daylight saving', () => 
     await create(page);
     await newSchedule(page);
     await kind(sheet, 'Custom').check();
-    await sheet.getByLabel('Cron (UTC)').fill('*/15 * * * *');
+    await sheet.getByLabel('Cron', { exact: true }).fill('*/15 * * * *');
     await expect(sheet.locator('.schedule-preview')).toContainText('Every 15 minutes');
     await expect(sheet.locator('.schedule-preview')).not.toContainText('First run');
     // Timing with no plain reading gets no promise at all.
-    await sheet.getByLabel('Cron (UTC)').fill('*/45 * * * *');
+    await sheet.getByLabel('Cron', { exact: true }).fill('*/45 * * * *');
     await expect(sheet.locator('.schedule-preview')).toHaveCount(0);
-    await sheet.getByLabel('Cron (UTC)').fill('*/15 * * * *');
+    await sheet.getByLabel('Cron', { exact: true }).fill('*/15 * * * *');
     await create(page);
-    expect(posted).toEqual(['30 21 * * 0-4', '30 * * * *', '*/15 * * * *']);
+    expect(posted.map(({ cron }) => cron)).toEqual(['0 3 * * 1-5', '0 * * * *', '*/15 * * * *']);
+    for (const { time_zone } of posted) expect(time_zone).toMatch(/^Asia\/(Kolkata|Calcutta)$/);
   });
 });
 
 test.describe('in UTC', () => {
   test.use({ timezoneId: 'UTC', locale: 'en-US' });
+  const row = inZone('UTC');
 
-  // A browser set to UTC still reads UTC as the person's own zone, not as a server convention.
-  test('the sheet names UTC as your time, and the saved result says when it runs', async ({ page }) => {
+  test('the sheet names UTC, and the saved result says when it runs', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-01-16T12:00:00Z'));
     const posted = await openSchedules(page, [row('0 9 * * 1-5'), row('*/15 * * * 1-5', 'often')]);
     await expect(when(page).nth(1)).toHaveAccessibleName(/^Every weekday, every 15 minutes/);
@@ -308,10 +406,10 @@ test.describe('in UTC', () => {
     await expect(when(page).first()).toHaveAccessibleName(/next Mon, Jan 19$/);
     const sheet = await newSchedule(page);
     await expect(sheet.locator('.schedule-preview')).toContainText('First run Mon, Jan 19');
-    await expect(sheet.locator('#schedule-zone')).toHaveText('In your time (UTC).');
+    await expect(sheet.locator('#schedule-zone')).toHaveText('UTC');
     await create(page);
     await expect(page.getByText('Schedule created. It runs every weekday at 9:00 AM.', { exact: true })).toBeVisible();
-    expect(posted).toEqual(['0 9 * * 1-5']);
+    expect(posted).toEqual([{ cron: '0 9 * * 1-5', time_zone: 'UTC' }]);
   });
 
   test('New schedule keeps what was typed when it is closed or the server refuses it', async ({ page }) => {
