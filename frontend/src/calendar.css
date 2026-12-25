@@ -51,7 +51,7 @@
 .calendar-cell[data-weekend] { background-color: var(--sunk); }
 .calendar-cell[data-today], .calendar-week-day[aria-current] { background-color: color-mix(in srgb, var(--accent-tint) 65%, var(--paper)); }
 .calendar-cell[data-past] .calendar-date, .calendar-week-day[data-past] b { color: var(--muted); font-weight: 400; }
-.calendar-cell[data-today] { box-shadow: inset 0 2px var(--accent); }
+.calendar-weeks .calendar-cell[data-today], .calendar-strip .calendar-cell[data-today] { box-shadow: inset 0 2px var(--accent); }
 .calendar-cell[data-outside] .calendar-date:not([aria-current]) { color: var(--muted); font-weight: 400; }
 .calendar-cell > .calendar-date { position: absolute; top: 4px; left: 4px; min-width: 24px; height: 24px; padding: 0 4px; border-radius: 12px; }
 .calendar-more { position: absolute; left: 4px; height: 24px; min-width: 40px; padding: 0 8px; border-radius: var(--radius); background: var(--accent-tint-strong); color: var(--accent-strong); font-weight: 600; }
@@ -73,6 +73,7 @@
 .calendar-column { position: relative; border-left: 1px solid var(--line); background-image: linear-gradient(to bottom, var(--line) 1px, transparent 1px); background-size: 100% 48px; background-position: 0 -1px; }
 .calendar-block { position: absolute; z-index: 1; flex-direction: column; align-items: flex-start; gap: 0; overflow: hidden; padding-block: 0; line-height: 16px; justify-content: center; }
 .calendar-block .calendar-name { max-width: 100%; }
+.calendar-block[data-tall] { justify-content: flex-start; padding-top: 4px; }
 .calendar-block[data-tall] .calendar-name { display: -webkit-box; overflow-wrap: anywhere; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .calendar-block .calendar-time { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
 .calendar-now { position: absolute; z-index: 2; right: 0; left: 0; height: 2px; background: var(--bad); pointer-events: none; }
@@ -84,8 +85,8 @@
 .calendar-list-day h2[aria-current] { color: var(--accent); }
 .calendar-list-day h2[aria-current] b { background: var(--action); color: var(--on-action); }
 .calendar-list-day[data-past] h2 { color: var(--muted); }
-.calendar-page .page-actions .calendar-add { background: var(--action); color: var(--on-action); border-color: transparent; }
-.calendar-page .page-actions .calendar-add:hover { background: var(--action-strong); }
+.calendar-page .page-actions .calendar-add { color: var(--accent); }
+.calendar-add svg { stroke-width: 2; }
 .calendar-lines { margin: 0; padding: 0; list-style: none; }
 .calendar-line { width: 100%; min-height: 44px; padding-inline: 7px; }
 .calendar-line .calendar-when { flex: none; width: 72px; color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
@@ -105,7 +106,7 @@
 .event-times[data-all-day] { grid-template-columns: max-content minmax(0, 1fr); }
 .request-composer.event-sheet .event-times label { margin: 0; }
 .event-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0 12px; }
-.event-pair button[aria-haspopup="listbox"] { min-height: 36px; }
+.event-pair button[aria-haspopup="listbox"] { min-height: max(36px, var(--button-height)); }
 .event-pair > div { display: grid; gap: 8px; align-content: start; }
 .event-facts p { display: flex; align-items: flex-start; gap: 8px; margin: 8px 0; }
 .event-facts p svg { flex: none; width: 16px; height: 16px; margin-top: 3px; color: var(--muted); }
@@ -114,7 +115,7 @@
   .request-composer:is(.event-sheet, .calendar-day-sheet) { width: min(520px, 94vw); }
 }
 @media (width < 941px) {
-  .event-sheet .composer-actions { position: sticky; bottom: 0; background: var(--panel); padding-block: 8px; }
-  .event-sheet :is(input, textarea) { scroll-margin-bottom: 68px; }
+  .request-composer.event-sheet:has(form) { padding-bottom: 0; scroll-padding-bottom: 76px; }
+  .event-sheet .composer-actions { position: sticky; bottom: 0; background: var(--panel); padding-block: 12px max(16px, env(safe-area-inset-bottom)); }
   .request-composer.event-sheet .event-all-day { min-height: 44px; }
 }

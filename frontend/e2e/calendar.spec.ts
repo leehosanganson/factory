@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import type { Locator, Page, TestInfo } from '@playwright/test';
+import { colour } from './colours.js';
 import { expect, test } from './fixture.js';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 import { event, mockCalendar, ticket, type CalendarState } from './calendar-mock.js';
@@ -58,6 +59,46 @@ test('a month shows events, dated requests and the runs of schedules', async ({ 
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Calendar, January 2027');
   await page.getByRole('button', { name: 'Today', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Calendar, December 2026');
+});
+
+test('project events have a consistent colour and a project name, while shared events keep the accent', async ({ page }, info) => {
+  await open(page, info, { events: [
+    event('planning', 'Planning', '2026-12-14', '2026-12-14', { repository: 'fixture' }),
+    event('review', 'Review', '2026-12-15', '2026-12-15', { repository: 'fixture' }),
+    event('release', 'Release', '2026-12-16', '2026-12-16', { repository: 'atlas' }),
+    event('trip', 'Trip', '2026-12-17', '2026-12-17'),
+  ] });
+  const planning = thing(page, 'event:planning');
+  await expect(planning).toHaveAccessibleName(/Planning.*fixture/);
+  await expect(planning).toHaveAttribute('title', /fixture/);
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    const fill = await planning.evaluate((item) => getComputedStyle(item).backgroundColor);
+    const shared = await colour(page, 'accent-tint');
+    expect(fill).not.toBe(shared);
+    await expect(thing(page, 'event:review')).toHaveCSS('background-color', fill);
+    await expect(thing(page, 'event:release')).not.toHaveCSS('background-color', fill);
+    await expect(thing(page, 'event:trip')).toHaveCSS('background-color', shared);
+  }
+});
+
+test('a schedule uses spare space for its title without covering another item', async ({ page }, info) => {
+  const data = filled();
+  data.events!.push(event('call', 'Call', '2026-12-28T08:30', '2026-12-28T09:00'));
+  await open(page, info, data);
+  const run = thing(page, 'run:s1:2026-12-21:480');
+  await expect(run).toHaveCSS('border-style', 'dashed');
+  expect(await run.locator('.calendar-name').evaluate((name) => name.scrollWidth <= name.clientWidth)).toBe(true);
+  const other = (await thing(page, 'run:s1:2026-12-28:480').boundingBox())!;
+  expect(other.y + other.height).toBeLessThanOrEqual((await thing(page, 'event:call').boundingBox())!.y);
+});
+
+test('the week shows the whole time on a 45-minute meeting', async ({ page }, info) => {
+  await open(page, info, { events: [event('call', 'Call', '2026-12-16T10:00', '2026-12-16T10:45')] });
+  await week(page);
+  const time = thing(page, 'event:call').locator('.calendar-time');
+  await expect(time).toHaveText('10:00 – 10:45');
+  expect(await time.evaluate((one) => one.scrollHeight <= one.clientHeight && one.scrollWidth <= one.clientWidth)).toBe(true);
 });
 
 test('a full day says how many more it holds, and opens as a list', async ({ page }, info) => {
@@ -474,6 +515,18 @@ test.describe('on a phone', () => {
   test('a request with only a start says that it starts', async ({ page }, info) => {
     await open(page, info, { tickets: [ticket('begin', 'Begin the menu', '2026-12-18', undefined)] });
     await expect(page.locator('.calendar-line', { hasText: 'Begin the menu' })).toContainText('Starts');
+  });
+  test('long titles wrap and Save stays visible while editing all days', async ({ page }, info) => {
+    const title = 'December roadmap and research priorities for the next quarter';
+    await open(page, info, { events: [event('sync', title, '2026-12-16T09:30', '2026-12-16T10:00', { repeat: 'week', repository: 'fixture' })] });
+    const item = thing(page, 'event:sync:2026-12-16');
+    await expect(item).toBeInViewport();
+    expect(await item.locator('.calendar-name').evaluate((name) => name.scrollWidth <= name.clientWidth)).toBe(true);
+    await item.click();
+    const form = sheet(page);
+    await form.getByRole('button', { name: 'All days' }).click();
+    await expect(form.getByLabel('Until (optional)')).toBeInViewport();
+    await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeInViewport({ ratio: 1 });
   });
   test('a new event can be saved without scrolling', async ({ page }, info) => {
     await open(page, info);
