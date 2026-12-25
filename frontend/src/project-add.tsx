@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { endToast, notify } from './actions';
 import { useAnnounce } from './announcer';
+import { IconButton } from './icons';
 import { MenuButton, Sheet } from './layer';
 import { messageOf, notebookCall, NotebookError } from './notebook-api';
 import { notebookHref } from './notebook-links';
@@ -12,11 +13,32 @@ import { Select } from './select';
 // changed reads the folders of the session again, so a new notebook is known at once.
 type Adding = Editing & { changed: () => void };
 
-// ProjectAdd is the + of a project's page: everything that can be started or put in there.
+// Only projects with several notebooks and no main notebook need the page lists.
+export function noteNotebook(main: string, books: string[], latest?: () => string | undefined) {
+  if (books.includes(main)) return main;
+  if (books.length <= 1) return books[0];
+  return latest?.();
+}
+
+export function useNewNote(destination?: string) {
+  const [writing, setWriting] = useState<string>();
+  const newNote = destination ? () => {
+    setWriting(writing ?? destination);
+    // The menu gives focus back to its button as it closes.
+    window.setTimeout(() => document.querySelector<HTMLInputElement>('.new-page input[aria-label="Page title"]')?.focus());
+  } : undefined;
+  function cancel() {
+    setWriting(undefined);
+    document.querySelector<HTMLButtonElement>('.project-add button')?.focus();
+  }
+  return { writing, setWriting, newNote, cancel };
+}
+
 export function ProjectAdd({ newRequest, newNote, adding }: { newRequest?: () => void; newNote?: () => void; adding?: Adding }) {
   const [open, setOpen] = useState<'folders' | 'notebook'>();
   const box = useRef<HTMLSpanElement>(null);
   const close = () => setOpen(undefined);
+  if (!adding && !newNote) return newRequest && <IconButton icon="plus" className="project-new" label="New request" onClick={newRequest}/>;
   return <span ref={box} className="project-add">
     <MenuButton label="Add to project" icon="plus" className="page-more" menuClassName="page-more-menu">
       {newRequest && <button type="button" onClick={newRequest}>New request</button>}

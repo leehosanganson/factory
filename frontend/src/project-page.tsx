@@ -14,7 +14,7 @@ import { ListError, LoadingRows, Page } from './page';
 import { useNarrowScreen } from './phone-fold';
 import { byTitle, type Folder, type useProjects } from './project-directory';
 import type { StoredProject } from './project-groups';
-import { NewNotebookButton, ProjectAdd } from './project-add';
+import { NewNotebookButton, noteNotebook, ProjectAdd, useNewNote } from './project-add';
 import { AddFolders, FolderMenu, MainMark, ProjectMenu, ProjectName, ProjectPicture } from './project-edit';
 import { ProjectLock } from './project-lock';
 import { ProjectPeopleButton, useProjectAccess } from './project-people';
@@ -262,16 +262,11 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
   const books = directory.loading || (directory.failed && !stored) ? [] : stored
     ? folders.map(directory.folderOf).filter(folder => folder.there && folder.notebook)
     : 'notebook' in mark && mark.notebook ? [{ alias: main, title: name, notebook: true, there: !directory.missing }] : [];
-  const [writing, setWriting] = useState<string>();
-  const primary = books.find(book => book.alias === main) ?? (books.length === 1 ? books[0] : undefined);
-  // The canvas reads its own pages. There only the choice of a notebook for a new note may need these.
-  const lists = useProjectPages(canvas && primary ? [] : books.filter(book => book.there).map(book => book.alias), directory.reads);
-  const target = primary?.alias ?? (lists.loading ? undefined : lists.pages[0]?.folder ?? books[0]?.alias);
-  const newNote = target ? () => {
-    setWriting(target);
-    // After the menu, which gives focus back to its button as it closes.
-    window.setTimeout(() => document.querySelector<HTMLInputElement>('.project-page .new-page input')?.focus());
-  } : undefined;
+  const aliases = books.map(book => book.alias);
+  // The canvas reads its own pages. Only load lists here if choosing a notebook needs them.
+  const lists = useProjectPages(canvas && noteNotebook(main, aliases) ? [] : books.filter(book => book.there).map(book => book.alias), directory.reads);
+  const target = noteNotebook(main, aliases, () => lists.loading ? undefined : lists.pages[0]?.folder ?? aliases[0]);
+  const { writing, newNote, cancel } = useNewNote(target);
   const adding = editable && folders.length ? { project: stored, directory, csrf, changed } : undefined;
   return <Page id="project" className={'project-page' + (stored ? ' project-made' : '') + (canvas ? ' has-canvas' : '')}
     title={editable ? <ProjectName {...{ project: stored, directory, csrf, setProblem }} editing={renaming} setEditing={setRenaming}/> : name}
@@ -281,15 +276,11 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
       {!!folders.length && !renaming && <IconLink icon="search" label="Search this project"
         href={search}/>}
       {editable && <ProjectMenu {...{ project: stored, directory, csrf }} rename={() => setRenaming(true)}/>}
-      {adding || newNote ? <ProjectAdd {...{ adding, newRequest, newNote }}/>
-        : newRequest && <IconButton icon="plus" className="project-new" label="New request" onClick={newRequest}/>}
+      <ProjectAdd {...{ adding, newRequest, newNote }}/>
     </>}
     count={!main ? undefined : role === 'operator' ? <People main={main} csrf={csrf} changed={changed}/> : <ProjectLock name={main}/>}
     problem={problem} messages={unread}>
-    {writing && <NewPage name={writing} csrf={csrf} cancel={() => {
-      setWriting(undefined);
-      document.querySelector<HTMLButtonElement>('.project-add button')?.focus();
-    }}/>}
+    {writing && <NewPage name={writing} csrf={csrf} cancel={cancel}/>}
     {canvas ? <>
       {error && <ListError message={error} pending={requests.pending} retry={retry}/>}
       {directory.failed && <ListError message="Notebooks unavailable." pending={directory.pending} retry={retryList}/>}
