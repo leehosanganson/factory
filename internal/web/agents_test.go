@@ -210,6 +210,38 @@ func testConnectedAgent(t *testing.T, database sessionDatabase) {
 		t.Errorf("delete_event again: %v %s", failed, text)
 	}
 
+	text, failed = useTool(t, c, ownerKey, "create_schedule", `{"folder":"widget","task":"Water the plants","cron_utc":"30 8 * * 1-5","assignee":"Dana Lee"}`)
+	var schedule struct {
+		ID         string `json:"id"`
+		AssigneeID string `json:"assignee_id"`
+	}
+	if failed || json.Unmarshal([]byte(text), &schedule) != nil || schedule.ID == "" || schedule.AssigneeID == "" {
+		t.Fatalf("create_schedule: %s", text)
+	}
+	inFull := `"folder":"widget","task":"Water the plants","assignee_id":"` + schedule.AssigneeID + `","created_by_id":"admin"`
+	if text, failed = useTool(t, c, ownerKey, "list_schedules", `{}`); failed || !strings.Contains(text, inFull) {
+		t.Errorf("list_schedules: %s", text)
+	}
+	// Changing one thing keeps the rest, and each change passes on the revision it starts from.
+	if text, failed = useTool(t, c, ownerKey, "update_schedule", `{"id":"`+schedule.ID+`","cron_utc":"0 9 * * *","paused":true}`); failed || !strings.Contains(text, `"status":"paused","cron_utc":"0 9 * * *",`+inFull) {
+		t.Errorf("update_schedule: %s", text)
+	}
+	if text, failed = useTool(t, c, ownerKey, "run_schedule", `{"id":"`+schedule.ID+`"}`); failed || !strings.Contains(text, `"ticket_id"`) {
+		t.Errorf("run_schedule: %s", text)
+	}
+	if text, failed = useTool(t, c, ownerKey, "get_schedule", `{"id":"`+schedule.ID+`"}`); failed || strings.Count(text, `"status":"ticket"`) != 1 {
+		t.Errorf("get_schedule: %s", text)
+	}
+	if text, failed = useTool(t, c, danaKey, "delete_schedule", `{"id":"`+schedule.ID+`"}`); !failed || !strings.Contains(text, "Only the admin") {
+		t.Errorf("a member's delete_schedule: %v %s", failed, text)
+	}
+	if text, failed = useTool(t, c, ownerKey, "delete_schedule", `{"id":"`+schedule.ID+`"}`); failed {
+		t.Errorf("delete_schedule: %s", text)
+	}
+	if text, failed = useTool(t, c, ownerKey, "list_schedules", `{}`); failed || text != `{"schedules":[]}` {
+		t.Errorf("list_schedules after the delete: %s", text)
+	}
+
 	// The key outlives a restart, and the list shows it to its owner alone.
 	if err := c.store.CloseStore(); err != nil {
 		t.Fatal(err)

@@ -28,6 +28,13 @@ var toolList = []tool{
 	define("update_event", "Change an event", "Changes an event, with every day it repeats. Only what is given changes.", changes, runUpdateEvent),
 	define("delete_event", "Delete an event", "Deletes an event, with every day it repeats.", ends, runDeleteEvent),
 
+	define("list_schedules", "List schedules", "The schedules. A schedule starts an agent's work again and again by itself, with nobody watching. Only the admin's agent can use the schedule tools. All times are in the time zone UTC.", reads, runListSchedules),
+	define("get_schedule", "Read a schedule", "One schedule with its whole task and its last 5 runs. Times are in UTC.", reads, runGetSchedule),
+	define("create_schedule", "Create a schedule", "Makes a schedule. From then on it starts an agent's work at every planned time, unattended, until it is paused or deleted. Times are in UTC. Use create_ticket for work that is done once.", adds, runCreateSchedule),
+	define("update_schedule", "Change, pause or resume a schedule", "Changes, pauses or resumes a schedule. An active one goes on starting work repeatedly and unattended. Times are in UTC. Only what is given changes.", changes, runUpdateSchedule),
+	define("delete_schedule", "Delete a schedule", "Deletes a schedule for good, so it starts no more work. Work that has started goes on. Pause it with update_schedule to stop it for a while.", ends, runDeleteSchedule),
+	define("run_schedule", "Run a schedule now", "Starts the work of a schedule once now, besides its planned runs, also when it is paused.", adds, runRunSchedule),
+
 	define("list_notebooks", "List notebooks", "The notebooks.", reads, runListNotebooks),
 	define("create_notebook", "Create a notebook", "Makes a notebook.", adds, runCreateNotebook),
 	define("search_notebooks", "Search notebooks", "Finds pages by words, in all notebooks. The file of a result is the page that read_page takes.", reads, runSearchNotebooks),
