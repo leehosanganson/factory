@@ -9,10 +9,9 @@
 .turn-face > .ticket-face { pointer-events: none; }
 .turn-face > .ticket-face, .ticket-progress[data-turn] > .ticket-owner > .ticket-face, .ticket-progress[data-turn] > .assignee-picker > .assignee-trigger > .ticket-face { box-shadow: inset 0 0 0 1.5px var(--turn); }
 .turn-face[data-mine] > .ticket-face, .ticket-progress[data-mine] > .ticket-owner > .ticket-face, .ticket-progress[data-mine] > .assignee-picker > .assignee-trigger > .ticket-face { background: var(--turn); color: var(--on-accent); }
-/* The person stands just over the edge of the agent's tile, with a gap in the page's colour between them. */
-.ticket-progress > .assignee-picker:not(.is-empty) + .turn-face { margin-left: -12px; }
-@media (width < 941px) { .ticket-progress > .assignee-picker:not(.is-empty) + .turn-face { margin-left: -8px; } }
-.ticket-progress > .ticket-agent + .turn-face { margin-left: -9px; }
+/* The person stands right beside the agent's tile and never covers its letters. */
+.ticket-progress > :is(.assignee-picker:not(.is-empty), .ticket-agent) + .turn-face { margin-left: -4px; }
+@media (width >= 941px) { .ticket-progress > .assignee-picker:not(.is-empty) + .turn-face { margin-left: -8px; } }
 .notice-faces > .agent-face + .turn-face { margin-left: -1px; }
 /* The Inbox keeps both faces in columns: a person without an agent stands in the person's place, and the ring of a
    working agent starts on the tile's edge, so the tile is as wide as those above and below it. */

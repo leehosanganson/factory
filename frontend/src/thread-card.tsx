@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState, type ComponentProps, type Ref } from 'react';
 import { useChangeRequest } from './change-request';
 import { Icon, IconButton, IconLink, Tooltip, type IconName } from './icons';
-import { DueLine, dueWords } from './thread-due-date';
+import { DueLine, dueDayWords, dueWords } from './thread-due-date';
 import { answerPending, requestStatus, StatusChip, type StatusKey } from './status';
 import { UndoChip, useCardTakeBack } from './actions';
 import { ThreadAssigneePicker, assignedAgentLabel, reviewerNote, type ThreadAssign } from './assignee-picker';
@@ -151,6 +151,12 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
   // The due line words itself from today's date, so the card draws again when those words change.
   const status = requestStatus(thread);
   useClockWords(() => dueWords(thread.due_date, status.key === 'done')?.text ?? '');
+  const due = dueWords(thread.due_date, status.key === 'done');
+  // Once the request is late or done, only the due day matters, so the start leaves the card.
+  const showStart = !!thread.start_date && thread.start_date !== thread.due_date && !due?.overdue && status.key !== 'done';
+  // A range within one month names the month once, at its end: 26 – 28 Dec.
+  const [, startDay, startMonth] = thread.start_date ? dueDayWords(thread.start_date).split(' ') : [];
+  const sameMonth = !!startMonth && thread.start_date?.slice(0, 7) === thread.due_date?.slice(0, 7) && !!due?.text.endsWith(startMonth);
   const lane = threadLane(thread);
   const live = status.key === 'working';
   const running = live || status.key === 'queued';
@@ -245,6 +251,10 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
       <CardPriority value={thread.priority}/>
       {project && <span className="ticket-project">{project}</span>}
       <CardLabels labels={thread.labels}/>
+      {showStart && <span className="ticket-start">
+        <Icon name="digest"/><time dateTime={thread.start_date}><span className={thread.due_date ? 'visually-hidden' : undefined}>From </span>{startDay}<span className={sameMonth ? 'visually-hidden' : undefined}> {startMonth}</span></time>
+        {thread.due_date && <span aria-hidden="true">–</span>}
+      </span>}
       <DueLine mark due={thread.due_date} done={status.key === 'done'} />
       {/* After its toast ends, the latest owner or due date change on this card can still be undone here. */}
       <UndoChip target={`thread:${thread.id}`} allowStop={running}/>

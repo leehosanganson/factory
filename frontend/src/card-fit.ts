@@ -1,23 +1,25 @@
 import { requestStatus } from './status';
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
-import { updatedAgo, type Thread } from './thread-card';
-import { dueWords } from './thread-due-date';
+import { threadLabel, updatedAgo, type Thread } from './thread-card';
+import { dueDayWords, dueWords } from './thread-due-date';
 
 // A card's details stay on one line at every width. When they do not fit, whole items are left out, the least useful
 // first, and named in the card's tooltip; the sheet shows them all. A project name is shown whole or not at all, so it
-// is never cut to something two projects share. board-kanban.css hides what data-drop names. A lane card with a due date
+// is never cut to something two projects share. board-kanban.css hides what data-drop names. A lane card with a date
 // never shows the updated time, because two times side by side read as one; everywhere else it goes nearly last, so cards
 // side by side all show it. Last, a status pill gives up its fill and padding, and then the due date goes.
-const steps = (dueFirst: boolean) => ['weekday', 'label', 'project', 'labels', ...(dueFirst ? [] : ['time']), 'day', 'pill', 'due'];
+const steps = (dueFirst: boolean) => ['weekday', 'label', 'project', 'labels', 'start', ...(dueFirst ? [] : ['time']), 'day', 'pill', 'due'];
 
 function droppedWords(dropped: string[], thread: Thread, project?: string) {
   const has = (step: string) => dropped.includes(step);
   const labels = thread.labels ?? [];
-  const due = dueWords(thread.due_date, requestStatus(thread).key === 'done');
+  const done = requestStatus(thread).key === 'done';
+  const due = dueWords(thread.due_date, done);
   return [
     has('project') && project && `Project: ${project}`,
     (has('labels') || has('label')) && labels.length > (has('labels') ? 0 : 1) && `Labels: ${labels.join(', ')}`,
-    (has('weekday') || has('due')) && due?.text,
+    (has('start') || due?.overdue || done) && thread.start_date && thread.start_date !== thread.due_date && 'From ' + dueDayWords(thread.start_date),
+    (has('weekday') || has('day') || has('due')) && due?.text,
     has('time') && `Updated ${updatedAgo(new Date(thread.updated_at)).toLowerCase()}`,
   ].filter(Boolean).join(' · ');
 }
@@ -37,8 +39,8 @@ export function useCardFit(card: RefObject<HTMLElement | null>, thread: Thread, 
       const row = card.current?.querySelector<HTMLElement>('.ticket-label');
       const button = card.current?.querySelector<HTMLElement>('.ticket-open');
       if (!row || !button || !row.clientWidth) return;
-      fitted.current = row.innerHTML;
-      const dueFirst = !!thread.due_date && !row.closest('.ticket-rows');
+      fitted.current = threadLabel(thread) + row.innerHTML;
+      const dueFirst = !!(thread.start_date || thread.due_date) && !row.closest('.ticket-rows');
       const dropped: string[] = dueFirst ? ['time'] : [];
       row.dataset.drop = dropped.join(' ');
       for (const step of steps(dueFirst)) {
@@ -48,18 +50,19 @@ export function useCardFit(card: RefObject<HTMLElement | null>, thread: Thread, 
       }
       // Leaving out a wide item can make room again for one dropped before it, but never for the updated time beside a due date.
       for (const step of [...dropped].reverse()) {
-        if (step === 'time' && dueFirst) continue;
+        if ((step === 'time' && dueFirst) || (step === 'start' && dropped.includes('due') && thread.due_date)) continue;
         const rest = dropped.filter((other) => other !== step);
         row.dataset.drop = rest.join(' ');
         if (fits(row)) dropped.splice(dropped.indexOf(step), 1);
       }
       row.dataset.drop = dropped.join(' ');
+      // The whole title is a tip on the words only: on the button, a screen reader would read the title twice.
       const words = droppedWords(dropped, thread, project);
-      if (words) button.title = words;
-      else button.removeAttribute('title');
+      button.title = words;
+      button.querySelector('span')!.title = [threadLabel(thread), words].filter(Boolean).join(' · ');
     };
     // Measuring forces the browser to lay the page out, so a render that changed nothing in the row skips it.
-    if (card.current?.querySelector('.ticket-label')?.innerHTML !== fitted.current) refit.current();
+    if (threadLabel(thread) + card.current?.querySelector('.ticket-label')?.innerHTML !== fitted.current) refit.current();
   });
   useEffect(() => {
     const node = card.current!;
