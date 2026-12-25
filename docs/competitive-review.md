@@ -85,7 +85,7 @@ Newest first. **Compare scores only inside one group of runs:** the groups had d
 | Runs | Set-up | Can be compared with |
 | --- | --- | --- |
 | 27 | The one above: 7 seats, 10 criteria | nothing earlier |
-| 22 to 26 | 7 seats, 9 criteria, for live editing and handing work to agents; rivals Notion, Linear, Obsidian, Orca and T3 Code | each other |
+| 22 to 26 | 7 seats, 9 criteria, for live editing and handing work to agents; rivals Notion, Linear, Obsidian, Orca and T3 Code; seat 7 changed after run 25 | each other |
 | 7 to 21 | The set-up of runs 1 to 6, plus a team lead as a sixth viewpoint, and Linear and Asana as rivals | runs 1 to 6 for the Orca and T3 Code scores only, not for the verdict |
 | 1 to 6 | 5 reviewers, 12 criteria, rivals Orca and T3 Code; run 6 added the question "would you tell their users to switch?" and the lead of 1.0 | each other |
 
@@ -146,7 +146,7 @@ The main reasons, which become the next work items. Some have a fix since the ru
 
 Limits of this run, and what the next one should know:
 
-- The reviewers were agents using the real app in a browser, on a copy with example data and a scripted model. They did not use the rivals or the tools of today: those scores come from public pages and from what the reviewer already knew.
+- The reviewers were agents using the real app in a browser, on a copy with example data and a scripted model. They did not use the rivals or the tools of today: those scores come from public pages, sometimes read as a summary, and from what the reviewer already knew.
 - Only two reviewers made a fresh install; the others read the guides. The agents in the copy ran without a sandbox, so nobody tested that.
 - Reviewers were sent back to look again at what they had marked "not found" or "not tested", for Factory and for the others, and the hobbyist a third time. This raised Factory's score for five reviewers, by 0.1 to 0.5, so a single look would have given a lower score.
 - The first report for the product manager broke the brief, so a new reviewer took that seat. By our mistake, the hobbyist first got a server that already had an owner. On an empty server, their score for getting started rose from 2 to 3.
