@@ -715,6 +715,9 @@ test('a phone shows the project under each title and does not scroll sideways', 
   await expect(rows(page)).toHaveCount(10);
   await expect(rows(page).nth(1).locator('.every-project')).toHaveText('site');
   await expectNoHorizontalScroll(page);
+  // The words of a kind stay readable under the pointer too.
+  await kindButton(page, 'Requests').hover();
+  await page.waitForTimeout(300);
   const found = await new AxeBuilder({ page }).include('.everything-page').withTags(['wcag2a', 'wcag2aa']).analyze();
   expect(found.violations.map((violation) => violation.id)).toEqual([]);
 });

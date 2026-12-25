@@ -71,12 +71,12 @@ test('the command menu filters and runs a page with the keyboard', async ({ page
   const menu = page.getByRole('dialog', { name: 'Command menu' });
   const search = menu.getByRole('combobox');
   await expect(search).toBeFocused();
-  await search.fill('bo');
-  await expect(menu.getByRole('option')).toHaveText(['Board', 'Notebooks']);
+  await search.fill('oa');
+  await expect(menu.getByRole('option')).toHaveText(['Board', 'Goals', 'Keyboard shortcuts?']);
   await search.press('ArrowDown');
   await search.press('Enter');
   await expect(menu).toBeHidden();
-  await expect(page).toHaveURL(/#notebooks$/);
+  await expect(page).toHaveURL(/#goals$/);
 });
 
 test('typing k and ? leaves text alone; the command chord and help key work', async ({ page }) => {

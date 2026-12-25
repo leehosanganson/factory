@@ -57,7 +57,7 @@
 }
 .phone-bar svg { width: 22px; height: 22px; }
 .phone-icon { position: relative; display: grid; }
-.phone-icon .count-badge { position: absolute; left: 13px; bottom: 11px; min-width: 18px; padding: 0 5px; background: var(--action); color: var(--on-action); font-size: .75rem; line-height: 18px; box-shadow: 0 0 0 2px var(--panel); }
+.phone-icon .count-badge { position: absolute; left: 13px; bottom: 11px; min-width: 20px; padding: 0 5px; background: var(--action); color: var(--on-action); font-size: .875rem; line-height: 20px; box-shadow: 0 0 0 2px var(--panel); }
 .phone-bar :is(button, a):hover { background: var(--hover); }
 .phone-bar [aria-current] { color: var(--accent); background: var(--accent-tint); }
 /* New is an action, not a place: its plus sits on the one filled accent tile in the bar. The clear border keeps the 44px target around it. */
