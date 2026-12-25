@@ -63,10 +63,14 @@ function GoalProgress({ progress }: { progress: Progress }) {
     { n: progress.review, status: statuses.review, word: statuses.review.word.toLowerCase() },
     { n: progress.stopped, status: statuses.stopped, word: statuses.stopped.word.toLowerCase() },
   ].filter(({ n }) => n);
+  const small = progress.total <= 20;
   return (
     <div className="goal-progress">
       <span className="goal-total">{summary}</span>
-      <progress value={progress.done} max={progress.total} aria-label={summary}/>
+      <progress className={small ? 'visually-hidden' : undefined} value={progress.done} max={progress.total} aria-label={summary}/>
+      {small && <span className="goal-steps" aria-hidden="true">
+        {Array.from({ length: progress.total }, (_, i) => <i key={i} data-done={i < progress.done || undefined}/>)}
+      </span>}
       {counts.length > 0 && <div className="goal-counts">{counts.map(({ n, status, word }) => {
         const label = `${n} ${word}`;
         return <span key={word} role="img" title={label} aria-label={label} data-tone={status.tone}>

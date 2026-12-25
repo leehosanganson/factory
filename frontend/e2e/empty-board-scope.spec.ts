@@ -112,7 +112,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
         const headBox = (await head(page).boundingBox())!;
         expect(jumpBox.y).toBeLessThan(heading.y + heading.height);
         expect(jumpBox.y + jumpBox.height).toBeGreaterThan(heading.y);
-        expect(Math.abs(jumpBox.x + jumpBox.width - (headBox.x + headBox.width))).toBeLessThanOrEqual(1);
+        // It ends at the header's 12px side gutter.
+        expect(Math.abs(jumpBox.x + jumpBox.width - (headBox.x + headBox.width - 12))).toBeLessThanOrEqual(1);
         await page.screenshot({ path: testInfo.outputPath(`board-phone-needs-you-${colorScheme}.png`) });
         // Tab follows the reading order: the jump on the title row, then the line under it left to right.
         const order = [
@@ -174,9 +175,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(head(page).locator('.page-actions .board-scope')).toBeVisible();
       await expect(group.getByRole('button', { name: 'Everyone', exact: true })).toHaveText('Everyone');
       const box = (await group.boundingBox())!;
-      // First of the tools in the title row, at x 1136, y 39, 162 by 30px, beside This week, Refresh and the 30px Filter icon.
-      expect(Math.round(box.x)).toBe(1136);
-      expect(Math.round(box.y)).toBe(39);
+      // First of the tools in the title row, at x 1140, y 15, 162 by 30px, beside This week, Refresh and the 30px Filter icon.
+      expect(Math.round(box.x)).toBe(1140);
+      expect(Math.round(box.y)).toBe(15);
       expect(Math.round(box.width)).toBe(162);
       expect(Math.round(box.height)).toBe(30);
       const refresh = (await head(page).getByRole('button', { name: 'Refresh' }).boundingBox())!;

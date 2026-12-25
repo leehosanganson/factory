@@ -67,6 +67,8 @@ test('an Inbox row shows why, who and when, and no face the notice does not give
   // Who wrote the comments is not in the notice, no agent was picked, and the last ticket is not loaded.
   for (const row of [1, 2, 3]) await expect(rows.nth(row).locator('.ticket-face')).toHaveCount(0);
   await expect(rows.nth(1).getByRole('button', { name: `4 new comments on ${word}`, exact: true })).toBeVisible();
+  const reasons = await rows.locator('.notice-ask').evaluateAll(items => items.map(item => item.getBoundingClientRect().left));
+  expect(new Set(reasons).size).toBe(1);
   await fitsPhone(page, '.notice-row, .notice-title');
 });
 

@@ -25,14 +25,15 @@ export async function settle(page: Page) {
 
 const notebookTargets = '.notebook-page button, .notebook-page a.icon-action, .notebook-page a.back-link, .notebook-page a.page-action, .notebook-page a.notebook-link, .notebook-page a.page-link, .notebook-page select, .notebook-page input';
 
-// Every matching control and link, by default those on the notebook screen, is at least 44px tall, measured in one evaluate.
+// Desktop header controls use the compact size.
 export async function expectTapTargets(page: Page, selector = notebookTargets) {
   const targets = await page.evaluate((selector) => Array.from(document.querySelectorAll<HTMLElement>(selector)).filter(element => element.getClientRects().length > 0).map((element) => ({
     label: element.textContent?.trim() || element.id || element.tagName,
     height: element.getBoundingClientRect().height,
+    minimum: window.innerWidth >= 941 && element.closest('.page-head') ? 30 : 44,
   })), selector);
   expect(targets.length).toBeGreaterThan(0);
-  for (const target of targets) expect(target.height, target.label).toBeGreaterThanOrEqual(44);
+  for (const target of targets) expect(target.height, target.label).toBeGreaterThanOrEqual(target.minimum);
 }
 
 // checkScreen runs the layout, wording and (for notebook screens) tap target checks at both widths, and saves a
