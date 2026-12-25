@@ -335,11 +335,15 @@ test.describe('in New York, with schedules of other zones', () => {
     expect(posted).toEqual([{ cron: '30 9 * * 1-5', time_zone: 'Asia/Tokyo' }, { cron: '0 9 * * 1-5', time_zone: 'America/New_York' }]);
   });
 
-  test('an old UTC schedule opens at the viewer\'s time and is saved with their zone', async ({ page }) => {
+  test('an old UTC schedule reads and opens at the viewer\'s time and is saved with their zone', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-07-01T12:00:00Z'));
     const utc = inZone('UTC');
-    const posted = await openSchedules(page, [utc('0 2 * * 2-6'), utc('0 9 31 * *', 'custom'), utc('0 14 * * *', 'plain')]);
-    await expect(when(page).nth(2)).toHaveText('2:00 PM UTC');
+    const posted = await openSchedules(page, [utc('0 2 * * 2-6'), utc('0 9 31 * *', 'custom'), utc('0 14 * * *', 'plain'), utc('0 2 5 * *', 'monthly'), utc('0 2 1 * *', 'month-end')]);
+    await expect(when(page).nth(0)).toHaveAccessibleName('Every weekday at 10:00 PM, next today');
+    await expect(when(page).nth(2)).toHaveText('10:00 AM');
+    await expect(when(page).nth(3)).toHaveText('4Monthly10:00 PM');
+    // The evening before day 1 is another date each month, so this one keeps its clock.
+    await expect(when(page).nth(4)).toHaveText('1Monthly2:00 AM UTC');
     const edit = await openEdit(page, 0);
     // 2:00 AM on Tuesday to Saturday in UTC is the evening before in New York.
     await expect(edit.getByLabel('Time', { exact: true })).toHaveValue('22:00');

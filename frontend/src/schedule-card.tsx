@@ -10,7 +10,7 @@ import { ListError } from './page';
 import { shorten } from './recent-requests';
 import { FolderName, useFolderLabel } from './folder-names';
 import { EditScheduleSheet, type ScheduleDefinition, type ScheduleAssignee } from './schedule-sheet';
-import { customTiming, describeCron, describeSchedule, type Fact, Facts, nextWords, otherZone, plainCron, ScheduleWhen } from './schedule-words';
+import { customTiming, describeCron, describeSchedule, type Fact, Facts, nextWords, onReaderClock, otherZone, plainCron, ScheduleWhen } from './schedule-words';
 import { jobStatus, StatusChip, type StatusKey } from './status';
 import type { Person } from './thread-owner';
 
@@ -186,7 +186,7 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
   // A name read earlier stays when a newer version could not be read; the open row says so.
   const failure = definition === null ? definitionFailure : stale && staleFailure;
   useAnnounce(open && failure, 'assertive');
-  const zone = schedule.time_zone || 'UTC';
+  const { cron, zone } = onReaderClock(schedule);
   const other = otherZone(zone);
   // Another person's request is named by who set it up; opening the row shows its words.
   const author = definition?.owner && definition.owner !== me ? definition.owner : '';
@@ -201,7 +201,7 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
     : paused && schedule.pause_reason ? { icon: 'warning', words: schedule.pause_reason, tone: 'warn' }
     : paused ? { icon: 'pause', words: 'Paused' }
     : last && lastWords ? { icon: last.icon, words: lastWords, tone: last.tone } : { icon: 'clock', words: 'Active' };
-  const next = schedule.status === 'active' ? nextWords(schedule.cron, zone, schedule.next_run_at) : '';
+  const next = schedule.status === 'active' ? nextWords(cron, zone, schedule.next_run_at) : '';
   const skipped = schedule.skipped_occurrences;
   const pick = schedule.assignee ?? definition?.assignee;
   // A teammate who left has no name to show; the note beside the title asks for another one.
@@ -227,7 +227,7 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
           {notes.length > 0 && <Facts facts={notes}/>}
         </div>
         <div className="schedule-glance">
-          <ScheduleWhen cron={schedule.cron} zone={zone} next={next} label={[describeSchedule(schedule.cron, zone), next].filter(Boolean).join(', ')}/>
+          <ScheduleWhen cron={cron} zone={zone} next={next} label={[describeSchedule({ cron, zone }), next].filter(Boolean).join(', ')}/>
           <span className="schedule-project">{project && <FolderName label={project}/>}</span>
           {assigned ? <Face name={assigned} agent={pick?.kind === 'agent'}/> : automatic && <Face name="Any agent" agent/>}
         </div>
@@ -245,7 +245,7 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
         {(assigned || automatic) && <p className="muted schedule-who">{assigned || 'Any agent'}</p>}
         {schedule.needs_assignee && !removed && <p className="muted">New tickets have no assignee.</p>}
         {/* Custom timing already has its next run on the closed line. */}
-        {next && describeCron(schedule.cron) !== customTiming && <p className="muted">{next.replace('next', 'Next run')}{other && ` (${other})`}</p>}
+        {next && describeCron(cron) !== customTiming && <p className="muted">{next.replace('next', 'Next run')}{other && ` (${other})`}</p>}
         {/* The closed line says how many runs were skipped; these are their dates, right under it. */}
         {skipped && <p className="muted schedule-skipped" title={`${date(skipped.first_at)} to ${date(skipped.last_at)}`}>
           {skipped.count === 1 ? `Skipped ${shortDate(skipped.first_at)}` : `Skipped between ${shortDate(skipped.first_at)} and ${shortDate(skipped.last_at)}`}
@@ -253,7 +253,7 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
         {definition && !whole && <p className="schedule-task">{definition.task}</p>}
         {failure && <ListError message={failure} retry={retryDefinition}/>}
         {schedule.pending_occurrence_at && <p className="muted">Waiting to start: the run due <time dateTime={schedule.pending_occurrence_at} title={date(schedule.pending_occurrence_at)}>{shortDate(schedule.pending_occurrence_at)}</time></p>}
-        {!plainCron(schedule.cron) && <p className="muted">Set as cron: <code>{schedule.cron}</code>{other && ` (${other})`}</p>}
+        {!plainCron(cron) && <p className="muted">Set as cron: <code>{cron}</code>{other && ` (${other})`}</p>}
         <h4>Recent runs</h4>
         {!runs ? <p className="muted">{runsFailed ? 'Factory could not load the runs. Try Refresh.' : 'Loading…'}</p>
           : !runs.length ? <p className="muted">No runs yet.</p>

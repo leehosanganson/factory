@@ -124,7 +124,7 @@ export function describeCron(cron: string) {
 }
 
 // describeSchedule adds the zone's name where the clock is not the reader's own.
-export function describeSchedule(cron: string, zone: string) {
+export function describeSchedule({ cron, zone }: { cron: string; zone: string }) {
   const other = otherZone(zone);
   return `${describeCron(cron)}${other && ` (${other})`}`;
 }
@@ -174,26 +174,35 @@ function cronOnDays(hour: number, minute: number, picked: number[]) {
   return `${at} ${days.length > 1 && last - first === days.length - 1 ? `${first}-${last}` : days.join()}`;
 }
 
-// inViewerZone moves a simple UTC cron to the reader's own clock, as that clock stands today; null means it is not simple.
+// inViewerZone moves a UTC cron to the reader's own clock, as that clock stands today; null means it cannot be moved.
 function inViewerZone(cron: string, now: Date) {
-  const view = simpleView(cron);
+  const view = simpleView(cron) ?? monthlyView(cron);
   const clock = zoneClock(viewerZone());
   if (!view || !clock) return null;
-  const stored = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), view.hourly ? 0 : view.hour, view.minute));
+  const stored = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 'hour' in view ? view.hour : 0, view.minute));
   const wall = wallTime(clock, stored);
-  if (view.hourly) return `${wall.getUTCMinutes()} * * * *`;
-  const shift = wall.getUTCDay() - stored.getUTCDay();
-  return cronOnDays(wall.getUTCHours(), wall.getUTCMinutes(), (view.days ?? week).map((day) => (day + shift + 7) % 7));
+  const [hour, minute] = [wall.getUTCHours(), wall.getUTCMinutes()];
+  if ('hourly' in view && view.hourly) return `${minute} * * * *`;
+  const shift = Math.floor(wall.getTime() / dayLength) - Math.floor(stored.getTime() / dayLength);
+  if ('day' in view) {
+    const moved = `${minute} ${hour} ${view.day + shift} * *`;
+    return monthlyView(moved) && moved;
+  }
+  return cronOnDays(hour, minute, (view.days ?? week).map((day) => (day + shift + 7) % 7));
 }
 
-// planFrom is what the sheet opens with. Schedules made before they kept a zone are in UTC, so a plain one opens on the
-// reader's own clock and is saved with their zone. Custom cron has no such reading and stays as it was written.
-function planFrom(saved: string | undefined, savedZone: string, now: Date): Plan {
+// onReaderClock is a saved schedule as its reader sees it. Schedules made before they kept a zone are in UTC, so where
+// their cron can be moved it reads on the reader's own clock. Any other schedule keeps the clock it was made on.
+export function onReaderClock({ cron, time_zone: zone = 'UTC' }: { cron: string; time_zone?: string }, now = new Date()) {
+  const moved = sameZone(zone, 'UTC') && otherZone(zone) ? inViewerZone(cron, now) : null;
+  return moved ? { cron: moved, zone: viewerZone() } : { cron, zone };
+}
+
+// planFrom is what the sheet opens with: the schedule as its row shows it.
+function planFrom(saved: { cron?: string; time_zone?: string } | undefined, now: Date): Plan {
   const plan = { repeat: 'days' as Repeat, time: '09:00', days: weekdays, cron: '', zone: viewerZone() };
-  if (!saved) return plan;
-  const moved = sameZone(savedZone, 'UTC') && otherZone(savedZone) ? inViewerZone(saved, now) : null;
-  const cron = moved ?? saved;
-  const zone = moved ? plan.zone : savedZone;
+  if (!saved?.cron) return plan;
+  const { cron, zone } = onReaderClock({ cron: saved.cron, time_zone: saved.time_zone }, now);
   const view = simpleView(cron);
   if (!view || (view.hourly && view.minute)) return { ...plan, repeat: 'custom', cron, zone };
   if (view.hourly) return { ...plan, repeat: 'hourly', cron, zone };
@@ -247,7 +256,7 @@ export function ScheduleWhen({ cron, zone, next, label }: { cron: string; zone: 
 // SchedulePicker draws when a schedule runs, as days to press and a time, and submits the form fields "cron" and
 // "time_zone". Hourly and Custom take the place of the days.
 export function SchedulePicker({ id, saved, run, children }: { id: string; saved?: { cron?: string; time_zone?: string }; run: 'First' | 'Next' | 'Paused'; children: ReactNode }) {
-  const [plan, setPlan] = useState<Plan>(() => planFrom(saved?.cron, saved?.time_zone || 'UTC', new Date()));
+  const [plan, setPlan] = useState<Plan>(() => planFrom(saved, new Date()));
   const now = new Date();
   const cron = cronFromPlan(plan);
   const update = (change: Partial<Plan>) => setPlan((current) => ({ ...current, ...change, cron: change.repeat === 'custom' && current.repeat !== 'custom' ? cronFromPlan(current) : change.cron ?? current.cron }));

@@ -9,7 +9,7 @@ import { Sheet } from './layer';
 import { shorten } from './recent-requests';
 import { useFolderLabel } from './folder-names';
 import { RepositoryField } from './repository-field';
-import { SchedulePicker, describeSchedule } from './schedule-words';
+import { SchedulePicker, describeSchedule, onReaderClock } from './schedule-words';
 
 // ScheduleStart is a request to repeat, carried from a finished request or a saved one.
 export type ScheduleStart = { repository: string; task: string };
@@ -94,7 +94,7 @@ export function NewScheduleSheet({ open, start, repositories, people, agents, cs
     const key = attempt.current.key;
     setPending(true);
     setError('');
-    const runs = describeSchedule(input.cron, input.time_zone).replace(/^./, (first) => first.toLowerCase());
+    const runs = describeSchedule({ cron: input.cron, zone: input.time_zone }).replace(/^./, (first) => first.toLowerCase());
     const outcome = await runAction({
       label: (response) => `Schedule ${response.replayed ? 'was already created' : 'created'}. It runs ${runs}.`,
       run: () => api<{ replayed?: boolean }>('/v1/schedules', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: fingerprint }, csrf),
@@ -140,7 +140,7 @@ export function EditScheduleSheet({ definition, newer, repositories, people, age
   const cancel = useRef<HTMLButtonElement>(null);
   const removed = newer?.status === 'removed';
   const conflict = newer && (removed ? 'This schedule was removed while you were editing, so your changes cannot be saved.'
-    : `This schedule changed while you were editing. Your changes are not saved. It now reads “${shorten(newer.task)}”, ${describeSchedule(newer.cron, newer.time_zone || 'UTC').replace(/^./, (first) => first.toLowerCase())}, in ${folderLabel(newer.repository).text}.`);
+    : `This schedule changed while you were editing. Your changes are not saved. It now reads “${shorten(newer.task)}”, ${describeSchedule(onReaderClock(newer)).replace(/^./, (first) => first.toLowerCase())}, in ${folderLabel(newer.repository).text}.`);
   useAnnounce(conflict, 'assertive');
   // The safe choice has the focus, so Enter never saves over the newer version by surprise.
   useEffect(() => { if (newer) cancel.current?.focus(); }, [newer]);
