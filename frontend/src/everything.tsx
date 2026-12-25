@@ -12,6 +12,7 @@ import { threadLabel, type Thread } from './thread-card';
 import { findPages, type NotebookSummary, type PageInfo, type PageList, type PageResult, type PageSearch } from './notebook-api';
 import { notebookHref, pageHref } from './notebook-links';
 import { ProjectLock } from './project-lock';
+import { typeOf } from './page-types';
 import './everything.css';
 
 // The Everything page: every request the person may see, every notebook and every notebook page in one list. Search,
@@ -164,7 +165,7 @@ function usePageSearch(term: string): SearchLoad {
 
 type Row = {
   key: string; kind: RowKind; title: string; project: string; label: FolderLabel; updated: number; href: string; rank: number;
-  status?: Status; agent?: string; owner?: string; textMatch: boolean;
+  status?: Status; agent?: string; owner?: string; textMatch: boolean; type?: string;
 };
 
 // buildRows turns each source into rows. A folder is named by its notebook's title when the notebook list has it, and by
@@ -203,7 +204,7 @@ function buildRows(threads: Thread[], list: NotebookSummary[] | undefined, pages
       newest.set(key, updated);
       rows.push({
         key, kind: 'page', title: page.title || page.file, project: name, label: labelOf(name), updated,
-        href: pageHref(name, page.file), rank: 2, textMatch: textHits.has(key),
+        href: pageHref(name, page.file), rank: 2, textMatch: textHits.has(key), type: page.type,
       });
     }
   }
@@ -213,7 +214,7 @@ function buildRows(threads: Thread[], list: NotebookSummary[] | undefined, pages
     keys.add(key);
     rows.push({
       key, kind: 'page', title: result.title || result.file, project: result.notebook, label: labelOf(result.notebook),
-      updated: newest.get(key) ?? 0, href: pageHref(result.notebook, result.file), rank: 2, textMatch: true,
+      updated: newest.get(key) ?? 0, href: pageHref(result.notebook, result.file), rank: 2, textMatch: true, type: result.type,
     });
   }
   return rows;
@@ -259,14 +260,15 @@ function Match({ title, term }: { title: string; term: string }) {
 // row's title is left out, so a notebook does not name itself twice and shows just its project. A limited
 // folder shows its lock beside its name, which for a notebook is the title.
 function EverythingRow({ row, gap, term, scoped }: { row: Row; gap: boolean; term: string; scoped: boolean }) {
-  const kind = rowWords[row.kind];
+  const type = row.kind === 'page' && row.type ? typeOf(row.type) : undefined;
+  const kind = type?.name ?? rowWords[row.kind];
   const { folder, project } = row.label;
   const own = scoped || !folder || folder === row.title;
   const name = row.status ? `${kind}: ${row.status.word}` : kind;
   return <li className={`every-row${gap ? ' every-gap' : ''}`} data-kind={row.kind} data-scoped={scoped || undefined} data-priority={row.rank < 2 || undefined}>
     {row.status
       ? <span className="every-mark" role="img" aria-label={name} title={name} data-tone={row.status.tone}><Icon name={statusIcons[row.status.key]} /></span>
-      : <span className="every-mark" role="img" aria-label={name} title={name}><Icon name={rowIcons[row.kind]} /></span>}
+      : <span className="every-mark" role="img" aria-label={name} title={name}><Icon name={type?.icon ?? rowIcons[row.kind]} /></span>}
     <span className="every-title"><a className="every-link" href={row.href} title={row.title}><Match title={row.title} term={term}/></a>{own && <ProjectLock name={row.project} />}</span>
     {!scoped && (project || !own) && <span className="every-project"><span className="every-project-name">{own ? project!.name : <FolderName label={row.label} />}</span>{!own && <ProjectLock name={row.project} />}</span>}
     <span className="every-face">{row.agent ? <Face name={row.agent} agent /> : row.owner ? <Face name={row.owner} /> : null}</span>

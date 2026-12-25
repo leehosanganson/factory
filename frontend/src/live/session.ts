@@ -144,7 +144,10 @@ type InFlight = { token: number; request: { epoch: string; base_rev: number; cli
 // Hidden is the length of the title line the page hides at the start of a text, or 0 when it shows the whole text.
 type Hidden = (text: string) => number;
 type Caret = { anchor: number; head: number; focused: boolean };
-type Binding = { view: EditorView; offset: number; hidden: Hidden; onTitleChange: (text: string) => void };
+// TitleChange hears that the part of the page the editor does not show has changed. kept says the editor goes on as it
+// is, with its undo history; otherwise the page makes a new one.
+type TitleChange = (text: string, kept: boolean) => void;
+type Binding = { view: EditorView; offset: number; hidden: Hidden; onTitleChange: TitleChange };
 
 // aboutWords is the text a delegation is about, as a person would point at it.
 function aboutWords(target: Target): string {
@@ -415,9 +418,9 @@ export class LiveSession {
   // openEditor is what an editor made right now starts from: the text after the hidden title, and the extensions that
   // connect it from there. When it replaces an editor, it also has that one's selection and whether it had focus.
   // The editor's own changes are sent; remote changes are applied to it. A remote change to the hidden title calls
-  // onTitleChange with the whole text, and the editor must then be made again before it returns, so no key press is
-  // lost between the two editors.
-  openEditor(hidden: Hidden, onTitleChange: (text: string) => void) {
+  // onTitleChange with the whole text, and unless the editor was kept it must then be made again before it returns, so no
+  // key press is lost between the two editors.
+  openEditor(hidden: Hidden, onTitleChange: TitleChange) {
     const text = this.text();
     const offset = hidden(text);
     const at = (position: number) => Math.max(0, Math.min(position - offset, text.length - offset));
@@ -428,7 +431,7 @@ export class LiveSession {
     };
   }
 
-  private editorBinding(offset: number, hidden: Hidden, onTitleChange: (text: string) => void): Extension {
+  private editorBinding(offset: number, hidden: Hidden, onTitleChange: TitleChange): Extension {
     return [ViewPlugin.define((view) => {
       const binding: Binding = { view, offset, hidden, onTitleChange };
       this.binding = binding;
@@ -439,17 +442,17 @@ export class LiveSession {
           if (this.binding !== binding) return;
           for (const transaction of update.transactions) {
             if (!transaction.docChanged || transaction.annotation(liveRemote)) continue;
-            if (!this.local(shift(transaction.changes, offset), binding, update.state)) return;
+            if (!this.local(shift(transaction.changes, binding.offset), binding, update.state)) return;
           }
           if (update.selectionSet || update.focusChanged || update.docChanged) {
-            this.moveCursor(view, offset);
+            this.moveCursor(view, binding.offset);
             if (view.hasFocus) {
-              this.activateAtCaret(view.state.selection.main.head, offset, update.state.doc.length);
+              this.activateAtCaret(view.state.selection.main.head, binding.offset, update.state.doc.length);
               // Only the person's own move leaves a comment, not a change someone else makes meanwhile.
-              if (update.selectionSet) this.leaveThread(view.state.selection.main.head + offset);
+              if (update.selectionSet) this.leaveThread(view.state.selection.main.head + binding.offset);
             }
           }
-          plugin.decorations = this.marks(offset, update.state.doc);
+          plugin.decorations = this.marks(binding.offset, update.state.doc);
           fitCaretNames(view);
         },
         destroy: () => {
@@ -466,7 +469,7 @@ export class LiveSession {
           if (id && !this.active && view.state.selection.main.empty) this.openComment(id);
         },
       },
-    }), pageMarks.of(() => this.placesToKeep(offset)), instructGapHeight, instructGap];
+    }), pageMarks.of(() => this.placesToKeep(this.binding?.offset ?? offset)), instructGapHeight, instructGap];
   }
 
   // held is true while changes wait for the person or for the connection, when the page marks the waiting text.
@@ -1198,6 +1201,17 @@ export class LiveSession {
     return true;
   }
 
+  // change takes one change of the whole page that this tab makes outside the editor, such as a new type.
+  change(edit: { from: number; to: number; insert: string }) {
+    if (this.closed || !this.canEdit || this.resyncing) return;
+    const changes = this.state.changes(edit);
+    this.state = this.state.update({ changes }).state;
+    if (this.offline && !this.queued) this.queued = true;
+    this.toEditor(changes);
+    this.notify();
+    this.trySend();
+  }
+
   // trySend sends the unsent changes as one step when nothing is in flight and the person has not been asked to decide.
   private trySend() {
     if (this.closed || this.inFlight || this.queued || this.failure || !this.canEdit || this.resyncing) return;
@@ -1365,6 +1379,14 @@ export class LiveSession {
       if (fromA < binding.offset) title = true;
     });
     if (title) {
+      const offset = binding.hidden(this.text());
+      if (this.state.doc.sliceString(offset) === binding.view.state.doc.toString()) {
+        // Only the hidden part changed, such as the page's type.
+        binding.offset = offset;
+        binding.view.dispatch({ annotations: liveRemote.of(true) });
+        binding.onTitleChange(this.text(), true);
+        return;
+      }
       const { anchor, head } = binding.view.state.selection.main;
       this.binding = null;
       this.replaceEditor(binding, { anchor: changes.mapPos(anchor + binding.offset), head: changes.mapPos(head + binding.offset), focused: binding.view.hasFocus });
@@ -1380,7 +1402,7 @@ export class LiveSession {
   private replaceEditor(binding: Binding, caret: Caret) {
     this.caret = caret;
     try {
-      binding.onTitleChange(this.text());
+      binding.onTitleChange(this.text(), false);
     } finally {
       this.caret = null;
     }

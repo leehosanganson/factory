@@ -295,6 +295,8 @@
   .live-suggest-bar { position: sticky; top: 52px; z-index: 4; background: var(--paper); }
   /* One line, so a long title never covers the bar; its tooltip keeps all of it. */
   .writing-page:has(.live-suggest-bar) .page-tools h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* A long title has its own line of 44px under the tools. */
+  .writing-page:has(.long-title) .live-suggest-bar { top: 96px; }
 }
 .live-suggest-when { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
 .live-suggest-bar .notebook-error { flex: 1 0 100%; margin: 0; }

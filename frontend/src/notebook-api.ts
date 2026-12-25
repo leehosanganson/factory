@@ -5,7 +5,7 @@ import { sameSession } from './actions';
 import type { Maker } from './version-makers';
 
 export type NotebookSummary = { name: string; title: string };
-export type PageInfo = { file: string; title: string; hash: string; size: number; updated_at: string };
+export type PageInfo = { file: string; title: string; type?: string; hash: string; size: number; updated_at: string };
 export type PageList = { pages: PageInfo[]; pictures?: { file: string; size: number }[]; truncated: boolean; skipped: { file: string; problem: string }[] };
 export type PageRead = { page: PageInfo; content: string };
 // makers is missing when no names were recorded, and who still says so.
@@ -20,7 +20,7 @@ export const notebookChecksSkippedLimitation = 'Factory did not run checks becau
 
 const base = '/ui/api/v1/folder/notebooks';
 
-export type PageMatch = { file: string; title: string; snippet: string };
+export type PageMatch = { file: string; title: string; type?: string; snippet: string };
 export type PageResult = PageMatch & { notebook: string; notebook_title: string };
 export type PageSearch = { results: PageResult[]; truncated: boolean };
 

@@ -18,6 +18,8 @@ const middle = async (item: Locator) => {
 
 for (const width of [1440, 1100, 900]) {
   test(`card details stay on one line and never cut the project at ${width}px`, async ({ page }, info) => {
+    // The dated card is due today. Past that day it would say more and need more room.
+    await page.clock.setFixedTime(new Date('2026-12-24T10:00:00Z'));
     await page.setViewportSize({ width, height: 900 });
     await mockTickets(page, rows);
     await signIn(page, info);

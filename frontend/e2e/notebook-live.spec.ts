@@ -448,7 +448,9 @@ test('a long title never covers the suggestions, and all of it is in its tooltip
   const review = suggestionBar(page).getByRole('button', { name: /^Review (one|next)$/ });
   await expect(review).toBeInViewport({ ratio: 1 });
   const tools = (await page.locator('.page-tools').boundingBox())!;
-  expect((await suggestionBar(page).boundingBox())!.y).toBeGreaterThanOrEqual(tools.y + tools.height - 1);
+  const top = (await suggestionBar(page).boundingBox())!.y;
+  expect(top).toBeGreaterThanOrEqual(tools.y + tools.height - 1);
+  expect(top).toBeLessThanOrEqual(tools.y + tools.height + 1);
   await review.click({ timeout: 5000 });
   await expect(offer(page)).toBeVisible();
 });
