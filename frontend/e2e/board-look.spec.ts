@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './fixture.js';
+import { colour } from './colours.js';
 import { visitPage } from './navigation.js';
 import { chooseProject } from './controls.js';
 import { card, mockTickets, signIn, todoRow } from './tickets-mock.js';
@@ -22,6 +23,94 @@ async function openBoard(page: Page, list = rows(), phone = false) {
   await signIn(page, test.info());
   return state;
 }
+
+test('phone cards keep the start, deadline and turn legible', async ({ page }) => {
+  const title = 'Launch a new product with a regional manufacturing partner and organise a public preview for the design team';
+  await openBoard(page, [
+    todoRow('span', title, { start_date: '2031-03-02', due_date: '2031-03-12', owner: 'bob', owner_name: 'Bob Lee' }),
+    todoRow('start', 'Book venue', { start_date: '2031-01-10' }),
+    rows()[2],
+  ], true);
+  const span = card(page, 'span');
+  await expect(span.locator('.ticket-open > span')).toHaveAttribute('title', new RegExp(title));
+  await expect(span.locator('.ticket-start time')).toHaveText('From 2 Mar');
+  expect((await span.locator('.ticket-start').boundingBox())!.width).toBeGreaterThan(30);
+  expect((await span.locator('.ticket-due').boundingBox())!.width).toBeGreaterThan(30);
+  await expect(card(page, 'start').locator('.ticket-start')).toHaveText('From 10 Jan');
+  // The month stands once, so a label still has room; the start alone keeps its month.
+  await expect(span.locator('.ticket-start .visually-hidden')).toHaveText(['From ', ' Mar']);
+  await expect(card(page, 'start').locator('.ticket-start .visually-hidden')).toHaveCount(0);
+  const live = card(page, 'late');
+  await expect(live.locator('.ticket-due')).toHaveCSS('background-color', await colour(page, 'bad-tint'));
+  await expect(live.locator('.agent-face')).toHaveCSS('background-color', await colour(page, 'accent'));
+  for (const face of [span.locator('.ticket-face'), live.locator('.agent-face')]) await expect(face).toHaveCSS('font-size', '14px');
+});
+
+test('a card shows a range of days only when both ends are clear', async ({ page }) => {
+  await openBoard(page, [
+    todoRow('months', 'Order the tiles', { position: 9, start_date: '2031-02-27', due_date: '2031-03-03' }),
+    todoRow('years', 'Rent the hall', { position: 8, start_date: '2030-12-26', due_date: '2031-12-28' }),
+    todoRow('one', 'Send the invoice', { position: 7, start_date: '2031-03-05', due_date: '2031-03-05' }),
+    todoRow('late', 'Order the chairs', { position: 6, start_date: '2020-03-17', due_date: '2020-03-22' }),
+    { ...todoRow('done', 'Paint the door', { status: 'done', start_date: '2020-03-17', due_date: '2020-03-22' }), completed_at: ago(2) },
+  ]);
+  // Both months stand on the card, also when only the year differs.
+  await expect(card(page, 'months').locator('.ticket-start time')).toHaveText('From 27 Feb');
+  await expect(card(page, 'years').locator('.ticket-start time')).toHaveText('From 26 Dec');
+  for (const id of ['months', 'years']) await expect(card(page, id).locator('.ticket-start .visually-hidden')).toHaveText(['From ']);
+  await expect(card(page, 'months').locator('.ticket-due')).toHaveText('Due Mon 3 Mar');
+  // The dash has the same small space on both sides.
+  const [time, dash, due] = await card(page, 'months').locator('.ticket-label').evaluate(row => {
+    const text = document.createRange();
+    text.selectNodeContents(row.querySelector('.ticket-due')!.lastChild!);
+    return [row.querySelector('.ticket-start time')!.getBoundingClientRect(), row.querySelector('.ticket-start > span[aria-hidden]')!.getBoundingClientRect(), text.getBoundingClientRect()].map(({ left, right }) => ({ left, right }));
+  });
+  expect(Math.abs((dash.left - time.right) - (due.left - dash.right))).toBeLessThanOrEqual(1);
+  // One day, a day that has passed and a finished request show the due day alone; the tip still names the start.
+  for (const id of ['one', 'late', 'done']) await expect(card(page, id).locator('.ticket-start')).toHaveCount(0);
+  await expect(card(page, 'late').locator('.ticket-due')).toHaveText('Overdue · Sun 22 Mar');
+  for (const id of ['late', 'done']) await expect(card(page, id).locator('.ticket-open')).toHaveAttribute('title', /From Tue 17 Mar/);
+});
+
+test('what a narrow card leaves out is in its tip, and the title is not read twice', async ({ page }) => {
+  await openBoard(page, [
+    todoRow('span', 'Launch the new shop', { position: 9, start_date: '2031-02-27', due_date: '2031-03-03', labels: ['Launch', 'Design'], priority: 'urgent', owner: 'bob', owner_name: 'Bob Lee' }),
+    todoRow('late', 'Order the chairs', { position: 7, status: 'in_progress', agent: 'Codex', assigned_agent: 'codex', start_date: '2020-03-17', due_date: '2020-03-22' }),
+    rows()[1], { ...rows()[2], id: 'review', status: 'done', check: 'unchecked' },
+  ]);
+  await page.setViewportSize({ width: 1024, height: 768 });
+  const open = card(page, 'span').locator('.ticket-open');
+  await expect(open).toHaveAttribute('title', /Labels: Launch, Design · From Thu 27 Feb/);
+  await expect(open).not.toHaveAttribute('title', /Launch the new shop/);
+  await expect(open.locator('> span')).toHaveAttribute('title', /^Launch the new shop · /);
+  expect((await card(page, 'span').locator('.ticket-start').boundingBox())!.width).toBe(1);
+  // The word Overdue always stays; the day it leaves out is in the tip.
+  const late = card(page, 'late');
+  expect((await late.locator('.due-day').boundingBox())!.width).toBe(1);
+  await expect(late.locator('.ticket-open')).toHaveAttribute('title', /From Tue 17 Mar · Overdue · Sun 22 Mar/);
+});
+
+test('Everyone has no dot when the team has no unfinished request', async ({ page }) => {
+  const read = page.waitForResponse('**/ui/api/v1/threads?scope=project');
+  await page.route('**/ui/api/v1/threads?scope=project', route => route.fulfill({ json: { threads: [] } }));
+  await openBoard(page, []);
+  await read;
+  await expect(page.locator('.empty-requests')).toBeVisible();
+  expect(await page.getByRole('button', { name: 'Everyone', exact: true }).evaluate(button => getComputedStyle(button, '::after').content)).toBe('none');
+});
+
+test('an empty Mine points to Everyone when the team preview finds work', async ({ page }) => {
+  await page.route('**/ui/api/v1/threads?scope=project', route => route.fulfill({ json: { threads: [todoRow('other', 'Book venue', { mine: false })] } }));
+  await openBoard(page, []);
+  await expect(page.getByRole('heading', { name: 'Latest requests' })).toBeVisible();
+  const everyone = page.getByRole('button', { name: 'Everyone', exact: true });
+  const dot = await everyone.evaluate(button => getComputedStyle(button, '::after').backgroundColor);
+  expect(dot).toBe(await colour(page, 'accent'));
+  await page.locator('#new-request').click();
+  await page.getByRole('dialog', { name: 'New request' }).getByLabel('Request', { exact: true }).press('Escape');
+  await expect(page.locator('.empty-requests')).toBeVisible();
+  await expect(page.locator('.drafts-tray')).toHaveCount(0);
+});
 
 async function saveDraft(page: Page, words: string) {
   await page.locator('#new-request').click();

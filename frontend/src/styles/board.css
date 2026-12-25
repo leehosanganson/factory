@@ -197,6 +197,37 @@ body:has(.request-composer[open]) { overflow: hidden; }
   .workbench .ticket-lane:nth-child(3) { animation-delay: 60ms; }
   .workbench .ticket-lane:nth-child(4) { animation-delay: 90ms; }
 }
+/* Board glance: the same status colours lead each column and its count. */
+[data-page="requests"] { --face-text: .875rem; }
+/* M and W are so wide that at 14px they touch the edge of the circle. */
+[data-page="requests"] [data-wide] { --face-text: .75rem; }
+.workbench .lane-heading[data-tone="accent"] .lane-count { color: var(--accent); background: var(--accent-tint-strong); }
+.workbench .lane-heading[data-tone="warn"] .lane-count { color: var(--warn); background: var(--warn-tint); }
+.workbench .lane-heading[data-tone="ok"] .lane-count { color: var(--ok); background: var(--ok-tint); }
+.workbench .lane-heading[data-tone="bad"] .lane-count { color: var(--bad); background: var(--bad-tint); }
+.workbench .ticket-lanes .lane-heading > svg { width: 16px; height: 16px; }
+.workbench .ticket-lanes .lane-heading[data-tone="warn"] h2 { color: var(--warn); }
+.workbench .ticket-lanes .lane-heading[data-tone="accent"] h2 { color: var(--accent); }
+.workbench .ticket-lanes .lane-heading { padding-block: 6px; }
+.workbench .ticket-lanes .ticket-stack { margin-top: 4px; }
+.request-card .ticket-progress[data-live="true"] :is(.assignee-trigger, .ticket-agent) > .agent-face { background: var(--accent); color: var(--on-accent); }
+
+/* A range stands together under one calendar, with the same small space on both sides of its dash. */
+.ticket-label .ticket-start { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
+.workbench .ticket-label:not([data-drop~="start"]) .ticket-start + .ticket-due { margin-left: -4px; }
+@media (width >= 941px) { .workbench .ticket-lanes .ticket-label:not([data-drop~="start"]) .ticket-start + .ticket-due { margin-left: -2px; } }
+.ticket-label:not([data-drop~="start"]) .ticket-start + .ticket-due > svg,
+.ticket-label:not([data-drop~="start"]) .ticket-start + .ticket-due .due-weekday,
+.ticket-label[data-drop~="start"] .ticket-start { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.workbench .ticket-lane .ticket-label:not([data-drop~="due"]) .ticket-due.is-overdue { border-radius: var(--radius); padding: 2px 6px; background: var(--bad-tint); }
+
+/* Only mark Everyone if the existing team preview actually found unfinished requests. */
+[data-page="requests"]:has(#team-work-requests) .board-scope button:last-child { position: relative; }
+[data-page="requests"]:has(#team-work-requests) .board-scope button:last-child::after { content: ''; position: absolute; top: 2px; right: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+@media (width < 941px) {
+  [data-page="requests"] .page-head:has(.board-tools.is-line) { row-gap: var(--space-1); }
+}
+
 @keyframes lane-enter {
   from { opacity: .65; transform: translateY(4px); }
 }
