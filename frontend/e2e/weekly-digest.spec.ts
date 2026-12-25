@@ -95,6 +95,7 @@ test.describe('weekly digest', () => {
     expect(await page.locator('[data-page="digest"] h1').evaluate((title) => title.previousElementSibling)).toBeNull();
     await expect(page.locator('.digest-counts')).toHaveText('1 needs attention, 1 in progress, 1 waiting to start, 1 finished');
     // The week is one drawn line, a part for each state; the words are its tooltips and what a screen reader reads.
+    await expect(page.locator('.digest-counts .digest-key[data-count="1"] svg')).toHaveCount(4);
     const parts = await page.locator('.digest-counts > span').evaluateAll((spans) => spans.map((span) => ({ title: (span as HTMLElement).title, width: Math.round(span.getBoundingClientRect().width), color: getComputedStyle(span).backgroundColor })));
     expect(parts.map((part) => part.title)).toEqual(['1 needs attention', '1 in progress', '1 waiting to start', '1 finished']);
     expect(new Set(parts.map((part) => part.width)).size).toBe(1);

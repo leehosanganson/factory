@@ -1,6 +1,21 @@
 /* One page layout for every main page: a header row (back link, title, count, tools), one message slot, then the body. */
-.workbench main:has(> .page-frame) { max-width: calc(var(--page-max) + 2 * var(--space-6)); }
-.workbench .page-frame { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); width: 100%; max-width: var(--page-max); min-width: 0; margin: 0 auto; padding: 0; border: 0; }
+html:has(.page-frame:not(.has-canvas)) { scroll-padding-top: calc(var(--page-head-height) + env(safe-area-inset-top) + var(--space-2)); }
+.workbench main:has(> .page-frame:not(.has-canvas)) { max-width: none; margin-top: 0; padding-inline: 0; }
+.page-frame:not(.has-canvas) { --page-gutter: var(--space-6); }
+.page-frame:not(.has-canvas) > .page-head {
+  position: sticky; top: env(safe-area-inset-top); z-index: 6;
+  padding: var(--space-3) var(--page-gutter); background: var(--paper); border-bottom: 1px solid var(--line);
+}
+.page-frame:not(.has-canvas) > :is(.page-messages, .page-content) { width: min(var(--page-max), 100% - 2 * var(--page-gutter)); margin-inline: var(--page-gutter); }
+.page-frame:is([data-page="requests"], [data-page="notebooks"], .everything-page:has(.asset-grid)) { --page-max: 100%; }
+@media (width >= 941px) {
+  .page-frame:not(.has-canvas) > .page-head { --button-height: 30px; --icon-size: var(--button-height); min-height: 61px; }
+}
+@media (width < 941px) {
+  .page-frame:not(.has-canvas) { --page-gutter: var(--space-3); }
+  .page-frame:not(.has-canvas) > .page-head { min-height: 61px; padding-block: var(--space-2); }
+}
+.workbench .page-frame { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); width: 100%; max-width: none; min-width: 0; margin: 0 auto; padding: 0; border: 0; }
 /* Title row: back link, title (with its count), tools. The tools never wrap under the title; the title cell keeps at
    least its longest word, so a title never breaks inside a word, and the tools wrap within their own cell when the row
    is short. A long title wraps between words and shortens on a phone. The subtitle spans the row below. The back
@@ -39,8 +54,6 @@
 @media (width < 941px) {
   /* A long title wraps to a second line rather than losing its end. */
   .page-head h1 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-  /* The count keeps its own line under the title, so the header keeps one height whatever the tools show; a help button stays beside the title. */
-  [data-page="requests"] .page-title { min-height: 48px; align-content: center; }
   .page-count { flex-basis: 100%; }
   .page-count:has(> button) { flex-basis: auto; }
   .page-actions { gap: var(--space-1); margin-left: var(--space-2); }
@@ -142,6 +155,7 @@ button.secondary:disabled { box-shadow: none; }
 @media (min-width: 1200px) {
   .workbench { transition: none; }
   .workbench:has(.request-peek) { margin-right: var(--peek-width); }
+  .workbench:has(.request-peek) .board-filters { right: calc(var(--peek-width) + var(--page-gutter)); }
 }
 @media (width < 941px) {
   .request-peek { width: 100%; border: 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
@@ -173,8 +187,11 @@ button.secondary:disabled { box-shadow: none; }
 .board-owner:has(label:hover, .select-trigger:hover, .select-trigger:focus-visible) { background: var(--hover); }
 .workbench .board-owner-note { display: block; margin: 8px 0 0; font-size: .875rem; }
 .workbench .board-filter-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
-.page-frame:has(.board-filters) { position: relative; }
-.workbench .board-filters { position: absolute; z-index: 10; top: 48px; right: 0; width: min(100%, 360px); padding: 12px; }
+.workbench .board-filters { position: fixed; z-index: 10; top: calc(var(--page-head-height) + env(safe-area-inset-top)); right: var(--page-gutter); width: min(100%, 360px); padding: 12px; }
+@media (height < 560px) {
+  /* The popover keeps its place while the page scrolls, so on a short screen it scrolls itself. */
+  .workbench .board-filters { max-height: calc(100dvh - var(--page-head-height) - env(safe-area-inset-top) - var(--phone-bar-height, 0px) - var(--space-2)); overflow-y: auto; overscroll-behavior: contain; }
+}
 .board-owner .select-picker { flex: 1; }
 .filter-count { display: grid; place-items: center; flex: none; border-radius: 50%; width: 20px; height: 20px; background: var(--action); color: var(--on-action); font-variant-numeric: tabular-nums; }
 .workbench .board-owner .select-picker .select-trigger { min-height: 44px; padding-inline: 0; text-align: right; background: transparent; border: 0; box-shadow: none; }

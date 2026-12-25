@@ -47,6 +47,19 @@ async function openNotebooks(page: import('@playwright/test').Page, hand_offs: u
   await expect(page.getByRole('heading', { name: 'Notebooks', exact: true, level: 1 })).toBeVisible();
 }
 
+test('the notebook shelf shows the visible page count and newest change', async ({ page }) => {
+  await openNotebooks(page, []);
+  const updated = '2026-01-02T12:00:00.000Z';
+  await page.route('**/house-plan/pages', route => route.fulfill({ json: {
+    pages: [{ updated_at: '2025-12-20T12:00:00Z' }, { updated_at: updated }], truncated: true,
+  } }));
+  await page.reload();
+  const shelf = page.getByRole('list', { name: 'Your notebooks' });
+  await expect(shelf).toContainText('2+ pages');
+  await expect(shelf.locator('time')).toHaveAttribute('datetime', updated);
+  await expect(shelf.getByRole('link', { name: 'House renovation plan', exact: true })).toHaveAttribute('href', '#notebook/house-plan');
+});
+
 test('the Working on list shows active hand-offs and the changes that wait for review', async ({ page }) => {
   await openNotebooks(page, handOffs);
   const list = page.getByRole('list', { name: 'Working on', exact: true });

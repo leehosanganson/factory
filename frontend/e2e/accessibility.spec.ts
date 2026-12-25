@@ -437,9 +437,9 @@ test('secondary pages share one content width on desktop', async ({ page }, test
   await signIn(page, fixture, fixture.token);
   const widths = [];
   for (const [name, selector] of [
-    ['Goals', '.goals-page'],
-    ['This week', '.digest-panel'],
-    ['Notifications', '.notifications-page'],
+    ['Goals', '.goals-page > .page-content'],
+    ['This week', '.digest-panel > .page-content'],
+    ['Notifications', '.notifications-page > .page-content'],
     ['Schedules', '.schedules-panel'],
     ['Settings', 'section[aria-labelledby="settings-title"]'],
   ]) {

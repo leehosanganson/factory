@@ -1,4 +1,4 @@
-import { createContext, Fragment, useContext, type ReactNode } from 'react';
+import { createContext, Fragment, useContext, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { ToastSlot } from './actions';
 import { Icon, type IconName } from './icons';
 
@@ -44,11 +44,23 @@ export function Page({ id, title, count, subtitle, back, tools, problem, message
   label?: string;
   children?: ReactNode;
 }) {
+  // Tools and subtitles can wrap. Leave the actual header height clear for anchors and keyboard focus.
+  const head = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const header = head.current!;
+    if (header.closest('.has-canvas')) return;
+    const root = document.documentElement.style;
+    const measure = () => root.setProperty('--page-head-height', header.offsetHeight + 'px');
+    const observer = new ResizeObserver(measure);
+    observer.observe(header, { box: 'border-box' });
+    measure();
+    return () => { observer.disconnect(); root.removeProperty('--page-head-height'); };
+  }, [className]);
   const notices = useContext(PageNotices);
   const titleID = `${id}-title`;
   const Frame = label ? 'section' : 'div';
   return <Frame className={'page-frame' + (className ? ' ' + className : '')} data-page={id} aria-label={label}>
-    <header className="page-head">
+    <header ref={head} className="page-head">
       {back}
       <div className="page-title">
         <h1 id={titleID} tabIndex={-1}>{title}</h1>

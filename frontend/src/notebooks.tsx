@@ -3,6 +3,8 @@ import { Icon, IconButton, IconLink } from './icons';
 import { Face } from './face';
 import { date, shortAgo } from './dates';
 import { ProjectLock } from './project-lock';
+import { useFolderLabel } from './folder-names';
+import { previewLoad } from './project-preview';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { jobStatus, statusEntry, StatusChip } from './status';
@@ -12,6 +14,7 @@ import { ListError, LoadingRows, Page } from './page';
 import { decodePart, downloadFailure, messageOf, notebookCall, NotebookError, notebookZip, saveFile, type NotebookSummary, type PageList, type WorkingHandOff } from './notebook-api';
 import { notebookHref, notebookResultHref, pageHref } from './notebook-links';
 import { pageFileName } from './page-names';
+import { BookContents } from './book-contents';
 import { PageTypeButton, PageTypeFilter, PageTypeMark } from './page-type-mark';
 import { typeHead, typeOf, type PageType } from './page-types';
 import { handService, type HandSetup } from './notebook-hand';
@@ -89,6 +92,41 @@ function workingSummaryLine(counts: WorkingCounts): string {
   return parts.join('; ');
 }
 
+function ShelfBook({ notebook }: { notebook: NotebookSummary }) {
+  const { name, title } = notebook;
+  const label = title || name;
+  const project = useFolderLabel()(name).project;
+  const target = useRef<HTMLLIElement>(null);
+  const [info, setInfo] = useState<{ count: string; latest?: string; contents: PageList['pages'] }>();
+  // The directory only supplies the name and title. Share the canvas queue for visible books.
+  useEffect(() => {
+    const controller = new AbortController();
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return;
+      observer.disconnect();
+      previewLoad<PageList>('/' + encodeURIComponent(name) + '/pages', controller.signal).then(({ pages: listed, truncated }) => {
+        const pages = listed ?? [];
+        const latest = pages.reduce((last, page) => Math.max(last, Date.parse(page.updated_at) || 0), 0);
+        setInfo({ contents: pages.slice(0, 3), count: String(pages.length) + (truncated ? '+' : ''), latest: latest ? new Date(latest).toISOString() : undefined });
+      }).catch(() => { /* The notebook still opens without a preview. */ });
+    });
+    observer.observe(target.current!);
+    return () => { observer.disconnect(); controller.abort(); };
+  }, [name]);
+  return <li ref={target} className="shelf-book">
+    <a className="notebook-link" href={notebookHref(name)}>
+      <span className="notebook-cover" aria-hidden="true">{Array.from(label.trim())[0]?.toUpperCase()}</span>
+      <span className="shelf-title">{label}</span><ProjectLock name={name}/>
+    </a>
+    {info && <BookContents pages={info.contents}/>}
+    <div className="shelf-meta">
+      {project && <span className="shelf-project" title={project.name}>{project.name}</span>}
+      {info && <span className="shelf-count"><Icon name="page"/>{info.count}<span className="sr-only">{info.count === '1' ? ' page' : ' pages'}</span></span>}
+      {info?.latest && <time dateTime={info.latest} title={date(info.latest)}>{shortAgo(info.latest)}</time>}
+    </div>
+  </li>;
+}
+
 // NotebooksPage lists the notebooks and offers New notebook.
 // projects changes when the projects the person may open do, so the list is read again.
 export function NotebooksPage({ csrf, agentOf, projects }: { csrf: string; agentOf: AgentOf; projects?: string }) {
@@ -161,12 +199,7 @@ export function NotebooksPage({ csrf, agentOf, projects }: { csrf: string; agent
       {notebooks && notebooks.length === 0 && <p className="empty">No notebooks yet.</p>}
       {notebooks && notebooks.length > 0 && (
         <ul className="notebook-list" aria-label="Your notebooks">
-          {notebooks.map((notebook) => (
-            <li key={notebook.name}><a className="notebook-link" href={notebookHref(notebook.name)}>
-              <span className="notebook-cover" aria-hidden="true">{Array.from((notebook.title || notebook.name).trim())[0]?.toUpperCase()}</span>
-              <span>{notebook.title || notebook.name}</span><ProjectLock name={notebook.name}/>
-            </a></li>
-          ))}
+          {notebooks.map(notebook => <ShelfBook key={notebook.name} notebook={notebook}/>)}
         </ul>
       )}
       {showWorking && <section className="working-on" aria-labelledby="working-on-title">

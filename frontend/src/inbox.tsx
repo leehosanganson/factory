@@ -38,7 +38,7 @@ function NoticeRow({ item, thread, asked, unread, agent, open }: {
         <Icon name={event?.icon ?? status.icon}/>
       </span>
       <button className="notice-title" type="button" aria-label={event ? event.words + event.name + title : title} aria-describedby={says}>
-        <span title={title}>{title}</span><span className="notice-ask" id={says} title={ask}>{ask}</span>
+        <span title={title}>{title}</span><span className="notice-ask" data-tone={event ? undefined : status.tone} id={says} title={ask}>{ask}</span>
       </button>
       {!event && (agent || turn) && <span className="notice-faces" data-live={status.key === 'working' || undefined}>{agent && <Face name={agent} agent/>}{turn && <TurnFace turn={turn}/>}</span>}
       <time dateTime={item.created_at} title={(timed[item.status] ?? 'Run ended ') + date(item.created_at)}>{ago}</time>

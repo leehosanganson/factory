@@ -184,6 +184,8 @@ test('the creator reads progress and pull requests and can edit the goal', async
   await page.getByRole('link', { name: 'Launch the spring menu', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Launch the spring menu', exact: true })).toBeVisible();
   await expect(page.getByRole('progressbar', { name: '1 of 3 done' })).toHaveAttribute('value', '1');
+  await expect(page.locator('.goal-steps i')).toHaveCount(3);
+  await expect(page.locator('.goal-steps [data-done]')).toHaveCount(1);
   await expect(page.getByRole('img', { name: '2 in progress', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Pull requests' }).getByRole('link', { name: 'Check the prices', exact: true })).toHaveAttribute('href', 'https://github.com/example/fixture/pull/7');
   await expect(page.getByRole('button', { name: 'Edit goal' })).toBeVisible();

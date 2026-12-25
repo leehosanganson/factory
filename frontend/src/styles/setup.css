@@ -57,8 +57,10 @@
 .goal-requests li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; overflow-wrap: anywhere; }
 .goal-requests .status { justify-self: end; }
 /* The week in one line: a part for each state, as wide as its share. */
-.workbench .digest-counts { margin: 0; display: flex; gap: 3px; height: 6px; }
-.workbench .digest-counts > .row-mark { position: relative; flex-basis: 0; min-width: 8px; width: auto; height: auto; border-radius: 4px; background: currentColor; }
+.workbench .digest-counts { margin: 0; display: flex; gap: 3px; padding-top: 28px; }
+.digest-counts .digest-key { position: absolute; bottom: calc(100% + 6px); display: flex; align-items: center; gap: var(--space-1); font-size: .875rem; font-variant-numeric: tabular-nums; font-weight: 600; }
+.digest-key::after { content: attr(data-count); }
+.workbench .digest-counts > .row-mark { position: relative; flex-basis: 0; min-width: min(46px, 14%); width: auto; height: 6px; border-radius: 4px; background: currentColor; }
 .workbench .digest-group h2 { gap: var(--space-2); line-height: 20px; }
 .digest-group h2 > .row-mark { margin-block: -2px; }
 .workbench .digest-list [data-reminder] { position: relative; padding-right: 48px; }

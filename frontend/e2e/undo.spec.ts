@@ -305,9 +305,9 @@ test('on a desktop board scrolled down, a change made beside the board does not 
   // Opening the review scrolls the selected card into view. Measure only the later owner change.
   await expect(page.locator('[data-current-thread="undo-plain"]')).toBeFocused();
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-  // The toast goes right below the page title, so the title must be out of view.
-  await expect(page.getByRole('heading', { name: 'Board', exact: true })).not.toBeInViewport();
+  // The toast goes right above the board, so the board's top must be above the screen.
   const board = page.locator('.owner-board');
+  await expect.poll(async () => (await board.boundingBox())!.y).toBeLessThan(0);
   const before = (await board.boundingBox())!.y;
   await saveOwner(page, 'bob');
   await expect(toast(page)).toHaveCount(1);

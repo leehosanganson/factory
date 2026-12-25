@@ -260,6 +260,9 @@ test.describe('docked review on a wide screen', () => {
 
     const search = page.getByLabel('Search requests');
     await openBoardFilters(page);
+    const [filters, sheet] = [(await page.locator('#board-filters').boundingBox())!, (await review(page).boundingBox())!];
+    expect(filters.x + filters.width).toBeLessThanOrEqual(sheet.x);
+    await search.click();
     await search.fill('pricing');
     await search.press('Escape');
     await expect(review(page)).toBeVisible();
@@ -290,6 +293,25 @@ test.describe('docked review on a wide screen', () => {
     await expect(review(page)).toHaveCount(0);
     await expect(card).toBeFocused();
   });
+});
+
+for (const [width, height] of [[568, 280], [1000, 280]] as const) test(`every filter can be reached at ${width}x${height}`, async ({ page }) => {
+  await signIn(page);
+  await page.setViewportSize({ width, height });
+  await openBoardFilters(page);
+  const search = page.getByLabel('Search requests');
+  // Tab brings the last field into view, above the phone's bottom bar, where a person can press it.
+  await page.locator('#board-sort').focus();
+  await page.keyboard.press('Tab');
+  await expect(search).toBeFocused();
+  await page.locator('#board-sort').focus();
+  await page.locator('#board-filters').hover();
+  await page.mouse.wheel(0, 600);
+  await page.waitForTimeout(200);
+  expect(await search.evaluate((field) => {
+    const box = field.getBoundingClientRect();
+    return field.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+  })).toBe(true);
 });
 
 test.describe('menus', () => {

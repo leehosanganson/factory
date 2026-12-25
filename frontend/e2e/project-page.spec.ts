@@ -284,6 +284,7 @@ test('project plus keeps draft text and chooses the project', async ({ page }) =
   await open(page, 'code');
   await page.locator('#new-request').click();
   const task = page.getByLabel('Request', { exact: true });
+  await expect(task).toBeFocused();
   await task.fill('Keep my words');
   await page.keyboard.press('Escape');
   await page.locator('.project-nav').getByText('Bakery').click();

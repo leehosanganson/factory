@@ -82,7 +82,7 @@
 .download-options button { background: transparent; color: var(--ink); text-align: left; }
 .download-options button:is(:hover, :focus-visible) { background: var(--hover); }
 /* One saved version. Its header and text share the page editor's column, and its controls are compact on a desktop. */
-.workbench .page-frame.old-version { max-width: 720px; margin: 0; }
+.page-frame.old-version { --page-max: 720px; }
 /* A phone title hides its overflow, which would cut the last letter by a part of a pixel. */
 .old-version .page-head h1, [data-page="notebook"] .page-head h1 { padding-right: 2px; }
 /* A dot stands before each fact, and the edge hides the dot of a fact that starts a line. A fact moves
@@ -316,9 +316,9 @@
 .workbench main h3:not(.markdown *), .workbench .thread-review .thread-job h3:not(.markdown *) { font-size: .875rem; }
 .workbench .settings-page .panel.narrow { padding: 20px; }
 .settings-page .panel.narrow > .eyebrow { display: none; }
-.settings-list { margin: 0; padding: 0; list-style: none; border-block: 1px solid var(--line); }
+.settings-list { margin: 0; padding: 0; list-style: none; }
 .settings-list li + li { border-top: 1px solid var(--line); }
-.settings-list a { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) 16px; align-items: center; gap: var(--space-3); min-height: var(--row-height); padding: 0; text-decoration: none; color: var(--ink); }
+.settings-list a { border-radius: var(--radius); display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) 16px; align-items: center; gap: var(--space-3); min-height: var(--row-height); padding: 0; text-decoration: none; color: var(--ink); }
 .settings-list a:hover, .settings-list a:focus-visible { background: var(--hover); }
 .settings-list svg { color: var(--muted); }
 .settings-list span { font-size: .875rem; overflow-wrap: anywhere; }

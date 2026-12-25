@@ -227,7 +227,10 @@ function digestOwnerGroups(digest: Digest) {
 function DigestBar({ counts }: { counts: Digest['counts'] }) {
   return <p className="digest-counts">{countedLanes(counts).filter(([key]) => counts[key]).map(([key, label, , status], index) => {
     const words = laneCount(key, label, counts[key] ?? 0);
-    return <span key={key} data-lane={key} className="row-mark" data-tone={statuses[status].tone} title={words} style={{ flexGrow: counts[key] }}><span className="visually-hidden">{index > 0 && ', '}{words}</span></span>;
+    return <span key={key} data-lane={key} className="row-mark" data-tone={statuses[status].tone} title={words} style={{ flexGrow: counts[key] }}>
+      <span className="digest-key" aria-hidden="true" data-count={counts[key]}><Icon name={statuses[status].icon}/></span>
+      <span className="visually-hidden">{index > 0 && ', '}{words}</span>
+    </span>;
   })}</p>;
 }
 

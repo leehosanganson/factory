@@ -73,9 +73,9 @@ async function checkLayout(page: Page, state: string, width: number) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow, `${state} at ${width}px scrolls sideways`).toBeLessThanOrEqual(0);
   if (width === 1280) {
-    // The notification row spans the same content column as the page header, so their right edges line up.
+    // The notification row spans the same content column as the page body, so their right edges line up.
     const notify = await page.locator('.notify').boundingBox();
-    const heading = await page.locator('.notifications-page .page-head').boundingBox();
+    const heading = await page.locator('.notifications-page .page-content').boundingBox();
     expect(Math.abs((notify!.x + notify!.width) - (heading!.x + heading!.width)), `${state} notification row right edge`).toBeLessThanOrEqual(2);
   }
   const buttons = page.locator('.notify button');
