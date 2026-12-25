@@ -240,6 +240,11 @@ func (a *routeAnswers) seed(path string) string {
 		check(err)
 		path = strings.ReplaceAll(path, "{goal}", goal.ID)
 	}
+	if strings.Contains(path, "{event}") {
+		event, _, err := a.manager.(restjobs.EventStore).CreateEvent("alice", key, restjobs.EventInput{Title: "Paint", AllDay: true, Start: "2027-01-01", End: "2027-01-01", Repeat: restjobs.RepeatWeek, Repository: "widget"})
+		check(err)
+		path = strings.ReplaceAll(path, "{event}", event.ID)
+	}
 	if strings.Contains(path, "{template}") {
 		template, err := a.manager.(restjobs.RequestTemplateStore).CreateRequestTemplate("alice", restjobs.RequestTemplateInput{Repository: "widget", Name: key, Task: "Paint"})
 		check(err)

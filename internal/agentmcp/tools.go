@@ -10,7 +10,7 @@ var toolList = []tool{
 	define("list_tickets", "List tickets", "The tickets the person can see, newest first. Filter by state, folder, project or person.", reads, runListTickets),
 	define("get_ticket", "Read a ticket", "One ticket with its text, its last run and its comments.", reads, runGetTicket),
 	define("create_ticket", "Create a ticket", "Writes a ticket down. It starts an agent only when start_agent is given.", adds, runCreateTicket),
-	define("update_ticket", "Change a ticket", "Changes who a ticket is for, its agent, priority, due date, labels or goal. Only what is given changes.", changes, runUpdateTicket),
+	define("update_ticket", "Change a ticket", "Changes who a ticket is for, its agent, priority, start date, due date, labels or goal. Only what is given changes.", changes, runUpdateTicket),
 	define("comment_on_ticket", "Comment on a ticket", "Adds a comment. It starts an agent only when start_work is true.", adds, runCommentOnTicket),
 	define("complete_ticket", "Complete a ticket", "Marks a ticket as done. A ticket with a result is completed by a person.", ends, runCompleteTicket),
 	define("stop_run", "Stop an agent's work", "Stops the agent that is working on a ticket now.", ends, runStopRun),
@@ -22,6 +22,11 @@ var toolList = []tool{
 	define("get_goal", "Read a goal", "One goal with its tickets.", reads, runGetGoal),
 	define("create_goal", "Create a goal", "Makes a goal. Add tickets to it with create_ticket or update_ticket.", adds, runCreateGoal),
 	define("update_goal", "Change a goal", "Changes a goal, closes it or opens it again. Only what is given changes.", changes, runUpdateGoal),
+
+	define("list_calendar", "Read the calendar", "The events, the tickets with a start or due date, and the coming runs of repeating work between two days.", reads, runListCalendar),
+	define("create_event", "Create an event", "Adds an event to the calendar, such as a meeting. An event is not work: use create_ticket for that.", adds, runCreateEvent),
+	define("update_event", "Change an event", "Changes an event, with every day it repeats. Only what is given changes.", changes, runUpdateEvent),
+	define("delete_event", "Delete an event", "Deletes an event, with every day it repeats.", ends, runDeleteEvent),
 
 	define("list_notebooks", "List notebooks", "The notebooks.", reads, runListNotebooks),
 	define("create_notebook", "Create a notebook", "Makes a notebook.", adds, runCreateNotebook),

@@ -21,6 +21,7 @@ type projectAccessTestStore interface {
 	ScheduleStore
 	AdmitAs(key, principalID string, request Request) (Snapshot, bool, error)
 	CloseStore() error
+	EventStore
 }
 
 type openProjectAccessStore func(t *testing.T) (projectAccessTestStore, *sql.DB)
@@ -149,12 +150,15 @@ func runProjectAccessStore(t *testing.T, open openProjectAccessStore) {
 		if _, _, err := store.CreateSchedule("alice", "schedule", ScheduleInput{Cron: "0 9 * * *", Repository: "old-schedule", Task: "work"}); err != nil {
 			t.Fatal(err)
 		}
+		if _, _, err := store.CreateEvent("alice", "", EventInput{Title: "Open day", AllDay: true, Start: "2026-12-25", End: "2026-12-25", Repository: "old-event"}); err != nil {
+			t.Fatal(err)
+		}
 		saved := setAccess(t, store, ProjectAccessChange{Alias: "secret", Limited: true, Members: []string{"bob", "alice", "bob"}, KnownAliases: []string{"live", "old-goal", "secret"}})
 		if !saved.Limited || saved.Revision != 1 || saved.ChangedBy != "admin" || saved.ChangedAt.IsZero() || !slices.Equal(saved.Members, []string{"alice", "bob"}) {
 			t.Fatalf("saved=%+v, want secret limited to alice and bob", saved)
 		}
 		state := readAccess(t, store)
-		if got, want := openAliases(state), []string{"live", "old-goal", "old-job", "old-schedule", "old-template", "old-ticket"}; !slices.Equal(got, want) {
+		if got, want := openAliases(state), []string{"live", "old-event", "old-goal", "old-job", "old-schedule", "old-template", "old-ticket"}; !slices.Equal(got, want) {
 			t.Fatalf("open projects=%v, want %v", got, want)
 		}
 		if state.AllOpen || !reflect.DeepEqual(state.Projects["secret"], saved) {

@@ -139,6 +139,9 @@ func TestSubmitterProxyAllowsOnlyUserWorkAndChecksCSRFAndOrigin(t *testing.T) {
 		{"/ui/api/v1/digest?notebooks=skip&notebooks=skip", http.StatusNotFound},
 		{"/ui/api/v1/digest?limit=5", http.StatusNotFound},
 		{"/ui/api/v1/digest?tz=UTC&tz=UTC", http.StatusNotFound},
+		{"/ui/api/v1/calendar?from=2026-11-30&to=2027-01-11&time_zone=Europe/London", http.StatusOK},
+		{"/ui/api/v1/calendar?from=2026-11-30&to=2026-11-30&time_zone=UTC", http.StatusBadRequest},
+		{"/ui/api/v1/calendar?from=2026-11-30&to=2027-01-11&time_zone=UTC&limit=5", http.StatusNotFound},
 	} {
 		request := httptest.NewRequest(http.MethodGet, tc.path, nil)
 		request.AddCookie(cookie)

@@ -845,6 +845,7 @@ type LocalManager struct {
 	requestTemplates    map[string]RequestTemplate
 	projectCheckPresets map[string]string
 	goals               map[string]Goal
+	events              map[string]CalendarEvent
 	goalThreads         map[string]string
 	livePages           map[livePageKey]*memoryLivePage
 	livePageComments    map[livePageKey]map[string]json.RawMessage
@@ -917,6 +918,7 @@ func NewManager(config Config) (*LocalManager, error) {
 		requestTemplates:    make(map[string]RequestTemplate),
 		projectCheckPresets: make(map[string]string),
 		goals:               make(map[string]Goal),
+		events:              make(map[string]CalendarEvent),
 		goalThreads:         make(map[string]string),
 		livePages:           make(map[livePageKey]*memoryLivePage),
 		livePageComments:    make(map[livePageKey]map[string]json.RawMessage),

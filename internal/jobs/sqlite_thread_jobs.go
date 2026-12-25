@@ -25,6 +25,10 @@ func (s *SQLiteStore) ListThreadsForRepositories(ctx context.Context, repositori
 	return s.listThreads(ctx, threadFilter{projects: projectSet(repositories), open: open}, before, snapshotSequence, limit)
 }
 
+func (s *SQLiteStore) ListDatedThreads(ctx context.Context, dates ThreadDates, principalID string, repositories []string, open OpenProjects, before, snapshotSequence uint64, limit int) (ThreadPage, error) {
+	return s.listThreads(ctx, datedThreadFilter(dates, principalID, repositories, open), before, snapshotSequence, limit)
+}
+
 // GetThreadForRepositories returns a Thread only when its first Job names one of
 // the project aliases; anything else is the same not-found result.
 func (s *SQLiteStore) GetThreadForRepositories(id string, repositories []string) (ThreadSnapshot, error) {
@@ -140,7 +144,7 @@ func (s *SQLiteStore) threadSnapshotTx(ctx context.Context, tx *sql.Tx, id, prin
 }
 
 func (s *SQLiteStore) threadMembersTx(ctx context.Context, tx *sql.Tx, id, principalID string) (ThreadSnapshot, error) {
-	query := `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at,COALESCE(due_date,''),task,repository,agent,priority,labels,position,kept_job_id,via FROM factory_threads WHERE id=?`
+	query := `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at,COALESCE(due_date,''),start_date,task,repository,agent,priority,labels,position,kept_job_id,via FROM factory_threads WHERE id=?`
 	args := []any{id}
 	if principalID != "" {
 		query += ` AND ` + holdsThreadSQL("factory_threads", "?")
@@ -149,7 +153,7 @@ func (s *SQLiteStore) threadMembersTx(ctx context.Context, tx *sql.Tx, id, princ
 	var thread Thread
 	var createdAt string
 	var completedAt, completedBy, ownerBy, ownerAt sql.NullString
-	if err := tx.QueryRowContext(ctx, query, args...).Scan(&thread.ID, &thread.Submitter, &createdAt, &completedAt, &completedBy, &thread.Owner, &ownerBy, &ownerAt, &thread.DueDate, &thread.Task, &thread.Repository, &thread.Agent, &thread.Priority, (*threadLabelsColumn)(&thread.Labels), &thread.Position, &thread.KeptJobID, &thread.Via); errors.Is(err, sql.ErrNoRows) {
+	if err := tx.QueryRowContext(ctx, query, args...).Scan(&thread.ID, &thread.Submitter, &createdAt, &completedAt, &completedBy, &thread.Owner, &ownerBy, &ownerAt, &thread.DueDate, &thread.StartDate, &thread.Task, &thread.Repository, &thread.Agent, &thread.Priority, (*threadLabelsColumn)(&thread.Labels), &thread.Position, &thread.KeptJobID, &thread.Via); errors.Is(err, sql.ErrNoRows) {
 		return ThreadSnapshot{}, ErrNotFound
 	} else if err != nil {
 		return ThreadSnapshot{}, errors.New("read SQLite Thread record")
