@@ -76,15 +76,18 @@
 .history-list { list-style: none; max-width: 720px; margin: 0; padding: 0; }
 .history-item { min-width: 0; }
 .history-day, .history-row { position: relative; margin: 0 calc(-1 * var(--space-2)); padding: 0 var(--space-2); }
-.history-day { display: flex; align-items: end; min-height: 36px; padding: 0 var(--space-2) var(--space-1) calc(var(--face-size) + 2 * var(--space-2)); color: var(--muted); font-size: .875rem; }
-.history-item:first-child .history-day { min-height: 24px; }
-.history-row { --row-surface: var(--paper); display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr) auto; align-items: center; gap: 0 var(--space-3); min-height: 44px; border-radius: var(--radius); background: var(--row-surface); font-size: .875rem; }
+.history-day { display: flex; align-items: center; gap: var(--space-3); min-height: 44px; color: var(--ink-soft); font-size: .875rem; font-weight: 600; }
+.history-day::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.history-item:first-child .history-day { min-height: 28px; }
+.history-row { --row-surface: var(--paper); display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 0 var(--space-3); padding-block: var(--space-2); min-height: 44px; border-radius: var(--radius); background: var(--row-surface); font-size: .875rem; }
 .history-row:hover { --row-surface: var(--sunk); }
-.history-item:not(:first-child) .history-day::before, .history-row::before { content: ''; position: absolute; top: 0; bottom: 0; left: calc(var(--space-2) + var(--face-size) / 2 - .5px); width: 1px; background: var(--control-line); }
-.history-item:first-child .history-row::before { top: 50%; }
-.history-item:last-child .history-row::before { bottom: 50%; }
+.history-row::before { content: ''; position: absolute; top: 0; bottom: 0; left: calc(var(--space-2) + var(--face-size) / 2 - .5px); width: 1px; background: var(--control-line); }
+.history-day + .history-row::before { top: 22px; }
+.history-item:last-child .history-row::before, .history-item:has(+ .history-item .history-day) .history-row::before { bottom: calc(100% - 22px); }
 .history-row .makers { grid-area: 1 / 1; min-width: 0; font-weight: 500; }
-.history-row .maker-row { vertical-align: middle; }
+.history-row .maker-row { display: flex; padding-left: calc(var(--face-size) + var(--space-2)); }
+.history-row .maker:first-child { margin-left: calc(-1 * (var(--face-size) + var(--space-2))); }
+.history-row .maker:has(.agent-face) { color: var(--accent); }
 /* The line stops short of the face it passes. */
 .history-row .maker:first-child .ticket-face { position: relative; box-shadow: 0 0 0 4px var(--row-surface); }
 /* The version the page shows now has a ring. */
@@ -92,7 +95,12 @@
 .history-version { min-width: 0; color: var(--ink-soft); overflow-wrap: anywhere; text-decoration: none; }
 /* A title that says no more than the names stays for screen readers. Its link is a sliver after the names that still covers the row. */
 .history-version:has(> .sr-only) { grid-area: 1 / 1; justify-self: end; width: 1px; height: var(--face-size); }
-.history-row time { grid-area: 1 / -2 / auto / -1; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.history-version:not(:has(> .sr-only)) { grid-area: 2 / 1; padding-left: calc(var(--face-size) + var(--space-2)); }
+.history-meta { grid-area: 1 / 2 / 3; display: flex; align-items: baseline; gap: var(--space-4); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; line-height: var(--face-size); }
+.history-meta time { min-width: 9ch; }
+.history-size { display: inline-flex; gap: var(--space-2); font-weight: 500; }
+.history-added { color: var(--accent); }
+.history-version::after { z-index: 1; }
 .version-facts { align-items: center; }
 /* A face parts itself from the fact before it, without a dot. */
 .version-facts > .makers::before { content: none; }
@@ -116,14 +124,10 @@
   .workbench .notice-title { flex-direction: column; align-items: stretch; gap: 2px; min-height: 44px; }
   .notice-title > :first-child { display: -webkit-box; flex: none; max-width: none; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
   .notice-title > .notice-ask { flex: none; }
-  .history-row { grid-template-columns: minmax(0, 1fr) auto; align-content: center; min-height: 48px; padding-block: var(--space-2); }
-  /* A row can be several lines high, so the line starts and ends at the face, not at the middle of the row. */
-  .history-item:first-child .history-row::before { top: 24px; }
-  .history-item:last-child .history-row::before { bottom: calc(100% - 24px); }
-  .history-version:not(:has(> .sr-only)) { grid-area: 2 / 1 / auto / -1; padding-left: calc(var(--face-size) + var(--space-2)); }
-  /* Names that wrap start under the first name, clear of the line. */
-  .history-row .maker-row { display: flex; padding-left: calc(var(--face-size) + var(--space-2)); }
-  .history-row .maker:first-child { margin-left: calc(-1 * (var(--face-size) + var(--space-2))); }
-  .history-row time { align-self: start; line-height: var(--face-size); }
+  .history-row { min-height: 48px; column-gap: var(--space-2); padding-block: var(--space-1); }
+  .history-row .makers { padding-top: var(--space-1); }
+  .history-row time { padding-top: var(--space-1); line-height: 24px; }
+  .history-meta { flex-direction: column-reverse; justify-content: end; align-items: end; gap: 0; min-height: 48px; }
+  .history-size { line-height: 1.4; flex-wrap: wrap; max-width: 10ch; justify-content: end; gap: 0 var(--space-1); }
   .composer-row > .assignee-picker { flex: 1 1 180px; }
 }

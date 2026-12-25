@@ -1,3 +1,4 @@
+import { LiveMock } from './live-mock.js';
 import { pageChanges } from '../src/page-changes.js';
 import { makerWords, type Maker } from '../src/version-makers.js';
 import { visitPage } from './navigation.js';
@@ -108,6 +109,72 @@ async function openVersion(page: Page, description: string, title: string | RegE
   await page.getByRole('link', { name: description, exact: true }).click();
   await expect(page.locator('.old-version h1')).toHaveText(title);
 }
+
+test('the page toolbar opens History and new saves arrive without leaving the list', async ({ page }) => {
+  const mock = freshMock();
+  await open(page, mock);
+  const live = new LiveMock(mock.current);
+  await live.attach(page, 'house-plan', 'plan.md');
+  const stream = page.waitForRequest(request => request.url().includes('/live/events?'));
+  await page.getByRole('link', { name: 'Page history', exact: true }).press('Enter');
+  await stream;
+  const rows = page.getByRole('list', { name: 'Versions' }).getByRole('listitem');
+  await expect(rows).toHaveCount(2);
+  const first = page.getByRole('link', { name: 'You edited Renovation plan' });
+  await first.focus();
+  withNewest(mock);
+  live.remote([live.text.length, [0, ' More.']]);
+  await expect(rows).toHaveCount(3);
+  await expect(rows.first()).toContainText('Made by Mira');
+  await expect(first).toBeFocused();
+  expect(live.posts).toHaveLength(0);
+});
+
+test('History counts nonblank lines once each, ignoring moves and missing comparisons', async ({ page }) => {
+  const mock = withNewest(freshMock());
+  mock.history[0].content = 'Floor\n\nCabinets\nCabinets\nPaint';
+  mock.history[1].content = 'Cabinets\nFloor\nTiles';
+  mock.history[2].content = 'Floor\nCabinets\nTiles';
+  mock.truncated = true;
+  await open(page, mock);
+  const reads: string[] = [];
+  page.on('request', request => {
+    if (request.url().includes('/plan.md/history/')) reads.push(request.url());
+  });
+  await openHistory(page);
+  const rows = page.locator('.history-row');
+  await expect(rows.first().getByRole('img', { name: 'Nonblank lines: 2 added, 1 removed' })).toHaveText('+2−1');
+  await expect(rows.nth(1).getByRole('img', { name: 'Nonblank lines: 0 added, 0 removed' })).toHaveText('=');
+  await expect(rows.last().locator('.history-size')).toHaveCount(0);
+  expect(reads).toHaveLength(3);
+});
+
+test('History can retry a failed list and still opens versions with no size available', async ({ page }) => {
+  await open(page, freshMock());
+  await page.route('**/plan.md/history', route => route.fulfill({ status: 500, json: { error: { message: 'History unavailable.' } } }), { times: 1 });
+  await page.route('**/history/' + newestID, route => route.fulfill({ status: 404 }), { times: 1 });
+  await openHistory(page);
+  await expect(page.getByText('History unavailable.')).toBeVisible();
+  await page.getByRole('button', { name: 'Reload History' }).click();
+  await expect(page.locator('.history-row').last().locator('.history-size')).toHaveText('+2');
+  await expect(page.locator('.history-row').first().locator('.history-size')).toHaveCount(0);
+  await openVersion(page, 'You edited Renovation plan', 'Current version');
+});
+
+test('a long subject stays readable even beside several long names', async ({ page }) => {
+  const mock = freshMock();
+  mock.history[0].makers = [{ name: 'Alexandria Elizabeth Montgomery-Smith' }, { name: 'Mira Chen', agent: 'Architectural Research Assistant' }];
+  mock.history[0].description = 'Revised kitchen schedule and checked the planning rules for the extension';
+  await open(page, mock);
+  await openHistory(page);
+  const row = page.locator('.history-row').first();
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(row.getByRole('link')).toBeVisible();
+    expect((await row.getByRole('link').boundingBox())!.width).toBeGreaterThan(150);
+    expect((await row.boundingBox())!.height).toBeLessThan(300);
+  }
+});
 
 test('Changes shows words, rewrites and nearby text by default', async ({ page }) => {
   const mock = freshMock();
@@ -433,6 +500,7 @@ test('a version that cannot be read says so in the same frame', async ({ page })
 test('Try again reads the version once more and keeps focus', async ({ page }) => {
   await open(page, freshMock());
   await openHistory(page);
+  await expect(page.locator('.history-size')).toHaveCount(2);
   let failures = 2;
   await page.route('**/history/' + newestID, (route) => failures-- > 0 ? route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'Factory could not read this version.' } } }) : route.fallback());
   await page.getByRole('link', { name: 'You edited Renovation plan', exact: true }).click();
