@@ -55,7 +55,7 @@
 .workbench .thread-review .more-checks > summary { min-height: max(36px, var(--button-height)); font-weight: 400; }
 .more-checks > .check-results { margin: 0; }
 .more-checks > summary > span { flex: 1; min-width: 0; }
-.check-results .check-detail { margin: 0 0 var(--space-1); padding: 0 var(--space-2) 0 44px; line-height: 1.5; color: var(--ink-soft); }
+.check-results .check-detail { margin: 0 0 var(--space-1); padding: 0 var(--space-2) 0 var(--space-12); line-height: 1.5; color: var(--ink-soft); }
 .check-results code { font-size: .875rem; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 .check-output { margin: 0 var(--space-2) var(--space-2); padding-block: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--sunk); }
 /* Twelve whole lines, so the box never cuts one in half where it starts. */
@@ -119,10 +119,16 @@
 .result-files li + li { border-top: 1px solid var(--line); }
 .workbench .thread-review button.file-total { display: inline-flex; align-items: center; width: auto; gap: var(--space-1); background: none; padding-inline: var(--space-2); color: var(--muted); }
 .workbench .thread-review button.file-total:hover { background: var(--hover); color: var(--ink); }
-.file-total[aria-expanded="true"] svg { transform: rotate(180deg); }
+button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(--space-1) 3px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.file-total[aria-expanded="true"]::after { transform: rotate(225deg); margin-block: 3px 0; }
 .workbench .decision-actions a.result-place { color: var(--accent); background: var(--accent-tint); margin: 0; padding-inline: var(--space-2); }
 .workbench .decision-actions a.result-place:hover { text-decoration: underline; }
-.decision-actions > .approve-button { order: 2; margin-left: auto; }
+.decision-actions > :is(.approve-button, .approval-pair) { order: 2; margin-left: auto; }
+.approval-pair { display: flex; gap: var(--space-3); }
+@media (width < 941px) {
+  .approval-pair { flex-basis: 100%; }
+  .approval-pair > button { flex: 1 1 0; min-width: 0; }
+}
 .decision-actions > .ask-check { order: 2; }
 .decision-actions > .html-preview-row > button { color: var(--accent); }
 .decision-actions > .html-preview-row { flex-basis: 100%; min-width: 0; }

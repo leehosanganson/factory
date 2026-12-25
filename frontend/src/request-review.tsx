@@ -339,7 +339,7 @@ function FileTotal({ job }: { job: Job }) {
   return (
     <>
       <button type="button" className="file-total" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>
-        {count}<Icon name="chevronDown" />
+        {count}
       </button>
       {open && <div id={id} className="result-files">
         <ul>{files.map(file => <li key={file.path}><bdi>{file.path}</bdi></li>)}</ul>
@@ -861,6 +861,8 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
   const askCheck = !!decided && canAskForCheck(review, decided);
   const approval = useApprove(review.approveThread, waiting ?? saved, job?.id, notes.length, askCheck ? <AskForCheck review={review} /> : undefined);
   const checks = useRunChecks(decided && !isNotebookJob(decided) ? decided : undefined, { words: review.limitationWords, asking: approvable && !!approval.question });
+  const approve = approvable && approval.button;
+  const check = askCheck && !approval.question && <AskForCheck review={review} secondary />;
   const preview = leadPage(waiting);
   const earlierChange = waiting && waiting.id !== job?.id ? waiting : undefined;
   const outcome = !review.answering && outcomeSentence(thread, job);
@@ -915,7 +917,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
       {approvable && approval.question}
       <div className="decision-actions" ref={row}>
         {/* The mark is drawn before Approve, but the keyboard still reaches Approve first. */}
-        {approvable && approval.button}
+        {approve && check ? <div className="approval-pair">{approve}{check}</div> : approve}
         <ResultBrief job={decided} mark={checks.mark} />
         {preview && waiting && <HtmlPreview key={waiting.id} jobID={waiting.id} file={preview} />}
         {earlierChange && <ResultLinks job={earlierChange} secondary lands={!!approval.button} />}
@@ -930,7 +932,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
           />
         )}
         {job?.status === 'succeeded' && !isNotebookJob(job) && <ResultLinks job={job} secondary={pendingAnswer || approvable || !open} lands={approvable && !earlierChange && !!approval.button} />}
-        {askCheck && !approval.question && <AskForCheck review={review} secondary />}
+        {!approve && check}
         {!reasonFirst && said}
         {!!more.length && <MoreMenu>{more}</MoreMenu>}
       </div>
@@ -1016,7 +1018,7 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
           {job.failure_reason && <p>{job.failure_reason}</p>}
         </>
       )}
-      {!earlier && !decided && !answerPending(thread) && !isNotebookJob(job) && <strong className="latest-label">Latest run</strong>}
+      {!earlier && !decided && approval && job.verification && !isNotebookJob(job) && <strong className="latest-label">Latest run</strong>}
       {!decided && !isNotebookJob(job) && <RunLine job={earlier ? job : { ...job, pull_request: undefined, download: false }} words={review.limitationWords} />}
       {showNotebookReview && job.specification && (
         <NotebookReview name={job.specification.repository} jobID={job.id} csrf={session.csrf || ''} level={3} threadID={thread.id} onUpdate={() => ticketChanged(thread.id)}

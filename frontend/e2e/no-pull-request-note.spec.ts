@@ -129,7 +129,7 @@ test('operator: a projects-folder change shows the folder Approve sends it to, n
   // Both edges are read together, because the ticket may still be sliding in.
   expect(await decision.evaluate((block) => {
     const approve = [...block.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Approve')!;
-    return block.querySelector('[role="img"][aria-label*="kept apart"]')!.getBoundingClientRect().left - approve.getBoundingClientRect().right;
+    return approve.getBoundingClientRect().left - block.querySelector('[role="img"][aria-label*="kept apart"]')!.getBoundingClientRect().right;
   })).toBeGreaterThan(0);
   await expect(await githubOffers(page)).toHaveCount(0);
   await page.keyboard.press('Escape');
