@@ -64,17 +64,28 @@ func TestFolder(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "files")
 	s := NewFolder(dir)
 	contract(t, s)
-	for _, name := range []string{tempPrefix + NewKey(), tempPrefix + "mine"} {
+	old, uploading, other := tempPrefix+NewKey(), tempPrefix+NewKey(), tempPrefix+"mine"
+	for _, name := range []string{old, uploading, other} {
 		if err := os.WriteFile(filepath.Join(dir, name), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	yesterday := time.Now().Add(-24 * time.Hour)
+	for _, name := range []string{old, other} {
+		if err := os.Chtimes(filepath.Join(dir, name), yesterday, yesterday); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if err := s.Check(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	entries, err := os.ReadDir(dir)
-	if err != nil || len(entries) != 1 || entries[0].Name() != tempPrefix+"mine" {
-		t.Fatal("wrong leftovers")
+	if _, err := os.Stat(filepath.Join(dir, old)); !os.IsNotExist(err) {
+		t.Fatal("an old partial upload stayed")
+	}
+	for _, name := range []string{uploading, other} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Fatal("removed a file that is not a leftover", err)
+		}
 	}
 }
 func TestGarage(t *testing.T) {

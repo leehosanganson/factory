@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 )
 
 type Store interface {
@@ -51,6 +52,9 @@ type folder string
 
 const tempPrefix = ".factory-upload-"
 
+// A younger partial upload can belong to another server that shares the folder, such as during an update.
+const leftoverAge = time.Hour
+
 func NewFolder(dir string) Store { return folder(dir) }
 
 func (f folder) prepare() error {
@@ -75,6 +79,9 @@ func (f folder) Check(ctx context.Context) error {
 	}
 	for _, e := range entries {
 		if key, ok := strings.CutPrefix(e.Name(), tempPrefix); ok && validKey.MatchString(key) && e.Type().IsRegular() {
+			if info, err := e.Info(); err != nil || time.Since(info.ModTime()) < leftoverAge {
+				continue
+			}
 			if err := os.Remove(filepath.Join(string(f), e.Name())); err != nil && !os.IsNotExist(err) {
 				return errFolder
 			}
