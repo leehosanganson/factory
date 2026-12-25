@@ -18,6 +18,8 @@ func TestNotebookSearchAndLinksAccess(t *testing.T) {
 	for _, tc := range []struct{ suffix, kind, notebook, args string }{
 		{"search?q=+Budget+", "search_pages", "", `{"q":"Budget"}`},
 		{"search/pages/plan.md/links", "page_links", "search", `{"path":"pages/plan.md"}`},
+		{"plan/pages?links=true", "list_pages", "plan", `{"links":"true"}`},
+		{"plan/pages?links=no", "list_pages", "plan", `{}`},
 	} {
 		path := "/v1/folder/notebooks/" + tc.suffix
 		for _, role := range []string{"operator", "submitter", "old worker"} {
@@ -33,9 +35,9 @@ func TestNotebookSearchAndLinksAccess(t *testing.T) {
 			}()
 			op := awaitNotebookCall(t, h)
 			if op.Kind != tc.kind || op.Notebook != tc.notebook || string(op.Args) != tc.args {
-				t.Fatalf("%s: %+v", role, op)
+				t.Fatalf("%s %s: %+v", tc.suffix, role, op)
 			}
-			if role == "old worker" {
+			if role == "old worker" && op.Kind != "list_pages" {
 				notebookWorkerSync(h, notebookResultDTO{ID: op.ID, Code: "invalid", Message: notebookKindUnknownMessage})
 				w := <-done
 				if w.Code != 409 || !strings.Contains(w.Body.String(), "worker_outdated") {

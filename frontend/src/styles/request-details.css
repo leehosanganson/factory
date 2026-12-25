@@ -146,6 +146,8 @@
 .diff-hunk[data-gap] { height: 9px; border-block: 1px solid var(--line); background: var(--sunk); }
 .diff-marker { padding: 2px 10px; color: var(--muted); font-family: var(--font-ui); font-size: .875rem; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* At the top, so a page that fills the screen does not scroll by their one pixel. */
+[data-announcer] { top: 0; }
 .workbench .thread-review :is(.pr-link:not(.result-place), .download-link) { display: inline-flex; align-items: center; min-height: var(--button-height); padding: 4px 10px; border-radius: var(--radius); background: var(--action); color: var(--on-action); font-weight: 500; text-decoration: none; }
 .workbench .thread-review :is(.pr-link:not(.result-place), .download-link):hover { background: var(--action-strong); }
 .workbench .thread-review :is(.pr-link, .download-link).secondary { background: var(--panel); color: var(--ink-soft); border: 1px solid var(--control-line); }
