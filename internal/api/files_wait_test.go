@@ -14,85 +14,146 @@ import (
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
-// A ticket's next run waits for the computer with the ticket's files, and says so when that one cannot take it.
-func TestPostgresTicketSaysItWaitsForTheComputerWithItsFiles(t *testing.T) {
+// filesTicket is a ticket in widget whose first run ended on the computer "one".
+type filesTicket struct {
+	t      *testing.T
+	store  *restjobs.PostgresStore
+	h      *Handler
+	now    time.Time
+	claims int
+	thread string
+	next   string
+}
+
+const bothProjects, bothAgents = `"widget","other"`, `,"ready_agents":["claude","codex"]`
+
+func newFilesTicket(t *testing.T) *filesTicket {
 	store, h := newPostgresRemoteWorkerHTTPFixture(t)
 	h.config.People = []Person{{ID: "alice", Role: "submitter", Enabled: true}}
 	h.config.RepositoryAliases["other"] = struct{}{}
 	testChoosableAgents(h, "codex", "claude")
-	now := time.Now()
-	h.now = func() time.Time { return now }
-	claims := 0
-	claim := func(worker, projects, more string) string {
-		t.Helper()
-		claims++
-		response := remoteRequest(h, "/v1/worker/claims", fmt.Sprintf(`{"claim_id":"c%d","worker_id":%q,"boot_id":"boot","repositories":[%s],"thread_sessions":true%s}`, claims, worker, projects, more), remoteTestSecret)
-		if response.Code == http.StatusNoContent {
-			return ""
-		}
-		var claimed postgresHTTPWorkerClaim
-		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &claimed) != nil {
-			t.Fatalf("claim = %d %s", response.Code, response.Body)
-		}
-		if finished := remoteRequest(h, "/v1/worker/attempts/"+claimed.Job.ID+"/finish", postgresHTTPFinishBody(claimed), remoteTestSecret); finished.Code != http.StatusOK && finished.Code != http.StatusNoContent {
-			t.Fatalf("finish = %d %s", finished.Code, finished.Body)
-		}
-		return claimed.Job.ID
-	}
-	const both, ready = `"widget","other"`, `,"ready_agents":["claude","codex"]`
+	f := &filesTicket{t: t, store: store, h: h, now: time.Now()}
+	h.now = func() time.Time { return f.now }
 	ticket, _, err := store.AdmitSessionThreadAs("files", "alice", restjobs.Request{Repository: "widget", Task: "first"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := claim("one", both, ready); got != ticket.Jobs[0].ID {
-		t.Fatalf("the first run went to %q", got)
-	}
-	_, next, _, err := store.AdmitThreadJobAs(ticket.Thread.ID, "files-next", "alice", restjobs.Request{Repository: "widget", Task: "next", Agent: "codex"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	says := func(when, want string) {
-		t.Helper()
-		// The card, the ticket with its run, and the run alone.
-		for path, times := range map[string]int{"/v1/threads": 1, "/v1/threads/" + ticket.Thread.ID: 2, "/v1/jobs/" + next.ID: 1} {
-			if want == "" {
-				times = 0
-			}
-			recorder := httptest.NewRecorder()
-			h.ServeAsDashboardSubmitter(recorder, httptest.NewRequest(http.MethodGet, path, nil), restserver.Principal{ID: "alice", Role: "submitter"})
-			body := recorder.Body.String()
-			if strings.Count(body, `"waiting":`) != times || want != "" && strings.Count(body, want) != times {
-				t.Errorf("%s: %s = %s, want %q", when, path, body, want)
-			}
-		}
-	}
-	elsewhere := func() {
-		t.Helper()
-		if got := claim("two", both, ready+`,"sandboxed":true`); got != "" {
-			t.Fatalf("another computer took %q", got)
-		}
-	}
+	f.thread = ticket.Thread.ID
+	f.takes("one", bothProjects, bothAgents, ticket.Jobs[0].ID)
+	return f
+}
 
-	elsewhere()
-	says("the computer is there", "")
-	now = now.Add(filesWorkerLifetime)
-	elsewhere()
-	says("the computer is away", "The computer with this ticket's files is not available right now. This starts when it is back. If it is gone for good, make a new ticket.")
-	if got := claim("one", both, `,"ready_agents":["claude"]`); got != "" {
-		t.Fatalf("a computer without the agent took %q", got)
+// follow queues the next run.
+func (f *filesTicket) follow(project, agent string) {
+	f.t.Helper()
+	_, next, _, err := f.store.AdmitThreadJobAs(f.thread, fmt.Sprint("files-next-", f.claims), "alice", restjobs.Request{Repository: project, Task: "next", Agent: agent})
+	if err != nil {
+		f.t.Fatal(err)
 	}
-	elsewhere()
-	says("the agent is missing there", "Codex is not available on the computer with this ticket's files. This starts when it is back.")
-	claim("one", `"other"`, ready)
-	says("the project is missing there", "This project is not available on the computer with this ticket's files. This starts when it is back.")
-	if _, err := store.SetProjectAccess(t.Context(), restjobs.ProjectAccessChange{Alias: "widget", Limited: true, Members: []string{"alice"}, KnownAliases: []string{"other"}, ChangedBy: "admin"}); err != nil {
+	f.next = next.ID
+}
+
+// takes lets a computer ask for a run, and finishes the one it gets.
+func (f *filesTicket) takes(worker, projects, more, want string) {
+	f.t.Helper()
+	f.claims++
+	response := remoteRequest(f.h, "/v1/worker/claims", fmt.Sprintf(`{"claim_id":"c%d","worker_id":%q,"boot_id":"boot","repositories":[%s],"thread_sessions":true%s}`, f.claims, worker, projects, more), remoteTestSecret)
+	var claimed postgresHTTPWorkerClaim
+	if response.Code == http.StatusOK && json.Unmarshal(response.Body.Bytes(), &claimed) == nil {
+		if finished := remoteRequest(f.h, "/v1/worker/attempts/"+claimed.Job.ID+"/finish", postgresHTTPFinishBody(claimed), remoteTestSecret); finished.Code != http.StatusOK && finished.Code != http.StatusNoContent {
+			f.t.Fatalf("finish = %d %s", finished.Code, finished.Body)
+		}
+	} else if response.Code != http.StatusNoContent {
+		f.t.Fatalf("claim = %d %s", response.Code, response.Body)
+	}
+	if claimed.Job.ID != want {
+		f.t.Fatalf("%s took %q, want %q", worker, claimed.Job.ID, want)
+	}
+}
+
+func (f *filesTicket) elsewhere() {
+	f.t.Helper()
+	f.takes("two", bothProjects, bothAgents+`,"sandboxed":true`, "")
+}
+
+func (f *filesTicket) says(when, want string) {
+	f.t.Helper()
+	// The card, the ticket with its run, and the run alone.
+	for path, times := range map[string]int{"/v1/threads": 1, "/v1/threads/" + f.thread: 2, "/v1/jobs/" + f.next: 1} {
+		if want == "" {
+			times = 0
+		}
+		recorder := httptest.NewRecorder()
+		f.h.ServeAsDashboardSubmitter(recorder, httptest.NewRequest(http.MethodGet, path, nil), restserver.Principal{ID: "alice", Role: "submitter"})
+		body := recorder.Body.String()
+		if strings.Count(body, `"waiting":`) != times || want != "" && strings.Count(body, want) != times {
+			f.t.Errorf("%s: %s = %s, want %q", when, path, body, want)
+		}
+	}
+}
+
+const computerAway = "The computer with this ticket's files is not available right now. This starts when it is back. If it is gone for good, make a new ticket."
+
+// A ticket's next run waits for the computer with the ticket's files, and says so when that one cannot take it.
+func TestPostgresTicketSaysItWaitsForTheComputerWithItsFiles(t *testing.T) {
+	f := newFilesTicket(t)
+	f.follow("widget", "codex")
+	f.elsewhere()
+	f.says("the computer is there", "")
+	f.now = f.now.Add(filesWorkerLifetime)
+	f.elsewhere()
+	f.says("the computer is away", computerAway)
+	f.takes("one", bothProjects, `,"ready_agents":["claude"]`, "")
+	f.elsewhere()
+	f.says("the agent is missing there", "Codex is not available on the computer with this ticket's files. This starts when it is back.")
+	f.takes("one", `"other"`, bothAgents, "")
+	f.says("the project is missing there", "This project is not available on the computer with this ticket's files. This starts when it is back.")
+	if _, err := f.store.SetProjectAccess(t.Context(), restjobs.ProjectAccessChange{Alias: "widget", Limited: true, Members: []string{"alice"}, KnownAliases: []string{"other"}, ChangedBy: "admin"}); err != nil {
 		t.Fatal(err)
 	}
-	h.live.access.until = time.Time{}
-	says("the sandbox is missing there", "This project's runs need the sandbox, which is not available on the computer with this ticket's files. This starts when it is.")
-	if got := claim("one", both, ready+`,"sandboxed":true`); got != next.ID {
-		t.Fatalf("the computer with the files took %q, want %s", got, next.ID)
-	}
+	f.h.live.access.until = time.Time{}
+	f.says("the sandbox is missing there", "This project's runs need the sandbox, which is not available on the computer with this ticket's files. This starts when it is.")
+	f.takes("one", bothProjects, bothAgents+`,"sandboxed":true`, f.next)
+}
+
+func TestPostgresTicketSaysNoAgentIsOnTheComputerWithItsFiles(t *testing.T) {
+	f := newFilesTicket(t)
+	f.follow("widget", "")
+	f.takes("one", bothProjects, `,"ready_agents":[]`, "")
+	f.elsewhere()
+	f.says("no agent is there", "No agent is available on the computer with this ticket's files. This starts when one is back.")
+}
+
+// The next run can be in another project than the ticket's first one. The computer is asked about that project.
+func TestPostgresTicketWaitsForTheProjectOfItsLatestRun(t *testing.T) {
+	f := newFilesTicket(t)
+	f.follow("other", "codex")
+	f.takes("one", bothProjects, bothAgents, f.next)
+	f.follow("other", "codex")
+	f.takes("one", `"widget"`, bothAgents, "")
+	f.says("the latest run's project is missing there", "This project is not available on the computer with this ticket's files. This starts when it is back.")
+}
+
+// The computer with the files can have a new ID, after a restore for example.
+func TestPostgresTicketFindsTheComputerUnderItsFormerID(t *testing.T) {
+	const renamed = bothAgents + `,"former_worker_ids":["zero","one"]`
+	f := newFilesTicket(t)
+	f.follow("widget", "codex")
+
+	// While a computer is connected under the ID itself, that one has the files.
+	f.takes("new", `"other"`, renamed, "")
+	f.says("the computer with the ID is there", "")
+	f.takes("new", bothProjects, renamed, "")
+
+	f.now = f.now.Add(filesWorkerLifetime)
+	f.elsewhere()
+	f.says("no computer has or had the ID", computerAway)
+	f.takes("new", `"other"`, renamed, "")
+	f.says("the renamed computer has no such project", "This project is not available on the computer with this ticket's files. This starts when it is back.")
+	f.takes("new", bothProjects, `,"ready_agents":["claude"],"former_worker_ids":["one"]`, "")
+	f.says("the renamed computer has no such agent", "Codex is not available on the computer with this ticket's files. This starts when it is back.")
+	f.elsewhere()
+	f.takes("new", bothProjects, renamed, f.next)
 }
 
 // A notebook run that failed left nothing, so the next one does not wait. After a result it does.

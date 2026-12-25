@@ -119,6 +119,8 @@ func AdoptRestored(restored Restored) error {
 	var workerID string
 	_ = json.Unmarshal(config["worker_id"], &workerID)
 	if generatedWorkerID.MatchString(workerID) {
+		// The files of its tickets come with the backup.
+		addFormerWorkerID(config, workerID)
 		if workerID, err = randomName(defaultWorkerID + "-"); err != nil {
 			return err
 		}

@@ -45,10 +45,10 @@ func (w *filesWorld) next(thread, project string) string {
 }
 
 // take claims as a Worker that has the projects widget and other and the notebook plan. It returns "" when there is nothing.
-func (w *filesWorld) take(worker, boot string) string {
+func (w *filesWorld) take(worker, boot string, former ...string) string {
 	w.t.Helper()
 	claim, err := w.store.ClaimRemoteAttemptWithFolders(context.Background(), w.key(), worker, boot, []string{"widget", "other"},
-		FolderEligibility{Names: []string{"plan"}, Notebooks: []string{"plan"}}, true, nil, []HarnessSelection{{}})
+		FolderEligibility{Names: []string{"plan"}, Notebooks: []string{"plan"}, FormerWorkerIDs: former}, true, nil, []HarnessSelection{{}})
 	if errors.Is(err, ErrNoQueuedJobs) {
 		return ""
 	}
@@ -110,6 +110,39 @@ func TestPostgresNextRunGoesToTheWorkerWithTheFiles(t *testing.T) {
 			w.want("two", "")
 			w.want("one", third)
 		})
+	}
+}
+
+// A restore, the sandbox switch or a person can give a Worker a new ID while its files stay.
+func TestPostgresNextRunGoesToTheWorkerThatHadTheID(t *testing.T) {
+	for _, project := range []string{"widget", "plan"} {
+		t.Run(project, func(t *testing.T) {
+			w := newFilesWorld(t)
+			thread, first := w.ticket(project)
+			w.want("one", first)
+			w.finish(first, StatusSucceeded)
+			second := w.next(thread, project)
+			if got := w.take("two", "boot", "zero", "three"); got != "" {
+				t.Fatalf("a Worker with other former IDs took %q", got)
+			}
+			if got := w.take("new-one", "boot", "zero", "one"); got != second {
+				t.Fatalf("the renamed Worker took %q, want %q", got, second)
+			}
+			if worker := w.claims[second].Attempt.WorkerID; worker != "new-one" {
+				t.Fatalf("the run is recorded under %q", worker)
+			}
+			w.finish(second, StatusSucceeded)
+			// The files are found under either ID, whichever run is asked.
+			third := w.next(thread, project)
+			w.want("two", "")
+			if got := w.take("newest", "boot", "one", "new-one"); got != third {
+				t.Fatalf("the Worker renamed twice took %q, want %q", got, third)
+			}
+		})
+	}
+	w := newFilesWorld(t)
+	if _, err := w.store.ClaimRemoteAttemptWithFolders(t.Context(), "claim", "one", "boot", []string{"widget"}, FolderEligibility{FormerWorkerIDs: []string{""}}, true, nil, []HarnessSelection{{}}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("an empty former ID = %v", err)
 	}
 }
 

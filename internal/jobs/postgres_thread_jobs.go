@@ -205,9 +205,10 @@ func (s *PostgresStore) threadMembersTx(ctx context.Context, tx *sql.Tx, id, pri
 }
 
 // postgresFilesWorker selects the Worker that has the files the next run of a session Thread goes on from, or NULL when
-// any Worker can take it. The run is j, its membership m and its Thread t. Only the Worker of the Thread's first run in a
-// project has the workspace, so only it can finish later ones there. A later failure on another Worker left nothing.
+// any Worker can take it. The run is j, its membership m and its Thread t. Only a Thread's first run makes the workspace,
+// so only its Worker can finish later ones in that project. A later failure on another Worker left nothing.
 // A notebook run has a workspace of its own and goes on only from an earlier result, so failures leave it free.
+// The first run in another project is free too. Outside a notebook it finds no workspace there, so it fails on any Worker.
 func postgresFilesWorker(notebook string) string {
 	return `(SELECT owner.worker_id FROM factory_thread_jobs earlier
 		JOIN factory_jobs run ON run.id=earlier.job_id
@@ -218,8 +219,9 @@ func postgresFilesWorker(notebook string) string {
 		ORDER BY run.status='succeeded' DESC, CASE WHEN run.status='succeeded' THEN -earlier.position ELSE earlier.position END LIMIT 1)`
 }
 
-// FilesWorker returns the only Worker that may claim a queued run, because it has the files the run goes on from. It is
-// empty when any Worker may. The other stores have no such run: they cannot have remote Workers.
+// FilesWorker returns the ID of the only Worker that may claim a queued run, because it has the files the run goes on
+// from. That Worker can have another ID by now; see FolderEligibility. It is empty when any Worker may. The other stores
+// have no such run: they cannot have remote Workers.
 func (s *PostgresStore) FilesWorker(id string, notebook bool) (string, error) {
 	if err := s.checkOpen(); err != nil {
 		return "", err

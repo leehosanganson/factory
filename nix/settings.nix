@@ -105,6 +105,7 @@ strict {
   client_key_file = opt types.str "Absolute path of the private key for client_cert_file. Never a Nix store path.";
   allow_insecure_http = opt types.bool "Allow a non-loopback HTTP Controller URL. Only on a trusted network.";
   worker_id = req types.str "Worker identity, 1-128 characters of [A-Za-z0-9._:-].";
+  former_worker_ids = opt (types.listOf types.str) "Up to 16 IDs this Worker had before, oldest first. It still gets the next runs of the tickets whose files it has.";
   max_concurrent_jobs = opt (types.ints.between 1 2) "Jobs run at once (1 or 2).";
   commit_name = opt types.str "Human commit author name, required with a provider.";
   commit_email = opt types.str "Human commit author email, required with a provider.";

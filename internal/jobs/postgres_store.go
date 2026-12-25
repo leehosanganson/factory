@@ -555,6 +555,9 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 	if len(folders.ResearchNotebooks) > 0 && !validRemoteRepositoryAliases(folders.ResearchNotebooks) {
 		return AttemptClaim{}, ErrInvalidInput
 	}
+	if slices.ContainsFunc(folders.FormerWorkerIDs, func(id string) bool { return !validPostgresOwnerID(id) }) {
+		return AttemptClaim{}, ErrInvalidInput
+	}
 	if claimID != "" && bound && len(selections) == 0 {
 		return AttemptClaim{}, ErrNoQueuedJobs
 	}
@@ -615,8 +618,8 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 					JOIN factory_jobs predecessor ON predecessor.id=earlier.job_id
 					WHERE member.job_id=j.id AND predecessor.status IN ('queued','running')
 				)
-				AND COALESCE(`+postgresFilesWorker("j.request_json::jsonb->>'repository'=ANY($6::text[])")+`,$7::text)=$7::text
-				ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, postgresTextArray(repositories), threadSessions, postgresTextArray(agentNames), postgresTextArray(folders.ResearchNotebooks), after, postgresTextArray(folders.Notebooks), workerID).Scan(&id, &sequence, &requestedAgent)
+				AND COALESCE(`+postgresFilesWorker("j.request_json::jsonb->>'repository'=ANY($6::text[])")+`=ANY($7::text[]),true)
+				ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, postgresTextArray(repositories), threadSessions, postgresTextArray(agentNames), postgresTextArray(folders.ResearchNotebooks), after, postgresTextArray(folders.Notebooks), postgresTextArray(append([]string{workerID}, folders.FormerWorkerIDs...))).Scan(&id, &sequence, &requestedAgent)
 		}
 		return id, sequence, err
 	})
@@ -781,6 +784,9 @@ type FolderEligibility struct {
 	// Sandboxed is the Worker's word that its agents run in the sandbox, which keeps the projects of two runs apart.
 	// Factory trusts the report and has no proof of it. Without it, a Worker gets no run of a limited project.
 	Sandboxed bool
+	// FormerWorkerIDs are the IDs this Worker had before. It still has the files of the runs recorded under them.
+	// Factory trusts the report, as it trusts the ID itself.
+	FormerWorkerIDs []string
 }
 
 // ClaimRemoteAttemptWithFolders applies folder readiness only to new assignments.

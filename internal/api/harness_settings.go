@@ -132,6 +132,8 @@ type workerIsolation struct {
 	ready []string
 	// offer is what the Worker could run when it last asked. It is nil until it asks.
 	offer *workerOffer
+	// former are the IDs the Worker had before.
+	former []string
 }
 
 type workerOffer struct{ agents, projects []string }
@@ -437,13 +439,14 @@ func (h *Handler) recordIsolationLocked(workerID string, reports []harnessAgentR
 	h.harness.isolation[workerID] = worker
 }
 
-// recordSandboxedLocked keeps what a Worker says about the sandbox, the projects folder and its ready agents when it asks for a run.
-func (h *Handler) recordSandboxedLocked(workerID string, sandboxed, folders bool, ready []string) {
+// recordSandboxedLocked keeps what a Worker says about the sandbox, the projects folder, its ready agents and its former
+// IDs when it asks for a run.
+func (h *Handler) recordSandboxedLocked(workerID string, sandboxed, folders bool, ready []string, former ...string) {
 	if h.harness.isolation == nil {
 		h.harness.isolation = map[string]workerIsolation{}
 	}
 	worker := h.harness.isolation[workerID]
-	worker.seen, worker.sandboxed, worker.folders, worker.ready = h.now(), sandboxed, folders, ready
+	worker.seen, worker.sandboxed, worker.folders, worker.ready, worker.former = h.now(), sandboxed, folders, ready, former
 	h.harness.isolation[workerID] = worker
 }
 
@@ -472,6 +475,30 @@ func (h *Handler) recordOfferLocked(workerID string, selections []restjobs.Harne
 	h.harness.isolation[workerID] = worker
 }
 
+// workerThereLocked says whether a Worker is connected under this ID now.
+func (h *Handler) workerThereLocked(id string) bool {
+	worker, known := h.harness.isolation[id]
+	return known && h.now().Sub(worker.seen) < filesWorkerLifetime
+}
+
+// filesWorker returns the connected Worker that has the files recorded under id. A Worker that has the ID now comes
+// before one that had it.
+func (h *Handler) filesWorker(id string) (workerIsolation, bool) {
+	h.harness.mu.Lock()
+	defer h.harness.mu.Unlock()
+	if h.workerThereLocked(id) {
+		return h.harness.isolation[id], true
+	}
+	var found workerIsolation
+	there := false
+	for current, worker := range h.harness.isolation {
+		if slices.Contains(worker.former, id) && h.workerThereLocked(current) && worker.seen.After(found.seen) {
+			found, there = worker, true
+		}
+	}
+	return found, there
+}
+
 // filesWait says why a ticket's next run waits for the computer that has the ticket's files, while others may be there.
 // It is empty when any computer can take the run, and when the one with the files can. Ask it only about a run that is
 // already open to the person who reads the answer.
@@ -486,12 +513,10 @@ func (h *Handler) filesWait(job, agent, project string) string {
 	if err != nil || id == "" {
 		return ""
 	}
-	h.harness.mu.Lock()
-	worker, known := h.harness.isolation[id]
-	h.harness.mu.Unlock()
+	worker, there := h.filesWorker(id)
 	const place = " on the computer with this ticket's files. This starts when "
 	switch offer := worker.offer; {
-	case !known || h.now().Sub(worker.seen) >= filesWorkerLifetime:
+	case !there:
 		return "The computer with this ticket's files is not available right now. This starts when it is back. If it is gone for good, make a new ticket."
 	case !worker.sandboxed && h.sandboxOffered() && h.limitedProject(project):
 		return "This project's runs need the sandbox, which is not available" + place + "it is."

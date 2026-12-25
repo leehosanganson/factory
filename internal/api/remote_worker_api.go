@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
 const maxRemoteWorkerRequestBytes = 512 << 10
@@ -76,6 +77,9 @@ type remoteClaimRequest struct {
 	// ProjectNotes is set by a Worker that gives the agent the notes of the job's project. Only then does the claim name
 	// them, so older Workers never see the field they reject.
 	ProjectNotes bool `json:"project_notes,omitempty"`
+	// FormerWorkerIDs are the IDs this Worker had before, oldest first. It still has the files of the tickets it worked
+	// on under them, so it gets their next runs. Factory trusts them as it trusts WorkerID.
+	FormerWorkerIDs []string `json:"former_worker_ids,omitempty"`
 }
 
 // liveNotesStore is optional: a store without it keeps every steer note for the next claim.
@@ -345,7 +349,8 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	if !decodeRemoteWorkerJSON(w, r, &request, min(h.config.MaxRequestBodyBytes, maxRemoteWorkerRequestBytes)) {
 		return
 	}
-	if !remoteWorkerIDPattern.MatchString(request.ClaimID) || !remoteWorkerIDPattern.MatchString(request.WorkerID) || !remoteWorkerIDPattern.MatchString(request.BootID) || !validRemoteWorkerRepositories(request.Repositories) {
+	if !remoteWorkerIDPattern.MatchString(request.ClaimID) || !remoteWorkerIDPattern.MatchString(request.WorkerID) || !remoteWorkerIDPattern.MatchString(request.BootID) || !validRemoteWorkerRepositories(request.Repositories) ||
+		restserver.ValidateFormerWorkerIDs(request.WorkerID, request.FormerWorkerIDs) != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
@@ -361,7 +366,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	}
 	// A Worker that cannot run anything yet is connected too, and limiting a project asks what every one of them says.
 	h.harness.mu.Lock()
-	h.recordSandboxedLocked(request.WorkerID, request.Sandboxed, request.FolderProjects, request.ReadyAgents)
+	h.recordSandboxedLocked(request.WorkerID, request.Sandboxed, request.FolderProjects, request.ReadyAgents, request.FormerWorkerIDs...)
 	h.harness.mu.Unlock()
 	if h.config.RequireWorkerReadiness && request.ExecutionReady == nil {
 		w.WriteHeader(http.StatusNoContent)
@@ -405,6 +410,8 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	}
 	folders.Sandboxed = request.Sandboxed
 	h.harness.mu.Lock()
+	// A Worker that is connected under one of these IDs now has the files itself.
+	folders.FormerWorkerIDs = slices.DeleteFunc(slices.Clone(request.FormerWorkerIDs), h.workerThereLocked)
 	selections := h.claimableHarnessSelectionsLocked(workerReady)
 	// With no agent configured at all, the claim keeps the legacy agent "" selection.
 	legacy := len(selections) == 0 && len(h.visibleAgentsLocked()) == 0 && h.config.HarnessSettingsFile == ""
@@ -427,7 +434,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	var err error
 	if capable, ok := store.(interface {
 		ClaimRemoteAttemptWithFolders(context.Context, string, string, string, []string, restjobs.FolderEligibility, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
-	}); ok && (request.FolderProjects || request.Sandboxed) {
+	}); ok && (request.FolderProjects || request.Sandboxed || len(request.FormerWorkerIDs) > 0) {
 		claim, err = capable.ClaimRemoteAttemptWithFolders(r.Context(), request.ClaimID, request.WorkerID, request.BootID, repositories, folders, request.ThreadSessions, request.ReadyAgents, selections)
 	} else if bound, ok := store.(interface {
 		ClaimRemoteAttemptWithHarness(context.Context, string, string, string, []string, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)

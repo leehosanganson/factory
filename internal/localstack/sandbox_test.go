@@ -4,6 +4,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -160,6 +161,56 @@ func TestInitKeepsTheSandboxStackStableAndTakesANewImage(t *testing.T) {
 	}
 	if second.WorkerID != first.WorkerID || secondEnv["FACTORY_GATEWAY_CONTAINER"] != firstEnv["FACTORY_GATEWAY_CONTAINER"] || secondEnv["FACTORY_SANDBOX_SUBNET"] != firstEnv["FACTORY_SANDBOX_SUBNET"] {
 		t.Fatal("a new image changed the stack's worker ID, gateway name, or subnet")
+	}
+}
+
+// The files of earlier tickets stay with a Worker that the sandbox gives a new ID, also when an older Factory did it.
+func TestInitKeepsTheIDFromBeforeTheSandbox(t *testing.T) {
+	options := sandboxOptions(t)
+	image := options.SandboxImage
+	options.SandboxImage = ""
+	if _, err := Init(options); err != nil {
+		t.Fatal(err)
+	}
+	options.SandboxImage = image
+	path := filepath.Join(options.RuntimeDir, "worker", "remote-worker.json")
+	edit := func(former any) {
+		t.Helper()
+		config, err := readConfigObject(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		delete(config, "former_worker_ids")
+		if former != nil {
+			config["former_worker_ids"] = mustJSON(former)
+		}
+		if err := writeConfigObject(path, config, &Report{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id := ""
+	for _, test := range []struct {
+		name   string
+		before func()
+		want   []string
+	}{
+		{"the switch", func() {}, []string{"local-worker"}},
+		{"again", func() {}, []string{"local-worker"}},
+		{"a stack an older Factory switched", func() { edit(nil) }, []string{"local-worker"}},
+		{"an ID a person added", func() { edit([]string{"laptop"}) }, []string{"laptop", "local-worker"}},
+	} {
+		test.before()
+		if _, err := Init(options); err != nil {
+			t.Fatal(err)
+		}
+		worker, _ := loadSandboxStack(t, options)
+		if !generatedWorkerID.MatchString(worker.WorkerID) || id != "" && worker.WorkerID != id || !slices.Equal(worker.FormerWorkerIDs, test.want) {
+			t.Fatalf("%s: ID %s, former IDs %v, want %v", test.name, worker.WorkerID, worker.FormerWorkerIDs, test.want)
+		}
+		id = worker.WorkerID
+		if report, err := Init(options); err != nil || slices.Contains(report.Updated, path) {
+			t.Fatalf("%s: a second run updated %v, %v", test.name, report.Updated, err)
+		}
 	}
 }
 
