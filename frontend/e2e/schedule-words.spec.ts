@@ -114,6 +114,11 @@ test.describe('in New York in winter', () => {
     await expect(when(page).nth(0)).toHaveAccessibleName('Every weekday at 9:00 AM, next today');
     await expect(when(page).nth(0)).toHaveText('9:00 AM');
     await expect(when(page).nth(0).locator('.day-marks i')).toHaveCount(7);
+    const centers = (selector: string) => page.locator(selector).evaluateAll(items => items.map(item => {
+      const { x, width } = item.getBoundingClientRect();
+      return x + width / 2;
+    }));
+    expect(await centers('.schedule-row:first-of-type .day-marks i')).toEqual(await centers('.day-letters i'));
     await expect(when(page).nth(0).locator('.day-marks i[data-on]')).toHaveCount(5);
     await expect(when(page).nth(1)).toHaveAccessibleName('Every Monday at 9:00 PM, next Mon, Jan 19');
     await expect(when(page).nth(1).locator('.day-marks i').first()).toHaveAttribute('data-on', 'true');
