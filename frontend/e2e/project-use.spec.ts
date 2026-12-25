@@ -285,6 +285,19 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).include('.everything-page').analyze()).violations).toEqual([]);
   });
 
+  test('a schedule shows its project and folder in full', async ({ page }) => {
+    const schedule = { id: 'orders', status: 'active', cron: '30 10 * * 1-5', revision: 1, next_run_at: '2026-12-28T10:30:00Z' };
+    await page.route('**/ui/api/v1/schedules', route => route.fulfill({ json: { schedules: [schedule] } }));
+    await page.route('**/ui/api/v1/schedules/*', route => route.fulfill({ json: { ...schedule, repository: 'bakery', task: 'Prepare the order sheet' } }));
+    await page.route('**/ui/api/v1/schedules/*/runs?*', route => route.fulfill({ json: { runs: [] } }));
+    await openProjects(page, { projects: [bakery()] });
+    await visitPage(page, 'Schedules');
+    const name = page.locator('.schedule-row .folder-name');
+    await expect(name).toHaveText('Bakery / Opening plan');
+    for (const part of await name.locator('span').all()) expect(await part.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await expectNoHorizontalScroll(page);
+  });
+
   test('a request started in a project has its folder chosen', async ({ page }) => {
     await openProjects(page, { projects: [bakery(), garden()], address: '#project/p1' });
     await start(page, 'New request');
