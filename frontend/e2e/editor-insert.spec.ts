@@ -226,7 +226,7 @@ test('a line that starts with an agent\'s name opens the form, and only that lin
   await expect.poll(() => pageValue(editor)).toBe('Soon\nBuy tiles\n\nPaint\n');
 });
 
-for (const [how, find, more] of [['changed', '@codex Add', ' two'], ['made longer', '@codex Add prices', ' now']] as const) {
+for (const [how, find, more, cut] of [['changed', '@codex Add', ' two', 0], ['made longer', '@codex Add prices', ' now', 0], ['shortened and wrote again', '@codex Add', ' prices', 7]] as const) {
   test(`a line somebody ${how} while the form is open stays, and so does another line with the same words`, async ({ page }) => {
     await page.route('**/ui/api/v1/threads', (route) => (route.request().method() === 'POST'
       ? route.fulfill({ status: 201, json: { thread: { id: 'hand-1' }, job: { id: 'job-1', status: 'queued', created_at: '2026-12-10T09:00:00Z', updated_at: '2026-12-10T09:00:00Z', specification: { repository: 'house-plan', task: 'Add prices' } } } })
@@ -238,8 +238,13 @@ for (const [how, find, more] of [['changed', '@codex Add', ' two'], ['made longe
     await page.keyboard.press('Enter');
     const request = page.getByPlaceholder('Describe the work');
     await expect(request).toHaveValue('Add prices');
-    mock.remote(insertStep(mock.text.length, title.length + body.lastIndexOf(find) + find.length, more));
-    const kept = `${line}\n\nPaint\n\n${line.replace(find, find + more)}\n`;
+    const at = title.length + body.lastIndexOf(find) + find.length;
+    if (cut) {
+      mock.remote([at, [cut], mock.text.length - at - cut]);
+      await expect.poll(() => pageValue(editor)).toBe(`${line}\n\nPaint\n\n${find}\n`);
+    }
+    mock.remote(insertStep(mock.text.length, at, more));
+    const kept = `${line}\n\nPaint\n\n${cut ? line : line.replace(find, find + more)}\n`;
     await expect.poll(() => pageValue(editor)).toBe(kept);
     await request.press('Enter');
     await expect(page.getByRole('region', { name: 'Sent to the agent', exact: true })).toBeVisible();

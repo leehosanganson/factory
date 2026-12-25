@@ -1184,6 +1184,7 @@ export class LiveSession {
       const kept = diff(this.text(), wanted);
       if (!kept.empty) {
         this.state = this.state.update({ changes: kept }).state;
+        this.moveFollowed(kept);
         this.cancelInFlight();
         this.queued = true;
       }

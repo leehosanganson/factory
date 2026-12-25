@@ -708,7 +708,8 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
     }
     if (!mention.line) return;
     const { from, to } = mention.line.place.range;
-    if (!`\n${liveSession.text()}\n`.startsWith(`\n${mention.line.text}\n`, from)) return;
+    const line = mention.line.text;
+    if (to - from !== line.length || !`\n${liveSession.text()}\n`.startsWith(`\n${line}\n`, from)) return;
     liveSession.change({ from, to: Math.min(to + 1, liveSession.text().length), insert: '' });
     setDraft(liveSession.text());
   }
