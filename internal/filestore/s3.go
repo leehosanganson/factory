@@ -16,6 +16,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -37,6 +38,14 @@ func (c S3Config) Validate() error {
 	u, err := url.Parse(c.Endpoint)
 	if err != nil || u.Hostname() == "" || u.User != nil || u.Path != "" && u.Path != "/" || strings.ContainsAny(c.Endpoint, "?#") || u.Scheme != "https" && u.Scheme != "http" {
 		return errors.New("invalid file_store.endpoint")
+	}
+	if strings.HasSuffix(u.Host, ":") {
+		return errors.New("invalid file_store.endpoint port")
+	}
+	if port := u.Port(); port != "" {
+		if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+			return errors.New("invalid file_store.endpoint port")
+		}
 	}
 	if u.Scheme == "http" && !c.AllowHTTP && u.Hostname() != "localhost" && !net.ParseIP(u.Hostname()).IsLoopback() {
 		return errors.New("file_store.endpoint requires HTTPS unless file_store.allow_http is true")
@@ -74,7 +83,7 @@ func NewS3(c S3Config) (Store, error) {
 		}
 		transport.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
 	}
-	return &s3{c, &http.Client{Timeout: 30 * time.Second, Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+	return &s3{c, &http.Client{Timeout: 15 * time.Second, Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
 
 func mac(key []byte, data string) []byte {

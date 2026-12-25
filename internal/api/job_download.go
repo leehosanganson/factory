@@ -7,12 +7,12 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"github.com/leehosanganson/factory/internal/filestore"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 
+	"github.com/leehosanganson/factory/internal/filestore"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
@@ -173,6 +173,6 @@ func shortDownloadID(jobID string) string {
 }
 
 // jobHasDownload reports whether a finished Job has a change to download.
-func (h *Handler) jobHasDownload(job restjobs.Snapshot) bool {
-	return job.Status.Terminal() && h.downloads.available(context.Background(), []string{job.ID})[job.ID]
+func (h *Handler) jobHasDownload(ctx context.Context, job restjobs.Snapshot) bool {
+	return job.Status.Terminal() && h.downloads.available(ctx, []string{job.ID})[job.ID]
 }

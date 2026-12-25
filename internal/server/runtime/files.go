@@ -2,10 +2,11 @@ package runtime
 
 import (
 	"context"
-	"github.com/leehosanganson/factory/internal/filestore"
-	"github.com/leehosanganson/factory/internal/jobs"
 	"log"
 	"time"
+
+	"github.com/leehosanganson/factory/internal/filestore"
+	"github.com/leehosanganson/factory/internal/jobs"
 )
 
 func cleanFiles(ctx context.Context, done chan<- struct{}, files restjobs.FileRegistry, objects filestore.Store, logger *log.Logger) {

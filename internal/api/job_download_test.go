@@ -6,14 +6,15 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
-	"github.com/leehosanganson/factory/internal/filestore"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/leehosanganson/factory/internal/filestore"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
@@ -140,6 +141,16 @@ func TestOnlyTheOwnerDownloadsAFinishedChange(t *testing.T) {
 		if response := get(who, path); response.Code != http.StatusNotFound {
 			t.Fatalf("%s downloaded alice's change: %d", who, response.Code)
 		}
+	}
+	downloads.objects = filestore.NewFolder("/dev/null")
+	if err := downloads.save(t.Context(), job.ID, content); err == nil {
+		t.Fatal("saved to unavailable store")
+	}
+	if got := get("alice", path); got.Code != http.StatusServiceUnavailable || !strings.Contains(got.Body.String(), "file store") {
+		t.Fatalf("unavailable download: %d", got.Code)
+	}
+	if expired, err := downloads.files.ExpiredFiles(t.Context(), time.Now().Add(time.Hour)); err != nil || len(expired) != 1 {
+		t.Fatal("failed upload not pending", err)
 	}
 	detail := get("alice", "/v1/jobs/"+job.ID)
 	if detail.Code != http.StatusOK || !strings.Contains(detail.Body.String(), `"download":true`) {

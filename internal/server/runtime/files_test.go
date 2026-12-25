@@ -2,11 +2,12 @@ package runtime
 
 import (
 	"errors"
-	"github.com/leehosanganson/factory/internal/filestore"
-	"github.com/leehosanganson/factory/internal/jobs"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/leehosanganson/factory/internal/filestore"
+	"github.com/leehosanganson/factory/internal/jobs"
 )
 
 func TestFileCleanupRetriesWithoutRemovingReadyObjects(t *testing.T) {
