@@ -15,6 +15,7 @@ import { SaveAsTemplate } from './request-templates';
 import { ThreadGoalControl, type GoalRef } from './goals';
 import { NotebookReview } from './notebook-review';
 import { isNotebookRepository } from './notebook-api';
+import { plainInline } from './markdown';
 import { useFolderLabel } from './folder-names';
 import { GivenNotes, type GivenNote } from './given-notes';
 import { personTurn, TurnFace } from './turn';
@@ -312,14 +313,40 @@ const pullLink = (job: Job) => job.pull_request?.url?.startsWith('https://') ? j
 // Without a link to read the change elsewhere, the names say what it touched.
 const showNames = (job: Job) => !job.download && !pullLink(job);
 
-// ResultLinks is where a result is: its pull request and its download. Beside Approve they are small marks, and lands
-// draws the arrow from Approve to the pull request it merges, and on to the branch that goes into. Where the link is the next step, it is a button in words.
+// Quote the run being reviewed, never a later reply or a teammate's private text.
+function ResultBrief({ job }: { job: Job }) {
+  const folderLabel = useFolderLabel();
+  if (job.status !== 'succeeded' || isNotebookJob(job) || job.awaiting_answer || !(job.changes?.length || job.download || pullLink(job))) return null;
+  const project = !job.folder_result && job.specification?.repository;
+  const line = job.reply?.trim().split('\n', 1)[0];
+  const summary = line && !/^(?:```|~~~|\||https?:\/\/)/.test(line) && plainInline(line.replace(/^(?:#{1,6}|[-*])\s+/, ''));
+  return <>
+    {summary && <p className="result-summary">{summary}</p>}
+    {project && <span className="result-project"><Icon name="folder" /><span><span className="visually-hidden">Project: </span>{folderLabel(project).text}</span></span>}
+  </>;
+}
+
+function FileTotal({ job }: { job: Job }) {
+  const [open, setOpen] = useState(false);
+  const files = job.changes;
+  if (!files?.length || showNames(job)) return null;
+  const count = job.changes_truncated ? files.length + '+ files' : plural(files.length, 'file');
+  if (job.status !== 'succeeded') return <span className="file-total">{count}</span>;
+  return (
+    <details className="result-files" onToggle={event => setOpen(event.currentTarget.open)}>
+      <summary className="file-total">{count}</summary>
+      {open && <ul>{files.map(file => <li key={file.path}><bdi>{file.path}</bdi></li>)}</ul>}
+      {open && job.changes_truncated && <span className="muted">More files not shown</span>}
+    </details>
+  );
+}
+
+// Keep the target branch beside the pull request when approval will merge it.
 function ResultLinks({ job, secondary = false, teammate = false, lands = false }: { job: Job; secondary?: boolean; teammate?: boolean; lands?: boolean }) {
   const state = !teammate && job.pull_request?.review?.state;
   const needsReview = state === 'waiting' || state === 'changes_requested';
   const cr = useChangeRequest();
   const pull = pullLink(job);
-  const count = job.changes?.length ?? 0;
   const base = lands && pull?.review?.base;
   const name = pull && (needsReview && !cr.gitlab ? `Review on GitHub (#${pull.number})` : cr.open(pull.number)) + (base ? `, into ${base}` : '');
   return (
@@ -338,15 +365,21 @@ function ResultLinks({ job, secondary = false, teammate = false, lands = false }
           Download
         </a>
       ))}
-      {!showNames(job) && count > 0 && <span className="file-total">{job.changes_truncated ? count + '+ files' : plural(count, 'file')}</span>}
+      <FileTotal key={job.id} job={job} />
     </>
   );
 }
-function ChangedFiles({ job, notes, teammate }: { job: Job; notes?: NoteScope; teammate?: boolean }) {
+function leadPage(job?: Job) {
+  if (!job?.download || job.pull_request || !job.can_accept) return;
+  return job.changes?.find(file => /^index\.html?$/i.test(file.path) && htmlPreviewable(file)) ?? job.changes?.find(htmlPreviewable);
+}
+
+function ChangedFiles({ job, notes, teammate, previewed }: { job: Job; notes?: NoteScope; teammate?: boolean; previewed?: ChangedFile }) {
   const unfinished = isUnfinishedJob(job);
   const names = showNames(job);
   const website = job.download && job.verification?.checks?.some((check) => check.name === 'website');
   const files = job.changes?.map((file) => {
+    if (file === previewed) return null;
     if (documentParts(file)) return <li key={file.path}><DocumentChange file={file} jobID={job.download ? job.id : undefined} notes={notes} /></li>;
     if (job.download && htmlPreviewable(file)) return <li key={file.path}><HtmlPreview jobID={job.id} file={file} /></li>;
     return names && <li key={file.path}><code>{file.path}</code></li>;
@@ -520,6 +553,7 @@ function OwnerApprove({ approve, job, latestID, admin }: { approve: () => Promis
   const checks = useRunChecks(job, { asking: !!question });
   return (
     <section className="decision-block" aria-label="Outcome and next action">
+      {shown && job.id !== latestID && <EarlierChangeNote job={job} />}
       {question}
       <div className="decision-actions">
         {button}
@@ -529,7 +563,6 @@ function OwnerApprove({ approve, job, latestID, admin }: { approve: () => Promis
         {admin && needsCheckSetup(job) && <MoreMenu><CheckSetupLink /></MoreMenu>}
       </div>
       {error}
-      {shown && job.id !== latestID && <EarlierChangeNote job={job} />}
       {checks.below}
     </section>
   );
@@ -820,6 +853,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
   const askCheck = !!decided && canAskForCheck(review, decided);
   const approval = useApprove(review.approveThread, waiting ?? saved, job?.id, notes.length, askCheck ? <AskForCheck review={review} /> : undefined);
   const checks = useRunChecks(decided && !isNotebookJob(decided) ? decided : undefined, { words: review.limitationWords, asking: approvable && !!approval.question });
+  const preview = leadPage(waiting);
   const earlierChange = waiting && waiting.id !== job?.id ? waiting : undefined;
   const outcome = !review.answering && outcomeSentence(thread, job);
   // Why a run ended comes before what to do about it. Who approved a result comes after the result.
@@ -869,11 +903,14 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
       )}
       {reasonFirst && said}
       {nextStep && <p className="check-next">{nextStep}</p>}
+      {earlierChange && approval.shown && <EarlierChangeNote job={earlierChange} />}
+      {decided && <ResultBrief job={decided} />}
       {approvable && approval.question}
       <div className="decision-actions" ref={row}>
         {/* The mark is drawn before Approve, but the keyboard still reaches Approve first. */}
         {approvable && approval.button}
         {checks.mark}
+        {preview && waiting && <HtmlPreview key={waiting.id} jobID={waiting.id} file={preview} />}
         {earlierChange && <ResultLinks job={earlierChange} secondary lands={!!approval.button} />}
         {saved?.status === 'succeeded' && !isNotebookJob(saved) && <FolderAction key={'folder-' + saved.id} job={saved} review={review} />}
         {job && job.status !== 'succeeded' && <FolderAction key={'ended-' + job.id} job={job} review={review} />}
@@ -903,7 +940,6 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
         />
       )}
       {panel === 'checks' && decided?.specification && <ProjectChecksPanel project={decided.specification.repository} csrf={session.csrf || ''} onClose={closePanel} />}
-      {earlierChange && approval.shown && <EarlierChangeNote job={earlierChange} />}
       {checks.below}
       {earlierChange && <ChangedFiles job={earlierChange} notes={noteScope(review, earlierChange)} />}
       {threadStopping && <p className="muted">You can add more once the agent has stopped.</p>}
@@ -972,12 +1008,13 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
           {job.failure_reason && <p>{job.failure_reason}</p>}
         </>
       )}
+      {!earlier && !decided && !answerPending(thread) && !isNotebookJob(job) && <strong className="latest-label">Latest run</strong>}
       {!decided && !isNotebookJob(job) && <RunLine job={earlier ? job : { ...job, pull_request: undefined, download: false }} words={review.limitationWords} />}
       {showNotebookReview && job.specification && (
         <NotebookReview name={job.specification.repository} jobID={job.id} csrf={session.csrf || ''} level={3} threadID={thread.id} onUpdate={() => ticketChanged(thread.id)}
           keptAction={['review', 'failed', 'stopped'].includes(requestStatus(thread).key) && <button type="button" disabled={threadPending} onClick={() => void completeThread()}>Complete</button>} />
       )}
-      {!isNotebookJob(job) && <ChangedFiles job={job} notes={earlier ? undefined : noteScope(review, job)} />}
+      {!isNotebookJob(job) && <ChangedFiles job={job} previewed={!earlier && decided ? leadPage(approvalJob(thread, threadJobs)) : undefined} notes={earlier ? undefined : noteScope(review, job)} />}
     </>
   );
 }
