@@ -48,5 +48,7 @@ test('a long list scrolls in its own box and leaves the page as long as it was',
   await expect(list.getByRole('link')).toHaveCount(200);
   const height = (await list.boundingBox())!.height;
   expect(height).toBeLessThan(320);
+  const row = await list.getByRole('link').first().boundingBox();
+  expect(height % row!.height).toBe(0);
   expect(await tallest()).toBeLessThanOrEqual(before + height + 20);
 });

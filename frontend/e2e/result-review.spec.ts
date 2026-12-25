@@ -47,7 +47,11 @@ test('a mixed result counts files and only draws the document', async ({ page },
 
 test('a truncated change list says so and keeps the zip as the way to get the rest', async ({ page }, testInfo) => {
   const changesSection = await openRequest(page, testInfo, { changes_truncated: true });
-  await expect(page.locator('.decision-block .file-total')).toHaveText('2+ files');
+  const count = page.locator('.decision-block .file-total');
+  await expect(count).toHaveText('2+ files');
+  await count.click();
+  await expect(page.locator('.result-files li')).toHaveText(['hello.txt', 'README.md']);
+  await expect(page.locator('.result-files')).toContainText('More files not shown');
   const zip = page.locator('.decision-block').getByRole('link', { name: 'Download the changed files (.zip)', exact: true });
   await expect(zip).toBeVisible();
   await expect(changesSection.locator('.download-link')).toHaveCount(0);
