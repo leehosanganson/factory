@@ -55,10 +55,7 @@ export function useCardFit(card: RefObject<HTMLElement | null>, thread: Thread, 
         if (fits(row)) dropped.splice(dropped.indexOf(step), 1);
       }
       row.dataset.drop = dropped.join(' ');
-      const title = button.firstElementChild;
-      const words = [title && title.scrollHeight > title.clientHeight && title.textContent, droppedWords(dropped, thread, project)].filter(Boolean).join(' · ');
-      if (words) button.title = words;
-      else button.removeAttribute('title');
+      button.title = [threadLabel(thread), droppedWords(dropped, thread, project)].filter(Boolean).join(' · ');
     };
     // Measuring forces the browser to lay the page out, so a render that changed nothing in the row skips it.
     if (threadLabel(thread) + card.current?.querySelector('.ticket-label')?.innerHTML !== fitted.current) refit.current();
