@@ -1,3 +1,7 @@
+.invite-access { padding: 6px 8px; color: var(--muted); font-size: .875rem; }
+.invite-faces .invite-face > bdi { white-space: normal; overflow-wrap: anywhere; }
+.invite-faces .invite-path { color: var(--accent); }
+
 .settings-page .harness-form .label-hint { min-width: 0; }
 .settings-page .harness-form .label-hint label { margin: 0; }
 .settings-group { min-width: 0; }

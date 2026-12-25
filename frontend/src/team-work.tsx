@@ -32,7 +32,9 @@ async function recentNotebooks(signal: AbortSignal): Promise<ChangedNotebook[]> 
     const updated = pages.map((page) => page.updated_at).sort((a, b) => Date.parse(b) - Date.parse(a))[0];
     return updated ? [{ name, title: title || name, updated }] : [];
   }));
-  return changed.flat().sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated)).slice(0, shown);
+  const recent = changed.flat().sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated)).slice(0, shown);
+  return recent.map(item => recent.some(other => other.name !== item.name && other.title === item.title)
+    ? { ...item, title: item.name + ' · ' + item.title } : item);
 }
 
 // othersRequests returns the newest unfinished requests of other people, from the list behind Everyone.
@@ -62,7 +64,7 @@ export function TeamWork() {
   return <section className="team-work" aria-labelledby="team-work-title">
     <h2 id="team-work-title">Your team is working on</h2>
     {work.notebooks.length > 0 && <>
-      <h3 id="team-work-notebooks">Notebooks</h3>
+      <h3 id="team-work-notebooks">Project notes</h3>
       <ul className="notebook-list" aria-labelledby="team-work-notebooks">
         {work.notebooks.map((notebook) => <li key={notebook.name}><a className="notebook-link" href={notebookHref(notebook.name)}>
           <span className="team-work-name two-lines" title={notebook.title}>{notebook.title}<Comma/></span>

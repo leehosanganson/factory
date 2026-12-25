@@ -299,7 +299,7 @@ export function TeammatesSettings({ csrf, self = '', member = false }: { csrf: s
   const makersShown = !member && (invites ?? []).some((pending) => pending.created_by_name);
 
   return <section className="panel narrow github-settings teammates-settings" data-member={member || undefined} aria-labelledby="settings-title">
-    {loopback && <p className="teammates-reach" role="note"><Icon name="warning"/>Teammates can't connect here, so ask whoever set up Factory for a shared address.</p>}
+    {loopback && <p className="teammates-reach" role="note"><Icon name="warning"/>This address only works on this device. Use a shared address for invites.</p>}
     {loadError && <ListError message={loadError} retry={reload}/>}
     {!teammates && !loadError && <p data-message="note">{loading}...</p>}
 

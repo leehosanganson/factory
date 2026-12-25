@@ -76,7 +76,7 @@ test('an operator adds a teammate, passes the starting password on once, and the
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(url).origin });
   await signInOperator(page, url, operatorPassword);
   await openTeammates(page);
-  await expect(teammateCard(page).getByText("Teammates can't connect here, so ask whoever set up Factory for a shared address.")).toBeVisible();
+  await expect(teammateCard(page).getByText("This address only works on this device. Use a shared address for invites.")).toBeVisible();
 
   const starting = await addTeammate(page, 'Riley Chen', 'riley');
   expect(starting.length).toBeGreaterThanOrEqual(16);

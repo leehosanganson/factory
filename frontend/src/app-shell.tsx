@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { AdminInvites } from './assignee-picker';
 import { useCommandResults, useResultProject } from './command-results';
 import { typeOf } from './page-types';
 import { useAnnounce } from './announcer';
@@ -74,6 +75,7 @@ function ProjectLinks({ projects, active, shown, onOpen }: { projects: ProjectLi
 
 function AccountMenu({ pages, current, theme, passwordLogin, signInOff, canInvite, onSignOut, showHelp, closeDrawer }: Omit<Props, 'role' | 'projects' | 'activeProject' | 'unread' | 'onNewRequest' | 'onNewProject' | 'onSwitchTheme'> & { showHelp: () => void; closeDrawer: () => void }) {
   const [open, setOpen] = useState(false);
+  const adminInvites = useContext(AdminInvites);
   const trigger = useRef<HTMLButtonElement>(null);
   const wrapper = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -91,6 +93,7 @@ function AccountMenu({ pages, current, theme, passwordLogin, signInOff, canInvit
     {open && <div ref={panel} role="dialog" aria-label="Account menu" className="account-panel"
       onBlur={event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== trigger.current) close(); }}>
       {!signInOff && passwordLogin && <a href="#account" aria-current={current === 'account' ? 'page' : undefined} onClick={() => { close(); closeDrawer(); }}>Account settings</a>}
+      {adminInvites && <span className="invite-access">Invites: ask the admin</span>}
       {canInvite && <a href="#settings/teammates" aria-current={current === 'harness' ? 'page' : undefined} onClick={() => { close(); closeDrawer(); }}>Invite a teammate</a>}
       <a href="#agents" aria-current={current === 'agents' ? 'page' : undefined} onClick={() => { close(); closeDrawer(); }}>Agents</a>
       <button className="quiet" aria-haspopup="dialog" onClick={() => { close(); trigger.current?.focus(); showHelp(); }}>Keyboard shortcuts</button>

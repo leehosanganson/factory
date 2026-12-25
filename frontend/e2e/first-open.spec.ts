@@ -211,6 +211,12 @@ test('an invite from an admin without a shown name names only the team', async (
   await openInvite(page, '', { inviter: '', team: 'Harbour Lab' });
 });
 
+test('an unnamed team still has a visible invitation title', async ({ page }) => {
+  await openInvite(page, '');
+  await expect(page.locator('#invite-title')).toHaveText(/Join Factory$/);
+  await expect(page.locator('#invite-title')).not.toHaveClass(/sr-only/);
+});
+
 test('the username follows the name until the person chooses their own', async ({ page }) => {
   await openInvite(page, "Zoë O'Neill-Åberg");
   const name = page.getByLabel('Your name', { exact: true });

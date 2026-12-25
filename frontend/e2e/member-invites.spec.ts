@@ -123,10 +123,11 @@ test('a member is told in plain words when the admin turned invites off while th
   await expect(page.getByRole('button', { name: 'Create invite link' })).toHaveCount(0);
 });
 
-test('a member sees no way to invite while the admin does not allow it', async ({ page }) => {
+test('a member sees whom to ask instead of an invite link when invites are off', async ({ page }) => {
   await mockInvites(page, 'submitter', { on: false });
   await page.getByRole('button', { name: 'Your account' }).click();
   await expect(page.getByRole('link', { name: 'Account settings' })).toBeVisible();
+  await expect(page.getByText('Invites: ask the admin')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Invite a teammate' })).toHaveCount(0);
   await page.evaluate(() => { location.hash = '#settings/teammates'; });
   await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
