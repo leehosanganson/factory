@@ -67,7 +67,7 @@ export async function mockSettings(page: Page, state: SettingsState) {
   await page.goto(url);
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   return control;
 }
 
@@ -149,8 +149,8 @@ export async function mockInvites(page: Page, role: 'operator' | 'submitter', st
   await page.goto(url);
   await page.getByLabel('Access token').fill(role === 'operator' ? token : submitterToken);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await reopen(page); // The session read, unlike the sign-in reply, is mocked.
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   return server;
 }

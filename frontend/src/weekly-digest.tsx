@@ -364,7 +364,7 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
   const viewingCurrent = !!digest && digest.week_start === digest.current_week_start;
   // Next week is offered only up to the current week; a later week has nothing yet to show.
   const nextIsFuture = !!digest && digest.next_week_start > digest.current_week_start;
-  return <Page id="digest" className="digest-panel" label="Weekly summary" title={<span className="digest-week">{digest ? weekLabel(digest, true) : 'This week'}</span>}
+  return <Page id="digest" back={<IconLink icon="back" label="Back to the Board" href="#workbench" />} className="digest-panel" label="Weekly summary" title={<span className="digest-week">{digest ? weekLabel(digest, true) : 'This week'}</span>}
     tools={<>
       <IconButton icon="previous" label="Previous week" title="Previous week" disabled={!digest} onClick={() => digest && setWeekStart(digest.previous_week_start)} />
       <IconButton icon="next" label="Next week" title="Next week" disabled={!digest || nextIsFuture} onClick={() => digest && setWeekStart(digest.next_week_start)} />

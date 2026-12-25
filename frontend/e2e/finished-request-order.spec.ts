@@ -32,7 +32,7 @@ async function openThread(page: Page, fixture: Runtime, jobs: Job[], status = 'd
   }
   await page.goto(fixture.url);
   const token = page.getByLabel('Access token', { exact: true });
-  const requests = page.getByRole('heading', { name: 'Requests', exact: true });
+  const requests = page.getByRole('heading', { name: 'Board', exact: true });
   await expect(token.or(requests)).toBeVisible();
   if (await token.isVisible()) {
     await token.fill(role === 'operator' ? fixture.token : fixture.submitterToken);

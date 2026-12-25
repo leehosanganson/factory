@@ -57,7 +57,7 @@ async function signIn(page: Page) {
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.submitterToken);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await expect(page.locator('[data-lane="work"]')).toBeVisible();
 }
 
@@ -139,8 +139,8 @@ test.describe('on a phone', () => {
     await signIn(page);
     await expect(review(page)).toHaveCount(0);
     await expect(page.getByLabel('Owner', { exact: true })).toBeHidden();
-    await expect(page.locator('.phone-bar [aria-current]')).toHaveText('Requests');
-    const heading = page.getByRole('heading', { level: 1, name: 'Requests' });
+    await expect(page.locator('.phone-bar [aria-current]')).toHaveAccessibleName('Board');
+    const heading = page.getByRole('heading', { level: 1, name: 'Board' });
     await expect(heading).toHaveCount(1);
     await expect(heading).toBeInViewport();
     const filters = page.getByRole('button', { name: 'Filter', exact: true });
@@ -199,7 +199,7 @@ test.describe('on a phone', () => {
     // At this width the Mine and Everyone switch, Refresh and Filter make one line under the title.
     const scope = page.getByRole('group', { name: 'Which requests to show' });
     const filters = page.getByRole('button', { name: 'Filter', exact: true });
-    const title = (await page.getByRole('heading', { level: 1, name: 'Requests' }).boundingBox())!;
+    const title = (await page.getByRole('heading', { level: 1, name: 'Board' }).boundingBox())!;
     const filter = (await filters.boundingBox())!;
     const group = (await scope.boundingBox())!;
     expect(group.y).toBeGreaterThanOrEqual(title.y + title.height);
@@ -305,12 +305,12 @@ test('the peek and full page reload the addressed request; missing requests have
   await reopen(page);
   await expect(page.getByRole('region', { name: 'Request review' }).getByRole('heading', { level: 2 })).toHaveText('Update the pricing page');
   await expect(page.locator('.ticket-board')).toHaveCount(0);
-  await page.getByRole('link', { name: '← Requests' }).click();
+  await page.getByRole('link', { name: '← Board' }).click();
   await expect(page.locator('.ticket-board')).toBeVisible();
   await page.route('**/ui/api/v1/threads/missing', route => route.fulfill({ status: 404, json: {} }));
   await page.evaluate(() => { location.hash = '#request/missing'; });
   await expect(review(page).locator('[data-message="note"]')).toContainText('This request is not available.');
-  await review(page).getByRole('link', { name: 'Back to Requests' }).click();
+  await review(page).getByRole('link', { name: 'Back to the Board' }).click();
   await expect(review(page)).toHaveCount(0);
 });
 
@@ -319,7 +319,7 @@ for (const id of ['%E0%A4%A', 'a%2Fb']) {
     await signIn(page);
     await page.evaluate(value => { location.hash = '#request/' + value; }, id);
     await expect(review(page).locator('[data-message="note"]')).toHaveText('This request is not available.');
-    await review(page).getByRole('link', { name: 'Back to Requests' }).click();
+    await review(page).getByRole('link', { name: 'Back to the Board' }).click();
     await expect(page).toHaveURL(/#workbench$/);
   });
 }
@@ -395,12 +395,11 @@ test.describe('on a desktop', () => {
     await expect(review(page)).toHaveCount(0);
     await expect(page.getByLabel('Owner', { exact: true })).toBeHidden();
     await page.getByRole('button', { name: 'Filter', exact: true }).click();
-    const heading = page.getByRole('heading', { level: 1, name: 'Requests' });
+    const heading = page.getByRole('heading', { level: 1, name: 'Board' });
     await expect(heading).toBeInViewport({ ratio: 1 });
     // A board with requests leaves out the way a request goes; only the empty board shows it.
     await expect(page.locator('.empty-requests')).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: /^(Your requests|Board)$/ })).toHaveCount(0);
-    await expect(page.getByText('Board', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Your requests' })).toHaveCount(0);
     await expect(page.getByText('4 requests', { exact: true })).toHaveCount(0);
     const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
     await expect(refresh).toBeVisible();

@@ -58,7 +58,7 @@ async function openFinished(page: Page) {
   await page.route('**/ui/api/v1/goals**', (route) => route.request().method() === 'GET' ? route.fulfill({ json: { goals: [] } }) : route.fallback());
   await page.goto(fixture.url);
   const token = page.getByLabel('Access token', { exact: true });
-  await expect(token.or(page.getByRole('heading', { name: 'Requests', exact: true }))).toBeVisible();
+  await expect(token.or(page.getByRole('heading', { name: 'Board', exact: true }))).toBeVisible();
   if (await token.isVisible()) {
     await token.fill(fixture.submitterToken);
     await page.getByRole('button', { name: 'Sign in' }).click();

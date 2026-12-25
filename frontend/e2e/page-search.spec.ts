@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { Page, Route } from '@playwright/test';
 import { openEditor } from './editor-page.js';
+import { visitPage } from './navigation.js';
 import { expect, test } from './fixture.js';
 import { checkScreen, expectNoHorizontalScroll, settle, widths } from './notebook-screens.js';
 
@@ -132,7 +133,7 @@ test('the search icon on Notebooks opens the same menu on a phone', async ({ pag
   await page.setViewportSize({ width: 390, height: 844 });
   await openEditor(page, 'Text\n');
   await answerSearch(page, (_, route) => route.fulfill({ json: { results: [budget, paint], truncated: true } }));
-  await page.getByRole('navigation', { name: 'Quick navigation' }).getByRole('link', { name: 'Notebooks' }).click();
+  await visitPage(page, 'Notebooks');
   const search = page.getByRole('button', { name: 'Search pages', exact: true });
   await search.focus();
   await page.keyboard.press('Tab');

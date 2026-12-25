@@ -176,7 +176,7 @@ async function signIn(page: Page, options: Options = {}) {
 
 // shellUp waits until the app shell shows. On a phone the page links sit behind More, so either shows it is up.
 async function shellUp(page: Page) {
-  await expect(page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Everything', exact: true }).or(page.getByRole('button', { name: 'More', exact: true })).first()).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Assets', exact: true }).or(page.getByRole('button', { name: 'More', exact: true })).first()).toBeVisible();
 }
 
 // reloadWith mocks the notebook routes again and loads the page afresh, so the notebook list is read again.
@@ -186,7 +186,7 @@ async function reloadWith(page: Page, options: Options) {
   await shellUp(page);
 }
 
-const rows = (page: Page) => page.getByRole('list', { name: 'Everything', exact: true }).getByRole('listitem');
+const rows = (page: Page) => page.getByRole('list', { name: 'Assets', exact: true }).getByRole('listitem');
 const titles = async (page: Page) => page.locator('.every-link').allTextContents();
 const search = (page: Page) => page.getByRole('searchbox', { name: 'Search', exact: true });
 const kindButton = (page: Page, name: string) => page.getByRole('group', { name: 'Kind', exact: true }).getByRole('button', { name, exact: true });
@@ -198,13 +198,12 @@ async function pickProject(page: Page, label: string) {
 
 async function openEverything(page: Page, hash = '') {
   await page.goto(page.url().split('#')[0] + '#everything' + hash);
-  await expect(page.getByRole('heading', { level: 1, name: 'Everything', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Assets', exact: true })).toBeVisible();
 }
 
-test('Everything is the first page, and needs-you requests come first, then ready to review, then the newest', async ({ page }) => {
+test('Assets lists needs-you requests come first, then ready to review, then the newest', async ({ page }) => {
   await signIn(page);
-  await visitPage(page, 'Everything');
-  await expect(page.getByRole('navigation', { name: 'Pages' }).getByRole('link').first()).toHaveText('Everything');
+  await visitPage(page, 'Assets');
   await expect(rows(page)).toHaveCount(10);
   await expect.poll(() => titles(page)).toEqual([
     'Pay the plumber', 'Check the roof quote', 'Order tiles', 'Home renovation', 'Renovation plan',
@@ -300,8 +299,8 @@ test('search, project and kind live in the address, so Back and a reload show th
 
 test('Back after searching goes to the page before the search, not through each letter', async ({ page }) => {
   await signIn(page);
-  await visitPage(page, 'Requests');
-  await visitPage(page, 'Everything');
+  await visitPage(page, 'Board');
+  await visitPage(page, 'Assets');
   await search(page).pressSequentially('kitchen', { delay: 40 });
   await expect(page).toHaveURL(/#everything\?q=kitchen$/, { timeout: 5000 });
   await page.goBack();
@@ -592,7 +591,7 @@ test('a notebook row whose title equals its project shows no project text', asyn
 test('phone rows are one height, the title stays on one line with an ellipsis, and the project sits under it', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
-  await visitPage(page, 'Everything');
+  await visitPage(page, 'Assets');
   await expect(rows(page)).toHaveCount(10);
   const heights = await rows(page).evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().height)));
   expect(new Set(heights).size).toBe(1);
@@ -607,7 +606,7 @@ test('phone rows are one height, the title stays on one line with an ellipsis, a
 test('phone rows centre their text: a title with a project sits in the middle, and a title alone is centred too', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
-  await visitPage(page, 'Everything');
+  await visitPage(page, 'Assets');
   await expect(rows(page)).toHaveCount(10);
   const withProject = await rows(page).filter({ hasText: 'Pay the plumber' }).first().evaluate((row) => {
     const box = row.getBoundingClientRect();
@@ -712,10 +711,13 @@ test('a list that empties under the pointer sorts what arrives after it comes ba
 test('a phone shows the project under each title and does not scroll sideways', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
-  await visitPage(page, 'Everything');
+  await visitPage(page, 'Assets');
   await expect(rows(page)).toHaveCount(10);
   await expect(rows(page).nth(1).locator('.every-project')).toHaveText('site');
   await expectNoHorizontalScroll(page);
+  // The words of a kind stay readable under the pointer too.
+  await kindButton(page, 'Requests').hover();
+  await page.waitForTimeout(300);
   const found = await new AxeBuilder({ page }).include('.everything-page').withTags(['wcag2a', 'wcag2aa']).analyze();
   expect(found.violations.map((violation) => violation.id)).toEqual([]);
 });

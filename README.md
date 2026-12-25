@@ -36,7 +36,7 @@ Each task's coding agent runs in its own Docker sandbox, with the Anthropic API 
 
 Open the printed address (default `https://localhost:8443/ui`) and accept the local certificate. On Linux, Factory opens straight away: browsers on this computer need no password, so other people and programs on this computer can use it too; on a shared computer, set `FACTORY_SIGN_IN=required`. On Docker Desktop (macOS, Windows), or when you set `FACTORY_SIGN_IN=required`, you create an account first; no token or terminal step is needed. Then choose a model in **AI model settings** and queue your first task on the board. GitHub is not required. `make down` stops the stack and keeps its data.
 
-Assign work to an agent: it runs on your own servers, and nothing changes until you approve it. An empty Requests board shows the way a request goes: Todo, Working, Ready to review, Done. On first run, try the practice request or select **New request**. Open **Drafts (N)** to see saved drafts.
+Assign work to an agent: it runs on your own servers, and nothing changes until you approve it. An empty Board shows the way a request goes: Todo, Working, Ready to review, Done. On first run, try the practice request or select **New request**. Open **Drafts (N)** to see saved drafts.
 
 The [local Compose guide](docs/features/compose-local-control-plane.md) explains what `make up` creates, how to point the Worker at your own repository, and the everyday commands.
 

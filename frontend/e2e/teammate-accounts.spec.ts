@@ -100,12 +100,12 @@ test('an operator adds a teammate, passes the starting password on once, and the
   const chosen = 'riley likes the quiet hour 2026';
   await signIn(page, url, 'riley', starting);
   await chooseOwnPassword(page, chosen);
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await openAccount(page);
   await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
 
   await page.goto(`${url}/#harness`);
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await expect(teammateCard(page)).toHaveCount(0);
 });
 
@@ -191,7 +191,7 @@ test('a teammate who must choose a password sees only that screen until it is do
 
   await page.getByLabel('Starting password', { exact: true }).fill(starting);
   await page.getByRole('button', { name: 'Save password', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
 });
 
 test('people change their own password, which signs out their other browsers and keeps this one', async ({ page, browser }) => {
@@ -210,12 +210,12 @@ test('people change their own password, which signs out their other browsers and
   await page.context().clearCookies();
   await signIn(page, url, 'ada-quinn', starting);
   await chooseOwnPassword(page, 'ada keeps the first phrase');
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   const laptop = await browser.newContext({ ignoreHTTPSErrors: true });
   try {
     const other = await laptop.newPage();
     await signIn(other, url, 'ada-quinn', 'ada keeps the first phrase');
-    await expect(other.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+    await expect(other.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
 
     await page.goto(`${url}/#account`);
     await section.getByRole('button', { name: 'Change password', exact: true }).click();
@@ -246,7 +246,7 @@ test('people change their own password, which signs out their other browsers and
     await other.reload();
     await expect(other.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
     await signIn(other, url, 'ada-quinn', 'ada keeps the second phrase');
-    await expect(other.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+    await expect(other.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   } finally {
     await laptop.close();
   }
@@ -261,7 +261,7 @@ test('on a phone a teammate changes the name other people see', async ({ page })
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, url, 'noork', starting);
   await chooseOwnPassword(page, 'noork keeps a longer phrase');
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
 
   await page.goto(`${url}/#account`);
   const name = page.getByLabel('Your name', { exact: true });

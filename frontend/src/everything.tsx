@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useAnnounce } from './announcer';
 import { notebookLoad, notebookLoadsAtOnce, requestsFailure, useRequests } from './resource-loads';
 import { Face } from './face';
-import { Icon, type IconName } from './icons';
+import { Icon, IconLink, type IconName } from './icons';
 import { LoadingRows, Page } from './page';
 import { FolderName, type FolderLabel } from './folder-names';
 import type { useProjects } from './project-directory';
@@ -15,7 +15,7 @@ import { ProjectLock } from './project-lock';
 import { typeOf } from './page-types';
 import './everything.css';
 
-// The Everything page: every request the person may see, every notebook and every notebook page in one list. Search,
+// The Assets page: every request the person may see, every notebook and every notebook page in one list. Search,
 // the project or the folder, and the kind live in the address, so a link or Back brings the same view back. Each source loads on its
 // own: requests never wait for notebooks, and a source that cannot be read says so instead of looking complete.
 
@@ -395,7 +395,7 @@ export function EverythingPage({ directory, role, hash, onNewRequest }: { direct
   useAnnounce(group.unread && projectsFailure, 'assertive');
   useAnnounce(showEmpty && emptyWords);
 
-  return <Page id="everything" className="everything-page" title="Everything">
+  return <Page id="everything" className="everything-page" title="Assets" tools={<IconLink icon="book" label="Notebooks" href="#notebooks" />}>
     <div className="every-tools">
       <form role="search" className="every-search" onSubmit={submitSearch}>
         <Icon name="search" />
@@ -428,7 +428,7 @@ export function EverythingPage({ directory, role, hash, onNewRequest }: { direct
       {requests.state === 'loading' && <p className="muted" data-message="note">Loading requests…</p>}
       {notebooks.pending && !notebooks.listFailed && <p className="muted" data-message="note">Loading notebooks…</p>}
     </div>
-    {hasRows && <ul ref={listRef} className="every-list" aria-label="Everything" onFocus={() => setFocusInside(true)}
+    {hasRows && <ul ref={listRef} className="every-list" aria-label="Assets" onFocus={() => setFocusInside(true)}
       onPointerEnter={() => setHoverInside(true)} onPointerLeave={() => setHoverInside(false)}
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocusInside(false); }}>
       {shown.map((row, index) => <EverythingRow key={row.key} row={row} term={term} scoped={!!address.project} gap={index > 0 && shown[index - 1].rank < 2 && row.rank === 2} />)}

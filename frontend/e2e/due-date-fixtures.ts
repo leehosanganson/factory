@@ -57,7 +57,7 @@ export async function signIn(page: Page, testInfo: TestInfo) {
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.submitterToken);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await reopen(page);
 }
 

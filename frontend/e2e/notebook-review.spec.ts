@@ -19,7 +19,7 @@ const askJobID = 'review-job-2';
 const askShots = resolve(process.cwd(), '..', '.local', 'ask-changes-shots');
 const askShotsOn = Boolean(process.env.ASK_CHANGES_SHOTS);
 const askInstruction = 'Compare these two mortgages again with a 25-year term.';
-const askSent = 'Sent. When the new result is ready, find it under Working on or on the Requests page.';
+const askSent = 'Sent. When the new result is ready, find it under Working on or on the Board.';
 const finishedWords = "This request is finished, so it can't take more changes. Start a new request from the notebook.";
 const reviewHandOff = { notebook: 'house-plan', job_id: jobID, thread_id: askThread, status: 'succeeded', changes_waiting: true, request: task };
 const reviewShots = resolve(process.cwd(), '..', '.local', 'notebooks-f1');
@@ -188,7 +188,7 @@ async function openResult(page: Page, mock: Mock) {
   await page.goto(runtime.url);
   await page.getByLabel('Access token').fill(runtime.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await page.evaluate((hash) => { window.location.hash = hash; }, reviewHash);
   await expect(page.getByRole('heading', { name: 'Review', exact: true, level: 1 })).toBeVisible();
   await expect(page.locator('[data-message="note"]').filter({ hasText: /^Loading/ })).toHaveCount(0);

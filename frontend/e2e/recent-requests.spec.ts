@@ -4,7 +4,7 @@ import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
-// Recent requests on Tasks and schedules is open at the top while a request needs recovery, and otherwise a fold at the bottom. It shows the 10 newest requests first, and Show more requests adds 10 more
+// Recent requests on Schedules is open at the top while a request needs recovery, and otherwise a fold at the bottom. It shows the 10 newest requests first, and Show more requests adds 10 more
 // each press, so a long history does not make the page very long. The job listing is mocked with 25 requests, oldest first
 // as the server sends them. Each row has the shape the real list sends the operator: the task's first line as title
 // on the operator's own requests, and who sent it. The list never carries the task itself.
@@ -32,7 +32,7 @@ async function openTasks(page: Page) {
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await visitPage(page, 'Tasks and schedules');
+  await visitPage(page, 'Schedules');
   await expect(page.getByRole('heading', { name: 'Recent requests', exact: true })).toBeVisible();
 }
 
@@ -78,7 +78,7 @@ test('a short history shows every request and no Show more requests button', asy
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await visitPage(page, 'Tasks and schedules');
+  await visitPage(page, 'Schedules');
   await expect(titles(page)).toHaveCount(4);
   await expect(titles(page).first()).toHaveText(label(4));
   await expect(panel(page).getByRole('button', { name: 'Show more requests' })).toHaveCount(0);
@@ -93,7 +93,7 @@ test('each row shows one short time, with both full dates in its tooltip', async
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await visitPage(page, 'Tasks and schedules');
+  await visitPage(page, 'Schedules');
   const time = panel(page).locator('.job-row time');
   await expect(time).toHaveText('12m ago');
   await expect(time).toHaveAttribute('datetime', updated_at);
@@ -109,7 +109,7 @@ test('a request someone else sent is named by who sent it and when, not by its p
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await visitPage(page, 'Tasks and schedules');
+  await visitPage(page, 'Schedules');
   await expect(titles(page)).toHaveCount(2);
   await expect(titles(page).first()).toHaveText(label(1));
   const shown = await page.evaluate((value) => new Date(value).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }), at);
@@ -137,7 +137,7 @@ test('a finished run reads as the board does: only the newest run of a request c
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await visitPage(page, 'Tasks and schedules');
+  await visitPage(page, 'Schedules');
   await expect(panel(page).locator('.job-row .status-chip')).toHaveText(['Working', 'Queued', 'Needs you', 'Stopped', 'Run failed', 'Done', 'Ready to review', 'Needs you', 'Done']);
   await panel(page).getByRole('link', { name: label(2), exact: true }).click();
   await expect(page.locator('#detail .detail-grid > div').filter({ hasText: 'Status' }).locator('.detail-value')).toHaveText('Needs you');
@@ -153,7 +153,7 @@ test.describe('with nothing to recover', () => {
     await page.getByLabel('Access token').fill(fixture.token);
     await page.getByRole('button', { name: 'Sign in' }).click();
     const read = page.waitForResponse('**/ui/api/v1/jobs?**');
-    await visitPage(page, 'Tasks and schedules');
+    await visitPage(page, 'Schedules');
     await read;
     await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toBeVisible();
   }
@@ -165,8 +165,8 @@ test.describe('with nothing to recover', () => {
     await open(page, (route) => route.fulfill({ json: { jobs: jobs.slice(0, 3), has_more: false } }));
     await expect(heading(page)).toHaveText('Recent requests (3)');
     await expect(titles(page).first()).toBeHidden();
-    const order = await page.locator('#jobs-title, #schedules-title, #worker-sessions-title').evaluateAll((found) => found.map((element) => element.id));
-    expect(order).toEqual(['schedules-title', 'jobs-title', 'worker-sessions-title']);
+    const order = await page.locator('#jobs-title, .schedules-panel, #worker-sessions-title').evaluateAll((found) => found.map((element) => element.id || 'schedules'));
+    expect(order).toEqual(['schedules', 'jobs-title', 'worker-sessions-title']);
 
     await heading(page).click();
     await titles(page).filter({ hasText: label(2) }).click();

@@ -174,9 +174,6 @@ function App() {
   // from the page links, is always kept.
   const landing = useRef(true);
   const bareAddress = useRef(window.location.hash === '');
-  // notebookFirst puts Notebooks and This week first in the page links. It is set only by that quick first read, before
-  // any click or key press, so the links never reorder under a person who has started using the page.
-  const [notebookFirst, setNotebookFirst] = useState(false);
   const [token, setToken] = useState('');
   const [username, setUsername] = useState('');
   const loginGeneration = useRef(0);
@@ -449,7 +446,7 @@ function App() {
     stream.current = null;
     setDetail(null);
   }
-  // A run's details belong to Tasks and schedules, so going back to another page closes them.
+  // A run's details belong to Schedules, so going back to another page closes them.
   useEffect(() => {
     if (route !== 'operations') closeDetail();
   }, [route]);
@@ -466,7 +463,7 @@ function App() {
     landing.current = false;
     const repositories = session.repositories ?? [];
     if (session.role !== 'operator' || hasLinkedProject(repositories, session.folder_projects ?? [])) return;
-    // Only a quick answer counts: a click or key press, or a list slower than the short wait, keeps the page and the usual links.
+    // Only a quick answer counts: a click or key press, or a list slower than the short wait, keeps the page.
     const controller = new AbortController();
     const stop = () => controller.abort();
     const timer = window.setTimeout(stop, landingWaitMs);
@@ -476,7 +473,6 @@ function App() {
       .then((notebooks) => {
         if (controller.signal.aborted || !mounted.current) return;
         if (notebooks.length === 0 || hasCodeProject(repositories, notebooks)) return;
-        setNotebookFirst(true);
         if (!bareAddress.current || window.location.hash !== '') return;
         window.history.replaceState(null, '', '#notebooks');
         lastHash.current = '#notebooks';
@@ -620,7 +616,7 @@ function App() {
     try { await fetch('/ui/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': session.csrf || '' }, cache: 'no-store' }); }
     finally {
       stream.current?.close(); stream.current = null; activeSelection.current = ''; selectionGeneration.current++; activeThreadID.current = ''; threadMutationGeneration.current++; loginGeneration.current++; jobRefreshGeneration.current++; scheduleRefreshGeneration.current++;
-      clearUnsentText(); forgetDatedLines(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login, sign_in_providers: session.sign_in_providers }); setNotebookFirst(false); setDetail(null); setNotifications(undefined); setOpened([]); setInboxError(''); setLastSeen(0); setThread(null); setThreadReads([]); projectRead.current++; projectBusy.current = false; projectOwed.current = false; setBoardScope('mine'); setProjectThreads([]); setProjectStatus(''); setProjectError(''); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules({}); setJobs({}); setNotice(''); setSetupNotice(''); setFirstRequestID('');
+      clearUnsentText(); forgetDatedLines(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login, sign_in_providers: session.sign_in_providers }); setDetail(null); setNotifications(undefined); setOpened([]); setInboxError(''); setLastSeen(0); setThread(null); setThreadReads([]); projectRead.current++; projectBusy.current = false; projectOwed.current = false; setBoardScope('mine'); setProjectThreads([]); setProjectStatus(''); setProjectError(''); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules({}); setJobs({}); setNotice(''); setSetupNotice(''); setFirstRequestID('');
       threadSelection.current = null;
       appendAttempt.current = null;
     }
@@ -1013,7 +1009,7 @@ function App() {
       return { ok: true };
     } finally { if (activeThreadID.current === id && mounted.current) setThreadPending(false); }
   }
-  // repeatOnSchedule opens Tasks and schedules with New schedule filled in from a finished request.
+  // repeatOnSchedule opens Schedules with New schedule filled in from a finished request.
   function repeatOnSchedule(repository: string, task: string) {
     setScheduleStart({ repository, task });
     window.location.hash = '#operations';
@@ -1065,9 +1061,9 @@ function App() {
   const inviting = session.role === 'submitter' && session.can_invite === true && settingsSection(hash) === 'teammates';
   const submitterBlocked = route === 'operations' || (route === 'harness' && settingsSection(hash) !== 'notifications' && !inviting);
   const current: Route = session.role === 'submitter' && submitterBlocked ? 'workbench' : route;
-  // A Goal page is listed under Goals in the navigation.
+  // A Goal page is listed under Goals in the navigation, notebooks under Assets, and This week under the Board.
   // A submitter opens Notifications from the Inbox and has no Settings link, so the Inbox stays marked as the current page.
-  const navPage: Route = current === 'goal' ? 'goals' : current === 'notebook' ? 'notebooks'
+  const navPage: Route = current === 'goal' ? 'goals' : current === 'notebook' || current === 'notebooks' ? 'everything' : current === 'digest' ? 'workbench'
     : current === 'agents' && session.role === 'operator' ? 'harness'
     : current === 'harness' && session.role === 'submitter' && !inviting ? 'inbox' : current;
   function refreshBoard() {
@@ -1075,11 +1071,18 @@ function App() {
     if (boardScope === 'project') void loadProjectThreads(false, true);
     if (thread) void inspectThread(thread.id);
   }
-  const pages: ShellPage[] = session.role === 'submitter'
-    ? [['everything', 'Everything', 'everything'], ['workbench', 'Requests', 'threads-title'], ['inbox', 'Inbox', 'inbox-title'], ['notebooks', 'Notebooks'], ['goals', 'Goals'], ['digest', 'This week']]
-    : notebookFirst
-    ? [['everything', 'Everything', 'everything'], ['notebooks', 'Notebooks'], ['inbox', 'Inbox', 'inbox-title'], ['digest', 'This week'], ['workbench', 'Requests'], ['goals', 'Goals'], ['operations', 'Tasks and schedules'], ['harness', 'Settings', 'settings']]
-    : [['everything', 'Everything', 'everything'], ['workbench', 'Requests'], ['inbox', 'Inbox', 'inbox-title'], ['notebooks', 'Notebooks'], ['goals', 'Goals'], ['digest', 'This week'], ['operations', 'Tasks and schedules'], ['harness', 'Settings', 'settings']];
+  // The sidebar keeps to the places a person returns to every day. Settings sits at its foot. Notebooks opens from Assets
+  // and This week from the Board; both are also in the command menu.
+  const operator = session.role !== 'submitter';
+  const pages: ShellPage[] = [
+    ['inbox', 'Inbox', 'inbox-title'],
+    ['workbench', 'Board', operator ? 'workbench' : 'threads-title'],
+    ['everything', 'Assets', 'everything'],
+    ['goals', 'Goals', 'goals'],
+    ...(operator ? [['operations', 'Schedules', 'operations'], ['harness', 'Settings', 'settings', 'foot']] as ShellPage[] : []),
+    ['notebooks', 'Notebooks', 'notebooks', 'commands'],
+    ['digest', 'This week', 'digest', 'commands'],
+  ];
   // Every signed-in page shares one frame so navigation and styling stay consistent.
   const cr = changeRequest(session.provider);
   const folderNames = session.folder_projects ?? noFolders;
@@ -1170,11 +1173,11 @@ function App() {
         cancel={(id) => api(`/v1/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }, session.csrf).then(() => undefined)}
         readStatus={(id) => api<Job>(`/v1/jobs/${encodeURIComponent(id)}`, {}, session.csrf).then((latest) => latest.status)}
       /> : unavailable === requestID ? (
-        <><p data-message="note">This request is not available.</p>{!fullPage && <IconLink className="request-back" icon="back" label="Back to Requests" href="#workbench" />}</>
+        <><p data-message="note">This request is not available.</p>{!fullPage && <IconLink className="request-back" icon="back" label="Back to the Board" href="#workbench" />}</>
       ) : <p data-message="note">Loading request…</p>}
     </section>
   );
-  if (fullPage) return frame(<><IconLink className="request-back" icon="back" label="← Requests" href="#workbench" />{review}</>, false);
+  if (fullPage) return frame(<><IconLink className="request-back" icon="back" label="← Board" href="#workbench" />{review}</>, false);
   const boardThreads = boardScope === 'project' ? projectThreads : threads;
   const emptyBoard = boardScope === 'mine' && 'extended' in threadPagination && !threads.length;
   const projectFailed = boardScope === 'project' && !!projectError;
@@ -1257,7 +1260,7 @@ function App() {
       queueSetup={<DraftSetup role={session.role} csrf={session.csrf || ''} onReady={refreshReadiness} />}
       repositories={session.repositories}
     >
-      {/* An admin keeps saved requests on Tasks and schedules, beside the work that repeats. */}
+      {/* An admin keeps saved requests on Schedules, beside the work that repeats. */}
       {session.role === 'submitter' && !initialLoad && !boardError && <RequestTemplatesPanel csrf={session.csrf || ''} repositories={session.repositories} agents={session.agents} />}
     </ThreadBoard>,
   );

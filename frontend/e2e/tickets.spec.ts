@@ -372,7 +372,7 @@ test.describe('a todo request on other screens', () => {
     // The inbox row and the board search.
     await visitPage(page, 'Inbox');
     await expect(page.locator('.notification-list .notice-row .row-mark')).toHaveAttribute('aria-label', 'Todo');
-    await visitPage(page, 'Requests');
+    await visitPage(page, 'Board');
     await openBoardFilters(page);
     await page.getByRole('searchbox', { name: 'Search requests' }).fill('badges');
     await expect(lane(page, 'todo').locator('[data-thread-id="t-mine"]')).toBeVisible();

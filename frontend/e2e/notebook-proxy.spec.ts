@@ -13,7 +13,7 @@ test('combine and choose reach the notebook API through the dashboard proxy', as
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('link', { name: 'Tasks and schedules', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Schedules', exact: true })).toBeVisible();
 
   const session = await page.request.get(`${fixture.url}/ui/session`);
   expect(session.ok()).toBe(true);
@@ -46,7 +46,7 @@ test('live page routes and the stream query reach the notebook API through the d
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('link', { name: 'Tasks and schedules', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Schedules', exact: true })).toBeVisible();
 
   const live = `${fixture.url}/ui/api/v1/folder/notebooks/house-plan/pages/notes.md/live`;
   for (const url of [live, `${live}/events?client_id=c-1&epoch=e1&from_seq=0`]) {
@@ -70,7 +70,7 @@ test('a delegation request reaches the notebook API through the dashboard proxy'
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('link', { name: 'Tasks and schedules', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Schedules', exact: true })).toBeVisible();
 
   const session = await page.request.get(`${fixture.url}/ui/session`);
   const { csrf } = await session.json() as { csrf: string };

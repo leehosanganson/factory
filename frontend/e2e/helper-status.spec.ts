@@ -28,7 +28,7 @@ async function openTasks(page: Page, fixture: Runtime) {
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await visitPage(page, 'Tasks and schedules');
+  await visitPage(page, 'Schedules');
   await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toBeVisible();
 }
 

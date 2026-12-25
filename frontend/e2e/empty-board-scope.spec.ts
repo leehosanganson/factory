@@ -12,7 +12,7 @@ const scope = (page: Page) => page.getByRole('group', { name: 'Which requests to
 const head = (page: Page) => page.locator('[data-page="requests"] .page-head');
 const noSideScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 const rows = () => [todoRow('s-1', 'Write the release notes'), todoRow('s-2', 'Tidy the backlog')];
-const title = (page: Page) => page.getByRole('heading', { name: 'Requests', exact: true, level: 1 });
+const title = (page: Page) => page.getByRole('heading', { name: 'Board', exact: true, level: 1 });
 // The eight todos push the waiting card below the fold, which is when the Needs you jump shows.
 const withQuestion = () => [...Array.from({ length: 8 }, (_, index) => todoRow(`s-todo-${index}`, `Todo task ${index}`)),
   todoRow('s-ask', 'Pick a colour', { status: 'needs_answer', assigned_agent: 'codex', agent: 'Codex' })];
@@ -118,6 +118,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         const order = [
           scope(page).getByRole('button', { name: 'Mine', exact: true }),
           scope(page).getByRole('button', { name: 'Everyone', exact: true }),
+          head(page).getByRole('link', { name: 'This week', exact: true }),
           head(page).getByRole('button', { name: 'Refresh', exact: true }),
           head(page).getByRole('button', { name: 'Filter', exact: true }),
         ];
@@ -173,8 +174,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(head(page).locator('.page-actions .board-scope')).toBeVisible();
       await expect(group.getByRole('button', { name: 'Everyone', exact: true })).toHaveText('Everyone');
       const box = (await group.boundingBox())!;
-      // First of the tools in the title row, at x 1176, y 39, 162 by 30px, beside Refresh and the 30px Filter icon.
-      expect(Math.round(box.x)).toBe(1176);
+      // First of the tools in the title row, at x 1136, y 39, 162 by 30px, beside This week, Refresh and the 30px Filter icon.
+      expect(Math.round(box.x)).toBe(1136);
       expect(Math.round(box.y)).toBe(39);
       expect(Math.round(box.width)).toBe(162);
       expect(Math.round(box.height)).toBe(30);

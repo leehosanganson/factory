@@ -40,7 +40,7 @@ test.describe("@github", () => {
     await expect(page.locator("[data-message]").filter({ hasText: `${repository} was added.` })).toBeVisible({ timeout: 60_000 });
     expect(await page.content()).not.toContain(token);
 
-    await page.getByRole("complementary", { name: "Workspace navigation" }).getByRole("link", { name: "Requests", exact: true }).click();
+    await page.getByRole("complementary", { name: "Workspace navigation" }).getByRole("link", { name: "Board", exact: true }).click();
     const draft = await addDraft(page, task, project);
     await draft.getByRole("button", { name: "Send", exact: true }).click();
     await page.getByRole("dialog", { name: "Request review" }).getByRole("button", { name: "Close", exact: true }).click();

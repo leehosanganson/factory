@@ -405,7 +405,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.reload();
     await page.getByLabel('Access token').fill(token);
     await page.getByRole('button', { name: 'Sign in' }).click();
-    await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
     await page.route('**/ui/api/v1/account/two-step', (route) => route.fulfill({ json: { available: true, enabled: false } }));
     await page.route('**/ui/api/v1/account/sign-in', (route) => route.fulfill({ json: { providers: ['github'], linked: [{ provider: 'github', label: 'alexandra'.repeat(8), linked_at: '2026-12-01T10:00:00Z' }] } }));
     await page.evaluate(() => { window.location.hash = '#account'; });

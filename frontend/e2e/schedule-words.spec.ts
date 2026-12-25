@@ -26,7 +26,7 @@ async function openSchedules(page: Page, listed: object[]) {
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
+  await page.getByRole('link', { name: 'Schedules', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toBeVisible();
   return posted;
 }
@@ -68,6 +68,18 @@ const row = (cron: string, id = 'listed', next_run_at?: string) => ({ id, status
 
 test.describe('in New York in winter', () => {
   test.use({ timezoneId: 'America/New_York', locale: 'en-US' });
+
+  test('the letters of the days stand above dots only', async ({ page }) => {
+    await openSchedules(page, [row('0 14 1 * *', 'monthly')]);
+    await expect(when(page)).toHaveAccessibleName(/^Every month on day 1/);
+    await expect(page.locator('.day-letters')).toBeHidden();
+  });
+
+  test('a list with dots names their days once', async ({ page }) => {
+    await openSchedules(page, [row('0 14 1 * *', 'monthly'), row('0 14 * * 1', 'weekly')]);
+    await expect(when(page).nth(1)).toHaveAccessibleName(/^Every Monday/);
+    await expect(page.locator('.day-letters')).toBeVisible();
+  });
 
   test('plain choices become UTC cron, and stored cron reads in local time', async ({ page }) => {
     // Thursday, 7:00 AM in New York.

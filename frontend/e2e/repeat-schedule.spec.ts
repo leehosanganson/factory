@@ -38,7 +38,7 @@ test.describe('in London in summer', () => {
     ]);
     await page.locator('.decision-block').getByRole('button', { name: 'More actions', exact: true }).click();
     await page.getByRole('button', { name: 'Repeat on a schedule', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Tasks and schedules', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toBeVisible();
     const sheet = page.getByRole('dialog', { name: 'New schedule', exact: true });
     await expect(sheet).toBeVisible();
     await expect(page.locator('#schedule-repeat').getByRole('radio', { name: 'Days', exact: true })).toBeFocused();

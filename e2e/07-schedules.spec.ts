@@ -1,12 +1,12 @@
 import { expect, test } from "@playwright/test";
 import { shot, signIn } from "./helpers";
 
-// The operator sets up a recurring task in plain words under Tasks and schedules.
+// The operator sets up a recurring task in plain words on Schedules.
 // The operator then runs it once now, waits for that run to finish (shown as "Done"), and pauses the schedule
 // before the spec ends, so it cannot start another run during the tour.
 test("an operator schedules a weekday task in plain words, runs it now, and sees the finished run", async ({ page }) => {
   await signIn(page);
-  await page.getByRole("complementary", { name: "Workspace navigation" }).getByRole("link", { name: "Tasks and schedules", exact: true }).click();
+  await page.getByRole("complementary", { name: "Workspace navigation" }).getByRole("link", { name: "Schedules", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Schedules", exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "New schedule", exact: true }).click();

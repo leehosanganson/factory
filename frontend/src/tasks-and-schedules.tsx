@@ -92,7 +92,7 @@ export function TasksAndSchedules({ session, people, schedules, scheduleRevision
   const card = (schedule: Schedule) => <ScheduleCard key={schedule.id} schedule={schedule} agents={session.agents} repositories={session.repositories} people={people} me={session.principal_id}
     revision={scheduleRevision} csrf={csrf} onInspect={onInspect} onRefresh={refreshSchedules} onError={onError} onEditing={(open) => setEditing(open ? schedule.id : '')}/>;
 
-  return <Page id="operations" title="Tasks and schedules" className="schedules-page" messages={messages} tools={<>
+  return <Page id="operations" title="Schedules" className="schedules-page" messages={messages} tools={<>
     <button type="button" aria-haspopup="dialog" onClick={() => setComposing(true)}>New schedule</button>
     <IconButton icon="refresh" label="Refresh" onClick={() => {
       onRefresh();
@@ -100,8 +100,9 @@ export function TasksAndSchedules({ session, people, schedules, scheduleRevision
     }}/>
   </>}>
     <Recovery recovery={recovery} refresh={refresh} csrf={csrf}>{recent()}</Recovery>
-    <section className="panel schedules-panel" aria-labelledby="schedules-title">
-      <div className="schedules-head"><h2 id="schedules-title" tabIndex={-1}>Schedules</h2>{!!schedules.rows?.length && <DayLetters/>}</div>
+    <section className="panel schedules-panel" aria-labelledby={recovery.count ? 'schedules-title' : 'operations-title'}>
+      {/* The page's own title names the list, unless requests to recover stand between them. */}
+      <div className="schedules-head">{!!recovery.count && <h2 id="schedules-title" tabIndex={-1}>All schedules</h2>}{!!schedules.rows?.length && <DayLetters/>}</div>
       {schedules.error ? <ListError message={schedulesFailure} retry={() => void refreshSchedules()}/>
         : !kept ? <LoadingRows/>
           : !kept.length && <p className="schedules-empty muted"><span aria-hidden="true"><DayMarks days={[1]}/></span>Nothing repeats yet.</p>}

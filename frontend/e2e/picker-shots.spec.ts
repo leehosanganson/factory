@@ -62,7 +62,7 @@ test('schedule form before and after the time label change, desktop and phone', 
   await page.goto(runtime.url);
   await page.getByLabel('Access token').fill(runtime.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
+  await page.getByRole('link', { name: 'Schedules', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'New schedule', exact: true }).click();
   const form = page.locator('.schedule-form').first();
@@ -84,7 +84,7 @@ test('finished request before and after the helper text change, desktop and phon
   await page.goto(runtime.url);
   await page.getByLabel('Access token').fill(runtime.submitterToken);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await reopen(page);
   await page.getByRole('region', { name: 'Your requests' }).locator(`[data-thread-id="${threadID}"]`).click();
   const review = page.getByRole('dialog', { name: 'Request review', exact: true });

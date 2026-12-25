@@ -633,7 +633,7 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
           <p>{combiningLeaveWords}</p>
           {combineJob.status === 'succeeded'
             ? <p><a href={notebookResultHref(name, combineJob.id)}>Review the combined changes</a></p>
-            : <p className="muted">Its progress also shows under <a className="back-link" href="#threads-title">Requests</a>.</p>}
+            : <p className="muted">Its progress also shows under <a className="back-link" href="#threads-title">Board</a>.</p>}
         </section>
       )}
       {clash && !closed && !elsewhere && !combining && !pending && (
@@ -696,7 +696,7 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
               <button type="button" data-action="ask" onClick={() => { setChangesSent(false); setAskOpen(true); }} disabled={busy || sendingChanges}>Change this</button>
             </PageMenu>}
           </div>
-          {changesSent && askable && <p data-message="note" className="notebook-status">Sent. When the new result is ready, find it under Working on or on the Requests page.</p>}
+          {changesSent && askable && <p data-message="note" className="notebook-status">Sent. When the new result is ready, find it under Working on or on the Board.</p>}
           {askOpen && askable && askThread && (
             <form className="notebook-form review-ask" onSubmit={sendChanges} aria-labelledby={`${headingID}-ask`}>
               <h3 id={`${headingID}-ask`}>Change this</h3>

@@ -37,7 +37,7 @@ for (const scheme of schemes) {
       await page.goto(url);
       await page.getByLabel('Access token').fill(token);
       await page.getByRole('button', { name: 'Sign in' }).click();
-      await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
       await page.getByRole('button', { name: 'New request' }).click();
       await chooseProject(page, 'fixture');
       await page.getByLabel('Request', { exact: true }).fill(task);

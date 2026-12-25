@@ -36,17 +36,18 @@ test('the sign-in page fits a phone and its controls are tap-sized', async ({ pa
   await expectTapSized(page.getByRole('button', { name: 'Sign in' }));
 });
 
-test('the Requests page fits a phone without sideways scrolling and its key buttons are tap-sized', async ({ page }) => {
+test('the Board fits a phone without sideways scrolling and its key buttons are tap-sized', async ({ page }) => {
   const fixture = await runtime();
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await expectNoSidewaysScroll(page);
   await expectTapSized(page.getByRole('button', { name: 'Refresh', exact: true }));
 });
 
-const pageLinks = ['Everything', 'Requests', 'Inbox', 'Notebooks', 'Goals', 'This week', 'Tasks and schedules', 'Settings'];
+const pageLinks = ['Inbox', 'Board', 'Assets', 'Goals', 'Schedules', 'Settings'];
+const pageIDs: Record<string, string> = { Board: 'requests', Assets: 'everything', Schedules: 'operations', 'This week': 'digest' };
 for (const scheme of ['light', 'dark'] as const) {
   test(`the drawer fits a phone with whole labels on every page, ${scheme}`, async ({ page }) => {
     const fixture = await runtime();
@@ -54,7 +55,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.goto(fixture.url);
     await page.getByLabel('Access token').fill(fixture.token);
     await page.getByRole('button', { name: 'Sign in' }).click();
-    const nav = page.getByRole('navigation', { name: 'Pages' });
+    const nav = page.getByRole('complementary', { name: 'Workspace navigation' });
     const menu = page.getByRole('button', { name: 'More', exact: true });
     await menu.click();
     for (const label of pageLinks) {
@@ -64,7 +65,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await expectNoSidewaysScroll(page);
       expect(await nav.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
       await expect(page.locator('.menu-drawer')).toHaveCSS('translate', 'none');
-      for (const link of await nav.getByRole('link').all()) {
+      for (const link of await nav.locator('a:not(.brand)').all()) {
         const box = await link.boundingBox();
         expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
         expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390);
@@ -89,11 +90,11 @@ test('form fields on a phone use text large enough that the browser does not zoo
   await expectFieldsAtLeast16px(page);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
-  for (const label of pageLinks) {
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
+  for (const label of [...pageLinks, 'Notebooks', 'This week']) {
     await visitPage(page, label);
     await expect(page.locator('main h1')).toBeVisible();
-    await expect(page.locator('main [data-page]')).toHaveAttribute('data-page', label === 'This week' ? 'digest' : label === 'Tasks and schedules' ? 'operations' : label.toLowerCase());
+    await expect(page.locator('main [data-page]')).toHaveAttribute('data-page', pageIDs[label] ?? label.toLowerCase());
     await page.waitForLoadState('networkidle');
     await expectFieldsAtLeast16px(page);
   }
@@ -105,8 +106,8 @@ test('page links and the brand are at least 44px wide and tall on a phone', asyn
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await page.getByRole('button', { name: 'More', exact: true }).click();
-  await expect(page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Settings', exact: true })).toBeVisible();
-  const links = [page.getByRole('link', { name: 'Factory home' }), ...await page.getByRole('navigation', { name: 'Pages' }).getByRole('link').all()];
+  await expect(page.getByRole('complementary', { name: 'Workspace navigation' }).getByRole('link', { name: 'Settings', exact: true })).toBeVisible();
+  const links = await page.getByRole('complementary', { name: 'Workspace navigation' }).getByRole('link').all();
   expect(links).toHaveLength(pageLinks.length + 1);
   for (const link of links) {
     const box = await link.boundingBox();

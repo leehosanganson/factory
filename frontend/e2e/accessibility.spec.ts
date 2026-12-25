@@ -73,7 +73,7 @@ async function openRequestResult(page: Page, fixture: Runtime) {
   await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: { threads: [thread] } }));
   await page.route(`**/ui/api/v1/threads/${threadID}`, (route) => route.fulfill({ json: { thread, jobs: [job] } }));
   await signIn(page, fixture, fixture.submitterToken);
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await reopen(page);
   await page.getByRole('region', { name: 'Your requests' }).locator(`[data-thread-id="${threadID}"]`).click();
   await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
@@ -86,7 +86,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
       await mockDue(page, { mine: [overdueRow] });
       await signIn(page, fixture, fixture.token);
       await expect(page.locator('.ticket-due.is-overdue')).toBeVisible();
-      await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
     },
   },
   { name: 'request result', open: openRequestResult },
@@ -118,15 +118,15 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     name: 'tasks',
     open: async (page, fixture) => {
       await signIn(page, fixture, fixture.token);
-      await visitPage(page, 'Tasks and schedules');
-      await expect(page.getByRole('heading', { name: 'Tasks and schedules', exact: true, level: 1 })).toBeVisible();
+      await visitPage(page, 'Schedules');
+      await expect(page.getByRole('heading', { name: 'Schedules', exact: true, level: 1 })).toBeVisible();
     },
   },
   {
     name: 'new schedule',
     open: async (page, fixture) => {
       await signIn(page, fixture, fixture.token);
-      await visitPage(page, 'Tasks and schedules');
+      await visitPage(page, 'Schedules');
       await page.locator('.schedule-open').first().click();
       await expect(page.locator('.schedule-more').first()).toBeVisible();
       await page.getByRole('button', { name: 'New schedule', exact: true }).click();
@@ -149,7 +149,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
       await page.route('**/ui/api/v1/threads/finished', route => route.fulfill({ json: { jobs: [{ status: 'succeeded', specification: { repository: 'fixture' },
         changes: [{ path: 'menu.html', preview: '@@ -0,0 +1 @@\n+New menu' }] }] } }));
       await signIn(page, fixture, fixture.token);
-      await expect(page.locator('h1')).toHaveText('Requests');
+      await expect(page.locator('h1')).toHaveText('Board');
       await page.evaluate(() => { location.hash = '#project/folder/fixture'; });
       await expect(page.getByText(/New menu/)).toBeVisible();
     },
@@ -163,7 +163,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
         await route.fulfill({ response, json: { ...await response.json(), repositories: ['house-plan', 'site'], folder_projects: ['house-plan'] } });
       });
       await signIn(page, fixture, fixture.token);
-      await expect(page.locator('h1')).toHaveText('Requests');
+      await expect(page.locator('h1')).toHaveText('Board');
       await page.evaluate(() => { location.hash = '#project/folder/house-plan'; });
       await expect(page.getByText(/The kitchen needs new cabinets/)).toBeVisible();
     },
@@ -300,7 +300,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     open: async (page, fixture) => {
       await mockNotebooks(page);
       await signIn(page, fixture, fixture.token);
-      await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
       await page.evaluate(() => { window.location.hash = '#notebook/house-plan/result/review-job-1'; });
       await expect(page.getByRole('heading', { name: 'Review', exact: true, level: 1 })).toBeVisible();
     },
@@ -310,7 +310,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     open: async (page, fixture) => {
       await mockNotebooks(page);
       await signIn(page, fixture, fixture.token);
-      await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
       await page.evaluate(() => { window.location.hash = '#notebook/house-plan/result/review-job-1'; });
       await expect(page.getByRole('heading', { name: 'Review', exact: true, level: 1 })).toBeVisible();
       await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
@@ -325,7 +325,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
       await mockNotebooks(page);
       await mockCombine(page, 'running');
       await signIn(page, fixture, fixture.token);
-      await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
       await page.evaluate(() => { window.location.hash = '#notebook/house-plan/result/review-job-1'; });
       await expect(page.getByRole('heading', { name: 'Review', exact: true, level: 1 })).toBeVisible();
       await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
@@ -341,7 +341,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
       await mockNotebooks(page);
       await mockCombine(page, 'running');
       await signIn(page, fixture, fixture.token);
-      await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
       await page.evaluate(() => { window.location.hash = '#notebook/house-plan/result/combine-job-1'; });
       await expect(page.getByRole('heading', { name: 'Review', exact: true, level: 1 })).toBeVisible();
       await expect(page.getByText("This combines your changes with Factory's.", { exact: true })).toBeVisible();
@@ -353,7 +353,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
       await mockNotebooks(page);
       await mockCombine(page, 'limit');
       await signIn(page, fixture, fixture.token);
-      await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
       await page.evaluate(() => { window.location.hash = '#notebook/house-plan/result/review-job-1'; });
       await expect(page.getByRole('heading', { name: 'Review', exact: true, level: 1 })).toBeVisible();
       await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
@@ -368,7 +368,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     open: async (page, fixture) => {
       await signIn(page, fixture, fixture.token);
       // Wait for the signed-in board before reloading, so the reload is not raced by the sign-in form.
-      await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
       // With no notebook list the start choice is not offered, so the setup block is the one shown on Requests.
       await page.route('**/ui/api/v1/folder/notebooks**', (route) => route.fulfill({ status: 503, json: { error: { code: 'unavailable', message: 'No Worker is connected.' } } }));
       await keepOnlyPracticeProject(page);
@@ -440,7 +440,7 @@ test('secondary pages share one content width on desktop', async ({ page }, test
     ['Goals', '.goals-page'],
     ['This week', '.digest-panel'],
     ['Notifications', '.notifications-page'],
-    ['Tasks and schedules', '.schedules-panel'],
+    ['Schedules', '.schedules-panel'],
     ['Settings', 'section[aria-labelledby="settings-title"]'],
   ]) {
     if (name === 'Settings') await visitSettings(page, 'ai-model');

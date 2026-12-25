@@ -1,10 +1,19 @@
 import { expect, type Page } from '@playwright/test';
 
+// unlisted are the pages the sidebar leaves out: Notebooks opens from Assets, and This week from the Board.
+const unlisted: Record<string, string> = { Notebooks: 'notebooks', 'This week': 'digest' };
+
+// visitPage opens a page from the sidebar, or an unlisted one by its address.
 export async function visitPage(page: Page, name: string) {
+  if (unlisted[name]) {
+    await expect(page.locator('.sidebar, .phone-bar').first()).toBeAttached();
+    await page.evaluate((hash) => { window.location.hash = hash; }, unlisted[name]);
+    return;
+  }
   if (await page.evaluate(() => matchMedia('(width < 941px)').matches)) {
     await page.getByRole('button', { name: 'More', exact: true }).click();
   }
-  await page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name, exact: true }).click();
+  await page.getByRole('complementary', { name: 'Workspace navigation' }).getByRole('link', { name, exact: true }).click();
 }
 
 export async function visitSettings(page: Page, section: 'ai-model' | 'code' | 'code/link' | 'code/folder' | 'code/github' | 'teammates' | 'checks' | 'issues' | 'notifications') {

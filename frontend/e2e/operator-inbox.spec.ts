@@ -9,7 +9,7 @@ for (const role of ['operator', 'submitter'] as const) {
     await page.goto(fixture.url);
     await page.getByLabel('Access token').fill(role === 'operator' ? fixture.token : fixture.submitterToken);
     await page.getByRole('button', { name: 'Sign in' }).click();
-    await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
     const loaded = page.waitForResponse(response => response.url().includes('/ui/api/v1/notifications'));
     await page.evaluate(() => { location.hash = '#inbox-title'; });
     expect((await loaded).status()).toBe(200);
@@ -31,7 +31,7 @@ test('a ticket assigned to me is one Inbox line with its title', async ({ page }
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.submitterToken);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   const inbox = page.locator('.sidebar').getByRole('link', { name: 'Inbox' });
   await expect(inbox).toHaveAccessibleDescription('3 unread');
   await page.evaluate(() => { location.hash = '#inbox-title'; });

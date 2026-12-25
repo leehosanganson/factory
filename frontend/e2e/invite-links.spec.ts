@@ -145,7 +145,7 @@ test('an admin sends an invite link once, and the invited person chooses their o
   await expect(passwordField).not.toHaveAttribute('aria-invalid', 'true');
   await invited.page.getByLabel('Username', { exact: true }).fill('morgan');
   await invited.page.getByRole('button', { name: 'Join', exact: true }).click();
-  await expect(invited.page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(invited.page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await openAccount(invited.page);
   await expect(invited.page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
   expect(new URL(invited.page.url()).hash).toBe('');
@@ -200,7 +200,7 @@ test('on a phone the invited person sees the name on the invite and can change i
   await name.fill('Morgan Diaz-Reyes');
   await expect(name).not.toHaveAttribute('aria-invalid', 'true');
   await invited.page.getByRole('button', { name: 'Join', exact: true }).click();
-  await expect(invited.page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(invited.page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await invited.context.close();
 
   await reopen(page);
@@ -218,7 +218,7 @@ test('an invite without a name lets the person leave the name empty and uses the
   await invited.page.getByLabel('Username', { exact: true }).fill('riley-no-name');
   await invited.page.getByLabel('Password', { exact: true }).fill('riley picks a long phrase');
   await invited.page.getByRole('button', { name: 'Join', exact: true }).click();
-  await expect(invited.page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(invited.page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await invited.context.close();
   await reopen(page);
   await visitSettings(page, 'teammates');
@@ -249,7 +249,7 @@ test('the admin lets members invite: a member invites someone who joins, and tur
     await joined.page.getByLabel('Username', { exact: true }).fill(username);
     await joined.page.getByLabel('Password', { exact: true }).fill(password);
     await joined.page.getByRole('button', { name: 'Join', exact: true }).click();
-    await expect(joined.page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+    await expect(joined.page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
     return joined;
   };
   await signInOperator(page);

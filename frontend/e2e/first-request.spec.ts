@@ -53,7 +53,7 @@ async function signIn(page: Page, token: string) {
   await page.goto(url);
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
 }
 
 const offer = (page: Page) => page.getByRole('region', { name: offerName, exact: true });
@@ -244,8 +244,8 @@ test('an operator who already has a request is not offered a first request', asy
   await expect(page.locator('.model-state')).toBeVisible();
   await expect(page.getByText(/^Factory's helper is not connected/)).toHaveCount(0);
   await expect(offer(page)).toHaveCount(0);
-  await visitPage(page, 'Requests');
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await visitPage(page, 'Board');
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Teammates' })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'AI model', exact: true })).toHaveCount(0);
 });

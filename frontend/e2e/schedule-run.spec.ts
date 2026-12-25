@@ -12,7 +12,7 @@ test('operator opens the recorded outcome from a scheduled run', async ({ page }
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
+  await page.getByRole('link', { name: 'Schedules', exact: true }).click();
 
   const schedule = page.getByRole('region', { name: 'Schedules' }).getByRole('article').filter({
     has: page.locator(`.schedule-id[title="${scheduleID}"]`),
@@ -73,7 +73,7 @@ test('operator runs a schedule now once and sees the new run under Recent runs',
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
+  await page.getByRole('link', { name: 'Schedules', exact: true }).click();
 
   const schedule = page.getByRole('region', { name: 'Schedules' }).getByRole('article').filter({
     has: page.locator(`.schedule-id[title="${scheduleID}"]`),

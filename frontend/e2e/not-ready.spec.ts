@@ -90,7 +90,7 @@ test('a write that gets not_ready is not retried', async ({ page }, testInfo) =>
   });
 
   await signInAsOperator(page, fixture);
-  await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
+  await page.getByRole('link', { name: 'Schedules', exact: true }).click();
   await page.getByRole('button', { name: 'New schedule', exact: true }).click();
   await chooseOption(page.locator('#schedule-repository'), 'fixture');
   await page.locator('#schedule-task').fill('Tidy the notes.');

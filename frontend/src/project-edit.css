@@ -1,8 +1,6 @@
 .project-picture { font-size: .875rem; font-weight: 600; line-height: 1; }
 .project-page .page-head > .project-picture { font-size: 1.25rem; }
 .project-picture.no-picture { background: none; border: 1px dashed var(--control-hover); color: var(--muted); }
-.workbench .project-nav button { display: flex; align-items: center; justify-content: start; width: 100%; min-height: 44px; margin: 0; padding: 4px 10px 4px 43px; color: var(--muted); font-size: inherit; font-weight: 500; text-decoration: none; }
-.workbench .project-nav button:hover { background: var(--hover); color: var(--ink); }
 
 .workbench .picture-button { flex: none; width: auto; min-width: 0; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: var(--radius-lg); background: transparent; }
 .workbench .picture-button .project-tile { width: 44px; height: 44px; margin: 0; border-radius: var(--radius-lg); font-size: 1.25rem; }
@@ -41,7 +39,6 @@
 .workbench button.project-name { max-width: calc(100% + 16px); overflow-wrap: anywhere; }
 .workbench button.project-name:hover { background: var(--hover); }
 .workbench input.project-name { field-sizing: content; width: auto; min-width: 8rem; max-width: calc(100% + 16px); border-color: var(--accent); background: var(--panel); }
-@media (width >= 941px) { .workbench .project-nav button { min-height: 32px; } }
 /* The title clips on a phone to keep two lines; here the name itself does that, so its frame and focus ring show whole. */
 @media (width < 941px) {
   .project-made .page-head h1 { display: block; overflow: visible; }

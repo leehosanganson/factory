@@ -37,7 +37,7 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
         await page.setViewportSize({ width, height });
         await page.emulateMedia({ colorScheme: scheme });
         await signIn(page, role);
-        await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
         const phone = width < 941;
         if (phone) {
           await expect(page.getByRole('navigation', { name: 'Quick navigation' }).getByRole('link', { name: 'Notifications' })).toHaveCount(0);
@@ -64,7 +64,7 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
           await expect(role === 'submitter' ? marked : unmarked).toHaveAttribute('aria-current', 'page');
           await expect(role === 'submitter' ? unmarked : marked).not.toHaveAttribute('aria-current');
         } else {
-          await expect(pages.locator('a[aria-current="page"]')).toHaveText(role === 'submitter' ? 'Inbox' : 'Settings');
+          await expect(page.locator('.sidebar a[aria-current="page"]')).toHaveText(role === 'submitter' ? 'Inbox' : 'Settings');
         }
 
         // The back arrow returns to where this role came from: Settings for an operator, the Inbox for a submitter.
@@ -101,7 +101,7 @@ test('a submitter reaches only the Notifications section of Settings', async ({ 
   await expectNotificationSettings(page, 'submitter');
   for (const hash of ['#settings', '#settings/ai-model', '#teammates']) {
     await page.evaluate((target) => { location.hash = target; }, hash);
-    await expect(page.getByRole('heading', { level: 1, name: 'Requests', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Board', exact: true })).toBeVisible();
     await expect(page.locator('[data-page="settings"]')).toHaveCount(0);
   }
 });
@@ -124,7 +124,7 @@ test('the setup checklist links to Settings › Notifications', async ({ page })
 for (const role of ['operator', 'submitter'] as const) {
   test(`the command menu has no Notifications page for a ${role}`, async ({ page }) => {
     await signIn(page, role);
-    await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
     await page.keyboard.press('Control+k');
     await page.route('**/ui/api/v1/folder/notebooks/search?**', route => route.fulfill({ json: { results: [], truncated: false } }));
     const menu = page.getByRole('dialog', { name: 'Command menu' });

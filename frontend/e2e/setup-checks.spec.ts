@@ -24,7 +24,7 @@ async function signIn(page: Page, runtime: Runtime) {
   await page.goto(runtime.url);
   await page.getByLabel('Access token').fill(runtime.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
 }
 
 // mockChecks answers one project's check preset and records each saved choice.
@@ -140,7 +140,7 @@ test('the main screens use plain words for Factory\'s helper', async ({ page }, 
   await expect(page.getByText(helperStatus)).toBeVisible();
   const settings = page.getByRole('region', { name: 'AI model', exact: true });
   await expect(settings).not.toContainText('Worker');
-  await page.getByRole("link", { name: "Tasks and schedules", exact: true }).click();
+  await page.getByRole("link", { name: "Schedules", exact: true }).click();
   await expect(page.getByRole('button', { name: 'New schedule', exact: true })).toBeVisible();
   await expect(page.locator('main')).not.toContainText('Worker');
 });
@@ -244,7 +244,7 @@ for (const width of [1280, 390]) {
       await expect(page.getByRole('complementary', { name: 'Workspace navigation', includeHidden: true })).toHaveCount(1);
       await review.screenshot({ path: `${dir}/request-review-${width}-${scheme}.png` });
 
-      await visitPage(page, 'Tasks and schedules');
+      await visitPage(page, 'Schedules');
       await page.getByRole('button', { name: 'New schedule', exact: true }).click();
       const form = page.getByRole('dialog', { name: 'New schedule', exact: true });
       await expect(form.getByRole('button', { name: 'Create schedule', exact: true })).toBeVisible();

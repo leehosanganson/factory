@@ -21,7 +21,7 @@ async function openTasks(page: Page, width: number) {
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await visitPage(page, 'Tasks and schedules');
+  await visitPage(page, 'Schedules');
   await expect(page.getByRole('region', { name: 'Helper sessions' })).toBeVisible();
 }
 
@@ -85,7 +85,7 @@ test('Helper sessions start folded away, below the schedules', async ({ page }) 
   expect(pageScroll).toBeLessThanOrEqual(390);
 });
 
-test('Tasks and schedules on a desktop is captured for the polish record', async ({ page }) => {
+test('Schedules on a desktop is captured for the polish record', async ({ page }) => {
   await openTasks(page, 1280);
   await page.getByRole('region', { name: 'Helper sessions' }).locator('summary').click();
   await page.getByRole('region', { name: 'Helper sessions' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));

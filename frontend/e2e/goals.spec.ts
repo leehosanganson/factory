@@ -167,7 +167,7 @@ async function signIn(page: Page, token: string) {
   await page.goto(runtime.url);
   await page.getByLabel('Access token').fill(token === 'submitter' ? runtime.submitterToken : runtime.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
 }
 
 async function openGoals(page: Page) {

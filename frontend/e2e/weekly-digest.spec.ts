@@ -90,8 +90,9 @@ test.describe('weekly digest', () => {
   test('lists finished, needing attention, in progress and waiting requests with counts', async ({ page }) => {
     await openDigest(page, currentWeek);
     await expect(page.locator('.digest-week')).toHaveText(/Dec 7.*13, 2026/);
-    // Nothing (such as a kicker line) sits above the title: the header opens with the title.
-    expect(await page.locator('[data-page="digest"] .page-head').evaluate((head) => head.firstElementChild?.firstElementChild?.tagName)).toBe('H1');
+    // Nothing (such as a kicker line) sits above the title: only the way back comes before it.
+    await expect(page.locator('[data-page="digest"] .page-head > :first-child')).toHaveAttribute('href', '#workbench');
+    expect(await page.locator('[data-page="digest"] h1').evaluate((title) => title.previousElementSibling)).toBeNull();
     await expect(page.locator('.digest-counts')).toHaveText('1 needs attention, 1 in progress, 1 waiting to start, 1 finished');
     // The week is one drawn line, a part for each state; the words are its tooltips and what a screen reader reads.
     const parts = await page.locator('.digest-counts > span').evaluateAll((spans) => spans.map((span) => ({ title: (span as HTMLElement).title, width: Math.round(span.getBoundingClientRect().width), color: getComputedStyle(span).backgroundColor })));

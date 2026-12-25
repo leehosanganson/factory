@@ -65,7 +65,7 @@ test.describe("@github", () => {
     const issue = await openLabelledIssue(page.request);
     expect(await labelsOn(page.request, issue.number)).toEqual(["factory"]);
 
-    await page.getByRole("complementary", { name: "Workspace navigation" }).getByRole("link", { name: "Requests", exact: true }).click();
+    await page.getByRole("complementary", { name: "Workspace navigation" }).getByRole("link", { name: "Board", exact: true }).click();
     const finished = page.getByRole("region", { name: "Ready to review" });
     try {
       // The card shows the start of the issue prompt, not the file name, so match the prompt's opening words.

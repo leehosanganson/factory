@@ -4,7 +4,7 @@ import type { Locator, Page, Route } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
-// Screenshots for the phone layout tidy: the top navigation, the Tasks and schedules page top, and the
+// Screenshots for the phone layout tidy: the top navigation, the Schedules page top, and the
 // Working on list, at 1280 and 390 wide in light and dark. They are written only when TIDY_SHOT_DIR is set.
 const shotDir = process.env.TIDY_SHOT_DIR;
 
@@ -61,7 +61,7 @@ async function signIn(page: Page, fixture: Runtime) {
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
 }
 
 for (const width of [1280, 390]) {
@@ -76,7 +76,7 @@ for (const width of [1280, 390]) {
       await page.route('**/ui/api/v1/folder/notebooks**', serveFolder);
       await signIn(page, fixture);
 
-      await visitPage(page, 'Tasks and schedules');
+      await visitPage(page, 'Schedules');
       await expect(page.getByRole('region', { name: 'Helper sessions' }).locator('summary')).toBeVisible();
       await page.getByRole(width < 941 ? 'navigation' : 'complementary').screenshot({ path: `${dir}/nav-${width}-${scheme}.png` });
       await page.screenshot({ path: `${dir}/tasks-${width}-${scheme}.png` });

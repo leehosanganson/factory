@@ -36,7 +36,7 @@ test('the installed app shows a "can\'t reach Factory" page while offline and re
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await workerReady(page);
   // Only the offline page and its own files are stored: no app page, sign-in page or API reply.
   expect(await storedFiles(page)).toEqual(['/ui/assets/InterVariable.woff2', '/ui/assets/offline.css', '/ui/assets/offline.html', '/ui/assets/offline.js']);
@@ -48,7 +48,7 @@ test('the installed app shows a "can\'t reach Factory" page while offline and re
   await expect(page.getByText('Factory’s server can’t be reached right now')).toBeVisible();
   await expect(page.getByText('Your work is safe on the server. Check your internet connection, then try again.')).toBeVisible();
   // No app data is shown from a stored copy.
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toHaveCount(0);
   // The page's styles load from the stored copy, so it matches the app rather than the browser's defaults.
   expect(await page.locator('body').evaluate((body) => getComputedStyle(body).backgroundColor)).toBe('rgb(244, 239, 228)');
 
@@ -61,7 +61,7 @@ test('the installed app shows a "can\'t reach Factory" page while offline and re
 
   // Coming back online reloads by itself and opens the app again.
   await context.setOffline(false);
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Can’t reach Factory' })).toHaveCount(0);
   expect(await storedFiles(page)).toEqual(['/ui/assets/InterVariable.woff2', '/ui/assets/offline.css', '/ui/assets/offline.html', '/ui/assets/offline.js']);
 });

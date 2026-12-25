@@ -17,7 +17,7 @@ const bakeryRows = ['Opening plan', 'Suppliers', 'Compare flour prices', 'Order 
 const has = (page: Page, titles: string[]) => expect.poll(async () => [...new Set(await rows(page).allTextContents())].sort()).toEqual([...titles].sort());
 
 async function newRequest(page: Page) {
-  await visitPage(page, 'Requests');
+  await visitPage(page, 'Board');
   await page.locator('#new-request').click();
   const form = page.getByRole('dialog', { name: 'New request' });
   await expect(form.getByLabel('Request', { exact: true })).toBeFocused();
@@ -176,7 +176,7 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
   test('cards name the project when the board has several, and the folder when it has one', async ({ page }) => {
     const card = (id: string) => page.locator('.ticket').filter({ has: page.locator(`[data-thread-id="${id}"]`) }).locator('.ticket-project');
     const state = await openProjects(page, { projects: [bakery(), garden()] });
-    await visitPage(page, 'Requests');
+    await visitPage(page, 'Board');
     await expect(card('oven')).toHaveText('Bakery');
     await expect(card('menu')).toHaveText('Bakery');
     // This folder stands alone, so it is named itself.
@@ -196,7 +196,7 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     await openProjects(page, { projects: [bakery(), garden()] });
     const row = { status: 'todo', state: 'todo', project: 'bakery', created_at: '2026-02-01T00:00:00Z', updated_at: '2026-02-01T00:00:00Z' };
     await page.route('**/ui/api/v1/threads?**', route => route.fulfill({ json: { threads: [{ ...row, id: 'a', title: 'Order flour' }, { ...row, id: 'b', title: 'Order sugar' }], has_more: false } }));
-    await visitPage(page, 'Requests');
+    await visitPage(page, 'Board');
     await page.reload();
     await expect(page.locator('.ticket')).toHaveCount(2);
     await expect(page.locator('.ticket')).toHaveText([/Order (flour|sugar)/, /Order (flour|sugar)/]);
@@ -232,7 +232,7 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
 
   test('a request and the project checks name the project and the folder', async ({ page }) => {
     await openProjects(page, { projects: [bakery(), garden()], role: 'operator' });
-    await visitPage(page, 'Requests');
+    await visitPage(page, 'Board');
     await page.locator('.ticket-open[data-thread-id="prices"]').click();
     await expect(page.locator('.request-details')).toContainText(`Project: Bakery / ${site}`);
     await page.evaluate(() => { window.location.hash = 'settings/checks'; });
@@ -696,7 +696,7 @@ test('a late answer moves nobody', async ({ page }) => {
   };
   await late('Rota');
   await page.evaluate(() => { location.hash = '#everything'; });
-  await expect(page.locator('h1')).toHaveText('Everything');
+  await expect(page.locator('h1')).toHaveText('Assets');
   answer();
   await expect(toast(page)).toHaveText('Rota is made.');
   await expect(page).toHaveURL(/#everything$/);

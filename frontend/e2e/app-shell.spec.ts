@@ -7,7 +7,7 @@ async function signIn(page: Page, role: 'operator' | 'submitter') {
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(role === 'operator' ? fixture.token : fixture.submitterToken);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
 }
 
 for (const count of [1, 6, 30]) {
@@ -49,10 +49,15 @@ for (const role of ['operator', 'submitter'] as const) {
     const sidebar = page.getByRole('complementary', { name: 'Workspace navigation' });
     const pages = sidebar.getByRole('navigation', { name: 'Pages' });
     await expect(pages.getByRole('link')).toHaveText(role === 'operator'
-      ? ['Everything', 'Requests', 'Inbox', 'Notebooks', 'Goals', 'This week', 'Tasks and schedules', 'Settings']
-      : ['Everything', 'Requests', 'Inbox', 'Notebooks', 'Goals', 'This week']);
+      ? ['Inbox', 'Board', 'Assets', 'Goals', 'Schedules']
+      : ['Inbox', 'Board', 'Assets', 'Goals']);
+    // Settings stands at the foot, beside the account, and only an operator has it.
+    await expect(sidebar.getByRole('link', { name: 'Settings', exact: true })).toHaveCount(role === 'operator' ? 1 : 0);
+    // Each word has its own picture, and the words of pages and projects start on one line.
+    for (const link of await pages.getByRole('link').all()) await expect(link.locator('.nav-icon svg')).toHaveCount(1);
+    expect(new Set(await pages.locator('path').evaluateAll(paths => paths.map(path => path.getAttribute('d')))).size).toBe(await pages.getByRole('link').count());
     await expect(page.getByRole('button', { name: 'Menu' })).toHaveCount(0);
-    await expect(pages.getByRole('link', { name: 'Requests' })).toHaveAttribute('aria-current', 'page');
+    await expect(pages.getByRole('link', { name: 'Board' })).toHaveAttribute('aria-current', 'page');
     await pages.getByRole('link', { name: 'Goals' }).click();
     await expect(pages.getByRole('link', { name: 'Goals' })).toHaveAttribute('aria-current', 'page');
     await sidebar.getByRole('button', { name: 'New request' }).click();
@@ -66,12 +71,12 @@ test('the command menu filters and runs a page with the keyboard', async ({ page
   const menu = page.getByRole('dialog', { name: 'Command menu' });
   const search = menu.getByRole('combobox');
   await expect(search).toBeFocused();
-  await search.fill('ks');
-  await expect(menu.getByRole('option')).toHaveText(['Notebooks', 'Tasks and schedules']);
+  await search.fill('oa');
+  await expect(menu.getByRole('option')).toHaveText(['Board', 'Goals', 'Keyboard shortcuts?']);
   await search.press('ArrowDown');
   await search.press('Enter');
   await expect(menu).toBeHidden();
-  await expect(page).toHaveURL(/#operations$/);
+  await expect(page).toHaveURL(/#goals$/);
 });
 
 test('typing k and ? leaves text alone; the command chord and help key work', async ({ page }) => {
@@ -84,7 +89,7 @@ test('typing k and ? leaves text alone; the command chord and help key work', as
   await field.press('Meta+k');
   await expect(page.getByRole('dialog', { name: 'Command menu' })).toBeVisible();
   await page.keyboard.press('Escape');
-  await page.getByRole('heading', { name: 'Requests', exact: true }).click();
+  await page.getByRole('heading', { name: 'Board', exact: true }).click();
   await page.keyboard.press('?');
   await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toContainText('Command menu Ctrl / ⌘ K');
 });
@@ -93,7 +98,7 @@ test('the account popover dismisses outside and opens keyboard help', async ({ p
   await signIn(page, 'operator');
   const trigger = page.getByRole('button', { name: 'Your account' });
   await trigger.click();
-  await page.getByRole('heading', { name: 'Requests', exact: true }).click();
+  await page.getByRole('heading', { name: 'Board', exact: true }).click();
   await expect(trigger).toHaveAttribute('aria-expanded', 'false');
   await trigger.click();
   await page.getByRole('button', { name: 'Keyboard shortcuts' }).click();
@@ -111,7 +116,7 @@ test('a password teammate has submitter pages and an Account link', async ({ pag
     await route.fulfill({ response, json: { ...await response.json(), password_login: true } });
   });
   await reopen(page);
-  await expect(page.getByRole('navigation', { name: 'Pages' }).getByRole('link')).toHaveText(['Everything', 'Requests', 'Inbox', 'Notebooks', 'Goals', 'This week']);
+  await expect(page.getByRole('navigation', { name: 'Pages' }).getByRole('link')).toHaveText(['Inbox', 'Board', 'Assets', 'Goals']);
   await page.getByRole('button', { name: 'Your account' }).click();
   await expect(page.getByRole('link', { name: 'Account settings' })).toBeFocused();
   await expect(page.getByRole('link', { name: 'Account settings' })).toHaveAttribute('href', '#account');
@@ -123,7 +128,9 @@ test('phone menu restores focus, dismisses on backdrop taps and navigates withou
   const bar = page.getByRole('navigation', { name: 'Quick navigation' });
   const menu = bar.getByRole('button', { name: 'More', exact: true });
   const drawer = page.getByRole('dialog', { name: 'Menu' });
-  await expect(bar).toContainText('Requests');
+  // The bar shows pictures alone; their names are for screen readers and for a pointer that rests on one.
+  await expect(bar.getByRole('link', { name: 'Board', exact: true })).toHaveAttribute('aria-current', 'page');
+  expect(await bar.evaluate(element => (element as HTMLElement).innerText.trim())).toBe('');
   await expect(menu).toHaveAttribute('aria-expanded', 'false');
   await menu.click();
   await expect(drawer.getByRole('link', { name: 'Factory home' })).toBeFocused();
@@ -151,4 +158,18 @@ test('phone menu restores focus, dismisses on backdrop taps and navigates withou
   await bar.getByRole('button', { name: 'New request' }).click();
   await expect(page.getByRole('dialog', { name: 'New request' }).getByLabel('Request', { exact: true })).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test('Notebooks opens from Assets and This week from the Board, and each leads back', async ({ page }) => {
+  await signIn(page, 'operator');
+  const pages = page.getByRole('navigation', { name: 'Pages' });
+  for (const [home, id, name, back] of [['Board', 'requests', 'This week', 'Back to the Board'], ['Assets', 'everything', 'Notebooks', 'Back to assets']]) {
+    await pages.getByRole('link', { name: home, exact: true }).click();
+    await page.locator(`[data-page="${id}"] .page-head`).getByRole('link', { name, exact: true }).click();
+    await expect(page.locator(`[data-page="${id}"]`)).toHaveCount(0);
+    // The sidebar keeps the place it belongs to marked.
+    await expect(pages.locator('[aria-current="page"]')).toHaveText(home);
+    await page.getByRole('link', { name: back, exact: true }).click();
+    await expect(page.locator(`[data-page="${id}"]`)).toBeVisible();
+  }
 });

@@ -1,5 +1,6 @@
 import { expect, test } from './fixture.js';
 import type { Locator, Page, Route } from '@playwright/test';
+import { visitPage } from './navigation.js';
 import { mkdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -68,7 +69,7 @@ async function open(page: Page, options: { repositories: string[]; folders?: str
   await page.goto(options.hash ? new URL(`/ui/${options.hash}`, runtime.url).href : runtime.url);
   await page.getByLabel('Access token').fill(runtime.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
 }
 
 test('an operator with no projects or notebooks sees both choices in the last step, and no setup block', async ({ page }) => {
@@ -135,21 +136,21 @@ test('a new notebook the session does not name yet finishes the step too', async
 
 test('a notebook and a non-notebook folder project show neither start panel nor setup block', async ({ page }) => {
   await open(page, { repositories: ['local', 'house-plan', 'site'], folders: ['house-plan', 'site'], notebooks: [{ name: 'house-plan', title: 'House renovation plan' }] });
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await expect(page.getByRole('region', choiceTitle)).toHaveCount(0);
   await expect(page.getByRole('region', setupTitle)).toHaveCount(0);
 });
 
 test('an operator with a project sees neither start panel', async ({ page }) => {
   await open(page, { repositories: ['local', 'site'], notebooks: [{ name: 'house-plan', title: 'House renovation plan' }] });
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await expect(page.getByRole('region', choiceTitle)).toHaveCount(0);
   await expect(page.getByRole('region', setupTitle)).toHaveCount(0);
 });
 
 test('an existing user with a projects-folder project sees neither start panel nor setup block, as before', async ({ page }) => {
   await open(page, { repositories: ['local', 'site'], folders: ['site'], notebooks: [] });
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await expect(page.getByRole('region', choiceTitle)).toHaveCount(0);
   await expect(page.getByRole('region', setupTitle)).toHaveCount(0);
 });
@@ -170,7 +171,7 @@ test('when the notebook list cannot load, no choice is offered and the setup blo
 
 test('the notebook overview explains storage and the hand-off form names what goes to the AI service', async ({ page }) => {
   await open(page, { repositories: ['local'], notebooks: [{ name: 'house-plan', title: 'House renovation plan' }], hash: '#workbench' });
-  await page.getByRole('link', { name: 'Notebooks', exact: true }).first().click();
+  await visitPage(page, 'Notebooks');
   await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'House renovation plan', exact: true, level: 1 })).toBeVisible();
   // The mark says it in its tooltip and accessible name, and leads to the service; the page itself has no paragraph.

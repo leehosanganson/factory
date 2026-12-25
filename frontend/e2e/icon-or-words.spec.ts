@@ -21,6 +21,7 @@ const allowed = [
   { icon: '.settings-list a > svg:last-child', reason: 'chevron: says the row opens a section' },
   { icon: '.setting-mark > svg', reason: 'state: says a setting is on, beside its shortest detail' },
   { icon: '[role="option"][aria-selected="true"] > svg:last-child', reason: 'tick: marks the chosen option' },
+  { icon: '.nav-icon > svg', reason: 'navigation: the owner asked for an icon before each page name in the sidebar' },
   { icon: '.project-tile > svg', reason: 'project identity beside its name in navigation' },
   { icon: '.project-main > svg', reason: 'state: marks the main folder in the list of folders chosen for a new project' },
   { icon: ':is(.ticket-face, .comment-avatar) > svg', reason: 'face: stands for a person or agent beside the name' },

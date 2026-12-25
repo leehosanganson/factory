@@ -110,7 +110,7 @@ async function openReview(page: Page, mock: Mock, hash = reviewHash) {
   await page.goto(runtime.url);
   await page.getByLabel('Access token').fill(runtime.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await page.evaluate((target) => { window.location.hash = target; }, hash);
   await expect(page.getByRole('heading', { name: 'Review', exact: true, level: 1 })).toBeVisible();
 }

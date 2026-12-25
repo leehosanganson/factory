@@ -340,7 +340,7 @@ export function ProjectPage(props: Props) {
   useAnnounce(!project && !directory.waiting && !directory.unread && 'Not available', 'assertive');
   if (directory.waiting) return <Page id="project" title={heading}><LoadingRows/></Page>;
   if (directory.unread) return <Page id="project" title={heading}>{unread}</Page>;
-  if (!project) return <Page id="project" title="Not available"><a href="#everything">Everything</a></Page>;
+  if (!project) return <Page id="project" title="Not available"><a href="#everything">Assets</a></Page>;
   return <ProjectContents {...props} project={project} unread={unread}/>;
 }
 

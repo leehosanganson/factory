@@ -91,7 +91,7 @@ test('typed text and a failed ticket are still there after a full-page request a
   await expect(field(page)).toHaveValue('Half typed');
   await visitPage(page, 'Inbox');
   await expect(page.locator('.ticket-lanes')).toHaveCount(0);
-  await visitPage(page, 'Requests');
+  await visitPage(page, 'Board');
   await expect(failed(page)).toContainText('Could not reach Factory.');
   await expect(field(page)).toHaveValue('Half typed');
   // Coming back does not pull focus into the field.

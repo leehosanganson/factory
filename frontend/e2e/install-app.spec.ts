@@ -26,7 +26,7 @@ async function openSignedIn(page: Page) {
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
 }
 
 // offerInstall fires the event a browser sends when Factory can be installed. Its
@@ -207,7 +207,7 @@ test.describe('on an iPhone', () => {
     await page.getByRole('button', { name: 'Your account' }).click();
     await page.getByText('Install app', { exact: true }).click();
     await expect(page.getByText(iPhoneLine, { exact: true })).toBeVisible();
-    await page.getByRole('link', { name: 'Requests', exact: true }).click();
+    await page.getByRole('link', { name: 'Board', exact: true }).click();
     await page.getByRole('button', { name: 'More', exact: true }).click();
     await expect(page.getByText(iPhoneLine, { exact: true })).toBeHidden();
   });

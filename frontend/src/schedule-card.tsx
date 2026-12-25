@@ -25,6 +25,8 @@ const staleFailure = 'This schedule changed, and Factory could not load the newe
 
 const changedMeanwhile = (error: unknown) => ['revision_conflict', 'precondition_required'].includes((error as ApiError).code ?? '');
 
+const listHeading = () => document.getElementById('schedules-title') ?? document.getElementById('operations-title');
+
 // ScheduleCard is one schedule: what it does, when and where, and its next run. The row opens in place for the whole
 // request and its recent runs.
 export function ScheduleCard({ schedule, repositories, people, agents, me, revision, csrf, onInspect, onRefresh, onError, onEditing }: {
@@ -158,7 +160,7 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
     onError(`Schedule ${done}.`, 'success');
     await onRefresh();
     // The removed row took its menu with it, so focus goes to the list's heading.
-    if (method === 'DELETE') document.getElementById('schedules-title')?.focus();
+    if (method === 'DELETE') listHeading()?.focus();
   }
 
   const change = (action: 'pause' | 'resume' | 'remove') => act(async () => {
@@ -269,7 +271,7 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
             </ul>}
       </div>}
       {edit && <EditScheduleSheet agents={agents} people={people} definition={edit.definition} newer={edit.newer} repositories={repositories} onClose={() => showEdit(null)} onSave={saveEdit}
-        returnFocus={() => row.current?.querySelector<HTMLElement>('.page-more > button') ?? document.getElementById('schedules-title')}/>}
+        returnFocus={() => row.current?.querySelector<HTMLElement>('.page-more > button') ?? listHeading()}/>}
     </article>
   );
 }

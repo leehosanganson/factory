@@ -34,7 +34,7 @@ async function signIn(page: Page, token: string) {
   await page.goto(url);
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
 }
 
 const checklist = (page: Page) => page.getByRole('region', { name: 'Set up Factory', exact: true });
@@ -145,7 +145,7 @@ test('a submitter sees no setup line and no checklist', async ({ page }) => {
   await expect(page.getByRole('region', { name: 'Your requests' })).toBeVisible();
   await expect(summaryLine(page)).toHaveCount(0);
   await page.evaluate(() => { window.location.hash = '#setup'; });
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await expect(checklist(page)).toHaveCount(0);
   await expect(page.getByText('Set up Factory')).toHaveCount(0);
 });

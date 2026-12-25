@@ -396,7 +396,7 @@ for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
     await expect(page.locator('h1')).toHaveText('Bakery');
     await ask();
     await page.getByRole('dialog').getByRole('button', { name: 'Delete project' }).click();
-    await expect(page.locator('h1')).toHaveText('Everything');
+    await expect(page.locator('h1')).toHaveText('Assets');
     await expect(page.locator('h1')).toBeFocused();
     expect((await links(page)).sort()).toEqual([site, 'Market stall', 'Names', 'Opening plan', 'Recipes', 'Suppliers'].sort());
   });
@@ -450,7 +450,7 @@ for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
     await expect(page.getByRole('button', { name: 'New project' })).toHaveCount(0);
     if (phone(page)) await page.keyboard.press('Escape');
     await page.keyboard.press('Control+k');
-    await expect(page.getByRole('option', { name: 'Everything' })).toBeVisible();
+    await expect(page.getByRole('option', { name: 'Assets' })).toBeVisible();
     await expect(page.getByRole('option', { name: 'New project' })).toHaveCount(0);
     await expect(page.locator('.picture-button, .project-name, .folder-menu')).toHaveCount(0);
   });
@@ -522,7 +522,7 @@ for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
 
 test('everything by keyboard', async ({ page }) => {
   const state = await openProjects(page, { projects: [garden()] });
-  await expect(page.locator('h1')).toHaveText('Everything');
+  await expect(page.locator('h1')).toHaveText('Assets');
   await page.keyboard.press('Control+k');
   await expect(page.getByRole('listbox', { name: 'Commands and pages' })).toBeVisible();
   await page.keyboard.type('New project');
@@ -780,7 +780,7 @@ test.describe('an answer that comes late', () => {
     expect(page.url()).toBe(url);
     await expect(page.getByLabel('Access token')).toBeFocused();
     await state.signIn();
-    await expect(page.locator('h1')).toHaveText(/Everything|Bakery/);
+    await expect(page.locator('h1')).toHaveText(/Assets|Bakery/);
     await expect(toast(page)).toHaveCount(0);
   };
 

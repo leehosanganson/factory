@@ -60,7 +60,7 @@ async function signIn(page: Page) {
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.submitterToken);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
 }
 
 const card = (page: Page, id: string) => page.locator('article.ticket', { has: page.locator(`[data-thread-id="${id}"]`) });
