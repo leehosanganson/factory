@@ -27,6 +27,7 @@ const postgresStoreMigrationLock int64 = 0x464143544F5253 // "FACTORS"
 // PostgresStore is the canonical durable REST job store. It shares one job
 // status authority for admission, lifecycle, history, and worker fencing.
 type PostgresStore struct {
+	sqlFiles
 	scheduleDirectory
 	projectAdmin
 	stopPolicy
@@ -95,7 +96,7 @@ func newPostgresStore(db *sql.DB, config Config, recover bool) (*PostgresStore, 
 	if err != nil {
 		return nil, err
 	}
-	s := &PostgresStore{db: db, config: config, recoveryNeeded: make(map[string]struct{}), cancelQueuedOnClose: true}
+	s := &PostgresStore{db: db, sqlFiles: sqlFiles{db: db, postgres: true}, config: config, recoveryNeeded: make(map[string]struct{}), cancelQueuedOnClose: true}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if err := db.PingContext(ctx); err != nil {

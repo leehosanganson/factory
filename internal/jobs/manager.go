@@ -904,6 +904,7 @@ const legacySharedPrincipalID = "legacy-shared"
 
 // LocalManager is an in-memory bounded registry and pending queue.
 type LocalManager struct {
+	files map[string]JobFile
 	stopPolicy
 	mu                  sync.Mutex
 	config              Config
