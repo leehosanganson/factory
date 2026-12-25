@@ -1,0 +1,66 @@
+name: Nightly images
+
+# Moves the nightly tag once a day to the newest dev build. That build passed every check
+# on main, so nothing is built again. Each night also keeps a dated tag to go back to.
+
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-images
+
+jobs:
+  promote:
+    name: Move nightly to the newest dev build
+    if: github.ref == 'refs/heads/main' && github.repository == 'leehosanganson/factory'
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    env:
+      # Must match REGISTRY in images.yml.
+      REGISTRY: ghcr.io/leehosanganson
+    steps:
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Move the tags
+        run: |
+          set -euo pipefail
+          images=(factory-controller factory-worker factory-ui factory-sandbox-agent)
+          digest() { docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}'; }
+          revision() {
+            docker buildx imagetools inspect "$1" --format '{{json .Image}}' |
+              jq -er '."linux/amd64".config.Labels."org.opencontainers.image.revision"'
+          }
+          # The four images of one night must come from one commit. While a new dev build is
+          # being published they can differ, so read everything before moving anything.
+          sources=() commit='' moved=false
+          for image in "${images[@]}"; do
+            source="$REGISTRY/$image@$(digest "$REGISTRY/$image:dev")"
+            found=$(revision "$source")
+            if [[ -n $commit && $found != "$commit" ]]; then
+              echo "$image is from $found and the others are from $commit; a dev build is still being published" >&2
+              exit 1
+            fi
+            commit=$found
+            sources+=("$source")
+            if [[ $(digest "$REGISTRY/$image:nightly" 2>/dev/null) != "${source#*@}" ]]; then moved=true; fi
+          done
+          if [[ $moved == false ]]; then
+            echo "nightly is already $commit" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          date=$(date -u +%Y%m%d)
+          for i in "${!images[@]}"; do
+            docker buildx imagetools create --tag "$REGISTRY/${images[i]}:nightly" --tag "$REGISTRY/${images[i]}:nightly-$date" "${sources[i]}"
+          done
+          echo "nightly is now $commit" >> "$GITHUB_STEP_SUMMARY"

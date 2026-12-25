@@ -1,14 +1,21 @@
 name: Images
 
 # Builds the images that factory start and factory install use. release.yml calls this
-# workflow with push: true after the release tests pass. A workflow_dispatch run is a
-# dry run: it builds both platforms and pushes nothing.
+# workflow with push: true after the release tests pass. ci.yml calls it with dev: true
+# after every check on main passed, to move the dev tag; nightly.yml later moves nightly
+# to that build. A workflow_dispatch run is a dry run: it builds both platforms and
+# pushes nothing.
 
 on:
   workflow_call:
     inputs:
       push:
         description: Publish the images to GHCR. Only the release workflow passes true, for a v* tag.
+        type: boolean
+        required: false
+        default: false
+      dev:
+        description: Move the dev tag to this commit. Only ci.yml passes true, for the newest commit on main.
         type: boolean
         required: false
         default: false
@@ -29,6 +36,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       latest: ${{ steps.version.outputs.latest }}
       push: ${{ steps.version.outputs.push }}
+      build: ${{ steps.version.outputs.build }}
     steps:
       - name: Resolve version
         id: version
@@ -37,8 +45,12 @@ jobs:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
           INPUT_PUSH: ${{ inputs.push }}
+          INPUT_DEV: ${{ inputs.dev }}
+          SHA: ${{ github.sha }}
+          REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
         run: |
           set -euo pipefail
+          build=true
           # The release workflow's validate job accepts only vX.Y.Z and vX.Y.Z-<prerelease>
           # tags before it calls this workflow, so no tag pattern is checked here. Every
           # release tag publishes its exact version tag. Only a stable tag, with no
@@ -55,19 +67,41 @@ jobs:
             if [[ $REF_NAME != *-* ]]; then
               latest=true
             fi
+          elif [[ $EVENT_NAME == push && $INPUT_DEV == true ]]; then
+            if [[ $REF_TYPE != branch || $REF_NAME != main ]]; then
+              echo "Refusing to move dev from $REF_TYPE $REF_NAME; only main moves it" >&2
+              exit 1
+            fi
+            version=dev
+            push=true
+            latest=false
+            # The checks of an older commit can end after those of a newer one. Only the
+            # newest commit builds, so dev never goes back.
+            newest=$(git ls-remote "$REPOSITORY_URL" refs/heads/main | cut -f 1)
+            if [[ $newest != "$SHA" ]]; then
+              echo "main has moved on to $newest; its own checks move dev"
+              build=false
+            fi
           else
             version=dev
             push=false
             latest=false
           fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "push=$push" >> "$GITHUB_OUTPUT"
-          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+          {
+            echo "version=$version"
+            echo "push=$push"
+            echo "latest=$latest"
+            echo "build=$build"
+          } >> "$GITHUB_OUTPUT"
 
   build:
     name: Build ${{ matrix.image }}
     needs: [prepare]
+    if: needs.prepare.outputs.build == 'true'
     runs-on: ubuntu-latest
+    # Two builds of one tag never overtake each other.
+    concurrency:
+      group: images-${{ needs.prepare.outputs.version }}-${{ matrix.image }}-${{ needs.prepare.outputs.push }}
     permissions:
       contents: read
       packages: write

@@ -288,3 +288,15 @@ jobs:
           DASHBOARD_E2E_RESULT: ${{ needs.dashboard-browser-e2e.result }}
           SANDBOX_RESULT: ${{ needs.sandbox-docker.result }}
         run: .github/workflows/validate-ci-results.sh
+
+  # Every merge that passes moves the dev tag, which a test installation can follow.
+  dev-images:
+    name: Publish dev images
+    needs: [ci-result]
+    if: ${{ !cancelled() && needs.ci-result.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'leehosanganson/factory' }}
+    uses: ./.github/workflows/images.yml
+    with:
+      dev: true
+    permissions:
+      contents: read
+      packages: write
