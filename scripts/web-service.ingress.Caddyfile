@@ -1,8 +1,8 @@
 # Behind a Kubernetes Ingress (see deploy/kubernetes) or your own reverse proxy
 # (see deploy/compose). It owns the certificate and forwards plain HTTP to port
 # 8080, or to FACTORY_HTTP_PORT, so Caddy does no TLS here.
-# The routes and headers match web-service.public.Caddyfile; a Go test keeps
-# them in step.
+# The routes and headers match web-service.public.Caddyfile, except for the
+# Worker routes; a Go test keeps them in step.
 {
 	admin off
 	persist_config off
@@ -39,6 +39,19 @@ http://{$FACTORY_UI_HOSTNAME}:{$FACTORY_HTTP_PORT:8080} {
 		X-Frame-Options DENY
 	}
 	route {
+		# Workers on other machines, from the addresses in FACTORY_WORKER_ADDRESSES.
+		# Without the setting nobody matches. The Controller must get the exact path
+		# that is checked here, so a dot, an escape or a query is refused.
+		@remoteWorker {
+			method POST
+			client_ip {$FACTORY_WORKER_ADDRESSES:255.255.255.255/32}
+			expression `{http.request.uri}.matches("^/v1/worker/[a-z0-9/-]+$")`
+		}
+		handle @remoteWorker {
+			reverse_proxy controller:8080
+		}
+		@refusedWorker path /v1/worker/*
+		respond @refusedWorker 403
 		@controller path /ui/login /ui/login/code /ui/sign-in/* /ui/logout /ui/session /ui/setup /ui/api/* /ui/preview /ui/preview/*
 		handle @controller {
 			reverse_proxy controller:8080 {

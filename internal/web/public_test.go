@@ -1,15 +1,24 @@
 package restweb
 
 import (
+	"bufio"
+	"bytes"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 const publicAdminMessage = "Factory will not start publicly without an admin account. Set FACTORY_ADMIN_USERNAME and FACTORY_ADMIN_PASSWORD_FILE."
@@ -135,7 +144,7 @@ func TestCaddyfilesRefuseFramesExceptThePagePreview(t *testing.T) {
 }
 
 // The Caddyfile behind an Ingress serves the public routes and headers over plain
-// HTTP. It takes the visitor's address only from the configured Ingress and hands
+// HTTP, and the Worker routes. It takes the visitor's address only from the configured Ingress and hands
 // the Controller that one address, which the sign-in limits count by.
 func TestIngressCaddyfileMatchesPublicAndTrustsOnlyTheIngress(t *testing.T) {
 	read := func(name string) (options, body string) {
@@ -157,7 +166,12 @@ func TestIngressCaddyfileMatchesPublicAndTrustsOnlyTheIngress(t *testing.T) {
 	if strings.Count(ingress, oneAddress) != 1 {
 		t.Fatalf("ingress Caddyfile must replace X-Forwarded-For once as %q", oneAddress)
 	}
-	if got := strings.Replace(ingress, oneAddress, proxy, 1); got != public {
+	before, rest, opened := strings.Cut(ingress, "\t\t# Workers on other machines, ")
+	_, after, closed := strings.Cut(rest, "\t\trespond @refusedWorker 403\n")
+	if !opened || !closed {
+		t.Fatal("ingress Caddyfile has no block for Workers on other machines")
+	}
+	if got := strings.Replace(before+after, oneAddress, proxy, 1); got != public {
 		t.Fatalf("ingress Caddyfile routes drifted from web-service.public.Caddyfile:\n%s\nwant:\n%s", got, public)
 	}
 	for _, line := range []string{
@@ -173,6 +187,154 @@ func TestIngressCaddyfileMatchesPublicAndTrustsOnlyTheIngress(t *testing.T) {
 	}
 	if strings.Contains(options, "private_ranges") {
 		t.Error("ingress Caddyfile must not trust every private address: visitors on a home network have one")
+	}
+}
+
+// Runs the real Caddyfile. A Worker on another machine reaches the Worker routes
+// and nothing else, and only from the addresses in FACTORY_WORKER_ADDRESSES.
+func TestIngressCaddyfileOpensOnlyTheWorkerRoutes(t *testing.T) {
+	caddy, err := exec.LookPath("caddy")
+	if err != nil {
+		if os.Getenv("FACTORY_REQUIRE_CADDY") == "1" {
+			t.Fatal("caddy is required")
+		}
+		t.Skip("caddy is not installed")
+	}
+	const answer = "the Controller"
+	controller := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		size, err := io.Copy(io.Discard, r.Body)
+		if err != nil {
+			t.Errorf("read the request: %v", err)
+		}
+		fmt.Fprintf(w, "%s got %s with %d bytes", answer, r.RequestURI, size)
+	}))
+	defer controller.Close()
+	data, err := os.ReadFile(filepath.Join("..", "..", "scripts", "web-service.ingress.Caddyfile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(t.TempDir(), "Caddyfile")
+	data = []byte(strings.ReplaceAll(string(data), "controller:8080", controller.Listener.Addr().String()))
+	if err := os.WriteFile(config, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// The test stands in for the Ingress, at 127.0.0.1.
+	start := func(t *testing.T, settings ...string) func(method, uri, forwarded string, body []byte) (int, string) {
+		t.Helper()
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		address := listener.Addr().String()
+		_, port, _ := net.SplitHostPort(address)
+		listener.Close()
+		command := exec.Command(caddy, "run", "--config", config, "--adapter", "caddyfile")
+		home := t.TempDir()
+		command.Env = append([]string{"HOME=" + home, "XDG_DATA_HOME=" + home, "XDG_CONFIG_HOME=" + home, "FACTORY_UI_HOSTNAME=factory.example.com", "FACTORY_HTTP_PORT=" + port}, settings...)
+		var log bytes.Buffer
+		command.Stderr = &log
+		if err := command.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			_ = command.Process.Kill()
+			_ = command.Wait()
+			if t.Failed() {
+				t.Logf("caddy: %s", log.String())
+			}
+		})
+		for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+			if connection, err := net.Dial("tcp", address); err == nil {
+				connection.Close()
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("caddy does not listen")
+			}
+		}
+		return func(method, uri, forwarded string, body []byte) (int, string) {
+			t.Helper()
+			// By hand, because a Go client tidies the path.
+			connection, err := net.Dial("tcp", address)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer connection.Close()
+			_ = connection.SetDeadline(time.Now().Add(20 * time.Second))
+			head := fmt.Sprintf("%s %s HTTP/1.1\r\nHost: factory.example.com\r\nConnection: close\r\nContent-Length: %d\r\n", method, uri, len(body))
+			if forwarded != "" {
+				head += "X-Forwarded-For: " + forwarded + "\r\n"
+			}
+			if _, err := connection.Write(append([]byte(head+"\r\n"), body...)); err != nil {
+				t.Fatal(err)
+			}
+			response, err := http.ReadResponse(bufio.NewReader(connection), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer response.Body.Close()
+			text, err := io.ReadAll(response.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return response.StatusCode, string(text)
+		}
+	}
+	const probe, worker = "/v1/worker/probe", "192.168.1.20"
+	const ingress, allowed = "FACTORY_INGRESS_ADDRESSES=127.0.0.1/32", "FACTORY_WORKER_ADDRESSES=" + worker + " fd00::/64"
+	refuse := func(t *testing.T, code int, body, method, uri, forwarded string) {
+		t.Helper()
+		if code < 400 || strings.Contains(body, answer) {
+			t.Errorf("%s %s for %q = %d %q, want a refusal", method, uri, forwarded, code, body)
+		}
+	}
+
+	t.Run("open", func(t *testing.T) {
+		send := start(t, ingress, allowed)
+		for _, from := range []string{worker, "fd00::7", "203.0.113.9, " + worker} {
+			if code, body := send("POST", probe, from, nil); code != 200 || body != answer+" got "+probe+" with 0 bytes" {
+				t.Errorf("a Worker at %s gets %d %q", from, code, body)
+			}
+		}
+		// The largest download, 8 MiB in base64.
+		const size = 12 << 20
+		download := "/v1/worker/attempts/00000000-0000-4000-8000-000000000000/download"
+		if code, body := send("POST", download, worker, make([]byte, size)); code != 200 || !strings.HasSuffix(body, fmt.Sprintf(" %d bytes", size)) {
+			t.Errorf("a large download gets %d %q", code, body)
+		}
+		// The Ingress adds the address it sees on the right. Whatever is left of it is a claim.
+		for _, from := range []string{"", "192.168.1.21", worker + ", 192.168.1.21", worker + ", 203.0.113.9", "127.0.0.1", "nonsense"} {
+			code, body := send("POST", probe, from, nil)
+			refuse(t, code, body, "POST", probe, from)
+			if code != 403 {
+				t.Errorf("a Worker at %q gets %d, want 403", from, code)
+			}
+		}
+		for _, uri := range []string{"/v1/jobs", "/V1/WORKER/probe", "/v1/worker/PROBE", "/v1/worker-sessions", "/v1/worker", "/v1/worker/", "/v1/worker/../jobs", "/v1/worker/%2e%2e/jobs", "/v1/worker/x/../../jobs", "/v1/worker/x%2f..%2f..%2fjobs", "/v1/jobs/../worker/probe", "//v1/worker/probe", probe + "?x=1", probe + "?", probe + ";x", "/healthz", "/readyz"} {
+			for _, method := range []string{"GET", "POST"} {
+				code, body := send(method, uri, worker, nil)
+				refuse(t, code, body, method, uri, worker)
+			}
+		}
+		for _, method := range []string{"GET", "PUT", "DELETE"} {
+			code, body := send(method, probe, worker, nil)
+			refuse(t, code, body, method, probe, worker)
+		}
+	})
+	t.Run("nobody may say who the visitor is", func(t *testing.T) {
+		send := start(t, "FACTORY_INGRESS_ADDRESSES=192.0.2.1/32", allowed)
+		code, body := send("POST", probe, worker, nil)
+		refuse(t, code, body, "POST", probe, worker)
+	})
+	for name, settings := range map[string][]string{"without the setting": {ingress}, "with an empty setting": {ingress, "FACTORY_WORKER_ADDRESSES="}} {
+		t.Run(name, func(t *testing.T) {
+			send := start(t, settings...)
+			for _, from := range []string{"", worker, "127.0.0.1", "0.0.0.0", "10.0.0.1"} {
+				code, body := send("POST", probe, from, nil)
+				refuse(t, code, body, "POST", probe, from)
+			}
+		})
 	}
 }
 
