@@ -164,16 +164,37 @@ func TestInitKeepsTheSandboxStackStableAndTakesANewImage(t *testing.T) {
 }
 
 func TestInitGivesEachStackItsOwnSandboxNames(t *testing.T) {
-	first, second := sandboxOptions(t), sandboxOptions(t)
-	for _, options := range []Options{first, second} {
+	workers, gateways, subnets := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	for range 3 {
+		options := sandboxOptions(t)
 		if _, err := Init(options); err != nil {
 			t.Fatal(err)
 		}
+		worker, env := loadSandboxStack(t, options)
+		workers[worker.WorkerID] = true
+		gateways[env["FACTORY_GATEWAY_CONTAINER"]] = true
+		subnets[env["FACTORY_SANDBOX_SUBNET"]] = true
 	}
-	a, aEnv := loadSandboxStack(t, first)
-	b, bEnv := loadSandboxStack(t, second)
-	if a.WorkerID == b.WorkerID || aEnv["FACTORY_GATEWAY_CONTAINER"] == bEnv["FACTORY_GATEWAY_CONTAINER"] || aEnv["FACTORY_SANDBOX_SUBNET"] == bEnv["FACTORY_SANDBOX_SUBNET"] {
-		t.Fatal("two stacks on one Docker host would share a worker ID, gateway name, or subnet")
+	if len(workers) != 3 || len(gateways) != 3 {
+		t.Fatal("stacks on one Docker host would share a worker ID or gateway name")
+	}
+	// Two of three may pick the same subnet by chance: once in about 1,400 runs.
+	if len(subnets) == 1 {
+		t.Fatal("stacks on one Docker host would share a subnet")
+	}
+}
+
+func TestRandomSandboxSubnetIsNeverTheTakenOne(t *testing.T) {
+	const taken = "10.213.7.16/28"
+	// Without the check, this many picks miss the taken network once in 10^10 runs.
+	for range 100_000 {
+		subnet, err := randomSandboxSubnet(taken)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if subnet == taken {
+			t.Fatalf("picked %s, which is taken", subnet)
+		}
 	}
 }
 
