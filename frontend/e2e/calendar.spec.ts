@@ -1,5 +1,7 @@
-import { expect, test } from './fixture.js';
+import { readFile } from 'node:fs/promises';
 import type { Locator, Page, TestInfo } from '@playwright/test';
+import { expect, test } from './fixture.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 import { event, mockCalendar, ticket, type CalendarState } from './calendar-mock.js';
 import { mockEvents, mockTickets, signIn } from './tickets-mock.js';
 
@@ -262,5 +264,53 @@ test.describe('on a phone', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.getByRole('button', { name: 'New event', exact: true }).click();
     await expect(sheet(page).getByLabel('Title')).toBeFocused();
+  });
+});
+
+async function openReal(page: Page, info: TestInfo, as: 'token' | 'submitterToken') {
+  const fixture = JSON.parse(await readFile(dashboardRuntimeFile(info), 'utf8')) as Runtime;
+  await page.goto(`${fixture.url}#calendar`);
+  await page.getByLabel('Access token').fill(fixture[as]);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: /^Calendar, / })).toBeVisible();
+  await expect(page.locator('.calendar-surface[data-loading]')).toHaveCount(0);
+}
+test.describe('with the real server', () => {
+  test.use({ liveBoard: true });
+  test('an event for a project reaches a teammate at once, and only its creator can change it', async ({ page, browser }, info) => {
+    await openReal(page, info, 'token');
+    const theirs = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 900 }, timezoneId: 'America/New_York' });
+    try {
+      const other = await theirs.newPage();
+      await openReal(other, info, 'submitterToken');
+      const title = `Tasting ${info.workerIndex}-${Date.now()}`;
+      await page.getByRole('button', { name: 'New event', exact: true }).click();
+      const form = sheet(page);
+      await form.getByLabel('Title').fill(title);
+      await form.getByLabel('All day').uncheck();
+      await form.getByLabel('Start time').fill('15:00');
+      await form.getByLabel('End time').fill('16:00');
+      await form.getByRole('button', { name: 'Add event' }).click();
+      await expect(form).toBeHidden();
+      const mine = page.locator('.calendar-item', { hasText: title }), seen = other.locator('.calendar-item', { hasText: title });
+      await expect(mine).toContainText('15:00');
+      // The other browser stands in New York.
+      await expect(seen).toContainText(/10:00|11:00/);
+      await seen.click();
+      await expect(sheet(other)).toContainText('Added by');
+      await expect(sheet(other).getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
+      await sheet(other).getByRole('button', { name: 'Close' }).click();
+
+      await mine.click();
+      await form.getByLabel('Title').fill(`${title}, moved`);
+      await form.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(form).toBeHidden();
+      await expect(seen).toContainText('moved');
+      await mine.click();
+      await form.getByRole('button', { name: 'Delete event' }).click();
+      await page.getByRole('dialog', { name: 'Delete this event?' }).getByRole('button', { name: 'Delete' }).click();
+      await expect(mine).toHaveCount(0);
+      await expect(seen).toHaveCount(0);
+    } finally { await theirs.close(); }
   });
 });

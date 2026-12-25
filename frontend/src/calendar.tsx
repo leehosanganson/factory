@@ -10,7 +10,7 @@ import { EventSheet, saveEvent, viewerZone, type EventDraft } from './event-shee
 import { useFolderLabel } from './folder-names';
 import { Icon, IconButton } from './icons';
 import { Sheet, useLayer } from './layer';
-import { ListError, Page, QuietEmpty } from './page';
+import { ListError, LoadingRows, Page, QuietEmpty } from './page';
 import { useNarrowScreen } from './phone-fold';
 import { Select } from './select';
 import { requestStatus } from './status';
@@ -356,6 +356,7 @@ export function CalendarPage({ csrf, operator, repositories }: { csrf: string; o
     <div className="calendar-surface" ref={surface} data-loading={!answer || undefined} data-moving={!!moving || undefined}>
       {shownView === 'month' && <MonthView day={day} today={today} items={items} handlers={handlers} add={add} more={setListed}/>}
       {shownView === 'week' && <WeekView day={day} now={now} items={items} handlers={handlers} add={add} more={setListed}/>}
+      {shownView === 'list' && !answer && !failed && <LoadingRows/>}
       {shownView === 'list' && listDays.map((one) => <section key={one} className="calendar-list-day" data-past={one < today || undefined}>
         <h2 ref={one === upcoming ? start : undefined} aria-current={one === today ? 'date' : undefined}>{longDay(one)}</h2><DayItems day={one} items={onDay(items, one)} handlers={handlers}/></section>)}
       {shownView === 'list' && answer && !listDays.length && <QuietEmpty icon="calendar">Nothing this month.</QuietEmpty>}

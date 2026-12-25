@@ -1,6 +1,6 @@
 # Calendar
 
-The calendar brings together what has a date: events such as a meeting or a holiday, the tickets with a start or due date, and the coming runs of schedules. This page describes the server. The REST contract is in the [API specification](../openapi/rest-api-v1.json).
+The calendar brings together what has a date: events such as a meeting or a holiday, the tickets with a start or due date, and the coming runs of schedules. This page describes the server; [Calendar in the dashboard](rest-web-ui.md#calendar) describes the page. The REST contract is in the [API specification](../openapi/rest-api-v1.json).
 
 ## Events
 
