@@ -48,6 +48,14 @@
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-6: 24px; --space-8: 32px; --space-12: 48px;
   --ease: cubic-bezier(.2, .7, .2, 1); --dur: 180ms;
   font: 16px/1.45 var(--font-ui);
+
+  /* Project events, in the same order in both themes. */
+  --event-0-fill: light-dark(#dae3ff, #202844); --event-0-ink: light-dark(#394778, #b9cafd); --event-0-edge: light-dark(#6375ac, #7e90c9);
+  --event-1-fill: light-dark(#c4ecf6, #013038); --event-1-ink: light-dark(#045461, #93d9e8); --event-1-edge: light-dark(#258597, #4aa1b3);
+  --event-2-fill: light-dark(#cbeedb, #0c3222); --event-2-ink: light-dark(#10583c, #a1dbbd); --event-2-edge: light-dark(#408867, #5ea482);
+  --event-3-fill: light-dark(#eae5c4, #302a07); --event-3-ink: light-dark(#554b05, #d7ce96); --event-3-edge: light-dark(#847835, #9f9453);
+  --event-4-fill: light-dark(#fdddc9, #3e220f); --event-4-ink: light-dark(#6d3c1a, #f3bfa0); --event-4-edge: light-dark(#a16843, #bd8460);
+  --event-5-fill: light-dark(#f5daf3, #382037); --event-5-ink: light-dark(#633961, #e7bbe4); --event-5-edge: light-dark(#946492, #b080ae);
 }
 @media (width < 941px) {
   :root { --button-height: 44px; --icon-size: 44px; --row-height: 44px; --radius: 12px; --radius-md: 16px; --radius-lg: 24px; }

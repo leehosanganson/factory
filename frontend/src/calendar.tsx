@@ -75,13 +75,25 @@ type Handlers = {
   press: (event: PointerEvent, item: Item) => void; key: (event: KeyboardEvent, item: Item) => void; clicked: () => boolean;
 };
 
+// Keep a project's colour stable across filters, date ranges and teammates.
+function eventColour(repository: string) {
+  let hash = 0;
+  for (const letter of repository) hash = (hash * 31 + letter.codePointAt(0)!) >>> 0;
+  const token = `--event-${hash % 6}`;
+  return { '--event-fill': `var(${token}-fill)`, '--event-ink': `var(${token}-ink)`, '--event-edge': `var(${token}-edge)` } as CSSProperties;
+}
+
 // Thing is one item wherever it stands: a bar in a week, a block among the hours, or a line in a list.
 function Thing({ item, className, tall, style, handlers, children }: { item: Item; className: string; tall?: boolean; style?: CSSProperties; handlers?: Handlers; children: ReactNode }) {
   const { open, operator = false, moving, press, key, clicked } = handlers ?? {};
   const movable = !!press && canMove(item, operator);
   const status = item.kind === 'ticket' ? requestStatus(item.thread) : undefined;
+  const folderLabel = useFolderLabel();
+  const project = item.repository && folderLabel(item.repository).text;
+  const name = [spoken(item), status?.word, project].filter(Boolean).join(', ');
   const props = {
-    className: `calendar-item ${className}`, style, title: item.title, 'aria-label': spoken(item) + (status ? `, ${status.word}` : ''), 'data-item': item.key, 'data-kind': item.kind, 'data-tone': status?.tone, 'data-tall': tall || undefined,
+    className: `calendar-item ${className}`, style: item.kind === 'event' && project ? { ...style, ...eventColour(item.repository) } : style,
+    title: name, 'aria-label': name, 'data-item': item.key, 'data-kind': item.kind, 'data-tone': status?.tone, 'data-tall': tall || undefined,
     'data-done': status?.key === 'done' || undefined, 'data-moving': moving?.item.key === item.key || undefined,
     ...(movable && { onPointerDown: (event: PointerEvent) => press(event, item), onKeyDown: (event: KeyboardEvent) => key!(event, item), 'aria-keyshortcuts': 'Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown' }),
   };
@@ -121,14 +133,15 @@ function MonthView({ day, today, items, handlers, add, more }: { day: string; to
     <div className="calendar-weeks" ref={grid} style={{ '--weeks': weeks } as CSSProperties}>
       {days.map((one, index) => {
         const column = index % 7, hidden = rows[Math.floor(index / 7)].hidden[column];
-        return <div key={one} className="calendar-cell" data-day={one} data-outside={one.slice(0, 7) !== day.slice(0, 7) || undefined} data-weekend={column > 4 || undefined}
+        return <div key={one} className="calendar-cell" data-day={one} data-past={one < today || undefined} data-today={one === today || undefined} data-outside={one.slice(0, 7) !== day.slice(0, 7) || undefined} data-weekend={column > 4 || undefined}
           onClick={(event) => { if (event.target === event.currentTarget && !handlers.clicked()) add(one); }}>
           <button type="button" className="calendar-date" aria-label={`${longDay(one)}${one === today ? ', today' : ''}`} aria-current={one === today ? 'date' : undefined} onClick={() => more(one)}>
             {Number(one.slice(8))}{one.endsWith('-01') && ` ${shortMonth(one)}`}</button>
           {hidden > 0 && <button type="button" className="calendar-more" aria-label={`${hidden} more on ${longDay(one)}`} style={{ top: headHeight + (lanes - 1) * laneHeight }} onClick={() => more(one)}>+{hidden}</button>}
         </div>;
       })}
-      {rows.flatMap(({ shown }, week) => shown.map(({ item, column, days: length, lane, before, after }) => <Thing key={`${item.key}:${before ? week : ''}`} item={item} handlers={handlers}
+      {rows.flatMap(({ shown, hidden }, week) => shown.map(({ item, column, days: length, lane, before, after }) => <Thing key={`${item.key}:${before ? week : ''}`} item={item} handlers={handlers}
+        tall={item.kind === 'run' && lane + 1 < lanes && !hidden[column] && !shown.some((part) => part.lane === lane + 1 && part.column <= column && part.column + part.days > column)}
         className={`calendar-bar${wholeDays(item) || length > 1 || before || after ? ' is-whole' : ''}`}
         style={{ top: `calc(${week} * 100% / ${weeks} + ${headHeight + lane * laneHeight}px)`, left: `calc(${column} * 100% / 7 + ${before ? 0 : 3}px)`, width: `calc(${length} * 100% / 7 - ${(before ? 0 : 3) + (after ? 0 : 4)}px)`, ...edges(before, after) }}>
         <Words item={item} time={before ? '' : timed(item)}/></Thing>))}
@@ -137,7 +150,7 @@ function MonthView({ day, today, items, handlers, add, more }: { day: string; to
 }
 const edges = (before: boolean, after: boolean): CSSProperties => ({ ...(before && { borderStartStartRadius: 0, borderEndStartRadius: 0 }), ...(after && { borderStartEndRadius: 0, borderEndEndRadius: 0 }) });
 
-const hourHeight = 48;
+const hourHeight = 48, stripLane = 30, stripInset = 8;
 function useMinute() {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => { const timer = window.setInterval(() => setNow(new Date()), 60_000); return () => window.clearInterval(timer); }, []);
@@ -155,25 +168,25 @@ function WeekView({ day, now, items, handlers, add, more }: { day: string; now: 
   return <div className="calendar-week">
     <div className="calendar-week-head">
       <span/>
-      {days.map((one) => <button key={one} type="button" className="calendar-week-day" data-day={one} aria-label={`${longDay(one)}${one === today ? ', today' : ''}`} aria-current={one === today ? 'date' : undefined} onClick={() => more(one)}><span>{shortWeekday(one)}</span><b>{Number(one.slice(8))}</b></button>)}
+      {days.map((one) => <button key={one} type="button" className="calendar-week-day" data-day={one} data-past={one < today || undefined} aria-label={`${longDay(one)}${one === today ? ', today' : ''}`} aria-current={one === today ? 'date' : undefined} onClick={() => more(one)}><span>{shortWeekday(one)}</span><b>{Number(one.slice(8))}</b></button>)}
     </div>
     <div className="calendar-all-day">
       <span className="calendar-hour">All day</span>
-      <div className="calendar-strip" style={{ height: Math.min(lines, 6) * laneHeight + 6 }}>
-        <div className="calendar-strip-lines" style={{ height: lines * laneHeight + 6 }}>
-          {days.map((one) => <div key={one} className="calendar-cell" data-day={one} onClick={(event) => { if (event.target === event.currentTarget && !handlers.clicked()) add(one); }}/>)}
+      <div className="calendar-strip" style={{ height: Math.min(lines, 6) * stripLane + 2 * stripInset }}>
+        <div className="calendar-strip-lines" style={{ height: lines * stripLane + 2 * stripInset }}>
+          {days.map((one) => <div key={one} className="calendar-cell" data-day={one} data-past={one < today || undefined} data-today={one === today || undefined} onClick={(event) => { if (event.target === event.currentTarget && !handlers.clicked()) add(one); }}/>)}
           {whole.map(({ item, column, days: length, lane, before, after }) => <Thing key={item.key} item={item} handlers={handlers} className="calendar-bar is-whole"
-            style={{ top: 3 + lane * laneHeight, left: `calc(${column} * 100% / 7 + ${before ? 0 : 3}px)`, width: `calc(${length} * 100% / 7 - ${(before ? 0 : 3) + (after ? 0 : 4)}px)`, ...edges(before, after) }}><Words item={item}/></Thing>)}
+            style={{ top: stripInset + lane * stripLane, left: `calc(${column} * 100% / 7 + ${before ? 0 : 3}px)`, width: `calc(${length} * 100% / 7 - ${(before ? 0 : 3) + (after ? 0 : 4)}px)`, ...edges(before, after) }}><Words item={item}/></Thing>)}
         </div>
       </div>
     </div>
     <div className="calendar-hours" ref={hours} tabIndex={0} role="region" aria-label="Hours">
       <div className="calendar-hour-names" aria-hidden="true">{Array.from({ length: 23 }, (_, index) => <span key={index} className="calendar-hour" style={{ top: (index + 1) * hourHeight }}>{clockWords((index + 1) * 60)}</span>)}</div>
-      {days.map((one, index) => <div key={one} className="calendar-column calendar-cell" data-day={one} data-today={one === today || undefined} style={{ height: 24 * hourHeight }}
+      {days.map((one, index) => <div key={one} className="calendar-column calendar-cell" data-day={one} data-past={one < today || undefined} data-today={one === today || undefined} style={{ height: 24 * hourHeight }}
         onClick={(event) => { if (event.target === event.currentTarget && !handlers.clicked()) add(one, Math.floor((event.clientY - event.currentTarget.getBoundingClientRect().top) / hourHeight * 2) * 30); }}>
         {slots[index].map(({ item, top, bottom, side, sides }) => <Thing key={item.key} item={item} handlers={handlers} className="calendar-block" tall={bottom - top >= 75}
           style={{ top: top / 60 * hourHeight + 1, height: (bottom - top) / 60 * hourHeight - 2, left: `calc(${side} * (100% - 6px) / ${sides} + 2px)`, width: `calc((100% - 6px) / ${sides} - 2px)` }}>
-          <span className="calendar-name">{item.kind === 'run' && <Icon name="clock"/>}{item.title}</span>{bottom - top >= 45 && <span className="calendar-time">{sides > 1 ? clockWords(item.start!) : timeWords(item)}</span>}</Thing>)}
+          {item.kind === 'run' && <Icon name="clock"/>}<span className="calendar-name">{item.title}</span>{bottom - top >= 45 && <span className="calendar-time">{sides > 1 ? clockWords(item.start!) : timeWords(item)}</span>}</Thing>)}
         {one === today && <span className="calendar-now" aria-hidden="true" style={{ top: localMinutes(now) / 60 * hourHeight }}/>}
       </div>)}
     </div>
@@ -186,6 +199,7 @@ function DayItems({ day, items, handlers }: { day: string; items: Item[]; handle
   return <ul className="calendar-lines">{items.map((item) => <li key={item.key}>
     <Thing item={item} className="calendar-line" handlers={{ ...handlers, press: undefined!, clicked: () => false }}>
       <span className="calendar-when">{whenOn(item, day)}</span>
+      {item.kind === 'event' && <span className="calendar-dot"/>}
       <Words item={item} time=""/>
       {item.repository && <span className="calendar-folder">{folderLabel(item.repository).text}</span>}
     </Thing></li>)}</ul>;
@@ -375,7 +389,7 @@ export function CalendarPage({ csrf, operator, repositories }: { csrf: string; o
           <option value="">All projects</option>{repositories.map((name) => <option key={name} value={name}>{folderLabel(name).text}</option>)}
         </Select>
       </div>
-      {phone ? <IconButton icon="plus" label="New event" onClick={() => add()}/> : <button type="button" onClick={() => add()}>New event</button>}
+      {phone ? <IconButton className="calendar-add" icon="plus" label="New event" onClick={() => add()}/> : <button type="button" onClick={() => add()}>New event</button>}
     </>}
     messages={<>
       {failed && <ListError message="Factory could not load the calendar." pending={pending} retry={() => void load()}/>}
@@ -386,13 +400,13 @@ export function CalendarPage({ csrf, operator, repositories }: { csrf: string; o
       {shownView === 'week' && <WeekView day={day} now={now} items={items} handlers={handlers} add={add} more={setListed}/>}
       {shownView === 'list' && !answer && !failed && <LoadingRows/>}
       {shownView === 'list' && listDays.map((one) => <section key={one} className="calendar-list-day" data-past={one < today || undefined}>
-        <h2 ref={one === upcoming ? start : undefined} data-day={one} tabIndex={-1} aria-current={one === today ? 'date' : undefined}>{longDay(one)}</h2><DayItems day={one} items={onDay(items, one)} handlers={handlers}/></section>)}
+        <h2 ref={one === upcoming ? start : undefined} aria-label={longDay(one)} data-day={one} tabIndex={-1} aria-current={one === today ? 'date' : undefined}><b>{Number(one.slice(8))}</b> {longDay(one).split(' ')[0]}</h2><DayItems day={one} items={onDay(items, one)} handlers={handlers}/></section>)}
       {shownView === 'list' && answer && !listDays.length && <QuietEmpty icon="calendar">Nothing this month.</QuietEmpty>}
     </div>
     {listed && <Sheet open onClose={() => setListed(undefined)} className="request-composer calendar-day-sheet" labelledBy="calendar-day-title">
       <header><h2 id="calendar-day-title">{longDay(listed)}</h2><IconButton icon="close" label="Close" onClick={() => setListed(undefined)}/></header>
       {onDay(items, listed).length ? <DayItems day={listed} items={onDay(items, listed)} handlers={{ ...handlers, open: (item) => { setListed(undefined); handlers.open(item); } }}/> : <p className="muted">Nothing on this day.</p>}
-      <div className="composer-actions"><button type="button" className="secondary" onClick={() => { const on = listed; setListed(undefined); add(on); }}>New event</button></div>
+      <div className="calendar-day-actions"><button type="button" onClick={() => { const on = listed; setListed(undefined); add(on); }}>New event</button></div>
     </Sheet>}
     {draft && <EventSheet draft={draft} csrf={csrf} repositories={repositories} close={() => setDraft(undefined)}
       saved={(event) => {
