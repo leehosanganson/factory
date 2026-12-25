@@ -11,6 +11,14 @@
   .workbench .writing-page .page-tools > .row-mark { width: 44px; }
   .workbench .writing-page .page-tools > .hand-off { order: 2; }
 }
+/* On a wide screen only a long title takes its own line, above the text it belongs to. */
+@media (min-width: 641px) {
+  .workbench .writing-page .long-title { flex-wrap: wrap; row-gap: 0; }
+  .workbench .writing-page .long-title > .icon-action:first-child { margin-right: auto; }
+  .workbench .writing-page .long-title h1 { order: 1; flex: 1 0 calc(100% - 64px); padding: 0 0 var(--space-2) 44px; }
+  .workbench .writing-page .long-title > :is(.page-type, .row-mark) { order: 1; }
+  .workbench .writing-page .long-title > .hand-off { order: 2; }
+}
 .notebook-page button, .notebook-page .back-link { min-height: var(--button-height); }
 .notebook-page .back-link { display: inline-flex; align-items: center; padding: 8px 0; color: var(--accent); font-weight: 500; }
 .notebook-list, .page-list, .skipped-list { list-style: none; margin: 0; padding: 0; display: grid; }
