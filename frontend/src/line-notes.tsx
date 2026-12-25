@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from 'react';
 import { loadLineNotes, saveLineNotes, type LineNote } from './draft-storage';
+import { documentParts, type DiffLine } from './document-parts';
 import { IconButton } from './icons';
 import { useLayer } from './layer';
 import { requestStatus } from './status';
@@ -7,7 +8,7 @@ import type { Job } from './request-review';
 import type { Thread } from './thread-card';
 import './line-notes.css';
 
-// Notes on lines of a result's diff. They wait in this tab, like the comment draft, until Send back sends them as part of one message.
+// Document notes and saved notes from the old line view. They wait in this tab, like the comment draft, until Send back sends them as part of one message.
 
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => {
@@ -73,32 +74,6 @@ export function messageWithNotes(typed: string, notes: LineNote[], jobs: Job[]) 
   return [typed.trim(), 'Notes on lines of the change:', entries.join('\n')].filter(Boolean).join('\n\n');
 }
 
-export type DiffLine = { kind: 'hunk' | 'marker' | 'added' | 'deleted' | 'context'; text: string; side?: 'new' | 'old'; line?: number };
-
-// diffLines numbers the lines of a recorded diff: an added or unchanged line by the new file, a removed line by the old one.
-export function diffLines(preview: string): DiffLine[] {
-  let old = 0;
-  let next = 0;
-  let numbered = false;
-  return preview.replace(/\n$/, '').split('\n').map((raw): DiffLine => {
-    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
-    if (hunk) {
-      old = Number(hunk[1]);
-      next = Number(hunk[2]);
-      numbered = true;
-      return { kind: 'hunk', text: `Starting at line ${Math.max(1, next)}` };
-    }
-    // Git's "\ No newline at end of file" marker; other text after "\" is kept as sent.
-    if (raw.startsWith('\\')) return { kind: 'marker', text: raw === '\\ No newline at end of file' ? 'The file has no line break at the end.' : raw.slice(1).trim() };
-    const kind = raw.startsWith('+') ? 'added' : raw.startsWith('-') ? 'deleted' : 'context';
-    // A CRLF file keeps its carriage return in the diff; it is not part of what the line says.
-    const text = raw.slice(1).replace(/\r$/, '');
-    if (!numbered) return { kind, text };
-    if (kind === 'deleted') return { kind, text, side: 'old', line: old++ };
-    if (kind === 'context') old++;
-    return { kind, text, side: 'new', line: next++ };
-  });
-}
 
 // NoteBox saves on every key, so there is nothing to lose when it closes. A note left blank is dropped.
 function NoteBox({ threadID, line, name, note, close }: { threadID: string; line: Line; name: string; note: string; close: () => void }) {
@@ -161,15 +136,14 @@ export type NoteScope = { threadID: string; jobID: string; canAdd: boolean };
 // stop whose block shows each line's notes, and name says what a note is on, because a page shows no line numbers.
 export type NotePlaces = { stops: number[]; owner: number[]; name: (line: Pick<Line, 'side' | 'line' | 'text'>) => string };
 
-// useNoteRows adds notes to one file's change. The file has one Tab stop: the arrow keys, Home and End move between its lines, or its blocks.
-export function useNoteRows(path: string, lines: DiffLine[], scope?: NoteScope, places?: NotePlaces) {
-  const name = places?.name ?? lineName;
+// Each page has one Tab stop; arrow keys, Home and End move between blocks.
+export function useNoteRows(path: string, lines: DiffLine[], places: NotePlaces, scope?: NoteScope) {
+  const { name, stops } = places;
   const notes = useStoredNotes(scope?.threadID ?? '');
   const rows = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState<number>();
   const [current, setCurrent] = useState<number>();
-  const stops = places?.stops ?? lines.flatMap((line, index) => (line.line === undefined ? [] : [index]));
-  const stopOf = (index: number) => places?.owner[index] ?? index;
+  const stopOf = (index: number) => places.owner[index] ?? index;
   const active = current ?? stops[0];
   const at = (index: number): Line | undefined => {
     const { side, line, text } = lines[index];
@@ -223,9 +197,9 @@ export function useNoteRows(path: string, lines: DiffLine[], scope?: NoteScope, 
       return <NoteBox key={index} threadID={scope.threadID} line={line} name={name(line)} note={note?.note ?? ''} close={() => { setEditing(undefined); focusLine(index); }} />;
     return note?.note.trim() ? <NoteCard key={index} threadID={scope.threadID} note={note} name={name(line)} unsent edit={() => open(index)} removed={() => focusLine(index)} /> : null;
   }
-  // A block shows the notes on every line of it, so a note written in one view is there in the other.
-  const noted = places && lines.flatMap((_, index) => (index === editing || notes.some((row) => at(index) && sameLine(row, at(index)!)) ? [index] : []));
-  const under = (stop: number) => (noted ? noted.filter((index) => stopOf(index) === stop).map(noteAt) : noteAt(stop));
+  // Keep notes saved inside a paragraph with its block.
+  const noted = lines.flatMap((_, index) => (index === editing || notes.some((row) => at(index) && sameLine(row, at(index)!)) ? [index] : []));
+  const under = (stop: number) => noted.filter((index) => stopOf(index) === stop).map(noteAt);
   return { rows, onKeyDown, tap, control, under };
 }
 
@@ -236,15 +210,16 @@ export function NotesToSend({ threadID, notes, jobs, going, closed, length }: No
   const stored = useStoredNotes(threadID);
   const [editing, setEditing] = useState<Line>();
   const list = useRef<HTMLDivElement>(null);
-  const old = stored.filter((row) => !onResult(row, jobs));
+  const old = stored.filter((row) => !jobs.some((job) => job.id === row.jobID && job.changes?.some((file) => file.path === row.path && documentParts(file))));
+  const heading = old.some((row) => onResult(row, jobs)) ? 'Unsent notes' : 'Unsent notes on an earlier result';
   const refocus = () => requestAnimationFrame(() => (list.current ?? document.getElementById('thread-comment'))?.focus());
   if (!notes.length && !old.length) return null;
   const one = notes.length === 1;
   return (
     <>
       {!!old.length && (
-        <div ref={list} className="old-line-notes" role="group" aria-label="Unsent notes on an earlier result" tabIndex={-1}>
-          <p className="muted">Unsent notes on an earlier result</p>
+        <div ref={list} className="old-line-notes" role="group" aria-label={heading} tabIndex={-1}>
+          <p className="muted">{heading}</p>
           {old.map((row) => (
             <div key={[row.jobID, row.path, row.side, row.line].join('\n')} className="old-line-note">
               <p><code>{row.path}</code>, {lineName(row)}</p>
