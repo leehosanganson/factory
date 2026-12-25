@@ -11,6 +11,8 @@ import { requestStatus, statusEntry, type Status, type StatusKey } from './statu
 import { threadLabel, type Thread } from './thread-card';
 import { findPages, type NotebookSummary, type PageInfo, type PageList, type PageResult, type PageSearch } from './notebook-api';
 import { notebookHref, pageHref } from './notebook-links';
+import { NewPage } from './notebooks';
+import { noteNotebook, ProjectAdd, useNewNote } from './project-add';
 import { ProjectLock } from './project-lock';
 import { pageTypes, typeOf, type PageType } from './page-types';
 import { BookContents } from './book-contents';
@@ -339,7 +341,7 @@ function useGroup(id: string, { stored, read, refresh }: Directory) {
 
 const projectsFailure = 'Projects could not be loaded.';
 
-export function EverythingPage({ directory, role, hash, onNewRequest }: { directory: Directory; role: string; hash: string; onNewRequest: () => void }) {
+export function EverythingPage({ directory, csrf, role, hash, onNewRequest }: { directory: Directory; csrf: string; role: string; hash: string; onNewRequest: () => void }) {
   const [cards, toggle] = useAssetView();
   const [cache] = useState<PreviewCache>(() => new Map());
   const address = useMemo(() => readAddress(hash), [hash]);
@@ -348,8 +350,22 @@ export function EverythingPage({ directory, role, hash, onNewRequest }: { direct
   const notebooks = useNotebooks();
   const search = usePageSearch(term);
   const tooLong = [...term].length > searchLimit;
-  const { nameOf, stored } = directory;
+  const { nameOf, stored, projects } = directory;
   const group = useGroup(address.group, directory);
+  const destinations = useMemo(() => {
+    const available = new Set(notebooks.list?.map(book => book.name));
+    return projects.flatMap(project => {
+      const books = project.folders.filter(alias => available.has(alias));
+      return books.length ? [{ ...project, books }] : [];
+    }).sort((a, b) => a.name.localeCompare(b.name));
+  }, [projects, notebooks.list]);
+  // A list narrowed to one project starts the note there or not at all.
+  const initial = address.group ? destinations.find(item => item.stored?.id === address.group)
+    : address.project ? destinations.find(item => item.folders.includes(address.project))
+      : destinations.find(item => item.href === directory.lastOpened) ?? destinations[0];
+  const { writing, setWriting, newNote, cancel } = useNewNote(initial?.href);
+  const destination = destinations.find(item => item.href === writing);
+  const startType = pageTypes.find(type => type.value === address.kind)?.value;
 
   const [draft, setDraft] = useState(address.q);
   const committed = useRef(address.q);
@@ -432,7 +448,9 @@ export function EverythingPage({ directory, role, hash, onNewRequest }: { direct
     ? <button type="button" className="secondary" onClick={clearAll}>Clear</button>
     : address.kind === 'notebook'
       ? <button type="button" className="secondary" onClick={() => { window.location.hash = '#notebooks/new'; }}>New notebook</button>
-      : <button type="button" className="secondary" onClick={onNewRequest}>New request</button>;
+      : startType && newNote
+        ? !writing && <button type="button" className="secondary" onClick={newNote}>New note</button>
+        : <button type="button" className="secondary" onClick={onNewRequest}>New request</button>;
   useAnnounce(requests.state === 'failed' && requestsFailure, 'assertive');
   useAnnounce(group.unread && projectsFailure, 'assertive');
   useAnnounce(showEmpty && emptyWords);
@@ -440,7 +458,14 @@ export function EverythingPage({ directory, role, hash, onNewRequest }: { direct
   return <Page id="everything" className="everything-page" title="Assets" tools={<>
     <IconButton icon={cards ? 'bulletList' : 'everything'} label={cards ? 'Show rows' : 'Show cards'} onClick={toggle}/>
     <IconLink icon="book" label="Notebooks" href="#notebooks" />
+    <ProjectAdd label="Add an asset" newRequest={onNewRequest} newNote={newNote}/>
   </>}>
+    {writing && <NewPage csrf={csrf} cancel={cancel} startType={startType}
+      name={destination && noteNotebook(destination.main, destination.books, alias => notebooks.pages[alias])}
+      project={busy => destinations.length > 1 && <Select id="note-project" listboxLabel="Project" triggerLabel="Project" searchable
+        value={destination?.href ?? ''} disabled={busy} onChange={event => setWriting(event.target.value)}>
+        {destinations.map(item => <option key={item.href} value={item.href}>{item.name}</option>)}
+      </Select>}/>}
     <div className="every-tools">
       <form role="search" className="every-search" onSubmit={submitSearch}>
         <Icon name="search" />

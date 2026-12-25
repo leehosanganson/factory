@@ -107,8 +107,11 @@ test('page links and the brand are at least 44px wide and tall on a phone', asyn
   await page.getByRole('button', { name: 'Sign in' }).click();
   await page.getByRole('button', { name: 'More', exact: true }).click();
   await expect(page.getByRole('complementary', { name: 'Workspace navigation' }).getByRole('link', { name: 'Settings', exact: true })).toBeVisible();
+  // The project links arrive a moment after the page links.
+  const projects = page.getByRole('navigation', { name: 'Projects' }).getByRole('link');
+  await expect(projects.first()).toBeVisible();
   const links = await page.getByRole('complementary', { name: 'Workspace navigation' }).getByRole('link').all();
-  expect(links).toHaveLength(pageLinks.length + 1);
+  expect(links).toHaveLength(pageLinks.length + 1 + await projects.count());
   for (const link of links) {
     const box = await link.boundingBox();
     expect(box?.width ?? 0).toBeGreaterThanOrEqual(44);

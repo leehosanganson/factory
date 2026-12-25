@@ -6,7 +6,7 @@ import { ProjectLock } from './project-lock';
 import { useFolderLabel } from './folder-names';
 import { previewLoad } from './project-preview';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { jobStatus, statusEntry, StatusChip } from './status';
 import { useAnnounce, useAnnounceChange } from './announcer';
 import { openCommandMenu } from './app-shell';
@@ -280,7 +280,9 @@ const maxPageNames = 20;
 
 // NewPage takes a title, which is also the name of the page's file. Success opens the new page. An empty notebook
 // always shows it, so it has no cancel there. startType is the type the list is narrowed to.
-export function NewPage({ csrf, name, startType = 'note', cancel }: { csrf: string; name: string; startType?: PageType; cancel?: () => void }) {
+export function NewPage({ csrf, name, startType = 'note', cancel, project }: {
+  csrf: string; name: string | undefined; startType?: PageType; cancel?: () => void; project?: (busy: boolean) => ReactNode;
+}) {
   const [title, setTitle] = useState('');
   const [type, setType] = useState(startType);
   const [busy, setBusy] = useState(false);
@@ -288,7 +290,7 @@ export function NewPage({ csrf, name, startType = 'note', cancel }: { csrf: stri
   const words = title.trim();
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (busy || !words) return;
+    if (busy || !words || !name) return;
     setBusy(true);
     setError('');
     for (let attempt = 1; ; attempt++) {
@@ -310,10 +312,11 @@ export function NewPage({ csrf, name, startType = 'note', cancel }: { csrf: stri
   return (
     <form className="new-page" onSubmit={submit} aria-label="New page"
       onKeyDown={(event) => { if (event.key === 'Escape' && !event.nativeEvent.isComposing && !busy) cancel?.(); }}>
+      {project?.(busy)}
       <PageTypeButton type={type} disabled={busy} onPick={setType} />
       <input aria-label="Page title" placeholder="Page title" value={title} maxLength={120} required autoComplete="off" autoFocus={Boolean(cancel)}
         aria-invalid={error ? true : undefined} aria-describedby={error ? 'new-page-error' : undefined} onChange={(event) => setTitle(event.target.value)} />
-      <button type="submit" disabled={busy || !words}>{busy ? 'Creating…' : 'Create'}</button>
+      <button type="submit" disabled={busy || !words || !name}>{busy ? 'Creating…' : 'Create'}</button>
       {cancel && <IconButton icon="close" label="Cancel" disabled={busy} onClick={cancel} />}
       {error && <p id="new-page-error" data-message="error" className="notebook-error">{error}</p>}
     </form>
