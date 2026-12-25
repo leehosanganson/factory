@@ -80,6 +80,8 @@
 @media (width < 941px) {
   .project-page button.project-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   .project-sources .folder-caption { width: 100%; }
+  /* At the foot of a list the phone bar would cover the last menu actions. */
+  .project-folders:has(.project-card, .project-finished, .project-empty) .folder-menu .page-more-menu { top: auto; bottom: calc(100% + 4px); }
   .project-card .project-caption { min-height: 44px; }
   .project-section-head a, .project-row a, .project-open, .project-page .folder-caption a { min-height: 44px; padding-block: var(--space-2); }
   .project-page .page-actions a { min-height: 44px; min-width: 44px; }
