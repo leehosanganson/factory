@@ -237,7 +237,7 @@ test('a line never runs behind a card, however many a note links to', async ({ p
   // A hub with three columns on each side, one of its notes with more of its own, and two links across.
   const notes = Array.from({ length: 34 }, (_, i): Note => ({
     file: `n${i}.md`, title: `Note ${i}`, text: i % 4 ? 'Words' : 'Words '.repeat(80),
-    links: i === 0 ? Array.from({ length: 24 }, (_, to) => `n${to + 1}.md`) : i > 24 ? ['n1.md'] : i === 5 ? ['n16.md'] : i === 30 ? ['n9.md'] : [],
+    links: i === 0 ? Array.from({ length: 24 }, (_, to) => `n${to + 1}.md`) : i === 5 ? ['n14.md'] : i === 30 ? ['n1.md', 'n9.md'] : i > 24 ? ['n1.md'] : [],
   }));
   await openCanvas(page, { notes });
   await tool(page, 'Show everything').click();
@@ -267,9 +267,11 @@ test('a table on a card ends with a whole row, and no cell takes two lines', asy
   const rows = card(page, 'Mill').locator('tr');
   await expect(rows).toHaveCount(13);
   await expect.poll(() => rows.evaluateAll((all) => all.filter((row) => getComputedStyle(row).visibility === 'visible').length)).toBeGreaterThan(1);
-  const seen = await rows.evaluateAll((all) => all.filter((row) => getComputedStyle(row).visibility === 'visible').map((row) => row.getBoundingClientRect()).map(({ bottom, height }) => ({ bottom, height })));
+  const seen = await rows.evaluateAll((all) => all.filter((row) => getComputedStyle(row).visibility === 'visible').map((row) => ({ bottom: row.getBoundingClientRect().bottom, height: (row as HTMLElement).offsetHeight })));
   expect(seen.length).toBeLessThan(13);
   const edge = (await card(page, 'Mill').boundingBox())!;
   expect(Math.max(...seen.map(({ bottom }) => bottom))).toBeLessThanOrEqual(edge.y + edge.height);
   expect(Math.max(...seen.map(({ height }) => height))).toBeLessThan(36);
+  // Every column is in sight, and nothing scrolls.
+  expect(await card(page, 'Mill').locator('table').evaluate((table) => table.parentElement!.scrollWidth - table.parentElement!.clientWidth)).toBe(0);
 });
