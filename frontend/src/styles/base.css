@@ -8,7 +8,7 @@
 :root {
   color-scheme: light;
   --paper: light-dark(#fbfcfe, #0a101a); --panel: light-dark(#fff, #151c27);
-  --sunk: light-dark(#eff3fa, #04070e); --hover: light-dark(#dde5f2, #222d3c); --rail: light-dark(#e4eafa, #050a20);
+  --sunk: light-dark(#eff3fa, #04070e); --hover: light-dark(#dde5f2, #222d3c);
   --ink: light-dark(#0f1929, #e9f2ff); --ink-soft: light-dark(#373e49, #c3ccd9); --muted: light-dark(#474f5c, #a5afbe);
   --line: light-dark(#dbe1eb, #2d3747); --line-strong: light-dark(#767f8e, #8891a0);
   --accent: light-dark(#2c40c5, #a2bafe); --accent-strong: light-dark(#202fa6, #c6d6ff); --on-accent: light-dark(#fff, #060d18);
