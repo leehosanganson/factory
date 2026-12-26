@@ -25,9 +25,11 @@ When something does not work:
 
 | Problem | Read |
 | --- | --- |
-| The server does not start or is not ready | [Health and readiness](docs/features/rest-server-operations.md#health-and-readiness), then the Controller's log |
+| The server does not start | [If it does not start](docs/features/docker-compose.md#if-it-does-not-start) with Docker, or [If something is wrong](docs/features/kubernetes.md#if-something-is-wrong) on a cluster |
+| The server runs, but says it is not ready | [Health and readiness](docs/features/rest-server-operations.md#health-and-readiness) |
 | Sign-in fails, or the page names a wrong address or proxy | [Behind your reverse proxy](docs/features/docker-compose.md#behind-your-reverse-proxy), or for a cluster [If something is wrong](docs/features/kubernetes.md#if-something-is-wrong) |
-| An agent is not ready or cannot sign in | [Workers](docs/features/rest-worker.md), above all [Host sandbox](docs/features/rest-worker.md#host-sandbox) |
+| An agent is not ready or cannot sign in | [Keys for the service](docs/features/rest-worker.md#keys-for-the-service) |
+| The Worker stops with `host sandbox is not ready` | [Host sandbox](docs/features/rest-worker.md#host-sandbox) |
 | Work stopped halfway | [Restart and interrupted work](docs/features/rest-server-operations.md#restart-and-interrupted-work) |
 | A project's check failed | [What a check printed](docs/features/rest-worker.md#what-a-check-printed) |
 | Data must come back from a copy | The restore part of the guide for [Compose](docs/features/compose-backup-restore.md#restore), [Kubernetes](docs/features/kubernetes.md#restore) or [NixOS](docs/features/nixos-server.md#restore) |
