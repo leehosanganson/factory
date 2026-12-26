@@ -1,7 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useAnnounce } from './announcer';
 import { api } from './api';
 import { phoneLayout } from './app-shell';
+import { addDays, localDay } from './calendar-days';
+import { useClockWords } from './card-clock';
+import { agentMood, Face } from './face';
+import { hueStyle, ProjectCover } from './project-look';
 import { Updated } from './everything';
 import type { GoalListItem } from './goals';
 import { Icon, IconButton, IconLink, Tooltip } from './icons';
@@ -20,13 +24,13 @@ import { AddFolders, FolderMenu, MainMark, ProjectMenu, ProjectName, ProjectPict
 import { ProjectLock } from './project-lock';
 import { ProjectPeopleButton, useProjectAccess } from './project-people';
 import { EmptyProject, ProjectPictureMark } from './project-pictures';
-import { unavailable, useProjectPages, usePreview, type PreviewCache } from './project-preview';
+import { observePage, unavailable, useProjectPages, usePreview, type PreviewCache } from './project-preview';
 import { ProjectCanvas, useProjectView } from './project-canvas';
 import { Excerpt, RequestRow } from './project-parts';
 import { useRecentFolders } from './repository-field';
-import { requestsFailure, useRequests } from './resource-loads';
+import { useRequests } from './resource-loads';
 import { requestStatus } from './status';
-import type { Thread } from './thread-card';
+import { threadLabel, type Thread } from './thread-card';
 import { dueDayWords, dueWords } from './thread-due-date';
 import './project-page.css';
 
@@ -59,18 +63,15 @@ function People({ main, csrf, changed }: { main: string; csrf: string; changed: 
 function GoalRow({ goal }: { goal: GoalListItem }) {
   const { done, total } = goal.progress;
   const due = dueWords(goal.due_date ?? undefined, false, new Date(), true);
-  const progress = total ? `${done} of ${total} done` : 'No requests yet';
+  const progress = total ? `${done} of ${total} done` : 'No tickets yet';
   const details = [progress, due?.text].filter(Boolean).join(' · ');
-  return <div className="project-row">
-    <svg className="project-progress" width="20" height="20" viewBox="0 0 20 20" fill="none" strokeWidth="3" aria-hidden="true">
-      <circle cx="10" cy="10" r="8" stroke="var(--accent)" opacity=".25"/>
-      <circle cx="10" cy="10" r="8" stroke="var(--accent)" pathLength="100" strokeDasharray={`${100 * done / (total || 1)} 100`} transform="rotate(-90 10 10)"/>
-    </svg>
-    <a href={`#goal/${encodeURIComponent(goal.id)}`} aria-label={`${goal.name}, ${details}`}>
-      <span className="two-lines">{goal.name}</span><Tooltip label={details}/>
-    </a>
-    {goal.due_date && <time dateTime={goal.due_date} className={due?.overdue ? 'overdue' : ''}>{dueDayWords(goal.due_date).slice(4)}</time>}
-  </div>;
+  return <a className="project-goal" href={`#goal/${encodeURIComponent(goal.id)}`} aria-label={`${goal.name}, ${details}`}>
+    <span className="two-lines">{goal.name}</span>
+    {!!total && <progress value={done} max={total} aria-label={progress}/>}
+    <span className="goal-detail">{progress}
+      {goal.due_date && <time dateTime={goal.due_date} className={due?.overdue ? 'overdue' : ''}>{dueDayWords(goal.due_date).slice(4)}</time>}
+    </span><Tooltip label={details}/>
+  </a>;
 }
 
 // ProjectGoals asks for one folder's goals by name, and for all of them when the project holds several.
@@ -103,12 +104,29 @@ function ProjectGoals({ folders, version }: { folders: string[]; version: number
   </section>;
 }
 
+function Upcoming({ rows }: { rows: Thread[] }) {
+  const today = useClockWords(() => localDay(new Date()));
+  const next = rows.flatMap(thread => {
+    const start = thread.start_date && thread.start_date >= today && thread.start_date !== thread.due_date;
+    const day = start ? thread.start_date : thread.due_date;
+    return day && day >= today ? [{ thread, day, start }] : [];
+  }).sort((a, b) => a.day.localeCompare(b.day)).slice(0, 3);
+  if (!next.length) return null;
+  return <section className="project-next" aria-label="Upcoming tickets">
+    <h2>Up next</h2>
+    {next.map(({ thread, day, start }) => <div key={thread.id} className="project-row">
+      <time dateTime={day}>{day === today ? 'Today' : day === addDays(today, 1) ? 'Tomorrow' : dueDayWords(day).slice(4)}</time>
+      <a href={'#request/' + encodeURIComponent(thread.id)}><span className="sr-only">{start ? 'Starts' : 'Due'} </span><span className="two-lines">{threadLabel(thread)}</span></a>
+    </div>)}
+  </section>;
+}
+
 function Finished({ rows }: { rows: Thread[] }) {
   const done = rows.filter(row => requestStatus(row).key === 'done').sort((a, b) =>
     Date.parse(b.completed_at || b.updated_at) - Date.parse(a.completed_at || a.updated_at)).slice(0, 5);
   if (!done.length) return null;
-  return <section className="project-finished" aria-label="Finished requests">
-    <h2>Finished requests</h2>
+  return <section className="project-finished" aria-label="Finished tickets">
+    <h2>Finished tickets</h2>
     {done.map(thread => <RequestRow key={thread.id} thread={thread} finished/>)}
   </section>;
 }
@@ -130,7 +148,7 @@ function linksOf(pages: Item[]) {
 }
 
 function PageCard({ folder, page, linked, cache }: Item & { linked: Item[]; cache: PreviewCache }) {
-  const { target, failed, text, retry, pending } = usePreview(folder, page, cache);
+  const { target, failed, text, retry, pending } = usePreview(folder, page, cache, undefined, observePage);
   const title = page.title || page.file;
   const href = pageHref(folder, page.file);
   const again = useRetryFocus(failed ? `Could not preview ${title}. Try again.` : '', pending, retry, `.project-caption a[href="${CSS.escape(href)}"]`);
@@ -154,6 +172,18 @@ function PageCard({ folder, page, linked, cache }: Item & { linked: Item[]; cach
 
 const picturesAtFirst = 12;
 
+function moveInGrid(event: KeyboardEvent<HTMLDivElement>) {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const grid = event.currentTarget;
+  const items = Array.from(grid.querySelectorAll<HTMLElement>('.project-caption a, .page-picture'));
+  const at = items.indexOf(event.target as HTMLElement);
+  const width = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
+  const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -width, ArrowDown: width }[event.key];
+  if (at < 0 || !step) return;
+  event.preventDefault();
+  items[at + step]?.focus();
+}
+
 function Pictures({ pictures }: { pictures: { folder: string; file: string }[] }) {
   const [all, setAll] = useState(false);
   if (!pictures.length) return null;
@@ -161,7 +191,7 @@ function Pictures({ pictures }: { pictures: { folder: string; file: string }[] }
     <div className="project-section-head"><h2>Pictures</h2>
       {!all && pictures.length > picturesAtFirst && <button type="button" className="quiet" onClick={() => setAll(true)}>Show all</button>}
     </div>
-    <div className="project-pictures">
+    <div className="project-pictures" onKeyDown={moveInGrid}>
       {(all ? pictures : pictures.slice(0, picturesAtFirst)).map(({ folder, file }) => <Picture key={folder + '/' + file} address={file} alt={file} notebook={folder}/>)}
     </div>
   </section>;
@@ -178,7 +208,7 @@ function BookError({ title, error, pending, retry }: { title: string; error?: st
 function Assets({ books, lists, directory, search, newNote }: {
   books: Folder[]; lists: ReturnType<typeof useProjectPages>; directory: Directory; search: string; newNote?: () => void;
 }) {
-  const { pages, pictures, loading } = lists;
+  const { pages, loading } = lists;
   const linked = linksOf(pages);
   const standalone = !directory.current?.stored;
   const empty = books.length > 0 && !loading && !pages.length && books.every(book => lists.books.get(book.alias)?.pages);
@@ -198,12 +228,11 @@ function Assets({ books, lists, directory, search, newNote }: {
           {items.length > 6 && <span className="project-count">{items.length}</span>}
           {items.length > 6 && <a href={search + '&kind=' + type.value} aria-label={'View all ' + type.many.toLowerCase()}>View all</a>}
         </div>
-        <div className="project-pages">
+        <div className="project-pages" onKeyDown={moveInGrid}>
           {items.slice(0, 6).map(({ folder, page }) => <PageCard key={pageHref(folder, page.file)} folder={folder} page={page} linked={[...linked.get(page)!]} cache={directory.cache}/>)}
         </div>
       </section>;
     })}</div>
-    <Pictures pictures={pictures}/>
     {loading && <LoadingRows/>}
     {empty && <div className="project-paper project-empty"><EmptyProject/><span>No pages yet.</span>
       {newNote && <div className="project-starts"><button type="button" className="project-start" onClick={newNote}>New note</button></div>}</div>}
@@ -216,7 +245,7 @@ function FolderCaption({ folder, project, directory, csrf }: { folder: Folder; p
   const { alias, title, notebook, there } = folder;
   const main = project.main === alias;
   return <div className="project-caption folder-caption">
-    <ProjectPictureMark mark={{ notebook }}/>
+    <ProjectPictureMark mark={{ id: alias, notebook }}/>
     {there ? <a href={notebook ? notebookHref(alias) : '#everything?' + new URLSearchParams({ project: alias })}>{title}</a> : <span className="folder-away">{title} · Not available</span>}
     {main ? <MainMark/> : <ProjectLock name={alias}/>}
     {directory.editable && <FolderMenu {...{ folder, project, directory, csrf }}/>}
@@ -289,10 +318,10 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
   const rows = requests.threads.filter(thread => folders.includes(thread.project ?? ''));
   const open = rows.filter(row => requestStatus(row).key !== 'done').sort((a, b) => rank(a) - rank(b) || Date.parse(b.updated_at) - Date.parse(a.updated_at));
   const collapsed = phone && !expanded && open.length >= phoneRequests + 2;
-  const error = requests.state === 'failed' ? requestsFailure : requests.state === 'partial' ? 'Some tickets could not be loaded. This list is not complete.' : '';
+  const error = requests.state === 'failed' ? 'Tickets could not be loaded.' : requests.state === 'partial' ? 'Some tickets could not be loaded. This list is not complete.' : '';
   const retry = useRetryFocus(error, requests.pending, requests.retry, '.project-requests a, .project-finished a');
   const retryList = useRetryFocus(directory.failed ? 'Notebooks unavailable. Try again.' : '', directory.pending, directory.retry, '.project-caption a, .project-open');
-  useAnnounce(requests.state === 'loading' && 'Loading requests', 'polite', 1000);
+  useAnnounce(requests.state === 'loading' && 'Loading tickets', 'polite', 1000);
   const [view, setView] = useProjectView();
   const canvas = view === 'canvas' && folders.length > 0;
   const search = '#everything?' + new URLSearchParams(stored ? { group: stored.id } : { project: main });
@@ -301,15 +330,34 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
     ? folders.map(directory.folderOf).filter(folder => folder.there && folder.notebook)
     : 'notebook' in mark && mark.notebook ? [{ alias: main, title: name, notebook: true, there: !directory.missing }] : [];
   const aliases = books.map(book => book.alias);
-  // The canvas reads its own pages. Only load lists here if choosing a notebook needs them.
-  const lists = useProjectPages(canvas && noteNotebook(main, aliases) ? [] : books.filter(book => book.there).map(book => book.alias), directory.reads);
+  const lists = useProjectPages(books.filter(book => book.there).map(book => book.alias), directory.reads);
   const target = noteNotebook(main, aliases, alias => lists.books.get(alias));
   const { writing, newNote, cancel } = useNewNote(target);
   const adding = editable && folders.length ? { project: stored, directory, csrf, changed } : undefined;
+  const firstSteps = stored && !rows.length && requests.state === 'done' && !lists.loading && !lists.pages.length && !lists.pictures.length && newNote && newRequest && !writing && books.every(book => lists.books.get(book.alias)?.pages);
+  const id = stored?.id ?? main;
+  const crew = new Map<string, ReactNode>();
+  for (const thread of open) {
+    if (canvas || crew.size >= 5) break;
+    const agent = thread.assigned_agent || thread.run_agent || thread.agent;
+    if (thread.owner) crew.set('person:' + thread.owner, <Face name={thread.owner_name || thread.owner}/>);
+    if (agent && !crew.has('agent:' + agent)) crew.set('agent:' + agent, <Face name={agent} agent mood={agentMood(requestStatus(thread).key)}/>);
+  }
   return <Page id="project" className={'project-page' + (stored ? ' project-made' : '') + (canvas ? ' has-canvas' : '')}
     title={editable ? <ProjectName {...{ project: stored, directory, csrf, setProblem }} editing={renaming} setEditing={setRenaming}/> : name}
-    back={editable ? <ProjectPicture {...{ project: stored, directory, csrf }}/> : <ProjectPictureMark mark={mark}/>}
+    back={<>
+      <a className="project-skip" href="#project-content" onClick={event => {
+        event.preventDefault();
+        const content = document.querySelector<HTMLElement>('.project-desk, .canvas-frame');
+        if (content?.classList.contains('canvas-frame')) content.focus();
+        else (content?.querySelector<HTMLElement>('a, button') ?? content)?.focus();
+      }}>Skip to content</a>
+      {!canvas && <div className="project-land" style={hueStyle(id)}><ProjectCover id={id}/></div>}
+      {editable ? <ProjectPicture {...{ project: stored, directory, csrf }}/> : <ProjectPictureMark mark={mark} size={44}/>}
+    </>}
     tools={<>
+      {problem && <span id="project-problem" data-message="error">{problem}</span>}
+      {!canvas && !!crew.size && <span className="project-crew" role="group" aria-label="On open tickets">{[...crew].slice(0, 5).map(([key, face]) => <span key={key}>{face}</span>)}</span>}
       {!!folders.length && !renaming && <IconButton icon={canvas ? 'bulletList' : 'canvas'} label={canvas ? 'Show lists' : 'Show canvas'} onClick={() => setView(canvas ? 'lists' : 'canvas')}/>}
       {!!folders.length && !renaming && <IconLink icon="search" label="Search this project"
         href={search}/>}
@@ -317,30 +365,36 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
       <ProjectAdd {...{ adding, newRequest, newNote }}/>
     </>}
     count={!main ? undefined : role === 'operator' ? <People main={main} csrf={csrf} changed={changed}/> : <ProjectLock name={main}/>}
-    problem={problem} messages={unread}>
+    messages={unread}>
     {writing && <NewPage name={writing} csrf={csrf} cancel={cancel}/>}
     {canvas ? <>
       {error && <ListError message={error} pending={requests.pending} retry={retry}/>}
       {directory.failed && <ListError message="Notebooks unavailable." pending={directory.pending} retry={retryList}/>}
-      {directory.loading || requests.state === 'loading' ? <LoadingRows/> : <ProjectCanvas home={stored ? { project: stored.id } : { folder: main }} folders={folders.map(directory.folderOf)} requests={open} {...{ directory, csrf }}>
+      {directory.loading || requests.state === 'loading' ? <LoadingRows/> : <ProjectCanvas home={stored ? { project: stored.id } : { folder: main }} folders={folders.map(directory.folderOf)} requests={open} {...{ directory, csrf, lists }}>
         {newNote && !writing && <button type="button" className="project-start" onClick={newNote}>New note</button>}
         {newRequest && <button type="button" className="project-start" onClick={newRequest}>New ticket</button>}
       </ProjectCanvas>}
-    </> : <div className="project-desk">
+    </> : <div className="project-desk" data-first={firstSteps || undefined} id="project-content" tabIndex={-1} style={hueStyle(id)}>
       <aside aria-label="Project activity">
-        <ProjectGoals folders={folders} version={directory.version}/>
         {error && <ListError message={error} pending={requests.pending} retry={retry}/>}
         {requests.state === 'loading' && <LoadingRows/>}
-        {!!open.length && <section className="project-requests" ref={list} aria-label="Open requests">
-          <h2>Requests</h2>
+        {!!open.length && <section className="project-requests" ref={list} aria-label="Open tickets">
+          <h2>Tickets</h2>
           {(collapsed ? open.slice(0, phoneRequests) : open).map(thread => <RequestRow key={thread.id} thread={thread}/>)}
           {collapsed && <button className="quiet" onClick={() => setExpanded(true)}>Show all</button>}
         </section>}
-        {stored && !open.length && requests.state === 'done' && newRequest && <button type="button" className="project-start" onClick={newRequest}>New ticket</button>}
+        {firstSteps ? <div className="first-steps">
+          <div><Icon name="todo"/><button type="button" onClick={newRequest}>New ticket</button></div>
+          <div><Icon name="page"/><button type="button" onClick={newNote}>New note</button></div>
+          <div><Icon name="canvas"/><button type="button" onClick={() => setView('canvas')}>Canvas</button></div>
+        </div> : stored && !open.length && requests.state === 'done' && newRequest && <button type="button" className="project-start" onClick={newRequest}>New ticket</button>}
+        <ProjectGoals folders={folders} version={directory.version}/>
+        <Upcoming rows={open}/>
+        <Pictures pictures={lists.pictures}/>
       </aside>
       <div className="project-folders">
         {directory.failed && <ListError message="Notebooks unavailable." pending={directory.pending} retry={retryList}/>}
-        {directory.loading ? <LoadingRows/> : <Assets {...{ books, lists, directory, search }} newNote={writing ? undefined : newNote}/>}
+        {directory.loading ? <LoadingRows/> : <Assets {...{ books, lists, directory, search }} newNote={writing || firstSteps ? undefined : newNote}/>}
         <Finished rows={rows}/>
         {stored && !directory.loading && <ProjectFolders {...{ project: stored, directory, csrf, changed }}/>}
       </div>

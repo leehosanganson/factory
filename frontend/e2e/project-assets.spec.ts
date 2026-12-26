@@ -17,7 +17,7 @@ async function open(page: Page, folders: string[], standalone = false) {
 
 test('one ordered section per type across notebooks, with more of just this type and project', async ({ page }) => {
   await open(page, ['bakery', site, 'suppliers']);
-  await expect(page.locator('.project-folders h2')).toHaveText(['Notes', 'Decisions', 'Research', 'Finished requests']);
+  await expect(page.locator('.project-folders h2')).toHaveText(['Notes', 'Decisions', 'Research', 'Finished tickets']);
   await expect(page.locator('.project-card a')).toHaveText(['Order5', 'Order4', 'Order3', 'Opening', 'Order2', 'Order1', 'Quote', 'Lease', 'Mill']);
   const more = page.getByRole('link', { name: 'View all notes' });
   await expect(more).toHaveAttribute('href', '#everything?group=p1&kind=note');

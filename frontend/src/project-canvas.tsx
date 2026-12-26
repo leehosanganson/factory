@@ -6,7 +6,7 @@ import { createMotion, useShown, type Motion } from './canvas-motion';
 import { placeKey, usePlaces, wholePoint, type CanvasHome, type Places } from './canvas-places';
 import { shortAge } from './everything';
 import { Icon, IconButton, type IconName } from './icons';
-import type { PageInfo, PageList } from './notebook-api';
+import type { PageInfo } from './notebook-api';
 import { pageHref } from './notebook-links';
 import { ListError, LoadingRows } from './page';
 import { PageTypeMark } from './page-type-mark';
@@ -14,9 +14,10 @@ import { pageTypes, typeOf } from './page-types';
 import { useNarrowScreen } from './phone-fold';
 import { Picture } from './picture';
 import type { Folder, useProjects } from './project-directory';
+import { hueStyle } from './project-look';
 import { Excerpt, RequestRow } from './project-parts';
 import { EmptyProject } from './project-pictures';
-import { previewLoad, usePreview, type PreviewCache } from './project-preview';
+import { usePreview, type useProjectPages, type PreviewCache } from './project-preview';
 import { ProjectUser } from './repository-field';
 import { type Thread, threadLabel } from './thread-card';
 import { useLatestCallback } from './use-latest-callback';
@@ -37,33 +38,7 @@ export function useProjectView() {
   }] as const;
 }
 
-type Read = { pages: PageInfo[]; pictures: string[] };
-
-// useNotes reads every page and picture of the project's notebooks. A notebook that cannot be read leaves out only its own.
-function useNotes(names: string[], version: number) {
-  const key = JSON.stringify(names);
-  const [read, setRead] = useState<{ key: string; notes: Map<string, Read>; failed: boolean }>();
-  const [pending, setPending] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    const list: string[] = JSON.parse(key);
-    void Promise.all(list.map((name) => previewLoad<PageList>(`/${encodeURIComponent(name)}/pages?links=true`, signal)
-      .then((value): [string, Read] => [name, { pages: value.pages, pictures: (value.pictures ?? []).map(({ file }) => file) }])
-      .catch(() => null))).then((all) => {
-      if (signal.aborted) return;
-      setRead((old) => ({
-        key, failed: all.includes(null),
-        // What was read before stays when a later read fails.
-        notes: new Map([...(old?.key === key ? old.notes : []), ...all.filter((one) => one !== null)]),
-      }));
-      setPending(false);
-    });
-    return () => controller.abort();
-  }, [key, version, attempt]);
-  return { read: read?.key === key ? read : undefined, pending, retry: () => { setPending(true); setAttempt((value) => value + 1); } };
-}
+type Lists = ReturnType<typeof useProjectPages>;
 
 // at names the card on the server, which keeps its place.
 type Card = CanvasItem & { title: string; type: string; at: string } & (
@@ -72,7 +47,7 @@ type Card = CanvasItem & { title: string; type: string; at: string } & (
 
 const types: { type: string; icon: IconName; label: string }[] = [
   ...pageTypes.map(({ value, icon, many }) => ({ type: value, icon, label: many })),
-  { type: 'ticket', icon: 'checkCircle', label: 'Requests' },
+  { type: 'ticket', icon: 'checkCircle', label: 'Tickets' },
   { type: 'code', icon: 'code', label: 'Code' },
   { type: 'file', icon: 'picture', label: 'Pictures' },
 ];
@@ -82,7 +57,7 @@ const tall = (size = 0) => size < 90 ? 120 : size < 400 ? 148 : 192;
 
 const cardID = (folder: string, file = '') => JSON.stringify([folder, file]);
 
-function cardsOf(folders: Folder[], notes: Map<string, Read>, requests: Thread[]): Card[] {
+function cardsOf(folders: Folder[], notes: Lists['books'], requests: Thread[]): Card[] {
   const cards: Card[] = [];
   for (const { alias, title, notebook, there } of folders) {
     const found = notes.get(alias);
@@ -153,21 +128,21 @@ const under = 72; // the room of the buttons at the bottom
 const readable = 0.7; // from this size on, the words of a note are large enough to read
 const zoomKeys: Record<string, number> = { '+': 1.3, '=': 1.3, '-': 1 / 1.3 };
 
-type Props = { home: CanvasHome; folders: Folder[]; requests: Thread[]; directory: Directory; csrf: string; children: ReactNode };
+type Props = { lists: Lists; home: CanvasHome; folders: Folder[]; requests: Thread[]; directory: Directory; csrf: string; children: ReactNode };
 // The children are what can be started while the canvas is empty.
-export function ProjectCanvas({ home, folders, requests, directory, csrf, children }: Props) {
-  const notes = useNotes(folders.filter(({ notebook, there }) => notebook && there).map(({ alias }) => alias), directory.version);
+export function ProjectCanvas({ home, folders, requests, directory, csrf, lists, children }: Props) {
   const put = usePlaces(home, csrf, directory.version);
-  const read = put.ready ? notes.read : undefined;
-  const pending = notes.pending || put.pending;
-  const failure = read?.failed ? 'Some notes could not be loaded.' : put.failed ? 'The places of the cards could not be loaded.' : '';
-  useAnnounce(read && !pending && failure, 'assertive');
-  useAnnounce(!read && 'Loading notes', 'polite', 1000);
-  if (!read) return <LoadingRows/>;
-  const cards = cardsOf(folders, read.notes, requests);
+  const ready = put.ready && !lists.loading;
+  const failed = [...lists.books].filter(([, book]) => book.error);
+  const pending = failed.some(([, book]) => book.pending) || put.pending;
+  const failure = failed.length ? 'Some notes could not be loaded.' : put.failed ? 'The places of the cards could not be loaded.' : '';
+  useAnnounce(ready && !pending && failure, 'assertive');
+  useAnnounce(!ready && 'Loading notes', 'polite', 1000);
+  if (!ready) return <LoadingRows/>;
+  const cards = cardsOf(folders, lists.books, requests);
   return <>
-    {failure && <ListError message={failure} pending={pending} retry={() => { notes.retry(); put.retry(); }}/>}
-    {cards.length ? <Board cards={cards} cache={directory.cache} put={put}/>
+    {failure && <ListError message={failure} pending={pending} retry={() => { for (const [alias] of failed) void lists.retry(alias); put.retry(); }}/>}
+    {cards.length ? <Board id={'project' in home ? home.project : home.folder} cards={cards} cache={directory.cache} put={put}/>
       : <div className="project-canvas is-empty"><EmptyProject/><span>Nothing here yet.</span><div className="project-starts">{children}</div></div>}
   </>;
 }
@@ -197,7 +172,7 @@ function useSteady<T extends { id: string }>(items: T[], look: (item: T) => unkn
 const lookOf = (card: Card) => [JSON.stringify(card), card.kind === 'page' && card.page, card.kind === 'request' && shortAge(Date.parse(card.thread.updated_at))];
 const boxOf = (item: CanvasItem) => [JSON.stringify(item)];
 
-function Board({ cards: given, cache, put }: { cards: Card[]; cache: PreviewCache; put: ReturnType<typeof usePlaces> }) {
+function Board({ id, cards: given, cache, put }: { id: string; cards: Card[]; cache: PreviewCache; put: ReturnType<typeof usePlaces> }) {
   const phone = useNarrowScreen(phoneLayout);
   const frame = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -250,9 +225,10 @@ function Board({ cards: given, cache, put }: { cards: Card[]; cache: PreviewCach
   const { bounds } = layout;
   const room = { w: size.w - 2 * edge, h: size.h - edge - under };
   const fits = around(bounds, Math.max(least, Math.min(1, room.w / bounds.w, room.h / bounds.h)));
-  // Until the person moves the canvas it shows everything, or the largest group when everything would be too small to read.
-  // On a phone the titles alone are enough for that.
-  const now = view ?? (fits.z >= (phone ? 0.5 : readable) ? fits : around(layout.start, 0.8));
+  // Start on the first note on narrow screens, not the empty centre of a large cluster.
+  const first = phone && cards.find(card => card.kind === 'page');
+  const initialArea = first ? layout.places.get(first.id)! : layout.start;
+  const now = view ?? (fits.z >= (phone ? 0.5 : readable) ? fits : around(initialArea, phone ? 1 : 0.8));
   const latest = useRef(now);
   // A card that somebody else moved does not change what this person looks at.
   // But when it left them with empty space only, the canvas shows what it shows at first.
@@ -480,7 +456,7 @@ function Board({ cards: given, cache, put }: { cards: Card[]; cache: PreviewCach
   const type = types.some((one) => one.type === picked && cards.some((card) => card.type === picked)) ? picked : undefined;
   const lit = (card: Card) => (!type || card.type === type) && (!over || card.id === over || !!near.get(over)?.includes(card.id));
   const shown = types.filter((one) => cards.some((card) => card.type === one.type));
-  return <section aria-label="Canvas" className="project-canvas" onKeyDown={keys}>
+  return <section aria-label="Canvas" className="project-canvas" style={hueStyle(id)} onKeyDown={keys}>
     <div ref={frame} className="canvas-frame" tabIndex={0} role="group" aria-label="Cards" data-dragging={dragging} data-movable={movable} data-far={!close} style={{ backgroundPosition: `${now.x}px ${now.y}px`, backgroundSize: `${dots}px ${dots}px`, backgroundImage: `radial-gradient(circle, ${dot} 1px, transparent 1.5px)` }}
       onPointerDown={down} onPointerMove={drag} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up} onDragStart={(event) => event.preventDefault()}
       onPointerOver={(event) => { if (event.pointerType === 'mouse' && !dragging) light(event.target); }} onPointerLeave={() => setOver(undefined)}

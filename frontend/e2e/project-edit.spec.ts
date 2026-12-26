@@ -57,13 +57,13 @@ for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
     await page.getByRole('region', { name: 'Notes' }).getByRole('link', { name: 'Suppliers' }).scrollIntoViewIfNeeded();
     await expect(main(page).getByText('Hill Farm')).toBeVisible();
     await expect(page.getByRole('region', { name: 'Open goals' }).getByRole('link')).toHaveText(/Open the shop/);
-    await expect(page.getByRole('region', { name: 'Open requests' }).getByRole('link')).toHaveText(['Order the oven', 'Menu on the website', 'Compare flour prices']);
+    await expect(page.getByRole('region', { name: 'Open tickets' }).getByRole('link')).toHaveText(['Order the oven', 'Menu on the website', 'Compare flour prices']);
     await expect(page.getByRole('img', { name: 'Main folder' })).toHaveCount(1);
     await expect(cards(page).first().getByRole('img', { name: 'Main folder' })).toBeVisible();
     const boxes = await Promise.all([0, 1, 2].map(async at => (await cards(page).nth(at).boundingBox())!));
     if (width === 1280) expect(new Set(boxes.map(box => box.y)).size).toBe(1);
     else expect(new Set(boxes.map(box => Math.round(box.width))).size).toBe(1);
-    const finished = (await page.getByRole('region', { name: 'Finished requests' }).boundingBox())!;
+    const finished = (await page.getByRole('region', { name: 'Finished tickets' }).boundingBox())!;
     expect(boxes[0].y).toBeGreaterThan(finished.y + finished.height);
     await expectNoHorizontalScroll(page);
     if (width === 390) for (const control of await main(page).locator('.page-head button, .folder-menu button').all()) {
@@ -214,7 +214,7 @@ for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
 
   test('the choice holds every picture the server takes, and picking one changes it', async ({ page }) => {
     const description = JSON.parse(await readFile(new URL('../../docs/openapi/rest-api-v1.json', import.meta.url), 'utf8'));
-    const known = (description.components.schemas.ProjectPicture.enum as string[]).map(key => key ? key[0].toUpperCase() + key.slice(1) : 'Letter');
+    const known = (description.components.schemas.ProjectPicture.enum as string[]).map(key => key ? key[0].toUpperCase() + key.slice(1) : 'Automatic');
     const state = await openProjects(page, { projects: [bakery()], address: '#project/p1' });
     const button = page.getByRole('button', { name: 'Change picture' });
     await button.click();
@@ -231,8 +231,9 @@ for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
     await expect.poll(() => state.projects[0].picture).toBe('pot');
     expect(state.sent).toEqual([{ method: 'PUT', path: '/project-groups/p1', body: { name: 'Bakery', picture: 'pot', revision: 1 } }]);
     await button.click();
-    await page.getByRole('radio', { name: 'Letter' }).click();
-    await expect(button).toHaveText(/^B/);
+    await page.getByRole('radio', { name: 'Automatic' }).click();
+    await expect.poll(() => state.projects[0].picture).toBe('');
+    await expect(button.locator('.project-stamp svg')).toBeVisible();
   });
 
   test('add folders, also one of another project, and take it all back', async ({ page }) => {
@@ -504,7 +505,7 @@ for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
     await openProjects(page, { projects: [bakery(), garden()], address: '#project/p1' });
     await settled(page);
     const check = async (what: string) => {
-      await page.evaluate(() => Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => undefined))));
+      await page.evaluate(() => Promise.all(document.getAnimations().filter(animation => animation.effect?.getTiming().iterations !== Infinity).map(animation => animation.finished.catch(() => undefined))));
       const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
       expect(violations.map(item => `${item.id}: ${item.nodes[0].target}`), what).toEqual([]);
     };
@@ -574,7 +575,7 @@ test('everything by keyboard', async ({ page }) => {
   // Escape closes a list and gives the focus back.
   await page.getByRole('button', { name: 'Change picture' }).focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('radio', { name: 'Letter' })).toBeFocused();
+  await expect(page.getByRole('radio', { name: 'Automatic' })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Change picture' })).toBeFocused();
   await page.getByRole('button', { name: 'Project options' }).focus();

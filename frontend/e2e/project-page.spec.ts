@@ -74,9 +74,9 @@ for (const width of [1280, 390]) test.describe(`project at ${width}`, () => {
     const goals = page.getByRole('region', { name: 'Open goals' });
     await expect(goals.getByRole('link')).toHaveAccessibleName(/Open the shop, 2 of 5 done.*2030/);
     await expect(goals.locator('time')).toHaveText('10 Mar');
-    const requests = page.getByRole('region', { name: 'Open requests' });
+    const requests = page.getByRole('region', { name: 'Open tickets' });
     await expect(requests.getByRole('button', { name: 'Show all' })).toHaveCount(0);
-    await expect(requests.getByRole('heading')).toHaveText('Requests');
+    await expect(requests.getByRole('heading')).toHaveText('Tickets');
     await expect(requests.locator('time').first()).toHaveAttribute('datetime', threads[1].updated_at);
     await expect(requests.getByRole('link')).toHaveText([1, 2, 0, 3].map(i => threads[i].title));
     await expectNoHorizontalScroll(page);
@@ -146,7 +146,7 @@ for (const width of [1280, 390]) test.describe(`project at ${width}`, () => {
         expect(await page.getByRole('navigation', { name: 'Projects' }).getByRole('link').count()).toBeGreaterThan(6);
         expect(calls.paths.every(path => path.startsWith('/bakery/pages'))).toBe(true);
       } else {
-        await expect(main.getByText(/requests could not be loaded/i)).toBeVisible();
+        await expect(main.getByText(/tickets could not be loaded/i)).toBeVisible();
         await expect(main.getByText(/Sign the lease/)).toBeVisible();
         if (scenario === 'partial') await expect(main.getByText('Order the oven')).toBeVisible();
       }
@@ -305,6 +305,28 @@ for (const from of ['the Board', 'another project']) test('project plus keeps th
   await expect(page.locator('#draft-repository-value')).toContainText('bakery');
 });
 
+test('jump to the work, move between notes and open the next dated ticket', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await open(page, 'notebook', async () => {
+    await page.route('**/ui/api/v1/threads?**', route => route.fulfill({ json: { threads: [
+      { ...threads[0], due_date: '2099-05-12' }, { ...threads[1], start_date: '2099-05-08', due_date: '2099-05-15' },
+      { ...threads[2], due_date: '2000-01-01' }, { ...threads[4], due_date: '2099-05-10' },
+    ] } }));
+  });
+  await expect(page.locator('.project-goal progress')).toHaveAttribute('value', '2');
+  await page.getByRole('link', { name: 'Skip to content' }).press('Enter');
+  await expect(page.locator('.project-requests a').first()).toBeFocused();
+  const notes = page.locator('.project-card .project-caption a');
+  await notes.first().press('ArrowRight');
+  await expect(notes.nth(1)).toBeFocused();
+  await notes.nth(1).press('ArrowDown');
+  await expect(notes.nth(3)).toBeFocused();
+  const next = page.getByRole('region', { name: 'Upcoming tickets' });
+  await expect(next.getByRole('link')).toHaveText(['Starts Order the oven', 'Due Compare flour prices']);
+  await expect(next.getByRole('link').first()).toHaveAttribute('href', '#request/1');
+  await expect(next.locator('time').first()).toHaveAttribute('datetime', '2099-05-08');
+});
+
 test('preview skips remote images and keyboard focus', async ({ page }) => {
   const remote: string[] = [];
   await open(page, 'notebook', async () => {
@@ -401,7 +423,7 @@ for (const [target, path, message, button] of [
   ['page list', '**/notebooks/bakery/pages{,?links=true}', 'Notebook unavailable', 'Retry notebook'],
   ['preview', '**/pages/plan0.md', 'Could not preview Opening plan', 'Retry preview of Opening plan'],
   ['goals', '**/ui/api/v1/goals**', 'Goals could not be loaded', 'Try again'],
-  ['requests', '**/ui/api/v1/threads?**', 'Requests could not be loaded', 'Try again'],
+  ['requests', '**/ui/api/v1/threads?**', 'Tickets could not be loaded', 'Try again'],
 ]) test(target + ' retry keeps focus and announces a second failure', async ({ page }) => {
   let broken = true;
   await open(page, 'notebook', async () => {
@@ -426,7 +448,7 @@ test('empty goal and project preset in New ticket', async ({ page }) => {
   await open(page, 'notebook', async () => {
     await page.route('**/ui/api/v1/goals**', route => route.fulfill({ json: { goals: [{ id: 'new', name: 'Plan', project: 'bakery', progress: { total: 0, done: 0 } }] } }));
   });
-  await expect(page.getByRole('link', { name: /Plan, No requests yet/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Plan, No tickets yet/ })).toBeVisible();
   await page.getByRole('button', { name: 'Add to project' }).click();
   await page.locator('.project-page').getByRole('button', { name: 'New ticket' }).click();
   await expect(page.locator('#draft-repository-value')).toContainText('bakery');
@@ -483,7 +505,7 @@ test('finished requests show no file changes and read no runs', async ({ page })
       return route.abort();
     });
   });
-  const list = page.getByRole('region', { name: 'Finished requests' });
+  const list = page.getByRole('region', { name: 'Finished tickets' });
   await expect(list.getByRole('link')).toHaveText(['Change 0', 'Change 1', 'Change 2', 'Change 3', 'Change 4']);
   await expect(list.locator('time')).toHaveCount(5);
   expect(reads).toBe(0);

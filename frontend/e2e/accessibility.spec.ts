@@ -158,7 +158,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
       await signIn(page, fixture, fixture.token);
       await expect(page.locator('h1')).toHaveText('Board');
       await page.evaluate(() => { location.hash = '#project/folder/fixture'; });
-      await expect(page.getByRole('region', { name: 'Finished requests' }).getByRole('link', { name: 'Update prices' })).toBeVisible();
+      await expect(page.getByRole('region', { name: 'Finished tickets' }).getByRole('link', { name: 'Update prices' })).toBeVisible();
     },
   },
   {
