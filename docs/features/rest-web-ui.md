@@ -209,7 +209,7 @@ When the browser offers to install Factory, the sign-in screen shows **Install F
 
 iPhone and iPad have no install prompt, so the sign-in screen there says "To install, tap Share, then Add to Home Screen." After sign-in, **Install app** under **Your account** shows the same line. Neither appears when Factory was opened from the Home Screen.
 
-The browser tab shows the workshop mark and **Factory**, with an unread count before the name when alerts arrive in the background. Entry screens show the mark alone and the sidebar pairs it with the name.
+The browser tab shows the workshop mark and **Factory**, with an unread count before the name when alerts arrive in the background. Entry screens and the sidebar show the mark beside the name.
 
 The manifest offers the Factory icon in two forms: the plain 192 and 512 pixel icons, and maskable versions of both, whose glyph sits inside the central circle so a launcher can crop the icon to a circle or rounded square without cutting it off.
 

@@ -25,7 +25,7 @@ export function InsecureAddress() {
   const { port, href, host } = window.location;
   return <main className="entry">
     <section className="entry-page" aria-labelledby="insecure-title">
-      <a className="brand" href="/ui" aria-label="Factory"/>
+      <a className="brand" href="/ui">Factory</a>
       <div className="entry-card">
         <span className="entry-mark"><Icon name="lock"/></span>
         <h1 id="insecure-title">This address is not secure</h1>
@@ -43,7 +43,7 @@ export function EntryPage({ titleID, title, headingRef, className, tagline, mark
   return <main className="entry">
     <section className={`entry-page${className ? ` ${className}` : ''}`} aria-labelledby={titleID}>
       <div className="entry-card">
-        <a className="brand" href="/ui" aria-label="Factory"/>
+        <a className="brand" href="/ui">Factory</a>
         {tagline && <p className="entry-tagline">{tagline}</p>}
         {typeof mark === 'string' ? <span className="entry-mark"><Icon name={mark as IconName}/></span> : mark}
         <h1 id={titleID} className={titleHidden ? 'sr-only' : undefined} tabIndex={headingRef ? -1 : undefined} ref={headingRef}>{title}</h1>
@@ -58,7 +58,7 @@ export function EntryPage({ titleID, title, headingRef, className, tagline, mark
 export function EntryLoading({ children }: { children: string }) {
   return <main className="entry">
     <div className="entry-page">
-      <a className="brand" href="/ui" aria-label="Factory"/>
+      <a className="brand" href="/ui">Factory</a>
       <p className="session-opening" data-message="note">{children}</p>
     </div>
   </main>;

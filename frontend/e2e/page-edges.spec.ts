@@ -19,6 +19,7 @@ test('Factory keeps its tab icon and mark from sign-in to the sidebar', async ({
   async function checkMark(name: string) {
     const brand = page.getByRole('link', { name, exact: true });
     await expect(brand).toBeVisible();
+    await expect(brand).toHaveText('Factory');
     await expect(page).toHaveTitle('Factory');
     expect(await brand.evaluate(node => getComputedStyle(node, '::before').maskImage)).toContain('/ui/assets/favicon.svg');
   }

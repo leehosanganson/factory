@@ -4,8 +4,8 @@
 .entry-page { width: 100%; min-width: 0; max-width: 420px; margin: 0 auto; font: var(--type-body); }
 /* Commands need the room, so this step's card is wider. */
 .entry-page:has(.entry-steps) { max-width: 520px; }
-.entry-page .brand { display: flex; align-items: center; justify-content: center; width: 44px; min-height: 44px; margin: 0 auto var(--space-6); }
-.entry-page .brand::before { width: 40px; height: 40px; }
+.entry-page .brand { display: flex; align-items: center; justify-content: center; gap: 10px; width: fit-content; min-height: 44px; margin: 0 auto var(--space-6); font-size: 18px; font-weight: 600; letter-spacing: -.02em; }
+.entry-page .brand::before { width: 30px; height: 30px; }
 .entry-page > .session-opening { text-align: center; }
 .entry-page:has(.entry-mark) .brand { margin-bottom: 12px; }
 .entry-card { --entry-pad: clamp(18px, 5vw, 32px); padding: var(--entry-pad); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); }
