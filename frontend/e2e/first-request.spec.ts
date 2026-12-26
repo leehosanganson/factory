@@ -97,7 +97,7 @@ test('the offer appears after the first passing model test, and the edited task 
   await expect(page).toHaveURL(/#request\/first-request-1$/);
   await expect(review(page).getByRole('heading', { name: editedTask, exact: true })).toBeFocused();
   await expect(page.locator('[data-announcer="polite"]')).toContainText(sentLine);
-  await expect(review(page).locator('p.status')).toHaveText('Queued');
+  await expect(review(page).locator('.ticket-facts .status-chip')).toHaveText('Queued');
   await expect(review(page).getByText('Factory could not load the goals', { exact: false })).toHaveCount(0);
   await expect(offer(page)).toHaveCount(0);
   // Settings' cards are gone, not left behind on the Requests page.
@@ -201,7 +201,7 @@ test('with a ready model and no requests, the Requests page offers the ready-mad
   expect(posted[0].body).toEqual({ repository: 'local', task: readyTask });
   await expect(review(page).getByRole('heading', { name: readyTask, exact: true })).toBeVisible();
   await expect(page.locator('[data-announcer="polite"]')).toContainText(sentLine);
-  await expect(review(page).locator('p.status')).toHaveText('Queued');
+  await expect(review(page).locator('.ticket-facts .status-chip')).toHaveText('Queued');
   await expect(offer(page)).toHaveCount(0);
 });
 

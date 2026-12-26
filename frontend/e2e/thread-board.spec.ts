@@ -945,7 +945,7 @@ test('the Sent toast stays 10 seconds while the request waits, then ends', async
   await lane(page, 'Drafts').getByRole('button', { name: 'Send', exact: true }).click();
   const notice = page.locator('#root').getByText(`Sent: ${task}`);
   await expect(notice).toBeVisible();
-  await expect(page.locator('.thread-review p.status')).toHaveText('Queued');
+  await expect(page.locator('.thread-review .ticket-facts .status-chip')).toHaveText('Queued');
   await page.clock.runFor(5000);
   await expect(notice).toBeVisible();
   status = 'done';

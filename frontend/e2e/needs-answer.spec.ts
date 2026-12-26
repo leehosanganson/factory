@@ -163,7 +163,7 @@ for (const [label, viewport] of viewports) {
       await expect(asked).toContainText(question);
       await expect(page.getByText(question, { exact: true })).toHaveCount(1);
       expect(await asked.evaluate((element) => element.nextElementSibling?.matches('.comment-composer'))).toBe(true);
-      await expect(page.locator('.thread-result p.status', { hasText: 'Needs you' })).toBeVisible();
+      await expect(page.locator('.thread-result .ticket-facts .status-chip', { hasText: 'Needs you' })).toBeVisible();
       await expect(page.getByRole('textbox', { name: 'Follow-up task', exact: true })).toHaveCount(0);
       await expect(page.getByRole('button', { name: /Check this work/ })).toHaveCount(0);
       const sendAnswer = page.getByRole('button', { name: 'Answer', exact: true });
@@ -189,14 +189,14 @@ for (const [label, viewport] of viewports) {
       await expect(page.locator('[data-kind=question]')).toBeVisible();
       await expect(page.locator('[data-kind=comment]').getByText('Switch to the new grammar.')).toBeVisible();
       await expect(page.locator('.discussion-question')).toHaveCount(0);
-      await expect(page.locator('.thread-result p.status', { hasText: 'Needs you' })).toHaveCount(0);
+      await expect(page.locator('.thread-result .ticket-facts .status-chip', { hasText: 'Needs you' })).toHaveCount(0);
       await capture(page, label, 'answer-sent');
     });
 
     test('a stopping request shows Stopped, hides progress, and disables the Send back button', async ({ page }) => {
       const seen: Seen = { followups: [] };
       await openRequest(page, freshThreads(), seen, 'stopping-thread', 'Stopping request');
-      const pill = page.locator('.thread-result p.status');
+      const pill = page.locator('.thread-result .ticket-facts .status-chip');
       await expect(pill).toHaveText('Stopped');
       await expect(pill).toHaveCSS('color', await colour(page, 'ink-soft'));
       await expect(page.getByText('Working on it.')).toHaveCount(0);
@@ -229,7 +229,7 @@ for (const [label, viewport] of viewports) {
     test('a finished run reads Ready to review in the calm accent pill, not amber', async ({ page }) => {
       const seen: Seen = { followups: [] };
       await openRequest(page, freshThreads(), seen, 'done-thread', 'Finished request');
-      const pill = page.locator('.thread-result p.status');
+      const pill = page.locator('.thread-result .ticket-facts .status-chip');
       await expect(pill).toHaveText('Ready to review');
       await expect(pill).toHaveCSS('background-color', await colour(page, 'accent-tint'));
       await capture(page, label, 'finished-pill');
@@ -316,11 +316,11 @@ for (const [label, viewport] of viewports) {
     test('a queued request reads Queued, never Working, and stopping it says it will not start', async ({ page }) => {
       const seen: Seen = { followups: [] };
       await openRequest(page, freshThreads(), seen, 'queued-thread', 'Queued request');
-      await expect(page.locator('.thread-result p.status')).toHaveText('Queued');
+      await expect(page.locator('.thread-result .ticket-facts .status-chip')).toHaveText('Queued');
       const queuedCard = page.locator('article', { has: page.locator('[data-thread-id="queued-thread"]') }).locator('.ticket-state');
       await expect(queuedCard).toHaveText('Queued');
       await expect(queuedCard).toHaveCSS('color', await colour(page, 'muted'));
-      await expect(page.locator('.thread-result p.status')).toHaveCSS('color', await colour(page, 'muted'));
+      await expect(page.locator('.thread-result .ticket-facts .status-chip')).toHaveCSS('color', await colour(page, 'muted'));
       await expect(page.locator('.decision-block [data-message="note"]')).toHaveCount(0);
       await expect(page.getByRole('textbox', { name: 'Follow-up task', exact: true })).toHaveCount(0);
       await capture(page, label, 'queued-followup-folded');

@@ -889,7 +889,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
       {step && <StepLine step={step} />}
       {session.role === 'submitter' && job?.can_stop && (key === 'working' || key === 'queued' || threadStopping) && (job.status === 'queued' || job.status === 'running') && !job.interrupted && (
         <StopRequest
-          key={job.id}
+          key={'stop-' + job.id}
           job={job}
           notebook={isNotebookRepository(threadRepository) || isNotebookJob(job)}
           busy={threadPending}

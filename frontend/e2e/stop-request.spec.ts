@@ -125,7 +125,7 @@ test('a running request reads Stopped while the Worker applies the stop', async 
   const mock = newMock('running', { stopping: true });
   await openRequest(page, mock);
   await expect(page.locator('.thread-result').getByText('Stopping…', { exact: true })).toBeVisible();
-  await expect(page.locator('.thread-result p.status')).toHaveText('Stopped');
+  await expect(page.locator('.thread-result .ticket-facts .status-chip')).toHaveText('Stopped');
   await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
   await shot(page, 'stopping-running');
 });
