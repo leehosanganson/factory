@@ -409,6 +409,8 @@ test('a week shows the hours, and a drag there also changes the time', async ({ 
   await carry(page, retro, { x: friday.x, y: box.y + box.height / 2 + 72 });
   await expect.poll(() => state.writes.length).toBe(1);
   expect(state.writes[0].body).toMatchObject({ start: '2026-12-18T15:30', end: '2026-12-18T16:30' });
+  // The message about the move takes room above the week, so measure once it stands there.
+  await expect(page.locator('.action-toast')).toBeVisible();
   // An empty hour makes an event at that hour.
   const column = page.locator('.calendar-column[data-day="2026-12-15"]'), place = (await column.boundingBox())!;
   await page.mouse.click(place.x + 40, place.y + 13 * 48 + 30);
