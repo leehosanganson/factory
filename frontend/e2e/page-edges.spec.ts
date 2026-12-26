@@ -16,6 +16,22 @@ test('Factory keeps its tab icon and mark from sign-in to the sidebar', async ({
       await image.decode();
     });
   }
+  // The tab icon follows the browser's theme.
+  const colours: string[] = [];
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    colours.push(await page.evaluate(async () => {
+      const image = new Image();
+      image.src = '/ui/assets/favicon.svg';
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 32;
+      const context = canvas.getContext('2d')!;
+      context.drawImage(image, 0, 0);
+      return context.getImageData(6, 20, 1, 1).data.join();
+    }));
+  }
+  expect(colours).toEqual(['44,64,197,255', '162,186,254,255']);
   async function checkMark(name: string) {
     const brand = page.getByRole('link', { name, exact: true });
     await expect(brand).toBeVisible();

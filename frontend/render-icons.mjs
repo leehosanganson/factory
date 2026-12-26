@@ -21,10 +21,11 @@ try {
         image.src = 'data:image/svg+xml,' + encodeURIComponent(svg);
         await image.decode();
         ctx.drawImage(image, inset, inset, size - inset * 2, size - inset * 2);
+        // The tab's PNG cannot follow the theme, so it takes a blue between the two in the SVG.
+        ctx.globalCompositeOperation = 'source-in';
+        ctx.fillStyle = size === 32 ? '#5169e5' : 'white';
+        ctx.fillRect(0, 0, size, size);
         if (size !== 32) {
-          ctx.globalCompositeOperation = 'source-in';
-          ctx.fillStyle = 'white';
-          ctx.fillRect(0, 0, size, size);
           ctx.globalCompositeOperation = 'destination-over';
           ctx.fillStyle = '#334bd7';
           ctx.roundRect(0, 0, size, size, maskable ? 0 : size * 0.22);
