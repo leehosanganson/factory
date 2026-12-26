@@ -1,4 +1,5 @@
 import { useContext, useEffect, useState } from 'react';
+import { useKeyboardInset } from './phone-fold';
 import { api } from './api';
 import { statusIcons } from './everything';
 import { FolderNames, FolderProjectsContext, repositoryLabel } from './folder-names';
@@ -21,6 +22,7 @@ export function useResultProject(projects: ProjectLink[]) {
 
 // Read once per search session, not once per letter. Leaving the menu cancels both listings.
 export function useCommandResults(role: string, term: string, projectOf: (alias: string) => string) {
+  useKeyboardInset(true);
   const [started, setStarted] = useState(false);
   useEffect(() => { if (term) setStarted(true); }, [term]);
   const requests = useRequests(started ? role : undefined);
