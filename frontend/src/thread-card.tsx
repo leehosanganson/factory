@@ -265,7 +265,7 @@ function Card({ thread, refresh, selected, registerTicket, onSelect, onCheck, as
 
       <CardLabels labels={thread.labels}/>
       {showStart && <span className="ticket-start">
-        <Icon name="digest"/><time dateTime={thread.start_date}><span className={thread.due_date ? 'visually-hidden' : undefined}>From </span>{sameMonth && thread.start_date ? Number(thread.start_date.slice(-2)) : startDate}</time>
+        <Icon name="digest"/><time dateTime={thread.start_date}><span className={thread.due_date ? 'visually-hidden' : undefined}>From </span>{sameMonth ? <>{parseInt(startDate)}<span className="visually-hidden">{startDate.replace(/^\d+/, '')}</span></> : startDate}</time>
         {thread.due_date && <span aria-hidden="true">–</span>}
       </span>}
       <DueLine mark due={thread.due_date} done={status.key === 'done'} />
