@@ -57,7 +57,7 @@ export function readAddress(hash: string): Address {
   const params = new URLSearchParams(hash.split('?')[1] ?? '');
   const kind = params.get('kind') as Kind;
   const project = params.get('project') ?? '';
-  return { q: params.get('q') ?? '', project, group: project ? '' : params.get('group') ?? '', kind: kind === 'page' || kinds.some(option => option.value === kind) ? kind : 'all' };
+  return { q: params.get('q') ?? '', project, group: project ? '' : params.get('group') ?? '', kind: kind === 'page' || kind === 'notebook' || kinds.some(option => option.value === kind) ? kind : 'all' };
 }
 
 // The menu holds projects and folders, so each value is the part of the address it sets.
@@ -603,6 +603,7 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
         <input type="search" aria-label="Search" placeholder="Search" autoComplete="off" value={draft} onChange={(event) => setDraft(event.target.value)} />
       </form>
       <div className="every-kinds" ref={kindBar} role="group" aria-label="Kind">
+        {address.kind === 'notebook' && <button type="button" aria-pressed="true" onClick={() => openAddress({ ...address, kind: 'all' })}>Notebooks</button>}
         {kinds.map(option => {
           const selected = address.kind === option.value || (address.kind === 'page' && 'name' in option);
           return <button type="button" key={option.value} aria-label={option.many} aria-pressed={selected}

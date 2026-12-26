@@ -321,7 +321,8 @@ test('legacy page links select all three types and notebook cards preview them o
   await expect(page.locator('.every-link')).toHaveText(['decision']);
   await kindButton(page, 'Research').click();
   await expect(page.locator('.every-link')).toHaveText(['research']);
-  await kindButton(page, 'Notebooks').click();
+  await expect(kindButton(page, 'Notebooks')).toHaveCount(0);
+  await openEverything(page, '?kind=notebook');
   await page.getByRole('button', { name: 'Show cards' }).click();
   const lines = page.locator('.asset-card').filter({ hasText: 'Shop plan' }).locator('.book-contents > div');
   await expect(lines).toHaveText(['decision', 'research']);
@@ -336,7 +337,8 @@ test('every row names its project, and a row opens the thing it shows', async ({
   await rows(page).first().getByRole('link', { name: 'Pay the plumber', exact: true }).click();
   await expect(page).toHaveURL(/#request\/pay$/);
   await openEverything(page);
-  await kindButton(page, 'Notebooks').click();
+  await expect(kindButton(page, 'Notebooks')).toHaveCount(0);
+  await openEverything(page, '?kind=notebook');
   await rows(page).first().getByRole('link', { name: 'Home renovation', exact: true }).click();
   await expect(page).toHaveURL(/#notebook\/home-reno$/);
 });
@@ -385,7 +387,8 @@ test('page text is searched too, so a page that matches its text shows', async (
 test('search, project and kind live in the address, so Back and a reload show the same view', async ({ page }) => {
   await signIn(page);
   await openEverything(page);
-  await kindButton(page, 'Notebooks').click();
+  await expect(kindButton(page, 'Notebooks')).toHaveCount(0);
+  await openEverything(page, '?kind=notebook');
   await expect(page).toHaveURL(/#everything\?kind=notebook$/);
   await expect.poll(() => titles(page)).toEqual(['Home renovation', 'Shop plan']);
   await page.goBack();
@@ -702,7 +705,8 @@ for (const width of [1280, 390]) test(`an old row says its day or its month, cle
 test('a notebook row whose title equals its project shows no project text', async ({ page }) => {
   await signIn(page);
   await openEverything(page);
-  await kindButton(page, 'Notebooks').click();
+  await expect(kindButton(page, 'Notebooks')).toHaveCount(0);
+  await openEverything(page, '?kind=notebook');
   await expect(page.locator('.every-row[data-kind="notebook"]', { hasText: 'Shop plan' }).locator('.every-project')).toHaveCount(0);
 });
 
@@ -734,7 +738,8 @@ test('phone rows centre their text: a title with a project sits in the middle, a
   });
   // The title's space above and the project's space below are the same, so the pair sits in the middle of the row.
   expect(Math.abs(withProject.above - withProject.below)).toBeLessThan(2);
-  await kindButton(page, 'Notebooks').click();
+  await expect(kindButton(page, 'Notebooks')).toHaveCount(0);
+  await openEverything(page, '?kind=notebook');
   const alone = await page.locator('.every-row[data-kind="notebook"]').first().evaluate((row) => {
     const box = row.getBoundingClientRect();
     const link = row.querySelector('.every-link')!.getBoundingClientRect();
@@ -752,7 +757,8 @@ for (const width of [1280, 390]) {
     const edges = await page.locator('.every-time').evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().right)));
     expect(edges).toHaveLength(8);
     expect(Math.max(...edges) - Math.min(...edges)).toBeLessThanOrEqual(1);
-    await kindButton(page, 'Notebooks').click();
+    await expect(kindButton(page, 'Notebooks')).toHaveCount(0);
+    await openEverything(page, '?kind=notebook');
     const beside = await page.locator('.every-row[data-kind="notebook"]', { hasText: 'Home renovation' }).evaluate((row) => {
       const link = row.querySelector('.every-link')!.getBoundingClientRect();
       const lock = row.querySelector('.project-lock')!.getBoundingClientRect();
@@ -868,14 +874,14 @@ test('cards and rows share keyboard navigation and preserve the active kind', as
 
 test('on a phone the filter row scrolls to the selected kind without wrapping', async ({ page }) => {
   await signIn(page);
-  await openEverything(page, '?kind=notebook');
-  await expect(kindButton(page, 'Notebooks')).toHaveText('Notebooks');
+  await openEverything(page, '?kind=app');
+  await expect(kindButton(page, 'Apps')).toHaveText('Apps');
   await page.setViewportSize({ width: 390, height: 840 });
-  const books = kindButton(page, 'Notebooks');
-  await expect(books).toBeInViewport({ ratio: 1 });
-  await expect(books).toHaveText('Notebooks');
+  const apps = kindButton(page, 'Apps');
+  await expect(apps).toBeInViewport({ ratio: 1 });
+  await expect(apps).toHaveText('Apps');
   await expect(kindButton(page, 'All')).not.toBeInViewport();
-  expect((await books.boundingBox())?.y).toBe((await kindButton(page, 'All').boundingBox())?.y);
+  expect((await apps.boundingBox())?.y).toBe((await kindButton(page, 'All').boundingBox())?.y);
   await kindButton(page, 'All').click();
   await expect(kindButton(page, 'All')).toBeInViewport({ ratio: 1 });
   await expectNoHorizontalScroll(page);
