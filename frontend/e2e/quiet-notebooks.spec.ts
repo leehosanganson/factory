@@ -83,7 +83,7 @@ for (const [size, width] of [['a laptop', 1280], ['a phone', 390]] as const) tes
   await expect(page).toHaveURL(/#notebook\/house-plan\/ideas\.md$/);
 });
 
-for (const [size, width, height] of [['a laptop', 1280, 30], ['a phone', 390, 44]] as const) test(`an empty notebook asks for the title of its first page, and never replaces one, on ${size}`, async ({ page }) => {
+for (const [size, width, height] of [['a laptop', 1280, 34], ['a phone', 390, 44]] as const) test(`an empty notebook asks for the title of its first page, and never replaces one, on ${size}`, async ({ page }) => {
   await page.setViewportSize({ width, height: 844 });
   const list: List = { pages: [] };
   await openNotebook(page, list);

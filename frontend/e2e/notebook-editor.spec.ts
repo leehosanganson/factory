@@ -84,7 +84,7 @@ test('Markdown marks hide off the cursor line and show on it, and the text never
   await expect(line(page, 'measure')).toHaveClass(/cm-md-fence/);
   const sizes = await page.evaluate(() => ['.cm-md-h2', '.cm-line:not([class*="cm-md-"])'].map((selector) => parseFloat(getComputedStyle(document.querySelector(`#page-text ${selector}`)!).fontSize)));
   expect(sizes[0]).toBeGreaterThan(sizes[1]);
-  expect(sizes[1]).toBe(15);
+  expect(sizes[1]).toBe(17);
   // On the cursor line the marks show, so they can be edited.
   await placePageCursor(editor, body.indexOf('Kitchen'));
   await expect(line(page, 'Kitchen')).toHaveText('## Kitchen');
@@ -206,7 +206,7 @@ test('lists show bullets and numbers with a hanging indent, and nested lists ind
   expect(await pageValue(editor)).toBe(body);
 });
 
-test('the cursor is a 2 px accent line and the title divider stays neutral during focus', async ({ page }) => {
+test('the cursor is a 2 px accent line and the project strip stays quiet during focus', async ({ page }) => {
   const { editor } = await openPage(page);
   await placePageCursor(editor, body.indexOf('Kitchen'));
   const accent = await page.evaluate(() => {
@@ -223,7 +223,9 @@ test('the cursor is a 2 px accent line and the title divider stays neutral durin
   const rule = page.locator('.writing-page .page-tools');
   const divider = await rule.evaluate((node) => getComputedStyle(node).borderBottomColor);
   expect(divider).not.toBe(accent);
-  await expect(rule).toHaveCSS('border-bottom-width', '1px');
+  await expect(rule).toHaveCSS('border-bottom-width', '0px');
+  await expect(rule.getByRole('link', { name: 'Back to pages' })).toContainText('house-plan');
+  await expect(page.locator('.note-meta time')).toHaveAttribute('datetime', /2026-/);
   await expect(rule).toHaveCSS('box-shadow', 'none');
   await page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 }).click();
   await expect(rule).toHaveCSS('border-bottom-color', divider);
@@ -235,7 +237,7 @@ test('blocks share one gap and headings step down in size', async ({ page }) => 
   await placePageCursor(editor, body.indexOf('Kitchen'));
   const gaps = await page.locator('#page-text .cm-md-gap').evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height));
   expect(gaps.length).toBeGreaterThanOrEqual(5);
-  for (const gap of gaps) expect(gap).toBeCloseTo(11.25, 0);
+  for (const gap of gaps) expect(gap).toBeCloseTo(12.75, 0);
   // Off the cursor line the fence lines shrink to the code block's padding.
   const edges = await page.locator('#page-text .cm-md-fence-edge').evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height));
   expect(edges).toEqual([8, 8]);
@@ -245,7 +247,7 @@ test('blocks share one gap and headings step down in size', async ({ page }) => 
   });
   const h2 = await heading('cm-md-h2');
   const h3 = await heading('cm-md-h3');
-  expect([h2.size, h2.weight, h3.size, h3.weight]).toEqual(['21px', '600', '17px', '600']);
+  expect([h2.size, h2.weight, h3.size, h3.weight]).toEqual(['24px', '650', '19px', '650']);
   expect(h2.above).toBeGreaterThan(h2.below);
   expect(h3.above).toBeGreaterThan(h3.below);
   // A fence line with the cursor shows its marks at full height.

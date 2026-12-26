@@ -233,7 +233,7 @@ test('a person who can only read sees the type and cannot change it', async ({ p
   await openShop(page, mixed, mock);
   await rows(page).getByRole('link', { name: 'Plan', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Plan', level: 1 })).toBeVisible();
-  await expect(page.locator('.page-tools').getByRole('img', { name: 'Decision', exact: true })).toBeVisible();
+  await expect(page.locator('.note-meta').getByRole('img', { name: 'Decision', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Type:/ })).toHaveCount(0);
 });
 
@@ -248,17 +248,17 @@ test('a head typed by hand stays in sight, and the type follows it', async ({ pa
   expect(await pageValue(editor(page))).toBe('---\ntype: decision\n---\nBuy tiles\n');
 });
 
-for (const title of ['Which paint and tiles we use in the kitchen and the hall', 'Plan']) test(`on a wide screen "${title}" has room beside or under the tools`, async ({ page }) => {
+for (const title of ['Which paint and tiles we use in the kitchen and the hall', 'Plan']) test(`on a wide screen "${title}" has a full line above the metadata`, async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await openShop(page, mixed, new LiveMock(`# ${title}\n\nBuy tiles\n`));
   await rows(page).getByRole('link', { name: 'Plan', exact: true }).click();
-  const heading = page.locator('.page-tools h1');
+  const heading = page.locator('.note-heading h1');
   await expect(heading).toHaveText(title);
   const words = (await heading.boundingBox())!;
   const tool = (await page.getByRole('button', { name: 'Assign', exact: true }).boundingBox())!;
-  // A long title has a line of its own, and a short one shares the line of the tools.
-  if (title.length > 24) expect(words.y).toBeGreaterThanOrEqual(tool.y + tool.height - 1);
-  else expect(words.y).toBeLessThan(tool.y + tool.height / 2);
-  expect(words.height).toBeLessThan(80);
+  expect(words.y + words.height).toBeLessThanOrEqual(tool.y);
+  await expect(heading).toHaveCSS('font-size', '40px');
+  expect(words.height).toBe(title.length > 24 ? 92 : 46);
+  await expect(heading).toHaveCSS('overflow', 'visible');
   await expectNoHorizontalScroll(page);
 });
