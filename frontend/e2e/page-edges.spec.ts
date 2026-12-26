@@ -31,13 +31,17 @@ for (const width of [1440, 390]) {
     await page.getByRole('button', { name: 'Show rows' }).click();
     const edge = await left(page.locator('#everything-title'));
     const mark = await left(page.locator('.every-row .every-mark svg').first());
+    const name = await left(page.locator('.every-row .every-title').first());
     await page.evaluate(() => { location.hash = '#inbox-title'; });
     expect.soft(await left(page.locator('.notice-row .row-mark svg'))).toBe(mark);
+    expect.soft(await left(page.getByText('Order the oven'))).toBe(name);
     await page.evaluate(() => { location.hash = '#project/p1'; });
     expect.soft(await left(page.locator('.project-requests .project-mark svg'))).toBe(mark);
     expect.soft(await left(page.locator('.page-head .picture-button .project-tile'))).toBe(edge);
     await page.evaluate(() => { location.hash = '#settings/code'; });
-    expect(await left(page.locator('.page-head > .icon-action svg'))).toBe(edge);
+    expect.soft(await left(page.locator('.page-head > .icon-action svg'))).toBe(edge);
+    await page.evaluate(() => { location.hash = '#request/missing/page'; });
+    expect(await left(page.locator('.request-top .request-back svg'))).toBe(edge);
   });
 }
 
