@@ -7,7 +7,6 @@
 .settings-page .teammates-reach { margin-bottom: var(--space-3); }
 .settings-page .teammates-settings :is(.teammates-invites-title, .member-invites) { margin-top: var(--space-4); }
 .settings-page .teammates-settings > form.account-name { margin-top: var(--space-3); padding-top: var(--space-3); }
-.invite-access { padding: 6px 8px; color: var(--muted); font-size: var(--text); }
 .invite-faces .invite-face > bdi { white-space: normal; overflow-wrap: anywhere; }
 .invite-faces .invite-path { color: var(--accent); }
 

@@ -191,7 +191,7 @@ for (const [screen, viewport] of [['desktop', wide], ['phone', phone]] as const)
     await page.getByRole('button', { name: 'Your account' }).click();
     await expect(page.getByRole('link', { name: 'Your account' }).or(page.getByRole('button', { name: 'Sign out' })).first()).toBeVisible();
     await expect(page.getByRole('link', { name: 'Invite a teammate', exact: true })).toHaveCount(on ? 1 : 0);
-    await expect(page.getByText(/invite/i).filter({ visible: true })).toHaveText([on ? 'Invite a teammate' : 'Invites: ask the admin']);
+    await expect(page.getByText(/invite/i).filter({ visible: true })).toHaveText(on ? ['Invite a teammate'] : []);
     await page.evaluate(() => { location.hash = '#request/t1'; });
     await page.reload();
     await page.locator('#thread-assignee').click();
