@@ -231,6 +231,55 @@ func TestPostgresNotes(t *testing.T) {
 		}
 	})
 
+	t.Run("renames, removals and restores in a row keep every text once", func(t *testing.T) {
+		store := open(t)
+		note := create(t, store, "pages/a.md", "one")
+		rename := func(path string) {
+			t.Helper()
+			var err error
+			if note, err = store.RenameNote(t.Context(), note.NoteRef, path, byYou); err != nil {
+				t.Fatal(err)
+			}
+		}
+		rename("pages/b.md")
+		rename("pages/c.md")
+		note = save(t, store, note, "two")
+		rename("pages/d.md")
+		restored, err := store.RestoreNote(t.Context(), note.NoteRef, 3, note.Hash, byYou)
+		if err != nil || restored.Version != 6 || restored.Path != "pages/d.md" {
+			t.Fatal(restored, err)
+		}
+		note = restored
+		rename("pages/e.md")
+		if _, text, err := store.ReadNote(t.Context(), "plan", "pages/e.md"); err != nil || text != "one" {
+			t.Fatal(text, err)
+		}
+		if err := store.RemoveNote(t.Context(), note.NoteRef, note.Hash, byYou); err != nil {
+			t.Fatal(err)
+		}
+		// A removed note stays removed, and its text stays readable.
+		_, err = store.RestoreNote(t.Context(), note.NoteRef, 8, note.Hash, byYou)
+		wantError(t, err, projectsfolder.ErrPageNotFound)
+		var texts []string
+		for number := int64(1); number <= 8; number++ {
+			version, text, err := store.ReadNoteVersion(t.Context(), note.NoteRef, number)
+			if err != nil {
+				t.Fatal(number, err)
+			}
+			if version.Hash != projectsfolder.DescribePage(version.Path, text, time.Time{}).Hash {
+				t.Fatalf("version %d has the hash of another text", number)
+			}
+			texts = append(texts, version.Kind+" "+text)
+		}
+		if got := strings.Join(texts, ", "); got != "create one, rename one, rename one, save two, rename two, restore one, rename one, remove one" {
+			t.Fatal(got)
+		}
+		var kept string
+		if err := store.(*PostgresStore).db.QueryRowContext(t.Context(), `SELECT string_agg(version::text,' ' ORDER BY version) FROM factory_note_versions WHERE note_id=$1 AND body IS NOT NULL`, note.ID).Scan(&kept); err != nil || kept != "1 4 6" {
+			t.Fatal(kept, err)
+		}
+	})
+
 	t.Run("limits", func(t *testing.T) {
 		store := open(t)
 		full := create(t, store, "pages/full.md", strings.Repeat("x", projectsfolder.MaxPageBytes))
@@ -355,6 +404,27 @@ func TestPostgresNotes(t *testing.T) {
 		}
 		if early, late := expired(t, store, 6), expired(t, store, 8); early != "" || late != "k1" {
 			t.Fatalf("%q %q", early, late)
+		}
+	})
+
+	t.Run("a notebook takes only so many pictures", func(t *testing.T) {
+		store := open(t)
+		for i := 1; i < projectsfolder.MaxNotebookPictures; i++ {
+			publish(t, store, fmt.Sprint("k", i), fmt.Sprintf("%d.png", i))
+		}
+		begin(t, store, "last", "last.png")
+		begin(t, store, "late", "late.png")
+		if err := store.PublishNoteFile(t.Context(), "last"); err != nil {
+			t.Fatal(err)
+		}
+		wantError(t, store.PublishNoteFile(t.Context(), "late"), projectsfolder.ErrPicturesFull)
+		wantError(t, store.BeginNoteFile(t.Context(), NoteFile{Key: "more", Notebook: "plan", Kind: NotePicture, Name: "more.png"}), projectsfolder.ErrPicturesFull)
+		// The limit is for pictures only.
+		source := NoteFile{Key: "source", Notebook: "plan", Kind: NoteSource, Name: "report.pdf", Size: projectsfolder.MaxSourceBytes + 1}
+		wantError(t, store.BeginNoteFile(t.Context(), source), projectsfolder.ErrSourceUploadTooLarge)
+		source.Size--
+		if err := store.BeginNoteFile(t.Context(), source); err != nil {
+			t.Fatal(err)
 		}
 	})
 

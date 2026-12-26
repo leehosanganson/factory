@@ -29,8 +29,8 @@ var (
 )
 
 // NoteStore keeps the notes of notebooks whose home is the database. Refusals a person can meet are the errors of
-// projectsfolder, so they read the same as for a notebook on a Worker. Each call is one transaction, but for
-// ExpiredNoteFiles, which has one for each notebook. Every call but NotebookTitle and ExpiredNoteFiles answers
+// projectsfolder, so they read the same as for a notebook on a Worker. Each call changes
+// a notebook in one transaction; ExpiredNoteFiles has one for each notebook. Every call but NotebookTitle and ExpiredNoteFiles answers
 // ErrNotebookNotInDatabase for a notebook whose home is not the database, also while it is copied here.
 type NoteStore interface {
 	CreateNotebook(ctx context.Context, notebook, title string) error
@@ -60,6 +60,7 @@ type NoteStore interface {
 	ReadyNoteFiles(ctx context.Context, notebook string) ([]NoteFile, error)
 	DeleteNoteFile(ctx context.Context, notebook, key string) error
 	// ExpiredNoteFiles gives the files whose bytes may go: deleted or unfinished for NoteFileKeep, and shown by no version.
+	// It marks an unfinished upload as deleted first, so that it cannot be published any more.
 	// It passes over notebooks whose home is not the database.
 	ExpiredNoteFiles(ctx context.Context, now time.Time) ([]string, error)
 	// ForgetNoteFile removes the row of a file whose bytes are gone.
