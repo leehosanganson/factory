@@ -35,6 +35,7 @@
   --scrim: light-dark(#111f3435, #01020785);
   --scrim-strong: light-dark(#111f3469, #010207b5);
   /* The canvas: its ground lies between the page and a well, with quiet dots and lines. */
+  --lane: light-dark(#eff3fa, #172232);
   --ground: light-dark(#f4f7fc, #070c15); --dot: light-dark(#d3dbe9, #263143); --wire: light-dark(#a7b2c6, #4a566b);
   --white: #fff;
   --danger-hover: light-dark(var(--bad-strong), #5a262f);

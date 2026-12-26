@@ -25,7 +25,7 @@
 .workbench .ticket-rows .ticket-stack > :last-child, .workbench .ticket-rows .ticket-stack > :last-child .request-card { border-bottom: 0; border-end-start-radius: var(--radius-md); border-end-end-radius: var(--radius-md); }
 .workbench .ticket-lane { position: relative; min-width: 0; padding-bottom: 12px; overflow-wrap: anywhere; }
 @media (width >= 941px) {
-  .workbench .ticket-lanes > .ticket-lane { padding: 0 6px 6px; border-radius: var(--radius-lg); background: var(--ground); }
+  .workbench .ticket-lanes > .ticket-lane { padding: 0 6px 6px; border-radius: var(--radius-lg); background: var(--lane); }
   /* An empty lane is only its heading, not a tall empty tray. */
   .workbench .ticket-lanes > .ticket-lane:not(:has(.ticket, form, .work-drop)) { background: none; }
   .workbench .ticket-lane > .lane-heading { padding-inline: 8px 4px; }
@@ -233,8 +233,9 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .workbench .ticket-lanes .lane-heading { min-height: 44px; padding-block: 0; }
 .workbench .ticket-lanes .ticket-stack { margin-top: 0; gap: 6px; }
 @media (width < 941px) {
-  .workbench .ticket-lanes .ticket-stack { gap: 0; border-radius: var(--radius-md); background: var(--panel); }
-  .workbench .ticket-lanes .ticket:where(:not(:focus-within, .is-menu, .is-selected)) { border-width: 0 0 1px; border-color: var(--divider); border-radius: 0; background: transparent; box-shadow: none; }
+  .workbench .ticket-lanes > .ticket-lane { padding: 0 var(--space-2) var(--space-2); background: var(--lane); border-radius: var(--radius-lg); }
+  .workbench .ticket-lanes .lane-heading { padding-inline: var(--space-1); }
+  .workbench .ticket-lanes .ticket-stack { gap: var(--space-2); }
 }
 
 /* A range stands together under one calendar, with the same small space on both sides of its dash. */
