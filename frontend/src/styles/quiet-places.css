@@ -143,11 +143,16 @@
   .workbench .notice-title { grid-template-columns: minmax(0, 1fr); gap: 1px; }
   .notice-project { text-align: left; }
   .workbench .notice-row:not([data-question]) .notice-answer, .notice-project { display: none; }
-  .workbench .notice-row[data-question] .notice-answer { grid-area: 1 / 4 / 3; }
   .notice-row { row-gap: 0; }
   .notice-row time { grid-area: 1 / 3; justify-self: end; }
   .notice-faces { grid-area: 2 / 3; justify-self: end; gap: 4px; }
   .notice-row .notice-title { grid-row: 1 / 3; grid-template-rows: subgrid; min-height: 48px; }
+  /* A question is read whole, so who asks and the answer stand on a line below it. */
+  .notice-row[data-question] .notice-title { grid-column: 2 / 4; }
+  .notice-row[data-question] .notice-title > :first-child { padding-right: 3em; }
+  .notice-row[data-question] .notice-ask { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; white-space: normal; }
+  .notice-row[data-question] .notice-faces { grid-area: 3 / 2; justify-self: start; }
+  .workbench .notice-row[data-question] .notice-answer { grid-area: 3 / 2 / auto / 4; }
 }
 @media (width >= 941px) and (hover: none) {
   .notice-row { grid-template-columns: 16px minmax(0, 1fr) calc(2 * var(--face-size) + 4px) auto auto; }

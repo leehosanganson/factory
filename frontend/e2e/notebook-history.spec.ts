@@ -371,7 +371,7 @@ test('a page with too much changed shows the whole version, with nothing crossed
   await expect.poll(async () => {
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     const line = (await text.getByText('The end.', { exact: true }).boundingBox())!, box = (await bar.boundingBox())!;
-    return line.y > 0 && line.y + line.height <= box.y && Math.round(box.y + box.height) === 844 - 12;
+    return line.y > 0 && line.y + line.height <= box.y && Math.round(box.y + box.height) === 844;
   }).toBe(true);
 });
 

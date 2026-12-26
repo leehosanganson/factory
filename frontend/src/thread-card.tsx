@@ -219,7 +219,7 @@ function Card({ thread, refresh, selected, registerTicket, onSelect, onCheck, as
     onPointerDown={event => {
       swiped.current = false;
       // A mouse gets the tray on hover, so only touch and pen swipe.
-      if (event.pointerType === 'mouse' || event.button !== 0 || (event.target as Element).closest('.card-tools, .undo-chip, .card-answer, .card-reply, .card-approve, .assignee-picker') || event.currentTarget.closest('.lane-slider')) return;
+      if (event.pointerType === 'mouse' || event.button !== 0 || (event.target as Element).closest('.card-tools, .undo-chip, .card-answer, .card-reply, .card-approve, .assignee-picker')) return;
       start.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
       const button = event.currentTarget.querySelector('button')!;
       try { button.setPointerCapture(event.pointerId); } catch { /* best-effort: throws when the pointer is no longer active */ }

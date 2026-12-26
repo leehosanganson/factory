@@ -27,6 +27,8 @@
 .workbench .ticket-lane { position: relative; min-width: 0; padding-bottom: 12px; overflow-wrap: anywhere; }
 @media (width >= 941px) {
   .workbench .ticket-lanes > .ticket-lane { padding: 0 var(--space-2) var(--space-2); border-radius: var(--radius-lg); background: var(--sunk); }
+  /* An empty lane is only its heading, not a tall empty tray. */
+  .workbench .ticket-lanes > .ticket-lane:not(:has(.ticket, form, .work-drop)) { background: none; }
   .workbench .ticket-lane > .lane-heading { padding-inline: 6px; }
   /* A group across the page needs no well: its cards fill the row they are in. */
   .workbench .ticket-lane:is(.ticket-failed, .drafts-tray) { padding: 0 0 6px; background: none; }
@@ -203,7 +205,7 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .workbench .ticket-lanes .ticket-label .ticket-due { font: var(--type-small); }
 @media (width >= 941px) { .ticket-lanes .ticket-progress .assignee-picker.is-compact:last-child { margin-right: -4px; } }
 .workbench .ticket-lanes .ticket .ticket-reason { font: var(--type-small); color: var(--ink-soft); }
-.workbench .ticket-lanes [data-lane="attention"] .ticket .ticket-reason { margin: 0 0 6px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.workbench .ticket-lanes [data-lane="attention"] .ticket .ticket-reason { margin: 0 0 6px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .ticket-lanes .ticket-progress { gap: 5px; }
 .ticket-lanes .request-card .ticket-label[data-drop~="pill"] { column-gap: 2px; }
 .workbench .ticket-lanes .ticket-label[data-drop~="pill"] > .card-approve { padding-inline: 3px; font-size: var(--meta); }
@@ -241,10 +243,6 @@ body:has(.request-composer[open]) { overflow: hidden; }
 [data-page="requests"] .board-scope { box-shadow: 0 0 0 1px var(--control-line); padding: 0; gap: 0; }
 .workbench [data-page="requests"] .board-scope button { min-height: max(34px, var(--button-height)); font: var(--type-small); }
 .ticket-progress .turn-face:has(.ticket-face > svg):not(:has([data-face])) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.workbench .lane-slider .ticket-lane { align-self: flex-start; }
-.workbench .lane-slider .ticket-lane:not([data-active]) { max-height: 54vh; overflow: clip; }
-@media (width >= 941px) {
-}
 @media (width < 375px) {
   .workbench .board-tools .board-scope button { padding-inline: 4px; }
   .workbench .board-tools :is(.waiting-toggle, .answer-jump) { padding-inline: 4px; gap: 2px; }
@@ -263,18 +261,4 @@ body:has(.request-composer[open]) { overflow: hidden; }
   .workbench .board-tools .waiting-toggle[aria-pressed="false"] { box-shadow: none; }
   .workbench .board-tools .board-scope { margin-right: auto; }
   .workbench .card-reply input { font-size: 16px; min-height: 44px; }
-  .workbench .lane-strip { position: relative; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; padding: 3px; }
-  .workbench .lane-strip button { display: inline-flex; align-items: center; gap: 6px; flex: none; font: var(--type-small); color: var(--ink-soft); background: transparent; min-height: 44px; padding: 0 12px; }
-  .workbench .lane-strip button[aria-pressed="true"] { background: var(--hover); color: var(--ink); box-shadow: none; }
-  .workbench .ticket-board .ticket-lanes.lane-slider[data-count] { display: flex; gap: 16px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; scroll-padding-inline: 4px; margin: 0; padding: 0 4px 24px; }
-  .workbench .lane-slider > .ticket-lane { flex: 0 0 calc(100% - 44px); scroll-snap-align: start; }
-  .workbench .lane-slider > .ticket-lane:last-child { margin-right: 44px; }
-  .lane-slider .lane-heading:not(:has(button)) { position: absolute; clip-path: inset(50%); }
-  .workbench .lane-slider .lane-heading:has(.lane-add) > :not(.lane-add) { position: absolute; clip-path: inset(50%); }
-  .workbench .lane-slider .ticket-lane:has(.lane-add) { display: flex; flex-direction: column; }
-  .workbench .lane-slider .lane-heading:has(.lane-add) { order: 1; min-height: 44px; }
-  .workbench .lane-slider .request-card { touch-action: auto; }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .lane-strip, .lane-slider { scroll-behavior: smooth; }
 }

@@ -92,7 +92,7 @@ These eight request states are the only status words. `frontend/src/status.tsx` 
 
 - Spacing uses the scale `--space-1` … `--space-12` (4, 8, 12, 16, 24, 32, 48px). Related items 4–8px apart, groups 16–24px, sections 32–48px. More space between groups than within them.
 - Use 14/20px body text, 13px metadata, 14px card titles at 500, 15–16px page titles at 600 and 20px ticket titles. Notes use 28px titles and 16/26px text.
-- Use 7px corners for controls, 8–9px for cards and 12px for menus and dialogs. Glass belongs only on menus and the phone bottom bar.
+- Use 7px corners for controls, 8–9px for cards and 12px for menus and dialogs. Glass belongs only on menus. The phone bottom bar is flat with one thin line above it.
 - Reading text stays within about 70 characters per line (`--page-width` 960px for pages, narrower for forms). Boards may use the full width.
 - Touch targets at least 44px on phone; on desktop aim for 28–30px buttons and navigation and 36px list rows. Inputs use 16px text on phone.
 - Use tabular numbers for counts and times.

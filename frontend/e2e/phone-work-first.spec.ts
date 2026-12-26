@@ -112,10 +112,6 @@ test.describe('on a phone', () => {
 
   test('horizontal swipes reveal or open, outside taps dismiss, the handle closes or expands', async ({ page }) => {
     await signIn(page);
-    // A single visible lane keeps the card swipe; on a full board a swipe changes lanes.
-    await page.getByRole('button', { name: 'Filter', exact: true }).click();
-    await page.getByLabel('Search tickets').fill('grammar');
-    await page.getByRole('button', { name: /^Filter:/ }).click();
     const request = card(page, 'ask-thread');
     const due = request.locator('.card-tools').getByRole('button', { name: 'Set due date', exact: true });
     // Answer is on the card itself, so the tray does not repeat it.

@@ -198,7 +198,11 @@ function CommandMenu({ role, projects, commands, close }: { role: string; projec
           setSelected(undefined);
         }} onKeyDown={event => {
           if (event.nativeEvent.isComposing || !matches.length) return;
-          if (event.key === 'Enter') run(matches[index]);
+          if (event.key === 'Enter') {
+            // Closing gives the focus back to the card or link behind, and the same key press must not press that too.
+            event.preventDefault();
+            run(matches[index]);
+          }
           else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault();
             const next = (index + (event.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length;
@@ -284,7 +288,7 @@ export function AppShell({ role, pages, projects, activeProject, unread, current
         <a className="brand" href="/ui" aria-label="Factory home">Factory</a>
         {phone ? <IconButton icon="close" label="Close menu" onClick={close} /> : <IconButton icon="search" label="Search Factory" onClick={() => setPanel('commands')}/>}
       </div>
-      {!phone && <button id="new-request" className="new-request" aria-haspopup="dialog" onClick={onNewRequest}>New ticket</button>}
+      {!phone && <button id="new-request" className="new-request" aria-haspopup="dialog" onClick={onNewRequest}><Icon name="plus"/>New ticket</button>}
       <nav aria-label="Pages">
         {pages.filter(([, , , place]) => !place).map(([key, label, hash]) => (
           <a key={key} href={`#${hash}`} aria-current={current === key ? 'page' : undefined}

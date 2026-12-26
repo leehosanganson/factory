@@ -561,7 +561,6 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   const shownLanes = [...(showTodo ? [todoGroup] : []), ...boardLanes.filter(group => (!clear || group.id !== 'attention') && ((!waitingOnly && !phone && !noMatches) || laneRows(group.id).length > 0 || (group.id === 'work' && !phone && !!draftsTray)))];
   // The button that clears the filters goes away with them, so the focus moves to Filter, which stays.
   const clearFilters = () => { filterButton.current?.focus({ preventScroll: true }); setOwnerFilter('any'); setDueFilter('any'); setPriorityFilter('any'); setLabelFilter('any'); setQuery(''); };
-  const slider = phone && shownLanes.length > 1;
   const board = <>
     {draftsTray}
     {failedRows.length > 0 && <section className="ticket-lane ticket-failed" data-lane="failed" aria-labelledby="lane-failed">
@@ -574,7 +573,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
       {hiddenNeedsYou} {hiddenWords} · hidden by filter
       <button type="button" className="secondary" onClick={clearFilters}>Show</button>
     </p>}
-    <BoardLanes slider={slider} groups={shownLanes.map(group => ({ ...group, state: laneStatus[group.id], size: laneRows(group.id).length }))} count={fullBoard ? 5 : shownLanes.length}>
+    <BoardLanes count={fullBoard ? 5 : shownLanes.length}>
       {fullBoard ? <>{[todoGroup, ...boardLanes].map(lane)}{rowGroup(rowGroups[0])}</> : shownLanes.map(lane)}
     </BoardLanes>
     {!fullBoard && rowGroup(rowGroups[0])}

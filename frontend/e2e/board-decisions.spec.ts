@@ -1,7 +1,7 @@
 import { expect, test } from './fixture.js';
 import { card, mockTickets, signIn, todoRow } from './tickets-mock.js';
 
-test('a short answer is sent from a phone lane without opening the ticket', async ({ page }, info) => {
+test('a short answer is sent from a card on a phone without opening the ticket', async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const ask = { ...todoRow('tea', 'Choose tea', { status: 'needs_answer' }), question: 'Which tea?' };
   const state = await mockTickets(page, [todoRow('menu', 'Plan the menu'), ask]);
@@ -12,12 +12,14 @@ test('a short answer is sent from a phone lane without opening the ticket', asyn
     return route.fulfill({ json: { started_job_id: 'run' } });
   });
   await signIn(page, info);
-  const strip = page.getByRole('group', { name: 'Ticket lanes' });
-  const needs = strip.getByRole('button', { name: 'Needs you' });
-  await needs.click();
-  await expect(needs).toHaveAttribute('aria-pressed', 'true');
+  // Every lane with tickets is on the page, one below the other at full width.
   const ticket = card(page, 'tea');
-  await expect(ticket).toBeInViewport({ ratio: 0.95 });
+  await expect(ticket).toBeInViewport({ ratio: 1 });
+  await expect(card(page, 'menu')).toBeInViewport({ ratio: 1 });
+  const [todo, asked] = await Promise.all([card(page, 'menu').boundingBox(), ticket.boundingBox()]);
+  expect(asked!.y).toBeGreaterThan(todo!.y + todo!.height);
+  expect(asked!.x).toBe(todo!.x);
+  expect(asked!.width).toBeGreaterThan(340);
   await ticket.getByLabel('Answer: Choose tea').click();
   await ticket.getByLabel('Your answer').fill('Green');
   await ticket.getByLabel('Your answer').press('Enter');
@@ -50,4 +52,20 @@ test('card approval warns about unchecked changes and pins the confirmed job', a
   await confirm.getByRole('button', { name: 'Approve anyway' }).click();
   await expect.poll(() => approvals).toEqual(['"latest"']);
   await expect(card(page, 'map')).toHaveCount(0);
+});
+
+test('Enter in search opens the chosen page, not the card that had the focus', async ({ page }, info) => {
+  await mockTickets(page, [todoRow('menu', 'Plan the menu')]);
+  await signIn(page, info);
+  await card(page, 'menu').getByRole('button', { name: 'Plan the menu', exact: true }).click();
+  await expect(page.locator('.request-peek')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.request-peek')).toHaveCount(0);
+  await expect(card(page, 'menu').getByRole('button', { name: 'Plan the menu', exact: true })).toBeFocused();
+  await page.keyboard.press('Control+k');
+  await page.getByRole('combobox', { name: 'Search Factory' }).fill('Goals');
+  await expect(page.getByRole('option', { name: 'Goals', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Goals', level: 1 })).toBeVisible();
+  await expect(page).toHaveURL(/#goals$/);
 });
