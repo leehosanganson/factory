@@ -124,7 +124,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       expect(await noSideScroll(page)).toBe(true);
       await page.locator('[data-lane="attention"]').screenshot({ path: testInfo.outputPath(`desktop-1000-needs-you-card-${colorScheme}.png`) });
       // With more room a short project is back.
-      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.setViewportSize({ width: 1440, height: 900 });
       await expect.poll(async () => (await card(page, 'm-short').locator('.ticket-project').boundingBox())!.width).toBeGreaterThan(1);
     });
   });

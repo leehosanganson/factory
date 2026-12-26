@@ -197,10 +197,10 @@ test.describe('on a phone', () => {
     await expect(page.getByLabel('Request', { exact: true })).toBeInViewport();
   });
 
-  test('the page tools make one line under the title at 320px, even with filters open', async ({ page }) => {
+  test('the page tools stand beside the title and the switch under it at 320px, even with filters open', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 844 });
     await signIn(page);
-    // At this width the Mine and Everyone switch, Refresh and Filter make one line under the title.
+    // Refresh and Filter stay beside the title, and the Mine and Everyone switch has the line under it.
     const scope = page.getByRole('group', { name: 'Which tickets to show' });
     const filters = page.getByRole('button', { name: 'Filter', exact: true });
     const title = (await page.getByRole('heading', { level: 1, name: 'Board' }).boundingBox())!;
@@ -209,7 +209,9 @@ test.describe('on a phone', () => {
     expect(group.y).toBeGreaterThanOrEqual(title.y + title.height);
     expect(Math.round(group.x)).toBe(Math.round(title.x));
     expect(await page.getByRole('button', { name: 'Refresh', exact: true }).boundingBox()).toMatchObject({ y: filter.y });
-    expect(filter.y).toBe(group.y);
+    expect(filter.x).toBeGreaterThan(title.x + title.width);
+    expect(Math.abs(filter.y + filter.height / 2 - (title.y + title.height / 2))).toBeLessThanOrEqual(2);
+    expect(filter.y + filter.height).toBeLessThanOrEqual(group.y + 1);
     await expectNoSidewaysScroll(page);
     await filters.click();
     await expect(page.getByLabel('Search tickets')).toBeVisible();

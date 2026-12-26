@@ -895,12 +895,14 @@ test('asset filters show pictures, linked code and active schedules from their o
   await page.route('**/ui/api/v1/schedules/one', route => route.fulfill({ json: { id: 'one', repository: 'site', task: 'Check front page', cron: '0 8 * * *' } }));
   await openEverything(page);
   await kindButton(page, 'Schedules').click();
+  await expect(page.locator('.every-link')).toHaveCount(1);
   await expect(page.locator('.every-link')).toHaveText('Check front page');
   await expect(page.locator('.every-link')).toHaveAttribute('href', '#operations');
   await page.getByRole('button', { name: 'Show cards' }).click();
   await expect(page.locator('.asset-sample')).toHaveText(/^Every day at /);
   await page.getByRole('button', { name: 'Show rows' }).click();
   await kindButton(page, 'Files').click();
+  await expect(page.locator('.every-link')).toHaveCount(1);
   await expect(page.locator('.every-link')).toHaveAttribute('href', '/ui/api/v1/folder/notebooks/shop/pictures/shop%20front.jpg');
   await kindButton(page, 'Code').click();
   await page.getByRole('button', { name: 'Show cards' }).click();

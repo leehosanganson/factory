@@ -390,7 +390,8 @@ test('card tools never cover what a card says or reach over another card', async
     expect(await covered(page, row.id), `${row.id} on a phone`).toEqual([]);
     for (const tool of await tools.locator('button, a').all()) {
       const box = (await tool.boundingBox())!;
-      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+      // The browser can report a 44px box a hair under 44.
+      expect(Math.min(box.width, box.height)).toBeGreaterThan(43.99);
     }
   }
 });

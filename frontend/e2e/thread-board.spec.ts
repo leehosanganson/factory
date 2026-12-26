@@ -526,8 +526,9 @@ for (const projects of [['alpha', 'beta'], ['alpha', 'alpha']]) {
     await signIn(page, submitterToken);
     const labels = lane(page, 'Working').locator('.ticket-project');
     await expect(lane(page, 'Working').locator('[data-thread-id]')).toHaveCount(2);
-    await expect(labels).toHaveText(projects);
-    await expect(lane(page, 'Working').locator('.project-stamp')).toHaveCount(2);
+    if (projects[0] === projects[1]) await expect(labels).toHaveCount(0);
+    else await expect(labels).toHaveText(projects);
+    await expect(lane(page, 'Working').locator('.project-stamp')).toHaveCount(projects[0] === projects[1] ? 0 : 2);
   });
 }
 

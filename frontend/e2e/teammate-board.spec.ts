@@ -86,7 +86,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await expect(mine).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
       const card = page.locator(`[data-thread-id="${otherThreadID}"]`).locator('xpath=ancestor::article[1]');
       await expect(card).toHaveAccessibleName("Teammate's request");
-      await expect(card.locator('.card-place .ticket-project')).toHaveText('fixture');
+      await expect(card.getByText('fixture', { exact: true })).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
       await await shot(page, scope, testInfo.outputPath(`switch-everyone-${name}.png`));
       await await shot(page, card, testInfo.outputPath(`teammate-card-${name}.png`));
