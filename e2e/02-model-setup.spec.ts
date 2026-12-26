@@ -4,7 +4,12 @@ import { addDraft, shot, signIn } from "./helpers";
 async function openAiModelSettings(page: Page) {
   await signIn(page);
   await page.getByRole("complementary", { name: "Workspace navigation" }).getByRole("link", { name: "Settings", exact: true }).click();
-  await page.locator('.settings-list a[href="#settings/ai-model"]').click();
+  await page.locator('.settings-list a[href="#agents"]').click();
+  // The Worker's agent has a page of its own; until it reports, the empty list links to the same form.
+  await page.locator(".agents-list a").or(page.getByRole("link", { name: "Choose an AI model", exact: true })).first().click();
+  const model = page.locator(".agent-row[aria-expanded]").filter({ has: page.locator("strong", { hasText: /^Model$/ }) });
+  await expect(model).toBeVisible();
+  if ((await model.getAttribute("aria-expanded")) === "false") await model.click();
 }
 
 // Claude Code offers its tier aliases; Pi lists e2e/pi/models.json; Codex lists
@@ -30,7 +35,7 @@ const sandboxed = process.env.E2E_SANDBOX === "1";
 
 const readiness = (page: Page) => page.getByRole("region", { name: "AI model", exact: true }).locator(".model-state");
 
-test("before a model is set up, new work is blocked with a pointer to AI model settings", async ({ page }) => {
+test("before a model is set up, new work is blocked with a pointer to the model's settings", async ({ page }) => {
   await signIn(page);
   await expect(page.getByRole("link", { name: /^(Choose an AI model|Another model)$/ }).first()).toBeVisible();
   const draft = await addDraft(page, "a task written before setup");

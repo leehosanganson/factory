@@ -1,3 +1,7 @@
+/* The keys a person gave to agents on their own computer. */
+.agent-list { margin: 0; padding: 0; list-style: none; }
+.agent-list > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-1) var(--space-3); padding: var(--space-3) 0; border-bottom: 1px solid var(--line); }
+.agent-list strong { font-weight: 500; overflow-wrap: anywhere; }
 /* The agents a person connected themselves, below the ones that run on the server. */
 .connected-agents { margin-top: var(--space-6); }
 .workbench .connected-agents h2 { margin: 0 0 var(--space-2); font-size: .875rem; font-weight: 600; }

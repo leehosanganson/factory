@@ -99,11 +99,11 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     },
   },
   {
-    name: 'AI model settings',
+    name: "an agent's model",
     open: async (page, fixture) => {
       await signIn(page, fixture, fixture.token);
       await visitSettings(page, 'ai-model');
-      await expect(page.getByRole('heading', { name: 'AI model', exact: true, level: 1 })).toBeVisible();
+      await expect(page.getByRole('region', { name: 'AI model', exact: true })).toBeVisible();
     },
   },
   {
@@ -446,8 +446,10 @@ test('secondary pages share one content width on desktop', async ({ page }, test
     ['Notifications', '.notifications-page > .page-content'],
     ['Schedules', '.schedules-panel'],
     ['Settings', 'section[aria-labelledby="settings-title"]'],
+    ['Agents', '.agents-page > .page-content'],
   ]) {
-    if (name === 'Settings') await visitSettings(page, 'ai-model');
+    if (name === 'Settings') await visitSettings(page, 'checks');
+    else if (name === 'Agents') await page.evaluate(() => { location.hash = '#agents'; });
     else if (name === 'Notifications') await visitSettings(page, 'notifications');
     else await visitPage(page, name);
     const content = page.locator(selector);
@@ -591,7 +593,7 @@ test('Settings in dark mode keeps disabled button edges and placeholder text rea
   const fixture = await runtimeFixture(testInfo);
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.setViewportSize({ width: 1280, height: 800 });
-  await pages.find((target) => target.name === 'AI model settings')!.open(page, fixture);
+  await pages.find((target) => target.name === "an agent's model")!.open(page, fixture);
   const save = page.getByRole('button', { name: 'Use this model', exact: true });
   await expect(save).toBeDisabled();
   const measured = await save.evaluate((button) => {

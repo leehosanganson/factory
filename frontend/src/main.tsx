@@ -23,7 +23,8 @@ import { useThreadEvents } from './thread-events';
 import { focusCardAction, RequestReview, checkRequestTask, type Session, type Job, type ApproveOutcome } from './request-review';
 import { documentsResult } from './run-checks';
 import { SetupGate, setupOutcome } from './setup';
-import { HarnessSettings } from './harness-settings';
+import { AgentMarks } from './face';
+import { agentMarks } from './face-initials';
 import { GitHubSettings, useIntakeStore } from './github-settings';
 import { GitLinkSettings } from './git-link-settings';
 import { FolderSettings } from './folder-settings';
@@ -54,7 +55,7 @@ import { confirmLeave, hasUnsavedText } from './notebook-page';
 import { refreshNotebookRepositories } from './notebook-api';
 import { ProjectUser, recentFolders } from './repository-field';
 import { MyName } from './turn';
-import { AgentsPage } from './agents-page';
+import { AgentPage, AgentsPage } from './agents-page';
 import { NotificationChoices, useDoneAlerts } from './alerts';
 import { AppShell, type ShellPage } from './app-shell';
 import { EntryLoading, InsecureAddress, insecure, unreachable } from './entry-page';
@@ -68,7 +69,7 @@ import { type ApiError, passwordChangeRequiredEvent, api, idempotency } from './
 import { limitationWords } from './limitation-words';
 import type { History } from './operations';
 import { shorten } from './recent-requests';
-import { type Route, replaceNotebookLinks, decodeRequestID, pageOf, routeFromHash } from './route';
+import { agentAddress, agentFromHash, type Route, replaceNotebookLinks, decodeRequestID, pageOf, routeFromHash } from './route';
 import type { Schedule } from './schedule-card';
 import type { ScheduleStart } from './schedule-sheet';
 import { type Loaded, TasksAndSchedules } from './tasks-and-schedules';
@@ -95,7 +96,7 @@ function App() {
   const [unavailable, setUnavailable] = useState('');
   const [threadGoal, setThreadGoal] = useState<GoalRef | null>(null);
   const [sessionFailed, setSessionFailed] = useState(false);
-  // Execution readiness and connected projects change in AI model settings, so operators re-read them instead of keeping the sign-in snapshot.
+  // Execution readiness and connected projects change in Settings, so operators re-read them instead of keeping the sign-in snapshot.
   const refreshReadiness = useCallback(async () => {
     try {
       const response = await fetch('/ui/session', { credentials: 'same-origin', cache: 'no-store' });
@@ -159,12 +160,22 @@ function App() {
   // A finished action's message does not follow the person to another page.
   useEffect(() => leavePage(pageOf(hash)), [hash]);
   const [session, setSession] = useState<Session>({ authenticated: false });
+  const marks = useMemo(() => agentMarks(session.agents ?? []), [session.agents]);
   const [newProject, setNewProject] = useState('');
   const directory = useProjects(session.repositories ?? noFolders, session.folder_projects ?? noFolders, session.authenticated ? JSON.stringify([session.principal_id, session.csrf, session.role]) : '', route === 'project' ? hash : '');
+  // The AI model settings became each agent's own page, so their addresses, which are still in links and notes, lead there.
+  const moved = session.authenticated && session.role === 'operator' ? agentAddress(hash, session.agents ?? []) : undefined;
+  useLayoutEffect(() => {
+    if (!moved) return;
+    window.history.replaceState(null, '', moved);
+    lastHash.current = moved;
+    setRoute(routeFromHash(moved));
+    setHash(moved);
+  }, [moved]);
   useEffect(() => {
     if (route === 'harness' || route === 'agents') {
       const id = hash === '#setup' ? 'setup-checklist-title' : route === 'agents' ? 'agents-title' : 'settings-title';
-      const heading = document.getElementById(id);
+      const heading = (route === 'agents' && document.getElementById('agent-title')) || document.getElementById(id);
       // Setup is first in Settings. Keep any load error above it in view too.
       window.scrollTo(0, 0);
       heading?.focus({ preventScroll: true });
@@ -1077,6 +1088,7 @@ function App() {
   const setupMessage = setupNotice && <p className="notice success" data-message="note">{setupNotice}</p>;
   const frame = (content: ReactNode, pageLayout = true) => (
     <ChangeRequestContext.Provider value={cr}>
+    <AgentMarks.Provider value={marks}>
     <ProjectUser.Provider value={session.principal_id}>
     <MyName.Provider value={people.find(({ id }) => id === session.principal_id)?.name}>
     <AdminInvites.Provider value={session.role === 'submitter' && session.can_invite === false}>
@@ -1119,6 +1131,7 @@ function App() {
     </AdminInvites.Provider>
     </MyName.Provider>
     </ProjectUser.Provider>
+    </AgentMarks.Provider>
     </ChangeRequestContext.Provider>
   );
   // agentOf names the agent on a loaded request, or nobody when the request is not loaded or any agent may take it.
@@ -1139,7 +1152,12 @@ function App() {
     {session.account_name && !session.sign_in_off && <AccountName name={session.account_name} csrf={session.csrf || ''} saved={name => setSession(previous => ({ ...previous, account_name: name }))}/>}
     {session.password_change && <PasswordSettings csrf={session.csrf || ''} change={session.password_change} operator={session.role === 'operator'}/>}
     <TwoStepSettings key={`two-step-${session.csrf}`} csrf={session.csrf || ''} /><LinkedSignIns key={`sign-ins-${session.csrf}`} csrf={session.csrf || ''} /></Page>);
-  if (current === 'agents') return frame(<AgentsPage agents={session.agents} operator={session.role === 'operator'} csrf={session.csrf || ''} failed={sessionFailed} retry={() => void refreshReadiness()}/>);
+  if (current === 'agents') {
+    // A submitter's own list and the project list overlap.
+    const known = { agents: session.agents, threads: [...threads, ...projectThreads.filter(({ id }) => !threads.some(row => row.id === id))], operator: session.role === 'operator', csrf: session.csrf || '', failed: sessionFailed, retry: refreshReadiness };
+    const id = agentFromHash(hash);
+    return frame(id ? <AgentPage key={id} id={id} {...known}>{firstRequest && <div className="narrow">{firstRequest}</div>}</AgentPage> : <AgentsPage {...known}/>);
+  }
   if (current === 'calendar') return frame(<CalendarPage key={session.principal_id ?? ''} operator={session.role === 'operator'} csrf={session.csrf || ''} repositories={session.repositories ?? noFolders}/>);
   if (current === 'goals') return frame(<GoalsPage people={people} creator={session.principal_id} csrf={session.csrf || ''} repositories={session.repositories}/>);
   if (current === 'notebook') return frame(<NotebookScreen csrf={session.csrf || ''} hash={hash} setup={{ agents: session.agents, role: session.role, blocked: session.execution_ready === false, refresh: refreshReadiness }}/>);
@@ -1262,10 +1280,6 @@ function App() {
     return frame(<Page id="settings" key={csrf} className={'settings-page' + (notificationsSection ? ' notifications-page' : '')}
       label={notificationsSection ? 'Notifications' : undefined} title={inviting ? 'Invite a teammate' : section ? settingsTitle(section) : 'Settings'} back={section && !inviting && back}>
       {!section && <SettingsOverview key={settingsAttempt} retry={retrySettings} session={session} source={projectSource} alertsOn={alerts.enabled} browserStatus={alerts.browserStatus} showSetup={hash === '#setup'} />}
-      {section === 'ai-model' && <>
-        <HarnessSettings csrf={csrf} onReady={refreshReadiness} />
-        {firstRequest && <div className="narrow">{firstRequest}</div>}
-      </>}
       {section === 'code' && <CodeOverview retry={retrySettings} session={session} source={projectSource} changed={refreshReadiness}/>}
       {section === 'code/link' && <GitLinkSettings csrf={csrf} onProjectsChanged={refreshReadiness} />}
       {section === 'code/folder' && <FolderSettings csrf={csrf} onProjectsChanged={refreshReadiness} />}

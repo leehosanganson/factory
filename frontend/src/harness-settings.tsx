@@ -10,13 +10,13 @@ type Settings = { revision: number; validation: number; provider: string; model:
 type WorkerModel = { provider: string; model: string };
 type SavedKey = { provider: string; saved_at: string };
 // One named agent on the Worker. Agents with a name are listed only when the Worker runs more than one.
-type AgentView = { name: string; label: string; adapter: string; ready: boolean; settings: Settings; worker_models?: WorkerModel[]; api_key_providers?: string[]; signed_in?: boolean };
+export type AgentView = { name: string; label: string; initials?: string; program?: string; adapter: string; ready: boolean; settings: Settings; worker_models?: WorkerModel[]; api_key_providers?: string[]; signed_in?: boolean };
 export type Snapshot = { settings: Settings; worker_online: boolean; execution_ready: boolean; worker_models: WorkerModel[]; saved_keys?: SavedKey[]; api_key_providers?: string[]; signed_in?: boolean; agents?: AgentView[] };
 
-const loadFailure = 'Factory could not load AI model settings. Check your connection.';
+const loadFailure = 'Factory could not load agents. Check your connection.';
 
 // savedDate names a day, with its year only when that is not this year.
-const savedDate = (day: Date) => day.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: day.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
+export const savedDate = (day: Date) => day.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: day.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
 
 // withLinks turns web addresses in plain text, such as platform.openai.com, into links.
 function withLinks(text: string) {
@@ -50,7 +50,7 @@ function explainFailure(status: number, code: string | undefined, message: strin
 }
 
 // The snapshot as one agent sees it. Without named agents, the snapshot already is the single agent.
-function scopeView(snapshot: Snapshot, agentName: string | undefined): Snapshot {
+export function scopeView(snapshot: Snapshot, agentName: string | undefined): Snapshot {
   const agent = snapshot.agents?.find((item) => item.name === agentName);
   if (!agent) return snapshot;
   return { ...snapshot, settings: agent.settings, worker_models: agent.worker_models ?? [], api_key_providers: agent.api_key_providers ?? [], execution_ready: agent.ready, signed_in: agent.signed_in };
@@ -112,13 +112,12 @@ export async function watchCheck(agentName: string | undefined, validation: numb
   throw new Error('The test is still running. This page updates when it finishes.');
 }
 
-// embedded shows the form inside another page's card, with a section heading instead of the page heading and eyebrow.
-export function HarnessSettings({ csrf, onReady, embedded = false }: { csrf: string; onReady?: () => void; embedded?: boolean }) {
+// useHarness reads what the Worker's agents run on, and keeps it current while the page is open.
+export function useHarness(csrf: string, onReady?: () => void) {
   const [snapshot, setSnapshot] = useState<Snapshot>();
-  const [chosen, setChosen] = useState('');
   const [attempt, setAttempt] = useState(0);
-  const [pollError, setPollError] = useState('');
-  // onReady tells a caller that shows this form inline that the helper can now take requests, so it can re-read readiness.
+  const [failed, setFailed] = useState(false);
+  // onReady tells the page that the helper can now take requests, so it can re-read readiness.
   const ready = snapshot?.execution_ready === true;
   useEffect(() => { if (ready) onReady?.(); }, [ready, onReady]);
   useEffect(() => {
@@ -126,37 +125,47 @@ export function HarnessSettings({ csrf, onReady, embedded = false }: { csrf: str
     const refresh = async () => {
       try {
         const value = await readSettings(controller.signal);
-        if (!controller.signal.aborted) { setSnapshot(value); setPollError(''); }
+        if (!controller.signal.aborted) { setSnapshot(value); setFailed(false); }
       } catch {
         // A failed refresh keeps the last known status and says so, instead of showing it as current.
-        if (!controller.signal.aborted) setPollError(loadFailure);
+        if (!controller.signal.aborted) setFailed(true);
       }
     };
     void refresh();
     const timer = window.setInterval(() => void refresh(), 3000);
     return () => { controller.abort(); window.clearInterval(timer); };
   }, [csrf, attempt]);
+  useAnnounce(!snapshot && !failed && 'Loading settings', 'polite', 1000);
+  useAnnounce(failed && !snapshot && loadFailure, 'assertive');
+  return {
+    snapshot, setSnapshot,
+    problem: failed && !snapshot && <ListError message={loadFailure} retry={() => setAttempt(value => value + 1)}/>,
+    stale: failed && snapshot && <p className="muted">Can't reach Factory right now; showing the last known status.</p>,
+  };
+}
+
+// HarnessSettings sets up an agent's model inside another page's card. An agent's own page is AgentPage.
+export function HarnessSettings({ csrf, onReady }: { csrf: string; onReady?: () => void }) {
+  const { snapshot, setSnapshot, problem, stale } = useHarness(csrf, onReady);
+  const [chosen, setChosen] = useState('');
   const agents = snapshot?.agents ?? [];
   const agentName = agents.length > 0 ? (agents.find((item) => item.name === chosen) ?? agents[0]).name : undefined;
-  useAnnounce(!snapshot && !pollError && 'Loading settings', 'polite', 1000);
-  useAnnounce(pollError && !snapshot && pollError, 'assertive');
-  return <section className={embedded ? 'harness-embedded' : 'panel narrow'} aria-labelledby={embedded ? 'harness-title' : 'settings-title'}>
-    {embedded && <h3 id="harness-title">AI model settings</h3>}
-    {pollError && !snapshot && <ListError message={pollError} retry={() => setAttempt(value => value + 1)}/>}
-    {!snapshot && !pollError && <LoadingRows />}
+  return <section className="harness-embedded" aria-labelledby="harness-title">
+    <h3 id="harness-title">AI model</h3>
+    {problem}
+    {!snapshot && !problem && <LoadingRows />}
     {agents.length > 1 && <div className="harness-form">
       <div className="label-hint"><label htmlFor="harness-agent">Agent</label><Hint id="agent-hint" label="About agents">Each agent has its own settings.</Hint></div>
       <Select listboxLabel="Agent" id="harness-agent" aria-describedby="agent-hint" value={agentName} onChange={(event) => setChosen(event.target.value)}>
         {agents.map((item) => <option key={item.name} value={item.name}>{item.label}</option>)}
       </Select>
     </div>}
-
-    {snapshot && <AgentHarnessSettings key={agentName ?? ''} csrf={csrf} snapshot={snapshot} agentName={agentName} agents={agents} setSnapshot={setSnapshot} />}
-    {pollError && snapshot && <p className="muted">Can't reach Factory right now; showing the last known status.</p>}
+    {snapshot && <AgentHarnessSettings key={agentName ?? ''} csrf={csrf} snapshot={snapshot} agentName={agentName} setSnapshot={setSnapshot} named={agents.length > 1} />}
+    {stale}
   </section>;
 }
 
-type AgentProps = { csrf: string; snapshot: Snapshot; agentName: string | undefined; agents: AgentView[]; setSnapshot: Dispatch<SetStateAction<Snapshot | undefined>> };
+type AgentProps = { csrf: string; snapshot: Snapshot; agentName: string | undefined; setSnapshot: Dispatch<SetStateAction<Snapshot | undefined>>; named?: boolean };
 
 // Services the helper's agents use, named from their provider constants (Claude Code, Codex, OpenCode and Gemini CLI). Shown only when the helper has not reported its own list yet.
 const knownServices = ['anthropic', 'openai', 'google'];
@@ -181,8 +190,10 @@ export function likelyService(typed: string, names: string[]) {
   return ranked[0].item;
 }
 
-// One agent's form. It is keyed by agent name, so each agent keeps its own unsaved edits and test state.
-function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnapshot }: AgentProps) {
+// One agent's form. It is keyed by agent name, so each agent keeps its own unsaved edits and test state. named says which
+// agent it is for, where that is not the page's own name.
+export function AgentHarnessSettings({ csrf, snapshot: full, agentName, setSnapshot, named }: AgentProps) {
+  const agents = full.agents ?? [];
   const snapshot = scopeView(full, agentName);
   const [provider, setProvider] = useState(snapshot.settings?.provider || '');
   const [model, setModel] = useState(snapshot.settings?.model || '');
@@ -291,7 +302,7 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
     if (!item) return;
     setManual(false); setOtherService(false); setProvider(item.provider); setModel(item.model);
   };
-  const agentLabel = agents.length > 1 ? agents.find((item) => item.name === agentName)?.label : undefined;
+  const agentLabel = named ? agents.find((item) => item.name === agentName)?.label : undefined;
   const failure = settings?.status === 'failed' && !dirty ? checkFailure(settings, keyOffered) : '';
   const status = pending ? pending : !settings?.model && !model ? 'Not tested' : settings?.status === 'pending' ? 'Testing'
     : dirty && !untouched ? 'Unsaved'
