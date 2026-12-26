@@ -20,8 +20,8 @@ type ScheduleRun = { occurrence_at: string; status: string; waiting?: string } &
 // The mark in front of a row is its newest run. The words name the run, so they are never read as the schedule being
 // switched on.
 const lastRunWords: Partial<Record<StatusKey, string>> = { failed: 'Last run failed', needs_you: 'Last run needs you', working: 'Running now', done: 'Last run done', stopped: 'Last run stopped', queued: 'Run waiting' };
-const definitionFailure = 'Factory could not load this request.';
-const staleFailure = 'This schedule changed, and Factory could not load the newer request.';
+const definitionFailure = 'Factory could not load this ticket.';
+const staleFailure = 'This schedule changed, and Factory could not load the newer ticket.';
 
 const changedMeanwhile = (error: unknown) => ['revision_conflict', 'precondition_required'].includes((error as ApiError).code ?? '');
 
@@ -174,7 +174,7 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
   });
 
   async function remove() {
-    if (await confirmLayer({ title: 'Remove schedule?', body: 'Requests it already started are not changed.', action: 'Remove', danger: true })) await change('remove');
+    if (await confirmLayer({ title: 'Remove schedule?', body: 'Tickets it already started are not changed.', action: 'Remove', danger: true })) await change('remove');
   }
 
   // The Try again button goes away once the request is read, so focus moves to the row first.
@@ -224,6 +224,7 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
           <h3>
             <button type="button" className="schedule-open" data-whole={whole || undefined} aria-expanded={open} aria-controls={open ? more : undefined} onClick={() => setOpen(!open)}><span>{name}</span><Icon name="next"/></button>
           </h3>
+          <span className="schedule-plain">{describeSchedule({ cron, zone })}</span>
           {notes.length > 0 && <Facts facts={notes}/>}
         </div>
         <div className="schedule-glance">
@@ -231,6 +232,9 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
           <span className="schedule-project">{project && <FolderName label={project}/>}</span>
           {assigned ? <Face name={assigned} agent={pick?.kind === 'agent'}/> : automatic && <Face name="Any agent" agent/>}
         </div>
+        {!removed && <button type="button" role="switch" className="schedule-switch" aria-checked={!paused}
+          aria-label={`Run on schedule: ${shorten(name)}`} title={paused ? 'Resume' : 'Pause'} disabled={busy}
+          onClick={() => void change(paused ? 'resume' : 'pause')}/>}
         <span className="schedule-id" title={schedule.id} hidden />
         {!removed && <MenuButton label={`More for ${shorten(name)}`} className="page-more" menuClassName="page-more-menu" disabled={busy}>
           <button type="button" onClick={() => void runNow()}>Run now</button>

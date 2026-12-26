@@ -27,12 +27,12 @@ function RecentPanel({ jobs, folded, onOpen, retry }: { jobs: Loaded<Job>; folde
   if (folded && jobs.rows?.length) return <section className="panel jobs-panel" aria-labelledby="jobs-title">
     {jobs.error && <ListError message={jobsFailure} retry={retry}/>}
     <details className="worker-sessions-disclosure">
-      <summary><h2 id="jobs-title">Recent requests{!jobs.more && ` (${jobs.rows.length})`}</h2></summary>
+      <summary><h2 id="jobs-title">Recent tickets{!jobs.more && ` (${jobs.rows.length})`}</h2></summary>
       <RecentRequests jobs={jobs.rows} onOpen={onOpen}/>
     </details>
   </section>;
   return <section className="panel jobs-panel" aria-labelledby="jobs-title">
-    <h2 id="jobs-title">Recent requests</h2>
+    <h2 id="jobs-title">Recent tickets</h2>
     {jobs.error && <ListError message={jobsFailure} retry={retry}/>}
     {jobs.rows ? <RecentRequests jobs={jobs.rows} onOpen={onOpen}/> : !jobs.error && <LoadingRows/>}
   </section>;

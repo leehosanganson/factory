@@ -71,7 +71,7 @@ test('a request that could not be read is read again by Refresh and by Try again
 
   await listed(page, 'one').locator('.schedule-open').click();
   const retry = listed(page, 'one').getByRole('button', { name: 'Try again', exact: true });
-  await expect(listed(page, 'one')).toContainText('Factory could not load this request.');
+  await expect(listed(page, 'one')).toContainText('Factory could not load this ticket.');
   state.failReads = false;
   await retry.click();
   await expect(listed(page, 'one').locator('h3')).toHaveText('Task of one');
@@ -83,16 +83,26 @@ test('a request that could not be read is read again by Refresh and by Try again
   await expect(listed(page, 'two').locator('h3')).toHaveText('Task of two');
 });
 
+test('the switch pauses and resumes without opening the schedule', async ({ page }) => {
+  await openRows(page, [row('one')]);
+  const toggle = listed(page, 'one').getByRole('switch');
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  await toggle.press('Space');
+  await expect(toggle).toBeChecked();
+  await expect(listed(page, 'one').locator('.schedule-more')).toHaveCount(0);
+});
+
 test('an edit in the way of a newer version keeps the text, and saves over it only on a second yes', async ({ page }) => {
   const state = await openRows(page, [row('one')]);
   const sheet = await openEdit(page, 'one');
-  await sheet.getByLabel('Request', { exact: true }).fill('My longer wording.');
+  await sheet.getByLabel('Ticket', { exact: true }).fill('My longer wording.');
   Object.assign(state.store.get('one')!, { task: 'Their wording', cron: '0 * * * *', revision: 2 });
   await sheet.getByRole('button', { name: 'Save schedule', exact: true }).click();
 
   const message = sheet.locator('.schedule-conflict');
   await expect(message).toHaveText('This schedule changed while you were editing. Your changes are not saved. It now reads “Their wording”, every hour, on the hour, in fixture.');
-  await expect(sheet.getByLabel('Request', { exact: true })).toHaveValue('My longer wording.');
+  await expect(sheet.getByLabel('Ticket', { exact: true })).toHaveValue('My longer wording.');
   // The safe choice has the focus and says what it does; replacing is the quieter one.
   await expect(sheet.getByRole('button', { name: 'Discard my changes', exact: true })).toBeFocused();
   await expect(sheet.getByRole('button', { name: 'Cancel', exact: true })).toHaveCount(0);
@@ -119,7 +129,7 @@ test('an edit in the way of a newer version keeps the text, and saves over it on
 test('discarding after a conflict keeps the newer version and returns to the row', async ({ page }) => {
   const state = await openRows(page, [row('one')]);
   const sheet = await openEdit(page, 'one');
-  await sheet.getByLabel('Request', { exact: true }).fill('My longer wording.');
+  await sheet.getByLabel('Ticket', { exact: true }).fill('My longer wording.');
   Object.assign(state.store.get('one')!, { task: 'Their wording', revision: 2 });
   await sheet.getByRole('button', { name: 'Save schedule', exact: true }).click();
   await expect(sheet.locator('.schedule-conflict')).toBeVisible();
@@ -133,12 +143,12 @@ test('discarding after a conflict keeps the newer version and returns to the row
 test('a schedule removed during an edit keeps the typed text until the sheet closes', async ({ page }) => {
   const state = await openRows(page, [row('one'), row('two')]);
   const sheet = await openEdit(page, 'one');
-  await sheet.getByLabel('Request', { exact: true }).fill('My longer wording.');
+  await sheet.getByLabel('Ticket', { exact: true }).fill('My longer wording.');
   Object.assign(state.store.get('one')!, { status: 'removed', revision: 2 });
   await sheet.getByRole('button', { name: 'Save schedule', exact: true }).click();
   await expect(sheet.locator('.schedule-conflict')).toHaveText('This schedule was removed while you were editing, so your changes cannot be saved.');
   await expect(page.locator('.schedules-panel > .schedule-row')).toHaveCount(2);
-  await expect(sheet.getByLabel('Request', { exact: true })).toHaveValue('My longer wording.');
+  await expect(sheet.getByLabel('Ticket', { exact: true })).toHaveValue('My longer wording.');
   await expect(sheet.getByRole('button', { name: /^(Save|Replace)/ })).toHaveCount(0);
   await sheet.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page.locator('.schedules-panel > .schedule-row')).toHaveCount(1);
@@ -152,7 +162,7 @@ test('beside requests to recover, the list has its own heading, which gets the f
   const list = page.getByRole('region', { name: 'All schedules', exact: true });
   await expect(list.locator('.schedule-row')).toHaveCount(2);
   const sheet = await openEdit(page, 'one');
-  await sheet.getByLabel('Request', { exact: true }).fill('My longer wording.');
+  await sheet.getByLabel('Ticket', { exact: true }).fill('My longer wording.');
   Object.assign(state.store.get('one')!, { status: 'removed', revision: 2 });
   await sheet.getByRole('button', { name: 'Save schedule', exact: true }).click();
   await expect(sheet.locator('.schedule-conflict')).toBeVisible();
@@ -322,18 +332,18 @@ test('a save answered after its sheet was closed leaves the next sheet alone', a
   const held = new Promise<void>((resolve) => { release = resolve; });
   await page.route('**/ui/api/v1/schedules/one', async (route) => { if (route.request().method() === 'PATCH') await held; await route.fallback(); });
   const first = await openEdit(page, 'one');
-  await first.getByLabel('Request', { exact: true }).fill('My first wording.');
+  await first.getByLabel('Ticket', { exact: true }).fill('My first wording.');
   Object.assign(state.store.get('one')!, { task: 'Their wording', revision: 2 });
   await first.getByRole('button', { name: 'Save schedule', exact: true }).click();
   await page.keyboard.press('Escape');
   await expect(first).toHaveCount(0);
 
   const second = await openEdit(page, 'one');
-  await second.getByLabel('Request', { exact: true }).fill('My second wording.');
+  await second.getByLabel('Ticket', { exact: true }).fill('My second wording.');
   release();
   await expect(page.locator('main').getByText('This schedule changed while you were editing, so your changes were not saved.')).toBeVisible();
   await expect(second.locator('.schedule-conflict')).toHaveCount(0);
-  await expect(second.getByLabel('Request', { exact: true })).toHaveValue('My second wording.');
+  await expect(second.getByLabel('Ticket', { exact: true })).toHaveValue('My second wording.');
   await second.getByRole('button', { name: 'Save schedule', exact: true }).click();
   await expect(second).toHaveCount(0);
   expect(state.store.get('one')!.task).toBe('My second wording.');
@@ -351,7 +361,7 @@ test('a newer version that cannot be read keeps the old name and offers Try agai
   state.failReads = true;
   Object.assign(state.store.get('one')!, { task: 'Their wording', revision: 2 });
   await page.getByRole('button', { name: 'Refresh', exact: true }).click();
-  await expect(listed(page, 'one')).toContainText('This schedule changed, and Factory could not load the newer request.');
+  await expect(listed(page, 'one')).toContainText('This schedule changed, and Factory could not load the newer ticket.');
   await expect(listed(page, 'one').locator('h3')).toHaveText('Task of one');
   state.failReads = false;
   await listed(page, 'one').getByRole('button', { name: 'Try again', exact: true }).click();
