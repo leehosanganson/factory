@@ -85,8 +85,7 @@ function modelStatus(snapshot: Snapshot | undefined | null): { status: string; t
   if (snapshot === undefined) return { status: 'Checking…' };
   if (!snapshot) return { status: 'Status unavailable' };
   const settings = snapshot.agents?.find(agent => agent.ready)?.settings ?? snapshot.settings;
-  const ready = snapshot.agents?.filter(agent => agent.ready).length ?? 0;
-  if (snapshot.execution_ready) return { status: ready > 1 ? `${ready} ready` : settings?.model || 'Ready', tone: 'ok' };
+  if (snapshot.execution_ready) return { status: '', tone: 'ok' };
   const failed = snapshot.worker_online && settings?.model && !settings.confirmed && settings.status === 'failed';
   if (failed) return { status: 'Model test failed', tone: 'failed' };
   return { tone: 'todo', status: !snapshot.worker_online ? 'Helper offline' : !settings?.model ? 'Choose a model' : settings.confirmed ? 'Helper not ready'

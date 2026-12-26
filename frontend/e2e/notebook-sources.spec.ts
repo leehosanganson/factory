@@ -100,7 +100,7 @@ test('the hand-off form lists the source files and sends the chosen ones with th
   await expect(form.getByText('Your ticket, your notes and the chosen files are sent to the AI service.', { exact: true })).toBeVisible();
   expect((await form.textContent())?.match(/the AI service/g)).toHaveLength(1);
   await form.getByRole('button', { name: 'Send to the agent', exact: true }).click();
-  expect(posted).toEqual([{ repository: 'thesis', task, sources: ['Survey 2026.pdf', 'interview-notes.txt', 'Budget 2026.docx'] }]);
+  await expect.poll(() => posted).toEqual([{ repository: 'thesis', task, sources: ['Survey 2026.pdf', 'interview-notes.txt', 'Budget 2026.docx'] }]);
 });
 
 test('a hand-off without chosen sources sends no sources, and an empty folder says how to add files', async ({ page }) => {
@@ -117,7 +117,7 @@ test('a hand-off without chosen sources sends no sources, and an empty folder sa
   await expect(picker).toContainText(`To add files, put them in the sources folder of these notes (${folderPath}).`);
   await form.getByLabel('Describe the work').fill(task);
   await form.getByRole('button', { name: 'Send to the agent', exact: true }).click();
-  expect(posted).toEqual([{ repository: 'thesis', task }]);
+  await expect.poll(() => posted).toEqual([{ repository: 'thesis', task }]);
 });
 
 test('the review names the sources the hand-off gave and which ones the changed text names', async ({ page }) => {

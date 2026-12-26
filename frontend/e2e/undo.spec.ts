@@ -194,7 +194,7 @@ test.describe('undo on the requests board', () => {
     await expect(page.getByRole('dialog', { name: 'Ticket review' })).toHaveCount(0);
     await page.getByRole('heading', { name: 'Board', exact: true }).click();
     await page.keyboard.press('z');
-    expect(saves).toEqual(['bob']);
+    await expect.poll(() => saves).toEqual(['bob']);
   });
 });
 
