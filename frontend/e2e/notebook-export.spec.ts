@@ -23,7 +23,7 @@ function downloadMenu(page: Page) {
 }
 const wordType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const wordBody = Buffer.from('PK\u0003\u0004 word/document.xml');
-const notebookControl = 'Download the whole notebook (.zip)';
+const notebookControl = 'Download all notes (.zip)';
 const printControl = 'Print or save as PDF';
 const sha = (content: string) => createHash('sha256').update(content).digest('hex');
 

@@ -6,16 +6,16 @@ import { join } from 'node:path';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // The helper line reads the operator-only harness snapshot. It is on the page only when the helper is in trouble: under
-// Requests needing recovery while a request needs it, and otherwise alone. These mocks pin each state it can be in.
+// Tickets needing recovery while a request needs it, and otherwise alone. These mocks pin each state it can be in.
 const harnessURL = '**/ui/api/v1/harness';
 const operationsURL = '**/ui/api/v1/operations';
-const panelName = 'Requests needing recovery';
+const panelName = 'Tickets needing recovery';
 const shotsDir = process.env.FACTORY_HELPER_SHOTS_DIR;
 
 const sentences = {
-  stale: "Factory's helper, the program that carries out requests, has not checked in for 6 minutes. Check that its process is still running.",
-  contactNotConfirmed: /^Factory's helper, the program that carries out requests, checked in \d+ seconds ago, but its AI model settings are not confirmed yet\. Open AI model settings\.$/,
-  inProcessNotReady: "Factory's helper, the program that carries out requests, is part of this server, but AI model setup is not finished, so requests cannot be sent yet. Finish setup in AI model settings.",
+  stale: "Factory's helper, the program that carries out tickets, has not checked in for 6 minutes. Check that its process is still running.",
+  contactNotConfirmed: /^Factory's helper, the program that carries out tickets, checked in \d+ seconds ago, but its AI model settings are not confirmed yet\. Open AI model settings\.$/,
+  inProcessNotReady: "Factory's helper, the program that carries out tickets, is part of this server, but AI model setup is not finished, so tickets cannot be sent yet. Finish setup in AI model settings.",
   unreadable: 'Factory could not read whether its helper is running. Try Refresh.',
 };
 

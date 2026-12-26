@@ -158,9 +158,12 @@
   .notice-row { grid-template-columns: 16px minmax(0, 1fr) calc(2 * var(--face-size) + 4px) auto auto; }
   .workbench .notice-answer { grid-column: 5; }
 }
-@media(max-width:640px) {
-}
 
 .tab-alerts { display: flex; flex-wrap: wrap; gap: 0 20px; border: none; margin: 12px 0 0; padding: 0; }
 .tab-alerts legend { color: var(--muted); font: var(--type-small); }
 .tab-alerts label { display: inline-flex; align-items: center; gap: 8px; min-height: var(--button-height); cursor: pointer; }
+@media (width < 941px) {
+  /* The three choices stay on one line on a phone 360px wide. */
+  .tab-alerts { column-gap: 8px; }
+  .tab-alerts label { gap: 6px; }
+}

@@ -132,7 +132,7 @@ export function FolderSettings({ csrf, onProjectsChanged }: { csrf: string; onPr
   useAnnounce(error, 'assertive');
   return <section className="panel narrow github-settings" aria-labelledby="settings-title">
     {loadError && <ListError message={loadError} retry={() => setReload(value => value + 1)}/>}
-    <p>Each folder on your server holds a project or notebook. Project changes wait for approval.</p>
+    <p>Each folder on your server holds a project or notes. Project changes wait for approval.</p>
     {view?.path && <p className="folder-path"><span>Projects folder: <code>{view.path}</code></span> <IconButton icon="copy" label="Copy" onClick={() => void navigator.clipboard.writeText(view.path).then(() => setNote('Copied the folder path.'), () => setError('Could not copy the path. Select it and copy it by hand.'))} /></p>}
     {hidden && <p>The projects folder is not available on this server.</p>}
     {!hidden && !view && !loadError && <p data-message="note">Loading your projects folder...</p>}

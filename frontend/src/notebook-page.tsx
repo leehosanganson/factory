@@ -121,7 +121,7 @@ export class PageBoundary extends Component<{ children: ReactNode }, { failed: b
     if (this.state.failed) {
       return (
         <section className="notebook-page" aria-labelledby="notebook-failed-title">
-          <h2 id="notebook-failed-title">Notebook unavailable</h2>
+          <h2 id="notebook-failed-title">Note unavailable</h2>
           <p data-message="error" className="notebook-error">Factory couldn't show this page. Reload the page to try again.</p>
         </section>
       );
@@ -873,7 +873,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
           <button type="button" title="To make a PDF, choose Save as PDF as the destination in the print dialog." aria-description="To make a PDF, choose Save as PDF as the destination in the print dialog." onClick={() => window.print()}>Print or save as PDF</button>
           <button type="button" className="page-export" onClick={() => saveFile(new Blob([liveSession ? draft : loaded.content], { type: 'text/markdown;charset=utf-8' }), file)}>Download Markdown (.md)</button>
           <button type="button" disabled={preparing !== ''} onClick={() => void download('Word file')}>{preparing === 'Word file' ? 'Preparing the Word file…' : 'Download Word (.docx)'}</button>
-          <button type="button" disabled={preparing !== ''} onClick={() => void download('zip')}>{preparing === 'zip' ? 'Preparing the zip…' : 'Download notebook (.zip)'}</button>
+          <button type="button" disabled={preparing !== ''} onClick={() => void download('zip')}>{preparing === 'zip' ? 'Preparing the zip…' : 'Download all notes (.zip)'}</button>
           {dirty && <button type="button" disabled={saving || handing} onClick={() => void cancelEditing()}>Discard edits</button>}
         </PageMenu>
         {finding && <FindBar find={find} finding={finding} onClose={() => setFinding(null)} />}

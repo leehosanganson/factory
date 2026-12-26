@@ -24,7 +24,7 @@ export function StartChoice({ notebooks }: { notebooks: NotebookList }) {
   if (notebooks === undefined) return null;
   if (notebooks === null) return <FirstRunCard/>;
   return <section className="start-choice" aria-label="Start here">
-    <a className="start-choice-card" href="#everything?kind=notebook&new=notebook">New notebook</a>
+    <a className="start-choice-card" href="#everything?kind=notebook&new=notebook">Start notes</a>
     <a className="start-choice-card" href="#add-project">Add a project</a>
   </section>;
 }

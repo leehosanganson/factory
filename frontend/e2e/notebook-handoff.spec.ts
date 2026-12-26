@@ -14,7 +14,7 @@ const pageText = '# Renovation plan\n\nThe kitchen needs new cabinets.';
 const task = 'List the questions the builder should answer before work starts.';
 const leaveText = 'Your unsaved text stays in this tab until you save or discard it.';
 const discardText = 'The text you typed here is removed.';
-const handPrivacy = 'Your request and the notebook text are sent to the AI service.';
+const handPrivacy = 'Your ticket and your notes are sent to the AI service.';
 const notebookLimitation = 'Factory did not run checks because this is a notebook.';
 const created = '2026-12-10T09:00:00Z';
 const sha = (content: string) => createHash('sha256').update(content).digest('hex');
@@ -251,7 +251,7 @@ test('the hand-off form explains what the agent may read and what is sent, and s
   await expectNoBannedNotebookWords(page);
 });
 
-const compareInstruction = 'Compare the options in this notebook against what matters in the question. Put the result in a Markdown table with one row per option and a Source column that links where each fact came from. Then add a short recommendation under the table, and say what you could not check.';
+const compareInstruction = 'Compare the options in these notes against what matters in the question. Put the result in a Markdown table with one row per option and a Source column that links where each fact came from. Then add a short recommendation under the table, and say what you could not check.';
 const compareShotDir = resolve(process.cwd(), '..', '.local', 'compare-options-shots');
 
 test('the Compare options quick start fills an empty hand-off box, and sends nothing', async ({ page }) => {
@@ -259,7 +259,7 @@ test('the Compare options quick start fills an empty hand-off box, and sends not
   await mockJobs(page, posted);
   await openPage(page);
   await openHandOff(page);
-  await page.getByRole('button', { name: 'Request options', exact: true }).click();
+  await page.getByRole('button', { name: 'Ticket options', exact: true }).click();
   const form = page.getByRole('form', { name: 'Assign to an agent', exact: true });
   const box = form.getByLabel('Describe the work');
   await expect(box).toHaveAttribute('placeholder', 'Describe the work');
@@ -275,7 +275,7 @@ test('the Compare options quick start is disabled while the hand-off box has tex
   await mockJobs(page, []);
   await openPage(page);
   await openHandOff(page);
-  await page.getByRole('button', { name: 'Request options', exact: true }).click();
+  await page.getByRole('button', { name: 'Ticket options', exact: true }).click();
   const form = page.getByRole('form', { name: 'Assign to an agent', exact: true });
   const box = form.getByLabel('Describe the work');
   await box.fill(task);
@@ -289,7 +289,7 @@ test('the Compare options quick start fits at 390 and 1280, in light and dark', 
   await mockJobs(page, []);
   await openPage(page);
   await openHandOff(page);
-  await page.getByRole('button', { name: 'Request options', exact: true }).click();
+  await page.getByRole('button', { name: 'Ticket options', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Compare options', exact: true })).toBeVisible();
   await checkScreen(page, 'compare-options-hand-off', { dark: true, dir: compareShotDir });
 });
@@ -380,7 +380,7 @@ test('a notebook job shows the review wording and hides the code-check and pull 
   await expect(review.getByRole('heading', { name: 'Review', exact: true, level: 3 })).toBeVisible();
   await expect(review.getByRole('button', { name: 'Keep these changes', exact: true })).toBeVisible();
   await review.locator('.request-details > summary').click();
-  await expect(review.getByText('Notebook: house-plan', { exact: true })).toBeVisible();
+  await expect(review.getByText('Notes: house-plan', { exact: true })).toBeVisible();
   await expect(review.getByRole('heading', { name: 'What changed', exact: true })).toHaveCount(0);
   await expect(review.locator('.check-mark')).toHaveCount(0);
   await expectNoCodeWording(review);
@@ -393,7 +393,7 @@ test('an operator sees a notebook job as a notebook while it runs, with no folde
   await openNotebookJob(page, (await fixture()).token, runningJob, 'in_progress');
   const review = page.locator('.thread-result');
   await review.locator('.request-details > summary').click();
-  await expect(review.getByText('Notebook: house-plan', { exact: true })).toBeVisible();
+  await expect(review.getByText('Notes: house-plan', { exact: true })).toBeVisible();
   await expectNoCodeWording(review);
   await expectNoBannedNotebookWords(page, '.thread-result');
 });
@@ -405,7 +405,7 @@ test('an operator sees the notebook review wording on a finished notebook job', 
   await expect(review.getByRole('list', { name: 'Changed pages', exact: true }).locator(':scope > li')).toHaveCount(1);
   await expect(review.getByRole('heading', { name: 'What changed', exact: true })).toHaveCount(0);
   await review.locator('.request-details > summary').click();
-  await expect(review.getByText('Notebook: house-plan', { exact: true })).toBeVisible();
+  await expect(review.getByText('Notes: house-plan', { exact: true })).toBeVisible();
   await expectNoCodeWording(review);
   await expectNoBannedNotebookWords(page, '.thread-result');
 });

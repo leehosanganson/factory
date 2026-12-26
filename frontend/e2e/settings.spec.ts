@@ -62,11 +62,11 @@ test('Notebook-only settings lead to code setup without counting notebooks as pr
   await page.goto(url + '#settings');
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page.locator('.settings-list a[href="#settings/code"]')).toContainText('Notebooks only');
-  await expect(page.locator('.settings-list a[href="#settings/checks"]')).toContainText('Notebooks only');
+  await expect(page.locator('.settings-list a[href="#settings/code"]')).toContainText('Notes only');
+  await expect(page.locator('.settings-list a[href="#settings/checks"]')).toContainText('Notes only');
   await expect(page.locator('#setup-checklist details')).not.toHaveAttribute('open', '');
   await page.locator('#setup-checklist summary').click();
-  await expect(page.locator('.setup-step-name', { hasText: 'Notebooks' })).toBeVisible();
+  await expect(page.locator('.setup-step-name', { hasText: 'Notes' })).toBeVisible();
   await page.locator('#setup-checklist summary').click();
   await expect(page.locator('.settings-list a[href="#settings/ai-model"]').locator('.setting-state')).toHaveAttribute('data-tone', 'todo');
   await page.getByRole('link', { name: /^GitHub Connect/ }).click();
@@ -75,7 +75,7 @@ test('Notebook-only settings lead to code setup without counting notebooks as pr
   await page.getByRole('link', { name: 'Back to Code' }).click();
   await page.getByRole('link', { name: 'Back to Settings' }).click();
   await page.locator('.settings-list a[href="#settings/checks"]').click();
-  await expect(page.getByText('Notebook: notes')).toBeVisible();
+  await expect(page.getByText('Notes: notes')).toBeVisible();
   await page.getByRole('link', { name: 'Add a project' }).click();
   await expect(page).toHaveURL(/#settings\/code$/);
   await page.getByRole('link', { name: /GitHub/ }).press('Enter');

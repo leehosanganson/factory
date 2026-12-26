@@ -63,7 +63,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         await page.mouse.move(0, 0);
         await expect(start).toHaveCSS('background-color', await colour(page, 'action'));
         await start.click();
-        await expect(page.getByRole('dialog', { name: 'New ticket' }).getByLabel('Request', { exact: true })).toBeFocused();
+        await expect(page.getByRole('dialog', { name: 'New ticket' }).getByLabel('Ticket title', { exact: true })).toBeFocused();
       });
     }
 

@@ -264,7 +264,7 @@ export function AppShell({ role, pages, projects, activeProject, unread, current
     {panel === 'help' && <Sheet open className="confirm-layer shortcuts" labelledBy="shortcut-title" onClose={dismiss}>
       <h2 id="shortcut-title">Keyboard shortcuts</h2>
       {Object.keys(shortcuts).map(action => <p key={action}>{action} <Kbd action={action} /></p>)}
-      <h3>Notebook editor</h3>
+      <h3>Notes</h3>
       {Object.keys(editorShortcuts).map(action => <p key={action}>{action} <Kbd action={action} /></p>)}
       <h3>Project canvas</h3>
       {Object.keys(canvasShortcuts).map(action => <p key={action}>{action} <Kbd action={action} /></p>)}

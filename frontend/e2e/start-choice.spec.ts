@@ -15,7 +15,7 @@ const widths = [
   { name: '1280', width: 1280, height: 900 },
   { name: '390', width: 390, height: 844 },
 ];
-const privacyWords = 'Pages are plain files on your Factory server. Work you give an agent, and the notebook text, go to the AI service on the Agents page.';
+const privacyWords = 'Pages are plain files on your Factory server. Work you give an agent, and the text of your notes, go to the AI service on the Agents page.';
 const privacyMark = (page: Page) => page.getByRole('link', { name: privacyWords, exact: true });
 const setupTitle = { name: 'Work on your own website', exact: true };
 const choiceTitle = { name: 'Start here' };
@@ -76,7 +76,7 @@ async function open(page: Page, options: { repositories: string[]; folders?: str
 test('an operator with no projects or notebooks sees both choices in the last step, and no setup block', async ({ page }) => {
   await open(page, { repositories: ['local'], notebooks: [] });
   await expect(page.getByRole('region', choiceTitle)).toBeVisible();
-  const notebooks = page.getByRole('link', { name: 'New notebook' });
+  const notebooks = page.getByRole('link', { name: 'Start notes' });
   const software = page.getByRole('link', { name: 'Add a project' });
   await expect(notebooks).toHaveAttribute('href', '#everything?kind=notebook&new=notebook');
   await expect(software).toHaveAttribute('href', '#add-project');
@@ -90,7 +90,7 @@ test('an operator with no projects or notebooks sees both choices in the last st
 
 test('the two choices sit side by side at 1280 and 390', async ({ page }) => {
   await open(page, { repositories: ['local'], notebooks: [] });
-  const notebooks = page.getByRole('link', { name: 'New notebook' });
+  const notebooks = page.getByRole('link', { name: 'Start notes' });
   const software = page.getByRole('link', { name: 'Add a project' });
   await page.setViewportSize({ width: 1280, height: 900 });
   const wide = [await notebooks.boundingBox(), await software.boundingBox()];
@@ -104,8 +104,8 @@ test('the two choices sit side by side at 1280 and 390', async ({ page }) => {
 
 test('the notebook choice opens the New notebook form with templates', async ({ page }) => {
   await open(page, { repositories: ['local'], notebooks: [] });
-  await page.getByRole('link', { name: 'New notebook' }).click();
-  await expect(page.getByRole('dialog', { name: 'New notebook' })).toBeVisible();
+  await page.getByRole('link', { name: 'Start notes' }).click();
+  await expect(page.getByRole('dialog', { name: 'Start notes' })).toBeVisible();
   await expect(page).toHaveURL(/#everything\?kind=notebook&new=notebook$/);
   await expect(page.getByRole('textbox', { name: /title/i })).toBeVisible();
 });
@@ -187,7 +187,7 @@ test('the notebook overview explains storage and the hand-off form names what go
   await expect(page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 })).toBeVisible();
   await page.getByRole('button', { name: 'Assign' }).click();
   await expect(page.getByRole('heading', { name: 'Assign to an agent', exact: true })).toBeVisible();
-  await expect(page.locator('.hand-off').getByText('Your request and the notebook text are sent to the AI service.', { exact: true })).toBeVisible();
+  await expect(page.locator('.hand-off').getByText('Your ticket and your notes are sent to the AI service.', { exact: true })).toBeVisible();
 });
 
 // captureStates saves the top of the page with the choice, at both widths, and the notebook privacy mark in one colour

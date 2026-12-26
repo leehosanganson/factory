@@ -152,7 +152,7 @@ export function StopRequest({ job, notebook, busy, cancel, readStatus, sendInstr
       {confirming ? (
         <div className="stop-confirm" tabIndex={-1} role="group" aria-label="Confirm stop">
           <p><strong>Stop now?</strong></p>
-          <p className="muted">{job.status === 'queued' ? 'The request will not start. Nothing is deleted, and you can send new instructions afterwards.' : `The agent stops. ${keptWords} You can send new instructions afterwards.`}</p>
+          <p className="muted">{job.status === 'queued' ? 'The ticket will not start. Nothing is deleted, and you can send new instructions afterwards.' : `The agent stops. ${keptWords} You can send new instructions afterwards.`}</p>
           <div className="actions">
             <button type="button" className="secondary" disabled={busy} onClick={() => void stopOnly()}>Stop</button>
             <button type="button" className="secondary" onClick={() => { setConfirming(false); requestAnimationFrame(() => trigger.current?.focus()); }}>Keep going</button>

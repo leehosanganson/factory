@@ -88,7 +88,7 @@ for (const width of [1280, 390]) test.describe(`project at ${width}`, () => {
     expect(width === 390 ? next!.y - first!.y - first!.height : next!.x - first!.x - first!.width).toBeGreaterThanOrEqual(8);
     await expect(page.getByRole('link', { name: 'View all notes' })).toHaveAttribute('href', '#everything?project=bakery&kind=note');
     if (width === 390) expect(calls.paths).not.toContain('/bakery/pages/plan5.md');
-    await page.getByRole('link', { name: 'Open notebook' }).scrollIntoViewIfNeeded();
+    await page.getByRole('link', { name: 'Open notes' }).scrollIntoViewIfNeeded();
     await expect(page.getByText('Three dozen rolls')).toBeVisible();
     expect(calls.max).toBeLessThanOrEqual(3);
     expect(calls.paths.every(path => path.startsWith('/bakery/pages'))).toBe(true);
@@ -126,7 +126,7 @@ for (const width of [1280, 390]) test.describe(`project at ${width}`, () => {
         expect(calls.paths).toEqual([]);
       } else if (scenario === 'empty') {
         await expect(main.getByText('No pages yet.')).toBeVisible();
-        await expect(main.getByRole('link', { name: 'Open notebook' })).toHaveAttribute('href', '#notebook/bakery');
+        await expect(main.getByRole('link', { name: 'Open notes' })).toHaveAttribute('href', '#notebook/bakery');
       } else if (scenario === 'failed' || scenario === 'away') {
         await expect(main.getByText('Order the oven')).toBeVisible();
         if (scenario === 'failed') {
@@ -187,7 +187,7 @@ for (const code of ['not_found', 'notebook_unavailable'] as const) test('open no
     await expect(page.locator('[data-announcer="assertive"]')).toContainText('Not available');
     await expect(page.getByRole('main')).not.toContainText(/Bakery|Sign the lease|Order the oven|Open the shop/);
   } else {
-    await expect(page.getByRole('main').getByText('Notebook unavailable.')).toBeVisible({ timeout: 12000 });
+    await expect(page.getByRole('main').getByText('Notes unavailable.')).toBeVisible({ timeout: 12000 });
     await expect(page.locator('h1')).toHaveText('Bakery');
     await expect(page.getByText('Order the oven')).toBeVisible();
     await expect(page.getByRole('link', { name: /Open the shop/ })).toBeVisible();
@@ -253,7 +253,7 @@ for (const answer of [{ json: { pages } }, { status: 422, json: { error: { code:
     const probe = page.waitForResponse(response => response.url().endsWith('/bakery/pages') && response.status() === 503);
     await dropFolder(page, 'folder_unavailable');
     await probe;
-    await expect(page.getByRole('main').getByText('Notebook unavailable.')).toBeVisible();
+    await expect(page.getByRole('main').getByText('Notes unavailable.')).toBeVisible();
     let checks = 0;
     await page.route('**/notebooks/bakery/pages{,?links=true}', route => { checks++; return route.fulfill(answer); });
     for (const count of [1, 2]) {
@@ -290,7 +290,7 @@ for (const from of ['the Board', 'another project']) test('project plus keeps th
   await open(page, 'code');
   if (from === 'the Board') await page.getByRole('link', { name: 'Board', exact: true }).click();
   await page.locator('#new-request').click();
-  const task = page.getByLabel('Request', { exact: true });
+  const task = page.getByLabel('Ticket title', { exact: true });
   await expect(task).toBeFocused();
   await task.fill('Keep my words');
   await page.keyboard.press('Escape');
@@ -426,8 +426,8 @@ test('a different project and tab return leave unsaved access choices alone', as
 });
 
 for (const [target, path, message, button] of [
-  ['notebook list', '**/folder/notebooks', 'Notebooks unavailable', 'Try again'],
-  ['page list', '**/notebooks/bakery/pages{,?links=true}', 'Notebook unavailable', 'Retry notebook'],
+  ['notebook list', '**/folder/notebooks', 'Notes unavailable', 'Try again'],
+  ['page list', '**/notebooks/bakery/pages{,?links=true}', 'Notes unavailable', 'Retry Bakery'],
   ['preview', '**/pages/plan0.md', 'Could not preview Opening plan', 'Retry preview of Opening plan'],
   ['goals', '**/ui/api/v1/goals**', 'Goals could not be loaded', 'Try again'],
   ['requests', '**/ui/api/v1/threads?**', 'Tickets could not be loaded', 'Try again'],

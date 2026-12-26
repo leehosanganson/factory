@@ -58,7 +58,7 @@ test('matching titles keep both projects identifiable', async ({ page }, testInf
   await mockTeam(page, { notebooks: ['launch', 'hiring'] });
   await page.route('**/ui/api/v1/folder/notebooks', route => route.fulfill({ json: { notebooks: ['launch', 'hiring'].map(name => ({ name, title: 'Welcome' })) } }));
   await signIn(page, testInfo);
-  const links = group(page, 'Project notes').getByRole('link');
+  const links = group(page, 'Notes').getByRole('link');
   await expect(links).toHaveText([/launch · Welcome/, /hiring · Welcome/]);
 });
 
@@ -69,7 +69,7 @@ test('a new teammate sees the latest notebooks and requests of the team, and eac
   await signIn(page, testInfo);
   await expect(emptyBoard(page).getByRole('button', { name: 'New ticket' })).toBeVisible();
   // Newest change first, by the newest page in each notebook.
-  await expect(group(page, 'Project notes').getByRole('link')).toHaveText(['Launch plan, 5m ago', 'Hiring notes, 3h ago', 'Team offsite, 2d ago']);
+  await expect(group(page, 'Notes').getByRole('link')).toHaveText(['Launch plan, 5m ago', 'Hiring notes, 3h ago', 'Team offsite, 2d ago']);
   await expect(group(page, 'Latest tickets').getByRole('link')).toHaveText(['Write the welcome email, Working, BLBob Lee', 'Fix the menu on phones, Ready to review, CCClaude Code', 'Choose a colour for the banner, Todo']);
   await expect(group(page, 'Latest tickets').getByRole('img')).toHaveCount(2);
   await expect(group(page, 'Latest tickets').getByText('Bob Lee')).toBeVisible();
@@ -81,7 +81,7 @@ test('a new teammate sees the latest notebooks and requests of the team, and eac
   await expect(page).toHaveURL(/#request\/t-1$/);
   await expect(page.getByRole('dialog').getByRole('heading', { name: 'Write the welcome email' })).toBeVisible();
   await page.goBack();
-  await group(page, 'Project notes').getByRole('link').first().click();
+  await group(page, 'Notes').getByRole('link').first().click();
   await expect(page).toHaveURL(/#notebook\/launch$/);
   await expect(page.getByRole('link', { name: 'new.md' })).toBeVisible();
 });
@@ -92,7 +92,7 @@ test('one empty group is left out, and the lists are read once', async ({ page }
   await page.route('**/ui/api/v1/threads?limit=50', (route) => { boardReads++; return route.fallback(); });
   const calls = await mockTeam(page, { notebooks: ['hiring'], rows: [teamRows[0]] });
   await signIn(page, testInfo);
-  await expect(section(page).getByRole('heading')).toHaveText(['Your team is working on', 'Project notes']);
+  await expect(section(page).getByRole('heading')).toHaveText(['Your team is working on', 'Notes']);
   calls.length = 0;
   const before = boardReads;
   await expect.poll(() => boardReads, { timeout: 20_000 }).toBeGreaterThan(before + 1);

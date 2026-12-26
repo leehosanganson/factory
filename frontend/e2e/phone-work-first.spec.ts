@@ -131,7 +131,7 @@ test.describe('on a phone', () => {
     await swipe(request, 90);
     await expect(review(page).getByRole('heading', { level: 2 })).toBeFocused();
     await swipe(review(page).locator('.peek-handle'), 0, -24);
-    await expect(page.getByRole('region', { name: 'Request review' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Ticket review' })).toBeVisible();
     await expect(page.locator('.ticket-board')).toHaveCount(0);
   });
 
@@ -189,8 +189,8 @@ test.describe('on a phone', () => {
     await expect(card(page, 'run-thread')).toBeVisible();
 
     await page.getByRole('button', { name: 'New ticket' }).click();
-    await expect(page.getByLabel('Request', { exact: true })).toBeFocused();
-    await expect(page.getByLabel('Request', { exact: true })).toBeInViewport();
+    await expect(page.getByLabel('Ticket title', { exact: true })).toBeFocused();
+    await expect(page.getByLabel('Ticket title', { exact: true })).toBeInViewport();
   });
 
   test('the page tools stand beside the title and the switch under it at 320px, even with filters open', async ({ page }) => {
@@ -227,7 +227,7 @@ test.describe('on a phone', () => {
     await expect(page.locator('.notify')).toHaveCount(0);
     const peek = review(page);
     await expect(peek).toHaveCSS('top', '0px');
-    await expect(peek.getByRole('region', { name: 'Request review' })).toHaveCount(0);
+    await expect(peek.getByRole('region', { name: 'Ticket review' })).toHaveCount(0);
     expect(await peek.evaluate(el => [el.clientWidth, el.scrollWidth])).toEqual([390, 390]);
     await review(page).locator('[data-ticket-dates]').click();
     await expect(review(page).getByText('Due date: Wed Dec 16', { exact: true })).toBeVisible();
@@ -305,13 +305,13 @@ test('the peek and full page reload the addressed request; missing requests have
   await page.getByRole('link', { name: 'Open full page' }).click();
   await expect(page).toHaveURL(/#request\/run-thread\/page$/);
   await reopen(page);
-  await expect(page.getByRole('region', { name: 'Request review' }).getByRole('heading', { level: 2 })).toHaveText('Update the pricing page');
+  await expect(page.getByRole('region', { name: 'Ticket review' }).getByRole('heading', { level: 2 })).toHaveText('Update the pricing page');
   await expect(page.locator('.ticket-board')).toHaveCount(0);
   await page.getByRole('link', { name: '← Board' }).click();
   await expect(page.locator('.ticket-board')).toBeVisible();
   await page.route('**/ui/api/v1/threads/missing', route => route.fulfill({ status: 404, json: {} }));
   await page.evaluate(() => { location.hash = '#request/missing'; });
-  await expect(review(page).locator('[data-message="note"]')).toContainText('This request is not available.');
+  await expect(review(page).locator('[data-message="note"]')).toContainText('This ticket is not available.');
   await review(page).getByRole('link', { name: 'Back to the Board' }).click();
   await expect(review(page)).toHaveCount(0);
 });
@@ -320,7 +320,7 @@ for (const id of ['%E0%A4%A', 'a%2Fb']) {
   test(`invalid request address ${id} has a way back`, async ({ page }) => {
     await signIn(page);
     await page.evaluate(value => { location.hash = '#request/' + value; }, id);
-    await expect(review(page).locator('[data-message="note"]')).toHaveText('This request is not available.');
+    await expect(review(page).locator('[data-message="note"]')).toHaveText('This ticket is not available.');
     await review(page).getByRole('link', { name: 'Back to the Board' }).click();
     await expect(page).toHaveURL(/#workbench$/);
   });

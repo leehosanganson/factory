@@ -178,7 +178,8 @@
 .settings-page .list-error { margin: 0; }
 .settings-page :is(.panel, .notify) > .list-error { margin-bottom: var(--space-3); }
 @media (min-width: 941px) { .settings-page .list-error button { min-height: 30px; padding-block: 0; } }
-/* Every list of settings is one rounded group, and its lines start where its words start. */
-.settings-page :is(.notify > .notify-choice, .project-directory > li, .github-repositories:not(.teammates-list) > li, .project-checks-list > li, .setup-step) { padding-inline: var(--space-3); min-height: 44px; border-block: 0; }
+/* The rows of every list of settings are parted by one line. Lists of projects start where their heading starts. */
+.settings-page :is(.notify > .notify-choice, .project-directory > li, .github-repositories:not(.teammates-list) > li, .project-checks-list > li, .setup-step) { padding-inline: 0; min-height: 44px; border-block: 0; }
+.settings-page :is(.notify > .notify-choice, .setup-step) { padding-inline: var(--space-3); }
 .settings-page :is(.notify > .notify-choice + .notify-choice, .project-directory > li + li, .github-repositories:not(.teammates-list) > li + li, .project-checks-list > li + li, .setup-step + .setup-step) { border-top: 1px solid var(--line); }
 .settings-page .notify > .notify-choice > .notify-row { min-height: 44px; }

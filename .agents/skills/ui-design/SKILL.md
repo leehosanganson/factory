@@ -43,7 +43,7 @@ These budgets are Factory's own rules, not industry numbers. Exceed one only wit
 - Front-load: the key word comes first ("Checks passed", not "All of the checks have passed").
 - Say it once. If the icon, chip colour, or heading already says it, delete the sentence.
 - Plain words. No jargon a non-developer would not know; write "pull request" only where the reader acts on one.
-- Keep one name per action through the whole flow. Product words: Assign, Send back, Approve, Request, Notebook, Goal, Teammate. Never "summon".
+- Keep one name per action through the whole flow. Product words: Assign, Send back, Approve, Ticket, Notes, Goal, Teammate. Never "summon".
 - Explanations, promises, and safety notes are said once, on the screen where they matter (setup, sign-in, review), not repeated on every card.
 - Use sentence case for headings and buttons.
 

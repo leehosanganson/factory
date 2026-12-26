@@ -9,7 +9,7 @@ import { mockAISetup } from './ai-setup-mocks.js';
 
 // A send from the notebook hand-off while AI model setup is not finished. The send is disabled with the
 // plain reason, the operator finishes setup in place, and the typed text is kept and sent. Readiness is mocked; no model is called.
-const reason = 'AI model setup is not finished, so this request cannot be sent yet.';
+const reason = 'AI model setup is not finished, so this ticket cannot be sent yet.';
 const finish = 'Finish AI model setup here';
 const notReady = { status: 503, json: { error: { code: 'not_ready', message: 'The server is not accepting requests.' } } };
 const created = '2026-12-10T09:00:00Z';
@@ -65,7 +65,7 @@ test('setup blocks Start but allows saving a draft', async ({ page }) => {
   await signIn(page, url, token);
   await page.getByRole('button', { name: 'New ticket' }).click();
   const dialog = page.getByRole('dialog', { name: 'New ticket' });
-  await dialog.getByLabel('Request', { exact: true }).fill(requestTask);
+  await dialog.getByLabel('Ticket title', { exact: true }).fill(requestTask);
   const assign = dialog.getByRole('button', { name: 'Start', exact: true });
   await expect(assign).toBeDisabled();
   await expect(assign).toHaveAccessibleDescription(`${reason} Assignee: Any agent`);
