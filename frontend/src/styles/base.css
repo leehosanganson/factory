@@ -29,13 +29,13 @@
   --shadow-card: 0 1px 1px light-dark(#16355c0d, #0002);
   --review: light-dark(#5841bd, #bba6ff);
   --shadow: 0 2px 6px light-dark(#111f3412, #01020759), 0 14px 36px -8px light-dark(#111f3433, #010207a6);
-  /* Frosted glass: bars and menus let a little of the page through. They are solid for whoever asks for less transparency. */
+  /* Frosted glass: menus let a little of the page through. They are solid for whoever asks for less transparency. */
   --see-through: 86%; --glass: color-mix(in srgb, var(--panel) var(--see-through), transparent); --glass-page: color-mix(in srgb, var(--paper) var(--see-through), transparent);
   --blur: saturate(1.8) blur(20px);
   --scrim: light-dark(#111f3435, #01020785);
   --scrim-strong: light-dark(#111f3469, #010207b5);
-  /* The canvas: its ground lies between the page and a well, with quiet dots and lines. */
   --lane: light-dark(#eff3fa, #172232);
+  /* The canvas: its ground lies between the page and a well, with quiet dots and lines. */
   --ground: light-dark(#f4f7fc, #070c15); --dot: light-dark(#d3dbe9, #263143); --wire: light-dark(#a7b2c6, #4a566b);
   --white: #fff;
   --danger-hover: light-dark(var(--bad-strong), #5a262f);

@@ -1,5 +1,5 @@
 /* Quiet lists: the Inbox, the notebook list, a notebook's pages and History. Marks, faces and position say what a row is; the
-   words are its title. A row is 36px on a desktop and at least 44px on a phone. */
+   words are its title. */
 .row-mark { display: inline-grid; place-items: center; flex: none; width: 16px; height: 20px; color: var(--muted); }
 .row-mark[data-tone="accent"] { color: var(--accent); }
 .row-mark[data-tone="warn"] { color: var(--warn); }
@@ -9,7 +9,8 @@
 .quiet-empty { display: grid; justify-items: center; gap: var(--space-3); padding: 56px var(--space-4); color: var(--muted); font-size: .875rem; text-align: center; }
 .workbench .quiet-empty :is(h2, p) { margin: 0; font-size: .875rem; font-weight: 500; }
 
-/* Inbox: why, the ticket, what it asks, then the agent and who acts next, and when, in columns down the page. */
+/* Inbox: why, the ticket, what it asks, its project, then the agent and who acts next, and when, in columns down the page. A question
+   stands under the ticket instead, and on a phone so does whatever a row asks. */
 .inbox-week { display: inline-flex; align-items: center; min-height: var(--button-height); padding-inline: var(--space-2); color: var(--accent); font-size: .875rem; font-weight: 500; text-decoration: none; border-radius: var(--radius); }
 .inbox-week:hover { background: var(--hover); }
 .notice-row { position: relative; display: grid; align-items: center; min-height: var(--row-height); padding: var(--space-1) 0; border-bottom: 1px solid var(--line); cursor: pointer; }

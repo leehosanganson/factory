@@ -1,4 +1,4 @@
-/* At most four lanes side by side: Todo (while it holds tickets, or where a fourth lane fits), Needs you, Ready to review, Working. Failed sits above them, Done and Stopped below. */
+/* Up to five lanes side by side: Todo, Needs you, Ready to review, Working and Done. Between 941px and 1219px Done takes the row below. Failed sits above them, Stopped below. */
 .workbench .ticket-lanes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; gap: var(--space-3); }
 .workbench .ticket-lanes[data-count="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .workbench .ticket-lanes[data-count="5"] { grid-template-columns: repeat(5, minmax(0, 1fr)); }
