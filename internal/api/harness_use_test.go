@@ -73,7 +73,7 @@ func TestWishToUseAModelEndsWithItsCheck(t *testing.T) {
 			f.operator(`{"action":"validate","revision":2,"use":true}`)
 			end(f)
 			agent := testAgentFor(f.h)
-			if agent.useOncePassed || agent.reconfirm || !agent.retryAt.IsZero() || f.h.CanExecute() {
+			if agent.useOncePassed || agent.reconfirm || !agent.recheck.next.IsZero() || f.h.CanExecute() {
 				t.Fatalf("the wish outlived its check: %+v", agent)
 			}
 			*now = now.Add(time.Minute)

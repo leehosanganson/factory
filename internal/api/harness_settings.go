@@ -78,10 +78,7 @@ type agentHarness struct {
 	// running check passes. It ends with that check, whatever its result.
 	useOncePassed     bool
 	validationStarted time.Time
-	// recheckFailures counts failed checks since the last pass, and retryAt is
-	// when the next automatic check starts; zero means none is due.
-	recheckFailures int
-	retryAt         time.Time
+	recheck           recheckPlan
 	// checks holds what each connected Worker that offers this agent says about it, by worker ID.
 	checks map[string]*workerCheck
 }
@@ -95,8 +92,7 @@ type workerCheck struct {
 	// asked for; it differs from base when only this Worker checks again.
 	revision, base, validation uint64
 	status                     string // pending, passed or failed
-	failures                   int
-	retryAt                    time.Time
+	recheck                    recheckPlan
 }
 
 // check returns a Worker's check of the current choice, or nil when the Worker does not offer the agent.
@@ -132,6 +128,27 @@ var agentRecheckDelays = []time.Duration{
 // a person, and so does a failure without a reason.
 var passingFailureReasons = map[string]bool{harness.ReasonTimeout: true, harness.ReasonProviderUnreachable: true, harness.ReasonUnknown: true}
 
+// recheckPlan is when a failed check runs again by itself.
+type recheckPlan struct {
+	// failures counts failed checks since the last pass, and next is when the
+	// next automatic check starts; zero means none is due.
+	failures int
+	next     time.Time
+}
+
+// failed counts a failed check and reports whether another one follows by itself.
+func (p *recheckPlan) failed(reason string, now time.Time) bool {
+	p.next = time.Time{}
+	if !passingFailureReasons[reason] || p.failures >= len(agentRecheckDelays) {
+		return false
+	}
+	p.next = now.Add(agentRecheckDelays[p.failures])
+	p.failures++
+	return true
+}
+
+func (p recheckPlan) due(now time.Time) bool { return !p.next.IsZero() && !now.Before(p.next) }
+
 // standsConfirmed reports whether the operator's confirmation still holds. It
 // does while a confirmed agent is being checked again, although it runs no work then.
 func (a *agentHarness) standsConfirmed() bool { return a.settings.Confirmed || a.reconfirm }
@@ -166,6 +183,8 @@ type workerIsolation struct {
 	agents map[string]string
 	// busy is when the Worker last said that a run goes on. It asks for no other run meanwhile, so seen gets old.
 	busy time.Time
+	// readyUntil is how long the Worker's last word that it can run counts; zero after it said that it cannot.
+	readyUntil time.Time
 	// sandboxed and folders are what the Worker said when it last asked for a run: that its agents use the sandbox, and
 	// that it has the projects folder.
 	sandboxed, folders bool
@@ -182,6 +201,11 @@ type workerOffer struct{ agents, projects []string }
 // workerIsolationLifetime is how long a silent Worker's report counts. A Worker
 // sends no report while it checks agents, which can take several minutes.
 const workerIsolationLifetime = 10 * time.Minute
+
+// silent reports whether the Worker may be forgotten.
+func (w workerIsolation) silent(now time.Time) bool {
+	return now.Sub(w.seen) >= workerIsolationLifetime && now.Sub(w.busy) >= workerIsolationLifetime
+}
 
 // maxKeptWorkers bounds what is kept about Workers, because a caller with the shared secret chooses its worker ID.
 const maxKeptWorkers = 100
@@ -492,48 +516,50 @@ func (h *Handler) agentStatuses() map[string]agentStatus {
 	return statuses
 }
 
-// recordIsolationLocked keeps where one Worker runs its agents and forgets Workers that went silent.
-func (h *Handler) recordIsolationLocked(workerID string, reports []harnessAgentReport, now time.Time) {
-	boot := h.harness.isolation[workerID].boot
-	for id, worker := range h.harness.isolation {
-		if now.Sub(worker.seen) >= workerIsolationLifetime && now.Sub(worker.busy) >= workerIsolationLifetime {
-			delete(h.harness.isolation, id)
-		}
-	}
+// recordIsolationLocked keeps where one Worker runs its agents. It reports false when there are too many Workers.
+func (h *Handler) recordIsolationLocked(workerID string, reports []harnessAgentReport, now time.Time) bool {
 	agents := make(map[string]string, len(reports))
 	for _, r := range reports {
 		agents[r.Name] = r.Isolation
 	}
-	worker := h.harness.isolation[workerID]
-	worker.seen, worker.agents, worker.boot = now, agents, boot
-	h.keepWorkerLocked(workerID, worker)
+	return h.keepWorkerLocked(workerID, func(worker *workerIsolation) {
+		if worker.silent(now) {
+			// It is back after a long time, so only its boot still says something: whether it restarted meanwhile.
+			*worker = workerIsolation{boot: worker.boot, readyUntil: worker.readyUntil}
+		}
+		worker.seen, worker.agents = now, agents
+	})
 }
 
-// keepWorkerLocked stores what is known about a Worker. When there are too many, it forgets the longest silent one.
-func (h *Handler) keepWorkerLocked(workerID string, worker workerIsolation) {
-	kept := h.harness.isolation
-	if kept == nil {
-		kept = map[string]workerIsolation{}
-		h.harness.isolation = kept
-	}
-	if _, known := kept[workerID]; !known && len(kept) >= maxKeptWorkers {
-		silent := func(id string) time.Time {
-			if kept[id].busy.After(kept[id].seen) {
-				return kept[id].busy
+// keepWorkerLocked changes what is known about one Worker, and forgets the others that went silent. When too many are
+// left, a new Worker is not taken in, whatever it says, and the answer is false: it must never push out a live one.
+func (h *Handler) keepWorkerLocked(workerID string, change func(*workerIsolation)) bool {
+	for id, worker := range h.harness.isolation {
+		if id != workerID && worker.silent(h.now()) {
+			delete(h.harness.isolation, id)
+			for _, agent := range h.harness.agents {
+				delete(agent.checks, id)
 			}
-			return kept[id].seen
 		}
-		delete(kept, slices.MinFunc(slices.Collect(maps.Keys(kept)), func(a, b string) int { return silent(a).Compare(silent(b)) }))
 	}
-	kept[workerID] = worker
+	worker, known := h.harness.isolation[workerID]
+	if !known && len(h.harness.isolation) >= maxKeptWorkers {
+		return false
+	}
+	if h.harness.isolation == nil {
+		h.harness.isolation = map[string]workerIsolation{}
+	}
+	change(&worker)
+	h.harness.isolation[workerID] = worker
+	return true
 }
 
 // recordSandboxedLocked keeps what a Worker says about the sandbox, the projects folder, its ready agents and its former
-// IDs when it asks for a run.
-func (h *Handler) recordSandboxedLocked(workerID string, sandboxed, folders bool, ready []string, former ...string) {
-	worker := h.harness.isolation[workerID]
-	worker.seen, worker.sandboxed, worker.folders, worker.ready, worker.former = h.now(), sandboxed, folders, ready, former
-	h.keepWorkerLocked(workerID, worker)
+// IDs when it asks for a run. It reports false when there are too many Workers.
+func (h *Handler) recordSandboxedLocked(workerID string, sandboxed, folders bool, ready []string, former ...string) bool {
+	return h.keepWorkerLocked(workerID, func(worker *workerIsolation) {
+		worker.seen, worker.sandboxed, worker.folders, worker.ready, worker.former = h.now(), sandboxed, folders, ready, former
+	})
 }
 
 // signedInLocked reports whether a connected Worker has its own login for the agent. A Worker also names an agent ready
@@ -559,9 +585,7 @@ func (h *Handler) recordOfferLocked(workerID string, selections []restjobs.Harne
 	for _, selection := range selections {
 		offer.agents = append(offer.agents, selection.Agent)
 	}
-	worker := h.harness.isolation[workerID]
-	worker.offer = offer
-	h.harness.isolation[workerID] = worker
+	h.keepWorkerLocked(workerID, func(worker *workerIsolation) { worker.offer = offer })
 }
 
 // workerThereLocked says whether a Worker is connected under this ID now.
@@ -574,9 +598,7 @@ func (h *Handler) workerThereLocked(id string) bool {
 func (h *Handler) recordBusy(workerID string) {
 	h.harness.mu.Lock()
 	defer h.harness.mu.Unlock()
-	worker := h.harness.isolation[workerID]
-	worker.busy = h.now()
-	h.keepWorkerLocked(workerID, worker)
+	h.keepWorkerLocked(workerID, func(worker *workerIsolation) { worker.busy = h.now() })
 }
 
 // filesWorker returns the connected Worker that has the files recorded under id. A Worker that has the ID now comes
@@ -796,7 +818,7 @@ func (h *Handler) startRevalidationLocked(agent *agentHarness) {
 	s.FailureReason = ""
 	agent.validationStarted = h.now()
 	agent.reconfirm = true
-	agent.retryAt = time.Time{}
+	agent.recheck.next = time.Time{}
 }
 
 func (h *Handler) confirmHarness(agentName string, revision, validation uint64) bool {
@@ -877,13 +899,16 @@ func (h *Handler) agentLocked(name string) *agentHarness {
 	return agent
 }
 
-func (h *Handler) applyHarnessReport(report harnessReport) {
+// applyHarnessReport takes in a Worker's report. It reports false, and changes nothing, when there are too many Workers.
+func (h *Handler) applyHarnessReport(report harnessReport) bool {
 	h.harness.mu.Lock()
 	defer h.harness.mu.Unlock()
 	reports := report.agentReports()
 	now := h.now()
+	if !h.recordIsolationLocked(report.WorkerID, reports, now) {
+		return false
+	}
 	h.adoptLegacyAgentLocked(reports)
-	h.recordIsolationLocked(report.WorkerID, reports, now)
 	h.recordOffersLocked(report.WorkerID, reports)
 	worker := h.harness.isolation[report.WorkerID]
 	bootChanged := worker.boot != "" && worker.boot != report.BootID
@@ -902,6 +927,7 @@ func (h *Handler) applyHarnessReport(report harnessReport) {
 	}
 	// Every accepted report is contact for the helper line only; readiness keeps requiring agreement through agreed.
 	h.harness.contact = now
+	return true
 }
 
 // recordOffersLocked keeps which agents a Worker offers. An agent is present, and lists its models and key providers,
@@ -924,10 +950,9 @@ func (h *Handler) recordOffersLocked(workerID string, reports []harnessAgentRepo
 		c.models, c.keyProviders = r.Models, r.APIKeyProviders
 	}
 	for name, agent := range h.harness.agents {
-		maps.DeleteFunc(agent.checks, func(id string, _ *workerCheck) bool {
-			_, kept := h.harness.isolation[id]
-			return !kept || id == workerID && !named[name]
-		})
+		if !named[name] {
+			delete(agent.checks, workerID)
+		}
 		agent.present = len(agent.checks) > 0
 		if !agent.present {
 			// An agent that no Worker offers is dropped when it was never configured, so the map stays bounded.
@@ -945,9 +970,6 @@ func (h *Handler) recordOffersLocked(workerID string, reports []harnessAgentRepo
 }
 
 func appendMissing[T comparable](list, more []T) []T {
-	if list == nil {
-		return slices.Clip(more)
-	}
 	for _, item := range more {
 		if !slices.Contains(list, item) {
 			list = append(list, item)
@@ -958,35 +980,45 @@ func appendMissing[T comparable](list, more []T) []T {
 
 // applyWorkerResultLocked keeps what one Worker says about an agent. While another Worker passed or still checks, a
 // restart or a failure on this Worker is only its own: it checks again alone and takes no work of this agent meanwhile.
+// When no other stands, also because the others went away later, its word is the agent's, as with one Worker.
 func (h *Handler) applyWorkerResultLocked(workerID string, bootChanged bool, agent *agentHarness, r harnessAgentReport, now time.Time) {
 	c, s := agent.check(workerID), &agent.settings
-	others := (s.Status == "passed" || s.Status == "pending") && agent.othersStand(workerID)
-	again := func() { c.validation, c.status, c.retryAt = h.nextValidationLocked(agent), "pending", time.Time{} }
-	switch {
-	case bootChanged:
+	alone := s.Status != "passed" && s.Status != "pending" || !agent.othersStand(workerID)
+	if bootChanged {
 		// The new process has checked nothing yet, so it answers the agent's own number.
 		c.status = ""
-		if !others {
+		if alone {
 			h.resetAgentForBootLocked(agent)
 		}
-	case !others && (c.status != "failed" || s.Status != "passed"):
-		h.applyAgentResultLocked(agent, r, now)
-		if r.Result == "passed" && s.Status == "passed" {
-			c.status, c.failures = "passed", 0
+		return
+	}
+	switch r.Result {
+	case "passed":
+		if c.status == "pending" {
+			c.status, c.recheck = "passed", recheckPlan{}
 		}
-	case r.Result == "passed" && c.status == "pending":
-		c.status, c.failures = "passed", 0
-		h.applyAgentResultLocked(agent, r, now)
-	case r.Result == "execution_failed" && c.status == "passed":
-		again()
-	case r.Result == "failed" && c.status != "failed":
-		c.status = "failed"
-		if passingFailureReasons[r.Reason] && c.failures < len(agentRecheckDelays) {
-			c.retryAt = now.Add(agentRecheckDelays[c.failures])
-			c.failures++
+		if c.status == "passed" {
+			h.applyAgentResultLocked(agent, r, now)
 		}
-	case c.status == "failed" && !c.retryAt.IsZero() && !now.Before(c.retryAt):
-		again()
+		return
+	case "failed":
+		if c.status != "failed" {
+			c.status = "failed"
+			if !alone {
+				c.recheck.failed(r.Reason, now)
+			}
+		}
+		if alone {
+			// The checks it already repeated on its own count, so that they do not start over.
+			agent.recheck.failures = max(agent.recheck.failures, c.recheck.failures)
+		}
+	}
+	switch {
+	case alone:
+		h.applyAgentResultLocked(agent, r, now)
+	case r.Result == "execution_failed" && c.status == "passed", s.Status == "passed" && c.status == "failed" && c.recheck.due(now):
+		// A number of its own asks only this Worker for a new check.
+		c.validation, c.status, c.recheck.next = h.nextValidationLocked(agent), "pending", time.Time{}
 	}
 }
 
@@ -1007,7 +1039,7 @@ func (h *Handler) applyAgentResultLocked(agent *agentHarness, r harnessAgentRepo
 	s := &agent.settings
 	if s.Status == "failed" {
 		// The Worker repeats its last result; only a due retry changes a failed agent.
-		if !agent.retryAt.IsZero() && !now.Before(agent.retryAt) {
+		if agent.recheck.due(now) {
 			h.startRevalidationLocked(agent)
 		}
 		return
@@ -1023,7 +1055,7 @@ func (h *Handler) applyAgentResultLocked(agent *agentHarness, r harnessAgentRepo
 		s.Confirmed = agent.reconfirm || agent.useOncePassed
 		save := agent.useOncePassed
 		agent.reconfirm, agent.useOncePassed = false, false
-		agent.recheckFailures = 0
+		agent.recheck = recheckPlan{}
 		if save {
 			if err := h.saveHarnessLocked(); err != nil {
 				// The check still counts, so the operator can confirm the choice by hand.
@@ -1053,16 +1085,14 @@ func (h *Handler) applyAgentResultLocked(agent *agentHarness, r harnessAgentRepo
 // number of times. Any other failure withdraws the saved confirmation, so a
 // later restart does not re-confirm a model that stopped working.
 func (h *Handler) failAgentLocked(agent *agentHarness, reason string, now time.Time) {
-	stands := agent.standsConfirmed() && passingFailureReasons[reason] && agent.recheckFailures < len(agentRecheckDelays)
+	stands := agent.standsConfirmed() && agent.recheck.failed(reason, now)
 	s := &agent.settings
 	s.Status, s.Confirmed, s.FailureReason, s.CheckedAt = "failed", false, reason, &now
 	agent.reconfirm, agent.useOncePassed = stands, false
 	if stands {
-		agent.retryAt = now.Add(agentRecheckDelays[agent.recheckFailures])
-		agent.recheckFailures++
 		return
 	}
-	agent.recheckFailures, agent.retryAt = 0, time.Time{}
+	agent.recheck = recheckPlan{}
 	if err := h.saveHarnessLocked(); err != nil {
 		log.Printf("harness: could not save the withdrawn confirmation: %v", err)
 	}
@@ -1101,7 +1131,10 @@ func (h *Handler) harnessControl(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "invalid_request", "Invalid Worker report.")
 		return
 	}
-	h.applyHarnessReport(report)
+	if !h.applyHarnessReport(report) {
+		writeError(w, http.StatusServiceUnavailable, "service_unavailable", "Too many helpers are connected.")
+		return
+	}
 	h.harness.mu.Lock()
 	var reply WorkerHarnessReply
 	if len(report.Agents) == 0 {
@@ -1298,7 +1331,7 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 	commit := func(next HarnessSettings) error {
 		previous := *agent
 		agent.settings = next
-		agent.reconfirm, agent.useOncePassed, agent.recheckFailures, agent.retryAt = false, false, 0, time.Time{}
+		agent.reconfirm, agent.useOncePassed, agent.recheck = false, false, recheckPlan{}
 		if err := h.saveHarnessLocked(); err != nil {
 			*agent = previous
 			return err

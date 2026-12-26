@@ -13,7 +13,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -265,7 +264,7 @@ func TestPostgresRemoteWorkerHTTPFinishingFinalThreadJobNotifiesOwnerOnce(t *tes
 
 	handler.config.DashboardOperatorID = "operator"
 	handler.config.RequireWorkerReadiness = true
-	handler.workerReadyUntil = map[string]time.Time{"http-worker": time.Now().Add(time.Minute)}
+	handler.recordWorkerReadiness("http-worker", true)
 	operatorCreate := httptest.NewRequest(http.MethodPost, "/v1/threads", strings.NewReader(`{"repository":"widget","task":"operator session task"}`))
 	operatorCreate.Header.Set("Content-Type", "application/json")
 	operatorCreate.Header.Set("Idempotency-Key", "operator-session-thread")

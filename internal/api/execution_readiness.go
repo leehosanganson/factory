@@ -1,7 +1,6 @@
 package restapi
 
 import (
-	"maps"
 	"net/http"
 	"sort"
 	"time"
@@ -11,21 +10,19 @@ import (
 
 // recordWorkerReadiness keeps one Worker's own answer, so that a Worker that cannot run does not hide one that can.
 func (h *Handler) recordWorkerReadiness(workerID string, ready bool) {
-	h.workerReadyMu.Lock()
-	defer h.workerReadyMu.Unlock()
-	h.workerReported = true
-	maps.DeleteFunc(h.workerReadyUntil, func(id string, until time.Time) bool { return id == workerID || !h.now().Before(until) })
+	h.harness.mu.Lock()
+	defer h.harness.mu.Unlock()
+	h.workerReportSeen = true
+	var until time.Time
 	if ready {
-		if h.workerReadyUntil == nil {
-			h.workerReadyUntil = map[string]time.Time{}
-		}
-		h.workerReadyUntil[workerID] = h.now().Add(workerFreshness)
+		until = h.now().Add(workerFreshness)
 	}
+	h.keepWorkerLocked(workerID, func(worker *workerIsolation) { worker.readyUntil = until })
 }
 
 func (h *Handler) anyWorkerReadyLocked() bool {
-	for _, until := range h.workerReadyUntil {
-		if h.now().Before(until) {
+	for _, worker := range h.harness.isolation {
+		if h.now().Before(worker.readyUntil) {
 			return true
 		}
 	}
@@ -35,8 +32,8 @@ func (h *Handler) anyWorkerReadyLocked() bool {
 // ExecutionReady separates a configured, recently polling Worker from HTTP
 // listener readiness. It is not proof that a running process has stopped.
 func (h *Handler) ExecutionReady() bool {
-	h.workerReadyMu.Lock()
-	defer h.workerReadyMu.Unlock()
+	h.harness.mu.Lock()
+	defer h.harness.mu.Unlock()
 	return h.anyWorkerReadyLocked()
 }
 
@@ -101,10 +98,10 @@ func (h *Handler) AcceptsWork() bool {
 	if !h.config.RequireWorkerReadiness {
 		return true
 	}
-	h.workerReadyMu.Lock()
-	defer h.workerReadyMu.Unlock()
+	h.harness.mu.Lock()
+	defer h.harness.mu.Unlock()
 	// No Worker has reported since this server started, so it has not said it cannot run.
-	return !h.workerReported || h.anyWorkerReadyLocked()
+	return !h.workerReportSeen || h.anyWorkerReadyLocked()
 }
 
 // agentReturning reports whether any offered agent still holds the operator's confirmation.

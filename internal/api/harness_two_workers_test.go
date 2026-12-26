@@ -1,13 +1,18 @@
 package restapi
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/http/httptest"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
 
 // testWorker reports as a real Worker does: it checks an agent once per number it is asked for, and repeats the result.
@@ -16,6 +21,7 @@ type testWorker struct {
 	id, boot string
 	agents   map[string]string // agent name to the result of its next check
 	reports  map[string]*harnessAgentReport
+	keys     []string // the providers whose saved key its agents can use
 	checks   int
 }
 
@@ -28,7 +34,7 @@ func (w *testWorker) report() {
 	body := harnessReport{WorkerID: w.id, BootID: w.boot}
 	for name := range w.agents {
 		if w.reports[name] == nil {
-			w.reports[name] = &harnessAgentReport{Name: name, Adapter: name, Result: "idle"}
+			w.reports[name] = &harnessAgentReport{Name: name, Adapter: name, Result: "idle", APIKeyProviders: w.keys}
 		}
 		body.Agents = append(body.Agents, *w.reports[name])
 	}
@@ -149,6 +155,55 @@ func TestAFailureOnOneWorkerStaysThere(t *testing.T) {
 	}
 }
 
+// What a Worker says while another one stands becomes the agent's state when that other one is gone for good.
+func TestTheLastWorkersFailureIsTheAgents(t *testing.T) {
+	for _, tc := range []struct {
+		name, reason string
+		usedUp       bool // its own later checks all failed while worker-a stood
+		early        bool // it failed before worker-a passed
+		more         int  // checks that follow on their own once worker-a is gone
+	}{
+		{name: "lasting", reason: "credentials_unavailable"},
+		{name: "lasting and early", reason: "credentials_unavailable", early: true},
+		{name: "used up", reason: "timeout", usedUp: true},
+		{name: "passing", reason: "timeout", more: len(agentRecheckDelays) - 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, a, now := twoWorkers(t, map[string]string{"claude": "passed"})
+			b := f.join("worker-b", "boot-b", map[string]string{"claude": tc.reason})
+			rounds(2, b)
+			if tc.early {
+				f.operator(`{"action":"validate","agent":"claude","revision":1,"use":true}`)
+				rounds(2, b)
+			}
+			rounds(2, a, b)
+			for range 1000 {
+				if !tc.usedUp {
+					break
+				}
+				*now = now.Add(5 * time.Minute)
+				rounds(1, a, b)
+			}
+			status := func() HarnessSettings { return f.h.harness.agents["claude"].settings }
+			if s := status(); s.Status != "passed" || !s.Confirmed || tc.usedUp && b.checks != 1+len(agentRecheckDelays) {
+				t.Fatalf("while worker-a stands: %+v, %d checks", s, b.checks)
+			}
+			b.checks, *now = 0, now.Add(workerIsolationLifetime)
+			rounds(1, b)
+			if s := status(); s.Status != "failed" || s.Confirmed || s.FailureReason != tc.reason || f.h.CanExecute() || f.h.AcceptsWork() != (tc.more > 0) {
+				t.Fatalf("worker-a is gone: %+v, accepts work %v", s, f.h.AcceptsWork())
+			}
+			for range 1000 {
+				*now = now.Add(5 * time.Minute)
+				rounds(1, b)
+			}
+			if s := status(); s.Status != "failed" || b.checks != tc.more || f.h.harness.agents["claude"].standsConfirmed() {
+				t.Fatalf("%d more checks, want %d: %+v", b.checks, tc.more, s)
+			}
+		})
+	}
+}
+
 func TestACheckFailsOnlyWhenNoWorkerCanStillPass(t *testing.T) {
 	for _, onA := range []string{"passed", "credentials_unavailable"} {
 		f, a, _ := twoWorkers(t, map[string]string{"claude": "passed"})
@@ -169,16 +224,91 @@ func TestACheckFailsOnlyWhenNoWorkerCanStillPass(t *testing.T) {
 	}
 }
 
-func TestManyWorkerIDsAreForgotten(t *testing.T) {
+func TestManyWorkerIDsDoNotPushOutALiveWorker(t *testing.T) {
 	f, a, now := twoWorkers(t, map[string]string{"claude": "passed"})
-	for i := range 2 * maxKeptWorkers {
-		*now = now.Add(time.Millisecond)
-		rounds(1, a, f.join(fmt.Sprintf("worker-%d", i), "boot", map[string]string{"claude": "passed"}))
+	// worker-a now says nothing for a while, as during a long check.
+	*now = now.Add(time.Minute)
+	made := func(i int) *testWorker {
+		return f.join(fmt.Sprintf("worker-%d", i), "boot", map[string]string{"claude": "passed"})
 	}
-	if kept, checks := len(f.h.harness.isolation), len(f.h.harness.agents["claude"].checks); kept > maxKeptWorkers || checks > maxKeptWorkers {
-		t.Fatalf("kept %d Workers and %d checks", kept, checks)
+	for i := range maxKeptWorkers - 1 {
+		rounds(3, made(i))
 	}
+	before := f.h.harness.agents["claude"].settings
+	body := `{"worker_id":"late","boot_id":"boot","agents":[{"name":"%s","adapter":"pi","revision":1,"validation":%d,"result":"failed"}]}`
+	for _, name := range []string{"claude", "new"} {
+		if code := remoteRequest(f.h, "/v1/worker/harness", fmt.Sprintf(body, name, before.Validation), remoteTestSecret).Code; code != 503 {
+			t.Fatalf("report of one Worker too many: %d", code)
+		}
+	}
+	f.h.config.RequireWorkerReadiness = true
+	if code := f.claim("late", "claude").Code; code != 204 {
+		t.Fatalf("claim of one Worker too many: %d", code)
+	}
+	f.h.recordBusy("late")
+	agent := f.h.harness.agents["claude"]
+	if _, kept := f.h.harness.isolation["late"]; kept || len(f.h.harness.isolation) != maxKeptWorkers || len(agent.checks) != maxKeptWorkers || len(f.h.harness.agents) != 1 || agent.adapter != "claude" || agent.settings != before || f.h.ExecutionReady() {
+		t.Fatalf("one Worker too many left a trace: %d Workers, %d checks, %+v", len(f.h.harness.isolation), len(agent.checks), agent.settings)
+	}
+	rounds(1, a)
 	a.wantOffered("claude")
+	if a.checks != 0 {
+		t.Fatal("worker-a had to check again")
+	}
+	// The next Worker is taken in as soon as the silent ones are forgotten.
+	*now = now.Add(workerIsolationLifetime - time.Second)
+	rounds(1, a)
+	*now = now.Add(time.Second)
+	late := made(-1)
+	rounds(3, late, a)
+	late.wantOffered("claude")
+	if len(f.h.harness.isolation) != 2 || len(agent.checks) != 2 {
+		t.Fatalf("silent Workers still count: %d", len(f.h.harness.isolation))
+	}
+}
+
+// oneJobStore has a job for every claim, on the first agent the Controller lets that Worker run.
+type oneJobStore struct{ remoteWorkerStoreFake }
+
+func (*oneJobStore) ClaimRemoteAttemptWithHarness(_ context.Context, _, workerID, bootID string, _ []string, _ bool, _ []string, selections []restjobs.HarnessSelection) (restjobs.AttemptClaim, error) {
+	if len(selections) == 0 {
+		return restjobs.AttemptClaim{}, restjobs.ErrNoQueuedJobs
+	}
+	return restjobs.AttemptClaim{
+		Job:     restjobs.Snapshot{ID: remoteTestJobID, Request: restjobs.Request{Repository: "widget", Task: "work"}},
+		Attempt: restjobs.AttemptHandle{JobID: remoteTestJobID, Generation: 1, OwnerToken: remoteTestToken, WorkerID: workerID, BootID: bootID},
+		Harness: selections[0],
+	}, nil
+}
+
+// claim asks for a job as a Worker does that says it can run the agent.
+func (f *harnessFixture) claim(workerID, agent string) *httptest.ResponseRecorder {
+	return remoteRequest(f.h, "/v1/worker/claims", fmt.Sprintf(`{"claim_id":"claim-1","worker_id":%q,"boot_id":"boot","repositories":["widget"],"execution_ready":true,"ready_agents":[%q]}`, workerID, agent), remoteTestSecret)
+}
+
+func TestAClaimGetsOnlyAnAgentThatPassedOnThatWorker(t *testing.T) {
+	f, a, now := twoWorkers(t, map[string]string{"claude": "passed"})
+	f.h.config.RemoteWorkerAPI.Store = &oneJobStore{}
+	f.h.harness.keys = map[string]modelKey{"fake": {value: testModelKey}}
+	want := func(w *testWorker, code int, key bool) {
+		t.Helper()
+		got := f.claim(w.id, "claude")
+		if got.Code != code || strings.Contains(got.Body.String(), testModelKey) != key {
+			t.Fatalf("%s: status %d, want %d; key wanted %v: %s", w.id, got.Code, code, key, got.Body)
+		}
+	}
+	b := f.join("worker-b", "boot-b", map[string]string{"claude": "timeout"})
+	b.keys = []string{"fake"}
+	rounds(1, b)
+	want(b, 204, false) // not checked yet
+	rounds(2, a, b)
+	want(b, 204, false) // failed
+	want(a, 200, false) // passed, and its agent cannot use the key
+	b.agents["claude"], *now = "passed", now.Add(31*time.Second)
+	rounds(3, a, b)
+	want(b, 200, true)
+	want(a, 200, false)
+	want(f.join("worker-c", "", nil), 204, false) // never reported
 }
 
 func TestAWorkerThatCannotRunDoesNotHideOneThatCan(t *testing.T) {

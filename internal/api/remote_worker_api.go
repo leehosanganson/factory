@@ -366,9 +366,9 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	}
 	// A Worker that cannot run anything yet is connected too, and limiting a project asks what every one of them says.
 	h.harness.mu.Lock()
-	h.recordSandboxedLocked(request.WorkerID, request.Sandboxed, request.FolderProjects, request.ReadyAgents, request.FormerWorkerIDs...)
+	kept := h.recordSandboxedLocked(request.WorkerID, request.Sandboxed, request.FolderProjects, request.ReadyAgents, request.FormerWorkerIDs...)
 	h.harness.mu.Unlock()
-	if h.config.RequireWorkerReadiness && request.ExecutionReady == nil {
+	if !kept || h.config.RequireWorkerReadiness && request.ExecutionReady == nil {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
