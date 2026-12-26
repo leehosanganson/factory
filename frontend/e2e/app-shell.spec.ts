@@ -32,6 +32,9 @@ for (const [count, width] of [[1, 1280], [7, 1280], [30, 1280], [30, 390]]) {
     await expect(nav.getByRole('button', { name: 'New project' })).toBeInViewport({ ratio: 1 });
     if (count > 1) {
       const last = nav.getByRole('link', { name: names[count - 1], exact: true });
+      const marks = nav.locator('.project-stamp');
+      const colours = await marks.evaluateAll(items => items.map(item => getComputedStyle(item).backgroundColor));
+      expect(new Set(colours).size).toBe(Math.min(count, 10));
       const fades = () => nav.locator('.project-nav-list').evaluate(list => [list.hasAttribute('data-above'), list.hasAttribute('data-below')]);
       // The names fade only at an edge that hides more of them.
       await expect.poll(fades).toEqual([false, count === 30]);
@@ -42,9 +45,11 @@ for (const [count, width] of [[1, 1280], [7, 1280], [30, 1280], [30, 390]]) {
       await openMenu();
       // The names scroll by themselves: the pages above and the account below stay where they are.
       await expect(last).toHaveAttribute('aria-current', 'page');
+      await expect(last.locator('.project-stamp')).toHaveCSS('background-color', colours[count - 1]);
+      await expect(last).toHaveCSS('box-shadow', 'none');
       await expect(last).toBeInViewport({ ratio: 1 });
       await expect.poll(fades).toEqual([count === 30, false]);
-      if (width >= 941) expect((await page.locator('#new-request').boundingBox())?.height).toBe(32);
+      if (width >= 941) expect((await page.locator('#new-request').boundingBox())?.height).toBe(30);
       await expect(menu.getByRole('link', { name: 'Inbox' })).toBeInViewport({ ratio: 1 });
       await expect(menu.getByRole('button', { name: 'Your account' })).toBeInViewport({ ratio: 1 });
     }
@@ -72,8 +77,8 @@ for (const role of ['operator', 'submitter'] as const) {
     await expect(pages.getByRole('link', { name: 'Board' })).toHaveAttribute('aria-current', 'page');
     await pages.getByRole('link', { name: 'Goals' }).click();
     await expect(pages.getByRole('link', { name: 'Goals' })).toHaveAttribute('aria-current', 'page');
-    await sidebar.getByRole('button', { name: 'New request' }).click();
-    await expect(page.getByRole('dialog', { name: 'New request' }).getByLabel('Request', { exact: true })).toBeFocused();
+    await sidebar.getByRole('button', { name: 'New ticket' }).click();
+    await expect(page.getByRole('dialog', { name: 'New ticket' }).getByLabel('Request', { exact: true })).toBeFocused();
   });
 }
 
@@ -94,7 +99,7 @@ test('the command menu filters and runs a page with the keyboard', async ({ page
 test('typing k and ? leaves text alone; the command chord and help key work', async ({ page }) => {
   await signIn(page, 'operator');
   await page.getByRole('button', { name: 'Filter', exact: true }).click();
-  const field = page.getByLabel('Search requests');
+  const field = page.getByLabel('Search tickets');
   await field.pressSequentially('k?');
   await expect(field).toHaveValue('k?');
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -115,7 +120,7 @@ test('the account popover dismisses outside and opens keyboard help', async ({ p
   await trigger.click();
   await page.getByRole('button', { name: 'Keyboard shortcuts' }).click();
   const help = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
-  await expect(help).toContainText('New request C');
+  await expect(help).toContainText('New ticket C');
   await expect(help).toContainText('Undo last action Z');
   await page.keyboard.press('Escape');
   await expect(trigger).toBeFocused();
@@ -167,8 +172,8 @@ test('phone menu restores focus, dismisses on backdrop taps and navigates withou
   await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
   await expect(menu).toHaveAttribute('aria-current', 'page');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  await bar.getByRole('button', { name: 'New request' }).click();
-  await expect(page.getByRole('dialog', { name: 'New request' }).getByLabel('Request', { exact: true })).toBeFocused();
+  await bar.getByRole('button', { name: 'New ticket' }).click();
+  await expect(page.getByRole('dialog', { name: 'New ticket' }).getByLabel('Request', { exact: true })).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
@@ -177,7 +182,7 @@ test('This week opens from the Board and leads back', async ({ page }) => {
   const pages = page.getByRole('navigation', { name: 'Pages' });
   await page.locator('[data-page="requests"] .page-head').getByRole('link', { name: 'This week' }).click();
   await expect(page.locator('[data-page="requests"]')).toHaveCount(0);
-  await expect(pages.locator('[aria-current="page"]')).toHaveText('Board');
+  await expect(pages.locator('[aria-current="page"]')).toHaveText('Inbox');
   await page.getByRole('link', { name: 'Back to the Board' }).click();
   await expect(page.locator('[data-page="requests"]')).toBeVisible();
 });

@@ -118,6 +118,10 @@ test('the switch is a visible control that saves at once and says so', { tag: '@
   await stubIntake(page, { sources: [project({ enabled: false })] }, (body) => project({ enabled: body.enabled, label: body.label }));
   await signInAsOperator(page, fixture);
   const region = intakeRegion(page);
+  await expect(region.getByText('Anyone who can add the label can start agent work.')).toBeVisible();
+  await region.getByRole('button', { name: 'How issue intake works' }).click();
+  await expect(region.getByText(/Factory checks open issues about once a minute/)).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(projectSwitch(region, 'octo/widgets')).toHaveAttribute('type', 'checkbox');
   await expect(projectSwitch(region, 'octo/widgets')).not.toBeChecked();
   await projectSwitch(region, 'octo/widgets').click();

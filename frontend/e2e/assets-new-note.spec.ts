@@ -53,7 +53,7 @@ test('a filtered project without a notebook starts a request, not a note in anot
   await page.evaluate(() => { window.location.hash = '#everything?group=p2'; });
   await plus(page).click();
   await expect(page.locator('.project-add').getByRole('button', { name: 'New note', exact: true })).toHaveCount(0);
-  await page.locator('.project-add').getByRole('button', { name: 'New request' }).click();
+  await page.locator('.project-add').getByRole('button', { name: 'New ticket' }).click();
   await expect(page.getByRole('dialog').first()).toBeVisible();
 });
 
@@ -110,10 +110,10 @@ test('empty Decisions starts a decision in a standalone project', async ({ page 
   await create(page, 'recipes', '---\ntype: decision\n---\n');
 });
 
-for (const available of [true, false]) test(`New request ${available ? 'in the menu' : 'in the menu without notebooks'}`, async ({ page }) => {
+for (const available of [true, false]) test(`New ticket ${available ? 'in the menu' : 'in the menu without notebooks'}`, async ({ page }) => {
   await openProjects(page, available ? setup : { names: [site] });
   await plus(page).click();
-  await page.locator('.project-add').getByRole('button', { name: 'New request' }).click();
+  await page.locator('.project-add').getByRole('button', { name: 'New ticket' }).click();
   await expect(page.getByRole('dialog').first()).toBeVisible();
 });
 

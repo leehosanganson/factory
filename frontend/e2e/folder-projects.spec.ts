@@ -165,8 +165,8 @@ test('the projects folder card shows the path, each state, and the picker label'
   await page.keyboard.press('Escape');
   // A draft card names the folder project the same way the picker does.
   await visitPage(page, 'Board');
-  await page.getByRole('button', { name: 'New request' }).click();
-  const draft = page.getByRole('dialog', { name: 'New request' });
+  await page.getByRole('button', { name: 'New ticket' }).click();
+  const draft = page.getByRole('dialog', { name: 'New ticket' });
   await chooseProject(page, 'site');
   await draft.getByLabel('Request', { exact: true }).fill('Tidy the site footer');
   await draft.getByRole('button', { name: 'Save as draft', exact: true }).click();
@@ -308,7 +308,7 @@ test('a Worker refusal keeps the result in review and explains how to retry', as
   mock.refusal = 'The project has uncommitted changes. Commit or discard them, then try again.';
   await open(page, { repositories: ['local', 'site'], folderProjects: ['site'], mock, withThread: true, teammate: true });
   await page.locator('[data-thread-id="thread-1"]').click();
-  const approve = page.getByRole('button', { name: 'Approve', exact: true });
+  const approve = page.getByRole('dialog', { name: 'Ticket review' }).getByRole('button', { name: 'Approve', exact: true });
   await approve.click();
   await page.getByRole('button', { name: 'Approve anyway', exact: true }).click();
   await expect(page.getByText('Applying…')).toBeVisible();

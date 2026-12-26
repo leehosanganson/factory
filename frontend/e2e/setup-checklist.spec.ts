@@ -85,7 +85,7 @@ test('with the required steps done, the checklist folds to one line that opens a
   const { token } = await fixture();
   await mockSetup(page, { ready: true, repositories: ['local', 'fixture'], github: 'not_connected', teammates: 0, phone: false });
   await signIn(page, token);
-  await expect(page.getByRole('region', { name: 'Your requests' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Your tickets' })).toBeVisible();
   await expect(summaryLine(page)).toHaveCount(0);
 
   await visitPage(page, 'Settings');
@@ -141,7 +141,7 @@ test('a submitter sees no setup line and no checklist', async ({ page }) => {
   const { submitterToken } = await fixture();
   await mockSetup(page, { ready: false, repositories: ['local'], github: 'not_connected', teammates: 0, phone: false });
   await signIn(page, submitterToken);
-  await expect(page.getByRole('region', { name: 'Your requests' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Your tickets' })).toBeVisible();
   await expect(summaryLine(page)).toHaveCount(0);
   await page.evaluate(() => { window.location.hash = '#setup'; });
   await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();

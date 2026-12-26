@@ -34,10 +34,11 @@ export function dayFrom(offset: number): string {
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
-// dayWords is the card wording for a day, using the same en-GB short format as the board.
+// dayWords is the card wording for a day, in the browser fixture’s en-US locale.
 export function dayWords(day: string): string {
   const [year, month, date] = day.split('-').map(Number);
-  return new Date(year, month - 1, date).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  const value = new Date(year, month - 1, date);
+  return value.toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
 }
 
 export const overdueRow: DueRow = { ...stamp, id: 'due-overdue', title: 'Late work', status: 'need_attention', mine: true, due_date: dayFrom(-3) };

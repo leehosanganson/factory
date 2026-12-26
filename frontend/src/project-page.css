@@ -1,6 +1,6 @@
 /* Only the list of projects gives way when the window is short. */
 .sidebar > * { flex-shrink: 0; }
-.sidebar .project-nav { display: flex; flex-direction: column; flex-shrink: 1; min-height: 160px; border-top: 1px solid var(--line); padding-top: var(--space-3); }
+.sidebar .project-nav { display: flex; flex-direction: column; flex-shrink: 1; min-height: 120px; padding-top: var(--space-1); }
 /* The space at the sides keeps the focus ring whole where the list cuts off what scrolls. */
 .project-nav-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-height: 0; margin: 0 -4px; padding: 3px 4px; overflow-y: auto; scrollbar-width: thin; scroll-padding-block: 24px; }
 /* The names fade at an edge that hides more of them. */
@@ -11,60 +11,89 @@
 .project-nav a span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .project-tile { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: var(--radius); background: color-mix(in srgb, var(--accent) 14%, var(--panel)); color: var(--accent); }
 .project-nav a[aria-current] .project-tile { background: color-mix(in srgb, var(--accent) 26%, var(--panel)); }
-.project-page .page-head > .project-tile { width: 44px; height: 44px; border-radius: var(--radius-lg); margin-right: var(--space-3); }
-.project-page .page-head > .project-tile svg, .project-page :is(.project-new, .project-add .icon-action) svg { width: 22px; height: 22px; }
-.workbench .project-page .page-actions :is(.project-new, .project-add .icon-action) { background: var(--action); color: var(--on-action); width: 36px; max-width: none; height: 36px; border: 0; }
+.project-skip { position: absolute; left: 16px; top: 8px; transform: translateY(-200%); background: var(--raised); padding: 12px; z-index: 1; }
+.project-skip:focus { position: fixed; transform: none; padding: 12px 16px; border-radius: var(--radius); }
+.project-page .page-head { grid-template-columns: auto minmax(0, 1fr) auto; }
+.project-page .page-actions:has(#project-problem) { grid-area: 2 / 2 / auto / -1; justify-content: flex-start; margin: 0; }
+.project-page #project-problem { flex-basis: 100%; padding: 4px 8px; color: var(--bad); background: var(--paper); border-radius: var(--radius); font: var(--type-small); }
+.project-page .page-title { min-width: 0; max-width: none; }
+.project-page .page-head h1 { overflow-wrap: anywhere; }
+.project-page .page-head > .project-tile { margin-right: 12px; }
+.project-crew { display: flex; padding-right: 12px; }
+.project-crew > span { display: flex; margin-left: -4px; border-radius: 50%; border: 2px solid var(--paper); }
+.project-crew .ticket-face { width: var(--face-size); height: var(--face-size); }
+.workbench .project-page .page-actions :is(.project-new, .project-add .icon-action) { background: var(--action); color: var(--on-action); width: var(--icon-size); max-width: none; height: var(--icon-size); border: 0; }
 .workbench .project-page .page-actions :is(.project-new, .project-add .icon-action):hover { background: var(--action-strong); }
 .project-desk, .project-pages { display: grid; align-items: start; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
-.project-desk aside:empty { display: none; }
-.project-desk aside { min-width: 0; }
-.project-goals:has(+ *) { padding-bottom: var(--space-2); margin-bottom: var(--space-2); border-bottom: 1px solid var(--line); }
-.project-progress { flex: none; margin-inline: 2px; }
-.project-desk :is(aside, .project-section-head, .project-finished) h2 { display: flex; align-items: center; margin: 0; min-height: 32px; font-size: .875rem; }
-.project-desk time { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
-.project-row time.overdue, .project-mark.warn { color: var(--warn); }
+.project-desk aside:empty, .project-desk .project-folders:empty { display: none; }
+.project-desk aside, .project-desk .project-folders { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; min-width: 0; }
+.project-desk h2:not(.markdown *) { margin: 0 0 12px; font: var(--type-section); letter-spacing: -.012em; }
+.project-desk time { white-space: nowrap; color: var(--muted); font: var(--type-small); font-variant-numeric: tabular-nums; }
+.project-goal { display: grid; gap: 12px; text-decoration: none; color: var(--ink); font: var(--type-item); padding-block: 8px; border-bottom: 1px solid var(--line); }
+.project-goal + .project-goal { margin-top: 12px; }
+.goal-detail { display: flex; justify-content: space-between; font: var(--type-small); color: var(--muted); }
+.goal-detail time { color: inherit; }
+.goal-detail time.overdue, .project-mark.warn { color: var(--warn); }
+.project-next time { width: 72px; color: var(--muted); }
+.project-desk .project-row { min-height: var(--row-height); margin-inline: -8px; padding-inline: 8px; border-radius: var(--radius); }
+.project-desk .project-row:hover { background: var(--hover); }
+.project-desk .project-row a { min-height: var(--row-height); }
 .project-mark { display: grid; place-items: center; flex: none; width: 24px; height: 24px; color: var(--muted); border-radius: 50%; }
-.project-mark.warn { background: var(--warn-tint); }
-.project-mark.accent { background: var(--accent-tint); }
 .project-requests .project-row:has(.warn) a { font-weight: 600; }
 .project-mark svg { stroke-width: 1.9; }
 .project-mark.accent { color: var(--accent); }
 .project-mark.bad { color: var(--bad); }
 .project-mark.ok { color: var(--ok); }
-.project-row { min-height: 36px; }
+.project-row { font: var(--type-item); }
 .project-row, .project-caption, .project-retry, .project-empty { display: flex; align-items: center; gap: var(--space-3); }
 .project-row a, .project-caption a, .project-open { display: flex; align-items: center; flex: 1; min-width: 0; color: var(--ink); text-decoration: none; }
 .project-row { gap: var(--space-2); }
 .project-row a, .project-open { min-height: 36px; }
-.project-row a:hover, .project-card:hover a, .project-open { color: var(--accent); }
+.project-row a:hover, .project-card:not(:has(.project-links a:hover)):hover .project-caption a, .project-links a:hover, .project-open { color: var(--accent); }
 .project-requests button.quiet { margin-left: 20px; padding: 0 var(--space-2); text-decoration: none; color: var(--muted); }
 .project-requests button.quiet:hover { background: var(--hover); color: var(--ink); }
-.project-caption, .project-open, .project-goals a { font-weight: 500; }
-.project-card { position: relative; display: grid; grid-template-rows: auto 1fr; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); align-self: stretch; }
+.project-caption, .project-open { font: var(--type-item); }
+.project-card { position: relative; display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); align-self: stretch; }
 .project-page:not(.has-canvas) { --page-max: 100%; }
-.project-pages { grid-template-columns: repeat(auto-fill, minmax(min(100%, max(17rem, (100% - 24px) / 3)), 1fr)); gap: var(--space-3); }
+.project-page { --card-columns: repeat(auto-fill, minmax(min(100%, max(14rem, (100% - 24px) / 3)), 1fr)); }
+.project-pages { grid-template-columns: var(--card-columns); gap: var(--space-3); }
+/* A type with one page stands beside the next one. */
+.project-types { display: grid; align-items: start; gap: var(--space-4) var(--space-3); grid-template-columns: var(--card-columns); }
+.project-types:empty { display: none; }
+.project-types > section:not([data-single="true"]) { grid-column: 1 / -1; }
+.project-count { margin-right: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+.workbench .project-section-head button.quiet { padding: 0 var(--space-1); text-decoration: none; }
+.project-pictures { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: var(--space-2); }
+.workbench .project-pictures .page-picture { display: block; width: 100%; height: 96px; max-width: none; margin: 0; padding: 0; border: 0; border-radius: var(--radius); overflow: hidden; background: var(--sunk); box-shadow: 0 0 0 1px var(--line); }
+.workbench .project-pictures .page-picture:hover { box-shadow: 0 0 0 1px var(--accent); }
+.project-pictures .page-picture img { width: 100%; height: 100%; max-height: none; object-fit: cover; }
 .project-section-head, .project-book-error { display: flex; align-items: center; gap: var(--space-2); }
-.project-section-head { justify-content: space-between; margin-bottom: var(--space-1); }
+.project-section-head { justify-content: space-between; margin-bottom: 12px; min-height: 24px; }
+.project-desk .project-section-head h2 { margin: 0; }
 .project-section-head a { display: flex; align-items: center; min-height: 32px; color: var(--accent); font-weight: 500; text-decoration: none; }
 .project-book-error { color: var(--muted); flex-wrap: wrap; }
 .project-book-error > span:first-of-type { font-weight: 500; color: var(--ink); }
 .project-caption > svg { flex: none; }
-.project-card { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); gap: 0; }
-.project-card:is(:hover, :focus-within) { border-color: var(--accent); }
-.project-card .project-caption { padding: var(--space-1) var(--space-3); min-height: 40px; border-bottom: 1px solid var(--line); gap: var(--space-2); color: var(--muted); }
-.project-card .project-paper { border: none; padding: var(--space-3); min-height: 84px; }
-.project-sources { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--line); }
-.project-sources .folder-caption { position: relative; min-height: 36px; max-width: 100%; gap: var(--space-2); }
+.project-card { border-radius: var(--radius-md); background: var(--panel); gap: 0; border: 1px solid var(--line); }
+.project-card .project-caption { padding: 10px 12px 6px; min-height: 44px; gap: 8px; }
+/* Every card is as high as its neighbours from the start, so nothing jumps when the words arrive. */
+.project-card .project-paper { border: none; height: 76px; min-height: 0; padding: 0 12px 12px; color: var(--ink-soft); }
+.project-links { position: relative; z-index: 1; display: flex; align-items: center; gap: var(--space-3); margin: 0 var(--space-3); border-top: 1px solid var(--line); color: var(--muted); }
+.project-links > svg { flex: none; margin-right: calc(-1 * var(--space-1)); }
+.project-links a { display: flex; align-items: center; min-width: 0; min-height: 36px; color: var(--ink-soft); text-decoration: none; }
+.project-links a span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-sources { display: grid; grid-template-columns: minmax(0, 1fr); border-top: 1px solid var(--line); }
+.project-sources .folder-caption { border-bottom: 1px solid var(--line); position: relative; min-height: 36px; max-width: 100%; gap: var(--space-2); }
 .folder-caption a:hover, .project-section-head a:hover, .project-open:hover { text-decoration: underline; }
 .project-paper { background: var(--panel); border-radius: var(--radius); border: 1px solid var(--line); padding: var(--space-4); min-height: 120px; overflow: hidden; }
-.project-excerpt { max-height: 178px; overflow: hidden; }
-.project-excerpt.cut { mask-image: linear-gradient(black calc(100% - 32px), transparent); }
+.project-excerpt { max-height: 100%; overflow: hidden; }
+.project-excerpt .markdown :is(h2, h3, h4, h5, h6, p, ul, ol, li, blockquote, pre) { margin-block: 0; padding-block: 0; line-height: 21px; font-size: inherit; gap: 0; }
 .project-paper .markdown a { color: inherit; text-decoration: none; }
 .project-paper .markdown :is(td, th) { padding-block: var(--space-1); }
 .project-paper .markdown-table { border: none; border-radius: 0; }
 .project-paper .markdown th { background: none; }
 .project-paper .markdown li:has(> .task-box[data-done]) { color: var(--muted); }
-.project-paper .markdown { max-width: none; gap: var(--space-2); font-size: .9375rem; line-height: 1.5; }
+.project-paper .markdown { max-width: none; gap: 0; font-size: .875rem; line-height: 21px; color: inherit; }
 .project-paper .markdown > :first-child { margin-top: 0; }
 .project-paper .markdown-table-cue { display: none; }
 .project-card .project-caption a::after { content: ''; position: absolute; inset: 0; border-radius: var(--radius); }
@@ -78,19 +107,38 @@
 .project-empty .project-open { flex: none; }
 .project-open { grid-column: 1 / -1; justify-self: start; position: relative; }
 .project-finished .project-row + .project-row { border-top: 1px solid var(--line); }
+.project-desk[data-first] .project-empty { display: none; }
+.project-page .project-people { min-height: var(--button-height); }
 @media (width >= 941px) {
-  .project-desk:has(aside:not(:empty)):has(.project-folders:not(:empty)) { grid-template-columns: minmax(0, 1fr) clamp(20rem, 32%, 26rem); gap: var(--space-6); }
-  .project-desk:has(.project-folders:not(:empty)) aside { grid-area: 1 / 2; padding-left: var(--space-4); border-left: 1px solid var(--line); }
-  .project-row a[title] .two-lines { display: block; white-space: nowrap; text-overflow: ellipsis; }
+  .project-types:has(> section:only-child[data-single="true"]) { grid-template-columns: minmax(0, 1fr); }
+  .project-types > section[data-single="true"] .project-pages { grid-template-columns: minmax(0, 1fr); }
+  .project-desk:not([data-first]):has(aside:not(:empty)):has(.project-folders:not(:empty)) { grid-template-columns: minmax(0, 1.55fr) minmax(16rem, 1fr); gap: 32px; }
+  .project-desk:not([data-first]):has(.project-folders:not(:empty)) aside { grid-area: 1 / 2; }
   .project-sources .folder-caption { gap: 6px; }
 }
 @media (width < 941px) {
-  .project-page button.project-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .project-page:not(.has-canvas) .page-head > .page-actions, .project-page.has-canvas .page-actions { grid-column: 3; grid-row: 1; margin: 0; }
+  .project-page .page-title { grid-column: 2; }
+  .project-page:not(.has-canvas) .page-head h1 { display: block; overflow: visible; }
+  .project-page:not(.has-canvas) > .page-head { position: relative; top: auto; row-gap: 8px; }
+  .project-crew { margin-right: auto; padding: 0; }
+  .project-crew > span:nth-child(n+4) { display: none; }
+  .project-crew .ticket-face { width: 26px; height: 26px; }
+  .project-page .page-head button.project-name { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .project-sources .folder-caption { width: 100%; }
   /* At the foot of a list the phone bar would cover the last menu actions. */
   .project-desk:has(.project-card, .project-row, .project-empty) .folder-menu .page-more-menu { top: auto; bottom: calc(100% + 4px); }
-  .project-card .project-caption { min-height: 44px; }
-  .project-section-head a, .project-row a, .project-open, .project-page .folder-caption a { min-height: 44px; padding-block: var(--space-2); }
+  .project-section-head a, .project-row a, .project-links a, .project-open, .project-page .folder-caption a { min-height: 44px; padding-block: var(--space-2); }
   .project-page .page-actions a { min-height: 44px; min-width: 44px; }
+  /* The menu beside them has no box either. */
+  .workbench .project-page .page-actions > .icon-action { border-color: transparent; background: transparent; }
   .project-page button { min-height: 44px; min-width: 44px; }
 }
+
+.first-steps { display: flex; align-items: center; gap: 12px; color: var(--muted); }
+.project-sources .folder-caption[hidden] { display: none; }
+.project-section-head .quiet { margin-left: auto; min-height: var(--button-height); }
+.workbench .project-section-head button.quiet:hover { color: var(--ink); background: var(--hover); }
+.first-steps button.secondary { min-height: 44px; }
+.project-page .page-more-menu > .project-people-cell { grid-area: auto; display: block; }
+.project-page .page-more-menu .project-people { justify-content: start; width: 100%; padding-inline: var(--space-3); color: var(--ink); }

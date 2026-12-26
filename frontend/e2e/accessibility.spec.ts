@@ -75,8 +75,8 @@ async function openRequestResult(page: Page, fixture: Runtime) {
   await signIn(page, fixture, fixture.submitterToken);
   await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await reopen(page);
-  await page.getByRole('region', { name: 'Your requests' }).locator(`[data-thread-id="${threadID}"]`).click();
-  await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  await page.getByRole('region', { name: 'Your tickets' }).locator(`[data-thread-id="${threadID}"]`).click();
+  await expect(page.getByRole('dialog', { name: 'Ticket review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
 }
 
 const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<void> }[] = [
@@ -158,7 +158,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
       await signIn(page, fixture, fixture.token);
       await expect(page.locator('h1')).toHaveText('Board');
       await page.evaluate(() => { location.hash = '#project/folder/fixture'; });
-      await expect(page.getByRole('region', { name: 'Finished requests' }).getByRole('link', { name: 'Update prices' })).toBeVisible();
+      await expect(page.getByRole('region', { name: 'Finished tickets' }).getByRole('link', { name: 'Update prices' })).toBeVisible();
     },
   },
   {
@@ -511,14 +511,14 @@ function buttonContrast(button: Element) {
 
 // Keyboard focus must show a visible ring in both colour schemes. Focus is moved with Tab so the ring is the :focus-visible one.
 for (const scheme of schemes) {
-  test(`primary New request button has readable text in ${scheme} mode`, async ({ page }, testInfo) => {
+  test(`primary New ticket button has readable text in ${scheme} mode`, async ({ page }, testInfo) => {
     await page.emulateMedia({ colorScheme: scheme });
     const fixture = await runtimeFixture(testInfo);
     await signIn(page, fixture, fixture.token);
-    const primary = page.getByRole('button', { name: 'New request', exact: true });
+    const primary = page.getByRole('button', { name: 'New ticket', exact: true });
     await expect(primary).toBeVisible();
     expect(await primary.evaluate(buttonContrast)).toBeGreaterThanOrEqual(4.5);
-    await expect(primary).toHaveCSS('font-weight', '500');
+    await expect(primary).toHaveCSS('font-weight', '600');
     expect(await page.evaluate(async () => {
       await document.fonts.ready;
       return Array.from(document.fonts).some((face) => face.family === 'Inter' && face.status === 'loaded');
@@ -528,7 +528,8 @@ for (const scheme of schemes) {
   test(`disabled Save goal remains readable in ${scheme} mode`, async ({ page }, testInfo) => {
     await page.emulateMedia({ colorScheme: scheme });
     await openRequestResult(page, await runtimeFixture(testInfo));
-    await page.locator('.request-details > summary').press('Enter');
+    await page.getByRole('button', { name: 'Add ticket fields' }).press('Enter');
+    await page.getByRole('button', { name: 'Goal', exact: true }).press('Enter');
     const save = page.getByRole('button', { name: 'Save goal', exact: true });
     await expect(save).toBeDisabled();
     const contrast = await save.evaluate(buttonContrast);

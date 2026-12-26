@@ -1,14 +1,17 @@
 import { memo, useEffect, useRef, useState, type ComponentProps, type Ref } from 'react';
 import { useChangeRequest } from './change-request';
-import { Icon, IconButton, IconLink, Tooltip, type IconName } from './icons';
+import { Icon, IconButton, IconLink, type IconName } from './icons';
 import { DueLine, dueDayWords, dueWords } from './thread-due-date';
 import { answerPending, requestStatus, StatusChip, type StatusKey } from './status';
 import { UndoChip, useCardTakeBack } from './actions';
 import { ThreadAssigneePicker, assignedAgentLabel, reviewerNote, type ThreadAssign } from './assignee-picker';
 import { Face } from './face';
 import { CardLabels, CardPriority } from './ticket-marks';
+import { ProjectPictureMark } from './project-pictures';
 import { useCardFit } from './card-fit';
 import { useClockWords } from './card-clock';
+import { plainInline } from './markdown';
+import { CardApproval, CardReply } from './card-decision';
 import { personTurn, TurnFace } from './turn';
 
 // Priority is a ticket's urgency; a ticket without one leaves the field out.
@@ -22,7 +25,7 @@ export type Thread = { id: string; title?: string; task?: string; state?: string
 
 // threadLabel is the card text: the owner-visible title, a ticket's task, or the day the request was made when neither is visible.
 export function threadLabel(thread: Pick<Thread, 'title' | 'task' | 'created_at'>) {
-  return thread.title || thread.task?.trim().split('\n')[0] || `Request from ${new Date(thread.created_at).toLocaleString()}`;
+  return thread.title || thread.task?.trim().split('\n')[0] || `Ticket from ${new Date(thread.created_at).toLocaleString()}`;
 }
 
 const passedCheck = 'passed';
@@ -122,6 +125,10 @@ export function useCardTools(thread: Thread, { submitter, asking, sending, onSel
   return tools.filter((tool): tool is CardTool => !!tool);
 }
 
+function cardTitle(title: string) {
+  return title.includes('](') ? plainInline(title).trim() || title : title;
+}
+
 // TitleWords keeps each word of a card's title in one piece, so a title cut after two lines ends with a whole word. A
 // very long word still breaks, because it may not fit on a line at all.
 const longestWhole = 14;
@@ -132,10 +139,10 @@ function TitleWords({ text }: { text: string }) {
 // laneStatus is the status the card's lane already names; the card then leaves out the same chip, so status is said once.
 // onRestart sends a stopped request's latest task again, as the request page's Start again does; restarting names the
 // card whose restart is being sent.
-function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onRestart, restarting = null, error, agentLabel, project, submitter, assign, laneStatus, onMenu, menuTools = false, canMark = false, menuOpen = false, shift, moving = false }: {
-  thread: Thread; selected: boolean; registerTicket: Ref<HTMLButtonElement>; onSelect: SelectCard;
+function Card({ thread, refresh, selected, registerTicket, onSelect, onCheck, asking, onRestart, restarting = null, error, agentLabel, project, projectID, picture, submitter, assign, laneStatus, onMenu, menuTools = false, canMark = false, menuOpen = false, shift, moving = false }: {
+  thread: Thread; refresh: () => void; selected: boolean; registerTicket: Ref<HTMLButtonElement>; onSelect: SelectCard;
   onCheck?: (id: string) => void; asking: string | null; onRestart?: (id: string) => void; restarting?: string | null;
-  error?: string; agentLabel?: string; project?: string; submitter: boolean;
+  error?: string; agentLabel?: string; project?: string; projectID?: string; picture?: string; submitter: boolean;
   assign?: ThreadAssign; laneStatus?: StatusKey;
   // onMenu opens the card's More menu. menuTools keeps every tool in that menu, so a narrow card shows one button that
   // has its own place. canMark is true when the person may set the priority, labels and place.
@@ -155,8 +162,8 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
   // Once the request is late or done, only the due day matters, so the start leaves the card.
   const showStart = !!thread.start_date && thread.start_date !== thread.due_date && !due?.overdue && status.key !== 'done';
   // A range within one month names the month once, at its end: 26 – 28 Dec.
-  const [, startDay, startMonth] = thread.start_date ? dueDayWords(thread.start_date).split(' ') : [];
-  const sameMonth = !!startMonth && thread.start_date?.slice(0, 7) === thread.due_date?.slice(0, 7) && !!due?.text.endsWith(startMonth);
+  const startDate = thread.start_date && dueDayWords(thread.start_date, false, false);
+  const sameMonth = !!startDate && thread.start_date?.slice(0, 7) === thread.due_date?.slice(0, 7) && !!due && !due.text.endsWith('today') && /^\d/.test(startDate);
   const lane = threadLane(thread);
   const live = status.key === 'working';
   const running = live || status.key === 'queued';
@@ -168,6 +175,7 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
   const runAgent = !thread.assigned_agent && (!thread.owner || running) ? agentLabel : undefined;
   // The assignee's face carries the turn when it is that person's; otherwise their face follows the agent's.
   const turn = personTurn(thread);
+  const [replying, setReplying] = useState(false);
   const ownerTurn = turn?.owner && !thread.assigned_agent && !runAgent ? turn : undefined;
   const turnNote = ownerTurn && `waiting for ${ownerTurn.mine ? 'you' : 'them'}`;
   const ownerWords = turnNote ? `${ownerLabel}, ${turnNote}` : ownerLabel;
@@ -183,7 +191,7 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
   const card = useRef<HTMLElement>(null);
   const start = useRef<{ id: number; x: number; y: number } | null>(null);
   const swiped = useRef(false);
-  useCardFit(card, thread, project);
+  useCardFit(card, thread);
   useEffect(() => {
     if (!revealed) return;
     function dismiss(event: Event) {
@@ -199,6 +207,11 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
 
   function select(action?: CardAction) {
     setRevealed(false);
+    const bounds = card.current?.getBoundingClientRect();
+    if (bounds) {
+      document.documentElement.style.setProperty('--card-x', (bounds.left + bounds.width / 2) + 'px');
+      document.documentElement.style.setProperty('--card-y', (bounds.top + bounds.height / 2) + 'px');
+    }
     onSelect(thread.id, action);
   }
   return <article ref={card} aria-label={teammate ? "Teammate's request" : undefined}
@@ -206,7 +219,7 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
     onPointerDown={event => {
       swiped.current = false;
       // A mouse gets the tray on hover, so only touch and pen swipe.
-      if (event.pointerType === 'mouse' || event.button !== 0 || (event.target as Element).closest('.card-tools, .undo-chip, .card-answer')) return;
+      if (event.pointerType === 'mouse' || event.button !== 0 || (event.target as Element).closest('.card-tools, .undo-chip, .card-answer, .card-reply, .card-approve, .assignee-picker')) return;
       start.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
       const button = event.currentTarget.querySelector('button')!;
       try { button.setPointerCapture(event.pointerId); } catch { /* best-effort: throws when the pointer is no longer active */ }
@@ -226,8 +239,8 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
       // A touch swipe can still produce a click on the title or newly revealed tray.
       if (swiped.current && event.detail) { event.preventDefault(); event.stopPropagation(); }
     }}>
-    <button type="button" className="ticket-open thread-select" data-thread-id={thread.id} aria-pressed={selected} ref={registerTicket} onClick={() => select()}><span><TitleWords text={threadLabel(thread)}/></span></button>
-    {tools.length > 0 && <div className="card-tools" role="group" aria-label="Request actions">
+    <button type="button" className="ticket-open thread-select" data-thread-id={thread.id} aria-pressed={selected} ref={registerTicket} onClick={() => select()}><span><TitleWords text={cardTitle(threadLabel(thread))}/></span></button>
+    {tools.length > 0 && <div className="card-tools" role="group" aria-label="Ticket actions">
       {canRestart && <button type="button" className="row-restart" aria-disabled={sending} aria-label={restarting === thread.id ? `Restarting ${threadLabel(thread)}…` : `Restart ${threadLabel(thread)}`} onClick={() => { if (!sending) onRestart(thread.id); }}>{restarting === thread.id ? 'Restarting…' : 'Restart'}</button>}
       {!menuTools && tools.filter(({ name }) => name !== 'Answer').map(({ icon, name, title = name, href, disabled, run }) => href
         ? <IconLink key={icon} icon={icon} className="ticket-pr-link" label={name} title={title} href={href} target="_blank" rel="noreferrer noopener"/>
@@ -237,6 +250,7 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
     </div>}
     {reason && <p className="ticket-reason" title={reason}>{quoted && <span className="visually-hidden">Question for you: </span>}{reason}</p>}
     <div className="ticket-label">
+      {project && <div className="card-place">{projectID && <ProjectPictureMark mark={{ id: projectID, name: project, picture: picture ?? '' }}/>}<span className="ticket-project">{project}</span></div>}
       <span className="ticket-progress" data-live={live} data-turn={ownerTurn?.tone} data-mine={ownerTurn?.mine || undefined}>
         {status.key !== laneStatus && <StatusChip status={status} className="ticket-state" title={!teammate && thread.failure_reason || undefined}/>}
         {check && <span className="ticket-check" data-check={check.tone} role="img" aria-label={check.words} title={check.words}><Icon name={check.icon}/></span>}
@@ -247,12 +261,11 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
         {turn && !ownerTurn && <TurnFace turn={turn}/>}
         {!teammate && thread.delivery && <span role="img" className="ticket-delivery" aria-label={thread.delivery === 'folder' ? 'Changes saved on your Factory server' : 'Ready to download'}><Icon name={thread.delivery === 'folder' ? 'folder' : 'download'}/></span>}
       </span>
-      {/* The mark follows the face, so faces line up whether or not a card has a priority. */}
       <CardPriority value={thread.priority}/>
-      {project && <span className="ticket-project">{project}</span>}
+
       <CardLabels labels={thread.labels}/>
       {showStart && <span className="ticket-start">
-        <Icon name="digest"/><time dateTime={thread.start_date}><span className={thread.due_date ? 'visually-hidden' : undefined}>From </span>{startDay}<span className={sameMonth ? 'visually-hidden' : undefined}> {startMonth}</span></time>
+        <Icon name="digest"/><time dateTime={thread.start_date}><span className={thread.due_date ? 'visually-hidden' : undefined}>From </span>{sameMonth ? <>{parseInt(startDate)}<span className="visually-hidden">{startDate.replace(/^\d+/, '')}</span></> : startDate}</time>
         {thread.due_date && <span aria-hidden="true">–</span>}
       </span>}
       <DueLine mark due={thread.due_date} done={status.key === 'done'} />
@@ -261,8 +274,13 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
       {/* The row never wraps: card-fit.ts leaves out whole items that do not fit. */}
       <time className="ticket-when" dateTime={thread.updated_at} title={`${ago}, ${updated.toLocaleString()}`}><AgoWords text={ago}/></time>
       {/* Answering is the one thing this card waits for, so the button is always in view and the tray does not repeat it. */}
-      {open && answer && submitter && <button type="button" className="icon-action card-answer" aria-label={`Answer: ${threadLabel(thread)}`} onClick={() => select('answer')}><Icon name="reply"/><Tooltip label="Answer"/></button>}
+      {open && answer && submitter && <button type="button" className="card-answer" aria-label={`Answer: ${threadLabel(thread)}`} aria-expanded={quoted ? replying : undefined} onClick={() => quoted && assign ? setReplying(!replying) : select('answer')}>Answer</button>}
+      {open && submitter && assign && status.key === 'review' && <CardApproval thread={thread} csrf={assign.csrf} refresh={refresh}/>}
     </div>
+    {replying && open && quoted && submitter && assign && <CardReply key={thread.question} thread={thread} csrf={assign.csrf} refresh={refresh} close={() => {
+      setReplying(false);
+      card.current?.querySelector<HTMLButtonElement>('.card-answer')?.focus();
+    }}/>}
     {error && <p className="draft-error" data-message="error">{error}</p>}
   </article>;
 }

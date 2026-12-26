@@ -35,7 +35,13 @@ export function useProjectOptions(repositories: string[]) {
   const sorted = labels.some(({ project }) => project);
   labels.sort((a, b) => rank(a.alias) - rank(b.alias) || Number(!a.project) - Number(!b.project) || (sorted ? a.text.localeCompare(b.text, undefined, { numeric: true }) : 0));
   const options = labels.map(({ alias, text }) => <option key={alias} value={alias}>{text}</option>);
-  return { options, remember };
+  function look(alias: string) {
+    if (!alias) return;
+    const folder = label(alias);
+    const { id, name, picture } = folder.project ?? { id: alias, name: folder.text, picture: '' };
+    return { label: folder, mark: { id, name, picture } };
+  }
+  return { options, remember, look };
 }
 
 // RepositoryField lets people pick a repository by name. When the server lists
@@ -53,7 +59,7 @@ export function RepositoryField({ id, label, repositories, value, defaultValue, 
 }) {
   const extra = value || defaultValue;
   const names = repositories ?? [];
-  const { options, remember } = useProjectOptions(extra && !names.includes(extra) ? [extra, ...names] : names);
+  const { options, remember, look } = useProjectOptions(extra && !names.includes(extra) ? [extra, ...names] : names);
   const change = (event: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     if (names.length) remember(event.target.value);
     onChange?.(event.target.value);
@@ -62,7 +68,7 @@ export function RepositoryField({ id, label, repositories, value, defaultValue, 
   if (!repositories?.length) {
     return <><label htmlFor={id}>{label}</label><input id={id} name="repository" disabled={disabled} maxLength={64} required autoComplete="off" value={value} defaultValue={defaultValue} onChange={change} aria-describedby={`${id}-help`}/><p id={`${id}-help`} className="muted">The folder of code Factory works on.</p></>;
   }
-  return <><label htmlFor={id} className={hideLabel ? 'sr-only' : undefined}>{label}</label><Select searchable projects listboxLabel={label} id={id} name="repository" disabled={disabled} required value={value} defaultValue={value === undefined ? defaultValue || only || '' : undefined} onChange={change}>
+  return <><label htmlFor={id} className={hideLabel ? 'sr-only' : undefined}>{label}</label><Select searchable projects look={hideLabel ? look : undefined} listboxLabel={label} id={id} name="repository" disabled={disabled} required value={value} defaultValue={value === undefined ? defaultValue || only || '' : undefined} onChange={change}>
     {!only && <option value="" disabled>Choose a project</option>}
     {options}
   </Select></>;

@@ -216,13 +216,13 @@ for (const viewport of [wide, phone]) {
       expect(title.lines).toBe(1);
       expect(title.right).toBeLessThanOrEqual(title.screen);
       const [back, assign, name] = [await box(page.getByRole('link', { name: 'Back to pages' })), await box(page.getByRole('button', { name: 'Assign', exact: true })), await box(heading)];
-      // The buttons share one line. On a phone the title is under them, and otherwise it is between them.
-      expect(Math.abs(back.y + back.height / 2 - assign.y - assign.height / 2)).toBeLessThanOrEqual(1);
-      if (viewport === phone) expect(name.y).toBeGreaterThanOrEqual(assign.y + assign.height - 1);
-      else expect(name.x + name.width).toBeLessThanOrEqual(assign.x);
+      const roster = await box(page.locator('.live-roster').first());
+      expect(Math.abs(back.y + back.height / 2 - roster.y - roster.height / 2)).toBeLessThanOrEqual(1);
+      expect(name.y).toBeGreaterThanOrEqual(back.y + back.height - 1);
+      expect(assign.y).toBeGreaterThanOrEqual(name.y + name.height);
     });
 
-    test('a long notebook page title takes two lines before it is cut', async ({ page }) => {
+    test('a long notebook page title wraps without being cut', async ({ page }) => {
       const title = 'Renovation plan for the ground floor kitchen, the hall, the stairs and the back garden, to finish before the end of next spring';
       await openEditor(page, 'Buy tiles.');
       await page.route('**/ui/api/v1/folder/notebooks/house-plan/pages/plan.md', (route) => route.request().method() === 'GET'
@@ -232,8 +232,8 @@ for (const viewport of [wide, phone]) {
       await expect(heading).toBeVisible();
       await expect(heading).toHaveAttribute('title', title);
       const lines = await heading.evaluate((element) => element.clientHeight / parseFloat(getComputedStyle(element).lineHeight));
-      if (viewport === phone) expect(Math.round(lines)).toBe(2);
-      else expect(Math.round(lines)).toBeGreaterThanOrEqual(2);
+      expect(Math.round(lines)).toBeGreaterThanOrEqual(viewport === phone ? 3 : 2);
+      await expect(heading).toHaveCSS('overflow', 'visible');
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     });
   });

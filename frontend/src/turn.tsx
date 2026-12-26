@@ -25,7 +25,7 @@ export function personTurn(thread: RequestFields & Pick<Thread, 'mine' | 'owner'
   return owner ? { mine: !!thread.owner_mine, owner, name: thread.owner_name || thread.owner, tone } : { mine, owner, tone };
 }
 
-// TurnFace is the face of the person who must act next: ringed in the status colour, and filled with it when it is you.
+// TurnFace is the face of the person who must act next: ringed in the status colour, including your own turn.
 export function TurnFace({ turn }: { turn: Turn }) {
   const myName = useContext(MyName);
   const name = turn.name ?? (turn.mine ? myName : undefined);

@@ -1,5 +1,6 @@
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { colour } from './colours.js';
 import { openAccount } from './controls.js';
 import { expect, test } from './fixture.js';
 import { card, lane, lanes, mockEvents, mockTickets, signIn, todoRow, type Row } from './tickets-mock.js';
@@ -39,8 +40,8 @@ async function lift(page: Page, id: string) {
 test('drags a card into a gap its own size, and Z puts it back', async ({ page }, info) => {
   const state = await open(page, info);
   expect(await order(page)).toEqual(['Alpha', 'Bravo', 'Charlie']);
-  // The lanes slide in when the board opens. Measure the top card once its lane is still, before the lift.
-  await lane(page, 'todo').evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
+  // The first Todo card slides in independently of the lane.
+  await lane(page, 'todo').evaluate(element => Promise.all(element.getAnimations({ subtree: true }).map(animation => animation.finished)));
   const top = await middle(card(page, 'a'));
   const first = (await card(page, 'a').boundingBox())!;
   await lift(page, 'c');
@@ -133,14 +134,24 @@ test('moves cards from the keyboard and keeps focus on the card', async ({ page 
   await page.keyboard.press('Escape');
   await page.locator('[data-thread-id="r"]').focus();
   await page.keyboard.press('Shift+ArrowLeft');
-  await expect(page.locator('.action-toast')).toContainText('Started work cannot go back to Todo.');
+  await expect(page.locator('.action-toast')).toContainText('A card moves to Needs you when the work needs you.');
 });
 
+// A card shows the first one or two labels that fit, which depends on the letter widths of the computer. It counts the
+// rest, and its tip names them all when it leaves out one of the first two.
+async function expectLabels(page: Page, id: string, labels: string[]) {
+  const chips = card(page, id).locator('.label-chip:visible');
+  const more = card(page, id).locator('.label-more:visible .visually-hidden');
+  await expect.poll(async () => [...await chips.allTextContents(), ...(await more.allTextContents()).flatMap((rest) => rest.split(', '))]).toEqual(labels);
+  expect((await card(page, id).locator('.ticket-labels').boundingBox())!.width, 'the labels are in view').toBeGreaterThan(40);
+  if (await chips.count() < 2) await expect(card(page, id).locator('.ticket-open')).toHaveAttribute('title', new RegExp('Labels: ' + labels.join(', ')));
+}
+
 test('sets priority and labels from the card menu, the shortcuts and the sheet', async ({ page }, info) => {
-  const state = await open(page, info);
+  // Wide enough for a label on every card, in every browser's letter widths.
+  const state = await open(page, info, boardRows(), { width: 1600, height: 900 });
   await expect(card(page, 'b').getByRole('img', { name: 'High priority' })).toBeVisible();
-  await expect(card(page, 'b').locator('.label-chip:visible')).toHaveText(['Design', 'Q1']);
-  await expect(card(page, 'b').locator('.label-more:visible')).toContainText('+1');
+  await expectLabels(page, 'b', ['Design', 'Q1', 'Launch']);
   await card(page, 'a').hover();
   await card(page, 'a').getByRole('button', { name: 'More', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Priority' }).click();
@@ -155,7 +166,7 @@ test('sets priority and labels from the card menu, the shortcuts and the sheet',
   await field.fill('Brand new');
   await expect(page.getByRole('option', { name: 'Create “Brand new”' })).toBeVisible();
   await page.keyboard.press('Enter');
-  await expect(card(page, 'a').locator('.label-chip:visible')).toHaveText(['Ops', 'Brand new']);
+  await expectLabels(page, 'a', ['Ops', 'Brand new']);
   await page.keyboard.press('Escape');
   await expect(page.locator('[data-thread-id="a"]')).toBeFocused();
   await expect.poll(() => state.fieldPuts.map((put) => put.body)).toEqual([{ priority: 'urgent' }, { labels: ['Ops'] }, { labels: ['Ops', 'Brand new'] }]);
@@ -245,7 +256,7 @@ test('keeps a refused ticket after the field closes, and Retry sends the same ke
   await expect(page.locator('.quick-add')).toHaveCount(0);
   state.rows = state.rows.filter((row) => row.id !== 't');
   fail();
-  const failed = page.getByRole('list', { name: 'Requests not added' });
+  const failed = page.getByRole('list', { name: 'Tickets not added' });
   await expect(failed).toContainText('Uniform');
   await page.getByRole('button', { name: 'Add to Todo' }).click();
   await expect(failed).toContainText('Uniform');
@@ -385,7 +396,8 @@ test('card tools never cover what a card says or reach over another card', async
     expect(await covered(page, row.id), `${row.id} on a phone`).toEqual([]);
     for (const tool of await tools.locator('button, a').all()) {
       const box = (await tool.boundingBox())!;
-      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+      // The browser can report a 44px box a hair under 44.
+      expect(Math.min(box.width, box.height)).toBeGreaterThan(43.99);
     }
   }
 });
@@ -409,8 +421,10 @@ test('a waiting card says why in whole words', async ({ page }, info) => {
   expect(await reason.evaluate((element) => element.scrollHeight <= element.clientHeight + 1 && element.scrollWidth <= element.clientWidth + 1)).toBe(true);
 });
 
-test('finished rows keep their due date and time apart and in line', async ({ page }, info) => {
-  await open(page, info, crowded());
+test('finished rows keep their due date and time apart and in line beside the open sheet', async ({ page }, info) => {
+  await open(page, info, crowded(), { width: 1920, height: 900 });
+  await card(page, 'a').click();
+  await expect(page.locator('.request-peek')).toBeVisible();
   // The time and the due date stand in the same place on every row, with or without a due date.
   const starts = async (part: string, ids: string[]) => new Set(await Promise.all(ids.map(async (id) => Math.round((await card(page, id).locator(part).boundingBox())!.x))));
   expect((await starts('.ticket-when', ['done', 'done2', 'done3'])).size).toBe(1);
@@ -428,17 +442,18 @@ test('a narrow card shows a label with its count or neither, and keeps both for 
   const due = card(page, 'due');
   const width = (part: string) => due.locator(part).evaluate((element) => element.getBoundingClientRect().width);
   expect(await width('.ticket-labels')).toBeLessThanOrEqual(1);
-  expect(await width('.ticket-project')).toBeLessThanOrEqual(1);
+  expect(await width('.ticket-project')).toBe(1);
+  await expect(due.locator('.ticket-open')).toHaveAttribute('title', /Project: marketing-site/);
   await expect(due.getByRole('group', { name: 'Labels' })).toContainText('Documentation');
   await expect(due).toContainText('marketing-site');
-  await expect(due).toContainText('1 Dec');
+  await expect(due).toContainText('Dec 1');
 });
 
 test('labels in the sheet are easy to press on a phone', async ({ page }, info) => {
   await open(page, info, boardRows(), phone);
   await card(page, 'b').click();
   const marks = page.locator('.request-peek .ticket-marks');
-  // High priority and the labels are one kind of chip.
+  // Priority uses warning ink. Labels use neutral ink and all four share a shape.
   await expect(marks.locator('.mark-chip')).toHaveCount(4);
   // The pointer still rests where the card was, and colours fade: move it away and compare once they settle.
   await page.mouse.move(0, 0);
@@ -447,9 +462,11 @@ test('labels in the sheet are easy to press on a phone', async ({ page }, info) 
     for (const button of await marks.getByRole('button').all()) {
       const box = (await button.boundingBox())!;
       expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
-      if (await button.evaluate((element) => element.matches('.mark-chip'))) looks.add(`${Math.round(box.height)} ${await button.evaluate((element) => { const style = getComputedStyle(element); return [style.borderColor, style.backgroundColor, style.color, style.fontSize, style.padding].join(); })}`);
+      if (await button.evaluate((element) => element.matches('.mark-chip'))) looks.add(`${Math.round(box.height)} ${await button.evaluate((element) => { const style = getComputedStyle(element); return [style.borderColor, style.backgroundColor, style.fontSize, style.padding].join(); })}`);
     }
     expect(looks.size).toBe(1);
+    await expect(marks.locator('.mark-priority')).toHaveCSS('color', await colour(page, 'warn'));
+    for (const label of await marks.locator('.mark-label').all()) await expect(label).toHaveCSS('color', await colour(page, 'ink-soft'));
   }).toPass({ timeout: 5_000 });
   await marks.getByRole('button', { name: 'Launch' }).click();
   await expect(page.getByRole('combobox', { name: 'Find or create a label' })).toBeVisible();
@@ -505,7 +522,7 @@ test.describe('phone', () => {
 });
 
 // A cut title ends after a whole word.
-test('at 1000px a long title is cut after a whole word, and every lane shows the time', async ({ page }, info) => {
+test('at 1000px a long title is cut after a whole word, and narrow cards keep time in view or in the tip', async ({ page }, info) => {
   const title = 'Which plan should the pages name for returning customers this spring?';
   // A finished request always had an agent, which its card shows beside the person who reviews it.
   const finished = boardRows().map((row) => row.id === 'r' ? { ...row, assigned_agent: 'codex', agent: 'Codex' } : row);
@@ -530,15 +547,24 @@ test('at 1000px a long title is cut after a whole word, and every lane shows the
   await expect(page.locator('[data-thread-id="ask"]')).toHaveAccessibleName(new RegExp(title.replace('?', '\\?')));
   for (const id of ['a', 'r', 'w', 'ask']) {
     await expect(card(page, id).locator('.ticket-when')).toHaveText(/^\d+[a-z]+ ago$/);
-    expect((await card(page, id).locator('.ticket-when').boundingBox())!.width, id).toBeGreaterThan(10);
+    const time = card(page, id).locator('.ticket-when');
+    const width = (await time.boundingBox())!.width;
+    // A narrow card gives up its time first; the tip then says it. The wider letters of some computers leave it out on the question card too.
+    if (id === 'r' || (id === 'ask' && width === 1)) {
+      expect(width).toBe(1);
+      await expect(card(page, id).locator('.ticket-open')).toHaveAttribute('title', new RegExp('Updated ' + await time.textContent()));
+    } else expect(width, id).toBeGreaterThan(10);
   }
+  await expect(card(page, 'r').getByRole('button', { name: 'Approve' })).toBeVisible();
+  await expect(card(page, 'ask').getByRole('button', { name: /^Answer:/ })).toBeVisible();
 });
 
 test('a question card shows Answer without hover, and it opens the answer box', async ({ page }, info) => {
   await open(page, info, crowded());
   await page.mouse.move(0, 0);
   const answer = card(page, 'ask').getByRole('button', { name: 'Answer: Which plan should the page name?' });
-  await expect(answer.getByRole('tooltip', { includeHidden: true })).toHaveText('Answer');
+  await expect(answer).toHaveText('Answer');
+  expect(await answer.evaluate(button => button.scrollWidth <= button.clientWidth)).toBe(true);
   await expect(answer).toBeVisible();
   await expect(card(page, 'ask').locator('.card-tools')).toBeHidden();
   await answer.click();
@@ -552,10 +578,13 @@ test('the sheet says the title once and only its own card looks selected', async
   await expect(sheet.getByText('Bravo', { exact: true })).toHaveCount(1);
   const edge = (id: string) => card(page, id).evaluate((element) => { const style = getComputedStyle(element); return `${style.borderColor} ${style.boxShadow} ${style.outlineStyle}`; });
   expect(await edge('b')).not.toBe(await edge('a'));
-  // Another card in focus or under the pointer does not look selected beside it.
-  await page.locator('[data-thread-id="a"]').focus();
+  // A modal keeps the board inert. Compare the hover border after dismissal.
+  const selected = await edge('b');
+  await expect(page.locator('[data-thread-id="a"]').locator('xpath=ancestor::*[@inert]').first()).toBeAttached();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-thread-id="b"]')).toBeFocused();
   await card(page, 'c').hover();
-  expect((await edge('c')).split(' rgb')[0]).not.toBe((await edge('b')).split(' rgb')[0]);
+  expect((await edge('c')).split(' rgb')[0]).not.toBe(selected.split(' rgb')[0]);
   await card(page, 'two').click();
   await expect(sheet.getByText('Two rooms for Friday.')).toBeVisible();
   await expect(sheet.getByText(/Book the venue/)).toHaveCount(1);
@@ -588,10 +617,10 @@ for (const [name, size, sheet] of [['1440', laptop, false], ['1440 with the shee
         const inner = item.getBoundingClientRect();
         if (inner.width > 1 && (inner.right > box.right + 1 || Math.abs(inner.top + inner.height / 2 - box.top - box.height / 2) > 2)) wrong.push(`${item.className} out of line`);
       }
-      const project = row.querySelector<HTMLElement>('.ticket-project');
+      const project = article.querySelector<HTMLElement>('.ticket-project');
       if (project && project.offsetWidth > 1 && project.scrollWidth > project.clientWidth + 1) wrong.push('project cut');
       const title = article.querySelector<HTMLElement>('.ticket-open')!.title;
-      if (row.querySelector('.ticket-project') && project!.offsetWidth <= 1 && !title.includes('Project: ')) wrong.push('project not in tooltip');
+      if (project && project.offsetWidth <= 1 && !title.includes(`Project: ${project.textContent}`)) wrong.push('project missing from tooltip');
       if (row.querySelector<HTMLElement>('.ticket-when')!.offsetWidth <= 1 && !title.includes('Updated ')) wrong.push('time not in tooltip');
       return wrong.map((words) => `${article.querySelector('.ticket-open')!.textContent}: ${words} [${row.dataset.drop}]`);
     }));

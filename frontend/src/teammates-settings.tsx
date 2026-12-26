@@ -200,7 +200,7 @@ export function TeammatesSettings({ csrf, self = '', member = false }: { csrf: s
     await call(csrf, '/remove', 'POST', { username: teammate.username });
     setConfirming('');
     focusAfterRender('notice');
-    setNotice(<><bdi>{teammate.name}</bdi> was removed. Their requests keep their name.</>);
+    setNotice(<><bdi>{teammate.name}</bdi> was removed. Their tickets keep their name.</>);
   });
 
   const resetTwoStep = (teammate: Teammate) => run(`two-step:${teammate.username}`, async () => {
@@ -299,7 +299,7 @@ export function TeammatesSettings({ csrf, self = '', member = false }: { csrf: s
   const makersShown = !member && (invites ?? []).some((pending) => pending.created_by_name);
 
   return <section className="panel narrow github-settings teammates-settings" data-member={member || undefined} aria-labelledby="settings-title">
-    {loopback && <p className="teammates-reach" role="note"><Icon name="warning"/>Teammates can't connect here, so ask whoever set up Factory for a shared address.</p>}
+    {loopback && <p className="teammates-reach" role="note"><Icon name="warning"/>This address only works on this device. Use a shared address for invites.</p>}
     {loadError && <ListError message={loadError} retry={reload}/>}
     {!teammates && !loadError && <p data-message="note">{loading}...</p>}
 
@@ -400,7 +400,7 @@ export function TeammatesSettings({ csrf, self = '', member = false }: { csrf: s
             </div>
           </div>}
           {teammate.enabled && removing && <div className="teammates-confirm" role="group" aria-label={`Remove ${teammate.name}`}>
-            <p>Remove <bdi>{teammate.name}</bdi>? They will be signed out and cannot sign in again. Their past requests keep their name.{openLinksOf(teammate) > 0 && ` ${openLinks(openLinksOf(teammate))} they made will stop working.`}</p>
+            <p>Remove <bdi>{teammate.name}</bdi>? They will be signed out and cannot sign in again. Their past tickets keep their name.{openLinksOf(teammate) > 0 && ` ${openLinks(openLinksOf(teammate))} they made will stop working.`}</p>
             <div className="actions">
               <button type="button" className="danger" ref={at('confirm')} aria-disabled={busy !== ''} onClick={() => { if (busy === '') void remove(teammate); }}>{inProgress && busy.startsWith('remove:') ? 'Removing...' : <>Remove <bdi>{teammate.name}</bdi></>}</button>
               <button type="button" className="secondary" aria-disabled={busy !== ''} onClick={() => {

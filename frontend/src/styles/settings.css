@@ -66,11 +66,11 @@
 .notify button { min-height: 44px; }
 .notebook-page, .notify, .github-settings { --icon-size: 44px; --button-height: 44px; }
 .notify-choice .notify-app-row { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-.notify code { white-space: nowrap; padding: 1px 6px; border-radius: var(--radius); background: var(--sunk); }
+.notify code { white-space: nowrap; padding: 1px 6px; border-radius: var(--radius-sm); background: var(--sunk); }
 .phone-alerts .phone-alerts-links { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
 .phone-alerts .phone-alerts-links button { min-height: 44px; }
 .notify-address { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
-.notify-address code { flex: 1 1 260px; min-width: 0; padding: 9px 12px; border-radius: var(--radius); background: var(--sunk); white-space: nowrap; overflow-x: auto; }
+.notify-address code { flex: 1 1 260px; min-width: 0; padding: 9px 12px; border-radius: var(--radius-sm); background: var(--sunk); white-space: nowrap; overflow-x: auto; }
 .notify-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .notify-app-helper { margin: 6px 0 0; }
 

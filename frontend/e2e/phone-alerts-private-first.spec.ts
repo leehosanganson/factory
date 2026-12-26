@@ -36,9 +36,9 @@ function phoneCard(page: Page): Locator {
   return page.locator('section.notify-choice', { has: page.getByRole('heading', { name: 'On your phone' }) });
 }
 
-const lead = 'Choose where Factory sends alerts when your requests finish. Alerts sent to Slack, Discord or your own ntfy server name your request.';
+const lead = 'Choose where Factory sends alerts when your tickets finish. Alerts sent to Slack, Discord or your own ntfy server name your ticket.';
 const publicTitle = 'Quick setup through the public ntfy.sh service';
-const publicWarning = 'Anyone with the link can read these alerts, so they never name your request or notebook. They only say that work finished, needs your answer, or a dated note is due.';
+const publicWarning = 'Anyone with the link can read these alerts, so they never name your ticket or notebook. They only say that work finished, needs your answer, or a dated note is due.';
 const publicHow = 'Factory makes a hard-to-guess link, saves it, and shows a code to scan with the free ntfy app.';
 
 test('the private choices come first and the public ntfy.sh setup comes after its warning', async ({ page }) => {

@@ -43,11 +43,11 @@ const ownServerLink = /^https:\/\/ntfy\.example\.com\/factory-[A-Za-z0-9_-]{22,}
 test('one tap with the public ntfy.sh default keeps the public warning in the card and the saved panel', async ({ page }) => {
   const posted = await openNotifications(page);
   const card = phoneCard(page);
-  await expect(card.getByText('Anyone with the link can read these alerts, so they never name your request or notebook. They only say that work finished, needs your answer, or a dated note is due.')).toBeVisible();
+  await expect(card.getByText('Anyone with the link can read these alerts, so they never name your ticket or notebook. They only say that work finished, needs your answer, or a dated note is due.')).toBeVisible();
   await card.getByRole('button', { name: 'Set up with ntfy.sh' }).click();
   await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toBeVisible();
   expect(posted[0]?.url).toMatch(/^https:\/\/ntfy\.sh\/factory-[A-Za-z0-9_-]{22,}$/);
-  await expect(card.getByText('Alerts reach your phone anywhere it has internet. They go through the free public ntfy.sh service, so only someone with this link can read them, and they never name your request or notebook: they only say that work finished, needs your answer, or a dated note is due. For alerts that name the request, choose Change link and paste a Slack or Discord link.')).toBeVisible();
+  await expect(card.getByText('Alerts reach your phone anywhere it has internet. They go through the free public ntfy.sh service, so only someone with this link can read them, and they never name your ticket or notebook: they only say that work finished, needs your answer, or a dated note is due. For alerts that name the ticket, choose Change link and paste a Slack or Discord link.')).toBeVisible();
   await expect(card.getByText('Messages go through', { exact: false })).toHaveCount(0);
 });
 
@@ -66,7 +66,7 @@ test('own server saves a random link on that host and says messages go through i
   expect(posted[0]?.action).toBe('save');
   expect(posted[0]?.url).toMatch(ownServerLink);
   expect(posted[1]).toEqual({ action: 'test' });
-  await expect(card.getByText('Messages go through your own ntfy server (ntfy.example.com), not the public ntfy.sh service, so they name your request. Keep the link private.')).toBeVisible();
+  await expect(card.getByText('Messages go through your own ntfy server (ntfy.example.com), not the public ntfy.sh service, so they name your ticket. Keep the link private.')).toBeVisible();
   await expect(card.getByText('Alerts go through the public ntfy.sh service', { exact: false })).toHaveCount(0);
 });
 
@@ -94,7 +94,7 @@ test('an address that is not a plain server address gets a plain error and nothi
   await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toHaveCount(0);
 });
 
-const publicWarning = 'Alerts reach your phone anywhere it has internet. They go through the free public ntfy.sh service, so only someone with this link can read them, and they never name your request or notebook: they only say that work finished, needs your answer, or a dated note is due. For alerts that name the request, choose Change link and paste a Slack or Discord link.';
+const publicWarning = 'Alerts reach your phone anywhere it has internet. They go through the free public ntfy.sh service, so only someone with this link can read them, and they never name your ticket or notebook: they only say that work finished, needs your answer, or a dated note is due. For alerts that name the ticket, choose Change link and paste a Slack or Discord link.';
 
 // The server may report the host as it was written. The saved panel must word it truthfully, and a bare IP
 // address, which means nothing to a person, is not shown.
@@ -103,12 +103,12 @@ const savedPrivacy: [string, { service: string; host: string }, string][] = [
   ['ntfy.sh with a trailing dot', { service: 'ntfy', host: 'ntfy.sh.' }, publicWarning],
   ['a name under ntfy.sh', { service: 'ntfy', host: 'Push.NTFY.sh' }, publicWarning],
   ['a host outside ASCII that a browser turns into ntfy.sh', { service: 'ntfy', host: 'ｎｔｆｙ.sh' }, publicWarning],
-  ['ntfy.sh.evil.com', { service: 'ntfy', host: 'ntfy.sh.evil.com' }, 'Messages go through your own ntfy server (ntfy.sh.evil.com), not the public ntfy.sh service, so they name your request. Keep the link private.'],
-  ['a host with a port', { service: 'ntfy', host: 'ntfy.example.com:8443' }, 'Messages go through your own ntfy server (ntfy.example.com:8443), not the public ntfy.sh service, so they name your request. Keep the link private.'],
-  ['a bare public IP address', { service: 'ntfy', host: '203.0.113.7:8080' }, 'Messages go through your own ntfy server on your network, not the public ntfy.sh service, so they name your request. Keep the link private.'],
-  ['a private IPv6 address', { service: 'ntfy', host: 'fd00::1' }, 'Messages go through your own ntfy server on your network, not the public ntfy.sh service, so they name your request. Keep the link private. Your phone must be on the same network as this server, or reach it another way, to get alerts.'],
-  ['a Slack webhook', { service: 'slack', host: 'hooks.slack.com' }, 'Messages go through Slack and name your request. Keep the link private.'],
-  ['a Discord webhook', { service: 'discord', host: 'discord.com' }, 'Messages go through Discord and name your request. Keep the link private.'],
+  ['ntfy.sh.evil.com', { service: 'ntfy', host: 'ntfy.sh.evil.com' }, 'Messages go through your own ntfy server (ntfy.sh.evil.com), not the public ntfy.sh service, so they name your ticket. Keep the link private.'],
+  ['a host with a port', { service: 'ntfy', host: 'ntfy.example.com:8443' }, 'Messages go through your own ntfy server (ntfy.example.com:8443), not the public ntfy.sh service, so they name your ticket. Keep the link private.'],
+  ['a bare public IP address', { service: 'ntfy', host: '203.0.113.7:8080' }, 'Messages go through your own ntfy server on your network, not the public ntfy.sh service, so they name your ticket. Keep the link private.'],
+  ['a private IPv6 address', { service: 'ntfy', host: 'fd00::1' }, 'Messages go through your own ntfy server on your network, not the public ntfy.sh service, so they name your ticket. Keep the link private. Your phone must be on the same network as this server, or reach it another way, to get alerts.'],
+  ['a Slack webhook', { service: 'slack', host: 'hooks.slack.com' }, 'Messages go through Slack and name your ticket. Keep the link private.'],
+  ['a Discord webhook', { service: 'discord', host: 'discord.com' }, 'Messages go through Discord and name your ticket. Keep the link private.'],
 ];
 
 for (const [name, reported, expected] of savedPrivacy) {
@@ -127,7 +127,7 @@ test('an upper-case own-server address is accepted and saved in lower case', asy
   await card.getByRole('button', { name: 'My own ntfy server', exact: true }).click();
   await card.getByLabel('Server address').fill('HTTPS://NTFY.Example.COM');
   await card.getByRole('button', { name: 'Save and send a test' }).click();
-  await expect(card.getByText('Messages go through your own ntfy server (ntfy.example.com), not the public ntfy.sh service, so they name your request. Keep the link private.')).toBeVisible();
+  await expect(card.getByText('Messages go through your own ntfy server (ntfy.example.com), not the public ntfy.sh service, so they name your ticket. Keep the link private.')).toBeVisible();
   expect(posted[0]?.url).toMatch(ownServerLink);
 });
 
@@ -209,7 +209,7 @@ test('a private-address own server says the phone must be on the same network', 
   await card.getByRole('button', { name: 'Save and send a test' }).click();
   await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toBeVisible();
   expect(posted[0]?.url).toMatch(/^https:\/\/172\.25\.0\.2\/factory-[A-Za-z0-9_-]{22,}$/);
-  await expect(card.locator('p.phone-alerts-privacy')).toHaveText(`Messages go through your own ntfy server on your network, not the public ntfy.sh service, so they name your request. Keep the link private. ${privateNetworkLine}`);
+  await expect(card.locator('p.phone-alerts-privacy')).toHaveText(`Messages go through your own ntfy server on your network, not the public ntfy.sh service, so they name your ticket. Keep the link private. ${privateNetworkLine}`);
 });
 
 test('a private named own server keeps its name and says the phone must be on the same network', async ({ page }) => {
@@ -219,7 +219,7 @@ test('a private named own server keeps its name and says the phone must be on th
   await card.getByLabel('Server address').fill('https://ntfy.home.internal');
   await card.getByRole('button', { name: 'Save and send a test' }).click();
   await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toBeVisible();
-  await expect(card.locator('p.phone-alerts-privacy')).toHaveText(`Messages go through your own ntfy server (ntfy.home.internal), not the public ntfy.sh service, so they name your request. Keep the link private. ${privateNetworkLine}`);
+  await expect(card.locator('p.phone-alerts-privacy')).toHaveText(`Messages go through your own ntfy server (ntfy.home.internal), not the public ntfy.sh service, so they name your ticket. Keep the link private. ${privateNetworkLine}`);
 });
 
 test('a public own-server hostname does not say the phone must be on the same network', async ({ page }) => {
@@ -229,7 +229,7 @@ test('a public own-server hostname does not say the phone must be on the same ne
   await card.getByLabel('Server address').fill('https://ntfy.example.com');
   await card.getByRole('button', { name: 'Save and send a test' }).click();
   await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toBeVisible();
-  await expect(card.getByText('Messages go through your own ntfy server (ntfy.example.com), not the public ntfy.sh service, so they name your request. Keep the link private.', { exact: true })).toBeVisible();
+  await expect(card.getByText('Messages go through your own ntfy server (ntfy.example.com), not the public ntfy.sh service, so they name your ticket. Keep the link private.', { exact: true })).toBeVisible();
   await expect(card.getByText('same network', { exact: false })).toHaveCount(0);
 });
 

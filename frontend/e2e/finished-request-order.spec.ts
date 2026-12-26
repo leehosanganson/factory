@@ -39,7 +39,7 @@ async function openThread(page: Page, fixture: Runtime, jobs: Job[], status = 'd
     await page.getByRole('button', { name: 'Sign in' }).click();
   }
   await page.locator(`[data-thread-id="${threadID}"]`).click();
-  await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Ticket review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
 }
 
 for (const [failure, reason, next] of [
@@ -79,7 +79,7 @@ test('a failed run with a reason states each check once', async ({ page }) => {
   const admin = await page.context().newPage();
   await admin.context().clearCookies();
   await openThread(admin, fixture, [attempt('none', { status: 'failed', changes: [], failure_reason: none })], 'done', 'operator', { outcome: 'failed', failure: 'no_changes', failure_reason: none });
-  await expect(admin.locator('.thread-job .check-next')).toHaveText('Add details in a comment and send it back, or close the request.');
+  await expect(admin.locator('.thread-job .check-next')).toHaveText('Add details in a comment and send it back, or close the ticket.');
   await expect(empty.locator('.thread-job .check-mark')).toHaveCount(0);
 });
 
@@ -133,14 +133,14 @@ test('a finished request leads with download, checks and changes, then discussio
   const details = result.locator('.request-details');
   await expect(decision.locator('.check-mark')).toHaveText('Project check 1');
   await expect(decision.locator('.file-total')).toHaveText('1 file');
-  const order = [download, result.locator('.html-preview-row'), result.locator('.ticket-discussion'), details];
+  const order = [result.locator('.ticket-story'), result.locator('.html-preview-row'), download, result.locator('.comment-composer'), details];
   for (const item of order) await expect(item).toBeVisible();
   // Each part starts at or below the end of the one before it. The agent's result reply is the discussion's first entry.
   for (let i = 1; i < order.length; i++) {
     const above = (await order[i - 1].boundingBox())!;
     expect(await top(order[i])).toBeGreaterThanOrEqual(above.y + above.height - 1);
   }
-  await expect(result.locator('.ticket-discussion [data-kind=result]')).toBeVisible();
+  await expect(result.locator('.ticket-story [data-kind=result]')).toBeVisible();
   expect(await details.evaluate(el => el.nextElementSibling)).toBeNull();
   await details.locator('> summary').click();
   await asked.locator('summary').click();
@@ -251,6 +251,7 @@ test('only the latest failed attempt gets a next step, and a closed request poin
     attempt('failed-first', { status: 'failed', failure_reason: 'The run reached its time limit.', verification: failedEvidence }),
     attempt('failed-second', { status: 'failed', verification: failedEvidence }),
   ], 'need_attention');
+  await page.locator('.request-details > summary').click();
   await page.getByText('Earlier attempts', { exact: true }).click();
   await expect(page.locator('.thread-job').last()).toContainText('The run reached its time limit.');
   await expect(page.locator('.thread-job').last().locator('.check-next')).toHaveCount(0);
@@ -258,7 +259,7 @@ test('only the latest failed attempt gets a next step, and a closed request poin
   await expect(page.locator('.thread-job').first().getByRole('button', { name: 'Start again', exact: true })).toHaveCount(1);
   const closed = await page.context().newPage();
   await openThread(closed, fixture, [attempt('failed-closed', { status: 'failed', verification: failedEvidence })], 'need_attention', 'submitter', { completed_at: created });
-  await expect(closed.locator('.thread-job .check-next')).toHaveText('This request is closed, so start a new request to try again.');
+  await expect(closed.locator('.thread-job .check-next')).toHaveText('This ticket is closed, so start a new ticket to try again.');
   await expect(closed.getByRole('button', { name: 'Start again', exact: true })).toHaveCount(0);
 });
 
@@ -310,7 +311,7 @@ test('Start again says plainly when the request could not be sent, and can be tr
   await page.route(`**/ui/api/v1/threads/${threadID}/jobs`, (route) => route.fulfill({ status: 503, json: { error: { code: 'queue_full', message: 'Factory is busy right now.' } } }));
   const button = page.getByRole('button', { name: 'Start again', exact: true });
   await button.click();
-  await expect(page.locator('.start-again [data-message="error"]')).toHaveText('Factory could not send the request again. Try again, or use Send back.');
+  await expect(page.locator('.start-again [data-message="error"]')).toHaveText('Factory could not send the ticket again. Try again, or use Send back.');
   await expect(button).toBeEnabled();
 });
 
@@ -325,6 +326,7 @@ test('a multi-attempt request still shows each attempt status', async ({ page })
   await expect(page.locator('.request-context .status')).toHaveText('Run failed');
   await expect(page.locator('[data-kind=result]')).toHaveText([/First pass\./, /Second pass did not finish\./]);
   await expect(jobs.last()).toBeHidden();
+  await page.locator('.request-details > summary').click();
   await page.getByText('Earlier attempts', { exact: true }).click();
   await expect(jobs.last().locator('.status')).toHaveText('Done');
   await expect(jobs.last()).toBeVisible();
@@ -333,11 +335,11 @@ test('a multi-attempt request still shows each attempt status', async ({ page })
 // The screenshot spec is opt-in so normal runs write no files. Set FINISHED_REQUEST_SHOT_DIR to a directory to write them.
 const screenshotDir = process.env.FINISHED_REQUEST_SHOT_DIR;
 
-// shot captures the whole request review, including Send back and Close request, at phone and desktop widths in light and dark colors.
+// shot captures the whole request review, including Send back and Close ticket, at phone and desktop widths in light and dark colors.
 async function shot(page: Page, name: string) {
   if (!screenshotDir) throw new Error('FINISHED_REQUEST_SHOT_DIR is not set');
   await mkdir(screenshotDir, { recursive: true });
-  const review = page.getByRole('dialog', { name: 'Request review', exact: true });
+  const review = page.getByRole('dialog', { name: 'Ticket review', exact: true });
   for (const [label, viewport] of [['1280', { width: 1280, height: 900 }], ['390', { width: 390, height: 844 }]] as const) {
     await page.setViewportSize(viewport);
     for (const scheme of ['light', 'dark'] as const) {
@@ -367,7 +369,7 @@ test('a finished website change offers steps to put it on the website, and other
   const download = result.getByRole('link', { name: 'Download the changed files (.zip)', exact: true });
   const toggle = result.getByText('How to put this on your website', { exact: true });
   await expect(toggle).toBeVisible();
-  expect(await top(download)).toBeLessThan(await top(toggle));
+  expect(await top(toggle)).toBeLessThan(await top(download));
   expect((await toggle.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   const steps = result.locator('.website-steps li');
   await expect(steps.first()).toBeHidden();
@@ -421,7 +423,7 @@ for (const [status, label] of [['failed', 'failed'], ['canceled', 'stopped']] as
     await expect(caution).toBeHidden();
     await disclosure.click();
     await expect(caution).toBeVisible();
-    expect(await top(job.getByRole('button', { name: 'Start again', exact: true }))).toBeLessThan(await top(caution));
+    expect(await top(download)).toBeLessThan(await top(job.getByRole('button', { name: 'Start again', exact: true })));
     await expect(job.locator('.unfinished-changes')).toHaveAttribute('open', '');
     await expect(job.locator('.html-preview-row')).toContainText('footer.html');
     await expect(download).toBeVisible();
@@ -471,7 +473,7 @@ const cautionShotDir = process.env.FAILED_CAUTION_SHOT_DIR ?? resolve(process.cw
 test('screenshots of an unfinished request collapsed and expanded, and a finished request', async ({ page }) => {
   await mkdir(cautionShotDir, { recursive: true });
   const fixture = await runtime();
-  const review = page.getByRole('dialog', { name: 'Request review', exact: true });
+  const review = page.getByRole('dialog', { name: 'Ticket review', exact: true });
   const widths = [['1280', { width: 1280, height: 900 }], ['390', { width: 390, height: 844 }]] as const;
   await openThread(page, fixture, [attempt('caution-failed', { status: 'failed', download: true, reply: 'The build broke.', verification: failedEvidence })], 'need_attention', 'operator');
   const disclosure = page.getByText('Show the unfinished changes', { exact: true });
@@ -487,7 +489,7 @@ test('screenshots of an unfinished request collapsed and expanded, and a finishe
   }
   const finished = await page.context().newPage();
   await openThread(finished, fixture, [attempt('caution-finished', { status: 'succeeded', download: true, reply: 'Updated the footer links.', verification: passedCheck })], 'done', 'operator');
-  const finishedReview = finished.getByRole('dialog', { name: 'Request review', exact: true });
+  const finishedReview = finished.getByRole('dialog', { name: 'Ticket review', exact: true });
   for (const [width, viewport] of widths) {
     await finished.setViewportSize(viewport);
     for (const scheme of ['light', 'dark'] as const) {

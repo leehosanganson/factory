@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { layCanvas, placeCanvas, type CanvasItem, type Place } from '../src/canvas-layout.js';
+import { colour } from './colours.js';
 import { expect, test, type Page } from './fixture.js';
 import { expectNoHorizontalScroll } from './notebook-screens.js';
 import { openProjects, project, site } from './projects-mock.js';
@@ -65,6 +66,7 @@ async function openCanvas(page: Page, { notes = plan, view = 'canvas', failed = 
   await page.evaluate((hash) => { location.hash = hash; }, address);
   await expect(page.locator('h1')).toHaveText(address === '#project/p1' ? 'Bakery' : 'Opening plan');
   if (view === 'canvas') {
+    if (page.viewportSize()!.width < 941) await page.getByRole('button', { name: 'Project options' }).click();
     await page.getByRole('button', { name: 'Show canvas' }).click();
     await expect(alone ? page.getByText('Nothing here yet.') : cards(page).first()).toBeVisible();
   }
@@ -73,6 +75,7 @@ async function openCanvas(page: Page, { notes = plan, view = 'canvas', failed = 
 const canvas = (page: Page) => page.getByRole('region', { name: 'Canvas' });
 const cards = (page: Page) => page.locator('.canvas-card');
 const card = (page: Page, text: string) => cards(page).filter({ has: page.getByRole('link', { name: text, exact: true }) });
+const canvasPlace = (page: Page) => page.locator('.project-canvas.is-empty');
 const tool = (page: Page, name: string) => canvas(page).getByRole('button', { name, exact: true });
 const box = async (page: Page, text: string) => (await card(page, text).boundingBox())!;
 
@@ -109,19 +112,21 @@ for (const width of [1280, 390]) test.describe(`canvas at ${width}`, () => {
 
   test('a project opens the way this person last looked at it', async ({ page }) => {
     await openCanvas(page, { view: 'lists' });
-    await expect(page.getByRole('region', { name: 'Open requests' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Open tickets' })).toBeVisible();
+    if (page.viewportSize()!.width < 941) await page.getByRole('button', { name: 'Project options' }).click();
     await page.getByRole('button', { name: 'Show canvas' }).click();
-    await expect(page.getByRole('button', { name: 'Show lists' })).toBeFocused();
-    await expect(page.getByRole('region', { name: 'Open requests' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: page.viewportSize()!.width < 941 ? 'Project options' : 'Show lists' })).toBeFocused();
+    await expect(page.getByRole('region', { name: 'Open tickets' })).toHaveCount(0);
     await page.evaluate(() => { location.hash = '#goals'; });
     await expect(page.locator('h1')).toHaveText('Goals');
     await page.goBack();
     await expect(canvas(page)).toBeVisible();
+    if (page.viewportSize()!.width < 941) await page.getByRole('button', { name: 'Project options' }).click();
     await page.getByRole('button', { name: 'Show lists' }).click();
     await page.evaluate(() => { location.hash = '#goals'; });
     await expect(page.locator('h1')).toHaveText('Goals');
     await page.goBack();
-    await expect(page.getByRole('region', { name: 'Open requests' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Open tickets' })).toBeVisible();
     await expect(canvas(page)).toHaveCount(0);
   });
 
@@ -164,7 +169,7 @@ for (const width of [1280, 390]) test.describe(`canvas at ${width}`, () => {
     await openCanvas(page);
     for (let i = 0; i < 12; i++) await tool(page, 'Zoom in').click();
     const frame = (await canvas(page).boundingBox())!;
-    await page.getByRole('button', { name: 'Show lists' }).focus();
+    await page.getByRole('button', { name: width < 941 ? 'Project options' : 'Show lists' }).focus();
     const links = await cards(page).getByRole('link').count();
     for (let i = 0; i < 30; i++) {
       await page.keyboard.press('Tab');
@@ -201,6 +206,87 @@ test('pointing at a card shows what it is linked to', async ({ page }) => {
   await expect(page.locator('.canvas-wires g[data-lit="true"]')).toHaveCount(2);
   await page.mouse.move(0, 0);
   await expect(page.locator('.canvas-card[data-dim="true"]')).toHaveCount(0);
+});
+
+test('the keyboard moves and zooms the canvas', async ({ page }) => {
+  await openCanvas(page);
+  await page.locator('.canvas-frame').focus();
+  const before = await box(page, 'Opening plan');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowDown');
+  const moved = await box(page, 'Opening plan');
+  expect(moved.x - before.x).toBeCloseTo(-72, 0);
+  expect(moved.y - before.y).toBeCloseTo(-72, 0);
+  await page.keyboard.press('+');
+  await expect.poll(async () => (await box(page, 'Opening plan')).width).toBeGreaterThan(moved.width * 1.2);
+  // Without Shift the arrows leave a card where it is, also when it has the focus.
+  const place = await where(page, 'Menu');
+  await card(page, 'Menu').getByRole('link').focus();
+  await page.keyboard.press('ArrowLeft');
+  expect(await where(page, 'Menu')).toEqual(place);
+  await page.keyboard.press('0');
+  const frame = (await canvas(page).boundingBox())!;
+  for (const one of await cards(page).all()) expect((await one.boundingBox())!.x).toBeGreaterThanOrEqual(frame.x);
+  // An open picture keeps its keys to itself.
+  const whole = await box(page, 'Opening plan');
+  await cards(page).getByRole('button', { name: 'shop.png' }).click();
+  await expect(page.getByRole('dialog', { name: 'shop.png' })).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  expect(await box(page, 'Opening plan')).toEqual(whole);
+});
+
+test('a focused card has one ring, and cards that step back have another ground', async ({ page }) => {
+  await openCanvas(page);
+  await page.getByRole('button', { name: 'Show lists' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(async () => {
+    await page.keyboard.press('Tab');
+    await expect(card(page, 'Opening plan').getByRole('link')).toBeFocused({ timeout: 200 });
+  }).toPass();
+  const plan = card(page, 'Opening plan');
+  await expect(plan).toHaveCSS('outline-style', 'solid');
+  await expect(plan).toHaveCSS('box-shadow', new RegExp(`^${(await colour(page, 'line')).replace(/[()]/g, '\\$&')} 0px 0px 0px 1px$`));
+  const ground = (title: string) => card(page, title).evaluate((node) => getComputedStyle(node).backgroundColor);
+  expect(await ground('Names for the shop')).not.toBe(await ground('Menu'));
+});
+
+test('the empty project offers one start and keeps notes and canvas in the header', async ({ page }) => {
+  await openCanvas(page, { notes: [], alone: true, view: 'lists' });
+  const steps = page.locator('.first-steps');
+  await expect(steps.getByRole('button')).toHaveText(['New ticket']);
+  await steps.getByRole('button').click();
+  await expect(page.getByLabel('Request', { exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await page.locator('.project-add').getByRole('button').click();
+  await expect(page.getByRole('button', { name: 'New note', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Show canvas' }).click();
+  await expect(canvasPlace(page)).toBeVisible();
+});
+
+test('an empty canvas starts the first note and the first request', async ({ page }) => {
+  await openCanvas(page, { notes: [], alone: true });
+  await canvasPlace(page).getByRole('button', { name: 'New ticket' }).click();
+  await expect(page.getByLabel('Request', { exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await canvasPlace(page).getByRole('button', { name: 'New note' }).click();
+  await expect(page.getByLabel('Page title', { exact: true })).toBeFocused();
+});
+
+test('a phone shows a small canvas whole, with titles large enough to read', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openCanvas(page, { notes: plan.slice(0, 3), alone: true, view: 'lists' });
+  if (page.viewportSize()!.width < 941) await page.getByRole('button', { name: 'Project options' }).click();
+  await page.getByRole('button', { name: 'Show canvas' }).click();
+  await expect(cards(page)).toHaveCount(3);
+  for (const one of await cards(page).all()) {
+    const { x, width } = (await one.boundingBox())!;
+    expect(x).toBeGreaterThanOrEqual(0);
+    expect(x + width).toBeLessThanOrEqual(390);
+  }
+  const { width } = await box(page, 'Opening plan');
+  const size = await card(page, 'Opening plan').getByRole('link').evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
+  expect(size * width / 240).toBeGreaterThanOrEqual(14);
 });
 
 test('two fingers zoom the canvas', async ({ page }) => {
@@ -329,6 +415,7 @@ test('a table on a card ends with a whole row, and no cell takes two lines', asy
 test('from far away a request shows its title in larger words, and no date', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openCanvas(page);
+  await expect(card(page, 'Opening plan')).toBeInViewport({ ratio: 1 });
   const request = card(page, 'Order the oven');
   const title = request.getByRole('link');
   const wide = () => title.evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
@@ -337,7 +424,8 @@ test('from far away a request shows its title in larger words, and no date', asy
   await tool(page, 'Show everything').click();
   await expect(request.locator('time')).toBeHidden();
   expect(await wide()).toBeGreaterThan(near * 1.3);
-  await expect(request.getByRole('img')).toHaveCount(1);
+  await expect(request.getByRole('img', { name: 'Needs you' })).toBeVisible();
+  await expect(request.getByRole('img', { name: 'Waiting for Mia' })).toBeVisible();
   expect(await title.evaluate((node) => node.scrollHeight <= node.parentElement!.parentElement!.clientHeight)).toBe(true);
 });
 
@@ -686,6 +774,7 @@ test.describe('moving cards', () => {
     const state = await openCanvas(page, { view: 'lists', places: [spot('menu.md', 700, 900)] });
     const { shut, open } = gate();
     state.wait = shut;
+    if (page.viewportSize()!.width < 941) await page.getByRole('button', { name: 'Project options' }).click();
     await page.getByRole('button', { name: 'Show canvas' }).click();
     await expect.poll(() => state.read.includes('pages?links=true')).toBe(true);
     await page.waitForTimeout(300);

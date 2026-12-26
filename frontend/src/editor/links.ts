@@ -107,7 +107,7 @@ export class EditorLinks {
         const file = linkedPage(link.address);
         const missing = !!file && isMissing(this.pages, file);
         ranges.push(Decoration.mark({
-          class: `cm-md-open-link${idle ? ' is-idle' : ''}${missing ? ' is-missing-page' : ''}`,
+          class: `cm-md-open-link${file ? ' is-page' : ''}${idle ? ' is-idle' : ''}${missing ? ' is-missing-page' : ''}`,
           ...(missing ? { attributes: { title: 'Missing page' } } : {}),
         }).range(link.from, link.to));
       }

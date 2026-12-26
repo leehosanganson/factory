@@ -114,7 +114,7 @@ test('a mouse selection on the page shows the action, and a plain click hides it
   // The bar covers the bottom from the sidebar to the edge of the screen.
   const edges = await page.locator('.selection-action').evaluate((bar) => {
     const { left, right } = bar.getBoundingClientRect();
-    return [left - parseFloat(getComputedStyle(document.querySelector('.workbench')!).paddingLeft), right - document.documentElement.clientWidth];
+    return [left - document.querySelector('.workbench')!.getBoundingClientRect().left, right - document.documentElement.clientWidth];
   });
   expect(edges).toEqual([0, 0]);
   await page.locator('.page-body p', { hasText: 'bathroom' }).click();

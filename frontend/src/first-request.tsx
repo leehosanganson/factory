@@ -1,4 +1,6 @@
 import { useRef, useState } from 'react';
+import { loadCompose } from './draft-storage';
+import { startNextRequestFrom } from './request-templates';
 import { useAnnounce } from './announcer';
 
 // The project every new Factory starts with: an empty Git repository the helper can change safely.
@@ -26,14 +28,25 @@ export function FirstRequestOffer({ step = false, onSend }: { step?: boolean; on
     <form onSubmit={(event) => { event.preventDefault(); void send(); }}>
       <div className="setup-text">
         {!step && <p className="eyebrow">Your AI model is ready</p>}
-        <Title id="first-request-title">Try Factory with a practice request</Title>
+        <Title id="first-request-title">Try Factory with a practice ticket</Title>
         <p>It runs in an empty practice project and changes nothing of yours.</p>
         <label htmlFor="first-request-task">Request</label>
         <textarea id="first-request-task" aria-describedby="practice-security" rows={2} maxLength={262144} required value={task} onChange={(event) => { setTask(event.currentTarget.value); key.current = crypto.randomUUID(); }}/>
         <p id="practice-security">Never include passwords or API keys.</p>
         {error && <p className="error" data-message="error">{error}</p>}
       </div>
-      <button type="submit" aria-disabled={pending}>{pending ? 'Sending…' : 'Send a first request'}</button>
+      <button type="submit" aria-disabled={pending}>{pending ? 'Sending…' : 'Send a first ticket'}</button>
     </form>
   </section>;
+}
+
+export function TicketExamples({ open }: { open: () => void }) {
+  if (loadCompose().trim()) return null;
+  return <div className="ticket-examples" role="group" aria-label="Examples">
+    {['Write a welcome note', 'Check the links in the README', 'Summarize recent changes'].map(task =>
+      <button key={task} type="button" className="quiet" aria-haspopup="dialog" onClick={() => {
+        startNextRequestFrom({ task, project: '', agent: '' });
+        open();
+      }}>{task}</button>)}
+  </div>;
 }

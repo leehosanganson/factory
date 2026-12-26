@@ -76,7 +76,7 @@ test('an operator adds a teammate, passes the starting password on once, and the
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(url).origin });
   await signInOperator(page, url, operatorPassword);
   await openTeammates(page);
-  await expect(teammateCard(page).getByText("Teammates can't connect here, so ask whoever set up Factory for a shared address.")).toBeVisible();
+  await expect(teammateCard(page).getByText("This address only works on this device. Use a shared address for invites.")).toBeVisible();
 
   const starting = await addTeammate(page, 'Riley Chen', 'riley');
   expect(starting.length).toBeGreaterThanOrEqual(16);
@@ -109,6 +109,21 @@ test('an operator adds a teammate, passes the starting password on once, and the
   await expect(teammateCard(page)).toHaveCount(0);
 });
 
+test('wide initials stay on one line inside the face', async ({ page }) => {
+  const fixture = await runtime();
+  await signInOperator(page, fixture.url, fixture.operatorPassword!);
+  await openTeammates(page);
+  await addTeammate(page, 'Marcus Webb', 'marcus');
+  const face = teammateCard(page).locator('li', { hasText: 'Marcus Webb' }).locator('.team-avatar');
+  const fits = await face.evaluate((node) => {
+    const words = document.createRange();
+    words.selectNodeContents(node);
+    const [text, box] = [words.getBoundingClientRect(), node.getBoundingClientRect()];
+    return text.left >= box.left && text.right <= box.right && text.height <= box.height;
+  });
+  expect(fits).toBe(true);
+});
+
 test('an operator resets a password, and removing a teammate ends their access', async ({ page }) => {
   const { url, operatorPassword } = await runtime();
   if (!operatorPassword) throw new Error('operator password is missing from the setup fixture');
@@ -134,7 +149,7 @@ test('an operator resets a password, and removing a teammate ends their access',
   await menu.click();
   await teammateCard(page).locator('li', { hasText: 'Sam Ortiz' }).getByRole('button', { name: 'Remove Sam Ortiz', exact: true }).click();
   const confirm = teammateCard(page).getByRole('group', { name: 'Remove Sam Ortiz', exact: true });
-  await expect(confirm.getByText('Their past requests keep their name.')).toBeVisible();
+  await expect(confirm.getByText('Their past tickets keep their name.')).toBeVisible();
   await confirm.getByRole('button', { name: 'Keep teammate', exact: true }).click();
   await expect(confirm).toHaveCount(0);
   await expect(menu).toBeFocused();
@@ -144,8 +159,8 @@ test('an operator resets a password, and removing a teammate ends their access',
   await teammateCard(page).locator('li', { hasText: 'Sam Ortiz' }).getByRole('button', { name: 'Remove Sam Ortiz', exact: true }).click();
   await expect(teammateCard(page).getByRole('button', { name: 'Remove Sam Ortiz', exact: true })).toBeFocused();
   await teammateCard(page).getByRole('button', { name: 'Remove Sam Ortiz', exact: true }).click();
-  await expect(teammateCard(page).getByText('Sam Ortiz was removed. Their requests keep their name.')).toBeVisible();
-  await expect(teammateCard(page).getByText('Sam Ortiz was removed. Their requests keep their name.')).toBeFocused();
+  await expect(teammateCard(page).getByText('Sam Ortiz was removed. Their tickets keep their name.')).toBeVisible();
+  await expect(teammateCard(page).getByText('Sam Ortiz was removed. Their tickets keep their name.')).toBeFocused();
   await expect(teammateCard(page).locator('li', { hasText: 'Sam Ortiz' }).getByText('Removed')).toBeVisible();
 
   await openAccount(page);

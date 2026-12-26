@@ -126,6 +126,22 @@ export function describeCron(cron: string) {
 // describeSchedule adds the zone's name where the clock is not the reader's own.
 export function describeSchedule({ cron, zone }: { cron: string; zone: string }) {
   const other = otherZone(zone);
+  // Use the offset at the next annual run, not today's. Keep the saved clock intact for editing.
+  const annual = /^(\d{1,2}) (\d{1,2}) (\d{1,2}) (\d{1,2}) \*$/.exec(cron.trim());
+  if (annual) {
+    const [, minute, hour, day, month] = annual.map(Number);
+    const clock = zoneClock(zone);
+    if (clock && minute < 60 && hour < 24 && day > 0 && month > 0 && month <= 12) {
+      const now = new Date();
+      const year = wallTime(clock, now).getUTCFullYear();
+      for (const y of [year, year + 1]) {
+        const wall = new Date(Date.UTC(y, month - 1, day, hour, minute));
+        if (wall.getUTCMonth() !== month - 1 || (month === 2 && day === 29)) break;
+        const at = momentOf(clock, wall);
+        if (at >= now) return `Every year, ${at.toLocaleDateString([], { month: 'short', day: 'numeric' })} at ${clockWords(at.getHours(), at.getMinutes())}`;
+      }
+    }
+  }
   return `${describeCron(cron)}${other && ` (${other})`}`;
 }
 
@@ -244,12 +260,14 @@ export function ScheduleWhen({ cron, zone, next, label }: { cron: string; zone: 
   const monthly = monthlyView(cron);
   const other = otherZone(zone);
   const named = other && <> <small>{other}</small></>;
+  const annual = label.startsWith('Every year,');
   return <span className="schedule-when" role="img" aria-label={label} title={label}>
     {view?.hourly ? <><DayMarks days={null}/><span>Hourly{view.minute > 0 && ` :${pad(view.minute)}`}{named}</span></>
       : view ? <><DayMarks days={view.days}/><span>{clockWords(view.hour, view.minute)}{named}</span></>
         : every ? <><DayMarks days={every.days}/><span>Every {every.step} min{every.hours && <><br/>{every.hours.join('–')}</>}{named}</span></>
           : monthly ? <><span className="month-mark"><b>{monthly.day}</b>Monthly</span><span>{clockWords(monthly.hour, monthly.minute)}{named}</span></>
-            : <span className="custom-mark"><Icon name="digest"/><span>{next.replace(/^next (.)/, (_, first: string) => first.toUpperCase())}{named}</span></span>}
+            : <span className="custom-mark"><Icon name="digest"/><span>{annual ? next.replace(/ at .+$/, '') : <>{next.replace(/^next (.)/, (_, first: string) => first.toUpperCase())}{named}</>}</span></span>}
+    {next && (view || every || monthly) && <span className="schedule-next">{next.replace(/^next (at )?/, 'Next: ')}</span>}
   </span>;
 }
 

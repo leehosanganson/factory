@@ -162,9 +162,9 @@ test.describe('weekly digest reminders', () => {
     expect(text).not.toContain(moreNote);
   });
 
-  test('a week with no requests but dated lines says No requests, not Nothing happened, and hides Group by owner', async ({ page }) => {
+  test('a week with no requests but dated lines says No tickets, not Nothing happened, and hides Group by owner', async ({ page }) => {
     await openDigest(page, currentWeek);
-    await expect(page.getByRole('heading', { name: 'No requests this week' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'No tickets this week' })).toBeVisible();
     await expect(page.getByText('Nothing happened')).toHaveCount(0);
     await expect(comingUp(page).getByText('Plumber arrives')).toBeVisible();
     await expect(page.getByLabel('Group by owner')).toHaveCount(0);

@@ -48,7 +48,7 @@ export function itemsOf({ events, tickets, runs }: CalendarAnswer): Item[] {
     || (a.start ?? -1) - (b.start ?? -1) || a.title.localeCompare(b.title) || a.key.localeCompare(b.key));
 }
 
-const kindWords = { event: 'Event', ticket: 'Request', run: 'Scheduled' };
+const kindWords = { event: 'Event', ticket: 'Ticket', run: 'Scheduled' };
 // spoken is an item's full name for someone who cannot see where it stands.
 export function spoken(item: Item) {
   const days = item.from === item.to ? longDay(item.from) : `${longDay(item.from)} to ${longDay(item.to)}`;

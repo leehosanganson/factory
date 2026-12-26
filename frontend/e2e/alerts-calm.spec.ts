@@ -10,7 +10,7 @@ import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 type Status = { available: boolean; configured: boolean; service?: string; host?: string; saved_at?: string; last_failure?: string; last_failure_at?: string };
 
 const off: Status = { available: true, configured: false };
-const publicWarning = 'Anyone with the link can read these alerts, so they never name your request or notebook. They only say that work finished, needs your answer, or a dated note is due.';
+const publicWarning = 'Anyone with the link can read these alerts, so they never name your ticket or notebook. They only say that work finished, needs your answer, or a dated note is due.';
 
 // browserOn makes this browser one that turned alerts on earlier: notifications are allowed and the
 // choice is stored. The server has no browser push, so nothing is registered.
@@ -84,8 +84,10 @@ test('a saved phone link shows two rows, and Change opens every control', async 
   // Two rows, not the two blocks that took about 450px.
   for (const width of [1280, 360]) {
     await page.setViewportSize({ width, height: 844 });
-    const box = await page.locator('.notify').boundingBox();
-    expect(box!.height, `collapsed alerts at ${width}px`).toBeLessThanOrEqual(width === 1280 ? 90 : 140);
+    const heights = await page.locator('.notify-row').evaluateAll(rows => rows.map(row => row.getBoundingClientRect().height));
+    expect(heights).toHaveLength(2);
+    await expect(page.getByRole('group', { name: 'Tab alerts' })).toBeVisible();
+    expect(heights[0] + heights[1], `collapsed alerts at ${width}px`).toBeLessThanOrEqual(width === 1280 ? 90 : 140);
     expect((await changeAlerts(page).boundingBox())!.height).toBeGreaterThanOrEqual(width === 1280 ? 30 : 44);
     await noSidewaysScroll(page);
   }
@@ -98,7 +100,7 @@ test('a saved phone link shows two rows, and Change opens every control', async 
   const card = phoneCard(page);
   await expect(card.getByText('Phone alerts are on:', { exact: false })).toBeVisible();
   for (const name of ['Send a test', 'Change link', 'Turn off']) await expect(card.getByRole('button', { name, exact: true })).toBeVisible();
-  await expect(card.getByText('Messages go through Slack and name your request. Keep the link private.')).toBeVisible();
+  await expect(card.getByText('Messages go through Slack and name your ticket. Keep the link private.')).toBeVisible();
 });
 
 test('this browser and a phone link are named in separate rows', async ({ page }) => {
@@ -107,7 +109,7 @@ test('this browser and a phone link are named in separate rows', async ({ page }
   await expect(page.getByText('On in this browser', { exact: true })).toBeVisible();
   await expect(page.getByText('On · Discord', { exact: true })).toBeVisible();
   await expandNotifications(page);
-  await expect(page.getByText('You will get a notification when a request finishes or needs you, while Factory is open in a tab.')).toBeVisible();
+  await expect(page.getByText('You will get a notification when a ticket finishes or needs you, while Factory is open in a tab.')).toBeVisible();
   await expect(phoneCard(page).getByRole('button', { name: 'Change link' })).toBeVisible();
 });
 

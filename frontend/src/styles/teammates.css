@@ -5,7 +5,7 @@
 .workbench .teammates-issued :is(h2, h3) { margin: 0; font-size: .875rem; font-weight: 600; }
 .workbench .teammates-issued p { margin: var(--space-2) 0 0; }
 .teammates-issued .actions { margin-top: var(--space-4); }
-.teammates-password code { display: block; padding: 8px 10px; background: var(--sunk); border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: anywhere; user-select: all; }
+.teammates-password code { display: block; padding: 8px 10px; background: var(--sunk); border: 1px solid var(--line); border-radius: var(--radius-sm); overflow-wrap: anywhere; user-select: all; }
 .teammates-password code, .teammates-sign-in code { font-family: var(--font-mono); font-size: .875rem; }
 .teammates-link .teammates-password { margin-top: var(--space-3); }
 .teammates-sign-in { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-2) var(--space-4); max-width: 480px; margin: var(--space-3) 0 0; }

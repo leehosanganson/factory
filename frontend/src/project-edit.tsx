@@ -1,14 +1,15 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { PartlySaved, endToast, notify, runAction } from './actions';
 import { useAnnounce } from './announcer';
 import { CardPopover } from './card-popover';
 import { Icon, Tooltip } from './icons';
 import { confirmLayer, MenuButton, Sheet } from './layer';
+import { notebookHref } from './notebook-links';
 import { notebookCall } from './notebook-api';
 import { byTitle, type Folder, type useProjects } from './project-directory';
 import type { ApiError } from './api';
 import { changeProject, createProject, deleteProject, moveFolder, projectHref, type StoredProject } from './project-groups';
-import { PictureChoice, ProjectMark, type Mark } from './project-pictures';
+import { PictureGlyph, PictureChoice, ProjectPictureMark, type Mark } from './project-pictures';
 import './project-edit.css';
 
 type Directory = ReturnType<typeof useProjects>;
@@ -191,7 +192,7 @@ function Choices({ label, choices, multiple, autoFocus, onPick }: { label: strin
       {shown.map((choice, at) => <div key={choice.id} id={`${id}-${at}`} role="option" aria-selected={!!choice.on} className="assignee-option" data-active={at === index}
         ref={element => { if (at === index && active) element?.scrollIntoView({ block: 'nearest' }); }}
         onPointerDown={event => { if (event.pointerType === 'mouse') event.preventDefault(); }} onClick={() => onPick(choice.id)}>
-        <ProjectMark mark={choice.mark}/><span className="project-choice-name"><span className="assignee-option-name">{choice.name}</span>{choice.main && <MainMark/>}</span>
+        <ProjectPictureMark mark={choice.mark}/><span className="project-choice-name"><span className="assignee-option-name">{choice.name}</span>{choice.main && <MainMark/>}</span>
         {choice.note && <span className="muted">{choice.note}</span>}{choice.on && <Icon name="check"/>}
       </div>)}
     </div> : <p className="muted">{words ? 'No matches' : 'No other folders'}</p>}
@@ -199,19 +200,19 @@ function Choices({ label, choices, multiple, autoFocus, onPick }: { label: strin
 }
 
 const folderChoice = (folder: Folder, chosen: string[], home?: StoredProject): Choice =>
-  ({ id: folder.alias, name: folder.title, mark: { notebook: folder.notebook }, note: home?.name, on: chosen.includes(folder.alias) });
+  ({ id: folder.alias, name: folder.title, mark: { id: folder.alias, notebook: folder.notebook }, note: home?.name, on: chosen.includes(folder.alias) });
 const toggle = (chosen: string[], alias: string) => chosen.includes(alias) ? chosen.filter(item => item !== alias) : [...chosen, alias];
 
 // PictureButton shows the picture of a project and opens the choice of all of them.
-function PictureButton({ picture, name, onPick }: { picture: string; name: string; onPick: (picture: string) => void }) {
+function PictureButton({ id, picture, name, onPick }: { id?: string; picture: string; name: string; onPick: (picture: string) => void }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   return <>
     <button ref={button} type="button" className="picture-button" aria-label="Change picture" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
-      {picture || name.trim() ? <ProjectMark mark={{ picture, name }}/> : <span className="project-tile project-picture no-picture"><Icon name="picture"/></span>}<Tooltip label="Change picture"/>
+      {id ? <ProjectPictureMark size={20} mark={{ id, picture, name }}/> : <span className="project-tile project-picture no-picture"><PictureGlyph picture={picture}/></span>}<Tooltip label="Change picture"/>
     </button>
     {open && <CardPopover label="Picture" anchor={() => button.current} returnFocus={() => button.current} onClose={() => setOpen(false)}>
-      <PictureChoice value={picture} name={name} onPick={value => { setOpen(false); if (value !== picture) onPick(value); }}/>
+      <PictureChoice value={picture} id={id} onPick={value => { setOpen(false); if (value !== picture) onPick(value); }}/>
     </CardPopover>}
   </>;
 }
@@ -312,8 +313,11 @@ export function NewProject({ directory, csrf, changed, onClose }: Edit & { chang
         <input ref={field} type="text" aria-label="Name" placeholder="Name" value={name} maxLength={nameLimit} required aria-invalid={!!error && !name.trim()} aria-describedby={error ? 'new-project-error' : undefined}
           onChange={event => { setName(event.target.value); setError(''); }}/>
       </div>
-      {free.length > 0 && <Choices label="Add folders" multiple onPick={alias => { setError(''); setChosen(toggle(folders.map(folder => folder.alias), alias)); }}
-        choices={free.map(folder => ({ ...folderChoice(folder, folders.map(item => item.alias)), main: folders[0]?.alias === folder.alias }))}/>}
+      {free.length > 0 && <details className="project-import">
+        <summary>Include{folders.length ? ' · ' + folders.length : ''}</summary>
+        <Choices label="Add folders" multiple onPick={alias => { setError(''); setChosen(toggle(folders.map(folder => folder.alias), alias)); }}
+        choices={free.map(folder => ({ ...folderChoice(folder, folders.map(item => item.alias)), main: folders[0]?.alias === folder.alias }))}/>
+      </details>}
       {error && <p id="new-project-error" data-message="error">{error}</p>}
       <div className="confirm-layer-actions">
         <button type="button" className="secondary" onClick={onClose}>Cancel</button>
@@ -352,18 +356,19 @@ export function AddFolders(edit: Editing) {
 }
 
 // FolderMenu is the menu on a folder's card. The main folder has one only for who may choose another.
-export function FolderMenu({ folder, project, directory, csrf }: Editing & { folder: Folder }) {
+export function FolderMenu({ folder, project, directory, csrf, children }: Editing & { folder: Folder; children?: ReactNode }) {
   const [moving, setMoving] = useState(false);
   const box = useRef<HTMLSpanElement>(null);
   const button = () => box.current?.querySelector('button') ?? null;
   const main = project.main === folder.alias;
   const others = directory.stored.filter(item => item.id !== project.id);
-  if (main && !project.can_manage) return null;
+  const allowed = !main || project.can_manage;
+  if (!allowed && !children) return null;
   async function move(to: StoredProject | null) {
     const at = project.folders.indexOf(folder.alias);
     await moveFolders({ directory, csrf }, [folder], to, name => to ? `Moved ${name} to ${to.name}` : `Took out ${name}`, () => {
-      const menus = document.querySelectorAll<HTMLElement>('.folder-menu button');
-      return menus[Math.min(at, menus.length - 1)];
+      const menus = document.querySelectorAll<HTMLElement>('.folder-caption .folder-menu button');
+      return menus[Math.min(at, menus.length - 1)] ?? document.querySelector<HTMLElement>('.page-actions .page-more button') ?? undefined;
     });
   }
   async function choose() {
@@ -381,21 +386,23 @@ export function FolderMenu({ folder, project, directory, csrf }: Editing & { fol
     await directory.refresh();
     if (here()) showResult();
   }
-  return <span ref={box} className="folder-menu">
-    <MenuButton label={`Options for ${folder.title}`} className="page-more" menuClassName="page-more-menu">
-      {others.length > 0 && <button type="button" onClick={() => setMoving(true)}>Move to…</button>}
-      <button type="button" onClick={() => void move(null)}>Take out</button>
+  return <span ref={box} className={children ? 'project-options' : 'folder-menu'}>
+    <MenuButton label={children ? 'Project options' : `Options for ${folder.title}`} className="page-more" menuClassName="page-more-menu">
+      {children}
+      {children && <a href={notebookHref(folder.alias)}>{folder.title}</a>}
+      {allowed && others.length > 0 && <button type="button" onClick={() => setMoving(true)}>Move to…</button>}
+      {allowed && <button type="button" onClick={() => void move(null)}>Take out</button>}
       {project.can_manage && !main && <button type="button" onClick={() => void choose()}>Make main</button>}
     </MenuButton>
     {moving && <CardPopover label={`Move ${folder.title} to`} anchor={() => box.current} returnFocus={button} onClose={() => setMoving(false)}>
-      <Choices label="Find a project" autoFocus choices={others.map(item => ({ id: item.id, name: item.name, mark: { picture: item.picture, name: item.name } }))}
+      <Choices label="Find a project" autoFocus choices={others.map(item => ({ id: item.id, name: item.name, mark: { id: item.id, picture: item.picture, name: item.name } }))}
         onPick={id => { setMoving(false); void move(others.find(item => item.id === id)!); }}/>
     </CardPopover>}
   </span>;
 }
 
 // ProjectMenu holds what is done to a whole project.
-export function ProjectMenu({ project, directory, csrf, rename }: Editing & { rename: () => void }) {
+export function ProjectMenu({ project, directory, csrf, rename, book, children }: Editing & { rename: () => void; book?: Folder; children?: ReactNode }) {
   async function remove() {
     if (!await confirmLayer({ title: `Delete ${project.name}?`, body: 'Its folders stay.', action: 'Delete project', danger: true })) return;
     const { signedIn, here } = follow(directory);
@@ -410,15 +417,18 @@ export function ProjectMenu({ project, directory, csrf, rename }: Editing & { re
     await directory.refresh();
     if (left) keepFocus(() => document.getElementById('everything-title'));
   }
-  return <MenuButton label="Project options" className="page-more" menuClassName="page-more-menu">
+  const actions = <>
+    {children}
     <button type="button" onClick={rename}>Rename</button>
     {project.can_manage && <button type="button" className="danger-text" onClick={() => void remove()}>Delete project</button>}
-  </MenuButton>;
+  </>;
+  if (book) return <FolderMenu folder={book} {...{ project, directory, csrf }}>{actions}</FolderMenu>;
+  return <MenuButton label="Project options" className="page-more" menuClassName="page-more-menu">{actions}</MenuButton>;
 }
 
 // ProjectPicture changes the picture in place.
 export function ProjectPicture({ project, directory, csrf }: Editing) {
-  return <PictureButton picture={project.picture} name={project.name} onPick={picture => {
+  return <PictureButton id={project.id} picture={project.picture} name={project.name} onPick={picture => {
     endToast();
     void runAction({ label: 'Picture changed', quiet: true, wanted: directory.signedIn, run: () => changeProject(project.id, { name: project.name, revision: project.revision, picture }, csrf) }).then(directory.refresh);
   }}/>;

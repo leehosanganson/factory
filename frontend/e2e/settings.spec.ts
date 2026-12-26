@@ -26,7 +26,9 @@ async function openOverview(page: Page) {
   await visitPage(page, 'Settings');
   await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
   await expect(page.locator('#setup-checklist')).toHaveCount(0);
+  await expect(page.locator('.settings-profile')).toHaveCount(0);
   const state = page.locator('.settings-list .setting-state');
+  await expect(page.locator('.settings-list li:not(:has(.setting-identity svg))')).toHaveCount(0);
   await expect(state).toHaveText(['sonnet', /^JP\s*RC\s*\+1$/, 'Blocked by this browser', '1 project', '2 repositories', 'Automatic', '1 project']);
   // The state is also a mark, and the team's faces are named.
   for (const row of ['ai-model', 'issues']) await expect(page.locator(`.settings-list a[href="#settings/${row}"]`).getByRole('img', { name: 'On', exact: true })).toBeVisible();
@@ -234,4 +236,23 @@ test('testing a model again keeps the button label while waiting', async ({ page
   await testAgain.click();
   await expect(page.locator('.model-state')).toHaveText('Testing');
   await expect(testAgain).toBeDisabled();
+});
+
+test('the Settings profile opens Account for a password login', async ({ page }) => {
+  const { url, token }: Runtime = JSON.parse(await readFile(dashboardRuntimeFile(test.info()), 'utf8'));
+  await page.route('**/ui/session', async route => {
+    const response = await route.fetch();
+    const session = await response.json();
+    await route.fulfill({ response, json: { ...session, password_login: !!session.authenticated, account_name: 'Taylor Lee' } });
+  });
+  await page.goto(url);
+  await page.getByLabel('Access token').fill(token);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
+  await page.reload();
+  await visitPage(page, 'Settings');
+  await expect(page.locator('.settings-profile')).toContainText('Taylor Lee');
+  await expect(page.locator('.settings-profile [data-face]')).toHaveText('TL');
+  await page.locator('.settings-profile a').click();
+  await expect(page.getByRole('heading', { name: 'Account', exact: true })).toBeVisible();
 });

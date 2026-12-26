@@ -54,8 +54,8 @@ async function signIn(page: Page, role: 'submitter' | 'operator' = 'submitter', 
   await expect(page.locator('[data-lane="work"]')).toBeVisible();
 }
 
-const review = (page: Page) => page.getByRole('dialog', { name: 'Request review', exact: true });
-const composer = (page: Page) => page.getByRole('dialog', { name: 'New request' });
+const review = (page: Page) => page.getByRole('dialog', { name: 'Ticket review', exact: true });
+const composer = (page: Page) => page.getByRole('dialog', { name: 'New ticket' });
 const cardButton = (page: Page, id: string) => page.locator(`[data-thread-id="${id}"]`);
 const notOnBody = async (page: Page) => expect.poll(() => page.evaluate(() => document.activeElement !== document.body && document.activeElement !== null)).toBe(true);
 const inert = (page: Page, selector: string) => page.evaluate((target) => !!document.querySelector(target)?.closest('[inert]'), selector);
@@ -74,7 +74,7 @@ async function focusTrail(page: Page, key: string, count: number) {
   return trail;
 }
 
-test.describe('New request composer', () => {
+test.describe('New ticket composer', () => {
   test('is modal, keeps Tab and Shift+Tab inside, and returns focus to the button that opened it', async ({ page }) => {
     await signIn(page);
     const opener = page.locator('#new-request');
@@ -107,11 +107,11 @@ test.describe('New request composer', () => {
 
     // A focused field takes the letter as text.
     await openBoardFilters(page);
-    await page.getByLabel('Search requests').fill('');
-    await page.getByLabel('Search requests').press('c');
-    await expect(page.getByLabel('Search requests')).toHaveValue('c');
+    await page.getByLabel('Search tickets').fill('');
+    await page.getByLabel('Search tickets').press('c');
+    await expect(page.getByLabel('Search tickets')).toHaveValue('c');
     await expect(composer(page)).toBeHidden();
-    await page.getByLabel('Search requests').fill('');
+    await page.getByLabel('Search tickets').fill('');
 
     await page.keyboard.press('Escape');
 
@@ -201,10 +201,10 @@ test.describe('nested confirm', () => {
     const sheet = review(page);
     const more = sheet.getByRole('button', { name: 'More actions' });
     await more.click();
-    await sheet.getByRole('button', { name: 'Close request' }).click();
-    const confirm = page.getByRole('dialog', { name: 'Close this request?' });
+    await sheet.getByRole('button', { name: 'Close ticket' }).click();
+    const confirm = page.getByRole('dialog', { name: 'Close this ticket?' });
     await expect(confirm).toHaveAttribute('aria-modal', 'true');
-    await expect(confirm.getByRole('button', { name: 'Close request' })).toBeFocused();
+    await expect(confirm.getByRole('button', { name: 'Close ticket' })).toBeFocused();
     expect(await inert(page, '.request-peek')).toBe(true);
     await page.keyboard.press('Escape');
     await expect(confirm).toHaveCount(0);
@@ -212,7 +212,7 @@ test.describe('nested confirm', () => {
     await expect(more).toBeFocused();
 
     await more.click();
-    await sheet.getByRole('button', { name: 'Close request' }).click();
+    await sheet.getByRole('button', { name: 'Close ticket' }).click();
     await confirm.getByRole('button', { name: 'Cancel' }).click();
     await expect(confirm).toHaveCount(0);
     await expect(sheet).toBeVisible();
@@ -225,69 +225,60 @@ test.describe('nested confirm', () => {
   });
 });
 
-test.describe('docked review on a wide screen', () => {
+test.describe('ticket review on a wide screen', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('stays beside the board without trapping it, and Escape returns focus to the card', async ({ page }) => {
+  test('keeps focus above the board, and Escape returns focus to the card', async ({ page }) => {
     await signIn(page);
     const card = cardButton(page, 'done-thread');
     await card.click();
     const sheet = review(page);
     await expect(sheet.getByRole('heading', { level: 2 })).toBeFocused();
-    await expect(sheet).not.toHaveAttribute('aria-modal', 'true');
-    expect(await inert(page, '[data-lane="work"]')).toBe(false);
+    await expect(sheet).toHaveAttribute('aria-modal', 'true');
+    expect(await inert(page, '[data-lane="work"]')).toBe(true);
     await cardButton(page, 'run-thread').focus();
-    await expect(cardButton(page, 'run-thread')).toBeFocused();
+    await expect(sheet.getByRole('heading', { level: 2 })).toBeFocused();
     await card.focus();
     await page.keyboard.press('Escape');
     await expect(review(page)).toHaveCount(0);
     await expect(card).toBeFocused();
   });
 
-  test('C still opens New request beside it, and Escape in a field outside it leaves it open', async ({ page }) => {
+  test('C waits for the sheet to close, then opens New ticket and returns focus', async ({ page }) => {
     await signIn(page);
     const card = cardButton(page, 'done-thread');
     await card.click();
-    await expect(review(page).getByRole('heading', { level: 2 })).toBeFocused();
-    const other = cardButton(page, 'run-thread');
-    await other.focus();
+    const title = review(page).getByRole('heading', { level: 2 });
+    await expect(title).toBeFocused();
+    await page.keyboard.press('c');
+    await expect(composer(page)).toBeHidden();
+    await expect(title).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(card).toBeFocused();
     await page.keyboard.press('c');
     await expect(composer(page).getByLabel('Request', { exact: true })).toBeFocused();
     await page.keyboard.press('Escape');
-    await expect(composer(page)).toBeHidden();
-    await expect(other).toBeFocused();
-    await expect(review(page)).toBeVisible();
-
-    const search = page.getByLabel('Search requests');
+    await expect(card).toBeFocused();
     await openBoardFilters(page);
-    const [filters, sheet] = [(await page.locator('#board-filters').boundingBox())!, (await review(page).boundingBox())!];
-    expect(filters.x + filters.width).toBeLessThanOrEqual(sheet.x);
-    await search.click();
+    const search = page.getByLabel('Search tickets');
     await search.fill('pricing');
     await search.press('Escape');
-    await expect(review(page)).toBeVisible();
     await expect(search).toBeFocused();
-
-    // From the board, Escape closes the panel and leaves focus on the card the person is on.
-    await other.focus();
-    await page.keyboard.press('Escape');
-    await expect(review(page)).toHaveCount(0);
-    await expect(other).toBeFocused();
   });
 
-  test('turns modal and takes focus when the window narrows past 1200px', async ({ page }) => {
+  test('stays modal and keeps focus when the window narrows past 1200px', async ({ page }) => {
     await signIn(page);
     const card = cardButton(page, 'done-thread');
     await card.click();
     await expect(review(page).getByRole('heading', { level: 2 })).toBeFocused();
-    await expect(review(page)).not.toHaveAttribute('aria-modal', 'true');
+    await expect(review(page)).toHaveAttribute('aria-modal', 'true');
     const other = cardButton(page, 'run-thread');
     await other.focus();
-    await expect(other).toBeFocused();
+    await expect(review(page).getByRole('heading', { level: 2 })).toBeFocused();
     await page.setViewportSize({ width: 1000, height: 800 });
     await expect(review(page)).toHaveAttribute('aria-modal', 'true');
     expect(await inert(page, '[data-lane="work"]')).toBe(true);
-    await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('[role="dialog"][aria-label="Request review"]'))).toBe(true);
+    await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('[role="dialog"][aria-label="Ticket review"]'))).toBe(true);
     await notOnBody(page);
     await page.keyboard.press('Escape');
     await expect(review(page)).toHaveCount(0);
@@ -299,7 +290,7 @@ for (const [width, height] of [[568, 280], [1000, 280]] as const) test(`every fi
   await signIn(page);
   await page.setViewportSize({ width, height });
   await openBoardFilters(page);
-  const search = page.getByLabel('Search requests');
+  const search = page.getByLabel('Search tickets');
   // Tab brings the last field into view, above the phone's bottom bar, where a person can press it.
   await page.locator('#board-sort').focus();
   await page.keyboard.press('Tab');
@@ -335,7 +326,7 @@ test.describe('menus', () => {
     // A click elsewhere closes the menu and leaves focus where the person clicked.
     await more.click();
     await openBoardFilters(page);
-    const search = page.getByLabel('Search requests');
+    const search = page.getByLabel('Search tickets');
     await search.click();
     await expect(page.locator('.draft-ticket').getByRole('button', { name: 'Discard', exact: true })).toHaveCount(0);
     await expect(search).toBeFocused();

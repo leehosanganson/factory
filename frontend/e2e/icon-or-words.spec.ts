@@ -21,6 +21,7 @@ const allowed = [
   { icon: '.settings-list a > svg:last-child', reason: 'chevron: says the row opens a section' },
   { icon: '.setting-mark > svg', reason: 'state: says a setting is on, beside its shortest detail' },
   { icon: '[role="option"][aria-selected="true"] > svg:last-child', reason: 'tick: marks the chosen option' },
+  { icon: '.sidebar .new-request > svg', reason: 'navigation: the first row of the sidebar, where the owner asked for icons beside words' },
   { icon: '.nav-icon > svg', reason: 'navigation: the owner asked for an icon before each page name in the sidebar' },
   { icon: '.project-tile > svg', reason: 'project identity beside its name in navigation' },
   { icon: '.project-main > svg', reason: 'state: marks the main folder in the list of folders chosen for a new project' },
@@ -110,7 +111,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       const filter = page.locator('.filter-button');
       await expect(filter.locator(':scope > svg')).toBeVisible();
       await filter.click();
-      await page.getByLabel('Search requests').fill('footer');
+      await page.getByLabel('Search tickets').fill('footer');
       const active = page.getByRole('button', { name: 'Filter: “footer”', exact: true });
       await expect(active.locator('.filter-label')).toBeVisible();
       await expectIconOrWords(page, 'board with a filter on', 'Filter: “footer”');
@@ -174,6 +175,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
     test('a project with several folders, its lists and the new project form', async ({ page }) => {
       await openProjects(page, { projects: [project('p1', 'Bakery', ['bakery', 'suppliers'], { picture: 'bread' }), project('p2', 'Garden', ['names'])], address: '#project/p1' });
       await expect(page.locator('.folder-caption')).toHaveCount(2);
+      await page.getByRole('button', { name: 'Notebook links' }).click();
       await expectIconOrWords(page, 'project', 'Options for Suppliers');
       await page.getByRole('button', { name: 'Options for Suppliers' }).click();
       await expectIconOrWords(page, 'folder menu', 'Take out');
@@ -186,6 +188,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       if (phone) await page.getByRole('button', { name: 'More', exact: true }).click();
       await page.getByRole('button', { name: 'New project' }).click();
       const form = page.getByRole('dialog', { name: 'New project' });
+      await form.locator('.project-import summary').click();
       await form.getByRole('option').first().click();
       await expectIconOrWords(page, 'new project', 'Create project');
       await form.getByRole('button', { name: 'Change picture' }).click();

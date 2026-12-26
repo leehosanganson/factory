@@ -115,7 +115,7 @@ test('every chevron of the checks is the same size and stands at the right edge'
   await expect(review(page).getByText('2 more checks', { exact: true })).toBeVisible();
 });
 
-test('on a phone Approve and Check this work share a row, and the branch stands below them', async ({ page }) => {
+test('on a phone the branch and checks precede the shared Send back and Approve row', async ({ page }) => {
   // The sheet slides in, which would move what is measured.
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -125,18 +125,24 @@ test('on a phone Approve and Check this work share a row, and the branch stands 
   const approve = review(page).getByRole('button', { name: 'Approve', exact: true });
   const ask = review(page).getByRole('button', { name: 'Check this work', exact: true });
   const link = review(page).locator('.decision-actions .pr-link');
-  const [first, second, below] = [await box(approve), await box(ask), await box(link)];
+  const sendBack = review(page).getByRole('button', { name: 'Send back', exact: true });
+  const [first, second, below] = [await box(approve), await box(sendBack), await box(link)];
+  const check = await box(ask);
+  expect(check.width).toBeGreaterThan(340);
+  expect(check.height).toBeGreaterThanOrEqual(44);
+  expect(check.y + check.height).toBeLessThanOrEqual(first.y);
   expect([second.y, second.width, second.height]).toEqual([first.y, first.width, first.height]);
   expect(first.width + second.width).toBeGreaterThan(340);
-  expect(below.y).toBeGreaterThanOrEqual(first.y + first.height);
+  expect(below.y + below.height).toBeLessThanOrEqual(first.y);
   // A long name breaks; the number stays whole.
   expect((await box(link.locator('.result-number'))).height).toBeLessThan(30);
-  // Without the second button Approve is as wide as the page, unless the branch fits beside it.
+  // A passing check leaves the same decision row.
   mock.jobs = [result({ pull_request, verification: { checks: [passed] } })];
   await page.reload();
   await expect(ask).toHaveCount(0);
-  expect((await box(approve)).width).toBeGreaterThan(340);
-  expect((await box(link)).y).toBeGreaterThanOrEqual((await box(approve)).y + (await box(approve)).height);
+  expect(await box(approve)).toMatchObject({ width: first.width, height: first.height });
+  expect(await box(sendBack)).toMatchObject({ width: second.width, height: second.height, y: (await box(approve)).y });
+  expect((await box(link)).y + (await box(link)).height).toBeLessThanOrEqual((await box(approve)).y);
   expect(await sideways(page)).toBe(0);
   // Who does the work stands with the status, above the decision.
   const assignee = review(page).locator('.request-context').getByRole('button', { name: /^Assignee:/ });
@@ -147,9 +153,8 @@ test('Approve names the branch the pull request goes into', async ({ page }) => 
   const pull = (base?: string) => ({ url: 'https://github.com/example/site/pull/16', number: 16, can_merge: true, review: { state: 'approved', base } });
   const mock = await openReview(page, { jobs: [result({ pull_request: pull('main'), verification: { checks: [] } })] });
   const link = review(page).locator('.decision-actions .pr-link');
-  await expect(link).toHaveText('#16main');
-  // An arrow and the pull request's icon, then an arrow and the branch's.
-  await expect(link.locator('svg')).toHaveCount(4);
+  await expect(link).toHaveText('#16 into main');
+  await expect(link.locator('svg')).toHaveCount(0);
   await expect(link).toHaveAccessibleName('Open pull request #16, into main');
   const approve = review(page).getByRole('button', { name: 'Approve', exact: true });
   await expect(approve).toHaveAttribute('title', 'Merges pull request 16 into main');

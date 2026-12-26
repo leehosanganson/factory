@@ -160,7 +160,7 @@ test('an admin sends an invite link once, and the invited person chooses their o
 
   const reused = await openInvite(browser, link);
   await expect(unusable(reused.page)).toBeVisible();
-  await expect(reused.page.getByText("This invite link doesn't work any more. Ask the person who invited you for a new one.", { exact: true })).toBeVisible();
+  await expect(reused.page.getByText("Ask the person who invited you for a new one.", { exact: true })).toBeVisible();
   await expect(reused.page.getByLabel('Username', { exact: true })).toHaveCount(0);
   await reused.context.close();
 });

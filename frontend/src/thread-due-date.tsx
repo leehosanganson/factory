@@ -1,16 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type FocusEvent, type InputHTMLAttributes, type KeyboardEvent } from 'react';
+import { useAnnounce } from './announcer';
 import { Icon } from './icons';
-import type { FormEvent } from 'react';
 import { runAction } from './actions';
 import { localDay } from './calendar-days';
 
 // DateFields are the first and last day a request carries. An unset date is omitted, so it reads as undefined.
 export type DateFields = { start_date?: string; due_date?: string };
 
-// dueDayWords writes a YYYY-MM-DD day as "Mon 15 Dec". The day is built from its parts, so no time zone shifts it.
-export function dueDayWords(day: string, showYear = false) {
+// Build local calendar days without a time zone shift.
+export function dueDayWords(day: string, showYear = false, weekday = true) {
   const [year, month, date] = day.split('-').map(Number);
-  return new Date(year, month - 1, date).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', ...(showYear && { year: 'numeric' }) });
+  const value = new Date(year, month - 1, date);
+  const prefix = weekday ? value.toLocaleDateString(undefined, { weekday: 'short' }) + ' ' : '';
+  return prefix + value.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(showYear && { year: 'numeric' }) });
 }
 
 // dueWords is the card text for a due date: "Overdue · Mon 15 Dec" on a request past its day that no one has finished, "Due today" on the day, otherwise "Due Mon 15 Dec". A Done request never reads as overdue.
@@ -47,7 +49,7 @@ export function compareDue(a: string | undefined, b: string | undefined) {
 // DueParts marks the parts of the due words that a narrow card may leave out: the weekday first, then the word
 // Due or, on an overdue card, the day itself, so the word Overdue always stays.
 function DueParts({ text }: { text: string }) {
-  const parts = /^(.*?)( · )?([^\d\s·]+ )(\d.*)$/.exec(text);
+  const parts = /^(Due |Overdue)( · )?(\S+ )(.+)$/.exec(text);
   if (!parts) return <>{text}</>;
   const [, lead, dot, weekday, day] = parts;
   if (!dot) return <><span className="due-word">{lead}</span><span className="due-weekday">{weekday}</span>{day}</>;
@@ -88,8 +90,8 @@ async function writeDates(threadID: string, dates: Required<DateFields>, csrf: s
   changed({ start_date: saved.start_date, due_date: saved.due_date });
 }
 
-export function DueDateInput({ id, value, disabled, changed, min, max }: { id: string; value: string; disabled: boolean; changed: (day: string) => void; min?: string; max?: string }) {
-  return <span className="date-field"><Icon name="digest" /><input id={id} type="date" value={value} min={min} max={max} disabled={disabled} onChange={(event) => changed(event.currentTarget.value)} /></span>;
+export function DueDateInput({ id, value, disabled, readOnly, changed, min, max, typed }: { id: string; value: string; disabled?: boolean; readOnly?: boolean; changed: (day: string) => void; min?: string; max?: string; typed?: InputHTMLAttributes<HTMLInputElement> }) {
+  return <span className="date-field"><Icon name="digest" /><input id={id} type="date" value={value} min={min} max={max} disabled={disabled} readOnly={readOnly} {...typed} onChange={(event) => changed(event.currentTarget.value)} /></span>;
 }
 
 // ThreadDatesControl sets or clears a request's start and due date. Only its submitter, the owner or an operator may change them; everyone else sees them in the summary line.
@@ -103,19 +105,21 @@ export function ThreadDatesControl({ threadID, start = '', due = '', canChange, 
 }) {
   const [choice, setChoice] = useState({ start_date: start, due_date: due });
   const [pending, setPending] = useState(false);
-  // saved hides the reason to turn Save on just after a save, until the choice changes.
-  const [saved, setSaved] = useState(false);
-  const unchanged = choice.start_date === start && choice.due_date === due;
-  const showReason = unchanged && !pending && !saved;
+  // A browser reports half a typed date as a whole one: the first digit of 2026 reads as the year 2.
+  const typing = useRef(false);
   // A date that changed elsewhere shows at once, and leaves the other as it was picked here.
   useEffect(() => { setChoice((last) => ({ ...last, start_date: start })); }, [start, threadID]);
   useEffect(() => { setChoice((last) => ({ ...last, due_date: due })); }, [due, threadID]);
-  useEffect(() => { setSaved(false); }, [threadID]);
+  const wrongOrder = choice.due_date && choice.start_date > choice.due_date && 'Start must be on or before the due date.';
+  useAnnounce(wrongOrder, 'assertive');
   if (!canChange) return null;
-  const pick = (fields: DateFields) => { setChoice((last) => ({ ...last, ...fields })); setSaved(false); };
   async function send(next: Required<DateFields>) {
+    if (pending) return;
+    typing.current = false;
+    setChoice(next);
+    if (next.start_date && next.due_date && next.start_date > next.due_date) return;
+    if (next.start_date === start && next.due_date === due) return;
     setPending(true);
-    setSaved(false);
     const previous = { start_date: start, due_date: due };
     const outcome = await runAction({
       label: next.start_date || next.due_date ? 'Dates saved.' : 'Dates cleared.',
@@ -125,26 +129,50 @@ export function ThreadDatesControl({ threadID, start = '', due = '', canChange, 
       target: `thread:${threadID}`,
     });
     setPending(false);
-    if (outcome.ok) setSaved(true);
+    if (!outcome.ok) setChoice(previous);
   }
-  function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (pending) return;
-    void send(choice);
+  // A picked day saves at once; a typed one waits for Enter or for the person to leave the field.
+  function pick(field: keyof DateFields, day: string) {
+    const next = { ...choice, [field]: day };
+    if (typing.current) setChoice(next); else void send(next);
+  }
+  function finish(input: HTMLInputElement) {
+    if (!typing.current) return;
+    const whole = !input.validity.badInput && (!input.value || input.value >= '1000');
+    if (whole) return void send(choice);
+    typing.current = false;
+    setChoice({ start_date: start, due_date: due });
+  }
+  const typed = {
+    onPointerDown: () => { typing.current = false; },
+    onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => {
+      if (event.key === 'Enter') { event.preventDefault(); finish(event.currentTarget); }
+      else if (/^(\d|Backspace|Delete|Arrow(Up|Down))$/.test(event.key)) typing.current = true;
+    },
+    onBlur: (event: FocusEvent<HTMLInputElement>) => {
+      // The buttons below save the dates themselves.
+      if (!(event.relatedTarget as Element | null)?.closest('.thread-owner-actions')) finish(event.currentTarget);
+    },
+  };
+  function quickDate(offset: number) {
+    const day = new Date();
+    day.setDate(day.getDate() + offset);
+    const value = localDay(day);
+    return <button type="button" className="secondary" disabled={pending || choice.start_date > value} onClick={() => void send({ ...choice, due_date: value })}>{offset ? 'Tomorrow' : 'Today'}</button>;
   }
   return (
-   <form className="thread-owner thread-owner-form thread-due" onSubmit={save}>
+    <div className="thread-owner thread-due">
       <div className="thread-dates">
         <div><label htmlFor="thread-start-input">Start date</label>
-          <DueDateInput id="thread-start-input" value={choice.start_date} max={choice.due_date || undefined} disabled={pending} changed={(day) => pick({ start_date: day })}/></div>
+          <DueDateInput id="thread-start-input" value={choice.start_date} max={choice.due_date || undefined} readOnly={pending} typed={typed} changed={(day) => pick('start_date', day)}/></div>
         <div><label htmlFor="thread-due-input">Due date</label>
-          <DueDateInput id="thread-due-input" value={choice.due_date} min={choice.start_date || undefined} disabled={pending} changed={(day) => pick({ due_date: day })}/></div>
+          <DueDateInput id="thread-due-input" value={choice.due_date} min={choice.start_date || undefined} readOnly={pending} typed={typed} changed={(day) => pick('due_date', day)}/></div>
       </div>
       <div className="thread-owner-actions">
-        <button type="submit" className="secondary" disabled={pending || unchanged} aria-describedby={showReason ? 'thread-due-save-reason' : undefined}>{pending ? 'Saving…' : 'Save dates'}</button>
+        {quickDate(0)}{quickDate(1)}
         {(start || due) && <button type="button" className="secondary" disabled={pending} onClick={() => void send({ start_date: '', due_date: '' })}>Clear dates</button>}
-        {showReason && <span className="muted disabled-reason" id="thread-due-save-reason">Pick a different date to turn on Save.</span>}
+        {wrongOrder && <span className="error">{wrongOrder}</span>}
       </div>
-    </form>
+    </div>
   );
 }

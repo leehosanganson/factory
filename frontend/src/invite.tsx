@@ -195,7 +195,7 @@ export function InvitePage() {
     const invalid = state.step === 'invalid';
     return <EntryPage titleID="invite-title" title={invalid ? "This invite link can't be used" : 'Try again in a few minutes'} headingRef={heading} mark={invalid ? 'link' : 'clock'} foot={haveAccount}>
       {invalid
-        ? <p>This invite link doesn't work any more. Ask the person who invited you for a new one.</p>
+        ? <p>Ask the person who invited you for a new one.</p>
         : <p data-message="error">{state.message}</p>}
       {!invalid && <button type="button" onClick={() => { setState({ step: 'checking' }); setAttempt((current) => current + 1); }}>Try again</button>}
     </EntryPage>;
@@ -203,7 +203,7 @@ export function InvitePage() {
 
   const expires = expiryWords(state.expiresAt);
   // bdi keeps a name written right to left from rearranging the words around it.
-  const team = <bdi>{state.team || 'Factory'}</bdi>;
+  const team = <><span aria-hidden="true">Join </span><bdi>{state.team || 'Factory'}</bdi></>;
   const title = state.inviter ? <><span className="sr-only"><bdi>{state.inviter}</bdi> invited you to </span>{team}</> : <><span className="sr-only">You're invited to </span>{team}</>;
   // The name teammates will see: a face that follows the typing, so the page shows what the name is for.
   const shownName = name.trim() || username.trim();
@@ -217,7 +217,7 @@ export function InvitePage() {
       <bdi>{shownName || 'You'}</bdi>
     </span>
   </div>;
-  return <EntryPage titleID="invite-title" title={title} titleHidden={!state.team} mark={faces} foot={<>
+  return <EntryPage titleID="invite-title" title={title} mark={faces} foot={<>
     {expires && <p><Icon name="clock"/>Works once, until {expires}</p>}
     {haveAccount}
   </>}>

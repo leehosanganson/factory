@@ -488,7 +488,7 @@ export class LiveSession {
       .map(([from, to]) => [Math.max(0, from - offset), Math.min(length, to - offset)])
       .filter(([from, to]) => from < to)
       .map(([from, to]) => waitingMark.range(from, to));
-    const tracked = trackedDecorations(doc, this.shownComments(offset, length), this.shownSuggestions(offset, length), this.shownCursors(offset, length),
+    const tracked = trackedDecorations(doc, this.shownComments(offset, length), this.shownSuggestions(offset, length), this.shownCursors(offset, length), this.writingAgents(offset, length),
       (id, entered) => this.openComment(id, entered), (id) => this.activate(id));
     return Decoration.set([...marks, ...tracked], true);
   }
@@ -497,6 +497,7 @@ export class LiveSession {
   private marksKey(): string {
     return JSON.stringify([this.held() ? this.waitingRanges() : [], this.active, [...this.suggestions.values()].map((s) => [s.id, s.from, s.to, s.status]),
       [...this.participants.values()].map((p) => [p.client_id, p.cursor, this.moves.get(p.client_id)]),
+      [...this.delegations.values()].filter(d => d.status === 'working').map(d => d.id),
       [...this.comments.values()].map((c) => [c.id, c.from, c.to, c.resolved]), this.openThread, this.commentDraft && [this.commentDraft.from, this.commentDraft.to]]);
   }
 
@@ -534,6 +535,25 @@ export class LiveSession {
       shown.push({ suggestion, from, to, outdated, active: suggestion.id === this.active });
     }
     return shown.sort((a, b) => a.from - b.from);
+  }
+
+  // Prefer the agent's own cursor. Without one, mark only a known section or selection, never a guessed position.
+  private writingAgents(offset: number, length: number) {
+    const markers = new Map<number, string>();
+    const present = new Set<string>();
+    for (const { user, client_id } of this.participants.values()) {
+      if (user.kind !== 'agent') continue;
+      const at = this.cursorAt(client_id);
+      if (at === null) continue;
+      present.add(user.id);
+      if (at >= offset && at <= offset + length) markers.set(at - offset, user.name);
+    }
+    for (const job of this.delegations.values()) {
+      if (job.status !== 'working' || present.has(job.agent.id)) continue;
+      const at = this.agentAt(job.id);
+      if (at !== null && at >= offset && at <= offset + length) markers.set(at - offset, job.agent.name);
+    }
+    return markers;
   }
 
   private shownCursors(offset: number, length: number): ShownCursor[] {
@@ -590,7 +610,8 @@ export class LiveSession {
     const shown = this.shownSuggestions(binding.offset, binding.view.state.doc.length).find((entry) => entry.suggestion.id === id);
     if (!shown) return;
     binding.view.focus();
-    binding.view.dispatch({ selection: { anchor: shown.from }, scrollIntoView: true });
+    // Leave room for the decision buttons, not only the line they refer to.
+    binding.view.dispatch({ selection: { anchor: shown.from }, effects: EditorView.scrollIntoView(shown.from, { y: 'center' }) });
     this.activate(id);
   }
 
@@ -1720,10 +1741,10 @@ export class LiveSession {
   }
 
   // agentAt is where the text an agent works on starts in this tab's text, or null when that is not known.
-  private agentAt(id: string, all = headings(this.text())): number | null {
+  private agentAt(id: string, all?: Heading[]): number | null {
     const target = this.delegations.get(id)?.target;
     if (target?.kind === 'section') {
-      const start = sectionStart(all, target.heading_path);
+      const start = sectionStart(all ?? headings(this.text()), target.heading_path);
       return start < 0 ? null : start;
     }
     if (target?.kind !== 'selection') return null;

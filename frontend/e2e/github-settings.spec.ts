@@ -485,6 +485,7 @@ test('issue intake shows the label, the toggle, the status line, and the permiss
   await expect(region.getByText('Last checked 2 minutes ago.')).toHaveCount(0);
   await expect(region.locator('[data-message="error"]').filter({ hasText: 'GitHub needs a new token (the key Factory uses to reach GitHub). Create one, then disconnect and paste it.' })).toBeVisible();
   await expect(region.getByRole('link')).toHaveCount(0);
+  await region.getByRole('button', { name: 'How issue intake works' }).click();
   await expect(region.getByText('Factory removes the label without closing or commenting on the issue.', { exact: false })).toBeVisible();
   await expect(region.getByText("GitHub links the pull request to the issue.", { exact: false })).toBeVisible();
 });

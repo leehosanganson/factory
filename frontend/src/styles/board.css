@@ -1,40 +1,43 @@
 /* At most four lanes side by side: Todo (while it holds tickets, or where a fourth lane fits), Needs you, Ready to review, Working. Failed sits above them, Done and Stopped below. */
-.workbench .ticket-lanes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; gap: 8px; }
+.workbench .ticket-lanes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; gap: var(--space-2); }
 .workbench .ticket-lanes[data-count="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.workbench .ticket-lanes[data-count="5"] { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .workbench .ticket-lanes[data-count="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .workbench .ticket-failed .ticket-stack { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
-.workbench .all-clear { display: inline-flex; align-items: center; justify-self: start; margin: 0; padding: var(--space-1) var(--space-3); border-radius: 999px; background: var(--ok-tint); color: var(--ok); font-size: .875rem; font-weight: 500; }
+.workbench .all-clear { display: inline-flex; align-items: center; justify-self: start; margin: 0; padding: var(--space-1) var(--space-3); border-radius: 999px; background: var(--ok-tint); color: var(--ok); font-size: var(--text); font-weight: 500; }
 /* Like the Needs you jump: in light mode the stronger amber fill and an amber edge; dark mode keeps its soft fill. */
 .workbench .hidden-needs-you { padding-block: 0; padding-right: 0; background: var(--warn-tint); box-shadow: inset 0 0 0 1px light-dark(var(--waiting-line), transparent); color: var(--warn); }
 .workbench .agent-waiting { background: var(--warn-tint); color: var(--warn); }
-.workbench .hidden-needs-you button { min-height: 44px; margin-left: var(--space-1); padding: 0 var(--space-3); border: 0; border-radius: 999px; background: transparent; color: var(--accent); font-size: .875rem; }
+.workbench .hidden-needs-you button { min-height: 44px; margin-left: var(--space-1); padding: 0 var(--space-3); border: 0; border-radius: 999px; background: transparent; color: var(--accent); font-size: var(--text); }
 .workbench .hidden-needs-you button:hover { background: var(--hover); }
 .workbench .ticket-rows { min-width: 0; border-top: 1px solid var(--line); }
 .workbench .ticket-rows .lane-heading { padding: 0; }
-.workbench .rows-toggle { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 var(--space-1); background: transparent; color: var(--ink); font-size: .875rem; text-align: left; }
+.workbench .rows-toggle { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 var(--space-1); background: transparent; color: var(--ink); font-size: var(--text); text-align: left; }
 .workbench .rows-toggle:hover { background: var(--hover); }
 .workbench .rows-toggle > svg:last-child { margin-left: auto; transition: transform .15s; }
 .workbench .rows-toggle[aria-expanded="true"] > svg:last-child { transform: rotate(90deg); }
 .workbench .ticket-rows .ticket-stack { grid-template-columns: minmax(0, 1fr); gap: 0; margin-bottom: var(--space-2); }
 .workbench .ticket-rows .request-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; min-height: var(--row-height); padding-block: 3px; border-width: 0 0 1px; border-radius: 0; box-shadow: none; }
 .workbench .ticket-rows .request-card .ticket-label { margin: 0; }
+/* Rows sit together in one rounded group, like the settings. */
+.workbench .ticket-rows .ticket-stack { border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-card); }
+.workbench .ticket-rows .ticket-stack > :first-child, .workbench .ticket-rows .ticket-stack > :first-child .request-card { border-start-start-radius: var(--radius-md); border-start-end-radius: var(--radius-md); }
+.workbench .ticket-rows .ticket-stack > :last-child, .workbench .ticket-rows .ticket-stack > :last-child .request-card { border-bottom: 0; border-end-start-radius: var(--radius-md); border-end-end-radius: var(--radius-md); }
 /* A lane is one quiet well as tall as its neighbours, so the cards in it need no edges of their own to be found. */
 .workbench .ticket-lane { position: relative; min-width: 0; padding-bottom: 12px; overflow-wrap: anywhere; }
 @media (width >= 941px) {
-  .workbench .ticket-lane { padding: 6px; border-radius: var(--radius-lg); background: var(--sunk); }
+  .workbench .ticket-lanes > .ticket-lane { padding: 0 var(--space-2) var(--space-2); border-radius: var(--radius-lg); background: var(--sunk); }
+  /* An empty lane is only its heading, not a tall empty tray. */
+  .workbench .ticket-lanes > .ticket-lane:not(:has(.ticket, form, .work-drop)) { background: none; }
   .workbench .ticket-lane > .lane-heading { padding-inline: 6px; }
   /* A group across the page needs no well: its cards fill the row they are in. */
   .workbench .ticket-lane:is(.ticket-failed, .drafts-tray) { padding: 0 0 6px; background: none; }
 }
 .workbench .lane-heading { display: flex; gap: 8px; align-items: center; padding-block: 4px; }
-.workbench .lane-heading h2 { font-size: .875rem; margin: 0; }
-.workbench .lane-heading::before { content: ''; width: 10px; height: 10px; border: 2px solid var(--muted); border-radius: 50%; flex: none; }
-.workbench [data-lane="work"] .lane-heading::before { border-color: var(--accent); background: linear-gradient(90deg, var(--accent) 50%, transparent 50%); }
-.workbench [data-lane="finished"] .lane-heading::before { background: var(--accent); border-color: var(--accent); }
-.workbench [data-lane="done"] .lane-heading::before { background: var(--muted); }
+.workbench .lane-heading h2 { font-size: var(--text); margin: 0; }
 .workbench .lane-count, .count-badge {
   display: inline-grid; place-items: center; min-width: 22px; padding: 1px 6px; border-radius: 999px;
-  background: var(--hover); color: var(--ink-soft); font-size: .875rem; font-weight: 500; font-variant-numeric: tabular-nums;
+  background: var(--hover); color: var(--ink-soft); font-size: var(--text); font-weight: 500; font-variant-numeric: tabular-nums;
 }
 .request-composer { width: min(540px, 94vw); max-height: 94dvh; padding: 16px; color: var(--ink); }
 .request-composer::backdrop { background: var(--scrim); }
@@ -44,16 +47,16 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .request-composer :is(input, select, textarea) { min-width: 0; width: 100%; min-height: var(--button-height); }
 .request-composer select { padding-block: 4px; }
 .request-composer textarea { min-height: 128px; }
-.request-composer :is(.muted, p) { margin: 0; font-size: .875rem; overflow-wrap: anywhere; }
+.request-composer :is(.muted, p) { margin: 0; font-size: var(--text); overflow-wrap: anywhere; }
 .composer-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; margin-top: 12px; padding-top: 16px; border-top: 1px solid var(--line); }
 .composer-actions button:first-child { margin-right: auto; border-color: transparent; background: transparent; box-shadow: none; }
 .composer-actions button:first-child:hover { background: var(--hover); }
 .request-composer h2 { margin: 0 0 8px; }
 .agent-single { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 0; }
-.agent-single-label { font-weight: 500; font-size: .875rem; color: var(--muted); }
+.agent-single-label { font-weight: 500; font-size: var(--text); color: var(--muted); }
 .agent-picker { display: flex; gap: 8px; align-items: center; }
 .agent-picker .select-picker { min-width: 0; flex: 1; }
-.agent-single .ticket-agent { font-size: .875rem; }
+.agent-single .ticket-agent { font-size: var(--text); }
 .composer-actions button:disabled { cursor: not-allowed; }
 .drafts-tray summary { min-height: 32px; list-style: none; cursor: pointer; }
 .drafts-tray summary::-webkit-details-marker { display: none; }
@@ -66,10 +69,10 @@ body:has(.request-composer[open]) { overflow: hidden; }
   .composer-actions button { padding-inline: 12px; }
 }
 .workbench .draft-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--sunk); }
-.workbench .draft-form label { font-size: .875rem; }
+.workbench .draft-form label { font-size: var(--text); }
 .workbench .draft-form input, .workbench .draft-form textarea { padding: 9px 10px; background: var(--panel); }
 .workbench .draft-form textarea { min-height: 112px; line-height: 1.6; resize: vertical; }
-.workbench .draft-form > p { margin-block: 0 4px; font-size: .875rem; }
+.workbench .draft-form > p { margin-block: 0 4px; font-size: var(--text); }
 .workbench .draft-form label:not(:first-child) { margin-top: 4px; }
 .workbench .draft-form button { margin-top: 6px; }
 .workbench .ticket-stack { display: grid; gap: 8px; margin-top: 8px; }
@@ -80,9 +83,9 @@ body:has(.request-composer[open]) { overflow: hidden; }
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--radius-md);
   background: var(--panel);
-  box-shadow: none;
+  box-shadow: var(--shadow-card);
 }
 .workbench .ticket:hover { border-color: var(--accent); }
 .workbench .ticket:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus-soft); }
@@ -91,9 +94,9 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .workbench .draft-ticket[draggable="true"] { cursor: grab; }
 .workbench .draft-ticket.is-dragging { opacity: .55; }
 /* A card is two lines: the title, then one details row that never wraps. board-kanban.css hides what does not fit. */
-.workbench .ticket-label { display: flex; justify-content: flex-start; align-items: center; gap: 8px; font-size: .875rem; color: var(--muted); }
-.workbench .ticket-context { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: .875rem; color: var(--muted); }
-.workbench .ticket-when { margin-left: auto; white-space: nowrap; font-size: .875rem; }
+.workbench .ticket-label { display: flex; justify-content: flex-start; align-items: center; gap: 8px; font-size: var(--text); color: var(--muted); }
+.workbench .ticket-context { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: var(--text); color: var(--muted); }
+.workbench .ticket-when { margin-left: auto; white-space: nowrap; font-size: var(--text); }
 .workbench .ticket-project { flex: none; white-space: nowrap; }
 .workbench .ticket-label .ticket-due { flex: none; margin-left: auto; white-space: nowrap; }
 .workbench .ticket-label .ticket-due ~ .ticket-when { margin-left: 0; }
@@ -103,7 +106,7 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .ticket-progress { display: inline-flex; flex: none; align-items: center; gap: 8px; }
 .ticket-progress .ticket-state { overflow-wrap: normal; }
 .draft-ticket .draft-more-slot, .draft-ticket .ticket-label > .secondary { flex: none; }
-.workbench .draft-ticket .ticket-label > .secondary { min-height: var(--button-height); margin: 0 0 0 auto; padding: 0 10px; font-size: .875rem; }
+.workbench .draft-ticket .ticket-label > .secondary { min-height: var(--button-height); margin: 0 0 0 auto; padding: 0 10px; font-size: var(--text); }
 .workbench .draft-ticket .ticket-project { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* Every face is one size, so names after them line up; 28px is the smallest that fits two wide letters such as MW at 12px. */
 .ticket-face { display: grid; place-items: center; flex: none; width: var(--face-size); height: var(--face-size); border-radius: 50%; background: var(--hover); color: var(--ink-soft); font-size: var(--face-text); font-weight: 500; white-space: nowrap; }
@@ -115,7 +118,7 @@ body:has(.request-composer[open]) { overflow: hidden; }
 /* Above the card-wide open target, and its open list above the card tools. */
 .ticket .assignee-picker { z-index: 2; }
 .ticket .assignee-picker:has([aria-expanded="true"]) { z-index: 5; }
-.assignee-trigger { display: inline-flex; align-items: center; gap: 6px; min-width: 0; min-height: 30px; margin: 0; padding: 0 8px 0 4px; border: 1px solid transparent; border-radius: var(--radius); background: transparent; color: var(--ink-soft); font-size: .875rem; font-weight: 500; box-shadow: none; }
+.assignee-trigger { display: inline-flex; align-items: center; gap: 6px; min-width: 0; min-height: 30px; margin: 0; padding: 0 8px 0 4px; border: 1px solid transparent; border-radius: var(--radius); background: transparent; color: var(--ink-soft); font-size: var(--text); font-weight: 500; box-shadow: none; }
 .assignee-trigger > .assignee-name:first-child { padding-left: 4px; }
 .assignee-trigger:hover { background: var(--hover); }
 .assignee-trigger[aria-expanded="true"] { border-color: var(--control-hover); background: var(--hover); }
@@ -127,7 +130,7 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .assignee-chevron { display: inline-grid; place-items: center; flex: none; color: var(--muted); }
 .assignee-chevron svg { width: 16px; height: 16px; }
 .assignee-field { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
-.assignee-field-label { font-weight: 500; color: var(--muted); font-size: .875rem; }
+.assignee-field-label { font-weight: 500; color: var(--muted); font-size: var(--text); }
 .assignee-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* No one yet: a dashed place where a face would stand. */
 .is-compact .assignee-trigger > svg { box-sizing: border-box; width: var(--face-size); height: var(--face-size); padding: 6px; border: 1px dashed var(--line-strong); border-radius: 50%; color: var(--muted); }
@@ -148,8 +151,8 @@ body:has(.request-composer[open]) { overflow: hidden; }
 }
 .assignee-group { display: grid; gap: 1px; }
 .assignee-group + .assignee-group { margin-top: 2px; padding-top: 4px; border-top: 1px solid var(--line); }
-.assignee-group-name { display: flex; justify-content: space-between; gap: var(--space-4); margin: 0; padding: 4px 8px 2px; color: var(--muted); font-size: .875rem; }
-.assignee-menu .assignee-option { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; margin: 0; padding: 0 8px; border: 0; border-radius: var(--radius); background: transparent; color: var(--ink); font-size: .875rem; font-weight: 500; text-align: left; box-shadow: none; }
+.assignee-group-name { display: flex; justify-content: space-between; gap: var(--space-4); margin: 0; padding: 4px 8px 2px; color: var(--muted); font-size: var(--text); }
+.assignee-menu .assignee-option { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; margin: 0; padding: 0 8px; border: 0; border-radius: var(--radius); background: transparent; color: var(--ink); font-size: var(--text); font-weight: 500; text-align: left; box-shadow: none; }
 .assignee-menu .assignee-option:is(:hover:not(:disabled), :focus-visible) { background: var(--hover); }
 .select-list .assignee-option { font-weight: 400; }
 .select-list input[type="search"] { position: sticky; top: 0; min-height: 44px; width: 100%; }
@@ -161,8 +164,8 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .assignee-menu .assignee-option > svg:last-child { color: var(--accent); }
 .assignee-sheet { width: 100%; max-width: none; max-height: 80dvh; margin: auto 0 0; padding: 16px 12px max(16px, env(safe-area-inset-bottom)); color: var(--ink); background: var(--panel); border: 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; box-shadow: var(--shadow); }
 .assignee-sheet::backdrop { background: var(--scrim); }
-.assignee-sheet h2 { margin: 0 4px 8px; font-size: .875rem; }
-.assignee-sheet .assignee-menu .assignee-option { min-height: 44px; font-size: .875rem; }
+.assignee-sheet h2 { margin: 0 4px 8px; font-size: var(--text); }
+.assignee-sheet .assignee-menu .assignee-option { min-height: 44px; font-size: var(--text); }
 .request-composer .assignee-picker { justify-self: start; }
 .request-composer .assignee-trigger { min-height: var(--button-height); padding-inline: 8px 12px; border-color: var(--control-line); }
 .request-context .assignee-trigger { min-height: var(--icon-size); }
@@ -171,15 +174,15 @@ body:has(.request-composer[open]) { overflow: hidden; }
   .assignee-trigger, .assignee-picker.is-compact .assignee-trigger { min-height: 44px; min-width: 44px; justify-content: center; }
   .assignee-picker.is-compact .assignee-trigger { margin-inline: -9px; }
 }
-.workbench .ticket-open { display: block; width: 100%; min-height: var(--button-height); padding: 2px 0; color: var(--ink); font-weight: 500; font-size: .875rem; line-height: 1.4; letter-spacing: 0; }
+.workbench .ticket-open { display: block; width: 100%; min-height: var(--button-height); padding: 2px 0; color: var(--ink); font-weight: 500; font-size: var(--text); line-height: 1.4; letter-spacing: 0; }
 /* The three dots leave out whole words: each word is one box (thread-card.tsx). */
 .workbench .ticket-open > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: break-word; }
 .title-word { display: inline-block; max-width: 100%; }
 .workbench .ticket-open:hover { text-decoration: none; }
-.workbench .ticket-meta { font-size: .875rem; display: block; color: var(--muted); overflow-wrap: anywhere; }
-.workbench .draft-task { margin: 0 0 6px; font-size: .875rem; font-weight: 500; line-height: 1.6; white-space: pre-wrap; max-height: 7.5rem; overflow-y: auto; }
-.workbench .draft-error { margin-bottom: 0; color: var(--bad); font-size: .875rem; }
-.workbench .draft-form button { min-height: var(--button-height); padding: 4px 10px; font-size: .875rem; }
+.workbench .ticket-meta { font-size: var(--text); display: block; color: var(--muted); overflow-wrap: anywhere; }
+.workbench .draft-task { margin: 0 0 6px; font-size: var(--text); font-weight: 500; line-height: 1.6; white-space: pre-wrap; max-height: 7.5rem; overflow-y: auto; }
+.workbench .draft-error { margin-bottom: 0; color: var(--bad); font-size: var(--text); }
+.workbench .draft-form button { min-height: var(--button-height); padding: 4px 10px; font-size: var(--text); }
 /* While a draft is dragged, the whole Working lane is its target; nothing in the lane moves. */
 .workbench .work-drop { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; min-height: 48px; border: 2px dashed var(--accent); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--accent-tint) 80%, transparent); color: var(--accent); }
 .workbench .work-drop > svg { width: 24px; height: 24px; pointer-events: none; }
@@ -191,30 +194,39 @@ body:has(.request-composer[open]) { overflow: hidden; }
 @media (max-width: 600px) {
   .workbench .ticket-board { grid-template-columns: minmax(0, 1fr); }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .workbench .ticket-lane { animation: lane-enter 240ms ease-out backwards; }
-  .workbench .ticket-lane:nth-child(2) { animation-delay: 30ms; }
-  .workbench .ticket-lane:nth-child(3) { animation-delay: 60ms; }
-  .workbench .ticket-lane:nth-child(4) { animation-delay: 90ms; }
-}
-/* Board glance: the same status colours lead each column and its count. */
-[data-page="requests"] { --face-text: .875rem; }
-/* M and W are so wide that at 14px they touch the edge of the circle. */
-[data-page="requests"] [data-wide] { --face-text: .75rem; }
-.workbench .lane-heading[data-tone="accent"] .lane-count { color: var(--accent); background: var(--accent-tint-strong); }
-.workbench .lane-heading[data-tone="warn"] .lane-count { color: var(--warn); background: var(--warn-tint); }
-.workbench .lane-heading[data-tone="ok"] .lane-count { color: var(--ok); background: var(--ok-tint); }
-.workbench .lane-heading[data-tone="bad"] .lane-count { color: var(--bad); background: var(--bad-tint); }
 .workbench .ticket-lanes .lane-heading > svg { width: 16px; height: 16px; }
-.workbench .ticket-lanes .lane-heading[data-tone="warn"] h2 { color: var(--warn); }
-.workbench .ticket-lanes .lane-heading[data-tone="accent"] h2 { color: var(--accent); }
-.workbench .ticket-lanes .lane-heading { padding-block: 6px; }
+.workbench .lane-heading h2, .workbench .done-lane .rows-toggle { color: var(--ink); font: var(--type-small); font-weight: 600; }
+.workbench .lane-heading svg.state-review, .row-mark svg.state-review { color: var(--review); }
+.workbench .done-lane .rows-toggle { min-height: 21px; }
+.workbench .done-lane .lane-heading { margin: 0; }
+.workbench .ticket-lanes .ticket-lane .lane-count { background: transparent; color: var(--muted); padding: 0; font: var(--type-small); }
+.workbench .ticket-lanes .ticket-label, .workbench .ticket-lanes .ticket-when { font: var(--type-small); }
+.workbench .ticket-lanes .ticket-label { margin-top: 0; }
+.workbench .ticket-lanes .ticket-label .ticket-due { font: var(--type-small); }
+@media (width >= 941px) { .ticket-lanes .ticket-progress .assignee-picker.is-compact:last-child { margin-right: -4px; } }
+.workbench .ticket-lanes .ticket .ticket-reason { font: var(--type-small); color: var(--ink-soft); }
+.workbench .ticket-lanes [data-lane="attention"] .ticket .ticket-reason { margin: 0 0 6px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.ticket-lanes .ticket-progress { gap: 5px; }
+.ticket-lanes .request-card .ticket-label[data-drop~="pill"] { column-gap: 2px; }
+.workbench .ticket-lanes .ticket-label[data-drop~="pill"] > .card-approve { padding-inline: 3px; font-size: var(--meta); }
+.ticket-lanes .request-card .ticket-progress { order: 1; }
+.ticket-label[data-drop~="project"] .ticket-project, .workbench .ticket-label[data-drop~="mark"] > .card-place { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.workbench .ticket-label > .card-place { flex: none; display: flex; gap: 5px; align-items: center; margin-right: auto; }
+.card-place .project-stamp.project-picture { width: 16px; height: 16px; }
+@media (width >= 941px) and (width < 1220px) {
+  .page-frame[data-page="requests"] { --page-gutter: 16px; }
+  .workbench .ticket-lanes { gap: 8px; }
+  .workbench .ticket-lanes .ticket { padding: 8px; }
+  .workbench .ticket-lanes .lane-heading { padding-inline: 0; gap: 4px; min-height: 54px; }
+  .workbench .ticket-lanes .ticket-label { gap: 4px; }
+}
+.ticket-lane .ticket:has(.assignee-menu) { z-index: 5; }
+.workbench .ticket-lanes .lane-heading { min-height: 36px; padding-block: 0; }
 .workbench .ticket-lanes .ticket-stack { margin-top: 4px; }
-.request-card .ticket-progress[data-live="true"] :is(.assignee-trigger, .ticket-agent) > .agent-face { background: var(--accent); color: var(--on-accent); }
 
 /* A range stands together under one calendar, with the same small space on both sides of its dash. */
 .ticket-label .ticket-start { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
-.workbench .ticket-label:not([data-drop~="start"]) .ticket-start + .ticket-due { margin-left: -4px; }
+.workbench .ticket-label:not([data-drop~="start"]) .ticket-start + .ticket-due { margin-left: 0; }
 @media (width >= 941px) { .workbench .ticket-lanes .ticket-label:not([data-drop~="start"]) .ticket-start + .ticket-due { margin-left: -2px; } }
 .ticket-label:not([data-drop~="start"]) .ticket-start + .ticket-due > svg,
 .ticket-label:not([data-drop~="start"]) .ticket-start + .ticket-due .due-weekday,
@@ -228,6 +240,25 @@ body:has(.request-composer[open]) { overflow: hidden; }
   [data-page="requests"] .page-head:has(.board-tools.is-line) { row-gap: var(--space-1); }
 }
 
-@keyframes lane-enter {
-  from { opacity: .65; transform: translateY(4px); }
+[data-page="requests"] .board-scope { box-shadow: 0 0 0 1px var(--control-line); padding: 0; gap: 0; }
+.workbench [data-page="requests"] .board-scope button { min-height: max(34px, var(--button-height)); font: var(--type-small); }
+.ticket-progress .turn-face:has(.ticket-face > svg):not(:has([data-face])) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (width < 375px) {
+  .workbench .board-tools .board-scope button { padding-inline: 4px; }
+  .workbench .board-tools :is(.waiting-toggle, .answer-jump) { padding-inline: 4px; gap: 2px; }
+}
+.workbench [data-page="requests"] .board-scope button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--accent), var(--thumb-shadow); }
+.workbench [data-page="requests"] .board-scope button:focus-visible { box-shadow: none; }
+.workbench .card-popover, .workbench .board-filters { background: var(--raised); border-radius: var(--radius-md); box-shadow: var(--shadow); }
+.workbench .ticket-label > .card-approve { position: relative; z-index: 1; flex: none; color: var(--ok); background: var(--ok-tint); }
+.workbench .ticket-label > .card-approve:hover { color: var(--panel); background: var(--ok); }
+.workbench .card-reply { position: relative; display: flex; align-items: center; margin-top: 10px; gap: 4px; }
+.workbench .card-reply input { flex: 1; min-width: 0; margin: 0; padding-inline: 8px; }
+.workbench .card-reply .icon-action { color: var(--accent); flex: none; }
+@media (width < 941px) {
+  .workbench [data-page="requests"] .board-waits > .icon-action, .workbench .board-waits .filter-off .filter-button { border: 0; background: transparent; box-shadow: none; }
+  .workbench .board-tools .answer-jump { border-radius: var(--radius-pill); font: var(--type-small); }
+  .workbench .board-tools .waiting-toggle[aria-pressed="false"] { box-shadow: none; }
+  .workbench .board-tools .board-scope { margin-right: auto; }
+  .workbench .card-reply input { font-size: 16px; min-height: 44px; }
 }

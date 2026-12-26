@@ -7,10 +7,10 @@ import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 // Settings › Notifications for every role. The old #notifications and #alerts addresses still open it.
 type Role = 'operator' | 'submitter';
 
-async function signIn(page: Page, role: Role, hash = '') {
+async function signIn(page: Page, role: Role, hash = '', permission = 'granted') {
   const fixture: Runtime = JSON.parse(await readFile(dashboardRuntimeFile(test.info()), 'utf8'));
   await page.route('**/ui/api/v1/phone-alerts', route => route.fulfill({ json: { available: true, configured: false } }));
-  await page.addInitScript(() => Object.defineProperty(Notification, 'permission', { configurable: true, value: 'granted' }));
+  await page.addInitScript(value => Object.defineProperty(Notification, 'permission', { configurable: true, value }), permission);
   await page.goto(fixture.url + hash);
   await page.getByLabel('Access token').fill(role === 'operator' ? fixture.token : fixture.submitterToken);
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -27,6 +27,16 @@ async function expectNotificationSettings(page: Page, role: Role) {
   await expect(page.getByRole('button', { name: 'Use a phone app instead' })).toHaveCount(role === 'operator' ? 1 : 0);
   await expect(page.locator('[data-page="settings"]')).toHaveCount(1);
 }
+
+test('tab alerts can be chosen even when the browser blocks delivery', async ({ page }) => {
+  await signIn(page, 'operator', '#settings/notifications', 'denied');
+  await expect(page.getByText('Blocked by this browser', { exact: true })).toBeVisible();
+  const review = page.getByRole('checkbox', { name: 'Ready to review' });
+  await review.uncheck();
+  await page.reload();
+  await expect(review).not.toBeChecked();
+  await expect(page.getByRole('checkbox', { name: 'Failed' })).toBeChecked();
+});
 
 const noSidewaysScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 

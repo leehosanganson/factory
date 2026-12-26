@@ -7,7 +7,7 @@ import { messageOf, notebookCall, NotebookError, type PageInfo } from './noteboo
 import { notebookHref } from './notebook-links';
 import { notebookTemplates } from './notebooks';
 import { FolderChoices, follow, keepFocus, makeMain, moveFolders, useOpen, type Editing } from './project-edit';
-import { ProjectMark } from './project-pictures';
+import { ProjectPictureMark } from './project-pictures';
 import { Select } from './select';
 
 // changed reads the folders of the session again, so a new notebook is known at once.
@@ -54,10 +54,10 @@ export function ProjectAdd({ label = 'Add to project', newRequest, newNote, newN
   const [open, setOpen] = useState<'folders' | 'notebook'>();
   const box = useRef<HTMLSpanElement>(null);
   const close = () => setOpen(undefined);
-  if (!adding && !newNote && !newNotebook) return newRequest && <IconButton icon="plus" className="project-new" label="New request" onClick={newRequest}/>;
+  if (!adding && !newNote && !newNotebook) return newRequest && <IconButton icon="plus" className="project-new" label="New ticket" onClick={newRequest}/>;
   return <span ref={box} className="project-add">
     <MenuButton label={label} icon="plus" className="page-more" menuClassName="page-more-menu">
-      {newRequest && <button type="button" onClick={newRequest}>New request</button>}
+      {newRequest && <button type="button" onClick={newRequest}>New ticket</button>}
       {newNote && <button type="button" onClick={newNote}>New note</button>}
       {(adding || newNotebook) && <button type="button" onClick={newNotebook ?? (() => setOpen('notebook'))}>New notebook</button>}
       {adding && <button type="button" onClick={() => setOpen('folders')}>Add folders</button>}
@@ -163,7 +163,7 @@ export function NewNotebook({ project: fixed, initial, directory, csrf, changed,
     <h2 id="new-notebook-title">New notebook</h2>
     <form noValidate autoComplete="off" onSubmit={event => void submit(event)}>
       <div className="project-form-name">
-        <ProjectMark mark={{ notebook: true }}/>
+        <ProjectPictureMark mark={{ notebook: true }}/>
         <input ref={field} type="text" aria-label="Title" placeholder="Title" value={text} maxLength={80} required aria-invalid={!!error && !text.trim()} aria-describedby={error ? 'new-notebook-error' : undefined}
           onChange={event => { setText(event.target.value); setError(''); }}/>
       </div>

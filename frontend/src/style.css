@@ -16,6 +16,7 @@
 @import './styles/settings.css'; /* project checks, GitHub help, notifications and reasons for disabled actions */
 @import './styles/notebooks.css'; /* notebook pages, agent results and first project choices */
 @import './styles/notebook-editor.css'; /* writing, live editing and agent notes in a page */
+@import './styles/identity.css';
 @import './styles/print.css'; /* printing a notebook page */
 @import './styles/disabled.css'; /* disabled controls, repeating a request and card reasons */
 @import './styles/invites.css'; /* the invite page and inviting teammates */

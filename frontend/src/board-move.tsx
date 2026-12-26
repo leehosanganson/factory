@@ -6,7 +6,7 @@ import type { BoardLane } from './thread-card';
 const startDistance = 6;
 const longPressMs = 500;
 const edge = 72;
-const inCard = '.card-tools, .undo-chip, .assignee-picker, .card-popover, a, input, textarea';
+const inCard = '.card-tools, .card-reply, .card-answer, .card-approve, .undo-chip, .assignee-picker, .card-popover, a, input, textarea';
 
 // The reason a card cannot be dropped on a lane. Only an agent, a person's review or an existing button moves work
 // between lanes, so a drag never approves, merges, stops or completes anything.

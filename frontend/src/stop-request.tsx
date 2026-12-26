@@ -47,7 +47,7 @@ export function StopRequest({ job, notebook, busy, cancel, readStatus, sendInstr
 
   const keptWords = notebook
     ? 'Changes it made in this run are not kept.'
-    : 'Factory keeps the changes it already made, or says on this request if it could not.';
+    : 'Factory keeps the changes it already made, or says on this ticket if it could not.';
   const stopping = starting || !!job.stopping;
   useEffect(() => {
     if (job.stopping && startedAt === null) setStartedAt(Date.now());
@@ -104,7 +104,7 @@ export function StopRequest({ job, notebook, busy, cancel, readStatus, sendInstr
       setStarting(false);
       setStartedAt(null);
       if ((caught as CodedError).code === 'job_not_cancelable') {
-        setError('That request already finished, so there is nothing to stop.');
+        setError('That ticket already finished, so there is nothing to stop.');
         await refresh();
       } else {
         setError((caught as Error).message);

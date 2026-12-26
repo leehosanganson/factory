@@ -9,11 +9,13 @@ export type Span = { key: string; from: string; to: string; start?: number; end?
 export const wholeDays = ({ from, to, start, end }: Span) => start === undefined || daysBetween(from, to) * 24 * 60 + end! - start >= 24 * 60;
 
 // Shift is how far something was moved.
-export type Shift = { days: number; minutes: number };
-export function shifted<T extends Span>(item: T, { days, minutes }: Shift): T {
-  if (item.start === undefined) return { ...item, from: addDays(item.from, days), to: addDays(item.to, days) };
-  const start = `${item.from}T${clockWords(item.start)}`, length = daysBetween(item.from, item.to) * 24 * 60 + item.end! - item.start;
-  const from = moveTime(start, days, minutes), to = moveTime(from, 0, length);
+export type Shift = { days: number; minutes: number; resize?: boolean };
+export function shifted<T extends Span>(item: T, { days, minutes, resize }: Shift): T {
+  const first = resize ? 0 : days;
+  if (item.start === undefined) return { ...item, from: addDays(item.from, first), to: addDays(item.to, days) };
+  const start = `${item.from}T${clockWords(item.start)}`;
+  const length = daysBetween(item.from, item.to) * 24 * 60 + item.end! - item.start;
+  const from = resize ? start : moveTime(start, days, minutes), to = moveTime(start, days, minutes + length);
   const midnight = length > 0 && to.endsWith('T00:00');
   return { ...item, from: from.slice(0, 10), start: minutesOf(from.slice(11)), to: midnight ? addDays(to.slice(0, 10), -1) : to.slice(0, 10), end: midnight ? 24 * 60 : minutesOf(to.slice(11)) };
 }
@@ -24,9 +26,9 @@ export const fieldsOf = ({ title, all_day, start, end, time_zone, repeat, repeat
   ({ title, all_day, start, end, ...(time_zone && { time_zone }), repeat, repeat_until, repository, place, notes });
 
 // moveEvent moves an event's first start and end on its own clock.
-export function moveEvent<T extends { all_day: boolean; start: string; end: string }>(event: T, { days, minutes }: Shift): T {
+export function moveEvent<T extends { all_day: boolean; start: string; end: string }>(event: T, { days, minutes, resize }: Shift): T {
   const move = (time: string) => event.all_day ? addDays(time, days) : moveTime(time, days, minutes);
-  return { ...event, start: move(event.start), end: move(event.end) };
+  return { ...event, start: resize ? event.start : move(event.start), end: move(event.end) };
 }
 
 // oneDay is a repeating event as it is on one of its days, as an event of its own.

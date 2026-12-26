@@ -1,17 +1,11 @@
 /* Request board gestures and review sheet */
-.workbench .lane-heading::before { display: none; }
 .lane-heading svg { color: var(--muted); }
 .workbench .request-card { position: relative; touch-action: pan-y; background: var(--panel); }
-.workbench .request-card .ticket-open { min-height: 0; margin-bottom: 6px; padding: 0; font-weight: 500; }
+.workbench .request-card .ticket-open { min-height: 0; margin-bottom: 6px; padding: 0; font: var(--type-item); letter-spacing: -.006em; }
 .workbench .ticket-rows .request-card .ticket-open { margin-bottom: 0; }
 .workbench .request-card .ticket-open::after { content: ''; position: absolute; inset: 0; }
 .ticket-when { font-variant-numeric: tabular-nums; }
 .ticket-progress .agent-name { display: none; }
-[data-live="true"] :is(.assignee-trigger, .ticket-agent) > .agent-face, .notice-faces[data-live] > .agent-face { outline: 1px solid var(--accent); outline-offset: 2px; }
-@media (prefers-reduced-motion: no-preference) {
-  [data-live="true"] :is(.assignee-trigger, .ticket-agent) > .agent-face, .notice-faces[data-live] > .agent-face { animation: live-agent 1.6s ease-in-out alternate infinite; }
-}
-@keyframes live-agent { to { outline-color: transparent; outline-offset: 4px; } }
 /* In light mode the jump takes the stronger amber fill and an amber edge, so it reads as a chip on the pale page;
    dark mode keeps its soft fill, which already stands out. */
 .workbench .answer-jump { --jump-fill: var(--warn-tint); display: flex; align-items: center; margin: 0; padding: 0 var(--space-3); gap: var(--space-1); min-height: 44px; border: 0; background: var(--jump-fill); box-shadow: inset 0 0 0 1px light-dark(var(--waiting-line), transparent); color: var(--warn); white-space: nowrap; }
@@ -77,7 +71,7 @@
   .decision-actions:has(> .ask-check) > :not(.check-mark, .approve-button, .ask-check) { order: 1; }
 }
 /* A stopped row's Restart is a small text button in the card's tools: it shows with them on a computer and always on a phone. */
-.workbench .card-tools .row-restart { min-height: 32px; padding: 0 var(--space-2); background: transparent; color: var(--accent); font-size: .875rem; }
+.workbench .card-tools .row-restart { min-height: 32px; padding: 0 var(--space-2); background: transparent; color: var(--accent); font-size: var(--text); }
 .workbench .card-tools .row-restart:is(:hover, :focus-visible) { background: var(--accent-tint); }
 @media (width < 941px) {
   .workbench .ticket-rows .request-card:has(.row-restart):not([data-revealed="true"], :has(:focus-visible)) { padding-right: 96px; }
@@ -88,7 +82,7 @@
 }
 
 /* One status chip for every request and run status: the table's word, coloured by its tone (status.tsx). */
-.status-chip { display: inline-flex; align-items: center; padding: 2px var(--space-2); border-radius: 999px; font-size: .875rem; font-weight: 500; }
+.status-chip { display: inline-flex; align-items: center; padding: 2px var(--space-2); border-radius: 999px; font-size: var(--text); font-weight: 500; }
 .status-chip[data-tone="warn"] { color: var(--warn); background: var(--warn-tint); }
 .status-chip[data-tone="accent"] { color: var(--accent); background: var(--accent-tint); }
 .status-chip[data-tone="muted"] { color: var(--muted); background: var(--sunk); }
@@ -103,9 +97,14 @@
 .ticket-check { display: inline-flex; align-items: center; color: var(--muted); }
 .ticket-check[data-check="passed"] { color: var(--ok); }
 .ticket-check[data-check="failed"] { color: var(--bad); }
-/* The action toast sits in the page flow (a page's message slot, a modal sheet's top, or a review's result line),
-   never over cards or controls. It is one row: a few words, and Undo when the change can be taken back. */
-.action-toast { display: flex; align-items: center; gap: var(--space-2) var(--space-3); flex-wrap: wrap; padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--ink); font-size: .875rem; min-height: 44px; }
+.action-toast {
+  --enter-scale: 1;
+  position: fixed; z-index: 30; bottom: calc(var(--phone-bar-height, env(safe-area-inset-bottom)) + 16px);
+  inset-inline: var(--sidebar-width, 0px) 0; margin-inline: auto; width: fit-content; max-width: min(440px, 100% - 32px);
+  display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; padding: 6px 12px; min-height: 48px;
+  border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow); color: var(--ink);
+}
+.page-messages:has(> .action-toast):not(:has(> :not(:empty, .action-toast))), :is(.peek-messages, .frame-messages):has(> .action-toast:only-child) { display: contents; }
 .action-toast[data-toast="error"] { border-color: var(--bad-line); background: var(--bad-tint); }
 .action-toast > p { flex: 1 1 10rem; min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .action-toast > p:focus { outline: none; }
@@ -113,13 +112,10 @@
 .frame-messages { margin-bottom: var(--space-4); }
 .peek-messages { padding: var(--space-3) var(--space-6) 0; }
 @media (max-width: 1199px) { .peek-messages { padding: var(--space-3) var(--space-4) 0; } }
-.review .action-toast { margin: var(--space-3) 0; }
-/* In a ticket the link to the review's own page stands beside the message, never over its Undo. */
-.review:not(.writing-page *):has(> .inline-review-link) > .action-toast { margin-right: calc(var(--icon-size) + var(--space-4)); }
 .review-state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .review-state > p { margin: 0; }
 /* The Undo chip left on a card or line after its toast ends: one word, with a 44px target in a compact row. */
-.undo-chip { position: relative; z-index: 2; display: inline-flex; align-items: center; min-height: 44px; margin-block: -10px; padding: 0 4px; border: 0; border-radius: 999px; background: transparent; color: var(--accent); font-size: .875rem; font-weight: 500; scroll-margin-block: var(--space-3); }
+.undo-chip { position: relative; z-index: 2; display: inline-flex; align-items: center; min-height: 44px; margin-block: -10px; padding: 0 4px; border: 0; border-radius: 999px; background: transparent; color: var(--accent); font-size: var(--text); font-weight: 500; scroll-margin-block: var(--space-3); }
 .undo-chip:hover { background: var(--accent-tint); }
 /* On a card the chip joins the details row; the time caption gives way to it. */
 .workbench .ticket-label > .undo-chip { flex: none; margin-left: auto; margin-right: -4px; }
@@ -153,7 +149,6 @@ textarea::-webkit-resizer { background: transparent; }
 .assignee-picker.is-compact.is-empty .assignee-trigger { border-radius: var(--radius); }
 .assignee-picker.is-compact .assignee-trigger:hover { background: var(--hover); }
 @media (width < 941px) {
-  .workbench .ticket-lane .request-card:not(.is-selected, :focus-within) { border-color: var(--control-line); }
   .workbench .close-options > button, .workbench .page-more > button { min-width: 44px; min-height: 44px; }
   .page-actions:has(.page-more) { flex-wrap: nowrap; }
   .assignee-sheet::before, .request-composer::before { content: ''; display: block; margin: -6px auto 12px; width: 44px; height: 4px; border-radius: var(--radius); background: var(--control-line); }
@@ -163,18 +158,19 @@ textarea::-webkit-resizer { background: transparent; }
   .workbench:has(.request-peek) .ticket-lanes[data-count] { grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); }
 }
 @media (prefers-reduced-motion: no-preference) {
-  button:enabled:active { scale: .98; }
-  .account-panel, .install-app-pop, .icon-hint:popover-open, .board-filters, .page-more-menu, .assignee-menu, .close-options-menu, .draft-options, .command-menu[open], .action-toast, .download-options, .live-suggest-pop { animation: surface-in 140ms var(--ease); }
-  .request-peek, .menu-drawer[open] { animation: slide-in 180ms var(--ease); }
+  button:enabled:active { scale: .97; }
+  .account-panel, .install-app-pop, .icon-hint:popover-open, .board-filters, .page-more-menu, .assignee-menu, .close-options-menu, .draft-options, .command-menu[open], .action-toast, .download-options, .live-suggest-pop { animation: surface-in var(--menu) var(--ease); }
+  .request-peek, .menu-drawer[open] { animation: slide-in var(--open) var(--ease); }
   .menu-drawer { --slide-x: -100%; }
   @media (width < 941px) {
     /* A fractional transform can shrink measured 44px targets during the slide, so sheets slide by position: their
        size never changes and the layout keeps whole pixels. */
-    .request-peek { height: 100%; animation: peek-in 180ms var(--ease); }
-    .assignee-sheet[open], .request-composer[open], .live-suggest-pop.is-sheet { animation: sheet-in 180ms var(--ease); }
+    .request-peek { height: 100%; animation: peek-in var(--rise) var(--ease); }
+    .assignee-sheet[open], .request-composer[open], .live-suggest-pop.is-sheet { animation: sheet-in var(--rise) var(--ease); }
   }
 }
-@keyframes surface-in { from { opacity: 0; } }
+@keyframes surface-in { from { opacity: 0; scale: var(--enter-scale, 1); } }
+@media (width >= 941px) { :root { --enter-scale: .98; } }
 @keyframes slide-in { from { translate: var(--slide-x, 100%) 0; } }
 @keyframes peek-in { from { top: 100%; } }
 @keyframes sheet-in { from { bottom: -100dvh; } }

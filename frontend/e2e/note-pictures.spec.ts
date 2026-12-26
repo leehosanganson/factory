@@ -33,6 +33,7 @@ for (const width of [1280, 390]) {
     await page.reload();
     const picture = editor.getByRole('button', { name: 'Oak' });
     await expect(picture).toBeVisible();
+    await expect.poll(() => picture.evaluate(node => getComputedStyle(node, '::after').content)).toContain('Oak');
     await picture.click();
     await expect(page.getByRole('dialog', { name: 'Oak' })).toBeVisible();
     await page.keyboard.press('Escape');

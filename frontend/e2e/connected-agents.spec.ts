@@ -140,7 +140,7 @@ test('a ticket and a comment name the agent and the person it worked for', async
   await signIn(page, test.info());
   await page.evaluate(() => { window.location.hash = '#request/filed'; });
   const sheet = page.locator('.thread-result');
-  await expect(sheet.getByRole('region', { name: 'Request', exact: true }).locator('.discussion-byline')).toContainText('Claude, for Alice Ray');
+  await expect(sheet.locator('.ticket-story .discussion-byline')).toContainText('Claude, for Alice Ray');
   const said = sheet.getByRole('list', { name: 'Discussion' }).getByRole('listitem');
   await expect(said.nth(0).locator('.discussion-byline')).toContainText('Claude, for Alice Ray');
   await expect(said.nth(0).locator('.comment-avatar')).toHaveClass(/agent/);
@@ -156,7 +156,7 @@ test('only the first run of a ticket an agent filed is signed by that agent', as
   await page.evaluate(() => { window.location.hash = '#requests'; });
   await page.evaluate(() => { window.location.hash = '#request/safer-approve'; });
   const said = page.getByRole('list', { name: 'Discussion' }).getByRole('listitem');
-  await expect(said.filter({ hasText: 'Words of run-1' }).locator('.discussion-byline')).toContainText('Claude, for Alice Ray');
+  await expect(page.locator('.ticket-story > li').filter({ hasText: 'Words of run-1' }).locator('.discussion-byline')).toContainText('Claude, for Alice Ray');
   await expect(said.filter({ hasText: 'Words of run-2' }).locator('.discussion-byline')).toContainText('Bob Lee');
   await expect(said.filter({ hasText: 'Words of run-2' }).locator('.discussion-byline')).not.toContainText('Claude');
 });

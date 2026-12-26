@@ -13,7 +13,7 @@ export function RunPlace({ run }: { run?: RunDetails['run'] }) {
   const words = run && runPlaces[run.isolation];
   if (!words) return null;
   const boxed = run.isolation === 'sandbox';
-  return <span className={'run-place' + (boxed ? '' : ' unboxed')} role="img" aria-label={words} title={words}><Icon name={boxed ? 'shield' : 'shieldOff'}/></span>;
+  return <span className="run-place" role="img" aria-label={words} title={words}><Icon name={boxed ? 'shield' : 'shieldOff'}/></span>;
 }
 
 // TrustLine shows who did a run and where: the agent's face, the service that got the text, then the mark for the place.

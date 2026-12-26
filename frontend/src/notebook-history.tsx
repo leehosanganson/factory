@@ -120,7 +120,7 @@ export function PageHistory({ name, file }: { name: string; file: string }) {
         {problem && <ListError message={problem} retry={() => void load()} />}
         {!failed && !history && <p className="muted" data-message="note">Loading history…</p>}
       </>}>
-      {history && history.versions.length === 0 && <QuietEmpty icon="history">No earlier versions yet.</QuietEmpty>}
+      {history && history.versions.length === 0 && <QuietEmpty>No earlier versions yet.</QuietEmpty>}
       {history && history.versions.length > 0 && (
         <ol className="history-list" aria-label="Versions">
           {history.versions.map((version, index) => {

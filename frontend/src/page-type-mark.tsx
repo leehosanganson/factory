@@ -19,12 +19,13 @@ export function PageTypeFilter({ types, value, onPick }: { types: (string | unde
 }
 
 // PageTypeButton shows the type of an open or a new page and opens the menu that changes it.
-export function PageTypeButton({ type, disabled, onPick }: { type: PageType; disabled: boolean; onPick: (type: PageType) => void }) {
+export function PageTypeButton({ type, disabled, onPick, showName }: { type: PageType; disabled: boolean; onPick: (type: PageType) => void; showName?: boolean }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const { name, icon } = typeOf(type);
   return <>
-    <IconButton ref={button} icon={icon} label={`Type: ${name}`} className="page-type" data-type={type} disabled={disabled} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} />
+    {showName ? <button type="button" ref={button} className="page-type" aria-label={`Type: ${name}`} disabled={disabled} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>{name}</button>
+      : <IconButton ref={button} icon={icon} label={`Type: ${name}`} className="page-type" data-type={type} disabled={disabled} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} />}
     {open && <CardPopover label="Type" anchor={() => button.current} returnFocus={() => button.current} onClose={() => setOpen(false)}>
       <div role="menu" aria-label="Type" className="assignee-menu" onKeyDown={(event) => moveFocus(event, '[role="menuitemradio"]')}>
         {pageTypes.map((row) => <button key={row.value} type="button" role="menuitemradio" aria-checked={row.value === type} className="assignee-option"

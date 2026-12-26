@@ -24,13 +24,19 @@ for (const provider of ['gitlab', 'github']) {
       await page.goto(runtime.url);
       await page.getByLabel('Access token').fill(runtime.token);
       await page.getByRole('button', { name: 'Sign in' }).click();
-      const card = page.locator('.ticket-pr-link');
+      if (width === 1280) {
+        const ticket = page.locator('.ticket').filter({ has: page.locator('[data-thread-id="footer"]') });
+        await ticket.hover();
+        await ticket.getByRole('button', { name: 'More', exact: true }).click();
+      }
+      const card = width === 1280 ? page.getByRole('menuitem', { name: label, exact: true }) : page.locator('.ticket-pr-link');
       await expect(card).toHaveText(label);
       await expect(card).toHaveAttribute('href', link);
       await expect(page.locator('body')).not.toContainText(gitlab ? /pull request/i : /merge request/i);
       await page.locator('[data-thread-id="footer"]').scrollIntoViewIfNeeded();
       const path = `../.local/gitlab-ui/${provider}-${width}`;
       await page.screenshot({ path: `${path}-card.png` });
+      if (width === 1280) await page.keyboard.press('Escape');
       await page.locator('[data-thread-id="footer"]').click();
       const result = page.locator('.thread-result');
       await expect(result.locator('.decision-block').getByRole('link', { name: `Open ${label.toLowerCase()}` })).toHaveAttribute('href', link);
@@ -38,7 +44,7 @@ for (const provider of ['gitlab', 'github']) {
       await result.locator('.decision-block').scrollIntoViewIfNeeded();
       await page.screenshot({ path: `${path}-result.png` });
       if (gitlab) {
-        await page.getByRole('dialog', { name: 'Request review' }).getByRole('button', { name: 'Close', exact: true }).click();
+        await page.getByRole('dialog', { name: 'Ticket review' }).getByRole('button', { name: 'Close', exact: true }).click();
         await visitPage(page, 'Settings');
         await page.evaluate(() => { location.hash = '#setup'; });
         const checklist = page.locator('#setup-checklist');

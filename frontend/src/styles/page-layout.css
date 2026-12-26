@@ -1,21 +1,17 @@
 /* One page layout for every main page: a header row (back link, title, count, tools), one message slot, then the body. */
 html:has(.page-frame:not(.has-canvas)) { scroll-padding-top: calc(var(--page-head-height) + env(safe-area-inset-top) + var(--space-2)); }
 .workbench main:has(> .page-frame:not(.has-canvas)) { max-width: none; margin-top: 0; padding-inline: 0; }
-.page-frame:not(.has-canvas) { --page-gutter: var(--space-6); }
+.page-frame:not(.has-canvas) { --page-gutter: var(--page-edge); }
 .page-frame:not(.has-canvas) > .page-head {
-  position: sticky; top: env(safe-area-inset-top); z-index: 6;
-  padding: var(--space-3) var(--page-gutter); background: var(--paper); border-bottom: 1px solid var(--line);
+  position: sticky; top: env(safe-area-inset-top); z-index: 6; background: var(--paper); border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  padding: 6px var(--page-gutter); border-bottom: 1px solid var(--line);
 }
 .page-frame:not(.has-canvas) > :is(.page-messages, .page-content) { width: min(var(--page-max), 100% - 2 * var(--page-gutter)); margin-inline: var(--page-gutter); }
 .page-frame:is([data-page="requests"], [data-page="notebooks"], .everything-page:has(.asset-grid)) { --page-max: 100%; }
-@media (width >= 941px) {
-  .page-frame:not(.has-canvas) > .page-head { --button-height: 30px; --icon-size: var(--button-height); min-height: 61px; }
-}
 @media (width < 941px) {
-  .page-frame:not(.has-canvas) { --page-gutter: var(--space-3); }
-  .page-frame:not(.has-canvas) > .page-head { min-height: 61px; padding-block: var(--space-2); }
+  .page-frame:not(.has-canvas) > .page-head { min-height: 48px; padding-block: 1px; }
 }
-.workbench .page-frame { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); width: 100%; max-width: none; min-width: 0; margin: 0 auto; padding: 0; border: 0; }
+.workbench .page-frame { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); width: 100%; max-width: none; min-width: 0; margin: 0 auto; padding: 0; border: 0; }
 /* Title row: back link, title (with its count), tools. The tools never wrap under the title; the title cell keeps at
    least its longest word, so a title never breaks inside a word, and the tools wrap within their own cell when the row
    is short. A long title wraps between words and shortens on a phone. The subtitle spans the row below. The back
@@ -25,13 +21,13 @@ html:has(.page-frame:not(.has-canvas)) { scroll-padding-top: calc(var(--page-hea
 /* The cap leaves the tools room beside a title made of one very long word, which alone may break. */
 .page-title { grid-area: 1 / 2; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-width: auto; max-width: max(8rem, 100cqi - 9rem); }
 .page-head h1 { min-width: 0; max-width: 100%; margin: 0; line-height: 1.25; overflow-wrap: break-word; }
-.page-count { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--muted); font-size: .875rem; font-variant-numeric: tabular-nums; }
+.page-count { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--muted); font-size: var(--text); font-variant-numeric: tabular-nums; }
 .page-actions { grid-area: 1 / 3; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); min-width: 0; margin-left: var(--space-3); }
 .page-actions > *, .board-tools > * { flex: none; }
-:is(.page-actions, .board-tools) > button:not(.icon-action, .answer-jump) { min-height: var(--button-height); }
+:is(.page-actions, .board-tools, .board-waits) > button:not(.icon-action, .answer-jump) { min-height: var(--button-height); }
 /* The Requests tools sit in one wrapper that lays out as part of the tools row, or as its own line on a phone. */
 .board-tools { display: contents; }
-.page-subtitle { grid-column: 1 / -1; margin: 0; color: var(--ink-soft); font-size: .875rem; }
+.page-subtitle { grid-column: 1 / -1; margin: 0; color: var(--ink-soft); font-size: var(--text); }
 .page-subtitle a { color: var(--accent); font-weight: 500; text-underline-offset: .2em; }
 .page-messages { display: grid; gap: var(--space-2); }
 .page-messages > * { margin: 0; }
@@ -42,7 +38,7 @@ html:has(.page-frame:not(.has-canvas)) { scroll-padding-top: calc(var(--page-hea
 /* A sheet opened by a page keeps the margins that centre it. */
 .page-content > :where(:not(dialog)) { margin-block: 0; }
 .filter-on { display: inline-flex; align-items: center; flex: 0 1 auto; min-width: 88px; max-width: 100%; border-radius: var(--radius); background: var(--accent-tint); }
-:is(.page-actions, .board-tools) > .filter-on { flex: 0 1 auto; }
+:is(.page-actions, .board-tools, .board-waits) > .filter-on { flex: 0 1 auto; }
 .workbench .filter-on .filter-button { display: inline-flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 56px; max-width: 320px; overflow: hidden; white-space: nowrap; border: 0; background: transparent; color: var(--accent); box-shadow: none; }
 .filter-on .filter-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* The active filter is one surface: hovering its words shades the whole chip, not only the words' half. */
@@ -59,9 +55,10 @@ html:has(.page-frame:not(.has-canvas)) { scroll-padding-top: calc(var(--page-hea
   .page-count:has(> button) { flex-basis: auto; }
   .page-actions { gap: var(--space-1); margin-left: var(--space-2); }
   .workbench .filter-off .filter-button { width: 44px; }
+  .workbench .filter-on .filter-button { padding-inline: 6px; }
   .workbench .filter-off .filter-button:not([aria-expanded="true"]) { border-color: var(--control-line); background: var(--panel); }
   /* A page's icon tools, such as Refresh, get the same soft edge and 44px target as Filter beside them. */
-  .workbench :is(.page-actions, .board-tools) > .icon-action, .workbench .threads-panel .section-heading > .icon-action { width: 44px; min-width: 44px; max-width: 44px; min-height: 44px; border: 1px solid var(--control-line); background: var(--panel); }
+  .workbench :is(.page-actions, .board-tools, .board-waits) > .icon-action, .workbench .threads-panel .section-heading > .icon-action { width: 44px; min-width: 44px; max-width: 44px; min-height: 44px; border: 0; background: transparent; box-shadow: none; }
   .answer-jump .jump-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 /* One ··· menu holds a page's less-used tools on a phone, so the tools stay on the title row. */
@@ -71,9 +68,9 @@ html:has(.page-frame:not(.has-canvas)) { scroll-padding-top: calc(var(--page-hea
 .workbench .page-more-menu > :is(button, a):is(:hover, :focus-visible) { background: var(--hover); }
 .workbench .page-more-menu > .danger-text { color: var(--bad); }
 /* Filter is an icon alone until a filter is on. The active filter then shows its words alone when the header has room
-   for them (360px), and its icon alone otherwise; its name stays in the button's accessible name. */
+   for them (340px), and its icon alone otherwise; its name stays in the button's accessible name. */
 .filter-on .filter-button > svg { display: none; }
-@container page-head (width < 360px) {
+@container page-head (width < 340px) {
   .filter-on .filter-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .filter-on .filter-button > svg { display: block; }
 }
@@ -86,19 +83,19 @@ html:has(.page-frame:not(.has-canvas)) { scroll-padding-top: calc(var(--page-hea
   background: var(--panel);
 
 }
-.workbench .narrow { max-width: 680px; font-size: .875rem; }
+.workbench .narrow { max-width: 680px; font-size: var(--text); }
 
-.workbench button { font-size: .875rem; border-radius: var(--radius); }
+.workbench button { font-size: var(--text); border-radius: var(--radius); }
 .workbench .secondary { background: var(--panel); color: var(--ink-soft); border: 1px solid var(--control-line); }
 button.secondary { appearance: none; min-height: var(--button-height); }
 button.secondary:disabled { box-shadow: none; }
 .workbench .secondary:hover:where(:not(:disabled)) { background: var(--hover); border-color: var(--control-hover); }
-.workbench input, .workbench textarea { min-width: 0; border-color: var(--control-line); border-radius: var(--radius); font-size: .875rem; }
+.workbench input, .workbench textarea { min-width: 0; border-color: var(--control-line); border-radius: var(--radius); font-size: var(--text); }
 .workbench input { min-height: var(--button-height); }
 .workbench .owner-board { padding: 0; border: 0; }
-.workbench .thread-result > h2 { margin-top: 0; font-size: .875rem; }
+.workbench .thread-result > h2 { margin-top: 0; font-size: var(--text); }
 .request-context, .attempt-context, .decision-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.request-context, .attempt-context, .ticket-fields, .thread-meta-line { color: var(--muted); font-size: .875rem; }
+.request-context, .attempt-context, .ticket-fields, .thread-meta-line { color: var(--muted); font-size: var(--text); }
 .ticket-fields { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .ticket-fields:empty { display: none; }
 :is(.request-context, .attempt-context) { margin-top: 10px; }
@@ -111,16 +108,16 @@ button.secondary:disabled { box-shadow: none; }
 .thread-review .goal-link { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-soft); text-decoration: none; }
 .thread-review .goal-link:hover { color: var(--accent); }
 .thread-review summary { cursor: pointer; padding-block: 10px; }
-.workbench .thread-review :is(summary, .thread-goal label) { font-size: .875rem; font-weight: 500; }
+.workbench .thread-review :is(summary, .thread-goal label) { font-size: var(--text); font-weight: 500; }
 .thread-meta-fold > summary[hidden] { display: none; }
-.thread-meta-fold > summary { color: var(--accent); font-size: .875rem; }
+.thread-meta-fold > summary { color: var(--accent); font-size: var(--text); }
 .workbench .thread-job { gap: var(--space-2); }
 .workbench .thread-job .safe-outcome { padding: 0; margin: 0; background: none; border: 0; }
 .decision-block { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .decision-block > p, .decision-actions > p, .decision-block .thread-form, .decision-block .stop-request, .decision-block .actions, .decision-block .start-again { margin: 0; }
 .outcome-sentence { font-weight: 500; }
 .outcome-sentence .merged { color: var(--ok); }
-.decision-block .check-next { font-size: .875rem; }
+.decision-block .check-next { font-size: var(--text); }
 .decision-actions:empty { display: none; }
 .thread-review .earlier-attempts, .thread-review .submitted-specification { border-top: 1px solid var(--line); }
 @media (max-width: 760px) {
@@ -131,21 +128,23 @@ button.secondary:disabled { box-shadow: none; }
 .workbench .draft-form > button[type="submit"]:hover { background: var(--action-strong); }
 .workbench .owner-board .section-heading { flex-wrap: wrap; }
 .workbench .thread-review { min-width: 0; padding: 16px; background: var(--panel); overflow-wrap: anywhere; }
+/* Rearranging cards behind the modal must not scroll the board underneath it. */
+html:has(.request-peek) { overflow-anchor: none; }
 .request-peek { position: fixed; inset: 0 0 0 auto; z-index: 11; width: var(--peek-width); background: var(--panel); border-radius: var(--radius-lg) 0 0 var(--radius-lg); border-left: 1px solid var(--line); box-shadow: var(--shadow); overflow-y: auto; overscroll-behavior: contain; scroll-padding-top: 64px; }
 .request-peek:focus { outline: none; }
 .peek-shade { position: fixed; inset: 0; z-index: 11; background: var(--scrim); }
 .confirm-layer { width: min(420px, calc(100vw - 32px)); padding: 24px; color: var(--ink); }
 .confirm-layer::backdrop { background: var(--scrim); }
-.confirm-layer h2 { margin: 0 0 8px; font-size: .875rem; overflow-wrap: anywhere; }
+.confirm-layer h2 { margin: 0 0 8px; font: var(--type-title); overflow-wrap: anywhere; }
 .confirm-layer p { margin: 0 0 20px; color: var(--ink-soft); overflow-wrap: anywhere; }
 .confirm-layer-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .confirm-layer-actions button { min-height: var(--button-height); }
-.draft-kept { margin: 4px 0 0; color: var(--ok); font-size: .875rem; font-weight: 500; }
+.draft-kept { margin: 4px 0 0; color: var(--ok); font-size: var(--text); font-weight: 500; }
 .draft-kept:has(button) { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); }
 .workbench .draft-kept button { width: auto; min-width: 0; min-height: 32px; margin: 0; padding: 0 var(--space-2); overflow-wrap: anywhere; text-align: left; }
 @media (width < 941px) { .workbench .draft-kept button { min-height: 44px; } }
 .peek-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; position: sticky; top: 0; z-index: 2; padding: 4px 12px 4px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
-.request-back { display: inline-flex; min-height: 44px; align-items: center; gap: 8px; color: var(--accent); font-size: .875rem; font-weight: 500; }
+.request-back { display: inline-flex; min-height: 44px; align-items: center; gap: 8px; color: var(--accent); font-size: var(--text); font-weight: 500; }
 .request-back { text-decoration: none; }
 @media (hover: hover) {
   .request-back:hover { text-decoration: underline; }
@@ -165,30 +164,30 @@ button.secondary:disabled { box-shadow: none; }
 .workbench .thread-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .workbench .thread-pagination:has(button), .workbench .thread-pagination:has([data-message="note"]:not(:empty)) { margin-top: 16px; }
 .workbench .thread-pagination button[aria-disabled="true"] { opacity: .8; cursor: default; }
-.workbench .thread-pagination [data-message="note"] { font-size: .875rem; }
+.workbench .thread-pagination [data-message="note"] { font-size: var(--text); }
 .workbench .owner-board .thread-result:empty { display: none; }
 .workbench .thread-result:not(:empty) { border-top: 1px solid var(--line); padding-top: 20px; }
 .workbench .thread-review .thread-result { margin-top: 0; padding-top: 0; border-top: 0; }
 .workbench .thread-result h2, .workbench .notice { overflow-wrap: anywhere; }
 .workbench .thread-job { grid-template-columns: minmax(0, 1fr); padding-block: var(--space-4); }
 .workbench .thread-job > .status { justify-self: start; }
-.workbench .thread-job > p { margin: 0; font-size: .875rem; }
+.workbench .thread-job > p { margin: 0; font-size: var(--text); }
 .workbench .thread-job h3:not(.markdown *), .workbench .thread-controls h3 { margin: 0 0 var(--space-2); }
 .workbench .submitted-specification { min-width: 0; }
-.workbench .submitted-specification .muted { font-size: .875rem; }
-.workbench .specification-text { margin-bottom: 0; font-size: .875rem; line-height: 1.7; }
-.workbench .safe-outcome { margin-top: 4px; padding: 14px; background: var(--info); font-size: .875rem; }
+.workbench .submitted-specification .muted { font-size: var(--text); }
+.workbench .specification-text { margin-bottom: 0; font-size: var(--text); line-height: 1.7; }
+.workbench .safe-outcome { margin-top: 4px; padding: 14px; background: var(--info); font-size: var(--text); }
 .workbench .thread-controls { margin-top: 18px; background: var(--sunk); padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); }
 .workbench .thread-controls .thread-form { margin-top: 12px; }
 .workbench .thread-controls + .thread-controls { margin-top: 14px; }
-.workbench .board-search { display: flex; align-items: center; gap: 10px; font-size: .875rem; color: var(--muted); }
+.workbench .board-search { display: flex; align-items: center; gap: 10px; font-size: var(--text); color: var(--muted); }
 .workbench .board-search input { flex: 1; margin: 0; }
 .workbench .board-owner { display: flex; align-items: center; gap: 8px; padding-inline: 8px; border-radius: var(--radius); }
 .board-owner label { cursor: pointer; }
 .board-owner:has(label:hover, .select-trigger:hover, .select-trigger:focus-visible) { background: var(--hover); }
-.workbench .board-owner-note { display: block; margin: 8px 0 0; font-size: .875rem; }
+.workbench .board-owner-note { display: block; margin: 8px 0 0; font-size: var(--text); }
 .workbench .board-filter-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
-.workbench .board-filters { position: fixed; z-index: 10; top: calc(var(--page-head-height) + env(safe-area-inset-top)); right: var(--page-gutter); width: min(100%, 360px); padding: 12px; }
+.workbench .board-filters { --enter-scale: 1; background: var(--raised); position: fixed; z-index: 10; top: calc(var(--page-head-height) + env(safe-area-inset-top)); right: var(--page-gutter); width: min(100%, 360px); padding: 12px; }
 @media (height < 560px) {
   /* The popover keeps its place while the page scrolls, so on a short screen it scrolls itself. */
   .workbench .board-filters { max-height: calc(100dvh - var(--page-head-height) - env(safe-area-inset-top) - var(--phone-bar-height, 0px) - var(--space-2)); overflow-y: auto; overscroll-behavior: contain; }

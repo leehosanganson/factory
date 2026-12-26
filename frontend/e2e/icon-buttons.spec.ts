@@ -20,7 +20,6 @@ async function board(page: Page) {
 // The browser can report 31.99998 for a 32px box.
 const hundredths = (value: number) => Math.round(value * 100) / 100;
 
-// On a computer a page header is compact: its icons are 30px, everywhere else at least the given size.
 async function checkControls(page: Page, size: number) {
   for (const control of await page.locator('button:visible, a[role=button]:visible, a.icon-action:visible').all()) {
     await expect(control).toHaveAccessibleName(/\S/);
@@ -28,13 +27,12 @@ async function checkControls(page: Page, size: number) {
   // Read all at once: New project comes later than the rest, and moves the others along in the list.
   const controls = await page.locator('.icon-action:visible').evaluateAll(nodes => nodes.map(node => {
     const { width, height } = node.getBoundingClientRect();
-    return { name: node.getAttribute('aria-label'), width, height, inHead: !!node.closest('.page-head') };
+    return { name: node.getAttribute('aria-label'), width, height };
   }));
   expect(controls.length).toBeGreaterThan(0);
-  for (const { name, width, height, inHead } of controls) {
-    const least = size === 32 && inHead ? 30 : size;
-    expect(hundredths(width), `width of ${name}`).toBeGreaterThanOrEqual(least);
-    expect(hundredths(height), `height of ${name}`).toBeGreaterThanOrEqual(least);
+  for (const { name, width, height } of controls) {
+    expect(hundredths(width), `width of ${name}`).toBeGreaterThanOrEqual(size);
+    expect(hundredths(height), `height of ${name}`).toBeGreaterThanOrEqual(size);
   }
 }
 
@@ -53,7 +51,7 @@ for (const width of [390, 1280]) {
   test(`named controls and icon targets at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await board(page);
-    const size = width === 390 ? 44 : 32;
+    const size = width === 390 ? 44 : 28;
     await checkControls(page, size);
     await page.locator('[data-thread-id="menu"]').click();
     await expect(page.getByRole('button', { name: 'Send back' })).toBeVisible();

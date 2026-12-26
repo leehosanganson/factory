@@ -51,7 +51,7 @@ function ScheduleFields({ picker, repositoryID, taskID, repositories, people, ag
     { value, name: saved?.kind === 'agent' ? saved.agent : 'Choose a teammate', agent: saved?.kind === 'agent', disabled: true },
   ] }).filter((option) => option.value && (option.value !== automatic || first === automatic));
   return <>
-    <label className="visually-hidden" htmlFor={taskID}>Request</label>
+    <label className="visually-hidden" htmlFor={taskID}>Ticket</label>
     <textarea id={taskID} name="task" rows={4} maxLength={262144} required placeholder="What needs doing each time?" defaultValue={initial?.task}/>
     <SchedulePicker id={picker} saved={initial} run={run}>
       <div className="schedule-where">

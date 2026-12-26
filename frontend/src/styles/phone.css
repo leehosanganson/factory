@@ -21,3 +21,28 @@
   .brand, .topbar a:not(.brand), .thread-select, .job-link, .schedule-run-link, .download-link, .phone-alerts .quiet, .alerts-control .quiet { display: inline-flex; align-items: center; min-height: 44px; }
   .phone-alerts-links, .alerts-links { gap: 4px 12px; }
 }
+
+/* Keep the search field still while results arrive. */
+dialog.command-menu.confirm-layer[open] { display: flex; flex-direction: column; width: min(600px, 94vw); max-height: 80dvh; margin: 10dvh auto auto; padding: 12px; }
+.command-menu .command-search { flex: none; border: none; background: var(--well); border-radius: var(--radius-md); padding-inline: 16px 8px; }
+.command-menu .command-search:focus-within { box-shadow: 0 1px 0 var(--accent); color: var(--accent); }
+.command-menu .command-search input[role=combobox] { min-width: 0; flex: 1; font: var(--type-section); padding-inline: 10px; }
+.command-menu .command-search input[role=combobox]:focus-visible { outline: none; box-shadow: none; }
+.command-menu #commands { min-height: 0; overscroll-behavior: contain; scrollbar-width: thin; }
+.command-menu .command-pages { padding: 16px 12px 6px; font: var(--type-small); }
+.command-menu #commands [role=option] { padding: 8px 12px; font: var(--type-item); overflow-wrap: anywhere; }
+.command-menu .command-page { flex: 1; padding: 0; }
+.command-menu .command-page .muted { font: var(--type-small); }
+.command-menu .command-page > div:not(.command-title) { -webkit-line-clamp: 1; margin-top: 2px; }
+.command-keys { display: flex; align-items: center; gap: 4px; padding: 12px 8px 2px; font: var(--type-small); color: var(--muted); }
+.command-menu .command-keys kbd { margin: 0; }
+.command-menu .command-keys kbd:nth-child(n+3) { margin-left: 12px; }
+@media (max-width: 640px) {
+  dialog.command-menu.confirm-layer[open] { width: 100%; max-width: none; margin: auto 0 var(--keyboard-inset, 0px); max-height: calc(100dvh - var(--keyboard-inset, 0px) - max(16px, env(safe-area-inset-top))); padding-bottom: max(12px, env(safe-area-inset-bottom)); border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+  .command-menu::before { content: ''; flex: none; width: 44px; height: 4px; background: var(--control-line); border-radius: 4px; margin: 0 auto 12px; }
+  .command-keys { display: none; }
+  .command-menu #commands { height: 58dvh; }
+  .command-menu .command-title { flex-direction: column; gap: 2px; }
+  .command-menu .command-title > .muted { text-align: left; flex: none; }
+  .command-menu #commands .command-title > :first-child { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+}

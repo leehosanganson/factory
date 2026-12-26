@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import type { Locator, Page, TestInfo } from '@playwright/test';
+import { colour } from './colours.js';
 import { expect, test } from './fixture.js';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 import { event, mockCalendar, ticket, type CalendarState } from './calendar-mock.js';
@@ -58,6 +59,67 @@ test('a month shows events, dated requests and the runs of schedules', async ({ 
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Calendar, January 2027');
   await page.getByRole('button', { name: 'Today', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Calendar, December 2026');
+});
+
+test('project events have a consistent colour and a project name, while shared events keep the accent', async ({ page }, info) => {
+  await open(page, info, { events: [
+    event('planning', 'Planning', '2026-12-14', '2026-12-14', { repository: 'fixture' }),
+    event('review', 'Review', '2026-12-15', '2026-12-15', { repository: 'fixture' }),
+    event('release', 'Release', '2026-12-16', '2026-12-16', { repository: 'oceans' }),
+    event('trip', 'Trip', '2026-12-17', '2026-12-17'),
+  ] });
+  const planning = thing(page, 'event:planning');
+  await expect(planning).toHaveAccessibleName(/Planning.*fixture/);
+  await expect(planning).toHaveAttribute('title', /fixture/);
+  for (const colorScheme of ['light', 'dark'] as const) {
+    // Without motion there is no fade, so the colour read here is the final one.
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    const dot = (name: string) => thing(page, 'event:' + name).locator('.calendar-stamp');
+    await expect(dot('planning')).toBeVisible();
+    const fill = await dot('planning').evaluate((item) => getComputedStyle(item).backgroundColor);
+    const shared = await colour(page, 'accent');
+    expect(fill).not.toBe(shared);
+    await expect(dot('review')).toHaveCSS('background-color', fill);
+    await expect(dot('release')).not.toHaveCSS('background-color', fill);
+    await expect(dot('trip')).toHaveCSS('background-color', shared);
+  }
+});
+
+test('a schedule uses spare space for its title without covering another item', async ({ page }, info) => {
+  await open(page, info, { runs: filled().runs, events: [event('call', 'Call', '2026-12-28T08:30', '2026-12-28T09:00')] });
+  const run = thing(page, 'run:s1:2026-12-21:480');
+  await expect(run).toHaveCSS('border-style', 'dashed');
+  expect(await run.locator('.calendar-name').evaluate((name) => name.scrollWidth <= name.clientWidth)).toBe(true);
+  const other = (await thing(page, 'run:s1:2026-12-28:480').boundingBox())!;
+  expect(other.y + other.height).toBeLessThanOrEqual((await thing(page, 'event:call').boundingBox())!.y);
+});
+
+test('a meeting takes a free line for a title that does not fit beside its time', async ({ page }, info) => {
+  await open(page, info, { events: [event('long', 'Design workshop', '2026-12-21T11:00', '2026-12-21T12:00'), event('short', 'Call', '2026-12-22T11:00', '2026-12-22T12:00')] });
+  const long = thing(page, 'event:long'), short = thing(page, 'event:short');
+  expect(await long.locator('.calendar-name').evaluate((name) => name.scrollWidth <= name.clientWidth)).toBe(true);
+  expect((await long.boundingBox())!.height).toBeGreaterThan((await short.boundingBox())!.height * 1.5);
+});
+
+test('the line for now crosses no words', async ({ page }, info) => {
+  await open(page, info, { events: [event('call', 'Call', '2026-12-16T09:30', '2026-12-16T11:00')] });
+  await week(page);
+  const line = (await page.locator('.calendar-now').boundingBox())!, call = (await thing(page, 'event:call').boundingBox())!;
+  expect(line.y).toBeGreaterThan(call.y); expect(line.y).toBeLessThan(call.y + call.height);
+  const above = await page.locator('.calendar-now').evaluate((now, key) => {
+    now.style.pointerEvents = 'auto';
+    const { left, width, top } = now.getBoundingClientRect();
+    return [document.elementFromPoint(left + width / 2, top + 1)?.closest('[data-item]')?.getAttribute('data-item') === key, document.elementFromPoint(left + 1, top + 1) === now];
+  }, 'event:call');
+  expect(above).toEqual([true, true]);
+});
+
+test('the week shows the whole time on a 45-minute meeting', async ({ page }, info) => {
+  await open(page, info, { events: [event('call', 'Call', '2026-12-16T10:00', '2026-12-16T10:45')] });
+  await week(page);
+  const time = thing(page, 'event:call').locator('.calendar-time');
+  await expect(time).toHaveText('10:00 – 10:45');
+  expect(await time.evaluate((one) => one.scrollHeight <= one.clientHeight && one.scrollWidth <= one.clientWidth)).toBe(true);
 });
 
 test('a full day says how many more it holds, and opens as a list', async ({ page }, info) => {
@@ -250,6 +312,7 @@ test('the focus stays on the page after an event is deleted from the list', asyn
     await page.getByRole('dialog', { name: 'Delete this event?' }).getByRole('button', { name: 'Delete' }).click();
     await expect(thing(page, key)).toHaveCount(0);
   };
+  await page.getByRole('button', { name: 'Agenda' }).click();
   await remove('event:retro');
   await expect(page.getByRole('heading', { level: 2, name: 'Wednesday 16 December' })).toBeFocused();
   // Nothing else is on the first day of the trip.
@@ -400,6 +463,16 @@ test('Shift and the arrow keys carry an event across weeks and save once', async
   expect(state.writes[0].body).toMatchObject({ start: '2026-12-24T14:00' });
 });
 
+test('resizing a meeting keeps its start and moves only the end', async ({ page }, info) => {
+  const state = await open(page, info);
+  await week(page);
+  const grip = thing(page, 'event:retro').locator('.calendar-resize');
+  const { x, y } = await middle(grip);
+  await carry(page, grip, { x, y: y + 24 });
+  await expect.poll(() => state.writes.length).toBe(1);
+  expect(state.writes[0].body).toMatchObject({ start: '2026-12-16T14:00', end: '2026-12-16T15:30' });
+});
+
 test('a week shows the hours, and a drag there also changes the time', async ({ page }, info) => {
   const state = await open(page, info);
   await week(page);
@@ -409,8 +482,8 @@ test('a week shows the hours, and a drag there also changes the time', async ({ 
   await carry(page, retro, { x: friday.x, y: box.y + box.height / 2 + 72 });
   await expect.poll(() => state.writes.length).toBe(1);
   expect(state.writes[0].body).toMatchObject({ start: '2026-12-18T15:30', end: '2026-12-18T16:30' });
-  // The message about the move takes room above the week, so measure once it stands there.
-  await expect(page.locator('.action-toast')).toBeVisible();
+  // The message about the move takes a line above the calendar, which moves the hours down.
+  await expect(page.locator('[data-toast]')).toContainText('Moved to Friday 18 December.');
   // An empty hour makes an event at that hour.
   const column = page.locator('.calendar-column[data-day="2026-12-15"]'), place = (await column.boundingBox())!;
   await page.mouse.click(place.x + 40, place.y + 13 * 48 + 30);
@@ -463,11 +536,14 @@ test.describe('live', () => {
 
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 } });
-  test('the month is a list that starts today', async ({ page }, info) => {
+  test('the month opens on today, picks another day and still offers the whole agenda', async ({ page }, info) => {
     await open(page, info);
     const today = page.getByRole('heading', { level: 2, name: 'Wednesday 16 December' });
     await expect(today).toBeInViewport();
     await expect(page.getByRole('heading', { level: 2, name: 'Monday 14 December' })).not.toBeInViewport();
+    await page.getByRole('button', { name: /^Monday 14 December,/ }).click();
+    await expect(page.getByRole('heading', { name: 'Monday 14 December' })).toBeVisible();
+    await page.getByRole('button', { name: 'Agenda' }).click();
     await expect(page.locator('.calendar-list-day')).toHaveCount(11);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.getByRole('button', { name: 'New event', exact: true }).click();
@@ -475,7 +551,20 @@ test.describe('on a phone', () => {
   });
   test('a request with only a start says that it starts', async ({ page }, info) => {
     await open(page, info, { tickets: [ticket('begin', 'Begin the menu', '2026-12-18', undefined)] });
+    await page.getByRole('button', { name: /^Friday 18 December,/ }).click();
     await expect(page.locator('.calendar-line', { hasText: 'Begin the menu' })).toContainText('Starts');
+  });
+  test('long titles wrap and Save stays visible while editing all days', async ({ page }, info) => {
+    const title = 'December roadmap and research priorities for the next quarter';
+    await open(page, info, { events: [event('sync', title, '2026-12-16T09:30', '2026-12-16T10:00', { repeat: 'week', repository: 'fixture' })] });
+    const item = thing(page, 'event:sync:2026-12-16');
+    await expect(item).toBeInViewport();
+    expect(await item.locator('.calendar-name').evaluate((name) => name.scrollWidth <= name.clientWidth)).toBe(true);
+    await item.click();
+    const form = sheet(page);
+    await form.getByRole('button', { name: 'All days' }).click();
+    await expect(form.getByLabel('Until (optional)')).toBeInViewport();
+    await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeInViewport({ ratio: 1 });
   });
   test('a new event can be saved without scrolling', async ({ page }, info) => {
     await open(page, info);

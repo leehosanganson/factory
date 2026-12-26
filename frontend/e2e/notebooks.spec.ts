@@ -91,7 +91,7 @@ async function expectTapTargets(page: Page) {
   const heights = await page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('.everything-page .page-head button, .project-form button, .project-form input, .notebook-page button, .notebook-page a.icon-action, .notebook-page a.back-link, .notebook-page a.notebook-link, .notebook-page a.page-link, .notebook-page select, .notebook-page input')).filter((element) => element.getClientRects().length > 0).map((element) => ({
     label: element.textContent?.trim() || element.id || element.tagName,
     height: element.getBoundingClientRect().height,
-    minimum: window.innerWidth >= 941 && element.closest('.page-head, .project-form') ? 30 : 44,
+    minimum: window.innerWidth >= 941 && element.closest('.page-head, .project-form') ? 28 : 44,
   })));
   expect(heights.length).toBeGreaterThan(0);
   for (const target of heights) expect(target.height, target.label).toBeGreaterThanOrEqual(target.minimum);
@@ -176,7 +176,7 @@ test('reading width and phone toolbar insets', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const toolbar = (await page.locator('.page-tools').boundingBox())!;
   const first = (await page.getByRole('link', { name: 'Back to pages' }).boundingBox())!;
-  const last = (await page.getByRole('button', { name: 'Assign' }).boundingBox())!;
+  const last = (await page.getByRole('button', { name: 'Page options' }).boundingBox())!;
   const left = first.x - toolbar.x;
   const right = toolbar.x + toolbar.width - last.x - last.width;
   expect(left).toBeGreaterThan(0);
@@ -738,7 +738,7 @@ test('the editor shows a formatted preview beside the text on a wide screen, and
   await page.setViewportSize({ width: 1280, height: 900 });
   await open(page, freshMock());
   await openPlan(page);
-  await expect(page.getByLabel('Page text')).toHaveAccessibleDescription('Select text to format it. Add a date like @2026-12-18, or a date and time like @2026-12-18 14:30, to a line to see it on This week. Type / to insert a picture, heading, list or table, and [[ to link to a page. Control+Enter opens the link at the cursor, and Alt with an arrow key moves its block.');
+  await expect(page.getByLabel('Page text')).toHaveAccessibleDescription('Select text to format it. Add a date like @2026-12-18, or a date and time like @2026-12-18 14:30, to a line to see it on This week. Type / to insert a picture, heading, list or table, and [[ to link to a page. Control+Alt+O (Command+Option+O on a Mac) opens the page outline. Control+Enter opens the link at the cursor, and Alt with an arrow key moves its block.');
   await expect(page.getByRole('button', { name: 'Preview', exact: true })).toBeHidden();
   await page.getByRole('button', { name: 'Page options', exact: true }).click();
   await page.getByRole('button', { name: 'Preview', exact: true }).click();

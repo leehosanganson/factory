@@ -164,7 +164,7 @@ test.describe('Approve on the review sheet', () => {
       await expect(result.getByRole('link', { name: 'Open pull request #3' })).toHaveText('#3');
       if (!readOnly) {
         await expect(decision.getByRole('button', { name: 'Start again' })).toHaveClass(/secondary/);
-        await expect(decision.locator('.decision-actions').locator('button, a').first()).toHaveText('Approve');
+        await expect(decision.locator('.ticket-choice').getByRole('button').last()).toHaveText('Approve');
       }
       const request = page.waitForRequest(`**/threads/${id}/merge`);
       await approveAnyway(page);
@@ -274,7 +274,7 @@ test.describe('Approve on the review sheet', () => {
       await expect(error).toHaveText(refusal.message);
       await expect(page.locator('[data-announcer="assertive"]')).toContainText(refusal.message);
       // The words sit under the buttons, and the link to GitHub stays.
-      const row = (await sheet(page).locator('.decision-actions').boundingBox())!;
+      const row = (await sheet(page).locator('.decision-actions:not(.ticket-choice)').boundingBox())!;
       expect((await error.boundingBox())!.y).toBeGreaterThanOrEqual(row.y + row.height);
       await expect(sheet(page).locator('.decision-actions').getByRole('link', { name: 'Review on GitHub (#3)' })).toBeVisible();
       if (retry) {
@@ -341,8 +341,8 @@ for (const width of [390, 1280]) {
       const approve = approveButton(page);
       const download = review.getByRole('link', { name: 'Download the changed files (.zip)' });
       await expect(approve).toBeVisible();
-      // Only the assignee, beside the status, comes before it.
-      if (width === 390) await expect(review.locator(':is(button, a, summary):not(.request-context *)').first()).toHaveText('Approve');
+      // The sticky decision row ends with the primary action.
+      if (width === 390) await expect(review.locator('.ticket-choice button')).toHaveText(['Send back', 'Approve']);
       if (kind === 'practice') {
         await expect(approve).toHaveAttribute('title', 'Approve marks this as done. Your files stay as they are.');
         await expect(download).toHaveClass(/secondary/);

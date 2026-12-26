@@ -1,3 +1,12 @@
+import { Icon } from './icons';
+
+export function StateMark({ state }: { state: StatusKey }) {
+  if (state === 'needs_you') return <svg aria-hidden="true" className="state-needs_you" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2">
+    <path d="M4 21l1-5a9 9 0 1 1 4 4ZM10 9a2.2 2.2 0 1 1 3 2l-1 1v.5M12 16h.1"/>
+  </svg>;
+  return <Icon name={statuses[state].icon} className={`state-${state}`}/>;
+}
+
 // statuses is the one vocabulary for a request's state: every screen that shows a request or job status uses these words, icons and tones.
 export const statuses = {
   todo: { word: 'Todo', icon: 'todo', tone: 'muted' },

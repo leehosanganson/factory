@@ -10,13 +10,13 @@ import { checkScreen, cropScreen } from './notebook-screens.js';
 
 // Where the server cannot keep projects, and once the AI model is ready and the operator has no requests, Factory offers one ready-made request to the practice
 // project local. The session's projects, readiness, notebooks, goals and requests are mocked; no model is called.
-const offerName = 'Try Factory with a practice request';
+const offerName = 'Try Factory with a practice ticket';
 const offerText = 'It runs in an empty practice project and changes nothing of yours.';
 const securityText = 'Never include passwords or API keys.';
 const projectLine = 'Project: Practice project (empty)';
 const readyTask = 'Add a short welcome note to a new file called README.md.';
 const editedTask = 'Add a short welcome note to a new file called README.md, signed by the team.';
-const sendButton = 'Send a first request';
+const sendButton = 'Send a first ticket';
 const sentLine = 'Sent. Factory will start shortly.';
 const notReadyLine = 'Factory is starting up or busy. Nothing was sent. Try again.';
 const created = '2026-12-14T09:00:00Z';
@@ -59,7 +59,7 @@ async function signIn(page: Page, token: string) {
 
 const offer = (page: Page) => page.getByRole('region', { name: offerName, exact: true });
 const taskField = (page: Page) => offer(page).getByLabel('Request', { exact: true });
-const review = (page: Page) => page.getByRole('dialog', { name: 'Request review', exact: true });
+const review = (page: Page) => page.getByRole('dialog', { name: 'Ticket review', exact: true });
 
 test('the offer appears after the first passing model test, and the edited task is sent and opened', async ({ page }) => {
   const { token } = await fixture();
@@ -97,7 +97,7 @@ test('the offer appears after the first passing model test, and the edited task 
   await expect(page).toHaveURL(/#request\/first-request-1$/);
   await expect(review(page).getByRole('heading', { name: editedTask, exact: true })).toBeFocused();
   await expect(page.locator('[data-announcer="polite"]')).toContainText(sentLine);
-  await expect(review(page).locator('p.status')).toHaveText('Queued');
+  await expect(review(page).locator('.ticket-facts .status-chip')).toHaveText('Queued');
   await expect(review(page).getByText('Factory could not load the goals', { exact: false })).toHaveCount(0);
   await expect(offer(page)).toHaveCount(0);
   // Settings' cards are gone, not left behind on the Requests page.
@@ -127,8 +127,8 @@ test('a draft card for the practice project names it in plain words', async ({ p
   await mockAISetup(page, { ready: true, repositories: ['local', 'fixture'] });
   await mockRequests(page);
   await signIn(page, token);
-  await page.getByRole('button', { name: 'New request' }).click();
-  const form = page.getByRole('dialog', { name: 'New request' });
+  await page.getByRole('button', { name: 'New ticket' }).click();
+  const form = page.getByRole('dialog', { name: 'New ticket' });
   await chooseProject(page, 'Practice project (empty)');
   await form.getByLabel('Request', { exact: true }).fill('Draft for the practice project');
   await form.getByRole('button', { name: 'Save as draft', exact: true }).click();
@@ -168,16 +168,17 @@ test('the empty Requests board shows the way a request goes before a new request
   await expect(page.getByLabel('Access token')).toBeVisible();
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  const board = page.getByRole('region', { name: 'Your requests' });
+  const board = page.getByRole('region', { name: 'Your tickets' });
   await expect(page.getByRole('button', { name: 'Filter', exact: true })).toBeVisible();
   const empty = board.locator('.empty-requests');
   await expect(empty.getByRole('listitem')).toHaveCount(4);
-  await expect(empty.getByRole('button')).toHaveCount(1);
+  await expect(empty.getByRole('button')).toHaveCount(4);
+  await expect(empty.getByRole('group', { name: 'Examples' }).getByRole('button')).toHaveCount(3);
   await expect(empty).toBeInViewport({ ratio: 1 });
-  const start = empty.getByRole('button', { name: 'New request' });
+  const start = empty.getByRole('button', { name: 'New ticket' });
   await expect(start).toBeEnabled();
   await start.click();
-  await expect(page.getByRole('dialog', { name: 'New request' }).getByLabel('Request', { exact: true })).toBeFocused();
+  await expect(page.getByRole('dialog', { name: 'New ticket' }).getByLabel('Request', { exact: true })).toBeFocused();
 });
 
 test('with a ready model and no requests, the Requests page offers the ready-made task and sends it as it is', async ({ page }) => {
@@ -200,7 +201,7 @@ test('with a ready model and no requests, the Requests page offers the ready-mad
   expect(posted[0].body).toEqual({ repository: 'local', task: readyTask });
   await expect(review(page).getByRole('heading', { name: readyTask, exact: true })).toBeVisible();
   await expect(page.locator('[data-announcer="polite"]')).toContainText(sentLine);
-  await expect(review(page).locator('p.status')).toHaveText('Queued');
+  await expect(review(page).locator('.ticket-facts .status-chip')).toHaveText('Queued');
   await expect(offer(page)).toHaveCount(0);
 });
 
@@ -243,7 +244,7 @@ test('an operator who already has a request is not offered a first request', asy
   await visitSettings(page, 'ai-model');
   await expect(page.getByRole('heading', { name: 'AI model', exact: true })).toBeVisible();
   await expect(page.locator('.model-state')).toBeVisible();
-  await expect(page.getByText(/^Factory's helper is not connected/)).toHaveCount(0);
+  await expect(page.getByText(/^Factory's helper is offline/)).toHaveCount(0);
   await expect(offer(page)).toHaveCount(0);
   await visitPage(page, 'Board');
   await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
@@ -264,6 +265,13 @@ test('saving a practice project request for reuse names the project in plain wor
   await review(page).getByRole('button', { name: 'More actions', exact: true }).click();
   await review(page).getByRole('button', { name: 'Save for reuse', exact: true }).click();
   await expect(page.locator('#save-template-help')).toHaveText('Everyone on Practice project (empty) can use it.');
+  // On the ticket's own page, closing the form puts focus back on the menu it came from.
+  await page.getByRole('dialog', { name: 'Ticket review' }).getByRole('button', { name: 'Open full page' }).or(page.getByRole('link', { name: 'Open full page' })).click();
+  const more = page.locator('.request-top').getByRole('button', { name: 'More actions', exact: true });
+  await more.click();
+  await page.getByRole('button', { name: 'Save for reuse', exact: true }).click();
+  await page.getByRole('form', { name: 'Save for reuse' }).getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(more).toBeFocused();
 });
 
 test('without the practice project there is no offer', async ({ page }) => {
@@ -275,7 +283,7 @@ test('without the practice project there is no offer', async ({ page }) => {
   await expect(page.getByRole('button', { name: sendButton, exact: true })).toHaveCount(0);
   await visitSettings(page, 'ai-model');
   await expect(page.locator('.model-state')).toBeVisible();
-  await expect(page.getByText(/^Factory's helper is not connected/)).toHaveCount(0);
+  await expect(page.getByText(/^Factory's helper is offline/)).toHaveCount(0);
   await expect(offer(page)).toHaveCount(0);
 });
 

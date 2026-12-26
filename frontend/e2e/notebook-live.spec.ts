@@ -418,6 +418,7 @@ test('after Drop in the middle of a long page, Review one goes on to the change 
   const line = page.locator('.cm-line', { hasText: 'Line 51 here.' });
   // The offer shows before the editor has scrolled to it.
   await expect(line).toBeInViewport();
+  await expect(offer(page)).toBeInViewport({ ratio: 1 });
   const spot = () => line.evaluate((el) => Math.round(el.getBoundingClientRect().top));
   const before = await spot();
   await offer(page).getByRole('button', { name: 'Drop' }).click();
@@ -472,7 +473,7 @@ test('the title, the text and the rows between them start at one line, near the 
   }
   const main = (await page.getByRole('main').boundingBox())!;
   const text = (await editor.boundingBox())!;
-  expect(text.width).toBeLessThanOrEqual(648);
+  expect(text.width).toBeLessThanOrEqual(716); // 700px of text with 8px gutters.
   // A comment's card and its gutters fit on the right.
   expect(main.x + main.width - (text.x + text.width)).toBeGreaterThanOrEqual(240);
 });
@@ -778,6 +779,8 @@ test('a name label keeps off the text and off the line this person types on', as
 
 for (const [screen, width, spot] of [['a phone', 390, 'hidden'], ['a wide page', 1280, 'above']] as const) test(`with text all around, a cursor on ${screen} has its name label ${spot}`, async ({ page }) => {
   await page.setViewportSize({ width, height: 844 });
+  // Avoid a non-breaking space run: Chrome can wrap it at the cursor widget,
+  // leaving half the line free for the label.
   const words = 'The hall needs two coats of white paint and the tiles go down after that. '.repeat(12).trim();
   const mock = new LiveMock(title + words);
   const middle = title.length + Math.floor(words.length / 2);
@@ -837,7 +840,7 @@ test('a phone says Saved in words, and the page tool says Assign', async ({ page
     await expect(assign).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   }
   await page.mouse.move(0, 400);
-  await page.getByText('Page options').or(page.getByLabel('Page options')).first().focus();
+  await page.getByRole('button', { name: 'Type: Note' }).focus();
   await page.keyboard.press('Tab');
   await expect(assign).toBeFocused();
   await expect(assign).toHaveCSS('outline-style', 'solid');
@@ -1126,7 +1129,12 @@ test('a claim names the working agent and its suggestions', async ({ page }) => 
   mock.delegationOf('d-1')!.agent = { id: 'codex', kind: 'agent', name: 'Codex' };
   mock.delegate('working', 'Making the change');
   await expect(atWork(page)).toContainText('Codex');
+  const face = editor.locator('.writing-agent [data-kind="agent"]');
+  await expect(face).toHaveAccessibleName('Codex');
+  await expect(editor.locator('.cm-line').filter({ has: page.locator('.writing-agent') })).toContainText('Monday');
   mock.finish('d-1', [{ find: 'Monday', insert: 'Tuesday' }]);
+  await expect(face).toHaveCount(0);
+  await expect(editor.locator('.live-suggest-chip [data-kind="agent"]')).toBeVisible();
   await expect(suggestionBar(page)).toContainText('1 suggestion from Codex');
 });
 

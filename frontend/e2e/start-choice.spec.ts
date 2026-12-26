@@ -122,7 +122,7 @@ test('the software project choice opens the add-project controls in Settings', a
 test('a notebook finishes the last step, so Requests shows no first steps and no list of notebooks', async ({ page }) => {
   // The server lists a notebook folder in both repositories and folder_projects. Without the practice project there is no practice request.
   await open(page, { ready: true, repositories: ['house-plan'], folders: ['house-plan'], notebooks: [{ name: 'house-plan', title: 'House renovation plan' }], hash: '#workbench' });
-  await expect(page.getByRole('region', { name: 'Your requests' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Your tickets' })).toBeVisible();
   await expect(page.getByRole('region', getStarted)).toHaveCount(0);
   await expect(page.getByRole('main').getByRole('link', { name: 'House renovation plan' })).toHaveCount(0);
   await expect(page.getByRole('region', choiceTitle)).toHaveCount(0);
@@ -158,7 +158,7 @@ test('an existing user with a projects-folder project sees neither start panel n
 
 test('a teammate never sees the start choice or the setup block', async ({ page }) => {
   await open(page, { ready: false, repositories: ['local'], notebooks: [], role: 'submitter' });
-  await expect(page.getByRole('region', { name: 'Your requests' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Your tickets' })).toBeVisible();
   await expect(page.getByRole('region', getStarted)).toHaveCount(0);
   await expect(page.getByRole('region', choiceTitle)).toHaveCount(0);
   await expect(page.getByRole('region', setupTitle)).toHaveCount(0);

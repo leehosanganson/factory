@@ -11,7 +11,7 @@ import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 const shotDir = process.env.SETUP_SHOT_DIR;
 const baseTime = '2026-12-12T09:00:00Z';
 const unchecked = 'Factory found no tests or checks to run in this project.';
-const helperStatus = /^Factory's helper is not connected, so models cannot be tested\./;
+const helperStatus = /^Factory's helper is offline\. Start it to test models\./;
 
 type Presets = { current: string; saves: string[] };
 
@@ -237,7 +237,7 @@ for (const width of [1280, 390]) {
       await mockRequests(page);
       await signIn(page, runtime);
       await page.locator('[data-thread-id="shot-req-1"]').click();
-      const review = page.getByRole('dialog', { name: 'Request review', exact: true });
+      const review = page.getByRole('dialog', { name: 'Ticket review', exact: true });
       await expect(review.getByRole('heading', { level: 2 })).toBeVisible();
       // The review screen shows only the request board and its review, never the Settings page.
       await expect(page.getByRole('heading', { name: 'AI model', exact: true })).toHaveCount(0);

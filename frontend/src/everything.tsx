@@ -1,8 +1,9 @@
-import { useContext, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useAnnounce } from './announcer';
-import { notebookLoad, notebookLoadsAtOnce, requestsFailure, useRequests } from './resource-loads';
+import { notebookLoad, notebookLoadsAtOnce, useRequests } from './resource-loads';
 import { Face } from './face';
 import { Icon, IconButton, type IconName } from './icons';
+import { describeSchedule, onReaderClock } from './schedule-words';
 import { LoadingRows, Page } from './page';
 import { FolderName, type FolderLabel } from './folder-names';
 import type { useProjects } from './project-directory';
@@ -17,6 +18,11 @@ import { NewNotebook, noteNotebook, ProjectAdd, useNewNote } from './project-add
 import { ProjectLock } from './project-lock';
 import { pageTypes, typeOf, type PageType } from './page-types';
 import { BookContents } from './book-contents';
+import { api } from './api';
+import type { ScheduleDefinition } from './schedule-sheet';
+import { ProjectSourceContext } from './project-source';
+import { ProjectPictureMark } from './project-pictures';
+import { StateMark } from './status';
 import { Excerpt } from './project-parts';
 import { usePreview, type ObservePreview, type PreviewCache } from './project-preview';
 import { ProjectUser } from './repository-field';
@@ -27,19 +33,23 @@ import './everything.css';
 // the project or the folder, and the kind live in the address, so a link or Back brings the same view back. Each source loads on its
 // own: requests never wait for notebooks, and a source that cannot be read says so instead of looking complete.
 
-type RowKind = 'request' | 'notebook' | 'page';
+type RowKind = 'request' | 'notebook' | 'page' | 'schedule' | 'code' | 'file' | 'app';
 export type Kind = 'all' | RowKind | PageType;
 // project is the alias of one folder, as links have always said it. group is the ID of a project people made.
 export type Address = { q: string; project: string; group: string; kind: Kind };
-const rowWords: Record<RowKind, string> = { request: 'Request', notebook: 'Notebook', page: 'Page' };
-const rowIcons: Record<RowKind, IconName> = { request: 'checkCircle', notebook: 'book', page: 'page' };
+const rowWords: Record<RowKind, string> = { request: 'Ticket', notebook: 'Notebook', page: 'Page', schedule: 'Schedule', file: 'File', code: 'Code', app: 'App' };
+const rowIcons: Record<RowKind, IconName> = { request: 'checkCircle', notebook: 'book', page: 'page', schedule: 'clock', file: 'picture', code: 'code', app: 'monitor' };
 const kinds = [
-  { value: 'request', many: 'Requests' },
+  { value: 'all', many: 'All', icon: 'everything' },
   ...pageTypes,
-  { value: 'notebook', many: 'Notebooks' },
+  { value: 'request', many: 'Tickets' },
+  { value: 'schedule', many: 'Schedules' },
+  { value: 'file', many: 'Files' },
+  { value: 'code', many: 'Code' },
+  { value: 'app', many: 'Apps' },
 ] as const;
-// A needs-you request shows a warning mark here, not the chat-style mark the status table uses elsewhere.
-export const statusIcons: Record<StatusKey, IconName> = { todo: 'todo', needs_you: 'warning', working: 'progress', queued: 'clock', review: 'eye', done: 'checkCircle', stopped: 'stop', failed: 'failed' };
+export const statusIcons: Record<StatusKey, IconName> = { todo: 'todo', needs_you: 'bubble', working: 'progress', queued: 'clock', review: 'eye', done: 'checkCircle', stopped: 'stop', failed: 'failed' };
+const requestsFailure = 'Tickets could not be loaded.';
 const pageSize = 100;
 const searchPauseMs = 250;
 const searchLimit = 200;
@@ -47,7 +57,7 @@ export function readAddress(hash: string): Address {
   const params = new URLSearchParams(hash.split('?')[1] ?? '');
   const kind = params.get('kind') as Kind;
   const project = params.get('project') ?? '';
-  return { q: params.get('q') ?? '', project, group: project ? '' : params.get('group') ?? '', kind: kind === 'page' || kinds.some(option => option.value === kind) ? kind : 'all' };
+  return { q: params.get('q') ?? '', project, group: project ? '' : params.get('group') ?? '', kind: kind === 'page' || kind === 'notebook' || kinds.some(option => option.value === kind) ? kind : 'all' };
 }
 
 // The menu holds projects and folders, so each value is the part of the address it sets.
@@ -88,7 +98,7 @@ export function shortAge(time: number, now = Date.now()) {
   return new Date(time).toLocaleDateString(undefined, { month: 'short', ...(thisYear ? { day: 'numeric' } : { year: 'numeric' }) });
 }
 
-type NotebookPages = { pages: PageInfo[]; picture?: string; truncated: boolean; failed: boolean };
+type NotebookPages = { pages: PageInfo[]; pictures?: PageList['pictures']; truncated: boolean; failed: boolean };
 type NotebookLoad = { list?: NotebookSummary[]; listFailed: boolean; pending: boolean; pages: Record<string, NotebookPages>; retry: () => void };
 
 // useNotebooks reads the notebook list, then each notebook's pages, three at a time. A notebook whose pages cannot be read
@@ -123,7 +133,7 @@ function useNotebooks(folders: string): NotebookLoad {
           let state: NotebookPages;
           try {
             const value = await notebookLoad<PageList>(`/${encodeURIComponent(notebook.name)}/pages`, signal);
-            state = { pages: value.pages ?? [], picture: value.pictures?.[0]?.file, truncated: value.truncated, failed: false };
+            state = { pages: value.pages ?? [], pictures: value.pictures, truncated: value.truncated, failed: false };
           } catch {
             if (signal.aborted) return;
             state = { pages: [], truncated: false, failed: true };
@@ -216,13 +226,17 @@ function buildRows(threads: Thread[], list: NotebookSummary[] | undefined, pages
     const latest = loaded.reduce((most, page) => Math.max(most, Date.parse(page.updated_at) || 0), 0);
     rows.push({
       key: `notebook:${notebook.name}`, kind: 'notebook', title: notebook.title || notebook.name, project: notebook.name, label: labelOf(notebook.name),
-      picture: book?.picture, contents: loaded.slice(0, 3),
+      picture: book?.pictures?.[0]?.file, contents: loaded.slice(0, 3),
       count: book && !book.failed ? String(loaded.length) + (book.truncated ? '+' : '') : undefined,
       updated: latest, href: notebookHref(notebook.name), rank: 2, textMatch: false,
     });
   }
   const keys = new Set<string>();
   for (const [name, state] of Object.entries(pages)) {
+    for (const { file } of state.pictures ?? []) {
+      rows.push({ key: 'file:' + name + '/' + file, kind: 'file', title: file, project: name, label: labelOf(name), updated: 0,
+        picture: file, href: '/ui/api/v1/folder/notebooks/' + encodeURIComponent(name) + '/pictures/' + encodeURIComponent(file), rank: 2, textMatch: false });
+    }
     for (const page of state.pages) {
       const key = `page:${name}/${page.file}`;
       const updated = Date.parse(page.updated_at) || 0;
@@ -326,12 +340,12 @@ function EverythingRow({ row, gap, term, scoped, cache }: { cache?: PreviewCache
   const name = row.status ? `${kind}: ${row.status.word}` : kind;
   const caption = <>
     {row.status
-      ? <span className="every-mark" role="img" aria-label={name} title={name} data-tone={row.status.tone}><Icon name={statusIcons[row.status.key]} /></span>
+      ? <span className="every-mark" role="img" aria-label={name} title={name} data-tone={row.status.tone}><StateMark state={row.status.key} /></span>
       : <span className="every-mark" role="img" aria-label={name} title={name}><Icon name={type?.icon ?? rowIcons[row.kind]} /></span>}
     <span className="every-title"><a className="every-link" href={row.href} title={row.title}><Match title={row.title} term={term}/></a>{own && <ProjectLock name={row.project} />}</span>
   </>;
   const details = <>
-    {!scoped && (project || !own) && <span className="every-project"><span className="every-project-name" title={own ? project!.name : row.label.text}>{own ? project!.name : <FolderName label={row.label} />}</span>{!own && <ProjectLock name={row.project} />}</span>}
+    {!scoped && (project || !own) && <span className="every-project"><ProjectPictureMark mark={project ? { id: project.id, name: project.name, picture: project.picture } : { id: row.project, notebook: !!row.page || !!row.picture }}/><span className="every-project-name" title={own ? project!.name : row.label.text}>{own ? project!.name : <FolderName label={row.label} />}</span>{!own && <ProjectLock name={row.project} />}</span>}
     {row.count ? <span className="every-face every-count"><Icon name="page"/>{row.count}<span className="sr-only">{row.count === '1' ? ' page' : ' pages'}</span></span>
       : <span className="every-face">{row.agent ? <Face name={row.agent} agent /> : row.owner ? <Face name={row.owner} /> : null}</span>}
     {row.updated > 0 && <time className="every-time" dateTime={new Date(row.updated).toISOString()} title={new Date(row.updated).toLocaleString()}>{shortAge(row.updated)}</time>}
@@ -339,6 +353,7 @@ function EverythingRow({ row, gap, term, scoped, cache }: { cache?: PreviewCache
   return <li className={cache ? 'canvas-card asset-card' : gap ? 'every-row every-gap' : 'every-row'} data-kind={row.kind} data-type={type?.value} data-scoped={scoped || undefined} data-priority={row.rank < 2 || undefined}>
     {cache ? <>
       <div className="canvas-caption">{caption}</div>
+      {row.status && <span className="asset-status" data-tone={row.status.tone}>{row.status.word}</span>}
       {row.page && !row.preview ? <PagePreview folder={row.project} page={row.page} cache={cache}/> : row.picture ?
         <div className="asset-image" inert><Picture notebook={row.project} address={row.picture} alt=""/></div> :
         row.preview && <div className="asset-sample">{row.preview}</div>}
@@ -346,6 +361,42 @@ function EverythingRow({ row, gap, term, scoped, cache }: { cache?: PreviewCache
       <div className="asset-details">{details}</div>
     </> : <>{caption}{details}</>}
   </li>;
+}
+
+function moveAsset(event: KeyboardEvent<HTMLUListElement>) {
+  if (!event.key.startsWith('Arrow') || event.metaKey || event.ctrlKey || event.altKey) return;
+  const list = event.currentTarget;
+  const links = [...list.querySelectorAll<HTMLAnchorElement>('.every-link')];
+  const current = links.indexOf(event.target as HTMLAnchorElement);
+  if (current < 0) return;
+  const columns = list.classList.contains('asset-grid') ? getComputedStyle(list).gridTemplateColumns.split(' ').length : 1;
+  const step = event.key === 'ArrowDown' ? columns : event.key === 'ArrowUp' ? -columns : event.key === 'ArrowLeft' ? -1 : 1;
+  event.preventDefault();
+  links[current + step]?.focus();
+}
+
+// Only schedule definitions carry the project and task. Read them in small batches.
+function useAssetSchedules(enabled: boolean, csrf: string) {
+  const [data, setData] = useState<ScheduleDefinition[] | null>();
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    if (!enabled) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    setData(undefined);
+    async function load() {
+      const { schedules = [] } = await api<{ schedules?: { id: string; status: string }[] }>('/v1/schedules', { signal }, csrf);
+      const active = schedules.filter(item => item.status !== 'removed');
+      const values: ScheduleDefinition[] = [];
+      for (let i = 0; i < active.length && !signal.aborted; i += 3) {
+        values.push(...await Promise.all(active.slice(i, i + 3).map(({ id }) => api<ScheduleDefinition>('/v1/schedules/' + encodeURIComponent(id), { signal }, csrf))));
+      }
+      if (!signal.aborted) setData(values);
+    }
+    void load().catch(() => { if (!signal.aborted) setData(null); });
+    return () => controller.abort();
+  }, [enabled, csrf, attempt]);
+  return { data, retry: () => retry(n => n + 1) };
 }
 
 function EveryError({ message, retry }: { message: string; retry: () => void }) {
@@ -395,6 +446,20 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
       : destinations.find(item => item.href === directory.lastOpened) ?? destinations[0];
   const { writing, setWriting, newNote, cancel } = useNewNote(initial?.href);
   const destination = destinations.find(item => item.href === writing);
+  const kindBar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const bar = kindBar.current;
+    const selected = bar?.querySelector('button[aria-pressed=true]');
+    if (!bar || !selected) return;
+    const resize = new ResizeObserver(() => {
+      const bounds = bar.getBoundingClientRect();
+      const button = selected.getBoundingClientRect();
+      if (button.left < bounds.left + 4) bar.scrollLeft += button.left - bounds.left - 4;
+      else if (button.right > bounds.right - 4) bar.scrollLeft += button.right - bounds.right + 4;
+    });
+    resize.observe(bar);
+    return () => resize.disconnect();
+  }, [address.kind]);
   const startType = pageTypes.find(type => type.value === address.kind)?.value;
 
   const [draft, setDraft] = useState(address.q);
@@ -422,7 +487,27 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
     openAddress({ ...current.current, q: draft.trim() }, true);
   }
 
-  const rows = useMemo(() => buildRows(requests.threads, notebooks.list, notebooks.pages, search.results, nameOf), [requests.threads, notebooks.list, notebooks.pages, search.results, nameOf]);
+  const source = useContext(ProjectSourceContext);
+  const { folderOf } = directory;
+  const schedules = useAssetSchedules(role === 'operator', csrf);
+  const rows = useMemo(() => {
+    const items = buildRows(requests.threads, notebooks.list, notebooks.pages, search.results, nameOf);
+    for (const { id, task, repository, cron, time_zone } of schedules.data ?? []) {
+      items.push({ key: 'schedule:' + id, kind: 'schedule', project: repository, label: nameOf(repository), title: task,
+        preview: describeSchedule(onReaderClock({ cron, time_zone })), href: '#operations', updated: 0, rank: 2, textMatch: false });
+    }
+    for (const project of projects) {
+      for (const alias of project.folders) {
+        const link = source?.linkURLs[alias];
+        let host = source?.githubAliases.includes(alias) ? 'GitHub' : '';
+        if (link) { try { host = new URL(link).hostname; } catch { /* Unknown host. */ } }
+        if (!host && (address.kind !== 'code' || !notebooks.list || folderOf(alias).notebook || !folderOf(alias).there)) continue;
+        items.push({ key: 'code:' + alias, kind: 'code', project: alias, label: nameOf(alias), title: alias,
+          preview: host, href: project.href, updated: 0, rank: 2, textMatch: false });
+      }
+    }
+    return items;
+  }, [requests.threads, notebooks.list, notebooks.pages, search.results, nameOf, schedules.data, projects, source, address.kind, folderOf]);
   // The project menu offers the projects people made, then the folder of every row the person can see, before any filter
   // narrows them. A folder in the address that is not in that list still shows as the filter, under the raw value, so the
   // menu never reads All.
@@ -449,7 +534,7 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
         && (!needle || row.textMatch || row.title.toLocaleLowerCase().includes(needle)))
       .sort((a, b) => a.rank - b.rank || b.updated - a.updated || a.title.localeCompare(b.title));
   }, [rows, term, address.kind, address.project, address.group, group.project]);
-  const waiting = requests.state === 'loading' || notebooks.pending || search.searching || group.waiting;
+  const waiting = (role === 'operator' && schedules.data === undefined) || requests.state === 'loading' || notebooks.pending || search.searching || group.waiting;
   const viewKey = JSON.stringify([term, address.kind, address.project, address.group]);
   const [focusInside, setFocusInside] = useState(false);
   const [hoverInside, setHoverInside] = useState(false);
@@ -469,7 +554,7 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
 
   const failedNotebooks = Object.entries(notebooks.pages).filter(([, state]) => state.failed).map(([name]) => titleOf(notebooks.list, name));
   const truncatedNotebooks = Object.entries(notebooks.pages).filter(([, state]) => state.truncated).map(([name]) => titleOf(notebooks.list, name));
-  const incomplete = requests.state === 'partial' || requests.state === 'failed' || notebooks.listFailed || failedNotebooks.length > 0 || search.failed || search.truncated || waiting;
+  const incomplete = schedules.data === null || requests.state === 'partial' || requests.state === 'failed' || notebooks.listFailed || failedNotebooks.length > 0 || search.failed || search.truncated || waiting;
   // A search or a project narrows the list to what it names; a kind alone does not, so an empty kind says nothing yet.
   const narrowed = !!term || !!address.project || !!address.group;
   const emptyWords = group.missing ? 'Not available' : narrowed ? (incomplete ? 'Nothing found in what loaded.' : 'Nothing found.') : (incomplete ? 'Nothing yet in what loaded.' : 'Nothing yet.');
@@ -481,13 +566,15 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
     setCreating(false);
     if (window.location.hash === createNotebook) window.location.replace(notebookAssets);
   }
-  const emptyAction = narrowed && (address.kind !== 'notebook' || term || group.missing)
+  const emptyAction = ['file', 'code', 'schedule', 'app'].includes(address.kind)
+    ? <button type="button" className="secondary" onClick={clearAll}>Clear</button>
+    : narrowed && (address.kind !== 'notebook' || term || group.missing)
     ? <button type="button" className="secondary" onClick={clearAll}>Clear</button>
     : address.kind === 'notebook'
       ? <button type="button" className="secondary" onClick={newNotebook}>New notebook</button>
       : startType && newNote
         ? !writing && <button type="button" className="secondary" onClick={newNote}>New note</button>
-        : <button type="button" className="secondary" onClick={onNewRequest}>New request</button>;
+        : <button type="button" className="secondary" onClick={onNewRequest}>New ticket</button>;
   useAnnounce(requests.state === 'failed' && requestsFailure, 'assertive');
   useAnnounce(group.unread && projectsFailure, 'assertive');
   useAnnounce(showEmpty && emptyWords);
@@ -496,7 +583,10 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
   useAnnounce(!loading && hasRows && (visible.length === 1 ? '1 asset' : visible.length + ' assets'));
 
   return <Page id="everything" className="everything-page" title="Assets" tools={<>
-    <IconButton icon={cards ? 'bulletList' : 'everything'} label={cards ? 'Show rows' : 'Show cards'} onClick={toggle}/>
+    <div className="asset-mode" role="group" aria-label="View">
+      <IconButton icon="cards" label="Show cards" aria-pressed={cards} onClick={() => !cards && toggle()}/>
+      <IconButton icon="bulletList" label="Show rows" aria-pressed={!cards} onClick={() => cards && toggle()}/>
+    </div>
     <ProjectAdd label="Add an asset" newRequest={onNewRequest} newNote={newNote} newNotebook={newNotebook}/>
   </>}>
     {(creating || hash === createNotebook) && <NewNotebook directory={directory} csrf={csrf} changed={changed} onClose={closeNotebook}
@@ -512,11 +602,15 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
         <Icon name="search" />
         <input type="search" aria-label="Search" placeholder="Search" autoComplete="off" value={draft} onChange={(event) => setDraft(event.target.value)} />
       </form>
-      <div className={`every-kinds${address.kind !== 'all' ? ' filtered' : ''}`} role="group" aria-label="Kind">
-        <button type="button" className="every-all" aria-pressed={address.kind === 'all'} onClick={() => openAddress({ ...address, kind: 'all' })}>All</button>
-        {kinds.map(({ value: kind, many }) => <button type="button" key={kind}
-          aria-pressed={address.kind === kind || (address.kind === 'page' && pageTypes.some(type => type.value === kind))}
-          onClick={() => openAddress({ ...address, kind })}>{many}</button>)}
+      <div className="every-kinds" ref={kindBar} role="group" aria-label="Kind">
+        {address.kind === 'notebook' && <button type="button" aria-pressed="true" onClick={() => openAddress({ ...address, kind: 'all' })}>Notebooks</button>}
+        {kinds.map(option => {
+          const selected = address.kind === option.value || (address.kind === 'page' && 'name' in option);
+          return <button type="button" key={option.value} aria-label={option.many} aria-pressed={selected}
+            onClick={() => openAddress({ ...address, kind: option.value })}>
+            {option.many}
+          </button>;
+        })}
       </div>
       <div className={`every-project-field${chosen ? ' filtered' : ''}`}>
         <Select searchable={stored.length > 0} listboxLabel="Project" triggerLabel="Project" look={(value) => choices.get(value)} value={chosen}
@@ -527,7 +621,7 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
         </Select>
       </div>
     </div>
-    {hasRows && <ul ref={listRef} className={cards ? 'asset-grid' : 'every-list'} aria-label="Assets" onFocus={() => setFocusInside(true)}
+    {hasRows && <ul ref={listRef} onKeyDown={moveAsset} className={cards ? 'asset-grid' : 'every-list'} aria-label="Assets" onFocus={() => setFocusInside(true)}
       onPointerEnter={() => setHoverInside(true)} onPointerLeave={() => setHoverInside(false)}
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocusInside(false); }}>
       {shown.map((row, index) => <EverythingRow cache={cards ? cache : undefined} key={row.key} row={row} term={term} scoped={!!address.project} gap={index > 0 && shown[index - 1].rank < 2 && row.rank === 2} />)}
@@ -535,9 +629,10 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
     {/* Loading shows under the rows, so nothing moves under a pointer when it ends. */}
     {loading && <LoadingRows />}
     <div className="every-notes">
+      {schedules.data === null && <EveryError message="Schedules could not be loaded." retry={schedules.retry}/>}
       {group.unread && <EveryError message={projectsFailure} retry={() => void directory.refresh()} />}
       {requests.state === 'failed' && <EveryError message={requestsFailure} retry={requests.retry} />}
-      {requests.state === 'partial' && <EveryError message="Some requests could not be loaded. This list is not complete." retry={requests.retry} />}
+      {requests.state === 'partial' && <EveryError message="Some tickets could not be loaded. This list is not complete." retry={requests.retry} />}
       {notebooks.listFailed && <EveryError message="Notebooks could not be read." retry={notebooks.retry} />}
       {!notebooks.listFailed && failedNotebooks.length > 0 && <EveryError message={`Pages of ${failedNotebooks.join(', ')} could not be read.`} retry={notebooks.retry} />}
       {search.failed && <EveryError message="Page text could not be searched." retry={search.retry} />}

@@ -31,7 +31,7 @@ async function openThread(page: Page, jobs: Record<string, unknown>[], readOnly 
     await page.getByRole('button', { name: 'Sign in' }).click();
   }
   await page.locator(`[data-thread-id="${threadID}"]`).click();
-  await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Ticket review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
 }
 
 test('an interrupted request says Factory restarted, shows no work in progress, and offers Start again', async ({ page }) => {
@@ -60,6 +60,7 @@ test('an interrupted request says Factory restarted, shows no work in progress, 
 test('an interrupted attempt before a newer one keeps its restart words but offers no Start again', async ({ page }) => {
   await openThread(page, [interrupted, { ...interrupted, id: 'next-job', interrupted: undefined, can_stop: true, recorded_progress: undefined }]);
   const jobs = page.locator('.thread-job');
+  await page.locator('.request-details:not([open]) > summary').click();
   await page.getByText('Earlier attempts', { exact: true }).click();
   await expect(jobs.last().getByText(restartWords, { exact: true })).toBeVisible();
   await expect(jobs.last().getByRole('button', { name: 'Start again', exact: true })).toHaveCount(0);

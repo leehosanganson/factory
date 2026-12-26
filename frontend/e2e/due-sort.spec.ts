@@ -22,7 +22,7 @@ const rows: DueRow[] = [
 
 const titles = (page: Page, lane: string) => page.locator(`[data-lane="${lane}"] .thread-select`);
 const sort = (page: Page) => page.getByLabel('Sort', { exact: true });
-const due = (page: Page) => page.getByLabel('Due', { exact: true });
+const due = (page: Page) => page.getByRole('region', { name: 'Filter and sort' }).getByLabel('Due', { exact: true });
 
 for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['phone', { width: 390, height: 844 }]] as const) {
   test.describe(`due date sort and filter on ${name}`, () => {
@@ -51,7 +51,11 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
 
       await chooseOption(due(page), { label: 'Overdue' });
       await expect(titles(page, 'work')).toHaveText(['Already late']);
-      await expect(page.locator('[data-lane="attention"]')).toHaveCount(0);
+      if (name === 'phone') await expect(page.locator('[data-lane="attention"]')).toHaveCount(0);
+      else {
+        await expect(page.locator('[data-lane="attention"] .lane-count')).toHaveText('0');
+        await expect(page.locator('[data-lane="attention"] .ticket-stack')).toBeEmpty();
+      }
       // The filter hides the requests that need you, so the board says so rather than All clear.
       await expect(page.locator('.hidden-needs-you')).toContainText('2 need you · hidden by filter');
       await expect(page.locator('[data-lane="finished"] .lane-count')).toHaveText('1');

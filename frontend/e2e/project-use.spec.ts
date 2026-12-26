@@ -19,12 +19,12 @@ const has = (page: Page, titles: string[]) => expect.poll(async () => [...new Se
 async function newRequest(page: Page) {
   await visitPage(page, 'Board');
   await page.locator('#new-request').click();
-  const form = page.getByRole('dialog', { name: 'New request' });
+  const form = page.getByRole('dialog', { name: 'New ticket' });
   await expect(form.getByLabel('Request', { exact: true })).toBeFocused();
   return form;
 }
 
-const composer = (page: Page) => page.getByRole('dialog', { name: 'New request' });
+const composer = (page: Page) => page.getByRole('dialog', { name: 'New ticket' });
 const notebookForm = (page: Page) => page.getByRole('dialog', { name: 'New notebook' });
 const chosen = (page: Page) => page.locator('#draft-repository-value');
 const toast = (page: Page) => page.locator('[data-toast]');
@@ -46,6 +46,10 @@ async function send(page: Page) {
 
 for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, () => {
   test.use({ viewport: { width, height: 844 } });
+  // Assets also lists schedules. The fixture server's schedule belongs to a different project.
+  test.beforeEach(async ({ page }) => {
+    await page.route('**/ui/api/v1/schedules', route => route.fulfill({ json: { schedules: [] } }));
+  });
 
   test('Everything filtered to a project shows all of its folders', async ({ page }) => {
     await openProjects(page, { projects: [garden(), bakery()] });
@@ -56,7 +60,7 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     // Projects first, each with its picture, then folders by name.
     await expect(options(page).locator('.assignee-option-name')).toHaveText(
       ['All projects', 'Bakery', 'Garden', `Bakery / ${site}`, 'Bakery / Opening plan', 'Bakery / Suppliers', 'Garden / Names', 'Market stall', 'Recipes']);
-    await expect(options(page).filter({ has: page.locator('.project-picture') })).toHaveCount(2);
+    await expect(options(page).filter({ has: page.locator('.project-picture[title="Bakery"], .project-picture[title="Garden"]') })).toHaveText(['Bakery', 'Garden']);
     // On a wide screen nothing is hidden below without a sign of it.
     if (width === 1280) expect(await page.locator('.select-list').evaluate(list => list.scrollHeight - list.clientHeight)).toBeLessThanOrEqual(0);
     // The search and every name fit in the list.
@@ -142,7 +146,7 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     await has(page, ['Names']);
   });
 
-  test('New request names the project of a folder and sends the folder', async ({ page }) => {
+  test('New ticket names the project of a folder and sends the folder', async ({ page }) => {
     await openProjects(page, { projects: [bakery(), garden()] });
     const form = await newRequest(page);
     await form.getByLabel('Request', { exact: true }).fill('Order flour');
@@ -264,7 +268,7 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
   test('a preview names its page when the notebook has another name', async ({ page }) => {
     const info = { file: 'plan.md', title: 'Week one', hash: 'w', updated_at: new Date(2026, 1, 3).toISOString() };
     await openProjects(page, { projects: [bakery(), garden()] });
-    await page.route('**/folder/notebooks/bakery/pages', route => route.fulfill({ json: { pages: [info], truncated: false, skipped: [] } }));
+    await page.route('**/folder/notebooks/bakery/pages{,?links=true}', route => route.fulfill({ json: { pages: [info], truncated: false, skipped: [] } }));
     await page.evaluate(() => { window.location.hash = 'project/p1'; });
     const card = page.locator('.project-card').filter({ hasText: 'Week one' });
     await expect(card.getByRole('link')).toHaveText('Week one');
@@ -274,6 +278,7 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
   test('search from a project spans its notebooks and code but not the next project', async ({ page }) => {
     await openProjects(page, { projects: [bakery(), garden()], address: '#project/p1' });
     await expect(page.locator('.project-excerpt').first()).toBeVisible();
+    if (width < 941) await page.getByRole('button', { name: 'Project options' }).click();
     await page.getByRole('link', { name: 'Search this project' }).click();
     await expect(page).toHaveURL(/#everything\?group=p1$/);
     await expect(row(page, 'Compare flour prices')).toBeVisible();
@@ -287,7 +292,8 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     await filter(page).click();
     await expect(options(page)).toHaveText(['All projects', site, 'Market stall', 'Opening plan', 'Recipes', 'Suppliers', 'Names'].sort((a, b) => a === 'All projects' ? -1 : b === 'All projects' ? 1 : a.localeCompare(b)));
     await expect(options(page).locator('.project-tile')).toHaveCount(6);
-    await expect(options(page).locator('.project-picture')).toHaveCount(0);
+    await expect(options(page).locator('.project-picture[title="Notebook"]')).toHaveCount(5);
+    await expect(options(page).filter({ has: page.locator('.project-picture[title="Code"]') })).toHaveText([site]);
     await page.keyboard.press('Escape');
     const form = await newRequest(page);
     await form.locator('#draft-repository').click();
@@ -350,14 +356,16 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     const names = page.locator('.goal-card .folder-name');
     await expect(names).toHaveText(['Bakery / Opening plan', 'Bakery / Opening plan']);
     for (const part of await names.locator('span').all()) expect(await part.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
-    const bars = await page.locator('.goal-steps').evaluateAll(found => found.map(bar => Math.round(bar.getBoundingClientRect().width)));
+    const bars = await page.locator('.goal-list progress').evaluateAll(found => found.map(bar => Math.round(bar.getBoundingClientRect().width)));
+    expect(bars).toHaveLength(2);
+    expect(bars[0]).toBeGreaterThan(0);
     expect(bars[0]).toBe(bars[1]);
     await expectNoHorizontalScroll(page);
   });
 
   test('a request started in a project has its folder chosen', async ({ page }) => {
     await openProjects(page, { projects: [bakery(), garden()], address: '#project/p1' });
-    await start(page, 'New request');
+    await start(page, 'New ticket');
     const form = composer(page);
     await expect(form.getByLabel('Request', { exact: true })).toBeFocused();
     await expect(chosen(page)).toHaveText('Bakery / Opening plan'); // The main one.
@@ -367,13 +375,13 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     await expect(form).toBeHidden();
     // Next time it is the one this person used last here. One used in another project changes nothing.
     await page.evaluate(() => { location.hash = '#project/p2'; });
-    await start(page, 'New request');
+    await start(page, 'New ticket');
     await expect(chosen(page)).toHaveText('Garden / Names');
     await expect(form.getByLabel('Request', { exact: true })).toBeFocused(); // fill types where the focus is.
     await form.getByLabel('Request', { exact: true }).fill('Weed the beds');
     expect(await send(page)).toBe('names');
     await page.evaluate(() => { location.hash = '#project/p1'; });
-    await start(page, 'New request');
+    await start(page, 'New ticket');
     await expect(chosen(page)).toHaveText('Bakery / Suppliers');
     await expect(form.getByLabel('Request', { exact: true })).toBeFocused();
     await form.getByLabel('Request', { exact: true }).fill('Order flour');
@@ -382,7 +390,7 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
 
   test('a project without open requests offers one where they would be', async ({ page }) => {
     await openProjects(page, { projects: [garden()], address: '#project/p2' });
-    const place = page.getByRole('complementary', { name: 'Project activity' }).getByRole('button', { name: 'New request' });
+    const place = page.getByRole('complementary', { name: 'Project activity' }).getByRole('button', { name: 'New ticket' });
     await expect(place).toBeVisible();
     expect((await place.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await expectNoHorizontalScroll(page);
@@ -395,7 +403,7 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     const form = composer(page);
     const text = form.getByLabel('Request', { exact: true });
     const goal = page.locator('#draft-goal-value');
-    await start(page, 'New request');
+    await start(page, 'New ticket');
     await expect(text).toBeFocused(); // fill types where the focus is.
     await text.fill('Bake the first loaf');
     await form.locator('#draft-goal').click();
@@ -403,13 +411,13 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     await page.keyboard.press('Escape');
     // Another folder of the same project is not forced on it.
     await page.evaluate(() => { location.hash = '#project/p1'; });
-    await start(page, 'New request');
+    await start(page, 'New ticket');
     await expect(chosen(page)).toHaveText('Bakery / Opening plan');
     await expect(goal).toHaveText('Open the shop');
     await expect(form.getByRole('button', { name: /^Move to/ })).toHaveCount(0);
     await page.keyboard.press('Escape');
     await page.evaluate(() => { location.hash = '#project/p2'; });
-    await start(page, 'New request');
+    await start(page, 'New ticket');
     await expect(text).toHaveValue('Bake the first loaf');
     await expect(chosen(page)).toHaveText('Bakery / Opening plan');
     await expect(goal).toHaveText('Open the shop');
@@ -536,7 +544,7 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     await expect(page.locator('.folder-caption')).toHaveCount(3);
     await plus(page).click();
     await expect(page.getByRole('main').getByRole('button', { name: 'New notebook' })).toHaveCount(0);
-    await page.locator('.project-page').getByRole('button', { name: 'New request' }).click();
+    await page.locator('.project-page').getByRole('button', { name: 'New ticket' }).click();
     await expect(chosen(page)).toHaveText('Bakery / Opening plan');
   });
 });
@@ -575,7 +583,7 @@ test('closing the form before the notebook is asked for makes none', async ({ pa
 test('a request added after the person left the page leaves no choice behind', async ({ page }) => {
   await openProjects(page, { projects: [bakery(), garden()], address: '#project/p1' });
   const form = composer(page);
-  await start(page, 'New request');
+  await start(page, 'New ticket');
   await expect(form.getByLabel('Request', { exact: true })).toBeFocused();
   await form.getByLabel('Request', { exact: true }).fill('Bake the first loaf');
   await form.locator('#draft-goal').click();
@@ -597,7 +605,7 @@ test('a request added after the person left the page leaves no choice behind', a
   await expect(page.locator('h1')).toHaveText('Garden');
   answer();
   await expect.poll(() => page.evaluate(() => Object.keys(sessionStorage).concat(Object.keys(localStorage)).filter(key => key.includes('compose')))).toEqual([]);
-  await start(page, 'New request');
+  await start(page, 'New ticket');
   await expect(chosen(page)).toHaveText('Garden / Names');
   await expect(page.locator('#draft-goal-value')).not.toHaveText('Open the shop');
 });
@@ -731,7 +739,7 @@ test('starting work by keyboard only', async ({ page }) => {
   await expect(page.locator('.folder-caption')).toHaveCount(3);
   await plus(page).focus();
   await page.keyboard.press('ArrowDown');
-  await expect(page.getByRole('main').getByRole('button', { name: 'New request' })).toBeFocused();
+  await expect(page.getByRole('main').getByRole('button', { name: 'New ticket' })).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(page.locator('.project-add').getByRole('button', { name: 'New note', exact: true })).toBeFocused();
   await page.keyboard.press('ArrowDown');
@@ -740,7 +748,7 @@ test('starting work by keyboard only', async ({ page }) => {
   await page.keyboard.press('Escape');
   await expect(plus(page)).toBeFocused();
   await page.keyboard.press('ArrowDown');
-  await expect(page.getByRole('main').getByRole('button', { name: 'New request' })).toBeFocused();
+  await expect(page.getByRole('main').getByRole('button', { name: 'New ticket' })).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(page.locator('.project-add').getByRole('button', { name: 'New note', exact: true })).toBeFocused();
   await page.keyboard.press('ArrowDown');
@@ -752,7 +760,7 @@ test('starting work by keyboard only', async ({ page }) => {
   await page.goBack();
   await plus(page).focus();
   await page.keyboard.press('ArrowDown');
-  await expect(page.getByRole('main').getByRole('button', { name: 'New request' })).toBeFocused();
+  await expect(page.getByRole('main').getByRole('button', { name: 'New ticket' })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(composer(page).getByLabel('Request', { exact: true })).toBeFocused();
 });

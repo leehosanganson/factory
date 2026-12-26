@@ -142,7 +142,14 @@ export class EditorMenu {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       view.dispatch({ effects: moveMenu.of((active + (event.key === 'ArrowDown' ? 1 : options.length - 1)) % options.length) });
     } else if (event.key === 'Enter' || event.key === 'Tab') this.pick(options[active]);
-    else if (event.key === 'Escape') view.dispatch({ effects: closeMenu.of(null) });
+    else if (event.key === 'Escape') {
+      const bare = menu.kind === 'insert' && view.state.selection.main.head === menu.from + 1;
+      view.dispatch({
+        effects: closeMenu.of(null),
+        changes: bare && !view.state.readOnly ? { from: menu.from, to: menu.from + 1 } : undefined,
+        userEvent: 'delete.backward',
+      });
+    }
     else return false;
     event.preventDefault();
     return true;

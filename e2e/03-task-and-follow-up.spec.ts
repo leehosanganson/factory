@@ -44,7 +44,7 @@ test("a queued draft runs on the Worker and the Thread shows the task and reply"
   await signIn(page);
   const draft = await addDraft(page, task);
   await draft.getByRole("button", { name: "Send", exact: true }).click();
-  await page.getByRole("dialog", { name: "Request review" }).getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("dialog", { name: "Ticket review" }).getByRole("button", { name: "Close", exact: true }).click();
   await shot(page, "08-queued");
 
   const finished = page.getByRole("region", { name: "Ready to review" });
@@ -55,7 +55,7 @@ test("a queued draft runs on the Worker and the Thread shows the task and reply"
   // The owner sees the task's first line as the Thread's title.
   await finished.getByRole("button", { name: task }).click();
 
-  const review = page.getByRole("dialog", { name: "Request review" });
+  const review = page.getByRole("dialog", { name: "Ticket review" });
   await expect(review.getByRole("heading", { level: 2, name: task })).toBeVisible();
   await expect(review.locator(".submitted-specification")).toContainText(task);
   await expect(review.getByText("Created hello.txt.")).toBeVisible();
@@ -64,7 +64,7 @@ test("a queued draft runs on the Worker and the Thread shows the task and reply"
   await expect(review.locator(".file-total")).toHaveText("1 file");
   await expect(review.locator(".diff-line")).toHaveCount(0);
   // The tour's project has no GitHub connection, and the More menu offers it.
-  const more = review.locator(".decision-block").getByRole("button", { name: "More actions", exact: true });
+  const more = review.getByRole("button", { name: "More actions", exact: true });
   await more.click();
   await expect(review.getByRole("link", { name: "Connect GitHub", exact: true })).toHaveAttribute("href", "#github");
   await page.keyboard.press("Escape");
@@ -86,10 +86,10 @@ test("a follow-up in the same Thread builds on the earlier work", async ({ page 
   await signIn(page);
   await page.getByRole("region", { name: "Ready to review" }).getByRole("article").locator(".ticket-open").click();
 
-  const review = page.getByRole("dialog", { name: "Request review" });
+  const review = page.getByRole("dialog", { name: "Ticket review" });
   await expect(review.locator(".request-details")).toContainText("Project: Practice project (empty)");
   await review.getByPlaceholder("Add a comment").fill("what did you create?");
-  await review.getByRole("button", { name: "Send back", exact: true }).click();
+  await review.locator(".comment-composer").getByRole("button", { name: /^Send (changes|back)$/ }).click();
 
   await expect(review.getByText("Earlier in this Thread: Created hello.txt.")).toBeVisible({ timeout: 120_000 });
   await shot(page, "11-follow-up-reply");

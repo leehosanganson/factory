@@ -51,7 +51,7 @@ test('an operator saves a phone alert link, gets a test, and can turn it off', a
   await form.getByLabel('Alert link').fill('https://ntfy.sh/my-hard-to-guess-topic');
   await form.getByRole('button', { name: 'Save and send a test' }).click();
   await expect(page.locator('[data-message="note"]').filter({ hasText: 'Saved. A test alert was sent. Check your phone or chat.' })).toBeVisible();
-  await expect(page.getByText('Phone alerts are on: when one of your requests finishes, Factory sends a message to your phone or chat app, even when no Factory tab is open.')).toBeVisible();
+  await expect(page.getByText('Phone alerts are on: when one of your tickets finishes, Factory sends a message to your phone or chat app, even when no Factory tab is open.')).toBeVisible();
   await expect(page.getByText(reminderLine, { exact: true })).toBeVisible();
   expect(posted[0]).toEqual({ action: 'save', url: 'https://ntfy.sh/my-hard-to-guess-topic', origin: new URL(page.url()).origin, time_zone: 'Australia/Sydney' });
   expect(posted[1]).toEqual({ action: 'test' });

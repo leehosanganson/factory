@@ -1,7 +1,11 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
-import { Icon } from '../icons';
+import { Icon, type IconName } from '../icons';
 import type { EditorMenu } from './menu';
 
+const insertIcons: Record<string, IconName> = {
+  h1: 'heading', h2: 'heading', h3: 'heading', bullet: 'bulletList', numbered: 'numberList', checklist: 'checklist',
+  quote: 'bubble', code: 'code', table: 'workbench', divider: 'minus', date: 'calendar', picture: 'picture', page: 'link',
+};
 const labels = { insert: 'Insert', page: 'Pages' };
 const gap = 4;
 const tallest = 340;
@@ -85,7 +89,9 @@ export function EditorMenuList({ menu, container }: { menu: EditorMenu; containe
           <li key={option.id} id={`page-menu-${index}`} role="option" aria-selected={index === shown.active}
             // A mouse that rests while the list moves under it does not choose.
             onPointerMove={(event) => { if (event.pointerType === 'mouse' && (event.movementX || event.movementY)) menu.point(index); }} onClick={() => menu.pick(option)}>
-            <span title={shown.kind === 'page' ? option.label : undefined}>{option.label}</span>{option.note && <span className="muted">{option.note}</span>}
+            {shown.kind === 'page' ? <span title={option.label}>{option.label}</span> :
+              <span className="insert-choice"><Icon name={insertIcons[option.id] ?? 'assign'} /><span>{option.label}</span></span>}
+            {option.note && <span className="muted">{option.note}</span>}
           </li>
         ))}
       </ul>

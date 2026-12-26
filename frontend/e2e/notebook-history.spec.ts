@@ -411,7 +411,7 @@ test('an agent a person connected has its own face beside both names', async ({ 
   const row = page.getByRole('list', { name: 'Versions' }).getByRole('listitem').first();
   await expect(row).toContainText('Made by Claude, for Mira and Leo');
   await expect(row.locator('.maker-name')).toHaveText(['Claude, for Mira', 'Leo']);
-  await expect(row.locator('.maker .agent-face')).toHaveText(['CE']);
+  await expect(row.locator('.maker .agent-face')).toHaveAttribute('title', 'Claude');
   await expect(row.locator('.maker .ticket-face:not(.agent-face)')).toHaveText(['LO']);
 });
 
@@ -519,7 +519,7 @@ test('the header of an old version holds its tools, with Restore as the one soli
     for (const box of boxes) {
       expect(box.right).toBeLessThanOrEqual(width);
       if (width < 941) expect(box.height).toBeGreaterThanOrEqual(44);
-      else expect(box.height).toBeLessThanOrEqual(30);
+      else expect(box.height).toBe(30);
     }
     // One line of tools, and no sideways scroll.
     expect(Math.abs(boxes[0].top - boxes[2].top)).toBeLessThanOrEqual(3);
@@ -672,7 +672,7 @@ test('leaving an unsaved notebook for a request prompts only once', async ({ pag
   const leave = page.getByRole('dialog', { name: 'Leave this page?', exact: true });
   await expect(leave).toContainText(leaveText);
   await leave.getByRole('button', { name: 'Leave', exact: true }).click();
-  const peek = page.getByRole('dialog', { name: 'Request review' });
+  const peek = page.getByRole('dialog', { name: 'Ticket review' });
   await expect(peek).toBeVisible();
   await peek.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page).toHaveURL(/#workbench$/);

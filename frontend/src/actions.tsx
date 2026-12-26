@@ -10,7 +10,7 @@ import { Kbd } from './shortcuts';
 // ends, the card or line the change was made on shows a small Undo chip until the next action on it, a reload,
 // a sign-out, or 10 minutes. Going to another page ends a toast that has nothing left to do; a failure, or an Undo still
 // possible, stays its full time (leavePage). A take-back with its own name, such as Stop for work an assignment started, is never in the toast:
-// it shows on the card at once, so it has one place and stays beside the work it stops. Z undoes the latest change that can still be undone. Toasts sit in the page flow, never over cards or controls.
+// it shows on the card at once, so it has one place and stays beside the work it stops. Z undoes the latest change that can still be undone. Toasts float above the end of the page, which leaves room to scroll past them on a phone.
 export const toastTime = 10_000;
 export const chipTime = 10 * 60_000;
 
@@ -123,19 +123,6 @@ function showToast(text: string, tone: Toast['tone'], record?: UndoRecord, scope
 // buttons. Focus the app puts on the result's words, so they are read, does not hold it.
 function held(element: Element, focused: Element | null, hovered = element.matches(':hover')) {
   return hovered || (!!focused && element.contains(focused) && !focused.matches('[data-outcome]'));
-}
-
-// shownIn is the slot that last showed the current toast.
-let shownIn: { id: Toast['id']; key: string } | undefined;
-
-// reveal scrolls a toast into view only when it moved to another slot, such as from a sheet to the page when the sheet
-// closes over a board scrolled down. A toast for an action made on the page itself does not pull the page away from
-// the card the person is working on; the card's Undo chip and the announcement cover that case.
-function reveal(element: HTMLElement | null, id: Toast['id'], key: string) {
-  if (!element) return;
-  const moved = shownIn?.id === id && shownIn.key !== key;
-  shownIn = { id, key };
-  if (moved) element.scrollIntoView({ block: 'nearest' });
 }
 
 function pauseToast(paused: boolean) {
@@ -305,7 +292,7 @@ export function ToastSlot({ rank, scope }: { rank: number; scope?: string }) {
   const shown = toast;
   const record = undoOf(shown);
   return (
-    <div className="action-toast" data-toast={shown.tone} key={shown.id} ref={(element) => reveal(element, shown.id, key)}
+    <div className="action-toast" data-toast={shown.tone} key={shown.id}
       onMouseEnter={() => pauseToast(true)}
       onMouseLeave={(event) => pauseToast(held(event.currentTarget, document.activeElement, false))}
       onFocus={(event) => pauseToast(held(event.currentTarget, event.target))}

@@ -1,4 +1,5 @@
 import { expect, reopen, test } from './fixture.js';
+import { contrast } from './colours.js';
 import type { Page, Route, TestInfo } from '@playwright/test';
 import { card, lanes, mockTickets, self, signIn, todoRow, type Row } from './tickets-mock.js';
 import { visitPage } from './navigation.js';
@@ -72,14 +73,14 @@ test('each card shows the face of whoever must act next, and none while nobody m
   await named('todo-theirs', 'Bob Lee, waiting for them');
 });
 
-test('my face is filled with the status colour and stands clear of the agent letters', async ({ page }, testInfo) => {
+test('my face keeps the normal neutral background and stands clear of the agent letters', async ({ page }, testInfo) => {
   await openBoard(page, testInfo);
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 });
     const mine = turn(page, 'review-me').locator('.ticket-face');
     const theirs = turn(page, 'review-bob').locator('.ticket-face');
     const fill = (face: typeof mine) => face.evaluate((element) => getComputedStyle(element).backgroundColor);
-    expect(await fill(mine)).not.toBe(await fill(theirs));
+    expect(await fill(mine)).toBe(await fill(theirs));
     const agent = (await card(page, 'review-me').locator('.agent-face').boundingBox())!;
     const box = (await mine.boundingBox())!;
     // It overlaps no more than the empty edge of the agent's tile.
@@ -94,16 +95,20 @@ for (const colorScheme of ['light', 'dark'] as const) test(`a question, a failed
   // The first colour of the face's shadow is its ring; the token is read on the same face.
   const ring = (id: string, token: string) => turn(page, id).locator('.ticket-face').evaluate((face, name) => {
     const probe = document.createElement('i');
-    probe.style.boxShadow = `inset 0 0 0 1.5px var(--${name})`;
+    probe.style.boxShadow = `inset 0 0 0 2px var(--${name})`;
     face.append(probe);
     const wanted = getComputedStyle(probe).boxShadow;
     probe.remove();
-    return { shown: getComputedStyle(face).boxShadow.slice(0, wanted.length), wanted };
+    const rgb = (value: string) => value.match(/\d+/g)!.slice(0, 3).map(Number);
+    return { shown: getComputedStyle(face).boxShadow.slice(0, wanted.length), wanted,
+      ringColour: rgb(wanted), disc: rgb(getComputedStyle(face).backgroundColor), surface: rgb(getComputedStyle(face.closest('.request-card')!).backgroundColor) };
   }, token);
   const seen = new Set<string>();
   for (const [id, token] of [['ask', 'warn'], ['failed', 'bad'], ['review-me', 'accent'], ['review-bob', 'accent']]) {
-    const { shown, wanted } = await ring(id, token);
+    const { shown, wanted, ringColour, disc, surface } = await ring(id, token);
     expect(shown, id).toBe(wanted);
+    expect(contrast(ringColour, disc), id).toBeGreaterThanOrEqual(3);
+    expect(contrast(ringColour, surface), id).toBeGreaterThanOrEqual(3);
     seen.add(shown);
   }
   expect(seen.size).toBe(3);
@@ -170,7 +175,7 @@ test('it stays pressed at zero with All clear, and is away on a board where noth
   // My queued request that no agent can take says so instead of All clear.
   Object.assign(list[0], { queued: true, waiting: 'Codex is not available right now. This starts when it is back.' });
   await refresh(page).click();
-  await expect(page.locator('.all-clear')).toHaveText(['1 request is waiting for an agent']);
+  await expect(page.locator('.all-clear')).toHaveText(['1 ticket is waiting for an agent']);
   Object.assign(list[0], { queued: false, waiting: undefined });
   await refresh(page).click();
   await expect(page.locator('.all-clear')).toContainText(['All clear']);
@@ -198,7 +203,7 @@ test('the lane and the hidden note say you only when all they count waits for yo
   await expect(attention).toHaveText('Needs attention');
   // A search that leaves only mine, then only theirs, then nothing.
   await page.locator('.filter-button').click();
-  const search = page.getByLabel('Search requests');
+  const search = page.getByLabel('Search tickets');
   await search.fill('Choose a cover');
   await expect(attention).toHaveText('Needs you');
   await search.fill('Name the garden');
@@ -220,7 +225,7 @@ test('a request that does not say who sent it does not make the lane say you', a
   await expect(turn(page, 'unsaid')).toHaveAccessibleName('Waiting for whoever sent it');
   await expect(page.locator('.ticket-lane[data-lane="attention"] h2')).toHaveText('Needs attention');
   await page.locator('.filter-button').click();
-  await page.getByLabel('Search requests').fill('nothing like this');
+  await page.getByLabel('Search tickets').fill('nothing like this');
   await expect(page.locator('.hidden-needs-you')).toContainText('1 needs attention · hidden by filter');
 });
 
@@ -332,7 +337,7 @@ test('a card that another filter drops hands its focus on as well, and to Filter
   const list = [todoRow('one', 'Order paper'), todoRow('two', 'Order ink')];
   await openBoard(page, testInfo, list, false);
   await page.locator('.filter-button').click();
-  await page.getByLabel('Search requests').fill('Order');
+  await page.getByLabel('Search tickets').fill('Order');
   await page.locator('.filter-button').click();
   for (const [id, next] of [['one', 'two'], ['two', '']]) {
     await card(page, id).locator('.ticket-open').focus();
@@ -348,9 +353,9 @@ for (const width of [1280, 390]) test(`while it is on, its count stands in for t
   await page.setViewportSize({ width, height: 844 });
   await openBoard(page, testInfo);
   await page.locator('.filter-button').click();
-  await page.getByLabel('Search requests').fill('Update the menu');
+  await page.getByLabel('Search tickets').fill('Update the menu');
   await page.locator('.filter-button').click();
-  const jump = page.getByRole('button', { name: '2 requests need you', exact: true });
+  const jump = page.getByRole('button', { name: '2 tickets need you', exact: true });
   await expect(jump).toBeVisible();
   // Pressed from code, as in a browser that gives a pressed button no focus: the jump has it and goes away.
   await jump.focus();
@@ -365,7 +370,7 @@ for (const width of [1280, 390]) test(`while it is on, its count stands in for t
   await expect(toggle(page)).toBeFocused();
 });
 
-test('on a phone with no switch the jump leaves room, so the tools go back beside the title', async ({ page }, testInfo) => {
+test('on a phone without a switch the tools stay together when the jump disappears', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openBoard(page, testInfo, [...Array.from({ length: 8 }, (_, index) => todoRow(`todo-${index}`, `Task ${index}`)), ...rows()], false);
   await page.route('**/ui/session', async (route) => {
@@ -378,11 +383,12 @@ test('on a phone with no switch the jump leaves room, so the tools go back besid
   await toggle(page).focus();
   await page.keyboard.press('Enter');
   await expect(page.locator('.answer-jump')).toHaveCount(0);
-  await expect(page.locator('.board-tools.is-line')).toHaveCount(0);
+  await expect(page.locator('.board-tools.is-line')).toHaveCount(1);
   await expect(toggle(page)).toBeFocused();
   const row = async (name: string) => { const box = (await page.getByRole('button', { name, exact: true }).boundingBox())!; return box.y + box.height / 2; };
   const mine = (await toggle(page).boundingBox())!;
-  for (const name of ['Refresh', 'Filter']) expect(Math.abs(await row(name) - (mine.y + mine.height / 2))).toBeLessThanOrEqual(2);
+  expect(await row('Refresh')).toBeLessThan(mine.y);
+  expect(Math.abs(await row('Refresh') - await row('Filter'))).toBeLessThanOrEqual(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
@@ -410,8 +416,16 @@ for (const width of [1280, 390]) test(`keyboard focus stays on it when the last 
     await expect(toggle(page)).toBeFocused();
   }
   // The keyboard goes on in the order the eye reads.
-  await page.keyboard.press('Tab');
-  await expect(page.getByRole('button', { name: 'Mine', exact: true })).toBeFocused();
+  for (const name of ['Everyone', 'Mine', 'Filter', 'Refresh']) {
+    await page.keyboard.press('Shift+Tab');
+    await expect(page.getByRole('button', { name, exact: true })).toBeFocused();
+  }
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.getByRole('link', { name: 'This week', exact: true })).toBeFocused();
+  if (width === 390) {
+    await page.keyboard.press('Shift+Tab');
+    await expect(page.getByRole('button', { name: 'Search Factory', exact: true })).toBeFocused();
+  }
 });
 
 test('another filter that hides what waits for me says so, and Show brings it back with the button still on', async ({ page }, testInfo) => {
@@ -419,8 +433,8 @@ test('another filter that hides what waits for me says so, and Show brings it ba
   await toggle(page).click();
   const filter = page.locator('.filter-button');
   const search = async (words: string) => {
-    if (!await page.getByLabel('Search requests').isVisible()) await filter.click();
-    await page.getByLabel('Search requests').fill(words);
+    if (!await page.getByLabel('Search tickets').isVisible()) await filter.click();
+    await page.getByLabel('Search tickets').fill(words);
     await filter.click();
   };
   const note = page.locator('.hidden-needs-you');
@@ -456,7 +470,7 @@ test('another filter that hides what waits for me says so, and Show brings it ba
   await chooseOption(page.getByLabel('Owner', { exact: true }), 'id:bob');
   await expect(page.locator('[data-thread-id]')).toHaveCount(1);
   await expect(card(page, 'ask-bob')).toBeVisible();
-  await chooseOption(page.getByLabel('Due', { exact: true }), 'overdue');
+  await chooseOption(page.getByRole('region', { name: 'Filter and sort' }).getByLabel('Due', { exact: true }), 'overdue');
   await expect(page.locator('[data-thread-id]')).toHaveCount(0);
   await expect(note).toContainText('5 wait for you · hidden by filter');
 });
@@ -471,8 +485,8 @@ test('it stays on across Mine and Everyone, and counts what older pages bring', 
   await refresh(page).click();
   await toggle(page).click();
   await expect(toggle(page)).toHaveAccessibleName('Waiting for you: 5');
-  await expect(page.locator('[data-message="note"]', { hasText: 'Filters only the requests loaded so far.' })).toBeVisible();
-  await page.getByRole('button', { name: 'Load older requests', exact: true }).click();
+  await expect(page.locator('[data-message="note"]', { hasText: 'Filters only the tickets loaded so far.' })).toBeVisible();
+  await page.getByRole('button', { name: 'Load older tickets', exact: true }).click();
   await expect(toggle(page)).toHaveAccessibleName('Waiting for you: 6');
   await expect(card(page, 'older-ask')).toBeVisible();
   await expect(card(page, 'older-free')).toHaveCount(0);
@@ -487,7 +501,7 @@ test('it stays on across Mine and Everyone, and counts what older pages bring', 
   await expect(page.locator('[data-thread-id]')).toHaveCount(6);
 });
 
-test('on a phone it is a 44px target beside the title, the other tools make a line under it, and the page does not scroll sideways', async ({ page }, testInfo) => {
+test('on a phone it is a 44px target in the scope row under the title, and the page does not scroll sideways', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openBoard(page, testInfo);
   const box = (await toggle(page).boundingBox())!;
@@ -497,19 +511,22 @@ test('on a phone it is a 44px target beside the title, the other tools make a li
   expect((await toggle(page).boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await toggle(page).click();
   const title = (await page.getByRole('heading', { level: 1, name: 'Board' }).boundingBox())!;
-  expect(box.x).toBeGreaterThan(title.x + title.width);
+  expect(box.y).toBeGreaterThanOrEqual(title.y + title.height);
   await expect(page.locator('.board-tools.is-line')).toContainText('Everyone');
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
-    expect((await page.locator('.board-tools').boundingBox())!.y).toBeGreaterThanOrEqual((await toggle(page).boundingBox())!.y + 44);
+    const scope = (await page.locator('.board-scope').boundingBox())!;
+    const disc = (await toggle(page).boundingBox())!;
+    expect(disc.x).toBeGreaterThanOrEqual(scope.x + scope.width);
+    expect(Math.abs(scope.y - disc.y)).toBeLessThanOrEqual(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   }
 });
 
-test('only the working agent on the card pulses, not the agents in its open Assignee list', async ({ page }, testInfo) => {
+test('working agent marks stay flat on the card and in its Assignee list', async ({ page }, testInfo) => {
   await openBoard(page, testInfo, [todoRow('working', 'Publish field notes', { status: 'in_progress', ...run })], false);
   const trigger = card(page, 'working').locator('.assignee-trigger');
-  await expect(trigger.locator('.agent-face')).toHaveCSS('outline-style', 'solid');
+  await expect(trigger.locator('.agent-face')).toHaveCSS('outline-style', 'none');
   await trigger.click();
   const listed = card(page, 'working').getByRole('menu').locator('.agent-face').first();
   await expect(listed).toBeVisible();
@@ -527,10 +544,8 @@ test('the Inbox shows the agent and who acts next in one place', async ({ page }
   await expect(row('Revise the index').getByRole('img', { name: 'Waiting for Bob Lee', exact: true })).toHaveText('BL');
   await expect(row('Revise the index').locator('.agent-face')).toHaveCount(1);
   await expect(row('Publish field notes').locator('.turn-face')).toHaveCount(0);
-  await expect(row('Publish field notes').locator('.agent-face')).toHaveCSS('outline-style', 'solid');
-  // The ring of a working agent starts on the tile's edge, so its row lines up with the rows above and below.
+  await expect(row('Publish field notes').locator('.agent-face')).toHaveCSS('outline-style', 'none');
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await expect(row('Publish field notes').locator('.agent-face')).toHaveCSS('outline-offset', '-1px');
   const left = async (title: string, face: string) => (await row(title).locator(face).boundingBox())!.x;
   expect(await left('Publish field notes', '.agent-face')).toBe(await left('Update the menu', '.agent-face'));
   // A person whose agent the page does not know keeps the person's place.

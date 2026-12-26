@@ -12,7 +12,7 @@ const threadID = 'no-pr-note-thread';
 const changes = [{ path: 'footer.html', added: 1, deleted: 1 }];
 const screenshotDir = process.env.NO_GITHUB_SHOT_DIR;
 const githubConnection = (page: Page) => page.locator('#github-connection');
-const more = (page: Page) => page.locator('.decision-block').getByRole('button', { name: 'More actions', exact: true });
+const more = (page: Page) => page.locator('.peek-actions').getByRole('button', { name: 'More actions', exact: true });
 const download = (page: Page) => page.locator('.decision-block .download-link');
 
 // githubOffers opens the result's menu and returns its GitHub links.
@@ -129,7 +129,7 @@ test('operator: a projects-folder change shows the folder Approve sends it to, n
   // Both edges are read together, because the ticket may still be sliding in.
   expect(await decision.evaluate((block) => {
     const approve = [...block.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Approve')!;
-    return block.querySelector('[role="img"][aria-label*="kept apart"]')!.getBoundingClientRect().left - approve.getBoundingClientRect().right;
+    return approve.getBoundingClientRect().left - block.querySelector('[role="img"][aria-label*="kept apart"]')!.getBoundingClientRect().right;
   })).toBeGreaterThan(0);
   await expect(await githubOffers(page)).toHaveCount(0);
   await page.keyboard.press('Escape');

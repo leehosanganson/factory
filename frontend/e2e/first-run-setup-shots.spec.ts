@@ -24,7 +24,7 @@ async function fixture(): Promise<Runtime> {
 async function shoot(page: Page, name: string) {
   mkdirSync(folder!, { recursive: true });
   // The whole request board, so the setup card is judged at its real width beside the other lanes.
-  await page.getByRole('region', { name: 'Your requests', exact: true }).screenshot({ path: `${folder}/${name}.png` });
+  await page.getByRole('region', { name: 'Your tickets', exact: true }).screenshot({ path: `${folder}/${name}.png` });
 }
 
 for (const scheme of schemes) {
@@ -38,7 +38,7 @@ for (const scheme of schemes) {
       await page.getByLabel('Access token').fill(token);
       await page.getByRole('button', { name: 'Sign in' }).click();
       await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
-      await page.getByRole('button', { name: 'New request' }).click();
+      await page.getByRole('button', { name: 'New ticket' }).click();
       await chooseProject(page, 'fixture');
       await page.getByLabel('Request', { exact: true }).fill(task);
       await page.getByRole('button', { name: 'Save as draft', exact: true }).click();

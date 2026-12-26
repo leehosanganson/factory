@@ -77,7 +77,7 @@ test('the card sends the check follow-up without opening the request, then moves
   await expect(ownCard.getByRole('img', { name: 'Not checked', exact: true })).toBeVisible();
   await noCheck(page, passedID);
 
-  const peek = page.getByRole('dialog', { name: 'Request review' });
+  const peek = page.getByRole('dialog', { name: 'Ticket review' });
   await ownCard.locator('[data-thread-id]').click();
   await expect(peek.getByRole('heading', { level: 2 })).toHaveText(own.title);
   await peek.getByRole('button', { name: 'Close', exact: true }).click();
@@ -117,7 +117,7 @@ test('the card stays clickable to open the request', async ({ page }, testInfo) 
   await mockBoard(page, () => [own]);
   await signIn(page, testInfo);
   await card(page, ownID).locator(`[data-thread-id="${ownID}"]`).click();
-  await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Ticket review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Check this work', exact: true })).toBeVisible();
 });
 
@@ -125,7 +125,7 @@ test('a teammate card that was not checked has no check button', async ({ page }
   await mockBoard(page, () => [own]);
   await signIn(page, testInfo);
   await page.getByRole('button', { name: 'Everyone', exact: true }).click();
-  await expect(page.getByRole('region', { name: "Everyone's requests", exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: "Everyone's tickets", exact: true })).toBeVisible();
   await expect(card(page, teammateID).getByRole('img', { name: 'Not checked', exact: true })).toBeVisible();
   await expect(card(page, teammateID).locator('.card-tools')).toHaveCount(0);
   await openTools(page, ownID);
@@ -151,6 +151,6 @@ test('a finished card whose checks all passed says how many passed in the calm t
 
   await page.setViewportSize({ width: 360, height: 740 });
   await expect(passedCheck).toBeVisible();
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  expect(overflow).toBeLessThanOrEqual(0);
+  // The open menu finds its new place a moment after the window shrinks.
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });

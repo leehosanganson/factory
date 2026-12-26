@@ -286,7 +286,7 @@ test('an open comment stays open while someone else types', async ({ page }) => 
   await expect(card(page)).toHaveCount(0);
 });
 
-test('on a phone, people, comments and offline status leave Assign on the same row', async ({ page }) => {
+test('on a phone, comments and offline status share a row with Assign below the title', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const mock = new LiveMock(text);
   mock.join('c-ben', ben);
@@ -301,13 +301,12 @@ test('on a phone, people, comments and offline status leave Assign on the same r
   await expect(page.locator('.live-status-short')).toHaveText('Offline');
   const back = await page.getByRole('link', { name: 'Back to pages' }).boundingBox();
   const assign = await page.getByRole('button', { name: 'Assign', exact: true }).boundingBox();
-  expect(assign!.y).toBeCloseTo(back!.y, 0);
-  // The page's type is beside the title under them.
   const type = await page.getByRole('button', { name: 'Type: Note', exact: true }).boundingBox();
   const heading = await page.getByRole('heading', { level: 1 }).boundingBox();
-  expect(heading!.y).toBeGreaterThan(assign!.y);
-  expect(type!.y).toBeGreaterThanOrEqual(heading!.y - 8);
-  expect(type!.x).toBeGreaterThanOrEqual(heading!.x + heading!.width - 1);
+  expect(heading!.y).toBeGreaterThanOrEqual(back!.y + back!.height);
+  expect(type!.y).toBeGreaterThanOrEqual(heading!.y + heading!.height);
+  expect(type!.y).toBeCloseTo(assign!.y, 0);
+  expect((await count(page).boundingBox())!.y).toBeCloseTo(assign!.y, 0);
   await expectNoHorizontalScroll(page);
 });
 
