@@ -230,25 +230,6 @@ profile bwrap /usr/bin/bwrap flags=(unconfined) {
 
 If an agent needs a tool that is somewhere else, such as `/opt`, or a check needs the files beside its program, name the folder: `"host_sandbox": {"enabled": true, "read_only": ["/opt/tools"]}`. The Worker refuses `/`, your home folder, a folder that does not exist, and a folder that holds your home folder or one of the Worker's own files.
 
-#### Share skills in the host sandbox
-
-Claude Code also has a folder for the whole machine, `/etc/claude-code`. Agents in the host sandbox can read it and cannot change it, so what you put there works for every ticket on this Worker:
-
-| Put | At |
-| --- | --- |
-| Instructions | `/etc/claude-code/CLAUDE.md` |
-| Skills | `/etc/claude-code/.claude/skills/<name>/SKILL.md` |
-| Sub-agents | `/etc/claude-code/.claude/agents/<name>.md` |
-
-It applies to everybody who runs Claude Code on that machine, and agents can read all of it, so keep keys out of it. Links must lead to a folder that agents can see. On NixOS, take the files from a repository:
-
-```nix
-environment.etc = {
-  "claude-code/CLAUDE.md".source = "${inputs.dotfiles}/ai/AGENTS.md";
-  "claude-code/.claude/skills".source = "${inputs.dotfiles}/ai/skills";
-};
-```
-
 **Where to keep the Worker's files.** Keep its config, its secret files and its projects in folders of their own, such as `/etc/factory/remote-worker.json`, and not directly in a folder that agents can see. When such a file is inside a folder that is shown, the sandbox covers the folder that holds it. That is not possible for a file directly in a shown folder, such as `/etc/secret` or a secret beside the agent program, so the Worker refuses to start, names both paths and asks you to move the file. It does the same when covering the folder would also hide something agents need, and when neither the file nor its folder exists yet. Do not rename or replace such a folder while an agent runs: the cover goes with the old folder. You can change the files in it at any time. A config in the Nix store is fine, because nobody can replace it. The Worker checks this again before each agent and check.
 
 `host_sandbox` and the Docker `sandbox` cannot both be on. The config is also refused when it has a harness profile without an `adapter`, which the sandbox cannot confine, or with the `gemini` adapter: Gemini CLI accepts its system settings only from a file that root owns, and inside the sandbox no file looks owned by root.
@@ -277,6 +258,27 @@ environment.etc = {
 - A Claude Code Thread that started before you turned the sandbox on keeps its files, but its next run does not remember the earlier conversation.
 - The Worker reports such runs as `process` and does not claim `sandboxed`, so it gets no work from [limited projects](server-install.md#limiting-who-can-open-a-project), and no project can be limited while it is connected.
 - The sandbox relies on the Linux kernel. Someone who can break the kernel's user namespaces can break out.
+
+#### Share skills in the host sandbox
+
+Claude Code also reads a folder for the whole machine, `/etc/claude-code`. An agent in the host sandbox can read it and cannot change it, so what you put there reaches Claude Code's work on tickets:
+
+| Put | At |
+| --- | --- |
+| Instructions | `/etc/claude-code/CLAUDE.md` |
+| Skills | `/etc/claude-code/.claude/skills/<name>/SKILL.md` |
+| Sub-agents | `/etc/claude-code/.claude/agents/<name>.md` |
+
+Everybody who runs Claude Code on that machine gets these too, with or without the sandbox. The Docker sandbox does not show this folder. Agents can read all of it, so keep keys out of it. A link works when it leads to a folder that agents can see, such as `/usr` or the Nix store, and not when it leads into your home folder.
+
+On NixOS, take the files from a repository. Here `dotfiles` is an input of your flake:
+
+```nix
+environment.etc = {
+  "claude-code/CLAUDE.md".source = "${inputs.dotfiles}/ai/AGENTS.md";
+  "claude-code/.claude/skills".source = "${inputs.dotfiles}/ai/skills";
+};
+```
 
 ## Legacy direct-PostgreSQL Worker
 
