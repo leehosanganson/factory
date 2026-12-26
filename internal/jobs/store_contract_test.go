@@ -385,6 +385,74 @@ func setListTestCreatedAt(t *testing.T, store Store, ids ...string) {
 
 func runStoreContract(t *testing.T, newStore func(*testing.T) Store) {
 	t.Helper()
+	t.Run("job downloads replace atomically and expire only after retirement", func(t *testing.T) {
+		s := newStore(t)
+		if db, ok := s.(interface{ CloseStore() error }); ok {
+			defer db.CloseStore()
+		} else {
+			defer s.Close()
+		}
+		ctx := t.Context()
+		files := s.(FileRegistry)
+		job, _, err := s.AdmitAs("file-job", "alice", Request{Repository: "widget", Task: "download"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids := []string{job.ID, "other"}
+		check := func(key string) {
+			t.Helper()
+			got, err := files.ReadyFiles(ctx, ids)
+			f := got[job.ID]
+			if err != nil || f.Key != key || key != "" && (len(got) != 1 || f.Name != "result.zip" || f.MediaType != "application/zip" || f.Size != 42 || f.SHA256 != strings.Repeat("a", 64) || f.CreatedAt.IsZero() || f.CreatedAt.Location() != time.UTC || f.ChangedAt.Before(f.CreatedAt)) {
+				t.Fatalf("unexpected files: %+v %v", got, err)
+			}
+		}
+		add := func(key string) {
+			t.Helper()
+			if err := files.BeginFile(ctx, JobFile{Key: key, JobID: job.ID, Name: "result.zip", MediaType: "application/zip", Size: 42, SHA256: strings.Repeat("a", 64)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		first, second, pending := strings.Repeat("1", 32), strings.Repeat("2", 32), strings.Repeat("3", 32)
+		add(first)
+		check("")
+		if err := files.PublishFile(ctx, first); err != nil {
+			t.Fatal(err)
+		}
+		add(second)
+		check(first)
+		if err := files.PublishFile(ctx, second); err != nil {
+			t.Fatal(err)
+		}
+		check(second)
+		add(pending)
+		if keys, err := files.ExpiredFiles(ctx, time.Now().Add(-time.Hour)); err != nil || len(keys) != 0 {
+			t.Fatal(keys, err)
+		}
+		cutoff := time.Now().Add(time.Hour)
+		keys, err := files.ExpiredFiles(ctx, cutoff)
+		if err != nil || len(keys) != 2 {
+			t.Fatal(keys, err)
+		}
+		if files.PublishFile(ctx, pending) == nil {
+			t.Fatal("published a file during cleanup")
+		}
+		check(second)
+		for _, key := range keys {
+			for range 2 {
+				if err := files.ForgetFile(ctx, key); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if err := files.DeleteFile(ctx, second); err != nil {
+			t.Fatal(err)
+		}
+		check("")
+		if keys, err := files.ExpiredFiles(ctx, cutoff); err != nil || len(keys) != 1 || keys[0] != second {
+			t.Fatal(keys, err)
+		}
+	})
 	t.Run("requested agent persists, is validated, and is part of idempotent replay", func(t *testing.T) {
 		store := newStore(t)
 		defer func() {

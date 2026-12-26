@@ -102,7 +102,7 @@ func checkReassignedJobs(t *testing.T, s interface {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := downloads.save(job, zip); err != nil {
+			if err := downloads.save(t.Context(), job, zip); err != nil {
 				t.Fatal(err)
 			}
 			for _, suffix := range []string{"", "/history", "/events", "/download"} {
@@ -140,7 +140,7 @@ func checkReassignedJobs(t *testing.T, s interface {
 			if err := s.Finish(job, restjobs.StatusSucceeded); err != nil {
 				t.Fatal(err)
 			}
-			if err := downloads.save(job, zip); err != nil {
+			if err := downloads.save(t.Context(), job, zip); err != nil {
 				t.Fatal(err)
 			}
 		}

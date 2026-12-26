@@ -1,6 +1,6 @@
 # Storage design: nothing important lives only on a Worker
 
-This is a proposal, not shipped behavior. On 2026-12-25 the owner asked for "a better solution for file persistency in general", with "a storage account like garage or s3 bucket as a dependency" for assets, and "for code then maybe we need to rely on github". The owner has not yet approved the choices below; [Choices for the owner](#choices-for-the-owner) lists them.
+Step 2 is implemented for job downloads. The other steps describe the proposed design. On 2026-12-25 the owner asked for "a better solution for file persistency in general", with "a storage account like garage or s3 bucket as a dependency" for assets, and "for code then maybe we need to rely on github". The owner approved the file store design; [Choices for the owner](#choices-for-the-owner) lists them.
 
 ## The problem
 
@@ -79,7 +79,7 @@ There is one exception: projects with code but without a code host. See [Code](#
 ## Order of work
 
 1. **Runs that survive a restart.** Needs nothing else, and helps every server that is updated.
-2. **File store,** with both kinds. The results to download move first, because they are on the server already.
+2. **File store: done for job downloads.** [Configure a folder or S3](../features/rest-server-config.md#job-downloads).
 3. **Notes in the database,** with their versions, pictures and uploads, permissions, and the way agents get and return them. This is the large step, in several pull requests, and one notebook at a time switches over. A notebook moves only when it has no result that waits for review. The server copies pages, versions, pictures and uploads, compares the count and checksum of each, and only then switches. The old folder is not touched.
 4. **Link existing:** a note that is visible in a second project is one row and not a copy. The screen shows who gains access before anyone confirms, and stopping it takes the note away at once.
 5. **Unfinished work** in the file store, and cleaning up on Workers. Until then, a ticket goes on only on the computer that has its files.

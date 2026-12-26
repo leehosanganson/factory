@@ -89,7 +89,7 @@ func TestJobRoutesAfterReassignment(t *testing.T) {
 	if err := m.Finish(job.ID, restjobs.StatusSucceeded); err != nil {
 		t.Fatal(err)
 	}
-	if err := downloads.save(job.ID, testChangeFilesZip(t, map[string][]byte{"index.html": []byte("private")})); err != nil {
+	if err := downloads.save(t.Context(), job.ID, testChangeFilesZip(t, map[string][]byte{"index.html": []byte("private")})); err != nil {
 		t.Fatal(err)
 	}
 	path := "/v1/jobs/" + job.ID

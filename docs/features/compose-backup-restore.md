@@ -27,6 +27,8 @@ The file holds passwords, saved AI keys together with the secret that unlocks th
 | Unfinished work in progress and the agents' conversations (Pi's too), so follow-up messages still work | |
 | The web certificate, so browsers keep trusting Factory | |
 
+The default download folder is copied with the setup directory. This backup does not include S3. For S3 or a folder outside the backed-up volumes, copy the database first and copy the files separately within seven days. Restore both before starting Factory.
+
 ## Back up
 
 `make backup` writes a new file in `~/factory-backups` and never replaces an earlier one. `make backup DESTINATION=/mnt/disk/factory` picks another folder.

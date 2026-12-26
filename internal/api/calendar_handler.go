@@ -317,12 +317,13 @@ func (h *Handler) getCalendar(w http.ResponseWriter, r *http.Request, caller res
 // calendarTickets are the rows of the board, each with its project. A teammate reads the tickets of others as in the listing of a project.
 func (h *Handler) calendarTickets(threads []restjobs.ThreadSummary, person viewer) []any {
 	rows := make([]any, 0, len(threads))
-	for _, thread := range threads {
+	projected := h.projectDashboardThreadSummaries(threads, person.caller.ID)
+	for i, thread := range threads {
 		if person.teammate && !restjobs.HoldsThread(person.caller.ID, thread.Submitter, thread.Owner) {
 			rows = append(rows, h.projectTeammateThreadRow(thread, person.caller.ID))
 			continue
 		}
-		row := h.projectDashboardThreadSummaries([]restjobs.ThreadSummary{thread}, person.caller.ID)[0]
+		row := projected[i]
 		// The calendar filters by project, and an administrator can open the projects of the tickets of others.
 		row.Project = thread.Repository
 		rows = append(rows, row)

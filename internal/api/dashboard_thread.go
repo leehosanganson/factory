@@ -289,6 +289,13 @@ func canStopLatest(thread restjobs.ThreadSummary, callerID string) bool {
 // projectDashboardThreadSummaries projects a listing for callerID. A Thread the caller does not hold keeps the
 // redacted card projection. Every row names its owner.
 func (h *Handler) projectDashboardThreadSummaries(threads []restjobs.ThreadSummary, callerID string) []dashboardThreadResponse {
+	var ids []string
+	for _, thread := range threads {
+		if job := thread.Result; job != nil && thread.Submitter == callerID && job.Status.Terminal() {
+			ids = append(ids, job.ID)
+		}
+	}
+	downloads := h.downloads.available(context.Background(), ids)
 	result := make([]dashboardThreadResponse, 0, len(threads))
 	for _, thread := range threads {
 		row := dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt, Title: thread.Title, threadCheckFields: summaryCheck(thread), threadOwnerFields: h.threadOwner(thread.Owner, callerID), threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate, StartDate: thread.StartDate}, threadBoardFields: summaryBoardFields(thread)}
@@ -305,7 +312,7 @@ func (h *Handler) projectDashboardThreadSummaries(threads []restjobs.ThreadSumma
 			}
 		}
 		if mine {
-			row.Delivery = h.threadDelivery(thread)
+			row.Delivery = h.threadDelivery(thread, downloads)
 		}
 		result = append(result, row)
 	}
@@ -321,7 +328,7 @@ const (
 // threadDelivery follows the request page's delivery line for a finished Thread whose
 // newest change has no pull request: "folder" when the change is saved in the projects
 // folder, "download" when it is a zip to download. It is empty otherwise, and for a notebook.
-func (h *Handler) threadDelivery(thread restjobs.ThreadSummary) string {
+func (h *Handler) threadDelivery(thread restjobs.ThreadSummary, downloads map[string]bool) string {
 	job := thread.Result
 	if thread.Status != restjobs.ThreadStatusDone || job == nil || thread.PullRequest != nil {
 		return ""
@@ -332,7 +339,7 @@ func (h *Handler) threadDelivery(thread restjobs.ThreadSummary) string {
 	if h.folderResultFor(*job) != nil {
 		return threadDeliveryFolder
 	}
-	if h.jobHasDownload(*job) {
+	if downloads[job.ID] {
 		return threadDeliveryDownload
 	}
 	return ""
@@ -378,6 +385,13 @@ func projectDashboardThreadJob(job restjobs.Snapshot) dashboardThreadJobResponse
 // Thread is assigned to sees the outcome, as a teammate does, and an operator only the status.
 // Only the selected pull request carries its review and whether the caller may merge it.
 func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.ThreadSnapshot, caller restserver.Principal) []any {
+	var ids []string
+	for _, job := range snapshot.Jobs {
+		if job.Status.Terminal() && seesWholeJob(snapshot.Thread, job, caller.ID) {
+			ids = append(ids, job.ID)
+		}
+	}
+	downloads := h.downloads.available(ctx, ids)
 	jobs := make([]any, 0, len(snapshot.Jobs))
 	statuses := h.agentStatuses()
 	holds := restjobs.HoldsThread(caller.ID, snapshot.Thread.Submitter, snapshot.Thread.Owner)
@@ -407,7 +421,7 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 				// An operator keeps the check descriptions that the submitter projection removes.
 				full.Verification = operatorTerminalVerification(job)
 			}
-			full.Interrupted, full.Download = h.interrupted(job), h.jobHasDownload(job)
+			full.Interrupted, full.Download = h.interrupted(job), downloads[job.ID]
 			projected, pullRequest = full, full.PullRequest
 		case holds:
 			outcome := projectTeammateThreadJob(job, false)

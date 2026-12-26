@@ -146,6 +146,12 @@ For another agent, change `harness_profiles` in `remote-worker.json` and run `ku
 
 Then create a ticket for the `local` repository, for example "Add a Hello section to README.md", and assign it to the agent. Each task stops after five minutes. Raise `job_timeout` in the same file to allow more.
 
+## Store downloads in S3
+
+The Controller keeps downloads on the setup volume by default. To use Garage or S3 instead, add the [file_store setting](rest-server-config.md#job-downloads) to the Controller's `server.json`. Put the access key ID and secret in two keys named `s3-id` and `s3-secret` in a Kubernetes Secret. Project that Secret into the Controller's read-only `/etc/factory` volume alongside the database URL. Use the paths from the example. Do not mount these keys on the Worker. Restart the Controller after changes.
+
+The volume backup does not include S3. Back up the database first, then the bucket prefix within seven days.
+
 ## Back up
 
 Do this when no agent is working. Factory is not available until the last command. In your overlay folder:

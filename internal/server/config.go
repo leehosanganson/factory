@@ -71,6 +71,7 @@ type Config struct {
 	ParallelSubtasks   *ParallelSubtasksConfig `json:"parallel_subtasks,omitempty"`
 	APIKeyFile         string                  `json:"api_key_file"`
 	Principals         []PrincipalConfig       `json:"principals,omitempty"`
+	FileStore          *FileStoreConfig        `json:"file_store,omitempty"`
 	Persistence        PersistenceConfig       `json:"persistence"`
 	Provider           ProviderConfig          `json:"provider"`
 	WebUI              WebUIConfig             `json:"web_ui,omitempty"`
@@ -320,6 +321,9 @@ func loadConfig(path string, requireAuth bool) (Config, error) {
 		return Config{}, fmt.Errorf("REST server config exceeds %d bytes", configFileLimit)
 	}
 	if err := validateConfigJSON(data); err != nil {
+		if errors.Is(err, errFileStoreSchema) {
+			return Config{}, errFileStoreSchema
+		}
 		return Config{}, fmt.Errorf("parse REST server config: invalid JSON schema")
 	}
 	if err := validateRequiredConfigFields(data); err != nil {
@@ -391,6 +395,9 @@ func validatePostgresDSN(dsn string) error {
 
 // Validate checks server-only configuration without consulting CLI settings.
 func (c Config) Validate() error {
+	if err := c.validateFileStore(); err != nil {
+		return err
+	}
 	if c.Mode != "local_process" {
 		return errors.New("mode must be local_process")
 	}
@@ -879,6 +886,9 @@ func consumeConfigJSONValue(decoder *json.Decoder, parent string) error {
 				child = "sign_in_provider"
 			}
 			if err := consumeConfigJSONValue(decoder, child); err != nil {
+				if child == "file_store" {
+					return errFileStoreSchema
+				}
 				return err
 			}
 		}
@@ -901,7 +911,7 @@ func configFieldAllowed(parent, key string) bool {
 	var fields map[string]struct{}
 	switch parent {
 	case "":
-		fields = map[string]struct{}{"mode": {}, "execution": {}, "listen_address": {}, "repositories": {}, "harness": {}, "verification_checks": {}, "auto_checks": {}, "parallel_subtasks": {}, "api_key_file": {}, "principals": {}, "persistence": {}, "provider": {}, "web_ui": {}, "worker_listener": {}, "worker_controller": {}, "remote_worker_api": {}, "github_webhook": {}, "workers_enabled": {}, "worker_id": {}, "limits": {}, "web_research": {}}
+		fields = map[string]struct{}{"mode": {}, "execution": {}, "listen_address": {}, "repositories": {}, "harness": {}, "verification_checks": {}, "auto_checks": {}, "parallel_subtasks": {}, "api_key_file": {}, "principals": {}, "file_store": {}, "persistence": {}, "provider": {}, "web_ui": {}, "worker_listener": {}, "worker_controller": {}, "remote_worker_api": {}, "github_webhook": {}, "workers_enabled": {}, "worker_id": {}, "limits": {}, "web_research": {}}
 	case "execution":
 		fields = map[string]struct{}{"mode": {}}
 	case "harness":
@@ -910,6 +920,8 @@ func configFieldAllowed(parent, key string) bool {
 		fields = map[string]struct{}{"enabled": {}, "max_concurrency": {}}
 	case "principals":
 		fields = map[string]struct{}{"id": {}, "role": {}, "token_file": {}, "enabled": {}, "display_name": {}}
+	case "file_store":
+		fields = map[string]struct{}{"kind": {}, "path": {}, "endpoint": {}, "bucket": {}, "region": {}, "prefix": {}, "access_key_id_file": {}, "secret_access_key_file": {}, "ca_file": {}, "allow_http": {}}
 	case "persistence":
 		fields = map[string]struct{}{"backend": {}, "path": {}, "dsn": {}, "dsn_file": {}}
 	case "web_ui":
@@ -986,6 +998,21 @@ func validateRequiredConfigFields(data []byte) error {
 	for _, field := range []string{"executable", "args"} {
 		if _, ok := harness[field]; !ok {
 			return fmt.Errorf("required harness field %q is missing", field)
+		}
+	}
+	if raw, exists := fields["file_store"]; exists {
+		var settings map[string]json.RawMessage
+		if json.Unmarshal(raw, &settings) != nil {
+			return errFileStoreSchema
+		}
+		var kind string
+		if json.Unmarshal(settings["kind"], &kind) != nil {
+			return errors.New("file_store.kind is required")
+		}
+		for field := range settings {
+			if field != "kind" && (kind == "folder" && field != "path" || kind == "s3" && field == "path") {
+				return fmt.Errorf("file_store.%s does not apply to this kind", field)
+			}
 		}
 	}
 	if raw, exists := fields["execution"]; exists {
@@ -1092,7 +1119,7 @@ func validateRequiredConfigFields(data []byte) error {
 
 func configChild(key string) string {
 	switch key {
-	case "harness", "limits", "parallel_subtasks", "principals", "persistence", "provider", "web_ui", "sign_in_providers", "worker_listener", "worker_controller", "remote_worker_api", "github_webhook", "certificates", "repositories", "verification_checks", "execution", "web_research":
+	case "harness", "limits", "parallel_subtasks", "principals", "persistence", "file_store", "provider", "web_ui", "sign_in_providers", "worker_listener", "worker_controller", "remote_worker_api", "github_webhook", "certificates", "repositories", "verification_checks", "execution", "web_research":
 		return key
 	case "sources":
 		return "github_webhook_sources"

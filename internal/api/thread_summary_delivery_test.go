@@ -24,7 +24,7 @@ func TestThreadListingDeliveryFollowsTheRequestPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{zipJob, noteJob, otherJob} {
-		if err := downloads.save(id, testChangeZip(t, "the change")); err != nil {
+		if err := downloads.save(t.Context(), id, testChangeZip(t, "the change")); err != nil {
 			t.Fatal(err)
 		}
 	}

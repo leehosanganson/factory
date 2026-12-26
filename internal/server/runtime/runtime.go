@@ -455,6 +455,18 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 		}
 		remoteWorkerAPI = &restapi.RemoteWorkerAPIConfig{Authenticate: secret.Authenticate, Store: remoteStore, PublicationPolicies: policies}
 	}
+	objects, err := config.OpenFileStore()
+	if err != nil {
+		closeStore()
+		return err
+	}
+	if objects != nil {
+		probe, cancel := context.WithTimeout(ctx, 3*time.Second)
+		if objects.Check(probe) != nil {
+			logger.Print("warning: file store unavailable; job downloads may fail")
+		}
+		cancel()
+	}
 	githubReviewer, _ := publisher.(*restprovider.GitHubPublisher)
 	apiHandler, err := restapi.New(manager, key, restapi.Config{
 		MaxRequestBodyBytes: config.Limits.RequestBodyBytes,
@@ -509,6 +521,7 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 			}
 			return ""
 		}(),
+		FileStore: objects,
 		DownloadsDir: func() string {
 			if config.WebUI.SetupDirectory != "" {
 				return filepath.Join(config.WebUI.SetupDirectory, "downloads")
@@ -695,6 +708,9 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 	go apiHandler.RunPhoneAlerts(scheduleCtx, alertsDone, options.PhoneAlertPoll, logger)
 	intakeDone := make(chan struct{})
 	go apiHandler.RunIssueIntake(scheduleCtx, intakeDone, logger)
+	filesDone := make(chan struct{})
+	files, _ := store.(restjobs.FileRegistry)
+	go cleanFiles(scheduleCtx, filesDone, files, objects, logger)
 	if workerServer != nil {
 		go func() { serveDone <- workerServer.Serve(workerListener) }()
 	}
@@ -741,6 +757,9 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 	}
 	if intakeErr := waitForSweep(shutdownCtx, intakeDone); scheduleErr == nil {
 		scheduleErr = intakeErr
+	}
+	if filesErr := waitForSweep(shutdownCtx, filesDone); scheduleErr == nil {
+		scheduleErr = filesErr
 	}
 	var httpServers []*http.Server
 	httpServers = append(httpServers, server)
