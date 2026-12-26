@@ -18,6 +18,7 @@ import { phoneLayout } from './app-shell';
 import { answerPending, requestStatus, StateMark, statuses, type StatusKey } from './status';
 import { announce, useAnnounce } from './announcer';
 import { boardLabels, comparePosition, comparePriority, movable, priorities, priorityName, sameLabel, savePlace, useTicketFields } from './ticket-fields';
+import { BoardLanes } from './board-lanes';
 import { useBoardMove } from './board-move';
 import { CardMenu, type CardMenuView, type Move } from './card-menu';
 import { FailedTickets, QuickAdd } from './quick-add';
@@ -381,7 +382,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
       setVisibleAnswer(undefined);
       return;
     }
-    const observer = new IntersectionObserver(([entry]) => setVisibleAnswer(entry.isIntersecting ? firstAnswer : undefined));
+    const observer = new IntersectionObserver(([entry]) => setVisibleAnswer(entry.intersectionRatio >= 0.5 ? firstAnswer : undefined), { threshold: 0.5 });
     observer.observe(button);
     return () => observer.disconnect();
   }, [firstAnswer, threads, query, ownerFilter, dueFilter, priorityFilter, labelFilter, sortOrder, waitingOnly]);
@@ -452,7 +453,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
       const at = laneRows(group).findIndex((row) => row.id === id);
       if (!place(id, group, step < 0 ? at - 1 : at + 2)) announce(step < 0 ? 'Already at the top' : 'Already at the bottom');
     },
-    onMenu: (id) => { const thread = rowOf(id); if (thread && editable(thread)) setCardMenu({ id, view: 'menu' }); },
+    onMenu: (id) => { const thread = rowOf(id); if (thread && (editable(thread) || thread.mine !== false || thread.owner_mine)) setCardMenu({ id, view: 'menu' }); },
   });
   // P and L act on the card with focus, then the one under the pointer, then the open request.
   function openMarks(view: 'priority' | 'labels') {
@@ -466,6 +467,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   useShortcut('l', () => openMarks('labels'));
   const menuThread = cardMenu ? rowOf(cardMenu.id) : undefined;
   // A card draws again only when something it shows changed, so what it gets here stays the same between renders.
+  const refresh = useLatestCallback(onRefresh);
   const selectCard = useLatestCallback(onSelect);
   const checkCard = useLatestCallback((id: string) => { void cardFollowup(id, onAskCheck, setAsking); });
   const restartCard = useLatestCallback((id: string) => { void cardFollowup(id, onRestart, setRestarting); });
@@ -478,7 +480,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   const cardAssign = useMemo<ThreadAssign | undefined>(() => canAssign ? { people: assignPeople ?? [], agents: assignAgents, csrf: assignCSRF ?? '', changed: assigned } : undefined, [canAssign, assignPeople, assignAgents, assignCSRF, assigned]);
   // Each lane or row group names its status, so its cards leave out that chip.
   const cards = (rows: Thread[], group: BoardLane) => rows.map((thread) => <ThreadCard key={thread.id} thread={thread} selected={selectedID === thread.id}
-    registerTicket={registerTicket} onSelect={selectCard} onCheck={onAskCheck && checkCard} asking={asking}
+    registerTicket={registerTicket} refresh={refresh} onSelect={selectCard} onCheck={onAskCheck && checkCard} asking={asking}
     onRestart={onRestart && restartCard} restarting={restarting} error={cardErrors[thread.id]}
     {...cardProject(thread.project)} submitter={!!onScope} agentLabel={threadAgentLabel(agents, thread)} assign={cardAssign} laneStatus={laneStatus[group]}
     onMenu={openMenu} menuTools={!phone && (fullBoard || group !== 'done') && group !== 'stopped'} canMark={editable(thread)} menuOpen={menuThread?.id === thread.id}
@@ -554,6 +556,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   const shownLanes = [...(showTodo ? [todoGroup] : []), ...boardLanes.filter(group => (!clear || group.id !== 'attention') && ((!waitingOnly && !phone && !noMatches) || laneRows(group.id).length > 0 || (group.id === 'work' && !phone && !!draftsTray)))];
   // The button that clears the filters goes away with them, so the focus moves to Filter, which stays.
   const clearFilters = () => { filterButton.current?.focus({ preventScroll: true }); setOwnerFilter('any'); setDueFilter('any'); setPriorityFilter('any'); setLabelFilter('any'); setQuery(''); };
+  const slider = phone && shownLanes.length > 1;
   const board = <>
     {draftsTray}
     {failedRows.length > 0 && <section className="ticket-lane ticket-failed" data-lane="failed" aria-labelledby="lane-failed">
@@ -566,9 +569,9 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
       {hiddenNeedsYou} {hiddenWords} · hidden by filter
       <button type="button" className="secondary" onClick={clearFilters}>Show</button>
     </p>}
-    <div className="ticket-lanes" data-count={fullBoard ? 5 : shownLanes.length}>
+    <BoardLanes slider={slider} groups={shownLanes} count={fullBoard ? 5 : shownLanes.length}>
       {fullBoard ? <>{[todoGroup, ...boardLanes].map(lane)}{rowGroup(rowGroups[0])}</> : shownLanes.map(lane)}
-    </div>
+    </BoardLanes>
     {!fullBoard && rowGroup(rowGroups[0])}
     {rowGroup(rowGroups[1])}
   </>;

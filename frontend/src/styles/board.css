@@ -219,8 +219,8 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .workbench .ticket-lanes .ticket-lane .ticket-stack { gap: 12px; }
 .workbench .ticket-lanes .ticket-label, .workbench .ticket-lanes .ticket-when { font: var(--type-small); }
 .workbench .ticket-lanes .ticket-label { margin-top: 6px; }
-.workbench .ticket-lanes .ticket .ticket-reason { font: var(--type-body); color: var(--ink-soft); }
-.workbench .ticket-lanes [data-lane="attention"] .ticket .ticket-reason { background: color-mix(in srgb, var(--warn-tint) 55%, var(--panel)); padding: 8px 10px; border-radius: var(--radius); margin: 6px 0 10px; display: block; }
+.workbench .ticket-lanes .ticket .ticket-reason { font: var(--type-small); color: var(--ink-soft); }
+.workbench .ticket-lanes [data-lane="attention"] .ticket .ticket-reason { background: color-mix(in srgb, var(--warn-tint) 55%, var(--panel)); padding: 4px 8px; border-radius: var(--radius); margin: 6px 0 10px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .workbench .ticket-lane .ticket { padding: 14px; border: 1px solid transparent; border-radius: var(--radius-md); box-shadow: var(--shadow-card); }
 .card-place { display: flex; gap: 8px; align-items: center; margin: 0 24px 10px 0; color: var(--muted); font: var(--type-small); }
 .card-place .project-stamp.project-picture { width: 20px; height: 20px; }
@@ -257,6 +257,43 @@ body:has(.request-composer[open]) { overflow: hidden; }
 [data-page="requests"]:has(#team-work-requests) .board-scope button:last-child::after { content: ''; position: absolute; top: 2px; right: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 @media (width < 941px) {
   [data-page="requests"] .page-head:has(.board-tools.is-line) { row-gap: var(--space-1); }
+}
+
+[data-page="requests"] .board-scope { box-shadow: 0 0 0 1px var(--control-line); padding: 0; gap: 0; }
+[data-page="requests"] .board-scope button { min-height: var(--button-height); font: var(--type-small); }
+.ticket-progress .turn-face:has(.ticket-face > svg):not(:has([data-face])) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.workbench .lane-slider .ticket-lane { align-self: flex-start; }
+.workbench .lane-slider .ticket-lane:not([data-active]) { max-height: 54vh; overflow: clip; }
+@media (width >= 941px) {
+  .workbench .ticket-lane:has(> .ticket-stack:empty) .ticket-stack { display: block; height: 92px; border-radius: var(--radius-md); background: color-mix(in srgb, var(--sunk) 50%, var(--paper)); }
+}
+@media (width < 375px) {
+  .workbench .board-tools .board-scope button { padding-inline: 6px; }
+}
+[data-page="requests"] .board-scope button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--accent), var(--thumb-shadow); }
+[data-page="requests"] .board-scope button:focus-visible { box-shadow: none; }
+.workbench .card-popover, .workbench .board-filters { background: var(--raised); border-radius: var(--radius-md); box-shadow: var(--shadow); }
+.workbench .ticket-label > .card-approve { position: relative; z-index: 1; flex: none; color: var(--ok); background: var(--ok-tint); }
+.workbench .ticket-label > .card-approve:hover { color: var(--panel); background: var(--ok); }
+.workbench .card-reply { position: relative; display: flex; align-items: center; margin-top: 10px; gap: 4px; }
+.workbench .card-reply input { flex: 1; min-width: 0; margin: 0; padding-inline: 8px; }
+.workbench .card-reply .icon-action { color: var(--accent); flex: none; }
+@media (width < 941px) {
+  .workbench [data-page="requests"] .board-tools > .icon-action, .workbench .board-tools .filter-off .filter-button { border: 0; background: transparent; box-shadow: none; }
+  .workbench .board-waits .answer-jump { border-radius: var(--radius-pill); font: var(--type-small); }
+  .workbench .board-waits .waiting-toggle[aria-pressed="false"] { box-shadow: none; }
+  .workbench .board-tools .board-scope { margin-right: auto; }
+  .workbench .card-reply input { font-size: 16px; min-height: 44px; }
+  .workbench .lane-strip { position: relative; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; padding: 3px; }
+  .workbench .lane-strip button { flex: none; font: var(--type-small); color: var(--ink-soft); background: transparent; min-height: 44px; padding: 0 12px; }
+  .workbench .lane-strip button[aria-pressed="true"] { background: var(--accent-tint); color: var(--accent); box-shadow: inset 0 -2px var(--accent); }
+  .workbench .ticket-board .ticket-lanes.lane-slider[data-count] { display: flex; gap: 16px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; scroll-padding-inline: 4px; margin: 0; padding: 0 4px 24px; }
+  .workbench .lane-slider > .ticket-lane { flex: 0 0 calc(100% - 44px); scroll-snap-align: start; }
+  .workbench .lane-slider > .ticket-lane:last-child { margin-right: 44px; }
+  .workbench .lane-slider .request-card { touch-action: auto; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lane-strip, .lane-slider { scroll-behavior: smooth; }
 }
 
 @keyframes lane-enter {

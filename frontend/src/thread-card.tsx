@@ -11,6 +11,7 @@ import { ProjectPictureMark } from './project-pictures';
 import { useCardFit } from './card-fit';
 import { useClockWords } from './card-clock';
 import { plainInline } from './markdown';
+import { CardApproval, CardReply } from './card-decision';
 import { personTurn, TurnFace } from './turn';
 
 // Priority is a ticket's urgency; a ticket without one leaves the field out.
@@ -138,8 +139,8 @@ function TitleWords({ text }: { text: string }) {
 // laneStatus is the status the card's lane already names; the card then leaves out the same chip, so status is said once.
 // onRestart sends a stopped request's latest task again, as the request page's Start again does; restarting names the
 // card whose restart is being sent.
-function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onRestart, restarting = null, error, agentLabel, project, projectID, picture, submitter, assign, laneStatus, onMenu, menuTools = false, canMark = false, menuOpen = false, shift, moving = false }: {
-  thread: Thread; selected: boolean; registerTicket: Ref<HTMLButtonElement>; onSelect: SelectCard;
+function Card({ thread, refresh, selected, registerTicket, onSelect, onCheck, asking, onRestart, restarting = null, error, agentLabel, project, projectID, picture, submitter, assign, laneStatus, onMenu, menuTools = false, canMark = false, menuOpen = false, shift, moving = false }: {
+  thread: Thread; refresh: () => void; selected: boolean; registerTicket: Ref<HTMLButtonElement>; onSelect: SelectCard;
   onCheck?: (id: string) => void; asking: string | null; onRestart?: (id: string) => void; restarting?: string | null;
   error?: string; agentLabel?: string; project?: string; projectID?: string; picture?: string; submitter: boolean;
   assign?: ThreadAssign; laneStatus?: StatusKey;
@@ -174,6 +175,7 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
   const runAgent = !thread.assigned_agent && (!thread.owner || running) ? agentLabel : undefined;
   // The assignee's face carries the turn when it is that person's; otherwise their face follows the agent's.
   const turn = personTurn(thread);
+  const [replying, setReplying] = useState(false);
   const ownerTurn = turn?.owner && !thread.assigned_agent && !runAgent ? turn : undefined;
   const turnNote = ownerTurn && `waiting for ${ownerTurn.mine ? 'you' : 'them'}`;
   const ownerWords = turnNote ? `${ownerLabel}, ${turnNote}` : ownerLabel;
@@ -212,7 +214,7 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
     onPointerDown={event => {
       swiped.current = false;
       // A mouse gets the tray on hover, so only touch and pen swipe.
-      if (event.pointerType === 'mouse' || event.button !== 0 || (event.target as Element).closest('.card-tools, .undo-chip, .card-answer')) return;
+      if (event.pointerType === 'mouse' || event.button !== 0 || (event.target as Element).closest('.card-tools, .undo-chip, .card-answer, .card-reply, .card-approve, .assignee-picker') || event.currentTarget.closest('.lane-slider')) return;
       start.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
       const button = event.currentTarget.querySelector('button')!;
       try { button.setPointerCapture(event.pointerId); } catch { /* best-effort: throws when the pointer is no longer active */ }
@@ -268,8 +270,13 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
       {/* The row never wraps: card-fit.ts leaves out whole items that do not fit. */}
       <time className="ticket-when" dateTime={thread.updated_at} title={`${ago}, ${updated.toLocaleString()}`}><AgoWords text={ago}/></time>
       {/* Answering is the one thing this card waits for, so the button is always in view and the tray does not repeat it. */}
-      {open && answer && submitter && <button type="button" className="icon-action card-answer" aria-label={`Answer: ${threadLabel(thread)}`} onClick={() => select('answer')}><Icon name="reply"/><Tooltip label="Answer"/></button>}
+      {open && answer && submitter && <button type="button" className="icon-action card-answer" aria-label={`Answer: ${threadLabel(thread)}`} aria-expanded={quoted ? replying : undefined} onClick={() => quoted && assign ? setReplying(!replying) : select('answer')}><Icon name="reply"/><Tooltip label="Answer"/></button>}
+      {open && submitter && assign && status.key === 'review' && <CardApproval thread={thread} csrf={assign.csrf} refresh={refresh}/>}
     </div>
+    {replying && open && quoted && submitter && assign && <CardReply key={thread.question} thread={thread} csrf={assign.csrf} refresh={refresh} close={() => {
+      setReplying(false);
+      card.current?.querySelector<HTMLButtonElement>('.card-answer')?.focus();
+    }}/>}
     {error && <p className="draft-error" data-message="error">{error}</p>}
   </article>;
 }

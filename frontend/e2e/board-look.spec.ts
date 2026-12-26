@@ -133,6 +133,10 @@ for (const phone of [false, true]) {
     expect(button.width).toBe(button.height);
     if (phone) expect(button.height).toBeGreaterThanOrEqual(44);
     await answer.click();
+    await expect(card(page, 'ask').getByLabel('Your answer')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(answer).toBeFocused();
+    await card(page, 'ask').locator('.ticket-open').click();
     await expect(page.getByRole('dialog', { name: 'Request review', exact: true })).toBeVisible();
   });
 }
