@@ -33,10 +33,6 @@
 }
 .workbench .lane-heading { display: flex; gap: 8px; align-items: center; padding-block: 4px; }
 .workbench .lane-heading h2 { font-size: var(--text); margin: 0; }
-.workbench .lane-heading::before { content: ''; width: 10px; height: 10px; border: 2px solid var(--muted); border-radius: 50%; flex: none; }
-.workbench [data-lane="work"] .lane-heading::before { border-color: var(--accent); background: linear-gradient(90deg, var(--accent) 50%, transparent 50%); }
-.workbench [data-lane="finished"] .lane-heading::before { background: var(--accent); border-color: var(--control-hover); }
-.workbench [data-lane="done"] .lane-heading::before { background: var(--muted); }
 .workbench .lane-count, .count-badge {
   display: inline-grid; place-items: center; min-width: 22px; padding: 1px 6px; border-radius: 999px;
   background: var(--hover); color: var(--ink-soft); font-size: var(--text); font-weight: 500; font-variant-numeric: tabular-nums;

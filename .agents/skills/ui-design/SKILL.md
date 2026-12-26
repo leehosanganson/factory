@@ -85,7 +85,7 @@ These eight request states are the only status words. `frontend/src/status.tsx` 
 - Status colour is the main way the board speaks: amber for "needs you", green for passed and done, red for failed or destructive, muted grey (clock icon) for waiting or unchecked. Use plain state marks on neutral surfaces.
 - Status colours mean status only. Never use them for decoration, branding, or emphasis that is not a status.
 - Every card stays on neutral `--panel`, including the one that needs the person; its amber mark and lane make it stand out. A selected card gets a 1px blue border, not a tint.
-- Neutral chrome: backgrounds `--paper`, `--panel`, `--sunk`; lines `--line`. No gradients; no shadows beyond `--shadow` for raised surfaces.
+- Neutral chrome: backgrounds `--paper`, `--panel`, `--sunk`; lines `--line`. No decorative gradients (a dot grid, a grid line or a fade at a scroll edge is fine); no shadows beyond `--shadow` for raised surfaces.
 - Every colour comes from the tokens at the top of `frontend/src/styles/base.css` (`light-dark()` pairs), so light and dark stay matched. Never rely on colour alone: each coloured state also has its icon and a label in text or `aria-label`. Text contrast at least 4.5:1 in both themes, including text on tints.
 
 ## 5. Size and space

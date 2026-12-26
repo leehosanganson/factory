@@ -71,6 +71,32 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       expect(saves.map(save => save.due_date)).toEqual([dayFrom(1), dayFrom(0), dayFrom(1)]);
     });
 
+    test('a typed date saves once, when it is complete', async ({ page }, info) => {
+      const saves = await mockDue(page);
+      await signIn(page, info);
+      await card(page, undatedRow.id).locator('.thread-select').click();
+      await showDueEditor(page);
+      const next = dayFrom(14), [year, month, day] = next.split('-');
+      // The browser of the tests writes dates as month, day, year.
+      const type = (keys: string) => page.keyboard.type(keys);
+      await dueInput(page).focus();
+      await type(month + day + year.slice(0, 2));
+      await expect(dueInput(page)).toBeFocused();
+      expect(saves).toHaveLength(0);
+      await type(year.slice(2));
+      await expect(dueInput(page)).toHaveValue(next);
+      expect(saves).toHaveLength(0);
+      await page.keyboard.press('Enter');
+      await expect(page.locator('[data-ticket-dates]')).toContainText(dayWords(next));
+      await expect(dueInput(page)).toBeFocused();
+      expect(saves.map(save => save.due_date)).toEqual([next]);
+      // Half a date changes nothing when the person leaves the field.
+      await page.keyboard.press('Backspace');
+      await page.getByLabel('Start date', { exact: true }).focus();
+      await expect(dueInput(page)).toHaveValue(next);
+      expect(saves).toHaveLength(1);
+    });
+
     test('a start date stands before the due date, and Undo takes it away', async ({ page }, testInfo) => {
       const saves = await mockDue(page);
       await signIn(page, testInfo);

@@ -863,7 +863,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
   const row = useRef<HTMLDivElement>(null);
   function closePanel() {
     setPanel(undefined);
-    const ticket = row.current?.closest('.request-peek') ?? row.current?.closest('.thread-review');
+    const ticket = row.current?.closest('.request-peek') ?? document.querySelector('.request-top');
     ticket?.querySelector<HTMLElement>('.close-options > button')?.focus();
   }
   const offer = operator && job && !job.awaiting_answer ? pullRequestOffer(job, cr.gitlab, review.projectSource) : undefined;

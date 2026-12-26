@@ -39,7 +39,6 @@
 .every-row:hover { border-radius: var(--radius); background: var(--hover); }
 .asset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 12px; list-style: none; margin: 0; padding: 0; }
 .asset-grid .asset-card { position: relative; min-height: 116px; border-radius: var(--radius-md); box-shadow: var(--shadow-card); transition: transform var(--dur) var(--ease); }
-.asset-grid .asset-card[data-kind=page] { background: linear-gradient(110deg, color-mix(in srgb, var(--accent) 4%, transparent), transparent 48%), var(--panel); }
 .asset-grid .asset-card[data-kind=page] .every-mark { color: var(--accent); background: var(--accent-tint); }
 .asset-grid .asset-card[data-kind=request] .every-mark { background: none; }
 .asset-grid .asset-card[data-kind=request]:not(:has(.asset-sample)) { min-height: 0; }

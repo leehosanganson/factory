@@ -1,5 +1,4 @@
 /* Request board gestures and review sheet */
-.workbench .lane-heading::before { display: none; }
 .lane-heading svg { color: var(--muted); }
 .workbench .request-card { position: relative; touch-action: pan-y; background: var(--panel); }
 .workbench .request-card .ticket-open { min-height: 0; margin-bottom: 6px; padding: 0; font: var(--type-item); letter-spacing: -.006em; }
@@ -103,7 +102,7 @@
   position: fixed; z-index: 30; bottom: calc(var(--phone-bar-height, env(safe-area-inset-bottom)) + 16px);
   inset-inline: var(--sidebar-width, 0px) 0; margin-inline: auto; width: fit-content; max-width: min(440px, 100% - 32px);
   display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; padding: 6px 12px; min-height: 48px;
-  border-radius: var(--radius-md); background: var(--glass); backdrop-filter: var(--blur); box-shadow: var(--shadow); color: var(--ink);
+  border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow); color: var(--ink);
 }
 .page-messages:has(> .action-toast):not(:has(> :not(:empty, .action-toast))), :is(.peek-messages, .frame-messages):has(> .action-toast:only-child) { display: contents; }
 .action-toast[data-toast="error"] { border-color: var(--bad-line); background: var(--bad-tint); }

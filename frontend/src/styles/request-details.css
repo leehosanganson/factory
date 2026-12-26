@@ -165,7 +165,6 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
 
 /* Keep the board in place behind a single reading surface. */
 .workbench:has(.peek-layer .request-peek) { margin-right: 0; }
-.workbench .peek-shade { backdrop-filter: blur(5px); }
 .workbench .request-peek {
   inset: 0; margin: auto; width: min(820px, 94vw); height: fit-content; max-height: calc(100dvh - 64px);
   border: 0; border-radius: var(--radius-lg); background: var(--paper); scroll-padding: 72px 0 96px;

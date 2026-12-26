@@ -265,6 +265,13 @@ test('saving a practice project request for reuse names the project in plain wor
   await review(page).getByRole('button', { name: 'More actions', exact: true }).click();
   await review(page).getByRole('button', { name: 'Save for reuse', exact: true }).click();
   await expect(page.locator('#save-template-help')).toHaveText('Everyone on Practice project (empty) can use it.');
+  // On the ticket's own page, closing the form puts focus back on the menu it came from.
+  await page.getByRole('dialog', { name: 'Ticket review' }).getByRole('button', { name: 'Open full page' }).or(page.getByRole('link', { name: 'Open full page' })).click();
+  const more = page.locator('.request-top').getByRole('button', { name: 'More actions', exact: true });
+  await more.click();
+  await page.getByRole('button', { name: 'Save for reuse', exact: true }).click();
+  await page.getByRole('form', { name: 'Save for reuse' }).getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(more).toBeFocused();
 });
 
 test('without the practice project there is no offer', async ({ page }) => {
