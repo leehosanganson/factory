@@ -84,10 +84,10 @@
 .request-card .card-tools:has(> [aria-disabled="true"]) { visibility: visible; }
 
 /* Above the card-wide open target, at the end of the details row. */
-.workbench .ticket-label > .card-answer { position: relative; z-index: 1; flex: none; width: 28px; min-width: 28px; height: 28px; min-height: 28px; margin: 0; padding: 0; border-radius: var(--radius); background: var(--accent-tint); color: var(--accent); }
+.workbench .ticket-label > .card-answer { position: relative; z-index: 1; flex: none; min-width: 28px; height: 28px; min-height: 28px; margin: 0; padding: 0 6px; border-radius: var(--radius); background: var(--accent-tint); color: var(--accent); }
 .workbench .ticket-label > .card-answer:hover { background: var(--accent-tint-strong); }
 .workbench .ticket-label[data-drop~="time"]:not(:has(> .ticket-due)) > .card-answer { margin-left: auto; }
-@media (width < 941px) { .workbench .ticket-label > .card-answer { width: 44px; height: 44px; } }
+@media (width < 941px) { .workbench .ticket-label > .card-answer { min-width: 44px; height: 44px; } }
 
 .workbench .lane-heading .lane-add { margin: -6px -4px -6px auto; min-width: 32px; width: 32px; min-height: 32px; }
 .quick-add { display: grid; gap: var(--space-2); margin-block: 8px; }
