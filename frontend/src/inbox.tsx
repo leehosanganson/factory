@@ -1,6 +1,6 @@
 import { useClockWords } from './card-clock';
 import { date, shortAgo } from './dates';
-import { agentMood, Face } from './face';
+import { Face } from './face';
 import { useFolderLabel } from './folder-names';
 import { Icon, type IconName } from './icons';
 import { ListError, LoadingRows, QuietEmpty } from './page';
@@ -47,7 +47,7 @@ function NoticeRow({ item, thread, asked, unread, agent, canAnswer, open }: {
         {thread?.project && <span className="notice-project">{folder(thread.project).text}</span>}
       </button>
       <button type="button" className="notice-answer secondary" aria-label={`${action}: ${title}`} onClick={(event) => { event.stopPropagation(); open(item.thread_id, answer ? 'answer' : undefined); }}>{action}</button>
-      {!event && (agent || turn) && <span className="notice-faces" data-live={status.key === 'working' || undefined}>{agent && <Face mood={agentMood(status.key)} name={agent} agent/>}{turn && <TurnFace turn={turn}/>}</span>}
+      {!event && (agent || turn) && <span className="notice-faces" data-live={status.key === 'working' || undefined}>{agent && <Face name={agent} agent/>}{turn && <TurnFace turn={turn}/>}</span>}
       <time dateTime={item.created_at} title={(timed[item.status] ?? 'Run ended ') + date(item.created_at)}>{ago}</time>
     </article>
   );
@@ -68,7 +68,7 @@ export function InboxList({ rows, asked, unread, threads, agentOf, error, retry,
   return (
     <div className="notification-list">
       {error && <ListError message={error} retry={retry}/>}
-      {!rows ? !error && <LoadingRows/> : rows.length === 0 ? !error && <div className="inbox-clear"><Face name="All caught up" agent mood="done" captioned/><QuietEmpty icon="checkCircle"><p>All caught up</p></QuietEmpty></div>
+      {!rows ? !error && <LoadingRows/> : rows.length === 0 ? !error && <div className="inbox-clear"><QuietEmpty icon="checkCircle"><p>All caught up</p></QuietEmpty></div>
         : Object.entries(groups).map(([heading, items]) => items.length > 0 && <section key={heading} aria-label={heading}>
           <h2>{heading}</h2><div className="notice-stack">{items.map((item) => <NoticeRow key={item.id} item={item} thread={byID.get(item.thread_id)}
           asked={asked(item.thread_id)} unread={unread(item)} agent={agentOf(item.thread_id)} canAnswer={canAnswer} open={open}/>)}</div></section>)}

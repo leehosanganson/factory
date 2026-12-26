@@ -1,6 +1,6 @@
-import { jobStatus, requestStatus } from './status';
+import { requestStatus } from './status';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { agentMood, Face } from './face';
+import { Face } from './face';
 import { AgentChip, updatedAgo, type Thread } from './thread-card';
 import { loadAnswer, loadFollowup, saveAnswer, saveFollowup } from './draft-storage';
 import { Markdown } from './markdown';
@@ -255,7 +255,7 @@ export function Discussion({ children, decision, thread, threadJobs, threadReadO
   const asked = answering ? rows.filter(entry => entry.kind === 'question' && entry.job_id === latest?.id).at(-1) : undefined;
   const question = answering && <div key="question" className="discussion-question" data-kind="question">
     <div className="discussion-byline">
-      <AgentChip mood="asking" name={latest!.agent || asked?.author_name || 'Any agent'} />
+      <AgentChip name={latest!.agent || asked?.author_name || 'Any agent'} />
       <EntryTime created={asked?.created_at ?? latest!.updated_at} />
     </div>
     <p className="discussion-text">{asked ? mentionText(asked.body, asked.mentions) : latest!.awaiting_answer!.question}</p>
@@ -281,7 +281,7 @@ export function Discussion({ children, decision, thread, threadJobs, threadReadO
     return <li key={entry.id} className={entry.kind === 'request' && !body ? 'is-bare' : undefined} data-kind={entry.kind}>
       <div className="discussion-byline">
         {reply ? <><Face className="comment-avatar agent" name={person} agent captioned/>{person}</> : entry.via ? <ViaByline agent={entry.via} person={person}/> : filed(entry) ? <ViaByline agent={thread.via!} person={thread.via_for}/> : entry.author_kind === 'person' ? <><Face className="comment-avatar" name={person} captioned/>{person}</> :
-          <AgentChip mood={job && agentMood(jobStatus(job).key)} name={job?.agent || entry.author_name || 'Any agent'} />}
+          <AgentChip name={job?.agent || entry.author_name || 'Any agent'} />}
         {entry.kind === 'result' && job?.status === 'failed' && <span className="muted">Reply from a failed run</span>}{time}
         {mark && <span className={'delivery-mark' + steer} role="img" aria-label={delivery} title={delivery}><Icon name={mark}/></span>}
       </div>

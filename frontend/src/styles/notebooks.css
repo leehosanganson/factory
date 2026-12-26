@@ -288,7 +288,6 @@
 .brand::before { content: ''; width: 26px; height: 26px; background: var(--brand); clip-path: polygon(0 0, 100% 0, 83% 28%, 30% 28%, 30% 40%, 77% 40%, 60% 68%, 30% 68%, 30% 100%, 0 100%); }
 
 /* Keep document headings separate from the dashboard hierarchy. */
-.workbench .page-title h1 { font: var(--type-display); letter-spacing: -.03em; }
 .workbench .thread-review .thread-result > h2, .workbench .request-composer h2, .workbench .confirm-layer h2, .workbench .assignee-sheet h2 { font: var(--type-title); }
 .workbench .settings-page .panel.narrow { padding: 20px; }
 .settings-page .panel.narrow > .eyebrow { display: none; }

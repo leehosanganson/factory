@@ -1,7 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useAnnounce } from './announcer';
 import { notebookLoad, notebookLoadsAtOnce, useRequests } from './resource-loads';
-import { agentMood, Face } from './face';
+import { Face } from './face';
 import { Icon, IconButton, Tooltip, type IconName } from './icons';
 import { describeSchedule, onReaderClock } from './schedule-words';
 import { LoadingRows, Page } from './page';
@@ -348,7 +348,7 @@ function EverythingRow({ row, gap, term, scoped, cache }: { cache?: PreviewCache
   const details = <>
     {!scoped && (project || !own) && <span className="every-project"><ProjectPictureMark mark={project ? { id: project.id, name: project.name, picture: project.picture } : { id: row.project, notebook: !!row.page || !!row.picture }}/><span className="every-project-name" title={own ? project!.name : row.label.text}>{own ? project!.name : <FolderName label={row.label} />}</span>{!own && <ProjectLock name={row.project} />}</span>}
     {row.count ? <span className="every-face every-count"><Icon name="page"/>{row.count}<span className="sr-only">{row.count === '1' ? ' page' : ' pages'}</span></span>
-      : <span className="every-face">{row.agent ? <Face mood={agentMood(row.status?.key)} name={row.agent} agent /> : row.owner ? <Face name={row.owner} /> : null}</span>}
+      : <span className="every-face">{row.agent ? <Face name={row.agent} agent /> : row.owner ? <Face name={row.owner} /> : null}</span>}
     {row.updated > 0 && <time className="every-time" dateTime={new Date(row.updated).toISOString()} title={new Date(row.updated).toLocaleString()}>{shortAge(row.updated)}</time>}
   </>;
   return <li className={cache ? 'canvas-card asset-card' : gap ? 'every-row every-gap' : 'every-row'} data-kind={row.kind} data-type={type?.value} data-scoped={scoped || undefined} data-priority={row.rank < 2 || undefined}>

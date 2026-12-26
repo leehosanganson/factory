@@ -9,7 +9,6 @@ import { useChangeRequest, type PublishingProvider } from './change-request';
 import { RunPlace, runPlaces, TrustLine, type RunDetails } from './trust-line';
 import { AgentChip, updatedAgo, threadLabel, type CardAction, type Thread } from './thread-card';
 import { useTicketPresence } from './ticket-presence';
-import { agentMood } from './face';
 import { answerPending, jobStatus, requestStatus, StateMark, StatusChip, type Status } from './status';
 import { ownerLabel } from './thread-owner';
 import { assignedAgentLabel, ThreadAssigneePicker, ThreadReviewerPicker, type ThreadAssign } from './assignee-picker';
@@ -692,7 +691,7 @@ export function RequestReview(props: ReviewProps) {
       <ThreadAssigneePicker id="thread-assignee" thread={thread} assign={assign} runAgent={agent}
         turnNote={ownerTurn && (ownerTurn.mine ? 'waiting for you' : 'waiting for them')}/>
     </span>
-  ) : assignee && <AgentChip mood={agentMood(status.key)} name={assignee}/>;
+  ) : assignee && <AgentChip name={assignee}/>;
   return (
     <div className="thread-result">
       <TicketHeader>
@@ -726,7 +725,7 @@ export function RequestReview(props: ReviewProps) {
         {threadReadOnly ? <TeammateJobs jobs={threadJobs} status={status} decidedAbove={thread.owner_mine ? approval?.id : undefined} /> : todo ? <TodoTicket review={props}/> : (
           <article className="thread-job current-attempt" data-status={latest?.status}>
             {(working || (ran && agent && !showingAgent && !ran.reply)) && <div className="agent-byline" data-live={working || undefined}>
-              <AgentChip mood={agentMood(status.key)} name={agent || 'Any agent'}/>
+              <AgentChip name={agent || 'Any agent'}/>
               {latest && <time dateTime={latest.created_at} title={date(latest.created_at)}>{updatedAgo(new Date(latest.created_at))}</time>}
             </div>}
             <Decision review={review} job={latest} />

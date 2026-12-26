@@ -4,8 +4,8 @@ import { api } from './api';
 import { phoneLayout } from './app-shell';
 import { addDays, localDay } from './calendar-days';
 import { useClockWords } from './card-clock';
-import { agentMood, Face } from './face';
-import { hueStyle, ProjectCover } from './project-look';
+import { Face } from './face';
+import { hueStyle } from './project-look';
 import { Updated } from './everything';
 import type { GoalListItem } from './goals';
 import { Icon, IconButton, IconLink, Tooltip } from './icons';
@@ -341,7 +341,7 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
     if (canvas || crew.size >= 5) break;
     const agent = thread.assigned_agent || thread.run_agent || thread.agent;
     if (thread.owner) crew.set('person:' + thread.owner, <Face name={thread.owner_name || thread.owner}/>);
-    if (agent && !crew.has('agent:' + agent)) crew.set('agent:' + agent, <Face name={agent} agent mood={agentMood(requestStatus(thread).key)}/>);
+    if (agent && !crew.has('agent:' + agent)) crew.set('agent:' + agent, <Face name={agent} agent/>);
   }
   return <Page id="project" className={'project-page' + (stored ? ' project-made' : '') + (canvas ? ' has-canvas' : '')}
     title={editable ? <ProjectName {...{ project: stored, directory, csrf, setProblem }} editing={renaming} setEditing={setRenaming}/> : name}
@@ -352,8 +352,7 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
         if (content?.classList.contains('canvas-frame')) content.focus();
         else (content?.querySelector<HTMLElement>('a, button') ?? content)?.focus();
       }}>Skip to content</a>
-      {!canvas && <div className="project-land" style={hueStyle(id)}><ProjectCover id={id}/></div>}
-      {editable ? <ProjectPicture {...{ project: stored, directory, csrf }}/> : <ProjectPictureMark mark={mark} size={44}/>}
+      {editable ? <ProjectPicture {...{ project: stored, directory, csrf }}/> : <ProjectPictureMark mark={mark} size={20}/>}
     </>}
     tools={<>
       {problem && <span id="project-problem" data-message="error">{problem}</span>}

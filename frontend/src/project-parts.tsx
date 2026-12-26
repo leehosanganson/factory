@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 import { Updated } from './everything';
-import { agentMood, Face } from './face';
+import { Face } from './face';
 
 import { Markdown } from './markdown';
 import { pageBody } from './page-types';
@@ -19,7 +19,7 @@ export function RequestRow({ thread, finished }: { thread: Thread; finished?: bo
     <span role="img" aria-label={status.word} title={status.word} className={`project-mark ${status.tone}`}><StateMark state={status.key}/></span>
     <a href={`#request/${encodeURIComponent(thread.id)}`} title={title}><span className="two-lines">{title}</span></a>
     <Updated time={time}/>
-    {turn ? <TurnFace turn={turn}/> : agent ? <Face mood={agentMood(status.key)} name={agent} agent/> : thread.owner && <Face name={thread.owner_name || thread.owner}/>}
+    {turn ? <TurnFace turn={turn}/> : agent ? <Face name={agent} agent/> : thread.owner && <Face name={thread.owner_name || thread.owner}/>}
   </div>;
 }
 

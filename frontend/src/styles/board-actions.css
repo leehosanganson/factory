@@ -7,11 +7,6 @@
 .workbench .request-card .ticket-open::after { content: ''; position: absolute; inset: 0; }
 .ticket-when { font-variant-numeric: tabular-nums; }
 .ticket-progress .agent-name { display: none; }
-[data-live="true"] :is(.assignee-trigger, .ticket-agent) > .agent-face, .notice-faces[data-live] > .agent-face { outline: 1px solid var(--accent); outline-offset: 2px; }
-@media (prefers-reduced-motion: no-preference) {
-  [data-live="true"] :is(.assignee-trigger, .ticket-agent) > .agent-face, .notice-faces[data-live] > .agent-face { animation: live-agent 1.6s ease-in-out alternate infinite; }
-}
-@keyframes live-agent { to { outline-color: transparent; outline-offset: 4px; } }
 /* In light mode the jump takes the stronger amber fill and an amber edge, so it reads as a chip on the pale page;
    dark mode keeps its soft fill, which already stands out. */
 .workbench .answer-jump { --jump-fill: var(--warn-tint); display: flex; align-items: center; margin: 0; padding: 0 var(--space-3); gap: var(--space-1); min-height: 44px; border: 0; background: var(--jump-fill); box-shadow: inset 0 0 0 1px light-dark(var(--waiting-line), transparent); color: var(--warn); white-space: nowrap; }

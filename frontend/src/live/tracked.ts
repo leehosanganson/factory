@@ -311,7 +311,7 @@ class WorkingAgent extends WidgetType {
     const host = document.createElement('span');
     host.className = 'writing-agent';
     this.root = createRoot(host);
-    this.root.render(createElement(Face, { name: this.name, agent: true, mood: 'working', className: 'inline-agent' }));
+    this.root.render(createElement(Face, { name: this.name, agent: true, className: 'inline-agent' }));
     return host;
   }
   destroy() {

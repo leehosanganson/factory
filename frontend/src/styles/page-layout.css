@@ -4,14 +4,14 @@ html:has(.page-frame:not(.has-canvas)) { scroll-padding-top: calc(var(--page-hea
 .page-frame:not(.has-canvas) { --page-gutter: var(--page-edge); }
 .page-frame:not(.has-canvas) > .page-head {
   position: sticky; top: env(safe-area-inset-top); z-index: 6; background: var(--paper); border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  padding: 24px var(--page-gutter) 12px;
+  padding: 6px var(--page-gutter); border-bottom: 1px solid var(--line);
 }
 .page-frame:not(.has-canvas) > :is(.page-messages, .page-content) { width: min(var(--page-max), 100% - 2 * var(--page-gutter)); margin-inline: var(--page-gutter); }
 .page-frame:is([data-page="requests"], [data-page="notebooks"], .everything-page:has(.asset-grid)) { --page-max: 100%; }
 @media (width < 941px) {
   .page-frame:not(.has-canvas) > .page-head { min-height: 61px; padding-block: var(--space-2); }
 }
-.workbench .page-frame { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); width: 100%; max-width: none; min-width: 0; margin: 0 auto; padding: 0; border: 0; }
+.workbench .page-frame { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); width: 100%; max-width: none; min-width: 0; margin: 0 auto; padding: 0; border: 0; }
 /* Title row: back link, title (with its count), tools. The tools never wrap under the title; the title cell keeps at
    least its longest word, so a title never breaks inside a word, and the tools wrap within their own cell when the row
    is short. A long title wraps between words and shortens on a phone. The subtitle spans the row below. The back

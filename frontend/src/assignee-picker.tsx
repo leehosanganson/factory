@@ -5,7 +5,7 @@ import { Sheet, useLayer } from './layer';
 import { useNarrowScreen } from './phone-fold';
 import { phoneLayout } from './app-shell';
 import { PartlySaved, runAction } from './actions';
-import { agentMood, Face, type Mood } from './face';
+import { Face } from './face';
 import { threadLabel, type Thread } from './thread-card';
 import { writeOwner, type Person } from './thread-owner';
 import { agentLabel, type AgentChoice } from './agent-field';
@@ -45,8 +45,8 @@ export function threadAssignee(thread: Pick<Thread, 'assigned_agent' | 'owner'>)
   return thread.owner ? personValue(thread.owner) : '';
 }
 
-function AssigneeFace({ option, mood }: { option: AssigneeOption; mood?: Mood }) {
-  return <Face name={option.name.replace(/ \(not ready\)$/, '')} agent={option.agent} mood={mood} captioned/>;
+function AssigneeFace({ option }: { option: AssigneeOption; }) {
+  return <Face name={option.name.replace(/ \(not ready\)$/, '')} agent={option.agent} captioned/>;
 }
 
 // AdminInvites is true for a member who may not invite people. The People list is where a member sees the team, so it
@@ -57,7 +57,7 @@ const adminInvites = 'Only the admin can invite';
 // AssigneePicker is the one Assignee control: a button that shows the current assignee and opens the list. On a
 // desktop the list drops down under the button; on a phone it opens as a sheet. Arrow keys, Home and End move through
 // it, Enter or Space picks, and Escape closes it and returns to the button.
-export function AssigneePicker({ mood, id, value, options, onPick, disabled, compact = false, quiet = false, label = 'Assignee', note, runAgent }: {
+export function AssigneePicker({ id, value, options, onPick, disabled, compact = false, quiet = false, label = 'Assignee', note, runAgent }: {
   id: string;
   value: string;
   options: AssigneeOption[];
@@ -71,7 +71,6 @@ export function AssigneePicker({ mood, id, value, options, onPick, disabled, com
   // note adds to the button's name and tooltip, such as who reviews an agent's work.
   note?: string;
   runAgent?: string;
-  mood?: Mood;
 }) {
   const phone = useNarrowScreen(phoneLayout);
   const inviteNote = useContext(AdminInvites) ? adminInvites : undefined;
@@ -164,7 +163,7 @@ export function AssigneePicker({ mood, id, value, options, onPick, disabled, com
         event.preventDefault();
         setOpen(true);
       }}>
-      {shown.value ? <AssigneeFace option={shown} mood={mood}/> : compact && <Icon name="assign"/>}
+      {shown.value ? <AssigneeFace option={shown}/> : compact && <Icon name="assign"/>}
       {!compact && <><span className="assignee-name">{shown.name}</span><span className="assignee-chevron" aria-hidden="true"><Icon name="chevronDown"/></span></>}
     </button>
     {open && !phone && list}
@@ -354,7 +353,7 @@ export function ThreadAssigneePicker({ id, thread, assign, compact = false, runA
     ...(thread.owner ? [{ value: personValue(thread.owner), name: thread.owner_name || thread.owner, agent: false }] : []),
   ];
   const options = assigneeOptions(assign.people, assign.agents, { notReadyOff: true, keep });
-  return <AssigneePicker id={id} mood={agentMood(requestStatus(thread).key)} compact={compact} runAgent={runAgent} value={threadAssignee(thread)} options={options} note={note ?? turnNote}
+  return <AssigneePicker id={id} compact={compact} runAgent={runAgent} value={threadAssignee(thread)} options={options} note={note ?? turnNote}
     onPick={(value) => void assignThread({ thread, value, options, csrf: assign.csrf, changed: (fields) => assign.changed(thread.id, fields) })}/>;
 }
 

@@ -21,39 +21,6 @@ export function passwordProblem(password: string, kind = 'password') {
   return bytes > maximumBytes ? `Use a ${kind} of at most 1024 bytes.` : '';
 }
 
-function Lake() {
-  return <div className="entry-scene" aria-hidden="true">
-    <svg viewBox="0 0 1440 900" preserveAspectRatio="none">
-      <defs>
-        <linearGradient id="water" x2="0" y2="1">
-          <stop stopColor="light-dark(#c0dfee, #29436c)"/>
-          <stop offset="1" stopColor="light-dark(#639bc0, #101e39)"/>
-        </linearGradient>
-        <path id="fir" d="M0 0l-9 34h4l-9 24h6l-10 26h16v12h4V84h16L8 58h6L5 34h4Z"/>
-      </defs>
-      <path fill="light-dark(transparent, #d1edff)" d="M91 135h3v3h-3zM164 213h2v2h-2zM371 64h3v3h-3zM467 162h2v2h-2zM646 102h3v3h-3zM793 58h2v2h-2zM949 202h3v3h-3zM1010 111h2v2h-2zM1126 167h3v3h-3zM1270 75h2v2h-2zM1370 221h3v3h-3zM1189 292h2v2h-2z"/>
-      <path fill="light-dark(#ffffff80, #afceff18)" d="M0 271q90-12 118-2t200 13H0ZM1010 315q60-8 116-9t106-9q93-17 208 1v17Z"/>
-      <path fill="light-dark(#aec7df, #425781)" d="M0 395l86-30 114 47 145-93 48 21 91-42 210 128 288-69 65 24 152-101 88 57 53-18 100 69v230H0Z"/>
-      <path fill="light-dark(#edf5ff, #8296b6)" d="M1094 350l105-70 88 57-55-18-12 5-27-16-27 24-7-8ZM282 360l63-41 48 21 91-42 54 33-46-10-37 18 5-11-67 29-49-17Z"/>
-      <path fill="light-dark(#85aecf, #304770)" d="M0 316Q118 338 226 428T600 536L920 520Q1070 387 1205 403T1440 331V620H0Z"/>
-      <path fill="url(#water)" d="M0 548h1440v352H0Z"/>
-      <path fill="light-dark(#5488ac, #23385c)" d="M0 427q79-1 205 65t301 68H0Zm1440-81q-138 16-246 118t-280 101h526Z"/>
-      <path stroke="light-dark(#fffbe9, #a6cdef)" strokeWidth="3" strokeLinecap="round" opacity=".62" d="M232 569h106m-75 9h27m9 0h53m-127 12h86m-38 10h53m-81 19h45m-84 28h67m17 1h30m-68 36h55m667-95h63m-12 48h111m-45 23h27m-226 78h58M420 781h106"/>
-      <g fill="light-dark(#386789, #162b4a)">
-        <path d="M0 494q78 72 213 112L0 621Zm1440 8q-174 16-259 83l259 16Z"/>
-        <use href="#fir" x="85" y="483"/><use href="#fir" x="112" y="504"/><use href="#fir" x="1313" y="472"/><use href="#fir" x="1333" y="451"/>
-      </g>
-      <g fill="light-dark(#224968, #0b192f)">
-        <path d="M0 604Q198 650 336 792T855 921H0ZM1440 584q-93 85-240 114T842 900h598Z"/>
-        <g transform="translate(25 411) scale(3)"><use href="#fir"/><use href="#fir" x="22" y="14"/><use href="#fir" x="49" y="22"/></g>
-        <g transform="translate(1376 412) scale(3)"><use href="#fir"/><use href="#fir" x="-28" y="16"/><use href="#fir" x="-63" y="22"/></g>
-        <use href="#fir" x="1157" y="668"/><use href="#fir" x="1136" y="674"/><use href="#fir" x="242" y="665"/>
-      </g>
-    </svg>
-  </div>;
-}
-
-// InsecureAddress stands in for every form before the app. The link keeps the whole address, so an invite still works.
 export function InsecureAddress() {
   const { port, href, host } = window.location;
   return <main className="entry">
@@ -74,7 +41,6 @@ export function InsecureAddress() {
 export function EntryPage({ titleID, title, headingRef, className, mark, titleHidden = !mark, foot, children }: { titleID: string; title: ReactNode; headingRef?: Ref<HTMLHeadingElement>; className?: string; mark?: IconName | ReactNode; titleHidden?: boolean; foot?: ReactNode; children: ReactNode }) {
   if (insecure) return <InsecureAddress/>;
   return <main className="entry">
-    <Lake/>
     <section className={`entry-page${className ? ` ${className}` : ''}`} aria-labelledby={titleID}>
       <div className="entry-card">
         <a className="brand" href="/ui">Factory</a>

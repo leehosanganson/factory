@@ -26,8 +26,7 @@
   /* A menu, popover or dialog floats, so in dark it sits one step lighter than the card under it. */
   --raised: light-dark(#fff, #202836); --raised-line: light-dark(#d0d7e2, #3b434f); --raised-hover: light-dark(#ebf0f8, #2b3647);
   /* Light from above: a near edge and a wide, faint fall. A card barely lifts, a menu floats. */
-  --shadow-card: 0 2px 5px light-dark(#16355c0e, transparent), 0 8px 24px light-dark(#16355c0d, transparent), inset 0 1px light-dark(transparent, #ffffff0d);
-  --shadow-sheet: 0 3px 18px light-dark(#16355c0d, #0004);
+  --shadow-card: 0 1px 1px light-dark(#16355c0d, #0002);
   --review: light-dark(#5841bd, #bba6ff);
   --shadow: 0 2px 6px light-dark(#111f3412, #01020759), 0 14px 36px -8px light-dark(#111f3433, #010207a6);
   /* Frosted glass: bars and menus let a little of the page through. They are solid for whoever asks for less transparency. */
@@ -39,24 +38,25 @@
   --ground: light-dark(#f4f7fc, #070c15); --dot: light-dark(#d3dbe9, #263143); --wire: light-dark(#a7b2c6, #4a566b);
   --white: #fff;
   --danger-hover: light-dark(var(--bad-strong), #5a262f);
-  --button-height: 34px; --icon-size: 34px; --row-height: 44px; --face-size: 28px; --face-text: 13px;
-  --page-edge: 36px;
-  --type-display: 700 2rem/2.375rem var(--font-ui);
-  --type-title: 680 1.5rem/1.875rem var(--font-ui);
-  --type-section: 650 1.125rem/1.5rem var(--font-ui);
-  --type-item: 600 .9375rem/1.3125rem var(--font-ui);
-  --type-body: 400 .9375rem/1.4375rem var(--font-ui);
-  --type-read: 400 1.0625rem/1.75rem var(--font-ui);
-  --type-small: 500 .8125rem/1.125rem var(--font-ui);
+  --button-height: 30px; --icon-size: 28px; --row-height: 36px; --face-size: 24px; --face-text: 11px;
+  --page-edge: 20px;
+  --text: .875rem; --meta: .8125rem;
+  --type-ticket: 600 1.25rem/1.625rem var(--font-ui);
+  --type-title: 600 1rem/1.25rem var(--font-ui);
+  --type-section: 600 var(--text)/1.25rem var(--font-ui);
+  --type-item: 500 var(--text)/1.25rem var(--font-ui);
+  --type-body: 400 var(--text)/1.25rem var(--font-ui);
+  --type-read: 400 1rem/1.625rem var(--font-ui);
+  --type-small: 500 var(--meta)/1.125rem var(--font-ui);
   --font-ui: Inter, system-ui, sans-serif;
   --font-serif: var(--font-ui);
   --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
   --page-width: 960px;
   --page-max: 1180px;
   /* Corners sit inside each other: a control in a card or menu, a card in a well or sheet. Each step adds the gap between them. */
-  --radius-sm: 6px; --radius: 10px; --radius-md: 16px; --radius-lg: 22px; --radius-pill: 999px;
+  --radius-sm: 4px; --radius: 7px; --radius-md: 9px; --radius-lg: 12px; --radius-pill: 999px;
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-6: 24px; --space-8: 32px; --space-12: 48px;
-  --ease: cubic-bezier(.2, .8, .2, 1); --dur: 150ms; --press: 90ms; --menu: 160ms; --open: 280ms; --rise: 300ms;
+  --ease: cubic-bezier(.2, .8, .2, 1); --dur: 150ms; --press: 80ms; --menu: 140ms; --open: 200ms; --rise: 180ms;
   font: 16px/1.45 var(--font-ui);
 
   /* Project events, in the same order in both themes. */
@@ -68,7 +68,7 @@
   --event-5-fill: light-dark(#f5daf3, #382037); --event-5-ink: light-dark(#633961, #e7bbe4); --event-5-edge: light-dark(#946492, #b080ae);
 }
 @media (width < 941px) {
-  :root { --button-height: 44px; --icon-size: 44px; --row-height: 52px; --page-edge: 16px; --type-display: 700 1.75rem/2.125rem var(--font-ui); }
+  :root { --button-height: 44px; --icon-size: 44px; --row-height: 48px; --page-edge: 16px; --text: .9375rem; --meta: .875rem; }
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) { color-scheme: dark; }
@@ -77,7 +77,7 @@
 /* One floating surface for every menu, popover and dialog. It hands its lighter layer to the controls inside. */
 :where(.account-panel, .page-more-menu, .board-filters, .assignee-picker > .assignee-menu, .select-picker > .select-list, .assignee-sheet, .download-options, .install-app-pop, .field-hint, .goal-filters, .team-actions, .confirm-layer, .request-composer, .mention-list, .live-instruct-agents, .live-suggest-pop, .card-popover) {
   --panel: var(--raised); --line: var(--raised-line); --hover: var(--raised-hover); --glass: color-mix(in srgb, var(--panel) var(--see-through), transparent);
-  border: 0; border-radius: var(--radius-md); background: var(--glass); backdrop-filter: var(--blur); color: var(--ink); box-shadow: var(--shadow);
+  border: 0; border-radius: var(--radius-lg); background: var(--glass); backdrop-filter: var(--blur); color: var(--ink); box-shadow: var(--shadow);
 }
 /* A dialog holds work, so it is solid, and as the largest surface it has the largest corners. */
 :where(.confirm-layer, .request-composer, .assignee-sheet) { border-radius: var(--radius-lg); background: var(--panel); backdrop-filter: none; }
@@ -89,7 +89,7 @@ strong, b, th { font-weight: 500; }
 .page-body .markdown :is(h1, h2, h3, h4, h5, h6) { font-weight: 600; }
 input:not([type="checkbox"], [type="radio"]) { min-height: var(--button-height); }
 h1, h2, h3, h4 { font-weight: 500; letter-spacing: -.02em; margin: 0; text-wrap: pretty; }
-h1 { font: var(--type-display); letter-spacing: -.03em; margin-bottom: .35em; }
+h1 { font: var(--type-title); letter-spacing: -.015em; margin-bottom: .35em; }
 h2 { font: var(--type-title); margin-bottom: .35em; }
 h3 { font: var(--type-section); letter-spacing: -.012em; margin-bottom: .3em; }
 time { font-variant-numeric: tabular-nums; }

@@ -17,7 +17,7 @@ import { requestStatus, statuses, StatusChip, type RequestFields, type StatusKey
 import { announce, useAnnounce } from './announcer';
 import { AssigneePicker, assigneeOptions, parseAssignee, personValue } from './assignee-picker';
 import { compareDue, DueDateInput, DueLine, dueWords } from './thread-due-date';
-import { agentMood, Face } from './face';
+import { Face } from './face';
 import type { Thread } from './thread-card';
 import type { Person } from './thread-owner';
 
@@ -357,7 +357,7 @@ export function GoalPage({ csrf, id, people, threads, agentOf }: {
                   <span>{request.can_open ?? request.mine ? <a href={'#request/' + encodeURIComponent(request.id)}>{name}</a> : name}<Comma/></span>
                   <span className="goal-request-state">
                     {thread && <span className="goal-team">
-                      {agent && <Face mood={agentMood(requestStatus(request).key)} name={agent} agent/>}
+                      {agent && <Face name={agent} agent/>}
                       {thread.owner && <Face name={ownerName(thread.owner, thread.owner_name ?? '')}/>}
                     </span>}
                     <span><Updated time={request.updated_at}/><Comma/></span>

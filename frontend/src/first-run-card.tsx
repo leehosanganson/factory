@@ -1,6 +1,5 @@
 import { useChangeRequest } from './change-request';
 import { TicketExamples } from './first-request';
-import { ProjectCover } from './project-look';
 import { StateMark, statuses, type StatusKey } from './status';
 
 const path: StatusKey[] = ['todo', 'working', 'review', 'done'];
@@ -8,7 +7,6 @@ const path: StatusKey[] = ['todo', 'working', 'review', 'done'];
 // An empty board shows the way a request goes, in the lanes' own marks and words, over the one button that starts it.
 export function EmptyRequests({ onNewRequest }: { onNewRequest: () => void }) {
   return <section className="empty-requests" aria-label="No tickets yet">
-    <ProjectCover id="board"/>
     <h2>Your first ticket</h2>
     <ol className="request-path">
       {path.map(state => <li key={state}><span className="row-mark" data-tone={statuses[state].tone}><StateMark state={state}/></span>{statuses[state].word}</li>)}

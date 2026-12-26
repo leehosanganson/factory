@@ -18,16 +18,10 @@
 .project-page .page-title { min-width: 0; max-width: none; }
 .project-page .page-head h1 { overflow-wrap: anywhere; }
 .project-page .page-head > .project-tile { margin-right: 12px; }
-.project-page:not(.has-canvas) > .page-head { row-gap: 16px; }
-.project-land { grid-area: 1 / 1 / auto / -1; }
-.project-page .project-cover { height: var(--land); }
-html:has(.project-page:not(.has-canvas)) { scroll-padding-top: 12px; }
-.project-page:not(.has-canvas) .page-head > :is(.picture-button, .project-tile, .page-title, .page-actions) { grid-row: 2; }
 .project-crew { display: flex; padding-right: 12px; }
 .project-crew > span { display: flex; margin-left: -4px; border-radius: 50%; border: 2px solid var(--paper); }
-.project-crew .ticket-face { --face-size: 32px; width: 32px; height: 32px; }
-.project-page :is(.project-new, .project-add .icon-action) svg { width: 22px; height: 22px; }
-.workbench .project-page .page-actions :is(.project-new, .project-add .icon-action) { background: var(--action); color: var(--on-action); width: 36px; max-width: none; height: 36px; border: 0; }
+.project-crew .ticket-face { width: var(--face-size); height: var(--face-size); }
+.workbench .project-page .page-actions :is(.project-new, .project-add .icon-action) { background: var(--action); color: var(--on-action); width: var(--icon-size); max-width: none; height: var(--icon-size); border: 0; }
 .workbench .project-page .page-actions :is(.project-new, .project-add .icon-action):hover { background: var(--action-strong); }
 .project-desk, .project-pages { display: grid; align-items: start; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
 .project-desk aside:empty, .project-desk .project-folders:empty { display: none; }
@@ -130,18 +124,6 @@ html:has(.project-page:not(.has-canvas)) { scroll-padding-top: 12px; }
 .workbench .first-steps button { min-height: 44px; color: var(--ink); background: transparent; border: none; box-shadow: none; padding: 0; margin: 0; font: var(--type-item); }
 .first-steps button::after { content: ''; position: absolute; inset: 0; }
 @media (width >= 941px) {
-  .project-page:not(.has-canvas) > .page-head { position: relative; top: auto; grid-template-columns: auto minmax(0, 1fr) 54%; padding-block: 24px 0; grid-template-rows: minmax(min-content, 1fr) auto; }
-  .project-land { grid-area: 1 / 1 / 3 / -1; border-radius: var(--radius-lg); background: var(--hue-fill); display: flex; justify-content: end; height: 100%; min-height: clamp(176px, 14vw, 228px); position: relative; }
-  .project-page .project-cover { position: absolute; width: 54%; height: 100%; border-radius: 0 var(--radius-lg) var(--radius-lg) 0; }
-  .project-page:not(.has-canvas) .page-head > :is(.picture-button, .project-tile, .page-title) { position: relative; grid-row: 1; align-self: end; }
-  .project-page:not(.has-canvas) .page-head > :is(.picture-button, .project-tile) { margin-left: 24px; }
-  .project-page:not(.has-canvas) .page-title { padding-right: 16px; margin-top: 20px; }
-  .project-page:not(.has-canvas) .page-head > .page-actions { position: relative; grid-column: 1 / 3; align-self: start; margin: 0 24px clamp(28px, 3.5vw, 56px); justify-content: start; }
-  .project-crew { margin-right: auto; }
-  .project-page:not(.has-canvas) .page-head > :is(.picture-button, .project-tile) { margin-bottom: 2px; }
-  .project-page:not(.has-canvas) .page-head .project-name { min-height: 44px; }
-  .project-page:not(.has-canvas) .page-head .icon-action { color: var(--ink-soft); }
-  .project-page:not(.has-canvas) .page-head .icon-action:hover { background: var(--panel); }
   .project-types:has(> section:only-child[data-single="true"]) { grid-template-columns: minmax(0, 1fr); }
   .project-types > section[data-single="true"] .project-pages { grid-template-columns: minmax(0, 1fr); }
   .project-desk:not([data-first]):has(aside:not(:empty)):has(.project-folders:not(:empty)) { grid-template-columns: minmax(0, 1.55fr) minmax(16rem, 1fr); gap: 32px; }
@@ -152,7 +134,7 @@ html:has(.project-page:not(.has-canvas)) { scroll-padding-top: 12px; }
   .project-page:not(.has-canvas) .page-head > .page-actions, .project-page.has-canvas .page-actions { grid-column: 1 / -1; grid-row: auto; margin: 0; }
   .project-page .page-title { grid-column: 2 / -1; }
   .project-page:not(.has-canvas) .page-head h1 { display: block; overflow: visible; }
-  .project-page:not(.has-canvas) > .page-head { position: relative; top: auto; row-gap: 8px; --land: clamp(96px, 27vw, 144px); }
+  .project-page:not(.has-canvas) > .page-head { position: relative; top: auto; row-gap: 8px; }
   .project-crew { margin-right: auto; padding: 0; }
   .project-crew > span:nth-child(n+4) { display: none; }
   .project-crew .ticket-face { width: 26px; height: 26px; }

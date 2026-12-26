@@ -25,7 +25,6 @@ import { FailedTickets, QuickAdd } from './quick-add';
 import { discardQuickTicket, sendQuickTicket, setQuickTickets, useQuickTickets } from './quick-tickets';
 import { useLatestCallback } from './use-latest-callback';
 import { Page } from './page';
-import { ProjectCover } from './project-look';
 import { personTurn } from './turn';
 
 export type ThreadRequest = { repository: string; task: string; agent?: string; details?: TicketDetails };
@@ -649,7 +648,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
     {draftsTray && queueBlocked && queueSetup}
     <div id="threads-title" className="owner-board">
       <div className="ticket-board" {...handlers}>
-        {listError && <div className="board-error">{!threads.length && <ProjectCover id="board"/>}{listError}</div>}
+        {listError && <div className="board-error">{listError}</div>}
         {loading ? <>{draftsTray}{emptyState}</> : threads.length || draftsTray || quick.failed.length ? board : emptyState}
       </div>
       {cardMenu && menuThread && <CardMenu thread={menuThread} canMark={editable(menuThread)}
