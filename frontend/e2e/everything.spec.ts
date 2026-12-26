@@ -46,8 +46,11 @@ test('asset cards remember the view and preview only visible pages', async ({ pa
   });
   await visitPage(page, 'Assets');
   const pagesButton = kindButton(page, 'Notes');
-  await expect(pagesButton).toHaveText('Notes');
+  await expect(pagesButton.locator('svg')).toBeVisible();
   await pagesButton.click();
+  await expect(pagesButton).toHaveText('Notes');
+  await expect(pagesButton.locator('svg')).toHaveCount(0);
+  await expect(pagesButton).toBeFocused();
   await expect(rows(page)).toHaveCount(40);
   expect(reads).toHaveLength(0);
   await page.getByRole('button', { name: 'Show cards' }).click();
@@ -863,6 +866,21 @@ test('cards and rows share keyboard navigation and preserve the active kind', as
   await expect(links.first()).toBeFocused();
 });
 
+test('on a phone the filter row scrolls to the selected kind without wrapping', async ({ page }) => {
+  await signIn(page);
+  await openEverything(page, '?kind=notebook');
+  await expect(kindButton(page, 'Notebooks')).toHaveText('Notebooks');
+  await page.setViewportSize({ width: 390, height: 840 });
+  const books = kindButton(page, 'Notebooks');
+  await expect(books).toBeInViewport({ ratio: 1 });
+  await expect(books).toHaveText('Notebooks');
+  await expect(kindButton(page, 'All')).not.toBeInViewport();
+  expect((await books.boundingBox())?.y).toBe((await kindButton(page, 'All').boundingBox())?.y);
+  await kindButton(page, 'All').click();
+  await expect(kindButton(page, 'All')).toBeInViewport({ ratio: 1 });
+  await expectNoHorizontalScroll(page);
+});
+
 test('asset filters show pictures, linked code and active schedules from their own sources', async ({ page }) => {
   await signIn(page);
   await page.route('**/ui/api/v1/git/projects', route => route.fulfill({ json: { projects: [{ alias: 'site', url: 'https://example.org/team/site' }] } }));
@@ -873,6 +891,9 @@ test('asset filters show pictures, linked code and active schedules from their o
   await kindButton(page, 'Schedules').click();
   await expect(page.locator('.every-link')).toHaveText('Check front page');
   await expect(page.locator('.every-link')).toHaveAttribute('href', '#operations');
+  await page.getByRole('button', { name: 'Show cards' }).click();
+  await expect(page.locator('.asset-sample')).toHaveText(/^Every day at /);
+  await page.getByRole('button', { name: 'Show rows' }).click();
   await kindButton(page, 'Files').click();
   await expect(page.locator('.every-link')).toHaveAttribute('href', '/ui/api/v1/folder/notebooks/shop/pictures/shop%20front.jpg');
   await kindButton(page, 'Code').click();

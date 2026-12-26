@@ -10,22 +10,20 @@
   .everything-page .new-page .select-picker { flex-basis: 100%; }
 }
 .every-tools { display: grid; grid-template-columns: minmax(0, 1fr) minmax(160px, 240px); gap: 12px; margin-bottom: 20px; }
-.every-tools .every-kinds { grid-area: 2 / 1 / 3 / -1; flex-wrap: wrap; gap: 6px; padding: 0; background: transparent; }
-.asset-filter-title { font: var(--type-section); margin: 0 0 12px; }
 .asset-mode { display: flex; padding: 3px; border-radius: var(--radius); background: var(--well); }
-.workbench .every-tools .every-kinds button { display: grid; place-items: center; padding: 0; background: var(--sunk); border-radius: var(--radius-pill); min-width: calc(var(--icon-size) + 8px); color: var(--ink-soft); }
-.workbench .every-tools .every-kinds button:last-child { margin-left: auto; border-radius: var(--radius); }
-.workbench .every-tools .every-kinds button[aria-pressed=true], .workbench .asset-mode button[aria-pressed=true] { background: var(--accent-tint); box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--accent); }
 .workbench .asset-mode button { color: var(--muted); }
-.every-tools .every-kinds svg { width: 18px; height: 18px; }
+.workbench .asset-mode button[aria-pressed=true] { background: var(--thumb); box-shadow: var(--thumb-shadow); color: var(--accent); }
 .every-search { position: relative; flex: 1 1 160px; min-width: 0; }
 .every-search > svg { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
 .every-search input { width: 100%; min-height: var(--button-height); padding: 0 var(--space-2) 0 34px; border: 1px solid var(--control-line); border-radius: var(--radius); background: var(--panel); color: var(--ink); font: inherit; }
 .every-search input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-.every-kinds { display: flex; gap: 2px; padding: 2px; border-radius: var(--radius); background: var(--sunk); }
-.workbench .every-kinds button { min-height: var(--button-height); max-width: none; padding: 0 var(--space-2); border: 1px solid transparent; background: transparent; color: var(--muted); font: inherit; font-weight: 500; }
-.workbench .every-kinds button[aria-pressed="true"] { background: var(--panel); border-color: var(--line); color: var(--accent); }
-.workbench .every-kinds button:not([aria-pressed="true"]):hover { background: var(--hover); color: var(--ink); }
+.every-kinds { grid-area: 2 / 1 / 3 / -1; display: flex; gap: 6px; overflow-x: auto; padding: 4px; margin: -4px; scrollbar-width: thin; }
+.workbench .every-kinds button { flex: none; display: grid; place-items: center; min-width: max(44px, var(--icon-size)); min-height: var(--button-height); padding: 0; background: var(--sunk); border-radius: var(--radius-pill); color: var(--ink-soft); scroll-margin: 4px; }
+.every-kinds svg { width: 18px; height: 18px; }
+.workbench .every-kinds button:last-child { margin-left: auto; border-radius: var(--radius); }
+.workbench .every-kinds button:last-child:not([aria-pressed=true]) { background: transparent; color: var(--accent); box-shadow: inset 0 0 0 1px var(--control-line); }
+.workbench .every-kinds button[aria-pressed=true] { padding-inline: 16px; background: var(--accent-tint); box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--accent); }
+.workbench .every-kinds button[aria-pressed=false]:hover { background: var(--hover); color: var(--ink); }
 .every-kinds button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .every-project-field { flex: 0 1 210px; min-width: 160px; }
 /* Nine choices fit whole; a longer list ends in half a row, which shows that there is more. */
@@ -128,18 +126,11 @@
   .every-row:has(.every-project) { grid-template-areas: "mark title face time" ". project project project"; grid-template-rows: auto auto; }
   .every-project { font-size: .875rem; }
   .every-tools { display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, 40%); }
-  .every-tools .every-kinds { grid-area: 2 / 1 / 3 / -1; }
-  .every-tools .every-kinds button { min-height: 44px; min-width: 44px; padding-inline: 2px; }
+  .workbench .every-kinds button { min-height: 44px; }
   .every-search input { font-size: 1rem; min-height: 44px; }
   .every-row:has(.every-project) .every-mark { grid-row: 1 / -1; }
   .every-row[data-scoped] { height: 52px; }
-  .every-kinds { flex: 1 0 auto; }
-  .every-kinds button { flex: none; }
   .every-project-field { flex: 1 1 140px; min-width: 120px; }
-}
-@media (width < 620px) {
-  .every-tools .every-kinds { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
-  .workbench .every-tools .every-kinds button { width: 100%; min-width: 44px; }
 }
 @media (width < 941px) {
   .command-menu [role="option"] { min-height: 44px; }

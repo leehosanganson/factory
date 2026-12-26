@@ -2,7 +2,8 @@ import { useContext, useEffect, useMemo, useRef, useState, type FormEvent, type 
 import { useAnnounce } from './announcer';
 import { notebookLoad, notebookLoadsAtOnce, useRequests } from './resource-loads';
 import { agentMood, Face } from './face';
-import { Icon, IconButton, type IconName } from './icons';
+import { Icon, IconButton, Tooltip, type IconName } from './icons';
+import { describeSchedule, onReaderClock } from './schedule-words';
 import { LoadingRows, Page } from './page';
 import { FolderName, type FolderLabel } from './folder-names';
 import type { useProjects } from './project-directory';
@@ -39,6 +40,7 @@ export type Address = { q: string; project: string; group: string; kind: Kind };
 const rowWords: Record<RowKind, string> = { request: 'Ticket', notebook: 'Notebook', page: 'Page', schedule: 'Schedule', file: 'File', code: 'Code', app: 'App' };
 const rowIcons: Record<RowKind, IconName> = { request: 'checkCircle', notebook: 'book', page: 'page', schedule: 'clock', file: 'picture', code: 'code', app: 'monitor' };
 const kinds = [
+  { value: 'all', many: 'All', icon: 'everything' },
   ...pageTypes,
   { value: 'request', many: 'Tickets' },
   { value: 'schedule', many: 'Schedules' },
@@ -445,6 +447,20 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
       : destinations.find(item => item.href === directory.lastOpened) ?? destinations[0];
   const { writing, setWriting, newNote, cancel } = useNewNote(initial?.href);
   const destination = destinations.find(item => item.href === writing);
+  const kindBar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const bar = kindBar.current;
+    const selected = bar?.querySelector('button[aria-pressed=true]');
+    if (!bar || !selected) return;
+    const resize = new ResizeObserver(() => {
+      const bounds = bar.getBoundingClientRect();
+      const button = selected.getBoundingClientRect();
+      if (button.left < bounds.left + 4) bar.scrollLeft += button.left - bounds.left - 4;
+      else if (button.right > bounds.right - 4) bar.scrollLeft += button.right - bounds.right + 4;
+    });
+    resize.observe(bar);
+    return () => resize.disconnect();
+  }, [address.kind]);
   const startType = pageTypes.find(type => type.value === address.kind)?.value;
 
   const [draft, setDraft] = useState(address.q);
@@ -479,7 +495,7 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
     const items = buildRows(requests.threads, notebooks.list, notebooks.pages, search.results, nameOf);
     for (const { id, task, repository, cron, time_zone } of schedules.data ?? []) {
       items.push({ key: 'schedule:' + id, kind: 'schedule', project: repository, label: nameOf(repository), title: task,
-        preview: [cron, time_zone].filter(Boolean).join(' · '), href: '#operations', updated: 0, rank: 2, textMatch: false });
+        preview: describeSchedule(onReaderClock({ cron, time_zone })), href: '#operations', updated: 0, rank: 2, textMatch: false });
     }
     for (const project of projects) {
       for (const alias of project.folders) {
@@ -587,11 +603,14 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
         <Icon name="search" />
         <input type="search" aria-label="Search" placeholder="Search" autoComplete="off" value={draft} onChange={(event) => setDraft(event.target.value)} />
       </form>
-      <div className={`every-kinds${address.kind !== 'all' ? ' filtered' : ''}`} role="group" aria-label="Kind">
-        <button type="button" className="every-all" aria-pressed={address.kind === 'all'} onClick={() => openAddress({ ...address, kind: 'all' })}>All</button>
-        {kinds.map(option => <IconButton label={option.many} key={option.value} icon={'icon' in option ? option.icon : rowIcons[option.value]}
-          aria-pressed={address.kind === option.value || (address.kind === 'page' && 'icon' in option)}
-          onClick={() => openAddress({ ...address, kind: option.value })}/>)}
+      <div className="every-kinds" ref={kindBar} role="group" aria-label="Kind">
+        {kinds.map(option => {
+          const selected = address.kind === option.value || (address.kind === 'page' && 'name' in option);
+          return <button type="button" key={option.value} aria-label={option.many} aria-pressed={selected}
+            onClick={() => openAddress({ ...address, kind: option.value })}>
+            {selected ? option.many : <><Icon name={'icon' in option ? option.icon : rowIcons[option.value]}/><Tooltip label={option.many}/></>}
+          </button>;
+        })}
       </div>
       <div className={`every-project-field${chosen ? ' filtered' : ''}`}>
         <Select searchable={stored.length > 0} listboxLabel="Project" triggerLabel="Project" look={(value) => choices.get(value)} value={chosen}
@@ -602,7 +621,6 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
         </Select>
       </div>
     </div>
-    {address.kind !== 'all' && <div className="asset-filter-title">{kinds.find(({ value }) => value === address.kind)?.many ?? 'Pages'}</div>}
     {hasRows && <ul ref={listRef} onKeyDown={moveAsset} className={cards ? 'asset-grid' : 'every-list'} aria-label="Assets" onFocus={() => setFocusInside(true)}
       onPointerEnter={() => setHoverInside(true)} onPointerLeave={() => setHoverInside(false)}
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocusInside(false); }}>
