@@ -8,7 +8,7 @@ function seed(id: string) {
 }
 
 const hues = [226, 193, 158, 42, 21, 315, 266, 345, 176, 206];
-export const projectHue = (id: string) => hues[seed(id) % hues.length];
+export const projectHue = (id: string) => hues[(seed(id) >>> 8) % hues.length];
 
 // The directory is shared by the sidebar, cards and covers (including portals).
 // Allocate each colour once before reusing it, independent of display order.
@@ -21,7 +21,7 @@ export function useProjectPalette(ids: (string | undefined)[]) {
     const used = new Set<number>();
     for (const hash of hashes) {
       if (used.size === hues.length) used.clear();
-      let index = hash % hues.length;
+      let index = (hash >>> 8) % hues.length;
       while (used.has(index)) index = (index + 3) % hues.length;
       used.add(index);
       root.setProperty(`--project-${hash}`, String(hues[index]));
