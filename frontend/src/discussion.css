@@ -1,20 +1,20 @@
-.ticket-discussion { list-style: none; padding: 0; margin: 20px 0 0; font-size: .875rem; line-height: 1.5; }
-.ticket-discussion > li { padding: 8px 0; overflow-wrap: anywhere; }
-.ticket-discussion time { color: var(--muted); font-weight: 400; margin-left: auto; white-space: nowrap; }
-.discussion-byline, .ticket-discussion .discussion-event { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+:is(.ticket-discussion, .ticket-story) { list-style: none; padding: 0; margin: 20px 0 0; font-size: .875rem; line-height: 1.5; }
+:is(.ticket-discussion, .ticket-story) > li { padding: 8px 0; overflow-wrap: anywhere; }
+:is(.ticket-discussion, .ticket-story) time { color: var(--muted); font-weight: 400; margin-left: auto; white-space: nowrap; }
+.discussion-byline, :is(.ticket-discussion, .ticket-story) .discussion-event { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .discussion-byline { font-weight: 500; }
 /* A request that says no more than its title is only who asked and when. */
-.ticket-discussion > .is-bare:not(:last-child) { padding-bottom: 0; }
+:is(.ticket-discussion, .ticket-story) > .is-bare:not(:last-child) { padding-bottom: 0; }
 .is-bare > .discussion-byline { color: var(--muted); font-weight: 400; }
 .is-bare + li { border-top: 0; }
 .comment-avatar { display: grid; place-items: center; width: var(--face-size); height: var(--face-size); color: var(--ink-soft); background: var(--hover); border-radius: 50%; font-size: var(--face-text); font-weight: 500; white-space: nowrap; }
 .comment-avatar.agent { border-radius: var(--radius); color: var(--accent); background: var(--accent-tint); }
-.ticket-discussion .discussion-event { padding: 5px 0; color: var(--muted); text-transform: capitalize; }
+:is(.ticket-discussion, .ticket-story) .discussion-event { padding: 5px 0; color: var(--muted); text-transform: capitalize; }
 .discussion-event time { text-transform: none; }
 .discussion-event::before { content: ''; width: 6px; height: 6px; margin-inline: 9px; border-radius: 50%; background: var(--control-line); }
-.ticket-discussion .discussion-text { white-space: pre-wrap; margin: 0; }
-.ticket-discussion .task-reply { margin-top: 2px; }
-.ticket-discussion .ticket-agent, .discussion-question .ticket-agent { gap: 8px; color: var(--ink); }
+:is(.ticket-discussion, .ticket-story) .discussion-text { white-space: pre-wrap; margin: 0; }
+:is(.ticket-discussion, .ticket-story) .task-reply { margin-top: 2px; }
+:is(.ticket-discussion, .ticket-story) .ticket-agent, .discussion-question .ticket-agent { gap: 8px; color: var(--ink); }
 .discussion-delivery { display: block; color: var(--muted); font-size: .875rem; margin-top: 2px; }
 /* Who has read a comment, beside its time. */
 .delivery-mark { display: inline-flex; color: var(--muted); }
@@ -75,20 +75,20 @@
 .ticket-facts .assignee-field[data-mine] .assignee-trigger > .ticket-face { background: var(--turn); color: var(--on-accent); }
 .workbench .ticket-facts .ticket-marks > .mark-chip:not(:hover, :focus-visible, [aria-expanded=true]) { background: var(--hover); border-color: transparent; }
 .ticket-discussion:not(:empty, :has(.discussion-history)) { border-top: 1px solid var(--line); padding-top: 4px; }
-.ticket-discussion > li[data-kind] { position: relative; padding-left: calc(var(--face-size) + 10px); }
-.ticket-discussion .discussion-byline { min-height: var(--face-size); gap: 6px; }
-.ticket-discussion .discussion-byline :is(.comment-avatar, .ticket-face) { position: absolute; left: 0; top: 8px; }
-.ticket-discussion [data-kind=agent_reply] .discussion-byline { color: var(--accent); }
-.ticket-discussion .reply-to { display: flex; gap: 4px; align-items: center; margin: 0; }
+:is(.ticket-discussion, .ticket-story) > li[data-kind] { position: relative; padding-left: calc(var(--face-size) + 10px); }
+:is(.ticket-discussion, .ticket-story) .discussion-byline { min-height: var(--face-size); gap: 6px; }
+:is(.ticket-discussion, .ticket-story) .discussion-byline :is(.comment-avatar, .ticket-face) { position: absolute; left: 0; top: 8px; }
+:is(.ticket-discussion, .ticket-story) [data-kind=agent_reply] .discussion-byline { color: var(--accent); }
+:is(.ticket-discussion, .ticket-story) .reply-to { display: flex; gap: 4px; align-items: center; margin: 0; }
 .reply-to svg { flex: none; }
-.ticket-discussion .discussion-event { padding-left: 4px; gap: 10px; }
+:is(.ticket-discussion, .ticket-story) .discussion-event { padding-left: 4px; gap: 10px; }
 .discussion-history { display: flex; align-items: center; gap: 8px; }
 .discussion-history::after { content: ''; flex: 1; border-top: 1px solid var(--line); }
 .workbench .discussion-history button { color: var(--accent); margin: 0 0 0 -10px; text-decoration: none; }
 .workbench :is(.discussion-history button, .mention-open):hover { background: var(--accent-tint); }
-.ticket-discussion .comment-avatar { font-size: .875rem; }
-.ticket-discussion .discussion-history { padding-block: 0; }
-.ticket-discussion .comment-avatar[data-wide] { width: 32px; }
+:is(.ticket-discussion, .ticket-story) .comment-avatar { font-size: .875rem; }
+:is(.ticket-discussion, .ticket-story) .discussion-history { padding-block: 0; }
+:is(.ticket-discussion, .ticket-story) .comment-avatar[data-wide] { width: 32px; }
 .discussion-error { display: flex; align-items: center; gap: 8px; color: var(--bad); font-size: .875rem; }
 @media (max-width: 640px) {
   .request-send { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; }
@@ -106,3 +106,17 @@
   .request-send { grid-template-columns: minmax(0, 1fr) auto; }
   .request-send > button:first-child { grid-column: 1 / -1; }
 }
+
+.thread-result .ticket-story { margin: 0; font: var(--type-read); }
+.thread-result .ticket-story > li { padding-block: 0 16px; }
+.thread-result .ticket-discussion { font: var(--type-body); }
+.thread-result .discussion-byline { font: var(--type-item); margin-bottom: 4px; }
+.thread-result :is(.discussion-byline time, .discussion-event) { font: var(--type-small); margin-left: 0; }
+.ticket-story .discussion-byline :is(.comment-avatar, .ticket-face) { top: 0; }
+.thread-result .discussion-question { background: var(--warn-tint); padding: 16px; border-radius: var(--radius-md) var(--radius-md) 0 0; }
+.thread-result .comment-composer[data-answering] { background: var(--warn-tint); padding: 0 16px 16px; border-radius: 0 0 var(--radius-md) var(--radius-md); }
+.thread-result .comment-composer:not([data-answering]) { border: 0; background: var(--paper); }
+.thread-result .comment-composer:not([data-answering]) .answer-button:disabled { background: var(--well); color: var(--muted); opacity: 1; }
+.thread-result .read-choice-options { background: var(--well); }
+.thread-result .read-choice-options label { min-height: var(--button-height); }
+.thread-result .read-choice-options label:has(:checked) { background: var(--thumb); box-shadow: inset 0 0 0 1px var(--control-line); }
