@@ -461,7 +461,7 @@ test('another filter that hides what waits for me says so, and Show brings it ba
   await chooseOption(page.getByLabel('Owner', { exact: true }), 'id:bob');
   await expect(page.locator('[data-thread-id]')).toHaveCount(1);
   await expect(card(page, 'ask-bob')).toBeVisible();
-  await chooseOption(page.getByLabel('Due', { exact: true }), 'overdue');
+  await chooseOption(page.getByRole('region', { name: 'Filter and sort' }).getByLabel('Due', { exact: true }), 'overdue');
   await expect(page.locator('[data-thread-id]')).toHaveCount(0);
   await expect(note).toContainText('5 wait for you · hidden by filter');
 });

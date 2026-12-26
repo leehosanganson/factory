@@ -175,7 +175,7 @@ test.describe('on a phone', () => {
     expect(panel.x).toBeCloseTo(lanes.x, 0);
     expect(panel.x + panel.width).toBeCloseTo(lanes.x + lanes.width, 0);
     const [owner, due, sort, search] = await Promise.all(['Owner', 'Due', 'Sort', 'Search tickets'].map(async name =>
-      (await page.getByLabel(name, { exact: true }).boundingBox())!));
+      (await page.getByRole('region', { name: 'Filter and sort' }).getByLabel(name, { exact: true }).boundingBox())!));
     expect(due.y).toBeGreaterThanOrEqual(owner.y + owner.height);
     expect(sort.y).toBeGreaterThanOrEqual(due.y + due.height);
     expect(search.y).toBeGreaterThanOrEqual(sort.y + sort.height);

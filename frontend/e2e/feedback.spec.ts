@@ -153,7 +153,7 @@ function contrast(one: string, two: string) {
   return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
 }
 
-test('on a phone in light mode the loading rows show, Refresh has an edge and New reads as an action', async ({ page }) => {
+test('on a phone in light mode the loading rows show, Refresh is a plain icon and New reads as an action', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ colorScheme: 'light' });
   let release!: () => void;
@@ -168,9 +168,10 @@ test('on a phone in light mode the loading rows show, Refresh has an edge and Ne
   release();
   const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
   await expect(refresh).toBeVisible();
-  const edge = await refresh.evaluate(element => [getComputedStyle(element).borderTopWidth, getComputedStyle(element).borderTopColor, getComputedStyle(document.body).backgroundColor]);
-  expect(edge[0]).toBe('1px');
-  expect(contrast(edge[1], edge[2])).toBeGreaterThan(1.4);
+  await expect(refresh).toHaveCSS('border-top-width', '0px');
+  await expect(refresh).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  const ink = await refresh.locator('svg').evaluate(element => getComputedStyle(element).color);
+  expect(contrast(ink, paper)).toBeGreaterThanOrEqual(3);
   const box = (await refresh.boundingBox())!;
   expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
   // New is the bar's one filled accent tile, so it reads as an action rather than a place.
