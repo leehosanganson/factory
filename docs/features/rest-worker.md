@@ -132,7 +132,7 @@ When Claude Code or Pi works on a ticket, it runs as the owner of the Worker set
 - **Pi** loads the extensions, skills, prompt templates, MCP servers (`mcp.json`) and `AGENTS.md` in the Worker's `PI_CODING_AGENT_DIR`, or `~/.pi/agent` without that variable. It also loads the skills in `~/.agents/skills`.
 - **Never from a project.** The setup inside a project's code does not load, because anyone who can change the code could then run programs on the Worker. For Claude Code that is everything in `.claude`, `.mcp.json`, and also the project's `CLAUDE.md` and `AGENTS.md`. For Pi that is everything in `.pi` and `.agents/skills`, but Pi does read a project's `AGENTS.md` and `CLAUDE.md`.
 - **Your setup has the Worker's rights.** Skills, hooks, extensions and MCP servers can do everything that the Worker's user can do, and nobody is asked first. They get the same few environment variables as the agent, so put a key that an MCP server needs in that server's own config. Without a sandbox, an agent can also change this folder, and later runs load what it left there.
-- **In a sandbox your setup is hidden.** In the [host sandbox](#host-sandbox) and the Docker sandbox, agents start without it.
+- **In a sandbox your setup is hidden.** In the [host sandbox](#host-sandbox) and the Docker sandbox, agents start without it. In the host sandbox you can still [share skills with Claude Code](#share-skills-in-the-host-sandbox).
 - **Short replies and the model check stay plain.** A [ticket reply](#ticket-replies) and the model check load no skills, slash commands, extensions or MCP servers. Claude Code still reads your `CLAUDE.md` and runs your hooks there.
 
 An MCP server that does not start, or does not answer, does not stop the run: the agent works without its tools. A Pi extension that fails to load does stop the run, and one that never ends keeps it going until `limits.job_timeout`. When a run is stopped, its MCP servers are stopped too; one that ignores this is killed after a few seconds. Without a sandbox, a program that hides from the agent, by starting in a session of its own, can keep running. What an extension prints with `console.log` is not in the reply. Text that it or a program it starts writes straight to standard output appears in the reply, before or after the agent's own words.
@@ -229,6 +229,25 @@ profile bwrap /usr/bin/bwrap flags=(unconfined) {
 ```
 
 If an agent needs a tool that is somewhere else, such as `/opt`, or a check needs the files beside its program, name the folder: `"host_sandbox": {"enabled": true, "read_only": ["/opt/tools"]}`. The Worker refuses `/`, your home folder, a folder that does not exist, and a folder that holds your home folder or one of the Worker's own files.
+
+#### Share skills in the host sandbox
+
+Claude Code also has a folder for the whole machine, `/etc/claude-code`. Agents in the host sandbox can read it and cannot change it, so what you put there works for every ticket on this Worker:
+
+| Put | At |
+| --- | --- |
+| Instructions | `/etc/claude-code/CLAUDE.md` |
+| Skills | `/etc/claude-code/.claude/skills/<name>/SKILL.md` |
+| Sub-agents | `/etc/claude-code/.claude/agents/<name>.md` |
+
+It applies to everybody who runs Claude Code on that machine, and agents can read all of it, so keep keys out of it. Links must lead to a folder that agents can see. On NixOS, take the files from a repository:
+
+```nix
+environment.etc = {
+  "claude-code/CLAUDE.md".source = "${inputs.dotfiles}/ai/AGENTS.md";
+  "claude-code/.claude/skills".source = "${inputs.dotfiles}/ai/skills";
+};
+```
 
 **Where to keep the Worker's files.** Keep its config, its secret files and its projects in folders of their own, such as `/etc/factory/remote-worker.json`, and not directly in a folder that agents can see. When such a file is inside a folder that is shown, the sandbox covers the folder that holds it. That is not possible for a file directly in a shown folder, such as `/etc/secret` or a secret beside the agent program, so the Worker refuses to start, names both paths and asks you to move the file. It does the same when covering the folder would also hide something agents need, and when neither the file nor its folder exists yet. Do not rename or replace such a folder while an agent runs: the cover goes with the old folder. You can change the files in it at any time. A config in the Nix store is fine, because nobody can replace it. The Worker checks this again before each agent and check.
 
