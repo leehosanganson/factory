@@ -9,6 +9,7 @@ import { Face } from './face';
 import { CardLabels, CardPriority } from './ticket-marks';
 import { useCardFit } from './card-fit';
 import { useClockWords } from './card-clock';
+import { plainInline } from './markdown';
 import { personTurn, TurnFace } from './turn';
 
 // Priority is a ticket's urgency; a ticket without one leaves the field out.
@@ -122,6 +123,10 @@ export function useCardTools(thread: Thread, { submitter, asking, sending, onSel
   return tools.filter((tool): tool is CardTool => !!tool);
 }
 
+function cardTitle(title: string) {
+  return title.includes('](') ? plainInline(title).trim() || title : title;
+}
+
 // TitleWords keeps each word of a card's title in one piece, so a title cut after two lines ends with a whole word. A
 // very long word still breaks, because it may not fit on a line at all.
 const longestWhole = 14;
@@ -226,7 +231,7 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
       // A touch swipe can still produce a click on the title or newly revealed tray.
       if (swiped.current && event.detail) { event.preventDefault(); event.stopPropagation(); }
     }}>
-    <button type="button" className="ticket-open thread-select" data-thread-id={thread.id} aria-pressed={selected} ref={registerTicket} onClick={() => select()}><span><TitleWords text={threadLabel(thread)}/></span></button>
+    <button type="button" className="ticket-open thread-select" data-thread-id={thread.id} aria-pressed={selected} ref={registerTicket} onClick={() => select()}><span><TitleWords text={cardTitle(threadLabel(thread))}/></span></button>
     {tools.length > 0 && <div className="card-tools" role="group" aria-label="Request actions">
       {canRestart && <button type="button" className="row-restart" aria-disabled={sending} aria-label={restarting === thread.id ? `Restarting ${threadLabel(thread)}…` : `Restart ${threadLabel(thread)}`} onClick={() => { if (!sending) onRestart(thread.id); }}>{restarting === thread.id ? 'Restarting…' : 'Restart'}</button>}
       {!menuTools && tools.filter(({ name }) => name !== 'Answer').map(({ icon, name, title = name, href, disabled, run }) => href

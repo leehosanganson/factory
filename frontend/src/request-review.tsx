@@ -17,6 +17,7 @@ import { NotebookReview } from './notebook-review';
 import { isNotebookRepository } from './notebook-api';
 import { useFolderLabel } from './folder-names';
 import { GivenNotes, type GivenNote } from './given-notes';
+import { personTurn, TurnFace } from './turn';
 import { Discussion, ViaByline, type DiscussionProps } from './discussion';
 import { threadAgentLabel, type AgentChoice } from './agent-field';
 import { StopRequest } from './stop-request';
@@ -634,9 +635,12 @@ export function RequestReview(props: ReviewProps) {
   const narrow = useNarrowScreen();
   const approval = approvalJob(thread, threadJobs);
   const approvalFirst = narrow && !!approval && (!threadReadOnly || thread.owner_mine);
+  const turn = todo || answering || threadReadOnly && status.key === 'needs_you' ? personTurn(thread) : undefined;
+  const ownerTurn = canAssign && turn?.owner && !thread.assigned_agent && !agent ? turn : undefined;
   const assignment = canAssign ? (
-    <span className="assignee-field" data-live={working && showingAgent ? 'true' : undefined}>
-      <ThreadAssigneePicker id="thread-assignee" thread={thread} assign={assign} runAgent={agent}/>
+    <span className="assignee-field" data-turn={ownerTurn?.tone} data-mine={ownerTurn?.mine || undefined} data-live={working && showingAgent ? 'true' : undefined}>
+      <ThreadAssigneePicker id="thread-assignee" thread={thread} assign={assign} runAgent={agent}
+        turnNote={ownerTurn && (ownerTurn.mine ? 'waiting for you' : 'waiting for them')}/>
     </span>
   ) : assignee && <AgentChip name={assignee}/>;
   // On a phone Approve comes right after who does the work, and before the other fields a person can change.
@@ -644,6 +648,7 @@ export function RequestReview(props: ReviewProps) {
     <div className="request-context">
       <StatusChip as="p" status={status} className="status"/>
       {assignment}
+      {turn && !ownerTurn && <TurnFace turn={turn}/>}
       {agent && (working || ran?.agent) && !showingAgent && (
         <span className="agent-byline" data-live={working || undefined}><AgentChip name={agent}/></span>
       )}

@@ -104,7 +104,7 @@ export function useFormProject(anchor: RefObject<HTMLElement | null>): string {
 // StartFromTemplate is a select placed inside a request form. It shows only when the
 // form's project has saved requests. Picking one fills the task and, when the template
 // names an agent the form offers, the agent. The person can still edit both before queueing.
-export function StartFromTemplate({ id }: { id: string }) {
+export function StartFromTemplate({ id, onAgent }: { id: string; onAgent: (name: string) => void }) {
   const { templates } = useRequestTemplates();
   const anchor = useRef<HTMLDivElement | null>(null);
   const project = useFormProject(anchor);
@@ -118,11 +118,7 @@ export function StartFromTemplate({ id }: { id: string }) {
       setTextareaValue(task, template.task);
       task.focus();
     }
-    const agent = form.querySelector('select[name="agent"]');
-    if (template.agent && agent instanceof HTMLSelectElement && [...agent.options].some((option) => option.value === template.agent)) {
-      agent.value = template.agent;
-      agent.dispatchEvent(new Event('change', { bubbles: true }));
-    }
+    onAgent(template.agent);
   };
 
   // The picker is not rendered until the project has saved requests, so no hidden control is left behind.
@@ -136,7 +132,6 @@ export function StartFromTemplate({ id }: { id: string }) {
         <option value="">Choose a saved request</option>
         {choices.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
       </Select>
-      <span className="muted" id={`${id}-hint`}>Fills in the request. You can still change it before you send it.</span>
     </>}
   </div>;
 }

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useAnnounce } from './announcer';
 import { leaveToast } from './actions';
+import { Hint } from './hint';
+import { IconButton } from './icons';
 import { Sheet, useShortcut } from './layer';
 import type { AgentChoice } from './agent-field';
 import { AssigneePicker, agentValue, anyAgent, assigneeOptions, parseAssignee } from './assignee-picker';
@@ -138,7 +140,11 @@ export function RequestComposer({ repositories, agents, people, queueBlocked, pe
     }}>New request</button>
     <Sheet open={open} onClose={() => setOpen(false)} className="request-composer" labelledBy="composer-title"
       initialFocus={() => field.current} kept={() => task.trim() !== ''}>
-      <h2 id="composer-title">New request</h2>
+      <div className="request-heading">
+        <h2 id="composer-title">New request</h2>
+        <Hint id="draft-task-warning" label="Request privacy" icon="shield">Never paste passwords or API keys.</Hint>
+        <IconButton icon="close" label="Cancel" onClick={() => setOpen(false)}/>
+      </div>
       <form onSubmit={(event) => void submit(event)} autoComplete="off" onKeyDown={(event) => {
         // Enter in a one-line field assigns, like the primary button; it never saves a draft by surprise.
         if (event.key !== 'Enter' || event.nativeEvent.isComposing || !(event.target instanceof HTMLInputElement)) return;
@@ -149,7 +155,9 @@ export function RequestComposer({ repositories, agents, people, queueBlocked, pe
           <RepositoryField id="draft-repository" label="Project" hideLabel repositories={repositories} value={repository} onChange={(value) => { setProject(value); setGoal(''); setOffer(''); }}/>
         </div>
         <ResultDestination/>
-        <StartFromTemplate id="draft-template"/>
+        <StartFromTemplate id="draft-template" onAgent={name => {
+          if (agents?.some(agent => agent.name === name)) setAssignee(agentValue(name));
+        }}/>
         <label htmlFor="draft-task" className="sr-only">Request</label>
         <textarea ref={field} id="draft-task" name="task" aria-describedby="draft-task-warning" rows={4} maxLength={262144} required value={task} placeholder="What needs doing?" onChange={({ currentTarget }) => {
           setTask(currentTarget.value);
@@ -162,17 +170,13 @@ export function RequestComposer({ repositories, agents, people, queueBlocked, pe
           setOffer('');
           field.current?.focus();
         }}>Move to {label(offer).text}</button>}</p>}
-        <p className="muted field-note" id="draft-task-warning">Never paste passwords or API keys.</p>
-        <div className="composer-row">
-          <AssigneePicker id="draft-assignee" value={assignee} options={options} onPick={setAssignee}/>
-          <GoalSelect id="draft-goal" repository={repository} value={goal} onChange={setGoal} hideWhenEmpty hideLabel/>
-        </div>
+        <GoalSelect id="draft-goal" repository={repository} value={goal} onChange={setGoal} hideWhenEmpty hideLabel/>
         {reason && <p className={projectMissing ? 'sr-only' : 'muted disabled-reason'} id="assign-reason">{reason}</p>}
         {ticketError && <p className="draft-error" data-message="error">{ticketError}</p>}
-        <div className="composer-actions">
-          <button type="button" className="secondary" onClick={() => setOpen(false)}>Cancel</button>
+        <div className="composer-actions request-send" data-starting={starting || undefined}>
           <button type="submit" className="secondary">Save as draft</button>
-          <button type="submit" id="assign-request" aria-describedby={reason ? 'assign-reason' : undefined} disabled={!!reason}>
+          <AssigneePicker id="draft-assignee" value={assignee} options={options} onPick={setAssignee}/>
+          <button type="submit" id="assign-request" aria-describedby={reason ? 'assign-reason draft-assignee' : 'draft-assignee'} disabled={!!reason}>
             {starting ? 'Start' : adding ? 'Adding…' : 'Add request'}
           </button>
         </div>

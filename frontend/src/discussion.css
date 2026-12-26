@@ -1,5 +1,5 @@
 .ticket-discussion { list-style: none; padding: 0; margin: 20px 0 0; font-size: .875rem; line-height: 1.5; }
-.ticket-discussion > li { padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.ticket-discussion > li { padding: 8px 0; overflow-wrap: anywhere; }
 .ticket-discussion time { color: var(--muted); font-weight: 400; margin-left: auto; white-space: nowrap; }
 .discussion-byline, .ticket-discussion .discussion-event { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .discussion-byline { font-weight: 500; }
@@ -12,8 +12,8 @@
 .ticket-discussion .discussion-event { padding: 5px 0; color: var(--muted); text-transform: capitalize; }
 .discussion-event time { text-transform: none; }
 .discussion-event::before { content: ''; width: 6px; height: 6px; margin-inline: 9px; border-radius: 50%; background: var(--control-line); }
-.ticket-discussion .discussion-text { white-space: pre-wrap; margin: 6px 0 0; }
-.ticket-discussion .task-reply { margin-top: 6px; }
+.ticket-discussion .discussion-text { white-space: pre-wrap; margin: 0; }
+.ticket-discussion .task-reply { margin-top: 2px; }
 .ticket-discussion .ticket-agent, .discussion-question .ticket-agent { gap: 8px; color: var(--ink); }
 .discussion-delivery { display: block; color: var(--muted); font-size: .875rem; margin-top: 2px; }
 /* Who has read a comment, beside its time. */
@@ -33,6 +33,10 @@
 .mention-list [role=option]:hover { background: var(--hover); }
 .mention-list [aria-selected=true] { background: var(--accent-tint); color: var(--accent-strong); }
 .comment-composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; padding: 12px 0 max(12px, env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--line); }
+.comment-input { position: relative; min-width: 0; }
+.comment-input textarea { display: block; }
+.comment-input:has(.mention-open) textarea { padding-left: calc(var(--button-height) + 4px); }
+.workbench .comment-input .mention-open { position: absolute; left: 0; top: 0; width: var(--button-height); height: var(--button-height); padding: 0; margin: 0; color: var(--accent); font-size: 18px; }
 .comment-composer:focus-within { position: sticky; bottom: 0; z-index: 1; }
 /* One line of text makes the box exactly as tall as the button beside it; longer text grows it (CommentField). */
 .comment-composer textarea { min-height: var(--button-height); max-height: 28dvh; padding-block: calc((var(--button-height) - 1.5em - 2px) / 2); font-size: .875rem; line-height: 1.5; }
@@ -55,3 +59,41 @@
   .comment-composer textarea { font-size: 16px; }
 }
 .discussion-delivery.steer-state[data-unsure] { color: var(--warn); font-weight: 600; }
+
+.request-heading { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
+.request-composer .request-heading h2 { margin: 0 auto 0 0; }
+.request-send { align-items: center; margin-top: 4px; padding-top: 12px; }
+.request-send .assignee-picker { min-width: 0; }
+.request-send[data-starting] .assignee-picker > .assignee-trigger { color: var(--accent-strong); border-color: var(--accent); background: var(--accent-tint); }
+.request-send[data-starting] .assignee-trigger .agent-face { color: var(--on-accent); background: var(--accent); }
+.request-send .assignee-picker > .assignee-menu { top: auto; bottom: calc(100% + 4px); left: auto; right: 0; max-height: min(260px, 40dvh); }
+.request-send #assign-request { min-width: 80px; }
+.request-send .assignee-trigger, .ticket-facts .assignee-trigger { max-width: 100%; }
+.ticket-facts .assignee-field[data-turn] .assignee-trigger > .ticket-face { box-shadow: inset 0 0 0 1.5px var(--turn); }
+.ticket-facts .assignee-field[data-mine] .assignee-trigger > .ticket-face { background: var(--turn); color: var(--on-accent); }
+.workbench .ticket-facts .ticket-marks > .mark-chip:not(:hover, :focus-visible, [aria-expanded=true]) { background: var(--hover); border-color: transparent; }
+.ticket-discussion:not(:empty) { border-top: 1px solid var(--line); padding-top: 4px; }
+.ticket-discussion > li[data-kind] { position: relative; padding-left: calc(var(--face-size) + 10px); }
+.ticket-discussion .discussion-byline { min-height: var(--face-size); gap: 6px; }
+.ticket-discussion .discussion-byline :is(.comment-avatar, .ticket-face) { position: absolute; left: 0; top: 8px; }
+.ticket-discussion [data-kind=agent_reply] .discussion-byline { color: var(--accent); }
+.ticket-discussion .reply-to { display: flex; gap: 4px; align-items: center; margin: 0; }
+.reply-to svg { flex: none; }
+.ticket-discussion .discussion-event { padding-left: 4px; gap: 10px; }
+.discussion-history { display: flex; align-items: center; gap: 8px; }
+.discussion-history::after { content: ''; flex: 1; border-top: 1px solid var(--line); }
+.workbench .discussion-history button { color: var(--accent); margin: 0; }
+.discussion-error { display: flex; align-items: center; gap: 8px; color: var(--bad); font-size: .875rem; }
+@media (max-width: 640px) {
+  .request-send { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; }
+  .request-send .assignee-trigger { width: 100%; padding-inline: 5px; }
+  .request-send button:first-child { padding-inline: 4px; }
+  .request-send #assign-request { min-width: 0; }
+  .workbench .ticket-facts { gap: 4px; }
+  .workbench .comment-input .mention-open { width: 44px; height: 44px; }
+  .comment-input:has(.mention-open) textarea { padding-left: 48px; }
+}
+@media (max-width: 360px) {
+  .request-send { grid-template-columns: minmax(0, 1fr) auto; }
+  .request-send > button:first-child { grid-column: 1 / -1; }
+}

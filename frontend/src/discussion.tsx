@@ -6,7 +6,7 @@ import { loadAnswer, loadFollowup, saveAnswer, saveFollowup } from './draft-stor
 import { Markdown } from './markdown';
 import type { Job } from './request-review';
 import { CommentField, mentionText, type Mention } from './mentions';
-import { announce } from './announcer';
+import { announce, useAnnounce } from './announcer';
 import { Icon, type IconName } from './icons';
 import { canSendBack, clearSentNotes, messageWithNotes, NotesToSend, useLineNotes } from './line-notes';
 import { noteTyping, TicketTyping } from './ticket-presence';
@@ -110,6 +110,9 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
   const [entries, setEntries] = useState<Entry[]>();
   const [choices, setChoices] = useState<Mention[]>([]);
   const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const [expanded, setExpanded] = useState(false);
+  useAnnounce(failed ? 'Could not refresh comments.' : '');
   const [text, setText] = useState(() => loadFollowup(thread.id) || loadAnswer(thread.id));
   const [kept] = useState(!!text);
   const [steerable, setSteerable] = useState<string>();
@@ -186,7 +189,7 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
     }
     load();
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [thread.id, threadJobs, readEntries]);
+  }, [thread.id, threadJobs, readEntries, retry]);
 
   useEffect(() => {
     const viewport = window.visualViewport;
@@ -246,8 +249,20 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
   </div>;
   // The first run of a ticket a connected agent filed starts with the agent's words, whoever started the run.
   const filed = (entry: Entry) => !!thread.via && entry.kind === 'request' && entry.job_id === threadJobs[0]?.id;
+  const history = rows.filter(entry => entry !== asked);
+  // Leave short discussions intact. Keep the opening request above the fold when present.
+  const first = history[0]?.kind === 'request' ? 1 : 0;
+  const earlier = history.length - first - 5;
+  const fold = earlier >= 3;
   const list = <ol key="list" className="ticket-discussion" aria-label="Discussion">
-    {rows.filter(entry => entry !== asked).map(entry => {
+    {fold && <li className="discussion-history">
+      <button type="button" className="quiet" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        {expanded ? 'Show recent' : `Show ${earlier} earlier`}
+      </button>
+    </li>}
+    {history.map((entry, index) => {
+      const folded = fold && index >= first && index < first + earlier;
+      if (folded && !expanded) return null;
       const person = entry.author_name || entry.author;
       const time = <EntryTime created={entry.created_at} />;
       if (entry.kind === 'status') return <li key={entry.id} className="discussion-event">{entry.body}{time}</li>;
@@ -265,7 +280,7 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
           {entry.kind === 'result' && job?.status === 'failed' && <span className="muted">Reply from a failed run</span>}{time}
           {mark && <span className={'delivery-mark' + steer} role="img" aria-label={delivery} title={delivery}><Icon name={mark}/></span>}
         </div>
-        {reply && <small className="discussion-delivery">Reply to {entry.requested_by_name || entry.requested_by}</small>}
+        {reply && <small className="discussion-delivery reply-to"><Icon name="reply"/><span className="visually-hidden">Reply to </span>{entry.requested_by_name || entry.requested_by}</small>}
         {reply && entry.reply_state !== 'done' ?
           <p className="discussion-text muted">{entry.reply_state === 'pending' ? 'Replying…' : `Couldn't reply. Mention ${person} again to retry.`}</p> :
           reply || entry.kind === 'result' ? <div className="task-reply"><Markdown source={entry.body} shift={3} breaks />{job?.reply_truncated && <p className="muted">Reply truncated.</p>}</div> :
@@ -304,6 +319,8 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
   return <>
     {/* Keys keep the field and its text when the order changes. */}
     {answering ? [question, form, list] : [list, form]}
-    {failed && <p className="muted">Could not refresh comments. Retrying shortly.</p>}
+    {failed && <div className="discussion-error">Could not refresh comments.
+      <button type="button" className="secondary" onClick={() => { setFailed(false); setRetry(retry + 1); }}>Retry</button>
+    </div>}
   </>;
 }

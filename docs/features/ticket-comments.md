@@ -1,6 +1,6 @@
 # Ticket comments
 
-Open **Request review** to read or add to a ticket's discussion. Each ticket (Thread) has one timeline. It shows the request, comments, questions, agent replies and Job status events, oldest first. Earlier answers stay in the discussion. A comment that started a Job appears once, not again as a request.
+Open **Request review** to read or add to a ticket's discussion. Each ticket (Thread) has one timeline. It shows the request, comments, questions, agent replies and Job status events, oldest first. Long discussions show the opening request and the last five entries. Select **Show … earlier** to read the full history, then **Show recent** to fold it again. If comments fail to load, select **Retry** without losing your draft. Earlier answers stay in the discussion. A comment that started a Job appears once, not again as a request.
 
 ## Sending a comment
 
@@ -36,7 +36,7 @@ When the running agent can read notes now, the composer shows two choices, **Int
 
 ## Mentions
 
-Type `@` in a comment to see people who can read the ticket and agents that are ready. Narrow the list by typing a name or ID. Tap a suggestion or use Up and Down, then Enter or Tab. Escape closes the list. The timeline shows a person or code icon beside each matched mention.
+Select **@** or type `@` in a comment to see people who can read the ticket and agents that are ready. Narrow the list by typing a name or ID. Tap a suggestion or use Up and Down, then Enter or Tab. Escape closes the list. The timeline shows a person or code icon beside each matched mention.
 
 Factory matches names and IDs without regard to case. It keeps the first ten distinct matches. Unknown names, ambiguous names and people without access stay plain text. Mentioning someone does not grant access. The usual **Answer** and **Send back** rules still apply. A comment that starts a Job never requests a separate reply.
 
