@@ -106,6 +106,9 @@ type harnessState struct {
 	// agents is keyed by agent name. The empty name is the agent of a Worker
 	// that predates named agents.
 	agents map[string]*agentHarness
+	// names holds what the admin calls each agent, by agent name. It is apart from agents, so that a name stays while
+	// its Worker is away.
+	names map[string]agentName
 	// legacy marks the "" entry as not yet matched to a named agent. The first
 	// Worker report decides whether it becomes that agent or is dropped.
 	legacy       bool
@@ -190,6 +193,8 @@ func (r harnessReport) agentReports() []harnessAgentReport {
 type harnessAgentView struct {
 	Name            string          `json:"name"`
 	Label           string          `json:"label"`
+	Initials        string          `json:"initials,omitempty"`
+	Program         string          `json:"program,omitempty"`
 	Adapter         string          `json:"adapter"`
 	Ready           bool            `json:"ready"`
 	Settings        HarnessSettings `json:"settings"`
@@ -207,6 +212,8 @@ type harnessFile struct {
 	Provider  string                      `json:"provider"`
 	Model     string                      `json:"model"`
 	Confirmed bool                        `json:"confirmed"`
+	// Names is read apart, so that a bad name never makes the choices unreadable.
+	Names json.RawMessage `json:"names,omitempty"`
 }
 
 type harnessFileAgent struct {
@@ -337,6 +344,7 @@ func (h *Handler) loadHarnessSettings() error {
 			return errors.New("invalid harness settings")
 		}
 	}
+	h.harness.names = readAgentNames(file.Names)
 	if h.harness.agents == nil {
 		h.harness.agents = map[string]*agentHarness{}
 	}
@@ -397,6 +405,8 @@ type agentStatus struct {
 	supportsReply bool
 	ServiceLabel  string
 	Label         string
+	Initials      string
+	Program       string
 	Model         string
 	Isolation     string
 	Ready         bool
@@ -413,9 +423,8 @@ func (h *Handler) agentStatuses() map[string]agentStatus {
 		if name == "" {
 			continue
 		}
-		label := HarnessAgentLabel(agent.adapter)
 		statuses[name] = agentStatus{
-			Label: label, ServiceLabel: serviceLabel(agent.settings.Provider), Model: agent.settings.Model, Isolation: h.isolationLocked(name), Ready: h.agentReadyLocked(agent), Returning: agent.standsConfirmed(),
+			Label: h.agentLabelLocked(name), Initials: h.harness.names[name].Initials, Program: agentProgram(agent.adapter), ServiceLabel: serviceLabel(agent.settings.Provider), Model: agent.settings.Model, Isolation: h.isolationLocked(name), Ready: h.agentReadyLocked(agent), Returning: agent.standsConfirmed(),
 			supportsReply: agent.present && harness.SupportsTextOnly(agent.adapter),
 		}
 	}
@@ -667,9 +676,13 @@ type AgentChoice struct {
 	ServiceLabel  string `json:"service_label,omitempty"`
 	Name          string `json:"name"`
 	Label         string `json:"label"`
-	Ready         bool   `json:"ready"`
-	Model         string `json:"model,omitempty"`
-	Isolation     string `json:"isolation,omitempty"`
+	// Initials are the admin's; without them the browser makes some from the label.
+	Initials string `json:"initials,omitempty"`
+	// Program is the coding agent's own name, such as Claude Code.
+	Program   string `json:"program,omitempty"`
+	Ready     bool   `json:"ready"`
+	Model     string `json:"model,omitempty"`
+	Isolation string `json:"isolation,omitempty"`
 }
 
 // AgentChoices lists the named agents in default order for the request forms.
@@ -683,7 +696,7 @@ func (h *Handler) AgentChoices() []AgentChoice {
 	choices := make([]AgentChoice, 0, len(names))
 	for _, name := range names {
 		s := statuses[name]
-		choices = append(choices, AgentChoice{Name: name, ServiceLabel: s.ServiceLabel, Label: s.Label, Ready: s.Ready, Model: s.Model, Isolation: s.Isolation, supportsReply: s.supportsReply})
+		choices = append(choices, AgentChoice{Name: name, ServiceLabel: s.ServiceLabel, Label: s.Label, Initials: s.Initials, Program: s.Program, Ready: s.Ready, Model: s.Model, Isolation: s.Isolation, supportsReply: s.supportsReply})
 	}
 	return choices
 }
@@ -970,6 +983,12 @@ func (h *Handler) saveHarnessLocked() error {
 		first := file.Agents[names[0]]
 		file.Revision, file.Provider, file.Model, file.Confirmed = first.Revision, first.Provider, first.Model, first.Confirmed
 	}
+	var err error
+	if len(h.harness.names) > 0 {
+		if file.Names, err = json.Marshal(h.harness.names); err != nil {
+			return err
+		}
+	}
 	data, err := json.Marshal(file)
 	if err != nil {
 		return err
@@ -1037,7 +1056,7 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 			if h.harness.keyStore != nil {
 				keyProviders = append(keyProviders, agent.keyProviders...)
 			}
-			views = append(views, harnessAgentView{Name: name, Label: HarnessAgentLabel(agent.adapter), Adapter: agent.adapter, Ready: h.agentReadyLocked(agent), Settings: agent.settings, WorkerModels: append([]HarnessModel{}, agent.models...), APIKeyProviders: keyProviders, SignedIn: h.signedInLocked(name, agent)})
+			views = append(views, harnessAgentView{Name: name, Label: h.agentLabelLocked(name), Initials: h.harness.names[name].Initials, Program: agentProgram(agent.adapter), Adapter: agent.adapter, Ready: h.agentReadyLocked(agent), Settings: agent.settings, WorkerModels: append([]HarnessModel{}, agent.models...), APIKeyProviders: keyProviders, SignedIn: h.signedInLocked(name, agent)})
 		}
 		first := harnessAgentView{Settings: HarnessSettings{}, WorkerModels: []HarnessModel{}, APIKeyProviders: []string{}}
 		if len(views) > 0 {
@@ -1082,8 +1101,15 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 		// APIKey replaces, and RemoveKey deletes, the saved key for Provider.
 		APIKey    string `json:"api_key,omitempty"`
 		RemoveKey bool   `json:"remove_key,omitempty"`
+		// Name and Initials belong to name; an empty one is the default.
+		Name     string `json:"name,omitempty"`
+		Initials string `json:"initials,omitempty"`
 	}
 	if !decodeRemoteWorkerJSON(w, r, &input, maxHarnessRequestBody) {
+		return
+	}
+	if input.Action == "name" {
+		h.serveAgentName(w, input.Agent, agentName{Name: input.Name, Initials: input.Initials})
 		return
 	}
 	h.harness.mu.Lock()
