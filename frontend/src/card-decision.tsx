@@ -4,7 +4,7 @@ import { runAction, sameSession } from './actions';
 import { approvalDoubts, approvalEffect } from './approve-question';
 import { useChangeRequest } from './change-request';
 import { loadLineNotes } from './draft-storage';
-import { Icon, Tooltip } from './icons';
+import { Icon } from './icons';
 import { confirmLayer } from './layer';
 import type { Job } from './request-review';
 import { isNotebookJob } from './run-checks';
@@ -43,7 +43,7 @@ export function CardApproval({ thread, csrf, refresh }: Props) {
       if (current()) await confirmLayer({ title: 'Could not read the result', body: 'Refresh the board and try again.', action: 'OK' });
     } finally { setBusy(false); }
   }
-  return <button type="button" className="icon-action card-approve" aria-label="Approve" aria-disabled={busy} onClick={approve}><Icon name={busy ? 'clock' : 'check'}/><Tooltip label="Approve"/></button>;
+  return <button type="button" className="card-approve" aria-label="Approve" aria-disabled={busy} onClick={approve}>{busy ? 'Checking…' : 'Approve'}</button>;
 }
 
 export function CardReply({ thread, csrf, refresh, close }: Props & { close: () => void }) {

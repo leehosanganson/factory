@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { StateMark, type StatusKey } from './status';
 
 export function BoardLanes({ slider, groups, count, children }: {
-  slider: boolean; groups: { id: string; word: string }[]; count: number; children: ReactNode;
+  slider: boolean; groups: { id: string; word: string; state: StatusKey; size: number }[]; count: number; children: ReactNode;
 }) {
   const track = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
@@ -9,7 +10,7 @@ export function BoardLanes({ slider, groups, count, children }: {
   const previous = useRef(new Map<string, DOMRect>());
   useLayoutEffect(() => {
     const lanes = track.current!;
-    if (slider || matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.classList.contains('is-moving-card')) {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.classList.contains('is-moving-card')) {
       previous.current.clear();
       return;
     }
@@ -50,11 +51,11 @@ export function BoardLanes({ slider, groups, count, children }: {
   }
   return <>
     {slider && <div className="lane-strip" role="group" aria-label="Ticket lanes" ref={strip}>
-      {groups.map(({ id, word }, i) => <button type="button" key={id} aria-pressed={i === Math.min(index, count - 1)} onClick={() => {
+      {groups.map(({ id, word, state, size }, i) => <button type="button" key={id} aria-pressed={i === Math.min(index, count - 1)} onClick={() => {
         const lanes = track.current!;
         const target = lanes.children[i] as HTMLElement;
         lanes.scrollLeft = target.offsetLeft - (lanes.children[0] as HTMLElement).offsetLeft;
-      }}>{word}</button>)}
+      }}><StateMark state={state}/>{word}<span>{size}</span></button>)}
     </div>}
     <div ref={track} className={slider ? 'ticket-lanes lane-slider' : 'ticket-lanes'} data-count={count} onScroll={slider ? follow : undefined}>{children}</div>
   </>;

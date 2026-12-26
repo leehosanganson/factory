@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState, type ComponentProps, type Ref } from 'react';
 import { useChangeRequest } from './change-request';
-import { Icon, IconButton, IconLink, Tooltip, type IconName } from './icons';
+import { Icon, IconButton, IconLink, type IconName } from './icons';
 import { DueLine, dueDayWords, dueWords } from './thread-due-date';
 import { answerPending, requestStatus, StatusChip, type StatusKey } from './status';
 import { UndoChip, useCardTakeBack } from './actions';
@@ -207,6 +207,11 @@ function Card({ thread, refresh, selected, registerTicket, onSelect, onCheck, as
 
   function select(action?: CardAction) {
     setRevealed(false);
+    const bounds = card.current?.getBoundingClientRect();
+    if (bounds) {
+      document.documentElement.style.setProperty('--card-x', (bounds.left + bounds.width / 2) + 'px');
+      document.documentElement.style.setProperty('--card-y', (bounds.top + bounds.height / 2) + 'px');
+    }
     onSelect(thread.id, action);
   }
   return <article ref={card} aria-label={teammate ? "Teammate's request" : undefined}
@@ -234,8 +239,8 @@ function Card({ thread, refresh, selected, registerTicket, onSelect, onCheck, as
       // A touch swipe can still produce a click on the title or newly revealed tray.
       if (swiped.current && event.detail) { event.preventDefault(); event.stopPropagation(); }
     }}>
-    {project && <div className="card-place"><ProjectPictureMark mark={{ id: projectID, name: project, picture: picture ?? '' }}/><span className="ticket-project">{project}</span></div>}
     <button type="button" className="ticket-open thread-select" data-thread-id={thread.id} aria-pressed={selected} ref={registerTicket} onClick={() => select()}><span><TitleWords text={cardTitle(threadLabel(thread))}/></span></button>
+    {project && <div className="card-place"><ProjectPictureMark mark={{ id: projectID, name: project, picture: picture ?? '' }}/><span className="ticket-project">{project}</span></div>}
     {tools.length > 0 && <div className="card-tools" role="group" aria-label="Ticket actions">
       {canRestart && <button type="button" className="row-restart" aria-disabled={sending} aria-label={restarting === thread.id ? `Restarting ${threadLabel(thread)}…` : `Restart ${threadLabel(thread)}`} onClick={() => { if (!sending) onRestart(thread.id); }}>{restarting === thread.id ? 'Restarting…' : 'Restart'}</button>}
       {!menuTools && tools.filter(({ name }) => name !== 'Answer').map(({ icon, name, title = name, href, disabled, run }) => href
@@ -270,7 +275,7 @@ function Card({ thread, refresh, selected, registerTicket, onSelect, onCheck, as
       {/* The row never wraps: card-fit.ts leaves out whole items that do not fit. */}
       <time className="ticket-when" dateTime={thread.updated_at} title={`${ago}, ${updated.toLocaleString()}`}><AgoWords text={ago}/></time>
       {/* Answering is the one thing this card waits for, so the button is always in view and the tray does not repeat it. */}
-      {open && answer && submitter && <button type="button" className="icon-action card-answer" aria-label={`Answer: ${threadLabel(thread)}`} aria-expanded={quoted ? replying : undefined} onClick={() => quoted && assign ? setReplying(!replying) : select('answer')}><Icon name="reply"/><Tooltip label="Answer"/></button>}
+      {open && answer && submitter && <button type="button" className="card-answer" aria-label={`Answer: ${threadLabel(thread)}`} aria-expanded={quoted ? replying : undefined} onClick={() => quoted && assign ? setReplying(!replying) : select('answer')}>Answer</button>}
       {open && submitter && assign && status.key === 'review' && <CardApproval thread={thread} csrf={assign.csrf} refresh={refresh}/>}
     </div>
     {replying && open && quoted && submitter && assign && <CardReply key={thread.question} thread={thread} csrf={assign.csrf} refresh={refresh} close={() => {
