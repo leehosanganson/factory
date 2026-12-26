@@ -7,7 +7,7 @@ export function BoardLanes({ slider, groups, count, children }: {
   const track = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(0);
-  const previousWidth = useRef(0);
+  const previousLayout = useRef('');
   const previous = useRef(new Map<string, DOMRect>());
   useLayoutEffect(() => {
     const lanes = track.current!;
@@ -18,8 +18,9 @@ export function BoardLanes({ slider, groups, count, children }: {
     const next = new Map<string, DOMRect>();
     const origin = lanes.getBoundingClientRect();
     // Switching layouts is not a card move.
-    if (previousWidth.current !== origin.width) previous.current.clear();
-    previousWidth.current = origin.width;
+    const layout = [origin.width, count, slider].join(':');
+    if (previousLayout.current !== layout) previous.current.clear();
+    previousLayout.current = layout;
     for (const button of lanes.querySelectorAll<HTMLElement>('[data-thread-id]')) {
       const id = button.dataset.threadId!;
       const card = button.closest('article')!;
@@ -35,7 +36,7 @@ export function BoardLanes({ slider, groups, count, children }: {
         { duration: 180, easing: 'cubic-bezier(.2,.8,.2,1)' });
     }
     previous.current = next;
-  }, [children, slider]);
+  }, [children, slider, count]);
 
   useLayoutEffect(() => {
     const lanes = track.current!;
