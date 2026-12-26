@@ -120,7 +120,7 @@ Does someone on your team already run Factory? Then you need only a browser and 
 - [What Factory does today](docs/features/README.md), page by page.
 - [Where Factory is going](docs/roadmap/product-brief.md). Not everything there is built.
 
-Found a problem or have an idea? [Open an issue](https://github.com/leehosanganson/factory/issues). To change the code, start with [Contributing](CONTRIBUTING.md).
+Found a problem or have an idea? [Open an issue](https://github.com/leehosanganson/factory/issues). To change the code, start with [Contributing](CONTRIBUTING.md). AI agents start with [AGENTS.md](AGENTS.md).
 
 ## Licence
 
