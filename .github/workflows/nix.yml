@@ -1,14 +1,16 @@
 name: Nix
 
 # Builds the flake package and runs its checks (module evaluation for NixOS
-# and nix-darwin, and the NixOS VM test) when the Nix files, the embedded Compose files or the Go module
-# graph change, so a stale vendorHash fails the pull request that causes it.
+# and nix-darwin, and the NixOS VM test) when the Nix files, the dashboard's packages
+# and build settings, the embedded Compose files or the Go module graph change, so a stale vendorHash fails the pull request that causes it.
 on:
   pull_request:
     paths:
       - 'flake.nix'
       - 'flake.lock'
       - 'nix/**'
+      - 'frontend/*'
+      - 'internal/web/dashboard*.go'
       - 'go.mod'
       - 'go.sum'
       - 'compose.go'
@@ -20,6 +22,8 @@ on:
       - 'flake.nix'
       - 'flake.lock'
       - 'nix/**'
+      - 'frontend/*'
+      - 'internal/web/dashboard*.go'
       - 'go.mod'
       - 'go.sum'
       - 'compose.go'

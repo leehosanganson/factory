@@ -6,7 +6,8 @@ For the Controller, dashboard, PostgreSQL and a Worker together, see [Run Factor
 
 ## What the flake provides
 
-- `packages.<system>.factory` for `x86_64-linux`, `aarch64-linux` and `aarch64-darwin` (Apple silicon). It is built like the release images: pure Go (`CGO_ENABLED=0`), with the version set to the flake's Git revision (`factory version`). The dashboard assets are committed under `internal/web/assets` and embedded at build time, so no frontend build runs.
+- `packages.<system>.factory` for `x86_64-linux`, `aarch64-linux` and `aarch64-darwin` (Apple silicon). It is built like the release images: pure Go (`CGO_ENABLED=0`), with the version set to the flake's Git revision (`factory version`). It embeds the dashboard.
+- `packages.<system>.dashboard`: the dashboard's built files, made from `frontend/` with the package hashes in its `package-lock.json`. The NixOS server serves them.
 - `nixosModules.factory-worker`: one systemd unit `factory-worker-<name>.service` per instance.
 - `darwinModules.factory-worker`: one launchd daemon `org.nixos.factory-worker-<name>` per instance.
 - `overlays.default`, which adds `pkgs.factory`.

@@ -67,6 +67,7 @@ func newWebLeakWorld(t *testing.T, limited bool) *webLeakWorld {
 			config.RepositoryAliases[webLeakProject] = struct{}{}
 		}
 	}).(*Handler).api
+	ui.dashboard = stubDashboard
 	ui.KeepAgentKeys(store)
 	mux := http.NewServeMux()
 	mux.Handle("/", ui)
