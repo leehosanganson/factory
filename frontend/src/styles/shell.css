@@ -25,7 +25,7 @@
 .sidebar a[aria-current] > .nav-icon { color: var(--accent); }
 .workbench .new-request > .nav-icon { color: inherit; }
 .sidebar nav, .sidebar-footer { display: grid; gap: 2px; }
-.sidebar-footer { position: relative; margin-top: auto; border-top: 1px solid var(--line); padding-top: 8px; }
+.sidebar-footer { position: relative; margin-top: auto; padding-top: 4px; }
 .sidebar-footer .sign-in-off { padding-inline: 10px; font-size: inherit; }
 
 .sidebar nav a, .sidebar-footer a, .sidebar-footer .quiet, .sidebar .install-app-menu summary, .sidebar .new-request {
@@ -40,11 +40,11 @@
 @media (min-width: 941px) {
   body:has(.workbench) { background: var(--sunk); }
   .workbench { --sidebar-width: clamp(188px, 16vw, 224px); margin: 10px 10px 10px var(--sidebar-width); min-height: calc(100dvh - 20px); border-radius: var(--radius-lg); box-shadow: var(--shadow-sheet); }
-  .page-frame > .page-head::before { border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
   .sidebar a[aria-current]:not(.brand) { background: var(--panel); box-shadow: var(--shadow-card); color: var(--ink); border-radius: var(--radius-pill); }
-  .sidebar { position: fixed; inset: 0 auto 0 0; width: var(--sidebar-width); z-index: 10; }
+  .sidebar { gap: 6px; padding-block: 6px; position: fixed; inset: 0 auto 0 0; width: var(--sidebar-width); z-index: 10; }
   .sidebar nav a, .sidebar-footer a, .sidebar-footer .quiet, .sidebar .install-app-menu summary { min-height: 40px; }
   .sidebar .new-request { min-height: var(--button-height); }
+  .sidebar nav, .sidebar-footer { gap: 0; }
   .workbench .selection-action { left: var(--sidebar-width); }
 }
 .workbench:has(.phone-bar) { --phone-bar-height: calc(76px + env(safe-area-inset-bottom)); }
@@ -80,7 +80,9 @@ button:not(.icon-action) > svg[aria-hidden] { flex: none; }
 .draft-options { border-left: 1px solid var(--line); padding-left: 4px; }
 .workbench .draft-more > .icon-action { color: var(--ink); }
 .draft-more [aria-expanded="true"] { background: var(--accent-tint); }
-.workbench .sidebar .new-request { border-radius: var(--radius-md); }
+.workbench .sidebar .new-request { justify-content: center; border-radius: var(--radius); box-shadow: 0 3px 8px var(--focus-soft); font: var(--type-item); }
+.sidebar-footer .account-trigger { white-space: nowrap; }
+@media (941px <= width < 1200px) { .sidebar-footer .account-trigger { gap: 4px; padding-inline: 6px; } }
 .menu-drawer { position: fixed; inset: 0 auto 0 0; width: min(304px, 86vw); height: 100%; max-height: none; margin: 0; padding: 0; border: none; }
 .menu-drawer .sidebar { height: 100%; padding-top: max(8px, env(safe-area-inset-top)); padding-left: max(12px, env(safe-area-inset-left)); padding-bottom: max(16px, env(safe-area-inset-bottom)); }
 .sidebar-footer .account-trigger > svg[aria-hidden] { margin-left: auto; color: var(--muted); transform: rotate(180deg); }

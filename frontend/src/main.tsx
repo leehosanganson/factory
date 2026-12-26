@@ -370,7 +370,7 @@ function App() {
     const order = ++threadReadOrder.current;
     const current = () => threadListRead.current === read && mounted.current;
     if (!quiet) {
-      setThreadLoading(older ? 'Loading older requests…' : 'Refreshing…');
+      setThreadLoading(older ? 'Loading older tickets…' : 'Refreshing…');
       setThreadPageError('');
     }
     function updatePagination(next: ThreadPagination) {
@@ -610,7 +610,7 @@ function App() {
     }
     // One message says how the send went, including a goal that could not be attached.
     if (attached) { if (!sentShown) notify(`Sent: ${shorten(request.task)}`, 'note', 'workbench'); }
-    else notify('Your request was sent, but it could not be added to the goal. Try again from the request page.', 'error');
+    else notify('Your ticket was sent, but it could not be added to the goal. Try again from the request page.', 'error');
     selectThread(result.thread.id);
     void refreshThreads('quiet');
     return result.thread.id;
@@ -634,7 +634,7 @@ function App() {
     // Quick add shows the card right under its field, so it only reads the result out.
     if (attached && quiet) announce(`Added: ${shorten(ticket.task)}`);
     else if (attached) notify(`Added: ${shorten(ticket.task)}`);
-    else notify('Your request was added, but it could not be added to the goal. Try again from its page.', 'error');
+    else notify('Your ticket was added, but it could not be added to the goal. Try again from its page.', 'error');
     setThreadReads((rows) => rows.some((row) => row.thread.id === result.thread.id) ? rows : [{ thread: result.thread, order: ++threadReadOrder.current }, ...rows]);
     void refreshThreads('quiet');
     if (boardScope === 'project') void loadProjectThreads(false, true);
@@ -648,7 +648,7 @@ function App() {
     if (!quiet) {
       projectBusy.current = true;
       setProjectError('');
-      setProjectStatus(older ? 'Loading older requests…' : 'Loading requests…');
+      setProjectStatus(older ? 'Loading older tickets…' : 'Loading requests…');
     }
     try {
       const cursor = older && projectCursor ? `&cursor=${encodeURIComponent(projectCursor)}` : '';
@@ -987,7 +987,7 @@ function App() {
   // openSavedRequest opens New request filled in from a saved one. Text not sent yet is replaced only on a yes.
   async function openSavedRequest(template: RequestTemplate) {
     const unsent = loadCompose();
-    if (unsent.trim() && unsent !== template.task && !(await confirmLayer({ title: 'Replace your unsent request?', body: 'New request still holds text you typed earlier.', action: 'Replace', danger: true }))) return;
+    if (unsent.trim() && unsent !== template.task && !(await confirmLayer({ title: 'Replace your unsent request?', body: 'New ticket still holds text you typed earlier.', action: 'Replace', danger: true }))) return;
     startNextRequestFrom(template);
     openNewRequest();
   }
@@ -1176,7 +1176,7 @@ function App() {
         <GetStarted executionReady={session.execution_ready} repositories={session.repositories ?? []} practice={firstRun && firstRequest}
           csrf={session.csrf ?? ''} onModelReady={() => void refreshReadiness()} made={directory.stored.length > 0} newProject={directory.editable ? () => setNewProject(directory.session) : undefined}/>
       </div>}
-      label={boardScope === 'project' ? "Everyone's requests" : 'Your requests'}
+      label={boardScope === 'project' ? "Everyone's tickets" : 'Your tickets'}
       footer={<>
         {boardScope === 'mine' && (
           <div className="thread-pagination">
@@ -1189,15 +1189,15 @@ function App() {
                   if (!threadLoading) void refreshThreads('older');
                 }}
               >
-                Load older requests
+                Load older tickets
               </button>
             )}
             <span data-message="note" className="muted">
               {(!initialLoad && threadLoading) ||
                 (threadPagination.expired
-                  ? 'This page link expired. Select Refresh to restart from the newest requests.'
+                  ? 'This page link expired. Select Refresh to restart from the newest tickets.'
                   : threadPagination.extended && !threadPagination.page.has_more
-                    ? `No older requests in this view. ${threads.length} loaded.`
+                    ? `No older tickets in this view. ${threads.length} loaded.`
                     : threadPagination.extended
                       ? `${threads.length} ${threads.length === 1 ? 'request' : 'requests'} loaded.`
                       : '')}
@@ -1208,7 +1208,7 @@ function App() {
           <div className="thread-pagination">
             {projectHasMore && (
               <button className="secondary" type="button" disabled={!!projectStatus} onClick={() => void loadProjectThreads(true)}>
-                Load older requests
+                Load older tickets
               </button>
             )}
             <span data-message="note" className="muted">

@@ -2,7 +2,7 @@
 .workbench .lane-heading::before { display: none; }
 .lane-heading svg { color: var(--muted); }
 .workbench .request-card { position: relative; touch-action: pan-y; background: var(--panel); }
-.workbench .request-card .ticket-open { min-height: 0; margin-bottom: 6px; padding: 0; font-weight: 500; }
+.workbench .request-card .ticket-open { min-height: 0; margin-bottom: 6px; padding: 0; font: var(--type-item); letter-spacing: -.006em; }
 .workbench .ticket-rows .request-card .ticket-open { margin-bottom: 0; }
 .workbench .request-card .ticket-open::after { content: ''; position: absolute; inset: 0; }
 .ticket-when { font-variant-numeric: tabular-nums; }
@@ -28,7 +28,7 @@
   .request-card:not(.is-selected):hover .card-tools { visibility: visible; }
   /* A lane card has one tool, More, in the corner its title always leaves free, so it covers nothing and moves nothing. */
   .request-card .card-tools { top: 2px; right: 2px; background: transparent; box-shadow: none; }
-  .workbench .ticket-lane .request-card:has(> .card-tools) > .ticket-open { padding-right: 24px; }
+  .workbench .ticket-lane .request-card:not(:has(.card-place)):has(> .card-tools) > .ticket-open { padding-right: 24px; }
   /* On a Done or Stopped row the tools take their own place before the meta, hidden until hover or focus, so they never cover the face, project or time and the row never moves. */
   /* The title keeps at least two fifths of the row; the details leave out what does not fit the rest. */
   .workbench .ticket-rows .request-card { grid-template-columns: minmax(40%, 1fr) auto minmax(0, max-content); }
@@ -154,7 +154,7 @@ textarea::-webkit-resizer { background: transparent; }
 .assignee-picker.is-compact.is-empty .assignee-trigger { border-radius: var(--radius); }
 .assignee-picker.is-compact .assignee-trigger:hover { background: var(--hover); }
 @media (width < 941px) {
-  .workbench .ticket-lane .request-card:not(.is-selected, :focus-within) { border-color: var(--control-line); }
+  .workbench .ticket-lane .request-card:not(.is-selected, :focus-within) { border-color: transparent; }
   .workbench .close-options > button, .workbench .page-more > button { min-width: 44px; min-height: 44px; }
   .page-actions:has(.page-more) { flex-wrap: nowrap; }
   .assignee-sheet::before, .request-composer::before { content: ''; display: block; margin: -6px auto 12px; width: 44px; height: 4px; border-radius: var(--radius); background: var(--control-line); }
@@ -175,7 +175,8 @@ textarea::-webkit-resizer { background: transparent; }
     .assignee-sheet[open], .request-composer[open], .live-suggest-pop.is-sheet { animation: sheet-in var(--rise) var(--ease); }
   }
 }
-@keyframes surface-in { from { opacity: 0; scale: .98; } }
+@keyframes surface-in { from { opacity: 0; scale: var(--enter-scale, 1); } }
+@media (width >= 941px) { :root { --enter-scale: .98; } }
 @keyframes slide-in { from { translate: var(--slide-x, 100%) 0; } }
 @keyframes peek-in { from { top: 100%; } }
 @keyframes sheet-in { from { bottom: -100dvh; } }

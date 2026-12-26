@@ -7,6 +7,7 @@ import { UndoChip, useCardTakeBack } from './actions';
 import { ThreadAssigneePicker, assignedAgentLabel, reviewerNote, type ThreadAssign } from './assignee-picker';
 import { agentMood, Face, type Mood } from './face';
 import { CardLabels, CardPriority } from './ticket-marks';
+import { ProjectPictureMark } from './project-pictures';
 import { useCardFit } from './card-fit';
 import { useClockWords } from './card-clock';
 import { plainInline } from './markdown';
@@ -23,7 +24,7 @@ export type Thread = { id: string; title?: string; task?: string; state?: string
 
 // threadLabel is the card text: the owner-visible title, a ticket's task, or the day the request was made when neither is visible.
 export function threadLabel(thread: Pick<Thread, 'title' | 'task' | 'created_at'>) {
-  return thread.title || thread.task?.trim().split('\n')[0] || `Request from ${new Date(thread.created_at).toLocaleString()}`;
+  return thread.title || thread.task?.trim().split('\n')[0] || `Ticket from ${new Date(thread.created_at).toLocaleString()}`;
 }
 
 const passedCheck = 'passed';
@@ -137,10 +138,10 @@ function TitleWords({ text }: { text: string }) {
 // laneStatus is the status the card's lane already names; the card then leaves out the same chip, so status is said once.
 // onRestart sends a stopped request's latest task again, as the request page's Start again does; restarting names the
 // card whose restart is being sent.
-function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onRestart, restarting = null, error, agentLabel, project, submitter, assign, laneStatus, onMenu, menuTools = false, canMark = false, menuOpen = false, shift, moving = false }: {
+function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onRestart, restarting = null, error, agentLabel, project, projectID, picture, submitter, assign, laneStatus, onMenu, menuTools = false, canMark = false, menuOpen = false, shift, moving = false }: {
   thread: Thread; selected: boolean; registerTicket: Ref<HTMLButtonElement>; onSelect: SelectCard;
   onCheck?: (id: string) => void; asking: string | null; onRestart?: (id: string) => void; restarting?: string | null;
-  error?: string; agentLabel?: string; project?: string; submitter: boolean;
+  error?: string; agentLabel?: string; project?: string; projectID?: string; picture?: string; submitter: boolean;
   assign?: ThreadAssign; laneStatus?: StatusKey;
   // onMenu opens the card's More menu. menuTools keeps every tool in that menu, so a narrow card shows one button that
   // has its own place. canMark is true when the person may set the priority, labels and place.
@@ -188,7 +189,7 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
   const card = useRef<HTMLElement>(null);
   const start = useRef<{ id: number; x: number; y: number } | null>(null);
   const swiped = useRef(false);
-  useCardFit(card, thread, project);
+  useCardFit(card, thread);
   useEffect(() => {
     if (!revealed) return;
     function dismiss(event: Event) {
@@ -231,8 +232,9 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
       // A touch swipe can still produce a click on the title or newly revealed tray.
       if (swiped.current && event.detail) { event.preventDefault(); event.stopPropagation(); }
     }}>
+    {project && <div className="card-place"><ProjectPictureMark mark={{ id: projectID, name: project, picture: picture ?? '' }}/><span className="ticket-project">{project}</span></div>}
     <button type="button" className="ticket-open thread-select" data-thread-id={thread.id} aria-pressed={selected} ref={registerTicket} onClick={() => select()}><span><TitleWords text={cardTitle(threadLabel(thread))}/></span></button>
-    {tools.length > 0 && <div className="card-tools" role="group" aria-label="Request actions">
+    {tools.length > 0 && <div className="card-tools" role="group" aria-label="Ticket actions">
       {canRestart && <button type="button" className="row-restart" aria-disabled={sending} aria-label={restarting === thread.id ? `Restarting ${threadLabel(thread)}…` : `Restart ${threadLabel(thread)}`} onClick={() => { if (!sending) onRestart(thread.id); }}>{restarting === thread.id ? 'Restarting…' : 'Restart'}</button>}
       {!menuTools && tools.filter(({ name }) => name !== 'Answer').map(({ icon, name, title = name, href, disabled, run }) => href
         ? <IconLink key={icon} icon={icon} className="ticket-pr-link" label={name} title={title} href={href} target="_blank" rel="noreferrer noopener"/>
@@ -254,7 +256,7 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
       </span>
       {/* The mark follows the face, so faces line up whether or not a card has a priority. */}
       <CardPriority value={thread.priority}/>
-      {project && <span className="ticket-project">{project}</span>}
+
       <CardLabels labels={thread.labels}/>
       {showStart && <span className="ticket-start">
         <Icon name="digest"/><time dateTime={thread.start_date}><span className={thread.due_date ? 'visually-hidden' : undefined}>From </span>{startDay}<span className={sameMonth ? 'visually-hidden' : undefined}> {startMonth}</span></time>

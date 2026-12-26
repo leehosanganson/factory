@@ -64,8 +64,8 @@ export function RequestComposer({ repositories, agents, people, queueBlocked, pe
   // Any agent, or the only agent, leaves the choice to Factory, so the request names none.
   const agent = choice.kind === 'agent' && choice.name !== anyAgent && (agents?.length ?? 0) > 1 ? choice.name : '';
   const reason = starting
-    ? assignmentBlock({ repositories, agents, queueBlocked }, repository.trim(), agent) || (pending ? 'Wait for the previous request to finish sending.' : '')
-    : !repository.trim() ? 'Choose a project for this request.' : adding ? 'Wait for the request to finish adding.' : '';
+    ? assignmentBlock({ repositories, agents, queueBlocked }, repository.trim(), agent) || (pending ? 'Wait for the previous ticket to finish sending.' : '')
+    : !repository.trim() ? 'Choose a project for this ticket.' : adding ? 'Wait for the ticket to finish adding.' : '';
   const options = assigneeOptions(people, agents);
   // The project field itself shows that a project is missing. Its words stay for screen readers, on the button they turn off.
   const projectMissing = !repository.trim() && !(starting && queueBlocked);
@@ -137,11 +137,11 @@ export function RequestComposer({ repositories, agents, people, queueBlocked, pe
       }
       setRestored((!start || !('task' in start)) && task.trim() !== '');
       setOpen(true);
-    }}>New request</button>
+    }}>New ticket</button>
     <Sheet open={open} onClose={() => setOpen(false)} className="request-composer" labelledBy="composer-title"
       initialFocus={() => field.current} kept={() => task.trim() !== ''}>
       <div className="request-heading">
-        <h2 id="composer-title">New request</h2>
+        <h2 id="composer-title">New ticket</h2>
         <Hint id="draft-task-warning" label="Request privacy" icon="shield">Never paste passwords or API keys.</Hint>
         <IconButton icon="close" label="Cancel" onClick={() => setOpen(false)}/>
       </div>
@@ -177,7 +177,7 @@ export function RequestComposer({ repositories, agents, people, queueBlocked, pe
           <button type="submit" className="secondary">Save as draft</button>
           <AssigneePicker id="draft-assignee" value={assignee} options={options} onPick={setAssignee}/>
           <button type="submit" id="assign-request" aria-describedby={reason ? 'assign-reason draft-assignee' : 'draft-assignee'} disabled={!!reason}>
-            {starting ? 'Start' : adding ? 'Adding…' : 'Add request'}
+            {starting ? 'Start' : adding ? 'Adding…' : 'Add ticket'}
           </button>
         </div>
       </form>

@@ -160,7 +160,7 @@ function CommandMenu({ role, projects, commands, close }: { role: string; projec
   const searching = !!term && !tooLong && !failure && !answer;
   const gaps = [
     answer?.truncated && (found.length ? 'More pages may match.' : 'No pages found yet. Some pages were not searched.'),
-    incomplete && 'Some requests or goals could not be searched.',
+    incomplete && 'Some tickets or goals could not be searched.',
   ].filter(Boolean).join(' ');
   const message = tooLong ? 'Use up to 200 characters to search pages.'
     : failure || (searching ? !matches.length && 'Searching pages…'
@@ -208,7 +208,7 @@ function CommandMenu({ role, projects, commands, close }: { role: string; projec
     <div id="commands" role="listbox" aria-label="Commands and pages">
       {matches.slice(0, firstResult).map(option)}
       {results.length > 0 && <div role="group" aria-labelledby="command-work">
-        <div id="command-work" className="command-pages">Goals and requests</div>
+        <div id="command-work" className="command-pages">Goals and tickets</div>
         {matches.slice(firstResult, firstPage).map((item, i) => option(item, firstResult + i))}
       </div>}
       {found.length > 0 && <div role="group" aria-labelledby="command-pages">
@@ -231,13 +231,16 @@ export function AppShell({ role, pages, projects, activeProject, unread, current
       event.preventDefault();
       setPanel('commands');
     }
+    const search = () => setPanel('commands');
+    document.addEventListener('factory-search', search);
     document.addEventListener('keydown', command);
     return () => {
+      document.removeEventListener('factory-search', search);
       document.removeEventListener('keydown', command);
     };
   }, []);
   const commands: Command[] = pages.map(([, name, hash]) => ({ navigation: true, name, run: () => { location.hash = hash; } }));
-  commands.push({ name: 'New request', run: onNewRequest },
+  commands.push({ name: 'New ticket', run: onNewRequest },
     { name: 'Switch theme', run: onSwitchTheme },
     { name: 'Keyboard shortcuts', run: showHelp });
   if (onNewProject) commands.push({ name: 'New project', run: onNewProject });
@@ -269,9 +272,9 @@ export function AppShell({ role, pages, projects, activeProject, unread, current
     <aside className="sidebar" aria-label="Workspace navigation">
       <div className="sidebar-heading">
         <a className="brand" href="/ui" aria-label="Factory home">Factory</a>
-        {phone && <IconButton icon="close" label="Close menu" onClick={close} />}
+        {phone ? <IconButton icon="close" label="Close menu" onClick={close} /> : <IconButton icon="search" label="Search Factory" onClick={() => setPanel('commands')}/>}
       </div>
-      {!phone && <button id="new-request" className="new-request" aria-haspopup="dialog" onClick={onNewRequest}><span className="nav-icon"><Icon name="plus" /></span>New request</button>}
+      {!phone && <button id="new-request" className="new-request" aria-haspopup="dialog" onClick={onNewRequest}>New ticket</button>}
       <nav aria-label="Pages">
         {pages.filter(([, , , place]) => !place).map(([key, label, hash]) => (
           <a key={key} href={`#${hash}`} aria-current={current === key ? 'page' : undefined}
@@ -293,7 +296,7 @@ export function AppShell({ role, pages, projects, activeProject, unread, current
   return <>
     <nav className="phone-bar" aria-label="Quick navigation">
       {pages.filter(([key]) => barPages.includes(key)).map(([key, label, hash]) => <Fragment key={key}>
-        {key === 'everything' && <button id="new-request" aria-haspopup="dialog" aria-label="New request" onClick={onNewRequest}><Icon name="plus" /><Tooltip label="New request" /></button>}
+        {key === 'everything' && <button id="new-request" aria-haspopup="dialog" aria-label="New ticket" onClick={onNewRequest}><Icon name="plus" /><Tooltip label="New ticket" /></button>}
         <a href={`#${hash}`} aria-label={label} aria-current={current === key ? 'page' : undefined} aria-description={key === 'inbox' && unread ? `${unread} unread` : undefined}>
           <span className="phone-icon"><Icon name={pageIcons[key]} />{badge(key)}</span><Tooltip label={label} />
         </a>

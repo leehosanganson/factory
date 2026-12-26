@@ -1,5 +1,5 @@
 export const shortcuts = {
-  'New request': 'C',
+  'New ticket': 'C',
   'Move a card': 'Shift ↑ ↓',
   'Start a Todo card': 'Shift →',
   'Set priority': 'P',

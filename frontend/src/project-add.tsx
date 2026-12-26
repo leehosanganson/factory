@@ -54,10 +54,10 @@ export function ProjectAdd({ label = 'Add to project', newRequest, newNote, newN
   const [open, setOpen] = useState<'folders' | 'notebook'>();
   const box = useRef<HTMLSpanElement>(null);
   const close = () => setOpen(undefined);
-  if (!adding && !newNote && !newNotebook) return newRequest && <IconButton icon="plus" className="project-new" label="New request" onClick={newRequest}/>;
+  if (!adding && !newNote && !newNotebook) return newRequest && <IconButton icon="plus" className="project-new" label="New ticket" onClick={newRequest}/>;
   return <span ref={box} className="project-add">
     <MenuButton label={label} icon="plus" className="page-more" menuClassName="page-more-menu">
-      {newRequest && <button type="button" onClick={newRequest}>New request</button>}
+      {newRequest && <button type="button" onClick={newRequest}>New ticket</button>}
       {newNote && <button type="button" onClick={newNote}>New note</button>}
       {(adding || newNotebook) && <button type="button" onClick={newNotebook ?? (() => setOpen('notebook'))}>New notebook</button>}
       {adding && <button type="button" onClick={() => setOpen('folders')}>Add folders</button>}

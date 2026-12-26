@@ -1,6 +1,6 @@
 /* Only the list of projects gives way when the window is short. */
 .sidebar > * { flex-shrink: 0; }
-.sidebar .project-nav { display: flex; flex-direction: column; flex-shrink: 1; min-height: 160px; border-top: 1px solid var(--line); padding-top: var(--space-3); }
+.sidebar .project-nav { display: flex; flex-direction: column; flex-shrink: 1; min-height: 120px; padding-top: var(--space-1); }
 /* The space at the sides keeps the focus ring whole where the list cuts off what scrolls. */
 .project-nav-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-height: 0; margin: 0 -4px; padding: 3px 4px; overflow-y: auto; scrollbar-width: thin; scroll-padding-block: 24px; }
 /* The names fade at an edge that hides more of them. */

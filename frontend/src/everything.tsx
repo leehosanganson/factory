@@ -487,7 +487,7 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
       ? <button type="button" className="secondary" onClick={newNotebook}>New notebook</button>
       : startType && newNote
         ? !writing && <button type="button" className="secondary" onClick={newNote}>New note</button>
-        : <button type="button" className="secondary" onClick={onNewRequest}>New request</button>;
+        : <button type="button" className="secondary" onClick={onNewRequest}>New ticket</button>;
   useAnnounce(requests.state === 'failed' && requestsFailure, 'assertive');
   useAnnounce(group.unread && projectsFailure, 'assertive');
   useAnnounce(showEmpty && emptyWords);
@@ -537,7 +537,7 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
     <div className="every-notes">
       {group.unread && <EveryError message={projectsFailure} retry={() => void directory.refresh()} />}
       {requests.state === 'failed' && <EveryError message={requestsFailure} retry={requests.retry} />}
-      {requests.state === 'partial' && <EveryError message="Some requests could not be loaded. This list is not complete." retry={requests.retry} />}
+      {requests.state === 'partial' && <EveryError message="Some tickets could not be loaded. This list is not complete." retry={requests.retry} />}
       {notebooks.listFailed && <EveryError message="Notebooks could not be read." retry={notebooks.retry} />}
       {!notebooks.listFailed && failedNotebooks.length > 0 && <EveryError message={`Pages of ${failedNotebooks.join(', ')} could not be read.`} retry={notebooks.retry} />}
       {search.failed && <EveryError message="Page text could not be searched." retry={search.retry} />}

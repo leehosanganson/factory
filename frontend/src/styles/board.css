@@ -1,6 +1,7 @@
 /* At most four lanes side by side: Todo (while it holds tickets, or where a fourth lane fits), Needs you, Ready to review, Working. Failed sits above them, Done and Stopped below. */
-.workbench .ticket-lanes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; gap: 8px; }
+.workbench .ticket-lanes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; gap: 16px; }
 .workbench .ticket-lanes[data-count="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.workbench .ticket-lanes[data-count="5"] { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .workbench .ticket-lanes[data-count="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .workbench .ticket-failed .ticket-stack { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
 .workbench .all-clear { display: inline-flex; align-items: center; justify-self: start; margin: 0; padding: var(--space-1) var(--space-3); border-radius: 999px; background: var(--ok-tint); color: var(--ok); font-size: .875rem; font-weight: 500; }
@@ -25,7 +26,7 @@
 /* A lane is one quiet well as tall as its neighbours, so the cards in it need no edges of their own to be found. */
 .workbench .ticket-lane { position: relative; min-width: 0; padding-bottom: 12px; overflow-wrap: anywhere; }
 @media (width >= 941px) {
-  .workbench .ticket-lane { padding: 6px; border-radius: var(--radius-lg); background: var(--sunk); }
+  .workbench .ticket-lane { padding: 0; }
   .workbench .ticket-lane > .lane-heading { padding-inline: 6px; }
   /* A group across the page needs no well: its cards fill the row they are in. */
   .workbench .ticket-lane:is(.ticket-failed, .drafts-tray) { padding: 0 0 6px; background: none; }
@@ -210,8 +211,33 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .workbench .lane-heading[data-tone="ok"] .lane-count { color: var(--ok); background: var(--ok-tint); }
 .workbench .lane-heading[data-tone="bad"] .lane-count { color: var(--bad); background: var(--bad-tint); }
 .workbench .ticket-lanes .lane-heading > svg { width: 16px; height: 16px; }
-.workbench .ticket-lanes .lane-heading[data-tone="warn"] h2 { color: var(--warn); }
-.workbench .ticket-lanes .lane-heading[data-tone="accent"] h2 { color: var(--accent); }
+.workbench .lane-heading h2, .workbench .done-lane .rows-toggle { color: var(--ink); font: var(--type-item); letter-spacing: -.006em; }
+.workbench .lane-heading svg.state-review, .row-mark svg.state-review { color: var(--review); }
+.workbench .done-lane .rows-toggle { min-height: 21px; }
+.workbench .done-lane .lane-heading { margin: 0; }
+.workbench .ticket-lanes .ticket-lane .lane-count { background: transparent; color: var(--muted); padding: 0; font: var(--type-small); }
+.workbench .ticket-lanes .ticket-lane .ticket-stack { gap: 12px; }
+.workbench .ticket-lanes .ticket-label, .workbench .ticket-lanes .ticket-when { font: var(--type-small); }
+.workbench .ticket-lanes .ticket-label { margin-top: 6px; }
+.workbench .ticket-lanes .ticket .ticket-reason { font: var(--type-body); color: var(--ink-soft); }
+.workbench .ticket-lanes [data-lane="attention"] .ticket .ticket-reason { background: color-mix(in srgb, var(--warn-tint) 55%, var(--panel)); padding: 8px 10px; border-radius: var(--radius); margin: 6px 0 10px; display: block; }
+.workbench .ticket-lane .ticket { padding: 14px; border: 1px solid transparent; border-radius: var(--radius-md); box-shadow: var(--shadow-card); }
+.card-place { display: flex; gap: 8px; align-items: center; margin: 0 24px 10px 0; color: var(--muted); font: var(--type-small); }
+.card-place .project-stamp.project-picture { width: 20px; height: 20px; }
+.workbench .card-place .ticket-project { white-space: normal; flex: 0 1 auto; overflow-wrap: anywhere; }
+.ticket-rows .card-place { grid-column: 1 / -1; margin: 8px 0; }
+@media (width >= 941px) { .workbench .ticket-rows .request-card:has(.card-place) > :not(.card-place, .ticket-reason) { grid-row: 2; } }
+@media (width >= 941px) and (width < 1220px) {
+  .page-frame[data-page="requests"] { --page-gutter: 16px; }
+  .workbench .ticket-lanes { gap: 8px; }
+  .workbench .ticket-lanes .ticket { padding: 10px; }
+  .workbench .ticket-lanes .lane-heading { padding-inline: 0; gap: 4px; min-height: 54px; }
+  .workbench .ticket-lanes .ticket-label { gap: 4px; }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .ticket-lane .ticket { transition: translate var(--dur) var(--ease); }
+  .ticket-lane .ticket:hover:not(.is-moving, .is-moving-card *) { translate: 0 -2px; }
+}
 .workbench .ticket-lanes .lane-heading { padding-block: 6px; }
 .workbench .ticket-lanes .ticket-stack { margin-top: 4px; }
 .request-card .ticket-progress[data-live="true"] :is(.assignee-trigger, .ticket-agent) > .agent-face { background: var(--accent); color: var(--on-accent); }

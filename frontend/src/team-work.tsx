@@ -73,7 +73,7 @@ export function TeamWork() {
       </ul>
     </>}
     {work.requests.length > 0 && <>
-      <h3 id="team-work-requests">Latest requests</h3>
+      <h3 id="team-work-requests">Latest tickets</h3>
       <ul className="notebook-list" aria-labelledby="team-work-requests">
         {work.requests.map((thread) => {
           const who = requestPerson(thread);

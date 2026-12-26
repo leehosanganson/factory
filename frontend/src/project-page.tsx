@@ -289,7 +289,7 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
   const rows = requests.threads.filter(thread => folders.includes(thread.project ?? ''));
   const open = rows.filter(row => requestStatus(row).key !== 'done').sort((a, b) => rank(a) - rank(b) || Date.parse(b.updated_at) - Date.parse(a.updated_at));
   const collapsed = phone && !expanded && open.length >= phoneRequests + 2;
-  const error = requests.state === 'failed' ? requestsFailure : requests.state === 'partial' ? 'Some requests could not be loaded. This list is not complete.' : '';
+  const error = requests.state === 'failed' ? requestsFailure : requests.state === 'partial' ? 'Some tickets could not be loaded. This list is not complete.' : '';
   const retry = useRetryFocus(error, requests.pending, requests.retry, '.project-requests a, .project-finished a');
   const retryList = useRetryFocus(directory.failed ? 'Notebooks unavailable. Try again.' : '', directory.pending, directory.retry, '.project-caption a, .project-open');
   useAnnounce(requests.state === 'loading' && 'Loading requests', 'polite', 1000);
@@ -324,7 +324,7 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
       {directory.failed && <ListError message="Notebooks unavailable." pending={directory.pending} retry={retryList}/>}
       {directory.loading || requests.state === 'loading' ? <LoadingRows/> : <ProjectCanvas home={stored ? { project: stored.id } : { folder: main }} folders={folders.map(directory.folderOf)} requests={open} {...{ directory, csrf }}>
         {newNote && !writing && <button type="button" className="project-start" onClick={newNote}>New note</button>}
-        {newRequest && <button type="button" className="project-start" onClick={newRequest}>New request</button>}
+        {newRequest && <button type="button" className="project-start" onClick={newRequest}>New ticket</button>}
       </ProjectCanvas>}
     </> : <div className="project-desk">
       <aside aria-label="Project activity">
@@ -336,7 +336,7 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
           {(collapsed ? open.slice(0, phoneRequests) : open).map(thread => <RequestRow key={thread.id} thread={thread}/>)}
           {collapsed && <button className="quiet" onClick={() => setExpanded(true)}>Show all</button>}
         </section>}
-        {stored && !open.length && requests.state === 'done' && newRequest && <button type="button" className="project-start" onClick={newRequest}>New request</button>}
+        {stored && !open.length && requests.state === 'done' && newRequest && <button type="button" className="project-start" onClick={newRequest}>New ticket</button>}
       </aside>
       <div className="project-folders">
         {directory.failed && <ListError message="Notebooks unavailable." pending={directory.pending} retry={retryList}/>}

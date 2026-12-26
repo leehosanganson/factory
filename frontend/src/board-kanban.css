@@ -5,7 +5,6 @@
 .workbench .ticket-label > * { flex: none; }
 /* What is left out stays in the page for a screen reader. */
 .workbench .ticket-label[data-drop~="time"] > .ticket-when,
-.workbench .ticket-label[data-drop~="project"] > .ticket-project,
 .workbench .ticket-label[data-drop~="labels"] > .ticket-labels,
 .workbench .ticket-label[data-drop~="due"] > .ticket-due,
 /* The calendar beside a day already says it is due. */
@@ -27,6 +26,7 @@
 .ticket-priority[data-priority="urgent"] { color: var(--ink); }
 .ticket-priority[data-priority="low"] { color: var(--muted); }
 .ticket-labels { display: inline-flex; align-items: center; gap: 4px; }
+.ticket-lanes .label-chip { padding-inline: 5px; font: var(--type-small); }
 .label-chip { display: inline-block; max-width: 24ch; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink-soft); font-size: .875rem; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* The card-wide open target hangs from this button, so the press effect must not shrink it: it would leave a click on the

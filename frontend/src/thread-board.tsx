@@ -15,7 +15,7 @@ import { useNarrowScreen } from './phone-fold';
 import { Icon, IconButton, IconLink, Tooltip, type IconName } from './icons';
 import { MenuButton, useLayer, useShortcut } from './layer';
 import { phoneLayout } from './app-shell';
-import { answerPending, requestStatus, statuses, type StatusKey } from './status';
+import { answerPending, requestStatus, StateMark, statuses, type StatusKey } from './status';
 import { announce, useAnnounce } from './announcer';
 import { boardLabels, comparePosition, comparePriority, movable, priorities, priorityName, sameLabel, savePlace, useTicketFields } from './ticket-fields';
 import { useBoardMove } from './board-move';
@@ -152,7 +152,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   const [trayOpen, setTrayOpen] = useState(loadTrayOpen);
   useEffect(() => saveDrafts(drafts), [drafts]);
   const phone = useNarrowScreen(phoneLayout);
-  const tiny = useNarrowScreen('(width < 354px)');
+
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filters = useRef<HTMLElement>(null);
   const filterButton = useRef<HTMLButtonElement>(null);
@@ -310,7 +310,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
 
   const awaitingAnswer = threads.filter(ownQuestion);
   const noMatches = query.trim() !== '' && !threads.some((thread) => matchesThreadQuery(thread, query));
-  useAnnounce(noMatches && 'No matching requests');
+  useAnnounce(noMatches && 'No matching tickets');
   useBoardNews(threads);
 
   const draftsTray = scope === 'mine' && drafts.length > 0 && <details className="drafts-tray ticket-lane" open={trayOpen}>
@@ -344,7 +344,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
           <AgentField id={`edit-agent-${draft.key}`} agents={agents} value={editAgent} onChange={setEditAgent}/>
           <label htmlFor={`edit-task-${draft.key}`}>Edit specification</label>
           <textarea ref={editField} id={`edit-task-${draft.key}`} value={editTask} rows={8} maxLength={262144} required onChange={(event) => setEditTask(event.target.value)}/>
-          {draft.error && <p className="muted">A previous request may already have started work. Changing this specification creates a new request; it does not cancel earlier work.</p>}
+          {draft.error && <p className="muted">A previous ticket may already have started work. Changing this specification creates a new ticket; it does not cancel earlier work.</p>}
           <button type="submit">Save changes</button><button type="button" className="secondary" onClick={() => setEditing(null)}>Cancel edit</button>
         </form> : <p className="draft-task">{draft.request.task}</p>}
         {draft.error && <p className="draft-error" data-message="error">{draft.error}</p>}
@@ -367,14 +367,11 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   </details>;
   const visible = threads.filter(thread => (!waitingOnly || waitsForMe(thread)) && matchesThreadQuery(thread, query) && matchesOwnerFilter(thread, ownerFilter) && matchesDueFilter(thread.due_date, requestStatus(thread).key === 'done', dueFilter)
     && matchesPriorityFilter(thread, priorityFilter) && matchesLabelFilter(thread, labelFilter));
-  // A card has room for one name, so it shows the one that tells the board's requests apart: the project when they are in
-  // several, or the folder when all of them are in one. The request itself shows both.
-  const places = [...new Set(threads.flatMap(thread => thread.project ? [thread.project] : []))].map(folderLabel);
-  const severalProjects = new Set(places.map(({ project, alias }) => project?.id ?? alias)).size > 1;
+  const fullBoard = !phone && !waitingOnly && !noMatches && !selectedID;
   const cardProject = (alias?: string) => {
-    if (!alias || places.length < 2) return undefined;
+    if (!alias) return {};
     const { project, folder } = folderLabel(alias);
-    return severalProjects && project ? project.name : folder;
+    return { project: project?.name ?? folder, projectID: project?.id ?? alias, picture: project?.picture };
   };
   const firstAnswer = awaitingAnswer[0]?.id;
   const [visibleAnswer, setVisibleAnswer] = useState<string>();
@@ -483,12 +480,12 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   const cards = (rows: Thread[], group: BoardLane) => rows.map((thread) => <ThreadCard key={thread.id} thread={thread} selected={selectedID === thread.id}
     registerTicket={registerTicket} onSelect={selectCard} onCheck={onAskCheck && checkCard} asking={asking}
     onRestart={onRestart && restartCard} restarting={restarting} error={cardErrors[thread.id]}
-    project={cardProject(thread.project)} submitter={!!onScope} agentLabel={threadAgentLabel(agents, thread)} assign={cardAssign} laneStatus={laneStatus[group]}
-    onMenu={openMenu} menuTools={!phone && group !== 'done' && group !== 'stopped'} canMark={editable(thread)} menuOpen={menuThread?.id === thread.id}
+    {...cardProject(thread.project)} submitter={!!onScope} agentLabel={threadAgentLabel(agents, thread)} assign={cardAssign} laneStatus={laneStatus[group]}
+    onMenu={openMenu} menuTools={!phone && (fullBoard || group !== 'done') && group !== 'stopped'} canMark={editable(thread)} menuOpen={menuThread?.id === thread.id}
     moving={drag?.id === thread.id} shift={drag?.shifts?.[thread.id]}/>);
   const canAdd = !!repositories?.length;
-  const heading = ({ id, word, icon, tone }: Group, count: number) => <div className="lane-heading" data-tone={tone}>
-    <Icon name={icon}/><h2 id={`lane-${id}`}>{word}</h2><span className="lane-count">{count}</span>
+  const heading = ({ id, word, tone }: Group, count: number) => <div className="lane-heading" data-tone={tone}>
+    <StateMark state={laneStatus[id]}/><h2 id={`lane-${id}`}>{word}</h2><span className="lane-count">{count}</span>
     {id === 'todo' && canAdd && <IconButton ref={quickButton} icon="plus" label="Add to Todo" className="lane-add" aria-expanded={quick.open} onClick={() => {
       // The field takes focus when the person opens it, not when they come back to a board where it was open.
       flushSync(() => setQuickTickets({ open: !quick.open }));
@@ -524,12 +521,13 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   // Done and Stopped are rows below the lanes; each folds away, and the choice lasts for this tab.
   const rowGroup = (group: Group) => {
     const rows = laneRows(group.id);
-    if (!rows.length) return null;
+    const column = fullBoard && group.id === 'done';
+    if (!rows.length && !column) return null;
     const open = !folded.includes(group.id);
-    return <section className="ticket-rows" data-lane={group.id} key={group.id} aria-labelledby={`lane-${group.id}`}>
+    return <section className={column ? 'ticket-lane done-lane' : 'ticket-rows'} data-lane={group.id} key={group.id} aria-labelledby={`lane-${group.id}`}>
       <h2 className="lane-heading" data-tone={group.tone}>
         <button type="button" className="rows-toggle" aria-expanded={open} aria-controls={`rows-${group.id}`} onClick={() => fold(group.id, open)}>
-          <Icon name={group.icon}/><span id={`lane-${group.id}`}>{group.word}</span><span className="lane-count">{rows.length}</span><Icon name="next"/>
+          <StateMark state={laneStatus[group.id]}/><span id={`lane-${group.id}`}>{group.word}</span><span className="lane-count">{rows.length}</span><Icon name="next"/>
         </button>
       </h2>
       {open && <div className="ticket-stack" id={`rows-${group.id}`}>{cards(rows, group.id)}</div>}
@@ -562,14 +560,17 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
       {heading(failedGroup, failedRows.length)}
       <div className="ticket-stack">{cards(failedRows, 'failed')}</div>
     </section>}
-    {clear && !hiddenNeedsYou && waiting > 0 && <p className="all-clear agent-waiting">{waiting} {waiting === 1 ? 'request is' : 'requests are'} waiting for an agent</p>}
+    {clear && !hiddenNeedsYou && waiting > 0 && <p className="all-clear agent-waiting">{waiting} {waiting === 1 ? 'ticket is' : 'tickets are'} waiting for an agent</p>}
     {(waitingOnly ? !waitingCount && !waiting : clear && !open.length) && <p className="all-clear">All clear<span className="visually-hidden">: nothing needs you</span></p>}
     {(waitingOnly || clear) && hiddenNeedsYou > 0 && <p className="all-clear hidden-needs-you">
       {hiddenNeedsYou} {hiddenWords} · hidden by filter
       <button type="button" className="secondary" onClick={clearFilters}>Show</button>
     </p>}
-    <div className="ticket-lanes" data-count={shownLanes.length}>{shownLanes.map(lane)}</div>
-    {rowGroups.map(rowGroup)}
+    <div className="ticket-lanes" data-count={fullBoard ? 5 : shownLanes.length}>
+      {fullBoard ? <>{[todoGroup, ...boardLanes].map(lane)}{rowGroup(rowGroups[0])}</> : shownLanes.map(lane)}
+    </div>
+    {!fullBoard && rowGroup(rowGroups[0])}
+    {rowGroup(rowGroups[1])}
   </>;
   // A label being filtered on stays in the list after its last ticket drops it.
   const labelNames = boardLabels(threads);
@@ -583,7 +584,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   ].filter(Boolean);
   const filterWords = activeFilters.join(' · ');
   const filterToggle = { ref: filterButton, 'aria-expanded': filtersOpen, 'aria-controls': 'board-filters', onClick: () => setFiltersOpen(!filtersOpen) };
-  const scopeSwitch = onScope && <div className="board-scope" role="group" aria-label="Which requests to show">
+  const scopeSwitch = onScope && <div className="board-scope" role="group" aria-label="Which tickets to show">
     <button type="button" aria-pressed={scope === 'mine'} onClick={() => onScope('mine')}>Mine</button>
     <button type="button" aria-pressed={scope === 'project'} onClick={() => onScope('project')}>Everyone</button>
   </div>;
@@ -595,15 +596,15 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   // On a phone the short words Needs you and the count show; the whole sentence stays in the button's name. While only
   // what waits for me shows, my face already counts it, so the jump is left out.
   const jump = !waitingOnly && firstAnswer && firstAnswer !== visibleAnswer && <button type="button" className="answer-jump" onClick={() => onSelect(firstAnswer, 'answer')}>
-    <span className="jump-short" aria-hidden="true">Needs you </span>{awaitingAnswer.length}<span className="jump-words"> {awaitingAnswer.length === 1 ? 'request needs' : 'requests need'} you</span>
+    <span className="jump-short" aria-hidden="true">Needs you </span>{awaitingAnswer.length}<span className="jump-words"> {awaitingAnswer.length === 1 ? 'ticket needs' : 'tickets need'} you</span>
   </button>;
   // What waits for me and the Needs you jump lead the tools at every width. When the tools do not fit beside the title on
   // a phone (the jump, what waits for me beside the switch, an active filter, or a very narrow screen), those two stay
   // beside the title and the rest make one left-aligned line under it. The page source follows that reading order, so the
   // tab order matches, and each tool keeps its one place in it, so nothing remounts and loses the focus.
-  const line = phone && (Boolean(jump) || Boolean(filterWords) || Boolean(onScope && waitingToggle) || tiny);
+  const line = phone;
   const tools = <>
-    {(waitingToggle || jump) && <span className="board-waits">{waitingToggle}{jump}</span>}
+    {(phone || waitingToggle || jump) && <span className="board-waits">{waitingToggle}{jump}{phone && <IconButton icon="search" label="Search Factory" onClick={() => document.dispatchEvent(new Event('factory-search'))}/>}</span>}
     <div className={line ? 'board-tools is-line' : 'board-tools'}>
       {scopeSwitch}
       {/* On a phone the words of an active filter need this room. */}
@@ -624,8 +625,8 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
 
   return <Page id="requests" title="Board" label={label} subtitle={subtitle} tools={tools} messages={<>
     {messages}
-    {(waitingOnly || ownerFilter !== 'any' || dueFilter !== 'any' || priorityFilter !== 'any' || labelFilter !== 'any') && morePages && <p className="muted board-owner-note" data-message="note">Filters only the requests loaded so far.</p>}
-    {noMatches && <p data-message="note">No matching requests{morePages && ' in the loaded history'} <IconButton icon="close" label="Clear search" onClick={() => { filterButton.current?.focus({ preventScroll: true }); setQuery(''); }} /></p>}
+    {(waitingOnly || ownerFilter !== 'any' || dueFilter !== 'any' || priorityFilter !== 'any' || labelFilter !== 'any') && morePages && <p className="muted board-owner-note" data-message="note">Filters only the tickets loaded so far.</p>}
+    {noMatches && <p data-message="note">No matching tickets{morePages && ' in the loaded history'} <IconButton icon="close" label="Clear search" onClick={() => { filterButton.current?.focus({ preventScroll: true }); setQuery(''); }} /></p>}
   </>}>
     {intro}
     <section ref={filters} id="board-filters" className="board-filters" aria-label="Filter and sort" hidden={!filtersOpen}>
@@ -637,7 +638,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
           {(labelNames.length > 0 || labelFilter !== 'any') && <span className="board-owner"><label htmlFor="board-label-filter">Label</label><Select listboxLabel="Label" id="board-label-filter" value={labelFilter} onChange={(event) => setLabelFilter(event.currentTarget.value)}><option value="any">Any label</option><option value="none">No labels</option>{labelNames.map((name) => <option key={name} value={`is:${name}`}>{name}</option>)}</Select></span>}
         </>}
         <span className="board-owner"><label htmlFor="board-sort">Sort</label><Select listboxLabel="Sort" id="board-sort" value={sortOrder} onChange={(event) => setSortOrder(event.currentTarget.value as 'newest' | 'due' | 'priority')}><option value="newest">{kanban ? 'Manual' : 'Newest first'}</option><option value="due">Due date, soonest first</option>{kanban && <option value="priority">Priority, highest first</option>}</Select></span>
-        <label className="board-search">Search requests<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by title"/></label>
+        <label className="board-search">Search tickets<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by title"/></label>
       </div>
     </section>
     {draftsTray && queueBlocked && queueSetup}

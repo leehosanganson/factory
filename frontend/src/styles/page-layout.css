@@ -3,11 +3,9 @@ html:has(.page-frame:not(.has-canvas)) { scroll-padding-top: calc(var(--page-hea
 .workbench main:has(> .page-frame:not(.has-canvas)) { max-width: none; margin-top: 0; padding-inline: 0; }
 .page-frame:not(.has-canvas) { --page-gutter: var(--page-edge); }
 .page-frame:not(.has-canvas) > .page-head {
-  position: sticky; top: env(safe-area-inset-top); z-index: 6;
+  position: sticky; top: env(safe-area-inset-top); z-index: 6; background: var(--paper); border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   padding: 24px var(--page-gutter) 12px;
 }
-/* The glass is a layer of its own, because a blurred element would become the frame of the fixed Filter panel. */
-.page-frame:not(.has-canvas) > .page-head::before { content: ''; position: absolute; inset: 0; z-index: -1; background: var(--glass-page); backdrop-filter: var(--blur); }
 .page-frame:not(.has-canvas) > :is(.page-messages, .page-content) { width: min(var(--page-max), 100% - 2 * var(--page-gutter)); margin-inline: var(--page-gutter); }
 .page-frame:is([data-page="requests"], [data-page="notebooks"], .everything-page:has(.asset-grid)) { --page-max: 100%; }
 @media (width < 941px) {
@@ -57,6 +55,7 @@ html:has(.page-frame:not(.has-canvas)) { scroll-padding-top: calc(var(--page-hea
   .page-count:has(> button) { flex-basis: auto; }
   .page-actions { gap: var(--space-1); margin-left: var(--space-2); }
   .workbench .filter-off .filter-button { width: 44px; }
+  .workbench .filter-on .filter-button { padding-inline: 6px; }
   .workbench .filter-off .filter-button:not([aria-expanded="true"]) { border-color: var(--control-line); background: var(--panel); }
   /* A page's icon tools, such as Refresh, get the same soft edge and 44px target as Filter beside them. */
   .workbench :is(.page-actions, .board-tools) > .icon-action, .workbench .threads-panel .section-heading > .icon-action { width: 44px; min-width: 44px; max-width: 44px; min-height: 44px; border: 1px solid var(--control-line); background: var(--panel); }
@@ -69,9 +68,9 @@ html:has(.page-frame:not(.has-canvas)) { scroll-padding-top: calc(var(--page-hea
 .workbench .page-more-menu > :is(button, a):is(:hover, :focus-visible) { background: var(--hover); }
 .workbench .page-more-menu > .danger-text { color: var(--bad); }
 /* Filter is an icon alone until a filter is on. The active filter then shows its words alone when the header has room
-   for them (360px), and its icon alone otherwise; its name stays in the button's accessible name. */
+   for them (350px), and its icon alone otherwise; its name stays in the button's accessible name. */
 .filter-on .filter-button > svg { display: none; }
-@container page-head (width < 360px) {
+@container page-head (width < 350px) {
   .filter-on .filter-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .filter-on .filter-button > svg { display: block; }
 }
