@@ -1,0 +1,130 @@
+package borders
+
+import (
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+const module = "github.com/leehosanganson/factory/"
+
+// allowed names every package under internal/ and the packages of Factory it may import. Tests may import more.
+// Adding a name here lets one part depend on another, so say why in the pull request.
+//
+// Three links are here only because they exist today. Do not build on them:
+//   - worker -> server: the Worker reads the server's configuration types.
+//   - web -> api: the web package calls the API handler directly.
+//   - server/runtime holds the separate Worker's client beside the server's start-up code.
+var allowed = map[string][]string{
+	"agentmcp":         {"projectsfolder"},
+	"api":              {"filestore", "harness", "issue/poller", "jobs", "livepage", "projectsfolder", "provider", "server", "webpush"},
+	"checkoutput":      {"jobs", "workflow"},
+	"client":           {"jobs"},
+	"coveragegate":     {},
+	"factory":          {"issue", "workflow"},
+	"filestore":        {},
+	"gateway":          {},
+	"harness":          {},
+	"harness/a2api":    {"harness"},
+	"harness/claude":   {"harness", "hostsandbox", "workflow"},
+	"harness/codex":    {"harness", "hostsandbox", "workflow"},
+	"harness/gemini":   {"harness", "hostsandbox", "workflow"},
+	"harness/opencode": {"harness", "hostsandbox", "workflow"},
+	"harness/pi":       {"harness", "hostsandbox", "workflow"},
+	"hostsandbox":      {},
+	"issue":            {},
+	"issue/poller":     {"issue", "jobs", "provider", "server"},
+	"jobs":             {"projectsfolder"},
+	"launcher":         {"localstack", "stackbackup"},
+	"livegithub":       {"provider"},
+	"livepage":         {},
+	"localstack":       {"server", "web"},
+	"netguard":         {},
+	"projectsfolder":   {},
+	"provider":         {"jobs", "netguard"},
+	"sandbox":          {"harness", "jobs"},
+	"server":           {"filestore", "gateway", "jobs", "sandbox", "webresearch"},
+	"server/runtime":   {"api", "checkoutput", "filestore", "gateway", "harness", "harness/a2api", "harness/claude", "harness/codex", "harness/gemini", "harness/opencode", "harness/pi", "hostsandbox", "jobs", "projectsfolder", "provider", "sandbox", "server", "web", "webresearch", "worker", "workflow", "workspace"},
+	"stackbackup":      {"jobs", "localstack"},
+	"web":              {"agentmcp", "api", "jobs", "server"},
+	"webpush":          {},
+	"webresearch":      {"netguard"},
+	"worker":           {"checkoutput", "harness", "jobs", "provider", "server", "workflow", "workspace"},
+	"workflow":         {"hostsandbox"},
+	"workspace":        {},
+}
+
+func TestPackagesKeepTheirBorders(t *testing.T) {
+	imports := readImports(t, "../..")
+	for pkg, found := range imports {
+		names, ok := allowed[pkg]
+		if !ok {
+			t.Errorf("internal/%s is new: add it to allowed in internal/borders/borders_test.go with the packages it may import", pkg)
+			continue
+		}
+		for name, file := range found {
+			if !slices.Contains(names, name) {
+				t.Errorf("%s: internal/%s must not import %s (see internal/borders/borders_test.go)", file, pkg, name)
+			}
+		}
+		for _, name := range names {
+			if _, used := found[name]; !used {
+				t.Errorf("internal/%s no longer imports %s: remove it from allowed", pkg, name)
+			}
+		}
+	}
+	for pkg := range allowed {
+		if _, ok := imports[pkg]; !ok {
+			t.Errorf("internal/%s is gone: remove it from allowed", pkg)
+		}
+	}
+}
+
+// readImports maps each package under internal/ to the Factory packages it imports, each with one file that does. It
+// reads the files themselves, so files for other systems count too.
+func readImports(t *testing.T, root string) map[string]map[string]string {
+	t.Helper()
+	imports := map[string]map[string]string{}
+	err := filepath.WalkDir(filepath.Join(root, "internal"), func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() && entry.Name() == "testdata" {
+			return filepath.SkipDir
+		}
+		if entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+		if err != nil {
+			return err
+		}
+		relative, err := filepath.Rel(filepath.Join(root, "internal"), path)
+		if err != nil {
+			return err
+		}
+		pkg := filepath.ToSlash(filepath.Dir(relative))
+		if imports[pkg] == nil {
+			imports[pkg] = map[string]string{}
+		}
+		for _, spec := range file.Imports {
+			name, err := strconv.Unquote(spec.Path.Value)
+			if err != nil {
+				return err
+			}
+			if local, ok := strings.CutPrefix(name, module); ok {
+				imports[pkg][strings.TrimPrefix(local, "internal/")] = "internal/" + filepath.ToSlash(relative)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return imports
+}

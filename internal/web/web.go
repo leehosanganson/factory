@@ -3,7 +3,6 @@ package restweb
 
 import (
 	"crypto/rand"
-	"embed"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -21,11 +20,10 @@ import (
 	"github.com/leehosanganson/factory/internal/server"
 )
 
-//go:embed assets/*
-var embedded embed.FS
-
 // Handler provides the UI and a narrow authenticated same-origin REST proxy.
 type Handler struct {
+	// dashboard holds the built dashboard under assets/.
+	dashboard  fs.FS
 	api        *restapi.Handler
 	operatorID string
 	mu         sync.Mutex
@@ -60,7 +58,7 @@ type Handler struct {
 
 func New(api *restapi.Handler, operatorID string, passwords ...*restserver.PasswordAccounts) *Handler {
 	memory := newMemorySessions()
-	h := &Handler{api: api, operatorID: operatorID, sessions: memory, localSessions: memory, enrollments: make(map[string]enrollment), startingPasswords: make(map[string]time.Time), tickets: make(map[string]*secondStepTicket), flows: make(map[string]*signInFlow), now: time.Now, loginSlots: make(chan struct{}, 2), limits: newSignInLimits(), logf: log.Printf}
+	h := &Handler{dashboard: embedded, api: api, operatorID: operatorID, sessions: memory, localSessions: memory, enrollments: make(map[string]enrollment), startingPasswords: make(map[string]time.Time), tickets: make(map[string]*secondStepTicket), flows: make(map[string]*signInFlow), now: time.Now, loginSlots: make(chan struct{}, 2), limits: newSignInLimits(), logf: log.Printf}
 	if len(passwords) > 0 {
 		h.passwords = passwords[0]
 		if h.passwords != nil {
@@ -294,8 +292,13 @@ func secureHeaders(w http.ResponseWriter) {
 }
 
 func (h *Handler) asset(w http.ResponseWriter, name string) {
-	file, err := fs.ReadFile(embedded, name)
-	if err != nil {
+	file, err := fs.ReadFile(h.dashboard, name)
+	if errors.Is(err, fs.ErrNotExist) && name == "assets/index.html" {
+		http.Error(w, "This Factory was built without its dashboard.\nIn Factory's source folder, run: make frontend-build\nThen build Factory again with: make build", http.StatusServiceUnavailable)
+		return
+	}
+	// README.md only keeps the folder in Git.
+	if err != nil || name == "assets/README.md" {
 		http.NotFound(w, nil)
 		return
 	}

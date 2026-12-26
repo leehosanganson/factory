@@ -7,6 +7,14 @@ ARG CODEX_VERSION=0.175.0
 ARG OPENCODE_VERSION=1.19.6
 ARG GEMINI_CLI_VERSION=0.73.0
 
+# The dashboard is the same on every platform, so it is built on this one.
+FROM --platform=$BUILDPLATFORM node:24-alpine AS frontend-build
+WORKDIR /app
+COPY frontend/package*.json ./
+RUN npm ci
+COPY frontend/ ./
+RUN FACTORY_ASSET_OUT_DIR=/out npm run build
+
 FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine AS build
 ARG TARGETOS
 ARG TARGETARCH
@@ -18,7 +26,9 @@ COPY go.mod go.sum ./
 COPY compose.go docker-compose.yaml docker-compose.sandbox.yaml docker-compose.public.yaml ./
 COPY cmd ./cmd
 COPY internal ./internal
-RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} go build -trimpath -tags "${GO_TAGS}" -ldflags="-s -w -X main.version=${VERSION}" -o /out/factory ./cmd/factory
+COPY --from=frontend-build /out/ ./internal/web/assets/
+# The dashboard tag stops the build when the dashboard is missing.
+RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} go build -trimpath -tags "dashboard,${GO_TAGS}" -ldflags="-s -w -X main.version=${VERSION}" -o /out/factory ./cmd/factory
 
 FROM gcr.io/distroless/static-debian13:nonroot AS controller
 COPY --from=build /out/factory /factory
@@ -27,7 +37,7 @@ USER 65532:65532
 EXPOSE 8080
 ENTRYPOINT ["/factory", "server", "--config", "/etc/factory/server.json"]
 
-# The CLI alone, for make backup and make restore on a host without Go.
+# The CLI alone, for make backup and make restore on a host without Go and Node.js.
 FROM scratch AS cli
 COPY --from=build /out/factory /factory
 
@@ -96,13 +106,6 @@ COPY --from=sandbox-helper-build /out/factory-sandbox-helper /usr/local/bin/fact
 ENV HOME=/work/home
 USER 65532:65532
 ENTRYPOINT ["/sbin/tini", "--", "/usr/local/bin/factory-sandbox-helper", "--harness=agent"]
-
-FROM node:24-alpine AS frontend-build
-WORKDIR /app
-COPY frontend/package*.json ./
-RUN npm ci
-COPY frontend/ ./
-RUN FACTORY_ASSET_OUT_DIR=/out npm run build
 
 FROM caddy:2.11-alpine AS web
 COPY scripts/web-service.Caddyfile /etc/caddy/Caddyfile

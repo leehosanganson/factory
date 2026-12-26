@@ -9,10 +9,10 @@ The rest of this page is for `factory install`, which manages a Docker server fo
 
 ## Install with the factory binary
 
-With the binary and images on the server, run `factory install`. No checkout or Make is needed at runtime. **No images have been released yet.** For now, [build all four images](docker-compose.md#build-the-images) on the Docker host, then build the binary with Go in the same checkout and install:
+With the binary and images on the server, run `factory install`. No checkout or Make is needed at runtime. **No images have been released yet.** For now, [build all four images](docker-compose.md#build-the-images) on the Docker host, then build the binary with Go and Node.js 24 in the same checkout and install:
 
 ```sh
-go build -o bin/factory ./cmd/factory
+make build
 export PATH="$PWD/bin:$PATH" FACTORY_IMAGE_TAG=dev FACTORY_SKIP_PULL=1
 factory install
 ```

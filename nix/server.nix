@@ -117,7 +117,7 @@ let
   replacements = {
     "admin off" = "admin off\nskip_install_trust";
     "controller:8080" = upstream;
-    "/srv/factory" = "${../internal/web/assets}";
+    "/srv/factory" = "${self.packages.${pkgs.stdenv.hostPlatform.system}.dashboard}";
     "{$FACTORY_UI_HOSTNAME} {" =
       "${cfg.hostName} {\n${lib.optionalString cfg.internalTLS "tls internal"}";
   }

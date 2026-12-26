@@ -63,14 +63,14 @@ The CLI can run requirements, implementation, review, documentation, and configu
 
 ## Build and test
 
-Factory is a Go CLI. Go 1.26.12 or later is required; Linux and macOS are supported.
+Factory is a Go CLI. Go 1.26.12 or later and Node.js 24 (for the dashboard) are required; Linux and macOS are supported.
 
 ```sh
 make build
 make test
 make vet
 make lint  # staticcheck, pinned in the Makefile
-make frontend-check  # dashboard lint (ESLint), type checks and committed-asset check
+make frontend-check  # dashboard lint (ESLint), type checks and build
 make e2e   # browser tests against a disposable Compose stack with a fake model
 ```
 

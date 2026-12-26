@@ -3,5 +3,10 @@ bin
 factory.test
 **/*_test.go
 
+# The images build the dashboard themselves, with their own packages.
+frontend/node_modules
+internal/web/assets/*
+!internal/web/assets/README.md
+
 # Your own overlays hold secrets, and no image needs these files.
 deploy

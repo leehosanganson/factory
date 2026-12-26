@@ -342,6 +342,7 @@ func TestIngressCaddyfileOpensOnlyTheWorkerRoutes(t *testing.T) {
 // rest, so every file the dashboard ships under /ui/assets/ must be listed there.
 // The public Caddyfile is kept in step by the test above.
 func TestCaddyfileServesEveryDashboardAsset(t *testing.T) {
+	needDashboard(t)
 	for _, name := range []string{"web-service.Caddyfile", "web-service.public.Caddyfile"} {
 		data, err := os.ReadFile(filepath.Join("..", "..", "scripts", name))
 		if err != nil {
@@ -358,8 +359,8 @@ func TestCaddyfileServesEveryDashboardAsset(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, entry := range entries {
-			// index.html is served at /ui/ and sw.js at /ui/sw.js, each by its own route.
-			if entry.Name() == "index.html" || entry.Name() == "sw.js" {
+			// index.html is served at /ui/ and sw.js at /ui/sw.js, each by its own route. README.md is not served.
+			if entry.Name() == "index.html" || entry.Name() == "sw.js" || entry.Name() == "README.md" {
 				continue
 			}
 			if !slices.Contains(listed, "/ui/assets/"+entry.Name()) {

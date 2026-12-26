@@ -413,6 +413,7 @@ func TestDashboardWorkerSessionListingUsesPairedCursorAndIsReadOnly(t *testing.T
 }
 
 func TestDashboardAssetsAreEmbeddedAndHardened(t *testing.T) {
+	needDashboard(t)
 	handler := testWebHandler(t)
 	types := map[string]string{
 		"/ui/sw.js":                        "text/javascript; charset=utf-8",
@@ -462,6 +463,7 @@ func TestDashboardAssetsAreEmbeddedAndHardened(t *testing.T) {
 // The app is installed from /ui/, the manifest's scope, so the server's bare
 // address sends the browser there instead of serving a page outside that scope.
 func TestServerAddressOpensTheAppInsideItsInstallScope(t *testing.T) {
+	needDashboard(t)
 	handler := testWebHandler(t)
 	for _, path := range []string{"/", "/ui"} {
 		recorder := httptest.NewRecorder()
@@ -488,6 +490,7 @@ func TestServerAddressOpensTheAppInsideItsInstallScope(t *testing.T) {
 // The manifest's id keeps the installed app's identity fixed at /ui/, inside its
 // scope, so a later start_url change does not make browsers see a different app.
 func TestManifestNamesTheInstalledAppInsideItsScope(t *testing.T) {
+	needDashboard(t)
 	recorder := httptest.NewRecorder()
 	testWebHandler(t).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/ui/assets/manifest.webmanifest", nil))
 	if recorder.Code != http.StatusOK || recorder.Header().Get("Content-Type") != "application/manifest+json" {
@@ -514,6 +517,7 @@ func TestManifestNamesTheInstalledAppInsideItsScope(t *testing.T) {
 // the manifest offers maskable icons whose glyph stays inside the safe zone: the
 // central circle with a radius of 40% of the icon's width.
 func TestManifestOffersMaskableIconsWithTheGlyphInsideTheSafeZone(t *testing.T) {
+	needDashboard(t)
 	handler := testWebHandler(t)
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/ui/assets/manifest.webmanifest", nil))

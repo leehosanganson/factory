@@ -1,4 +1,6 @@
 import { createLogger, defineConfig } from 'vite';
+import { existsSync, readdirSync, rmSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 import { devOptions } from './dev-server.mjs';
@@ -12,14 +14,27 @@ logger.warn = (message, options) => {
   warn(message, options);
 };
 
+const outDir = process.env.FACTORY_ASSET_OUT_DIR || fileURLToPath(new URL('../internal/web/assets', import.meta.url));
+
+// Vite's own emptyOutDir would also delete the README.md that Git tracks in the output folder.
+const emptyOutDir = {
+  name: 'empty-out-dir',
+  apply: 'build' as const,
+  buildStart() {
+    if (!existsSync(outDir)) return;
+    for (const name of readdirSync(outDir)) if (name !== 'README.md') rmSync(resolve(outDir, name), { recursive: true });
+  },
+};
+
 export default defineConfig(({ command }) => ({
   customLogger: logger,
+  plugins: [emptyOutDir],
   base: command === 'serve' ? '/' : '/ui/assets/',
   ...(command === 'serve' ? { server: devOptions() } : {}),
   build: {
     modulePreload: { polyfill: false },
-    outDir: process.env.FACTORY_ASSET_OUT_DIR || fileURLToPath(new URL('../internal/web/assets', import.meta.url)),
-    emptyOutDir: true,
+    outDir,
+    emptyOutDir: false,
     sourcemap: false,
     manifest: false,
     rollupOptions: {

@@ -19,7 +19,7 @@ Include relevant tests for changes in behavior. When a change affects behavior, 
 
 Follow the [UI design skill](.agents/skills/ui-design/SKILL.md) for any dashboard screen change, and run its [checklist](.agents/skills/ui-design/references/checklist.md) on 390px and 1280px screenshots in light and dark before review.
 
-The built dashboard files in `internal/web/assets/` are generated, so two frontend branches almost always conflict there. After rebasing a frontend branch, do not merge those files by hand: run `npm run build --prefix frontend` and commit the result. `make frontend-check` proves the committed files match the source.
+Git does not keep the built dashboard. `make build` and `make test` build it into `internal/web/assets/` when it is missing or older than its source, which needs Node.js 24. Plain `go build ./...` and `go test ./...` work without it: that `factory` shows a message instead of the dashboard, and the tests of the built files are skipped.
 
 ## Pull requests
 
@@ -44,6 +44,10 @@ The **Pull request format** check tests this title and these section headings (a
 ## Static analysis
 
 Run `make lint` before opening a pull request that changes Go code. It runs [staticcheck](https://staticcheck.dev/) at the version pinned by `STATICCHECK_VERSION` in the Makefile, with no module dependency. [`staticcheck.conf`](staticcheck.conf) lists the checks turned off for this repository and why; turn a check off there with a one-line reason rather than scattering `//lint:ignore` comments, and keep `//lint:ignore <check> <reason>` for a single deliberate exception, such as a test that passes a nil context on purpose. CI runs the same target in **Linux build, test, and vet**, which **CI result** requires.
+
+## Borders between the parts
+
+Two checks keep one part of Factory from reaching into another. [`internal/borders`](internal/borders/borders_test.go) lists what each Go package may import and runs with `make test`. [`frontend/import-rules.mjs`](frontend/import-rules.mjs) keeps import loops and screens out of the web app's shared parts, and runs with `make frontend-check`. Both also list the links that should go one day; do not add to those. If a change really needs a new link between parts, add it in the same pull request and say why.
 
 ## Dependency vulnerabilities
 
