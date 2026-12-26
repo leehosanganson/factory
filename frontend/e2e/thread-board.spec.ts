@@ -320,11 +320,12 @@ async function expectFieldContrast(field: Locator) {
     let parent = element.parentElement!;
     while (parent.parentElement && getComputedStyle(parent).backgroundColor === 'rgba(0, 0, 0, 0)') parent = parent.parentElement;
     const panel = getComputedStyle(parent).backgroundColor;
+    const background = style.backgroundColor === 'rgba(0, 0, 0, 0)' ? panel : style.backgroundColor;
     const label = (element as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement).labels![0];
     return {
       label: label.getClientRects().length ? contrast(getComputedStyle(label).color, panel) : 0,
-      text: contrast(style.color, style.backgroundColor),
-      edge: Math.min(contrast(style.borderTopColor, style.backgroundColor), contrast(style.borderTopColor, panel)),
+      text: contrast(style.color, background),
+      edge: Math.min(contrast(style.borderTopColor, background), contrast(style.borderTopColor, panel)),
     };
   });
   expect(ratios.label).toBeGreaterThanOrEqual(4.5);
@@ -338,7 +339,12 @@ test('draft fields have readable labels and text with visible hairlines', async 
   await signIn(page, submitterToken);
   await page.getByRole('button', { name: 'New ticket' }).click();
   for (const name of ['Project', 'Request']) {
-    await expectFieldContrast(page.getByRole('dialog').getByLabel(name, { exact: true }));
+    const field = page.getByRole('dialog').getByLabel(name, { exact: true });
+    await expectFieldContrast(field);
+    if (name === 'Request') {
+      await field.focus();
+      await expect(field).toHaveCSS('box-shadow', /inset/);
+    }
   }
 });
 
@@ -898,6 +904,8 @@ test('opted-in owners get a notification and a tab count when a ticket finishes 
   await page.evaluate(() => (window as unknown as { clickAlert: () => void }).clickAlert());
   await expect(lane(page, 'Ready to review').locator('[data-thread-id="alert-ticket"]')).toHaveCount(1);
   await expect(page.locator('.thread-result h2[data-current-thread="alert-ticket"]')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.request-peek')).toBeHidden();
   await visitNotifications(page);
   await reopen(page);
   await expect(page.getByText('On in this browser', { exact: true })).toBeVisible();
