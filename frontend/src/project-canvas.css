@@ -1,12 +1,12 @@
 /* The canvas of a project: its cards and the lines between them. It fills the screen from the sidebar to the edge under
    the header, so the page does not scroll. */
 .workbench main:has(> .has-canvas) { max-width: none; margin: 0; padding-inline: 0; }
-.workbench .page-frame.has-canvas { display: flex; flex-direction: column; gap: 0; max-width: none; height: 100dvh; min-height: 420px; }
+.workbench .page-frame.has-canvas { display: flex; flex-direction: column; gap: 0; max-width: none; height: calc(100dvh - 20px); min-height: 420px; }
 .has-canvas > .page-head { flex: none; padding: var(--space-4) var(--space-6); }
 .has-canvas > .page-messages { padding: 0 var(--space-6) var(--space-3); }
 .has-canvas > .page-content { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 0; }
 .has-canvas :is(.list-error, .new-page) { margin: 0 var(--space-6) var(--space-3); }
-.project-canvas { position: relative; flex: 1; min-height: 0; border-top: 1px solid var(--line); overflow: clip; background: var(--ground); }
+.project-canvas { --wire: color-mix(in srgb, var(--hue-edge) 62%, var(--ground)); position: relative; flex: 1; min-height: 0; border-top: 1px solid var(--line); overflow: clip; background: var(--ground); }
 .project-canvas.is-empty { display: grid; place-content: center; justify-items: center; gap: var(--space-2); color: var(--muted); background: var(--ground) radial-gradient(circle, var(--dot) 1px, transparent 1.5px) 0 0 / 24px 24px; }
 .is-empty .project-starts { margin-top: var(--space-2); }
 .canvas-frame { position: absolute; inset: 0; overflow: clip; touch-action: none; cursor: grab; user-select: none; text-rendering: geometricPrecision; }
@@ -25,7 +25,7 @@
 .canvas-wires [data-lit="true"] :is(path, circle) { stroke: var(--accent); }
 .canvas-wires [data-faint="true"]:not([data-lit="true"]) { opacity: .45; }
 .canvas-wires g, .canvas-card > * { transition: opacity .15s; }
-.canvas-card { transition: box-shadow .15s; }
+.canvas-card { transition: box-shadow var(--dur), scale var(--dur) var(--ease); }
 .canvas-wires g[data-dim="true"]:not([data-lit="true"]) { opacity: .3; }
 .canvas-card[data-dim="true"] > :not(.sr-only) { opacity: .4; }
 /* A picture is brighter than words, most of all on a dark page. */
@@ -42,22 +42,24 @@
 .canvas-card[data-kind="request"] { justify-content: center; padding: 0 var(--space-3); }
 .canvas-card[data-kind="request"] time { color: var(--muted); font-size: .875rem; }
 .canvas-caption { display: flex; align-items: center; gap: var(--space-2); flex: none; min-height: 50px; padding: var(--space-2) var(--space-3); font-size: .9375rem; font-weight: 600; line-height: 1.3; }
+.canvas-card[data-kind="code"] .canvas-caption { min-height: 48px; }
+.canvas-card[data-kind="code"] a span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font: var(--type-item); }
 .canvas-caption > .row-mark { width: 26px; height: 26px; border-radius: 8px; background: var(--sunk); color: var(--ink-soft); }
-.canvas-caption > .row-mark:is([data-type="decision"], [data-type="research"]) { background: var(--accent-tint); color: var(--accent); }
+.canvas-caption > .row-mark:is([data-type="decision"], [data-type="research"]) { background: var(--hue-fill); color: var(--hue-ink); }
 .canvas-card[data-kind="away"] { color: var(--muted); border: 1px dashed var(--control-line); background: transparent; box-shadow: none; }
 .canvas-away { margin-left: auto; font-weight: 400; font-size: .875rem; }
 /* A card in somebody's hand is above the others, and the last one stays on top. */
 .canvas-card[data-front="true"] { z-index: 1; }
-.canvas-card[data-lifted="true"] { background: var(--panel); box-shadow: 0 0 0 1.5px var(--accent), 0 4px 10px light-dark(#111f341f, #0008), 0 28px 56px -12px light-dark(#111f3466, #000); }
+.canvas-card[data-lifted="true"] { scale: 1.035; background: var(--panel); box-shadow: 0 0 0 1.5px var(--accent), 0 4px 10px light-dark(#111f341f, #0008), 0 28px 56px -12px light-dark(#111f3466, #000); }
 /* From far away a card is only its title, large enough to read. */
 [data-far="true"] .canvas-caption { flex: 1; align-items: center; padding: var(--space-2) var(--space-3); font-size: 28px; line-height: 1.15; }
 [data-far="true"] .canvas-card[data-kind="page"] .two-lines { -webkit-line-clamp: 4; line-clamp: 4; }
 [data-far="true"] .canvas-card[data-kind="page"] .canvas-caption > .row-mark { display: none; }
 [data-far="true"] .canvas-card[data-kind="request"] a { font-size: 22px; font-weight: 600; line-height: 1.1; }
-[data-far="true"] .canvas-card[data-kind="request"] a ~ * { display: none; }
+[data-far="true"] .canvas-card[data-kind="request"] time { display: none; }
 .canvas-text { flex: 1; min-height: 0; padding: 0 var(--space-3) var(--space-2); overflow: hidden; }
-.canvas-text .project-excerpt { max-height: 100%; height: 100%; }
-.canvas-text .markdown { gap: var(--space-1); max-width: none; font-size: .875rem; line-height: 1.45; color: var(--ink-soft); }
+.canvas-text .project-excerpt { height: round(down, 100%, 21px); }
+.canvas-text .markdown { gap: 0; max-width: none; font-size: .875rem; line-height: 1.45; color: var(--ink-soft); }
 .canvas-text .markdown > :first-child { margin-top: 0; }
 .canvas-text .markdown-table { border: 0; border-radius: 0; }
 .canvas-text .markdown table { min-width: 0; table-layout: fixed; }
@@ -68,8 +70,9 @@
 .workbench .canvas-card .page-picture img { width: 100%; height: 100%; max-height: none; object-fit: cover; border: 0; border-radius: 0; }
 .canvas-tools { position: absolute; bottom: var(--space-4); display: flex; gap: 2px; padding: 3px; border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 0 0 1px light-dark(#111f341a, #ffffff1c), 0 6px 20px -6px light-dark(#111f342e, #000a); }
 .canvas-types { left: var(--space-4); }
+@media (width >= 941px) { .project-canvas { border-radius: 0 0 var(--radius-lg) var(--radius-lg); } }
 .canvas-zoom { right: var(--space-4); }
-.canvas-tools [aria-pressed="true"] { background: var(--accent-tint); color: var(--accent); }
+.canvas-tools [aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--accent); background: var(--accent-tint); color: var(--accent); }
 @media (width < 941px) {
   .workbench .page-frame.has-canvas { height: calc(100dvh - var(--phone-bar-height, 0px) - env(safe-area-inset-top)); }
   .has-canvas > .page-head { padding: var(--space-3); }

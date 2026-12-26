@@ -290,10 +290,10 @@ export function RequestTemplatesPanel({ csrf, repositories, agents }: { csrf: st
 }
 
 // A saved request supplies all of the request. A project's page names only the folder to choose, and all the folders of that project.
-type RequestStart = RequestTemplate | { project: string; folders: string[] };
+type RequestStart = RequestTemplate | { project: string; folders: string[]; returnTo?: string };
 let nextStart: RequestStart | null = null;
 export function startNextRequestFrom(template: RequestStart) {
-  nextStart = template;
+  nextStart = 'folders' in template && location.hash.startsWith('#project/') ? { ...template, returnTo: location.hash } : template;
 }
 export function takeNextStart() {
   const start = nextStart;

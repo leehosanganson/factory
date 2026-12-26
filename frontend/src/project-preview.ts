@@ -82,6 +82,13 @@ const observeOne: ObservePreview = (element, notify) => {
   return () => observer.disconnect();
 };
 
+// Start the next row before the reader reaches it. The canvas still reads only visible cards.
+export const observePage: ObservePreview = (element, notify) => {
+  const observer = new IntersectionObserver(entries => entries.forEach(notify), { rootMargin: '0px 0px 320px' });
+  observer.observe(element);
+  return () => observer.disconnect();
+};
+
 export function usePreview(folder: string, page: PageInfo, cache: PreviewCache, limit = notebookLoadsAtOnce, observe = observeOne) {
   const target = useRef<HTMLDivElement>(null);
   const path = `/${encodeURIComponent(folder)}/pages/${encodeURIComponent(page.file)}`;

@@ -72,6 +72,12 @@ export function RequestComposer({ repositories, agents, people, queueBlocked, pe
 
   useShortcut('c', () => trigger.current?.click());
 
+  const returnTo = useRef<string | undefined>(undefined);
+  function cancel() {
+    setOpen(false);
+    if (returnTo.current && location.hash === '#workbench') location.replace(returnTo.current);
+  }
+
   function finish(form: HTMLFormElement) {
     if (label(repository).project) remember(repository);
     setTask('');
@@ -124,6 +130,7 @@ export function RequestComposer({ repositories, agents, people, queueBlocked, pe
       onOpen();
       leaveToast();
       const start = takeNextStart();
+      returnTo.current = start && 'folders' in start ? start.returnTo : undefined;
       setOffer('');
       if (start && 'folders' in start) {
         if (!repository || (!task.trim() && !goal)) setProject(start.project);
@@ -138,12 +145,12 @@ export function RequestComposer({ repositories, agents, people, queueBlocked, pe
       setRestored((!start || !('task' in start)) && task.trim() !== '');
       setOpen(true);
     }}>New ticket</button>
-    <Sheet open={open} onClose={() => setOpen(false)} className="request-composer" labelledBy="composer-title"
+    <Sheet open={open} onClose={cancel} className="request-composer" labelledBy="composer-title"
       initialFocus={() => field.current} kept={() => task.trim() !== ''}>
       <div className="request-heading">
         <h2 id="composer-title">New ticket</h2>
         <Hint id="draft-task-warning" label="Request privacy" icon="shield">Never paste passwords or API keys.</Hint>
-        <IconButton icon="close" label="Cancel" onClick={() => setOpen(false)}/>
+        <IconButton icon="close" label="Cancel" onClick={cancel}/>
       </div>
       <form onSubmit={(event) => void submit(event)} autoComplete="off" onKeyDown={(event) => {
         // Enter in a one-line field assigns, like the primary button; it never saves a draft by surprise.
