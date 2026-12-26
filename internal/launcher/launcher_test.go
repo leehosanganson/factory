@@ -391,6 +391,18 @@ func TestStartUsesAnExplicitBusyPortOnlyWhenItIsFactory(t *testing.T) {
 	}
 }
 
+func TestFactoryPageIdentity(t *testing.T) {
+	for page, want := range map[string]bool{
+		`<meta name="factory-ui" content="dashboard" /><title>Factory</title>`: true,
+		`<title>Factory Control Plane</title>`:                                 true,
+		`<title>Factory</title>`:                                               false,
+	} {
+		if got := isFactory(context.Background(), serveUI(t, page)); got != want {
+			t.Errorf("isFactory(%q) = %v, want %v", page, got, want)
+		}
+	}
+}
+
 // serveHealthyUI stands in for a running Factory UI on a loopback port.
 func serveHealthyUI(t *testing.T) int {
 	t.Helper()

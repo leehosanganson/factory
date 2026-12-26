@@ -310,6 +310,8 @@ func (h *Handler) asset(w http.ResponseWriter, name string) {
 		w.Header().Set("Content-Type", "font/woff2")
 	} else if strings.HasSuffix(name, ".txt") {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	} else if strings.HasSuffix(name, ".svg") {
+		w.Header().Set("Content-Type", "image/svg+xml")
 	} else if strings.HasSuffix(name, ".png") {
 		w.Header().Set("Content-Type", "image/png")
 	} else if strings.HasSuffix(name, ".webmanifest") {
