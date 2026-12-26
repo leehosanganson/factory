@@ -97,7 +97,7 @@ function Thing({ item, className, tall, style, handlers, children }: { item: Ite
     'data-done': status?.key === 'done' || undefined, 'data-moving': moving?.item.key === item.key || undefined,
     ...(movable && { onPointerDown: (event: PointerEvent) => press(event, item), onKeyDown: (event: KeyboardEvent) => key!(event, item), 'aria-keyshortcuts': 'Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown' }),
   };
-  const mark = (project || item.kind === 'event') && !className.includes('calendar-block') && <span className="calendar-stamp" aria-hidden="true"/>;
+  const mark = item.kind === 'event' && !className.includes('calendar-block') && <span className="calendar-stamp" aria-hidden="true"/>;
   if (item.kind === 'event') return <button type="button" {...props} onClick={() => { if (!clicked?.()) open!(item); }}>{mark}{children}
     {movable && (item.start === undefined || className === 'calendar-block') && style?.borderEndEndRadius !== 0 && <span aria-hidden="true" className="calendar-resize"/>}
   </button>;
@@ -417,7 +417,7 @@ export function CalendarPage({ csrf, operator, repositories }: { csrf: string; o
           <option value="">All projects</option>{repositories.map((name) => <option key={name} value={name}>{folderLabel(name).text}</option>)}
         </Select>
       </div>
-      {phone ? <IconButton className="calendar-add" icon="plus" label="New event" onClick={() => add()}/> : <button type="button" onClick={() => add()}>New event</button>}
+      <IconButton className="page-create" icon="plus" label="New event" onClick={() => add()}/>
     </>}
     messages={<>
       {failed && <ListError message="Factory could not load the calendar." pending={pending} retry={() => void load()}/>}
