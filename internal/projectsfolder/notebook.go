@@ -557,16 +557,21 @@ func readPageFile(dir, pagePath string) (Page, string, error) {
 	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
 		return Page{}, "", ErrPageUnsupported
 	}
-	sum := sha256.Sum256(data)
 	content := string(data)
+	return DescribePage(pagePath, content, info.ModTime()), content, nil
+}
+
+// DescribePage is what a list shows of a page with this text.
+func DescribePage(pagePath, content string, updated time.Time) Page {
+	sum := sha256.Sum256([]byte(content))
 	return Page{
 		Path:      pagePath,
 		Title:     pageTitle(pagePath, content),
 		Type:      PageType(content),
 		Hash:      hex.EncodeToString(sum[:]),
-		Size:      int64(len(data)),
-		UpdatedAt: info.ModTime().UTC(),
-	}, content, nil
+		Size:      int64(len(content)),
+		UpdatedAt: updated.UTC(),
+	}
 }
 
 // pageTitle is the first "# " heading, or the file name. A file name without spaces or capitals, such as
@@ -687,15 +692,15 @@ func savePageLocked(ctx context.Context, dir, pagePath, content, baseHash string
 			kind = "create"
 		}
 	}
-	if err := commitAs(ctx, dir, actor, pageSubject(actor, summary, pageTitle(pagePath, content)), kind, trailers...); err != nil {
+	if err := commitAs(ctx, dir, actor, PageSubject(actor, summary, pageTitle(pagePath, content)), kind, trailers...); err != nil {
 		return Page{}, err
 	}
 	page, _, err := readPageFile(dir, pagePath)
 	return page, err
 }
 
-// pageSubject is the commit subject: a plain summary of at most 72 characters on one line.
-func pageSubject(actor Actor, summary, title string) string {
+// PageSubject is the commit subject: a plain summary of at most 72 characters on one line.
+func PageSubject(actor Actor, summary, title string) string {
 	subject := strings.TrimSpace(strings.Join(strings.Fields(summary), " "))
 	if subject == "" {
 		subject = "Edited " + title

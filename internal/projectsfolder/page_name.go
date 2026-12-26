@@ -166,6 +166,9 @@ func pageKey(name string) string {
 	return norm.NFC.String(cases.Fold().String(norm.NFD.String(name)))
 }
 
+// SamePageFile reports whether some computers hold these two names as one file.
+func SamePageFile(a, b string) bool { return pageKey(a) == pageKey(b) }
+
 // pageOnDisk looks for a page's file in pages/. Exact says that a file has this very name; twin is another name there
 // that some computers treat as the same file, or empty. It reads the folder rather than asking for the file, because
 // on such a computer asking for either name finds the other.
