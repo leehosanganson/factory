@@ -435,26 +435,25 @@ function describe(violations: Violation[]) {
   return violations.map((violation) => `${violation.impact ?? 'unknown'} ${violation.id}: ${violation.help} (${violation.nodes.map((node) => `${JSON.stringify(node.target)} ${node.failureSummary?.split('\n').pop() ?? ''}`).join('; ')})`);
 }
 
-test('secondary pages share one content width on desktop', async ({ page }, testInfo) => {
+test('secondary pages use the list and reading widths on desktop', async ({ page }, testInfo) => {
   const fixture = await runtimeFixture(testInfo);
   await page.setViewportSize({ width: 1280, height: 800 });
   await signIn(page, fixture, fixture.token);
-  const widths = [];
-  for (const [name, selector] of [
-    ['Goals', '.goals-page > .page-content'],
-    ['This week', '.digest-panel > .page-content'],
-    ['Notifications', '.notifications-page > .page-content'],
-    ['Schedules', '.schedules-panel'],
-    ['Settings', 'section[aria-labelledby="settings-title"]'],
-  ]) {
+  for (const [name, selector, width] of [
+    ['Goals', '.goals-page > .page-content', 960],
+    ['This week', '.digest-panel > .page-content', 720],
+    ['Notifications', '.notifications-page > .page-content', 720],
+    ['Schedules', '.schedules-panel', 960],
+    ['Settings', 'section[aria-labelledby="settings-title"]', 720],
+  ] as const) {
     if (name === 'Settings') await visitSettings(page, 'ai-model');
     else if (name === 'Notifications') await visitSettings(page, 'notifications');
     else await visitPage(page, name);
     const content = page.locator(selector);
     await expect(content).toBeVisible();
-    widths.push(await content.evaluate((element) => element.getBoundingClientRect().width));
+    const actual = await content.evaluate((element) => element.getBoundingClientRect().width);
+    expect(Math.abs(actual - width), name).toBeLessThanOrEqual(1);
   }
-  expect(Math.max(...widths) - Math.min(...widths)).toBeLessThanOrEqual(2);
 });
 
 test('desktop request peek casts a shadow in dark mode', async ({ page }, testInfo) => {

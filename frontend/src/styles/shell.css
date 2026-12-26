@@ -78,7 +78,7 @@ button:not(.icon-action) > svg[aria-hidden] { flex: none; }
 .draft-options { border-left: 1px solid var(--line); padding-left: 4px; }
 .workbench .draft-more > .icon-action { color: var(--ink); }
 .draft-more [aria-expanded="true"] { background: var(--accent-tint); }
-.workbench .sidebar .new-request { align-self: start; margin-left: 10px; padding-block: 0; background: var(--panel); color: var(--ink); box-shadow: inset 0 0 0 1px var(--control-line), var(--shadow-card); font: var(--type-section); }
+.workbench .sidebar .new-request { align-self: start; margin-left: 10px; padding-block: 0; background: var(--panel); color: var(--ink); box-shadow: none; font: var(--type-section); }
 .workbench .sidebar .new-request:hover { background: var(--hover); }
 .workbench .sidebar .new-request > svg { width: 16px; height: 16px; color: var(--accent); }
 .sidebar-footer .account-trigger { white-space: nowrap; }

@@ -53,7 +53,8 @@
   --font-serif: var(--font-ui);
   --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
   --page-width: 960px;
-  --page-max: 1180px;
+  --reading-width: 720px;
+  --page-max: var(--page-width);
   /* Corners sit inside each other: a control in a card or menu, a card in a well or sheet. Each step adds the gap between them. */
   --radius-sm: 4px; --radius: 7px; --radius-md: 9px; --radius-lg: 12px; --radius-pill: 999px;
   --divider: color-mix(in srgb, var(--line) 68%, var(--paper));

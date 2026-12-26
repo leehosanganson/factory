@@ -118,7 +118,7 @@ for (const [width, height] of [[1280, 900], [1920, 1080], [390, 844]] as const) 
         await expect(frame.locator('.page-messages > [data-message="note"]').filter({ hasText: /Loading/ })).toHaveCount(0);
         const measured = await frame.evaluate(geometry);
         if (width === 390 && name === 'Board') {
-          expect(measured.height).toBe(95);
+          expect(measured.height).toBe(101);
           expect(measured.scopeGap).toBe(4);
         } else if (measured.singleLine) heights.set(name, measured.height);
         expect(measured.content).toBe(measured.left);

@@ -128,10 +128,9 @@
 }
 
 .notification-list { display: block; max-width: var(--page-width); margin-inline: auto; }
-.notification-list > .list-error { padding-block: var(--space-6); justify-content: center; }
+.notification-list > .list-error { padding-block: var(--rest-space); justify-content: center; }
 .notification-list .loading-rows { gap: 0; }
 .notification-list .loading-rows span { height: max(40px, var(--row-height)); border-color: var(--divider); }
-.notification-list h2 { margin-block: 12px; font: var(--type-section); }
 .notification-list section + section { margin-top: 32px; }
 .notice-row { grid-template-columns: 16px minmax(0, 1fr) calc(2 * var(--face-size) + 4px) 6em; gap: var(--space-2); padding-block: 2px; }
 .workbench .notice-title { display: grid; align-items: center; grid-template-columns: 4fr 3fr 2fr; gap: var(--space-2); font-size: var(--text); }
@@ -147,7 +146,7 @@
 .notice-row .notice-project, .notice-row .notice-ask { color: var(--muted); font: var(--type-small); }
 .notice-stack .notice-row > .row-mark { grid-area: 1 / 1; }
 .notice-stack .notice-row time { font: var(--type-small); font-variant-numeric: tabular-nums; }
-.inbox-clear { display: grid; justify-items: center; padding-block: 56px; }
+.inbox-clear { display: grid; justify-items: center; padding-block: var(--rest-space); }
 .inbox-clear .quiet-empty { padding: 16px; }
 @media (width < 941px) {
   .notice-row { grid-template-columns: 16px minmax(0, 1fr) auto; }
