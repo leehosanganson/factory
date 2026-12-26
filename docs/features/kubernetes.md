@@ -13,7 +13,7 @@ Run Factory on your own Kubernetes cluster, such as k3s on a home server. You co
 - A network plugin that enforces NetworkPolicy, such as the one in k3s, Calico or Cilium. Without one, the rules that keep agents away from the database and your home network do nothing.
 - About 1 GB of free memory, and up to 4 GB more while an agent works.
 
-**No images have been released yet.** For now, [build the first three](docker-compose.md#build-the-images) on a computer with Docker, then copy them to every node. For k3s:
+There is no versioned release yet. The images on `ghcr.io/leehosanganson` follow the newest code, and `FACTORY_VERSION` in `settings.env` picks one: `dev`, `nightly` or a dated tag such as `nightly-20261226`. See [Images and tags](desktop-launcher.md#images-and-tags). To run your own changes, [build the first three images](docker-compose.md#build-the-images) on a computer with Docker, then copy them to every node. For k3s:
 
 ```sh
 registry=ghcr.io/leehosanganson
@@ -203,8 +203,8 @@ Restoring replaces everything in Factory. It first checks that the three files a
 ## Upgrade
 
 1. [Back up](#back-up) first. A newer Factory changes the database, and an older one may not be able to read it.
-2. Get the new version of this repository, and the new images.
-3. Set `FACTORY_VERSION` in `settings.env`, and run `kubectl apply -k .`.
+2. Get the new version of this repository.
+3. Set `FACTORY_VERSION` in `settings.env` to the new tag, and run `kubectl apply -k .`. Use a dated tag such as `nightly-20261226`: with the same `dev` or `nightly` as before, nothing changes, because a node keeps an image it already has.
 
 To go back, set the old version, apply, and [restore](#restore) the backup you made with it.
 
