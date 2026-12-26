@@ -61,9 +61,8 @@
 .phone-icon .count-badge { position: absolute; left: 13px; bottom: 11px; min-width: 20px; padding: 0 5px; background: var(--action); color: var(--on-action); font-size: var(--text); line-height: 20px; box-shadow: 0 0 0 2px var(--panel); }
 .phone-bar :is(button, a):hover { background: var(--hover); }
 .phone-bar [aria-current] { color: var(--accent); background: var(--accent-tint); }
-/* New is an action, not a place: its plus sits on the one filled accent tile in the bar. The clear border keeps the 44px target around it. */
-.workbench .phone-bar #new-request { flex: 0 0 52px; margin-inline: 8px; border-radius: 14px; background: var(--action); color: var(--on-action); }
-.workbench .phone-bar #new-request:hover { background-color: var(--action-strong); }
+.workbench .phone-bar #new-request { flex: 0 0 52px; margin-inline: 8px; border-radius: 14px; background: var(--panel); color: var(--accent); box-shadow: inset 0 0 0 1px var(--control-line); }
+.workbench .phone-bar #new-request:hover { background-color: var(--hover); }
 .sidebar .count-badge { margin-left: auto; }
 .count-badge[data-count]::after { content: attr(data-count); }
 .icon-action { position: relative; display: inline-grid; place-items: center; vertical-align: middle; flex: none; width: var(--icon-size); min-width: var(--icon-size); max-width: var(--icon-size); min-height: var(--icon-size); padding: 0; border: none; border-radius: var(--radius); background: transparent; color: var(--ink-soft); text-decoration: none; }
@@ -78,8 +77,8 @@ button:not(.icon-action) > svg[aria-hidden] { flex: none; }
 .draft-options { border-left: 1px solid var(--line); padding-left: 4px; }
 .workbench .draft-more > .icon-action { color: var(--ink); }
 .draft-more [aria-expanded="true"] { background: var(--accent-tint); }
-.workbench .sidebar .new-request { align-self: start; margin-left: 10px; padding-block: 0; background: var(--action); color: var(--on-action); font: var(--type-section); }
-.workbench .sidebar .new-request:hover { background: var(--action-strong); }
+.workbench .sidebar .new-request { align-self: start; margin-left: 10px; padding-block: 0; background: var(--panel); color: var(--ink); box-shadow: inset 0 0 0 1px var(--control-line); font: var(--type-section); }
+.workbench .sidebar .new-request:hover { background: var(--hover); }
 .sidebar-footer .account-trigger { white-space: nowrap; }
 @media (941px <= width < 1200px) { .sidebar-footer .account-trigger { gap: 4px; padding-inline: 6px; } }
 .menu-drawer { position: fixed; inset: 0 auto 0 0; width: min(304px, 86vw); height: 100%; max-height: none; margin: 0; padding: 0; border: none; }
@@ -105,7 +104,7 @@ button:not(.icon-action) > svg[aria-hidden] { flex: none; }
 .command-menu [data-navigation] + [role="option"]:not([data-navigation])::before { content: ''; position: absolute; inset: -5px 0 auto; border-top: 1px solid var(--line); }
 .command-menu [role="listbox"] { margin-top: 4px; overflow: auto; max-height: 60dvh; }
 .command-menu [role="option"] { display: flex; align-items: center; gap: 10px; min-height: var(--row-height); padding: 4px 10px; border-radius: var(--radius); cursor: pointer; }
-.command-menu [aria-selected="true"] { box-shadow: inset 3px 0 var(--accent); background: var(--accent-tint); color: var(--accent); }
+.command-menu [aria-selected="true"] { background: var(--accent-tint); color: var(--ink); }
 .command-menu kbd { margin-left: auto; }
 .command-menu p[data-message] { margin: 0; padding: var(--space-2) 10px; }
 .command-pages { padding: var(--space-2) 10px var(--space-1); font-weight: 500; color: var(--muted); }

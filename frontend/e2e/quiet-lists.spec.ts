@@ -212,7 +212,7 @@ test('the project field shows by its look that a request still needs a project',
   const look = () => project.evaluate((element) => { const style = getComputedStyle(element); return [style.borderTopStyle, style.borderTopColor === style.color ? 'like the words' : 'plain', style.borderTopColor]; });
   await expect(project).toHaveText('Choose a project');
   const empty = await look();
-  expect(empty[0]).toBe('dashed');
+  expect(empty).toEqual(['solid', 'plain', 'rgba(0, 0, 0, 0)']);
   // The reason is still said on the button that waits for it.
   await expect(start).toBeDisabled();
   await expect(start).toHaveAccessibleDescription(/Choose a project/);

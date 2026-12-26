@@ -25,13 +25,12 @@
 /* Keep the search field still while results arrive. */
 dialog.command-menu.confirm-layer[open] { display: flex; flex-direction: column; width: min(600px, 94vw); max-height: 80dvh; margin: 10dvh auto auto; padding: 12px; }
 .command-menu .command-search { flex: none; border: none; background: var(--well); border-radius: var(--radius-md); padding-inline: 16px 8px; }
-.command-menu .command-search:focus-within { box-shadow: none; color: var(--accent); }
+.command-menu .command-search:focus-within { box-shadow: 0 1px 0 var(--accent); color: var(--accent); }
 .command-menu .command-search input[role=combobox] { min-width: 0; flex: 1; font: var(--type-section); padding-inline: 10px; }
-.command-menu .command-search input[role=combobox]:focus-visible { outline: 2px solid var(--focus); outline-offset: -4px; }
+.command-menu .command-search input[role=combobox]:focus-visible { outline: none; box-shadow: none; }
 .command-menu #commands { min-height: 0; overscroll-behavior: contain; scrollbar-width: thin; }
 .command-menu .command-pages { padding: 16px 12px 6px; font: var(--type-small); }
 .command-menu #commands [role=option] { padding: 8px 12px; font: var(--type-item); overflow-wrap: anywhere; }
-.command-menu #commands [aria-selected=true] { box-shadow: inset 3px 0 var(--accent); color: var(--ink); }
 .command-menu .command-page { flex: 1; padding: 0; }
 .command-menu .command-page .muted { font: var(--type-small); }
 .command-menu .command-page > div:not(.command-title) { -webkit-line-clamp: 1; margin-top: 2px; }

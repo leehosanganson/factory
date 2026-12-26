@@ -68,7 +68,7 @@ import { type ApiError, passwordChangeRequiredEvent, api, idempotency } from './
 import { limitationWords } from './limitation-words';
 import type { History } from './operations';
 import { shorten } from './recent-requests';
-import { type Route, notebookAssets, replaceNotebookLinks, decodeRequestID, pageOf, routeFromHash } from './route';
+import { type Route, replaceNotebookLinks, decodeRequestID, pageOf, routeFromHash } from './route';
 import type { Schedule } from './schedule-card';
 import type { ScheduleStart } from './schedule-sheet';
 import { type Loaded, TasksAndSchedules } from './tasks-and-schedules';
@@ -1039,7 +1039,7 @@ function App() {
   const current: Route = session.role === 'submitter' && submitterBlocked ? 'workbench' : route;
   // A Goal page is listed under Goals in the navigation, notebooks under Assets, and This week under the Board.
   // A submitter opens Notifications from the Inbox and has no Settings link, so the Inbox stays marked as the current page.
-  const navPage: Route = current === 'goal' ? 'goals' : current === 'notebook' ? 'everything' : current === 'digest' ? 'workbench'
+  const navPage: Route = current === 'goal' ? 'goals' : current === 'notebook' ? 'everything' : current === 'digest' ? 'inbox'
     : current === 'agents' && session.role === 'operator' ? 'harness'
     : current === 'harness' && session.role === 'submitter' && !inviting ? 'inbox' : current;
   function refreshBoard() {
@@ -1047,8 +1047,7 @@ function App() {
     if (boardScope === 'project') void loadProjectThreads(false, true);
     if (thread) void inspectThread(thread.id);
   }
-  // The sidebar keeps to the places a person returns to every day. Settings sits at its foot. Notebooks opens from Assets
-  // and This week from the Board; both are also in the command menu.
+  // This week opens from Inbox or the command menu.
   const operator = session.role !== 'submitter';
   const pages: ShellPage[] = [
     ['inbox', 'Inbox', 'inbox-title'],
@@ -1057,7 +1056,6 @@ function App() {
     ['calendar', 'Calendar', 'calendar'],
     ['goals', 'Goals', 'goals'],
     ...(operator ? [['operations', 'Schedules', 'operations'], ['harness', 'Settings', 'settings', 'foot']] as ShellPage[] : []),
-    ['notebooks', 'Notebooks', notebookAssets.slice(1), 'commands'],
     ['digest', 'This week', 'digest', 'commands'],
   ];
   // Every signed-in page shares one frame so navigation and styling stay consistent.

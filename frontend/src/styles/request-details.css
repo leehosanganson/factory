@@ -181,6 +181,8 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
 .ticket-header a.ticket-project:hover { color: var(--accent); }
 .workbench .request-peek .thread-review { background: transparent; padding: 8px 36px 20px; }
 .workbench main > .thread-review { margin-inline: auto; max-width: 1020px; background: transparent; }
+/* The heading receives reading focus, not a place in the Tab order. */
+.workbench h2[data-current-thread][tabindex="-1"]:focus { outline: none; box-shadow: none; }
 .workbench .thread-review .thread-result > h2[data-current-thread] { font: var(--type-ticket); margin: 0; letter-spacing: -.02em; }
 .thread-result .ticket-facts { margin-block: 12px 20px; gap: 6px; }
 .ticket-properties { display: contents; }

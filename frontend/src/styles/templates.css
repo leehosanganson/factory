@@ -24,7 +24,8 @@
 dialog.ticket-compose { width: min(660px, 94vw); padding: 24px; }
 .workbench .ticket-compose .request-heading h2 { font: var(--type-section); }
 .workbench .ticket-compose form { gap: 12px; }
-.workbench .ticket-compose :is(#draft-task, #draft-body) { field-sizing: content; resize: none; max-height: 22dvh; min-height: 48px; border: 0; padding: 10px 12px; font: var(--type-title); background: var(--well); box-shadow: none; }
+.workbench .ticket-compose :is(#draft-task, #draft-body) { field-sizing: content; resize: none; max-height: 22dvh; min-height: 48px; border: 0; padding: 10px 0; font: var(--type-title); background: transparent; box-shadow: none; }
+.workbench .ticket-compose :is(#draft-task, #draft-body):focus-visible { outline: none; border-radius: 0; box-shadow: inset 0 -2px var(--focus); }
 .workbench .ticket-compose #draft-body { min-height: 96px; font: var(--type-body); }
 .draft-chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .draft-chips > :is(.composer-project, .select-picker, .assignee-picker) { min-width: 0; max-width: 100%; width: auto; margin: 0; }

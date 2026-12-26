@@ -182,7 +182,7 @@ test('This week opens from the Board and leads back', async ({ page }) => {
   const pages = page.getByRole('navigation', { name: 'Pages' });
   await page.locator('[data-page="requests"] .page-head').getByRole('link', { name: 'This week' }).click();
   await expect(page.locator('[data-page="requests"]')).toHaveCount(0);
-  await expect(pages.locator('[aria-current="page"]')).toHaveText('Board');
+  await expect(pages.locator('[aria-current="page"]')).toHaveText('Inbox');
   await page.getByRole('link', { name: 'Back to the Board' }).click();
   await expect(page.locator('[data-page="requests"]')).toBeVisible();
 });
