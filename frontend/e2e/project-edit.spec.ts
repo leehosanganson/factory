@@ -120,6 +120,7 @@ for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
   test('make a project with a picture and two folders', async ({ page }) => {
     const state = await openProjects(page, { projects: [garden()] });
     const form = await newProject(page);
+    if (width === 390) await expect(form.getByLabel('Name', { exact: true })).toHaveCSS('font-size', '16px');
     await form.locator('.project-import summary').click();
     await expect(form.getByRole('option')).toHaveText([site, 'Market stall', 'Opening plan', 'Recipes', 'Suppliers']);
     await form.getByRole('button', { name: 'Create project' }).click();
