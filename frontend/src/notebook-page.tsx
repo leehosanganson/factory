@@ -1,8 +1,10 @@
 import { IconButton, IconLink } from './icons';
 import { confirmLayer, MenuButton } from './layer';
 import { moveFocus } from './card-popover';
+import { FolderNames } from './folder-names';
+import { ProjectPictureMark } from './project-pictures';
 import { phoneLayout } from './app-shell';
-import { Component, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { Component, useContext, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { headings } from './live/sections';
@@ -191,6 +193,8 @@ function repeatedHeading(text: string, title: string): string {
 
 // NotebookPage shows one page rendered from Markdown, and edits it in a Markdown editor.
 export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string; file: string; setup: HandSetup }) {
+  const { project, folder } = useContext(FolderNames)(name);
+  const projectName = project?.name || folder;
   const phone = useNarrowScreen('(max-width: 640px)');
   const [loaded, setLoaded] = useState<PageRead>();
   const [failed, setFailed] = useState('');
@@ -270,7 +274,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
   }, [preview]);
-  const { list: pageList, pages, load: loadPages } = usePages(name, draft);
+  const { list: pageList, pages, load: loadPages } = usePages(name, draft, mode === 'live');
   useEffect(() => {
     links.setPages(pages);
     menu.refresh();
@@ -832,6 +836,8 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
     }
   }
 
+  const stamp = Date.parse(loaded.page.updated_at || pageList?.find(page => page.file === file)?.updated_at || '');
+  const updated = Number.isFinite(stamp) ? new Date(stamp) : null;
   const live = handJob?.status === 'running' || handJob?.status === 'queued';
   const agent = live && handAgent ? handAgent : setup.agents?.length === 1 ? setup.agents[0].label : 'Any agent';
   function jump(from: number) {
@@ -850,15 +856,11 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
 
   return (
     <section className={`notebook-page page-view writing-page${preview ? ' with-preview' : ''}`} aria-labelledby="notebook-page-title">
-      <div className={title.length > 24 ? 'page-tools long-title' : 'page-tools'}>
-        <IconLink icon="back" label="Back to pages" href={notebookHref(name)} />
-        <h1 id="notebook-page-title" title={title}>{title}</h1>
-        {liveStatus && !liveStatus.canEdit ? <PageTypeMark type={pageType(draft)} />
-          : <PageTypeButton type={pageType(draft)} disabled={saving || handing || offer !== null} onPick={changePageType} />}
-        {!preview && <PageOutline body={body} backlinks={backlinks.length} jump={jump} />}
-        {liveStatus && <LiveStatusWord status={liveStatus} />}
+      <div className="page-tools">
+        <a className="note-project" href={notebookHref(name)} aria-label="Back to pages" aria-description={projectName} title={projectName}>
+          <ProjectPictureMark mark={project ?? { id: name, notebook: true }} /><span>{projectName}</span>
+        </a>
         {liveSession && livePeople && <LivePeopleStack session={liveSession} people={livePeople} />}
-        {liveSession && livePeople && <CommentList session={liveSession} people={livePeople} />}
         {dirty && <IconButton icon="save" label="Save" title="Save" aria-keyshortcuts="Control+S Meta+S" disabled={saving || handing} onClick={() => void save()} />}
         {!phone && <IconLink icon="history" label="History" href={historyHref(name, file)} />}
         <PageMenu>
@@ -874,24 +876,36 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
           <button type="button" disabled={preparing !== ''} onClick={() => void download('zip')}>{preparing === 'zip' ? 'Preparing the zip…' : 'Download notebook (.zip)'}</button>
           {dirty && <button type="button" disabled={saving || handing} onClick={() => void cancelEditing()}>Discard edits</button>}
         </PageMenu>
-        <button type="button" aria-description={agent} title={`Assign to ${agent}`} className={live ? 'page-agent live' : 'page-agent'} ref={toolRef} disabled={saving || handing} aria-expanded={handing} onClick={() => setHanding(true)}>Assign</button>
         {finding && <FindBar find={find} finding={finding} onClose={() => setFinding(null)} />}
-        {handing && <HandToAgent csrf={csrf} name={name} text={handText} onText={setHandText} onCancel={() => void cancelHanding()}
-          onClear={clearHighlight} highlight={handHighlight} setup={setup} initialAgent={mention?.agent || ''}
-          unsaved={liveStatus ? !liveStatus.saved : (mention?.remaining ?? draft) !== loaded.content}
-          onSent={(threadID, job, agentLabel, quote) => {
-            setHandAgent(agentLabel);
-            dropMention();
-            setMention(undefined);
-            setHandThread(threadID);
-            setHandJob(job);
-            setHandQuote(quote);
-            setHanding(false);
-            setHandText('');
-            setHandHighlight(null);
-            setSelection(null);
-          }} />}
       </div>
+      <header className="note-heading">
+        <h1 id="notebook-page-title" title={title}>{title}</h1>
+        <div className="note-meta">
+          {liveStatus && !liveStatus.canEdit ? <PageTypeMark type={pageType(draft)} />
+            : <PageTypeButton showName type={pageType(draft)} disabled={saving || handing || offer !== null} onPick={changePageType} />}
+          {updated && <time dateTime={updated.toISOString()} title={updated.toLocaleString()}>{updated.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</time>}
+          <span className="note-space" />
+          {!preview && <PageOutline body={body} backlinks={backlinks.length} jump={jump} />}
+          {liveStatus && <LiveStatusWord status={liveStatus} />}
+          {liveSession && livePeople && <CommentList session={liveSession} people={livePeople} />}
+          <button type="button" aria-description={agent} title={`Assign to ${agent}`} className={live ? 'page-agent live' : 'page-agent'} ref={toolRef} disabled={saving || handing} aria-expanded={handing} onClick={() => setHanding(true)}>Assign</button>
+        </div>
+      </header>
+      {handing && <HandToAgent csrf={csrf} name={name} text={handText} onText={setHandText} onCancel={() => void cancelHanding()}
+        onClear={clearHighlight} highlight={handHighlight} setup={setup} initialAgent={mention?.agent || ''}
+        unsaved={liveStatus ? !liveStatus.saved : (mention?.remaining ?? draft) !== loaded.content}
+        onSent={(threadID, job, agentLabel, quote) => {
+          setHandAgent(agentLabel);
+          dropMention();
+          setMention(undefined);
+          setHandThread(threadID);
+          setHandJob(job);
+          setHandQuote(quote);
+          setHanding(false);
+          setHandText('');
+          setHandHighlight(null);
+          setSelection(null);
+        }} />}
       <h1 className="print-title">{title}</h1>
       {highlight && !handing && !liveSession && <div className="selection-action" role="region" aria-label="Selected text">
         <p className="selection-words" aria-hidden="true">{shortened(highlight.text, 60)}</p>
@@ -938,7 +952,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
             onKeyDown={(event, view) => {
               if (menu.key(event, view) || tableKey(event, view)) return true;
               if (event.altKey && (event.ctrlKey || event.metaKey) && !event.shiftKey && event.code === 'KeyO' && !event.isComposing) {
-                const tools = view.dom.closest('.writing-page')?.querySelector('.page-tools');
+                const tools = view.dom.closest('.writing-page')?.querySelector('.note-meta');
                 const trigger = tools?.querySelector<HTMLButtonElement>('.outline-menu > button');
                 if (!trigger) return false;
                 event.preventDefault();

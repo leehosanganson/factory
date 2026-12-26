@@ -19,7 +19,7 @@ export function isMissing(pages: PageTitles | null, file: string): boolean {
 const hasPageLink = (text: string) => /\]\(<?(?:\.\/)?[^\n/]{1,700}?\.md[)>#]/i.test(text);
 
 // usePages is the notebook's page list, read once text links to a page, and again on load.
-export function usePages(name: string, text: string) {
+export function usePages(name: string, text: string, needDates = false) {
   const [list, setList] = useState<PageInfo[] | null>(null);
   const [complete, setComplete] = useState(false);
   const load = useCallback(() => {
@@ -32,8 +32,8 @@ export function usePages(name: string, text: string) {
   }, [name]);
   const wanted = useMemo(() => hasPageLink(text), [text]);
   useEffect(() => {
-    if (wanted) load();
-  }, [wanted, load]);
+    if (wanted || needDates) load();
+  }, [wanted, needDates, load]);
   const pages = useMemo<PageTitles | null>(() => list && { titles: new Map(list.map((page) => [page.file, page.title])), complete }, [list, complete]);
   return { list, pages, load };
 }

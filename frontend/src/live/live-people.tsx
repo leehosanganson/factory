@@ -44,7 +44,7 @@ function shownFaces(people: LivePeople): ShownFace[] {
   return [...others.values(), ...agents.values()];
 }
 
-const PageFace = ({ face }: { face: ShownFace }) => <Face name={face.user.name} agent={face.user.kind === 'agent'} className={`live-face ${face.colorClass ?? ''}`} captioned/>;
+const PageFace = ({ face }: { face: ShownFace }) => <Face name={face.user.name} agent={face.user.kind === 'agent'} mood={face.activity && !face.queued ? 'working' : 'idle'} className={`live-face ${face.colorClass ?? ''}`} captioned/>;
 
 // LivePeopleStack shows the others on the page in its header, and opens a list that says where each one is. Choosing a
 // name scrolls there. A phone shows one face and counts the rest, so the title keeps its room.
@@ -194,7 +194,7 @@ export function LiveAgents({ session, people, replies, reply }: { session: LiveS
         {people.agents.length > 0 && <ul className="live-agents is-working" aria-label="Agents at work">
           {people.agents.map((agent) => (
             <li key={agent.id}>
-              <Face name={agent.agent.name} agent={agent.agent.kind === 'agent'} className="live-face" captioned/>
+              <Face name={agent.agent.name} agent={agent.agent.kind === 'agent'} mood="working" className="live-face" captioned/>
               <span className="live-agent-name">{agent.agent.name}</span>
               <span className="live-agent-activity"><span className="live-agent-words">{agent.activity}{agent.about && <span className="live-agent-about"> on “{agent.about}”</span>}</span></span>
               {people.canEdit && <span className="live-agent-tools">

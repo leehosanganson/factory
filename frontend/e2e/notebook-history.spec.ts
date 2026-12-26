@@ -371,7 +371,7 @@ test('a page with too much changed shows the whole version, with nothing crossed
   await expect.poll(async () => {
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     const line = (await text.getByText('The end.', { exact: true }).boundingBox())!, box = (await bar.boundingBox())!;
-    return line.y > 0 && line.y + line.height <= box.y && Math.round(box.y + box.height) === 844;
+    return line.y > 0 && line.y + line.height <= box.y && Math.round(box.y + box.height) === 844 - 12;
   }).toBe(true);
 });
 
@@ -411,7 +411,7 @@ test('an agent a person connected has its own face beside both names', async ({ 
   const row = page.getByRole('list', { name: 'Versions' }).getByRole('listitem').first();
   await expect(row).toContainText('Made by Claude, for Mira and Leo');
   await expect(row.locator('.maker-name')).toHaveText(['Claude, for Mira', 'Leo']);
-  await expect(row.locator('.maker .agent-face')).toHaveAttribute('title', 'Claude, for Mira');
+  await expect(row.locator('.maker .agent-face')).toHaveAttribute('title', 'Claude');
   await expect(row.locator('.maker .ticket-face:not(.agent-face)')).toHaveText(['LO']);
 });
 
@@ -519,7 +519,7 @@ test('the header of an old version holds its tools, with Restore as the one soli
     for (const box of boxes) {
       expect(box.right).toBeLessThanOrEqual(width);
       if (width < 941) expect(box.height).toBeGreaterThanOrEqual(44);
-      else expect(box.height).toBeLessThanOrEqual(30);
+      else expect(box.height).toBe(34);
     }
     // One line of tools, and no sideways scroll.
     expect(Math.abs(boxes[0].top - boxes[2].top)).toBeLessThanOrEqual(3);

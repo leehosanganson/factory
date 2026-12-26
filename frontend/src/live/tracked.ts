@@ -2,6 +2,9 @@
 // as the server moves them (docs/roadmap/live-editing-contract.md, "Suggestions"), and the editor decorations that
 // draw them. Colours come from classes in styles/notebook-editor.css, because the Content-Security-Policy refuses style attributes.
 
+import { createElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { Face } from '../face';
 import { faceInitials } from '../face-initials';
 import type { ChangeSet, Text } from '@codemirror/state';
 import { Decoration, WidgetType, type EditorView } from '@codemirror/view';
@@ -94,8 +97,13 @@ type Activate = (id: string) => void;
 type OpenComment = (id: string, entered: boolean) => void;
 
 // SuggestionChip marks where a suggestion starts with its author's initial, named for screen readers and in a tooltip;
-// an agent's face is square. An outdated suggestion's chip adds an Outdated tag.
+// an agent has its own face. An outdated suggestion's chip adds an Outdated tag.
 class SuggestionChip extends WidgetType {
+  private root?: Root;
+  destroy() {
+    const root = this.root;
+    if (root) queueMicrotask(() => root.unmount());
+  }
   constructor(readonly id: string, readonly author: User, readonly outdated: boolean, readonly active: boolean, readonly activate: Activate) {
     super();
   }
@@ -111,7 +119,10 @@ class SuggestionChip extends WidgetType {
     chip.dataset.kind = this.author.kind;
     chip.setAttribute('aria-label', `Suggested by ${whoLabel(this.author)}`);
     chip.title = `Suggested by ${whoLabel(this.author)}`;
-    chip.textContent = faceInitials(this.author.name);
+    if (this.author.kind === 'agent') {
+      this.root = createRoot(chip);
+      this.root.render(createElement(Face, { name: this.author.name, agent: true, captioned: true, className: 'inline-agent' }));
+    } else chip.textContent = faceInitials(this.author.name);
     chip.setAttribute('role', 'button');
     // When the caret already opened the offer, Tab goes directly to Keep.
     chip.tabIndex = this.active ? -1 : 0;
@@ -292,8 +303,25 @@ class RemoteCaret extends WidgetType {
   }
 }
 
+class WorkingAgent extends WidgetType {
+  private root?: Root;
+  constructor(readonly name: string) { super(); }
+  eq(other: WorkingAgent) { return this.name === other.name; }
+  toDOM() {
+    const host = document.createElement('span');
+    host.className = 'writing-agent';
+    this.root = createRoot(host);
+    this.root.render(createElement(Face, { name: this.name, agent: true, mood: 'working', className: 'inline-agent' }));
+    return host;
+  }
+  destroy() {
+    const root = this.root;
+    if (root) queueMicrotask(() => root.unmount());
+  }
+}
+
 // trackedDecorations draws the comments, the suggestions and the other participants' cursors, in the editor's positions.
-export function trackedDecorations(doc: Text, comments: ShownComment[], suggestions: ShownSuggestion[], cursors: ShownCursor[], openComment: OpenComment, activate: Activate) {
+export function trackedDecorations(doc: Text, comments: ShownComment[], suggestions: ShownSuggestion[], cursors: ShownCursor[], agents: Map<number, string>, openComment: OpenComment, activate: Activate) {
   const ranges = [];
   for (const { id, from, to, author, active } of comments) {
     ranges.push(Decoration.mark({ class: `live-comment-text${active ? ' is-active' : ''}`, attributes: { 'data-comment': id } }).range(from, to));
@@ -309,6 +337,9 @@ export function trackedDecorations(doc: Text, comments: ShownComment[], suggesti
     ranges.push(Decoration.widget({ widget: new SuggestionChip(suggestion.id, suggestion.author, outdated, active, activate), side: -1 }).range(from));
     if (to > from) ranges.push(Decoration.mark({ class: `live-suggest-deleted${state}`, attributes: { 'data-suggestion': suggestion.id } }).range(from, to));
     if (shown.insert) ranges.push(Decoration.widget({ widget: new SuggestionInsert(suggestion, shown, outdated, active, activate), side: 1 }).range(to));
+  }
+  for (const [at, name] of agents) {
+    ranges.push(Decoration.widget({ widget: new WorkingAgent(name), side: -1 }).range(at));
   }
   for (const cursor of cursors) {
     const from = Math.min(cursor.anchor, cursor.head);

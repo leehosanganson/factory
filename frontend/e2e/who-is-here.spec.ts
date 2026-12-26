@@ -120,9 +120,10 @@ for (const [screen, viewport] of [['desktop', wide], ['phone', phone]] as const)
     await page.keyboard.press('Enter');
     await expect(list(page)).toHaveCount(0);
     await expect(page.getByLabel('Page text').getByText('Tiles cost')).toBeInViewport();
+    await expect(page.locator('.cm-line').filter({ hasText: 'Tiles' }).locator('.writing-agent [data-mood="working"]')).toHaveAccessibleName(agent.name);
   });
 
-  test('a face can be read, and an agent keeps its square one', async ({ page }) => {
+  test('a face can be read, and an agent has its working face', async ({ page }) => {
     const readable = async (all: Locator) => {
       await expect(all.first()).toBeVisible();
       const found = await all.evaluateAll((nodes) => nodes.filter((node) => (node as HTMLElement).offsetWidth).map((node) => {
@@ -144,9 +145,10 @@ for (const [screen, viewport] of [['desktop', wide], ['phone', phone]] as const)
     const working = page.getByRole('list', { name: 'Agents at work' }).getByRole('listitem');
     expect((await working.boundingBox())!.height).toBe(screen === 'phone' ? 44 : 30);
     const corner = (face: Locator) => face.evaluate((node) => parseFloat(getComputedStyle(node).borderTopLeftRadius) + (getComputedStyle(node).borderTopLeftRadius.endsWith('%') ? 100 : 0));
-    expect(await corner(working.locator('.live-face'))).toBeLessThanOrEqual(8);
+    expect(await corner(working.locator('.live-face'))).toBeGreaterThan(8);
+    await expect(working.locator('.live-face')).toHaveAttribute('data-mood', 'working');
     expect(await corner(page.locator('.live-roster .live-face').first())).toBeGreaterThan(8);
-    // Faces are round and agents square, never stretched.
+    // Faces are round, never stretched.
     for (const face of [page.locator('.live-roster .live-face').first(), working.locator('.live-face')]) {
       const box = (await face.boundingBox())!;
       expect(Math.abs(box.width - box.height)).toBeLessThanOrEqual(1);

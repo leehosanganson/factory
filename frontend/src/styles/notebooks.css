@@ -1,24 +1,6 @@
 /* Notebooks */
 .notebook-page { display: grid; gap: var(--space-4); max-width: 720px; min-width: 0; padding: 0 0 var(--space-8); }
 .notebook-page h1:not(.page-head h1), .notebook-page h2 { overflow-wrap: anywhere; }
-/* On a phone the page title and its type have their own line under the buttons, so the faces of the people here never squeeze it. A long
-   title takes two lines before it is cut; its tooltip keeps all of it. */
-@media (max-width: 640px) {
-  .workbench .writing-page .page-tools { flex-wrap: wrap; row-gap: 0; }
-  .workbench .writing-page .page-tools > .icon-action:first-child { margin-right: auto; }
-  .workbench .writing-page .page-tools h1 { order: 1; flex: 1 0 calc(100% - 44px); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; padding: 0 var(--space-1) var(--space-1); font-size: 1.5rem; white-space: normal; overflow-wrap: anywhere; }
-  .workbench .writing-page .page-tools > :is(.page-type, .row-mark) { order: 1; }
-  .workbench .writing-page .page-tools > .row-mark { width: 44px; }
-  .workbench .writing-page .page-tools > .hand-off { order: 2; }
-}
-/* On a wide screen only a long title takes its own line, above the text it belongs to. */
-@media (min-width: 641px) {
-  .workbench .writing-page .long-title { flex-wrap: wrap; row-gap: 0; }
-  .workbench .writing-page .long-title > .icon-action:first-child { margin-right: auto; }
-  .workbench .writing-page .long-title h1 { order: 1; flex: 1 0 calc(100% - 64px); padding: 0 0 var(--space-2) 48px; }
-  .workbench .writing-page .long-title > :is(.page-type, .row-mark) { order: 1; }
-  .workbench .writing-page .long-title > .hand-off { order: 2; }
-}
 .notebook-page button, .notebook-page .back-link { min-height: var(--button-height); }
 .notebook-page .back-link { display: inline-flex; align-items: center; padding: 8px 0; color: var(--accent); font-weight: 500; }
 .notebook-list, .page-list, .skipped-list { list-style: none; margin: 0; padding: 0; display: grid; }
@@ -67,7 +49,6 @@
 .new-page .icon-action { flex: none; }
 .page-types { max-width: 100%; margin-bottom: var(--space-3); }
 @media (min-width: 641px) { .page-types { width: fit-content; justify-self: start; align-self: start; } }
-@media (width >= 941px) and (pointer: fine) { .new-page { --button-height: 30px; --icon-size: 30px; } }
 .new-page .notebook-error { flex-basis: 100%; margin: 0; }
 .latest-version h2 { margin: 0; font-size: .875rem; }
 .notebook-page .page-action { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--accent); font-weight: 500; text-decoration: none; }
@@ -91,7 +72,6 @@
 .version-status:empty { display: none; }
 .version-status:focus, .old-version article:focus { outline: none; }
 .workbench .old-version .board-scope button:not([aria-pressed="true"]):hover { background: transparent; }
-@media (width >= 941px) { .notebook-page.old-version { --button-height: 30px; --icon-size: 32px; } }
 .old-version .page-actions:empty { display: none; }
 /* The view switch and Restore do not fit beside the title on a phone, so they make one line under the subtitle, with
    Restore at its right end. A Restore alone starts the line, under the text. */
