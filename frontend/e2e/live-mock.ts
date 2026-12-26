@@ -92,6 +92,9 @@ export class LiveMock {
   // known lists the clients the mock still remembers; drop forgets them all.
   private known = new Set<string>();
   private wake: (() => void)[] = [];
+  // sent holds the last event ID each stream address was given. A browser returns it in Last-Event-ID when it reconnects
+  // to the same address, but Playwright leaves that header out of the requests it intercepts.
+  private sent = new Map<string, string>();
   private answers = new Map<string, { status: number; json: unknown; fingerprint?: string }>();
   private held: { client: string; release: () => void }[] = [];
   private holding = new Set<string>();
@@ -521,7 +524,7 @@ export class LiveMock {
     const url = new URL(route.request().url());
     let epoch = url.searchParams.get('epoch') ?? '';
     let from = Number(url.searchParams.get('from_seq'));
-    const last = route.request().headers()['last-event-id'];
+    const last = this.sent.get(url.search);
     if (last) {
       const at = last.lastIndexOf(':');
       epoch = last.slice(0, at);
@@ -553,6 +556,7 @@ export class LiveMock {
       for (const frame of this.frames.filter((entry) => entry.seq > from)) {
         const data = frame.type === 'comment' ? { ...frame.data as object, comment: this.seenBy((frame.data as { comment: PageComment }).comment, reader) } : frame.data;
         body += `event: ${frame.type}\nid: ${this.epoch}:${frame.seq}\ndata: ${JSON.stringify(data)}\n\n`;
+        this.sent.set(url.search, `${this.epoch}:${frame.seq}`);
       }
       // After the replay the server names everyone on the page, with their cursors; these events carry no id.
       for (const participant of this.participants.values()) body += `event: participant.join\ndata: ${JSON.stringify({ participant })}\n\n`;
