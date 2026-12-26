@@ -128,6 +128,8 @@ button.secondary:disabled { box-shadow: none; }
 .workbench .draft-form > button[type="submit"]:hover { background: var(--action-strong); }
 .workbench .owner-board .section-heading { flex-wrap: wrap; }
 .workbench .thread-review { min-width: 0; padding: 16px; background: var(--panel); overflow-wrap: anywhere; }
+/* Rearranging cards behind the modal must not scroll the board underneath it. */
+html:has(.request-peek) { overflow-anchor: none; }
 .request-peek { position: fixed; inset: 0 0 0 auto; z-index: 11; width: var(--peek-width); background: var(--panel); border-radius: var(--radius-lg) 0 0 var(--radius-lg); border-left: 1px solid var(--line); box-shadow: var(--shadow); overflow-y: auto; overscroll-behavior: contain; scroll-padding-top: 64px; }
 .request-peek:focus { outline: none; }
 .peek-shade { position: fixed; inset: 0; z-index: 11; background: var(--scrim); }
