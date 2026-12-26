@@ -44,6 +44,8 @@ async function openChanges(page: Page, fixture: Runtime, { overrides = {}, failA
   };
   await page.route('**/ui/api/v1/threads?limit=50', (route: Route) => route.fulfill({ json: { threads: [thread] } }));
   await page.route(`**/ui/api/v1/threads/${threadID}`, (route: Route) => route.fulfill({ json: { thread, jobs: [job] } }));
+  // Without comments an error line arrives late and moves the sheet under the pointer.
+  await page.route(`**/ui/api/v1/threads/${threadID}/entries**`, (route: Route) => route.fulfill({ json: { entries: [], has_more: false } }));
   await page.route((url) => url.pathname === `/ui/api/v1/jobs/${jobID}/files`, (route: Route) => {
     const query = new URL(route.request().url()).searchParams;
     const path = query.get('path');
