@@ -270,8 +270,8 @@ body:has(.request-composer[open]) { overflow: hidden; }
 @media (width < 375px) {
   .workbench .board-tools .board-scope button { padding-inline: 6px; }
 }
-[data-page="requests"] .board-scope button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--accent), var(--thumb-shadow); }
-[data-page="requests"] .board-scope button:focus-visible { box-shadow: none; }
+.workbench [data-page="requests"] .board-scope button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--accent), var(--thumb-shadow); }
+.workbench [data-page="requests"] .board-scope button:focus-visible { box-shadow: none; }
 .workbench .card-popover, .workbench .board-filters { background: var(--raised); border-radius: var(--radius-md); box-shadow: var(--shadow); }
 .workbench .ticket-label > .card-approve { position: relative; z-index: 1; flex: none; color: var(--ok); background: var(--ok-tint); }
 .workbench .ticket-label > .card-approve:hover { color: var(--panel); background: var(--ok); }

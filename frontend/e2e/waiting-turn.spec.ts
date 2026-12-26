@@ -365,7 +365,7 @@ for (const width of [1280, 390]) test(`while it is on, its count stands in for t
   await expect(toggle(page)).toBeFocused();
 });
 
-test('on a phone with no switch the jump leaves room, so the tools go back beside the title', async ({ page }, testInfo) => {
+test('on a phone without a switch the tools stay together when the jump disappears', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openBoard(page, testInfo, [...Array.from({ length: 8 }, (_, index) => todoRow(`todo-${index}`, `Task ${index}`)), ...rows()], false);
   await page.route('**/ui/session', async (route) => {
@@ -378,11 +378,12 @@ test('on a phone with no switch the jump leaves room, so the tools go back besid
   await toggle(page).focus();
   await page.keyboard.press('Enter');
   await expect(page.locator('.answer-jump')).toHaveCount(0);
-  await expect(page.locator('.board-tools.is-line')).toHaveCount(0);
+  await expect(page.locator('.board-tools.is-line')).toHaveCount(1);
   await expect(toggle(page)).toBeFocused();
   const row = async (name: string) => { const box = (await page.getByRole('button', { name, exact: true }).boundingBox())!; return box.y + box.height / 2; };
   const mine = (await toggle(page).boundingBox())!;
-  for (const name of ['Refresh', 'Filter']) expect(Math.abs(await row(name) - (mine.y + mine.height / 2))).toBeLessThanOrEqual(2);
+  expect(await row('Refresh')).toBeGreaterThan(mine.y + mine.height);
+  expect(Math.abs(await row('Refresh') - await row('Filter'))).toBeLessThanOrEqual(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
@@ -410,6 +411,10 @@ for (const width of [1280, 390]) test(`keyboard focus stays on it when the last 
     await expect(toggle(page)).toBeFocused();
   }
   // The keyboard goes on in the order the eye reads.
+  if (width === 390) {
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'Search Factory', exact: true })).toBeFocused();
+  }
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'Mine', exact: true })).toBeFocused();
 });

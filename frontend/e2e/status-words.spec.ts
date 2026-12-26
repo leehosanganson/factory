@@ -164,7 +164,8 @@ test('lane titles use the status words', async ({ page }) => {
   await mockStates(page);
   await signIn(page);
   await expect(page.locator('.ticket-lanes .lane-heading h2')).toHaveText(['Todo', 'Needs you', 'Ready to review', 'Working']);
-  await expect(page.locator('.ticket-rows h2')).toHaveText([/^Done/, /^Stopped/]);
+  await expect(page.locator('.done-lane h2')).toHaveText(/^Done/);
+  await expect(page.locator('.ticket-rows h2')).toHaveText([/^Stopped/]);
 });
 
 for (const [name, viewport] of [['phone', { width: 390, height: 844 }], ['desktop', { width: 1440, height: 900 }]] as const) {
