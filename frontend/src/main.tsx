@@ -23,7 +23,7 @@ import { useThreadEvents } from './thread-events';
 import { focusCardAction, RequestReview, checkRequestTask, type Session, type Job, type ApproveOutcome } from './request-review';
 import { documentsResult } from './run-checks';
 import { SetupGate, setupOutcome } from './setup';
-import { AgentMarks } from './face';
+import { AgentMarks, AgentNames } from './face';
 import { agentMarks } from './face-initials';
 import { GitHubSettings, useIntakeStore } from './github-settings';
 import { GitLinkSettings } from './git-link-settings';
@@ -161,6 +161,7 @@ function App() {
   useEffect(() => leavePage(pageOf(hash)), [hash]);
   const [session, setSession] = useState<Session>({ authenticated: false });
   const marks = useMemo(() => agentMarks(session.agents ?? []), [session.agents]);
+  const agentNames = useMemo(() => new Map((session.agents ?? []).map(agent => [agent.name, agent.label])), [session.agents]);
   const [newProject, setNewProject] = useState('');
   const directory = useProjects(session.repositories ?? noFolders, session.folder_projects ?? noFolders, session.authenticated ? JSON.stringify([session.principal_id, session.csrf, session.role]) : '', route === 'project' ? hash : '');
   // The AI model settings became each agent's own page, so their addresses, which are still in links and notes, lead there.
@@ -1088,7 +1089,7 @@ function App() {
   const setupMessage = setupNotice && <p className="notice success" data-message="note">{setupNotice}</p>;
   const frame = (content: ReactNode, pageLayout = true) => (
     <ChangeRequestContext.Provider value={cr}>
-    <AgentMarks.Provider value={marks}>
+    <AgentMarks.Provider value={marks}><AgentNames.Provider value={agentNames}>
     <ProjectUser.Provider value={session.principal_id}>
     <MyName.Provider value={people.find(({ id }) => id === session.principal_id)?.name}>
     <AdminInvites.Provider value={session.role === 'submitter' && session.can_invite === false}>
@@ -1131,7 +1132,7 @@ function App() {
     </AdminInvites.Provider>
     </MyName.Provider>
     </ProjectUser.Provider>
-    </AgentMarks.Provider>
+    </AgentNames.Provider></AgentMarks.Provider>
     </ChangeRequestContext.Provider>
   );
   // agentOf names the agent on a loaded request, or nobody when the request is not loaded or any agent may take it.

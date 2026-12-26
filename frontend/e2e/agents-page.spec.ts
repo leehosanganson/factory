@@ -231,6 +231,20 @@ test('a member who opens an address of the AI model settings stays off them', as
   await expect(main(page).getByText('Factory does not know this agent.', { exact: true })).toBeVisible();
 });
 
+test('a ticket that keeps only the agent\'s ID shows its name and letters in Assets and in search', async ({ page }, info) => {
+  const rows = [todoRow('bread', 'Bake bread', { assigned_agent: 'claude' })];
+  await mockAgents(page, [claude({ custom: 'Toast', initials: 'TO' }), codex()], { rows });
+  await page.route('**/ui/api/v1/threads?**', (route) => route.fulfill({ json: { threads: rows, has_more: false } }));
+  await signInAs(page, info);
+  await page.evaluate(() => { window.location.hash = '#everything'; });
+  await expect(page.locator('.every-face').getByRole('img', { name: 'Toast', exact: true })).toHaveText('TO');
+  await page.keyboard.press('Control+k');
+  await page.keyboard.type('Bake bread');
+  const found = page.getByRole('option', { name: /Bake bread/ });
+  await expect(found.locator('[data-face]')).toHaveText('TO');
+  await expect(found.locator('[data-face]')).toHaveAttribute('title', 'Toast');
+});
+
 test('the list says when there are no agents', async ({ page }, info) => {
   await mockAgents(page, []);
   await signInAs(page, info, 'submitter');

@@ -13,7 +13,7 @@ const content = [
 const pages = titles.map((title, i) => ({ title, file: `plan${i}.md`, hash: `hash${i}`, updated_at: new Date(2026, 1, 10 - i).toISOString() }));
 const threads = ['Compare flour prices', 'Order the oven', 'Menu on the website', 'Taste test rye', 'Closed', 'Update prices', 'Fix the menu'].map((title, i) => ({
   id: String(i), title, state: ['working', 'needs_you', 'review', 'todo', 'done', 'done', 'working'][i], status: 'todo', project: i < 5 ? 'bakery' : 'acme/site',
-  owner: i % 2 ? 'Mia' : undefined, assigned_agent: i % 2 ? undefined : 'Claude', run_agent: 'Claude', updated_at: pages[i].updated_at, created_at: pages[i].updated_at,
+  owner: i % 2 ? 'Mia' : undefined, assigned_agent: i % 2 ? undefined : 'claude', run_agent: 'Toast', updated_at: pages[i].updated_at, created_at: pages[i].updated_at,
 }));
 
 type Scenario = 'notebook' | 'code' | 'empty' | 'failed' | 'away' | 'gone' | 'many' | 'partial' | 'error' | 'hidden';
@@ -22,7 +22,7 @@ async function open(page: Page, scenario: Scenario, setup?: () => Promise<void>,
   const names = ['bakery', 'acme/site', 'market', ...Array.from({ length: scenario === 'many' ? 27 : 0 }, (_, i) => `Kitchen ${i + 1}`)];
   const session = async (route: Route) => {
     const response = await route.fetch();
-    await route.fulfill({ response, json: { ...await response.json(), repositories: names, folder_projects: ['bakery', 'market'] } });
+    await route.fulfill({ response, json: { ...await response.json(), repositories: names, folder_projects: ['bakery', 'market'], agents: [{ name: 'claude', label: 'Toast', initials: 'TO' }] } });
   };
   await page.route('**/ui/login', session);
   await page.route('**/ui/session', session);
@@ -103,6 +103,9 @@ for (const width of [1280, 390]) test.describe(`project at ${width}`, () => {
     await expect(row('Order the oven').locator('.ticket-face')).toHaveCount(1);
     await expect(row('Compare flour prices').locator('.turn-face')).toHaveCount(0);
     await expect(row('Compare flour prices').locator('.agent-face')).toHaveCount(1);
+    // A ticket keeps the agent's ID; the page shows the name and letters people gave it, once.
+    await expect(row('Compare flour prices').getByRole('img', { name: 'Toast' })).toHaveText('TO');
+    await expect(page.locator('main').getByRole('img', { name: 'claude', exact: true })).toHaveCount(0);
     for (const part of ['.project-mark', 'time', '.turn-face']) await row('Order the oven').locator(part).hover({ timeout: 5000 });
   });
   test('Back reuses unchanged page text, but checks the list again', async ({ page }) => {

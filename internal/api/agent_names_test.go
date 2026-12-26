@@ -2,12 +2,14 @@ package restapi
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
@@ -109,7 +111,7 @@ func TestAgentNameRules(t *testing.T) {
 	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	h.ServeAsDashboardSubmitter(w, r, restserver.Principal{ID: "jo", Role: "submitter"})
-	if w.Code == http.StatusOK || agentCalled(t, h, "codex").Label != "Reviewer 2" {
+	if w.Code != http.StatusNotFound || agentCalled(t, h, "codex").Label != "Reviewer 2" {
 		t.Fatalf("a teammate named an agent: %d %s", w.Code, w.Body)
 	}
 }
@@ -135,6 +137,38 @@ func TestAgentNameLeavesTheModelAlone(t *testing.T) {
 	}
 	if got := agentCalled(t, h, "codex"); got.Label != "Reviewer" || got.Initials != "RV" || got.Model != "gpt-6" {
 		t.Fatalf("a model save lost the name: %+v", got)
+	}
+}
+
+func TestNameAndModelSavedAtTheSameTimeBothStay(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "harness.json")
+	h := newHarnessFixture(t, file).h
+	reportAgents(t, h, twoAgentsReport)
+	const rounds = 20
+	var both sync.WaitGroup
+	both.Add(2)
+	go func() {
+		defer both.Done()
+		for i := range rounds {
+			if w := nameAgent(h, "codex", fmt.Sprintf("Reviewer %d", i), "RV"); w.Code != 200 {
+				t.Errorf("name %d: %d %s", i, w.Code, w.Body)
+			}
+		}
+	}()
+	go func() {
+		defer both.Done()
+		for i := range rounds {
+			if code := postHarness(t, h, fmt.Sprintf(`{"action":"save","agent":"codex","revision":%d,"provider":"openai","model":"gpt-%d"}`, i, i)); code != 200 {
+				t.Errorf("model %d: %d", i, code)
+			}
+		}
+	}()
+	both.Wait()
+	// The file is what a restart reads, so it must hold the last of both.
+	h = newHarnessFixture(t, file).h
+	reportAgents(t, h, twoAgentsReport)
+	if got := agentCalled(t, h, "codex"); got.Label != "Reviewer 19" || got.Model != "gpt-19" {
+		t.Fatalf("one save lost the other: %+v", got)
 	}
 }
 
