@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode, Ref } from 'react';
 import { Icon, IconButton, type IconName } from './icons';
 
+import { ProjectCover } from './project-look';
+
 export const unreachable = 'Could not reach Factory. Check your connection, then try again.';
 export const tooManyTries = 'Too many tries. Wait a few minutes, then try again.';
 export const usernameRules = 'Use letters, numbers, dashes or underscores for the username, starting with a letter or number, up to 64 characters.';
@@ -45,6 +47,7 @@ export function EntryPage({ titleID, title, headingRef, className, mark, titleHi
     <section className={`entry-page${className ? ` ${className}` : ''}`} aria-labelledby={titleID}>
       <a className="brand" href="/ui">Factory</a>
       <div className="entry-card">
+        <div className="entry-scene"><ProjectCover id="sky"/></div>
         {typeof mark === 'string' ? <span className="entry-mark"><Icon name={mark as IconName}/></span> : mark}
         <h1 id={titleID} className={titleHidden ? 'sr-only' : undefined} tabIndex={headingRef ? -1 : undefined} ref={headingRef}>{title}</h1>
         {children}

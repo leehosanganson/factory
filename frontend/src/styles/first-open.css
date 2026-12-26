@@ -1,16 +1,20 @@
 /* Every screen before the app shares one frame: the logo, one quiet card with a picture of the step, its fields and one
    main button, and quieter ways below the card. */
-.entry { max-width: none; margin: 0; padding: clamp(24px, 9vh, 96px) 16px 32px; }
-.entry-page { max-width: 384px; margin: 0 auto; font-size: .875rem; }
+.entry { max-width: none; margin: 0; padding: clamp(12px, 5vh, 72px) 16px 32px; }
+.entry-page { max-width: 420px; margin: 0 auto; font: var(--type-body); }
 /* Commands need the room, so this step's card is wider. */
 .entry-page:has(.entry-steps) { max-width: 520px; }
 .entry-page > .brand { display: flex; align-items: center; justify-content: center; gap: 10px; width: fit-content; min-height: 44px; margin: 0 auto var(--space-6); font-size: 18px; font-weight: 600; letter-spacing: -.02em; }
 .entry-page > .brand::before { width: 30px; height: 30px; }
 .entry-page > .session-opening { text-align: center; }
-.entry-card { padding: var(--space-8); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); }
+.entry-scene { margin: calc(-1 * var(--entry-pad)) calc(-1 * var(--entry-pad)) 24px; }
+.entry-scene .project-cover { height: clamp(88px, 16vh, 146px); border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+.entry-scene:has(+ .entry-mark) { margin-bottom: -24px; }
+.entry-scene + .entry-mark { position: relative; box-shadow: 0 0 0 5px var(--panel); }
+.entry-card { --entry-pad: clamp(18px, 5vw, 32px); padding: var(--entry-pad); box-shadow: var(--shadow-sheet); border-radius: var(--radius-lg); background: var(--panel); }
 .entry-mark { display: grid; place-items: center; width: 48px; height: 48px; margin: 0 auto; border-radius: 50%; background: var(--accent-tint); color: var(--accent); }
 .entry-mark svg { width: 22px; height: 22px; }
-.entry-page h1:not(.sr-only) { margin: var(--space-4) 0 0; font-size: 18px; font-weight: 600; text-align: center; overflow-wrap: anywhere; }
+.entry-page h1:not(.sr-only) { margin: var(--space-4) 0 0; font: var(--type-title); letter-spacing: -.02em; text-align: center; overflow-wrap: anywhere; }
 .entry-page h1:focus { outline: none; }
 .entry-page p { margin: 0; }
 .entry-card > h1:not(.sr-only) + p { margin-top: var(--space-2); text-align: center; text-wrap: balance; }
@@ -19,7 +23,7 @@
 .entry-page :is(h1:not(.sr-only), .invite-faces) ~ form { margin-top: var(--space-6); }
 .entry-page form label:not(:first-child) { margin-top: var(--space-3); }
 .entry-page form label { color: var(--ink); }
-.entry-page :is(input, button:not(.icon-action)) { min-height: 40px; }
+.entry-page :is(input, button:not(.icon-action)) { min-height: 44px; }
 .entry-page form button[type=submit] { width: 100%; margin-top: var(--space-4); }
 .entry-card > button { width: 100%; margin-top: var(--space-6); }
 .entry-card > .setup-primary { box-sizing: border-box; width: 100%; min-height: 40px; margin-top: var(--space-6); overflow-wrap: anywhere; text-align: center; }
@@ -81,7 +85,7 @@
 @media (width < 941px) {
   .entry { padding-top: 12px; }
   .entry-page > .brand { margin-bottom: var(--space-4); }
-  .entry-card { padding: var(--space-6) 20px; }
+  .entry-card { --entry-pad: 20px; }
   .entry-page :is(input, button:not(.icon-action), .entry-card > .setup-primary) { min-height: 44px; }
   .command-line pre { padding-block: 13px; padding-right: 48px; }
   .command-line .icon-action { top: 1px; right: 1px; }
