@@ -42,17 +42,18 @@ export function useCommandResults(role: string, term: string, projectOf: (alias:
   const results = [
     ...(goals ?? []).filter(goal => matches(goal.name)).map(goal => ({
       name: goal.name, href: '#goal/' + encodeURIComponent(goal.id),
-      project: projectOf(goal.project), kind: 'Goal', icon: 'goal' as const,
+      preview: goal.description, face: goal.owner_name, agent: false, project: projectOf(goal.project), kind: 'Goal', icon: 'goal' as const,
     })),
     ...found.slice(0, mostRequests).map(thread => {
       const { key, word, tone } = requestStatus(thread);
       return {
         name: threadLabel(thread), href: '#request/' + encodeURIComponent(thread.id),
-        project: projectOf(thread.project ?? ''), kind: 'Request: ' + word, icon: statusIcons[key], tone,
+        project: projectOf(thread.project ?? ''), kind: 'Ticket: ' + word, preview: thread.question || (thread.title && thread.task !== thread.title ? thread.task : ''),
+        face: thread.assigned_agent || thread.agent || thread.owner_name, agent: !!(thread.assigned_agent || thread.agent), icon: statusIcons[key], tone,
       };
     }),
     ...(found.length > mostRequests ? [{
-      name: `Show all ${found.length} requests`, href: '#everything?' + new URLSearchParams({ q: term, kind: 'request' }),
+      name: `Show all ${found.length} tickets`, href: '#everything?' + new URLSearchParams({ q: term, kind: 'request' }),
       project: '', kind: 'Assets', icon: 'arrow' as const, more: true,
     }] : []),
   ];

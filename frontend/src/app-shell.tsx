@@ -1,4 +1,5 @@
 import { Fragment, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Face } from './face';
 import { AdminInvites } from './assignee-picker';
 import { useCommandResults, useResultProject } from './command-results';
 import { typeOf } from './page-types';
@@ -112,7 +113,7 @@ function highlight(text: string, query: string) {
   return text.split(new RegExp('(' + terms.join('|') + ')', 'giu')).map((part, i) => i % 2 ? <mark key={i}>{part}</mark> : part);
 }
 
-type Command = { href?: string; navigation?: boolean; page?: PageResult; result?: { kind: string; icon: IconName; project: string; tone?: string; more?: boolean }; name: string; run: () => void };
+type Command = { href?: string; navigation?: boolean; mark?: ProjectLink['mark']; page?: PageResult; result?: { preview?: string; face?: string; agent?: boolean; kind: string; icon: IconName; project: string; tone?: string; more?: boolean }; name: string; run: () => void };
 
 function CommandMenu({ role, projects, commands, close }: { role: string; projects: ProjectLink[]; commands: Command[]; close: () => void }) {
   const [query, setQuery] = useState('');
@@ -181,9 +182,11 @@ function CommandMenu({ role, projects, commands, close }: { role: string; projec
         <span className="command-mark" data-tone={item.result.tone} role="img" aria-label={item.result.kind} title={item.result.kind}><Icon name={item.result.icon}/></span>
         <div className="command-page">
           <div className="command-title"><span>{item.result.more ? item.name : highlight(item.name, term)}</span> <span className="muted">{item.result.project}</span></div>
-          {item.page && <div className="muted">{highlight(item.page.snippet, term)}</div>}
+          {item.page ? <div className="muted">{highlight(item.page.snippet, term)}</div>
+            : item.result.preview && <div className="muted">{item.result.preview.slice(0, 240)}</div>}
         </div>
-      </> : <>{item.name}<Kbd action={item.name} /></>}
+        {item.result.face && <Face name={item.result.face} agent={item.result.agent}/>}
+      </> : <>{item.mark && <ProjectPictureMark mark={item.mark}/>}<span className="command-name">{item.name}</span><Kbd action={item.name} /></>}
     </div>
   );
   return <Sheet open label="Command menu" className="confirm-layer command-menu" onClose={close}>
@@ -204,9 +207,16 @@ function CommandMenu({ role, projects, commands, close }: { role: string; projec
             setSelected(keyOf(matches[next]));
           }
         }} />
+      <IconButton icon="close" label="Close search" onClick={close}/>
     </div>
     <div id="commands" role="listbox" aria-label="Commands and pages">
-      {matches.slice(0, firstResult).map(option)}
+      {['Navigate', 'Actions', 'Projects'].map(group => {
+        const rows = matches.slice(0, firstResult).map((item, i) =>
+          (item.navigation ? 'Navigate' : item.mark ? 'Projects' : 'Actions') === group ? option(item, i) : null);
+        return rows.some(Boolean) && <div key={group} role="group" aria-label={group}>
+          <div className="command-pages" aria-hidden="true">{group}</div>{rows}
+        </div>;
+      })}
       {results.length > 0 && <div role="group" aria-labelledby="command-work">
         <div id="command-work" className="command-pages">Goals and tickets</div>
         {matches.slice(firstResult, firstPage).map((item, i) => option(item, firstResult + i))}
@@ -217,6 +227,7 @@ function CommandMenu({ role, projects, commands, close }: { role: string; projec
       </div>}
     </div>
     {message && <p className="muted" data-message="note">{message}</p>}
+    <div className="command-keys" aria-hidden="true"><kbd>↑</kbd><kbd>↓</kbd> Move <kbd>Enter</kbd> Open <kbd>Esc</kbd> Close</div>
   </Sheet>;
 }
 
@@ -245,7 +256,7 @@ export function AppShell({ role, pages, projects, activeProject, unread, current
     { name: 'Keyboard shortcuts', run: showHelp });
   if (onNewProject) commands.push({ name: 'New project', run: onNewProject });
   if (!signInOff) commands.push({ name: 'Sign out', run: onSignOut });
-  for (const { href, name } of projects) commands.push({ href, name, run: () => { location.hash = href; } });
+  for (const { href, name, mark } of projects) commands.push({ href, name, mark, run: () => { location.hash = href; } });
   const panels = <>
     {panel === 'commands' && <CommandMenu role={role} projects={projects} commands={commands} close={dismiss} />}
     {panel === 'help' && <Sheet open className="confirm-layer shortcuts" labelledBy="shortcut-title" onClose={dismiss}>
