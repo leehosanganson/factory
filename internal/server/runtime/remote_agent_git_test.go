@@ -131,15 +131,19 @@ func folderSnapshot(t *testing.T, dir string) string {
 	t.Helper()
 	var out strings.Builder
 	err := filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
+		var data []byte
+		if err == nil && entry.Type().IsRegular() {
+			data, err = os.ReadFile(path)
+		}
+		// Git tidies a repository in the background after a commit, so its lock files may go during the walk.
+		if path != dir && errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
 		out.WriteString(path + " " + entry.Type().String() + "\n")
-		if entry.Type().IsRegular() {
-			data, err := os.ReadFile(path)
-			out.Write(data)
-			return err
-		}
+		out.Write(data)
 		return nil
 	})
 	if err != nil {
