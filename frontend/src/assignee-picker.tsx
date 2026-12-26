@@ -1,5 +1,6 @@
 import { requestStatus } from './status';
 import { createContext, useContext, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useAnnounce } from './announcer';
 import { Icon } from './icons';
 import { Sheet, useLayer } from './layer';
 import { useNarrowScreen } from './phone-fold';
@@ -126,6 +127,7 @@ export function AssigneePicker({ id, value, options, onPick, disabled, compact =
     { name: 'People', note: inviteNote, rows: matching.filter((option) => !option.agent) },
     { name: 'Agents', note: undefined, rows: matching.filter((option) => option.agent) },
   ].filter((group) => group.rows.length);
+  useAnnounce(open && !groups.length && 'No matches');
   const list = <div ref={menu} className="assignee-menu" data-search={searchable || undefined} onKeyDown={move}
     onBlur={(event) => { if (!phone && open && !wrapper.current?.contains(event.relatedTarget)) close(); }}>
     {searchable && <input type="search" aria-label="Find people or agents" placeholder="Find people or agents" value={query}
@@ -137,7 +139,7 @@ export function AssigneePicker({ id, value, options, onPick, disabled, compact =
         if (matches?.length === 1) matches[0].click();
         else matches?.[0]?.focus();
       }}/>}
-    {!groups.length && <p className="muted" role="status">No matches</p>}
+    {!groups.length && <p className="muted">No matches</p>}
     <div role="menu" aria-label={label} className="assignee-groups">
     {groups.map((group) => <div role="group" aria-label={group.name} aria-description={group.note} key={group.name} className="assignee-group">
       <p className="assignee-group-name" aria-hidden="true">{group.name}{group.note && <span>{group.note}</span>}</p>

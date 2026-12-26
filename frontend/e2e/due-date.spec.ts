@@ -105,7 +105,8 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       const start = page.getByLabel('Start date', { exact: true });
       // A start after the due date cannot be saved.
       await start.fill(dayFrom(8));
-      await expect(page.getByRole('alert').filter({ hasText: 'Start must be' })).toBeVisible();
+      await expect(page.getByRole('alert').filter({ hasText: 'Start must be on or before the due date.' })).toHaveCount(1);
+      await expect(page.locator('.thread-due .error')).toBeVisible();
       expect(await start.evaluate((field: HTMLInputElement) => field.validity.rangeOverflow)).toBe(true);
       expect(saves).toHaveLength(0);
       await start.fill(dayFrom(2));

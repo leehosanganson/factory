@@ -137,13 +137,21 @@ test('moves cards from the keyboard and keeps focus on the card', async ({ page 
   await expect(page.locator('.action-toast')).toContainText('A card moves to Needs you when the work needs you.');
 });
 
+// A card shows the first one or two labels that fit, which depends on the letter widths of the computer. It counts the
+// rest, and its tip names them all when it leaves out one of the first two.
+async function expectLabels(page: Page, id: string, labels: string[]) {
+  const chips = card(page, id).locator('.label-chip:visible');
+  const more = card(page, id).locator('.label-more:visible .visually-hidden');
+  await expect.poll(async () => [...await chips.allTextContents(), ...(await more.allTextContents()).flatMap((rest) => rest.split(', '))]).toEqual(labels);
+  expect((await card(page, id).locator('.ticket-labels').boundingBox())!.width, 'the labels are in view').toBeGreaterThan(40);
+  if (await chips.count() < 2) await expect(card(page, id).locator('.ticket-open')).toHaveAttribute('title', new RegExp('Labels: ' + labels.join(', ')));
+}
+
 test('sets priority and labels from the card menu, the shortcuts and the sheet', async ({ page }, info) => {
-  const state = await open(page, info);
+  // Wide enough for a label on every card, in every browser's letter widths.
+  const state = await open(page, info, boardRows(), { width: 1600, height: 900 });
   await expect(card(page, 'b').getByRole('img', { name: 'High priority' })).toBeVisible();
-  await expect(card(page, 'b').locator('.label-chip:visible')).toHaveText(['Design']);
-  await expect(card(page, 'b').locator('.label-more:visible')).toContainText('+2');
-  expect((await card(page, 'b').locator('.ticket-labels').boundingBox())!.width).toBeGreaterThan(40);
-  await expect(card(page, 'b').locator('.ticket-open')).toHaveAttribute('title', /Labels: Design, Q1, Launch/);
+  await expectLabels(page, 'b', ['Design', 'Q1', 'Launch']);
   await card(page, 'a').hover();
   await card(page, 'a').getByRole('button', { name: 'More', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Priority' }).click();
@@ -158,9 +166,7 @@ test('sets priority and labels from the card menu, the shortcuts and the sheet',
   await field.fill('Brand new');
   await expect(page.getByRole('option', { name: 'Create “Brand new”' })).toBeVisible();
   await page.keyboard.press('Enter');
-  await expect(card(page, 'a').locator('.label-chip:visible')).toHaveText(['Ops']);
-  await expect(card(page, 'a').locator('.label-more:visible')).toContainText('+1');
-  await expect(card(page, 'a').locator('.ticket-open')).toHaveAttribute('title', /Labels: Ops, Brand new/);
+  await expectLabels(page, 'a', ['Ops', 'Brand new']);
   await page.keyboard.press('Escape');
   await expect(page.locator('[data-thread-id="a"]')).toBeFocused();
   await expect.poll(() => state.fieldPuts.map((put) => put.body)).toEqual([{ priority: 'urgent' }, { labels: ['Ops'] }, { labels: ['Ops', 'Brand new'] }]);
@@ -542,10 +548,12 @@ test('at 1000px a long title is cut after a whole word, and narrow cards keep ti
   for (const id of ['a', 'r', 'w', 'ask']) {
     await expect(card(page, id).locator('.ticket-when')).toHaveText(/^\d+[a-z]+ ago$/);
     const time = card(page, id).locator('.ticket-when');
-    if (id === 'r') {
-      expect((await time.boundingBox())!.width).toBe(1);
+    const width = (await time.boundingBox())!.width;
+    // A narrow card gives up its time first; the tip then says it. The wider letters of some computers leave it out on the question card too.
+    if (id === 'r' || (id === 'ask' && width === 1)) {
+      expect(width).toBe(1);
       await expect(card(page, id).locator('.ticket-open')).toHaveAttribute('title', new RegExp('Updated ' + await time.textContent()));
-    } else expect((await time.boundingBox())!.width, id).toBeGreaterThan(10);
+    } else expect(width, id).toBeGreaterThan(10);
   }
   await expect(card(page, 'r').getByRole('button', { name: 'Approve' })).toBeVisible();
   await expect(card(page, 'ask').getByRole('button', { name: /^Answer:/ })).toBeVisible();

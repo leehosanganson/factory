@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FocusEvent, type InputHTMLAttributes, type KeyboardEvent } from 'react';
+import { useAnnounce } from './announcer';
 import { Icon } from './icons';
 import { runAction } from './actions';
 import { localDay } from './calendar-days';
@@ -109,6 +110,8 @@ export function ThreadDatesControl({ threadID, start = '', due = '', canChange, 
   // A date that changed elsewhere shows at once, and leaves the other as it was picked here.
   useEffect(() => { setChoice((last) => ({ ...last, start_date: start })); }, [start, threadID]);
   useEffect(() => { setChoice((last) => ({ ...last, due_date: due })); }, [due, threadID]);
+  const wrongOrder = choice.due_date && choice.start_date > choice.due_date && 'Start must be on or before the due date.';
+  useAnnounce(wrongOrder, 'assertive');
   if (!canChange) return null;
   async function send(next: Required<DateFields>) {
     if (pending) return;
@@ -168,7 +171,7 @@ export function ThreadDatesControl({ threadID, start = '', due = '', canChange, 
       <div className="thread-owner-actions">
         {quickDate(0)}{quickDate(1)}
         {(start || due) && <button type="button" className="secondary" disabled={pending} onClick={() => void send({ start_date: '', due_date: '' })}>Clear dates</button>}
-        {choice.due_date && choice.start_date > choice.due_date && <span className="error" role="alert">Start must be on or before the due date.</span>}
+        {wrongOrder && <span className="error">{wrongOrder}</span>}
       </div>
     </div>
   );
