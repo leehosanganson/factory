@@ -1,5 +1,5 @@
 /* At most four lanes side by side: Todo (while it holds tickets, or where a fourth lane fits), Needs you, Ready to review, Working. Failed sits above them, Done and Stopped below. */
-.workbench .ticket-lanes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; gap: 16px; }
+.workbench .ticket-lanes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; gap: var(--space-2); }
 .workbench .ticket-lanes[data-count="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .workbench .ticket-lanes[data-count="5"] { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .workbench .ticket-lanes[data-count="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -26,7 +26,7 @@
 /* A lane is one quiet well as tall as its neighbours, so the cards in it need no edges of their own to be found. */
 .workbench .ticket-lane { position: relative; min-width: 0; padding-bottom: 12px; overflow-wrap: anywhere; }
 @media (width >= 941px) {
-  .workbench .ticket-lane { padding: 0; }
+  .workbench .ticket-lanes > .ticket-lane { padding: 0 var(--space-2) var(--space-2); border-radius: var(--radius-lg); background: var(--sunk); }
   .workbench .ticket-lane > .lane-heading { padding-inline: 6px; }
   /* A group across the page needs no well: its cards fill the row they are in. */
   .workbench .ticket-lane:is(.ticket-failed, .drafts-tray) { padding: 0 0 6px; background: none; }
@@ -35,7 +35,7 @@
 .workbench .lane-heading h2 { font-size: .875rem; margin: 0; }
 .workbench .lane-heading::before { content: ''; width: 10px; height: 10px; border: 2px solid var(--muted); border-radius: 50%; flex: none; }
 .workbench [data-lane="work"] .lane-heading::before { border-color: var(--accent); background: linear-gradient(90deg, var(--accent) 50%, transparent 50%); }
-.workbench [data-lane="finished"] .lane-heading::before { background: var(--accent); border-color: var(--accent); }
+.workbench [data-lane="finished"] .lane-heading::before { background: var(--accent); border-color: var(--control-hover); }
 .workbench [data-lane="done"] .lane-heading::before { background: var(--muted); }
 .workbench .lane-count, .count-badge {
   display: inline-grid; place-items: center; min-width: 22px; padding: 1px 6px; border-radius: 999px;
@@ -196,37 +196,22 @@ body:has(.request-composer[open]) { overflow: hidden; }
 @media (max-width: 600px) {
   .workbench .ticket-board { grid-template-columns: minmax(0, 1fr); }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .workbench .ticket-lane { animation: lane-enter 240ms ease-out backwards; }
-  .workbench .ticket-lane:nth-child(2) { animation-delay: 30ms; }
-  .workbench .ticket-lane:nth-child(3) { animation-delay: 60ms; }
-  .workbench .ticket-lane:nth-child(4) { animation-delay: 90ms; }
-}
-/* Board glance: the same status colours lead each column and its count. */
-[data-page="requests"] { --face-text: .875rem; }
-/* M and W are so wide that at 14px they touch the edge of the circle. */
-[data-page="requests"] [data-wide] { --face-text: .75rem; }
-.workbench .lane-heading[data-tone="accent"] .lane-count { color: var(--accent); background: var(--accent-tint-strong); }
-.workbench .lane-heading[data-tone="warn"] .lane-count { color: var(--warn); background: var(--warn-tint); }
-.workbench .lane-heading[data-tone="ok"] .lane-count { color: var(--ok); background: var(--ok-tint); }
-.workbench .lane-heading[data-tone="bad"] .lane-count { color: var(--bad); background: var(--bad-tint); }
 .workbench .ticket-lanes .lane-heading > svg { width: 16px; height: 16px; }
-.workbench .lane-heading h2, .workbench .done-lane .rows-toggle { color: var(--ink); font: var(--type-item); letter-spacing: -.006em; }
+.workbench .lane-heading h2, .workbench .done-lane .rows-toggle { color: var(--ink); font: var(--type-small); font-weight: 600; }
 .workbench .lane-heading svg.state-review, .row-mark svg.state-review { color: var(--review); }
 .workbench .done-lane .rows-toggle { min-height: 21px; }
 .workbench .done-lane .lane-heading { margin: 0; }
 .workbench .ticket-lanes .ticket-lane .lane-count { background: transparent; color: var(--muted); padding: 0; font: var(--type-small); }
-.workbench .ticket-lanes .ticket-lane .ticket-stack { gap: 12px; }
 .workbench .ticket-lanes .ticket-label, .workbench .ticket-lanes .ticket-when { font: var(--type-small); }
 .workbench .ticket-lanes .ticket-label { margin-top: 6px; }
 .workbench .ticket-lanes .ticket .ticket-reason { font: var(--type-small); color: var(--ink-soft); }
-.workbench .ticket-lanes [data-lane="attention"] .ticket .ticket-reason { background: color-mix(in srgb, var(--warn-tint) 55%, var(--panel)); padding: 4px 8px; border-radius: var(--radius); margin: 6px 0 10px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.workbench .ticket-lane .ticket { padding: 14px; border: 1px solid transparent; border-radius: var(--radius-md); box-shadow: var(--shadow-card); }
-.card-place { display: flex; gap: 8px; align-items: center; margin: 0 24px 10px 0; color: var(--muted); font: var(--type-small); }
-.card-place .project-stamp.project-picture { width: 20px; height: 20px; }
-.workbench .card-place .ticket-project { white-space: normal; flex: 0 1 auto; overflow-wrap: anywhere; }
-.ticket-rows .card-place { grid-column: 1 / -1; margin: 8px 0; }
-@media (width >= 941px) { .workbench .ticket-rows .request-card:has(.card-place) > :not(.card-place, .ticket-reason) { grid-row: 2; } }
+.workbench .ticket-lanes [data-lane="attention"] .ticket .ticket-reason { margin: 0 0 6px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.request-card { --face-size: 20px; --face-text: 10px; }
+.request-card [data-wide] { --face-text: 9px; }
+.request-card .ticket-progress { order: 1; }
+.workbench .ticket-label > .card-place { flex: 1 1 auto; display: flex; gap: 5px; align-items: center; min-width: min(68px, 42%); margin-right: auto; }
+.card-place .project-stamp.project-picture { width: 16px; height: 16px; }
+.workbench .card-place .ticket-project { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
 @media (width >= 941px) and (width < 1220px) {
   .page-frame[data-page="requests"] { --page-gutter: 16px; }
   .workbench .ticket-lanes { gap: 8px; }
@@ -234,12 +219,7 @@ body:has(.request-composer[open]) { overflow: hidden; }
   .workbench .ticket-lanes .lane-heading { padding-inline: 0; gap: 4px; min-height: 54px; }
   .workbench .ticket-lanes .ticket-label { gap: 4px; }
 }
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .ticket-lane .ticket { transition: translate var(--dur) var(--ease); }
-  .ticket-lane .ticket:hover:not(.is-moving, .is-moving-card *, :has(.assignee-menu)) { translate: 0 -2px; }
-  /* A translated card creates a stacking context. Keep its open menu above the next card. */
-  .ticket-lane .ticket:has(.assignee-menu) { z-index: 5; }
-}
+.ticket-lane .ticket:has(.assignee-menu) { z-index: 5; }
 .workbench .ticket-lanes .lane-heading { padding-block: 6px; }
 .workbench .ticket-lanes .ticket-stack { margin-top: 4px; }
 
@@ -265,7 +245,6 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .workbench .lane-slider .ticket-lane { align-self: flex-start; }
 .workbench .lane-slider .ticket-lane:not([data-active]) { max-height: 54vh; overflow: clip; }
 @media (width >= 941px) {
-  .workbench .ticket-lane:has(> .ticket-stack:empty) .ticket-stack { display: block; height: 92px; border-radius: var(--radius-md); background: color-mix(in srgb, var(--sunk) 50%, var(--paper)); }
 }
 @media (width < 375px) {
   .workbench .board-tools .board-scope button { padding-inline: 6px; }
@@ -285,8 +264,8 @@ body:has(.request-composer[open]) { overflow: hidden; }
   .workbench .board-tools .board-scope { margin-right: auto; }
   .workbench .card-reply input { font-size: 16px; min-height: 44px; }
   .workbench .lane-strip { position: relative; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; padding: 3px; }
-  .workbench .lane-strip button { flex: none; font: var(--type-small); color: var(--ink-soft); background: transparent; min-height: 44px; padding: 0 12px; }
-  .workbench .lane-strip button[aria-pressed="true"] { background: var(--accent-tint); color: var(--accent); box-shadow: inset 0 -2px var(--accent); }
+  .workbench .lane-strip button { display: inline-flex; align-items: center; gap: 6px; flex: none; font: var(--type-small); color: var(--ink-soft); background: transparent; min-height: 44px; padding: 0 12px; }
+  .workbench .lane-strip button[aria-pressed="true"] { background: var(--hover); color: var(--ink); box-shadow: inset 0 -2px var(--accent); }
   .workbench .ticket-board .ticket-lanes.lane-slider[data-count] { display: flex; gap: 16px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; scroll-padding-inline: 4px; margin: 0; padding: 0 4px 24px; }
   .workbench .lane-slider > .ticket-lane { flex: 0 0 calc(100% - 44px); scroll-snap-align: start; }
   .workbench .lane-slider > .ticket-lane:last-child { margin-right: 44px; }
@@ -294,8 +273,4 @@ body:has(.request-composer[open]) { overflow: hidden; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .lane-strip, .lane-slider { scroll-behavior: smooth; }
-}
-
-@keyframes lane-enter {
-  from { opacity: .65; transform: translateY(4px); }
 }

@@ -178,21 +178,25 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
 .ticket-project > svg, .ticket-header > .close-options { flex: none; }
 .ticket-header a.ticket-project:hover { color: var(--accent); }
 .workbench .request-peek .thread-review { background: transparent; padding: 8px 36px 20px; }
-.workbench main > .thread-review { margin-inline: auto; max-width: 820px; }
-.workbench .thread-review .thread-result > h2[data-current-thread] { font: var(--type-title); margin: 0; letter-spacing: -.02em; }
+.workbench main > .thread-review { margin-inline: auto; max-width: 1020px; background: transparent; }
+.workbench .thread-review .thread-result > h2[data-current-thread] { font: var(--type-ticket); margin: 0; letter-spacing: -.02em; }
 .thread-result .ticket-facts { margin-block: 12px 20px; gap: 6px; }
 .ticket-properties { display: contents; }
+@media (width >= 941px) {
+  main > .thread-review .thread-result { display: grid; align-items: start; grid-template-columns: minmax(0, 720px) minmax(200px, 1fr); column-gap: var(--space-6); }
+  main > .thread-review .thread-result > :not(.ticket-facts) { grid-column: 1; min-width: 0; }
+  main > .thread-review .thread-result > .ticket-facts { grid-area: 1 / 2 / span 5; align-self: start; flex-direction: column; align-items: start; gap: 0; padding-left: var(--space-4); border-left: 1px solid var(--line); margin: 0; }
+  main > .thread-review .ticket-facts .request-context { display: contents; }
+  main > .thread-review .ticket-facts .assignee-menu { right: 0; left: auto; }
+}
 .workbench .ticket-properties .thread-meta-line { display: inline; font: inherit; }
-.workbench .ticket-facts .assignee-picker:not(.is-compact, .is-quiet) .assignee-trigger { background: var(--well); color: var(--ink-soft); }
-.workbench .ticket-facts:has(.state-todo) .assignee-picker:not(.is-compact, .is-quiet) .assignee-trigger { background: var(--action); color: var(--on-action); }
-.ticket-facts:has(.state-todo) .assignee-chevron { color: inherit; }
 .ticket-state:has(.state-done) { color: var(--ok); }
 .ticket-state:has(.state-needs_you) > svg { color: var(--warn); }
 .ticket-state:has(.state-review, .state-working) > svg { color: var(--accent); }
 .ticket-state:has(.state-failed) > svg { color: var(--bad); }
 .thread-result .ticket-state { display: inline-flex; align-items: center; gap: 6px; }
 .workbench .ticket-facts :is(.ticket-state, .ticket-chip, .assignee-trigger, .ticket-marks > .mark-chip) {
-  padding: 4px 10px; border-radius: var(--radius-pill); border: none; background: var(--well); color: var(--ink-soft); box-shadow: none;
+  padding: 2px 6px; border-radius: var(--radius); border: none; background: transparent; color: var(--ink-soft); box-shadow: none;
   min-height: var(--button-height); font: var(--type-small); width: auto; overflow-wrap: anywhere;
 }
 .workbench .ticket-facts .ticket-state .status { padding: 0; background: none; font: inherit; }
@@ -203,13 +207,12 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
 .workbench .ticket-facts .mark-priority[data-priority=high] { color: var(--warn); }
 .workbench .thread-result > :is(.thread-due, .thread-goal) { margin: 0 0 24px; padding: 12px; background: var(--well); border-radius: var(--radius-md); }
 .workbench .thread-result .current-attempt { padding: 0; border: none; gap: 12px; }
-.workbench .thread-result .current-attempt:not(.todo-ticket):has(.decision-block > :not(.decision-actions), .decision-actions:not(:empty)) { background: var(--well); border-radius: var(--radius-md); padding: 16px; }
 .current-attempt .agent-byline { display: flex; align-items: center; justify-content: space-between; font: var(--type-item); }
 .agent-byline time { font: var(--type-small); color: var(--muted); }
 .current-attempt .step-track { flex: 1; max-width: 200px; gap: 4px; }
 .current-attempt .step-track > span { flex: 1; width: auto; height: 6px; border-radius: 4px; }
-.workbench .decision-block .ticket-choice { justify-content: flex-end; gap: 8px; position: sticky; bottom: 0; z-index: 1; background: var(--well); padding-block: 8px; margin-bottom: -8px; }
-.workbench .ticket-choice button { padding-inline: 20px; min-height: 40px; }
+.workbench .decision-block .ticket-choice { justify-content: flex-end; gap: 8px; position: sticky; bottom: 0; z-index: 1; background: var(--paper); padding-block: 8px; margin-bottom: -8px; }
+.workbench .ticket-choice button { padding-inline: var(--space-3); min-height: var(--button-height); }
 .workbench .thread-review .ticket-task { font: var(--type-read); }
 .workbench .thread-result .document-result { border: 0; border-radius: var(--radius); font: var(--type-read); }
 .workbench .thread-result .document-result > .markdown { font: inherit; }
@@ -227,9 +230,6 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
   .workbench .thread-result .ticket-facts button { min-width: 44px; min-height: 44px; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .ticket-state[data-approved] { position: relative; }
-  .ticket-state[data-approved] svg path { stroke-dasharray: 64; animation: approved .42s var(--ease); }
-  .ticket-state[data-approved]::after { content: ''; position: absolute; left: 16px; top: 50%; width: 4px; height: 4px; border-radius: 50%; color: var(--ok); animation: burst .46s var(--ease) both; box-shadow: 0 -22px, 18px -14px, 18px 14px, 0 22px, -18px 14px, -18px -14px; }
   .workbench .request-peek { animation: open-ticket var(--open) var(--ease); }
   @media (max-width: 680px) { .workbench .request-peek { animation: raise-ticket var(--rise) var(--ease); } }
 }
@@ -254,8 +254,7 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
   .assignee-menu[data-search] .assignee-option { gap: 4px; padding-inline: 4px; }
 }
 
-.workbench .thread-result .ticket-choice > .approve-button { min-width: 112px; }
-.workbench .thread-result .ticket-facts .ticket-marks > .mark-chip { font: var(--type-small); background: var(--well); }
+.workbench .thread-result .ticket-facts .ticket-marks > .mark-chip { font: var(--type-small); background: transparent; }
 .workbench .thread-result .ticket-facts button.mark-chip:hover { background: var(--hover); }
 .thread-result .ticket-properties .mark-chip + [data-mark=labels]:not([aria-expanded=true]) { color: var(--muted); }
 .workbench .thread-review .ticket-choice .secondary { border: 1px solid var(--control-line); }

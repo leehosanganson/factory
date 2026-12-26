@@ -23,7 +23,7 @@
   .request-card:not(.is-selected):hover .card-tools { visibility: visible; }
   /* A lane card has one tool, More, in the corner its title always leaves free, so it covers nothing and moves nothing. */
   .request-card .card-tools { top: 2px; right: 2px; background: transparent; box-shadow: none; }
-  .workbench .ticket-lane .request-card:not(:has(.card-place)):has(> .card-tools) > .ticket-open { padding-right: 24px; }
+  .workbench .ticket-lane .request-card:has(> .card-tools) > .ticket-open { padding-right: 24px; }
   /* On a Done or Stopped row the tools take their own place before the meta, hidden until hover or focus, so they never cover the face, project or time and the row never moves. */
   /* The title keeps at least two fifths of the row; the details leave out what does not fit the rest. */
   .workbench .ticket-rows .request-card { grid-template-columns: minmax(40%, 1fr) auto minmax(0, max-content); }
@@ -149,7 +149,6 @@ textarea::-webkit-resizer { background: transparent; }
 .assignee-picker.is-compact.is-empty .assignee-trigger { border-radius: var(--radius); }
 .assignee-picker.is-compact .assignee-trigger:hover { background: var(--hover); }
 @media (width < 941px) {
-  .workbench .ticket-lane .request-card:not(.is-selected, :focus-within) { border-color: transparent; }
   .workbench .close-options > button, .workbench .page-more > button { min-width: 44px; min-height: 44px; }
   .page-actions:has(.page-more) { flex-wrap: nowrap; }
   .assignee-sheet::before, .request-composer::before { content: ''; display: block; margin: -6px auto 12px; width: 44px; height: 4px; border-radius: var(--radius); background: var(--control-line); }

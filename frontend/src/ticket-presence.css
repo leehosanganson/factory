@@ -1,5 +1,6 @@
+.workbench main:has(> .request-top) { margin-top: 0; padding-inline: var(--page-edge); }
 .ticket-people { display: inline-flex; flex: none; align-items: center; gap: 4px; margin-right: auto; }
-.request-top { display: flex; align-items: center; gap: 4px; margin-bottom: 12px; }
+.request-top { display: flex; align-items: center; gap: 4px; min-height: 44px; border-bottom: 1px solid var(--line); }
 .request-top .request-back { margin-bottom: 0; }
 /* On the line above the comment field, or between an open question and its answer, with room kept for it, so nothing moves when someone starts to write. */
 .comment-composer { position: relative; }

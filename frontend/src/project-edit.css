@@ -2,8 +2,8 @@
 .project-page .page-head > .project-picture { font-size: 1.25rem; }
 .project-picture.no-picture { background: none; border: 1px dashed var(--control-hover); color: var(--muted); }
 
-.workbench .picture-button { flex: none; width: auto; min-width: 0; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: var(--radius-lg); background: transparent; }
-.workbench .picture-button .project-tile { width: 44px; height: 44px; margin: 0; border-radius: var(--radius-lg); font-size: 1.25rem; }
+.workbench .picture-button { flex: none; width: auto; min-width: var(--icon-size); min-height: var(--icon-size); margin: 0; padding: 0; border: 0; border-radius: var(--radius-lg); background: transparent; }
+.workbench .picture-button .project-tile { width: 20px; height: 20px; margin: auto; border-radius: var(--radius-sm); font-size: 1rem; }
 .picture-button .project-tile svg { width: 22px; height: 22px; }
 .picture-button:is(:hover, [aria-expanded="true"]) .project-tile { background: color-mix(in srgb, var(--accent) 26%, var(--panel)); }
 .project-page .page-head > .picture-button { grid-area: 1 / 1; margin-right: var(--space-3); }

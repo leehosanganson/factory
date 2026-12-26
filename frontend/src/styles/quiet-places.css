@@ -26,29 +26,20 @@
 /* The unread dot stands in the page margin, so read and unread titles start on one line. */
 .notice-unread { position: absolute; top: calc(50% - 3px); left: -11px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .notice-title { grid-column: 2; min-width: 0; margin: 0; padding: var(--space-1) 0; border: 0; background: transparent; box-shadow: none; color: var(--ink-soft); font-size: .875rem; font-weight: 400; line-height: 20px; text-align: left; }
-.workbench .notice-title { display: flex; align-items: baseline; justify-content: flex-start; gap: var(--space-3); }
 .notice-title > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.notice-title > :first-child { flex: 0 0 54%; }
 .notice-title > .notice-ask { flex: 1 1 0; color: var(--muted); font-weight: 400; }
 .workbench .notice-title:hover { background: transparent; }
 .notice-row[data-unread] .notice-title { color: var(--ink); font-weight: 600; }
-.notice-row[data-unread] > .row-mark { box-shadow: 0 0 0 1px currentColor; }
-.notice-row[data-question] { padding-block: var(--space-2); }
-.workbench [data-question] .notice-title { flex-direction: column; align-items: stretch; gap: 2px; }
-[data-question] .notice-title > span { flex: none; white-space: normal; overflow-wrap: anywhere; }
-[data-question] .notice-title > :first-child { white-space: nowrap; }
-[data-question] .notice-title > .notice-ask { font-weight: 500; }
-.workbench .notice-answer { grid-column: 4; grid-row: 1; color: var(--accent); }
-.notice-row:has(.notice-answer) time { grid-row: 1; align-self: start; }
-.notice-row:has(.notice-answer) .notice-answer { align-self: end; justify-self: end; margin-top: 22px; }
+.workbench .notice-answer { grid-column: 5; grid-row: 1; color: var(--accent); }
+@media (hover: hover) and (pointer: fine) and (width >= 941px) {
+  .notice-row:not(:hover, :focus-within) .notice-answer { opacity: 0; }
+}
+
 .notice-row .notice-ask[data-tone="warn"] { color: var(--warn); }
 .notice-row .notice-ask[data-tone="bad"] { color: var(--bad); }
 .notice-faces { grid-column: 3; display: flex; --turn-gap: var(--paper); }
 @media (width >= 941px) {
-  .notification-list { grid-template-columns: 24px max-content minmax(0, 1fr) max-content; }
   .notice-row > * { grid-row: 1; }
-  .notice-faces { grid-column: 2; }
-  .notice-title { grid-column: 3; }
 }
 .notice-row time { grid-column: 4; color: var(--muted); font-size: .875rem; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 
@@ -132,14 +123,10 @@
 .composer-row > .select-picker { flex: 1 1 180px; min-width: 0; }
 
 @media (width < 941px) {
-  .notice-row { min-height: 48px; grid-template-columns: 24px minmax(0, 1fr) auto auto; column-gap: var(--space-2); }
   .workbench .notice-answer, .inbox-week { min-height: 44px; }
   .notice-row > * { grid-row: 1; }
-  [data-question] .notice-title > :first-child { white-space: normal; }
   .notice-unread { left: -9px; }
-  .workbench .notice-title { flex-direction: column; align-items: stretch; gap: 2px; min-height: 44px; }
   .notice-title > :first-child { display: -webkit-box; flex: none; max-width: none; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
-  .notice-title > .notice-ask { flex: none; }
   .history-row { min-height: 48px; column-gap: var(--space-2); padding-block: var(--space-1); }
   .history-row .makers { padding-top: var(--space-1); }
   .history-row time { padding-top: var(--space-1); line-height: 24px; }
@@ -151,25 +138,23 @@
 .notification-list { display: block; }
 .notification-list h2 { margin-block: 12px; font: var(--type-section); }
 .notification-list section + section { margin-top: 32px; }
-.notice-stack { background: var(--panel); border-radius: var(--radius-md); box-shadow: var(--shadow-card); }
-.notice-stack .notice-row { grid-template-columns: 24px minmax(0,1fr) auto auto; min-height: 76px; column-gap: 12px; padding: 10px 16px; border: 0; border-radius: var(--radius-md); }
-.notice-stack .notice-title { grid-column: 2; display: grid; grid-template-columns: minmax(0,1fr); gap: 2px; font: var(--type-item); transition: color var(--dur), translate var(--dur); }
-.notice-stack .notice-row:not([data-unread]) .notice-title { translate: -2px; }
-.notice-stack .notice-faces { grid-column: 3; }
+.notice-row { grid-template-columns: 24px minmax(0, 1fr) 48px 4em 6em; gap: var(--space-2); padding-block: 2px; }
+.workbench .notice-title { display: grid; align-items: center; grid-template-columns: 4fr 3fr 2fr; gap: var(--space-2); font-size: var(--text); }
+.notice-project { text-align: right; }
 .notice-row .notice-project, .notice-row .notice-ask { color: var(--muted); font: var(--type-small); }
-.notice-row .notice-unread { left: 5px; }
 .notice-stack .notice-row > .row-mark { grid-area: 1 / 1; }
 .notice-stack .notice-row time { font: var(--type-small); }
 .inbox-clear { display: grid; justify-items: center; padding-block: 56px; }
-.inbox-clear > .ticket-face { --face-size: 72px; rotate: -9deg; }
 .inbox-clear .quiet-empty { padding: 16px; }
+@media (width < 941px) {
+  .notice-row { grid-template-columns: 24px minmax(0, 1fr) auto auto; }
+  .workbench .notice-title { grid-template-columns: minmax(0, 1fr); gap: 1px; }
+  .notice-project { text-align: left; }
+  .workbench .notice-answer { grid-column: 4; }
+  .notice-row:has(.notice-answer) time { grid-row: 1; align-self: start; }
+  .notice-row:has(.notice-answer) .notice-answer { align-self: end; justify-self: end; margin-top: 22px; }
+}
 @media(max-width:640px) {
-  .notice-stack .notice-row { column-gap: 8px; padding-inline: 14px 8px; }
-  .notice-stack .notice-faces { grid-area: 1 / 1; align-self: start; flex-direction: column; gap: 2px; }
-  .notice-stack .notice-faces > .ticket-face { margin: 0; }
-  .notice-stack .notice-row:has(.notice-faces) > .row-mark { grid-area: 1 / 1; align-self: end; }
-  .notice-stack .notice-row:has(.notice-faces) { min-height: 112px; }
-  .notice-stack .notice-row { grid-template-columns: 28px minmax(0, 1fr) 0 auto; }
 }
 
 .tab-alerts { display: flex; flex-wrap: wrap; gap: 0 20px; border: none; margin: 12px 0 0; padding: 0; }

@@ -240,7 +240,6 @@ function Card({ thread, refresh, selected, registerTicket, onSelect, onCheck, as
       if (swiped.current && event.detail) { event.preventDefault(); event.stopPropagation(); }
     }}>
     <button type="button" className="ticket-open thread-select" data-thread-id={thread.id} aria-pressed={selected} ref={registerTicket} onClick={() => select()}><span><TitleWords text={cardTitle(threadLabel(thread))}/></span></button>
-    {project && <div className="card-place"><ProjectPictureMark mark={{ id: projectID, name: project, picture: picture ?? '' }}/><span className="ticket-project">{project}</span></div>}
     {tools.length > 0 && <div className="card-tools" role="group" aria-label="Ticket actions">
       {canRestart && <button type="button" className="row-restart" aria-disabled={sending} aria-label={restarting === thread.id ? `Restarting ${threadLabel(thread)}…` : `Restart ${threadLabel(thread)}`} onClick={() => { if (!sending) onRestart(thread.id); }}>{restarting === thread.id ? 'Restarting…' : 'Restart'}</button>}
       {!menuTools && tools.filter(({ name }) => name !== 'Answer').map(({ icon, name, title = name, href, disabled, run }) => href
@@ -251,6 +250,7 @@ function Card({ thread, refresh, selected, registerTicket, onSelect, onCheck, as
     </div>}
     {reason && <p className="ticket-reason" title={reason}>{quoted && <span className="visually-hidden">Question for you: </span>}{reason}</p>}
     <div className="ticket-label">
+      {project && <div className="card-place"><ProjectPictureMark mark={{ id: projectID, name: project, picture: picture ?? '' }}/><span className="ticket-project">{project}</span></div>}
       <span className="ticket-progress" data-live={live} data-turn={ownerTurn?.tone} data-mine={ownerTurn?.mine || undefined}>
         {status.key !== laneStatus && <StatusChip status={status} className="ticket-state" title={!teammate && thread.failure_reason || undefined}/>}
         {check && <span className="ticket-check" data-check={check.tone} role="img" aria-label={check.words} title={check.words}><Icon name={check.icon}/></span>}
@@ -261,7 +261,6 @@ function Card({ thread, refresh, selected, registerTicket, onSelect, onCheck, as
         {turn && !ownerTurn && <TurnFace turn={turn}/>}
         {!teammate && thread.delivery && <span role="img" className="ticket-delivery" aria-label={thread.delivery === 'folder' ? 'Changes saved on your Factory server' : 'Ready to download'}><Icon name={thread.delivery === 'folder' ? 'folder' : 'download'}/></span>}
       </span>
-      {/* The mark follows the face, so faces line up whether or not a card has a priority. */}
       <CardPriority value={thread.priority}/>
 
       <CardLabels labels={thread.labels}/>
