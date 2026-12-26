@@ -566,10 +566,10 @@ test('operator can create, edit, pause and remove a schedule', { tag: '@core' },
   };
   await choose('Edit');
   const editForm = page.getByRole('form', { name: `Edit schedule ${scheduleID}` });
-  await expect(editForm.getByLabel('Request', { exact: true })).toHaveValue(marker);
+  await expect(editForm.getByLabel('Ticket', { exact: true })).toHaveValue(marker);
   await editForm.getByRole('radio', { name: 'Custom', exact: true }).check();
   await editForm.getByLabel('Cron', { exact: true }).fill('30 10 * * 1-5');
-  await editForm.getByLabel('Request', { exact: true }).fill('updated schedule task');
+  await editForm.getByLabel('Ticket', { exact: true }).fill('updated schedule task');
   await editForm.getByRole('button', { name: 'Save schedule' }).click();
   await expect(editForm).toHaveCount(0);
   await expect(when).toHaveAccessibleName(new RegExp(` at ${await clock(10, 30)}`));
@@ -920,8 +920,10 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
   await expect(page.locator('.submitted-specification script')).toHaveCount(0);
   await expect(passedCheck).toBeVisible();
   await expect(job.locator('.check-mark')).toHaveText('Project check 1');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Ticket review' })).toHaveCount(0);
   await visitPage(page, 'Inbox');
-  await expect(page.locator('.notification-list').getByRole('button', { name: sourceEditTask })).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('.notification-list').getByRole('button', { name: sourceEditTask, exact: true })).toBeVisible({ timeout: 10_000 });
   await expect(page.getByRole('heading', { name: 'Schedules' })).toHaveCount(0);
 });
 
@@ -1114,6 +1116,9 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
   await page.getByRole('dialog', { name: 'New ticket' }).getByRole('button', { name: 'Start', exact: true }).click();
   const jobID = (await (await admission).json() as { job: { id: string } }).job.id;
   expect(jobID).toBeTruthy();
+  await expect(page.getByRole('dialog', { name: 'Ticket review' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Ticket review' })).toHaveCount(0);
   // Recent requests is on the page while a request needs recovery.
   await page.route('**/ui/api/v1/operations', (route) => route.fulfill({ json: { recovery_needed: 1, running: 0 } }));
   await page.getByRole('link', { name: 'Schedules', exact: true }).click();
@@ -1173,6 +1178,8 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
   await expect(page.getByRole('dialog', { name: 'Ticket review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
   await expect(review.locator('.specification-text')).toHaveText(sourceEditTask);
   await expect(review.locator('.task-reply')).toHaveText(operatorReply);
+  await page.keyboard.press('Escape');
+  await expect(review).toHaveCount(0);
 
   await openAccount(page);
   await page.getByRole('button', { name: 'Sign out' }).click();
