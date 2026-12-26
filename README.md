@@ -70,9 +70,7 @@ Factory is a Go CLI. Go 1.26.12 or later and Node.js 24 (for the dashboard) are 
 ```sh
 make build
 make test
-make vet
-make lint  # staticcheck, pinned in the Makefile
-make frontend-check  # dashboard lint (ESLint), type checks and build
+make check # formatting, borders, vet, lint and the dashboard's checks
 make e2e   # browser tests against a disposable Compose stack with a fake model
 ```
 
