@@ -218,7 +218,7 @@
 /* A changed page is its mark, its name and, when it can't be kept, the word that says so. */
 .review-page-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-2); min-width: 0; }
 .review-page-head > :is(h2, h3, h4) { flex: 0 1 auto; min-width: 0; }
-.review-page-head a { color: inherit; text-decoration: none; }
+.review-page-head a { display: inline-flex; align-items: center; min-width: var(--button-height); min-height: var(--button-height); color: inherit; text-decoration: none; }
 .review-page-head a:hover { color: var(--accent); }
 .review-page-mark { display: inline-flex; color: var(--accent); }
 .review-page-mark[data-status="added"] { color: var(--ok); }

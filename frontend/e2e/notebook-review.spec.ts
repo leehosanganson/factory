@@ -786,6 +786,11 @@ test('a mixed result offers Keep the pages that can be kept, asks first, and kee
   await expect(page.getByRole('button', { name: keepRestButton, exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Restore the version before this', exact: true })).toBeVisible();
   await checkScreen(page, 'mixed-kept', { dark: true, dir: keepRestShots });
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const link of await links.getByRole('link').all()) {
+    const box = (await link.boundingBox())!;
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+  }
 });
 
 // A page is a page whatever a person calls it, so its title and its own problem show, not its path.
