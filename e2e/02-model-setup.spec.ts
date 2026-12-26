@@ -32,7 +32,7 @@ const readiness = (page: Page) => page.getByRole("region", { name: "AI model", e
 
 test("before a model is set up, new work is blocked with a pointer to AI model settings", async ({ page }) => {
   await signIn(page);
-  await expect(page.getByRole("link", { name: "Choose an AI model" }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: /^(Choose an AI model|Another model)$/ }).first()).toBeVisible();
   const draft = await addDraft(page, "a task written before setup");
   await expect(draft.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
   await shot(page, "04-setup-required");

@@ -68,6 +68,13 @@ function useStoredProjects(session: string, active: string, folders: string, ver
   return { groups: groups?.session === session ? groups : undefined, read, signedIn };
 }
 
+// startFolder is where a request begun in a project starts: the folder this person used last there, else the main one, else
+// the first. A folder no Worker reports is passed over.
+export function startFolder({ main, folders, stored }: Project, folderOf: (alias: string) => Folder, recent: string[]) {
+  const there = stored ? folders.filter(alias => folderOf(alias).there) : folders;
+  return recent.find(alias => there.includes(alias)) ?? (there.includes(main) ? main : there[0]);
+}
+
 // Only session aliases and the projects of the server's answer become destinations. Keep just the open folder during a Worker outage.
 export function useProjects(names: string[], folders: string[], session: string, active: string) {
   const version = useTabReturn(active);

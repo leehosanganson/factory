@@ -1,4 +1,5 @@
 import { visitSettings } from './navigation.js';
+import { keepsNoProjects } from './ai-setup-mocks.js';
 import { expect, test, reopen } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -105,6 +106,7 @@ test('first run: the Requests page offers the two ways to connect, and the picke
   const fixture = await runtime();
   await stubLinks(page, []);
   await stubNoNotebooks(page);
+  await keepsNoProjects(page);
   await signInAsOperator(page, fixture);
   await keepOnlyPracticeProject(page);
   const card = page.getByRole('region', { name: 'Work on your own website', exact: true });
@@ -119,6 +121,7 @@ async function captureLinkStates(page: Page, name: string, width: number, height
   await page.setViewportSize({ width, height });
   await stubLinks(page, []);
   await stubNoNotebooks(page);
+  await keepsNoProjects(page);
   await signInAsOperator(page, fixture);
   await keepOnlyPracticeProject(page);
   await shot(page, `${name}-requests-first-run`);
@@ -162,6 +165,7 @@ test('repro: slow sign-in does not lose the first-run card', async ({ page }) =>
   const fixture = await runtime();
   await stubLinks(page, []);
   await stubNoNotebooks(page);
+  await keepsNoProjects(page);
   await page.route('**/ui/login', async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 1500));
     await route.continue();

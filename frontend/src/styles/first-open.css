@@ -130,6 +130,9 @@
 .setup-primary { display: inline-flex; align-items: center; justify-content: center; min-height: var(--button-height); padding: 4px 12px; border-radius: var(--radius); background: var(--action); color: var(--on-action); font-weight: 500; text-decoration: none; }
 .setup-primary:hover { background: var(--action-strong); }
 .setup-summary ol .setup-primary { min-height: 44px; }
+.setup-model { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.setup-model > a { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); font-weight: 500; text-underline-offset: .2em; }
+.setup-summary ol > li > .error { grid-column: 2 / -1; margin: 0; }
 .setup-reminder { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); margin-bottom: var(--space-4); }
 .setup-reminder p { margin: 0; color: var(--warn); font-weight: 500; }
 .setup-summary > ol > .setup-practice { align-items: start; padding-block: var(--space-3); }
@@ -142,7 +145,8 @@
 .first-request textarea { display: block; min-height: 60px; margin-bottom: var(--space-1); }
 .first-request button { justify-self: start; min-height: 44px; }
 @media (max-width: 640px) {
-  .setup-summary ol > li > :is(.setup-primary, .start-choice) { grid-column: 2 / -1; }
+  .setup-summary ol > li > :is(.setup-primary, .start-choice, .start-choice-card, .setup-model) { grid-column: 2 / -1; }
   .start-choice-card { flex: 1 1 0; min-width: max-content; }
+  .setup-model > .setup-primary { flex: 1; }
   .first-request button { justify-self: stretch; }
 }

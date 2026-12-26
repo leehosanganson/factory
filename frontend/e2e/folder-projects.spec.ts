@@ -1,4 +1,5 @@
 import { visitPage, visitSettings } from './navigation.js';
+import { keepsNoProjects } from './ai-setup-mocks.js';
 import { expect, test } from './fixture.js';
 import { chooseProject } from './controls.js';
 import type { Page, Route } from '@playwright/test';
@@ -174,7 +175,8 @@ test('the projects folder card shows the path, each state, and the picker label'
 });
 
 test('the first-run card links to code settings with the projects folder', async ({ page }) => {
-  // With no notebook list the start choice is not offered, so the setup block is the one shown on Requests.
+  // The setup block shows where the server cannot keep projects and the notebook list cannot be read.
+  await keepsNoProjects(page);
   await page.route('**/ui/api/v1/folder/notebooks**', (route) => route.fulfill({ status: 503, json: { error: { code: 'unavailable', message: 'No Worker is connected.' } } }));
   await open(page, { repositories: ['local'], folderProjects: [], mock: freshMock() });
   const firstRun = page.getByRole('region', { name: 'Work on your own website' });

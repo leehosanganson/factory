@@ -4,12 +4,18 @@ import { useFolderLabel } from './folder-names';
 
 export const ProjectUser = createContext<string | undefined>(undefined);
 
-// useRecentFolders remembers the folders this person used, the last one first, on this device.
+const recentKey = (user?: string) => user && 'factory.projects.recent.' + user;
+// recentFolders are the folders this person used on this device, the last one first.
+export function recentFolders(user?: string): string[] {
+  const key = recentKey(user);
+  try { return key && localStorage.getItem(key)?.split(',') || []; } catch { return []; /* Storage is optional. */ }
+}
+
+// useRecentFolders reads them, and remembers one more.
 export function useRecentFolders() {
   const user = useContext(ProjectUser);
-  const key = user && 'factory.projects.recent.' + user;
-  let recent: string[] = [];
-  try { if (key) recent = localStorage.getItem(key)?.split(',') ?? []; } catch { /* Storage is optional. */ }
+  const key = recentKey(user);
+  const recent = recentFolders(user);
   function remember(name: string) {
     try {
       if (key) localStorage.setItem(key, [name, ...recent.filter(item => item !== name)].slice(0, 50).join(','));

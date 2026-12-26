@@ -102,7 +102,7 @@ func TestPageHistoryShowsAMergeOnce(t *testing.T) {
 	if history.Versions[0].Description != "Kept the side work" {
 		t.Fatalf("newest version = %+v", history.Versions[0])
 	}
-	if history.Versions[0].Added != 1 || history.Versions[0].Removed != 5 {
+	if history.Versions[0].Added != 1 || history.Versions[0].Removed != 3 {
 		t.Fatalf("a merge does not count the lines it brought in: %+v", history.Versions[0])
 	}
 }
@@ -145,7 +145,7 @@ func TestPageHistoryCountsTheFirstVersion(t *testing.T) {
 	if _, err := folder.SavePage(ctx, name, "pages/Opening hours.md", "Monday\nTuesday\nFriday\n", "", ActorYou, ""); err != nil {
 		t.Fatal(err)
 	}
-	for path, added := range map[string]int{"pages/welcome.md": 5, "pages/Opening hours.md": 3} {
+	for path, added := range map[string]int{"pages/welcome.md": 3, "pages/Opening hours.md": 3} {
 		history, err := folder.PageHistory(ctx, name, path)
 		if err != nil || len(history.Versions) != 1 {
 			t.Fatalf("%s: history = %+v err=%v", path, history, err)

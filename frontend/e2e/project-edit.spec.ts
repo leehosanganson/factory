@@ -792,7 +792,8 @@ test.describe('an answer that comes late', () => {
     await form.getByLabel('Name', { exact: true }).press('Enter');
     answer();
     await expect(page.locator('h1')).toHaveText('Fair');
-    expect(state.sent).toHaveLength(1);
+    // One project, and one place for its notes.
+    expect(state.sent.filter(item => item.method === 'POST').map(item => item.path)).toEqual(['/project-groups/', '/folder/notebooks']);
   });
 
   test('Create, after the form was closed', async ({ page }) => {

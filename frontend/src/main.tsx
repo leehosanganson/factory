@@ -31,7 +31,6 @@ import { EmptyRequests } from './first-run-card';
 import { TeamWork } from './team-work';
 import { FirstRequestOffer, practiceProject } from './first-request';
 import { DraftSetup } from './draft-setup';
-import { hasCodeProject, hasLinkedProject } from './start-choice';
 import { IssueIntakeSettings } from './issue-intake-settings';
 import { TeammatesSettings } from './teammates-settings';
 import { CodeOverview, SettingsOverview, settingsTitle, settingsSection, notificationSettings } from './settings';
@@ -46,14 +45,14 @@ import { type RequestTemplate, RequestTemplatesPanel, startNextRequestFrom, take
 import { GoalPage, GoalsPage, goalIDFromHash, type GoalRef } from './goals';
 import { CalendarPage } from './calendar';
 import { forgetDatedLines, WeeklyDigest } from './weekly-digest';
-import { NotebookScreen } from './notebooks';
+import { NotebookScreen, notebookRoute } from './notebooks';
 import { NewProject } from './project-edit';
 import { ProjectPage } from './project-page';
-import { useProjects } from './project-directory';
+import { startFolder, useProjects } from './project-directory';
 import { EverythingPage } from './everything';
 import { confirmLeave, hasUnsavedText } from './notebook-page';
-import { readNotebooksOnce, refreshNotebookRepositories } from './notebook-api';
-import { ProjectUser } from './repository-field';
+import { refreshNotebookRepositories } from './notebook-api';
+import { ProjectUser, recentFolders } from './repository-field';
 import { MyName } from './turn';
 import { AgentsPage } from './agents-page';
 import { NotificationChoices, useDoneAlerts } from './alerts';
@@ -81,7 +80,6 @@ import './style.css';
 type BoardFollowup = 'check' | 'restart';
 const threadListTimeoutMs = 10_000;
 
-const landingWaitMs = 1500;
 // projectsOf changes when the projects the signed-in person may open, or who else may open them, do.
 const projectsOf = (session: Session) => JSON.stringify([session.repositories ?? [], session.folder_projects ?? [], session.limited_projects ?? []]);
 const noFolders: string[] = [];
@@ -174,11 +172,6 @@ function App() {
   }, [route, hash, session.authenticated]);
   // The sign-in form waits for the first session read, so a signed-in person never sees it flash before the dashboard.
   const [sessionLoaded, setSessionLoaded] = useState(false);
-  // Once signed in, each page load reads the notebook list once to tell whether an operator's only projects are notebooks.
-  // Such an operator opening the bare address opens the Notebooks filter in Assets; an address that names a page, such as #workbench
-  // from the page links, is always kept.
-  const landing = useRef(true);
-  const bareAddress = useRef(window.location.hash === '');
   const [token, setToken] = useState('');
   const [username, setUsername] = useState('');
   const loginGeneration = useRef(0);
@@ -462,35 +455,6 @@ function App() {
       if (loginGeneration.current === 0) setSession(value);
     }).catch(() => undefined).finally(() => setSessionLoaded(true));
   }, []);
-  useEffect(() => {
-    if (!landing.current || !session.authenticated || session.must_change_password) return;
-    // The list is read once per page load; the opened page shows meanwhile, exactly as before.
-    landing.current = false;
-    const repositories = session.repositories ?? [];
-    if (session.role !== 'operator' || hasLinkedProject(repositories, session.folder_projects ?? [])) return;
-    // Only a quick answer counts: a click or key press, or a list slower than the short wait, keeps the page.
-    const controller = new AbortController();
-    const stop = () => controller.abort();
-    const timer = window.setTimeout(stop, landingWaitMs);
-    window.addEventListener('pointerdown', stop, true);
-    window.addEventListener('keydown', stop, true);
-    readNotebooksOnce(controller.signal)
-      .then((notebooks) => {
-        if (controller.signal.aborted || !mounted.current) return;
-        if (notebooks.length === 0 || hasCodeProject(repositories, notebooks)) return;
-        if (!bareAddress.current || window.location.hash !== '') return;
-        window.history.replaceState(null, '', notebookAssets);
-        lastHash.current = notebookAssets;
-        setHash(notebookAssets);
-        setRoute('everything');
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        window.clearTimeout(timer);
-        window.removeEventListener('pointerdown', stop, true);
-        window.removeEventListener('keydown', stop, true);
-      });
-  }, [session.authenticated, session.must_change_password, session.role, session.repositories, session.folder_projects]);
   useEffect(() => {
     const requireChange = () => setSession((previous) => previous.authenticated && !previous.must_change_password ? { ...previous, must_change_password: true } : previous);
     window.addEventListener(passwordChangeRequiredEvent, requireChange);
@@ -1030,8 +994,9 @@ function App() {
 
 
   // A new operator with a ready AI model and no requests is offered one ready-made request to the practice project.
+  // Where this server keeps projects, a person makes their own instead.
   // threadPagination gains extended after the first list read, so the offer never shows before the list is known.
-  const firstRequest = session.role === 'operator' && session.execution_ready === true && !firstRequestID && 'extended' in threadPagination
+  const firstRequest = session.role === 'operator' && session.execution_ready === true && !firstRequestID && directory.read && !directory.editable && 'extended' in threadPagination
     && threads.length === 0 && (session.repositories ?? []).includes(practiceProject)
     ? <FirstRequestOffer step={route === 'workbench'} onSend={async (task, key) => {
       setFirstRequestID(await queueDraft({ repository: practiceProject, task }, key, undefined, true) ?? '');
@@ -1093,6 +1058,14 @@ function App() {
   // Every signed-in page shares one frame so navigation and styling stay consistent.
   const cr = changeRequest(session.provider);
   const folderNames = session.folder_projects ?? noFolders;
+  // A request begun on a project's page or in one of its notebooks starts in that project.
+  function newRequestHere() {
+    const open = route === 'notebook' ? notebookRoute(hash).name : '';
+    const project = open ? directory.projects.find(({ folders }) => folders.includes(open)) : directory.current;
+    const start = open || (project && startFolder(project, directory.folderOf, recentFolders(session.principal_id)));
+    if (start && session.repositories?.includes(start)) startNextRequestFrom({ project: start, folders: project?.folders ?? [start] });
+    openNewRequest();
+  }
   function openNewRequest() {
     chooseScope('mine');
     setNewRequest(true);
@@ -1121,7 +1094,7 @@ function App() {
           passwordLogin={session.password_login}
           signInOff={session.sign_in_off}
           canInvite={session.role === 'submitter' && session.can_invite === true}
-          onNewRequest={openNewRequest}
+          onNewRequest={newRequestHere}
           onNewProject={directory.editable ? () => setNewProject(directory.session) : undefined}
           onSignOut={() => { void confirmLeave().then((ok) => { if (ok) void logout(); }); }}
         />
@@ -1132,7 +1105,7 @@ function App() {
           <div className="page-messages frame-messages"><ToastSlot rank={0} /></div>
           <PageNotices.Provider value={setupMessage}>{content}</PageNotices.Provider>
         </main>
-        {newProject === directory.session && directory.editable && <NewProject directory={directory} csrf={session.csrf ?? ''} onClose={() => setNewProject('')}/>}
+        {newProject === directory.session && directory.editable && <NewProject directory={directory} csrf={session.csrf ?? ''} changed={() => checkSession.current()} onClose={() => setNewProject('')}/>}
         <ConfirmHost />
         <UndoShortcut />
       </div>
@@ -1193,14 +1166,15 @@ function App() {
   const initialLoad = !boardThreads.length && (boardScope === 'mine'
     ? !threadPageError && (!emptyBoard || !!threadLoading)
     : !!projectStatus);
-  const firstRun = emptyBoard && session.role === 'operator' && (Boolean(firstRequest) || !session.repositories?.some(name => name !== practiceProject));
+  const firstRun = emptyBoard && session.role === 'operator' && (Boolean(firstRequest) || (!directory.stored.length && !session.repositories?.some(name => name !== practiceProject)));
   if (current === 'workbench') return frame(
     <ThreadBoard
       loading={initialLoad}
       messages={!requestID && notice && <div className="notice error" data-message="error">{notice}</div>}
       listError={boardError && <ListError message={boardError} retry={() => projectFailed ? loadProjectThreads() : refreshThreads()} />}
-      intro={session.role === 'operator' && <div className="setup-home">
-        <GetStarted executionReady={session.execution_ready} repositories={session.repositories ?? []} practice={firstRun && firstRequest}/>
+      intro={session.role === 'operator' && directory.read && <div className="setup-home">
+        <GetStarted executionReady={session.execution_ready} repositories={session.repositories ?? []} practice={firstRun && firstRequest}
+          csrf={session.csrf ?? ''} onModelReady={() => void refreshReadiness()} made={directory.stored.length > 0} newProject={directory.editable ? () => setNewProject(directory.session) : undefined}/>
       </div>}
       label={boardScope === 'project' ? "Everyone's requests" : 'Your requests'}
       footer={<>

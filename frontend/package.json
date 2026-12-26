@@ -12,7 +12,8 @@
     "dev": "vite",
     "lint": "eslint --max-warnings 0 .",
     "test:dev": "node --test dev-server.test.mjs",
-    "test:e2e": "tsc -p e2e/tsconfig.json --noEmit && playwright test && FACTORY_E2E_WORKERS=2 FACTORY_E2E_SETUP_DIR=1 playwright test teammate-accounts two-step && FACTORY_E2E_WORKERS=1 FACTORY_E2E_SETUP_DIR=1 FACTORY_E2E_SIGN_IN_PROVIDERS=1 playwright test sso && FACTORY_E2E_WORKERS=1 FACTORY_E2E_SETUP_DIR=1 playwright test invite-links"
+    "test:e2e": "tsc -p e2e/tsconfig.json --noEmit && playwright test && FACTORY_E2E_WORKERS=2 FACTORY_E2E_SETUP_DIR=1 playwright test teammate-accounts two-step && FACTORY_E2E_WORKERS=1 FACTORY_E2E_SETUP_DIR=1 FACTORY_E2E_SIGN_IN_PROVIDERS=1 playwright test sso && FACTORY_E2E_WORKERS=1 FACTORY_E2E_SETUP_DIR=1 playwright test invite-links && npm run test:journeys",
+    "test:journeys": "tsc -p journeys/tsconfig.json && bddgen -c playwright.journeys.config.ts && playwright test -c playwright.journeys.config.ts"
   },
   "dependencies": {
     "@codemirror/collab": "6.1.1",
@@ -36,6 +37,7 @@
     "eslint": "^10.17.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.15.0",
+    "playwright-bdd": "^10.0.0",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.76.0",
     "vite": "^6.3.5"

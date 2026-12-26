@@ -1,0 +1,5 @@
+{
+  "extends": "../e2e/tsconfig.json",
+  "compilerOptions": { "noEmit": true },
+  "include": ["../playwright.journeys.config.ts", "./*.ts"]
+}

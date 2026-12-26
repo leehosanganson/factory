@@ -284,8 +284,9 @@ for (const via of ['button', 'tab', 'list']) test('stale preview retries by ' + 
   await expect(retry).toHaveCount(0);
 });
 
-test('project plus keeps draft text and chooses the project', async ({ page }) => {
+for (const from of ['the Board', 'another project']) test('project plus keeps the text of a draft begun on ' + from, async ({ page }) => {
   await open(page, 'code');
+  if (from === 'the Board') await page.getByRole('link', { name: 'Board', exact: true }).click();
   await page.locator('#new-request').click();
   const task = page.getByLabel('Request', { exact: true });
   await expect(task).toBeFocused();
@@ -295,6 +296,12 @@ test('project plus keeps draft text and chooses the project', async ({ page }) =
   await page.getByRole('button', { name: 'Add to project' }).click();
   await page.locator('.project-page').getByRole('button', { name: 'New request' }).click();
   await expect(task).toHaveValue('Keep my words');
+  // A draft that has a project keeps it until the person moves it.
+  if (from === 'another project') {
+    await expect(page.locator('#draft-repository-value')).toContainText('acme/site');
+    await page.getByRole('button', { name: /^Move to/ }).click();
+    await expect(task).toHaveValue('Keep my words');
+  }
   await expect(page.locator('#draft-repository-value')).toContainText('bakery');
 });
 

@@ -25,6 +25,7 @@ coverage.txt
 /frontend/test-results/
 /frontend/playwright-report/
 /frontend/playwright/.cache/
+/frontend/journeys/.generated/
 /vendor/
 go.work
 go.work.sum

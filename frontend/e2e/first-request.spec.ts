@@ -5,10 +5,10 @@ import { chooseProject } from './controls.js';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
-import { mockAISetup } from './ai-setup-mocks.js';
+import { keepsNoProjects, mockAISetup } from './ai-setup-mocks.js';
 import { checkScreen, cropScreen } from './notebook-screens.js';
 
-// Once the AI model is ready and the operator has no requests, Factory offers one ready-made request to the practice
+// Where the server cannot keep projects, and once the AI model is ready and the operator has no requests, Factory offers one ready-made request to the practice
 // project local. The session's projects, readiness, notebooks, goals and requests are mocked; no model is called.
 const offerName = 'Try Factory with a practice request';
 const offerText = 'It runs in an empty practice project and changes nothing of yours.';
@@ -32,6 +32,7 @@ async function fixture(): Promise<Runtime> {
 async function mockRequests(page: Page, existing: object[] = [], refusals = 0) {
   const posted: { body: unknown; key: string | null }[] = [];
   const rows = [...existing];
+  await keepsNoProjects(page);
   await page.route('**/ui/api/v1/folder/notebooks', (route: Route) => route.fulfill({ json: { notebooks: [] } }));
   await page.route('**/ui/api/v1/goals**', (route: Route) => route.request().method() === 'GET' ? route.fulfill({ json: { goals: [] } }) : route.fallback());
   await page.route('**/ui/api/v1/threads?limit=50', (route: Route) => route.fulfill({ json: { threads: rows, has_more: false } }));
@@ -228,7 +229,7 @@ test('text typed in the practice request stays when the last setup step is done'
   // A project is added in another tab, and Factory reads the projects again when this one gets the focus.
   await mockAISetup(page, { ready: true, repositories: ['local', 'fixture'] });
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await expect(page.locator('.setup-summary .done')).toHaveText(['AI model', 'Project or notebook']);
+  await expect(page.locator('.setup-summary .done')).toHaveText(['AI model', 'Project']);
   await expect(taskField(page)).toHaveValue(editedTask);
 });
 

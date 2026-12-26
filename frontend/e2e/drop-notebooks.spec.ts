@@ -27,8 +27,8 @@ for (const old of ['#notebooks', '#notebooks/new']) test(`${old} replaces the ad
   await expect(page).toHaveURL(/#workbench$/);
 });
 
-test('with only notebooks the plain address opens the filter and notebook links lead back there', async ({ page }) => {
-  await openProjects(page, { address: '', names: ['bakery'] });
+test('links from the notebook filter lead back to it', async ({ page }) => {
+  await openProjects(page, { address: '#everything?kind=notebook', names: ['bakery'] });
   await expect(page).toHaveURL(/#everything\?kind=notebook$/);
   await expect(page.locator('.every-count')).toHaveText('1 page');
   await page.locator('.every-link').click();

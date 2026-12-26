@@ -2,18 +2,6 @@ import { useEffect, useState } from 'react';
 import { FirstRunCard } from './first-run-card';
 import { loadNotebooks, type NotebookSummary } from './notebook-api';
 
-// The server lists notebook folders in repositories too, so a name is a project only if it is not a notebook.
-// A repository that is not a folder project is a GitHub or link project, which is never a notebook: no list call is needed.
-export function hasLinkedProject(repositories: string[], folders: string[]): boolean {
-  return repositories.some((name) => name !== 'local' && !folders.includes(name));
-}
-
-// hasCodeProject says whether any project other than the empty practice project and the notebooks is set up.
-export function hasCodeProject(repositories: string[], notebooks: NotebookSummary[]): boolean {
-  const notebookNames = new Set(notebooks.map((notebook) => notebook.name));
-  return repositories.some((name) => name !== 'local' && !notebookNames.has(name));
-}
-
 // NotebookList is undefined while the list is loading, and null when it could not be read.
 export type NotebookList = NotebookSummary[] | null | undefined;
 

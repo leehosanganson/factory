@@ -1,14 +1,14 @@
-import { expect, test, reopen } from './fixture.js';
+import { expect, test } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
-// The first page after sign-in: an operator whose only projects are notebooks opens on Notebooks, and anyone with
-// a code project opens on Requests as before. Session, notebook and request routes are mocked so each state is exact.
+// The first page after sign-in is the Board, and a link to a page keeps that page. Session, notebook and request routes are mocked so each state is exact.
 type Notebooks = { name: string; title: string }[];
 const created = '2026-12-10T09:00:00Z';
 const request = { id: 'home-request', title: 'Check the kitchen budget', status: 'done', mine: true, created_at: created, updated_at: created, project: 'home-reno' };
 const renovation: Notebooks = [{ name: 'home-reno', title: 'Home renovation' }];
+const onlyNotebooks = { repositories: ['local', 'home-reno'], folders: ['home-reno'], notebooks: renovation };
 
 async function fixture(): Promise<Runtime> {
   const path = dashboardRuntimeFile(test.info());
@@ -16,9 +16,8 @@ async function fixture(): Promise<Runtime> {
 }
 
 // signIn opens the given address (the bare address when none) and signs in as an operator whose projects, folders
-// and notebooks are given. delayMs holds each notebook list answer back, and fail makes it a 503 as when no Worker
-// has synced. The returned count says how many list answers have been sent.
-type Options = { repositories: string[]; folders?: string[]; notebooks: Notebooks; hash?: string; delayMs?: number; fail?: boolean };
+// and notebooks are given. The returned count says how many notebook list answers have been sent.
+type Options = { repositories: string[]; folders?: string[]; notebooks: Notebooks; hash?: string };
 async function signIn(page: Page, options: Options): Promise<() => number> {
   let answered = 0;
   const runtime = await fixture();
@@ -38,9 +37,7 @@ async function signIn(page: Page, options: Options): Promise<() => number> {
   await page.route('**/ui/api/v1/threads?limit=50', (route: Route) => route.fulfill({ json: { threads: [request], has_more: false } }));
   await page.route(`**/ui/api/v1/threads/${request.id}`, (route: Route) => route.fulfill({ json: { thread: request, jobs: [] } }));
   const answerList = async (route: Route) => {
-    if (options.delayMs) await new Promise((resolve) => setTimeout(resolve, options.delayMs));
     answered += 1;
-    if (options.fail) return route.fulfill({ status: 503, json: { error: { code: 'notebook_unavailable', message: 'No Worker is connected.' } } }).catch(() => undefined);
     return route.fulfill({ json: { notebooks: options.notebooks } }).catch(() => undefined);
   };
   await page.route('**/ui/api/v1/folder/notebooks**', (route: Route) => {
@@ -59,46 +56,14 @@ const requestsHeading = (page: Page) => page.getByRole('heading', { name: 'Board
 const notebooksHeading = (page: Page) => page.getByRole('heading', { name: 'Assets', exact: true, level: 1 });
 const pageLink = (page: Page, name: string) => page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name, exact: true });
 
-test('an operator whose only projects are notebooks opens on Notebooks', async ({ page }) => {
-  await signIn(page, { repositories: ['local', 'home-reno'], folders: ['home-reno'], notebooks: renovation });
-  await expect(notebooksHeading(page)).toBeVisible();
-  await expect(page.getByRole('main').getByRole('link', { name: 'Home renovation' })).toBeVisible();
-  await expect(pageLink(page, 'Assets')).toHaveAttribute('aria-current', 'page');
-  await expect(requestsHeading(page)).toHaveCount(0);
-  expect(new URL(page.url()).hash).toBe('#everything?kind=notebook');
-});
-
-for (const [name, options] of [
-  ['a GitHub or link project', { repositories: ['local', 'acme/site', 'home-reno'], folders: ['home-reno'], notebooks: renovation }],
-  ['a code folder beside a notebook', { repositories: ['local', 'site', 'home-reno'], folders: ['site', 'home-reno'], notebooks: renovation }],
-] as const) {
-  test(`an operator with ${name} opens on Requests`, async ({ page }) => {
-    await signIn(page, { repositories: [...options.repositories], folders: [...options.folders], notebooks: [...options.notebooks] });
-    await expect(requestsHeading(page)).toBeVisible();
-    await expect(page.locator(`[data-thread-id="${request.id}"]`)).toBeVisible();
-    await expect(pageLink(page, 'Board')).toHaveAttribute('aria-current', 'page');
-    expect(new URL(page.url()).hash).toBe('');
-  });
-}
-
-test('an operator with no projects and no notebooks still opens on Requests with both ways to begin', async ({ page }) => {
-  await signIn(page, { repositories: ['local'], notebooks: [] });
+test('Factory opens on the Board, also when every project holds only notes', async ({ page }) => {
+  const answered = await signIn(page, onlyNotebooks);
   await expect(requestsHeading(page)).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Start here' })).toBeVisible();
+  await expect.poll(answered).toBeGreaterThan(0);
+  await page.waitForTimeout(500);
+  await expect(requestsHeading(page)).toBeVisible();
+  await expect(pageLink(page, 'Board')).toHaveAttribute('aria-current', 'page');
   expect(new URL(page.url()).hash).toBe('');
-});
-
-test('a notebook-only operator who picks Requests stays there, also after a reload', async ({ page }) => {
-  await signIn(page, { repositories: ['local', 'home-reno'], folders: ['home-reno'], notebooks: renovation });
-  await expect(notebooksHeading(page)).toBeVisible();
-  await pageLink(page, 'Board').click();
-  await expect(requestsHeading(page)).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Your notebooks' })).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Work on your own website' })).toHaveCount(0);
-  await reopen(page);
-  await expect(requestsHeading(page)).toBeVisible();
-  await expect(notebooksHeading(page)).toHaveCount(0);
-  expect(new URL(page.url()).hash).toBe('#workbench');
 });
 
 test('a link to the Requests board still opens it for a notebook-only operator, and a request there opens', async ({ page }) => {
@@ -117,7 +82,6 @@ test('a link to Notebooks still opens Notebooks for an operator with a code proj
   await expect(notebooksHeading(page)).toBeVisible();
 });
 
-const onlyNotebooks = { repositories: ['local', 'home-reno'], folders: ['home-reno'], notebooks: renovation };
 const pageLinks = (page: Page) => page.getByRole('navigation', { name: 'Pages' }).getByRole('link');
 const usualOrder = ['Inbox', 'Board', 'Assets', 'Calendar', 'Goals', 'Schedules'];
 
@@ -131,97 +95,3 @@ for (const [hash, heading] of [['#everything?kind=notebook', notebooksHeading], 
     expect(new URL(page.url()).hash).toBe(hash);
   });
 }
-
-for (const hash of ['', '#workbench']) {
-  const where = hash || 'the plain address';
-  test(`a notebook list slower than the short wait leaves the usual page-link order at ${where}, also once it arrives`, async ({ page }) => {
-    const answered = await signIn(page, { ...onlyNotebooks, hash, delayMs: 2500 });
-    await expect(requestsHeading(page)).toBeVisible();
-    await expect(pageLinks(page)).toHaveText(usualOrder);
-    await expect.poll(answered, { timeout: 10_000 }).toBeGreaterThan(0);
-    await page.waitForTimeout(500);
-    await expect(pageLinks(page)).toHaveText(usualOrder);
-  });
-
-  test(`a notebook list that cannot be read leaves the usual page-link order at ${where}`, async ({ page }) => {
-    const answered = await signIn(page, { ...onlyNotebooks, hash, fail: true });
-    await expect(requestsHeading(page)).toBeVisible();
-    await expect.poll(answered).toBeGreaterThan(0);
-    await page.waitForTimeout(2000);
-    await expect(pageLinks(page)).toHaveText(usualOrder);
-  });
-
-  test(`a click while the notebook list loads at ${where} keeps the usual page-link order`, async ({ page }) => {
-    const answered = await signIn(page, { ...onlyNotebooks, hash, delayMs: 1000 });
-    await page.locator(`[data-thread-id="${request.id}"]`).click();
-    await expect(page.locator('.thread-result h2')).toHaveAttribute('data-current-thread', request.id);
-    await expect.poll(answered, { timeout: 10_000 }).toBeGreaterThan(0);
-    await page.waitForTimeout(500);
-    await expect(pageLinks(page)).toHaveText(usualOrder);
-    await expect(page.locator('.thread-result h2')).toHaveAttribute('data-current-thread', request.id);
-  });
-}
-
-test('when the notebook list cannot be read, a notebook-only operator stays on Requests', async ({ page }) => {
-  const answered = await signIn(page, { ...onlyNotebooks, fail: true });
-  await expect(requestsHeading(page)).toBeVisible();
-  await expect.poll(answered).toBeGreaterThan(0);
-  await page.waitForTimeout(2000);
-  await expect(requestsHeading(page)).toBeVisible();
-  await expect(notebooksHeading(page)).toHaveCount(0);
-  expect(new URL(page.url()).hash).toBe('');
-});
-
-test('a notebook list slower than the short wait leaves Requests in place, also once it arrives', async ({ page }) => {
-  const answered = await signIn(page, { ...onlyNotebooks, delayMs: 2500 });
-  await expect(requestsHeading(page)).toBeVisible();
-  await expect.poll(answered, { timeout: 10_000 }).toBeGreaterThan(0);
-  await page.waitForTimeout(500);
-  await expect(requestsHeading(page)).toBeVisible();
-  await expect(notebooksHeading(page)).toHaveCount(0);
-  expect(new URL(page.url()).hash).toBe('');
-});
-
-test('a page opened while the notebook list loads is not replaced by Notebooks', async ({ page }) => {
-  const answered = await signIn(page, { ...onlyNotebooks, delayMs: 1000 });
-  await expect(requestsHeading(page)).toBeVisible();
-  await pageLink(page, 'Goals').click();
-  await expect(page.getByRole('heading', { name: 'Goals', exact: true, level: 1 })).toBeVisible();
-  await expect.poll(answered, { timeout: 10_000 }).toBeGreaterThan(0);
-  await page.waitForTimeout(500);
-  await expect(notebooksHeading(page)).toHaveCount(0);
-  expect(new URL(page.url()).hash).toBe('#goals');
-});
-
-test('opening a request while the notebook list loads keeps it open on Requests', async ({ page }) => {
-  const answered = await signIn(page, { ...onlyNotebooks, delayMs: 1000 });
-  await page.locator(`[data-thread-id="${request.id}"]`).click();
-  await expect(page.locator('.thread-result h2')).toHaveAttribute('data-current-thread', request.id);
-  await expect.poll(answered, { timeout: 10_000 }).toBeGreaterThan(0);
-  await page.waitForTimeout(500);
-  await expect(page.locator('.thread-result h2')).toHaveAttribute('data-current-thread', request.id);
-  await expect(notebooksHeading(page)).toHaveCount(0);
-});
-
-test('Back after landing on Notebooks does not return to Notebooks again', async ({ page }) => {
-  await signIn(page, onlyNotebooks);
-  await expect(notebooksHeading(page)).toBeVisible();
-  await pageLink(page, 'Board').click();
-  await expect(requestsHeading(page)).toBeVisible();
-  await page.goBack();
-  await expect(notebooksHeading(page)).toBeVisible();
-  expect(new URL(page.url()).hash).toBe('#everything?kind=notebook');
-  // Back leaves Factory rather than landing again.
-  await page.goBack();
-  await expect(page).toHaveURL('about:blank');
-});
-
-test('an operator with a code folder sees Requests at once, without waiting for the notebook list', async ({ page }) => {
-  const answered = await signIn(page, { repositories: ['local', 'site', 'home-reno'], folders: ['site', 'home-reno'], notebooks: renovation, delayMs: 4000 });
-  await expect(requestsHeading(page)).toBeVisible({ timeout: 2000 });
-  expect(answered()).toBe(0);
-  await expect.poll(answered, { timeout: 10_000 }).toBeGreaterThan(0);
-  await page.waitForTimeout(500);
-  await expect(requestsHeading(page)).toBeVisible();
-  expect(new URL(page.url()).hash).toBe('');
-});

@@ -355,9 +355,13 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			return
 		}
 	}
+	if request.ReadyAgents != nil && !validRemoteReadyAgents(request.ReadyAgents) {
+		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+		return
+	}
 	// A Worker that cannot run anything yet is connected too, and limiting a project asks what every one of them says.
 	h.harness.mu.Lock()
-	h.recordSandboxedLocked(request.WorkerID, request.Sandboxed, request.FolderProjects)
+	h.recordSandboxedLocked(request.WorkerID, request.Sandboxed, request.FolderProjects, request.ReadyAgents)
 	h.harness.mu.Unlock()
 	if h.config.RequireWorkerReadiness && request.ExecutionReady == nil {
 		w.WriteHeader(http.StatusNoContent)
@@ -378,10 +382,6 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	sort.Strings(request.Repositories)
 	projectsClaimable := request.GitHubProjects && h.config.GitHubProjectsRemote
 	gitProjectsClaimable := request.GitProjects && h.gitLinkOffered()
-	if request.ReadyAgents != nil && !validRemoteReadyAgents(request.ReadyAgents) {
-		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
-		return
-	}
 	// A Worker that sends no ready_agents predates named agents and runs the agent "".
 	workerReady := func(name string) bool { return name == "" && request.ReadyAgents == nil }
 	if request.ReadyAgents != nil {

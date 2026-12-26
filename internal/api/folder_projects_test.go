@@ -1,6 +1,7 @@
 package restapi
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -44,6 +45,40 @@ func TestFolderRegistryFailsAnActionTheWorkerNeverFinishes(t *testing.T) {
 	got, _ := registry.action(action.ID)
 	if got.Status != "failed" {
 		t.Fatalf("stalled action status = %q, want failed", got.Status)
+	}
+}
+
+func TestANewNotebookStaysListedUntilTheWorkerSeesIt(t *testing.T) {
+	clock := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	registry := newFolderRegistry(func() time.Time { return clock })
+	handler := &Handler{folders: registry}
+	listed := func() bool {
+		return slices.ContainsFunc(registry.projects, func(project FolderProject) bool { return project.Name == "garden" })
+	}
+	old := folderSyncRequest{WorkerID: "w1", BootID: "b1", Projects: []FolderProject{{Name: "site", State: "ready"}}}
+	registry.sync(old)
+	handler.noteNotebookCreated([]byte(`{"name":"garden","title":"Garden"}`))
+
+	// The Worker sends the list it read before the notebook was made.
+	if response := registry.sync(old); !response.Refresh || !listed() {
+		t.Fatalf("refresh = %v, listed = %v after an older report; want both", response.Refresh, listed())
+	}
+	if names := registry.workerFolders("w1", "b1").Names; slices.Contains(names, "garden") {
+		t.Fatalf("a Worker is offered work in a folder it did not report: %v", names)
+	}
+	registry.sync(folderSyncRequest{WorkerID: "w1", BootID: "b1", Projects: []FolderProject{{Name: "garden", State: "ready", Title: "Garden"}}})
+	if len(registry.projects) != 1 {
+		t.Fatalf("projects = %+v, want the Worker's own entry only", registry.projects)
+	}
+	// From here on the Worker's report is the truth, so a notebook deleted from the folder leaves.
+	if registry.sync(old); listed() {
+		t.Fatal("a notebook the Worker no longer reports is still listed")
+	}
+
+	handler.noteNotebookCreated([]byte(`{"name":"garden","title":"Garden"}`))
+	clock = clock.Add(folderReportTTL + time.Second)
+	if registry.sync(old); listed() {
+		t.Fatal("a notebook no report ever named is still listed")
 	}
 }
 

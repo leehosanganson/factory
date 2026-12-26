@@ -72,9 +72,11 @@ type folderRegistry struct {
 	now        func() time.Time
 	reportedAt time.Time
 	projects   []FolderProject
-	truncated  bool
-	refresh    bool
-	actions    []*folderAction
+	// made are the notebooks made since the Worker last looked at its folder. They stay in projects until a report names them.
+	made      []madeFolder
+	truncated bool
+	refresh   bool
+	actions   []*folderAction
 	// results is keyed by the job's short ID, the first eight characters of its ID.
 	results     map[string]*FolderResult
 	resultOrder []string
@@ -89,6 +91,11 @@ type folderRegistry struct {
 	lastKnown map[string]folderReport
 	// configured is set when the launcher names a projects folder, so a Worker with one is expected.
 	configured bool
+}
+
+type madeFolder struct {
+	project FolderProject
+	at      time.Time
 }
 
 type folderReport struct {
@@ -344,7 +351,7 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 	defer f.mu.Unlock()
 	now := f.now()
 	f.reportedAt = now
-	f.projects = req.Projects
+	f.projects = f.withMadeLocked(req.Projects, now)
 	f.truncated = req.Truncated
 	f.notebookSources = req.NotebookSources
 	for id, report := range f.workers {
@@ -478,6 +485,19 @@ func (f *folderRegistry) queueLocked(kind, name, shortID string) (*folderAction,
 		f.actions = f.actions[len(f.actions)-maxFolderActions:]
 	}
 	return action, true
+}
+
+// withMadeLocked adds the notebooks a report misses because the Worker looked at its folder before they were made. One that no
+// report names in folderReportTTL is gone.
+func (f *folderRegistry) withMadeLocked(reported []FolderProject, now time.Time) []FolderProject {
+	f.made = slices.DeleteFunc(f.made, func(made madeFolder) bool {
+		return now.Sub(made.at) > folderReportTTL || slices.ContainsFunc(reported, func(project FolderProject) bool { return project.Name == made.project.Name })
+	})
+	all := slices.Clone(reported)
+	for _, made := range f.made {
+		all = append(all, made.project)
+	}
+	return all
 }
 
 func (f *folderRegistry) requestRefresh() {

@@ -118,7 +118,7 @@ test('the section goes away once the teammate has a request, and is not shown un
   await expect(section(page)).toHaveCount(0);
 });
 
-test('an operator keeps the first-run card and does not get the section', async ({ page }, testInfo) => {
+test('an operator keeps the first steps and does not get the section', async ({ page }, testInfo) => {
   const { url, token } = JSON.parse(await readFile(dashboardRuntimeFile(testInfo), 'utf8')) as Runtime;
   await mockAISetup(page, { ready: true, repositories: ['local'] });
   await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: { threads: [], has_more: false } }));
@@ -126,7 +126,7 @@ test('an operator keeps the first-run card and does not get the section', async 
   await page.goto(url);
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.locator('.first-request')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Get started', exact: true })).toBeVisible();
   await page.waitForLoadState('networkidle');
   await expect(section(page)).toHaveCount(0);
   expect(calls).not.toContain('requests');

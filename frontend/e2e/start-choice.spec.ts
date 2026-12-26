@@ -1,12 +1,13 @@
 import { expect, test } from './fixture.js';
 import type { Locator, Page, Route } from '@playwright/test';
 import { visitPage } from './navigation.js';
+import { keepsNoProjects } from './ai-setup-mocks.js';
 import { mkdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
-// The Requests page's start choice for an operator with no projects, the setup block that stands in when no choice
+// The Requests page's start choice for an operator with no projects on a server that cannot keep them, the setup block that stands in when no choice
 // is offered, and the privacy mark on notebook screens. Session and notebook routes are mocked so each state is exact.
 // Screenshots are crops of the top of the page, saved to START_SHOT_DIR, or to .local/review/feat-notebooks-front-door.
 const shotDir = process.env.START_SHOT_DIR ?? resolve(process.cwd(), '..', '.local', 'review', 'feat-notebooks-front-door');
@@ -43,7 +44,6 @@ async function cropTop(page: Page, block: Locator, name: string, width: number) 
 
 // open signs in with a session whose projects, folders and role are given, and whose notebooks are listed.
 // A notebook list of null makes the notebook read fail, as it does when no Worker has synced.
-// An operator with only notebooks opens on Notebooks, so those tests open the Requests page by its link (#workbench).
 async function open(page: Page, options: { repositories: string[]; folders?: string[]; notebooks: Notebooks | null; role?: 'operator' | 'submitter'; ready?: boolean; hash?: string }) {
   const runtime = await fixture();
   const withSession = async (route: Route) => {
@@ -51,6 +51,7 @@ async function open(page: Page, options: { repositories: string[]; folders?: str
     const body = await response.json();
     await route.fulfill({ response, json: { ...body, role: options.role ?? 'operator', repositories: options.repositories, folder_projects: options.folders ?? [], ...(options.ready === undefined ? {} : { execution_ready: options.ready }) } });
   };
+  await keepsNoProjects(page);
   await page.route('**/ui/session', withSession);
   await page.route('**/ui/login', withSession);
   await page.route('**/ui/api/v1/goals**', (route: Route) => route.fulfill({ json: { goals: [] } }));
@@ -130,7 +131,7 @@ test('a notebook finishes the last step, so Requests shows no first steps and no
 
 test('a new notebook the session does not name yet finishes the step too', async ({ page }) => {
   await open(page, { ready: false, repositories: ['local'], notebooks: [{ name: 'house-plan', title: 'House renovation plan' }], hash: '#workbench' });
-  await expect(page.getByRole('region', getStarted).locator('.done').last()).toHaveText('Project or notebook');
+  await expect(page.getByRole('region', getStarted).locator('.done').last()).toHaveText('Project');
   await expect(page.getByRole('region', choiceTitle)).toHaveCount(0);
 });
 
