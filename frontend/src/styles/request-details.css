@@ -178,18 +178,25 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
 .ticket-project > svg, .ticket-header > .close-options { flex: none; }
 .ticket-header a.ticket-project:hover { color: var(--accent); }
 .workbench .request-peek .thread-review { background: transparent; padding: 8px 36px 20px; }
-.workbench main > .thread-review { margin-inline: auto; max-width: 1020px; background: transparent; }
+.workbench main > .thread-review { margin-inline: auto; max-width: 768px; background: transparent; }
 /* The heading receives reading focus, not a place in the Tab order. */
 .workbench h2[data-current-thread][tabindex="-1"]:focus { outline: none; box-shadow: none; }
 .workbench .thread-review .thread-result > h2[data-current-thread] { font: var(--type-ticket); margin: 0; letter-spacing: -.02em; }
-.thread-result .ticket-facts { margin-block: 12px 20px; gap: 6px; }
+.thread-result .ticket-facts { margin-block: 8px 0; padding-bottom: 12px; border-bottom: 1px solid var(--divider); gap: 4px; }
 .ticket-properties { display: contents; }
+.workbench .thread-result .ticket-facts .ticket-state { padding-left: 0; }
+@media (width < 941px) {
+  .thread-result .ticket-facts { margin-top: 4px; padding-bottom: 6px; gap: 0; }
+  .workbench .thread-result .ticket-facts :is(.ticket-chip, .assignee-trigger) { padding-inline: 4px; }
+}
 @media (width >= 941px) {
-  main > .thread-review .thread-result { display: grid; align-items: start; grid-template-columns: minmax(0, 720px) minmax(200px, 1fr); column-gap: var(--space-6); }
-  main > .thread-review .thread-result > :not(.ticket-facts) { grid-column: 1; min-width: 0; }
-  main > .thread-review .thread-result > .ticket-facts { grid-area: 1 / 2 / span 5; align-self: stretch; flex-direction: column; align-items: start; gap: 0; padding-left: var(--space-4); border-left: 1px solid var(--line); margin: 0; }
-  main > .thread-review .ticket-facts .request-context { display: contents; }
-  main > .thread-review .ticket-facts .assignee-menu { right: 0; left: auto; }
+  .workbench main > .thread-review { padding-block: var(--space-8); }
+  /* Checks and the decision share a baseline until a panel opens between them. */
+  main > .thread-review .decision-block:has(> .decision-actions + .ticket-choice) { grid-template-columns: minmax(0, 1fr) auto; }
+  main > .thread-review .decision-block:has(> .decision-actions + .ticket-choice) > :not(.decision-actions) { grid-column: 1 / -1; min-width: 0; }
+  main > .thread-review .decision-actions:has(+ .ticket-choice) { align-self: center; }
+  .workbench main > .thread-review .decision-actions + .ticket-choice { grid-column: 2; padding-block: 0; margin-bottom: 0; }
+  .workbench main > .thread-review .thread-result > h2[data-current-thread] { font-size: 1.5rem; line-height: 1.25; letter-spacing: -.03em; }
 }
 .workbench .ticket-properties .thread-meta-line { display: inline; font: inherit; }
 .ticket-state:has(.state-done) { color: var(--ok); }
