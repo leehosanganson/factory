@@ -15,3 +15,12 @@
 .team-work .notebook-link > :not(.team-work-name) { flex: none; }
 .team-work .notebook-link time { font-weight: 400; }
 .github-settings .git-link-form { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 18px; }
+
+.empty-requests > h2 { font: var(--type-title); color: var(--ink); margin: 0; }
+.empty-requests > svg { max-width: min(100%, 360px); border-radius: var(--radius-lg); }
+.ticket-examples { display: grid; justify-items: center; gap: 4px; }
+.ticket-examples button.quiet { color: var(--ink-soft); font: var(--type-body); }
+@media (max-width: 640px) {
+  .empty-requests { gap: 16px; padding-block: 16px; }
+  .request-path { font: var(--type-small); }
+}
