@@ -27,11 +27,14 @@ for (const width of [1440, 1100, 900]) {
       const article = page.locator(`[data-thread-id="${id}"]`).locator('xpath=ancestor::article[1]');
       const meta = article.locator('.ticket-label');
       const name = article.locator('.card-place .ticket-project');
-      const line = await middle(meta);
-      for (const part of ['.ticket-progress', '.ticket-due', '.ticket-when']) {
-        const item = meta.locator(part);
-        if (await item.count() && await item.isVisible()) expect(Math.abs(await middle(item) - line)).toBeLessThan(4);
-      }
+      // The board may still move between two measurements, so measure again until it rests.
+      await expect(async () => {
+        const line = await middle(meta);
+        for (const part of ['.ticket-progress', '.ticket-due', '.ticket-when']) {
+          const item = meta.locator(part);
+          if (await item.count() && await item.isVisible()) expect(Math.abs(await middle(item) - line)).toBeLessThan(4);
+        }
+      }).toPass({ timeout: 5000 });
       if ((await name.boundingBox())!.width > 1) {
         await expect(name).toHaveText(project);
         expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
