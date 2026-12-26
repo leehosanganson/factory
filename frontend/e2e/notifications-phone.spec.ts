@@ -8,7 +8,7 @@ import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // Chromium resolves factory.test to the local server, so the page is at a
 // secure, non-loopback address that a phone could also open. The page is HTTPS.
-test.use({ launchOptions: { ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {}), args: ['--host-resolver-rules=MAP factory.test 127.0.0.1'] } });
+test.use({ launchOptions: { ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {}), args: ['--ignore-certificate-errors', '--host-resolver-rules=MAP factory.test 127.0.0.1'] } });
 
 const iPhoneAgent = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
 const phoneAlertsStatus = { available: true, configured: false };

@@ -14,6 +14,8 @@ const field = (page: Page) => page.getByRole('textbox', { name: 'Add a comment' 
 async function open(page: Page, info: TestInfo, size = { width: 1440, height: 900 }) {
   await page.setViewportSize(size);
   await mockTickets(page, [todoRow('a', 'Alpha'), todoRow('b', 'Bravo')]);
+  // The server does not know these tickets. A failed read of the comments adds a line, which moves the middle of the window.
+  await page.route('**/ui/api/v1/threads/*/entries?*', (route) => route.fulfill({ json: { entries: [], has_more: false } }));
   const words: Word[] = [];
   await page.route('**/ui/api/v1/threads/*/presence', (route) => {
     const ticket = new URL(route.request().url()).pathname.split('/')[5];
