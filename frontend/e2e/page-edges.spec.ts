@@ -4,6 +4,30 @@ import { expect, test } from './fixture.js';
 import { openProjects, project } from './projects-mock.js';
 import type { Locator } from '@playwright/test';
 
+test('Factory keeps its tab icon and mark from sign-in to the sidebar', async ({ page }, info) => {
+  const runtime: Runtime = JSON.parse(await readFile(dashboardRuntimeFile(info), 'utf8'));
+  await page.goto(runtime.url);
+  for (const [type, path] of [['image/svg+xml', '/ui/assets/favicon.svg'], ['image/png', '/ui/assets/favicon.png']]) {
+    const icon = page.locator(`link[rel="icon"][type="${type}"]`);
+    await expect(icon).toHaveAttribute('href', path);
+    await icon.evaluate(async link => {
+      const image = new Image();
+      image.src = (link as HTMLLinkElement).href;
+      await image.decode();
+    });
+  }
+  async function checkMark(name: string) {
+    const brand = page.getByRole('link', { name, exact: true });
+    await expect(brand).toBeVisible();
+    await expect(page).toHaveTitle('Factory');
+    expect(await brand.evaluate(node => getComputedStyle(node, '::before').maskImage)).toContain('/ui/assets/favicon.svg');
+  }
+  await checkMark('Factory');
+  await page.getByLabel('Access token').fill(runtime.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await checkMark('Factory home');
+});
+
 test('only sign-in has the line below the logo', async ({ page }, info) => {
   const runtime: Runtime = JSON.parse(await readFile(dashboardRuntimeFile(info), 'utf8'));
   await page.goto(runtime.url);

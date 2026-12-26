@@ -71,6 +71,7 @@ After the first pass the owner said: "it feels better but still have areas that 
 - **Type.** Inter, then system UI. Body 14/20px, metadata 13px, card titles 14px at 500. Page titles 15–16px at 600, ticket titles 20px, note titles 28px and note text 16/26px. Phone text 15–16px, inputs 16px.
 - **Radius.** Controls 7px, cards 8–9px, menus, sheets and dialogs 12px. Nest corners with room for the gap.
 - **Glass.** Only menus may blur what is behind them. Keep them solid for reduced transparency or more contrast.
+- **Factory mark.** Two workshop roofs share one arched door. Show the mark alone on entry screens and beside Factory in the sidebar. The tab uses the same silhouette.
 - **Icons.** Rounded 16px line icons with a 1.5–1.6 stroke. Use a familiar icon with a tooltip and accessible name or use words. Sidebar navigation has both; the phone bar has icons alone. Keep selection ticks, disclosure arrows and identity marks.
 - **Status and people.** One plain state mark, no tinted plate or duplicate lane status. Show work on the state arc. Agents are flat rounded squares; people are neutral circles with initials. A 1px state-colour ring marks the person who must act, including you. Keep the accessible name and at least 3:1 ring contrast.
 - **Choices that repeat are marks, not sentences.** The days of a schedule are seven letters, and the days it runs have a filled square, so the pattern reads at a glance and does not depend on colour alone.
