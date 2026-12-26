@@ -575,7 +575,7 @@ test('a failed goal attach keeps the request and says so', async ({ page }) => {
   await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
   await page.locator('.drafts-tray summary').click();
   await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(page.getByText('Your request was sent, but it could not be added to the goal. Try again from the request page.')).toBeVisible();
+  await expect(page.getByText('Your ticket was sent, but it could not be added to the goal. Try again from the request page.')).toBeVisible();
   await expect(page.getByText('Sent: Update the spring menu page.')).toHaveCount(0);
 });
 
