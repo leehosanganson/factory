@@ -9,15 +9,15 @@ The rest of this page is for `factory install`, which manages a Docker server fo
 
 ## Install with the factory binary
 
-With the binary and images on the server, run `factory install`. No checkout or Make is needed at runtime. **No images have been released yet.** For now, [build all four images](docker-compose.md#build-the-images) on the Docker host, then build the binary with Go and Node.js 24 in the same checkout and install:
+With the binary on the server, run `factory install`. No checkout or Make is needed at runtime. **There is no release to download yet.** For now, build the binary with Go and Node.js 24 in a checkout of `main`, and let it download the `dev` images, which follow `main`:
 
 ```sh
 make build
-export PATH="$PWD/bin:$PATH" FACTORY_IMAGE_TAG=dev FACTORY_SKIP_PULL=1
+export PATH="$PWD/bin:$PATH" FACTORY_IMAGE_TAG=dev
 factory install
 ```
 
-Docker may also need to download PostgreSQL. Factory uses `FACTORY_REGISTRY` (default `ghcr.io/leehosanganson`) and the same [image tag rules as the desktop launcher](desktop-launcher.md). The sandbox helper is for tests only.
+`dev` images that are already on the computer are used as they are, also ones you [built yourself](docker-compose.md#build-the-images). Docker may also need to download PostgreSQL. Factory uses `FACTORY_REGISTRY` (default `ghcr.io/leehosanganson`) and the same [image tag rules as the desktop launcher](desktop-launcher.md). The sandbox helper is for tests only.
 
 Open the printed address (normally `https://localhost:8443/ui`) on the server. Expect a local certificate warning. Read the private password file at the printed path and sign in as `admin`. You can delete that file after you have saved the password somewhere safe. Add an API key in **AI model settings**. Claude Code is the default; use `factory install --harness codex` to switch. `factory install --sandbox off` runs agents directly in the Worker without a sandbox. Use `--sandbox on` to switch back.
 
