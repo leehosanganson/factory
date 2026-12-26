@@ -2,16 +2,18 @@
 
 **Where amazing things start**
 
-Factory is the home of all your projects: notes, tickets, schedules, goals, a calendar and links to code in one place. People and AI agents work there as one team, on a server you own.
+Your notes are in one app, your tasks in another, and your AI agents in a terminal that only you can see. Factory brings them together: one home for all your projects, where people and AI agents work as one team.
+
+Give an agent a ticket the way you give one to a teammate. You can follow its work, and nothing is finished until you approve it. Factory is free, open source and runs on your own server.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/hero-dark.webp">
   <img src="docs/media/hero-light.webp" alt="Film: Nora writes a ticket, assigns it to Claude Code, watches it move from Working to Ready to review, and approves the result.">
 </picture>
 
-<sub>Write a ticket, assign an agent, approve the result. The agent's work is shortened in this film. All pictures show the real app with sample data.</sub>
+<sub>Write a ticket, assign an agent, approve the result. The film shortens the agent's work. All pictures show the real app with sample data.</sub>
 
-[Quick start](#quick-start) · [How it works](#how-it-works) · [Documentation](#documentation)
+[Try it](#try-it) · [Questions](#questions) · [Documentation](#documentation)
 
 ## A home for every project
 
@@ -51,7 +53,7 @@ The calendar shows events, tickets with a date and the next runs of your schedul
 
 ## Bring your own agent
 
-A Worker is a small program on a computer you own that connects Factory to the coding agent you already use: Claude Code or Pi, and also Codex, Gemini CLI and OpenCode, which are less tested. Without a sandbox, [Claude Code and Pi work with your own skills and tools](docs/features/rest-worker.md#use-your-own-agent-setup), which stay on that computer and stay yours.
+Factory does not come with its own AI. It works with the agent you already use: Claude Code or Pi. Codex, Gemini CLI and OpenCode work too, but are less tested. Agents can run on the same server or on another computer you own, such as a Mac mini.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/assign-dark.webp">
@@ -67,11 +69,9 @@ Open Factory in the browser of your phone, or [install it as an app](docs/featur
   <img src="docs/media/phone-light.webp" width="300" alt="The Board on a phone, with the tickets to do and two questions from agents that wait for an answer.">
 </picture>
 
-## Quick start
+## Try it
 
-Factory is young. There is no versioned release yet, so you run a build of the newest code: `dev` moves with every change that passes the checks, and `nightly` moves once a day.
-
-You need Linux with Docker and Compose, and an API key for your agent, such as one from Anthropic for Claude Code. This starts Factory for this computer only:
+You need a Linux computer with [Docker](https://docs.docker.com/engine/install/), and an API key for your agent, such as one from Anthropic for Claude Code. These commands start Factory for this computer only. The first start takes a few minutes.
 
 ```sh
 mkdir factory && cd factory
@@ -81,51 +81,46 @@ docker compose up -d
 docker compose run --rm --no-deps --entrypoint cat prepare /data/setup/admin-password
 ```
 
-Open `https://localhost:8443`, accept the certificate that Factory made for itself, and sign in as `admin` with the password from the last command. Open your agent in **Settings > Agents**, paste its key, and write your first ticket. You do not need GitHub to start; [connect it](docs/features/rest-web-ui.md#connecting-github-repositories-controller-api) when results should become pull requests.
+1. Open `https://localhost:8443`. Your browser warns you, because Factory made its own certificate. Continue.
+2. Sign in as `admin` with the password that the last command printed.
+3. Open your agent in **Settings > Agents** and paste its API key.
+4. Write your first ticket and assign it to the agent.
 
-Each agent runs in a container of its own, but the Worker controls Docker, so let in only people you trust. The [Docker Compose guide](docs/features/docker-compose.md) has your own host name, a reverse proxy, updates and backups.
+To stop Factory, run `docker compose down` in the same folder. Your projects stay for the next start.
+
+**Ready to keep it?** Choose where it runs:
 
 | Where | Guide |
 | --- | --- |
-| Your own cluster | [Kubernetes](docs/features/kubernetes.md) |
-| One machine without Docker | [NixOS](docs/features/nixos-server.md) |
-| A Docker server with commands to upgrade, roll back and back up | [`factory install`](docs/features/server-install.md) |
-| A checkout of this repository | [`make up`](docs/features/compose-local-control-plane.md) |
-| Agents on another machine, such as a Mac mini | [Workers with Nix](docs/features/nix-worker.md), [any other Worker](docs/features/rest-worker.md) |
+| A server with Docker, under your own name | [Docker Compose](docs/features/docker-compose.md) |
+| A Kubernetes cluster | [Kubernetes](docs/features/kubernetes.md) |
+| A NixOS machine, without Docker | [NixOS](docs/features/nixos-server.md) |
+| Agents on another computer, such as a Mac mini | [Workers with Nix](docs/features/nix-worker.md) or [any other way](docs/features/rest-worker.md) |
 
 Does someone on your team already run Factory? Then you need only a browser and the invite link they send you.
 
-## How it works
+## Questions
 
-```text
-Browser → Controller ↔ PostgreSQL
-              ↕
-           Workers → your coding agent
-```
+**Is it ready for daily use?** Factory is young and changes often, and there is no numbered release yet. The commands above run the newest build, `dev`. Use `nightly` for one that changes once a day. Keep a copy of anything important.
 
-The **Controller** keeps the projects, tickets, schedules and results, and stores them in PostgreSQL. A **Worker** takes the work assigned to an agent, runs that agent on its own machine and sends the result back; you can run one Worker or several.
+**Where does my data go?** Your projects stay on your server. An agent sends what it needs for a task to the AI service you chose for it.
 
-An agent can also manage Factory for you. [Connect the one on your computer](docs/features/connected-agents.md), and it can write tickets and keep projects, goals and the calendar in order.
+**What does it cost?** Factory costs nothing. You pay your AI service for what your agents use.
+
+**Is it only for code?** No. A kitchen, a newsletter or a trip works the same way. For code, [connect GitHub](docs/features/rest-web-ui.md#connecting-github-repositories-controller-api) and finished work arrives as pull requests.
+
+**Can agents do harm?** With the commands above, each agent works in a container of its own, away from your files. Factory itself controls Docker on that computer, so invite only people you trust.
+
+**Does my agent keep its own skills and tools?** Yes, for Claude Code and Pi when they run directly on a computer you own. [Here is how](docs/features/rest-worker.md#use-your-own-agent-setup).
+
+**Can an agent manage Factory for me?** Yes. [Connect the one on your computer](docs/features/connected-agents.md), and it can write tickets and keep projects, goals and the calendar in order.
 
 ## Documentation
 
-- [All features](docs/features/README.md): what Factory does today, page by page.
-- [Product brief](docs/roadmap/product-brief.md) and [roadmap](docs/roadmap/roadmap.md): where Factory is going. Not everything there is built.
-- [Server operations](docs/features/rest-server-operations.md): the API, storage and recovery.
-- [Factory's local CLI](docs/features/primary-workflow.md): a separate command, `factory implement`, that takes a code change through checks and review in a repository on your computer.
+- [What Factory does today](docs/features/README.md), page by page.
+- [Where Factory is going](docs/roadmap/product-brief.md). Not everything there is built.
 
-## Contributing
-
-Read [Contributing](CONTRIBUTING.md) first. You need Go 1.26.12 or later and Node.js 24, on Linux or macOS.
-
-```sh
-make build  # writes ./bin/factory
-make check  # every quick check
-make test
-make e2e    # browser tests against a throwaway stack; needs only Docker
-```
-
-Found a problem or have an idea? [Open an issue](https://github.com/leehosanganson/factory/issues).
+Found a problem or have an idea? [Open an issue](https://github.com/leehosanganson/factory/issues). To change the code, start with [Contributing](CONTRIBUTING.md).
 
 ## Licence
 
