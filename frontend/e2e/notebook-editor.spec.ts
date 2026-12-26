@@ -84,7 +84,7 @@ test('Markdown marks hide off the cursor line and show on it, and the text never
   await expect(line(page, 'measure')).toHaveClass(/cm-md-fence/);
   const sizes = await page.evaluate(() => ['.cm-md-h2', '.cm-line:not([class*="cm-md-"])'].map((selector) => parseFloat(getComputedStyle(document.querySelector(`#page-text ${selector}`)!).fontSize)));
   expect(sizes[0]).toBeGreaterThan(sizes[1]);
-  expect(sizes[1]).toBe(17);
+  expect(sizes[1]).toBe(16);
   // On the cursor line the marks show, so they can be edited.
   await placePageCursor(editor, body.indexOf('Kitchen'));
   await expect(line(page, 'Kitchen')).toHaveText('## Kitchen');
@@ -237,7 +237,7 @@ test('blocks share one gap and headings step down in size', async ({ page }) => 
   await placePageCursor(editor, body.indexOf('Kitchen'));
   const gaps = await page.locator('#page-text .cm-md-gap').evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height));
   expect(gaps.length).toBeGreaterThanOrEqual(5);
-  for (const gap of gaps) expect(gap).toBeCloseTo(12.75, 0);
+  for (const gap of gaps) expect(gap).toBeCloseTo(12, 0);
   // Off the cursor line the fence lines shrink to the code block's padding.
   const edges = await page.locator('#page-text .cm-md-fence-edge').evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height));
   expect(edges).toEqual([8, 8]);
@@ -247,7 +247,7 @@ test('blocks share one gap and headings step down in size', async ({ page }) => 
   });
   const h2 = await heading('cm-md-h2');
   const h3 = await heading('cm-md-h3');
-  expect([h2.size, h2.weight, h3.size, h3.weight]).toEqual(['24px', '650', '19px', '650']);
+  expect([h2.size, h2.weight, h3.size, h3.weight]).toEqual(['24px', '600', '19px', '600']);
   expect(h2.above).toBeGreaterThan(h2.below);
   expect(h3.above).toBeGreaterThan(h3.below);
   // A fence line with the cursor shows its marks at full height.

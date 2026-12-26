@@ -34,9 +34,9 @@ test('both top corners of a table are round', async ({ page }) => {
   const { editor } = await openEditor(page, `Shopping\n\n${table}`);
   const cells = editor.locator('.cm-table-head .cm-table-cell');
   await expect(cells).toHaveCount(2);
-  await expect(cells.first()).toHaveCSS('border-top-left-radius', '10px');
+  await expect(cells.first()).toHaveCSS('border-top-left-radius', '7px');
   await expect(cells.first()).toHaveCSS('border-top-right-radius', '0px');
-  await expect(cells.last()).toHaveCSS('border-top-right-radius', '10px');
+  await expect(cells.last()).toHaveCSS('border-top-right-radius', '7px');
 });
 
 test('Tab in the last cell and Shift+Tab in the first leave the text', async ({ page }) => {

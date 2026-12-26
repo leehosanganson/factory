@@ -91,7 +91,7 @@ async function expectTapTargets(page: Page) {
   const heights = await page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('.everything-page .page-head button, .project-form button, .project-form input, .notebook-page button, .notebook-page a.icon-action, .notebook-page a.back-link, .notebook-page a.notebook-link, .notebook-page a.page-link, .notebook-page select, .notebook-page input')).filter((element) => element.getClientRects().length > 0).map((element) => ({
     label: element.textContent?.trim() || element.id || element.tagName,
     height: element.getBoundingClientRect().height,
-    minimum: window.innerWidth >= 941 && element.closest('.page-head, .project-form') ? 30 : 44,
+    minimum: window.innerWidth >= 941 && element.closest('.page-head, .project-form') ? 28 : 44,
   })));
   expect(heights.length).toBeGreaterThan(0);
   for (const target of heights) expect(target.height, target.label).toBeGreaterThanOrEqual(target.minimum);

@@ -263,14 +263,14 @@ for (const storage of ['saved', 'blocked']) {
   });
 }
 
-test('Interrupted runs come first, and the lanes stack in the same order on a phone', async ({ page }) => {
+test('Interrupted runs come first, and the lanes scroll in the same order on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openBoard(page, boardThreads.filter((row) => row.id !== 'question'));
   await expect(page.locator('.all-clear')).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Needs you', exact: true })).toHaveCount(0);
   const lanes = page.locator('.ticket-lanes > .ticket-lane');
   await expect(lanes.locator('.lane-heading h2')).toHaveText(['Ready to review', 'Working']);
-  const [first, second] = await lanes.evaluateAll((items) => items.map((item) => item.getBoundingClientRect().top));
+  const [first, second] = await lanes.evaluateAll((items) => items.map((item) => item.getBoundingClientRect().left));
   expect(second).toBeGreaterThan(first);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });
@@ -327,14 +327,14 @@ test('a filter that hides a request needing you says so instead of All clear, an
   await expect(jump).toBeVisible();
   await expect(jump).toHaveText('1 ticket needs you', { useInnerText: true });
 
-  // No group heading stands alone: a group shows its requests, or, folded, how many it holds.
+  // No group heading stands alone: the fixed Done column keeps its zero count when empty.
   const lonely = await page.locator('main .page-content').evaluate((content) => {
     const shown = (el: Element) => { const box = el.getBoundingClientRect(); return box.width > 0 && box.height > 0; };
     return [...content.querySelectorAll('h2, summary')].filter(shown).filter((heading) => {
       const group = heading.closest('section, details')!;
       const count = Number(group.querySelector('.lane-count')?.textContent ?? 0);
       const body = [...group.querySelectorAll('*')].some((el) => shown(el) && !heading.contains(el) && !el.contains(heading));
-      return !body && !count;
+      return !body && !count && !group.matches('.done-lane');
     }).map((heading) => heading.textContent);
   });
   expect(lonely).toEqual([]);

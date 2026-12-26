@@ -525,9 +525,8 @@ for (const projects of [['alpha', 'beta'], ['alpha', 'alpha']]) {
   });
 }
 
-// The working agent's face pulses, unless the person asked the system for less motion.
 for (const reducedMotion of ['reduce', 'no-preference'] as const) {
-  test(`the working agent face ${reducedMotion === 'reduce' ? 'stays still with reduced motion' : 'pulses without a motion preference'}`, async ({ page }) => {
+  test(`the working agent face stays still with ${reducedMotion}`, async ({ page }) => {
     const { url, submitterToken } = await fixture();
     const now = new Date().toISOString();
     await page.emulateMedia({ reducedMotion });
@@ -538,8 +537,7 @@ for (const reducedMotion of ['reduce', 'no-preference'] as const) {
     const face = lane(page, 'Working').locator('[data-live="true"] .agent-face');
     await expect(face).toBeVisible();
     const running = () => face.evaluate(el => el.getAnimations().filter(animation => animation.playState === 'running').length);
-    if (reducedMotion === 'reduce') expect(await running()).toBe(0);
-    else await expect.poll(running).toBe(1);
+    expect(await running()).toBe(0);
   });
 }
 

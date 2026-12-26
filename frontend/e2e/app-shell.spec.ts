@@ -33,8 +33,8 @@ for (const [count, width] of [[1, 1280], [7, 1280], [30, 1280], [30, 390]]) {
     if (count > 1) {
       const last = nav.getByRole('link', { name: names[count - 1], exact: true });
       const marks = nav.locator('.project-stamp');
-      const gradients = await marks.evaluateAll(items => items.map(item => getComputedStyle(item).backgroundImage));
-      expect(new Set(gradients).size).toBe(Math.min(count, 10));
+      const colours = await marks.evaluateAll(items => items.map(item => getComputedStyle(item).backgroundColor));
+      expect(new Set(colours).size).toBe(Math.min(count, 10));
       const fades = () => nav.locator('.project-nav-list').evaluate(list => [list.hasAttribute('data-above'), list.hasAttribute('data-below')]);
       // The names fade only at an edge that hides more of them.
       await expect.poll(fades).toEqual([false, count === 30]);
@@ -45,11 +45,11 @@ for (const [count, width] of [[1, 1280], [7, 1280], [30, 1280], [30, 390]]) {
       await openMenu();
       // The names scroll by themselves: the pages above and the account below stay where they are.
       await expect(last).toHaveAttribute('aria-current', 'page');
-      await expect(last.locator('.project-stamp')).toHaveCSS('background-image', gradients[count - 1]);
-      await expect(last).toHaveCSS('box-shadow', /inset/);
+      await expect(last.locator('.project-stamp')).toHaveCSS('background-color', colours[count - 1]);
+      await expect(last).toHaveCSS('box-shadow', 'none');
       await expect(last).toBeInViewport({ ratio: 1 });
       await expect.poll(fades).toEqual([count === 30, false]);
-      if (width >= 941) expect((await page.locator('#new-request').boundingBox())?.height).toBe(34);
+      if (width >= 941) expect((await page.locator('#new-request').boundingBox())?.height).toBe(30);
       await expect(menu.getByRole('link', { name: 'Inbox' })).toBeInViewport({ ratio: 1 });
       await expect(menu.getByRole('button', { name: 'Your account' })).toBeInViewport({ ratio: 1 });
     }

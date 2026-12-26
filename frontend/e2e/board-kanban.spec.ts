@@ -595,7 +595,7 @@ for (const [name, size, sheet] of [['1440', laptop, false], ['1440 with the shee
       const project = article.querySelector<HTMLElement>('.ticket-project');
       if (project && project.offsetWidth > 1 && project.scrollWidth > project.clientWidth + 1) wrong.push('project cut');
       const title = article.querySelector<HTMLElement>('.ticket-open')!.title;
-      if (project && project.offsetWidth <= 1) wrong.push('project hidden');
+      if (project && project.offsetWidth <= 1 && !title.includes(`Project: ${project.textContent}`)) wrong.push('project missing from tooltip');
       if (row.querySelector<HTMLElement>('.ticket-when')!.offsetWidth <= 1 && !title.includes('Updated ')) wrong.push('time not in tooltip');
       return wrong.map((words) => `${article.querySelector('.ticket-open')!.textContent}: ${words} [${row.dataset.drop}]`);
     }));

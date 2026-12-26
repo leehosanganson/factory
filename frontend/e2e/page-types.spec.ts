@@ -257,8 +257,8 @@ for (const title of ['Which paint and tiles we use in the kitchen and the hall',
   const words = (await heading.boundingBox())!;
   const tool = (await page.getByRole('button', { name: 'Assign', exact: true }).boundingBox())!;
   expect(words.y + words.height).toBeLessThanOrEqual(tool.y);
-  await expect(heading).toHaveCSS('font-size', '40px');
-  expect(words.height).toBe(title.length > 24 ? 92 : 46);
+  await expect(heading).toHaveCSS('font-size', '28px');
+  expect(words.height).toBe(34);
   await expect(heading).toHaveCSS('overflow', 'visible');
   await expectNoHorizontalScroll(page);
 });

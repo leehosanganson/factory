@@ -511,10 +511,10 @@ test('on a phone it is a 44px target beside the title, the other tools make a li
   }
 });
 
-test('only the working agent on the card pulses, not the agents in its open Assignee list', async ({ page }, testInfo) => {
+test('working agent marks stay flat on the card and in its Assignee list', async ({ page }, testInfo) => {
   await openBoard(page, testInfo, [todoRow('working', 'Publish field notes', { status: 'in_progress', ...run })], false);
   const trigger = card(page, 'working').locator('.assignee-trigger');
-  await expect(trigger.locator('.agent-face')).toHaveCSS('outline-style', 'solid');
+  await expect(trigger.locator('.agent-face')).toHaveCSS('outline-style', 'none');
   await trigger.click();
   const listed = card(page, 'working').getByRole('menu').locator('.agent-face').first();
   await expect(listed).toBeVisible();
@@ -532,10 +532,8 @@ test('the Inbox shows the agent and who acts next in one place', async ({ page }
   await expect(row('Revise the index').getByRole('img', { name: 'Waiting for Bob Lee', exact: true })).toHaveText('BL');
   await expect(row('Revise the index').locator('.agent-face')).toHaveCount(1);
   await expect(row('Publish field notes').locator('.turn-face')).toHaveCount(0);
-  await expect(row('Publish field notes').locator('.agent-face')).toHaveCSS('outline-style', 'solid');
-  // The ring of a working agent starts on the tile's edge, so its row lines up with the rows above and below.
+  await expect(row('Publish field notes').locator('.agent-face')).toHaveCSS('outline-style', 'none');
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await expect(row('Publish field notes').locator('.agent-face')).toHaveCSS('outline-offset', '-1px');
   const left = async (title: string, face: string) => (await row(title).locator(face).boundingBox())!.x;
   expect(await left('Publish field notes', '.agent-face')).toBe(await left('Update the menu', '.agent-face'));
   // A person whose agent the page does not know keeps the person's place.

@@ -32,7 +32,7 @@ for (const width of [1440, 1100, 900]) {
         const item = meta.locator(part);
         if (await item.count() && await item.isVisible()) expect(Math.abs(await middle(item) - line)).toBeLessThan(4);
       }
-      if (await name.isVisible()) {
+      if ((await name.boundingBox())!.width > 1) {
         await expect(name).toHaveText(project);
         expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
       } else await expect(article.locator('.ticket-open')).toHaveAttribute('title', new RegExp(`Project: ${project}`));

@@ -138,7 +138,7 @@ for (const viewport of [wide, phone]) {
       await signIn(page, info);
       await openRequest(page, row.id);
       const again = await box(sheet(page).getByRole('button', { name: 'Start again', exact: true }));
-      expect(Math.round(again.height)).toBe(viewport === phone ? 44 : 34);
+      expect(Math.round(again.height)).toBe(viewport === phone ? 44 : 30);
     });
 
     test('Send back lines up with the comment box, which grows with its text', async ({ page }, info) => {

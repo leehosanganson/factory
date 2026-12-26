@@ -46,7 +46,7 @@ test('asset cards remember the view and preview only visible pages', async ({ pa
   });
   await visitPage(page, 'Assets');
   const pagesButton = kindButton(page, 'Notes');
-  await expect(pagesButton.locator('svg')).toBeVisible();
+  await expect(pagesButton).toHaveText('Notes');
   await pagesButton.click();
   await expect(pagesButton).toHaveText('Notes');
   await expect(pagesButton.locator('svg')).toHaveCount(0);

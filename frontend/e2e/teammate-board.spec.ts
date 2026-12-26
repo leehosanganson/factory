@@ -131,7 +131,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await expect(review.locator('.trust-line, .run-place')).toHaveCount(0);
       await expect(review.locator('.outcome-sentence')).toHaveCount(0);
       await expect(review.locator('.request-context .ticket-agent')).toHaveAccessibleName('Claude Code');
-      await expect(review.getByRole('img', { name: 'Any agent' }).locator('svg')).toBeVisible();
+      await expect(review.getByRole('img', { name: 'Any agent' }).locator('[data-kind=agent]')).toBeVisible();
       await expect(review).not.toContainText(/Waiting for your review|Approved by|Changes requested by|Merged by|closed without merging/);
       // The limits of the checks are for the person who holds the request; a teammate reads the results only.
       await review.locator('.check-mark').click();

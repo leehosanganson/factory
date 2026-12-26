@@ -1126,7 +1126,7 @@ test('a claim names the working agent and its suggestions', async ({ page }) => 
   mock.delegationOf('d-1')!.agent = { id: 'codex', kind: 'agent', name: 'Codex' };
   mock.delegate('working', 'Making the change');
   await expect(atWork(page)).toContainText('Codex');
-  const face = editor.locator('.writing-agent [data-mood="working"]');
+  const face = editor.locator('.writing-agent [data-kind="agent"]');
   await expect(face).toHaveAccessibleName('Codex');
   await expect(editor.locator('.cm-line').filter({ has: page.locator('.writing-agent') })).toContainText('Monday');
   mock.finish('d-1', [{ find: 'Monday', insert: 'Tuesday' }]);

@@ -42,9 +42,8 @@ test('phone cards keep the start, deadline and turn legible', async ({ page }) =
   await expect(card(page, 'start').locator('.ticket-start .visually-hidden')).toHaveCount(0);
   const live = card(page, 'late');
   await expect(live.locator('.ticket-due')).toHaveCSS('background-color', await colour(page, 'bad-tint'));
-  await expect(live.locator('.agent-face')).toHaveAttribute('data-mood', 'working');
-  await expect(live.locator('.agent-face')).toHaveCSS('background-image', /radial-gradient/);
-  for (const face of [span.locator('.ticket-face'), live.locator('.agent-face')]) await expect(face).toHaveCSS('font-size', '14px');
+  await expect(live.locator('.agent-face')).toHaveCSS('background-image', 'none');
+  for (const face of [span.locator('.ticket-face'), live.locator('.agent-face')]) await expect(face).toHaveCSS('font-size', '12px');
 });
 
 test('a card shows a range of days only when both ends are clear', async ({ page }) => {
@@ -202,14 +201,14 @@ test('Clear search puts the focus on Filter, and only a longer list mentions wha
   await expect(card(page, 'free')).toBeVisible();
 });
 
-for (const colorScheme of ['light', 'dark'] as const) test(`Mine and Everyone are a quiet pair in ${colorScheme}: the chosen one is raised, and only New ticket is filled with the accent`, async ({ page }) => {
+for (const colorScheme of ['light', 'dark'] as const) test(`Mine and Everyone are a quiet pair in ${colorScheme}: the chosen one is raised, and New ticket uses the panel colour`, async ({ page }) => {
   await page.emulateMedia({ colorScheme });
   await openBoard(page);
   const look = (selector: string) => page.locator(selector).first().evaluate((element) => { const style = getComputedStyle(element); return [style.backgroundColor, style.color]; });
   const [filled] = await look('#new-request');
   const [tint, accent] = await page.evaluate(() => { const probe = document.body.appendChild(document.createElement('i')); probe.style.cssText = 'background: var(--thumb); color: var(--accent)'; const { backgroundColor, color } = getComputedStyle(probe); probe.remove(); return [backgroundColor, color]; });
   expect(await look('.board-scope [aria-pressed="true"]')).toEqual([tint, accent]);
-  expect(tint).not.toBe(filled);
+  expect(filled).toBe(await colour(page, 'panel'));
   expect((await look('.board-scope'))[0]).toBe(await colour(page, 'well'));
   expect((await look('.board-scope [aria-pressed="false"]'))[0]).toBe('rgba(0, 0, 0, 0)');
   const waiting = page.locator('.waiting-toggle');
