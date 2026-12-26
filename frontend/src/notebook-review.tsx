@@ -38,8 +38,8 @@ const combineLimitWords = 'Factory has tried to combine these twice.';
 const combineFailedWords = "Factory couldn't combine these pages. Choose what to keep:";
 const combiningLeaveWords = "You'll see the combined page here when it's ready. You can leave this page.";
 const choiceNotices: Record<ChoiceAction, string> = {
-  mine: "Kept your pages. Factory's changes are not in your notebook.",
-  factory: "Kept. Factory's version of the pages you both changed is now in your notebook.",
+  mine: "Kept your pages. Factory's changes are not in your notes.",
+  factory: "Kept. Factory's version of the pages you both changed is now in your notes.",
   both: "Kept both versions. Each page you both changed has your text, then Factory's.",
 };
 const choiceLines: Record<ChoiceAction | 'discard', string> = {
@@ -68,7 +68,7 @@ const cannotKeepSomeWords = (left: ReviewPage[], keepable: ReviewPage[]) => `${c
 // keepSomeAsk is the question before Keep of the pages that can be kept, and what happens to the rest.
 const keepSomeAsk = (keepable: ReviewPage[], left: ReviewPage[]) => `Keep the ${changeCount(keepable)} that can be kept? ${nameList(left.map(pageTitleOf))} ${left.length === 1 ? "can't be kept, so it is" : "can't be kept, so they are"} left out and not changed. You can restore the version before this from History.`;
 // keptSomeWords says what a partial Keep kept and what it left out.
-const keptSomeWords = (keepable: ReviewPage[], left: ReviewPage[]) => `Kept ${changeCount(keepable)}. ${nameList(left.map(pageTitleOf))} ${left.length === 1 ? "was" : "were"} left out, so ${left.length === 1 ? "it is" : "they are"} not in your notebook.`;
+const keptSomeWords = (keepable: ReviewPage[], left: ReviewPage[]) => `Kept ${changeCount(keepable)}. ${nameList(left.map(pageTitleOf))} ${left.length === 1 ? "was" : "were"} left out, so ${left.length === 1 ? "it is" : "they are"} not in your notes.`;
 const isPicture = (page: ReviewPage) => isPicturePath(page.path);
 // A changed file that is not one of the notebook's pages or pictures is named by its path rather than a title.
 const isOutsidePages = (page: ReviewPage) => !isPagePath(page.path) && !isPicture(page);
@@ -80,7 +80,7 @@ function changeCount(changes: ReviewPage[]): string {
   const counts: [number, string][] = [[changes.length - files - pictures, 'page'], [pictures, 'picture'], [files, 'file']];
   return nameList(counts.filter(([count]) => count > 0).map(([count, word]) => `${count} ${word}${count === 1 ? '' : 's'}`));
 }
-const outsideLeftOutWords = "This file is outside the notebook's pages, so Factory can't keep it. It will be left out if you keep the rest.";
+const outsideLeftOutWords = "This file is outside your notes, so Factory can't keep it. It will be left out if you keep the rest.";
 // leftOutWords is the sentence shown for a change that will be left out when the rest can be kept: the reason, then
 // what happens. The reason for a page or a picture is the server's problem without its next step.
 const leftOutWords = (page: ReviewPage) => (isOutsidePages(page) ? outsideLeftOutWords : `${(page.problem ?? '').split('. Discard these changes')[0]}. It will be left out if you keep the rest.`);
@@ -92,14 +92,14 @@ function nameList(names: string[]): string {
 const reviewLoadFailure = "Factory couldn't load this review. Try again.";
 const reviewActionFailure = "Factory couldn't finish that. Try again.";
 const reviewMissingWords = 'This result is no longer saved. It may have been discarded.';
-const keepWords = 'Keep these changes in your notebook. You can restore the version before this from History.';
+const keepWords = 'Keep these changes in your notes. You can restore the version before this from History.';
 const discardWords = "Discard these changes? This can't be undone.";
 const restoreWords = "Restore the version before this? The pages this result changed go back to how they were before it was kept. The newer text stays in each page's History.";
-const keptWords = 'Kept. These changes are now in your notebook.';
-const keptStateWords = 'These changes are in your notebook.';
-const notKeptStateWords = 'These changes are not in your notebook.';
+const keptWords = 'Kept. These changes are now in your notes.';
+const keptStateWords = 'These changes are in your notes.';
+const notKeptStateWords = 'These changes are not in your notes.';
 const restoredStateWords = 'The pages show the versions from before this was kept.';
-const discardedWords = 'Discarded. These changes are not in your notebook.';
+const discardedWords = 'Discarded. These changes are not in your notes.';
 const restoredWords = "Restored. The pages show the versions from before this was kept. The newer text is still in each page's History.";
 const clashLead = "Your pages changed while Factory was working, so these changes can't be kept as they are. Combine them into one page you can review, or discard Factory's changes.";
 const staleWords = 'These pages changed after this was kept, so nothing was restored. Open History on each page to choose a version:';
@@ -592,7 +592,7 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
       {review.combined && (
         <div className="review-combined">
           <p>{combinedWords}</p>
-          <p className="muted">Original request: “{review.combined.request}”</p>
+          <p className="muted">Original ticket: “{review.combined.request}”</p>
         </div>
       )}
       <ToastSlot rank={3} scope={resultScope} />
@@ -720,7 +720,7 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
 export function ResultScreen({ csrf, name, jobID }: { csrf: string; name: string; jobID: string }) {
   return (
     <section className="notebook-page review-screen">
-      <p><IconLink icon="back" label="Back to notebook" href={notebookHref(name)} /></p>
+      <p><IconLink icon="back" label="Back to notes" href={notebookHref(name)} /></p>
       <NotebookReview name={name} jobID={jobID} csrf={csrf} level={1} standalone />
     </section>
   );

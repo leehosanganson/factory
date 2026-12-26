@@ -37,7 +37,7 @@ type RowKind = 'request' | 'notebook' | 'page' | 'schedule' | 'code' | 'file' | 
 export type Kind = 'all' | RowKind | PageType;
 // project is the alias of one folder, as links have always said it. group is the ID of a project people made.
 export type Address = { q: string; project: string; group: string; kind: Kind };
-const rowWords: Record<RowKind, string> = { request: 'Ticket', notebook: 'Notebook', page: 'Page', schedule: 'Schedule', file: 'File', code: 'Code', app: 'App' };
+const rowWords: Record<RowKind, string> = { request: 'Ticket', notebook: 'Notes', page: 'Page', schedule: 'Schedule', file: 'File', code: 'Code', app: 'App' };
 const rowIcons: Record<RowKind, IconName> = { request: 'checkCircle', notebook: 'book', page: 'page', schedule: 'clock', file: 'picture', code: 'code', app: 'monitor' };
 const kinds = [
   { value: 'all', many: 'All', icon: 'everything' },
@@ -571,7 +571,7 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
     : narrowed && (address.kind !== 'notebook' || term || group.missing)
     ? <button type="button" className="secondary" onClick={clearAll}>Clear</button>
     : address.kind === 'notebook'
-      ? <button type="button" className="secondary" onClick={newNotebook}>New notebook</button>
+      ? <button type="button" className="secondary" onClick={newNotebook}>Start notes</button>
       : startType && newNote
         ? !writing && <button type="button" className="secondary" onClick={newNote}>New note</button>
         : <button type="button" className="secondary" onClick={onNewRequest}>New ticket</button>;
@@ -603,7 +603,7 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
         <input type="search" aria-label="Search" placeholder="Search" autoComplete="off" value={draft} onChange={(event) => setDraft(event.target.value)} />
       </form>
       <div className="every-kinds" ref={kindBar} role="group" aria-label="Kind">
-        {address.kind === 'notebook' && <button type="button" aria-pressed="true" onClick={() => openAddress({ ...address, kind: 'all' })}>Notebooks</button>}
+        {address.kind === 'notebook' && <button type="button" aria-pressed="true" onClick={() => openAddress({ ...address, kind: 'all' })}>Notes by project</button>}
         {kinds.map(option => {
           const selected = address.kind === option.value || (address.kind === 'page' && 'name' in option);
           return <button type="button" key={option.value} aria-label={option.many} aria-pressed={selected}
@@ -633,7 +633,7 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
       {group.unread && <EveryError message={projectsFailure} retry={() => void directory.refresh()} />}
       {requests.state === 'failed' && <EveryError message={requestsFailure} retry={requests.retry} />}
       {requests.state === 'partial' && <EveryError message="Some tickets could not be loaded. This list is not complete." retry={requests.retry} />}
-      {notebooks.listFailed && <EveryError message="Notebooks could not be read." retry={notebooks.retry} />}
+      {notebooks.listFailed && <EveryError message="Notes could not be read." retry={notebooks.retry} />}
       {!notebooks.listFailed && failedNotebooks.length > 0 && <EveryError message={`Pages of ${failedNotebooks.join(', ')} could not be read.`} retry={notebooks.retry} />}
       {search.failed && <EveryError message="Page text could not be searched." retry={search.retry} />}
       {truncatedNotebooks.length > 0 && <p className="muted" data-message="note">{`More pages than are listed: ${truncatedNotebooks.join(', ')}.`}</p>}

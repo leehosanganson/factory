@@ -37,8 +37,8 @@ async function projectChecksCall(csrf: string, method: 'GET' | 'PUT', project: s
 }
 
 // ProjectChecksForm shows the three choices as radio buttons and saves the one picked.
-// It applies to future requests only. Nothing is run again.
-export function ProjectChecksForm({ project, csrf, onCancel, cancelLabel = 'Cancel', savedMessage = 'Saved. Factory will use this for future requests in this project. This result stays as it is.' }: { project: string; csrf: string; onCancel?: () => void; cancelLabel?: string; savedMessage?: string }) {
+// It applies to future tickets only. Nothing is run again.
+export function ProjectChecksForm({ project, csrf, onCancel, cancelLabel = 'Cancel', savedMessage = 'Saved. Factory will use this for future tickets in this project. This result stays as it is.' }: { project: string; csrf: string; onCancel?: () => void; cancelLabel?: string; savedMessage?: string }) {
   const groupID = useId();
   const [loaded, setLoaded] = useState<ProjectCheckPreset | null>(null);
   const [choice, setChoice] = useState<ProjectCheckPreset>('automatic');
@@ -115,7 +115,7 @@ export function ProjectChecksForm({ project, csrf, onCancel, cancelLabel = 'Canc
 }
 
 // ProjectSetupChecks offers the check choice right after a project is added or first set up,
-// so its first request can be checked. Automatic is the default, and nothing is saved until Save.
+// so its first ticket can be checked. Automatic is the default, and nothing is saved until Save.
 // Done closes the offer; the project then keeps whatever choice it has, Automatic if none.
 export function ProjectSetupChecks({ project, csrf, onDone }: { project: string; csrf: string; onDone: () => void }) {
   const headingID = useId();
@@ -124,9 +124,9 @@ export function ProjectSetupChecks({ project, csrf, onDone }: { project: string;
   useEffect(() => { headingRef.current?.focus(); }, []);
   return (
     <section className="project-setup-checks" aria-labelledby={headingID}>
-      <h3 id={headingID} ref={headingRef} tabIndex={-1}>Check {project} before its first request</h3>
-      <p className="muted">Factory checks each finished request. Automatic runs the project's own tests, or checks the pages and links of a website that has none. You can skip this and change it later under How Factory checks projects.</p>
-      <ProjectChecksForm project={project} csrf={csrf} onCancel={onDone} cancelLabel="Done" savedMessage="Saved. Factory will check this project's requests this way." />
+      <h3 id={headingID} ref={headingRef} tabIndex={-1}>Check {project} before its first ticket</h3>
+      <p className="muted">Factory checks each finished ticket. Automatic runs the project's own tests, or checks the pages and links of a website that has none. You can skip this and change it later under How Factory checks projects.</p>
+      <ProjectChecksForm project={project} csrf={csrf} onCancel={onDone} cancelLabel="Done" savedMessage="Saved. Factory will check this project's tickets this way." />
     </section>
   );
 }
@@ -198,7 +198,7 @@ export function ProjectChecksSettings({ csrf, projects, notebooks }: { csrf: str
         {projects.map((project) => {
           const preset = presets[project];
           const title = presetChoices.find(option => option.value === preset)?.title ?? preset;
-          const name = (notebooks?.includes(project) ? 'Notebook: ' : '') + folderLabel(project).text;
+          const name = (notebooks?.includes(project) ? 'Notes: ' : '') + folderLabel(project).text;
           return (
             <li key={project}>
               <span className="project-checks-name">{name}</span>

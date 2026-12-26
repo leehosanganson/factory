@@ -58,9 +58,9 @@ const needsWord = (rows: Thread[]) => rows.some(waitsForOthers) ? 'Needs attenti
 const ownQuestion = (thread: Thread) => thread.mine !== false && answerPending(thread);
 const attentionRank = (thread: Thread) => ownQuestion(thread) ? 0 : 1;
 type Group = { id: BoardLane; word: string; icon: IconName; tone: string };
-// Todo comes first while it holds tickets no one has started. Then come Needs you, Ready to review and Working (with
-// drafts and queued requests). Failed requests sit above them as one full-width group; Done and Stopped are folding
-// rows below them.
+// Todo comes first, then Needs you, Ready to review and Working (with drafts and queued tickets). Failed tickets sit above
+// them as one full-width group. Done is the last column of the full board and a folding row below the lanes elsewhere;
+// Stopped is always a folding row.
 const todoGroup: Group = { id: 'todo', ...statuses.todo };
 const boardLanes: Group[] = [
   { id: 'attention', ...statuses.needs_you },
@@ -525,7 +525,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
       </div>
     </section>;
   };
-  // Done and Stopped are rows below the lanes; each folds away, and the choice lasts for this tab.
+  // Done and Stopped fold away, and the choice lasts for this tab.
   const rowGroup = (group: Group) => {
     const rows = laneRows(group.id);
     const column = fullBoard && group.id === 'done';
@@ -554,10 +554,12 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   // The lanes already count what is open, so this line only says what they do not: a wait for an agent, or that nothing is open.
   const open = threads.filter(thread => thread.mine !== false && !thread.completed_at);
   const waiting = open.filter(thread => thread.waiting).length;
-  // An empty Todo shows where a fourth lane fits, so its add button is there; elsewhere it would only take room.
+  // The full board always shows its five columns. showTodo and shownLanes are for the smaller ones: a phone, a search that
+  // finds nothing, only what waits for me, and the board beside an open ticket.
+  // An empty Todo shows only while a ticket is being added to it, or where a fourth lane fits for its add button.
   const showTodo = laneRows('todo').length > 0 || quick.open || quick.failed.length > 0 || (canAdd && wide && !selectedID && !waitingOnly);
-  // An empty lane says nothing on a phone, where it only makes the page longer, while only what waits for me shows, or when a search finds nothing.
-  // On a computer an empty Working stays while there are drafts, because a draft is dragged there.
+  // There an empty Needs you never shows, and the other empty lanes only beside an open ticket. On a computer an empty
+  // Working stays while there are drafts, because a draft is dragged there.
   const shownLanes = [...(showTodo ? [todoGroup] : []), ...boardLanes.filter(group => (!clear || group.id !== 'attention') && ((!waitingOnly && !phone && !noMatches) || laneRows(group.id).length > 0 || (group.id === 'work' && !phone && !!draftsTray)))];
   // The button that clears the filters goes away with them, so the focus moves to Filter, which stays.
   const clearFilters = () => { filterButton.current?.focus({ preventScroll: true }); setOwnerFilter('any'); setDueFilter('any'); setPriorityFilter('any'); setLabelFilter('any'); setQuery(''); };

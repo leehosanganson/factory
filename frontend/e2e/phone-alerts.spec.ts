@@ -30,7 +30,7 @@ async function openNotifications(page: Page, initial: Status, onPost: (body: Rec
 
 // Screenshots of the saved panel are taken only when this is set.
 const shots = process.env.DATED_REMINDERS_SHOT_DIR;
-const reminderLine = 'Factory also reminds your phone on the day a notebook line is dated, at 8:00 in the morning or at the time you add. To date a line, type @ and the date (year-month-day), like @2026-12-18. To choose the time, add it after a space, like @2026-12-18 14:30.';
+const reminderLine = 'Factory also reminds your phone on the day a line in a note is dated, at 8:00 in the morning or at the time you add. To date a line, type @ and the date (year-month-day), like @2026-12-18. To choose the time, add it after a space, like @2026-12-18 14:30.';
 
 test.use({ timezoneId: 'Australia/Sydney' });
 

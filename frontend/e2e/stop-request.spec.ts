@@ -204,7 +204,7 @@ test('the stop controls keep 44px touch targets at phone width', async ({ page }
   expect(width).toBeLessThanOrEqual(390);
   await shot(page, 'stop-queued-phone');
   await stop.click();
-  await expect(page.getByText('The request will not start. Nothing is deleted, and you can send new instructions afterwards.')).toBeVisible();
+  await expect(page.getByText('The ticket will not start. Nothing is deleted, and you can send new instructions afterwards.')).toBeVisible();
   await shot(page, 'stop-confirm-phone');
 });
 

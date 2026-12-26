@@ -67,7 +67,7 @@ export function GetStarted({ executionReady, repositories, practice, csrf, onMod
 // SetupReminder sits above a request form while no request can start.
 export function SetupReminder() {
   return <div className="setup-summary setup-reminder">
-    <p data-message="note">Requests cannot start until you choose an AI model.</p>
+    <p data-message="note">Tickets cannot start until you choose an AI model.</p>
     <a className="setup-primary" href="#settings/ai-model">Choose an AI model</a>
   </div>;
 }
@@ -143,12 +143,12 @@ export function SetupChecklist({ csrf, team, modelFailed, executionReady, reposi
       key: 'ai-model', name: 'AI model', required: true, href: '#ai-model', link: 'Go to AI model settings',
       ...(modelFailed ? failedStep : executionReady === undefined ? { state: 'checking', detail: 'Checking the AI model.' }
         : executionReady ? { state: 'done', detail: 'Ready' }
-          : { state: 'todo', detail: 'Needed to start requests' }),
+          : { state: 'todo', detail: 'Needed to start tickets' }),
     },
     {
-      key: 'projects', name: loading ? 'Checking…' : notebookOnly ? 'Notebooks' : 'Your projects', required: true, href: notebookOnly ? '#everything?kind=notebook' : '#add-project', link: notebookOnly ? 'Open notebooks' : 'Go to project settings',
+      key: 'projects', name: loading ? 'Checking…' : notebookOnly ? 'Notes' : 'Your projects', required: true, href: notebookOnly ? '#everything?kind=notebook' : '#add-project', link: notebookOnly ? 'Open notes' : 'Go to project settings',
       ...(loading ? { state: 'checking', detail: '' } : folders.length && !notebooks ? failedStep
-        : projects.length ? { state: 'done', detail: notebookOnly ? plural(projects.length, 'notebook') : plural(projects.filter(name => !notebooks?.includes(name)).length, 'project') }
+        : projects.length ? { state: 'done', detail: notebookOnly ? plural(projects.length, 'project') : plural(projects.filter(name => !notebooks?.includes(name)).length, 'project') }
         : { state: 'todo', detail: 'Practice only' }),
     },
     cr.gitlab ? { key: 'gitlab', name: 'GitLab', required: false, state: 'done', detail: gitLabSetup }

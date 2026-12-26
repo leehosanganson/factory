@@ -18,7 +18,7 @@ async function signIn(page: Page, token: string) {
 async function addDraft(page: Page, task: string) {
   await page.getByRole('button', { name: 'New ticket' }).and(page.locator('#new-request')).click();
   await chooseProject(page, 'fixture');
-  await page.getByLabel('Request', { exact: true }).fill(task);
+  await page.getByLabel('Ticket title', { exact: true }).fill(task);
   await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
   if (await page.locator('.drafts-tray:not([open])').count()) await page.locator('.drafts-tray summary').click();
 }
@@ -46,7 +46,7 @@ test('C opens New ticket outside text fields and Escape restores focus', async (
   await expect(search).toHaveValue('c');
   await expect(dialog).toBeHidden();
   await trigger.press('c');
-  const task = dialog.getByLabel('Request', { exact: true });
+  const task = dialog.getByLabel('Ticket title', { exact: true });
   await expect(task).toBeFocused();
   await task.pressSequentially('Check links');
   await page.keyboard.press('Escape');
@@ -64,11 +64,11 @@ test('a task of only spaces is refused with a message and saves nothing', async 
   await signIn(page, submitterToken);
   await page.getByRole('button', { name: 'New ticket' }).click();
   const dialog = page.getByRole('dialog', { name: 'New ticket' });
-  const task = dialog.getByLabel('Request', { exact: true });
+  const task = dialog.getByLabel('Ticket title', { exact: true });
   await task.fill('   ');
   await dialog.getByRole('button', { name: 'Save as draft' }).click();
   await expect(dialog).toBeVisible();
-  expect(await task.evaluate((field: HTMLTextAreaElement) => field.validationMessage)).toBe('Enter a request.');
+  expect(await task.evaluate((field: HTMLTextAreaElement) => field.validationMessage)).toBe('Enter a title.');
   await expect(page.locator('.drafts-tray')).toHaveCount(0);
 });
 
@@ -338,10 +338,10 @@ test('draft fields have readable labels and text with visible hairlines', async 
   await page.goto(url);
   await signIn(page, submitterToken);
   await page.getByRole('button', { name: 'New ticket' }).click();
-  for (const name of ['Project', 'Request']) {
+  for (const name of ['Project', 'Ticket title']) {
     const field = page.getByRole('dialog').getByLabel(name, { exact: true });
     await expectFieldContrast(field);
-    if (name === 'Request') {
+    if (name === 'Ticket title') {
       await field.focus();
       await expect(field).toHaveCSS('box-shadow', /inset/);
     }
@@ -407,7 +407,7 @@ test('refresh preserves focus on a ticket that moves lanes without scrolling or 
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 
   await page.getByRole('button', { name: 'New ticket' }).click();
-  const task = page.getByLabel('Request', { exact: true });
+  const task = page.getByLabel('Ticket title', { exact: true });
   await task.focus();
   status = 'in_progress';
   await page.clock.runFor(5000);

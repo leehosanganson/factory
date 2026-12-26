@@ -117,7 +117,7 @@ kbd { color: var(--ink-soft); padding: 2px 6px; border: 1px solid var(--line); b
 }
 html:has(.menu-drawer[open]) { overflow: hidden; }
 .menu-drawer::backdrop { background: var(--scrim); }
-html:has(.phone-bar) { scroll-padding-bottom: calc(61px + env(safe-area-inset-bottom)); }
+html:has(.phone-bar) { scroll-padding-bottom: calc(53px + env(safe-area-inset-bottom)); }
 .workbench:has(.phone-bar) { padding-top: env(safe-area-inset-top); }
 .workbench:has(.phone-bar) main { padding-bottom: var(--phone-bar-height); }
 /* A message floats over the end of the page, so the page can scroll its last row out from under it. */

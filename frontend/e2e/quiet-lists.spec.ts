@@ -223,7 +223,7 @@ test('the project field shows by its look that a request still needs a project',
   // The reason is still said on the button that waits for it.
   await expect(start).toBeDisabled();
   await expect(start).toHaveAccessibleDescription(/Choose a project/);
-  await dialog.getByLabel('Request', { exact: true }).fill('Tidy the footer links');
+  await dialog.getByLabel('Ticket title', { exact: true }).fill('Tidy the footer links');
   await expect.poll(async () => (await look()).slice(0, 2)).toEqual(['solid', 'like the words']);
   expect((await look())[2]).not.toBe(empty[2]);
   await project.click();

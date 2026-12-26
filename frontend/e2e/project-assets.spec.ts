@@ -52,7 +52,7 @@ test('a slow or broken notebook leaves the others usable, with three list reads 
     await expect(link).toHaveText('Opening plan');
     await link.focus();
   } finally { release(); }
-  const retry = page.getByRole('button', { name: 'Retry notebook Suppliers' });
+  const retry = page.getByRole('button', { name: 'Retry Suppliers' });
   await expect(retry).toBeVisible();
   await expect(link).toBeFocused();
   await retry.click();
@@ -91,7 +91,7 @@ for (const scenario of ['main', 'recent', 'standalone']) test('New note uses ' +
 test('a code project offers New notebook, not New note', async ({ page }) => {
   await open(page, [site]);
   await plus(page).click();
-  await expect(page.locator('.project-add').getByRole('button', { name: 'New notebook', exact: true })).toBeVisible();
+  await expect(page.locator('.project-add').getByRole('button', { name: 'Start notes', exact: true })).toBeVisible();
   await expect(note(page)).toHaveCount(0);
 });
 
@@ -135,7 +135,7 @@ test('cards stay when their notebook cannot be read again, also after a failed r
   let reads = 0;
   await page.route('**/bakery/pages{,?links=true}', route => { reads++; return route.fulfill({ status: 503, json: { error: { code: 'folder_unavailable' } } }); });
   await comeBack(page);
-  const retry = page.getByRole('button', { name: 'Retry notebook Opening plan' });
+  const retry = page.getByRole('button', { name: 'Retry Opening plan' });
   await expect(retry).toBeVisible();
   const before = reads;
   await retry.click();
@@ -178,15 +178,14 @@ test('pages show while the list of notebooks fails, with one error, and Try agai
   await page.reload();
   await expect(page.locator('.project-card a')).toHaveCount(8);
   const folders = page.locator('.project-folders');
-  await expect(folders.getByText('Notebooks unavailable.')).toBeVisible();
-  await expect(folders.getByText('Notebook unavailable.')).toHaveCount(0);
+  await expect(folders.getByText('Notes unavailable.')).toHaveCount(1);
   await plus(page).click();
   await expect(note(page)).toBeVisible();
   await page.keyboard.press('Escape');
   broken = false;
   await folders.getByRole('button', { name: 'Try again' }).click();
   await expect(page.locator('.project-card a')).toHaveCount(9);
-  await expect(folders.getByText('Notebooks unavailable.')).toHaveCount(0);
+  await expect(folders.getByText('Notes unavailable.')).toHaveCount(0);
 });
 
 test('one card is as wide as its neighbours above', async ({ page }) => {

@@ -173,7 +173,7 @@ export function digestText(digest: Digest, cr: ReturnType<typeof useChangeReques
     const parts = [threadLabel(item)];
     const status = itemStatus(item, laneStatus);
     if (byOwner || status.saysMore) parts.push(status.word);
-    if (item.notebook) parts.push(`notebook ${folderLabel(item.notebook).text}`);
+    if (item.notebook) parts.push(`notes in ${folderLabel(item.notebook).text}`);
     else if (item.project) parts.push(`project ${folderLabel(item.project).text}`);
     if (item.review_job_id && laneStatus !== 'review') parts.push('waiting for your review');
     if (item.finished_at) parts.push(`finished ${finishedWords(item.finished_at)}`);
@@ -345,7 +345,7 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
     return <><Line title={threadLabel(item)} href={item.can_open ? `#request/${encodeURIComponent(item.id)}` : undefined} meta={[
       (byOwner || saysMore) && <span className="digest-status" data-tone={tone}>{word}</span>,
       !byOwner && item.owner && <span className="two-lines" title={item.owner_name || item.owner}>{item.owner_name || item.owner}</span>,
-      item.notebook && `Notebook ${folderLabel(item.notebook).text}`,
+      item.notebook && `Notes in ${folderLabel(item.notebook).text}`,
       !item.notebook && item.project && <FolderName label={folderLabel(item.project)}/>,
       item.review_job_id && item.notebook && <a href={notebookResultHref(item.notebook, item.review_job_id)}>Review changes</a>,
       item.finished_at && <span className="digest-date">{!byOwner && 'Finished '}{finishedWords(item.finished_at)}</span>,

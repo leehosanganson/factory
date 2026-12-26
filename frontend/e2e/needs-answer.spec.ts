@@ -328,7 +328,7 @@ for (const [label, viewport] of viewports) {
       await expect(page.getByPlaceholder('Add a comment')).toBeVisible();
       await capture(page, label, 'queued-followup-open');
       await page.getByRole('button', { name: 'Stop', exact: true }).click();
-      await expect(page.getByText('The request will not start. Nothing is deleted, and you can send new instructions afterwards.')).toBeVisible();
+      await expect(page.getByText('The ticket will not start. Nothing is deleted, and you can send new instructions afterwards.')).toBeVisible();
       await capture(page, label, 'stop-queued-confirm');
       await noSideScroll(page, viewport.width);
     });

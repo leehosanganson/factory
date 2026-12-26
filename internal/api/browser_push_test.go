@@ -138,7 +138,7 @@ func TestCommentPushAndPhoneAlertsAreGenericAndGrouped(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	const title = "New comment on a request"
+	const title = "New comment on a ticket"
 	const body = "Open Factory to read the discussion."
 	if len(service.sent) != 1 || service.sent[0].payload.Title != title || service.sent[0].payload.Body != body {
 		t.Fatalf("push: %+v", service.sent)

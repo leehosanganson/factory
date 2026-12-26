@@ -99,6 +99,15 @@ test('Markdown marks hide off the cursor line and show on it, and the text never
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
 });
 
+test('a page that opens on a heading shows it as a heading until someone places the cursor in it', async ({ page }) => {
+  const { editor } = await openPage(page);
+  await expect(editor).toBeFocused();
+  await expect(line(page, 'Kitchen')).toHaveText('Kitchen');
+  // The cursor already stands on the first line, so the click may move nothing.
+  await line(page, 'Kitchen').click({ position: { x: 8, y: 12 } });
+  await expect(line(page, 'Kitchen')).toHaveText('## Kitchen');
+});
+
 test('Ctrl+S saves from the editor', async ({ page }) => {
   const { editor, saves } = await openPage(page);
   await placePageCursor(editor);

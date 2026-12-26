@@ -145,7 +145,7 @@ for (const state of ['loading', 'failed'] as const) test(`+ offers no note while
   if (state === 'loading') await expect.poll(() => asked.length).toBeGreaterThan(0);
   else await expect(page.locator('.everything-page').getByRole('button', { name: 'Try again' })).toBeVisible();
   await plus(page).click();
-  await expect(page.locator('.project-add').getByRole('button', { name: 'New notebook', exact: true })).toBeVisible();
+  await expect(page.locator('.project-add').getByRole('button', { name: 'Start notes', exact: true })).toBeVisible();
   await expect(noteChoice).toHaveCount(0);
   await page.keyboard.press('Escape');
   ready = true;
@@ -206,8 +206,8 @@ test('a folder someone else adds keeps the typed titles and joins the list', asy
   await expect(title(page)).toHaveValue('Doors');
   await form(page).getByRole('button', { name: 'Cancel' }).click();
   await plus(page).click();
-  await page.locator('.project-add').getByRole('button', { name: 'New notebook', exact: true }).click();
-  const field = page.getByRole('dialog', { name: 'New notebook' }).getByRole('textbox', { name: 'Title', exact: true });
+  await page.locator('.project-add').getByRole('button', { name: 'Start notes', exact: true }).click();
+  const field = page.getByRole('dialog', { name: 'Start notes' }).getByRole('textbox', { name: 'Title', exact: true });
   await field.fill('Launch');
   state.names = [...state.names, 'cafe'];
   await page.evaluate(() => { window.dispatchEvent(new Event('focus')); });

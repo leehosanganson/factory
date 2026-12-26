@@ -16,7 +16,7 @@ import { ResultScreen } from './notebook-review';
 
 // notebookPrivacyWords says where a notebook's text goes. It holds on every setup: pages are files in the projects
 // folder, and a hand-off sends the request and the notebook text to the AI service the operator chose, which everyone can see in Agents.
-const notebookPrivacyWords = (service?: string) => `Pages are plain files on your Factory server. Work you give an agent, and the notebook text, go to ${service || 'the AI service on the Agents page'}.`;
+const notebookPrivacyWords = (service?: string) => `Pages are plain files on your Factory server. Work you give an agent, and the text of your notes, go to ${service || 'the AI service on the Agents page'}.`;
 
 export const notebookTemplates = [
   { id: 'blank', label: 'Blank' },
@@ -149,7 +149,7 @@ function NotebookPages({ csrf, name, serviceLabel }: { csrf: string; name: strin
       tools={<>
         {list && list.pages.length > 0 && !creating && <IconButton icon="plus" label="New page" autoFocus={creating === false} onClick={() => setCreating(true)} />}
         <IconLink icon="info" label={notebookPrivacyWords(serviceLabel)} href="#agents" />
-        {list && list.pages.length > 0 && <IconButton icon="download" label={downloading ? 'Preparing the zip…' : 'Download the whole notebook (.zip)'} disabled={downloading} onClick={() => void downloadNotebook()} />}
+        {list && list.pages.length > 0 && <IconButton icon="download" label={downloading ? 'Preparing the zip…' : 'Download all notes (.zip)'} disabled={downloading} onClick={() => void downloadNotebook()} />}
       </>}
       messages={<>
         {failed && <ListError message={failed} retry={() => { setFailed(''); setAttempt(value => value + 1); }} />}
@@ -170,7 +170,7 @@ function NotebookPages({ csrf, name, serviceLabel }: { csrf: string; name: strin
           ))}
         </ul>
       )}
-      {list?.truncated && <p className="muted">This notebook has more pages than are listed here.</p>}
+      {list?.truncated && <p className="muted">These notes have more pages than are listed here.</p>}
       {list && list.skipped.length > 0 && (
         <>
           <h2>Not shown</h2>

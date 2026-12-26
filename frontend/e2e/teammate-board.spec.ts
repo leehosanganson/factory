@@ -85,7 +85,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await expect(everyone).toHaveCSS('box-shadow', /inset/);
       await expect(mine).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
       const card = page.locator(`[data-thread-id="${otherThreadID}"]`).locator('xpath=ancestor::article[1]');
-      await expect(card).toHaveAccessibleName("Teammate's request");
+      await expect(card).toHaveAccessibleName("Teammate's ticket");
       await expect(card.getByText('fixture', { exact: true })).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
       await await shot(page, scope, testInfo.outputPath(`switch-everyone-${name}.png`));
@@ -174,7 +174,7 @@ test('a teammate request stays redacted on its full page', async ({ page }, test
   await page.route(`**/ui/api/v1/threads/${failedTeammateID}`, route => route.fulfill({ json: failedDetail }));
   await signIn(page, fixture.url, fixture.submitterToken);
   await page.goto(new URL(`#request/${failedTeammateID}/page`, fixture.url).href);
-  const review = page.getByRole('region', { name: 'Request review' });
+  const review = page.getByRole('region', { name: 'Ticket review' });
   await expect(review.getByRole('heading', { level: 2 })).toHaveText(failedTeammate.title);
   await expect(review).toContainText('Read only. You can comment');
   await expect(review).not.toContainText(/Private reason|Private agent|Private task|Private question|Partway through/);

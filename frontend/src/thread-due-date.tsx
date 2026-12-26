@@ -111,7 +111,7 @@ export function ThreadDatesControl({ threadID, start = '', due = '', canChange, 
   useEffect(() => { setChoice((last) => ({ ...last, start_date: start })); }, [start, threadID]);
   useEffect(() => { setChoice((last) => ({ ...last, due_date: due })); }, [due, threadID]);
   const wrongOrder = choice.due_date && choice.start_date > choice.due_date && 'Start must be on or before the due date.';
-  useAnnounce(wrongOrder, 'assertive');
+  useAnnounce(canChange && wrongOrder, 'assertive');
   if (!canChange) return null;
   async function send(next: Required<DateFields>) {
     if (pending) return;

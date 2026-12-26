@@ -73,7 +73,7 @@ for (const [size, width] of [['a laptop', 1280], ['a phone', 390]] as const) tes
   await expect(page.getByText('Updated', { exact: false })).toHaveCount(0);
   await expect(page.getByRole('list', { name: 'Skipped files' })).toHaveText('archive.md: This file is larger than 256 KB.');
   // The download stands with the other page actions, on the title's row and above the list.
-  const download = (await page.getByRole('button', { name: 'Download the whole notebook (.zip)', exact: true }).boundingBox())!;
+  const download = (await page.getByRole('button', { name: 'Download all notes (.zip)', exact: true }).boundingBox())!;
   expect(download.y + download.height).toBeLessThanOrEqual((await rows.first().boundingBox())!.y);
   await expectNoHorizontalScroll(page);
   await expectTapTargets(page);
@@ -92,7 +92,7 @@ for (const [size, width, height] of [['a laptop', 1280, 30], ['a phone', 390, 44
   await expect(page.locator('main').getByRole('button', { name: 'New page', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toHaveCount(0);
   await expect(page.locator('main p')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Download the whole notebook (.zip)' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Download all notes (.zip)' })).toHaveCount(0);
   const sent: unknown[] = [];
   let refusal: { code: string; message: string } | null = { code: 'notebook_full', message: 'This notebook is full.' };
   await page.route('**/folder/notebooks/house-plan/pages/Ideas.md', (route) => {

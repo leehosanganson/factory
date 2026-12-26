@@ -81,7 +81,7 @@ test.describe('New ticket composer', () => {
     await opener.click();
     const dialog = composer(page);
     await expect(dialog).toHaveAttribute('aria-modal', 'true');
-    await expect(dialog.getByLabel('Request', { exact: true })).toBeFocused();
+    await expect(dialog.getByLabel('Ticket title', { exact: true })).toBeFocused();
     expect(await inert(page, 'main h1')).toBe(true);
     expect(await inert(page, '.sidebar')).toBe(true);
     for (const key of ['Tab', 'Shift+Tab']) {
@@ -99,7 +99,7 @@ test.describe('New ticket composer', () => {
     const card = cardButton(page, 'run-thread');
     await card.focus();
     await page.keyboard.press('c');
-    const task = composer(page).getByLabel('Request', { exact: true });
+    const task = composer(page).getByLabel('Ticket title', { exact: true });
     await expect(task).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(composer(page)).toBeHidden();
@@ -130,13 +130,13 @@ test.describe('New ticket composer', () => {
     await signIn(page);
     const opener = page.locator('#new-request');
     await opener.click();
-    await composer(page).getByLabel('Request', { exact: true }).fill('Check every footer link');
+    await composer(page).getByLabel('Ticket title', { exact: true }).fill('Check every footer link');
     await composer(page).getByRole('button', { name: 'Cancel' }).click();
     await expect(composer(page)).toBeHidden();
     await expect(opener).toBeFocused();
     await expect(page.locator('[data-announcer="polite"]')).toContainText('Draft kept');
     await opener.click();
-    await expect(composer(page).getByLabel('Request', { exact: true })).toHaveValue('Check every footer link');
+    await expect(composer(page).getByLabel('Ticket title', { exact: true })).toHaveValue('Check every footer link');
     await expect(composer(page).getByText('Draft kept')).toBeVisible();
   });
 });
@@ -256,7 +256,7 @@ test.describe('ticket review on a wide screen', () => {
     await page.keyboard.press('Escape');
     await expect(card).toBeFocused();
     await page.keyboard.press('c');
-    await expect(composer(page).getByLabel('Request', { exact: true })).toBeFocused();
+    await expect(composer(page).getByLabel('Ticket title', { exact: true })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(card).toBeFocused();
     await openBoardFilters(page);
@@ -310,7 +310,7 @@ test.describe('menus', () => {
     await signIn(page);
     await page.locator('#new-request').click();
     await chooseProject(page, 'fixture');
-    await composer(page).getByLabel('Request', { exact: true }).fill('Draft for the menu');
+    await composer(page).getByLabel('Ticket title', { exact: true }).fill('Draft for the menu');
     await composer(page).getByRole('button', { name: 'Save as draft' }).click();
     if (await page.locator('.drafts-tray:not([open])').count()) await page.locator('.drafts-tray summary').click();
     const more = page.locator('.draft-ticket').getByRole('button', { name: 'More', exact: true });

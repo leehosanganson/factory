@@ -150,7 +150,7 @@ test('your own success is polite, and it reaches the announcer while a modal she
   await expect(sheet).toBeVisible();
   await forget(page);
   await closeRequest(page);
-  await expect.poll(() => said(page)).toContainEqual({ tone: 'polite', text: 'Request marked complete.' });
+  await expect.poll(() => said(page)).toContainEqual({ tone: 'polite', text: 'Ticket marked complete.' });
   await expect(sheet).toBeVisible();
   expect(mock.completed).toEqual(['done-thread']);
   // The regions sit outside the layer system's inert page, so the sheet never silences them.

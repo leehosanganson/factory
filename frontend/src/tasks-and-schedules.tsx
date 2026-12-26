@@ -17,7 +17,7 @@ import type { Person } from './thread-owner';
 export type Loaded<T> = { rows?: T[]; more?: boolean; error?: string };
 
 const schedulesFailure = 'Factory could not load your schedules.';
-const jobsFailure = 'Factory could not load recent requests.';
+const jobsFailure = 'Factory could not load recent tickets.';
 
 // RecentPanel lists what ran lately, so a request that needs recovery can be opened. Folded, it keeps runs that have no
 // ticket within reach while nothing needs recovery.

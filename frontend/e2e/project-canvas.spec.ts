@@ -255,7 +255,7 @@ test('the empty project offers one start and keeps notes and canvas in the heade
   const steps = page.locator('.first-steps');
   await expect(steps.getByRole('button')).toHaveText(['New ticket']);
   await steps.getByRole('button').click();
-  await expect(page.getByLabel('Request', { exact: true })).toBeFocused();
+  await expect(page.getByLabel('Ticket title', { exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await page.locator('.project-add').getByRole('button').click();
   await expect(page.getByRole('button', { name: 'New note', exact: true })).toBeVisible();
@@ -267,7 +267,7 @@ test('the empty project offers one start and keeps notes and canvas in the heade
 test('an empty canvas starts the first note and the first request', async ({ page }) => {
   await openCanvas(page, { notes: [], alone: true });
   await canvasPlace(page).getByRole('button', { name: 'New ticket' }).click();
-  await expect(page.getByLabel('Request', { exact: true })).toBeFocused();
+  await expect(page.getByLabel('Ticket title', { exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await canvasPlace(page).getByRole('button', { name: 'New note' }).click();
   await expect(page.getByLabel('Page title', { exact: true })).toBeFocused();

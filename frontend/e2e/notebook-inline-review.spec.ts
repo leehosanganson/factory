@@ -75,7 +75,7 @@ test('keeping an inline result shows the updated text on the page', async ({ pag
   const reads = notebook.pageReads;
   await review.getByRole('button', { name: 'Keep these changes', exact: true }).click();
   await review.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
-  await expect(review.locator('[data-message="note"]')).toHaveText('Kept. These changes are now in your notebook.');
+  await expect(review.locator('[data-message="note"]')).toHaveText('Kept. These changes are now in your notes.');
   await expectPageValue(page.locator('#page-text'), after);
   expect(notebook.actions).toEqual(['keep']);
   expect(notebook.pageReads).toBeGreaterThan(reads);
@@ -89,7 +89,7 @@ test('keeping an inline result does not replace text typed on the page and not y
   const reads = notebook.pageReads;
   await review.getByRole('button', { name: 'Keep these changes', exact: true }).click();
   await review.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
-  await expect(review.locator('[data-message="note"]')).toHaveText('Kept. These changes are now in your notebook.');
+  await expect(review.locator('[data-message="note"]')).toHaveText('Kept. These changes are now in your notes.');
   // The page is read again after Keep; the typed draft stays because it is not saved yet.
   await expect.poll(() => notebook.pageReads).toBeGreaterThan(reads);
   await expectPageValue(page.locator('#page-text'), typed);
@@ -102,7 +102,7 @@ test('discarding an inline result leaves the page text unchanged', async ({ page
   const review = await handOff(page);
   await review.getByRole('button', { name: 'Discard these changes', exact: true }).click();
   await review.getByRole('button', { name: 'Yes, discard these changes', exact: true }).click();
-  await expect(review.locator('[data-message="note"]')).toHaveText('Discarded. These changes are not in your notebook.');
+  await expect(review.locator('[data-message="note"]')).toHaveText('Discarded. These changes are not in your notes.');
   await expectPageValue(page.locator('#page-text'), before);
   expect(notebook.actions).toEqual(['discard']);
   expect(notebook.content).toBe(heading + before);

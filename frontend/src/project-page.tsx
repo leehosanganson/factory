@@ -202,7 +202,7 @@ function BookError({ title, error, pending, retry }: { title: string; error?: st
   const again = useRetryFocus(error ? title + ': ' + error : '', pending, retry, '.project-card a, .project-open, .folder-caption a');
   return error && <div className="project-book-error">
     <Icon name="book"/><span>{title}</span><span>{error}</span>
-    <IconButton icon="refresh" label={'Retry notebook ' + title} aria-disabled={pending} onClick={again}/>
+    <IconButton icon="refresh" label={'Retry ' + title} aria-disabled={pending} onClick={again}/>
   </div>;
 }
 
@@ -237,7 +237,7 @@ function Assets({ books, lists, directory, search, newNote }: {
     {loading && <LoadingRows/>}
     {empty && <div className="project-paper project-empty"><span>No pages yet.</span>
       {newNote && <div className="project-starts"><button type="button" className="project-start" onClick={newNote}>New note</button></div>}</div>}
-    {standalone && books.length > 0 && lists.books.get(books[0].alias)?.pages && <a className="project-open" href={notebookHref(books[0].alias)}>Open notebook</a>}
+    {standalone && books.length > 0 && lists.books.get(books[0].alias)?.pages && <a className="project-open" href={notebookHref(books[0].alias)}>Open notes</a>}
   </>;
 }
 
@@ -266,7 +266,7 @@ function ProjectFolders({ project, directory, csrf, changed, pages }: { pages: I
   return <section aria-label="Assets">
     <div className="project-section-head">
       <h2>Assets</h2>{first}
-      {!!shown.size && <button type="button" className="quiet" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>Notebook links</button>}
+      {!!shown.size && <button type="button" className="quiet" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>Links to notes</button>}
     </div>
     <div className="project-sources">
       {folders.map(folder => <FolderCaption key={folder.alias} hidden={!expanded && shown.has(folder.alias)} {...{ folder, project, directory, csrf }}/>)}
@@ -326,7 +326,7 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
   const collapsed = phone && !expanded && open.length >= phoneRequests + 2;
   const error = requests.state === 'failed' ? 'Tickets could not be loaded.' : requests.state === 'partial' ? 'Some tickets could not be loaded. This list is not complete.' : '';
   const retry = useRetryFocus(error, requests.pending, requests.retry, '.project-requests a, .project-finished a');
-  const retryList = useRetryFocus(directory.failed ? 'Notebooks unavailable. Try again.' : '', directory.pending, directory.retry, '.project-caption a, .project-open');
+  const retryList = useRetryFocus(directory.failed ? 'Notes unavailable. Try again.' : '', directory.pending, directory.retry, '.project-caption a, .project-open');
   useAnnounce(requests.state === 'loading' && 'Loading tickets', 'polite', 1000);
   const [view, setView] = useProjectView();
   const canvas = view === 'canvas' && folders.length > 0;
@@ -384,7 +384,7 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
     {writing && <NewPage name={writing} csrf={csrf} cancel={cancel}/>}
     {canvas ? <>
       {error && <ListError message={error} pending={requests.pending} retry={retry}/>}
-      {directory.failed && <ListError message="Notebooks unavailable." pending={directory.pending} retry={retryList}/>}
+      {directory.failed && <ListError message="Notes unavailable." pending={directory.pending} retry={retryList}/>}
       {directory.loading || requests.state === 'loading' ? <LoadingRows/> : <ProjectCanvas home={stored ? { project: stored.id } : { folder: main }} folders={folders.map(directory.folderOf)} requests={open} {...{ directory, csrf, lists }}>
         {newNote && !writing && <button type="button" className="project-start" onClick={newNote}>New note</button>}
         {newRequest && <button type="button" className="project-start" onClick={newRequest}>New ticket</button>}
@@ -406,7 +406,7 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
         <Pictures pictures={lists.pictures}/>
       </aside>
       <div className="project-folders">
-        {directory.failed && <ListError message="Notebooks unavailable." pending={directory.pending} retry={retryList}/>}
+        {directory.failed && <ListError message="Notes unavailable." pending={directory.pending} retry={retryList}/>}
         {directory.loading ? <LoadingRows/> : <Assets {...{ books, lists, directory, search }} newNote={writing || firstSteps ? undefined : newNote}/>}
         <Finished rows={rows}/>
         {stored && !directory.loading && <ProjectFolders key={stored.id} {...{ project: stored, directory, csrf, changed }} pages={lists.pages}/>}

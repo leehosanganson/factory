@@ -62,7 +62,7 @@ async function openHandOff(page: Page, listed: { sources: object[]; skipped: obj
   await page.getByRole('button', { name: 'Assign', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Assign to an agent', exact: true, level: 2 })).toBeVisible();
   await expect(page.getByText('Sources (optional)', { exact: true })).toBeHidden();
-  await page.getByRole('button', { name: 'Request options', exact: true }).click();
+  await page.getByRole('button', { name: 'Ticket options', exact: true }).click();
   await page.getByText('Add sources', { exact: true }).click();
 }
 
@@ -97,7 +97,7 @@ test('the hand-off form lists the source files and sends the chosen ones with th
   await form.getByText('Add sources (3)', { exact: true }).click();
   await expect(picker).toBeHidden();
   await expect(form.getByText('Add sources (3)', { exact: true })).toBeVisible();
-  await expect(form.getByText('Your request, the notebook text and the chosen files are sent to the AI service.', { exact: true })).toBeVisible();
+  await expect(form.getByText('Your ticket, your notes and the chosen files are sent to the AI service.', { exact: true })).toBeVisible();
   expect((await form.textContent())?.match(/the AI service/g)).toHaveLength(1);
   await form.getByRole('button', { name: 'Send to the agent', exact: true }).click();
   expect(posted).toEqual([{ repository: 'thesis', task, sources: ['Survey 2026.pdf', 'interview-notes.txt', 'Budget 2026.docx'] }]);
@@ -114,7 +114,7 @@ test('a hand-off without chosen sources sends no sources, and an empty folder sa
   const form = page.getByRole('form', { name: 'Assign to an agent', exact: true });
   const picker = form.getByRole('group', { name: 'Sources (optional)' });
   await expect(picker.getByText('No files to choose yet.', { exact: true })).toBeVisible();
-  await expect(picker).toContainText(`To add files, put them in the sources folder inside this notebook's folder (${folderPath}).`);
+  await expect(picker).toContainText(`To add files, put them in the sources folder of these notes (${folderPath}).`);
   await form.getByLabel('Describe the work').fill(task);
   await form.getByRole('button', { name: 'Send to the agent', exact: true }).click();
   expect(posted).toEqual([{ repository: 'thesis', task }]);
@@ -178,7 +178,7 @@ async function openHandOffWith(page: Page, handler: (route: Route) => Promise<vo
   await page.evaluate(() => { window.location.hash = '#notebook/thesis/notes.md'; });
   await expect(page.getByRole('heading', { name: 'Thesis notes', exact: true, level: 1 })).toBeVisible();
   await page.getByRole('button', { name: 'Assign', exact: true }).click();
-  await page.getByRole('button', { name: 'Request options', exact: true }).click();
+  await page.getByRole('button', { name: 'Ticket options', exact: true }).click();
   await page.getByText('Add sources', { exact: true }).click();
   return page.getByRole('form', { name: 'Assign to an agent', exact: true }).getByRole('group', { name: 'Sources (optional)' });
 }

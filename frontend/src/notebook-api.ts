@@ -193,7 +193,7 @@ export async function loadNotebooks(): Promise<NotebookSummary[]> {
 // readNotebooksOnce reads the notebook list once, without the retries loadNotebooks waits through. It rejects on any failure.
 export async function readNotebooksOnce(signal: AbortSignal): Promise<NotebookSummary[]> {
   const response = await fetch(base, { credentials: 'same-origin', cache: 'no-store', signal });
-  if (!response.ok) throw new Error('The notebook list could not be read.');
+  if (!response.ok) throw new Error('Your notes could not be listed.');
   const value = await response.json() as { notebooks?: NotebookSummary[] };
   return value.notebooks ?? [];
 }

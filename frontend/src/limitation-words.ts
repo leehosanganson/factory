@@ -15,7 +15,7 @@ export const limitationWords: Record<string, string> = {
   'Factory found no tests or checks to run in this project.': 'Factory found no tests or checks to run in this project.',
   [noWebPagesLimitation]: noWebPagesLimitation,
   [chosenNoChecksLimitation]: 'You can change this in Settings.',
-  [notebookChecksSkippedLimitation]: 'Review the changes before you keep them. Factory does not run checks on notebooks.',
+  [notebookChecksSkippedLimitation]: 'Review the changes before you keep them. Factory does not run checks on notes.',
   [sandboxUnavailableLimitation]: 'The agent did not cause this. The sandbox Factory runs agents in, or its link to the AI service, was not working. Try again in a few minutes. If it keeps happening, ask the person who runs Factory to check the sandbox.',
   [stoppedWorkNotKeptLimitation]: 'The changes from this run could not be kept when it was stopped. New instructions start from the work as it was before this run.',
   [notePausedWorkNotKeptLimitation]: 'Your note paused the agent, and its work so far could not be kept, so it started again with your note. Check the result carefully.',

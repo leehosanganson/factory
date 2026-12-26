@@ -201,7 +201,7 @@ export function RequestTemplatesPanel({ csrf, repositories, agents }: { csrf: st
   }
 
   async function remove(template: RequestTemplate) {
-    if (!(await confirmLayer({ title: `Delete “${template.name}”?`, body: 'Requests already queued from it are not changed.', action: 'Delete', danger: true }))) return;
+    if (!(await confirmLayer({ title: `Delete “${template.name}”?`, body: 'Tickets already queued from it are not changed.', action: 'Delete', danger: true }))) return;
     setBusy(true);
     setError('');
     try {
@@ -240,12 +240,12 @@ export function RequestTemplatesPanel({ csrf, repositories, agents }: { csrf: st
               <input id={`template-name-${template.id}`} maxLength={80} required autoComplete="off" value={name} onChange={(event) => setName(event.target.value)}/>
               {editing.mode === 'edit' && <>
                 <AgentField id={`template-agent-${template.id}`} agents={agents} value={agent} onChange={setAgent}/>
-                <label htmlFor={`template-task-${template.id}`}>Request</label>
+                <label htmlFor={`template-task-${template.id}`}>Ticket</label>
                 <textarea id={`template-task-${template.id}`} rows={4} maxLength={262144} required value={task} onChange={(event) => setTask(event.target.value)}/>
               </>}
               <div className="actions">
                 <button type="submit" disabled={busy || !name.trim() || (editing.mode === 'edit' && !task.trim())} aria-describedby={!busy && (!name.trim() || (editing.mode === 'edit' && !task.trim())) ? `template-save-reason-${template.id}` : undefined}>{busy ? 'Saving…' : 'Save changes'}</button>
-                {!busy && (!name.trim() || (editing.mode === 'edit' && !task.trim())) && <p className="muted disabled-reason" id={`template-save-reason-${template.id}`}>{!name.trim() ? 'Enter a name to save it.' : 'Enter a request to save it.'}</p>}
+                {!busy && (!name.trim() || (editing.mode === 'edit' && !task.trim())) && <p className="muted disabled-reason" id={`template-save-reason-${template.id}`}>{!name.trim() ? 'Enter a name to save it.' : 'Enter a ticket to save it.'}</p>}
                 <button type="button" className="secondary" disabled={busy} onClick={() => setEditing(null)}>Cancel</button>
               </div>
             </form> : <>
@@ -284,7 +284,7 @@ export function SavedRequests({ csrf, agents, onUse, onRepeat }: { csrf: string;
   const [editing, setEditing] = useState<RequestTemplate | null>(null);
 
   async function remove(template: RequestTemplate) {
-    if (!(await confirmLayer({ title: `Delete “${template.name}”?`, body: 'Requests already queued from it are not changed.', action: 'Delete', danger: true }))) return;
+    if (!(await confirmLayer({ title: `Delete “${template.name}”?`, body: 'Tickets already queued from it are not changed.', action: 'Delete', danger: true }))) return;
     const signedIn = sameSession();
     try {
       await call(csrf, `/${encodeURIComponent(template.id)}`, 'DELETE');
@@ -348,7 +348,7 @@ function EditSavedRequest({ csrf, agents, template, onClose }: { csrf: string; a
     const data = new FormData(event.currentTarget);
     const body = { project: template.project, name: String(data.get('name')).trim(), task: String(data.get('task')).trim(), agent };
     if (!body.name || !body.task) {
-      setError(body.name ? 'Enter a request to save it.' : 'Enter a name to save it.');
+      setError(body.name ? 'Enter a ticket to save it.' : 'Enter a name to save it.');
       return;
     }
     const signedIn = sameSession();
@@ -371,7 +371,7 @@ function EditSavedRequest({ csrf, agents, template, onClose }: { csrf: string; a
     <form autoComplete="off" onSubmit={(event) => void save(event)}>
       <label htmlFor="saved-name">Name</label>
       <input id="saved-name" name="name" maxLength={80} required defaultValue={template.name}/>
-      <label htmlFor="saved-task">Request</label>
+      <label htmlFor="saved-task">Ticket</label>
       <textarea id="saved-task" name="task" rows={4} maxLength={262144} required defaultValue={template.task}/>
       <AgentField id="saved-agent" agents={agents} value={agent} onChange={setAgent}/>
       {error && <p className="error" data-message="error">{error}</p>}

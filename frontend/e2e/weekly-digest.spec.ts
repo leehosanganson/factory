@@ -214,7 +214,7 @@ test.describe('weekly digest', () => {
     }));
     await expect(page.locator('.digest-group h2')).toHaveText(['Needs attention 3', 'Ready to review 1', 'Coming up 1', 'In progress 1', 'Waiting to start 1', 'Stopped 2', 'Finished 1']);
     await expect(page.locator('.digest-counts')).toHaveText('3 need attention, 1 ready to review, 1 in progress, 1 waiting to start, 2 stopped, 1 finished');
-    const said: Record<string, string> = { ask: 'Needs your answer', broke: 'Run failed', ready: 'Notebook menu, Review changes', stopping: 'Stopping' };
+    const said: Record<string, string> = { ask: 'Needs your answer', broke: 'Run failed', ready: 'Notes in menu, Review changes', stopping: 'Stopping' };
     for (const id of ['ask', 'look', 'broke', 'ready', 'run', 'wait', 'stopping', 'halted', 'done']) {
       const details = page.locator(`[data-digest-id="${id}"] .digest-meta`);
       if (said[id]) await expect(details).toHaveText(said[id]);
@@ -227,7 +227,7 @@ test.describe('weekly digest', () => {
     expect(text.split('\n').slice(1).join('\n')).toBe([
       '3 need attention, 1 ready to review, 1 in progress, 1 waiting to start, 2 stopped, 1 finished', '',
       'Needs attention', '- Row ask · Waiting for an answer', '- Row look', '- Row broke · Run failed', '',
-      'Ready to review', '- Row ready · notebook menu', '',
+      'Ready to review', '- Row ready · notes in menu', '',
       'Coming up', '- Invite suppliers · Wed 9 Dec · Menu, Plan', '',
       'In progress', '- Row run', '',
       'Waiting to start', '- Row wait', '',

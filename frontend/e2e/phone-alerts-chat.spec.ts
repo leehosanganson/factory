@@ -51,7 +51,7 @@ test('the Slack form opens with its lead, its step, the privacy line, and focus 
   await card.getByRole('button', { name: 'Slack', exact: true }).click();
   const form = card.getByRole('form', { name: 'Send alerts to Slack' });
   await expect(form.getByLabel('Slack link')).toBeFocused();
-  await expect(form.getByText('Alerts name your ticket or notebook, and reach you anywhere you use Slack.', { exact: true })).toBeVisible();
+  await expect(form.getByText('Alerts name your ticket or notes, and reach you anywhere you use Slack.', { exact: true })).toBeVisible();
   await expect(form.getByText(slackStep, { exact: true })).toBeVisible();
   await expect(form.getByText(keepPrivate, { exact: true })).toBeVisible();
   await expect(form).not.toContainText('Discord:');
@@ -63,7 +63,7 @@ test('the Discord form opens with its own step and label', async ({ page }) => {
   await card.getByRole('button', { name: 'Discord', exact: true }).click();
   const form = card.getByRole('form', { name: 'Send alerts to Discord' });
   await expect(form.getByLabel('Discord link')).toBeFocused();
-  await expect(form.getByText('Alerts name your ticket or notebook, and reach you anywhere you use Discord.', { exact: true })).toBeVisible();
+  await expect(form.getByText('Alerts name your ticket or notes, and reach you anywhere you use Discord.', { exact: true })).toBeVisible();
   await expect(form.getByText(discordStep, { exact: true })).toBeVisible();
   await expect(form.getByText(keepPrivate, { exact: true })).toBeVisible();
 });

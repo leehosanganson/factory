@@ -32,7 +32,7 @@ async function openHandOff(page: Page, available: boolean) {
   await page.evaluate(() => { window.location.hash = '#notebook/house/plan.md'; });
   await page.getByRole('button', { name: 'Assign', exact: true }).click();
   const form = page.getByRole('form', { name: 'Assign to an agent' });
-  await page.getByRole('button', { name: 'Request options', exact: true }).click();
+  await page.getByRole('button', { name: 'Ticket options', exact: true }).click();
   await page.getByText('Add sources', { exact: true }).click();
   await expect(form.getByText('No files to choose yet.')).toBeVisible();
   await form.getByLabel('Describe the work').fill(task);
@@ -53,7 +53,7 @@ test('canceling or switching notebooks clears the web research choice', async ({
   await page.getByRole('dialog', { name: 'Discard your text?', exact: true }).getByRole('button', { name: 'Discard', exact: true }).click();
   await expect(form).toBeHidden();
   await open.click();
-  await page.getByRole('button', { name: 'Request options', exact: true }).click();
+  await page.getByRole('button', { name: 'Ticket options', exact: true }).click();
   await page.getByText('Add sources', { exact: true }).click();
   await expect(box).toBeVisible();
   await expect(box).not.toBeChecked();
@@ -62,7 +62,7 @@ test('canceling or switching notebooks clears the web research choice', async ({
   await page.evaluate(() => { window.location.hash = '#notebook/garden/plan.md'; });
   await expect(form).toBeHidden();
   await open.click();
-  await page.getByRole('button', { name: 'Request options', exact: true }).click();
+  await page.getByRole('button', { name: 'Ticket options', exact: true }).click();
   await page.getByText('Add sources', { exact: true }).click();
   await expect(form.getByText('No files to choose yet.')).toBeVisible();
   await expect(box).toHaveCount(0);
@@ -85,7 +85,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
     };
     await expect(box).toBeVisible();
     await expect(box).not.toBeChecked();
-    await expect(box).toHaveAccessibleDescription('Factory searches the web for your request and adds the pages it finds as sources. Your request text is sent to the search service.');
+    await expect(box).toHaveAccessibleDescription('Factory searches the web for your ticket and adds the pages it finds as sources. Your ticket text is sent to the search service.');
     expect(await box.evaluate((element) => element.closest('label')!.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
     await shot('form');
     await form.getByText(label, { exact: true }).click();
@@ -95,7 +95,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
     await summary.click();
     await expect(summary).toBeVisible();
     await expect(box).toBeHidden();
-    await expect(form.locator('#hand-off-help')).toHaveText('Your request and the notebook text are sent to the AI service. Your request text is sent to the search service.');
+    await expect(form.locator('#hand-off-help')).toHaveText('Your ticket and your notes are sent to the AI service. Your ticket text is sent to the search service.');
     await send.click();
     await expect(form.locator('[data-message="error"]')).toHaveText(refusal);
     expect(posted).toEqual([{ repository: 'house', task, web_research: true }]);

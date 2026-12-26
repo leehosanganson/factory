@@ -27,8 +27,8 @@ function mergeThreads(previous: Thread[], incoming: Thread[]) {
   return [...byID.values()];
 }
 
-const incompleteRequests = 'Factory could not read every request.';
-export const requestsFailure = 'Requests could not be loaded.';
+const incompleteRequests = 'Factory could not read every ticket.';
+export const requestsFailure = 'Tickets could not be loaded.';
 
 // readRequests reads one listing of requests page by page, the way the board does. A submitter's own requests are
 // paged by cursor; an operator's by sequence. scope=project is the submitter's listing of shared projects.

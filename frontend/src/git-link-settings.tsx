@@ -90,14 +90,14 @@ export function GitLinkSettings({ csrf, onProjectsChanged }: { csrf: string; onP
       setLink('');
       setChecksFor(added.alias);
       onProjectsChanged();
-      return `${added.alias} was added. The first request for it can take a little longer while Factory copies the project.`;
+      return `${added.alias} was added. The first ticket for it can take a little longer while Factory copies the project.`;
     });
   };
 
   const remove = (alias: string) => void run('general', 'Factory could not remove that link. Try again.', async () => {
     setStatus(await call<LinkStatus>(csrf, `/${encodeURIComponent(alias)}`, 'DELETE'));
     onProjectsChanged();
-    return `${alias} was removed. Queued requests for it were cancelled.`;
+    return `${alias} was removed. Queued tickets for it were cancelled.`;
   });
 
   useAnnounce(!status && !loadError && !hidden && 'Loading link projects', 'polite', 1000);
@@ -117,7 +117,7 @@ export function GitLinkSettings({ csrf, onProjectsChanged }: { csrf: string; onP
           <strong title={item.alias}><Breakable name={item.alias}/></strong><span className="project-url muted" title={item.url}>{item.url}</span><span className="muted">Download only</span>
           {confirm === item.alias
             ? <div className="github-confirm" role="group" aria-label={`Confirm removing ${item.alias}`}>
-              <p>Remove {item.alias}? Queued requests for it will be cancelled.</p>
+              <p>Remove {item.alias}? Queued tickets for it will be cancelled.</p>
               <div className="actions"><button type="button" className="danger" disabled={busy} onClick={() => remove(item.alias)}>{`Yes, remove ${item.alias}`}</button><button type="button" className="secondary" disabled={busy} onClick={() => setConfirm(null)}>Keep it</button></div>
             </div>
             : <div className="actions"><IconButton icon="trash" className="danger-icon" label={`Remove ${item.alias}`} disabled={busy} onClick={() => setConfirm(item.alias)} /></div>}
