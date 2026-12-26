@@ -55,7 +55,7 @@ func newPeopleWorld(t *testing.T) *peopleWorld {
 func (w *peopleWorld) worker(id string, sandboxed, folders bool) {
 	w.handler.harness.mu.Lock()
 	defer w.handler.harness.mu.Unlock()
-	w.handler.recordSandboxedLocked(id, sandboxed, folders)
+	w.handler.recordSandboxedLocked(id, sandboxed, folders, nil)
 }
 
 func (w *peopleWorld) reports(id string, truncated bool, names ...string) {
@@ -408,7 +408,7 @@ func TestProjectPeopleNeedsStorage(t *testing.T) {
 	handler := newPrincipalTestHandlerWithPeople(t, newTestManager(t, managerConfig(4, 8, 8)), ownerTestPeople)
 	handler.config.DashboardOperatorID = "admin"
 	handler.harness.mu.Lock()
-	handler.recordSandboxedLocked("worker", true, false)
+	handler.recordSandboxedLocked("worker", true, false, nil)
 	handler.harness.mu.Unlock()
 	w := &peopleWorld{leakWorld: &leakWorld{t: t, handler: handler}}
 	if got := w.read().Limiting; got.Offered || got.Reason != limitNeedsStorage {

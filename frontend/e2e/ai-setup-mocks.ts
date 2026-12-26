@@ -33,3 +33,6 @@ export async function mockAISetup(page: Page, options: { ready?: boolean; reposi
   });
   return { makeReady: () => { state.ready = true; }, makeNotReady: () => { state.ready = false; } };
 }
+
+// keepsNoProjects makes the server one that cannot keep projects. The Board then offers the practice request and the older ways to begin.
+export const keepsNoProjects = (page: Page) => page.route('**/ui/api/v1/project-groups', (route) => route.request().method() === 'GET' ? route.fulfill({ json: { editable: false, projects: [] } }) : route.fallback());

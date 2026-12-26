@@ -1,0 +1,172 @@
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
+import { createServer as createSecureServer, type Server } from 'node:https';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+const binary = resolve(import.meta.dirname, '../../bin/factory');
+export const owner = { username: 'owner', password: 'a-long-test-password' };
+
+// Stands in for Claude Code: it answers the model test, and writes a note for any request.
+const agent = `#!/bin/sh
+case " $* " in *' json '*)
+  if [ "\${ANTHROPIC_API_KEY:-$CLAUDE_CODE_OAUTH_TOKEN}" = good-login ]; then echo '{"is_error":false}'; exit; fi
+  echo '{"is_error":true,"api_error_status":401}'; exit 1 ;;
+esac
+cat > /dev/null
+sleep 1
+printf '# Hello\\n\\nBake bread, build a fort, read together.\\n' > pages/hello.md
+echo 'I wrote a note with three ideas.'
+`;
+
+function postgresBinary(name: string): string {
+  const folders = [process.env.FACTORY_JOURNEYS_POSTGRES_BIN ?? '', ...(process.env.PATH ?? '').split(':')];
+  const installed = '/usr/lib/postgresql';
+  if (existsSync(installed)) folders.push(...readdirSync(installed).map((version) => join(installed, version, 'bin')));
+  const found = folders.filter(Boolean).map((folder) => join(folder, name)).find(existsSync);
+  if (!found) throw new Error(`The journeys need PostgreSQL's ${name}. Install PostgreSQL, or set FACTORY_JOURNEYS_POSTGRES_BIN to its bin folder.`);
+  return found;
+}
+
+function freePort(): Promise<number> {
+  return new Promise((done, fail) => {
+    const server = createServer();
+    server.once('error', fail);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      server.close(() => typeof address === 'object' && address ? done(address.port) : fail(new Error('no free port')));
+    });
+  });
+}
+
+async function until(what: string, check: () => Promise<boolean>, log: () => string) {
+  let last = '';
+  for (const end = Date.now() + 20_000; Date.now() < end;) {
+    if (await check().catch((error: unknown) => { last = String(error); return false; })) return;
+    await new Promise((next) => setTimeout(next, 100));
+  }
+  throw new Error([what, last, log()].join('\n'));
+}
+
+// Factory is a new installation of its own: database, server, and Workers that run on this computer.
+export class Factory {
+  url = '';
+  private controller = '';
+  private https?: Server;
+  private readonly root = mkdtempSync(join(tmpdir(), 'factory-journey-'));
+  private readonly running: ChildProcess[] = [];
+
+  private file(name: string, content: string, mode = 0o600) {
+    const path = join(this.root, name);
+    writeFileSync(path, content, { mode });
+    return path;
+  }
+
+  private folder(name: string) {
+    const path = join(this.root, name);
+    mkdirSync(path, { recursive: true, mode: 0o700 });
+    return path;
+  }
+
+  private log(name: string) {
+    const path = join(this.root, `${name}.log`);
+    return existsSync(path) ? `${name}: ${readFileSync(path, 'utf8').slice(-3000)}` : '';
+  }
+
+  private run(name: string, command: string, args: string[], env: Record<string, string> = {}) {
+    const child = spawn('sh', ['-c', 'exec "$0" "$@" > "$FACTORY_JOURNEY_LOG" 2>&1', command, ...args], {
+      cwd: this.root, stdio: 'ignore',
+      env: { PATH: process.env.PATH, HOME: this.folder('home'), XDG_STATE_HOME: this.folder(`${name}-state`), FACTORY_JOURNEY_LOG: join(this.root, `${name}.log`), ...env },
+    });
+    this.running.push(child);
+    return child;
+  }
+
+  async start() {
+    const database = this.folder('database');
+    const socket = this.folder('socket');
+    const made = spawnSync(postgresBinary('initdb'), ['-D', database, '-U', 'factory', '-A', 'trust', '-E', 'UTF8', '--no-sync'], { encoding: 'utf8' });
+    if (made.status !== 0) throw new Error(made.stderr);
+    this.run('postgres', postgresBinary('postgres'), ['-D', database, '-k', socket, '-c', 'listen_addresses=', '-c', 'fsync=off']);
+    const token = randomBytes(32).toString('hex');
+    const repository = this.repository('controller-local');
+    const port = await freePort();
+    this.controller = `http://127.0.0.1:${port}`;
+    const config = this.file('server.json', JSON.stringify({
+      mode: 'local_process', execution: { mode: 'local' }, listen_address: `127.0.0.1:${port}`,
+      repositories: { local: repository },
+      harness: { executable: '/bin/false', args: ['{system_prompt}', '{task}'] },
+      api_key_file: this.file('api-key', randomBytes(32).toString('hex')),
+      principals: [{ id: 'local-operator', role: 'operator', enabled: true, token_file: this.file('verifier.json', JSON.stringify({ version: 1, principals: [{ id: 'local-operator', token_sha256: createHash('sha256').update(token).digest('hex') }] })) }],
+      persistence: { backend: 'postgres', dsn: `postgres://factory@localhost/postgres?host=${socket}` },
+      workers_enabled: false,
+      remote_worker_api: { enabled: true, secret_file: this.file('worker-secret', randomBytes(32).toString('hex')) },
+      web_ui: { enabled: true, operator_id: 'local-operator', setup_directory: this.folder('setup'), model_key_secret_file: this.file('model-key-secret', randomBytes(32).toString('hex')) },
+    }));
+    this.run('server', binary, ['server', '--config', config], { FACTORY_ADMIN_USERNAME: owner.username, FACTORY_ADMIN_PASSWORD_FILE: this.file('admin-password', owner.password) });
+    await until('Factory did not start.', async () => (await fetch(`http://127.0.0.1:${port}/readyz`)).ok, () => this.log('server') + this.log('postgres'));
+    this.url = await this.front(port);
+  }
+
+  // The server trusts only pages opened over HTTPS, as they are behind the web proxy of an installation.
+  private front(port: number): Promise<string> {
+    const key = join(this.root, 'front.key');
+    const cert = join(this.root, 'front.crt');
+    const made = spawnSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '1', '-subj', '/CN=localhost'], { encoding: 'utf8' });
+    if (made.status !== 0) throw new Error(made.stderr);
+    this.https = createSecureServer({ key: readFileSync(key), cert: readFileSync(cert) }, (incoming, outgoing) => {
+      const passed = request({ host: '127.0.0.1', port, path: incoming.url, method: incoming.method, headers: incoming.headers }, (answer) => {
+        outgoing.writeHead(answer.statusCode ?? 502, answer.headers);
+        answer.pipe(outgoing);
+      });
+      passed.on('error', () => outgoing.destroy());
+      outgoing.on('close', () => passed.destroy());
+      incoming.pipe(passed);
+    });
+    return new Promise((done) => this.https?.listen(0, '127.0.0.1', () => {
+      const address = this.https?.address();
+      done(`https://localhost:${typeof address === 'object' && address ? address.port : 0}`);
+    }));
+  }
+
+  private repository(name: string) {
+    const path = this.folder(name);
+    const git = (...args: string[]) => {
+      const done = spawnSync('git', ['-C', path, '-c', 'user.name=Journeys', '-c', 'user.email=journeys@example.invalid', ...args], { encoding: 'utf8' });
+      if (done.status !== 0) throw new Error(done.stderr);
+    };
+    git('init', '-q', '-b', 'main');
+    git('commit', '-q', '--allow-empty', '-m', 'Start');
+    return path;
+  }
+
+  // A Worker's login is the one its owner set up on that computer. Factory never sees it.
+  startWorker(login?: string) {
+    const config = this.file('worker.json', JSON.stringify({
+      controller_base_url: this.controller, shared_secret_file: join(this.root, 'worker-secret'), worker_id: 'computer',
+      require_harness_credentials: true, repositories: { local: this.repository('worker-local') }, projects_folder: this.folder('projects'),
+      harness_profiles: { claude: { adapter: 'claude', executable: this.file('claude', agent, 0o700), repositories: ['local'] } },
+      limits: { job_timeout: '1m', harness_output_bytes: 65536 },
+    }));
+    this.run('worker', binary, ['worker', 'remote', '--config', config], login ? { CLAUDE_CODE_OAUTH_TOKEN: login } : {});
+  }
+
+  logs() { return [this.log('server'), this.log('worker')].join('\n'); }
+
+  async stop() {
+    this.https?.closeAllConnections();
+    this.https?.close();
+    for (const child of this.running.reverse()) {
+      if (child.exitCode !== null) continue;
+      const ended = new Promise((done) => child.once('exit', done));
+      child.kill('SIGINT');
+      const timer = setTimeout(() => child.kill('SIGKILL'), 5000);
+      await ended;
+      clearTimeout(timer);
+    }
+    rmSync(this.root, { recursive: true, force: true });
+  }
+}

@@ -4,6 +4,7 @@ import { useAnnounce } from './announcer';
 import { CardPopover } from './card-popover';
 import { Icon, Tooltip } from './icons';
 import { confirmLayer, MenuButton, Sheet } from './layer';
+import { notebookCall } from './notebook-api';
 import { byTitle, type Folder, type useProjects } from './project-directory';
 import type { ApiError } from './api';
 import { changeProject, createProject, deleteProject, moveFolder, projectHref, type StoredProject } from './project-groups';
@@ -215,8 +216,25 @@ function PictureButton({ picture, name, onPick }: { picture: string; name: strin
   </>;
 }
 
-// NewProject is the one small form that makes a project. The first folder chosen becomes the main one.
-export function NewProject({ directory, csrf, onClose }: Edit & { onClose: () => void }) {
+// makePlace gives a new project its own notebook, so that notes and requests can start in it at once. Without a helper that can
+// make one the project stays empty, and its page offers the ways to add a folder.
+async function makePlace({ directory, csrf }: Edit, project: StoredProject, changed: () => void) {
+  const { signedIn } = follow(directory);
+  try {
+    const made = await notebookCall<{ name: string; placed: boolean }>('', 'POST', csrf, { title: project.name, template: 'blank', project: project.id });
+    if (!signedIn()) return;
+    changed();
+    if (made.placed) await makeMain({ directory, csrf }, project, { alias: made.name, title: project.name });
+  } catch { /* The page of the project shows what it holds. */ }
+  if (signedIn()) await directory.refresh();
+}
+
+// A person does not wait longer than this for the place. It still arrives on the page of the project.
+const placeWait = 3000;
+
+// NewProject is the one small form that makes a project. The first folder chosen becomes the main one; without a folder it
+// gets its own notebook.
+export function NewProject({ directory, csrf, changed, onClose }: Edit & { changed: () => void; onClose: () => void }) {
   const [name, setName] = useState('');
   const [picture, setPicture] = useState('');
   const [chosen, setChosen] = useState<string[]>([]);
@@ -270,7 +288,8 @@ export function NewProject({ directory, csrf, onClose }: Edit & { onClose: () =>
         reason = why(failure);
       }
     }
-    await directory.refresh();
+    if (folders.length) await directory.refresh();
+    else await Promise.race([makePlace({ directory, csrf }, project, changed), new Promise(done => window.setTimeout(done, placeWait))]);
     if (!signedIn()) return;
     const href = projectHref(project.id);
     const stayed = open.current;

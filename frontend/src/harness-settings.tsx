@@ -10,8 +10,8 @@ type Settings = { revision: number; validation: number; provider: string; model:
 type WorkerModel = { provider: string; model: string };
 type SavedKey = { provider: string; saved_at: string };
 // One named agent on the Worker. Agents with a name are listed only when the Worker runs more than one.
-type AgentView = { name: string; label: string; adapter: string; ready: boolean; settings: Settings; worker_models?: WorkerModel[]; api_key_providers?: string[] };
-export type Snapshot = { settings: Settings; worker_online: boolean; execution_ready: boolean; worker_models: WorkerModel[]; saved_keys?: SavedKey[]; api_key_providers?: string[]; agents?: AgentView[] };
+type AgentView = { name: string; label: string; adapter: string; ready: boolean; settings: Settings; worker_models?: WorkerModel[]; api_key_providers?: string[]; signed_in?: boolean };
+export type Snapshot = { settings: Settings; worker_online: boolean; execution_ready: boolean; worker_models: WorkerModel[]; saved_keys?: SavedKey[]; api_key_providers?: string[]; signed_in?: boolean; agents?: AgentView[] };
 
 const loadFailure = 'Factory could not load AI model settings. Check your connection.';
 
@@ -53,13 +53,63 @@ function explainFailure(status: number, code: string | undefined, message: strin
 function scopeView(snapshot: Snapshot, agentName: string | undefined): Snapshot {
   const agent = snapshot.agents?.find((item) => item.name === agentName);
   if (!agent) return snapshot;
-  return { ...snapshot, settings: agent.settings, worker_models: agent.worker_models ?? [], api_key_providers: agent.api_key_providers ?? [], execution_ready: agent.ready };
+  return { ...snapshot, settings: agent.settings, worker_models: agent.worker_models ?? [], api_key_providers: agent.api_key_providers ?? [], execution_ready: agent.ready, signed_in: agent.signed_in };
 }
 
 // Writes one agent's part of a scoped view back into the full snapshot, leaving the other agents as they were.
 function mergeView(snapshot: Snapshot, agentName: string | undefined, view: Snapshot): Snapshot {
   if (!snapshot.agents?.some((item) => item.name === agentName)) return view;
   return { ...snapshot, saved_keys: view.saved_keys, agents: snapshot.agents.map((item) => item.name === agentName ? { ...item, settings: view.settings, worker_models: view.worker_models, api_key_providers: view.api_key_providers, ready: view.execution_ready } : item) };
+}
+
+// checkFailure says why the last test failed, and what to do next.
+export const checkFailure = (settings: Settings, keyBox: boolean) =>
+  failureMessages[settings.failure_reason ?? '']?.(serviceLabel(settings.provider), settings.model, keyBox) ?? unknownFailure;
+
+export async function readSettings(signal: AbortSignal): Promise<Snapshot> {
+  const response = await fetch('/ui/api/v1/harness', { signal, cache: 'no-store', credentials: 'same-origin' });
+  if (!response.ok) throw new Error(loadFailure);
+  return await response.json();
+}
+
+// sendSettings changes the settings of one agent, or of the only one.
+export async function sendSettings(csrf: string, agentName: string | undefined, body: Record<string, unknown>): Promise<Settings> {
+  const response = await fetch('/ui/api/v1/harness', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body: JSON.stringify({ ...(agentName ? { agent: agentName } : {}), ...body }) });
+  const value = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(explainFailure(response.status, value.error?.code, value.error?.message));
+  return value as Settings;
+}
+
+// Resolves after ms, or rejects at once if the page unmounts first.
+const pause = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, reject) => {
+  if (signal.aborted) { reject(new DOMException('Aborted', 'AbortError')); return; }
+  const timer = window.setTimeout(() => { signal.removeEventListener('abort', onAbort); resolve(); }, ms);
+  const onAbort = () => { window.clearTimeout(timer); reject(new DOMException('Aborted', 'AbortError')); };
+  signal.addEventListener('abort', onAbort, { once: true });
+});
+
+// A check can fail for a moment, so it is retried before the result is called unknown.
+async function fetchCheck(signal: AbortSignal): Promise<Snapshot> {
+  for (let attempt = 1; ; attempt++) {
+    try { return await readSettings(signal); } catch (cause) {
+      if (signal.aborted) throw cause;
+      if (attempt === 3) throw new Error('Could not check the test result. The test may still be running; its result will appear after you refresh the page.', { cause });
+      await pause(attempt * 1000, signal);
+    }
+  }
+}
+
+// The Worker answers a test later, so watch for its result. seen gets every view of the agent read on the way.
+export async function watchCheck(agentName: string | undefined, validation: number, signal: AbortSignal, seen: (view: Snapshot) => void): Promise<void> {
+  for (let attempt = 0; attempt < 120; attempt++) {
+    await pause(1000, signal);
+    const scoped = scopeView(await fetchCheck(signal), agentName);
+    if (signal.aborted) return;
+    seen(scoped);
+    if (scoped.settings.validation !== validation) throw new Error('A newer test started, perhaps from another window. Its result appears below.');
+    if (scoped.settings.status !== 'pending') return;
+  }
+  throw new Error('The test is still running. This page updates when it finishes.');
 }
 
 // embedded shows the form inside another page's card, with a section heading instead of the page heading and eyebrow.
@@ -75,9 +125,7 @@ export function HarnessSettings({ csrf, onReady, embedded = false }: { csrf: str
     const controller = new AbortController();
     const refresh = async () => {
       try {
-        const response = await fetch('/ui/api/v1/harness', { signal: controller.signal, cache: 'no-store', credentials: 'same-origin' });
-        if (!response.ok) throw new Error(loadFailure);
-        const value: Snapshot = await response.json();
+        const value = await readSettings(controller.signal);
         if (!controller.signal.aborted) { setSnapshot(value); setPollError(''); }
       } catch {
         // A failed refresh keeps the last known status and says so, instead of showing it as current.
@@ -195,12 +243,6 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
   const showModelInput = !showModelSelect || manual || modelIndex < 0;
   const noneReady = agents.length > 1 && !agents.some((item) => item.ready);
 
-  const send = async (body: Record<string, unknown>): Promise<Settings> => {
-    const response = await fetch('/ui/api/v1/harness', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body: JSON.stringify({ ...(agentName ? { agent: agentName } : {}), ...body }) });
-    const value = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(explainFailure(response.status, value.error?.code, value.error?.message));
-    return value as Settings;
-  };
   // Writes this agent's part of the snapshot only.
   const commit = (change: (scoped: Snapshot) => Snapshot) => setSnapshot((previous) => previous && mergeView(previous, agentName, change(scopeView(previous, agentName))));
   const update = (next: Settings) => commit((previous) => ({ ...previous, settings: next, execution_ready: false }));
@@ -208,40 +250,8 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
     setPending(action); setError('');
     try { await task(); } catch (cause) { if (!lifetime.current?.signal.aborted) setError(cause instanceof TypeError ? 'Could not reach Factory. Check your connection, then try again.' : (cause as Error).message); } finally { setPending(''); }
   };
-  // Resolves after ms, or rejects at once if the page unmounts first.
-  const pause = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, reject) => {
-    if (signal.aborted) { reject(new DOMException('Aborted', 'AbortError')); return; }
-    const timer = window.setTimeout(() => { signal.removeEventListener('abort', onAbort); resolve(); }, ms);
-    const onAbort = () => { window.clearTimeout(timer); reject(new DOMException('Aborted', 'AbortError')); };
-    signal.addEventListener('abort', onAbort, { once: true });
-  });
-  // A check can fail for a moment, so it is retried before the result is called unknown.
-  const fetchCheck = async (signal: AbortSignal): Promise<Snapshot> => {
-    for (let attempt = 1; ; attempt++) {
-      try {
-        const response = await fetch('/ui/api/v1/harness', { signal, cache: 'no-store', credentials: 'same-origin' });
-        if (!response.ok) throw new Error(loadFailure);
-        return await response.json();
-      } catch (cause) {
-        if (signal.aborted) throw cause;
-        if (attempt === 3) throw new Error('Could not check the test result. The test may still be running; its result will appear after you refresh the page.', { cause });
-        await pause(attempt * 1000, signal);
-      }
-    }
-  };
-  // The Worker answers a test later, so watch for its result.
-  const awaitCheck = async (validation: number, signal: AbortSignal): Promise<void> => {
-    for (let attempt = 0; attempt < 120; attempt++) {
-      await pause(1000, signal);
-      const value = await fetchCheck(signal);
-      if (signal.aborted) return;
-      const scoped = scopeView(value, agentName);
-      commit(() => scoped);
-      if (scoped.settings.validation !== validation) throw new Error('A newer test started, perhaps from another window. Its result appears below.');
-      if (scoped.settings.status !== 'pending') return;
-    }
-    throw new Error('The test is still running. This page updates when it finishes.');
-  };
+  const send = (body: Record<string, unknown>) => sendSettings(csrf, agentName, body);
+  const awaitCheck = (validation: number, signal: AbortSignal) => watchCheck(agentName, validation, signal, (scoped) => commit(() => scoped));
   // One press saves and tests. The server puts the model to use once the test passes, also when this page is gone.
   const saveAndCheck = () => void run(async () => {
     const signal = lifetime.current?.signal;
@@ -282,7 +292,7 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
     setManual(false); setOtherService(false); setProvider(item.provider); setModel(item.model);
   };
   const agentLabel = agents.length > 1 ? agents.find((item) => item.name === agentName)?.label : undefined;
-  const failure = settings?.status === 'failed' && !dirty ? (failureMessages[settings.failure_reason ?? '']?.(serviceLabel(settings.provider), settings.model, keyOffered) ?? unknownFailure) : '';
+  const failure = settings?.status === 'failed' && !dirty ? checkFailure(settings, keyOffered) : '';
   const status = pending ? pending : !settings?.model && !model ? 'Not tested' : settings?.status === 'pending' ? 'Testing'
     : dirty && !untouched ? 'Unsaved'
     : settings?.confirmed ? snapshot.execution_ready ? 'In use' : 'Blocked'
@@ -333,7 +343,7 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
         <div className="harness-key">
           <p id="harness-api-key-help" className="muted">{savedKey && <Icon name="key"/>}<span>{withLinks(savedKey
             ? `Saved ${savedDate(new Date(savedKey.saved_at))}`
-            : provider === 'openai' ? "OpenAI requires a key. Create one at platform.openai.com." : "No key. Uses the server’s own sign-in, if any.")}</span></p>
+            : snapshot.signed_in ? 'Signed in on its computer. No key needed.' : provider === 'openai' ? "OpenAI requires a key. Create one at platform.openai.com." : "No key. Uses the server’s own sign-in, if any.")}</span></p>
           {savedKey && provider === settings?.provider && <button type="button" className="secondary" disabled={Boolean(pending)} onClick={removeKey}>Remove saved key</button>}
         </div>
         {sharedWith.length > 0 && <p className="muted">Removing or replacing this key also affects {sharedWith.join(', ')}.</p>}

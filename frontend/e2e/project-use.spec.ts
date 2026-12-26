@@ -173,6 +173,26 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     } finally { delete titles['bakery-2']; }
   });
 
+  test('a folder called like its project reads as one name, and a folder of that name elsewhere is told apart', async ({ page }) => {
+    titles['bakery-2'] = 'Garden';
+    try {
+      await openProjects(page, { projects: [project('p1', 'Bakery', ['bakery']), project('p2', 'Garden', ['bakery-2'])], names: ['bakery', 'bakery-2', 'names'] });
+      const form = await newRequest(page);
+      await form.locator('#draft-repository').click();
+      await expect(options(page).locator('.assignee-option-name')).toHaveText(['Bakery / Opening plan', 'Garden', 'Names']);
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
+      await visitPage(page, 'Assets');
+      await filter(page).click();
+      await expect(options(page).locator('.assignee-option-name').filter({ hasText: 'Garden' })).toHaveCount(1);
+      titles.names = 'Garden';
+      await page.reload();
+      const again = await newRequest(page);
+      await again.locator('#draft-repository').click();
+      await expect(options(page).locator('.assignee-option-name')).toHaveText(['Bakery / Opening plan', 'Garden / Garden (bakery-2)', 'Garden (names)']);
+    } finally { delete titles['bakery-2']; titles.names = 'Names'; }
+  });
+
   test('cards name the project when the board has several, and the folder when it has one', async ({ page }) => {
     const card = (id: string) => page.locator('.ticket').filter({ has: page.locator(`[data-thread-id="${id}"]`) }).locator('.ticket-project');
     const state = await openProjects(page, { projects: [bakery(), garden()] });

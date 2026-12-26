@@ -375,10 +375,8 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
       await signIn(page, fixture, fixture.token);
       // Wait for the signed-in board before reloading, so the reload is not raced by the sign-in form.
       await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
-      // With no notebook list the start choice is not offered, so the setup block is the one shown on Requests.
-      await page.route('**/ui/api/v1/folder/notebooks**', (route) => route.fulfill({ status: 503, json: { error: { code: 'unavailable', message: 'No Worker is connected.' } } }));
       await keepOnlyPracticeProject(page);
-      await expect(page.getByRole('region', { name: 'Work on your own website', exact: true })).toBeVisible();
+      await expect(page.getByRole('region', { name: 'Get started', exact: true }).getByRole('button', { name: 'New project', exact: true })).toBeVisible();
     },
   },
 ];

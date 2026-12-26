@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { practiceProject } from './first-request';
 import { Icon } from './icons';
 import { usePhoneAlerts } from './phone-alerts';
+import { ModelStep } from './model-step';
 import type { GitHubReady } from './project-source';
 import { plural } from './request-review';
 import { StartChoice, useNotebookList } from './start-choice';
@@ -15,26 +16,28 @@ const ownProjects = (repositories: string[]) => repositories.filter((name) => na
 const joinWords = (words: string[]) => words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
 
 // setupNeeds names the required setup steps that are not done: an AI model, without which requests cannot start, and
-// a project or notebook for the work. An unknown readiness is not named, so the page does not ask for a step that may be done.
+// a project for the work. An unknown readiness is not named, so the page does not ask for a step that may be done.
 export function setupNeeds(executionReady: boolean | undefined, repositories: string[]): string[] {
   const needs: string[] = [];
   if (executionReady === false) needs.push('an AI model');
-  if (!ownProjects(repositories).length) needs.push('a project or notebook');
+  if (!ownProjects(repositories).length) needs.push('a project');
   return needs;
 }
 
-// GetStarted is the operator's first steps on Requests, in order: an AI model, one practice request when Factory can
-// already work, then a project or notebook. Every step has the same row. The list goes away once nothing is needed and no
-// practice request is offered; until then its steps stay in place, so a finished step never clears a half-written request.
-export function GetStarted({ executionReady, repositories, practice }: { executionReady?: boolean; repositories: string[]; practice?: ReactNode }) {
-  const own = ownProjects(repositories).length > 0;
-  const notebooks = useNotebookList(!own);
-  const needs = setupNeeds(executionReady, [...repositories, ...(notebooks ?? []).map((notebook) => notebook.name)]);
+// GetStarted is the operator's first steps on Requests, in order: an AI model, then a project. Where this server keeps
+// projects, newProject opens the form that makes one, and made says that there is one. A server that cannot keep them offers
+// one practice request instead, and the places for work it does have. The list goes away once nothing is needed and no practice
+// request is offered; until then its steps stay in place, so a finished step never clears a half-written request.
+export function GetStarted({ executionReady, repositories, practice, csrf, onModelReady, made, newProject }: { executionReady?: boolean; repositories: string[]; practice?: ReactNode; csrf: string; onModelReady: () => void; made: boolean; newProject?: () => void }) {
+  const own = made || ownProjects(repositories).length > 0;
+  const notebooks = useNotebookList(!own && !newProject);
+  const needs = setupNeeds(executionReady, made ? ['made'] : [...repositories, ...(notebooks ?? []).map((notebook) => notebook.name)]);
   // A step finishing in the background is read once; the first summary on load is not.
-  useAnnounceChange(!own && notebooks === undefined ? '' : needs.length ? `Still needed: ${joinWords(needs)}.` : 'Setup is done.');
+  useAnnounceChange(!own && !newProject && notebooks === undefined ? '' : needs.length ? `Still needed: ${joinWords(needs)}.` : 'Setup is done.');
   if (!needs.length && !practice) return null;
   const model = needs.includes('an AI model');
-  const place = needs.includes('a project or notebook');
+  const place = needs.includes('a project');
+  const projectNext = place && executionReady === true && !practice;
   return <section className="setup-summary" aria-labelledby="get-started-title">
     <div className="setup-summary-head">
       <h2 id="get-started-title">Get started</h2>
@@ -42,22 +45,20 @@ export function GetStarted({ executionReady, repositories, practice }: { executi
     </div>
     {needs.length > 0 && <span className="sr-only" data-message="note">Still needed: {joinWords(needs)}.</span>}
     <ol>
-      <li>
+      <li aria-current={model ? 'step' : undefined}>
         <StepMark done={executionReady === true}/>
         <div className="setup-text">
           <span className={executionReady ? 'done' : model ? 'next' : ''}>AI model</span>
-          {model && <p>Agents need one to do the work.</p>}
         </div>
-        {model && <a className="setup-primary" href="#settings/ai-model">Choose an AI model</a>}
+        {model && <ModelStep csrf={csrf} onReady={onModelReady}/>}
       </li>
       {practice && <li className="setup-practice"><StepMark/>{practice}</li>}
-      <li>
+      <li aria-current={projectNext ? 'step' : undefined}>
         <StepMark done={!place}/>
         <div className="setup-text">
-          <span className={!place ? 'done' : executionReady && !practice ? 'next' : ''}>Project or notebook</span>
-          {place && <p>Agents write in notebooks and change code in projects.</p>}
+          <span className={!place ? 'done' : projectNext ? 'next' : ''}>Project</span>
         </div>
-        {place && <StartChoice notebooks={notebooks}/>}
+        {place && (newProject ? <button type="button" className={projectNext ? 'setup-primary' : 'start-choice-card'} aria-haspopup="dialog" onClick={newProject}>New project</button> : <StartChoice notebooks={notebooks}/>)}
       </li>
     </ol>
   </section>;
