@@ -20,3 +20,56 @@
 .save-template > button, .request-templates-panel button, .request-templates-panel .actions button { min-height: var(--button-height); }
 .save-template .template-form { max-width: none; }
 .request-templates-panel .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+
+dialog.ticket-compose { width: min(660px, 94vw); padding: 24px; }
+.workbench .ticket-compose .request-heading h2 { font: var(--type-section); }
+.workbench .ticket-compose form { gap: 12px; }
+.workbench .ticket-compose :is(#draft-task, #draft-body) { field-sizing: content; resize: none; max-height: 22dvh; min-height: 48px; border: 0; padding: 10px 12px; font: var(--type-title); background: var(--well); box-shadow: none; }
+.workbench .ticket-compose #draft-body { min-height: 96px; font: var(--type-body); }
+.draft-chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.draft-chips > :is(.composer-project, .select-picker, .assignee-picker) { min-width: 0; max-width: 100%; width: auto; margin: 0; }
+.draft-chips .composer-project { grid-template-columns: minmax(0, 1fr); }
+.workbench .draft-chips :is(button.draft-chip, .select-trigger, .assignee-trigger) { min-height: var(--button-height); max-width: 100%; background: var(--well); border-color: transparent; font: var(--type-small); padding: 4px 10px; box-shadow: none; overflow-wrap: anywhere; }
+.workbench .draft-chips :is(button.draft-chip, .select-trigger, .assignee-trigger):hover { background: var(--hover); }
+.workbench .draft-chips .draft-chip[data-set=true] { background: var(--accent-tint); color: var(--accent); border-color: var(--accent); }
+.draft-chips .assignee-trigger { --face-size: 24px; }
+.ticket-compose .draft-chips > .assignee-picker > .assignee-menu { bottom: calc(100% + 4px); top: auto; left: 50%; translate: -50% 0; width: 408px; max-width: 65vw; grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: min(218px, 36dvh); background: var(--panel); }
+.ticket-compose .assignee-group { align-content: start; }
+.ticket-compose .assignee-group .assignee-option-name { white-space: normal; overflow-wrap: anywhere; }
+.ticket-compose .template-start .select-list { top: auto; bottom: calc(100% + 4px); right: 0; left: auto; min-width: 260px; }
+.ticket-compose .composer-project .select-list { min-width: min(320px, 80vw); }
+.ticket-compose .draft-chips > .select-picker > .select-list { min-width: 124px; right: 0; left: auto; }
+.ticket-compose .assignee-group + .assignee-group { margin: 0; padding: 0; border: 0; }
+.ticket-compose .assignee-group .assignee-option[aria-checked=true] { background: var(--accent-tint); }
+.ticket-compose .assignee-group .assignee-option { min-height: var(--row-height); }
+.ticket-compose .assignee-group-name { position: sticky; top: -4px; background: var(--panel); z-index: 1; }
+.draft-dates { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px; }
+.draft-dates > button { flex: 1; }
+.draft-dates > input { width: 100%; }
+.draft-dates button[aria-pressed=true] { color: var(--accent); border-color: var(--accent); background: var(--accent-tint); }
+.ticket-compose .request-send { display: flex; align-items: center; padding-top: 16px; }
+.ticket-compose .template-start .select-trigger { border: 0; box-shadow: none; margin: 0; }
+.ticket-compose .request-send > kbd { font: var(--type-small); color: var(--muted); }
+.quick-add button[type=submit] { justify-self: end; }
+@media (max-width: 640px) {
+  dialog.ticket-compose { width: 100%; padding: 16px 16px max(16px, env(safe-area-inset-bottom)); margin-bottom: var(--keyboard-inset, 0px); max-height: calc(100dvh - var(--keyboard-inset, 0px) - max(12px, env(safe-area-inset-top))); }
+  .workbench .ticket-compose #draft-body { font-size: 16px; min-height: 72px; }
+  .ticket-compose .request-send > kbd { display: none; }
+  .ticket-compose .request-send > button:first-child { padding-inline: 4px; }
+  .ticket-compose .request-send { gap: 4px; }
+  .draft-chips .composer-project { flex: 1 1 140px; }
+  .draft-chips > .assignee-picker { flex: 1 1 130px; }
+  .ticket-compose:has(.assignee-sheet[open])::before { visibility: hidden; }
+  .ticket-compose .assignee-sheet .assignee-menu:has(.assignee-group + .assignee-group) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ticket-compose .assignee-sheet .assignee-option { min-height: 52px; gap: 4px; padding-inline: 4px; }
+  .ticket-compose .assignee-group-name { flex-direction: column; gap: 0; }
+  .ticket-compose .request-send > .template-start { margin: 0 auto 0 0; }
+  .ticket-compose .request-send > .template-start .select-trigger { padding-inline: 4px; }
+  .ticket-compose .request-send:has(.template-start) > button:first-child { margin-right: 0; }
+  .draft-chips > button.draft-chip { flex: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ticket-lane[data-lane=todo] .request-card:not(.is-moving):first-of-type { animation: todo-arrive var(--open) var(--ease); }
+  @keyframes todo-arrive { from { transform: translateY(-8px); opacity: .6; } }
+}

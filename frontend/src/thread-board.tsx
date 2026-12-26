@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import { useFolderLabel } from './folder-names';
 import { RepositoryField } from './repository-field';
 import { agentLabel, AgentField, threadAgentLabel, type AgentChoice } from './agent-field';
-import { loadDrafts, loadFolded, loadTrayOpen, saveDrafts, saveFolded, saveTrayOpen, type StoredDraft } from './draft-storage';
+import { loadDrafts, loadFolded, loadTrayOpen, saveDrafts, saveFolded, saveTrayOpen, type StoredDraft, type TicketDetails } from './draft-storage';
 import { assignmentBlock, RequestComposer, type TicketRequest } from './request-composer';
 import type { ThreadAssign } from './assignee-picker';
 import type { Person } from './thread-owner';
@@ -28,7 +28,7 @@ import { Page } from './page';
 import { ProjectCover } from './project-look';
 import { personTurn } from './turn';
 
-export type ThreadRequest = { repository: string; task: string; agent?: string };
+export type ThreadRequest = { repository: string; task: string; agent?: string; details?: TicketDetails };
 // goalID is attached after the request is queued; it is never part of the create body.
 type Draft = StoredDraft & { error?: string };
 
@@ -338,7 +338,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
           event.preventDefault();
           if (!editTask.trim() || !editRepository.trim()) return;
           const changed = editTask !== draft.request.task || editRepository.trim() !== draft.request.repository || editAgent !== (draft.request.agent ?? '');
-          const request: ThreadRequest = { repository: editRepository.trim(), task: editTask, ...(editAgent ? { agent: editAgent } : {}) };
+          const request: ThreadRequest = { details: draft.request.details, repository: editRepository.trim(), task: editTask, ...(editAgent ? { agent: editAgent } : {}) };
           setDrafts((rows) => rows.map((row) => row.key === draft.key ? { key: row.key, requestKey: changed ? crypto.randomUUID() : row.requestKey, request, goalID: request.repository === row.request.repository ? row.goalID : undefined, error: changed ? undefined : row.error } : row));
           setEditing(null);
         }}>
@@ -618,7 +618,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
         {filterWords && <IconButton icon="close" label="Clear filters" onClick={clearFilters}/>}
       </span>
     </div>
-    <RequestComposer repositories={repositories} agents={agents} people={people} queueBlocked={queueBlocked} pending={pending !== null} onOpen={() => { if (scope === 'project') onScope?.('mine'); }} onCreate={create} onAddTicket={onAddTicket}/>
+    <RequestComposer labels={kanban || !threads.length ? labelNames : undefined} repositories={repositories} agents={agents} people={people} queueBlocked={queueBlocked} pending={pending !== null} onOpen={() => { if (scope === 'project') onScope?.('mine'); }} onCreate={create} onAddTicket={onAddTicket}/>
   </>;
 
   return <Page id="requests" title="Board" label={label} subtitle={subtitle} tools={tools} messages={<>

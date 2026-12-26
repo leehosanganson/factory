@@ -10,13 +10,13 @@ import { checkScreen, cropScreen } from './notebook-screens.js';
 
 // Where the server cannot keep projects, and once the AI model is ready and the operator has no requests, Factory offers one ready-made request to the practice
 // project local. The session's projects, readiness, notebooks, goals and requests are mocked; no model is called.
-const offerName = 'Try Factory with a practice request';
+const offerName = 'Try Factory with a practice ticket';
 const offerText = 'It runs in an empty practice project and changes nothing of yours.';
 const securityText = 'Never include passwords or API keys.';
 const projectLine = 'Project: Practice project (empty)';
 const readyTask = 'Add a short welcome note to a new file called README.md.';
 const editedTask = 'Add a short welcome note to a new file called README.md, signed by the team.';
-const sendButton = 'Send a first request';
+const sendButton = 'Send a first ticket';
 const sentLine = 'Sent. Factory will start shortly.';
 const notReadyLine = 'Factory is starting up or busy. Nothing was sent. Try again.';
 const created = '2026-12-14T09:00:00Z';
@@ -172,7 +172,8 @@ test('the empty Requests board shows the way a request goes before a new request
   await expect(page.getByRole('button', { name: 'Filter', exact: true })).toBeVisible();
   const empty = board.locator('.empty-requests');
   await expect(empty.getByRole('listitem')).toHaveCount(4);
-  await expect(empty.getByRole('button')).toHaveCount(1);
+  await expect(empty.getByRole('button')).toHaveCount(4);
+  await expect(empty.getByRole('group', { name: 'Examples' }).getByRole('button')).toHaveCount(3);
   await expect(empty).toBeInViewport({ ratio: 1 });
   const start = empty.getByRole('button', { name: 'New ticket' });
   await expect(start).toBeEnabled();

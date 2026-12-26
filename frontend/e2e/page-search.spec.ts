@@ -74,7 +74,7 @@ test('a late request joins goals and pages without moving the choice', async ({ 
   await expect(pages(page).getByRole('img', { name: 'Decision' })).toBeVisible();
   await box(page).press('ArrowDown');
   release();
-  const request = menu(page).getByRole('option', { name: /Request: Queued Paint the door/ });
+  const request = menu(page).getByRole('option', { name: /Ticket: Queued Paint the door/ });
   await expect(request).toBeVisible();
   await expect(pages(page)).toHaveAttribute('aria-selected', 'true');
   await box(page).press('ArrowUp');
@@ -102,7 +102,7 @@ test('a late request does not take the place of the first page under Enter', asy
   await box(page).fill('paint');
   await expect(pages(page).first()).toHaveAttribute('aria-selected', 'true');
   release();
-  await expect(menu(page).getByRole('option', { name: /Request: Queued Paint the door/ })).toBeVisible();
+  await expect(menu(page).getByRole('option', { name: /Ticket: Queued Paint the door/ })).toBeVisible();
   await expect(pages(page).first()).toHaveAttribute('aria-selected', 'true');
   await box(page).press('Enter');
   await expect(page).toHaveURL(/#notebook\/house-plan\/budget\.md$/);
@@ -120,7 +120,7 @@ test('a result that stays first after another letter keeps its place under Enter
   await answerSearch(page, (_, route) => route.fulfill(found()));
   await page.keyboard.press('Control+k');
   await box(page).fill('paint');
-  const request = menu(page).getByRole('option', { name: /Request: Queued Painting the door/ });
+  const request = menu(page).getByRole('option', { name: /Ticket: Queued Painting the door/ });
   await expect(request).toHaveAttribute('aria-selected', 'true');
   await box(page).press('i');
   await expect(box(page)).toHaveValue('painti');
@@ -149,8 +149,8 @@ test('results show the state of a request and the title of its project', async (
   await page.keyboard.press('Control+k');
   await box(page).fill('paint');
   await expect(pages(page)).toHaveCount(1);
-  await expect(menu(page).getByRole('img', { name: 'Request: Todo', exact: true })).toBeVisible();
-  await expect(menu(page).getByRole('img', { name: 'Request: Done', exact: true })).toBeVisible();
+  await expect(menu(page).getByRole('img', { name: 'Ticket: Todo', exact: true })).toBeVisible();
+  await expect(menu(page).getByRole('img', { name: 'Ticket: Done', exact: true })).toBeVisible();
   await expect(menu(page).locator('.command-title > .muted')).toHaveText(Array(4).fill('House renovation plan'));
 });
 
@@ -161,7 +161,7 @@ test('requests that cannot be read are not told as no matches', async ({ page })
   await answerSearch(page, (_, route) => route.fulfill(found()));
   await page.keyboard.press('Control+k');
   await box(page).fill('paint');
-  await expect(menu(page).getByText('Some requests or goals could not be searched.', { exact: true })).toBeVisible();
+  await expect(menu(page).getByText('Some tickets or goals could not be searched.', { exact: true })).toBeVisible();
   await expect(menu(page).getByText('No matches')).toHaveCount(0);
 });
 
@@ -176,10 +176,10 @@ test('many matching requests come after goals, and the last row shows the rest i
   const work = menu(page).getByRole('group', { name: 'Goals and tickets', exact: true }).getByRole('option');
   await expect(work).toHaveCount(8);
   await expect(work.first()).toContainText('Finish painting');
-  await expect(work.last()).toHaveText('Show all 40 requests');
+  await expect(work.last()).toHaveText('Show all 40 tickets');
   await expect(page.getByRole('status').filter({ hasText: '7 results found' })).toHaveCount(1);
-  await expect(work.filter({ hasText: 'Show all 40 requests' }).locator('mark')).toHaveCount(0);
-  await work.filter({ hasText: 'Show all 40 requests' }).click();
+  await expect(work.filter({ hasText: 'Show all 40 tickets' }).locator('mark')).toHaveCount(0);
+  await work.filter({ hasText: 'Show all 40 tickets' }).click();
   await expect(page).toHaveURL(/#everything\?q=paint&kind=request$/);
 });
 

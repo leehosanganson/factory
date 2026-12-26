@@ -35,3 +35,24 @@ export function PhoneFold({ className, summary, fold = true, children }: { class
     </details>
   );
 }
+
+// Mobile browsers may shrink only the visual viewport when the keyboard opens.
+export function useKeyboardInset(open: boolean) {
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!open || !viewport) return;
+    const style = document.documentElement.style;
+    function update() {
+      const inset = window.innerHeight - viewport!.height - viewport!.offsetTop;
+      style.setProperty('--keyboard-inset', Math.max(0, inset) + 'px');
+    }
+    update();
+    viewport.addEventListener('resize', update);
+    viewport.addEventListener('scroll', update);
+    return () => {
+      viewport.removeEventListener('resize', update);
+      viewport.removeEventListener('scroll', update);
+      style.removeProperty('--keyboard-inset');
+    };
+  }, [open]);
+}

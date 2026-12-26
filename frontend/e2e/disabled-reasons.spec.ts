@@ -153,7 +153,7 @@ test('Save for reuse names what is missing until a name is written', async ({ pa
   await expect(save).toBeDisabled();
   await expect(save).toHaveAccessibleDescription('Enter a name to save it.');
   await shot(page, 'template-save-reason', form);
-  await form.getByLabel('Name for this saved request').fill('Update notes');
+  await form.getByLabel('Template name').fill('Update notes');
   await expect(save).toBeEnabled();
   await expect(save).not.toHaveAccessibleDescription(/Enter a name/);
 });
