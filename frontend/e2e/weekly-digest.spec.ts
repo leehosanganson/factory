@@ -8,7 +8,7 @@ import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // The digest is computed on the server; these specs mock /ui/api/v1/digest so each week's content is fixed.
 // The viewer's current week is 2026-12-07, so the next week after it is in the future.
-const truncatedNote = 'Only the most recent requests were checked';
+const truncatedNote = 'Only the most recent tickets were checked';
 
 const thisWeek = {
   truncated: false,
@@ -153,8 +153,8 @@ test.describe('weekly digest', () => {
     await expect(page.locator('.digest-week')).toContainText('Nov 23');
     await expect(page.locator('.digest-week')).toHaveText(/Nov 23.*29, 2026/);
     await expect(page.locator('.digest-counts > span')).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: 'No requests that week' })).toBeVisible();
-    await expect(page.locator('.quiet-empty')).toHaveText('No requests that week');
+    await expect(page.getByRole('heading', { name: 'No tickets that week' })).toBeVisible();
+    await expect(page.locator('.quiet-empty')).toHaveText('No tickets that week');
     await expect(page.locator('.digest-list')).toHaveCount(0);
     await shoot(page, 'digest-empty-week.png');
   });
@@ -339,7 +339,7 @@ test.describe('weekly digest', () => {
 
   test('a truncated empty scan does not claim nothing happened', async ({ page }) => {
     await openDigest(page, () => ({ ...thisWeek, truncated: true, counts: { finished: 0, needs_attention: 0, in_progress: 0, waiting: 0 }, finished: [], needs_attention: [], in_progress: [], waiting: [] }));
-    await expect(page.getByRole('heading', { name: 'Nothing found among the most recent requests' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Nothing found among the most recent tickets' })).toBeVisible();
     await expect(page.getByText('Nothing happened')).toHaveCount(0);
   });
 
