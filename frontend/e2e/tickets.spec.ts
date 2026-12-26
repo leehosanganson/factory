@@ -240,6 +240,13 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       await page.locator('[data-thread-id="t-start"]').click();
       const review = page.locator('.thread-result');
       await review.getByRole('button', { name: 'Assignee: No one' }).click();
+      const search = page.getByRole('searchbox', { name: 'Find people or agents' });
+      await expect(page.getByRole('group', { name: 'People', exact: true })).toBeInViewport();
+      await expect(page.getByRole('group', { name: 'Agents', exact: true })).toBeInViewport();
+      await search.fill('not a match');
+      await expect(page.getByText('No matches', { exact: true })).toBeVisible();
+      await search.fill('cod');
+      await expect(page.getByRole('menuitemradio', { name: 'Bob Lee' })).toHaveCount(0);
       await page.getByRole('menuitemradio', { name: 'Codex' }).click();
       await expect(review.locator('.request-context .status')).toHaveText('Working');
       await expect(review.getByRole('button', { name: 'Complete', exact: true })).toHaveCount(0);

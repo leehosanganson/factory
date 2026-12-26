@@ -76,12 +76,15 @@ export function AssigneePicker({ mood, id, value, options, onPick, disabled, com
   const phone = useNarrowScreen(phoneLayout);
   const inviteNote = useContext(AdminInvites) ? adminInvites : undefined;
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const recent = useRef<string[]>([]);
+  const searchable = options.some(item => item.agent) && options.some(item => !item.agent);
   const wrapper = useRef<HTMLSpanElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const clickedAway = useRef(false);
   const selected = options.find((option) => option.value === value) ?? options[0];
-  const close = () => setOpen(false);
+  const close = () => { setOpen(false); setQuery(''); };
   const checked = () => menu.current?.querySelector<HTMLElement>('[aria-checked="true"]:not(:disabled)') ?? menu.current?.querySelector<HTMLElement>('button:not(:disabled)');
   useLayer(menu, open && !phone, { close, initialFocus: checked, leaveFocus: () => clickedAway.current });
   useEffect(() => {
@@ -90,20 +93,22 @@ export function AssigneePicker({ mood, id, value, options, onPick, disabled, com
     function onPointerDown(event: PointerEvent) {
       if (wrapper.current?.contains(event.target as Node)) return;
       clickedAway.current = true;
-      setOpen(false);
+      close();
     }
     document.addEventListener('pointerdown', onPointerDown, true);
     return () => document.removeEventListener('pointerdown', onPointerDown, true);
   }, [open, phone]);
 
   function pick(option: AssigneeOption) {
-    setOpen(false);
+    recent.current = [option.value, ...recent.current.filter(value => value !== option.value)].slice(0, 3);
+    close();
     trigger.current?.focus({ preventScroll: true });
     if (option.value !== value) onPick(option.value);
   }
   function move(event: ReactKeyboardEvent) {
     const root = menu.current;
     if (!root || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    if (event.target instanceof HTMLInputElement && (event.key === 'Home' || event.key === 'End')) return;
     const items = Array.from(root.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]:not(:disabled)'));
     if (!items.length) return;
     event.preventDefault();
@@ -112,12 +117,29 @@ export function AssigneePicker({ mood, id, value, options, onPick, disabled, com
       : event.key === 'ArrowDown' ? (index + 1) % items.length : (index <= 0 ? items.length - 1 : index - 1);
     items[next].focus();
   }
+  const matching = options.filter(item => item.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const rank = (option: AssigneeOption) => {
+    const index = recent.current.indexOf(option.value);
+    return index === -1 ? recent.current.length : index;
+  };
+  if (searchable) matching.sort((a, b) => rank(a) - rank(b));
   const groups = [
-    { name: 'People', note: inviteNote, rows: options.filter((option) => !option.agent) },
-    { name: 'Agents', note: undefined, rows: options.filter((option) => option.agent) },
+    { name: 'People', note: inviteNote, rows: matching.filter((option) => !option.agent) },
+    { name: 'Agents', note: undefined, rows: matching.filter((option) => option.agent) },
   ].filter((group) => group.rows.length);
-  const list = <div ref={menu} role="menu" aria-label={label} className="assignee-menu" onKeyDown={move}
-    onBlur={(event) => { if (!phone && open && !wrapper.current?.contains(event.relatedTarget)) setOpen(false); }}>
+  const list = <div ref={menu} className="assignee-menu" data-search={searchable || undefined} onKeyDown={move}
+    onBlur={(event) => { if (!phone && open && !wrapper.current?.contains(event.relatedTarget)) close(); }}>
+    {searchable && <input type="search" aria-label="Find people or agents" placeholder="Find people or agents" value={query}
+      onChange={event => setQuery(event.target.value)} onKeyDown={event => {
+        if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        const matches = menu.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
+        // An agent starts work. Never infer that choice from ambiguous search results.
+        if (matches?.length === 1) matches[0].click();
+        else matches?.[0]?.focus();
+      }}/>}
+    {!groups.length && <p className="muted" role="status">No matches</p>}
+    <div role="menu" aria-label={label} className="assignee-groups">
     {groups.map((group) => <div role="group" aria-label={group.name} aria-description={group.note} key={group.name} className="assignee-group">
       <p className="assignee-group-name" aria-hidden="true">{group.name}{group.note && <span>{group.note}</span>}</p>
       {group.rows.map((option) => <button key={option.value} type="button" role="menuitemradio" aria-checked={option.value === selected.value}
@@ -126,6 +148,7 @@ export function AssigneePicker({ mood, id, value, options, onPick, disabled, com
         {option.value === selected.value && <Icon name="check"/>}
       </button>)}
     </div>)}
+    </div>
   </div>;
   // The menu checks the saved pin. The trigger can show who ran the last job without pinning them.
   const shown = !value && runAgent ? { value: 'run', name: runAgent, agent: true } : selected;
@@ -135,7 +158,7 @@ export function AssigneePicker({ mood, id, value, options, onPick, disabled, com
     onPointerDown={(event) => event.stopPropagation()}>
     <button ref={trigger} id={id} type="button" className="assignee-trigger" aria-haspopup={phone ? 'dialog' : 'menu'} aria-expanded={open}
       aria-label={named} title={named} disabled={disabled}
-      onClick={() => setOpen(!open)}
+      onClick={() => open ? close() : setOpen(true)}
       onKeyDown={(event) => {
         if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
         event.preventDefault();
@@ -157,9 +180,9 @@ type AgentAnswer = { thread?: Partial<Thread>; job?: { id: string } | null };
 // agentRefusal turns the agent route's error into one plain sentence.
 function agentRefusal(status: number, code: string) {
   if (code === 'agent_not_ready') return 'This agent is not ready. Choose another agent.';
-  if (code === 'thread_closed') return 'This request is already completed.';
+  if (code === 'thread_closed') return 'This ticket is already completed.';
   if (code === 'invalid_request') return 'That agent is not available. Choose another.';
-  if (status === 404) return 'This request is not available.';
+  if (status === 404) return 'This ticket is not available.';
   return 'The assignee was not saved. Try again.';
 }
 
@@ -184,7 +207,7 @@ export function writeAgent(threadID: string, agent: string, csrf: string): Promi
 }
 
 const stopJob = (jobID: string, csrf: string) => send(`/ui/api/v1/jobs/${encodeURIComponent(jobID)}/cancel`, csrf, { method: 'POST' },
-  () => 'The work was not stopped. Open the request to stop it.');
+  () => 'The work was not stopped. Open the ticket to stop it.');
 
 // assignThread saves a pick from a request's Assignee picker and reports it once. An agent is set on the request (on
 // a todo request that starts its work, and the toast offers Stop). A person, or No one, becomes the owner, after any
