@@ -185,7 +185,7 @@ button.secondary:disabled { box-shadow: none; }
 .board-owner:has(label:hover, .select-trigger:hover, .select-trigger:focus-visible) { background: var(--hover); }
 .workbench .board-owner-note { display: block; margin: 8px 0 0; font-size: .875rem; }
 .workbench .board-filter-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
-.workbench .board-filters { position: fixed; z-index: 10; top: calc(var(--page-head-height) + env(safe-area-inset-top)); right: var(--page-gutter); width: min(100%, 360px); padding: 12px; }
+.workbench .board-filters { background: var(--raised); position: fixed; z-index: 10; top: calc(var(--page-head-height) + env(safe-area-inset-top)); right: var(--page-gutter); width: min(100%, 360px); padding: 12px; }
 @media (height < 560px) {
   /* The popover keeps its place while the page scrolls, so on a short screen it scrolls itself. */
   .workbench .board-filters { max-height: calc(100dvh - var(--page-head-height) - env(safe-area-inset-top) - var(--phone-bar-height, 0px) - var(--space-2)); overflow-y: auto; overscroll-behavior: contain; }
