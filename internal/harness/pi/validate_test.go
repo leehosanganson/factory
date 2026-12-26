@@ -23,7 +23,7 @@ func TestValidationHasNoToolsOrSessionAndUsesSelectedModel(t *testing.T) {
 	}
 	data, _ := os.ReadFile(filepath.Join(dir, "probe-args"))
 	args := string(data)
-	for _, flag := range []string{"--no-tools", "--no-session", "--no-extensions", "--no-mcp", "--provider\nlocal", "--model\nsafe-model"} {
+	for _, flag := range []string{"--no-tools", "--no-session", "--no-extensions", "--no-skills", "--no-mcp", "--no-prompt-templates", "--provider\nlocal", "--model\nsafe-model"} {
 		if !strings.Contains(args, flag) {
 			t.Fatalf("missing %s: %s", flag, args)
 		}

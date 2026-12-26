@@ -34,7 +34,7 @@ async function openRows(page: Page, rows: Row[], runs: Record<string, Run[]> = {
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
-  // about:blank first avoids net::ERR_TOO_MANY_RETRIES; see reopen in fixture.ts.
+  // about:blank first makes this a new page load; see reopen in fixture.ts.
   await page.goto('about:blank');
   await page.goto(`${fixture.url}/ui#operations`);
   await expect(page.locator('.schedules-panel .schedule-row').first()).toBeVisible();

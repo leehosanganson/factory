@@ -1,6 +1,8 @@
 # Factory
 
-Factory lets you hand work to an AI agent from your browser and get back a result you can check. You describe a change in plain words, such as a fix to your code, an update to your website, or research for your notes. Factory runs a coding agent on it, checks the result, and shows you what changed and how it was checked. You then keep the result or send it back with a reply. It runs on your own computer or server, with the AI service you choose.
+**Where amazing things start.**
+
+Factory is the home of your projects. Notes, tickets, schedules, goals and links to code live in one place, and people and AI agents work on them as one team. Assign a ticket to an agent as you would to a teammate: it does the work, says what changed and how it was checked, and you keep the result or send it back with a reply. Factory runs on your own computer or server, with the AI service you choose.
 
 - **Tickets:** write one in plain words, reply in its thread, and get an alert on your phone when it finishes. Schedules repeat a ticket, and a GitHub issue with a chosen label can become one.
 - **Results:** each finished ticket says what changed and how it was checked. With GitHub connected it opens a pull request; without GitHub it is saved as a branch in a projects-folder project, or offered as a download of the changed files for a linked public repository. Read documents and preview downloadable web pages in the ticket. Review code on the host or in the download.
@@ -68,9 +70,7 @@ Factory is a Go CLI. Go 1.26.12 or later and Node.js 24 (for the dashboard) are 
 ```sh
 make build
 make test
-make vet
-make lint  # staticcheck, pinned in the Makefile
-make frontend-check  # dashboard lint (ESLint), type checks and build
+make check # formatting, borders, vet, lint and the dashboard's checks
 make e2e   # browser tests against a disposable Compose stack with a fake model
 ```
 

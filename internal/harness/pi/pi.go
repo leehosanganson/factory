@@ -15,7 +15,9 @@ import (
 	"github.com/leehosanganson/factory/internal/workflow"
 )
 
-const shutdownGrace = time.Second
+// shutdownGrace is how long a stopped Pi may take to end its tools and MCP servers. They run in groups of their own, so
+// only Pi can end them, and it kills an MCP server that ignores its closed input and SIGTERM after 2.5 seconds.
+const shutdownGrace = 3 * time.Second
 
 type Runner struct {
 	Executable string
@@ -76,12 +78,14 @@ func loginPaths() []string {
 // On cancellation Pi gets a chance to clean up tool groups it tracks. The
 // fallback only targets Pi's original group, not arbitrary detached descendants.
 func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, error) {
-	args := []string{"-p", "--no-extensions", "--no-skills", "--no-mcp", "--no-prompt-templates"}
+	args := []string{"-p"}
 	if task.TextOnly {
 		// A reply keeps nothing, so it has no state folder: in the sandbox its throwaway work folder serves.
 		task.StateDir = task.WorkDir
-		args = append(args, "--no-tools", "--no-session", "--no-context-files")
+		args = append(args, "--no-extensions", "--no-skills", "--no-mcp", "--no-prompt-templates", "--no-tools", "--no-session", "--no-context-files")
 	} else {
+		// Pi loads the extensions, skills and MCP servers in the agent folder of the Worker's owner. --no-approve leaves
+		// out a project's own (.pi and .agents/skills), which could run anything as the Worker.
 		args = append(args, "--session-dir", task.StateDir, "--no-approve")
 		if task.Resume {
 			matches, err := filepath.Glob(filepath.Join(task.StateDir, "*_thread.jsonl"))
@@ -115,7 +119,11 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 		}
 		// WaitDelay can only kill the leader. Keep escalation in Cancel so it
 		// still runs if Pi exits while other members of its group remain.
-		time.Sleep(shutdownGrace)
+		for end := time.Now().Add(shutdownGrace); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+			if errors.Is(syscall.Kill(group, 0), syscall.ESRCH) {
+				return nil
+			}
+		}
 		if err := syscall.Kill(group, syscall.SIGKILL); !errors.Is(err, syscall.ESRCH) {
 			return err
 		}

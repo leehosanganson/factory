@@ -36,7 +36,7 @@ func TestRunReturnsBoundedReplyWithoutStderr(t *testing.T) {
 }
 
 func TestRunCancellationCleansUpToolProcesses(t *testing.T) {
-	for _, mode := range []string{"separate-group", "stubborn-group-member"} {
+	for _, mode := range []string{"separate-group", "slow-separate-group", "stubborn-group-member"} {
 		t.Run(mode, func(t *testing.T) {
 			root := t.TempDir()
 			self, err := os.Executable()
@@ -65,7 +65,7 @@ func TestRunCancellationCleansUpToolProcesses(t *testing.T) {
 				if !errors.Is(err, context.Canceled) {
 					t.Fatalf("Run returned %v, want context.Canceled", err)
 				}
-			case <-time.After(5 * time.Second):
+			case <-time.After(10 * time.Second):
 				t.Fatal("Run did not return after cancellation")
 			}
 			if _, err := os.Stat(filepath.Join(root, "term-handled")); err != nil {
@@ -125,14 +125,18 @@ func TestPiProcessFixture(t *testing.T) {
 	defer signal.Stop(term)
 	tool := exec.Command(os.Args[0], "-test.run=^TestPiProcessFixture$", "--", "tool")
 	tool.Stdout = os.Stdout
-	if mode == "separate-group" {
+	if mode != "stubborn-group-member" {
 		tool.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	}
 	if err := tool.Start(); err != nil {
 		t.Fatal(err)
 	}
 	<-term
-	if mode == "separate-group" {
+	if mode == "slow-separate-group" {
+		// Model how long Pi waits for an MCP server that ignores SIGTERM before it kills it.
+		time.Sleep(2500 * time.Millisecond)
+	}
+	if mode != "stubborn-group-member" {
 		// Model Pi's print-mode cleanup of a tracked tool group.
 		if err := syscall.Kill(-tool.Process.Pid, syscall.SIGKILL); err != nil {
 			t.Fatal(err)
@@ -143,6 +147,44 @@ func TestPiProcessFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	os.Exit(0)
+}
+
+// setupFlags are the flags that leave out the agent setup of the Worker's owner.
+var setupFlags = []string{"--no-extensions", "--no-skills", "--no-mcp", "--no-prompt-templates"}
+
+// The project's own .pi never loads: --no-approve is what leaves it out.
+func TestTicketRunUsesTheOwnersSetupWithoutTheProjects(t *testing.T) {
+	root := t.TempDir()
+	exe, log := filepath.Join(root, "pi"), filepath.Join(root, "args")
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > '"+log+"'\necho ok\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	state := t.TempDir()
+	for _, resume := range []bool{false, true} {
+		t.Run(fmt.Sprintf("resume=%v", resume), func(t *testing.T) {
+			if resume {
+				if err := os.WriteFile(filepath.Join(state, "1_thread.jsonl"), []byte("{}\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := (Runner{Executable: exe}).Run(context.Background(), harness.Task{WorkDir: root, StateDir: state, Prompt: "hi", ReplyLimit: 64, Resume: resume}); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(log)
+			if err != nil {
+				t.Fatal(err)
+			}
+			args := strings.Split(strings.TrimSpace(string(data)), "\n")
+			if !slices.Contains(args, "--no-approve") || slices.Contains(args, "--session") != resume {
+				t.Fatalf("args = %q", args)
+			}
+			for _, unwanted := range append([]string{"--approve"}, setupFlags...) {
+				if slices.Contains(args, unwanted) {
+					t.Errorf("args = %q, want no %s", args, unwanted)
+				}
+			}
+		})
+	}
 }
 
 func TestTextOnlyRunHasNoToolsSessionOrContextFiles(t *testing.T) {
@@ -160,7 +202,7 @@ func TestTextOnlyRunHasNoToolsSessionOrContextFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	args := strings.Split(strings.TrimSpace(string(data)), "\n")
-	for _, want := range []string{"--no-tools", "--no-session", "--no-context-files", "--no-extensions", "--no-mcp"} {
+	for _, want := range append([]string{"--no-tools", "--no-session", "--no-context-files"}, setupFlags...) {
 		if !slices.Contains(args, want) {
 			t.Fatalf("args = %q, missing %s", args, want)
 		}

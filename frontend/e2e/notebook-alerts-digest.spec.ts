@@ -106,7 +106,7 @@ test.describe('notebook hand-offs in This week', () => {
   test('an alert link opens the same review after sign-in', async ({ page }) => {
     const runtime = await signIn(page);
     // The alert carries the Factory address with the review's hash, so a click opens the review directly.
-    // about:blank first avoids net::ERR_TOO_MANY_RETRIES; see reopen in fixture.ts.
+    // about:blank first makes this a new page load; see reopen in fixture.ts.
     await page.goto('about:blank');
     await page.goto(new URL(reviewHash, runtime.url).href);
     await expect(page.getByRole('heading', { name: 'Review', exact: true, level: 1 })).toBeVisible();
