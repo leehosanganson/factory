@@ -24,21 +24,25 @@ CREATE TABLE factory_notes (
 );
 CREATE UNIQUE INDEX factory_notes_path ON factory_notes(notebook, path) WHERE deleted_us IS NULL;
 
--- credits is the encoding of projectsfolder.EncodeContributors.
+-- credits is the encoding of projectsfolder.EncodeContributors. A version that leaves the text as it was, such as a rename,
+-- has no body: body_version is the version that holds it.
 CREATE TABLE factory_note_versions (
     note_id text NOT NULL REFERENCES factory_notes(id),
     version bigint NOT NULL CHECK (version > 0),
     path text NOT NULL,
-    body text NOT NULL,
+    body text,
+    body_version bigint NOT NULL,
     sha256 text NOT NULL,
-    kind text NOT NULL CHECK (kind IN ('create','save','restore','rename','remove')),
+    kind text NOT NULL CHECK (kind IN ('create','save','restore','rename','remove','keep','import')),
     actor text NOT NULL CHECK (actor IN ('you','factory')),
     credits text NOT NULL,
     run_id text NOT NULL,
     summary text NOT NULL,
     restored_from bigint NOT NULL,
     created_us bigint NOT NULL,
-    PRIMARY KEY (note_id, version)
+    PRIMARY KEY (note_id, version),
+    CHECK (body_version <= version AND (body IS NOT NULL) = (body_version = version)),
+    FOREIGN KEY (note_id, body_version) REFERENCES factory_note_versions(note_id, version)
 );
 
 CREATE TABLE factory_note_files (

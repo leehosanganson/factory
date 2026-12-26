@@ -21,10 +21,14 @@ func wantError(t *testing.T, got, want error) {
 	}
 }
 
-// runNoteContract holds every note store to the same rules.
-func runNoteContract(t *testing.T, newStore func(*testing.T) NoteStore) {
+func TestPostgresNotes(t *testing.T) {
 	open := func(t *testing.T) NoteStore {
-		store := newStore(t)
+		postgres := postgresTicketStore(t)
+		postgres.db.SetMaxOpenConns(4)
+		store, err := Notes(postgres)
+		if err != nil {
+			t.Fatal(err)
+		}
 		for _, notebook := range []string{"plan", "other"} {
 			if err := store.CreateNotebook(t.Context(), notebook, "Our "+notebook); err != nil {
 				t.Fatal(err)
@@ -189,6 +193,9 @@ func runNoteContract(t *testing.T, newStore func(*testing.T) NoteStore) {
 		if same, err := store.RenameNote(t.Context(), first.NoteRef, "pages/A.md", byYou); err != nil || same != renamed {
 			t.Fatal(same, err)
 		}
+		if note, text, err := store.ReadNote(t.Context(), "plan", "pages/A.md"); err != nil || text != "text" || note != renamed {
+			t.Fatal(note, text, err)
+		}
 		_, _, err = store.ReadNote(t.Context(), "plan", "pages/a.md")
 		wantError(t, err, projectsfolder.ErrPageNotFound)
 		// Somebody who still has the old name open can save, since the text is the one they started from.
@@ -215,6 +222,9 @@ func runNoteContract(t *testing.T, newStore func(*testing.T) NoteStore) {
 		}
 		if got := kinds(t, store, first.NoteRef); got != "3 remove pages/a.md, 2 save pages/a.md, 1 create pages/a.md" {
 			t.Fatal(got)
+		}
+		if version, text, err := store.ReadNoteVersion(t.Context(), first.NoteRef, 3); err != nil || text != "newer" || version.Hash != second.Hash {
+			t.Fatal(version, text, err)
 		}
 		if notes, err := store.ListNotes(t.Context(), "plan"); err != nil || len(notes) != 1 || notes[0] != next {
 			t.Fatal(notes, err)
@@ -329,8 +339,15 @@ func runNoteContract(t *testing.T, newStore func(*testing.T) NoteStore) {
 			bad.change(&file)
 			wantError(t, store.BeginNoteFile(t.Context(), file), bad.want)
 		}
-		if err := store.DeleteNoteFile(t.Context(), "k1"); err != nil {
-			t.Fatal(err)
+		// The key alone does not reach a file of another notebook.
+		wantError(t, store.DeleteNoteFile(t.Context(), "other", "k1"), errFileState)
+		if got := ready(t, store); got != "k1" {
+			t.Fatal(got)
+		}
+		for range 2 {
+			if err := store.DeleteNoteFile(t.Context(), "plan", "k1"); err != nil {
+				t.Fatal(err)
+			}
 		}
 		publish(t, store, "k3", "a.png")
 		if got := ready(t, store); got != "k3" {
@@ -373,7 +390,7 @@ func runNoteContract(t *testing.T, newStore func(*testing.T) NoteStore) {
 		publish(t, store, "later", "later.png") // the note named it first
 		save(t, store, note, "no pictures")
 		for _, key := range []string{"shown", "later", "loose"} {
-			if err := store.DeleteNoteFile(t.Context(), key); err != nil {
+			if err := store.DeleteNoteFile(t.Context(), "plan", key); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -389,21 +406,48 @@ func runNoteContract(t *testing.T, newStore func(*testing.T) NoteStore) {
 		// The name is free, and the earlier version keeps its own picture.
 		publish(t, store, "new", "my plan.png")
 	})
-}
 
-func TestMemoryNotes(t *testing.T) {
-	runNoteContract(t, func(*testing.T) NoteStore { return NewMemoryNotes() })
-}
-
-func TestPostgresNotes(t *testing.T) {
-	runNoteContract(t, func(t *testing.T) NoteStore {
-		store := postgresTicketStore(t)
-		store.db.SetMaxOpenConns(4)
-		notes, err := Notes(store)
-		if err != nil {
+	t.Run("restore brings back the pictures of the version", func(t *testing.T) {
+		store := open(t)
+		remove := func(key string) {
+			t.Helper()
+			if err := store.DeleteNoteFile(t.Context(), "plan", key); err != nil {
+				t.Fatal(err)
+			}
+		}
+		publish(t, store, "gone", "gone.png")
+		publish(t, store, "old", "same.png")
+		publish(t, store, "never", "never.png")
+		first := create(t, store, "pages/a.md", "![](gone.png) ![](same.png)")
+		present := save(t, store, first, "no pictures")
+		for _, key := range []string{"gone", "old", "never"} {
+			remove(key)
+		}
+		publish(t, store, "new", "Same.png") // the same file on some computers
+		_, err := store.RestoreNote(t.Context(), first.NoteRef, 1, first.Hash, byYou)
+		wantError(t, err, projectsfolder.ErrPageChanged)
+		if got := ready(t, store); got != "new" {
+			t.Fatalf("a refused restore left %q", got)
+		}
+		if _, err := store.RestoreNote(t.Context(), first.NoteRef, 1, present.Hash, byYou); err != nil {
 			t.Fatal(err)
 		}
-		return notes
+		if got := ready(t, store); got != "new gone" {
+			t.Fatal(got)
+		}
+		// Also when the text is the present one, and only the picture is missing. Of two deleted pictures the last wins.
+		remove("gone")
+		publish(t, store, "later", "gone.png")
+		remove("later")
+		if again, err := store.RestoreNote(t.Context(), first.NoteRef, 3, first.Hash, byYou); err != nil || again.Version != 3 {
+			t.Fatal(again, err)
+		}
+		if got := ready(t, store); got != "new later" {
+			t.Fatal(got)
+		}
+		if got := expired(t, store, 1000); got != "never" {
+			t.Fatalf("cleanup would remove %q", got)
+		}
 	})
 }
 
@@ -439,14 +483,67 @@ func TestPostgresNoteChangeIsWholeOrNothing(t *testing.T) {
 	}
 }
 
-func TestPostgresNotesOnlyChangeInTheirHome(t *testing.T) {
+func TestPostgresNotesAnswerOnlyInTheirHome(t *testing.T) {
 	store := postgresTicketStore(t)
-	if _, err := store.db.Exec(`INSERT INTO factory_notebook_homes(notebook,title,home,state,changed_us) VALUES('plan','Plan','worker','copying',1)`); err != nil {
+	note := noteWithPicture(t, store)
+	ctx := t.Context()
+	file := NoteFile{Key: "waiting", Notebook: "plan", Kind: NotePicture, Name: "b.png"}
+	if err := store.BeginNoteFile(ctx, file); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok, err := store.NotebookTitle(t.Context(), "plan"); err != nil || ok {
-		t.Fatal(ok, err)
+	later := time.Now().Add(NoteFileKeep + time.Hour)
+	for _, state := range []string{"copying", "frozen", "ready"} {
+		if _, err := store.db.Exec(`UPDATE factory_notebook_homes SET home='worker',state=$1 WHERE notebook='plan'`, state); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok, err := store.NotebookTitle(ctx, "plan"); err != nil || ok {
+			t.Fatal(ok, err)
+		}
+		for name, call := range map[string]func() error{
+			"list":    func() error { _, err := store.ListNotes(ctx, "plan"); return err },
+			"read":    func() error { _, _, err := store.ReadNote(ctx, "plan", note.Path); return err },
+			"history": func() error { _, _, err := store.NoteHistory(ctx, note.NoteRef); return err },
+			"version": func() error { _, _, err := store.ReadNoteVersion(ctx, note.NoteRef, 1); return err },
+			"files":   func() error { _, err := store.ReadyNoteFiles(ctx, "plan"); return err },
+			"create":  func() error { _, err := store.CreateNote(ctx, "plan", "pages/b.md", "b", byYou); return err },
+			"save":    func() error { _, err := store.SaveNote(ctx, note.NoteRef, "b", note.Hash, byYou); return err },
+			"restore": func() error { _, err := store.RestoreNote(ctx, note.NoteRef, 1, note.Hash, byYou); return err },
+			"publish": func() error { return store.PublishNoteFile(ctx, "waiting") },
+			"delete":  func() error { return store.DeleteNoteFile(ctx, "plan", "shown") },
+			"forget":  func() error { return store.ForgetNoteFile(ctx, "waiting") },
+		} {
+			if err := call(); !errors.Is(err, ErrNotebookNotInDatabase) {
+				t.Errorf("%s while %s on a Worker: %v", name, state, err)
+			}
+		}
+		if keys, err := store.ExpiredNoteFiles(ctx, later); err != nil || len(keys) != 0 {
+			t.Fatalf("cleanup while %s on a Worker: %v %v", state, keys, err)
+		}
 	}
-	_, err := store.CreateNote(t.Context(), "plan", "pages/a.md", "a", byYou)
-	wantError(t, err, ErrNotebookNotInDatabase)
+	if _, err := store.db.Exec(`UPDATE factory_notebook_homes SET home='database' WHERE notebook='plan'`); err != nil {
+		t.Fatal(err)
+	}
+	if keys, err := store.ExpiredNoteFiles(ctx, later); err != nil || !slices.Equal(keys, []string{"waiting"}) {
+		t.Fatal(keys, err)
+	}
+}
+
+// noteWithPicture makes the notebook "plan" with one note, and the ready picture a.png with the key "shown", which the
+// note does not show yet.
+func noteWithPicture(t *testing.T, store *PostgresStore) Note {
+	t.Helper()
+	if err := store.CreateNotebook(t.Context(), "plan", "Plan"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.BeginNoteFile(t.Context(), NoteFile{Key: "shown", Notebook: "plan", Kind: NotePicture, Name: "a.png"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PublishNoteFile(t.Context(), "shown"); err != nil {
+		t.Fatal(err)
+	}
+	note, err := store.CreateNote(t.Context(), "plan", "pages/a.md", "start", byYou)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return note
 }

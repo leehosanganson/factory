@@ -29,7 +29,9 @@ var (
 )
 
 // NoteStore keeps the notes of notebooks whose home is the database. Refusals a person can meet are the errors of
-// projectsfolder, so they read the same as for a notebook on a Worker. Each call is one transaction.
+// projectsfolder, so they read the same as for a notebook on a Worker. Each call is one transaction, but for
+// ExpiredNoteFiles, which has one for each notebook. Every call but NotebookTitle and ExpiredNoteFiles answers
+// ErrNotebookNotInDatabase for a notebook whose home is not the database, also while it is copied here.
 type NoteStore interface {
 	CreateNotebook(ctx context.Context, notebook, title string) error
 	// NotebookTitle returns false for a notebook that a Worker still keeps, also while it is copied here.
@@ -42,7 +44,8 @@ type NoteStore interface {
 	// SaveNote refuses with ErrPageChanged when baseHash is not the hash of the present text. The text the note already
 	// has succeeds without a version, whatever the base, so a retry after a lost answer is not refused.
 	SaveNote(ctx context.Context, ref NoteRef, text, baseHash string, change NoteChange) (Note, error)
-	// RestoreNote saves the text of an earlier version as a new one, under the rules of SaveNote.
+	// RestoreNote saves the text of an earlier version as a new one, under the rules of SaveNote. A deleted
+	// picture that version shows comes back, unless the notebook now has another picture with its name.
 	RestoreNote(ctx context.Context, ref NoteRef, version int64, baseHash string, change NoteChange) (Note, error)
 	RenameNote(ctx context.Context, ref NoteRef, path string, change NoteChange) (Note, error)
 	// RemoveNote frees the note's name. Its versions stay readable by its ID.
@@ -55,17 +58,15 @@ type NoteStore interface {
 	BeginNoteFile(context.Context, NoteFile) error
 	PublishNoteFile(ctx context.Context, key string) error
 	ReadyNoteFiles(ctx context.Context, notebook string) ([]NoteFile, error)
-	DeleteNoteFile(ctx context.Context, key string) error
+	DeleteNoteFile(ctx context.Context, notebook, key string) error
 	// ExpiredNoteFiles gives the files whose bytes may go: deleted or unfinished for NoteFileKeep, and shown by no version.
+	// It passes over notebooks whose home is not the database.
 	ExpiredNoteFiles(ctx context.Context, now time.Time) ([]string, error)
 	// ForgetNoteFile removes the row of a file whose bytes are gone.
 	ForgetNoteFile(ctx context.Context, key string) error
 }
 
-var (
-	_ NoteStore = (*PostgresStore)(nil)
-	_ NoteStore = (*MemoryNotes)(nil)
-)
+var _ NoteStore = (*PostgresStore)(nil)
 
 // Notes is the note store of a job store, or ErrNotesUnsupported.
 func Notes(store any) (NoteStore, error) {
@@ -103,7 +104,6 @@ type NoteFile struct {
 	Key, Notebook, Kind, Name, MediaType, SHA256 string
 	Size                                         int64
 	CreatedAt, ChangedAt                         time.Time
-	state                                        string
 }
 
 func newNoteID() string {
