@@ -88,16 +88,16 @@ test.describe('in New York in winter', () => {
   test.use({ timezoneId: 'America/New_York', locale: 'en-US' });
   const row = inZone('America/New_York');
 
-  test('the letters of the days stand above dots only', async ({ page }) => {
+  test('only rows with day marks show weekday initials', async ({ page }) => {
     await openSchedules(page, [row('0 14 1 * *', 'monthly')]);
     await expect(when(page)).toHaveAccessibleName(/^Every month on day 1/);
-    await expect(page.locator('.day-letters')).toBeHidden();
+    await expect(page.locator('.day-marks')).toBeHidden();
   });
 
-  test('a list with dots names their days once', async ({ page }) => {
+  test('each row names its days', async ({ page }) => {
     await openSchedules(page, [row('0 14 1 * *', 'monthly'), row('0 14 * * 1', 'weekly')]);
     await expect(when(page).nth(1)).toHaveAccessibleName(/^Every Monday/);
-    await expect(page.locator('.day-letters')).toBeVisible();
+    await expect(when(page).nth(1).locator('.day-marks')).toBeVisible();
   });
 
   test('plain choices become cron in the viewer\'s zone, and stored cron reads back the same', async ({ page }) => {
@@ -133,13 +133,13 @@ test.describe('in New York in winter', () => {
     expect(posted).toEqual(['0 9 * * 1-5', '0 21 * * 1', '0 21 * * 1-5', '0 9 * * 1,3,5'].map((cron) => ({ cron, time_zone: 'America/New_York' })));
 
     await expect(when(page).nth(0)).toHaveAccessibleName('Every weekday at 9:00 AM, next today');
-    await expect(when(page).nth(0)).toHaveText('9:00 AMNext: today');
+    await expect(when(page).nth(0)).toHaveText('MTWTFSS9:00 AMNext: today');
     await expect(when(page).nth(0).locator('.day-marks i')).toHaveCount(7);
     const centers = (selector: string) => page.locator(selector).evaluateAll(items => items.map(item => {
       const { x, width } = item.getBoundingClientRect();
       return x + width / 2;
     }));
-    expect(await centers('.schedule-row:first-of-type .day-marks i')).toEqual(await centers('.day-letters i'));
+    expect(await centers('.schedule-row:first-of-type .day-marks i')).toEqual(await centers('.schedule-row:nth-of-type(2) .day-marks i'));
     await expect(when(page).nth(0).locator('.day-marks i[data-on]')).toHaveCount(5);
     await expect(when(page).nth(1)).toHaveAccessibleName('Every Monday at 9:00 PM, next Mon, Jan 19');
     await expect(when(page).nth(1).locator('.day-marks i').first()).toHaveAttribute('data-on', 'true');
@@ -324,9 +324,9 @@ test.describe('in New York, with schedules of other zones', () => {
     const tokyo = inZone('Asia/Tokyo');
     const posted = await openSchedules(page, [tokyo('0 9 * * 1-5', 'daily', '2026-07-02T00:00:00Z'), tokyo('0 9 * 1 *', 'custom', '2027-01-01T00:00:00Z'), inZone('America/New_York')('0 9 * * *', 'own')]);
     await expect(when(page).nth(0)).toHaveAccessibleName('Every weekday at 9:00 AM (Tokyo), next tomorrow');
-    await expect(when(page).nth(0)).toHaveText('9:00 AM TokyoNext: tomorrow');
+    await expect(when(page).nth(0)).toHaveText('MTWTFSS9:00 AM TokyoNext: tomorrow');
     await expect(when(page).nth(1)).toHaveText('Fri, Jan 1 at 9:00 AM Tokyo');
-    await expect(when(page).nth(2)).toHaveText('9:00 AMNext: today');
+    await expect(when(page).nth(2)).toHaveText('MTWTFSS9:00 AMNext: today');
     await page.locator('.schedules-panel .schedule-open').nth(1).click();
     await expect(page.locator('.schedules-panel .schedule-more')).toContainText('Set as cron: 0 9 * 1 * (Tokyo)');
 
@@ -349,7 +349,7 @@ test.describe('in New York, with schedules of other zones', () => {
     const utc = inZone('UTC');
     const posted = await openSchedules(page, [utc('0 2 * * 2-6'), utc('0 9 31 * *', 'custom'), utc('0 14 * * *', 'plain'), utc('0 2 5 * *', 'monthly'), utc('0 2 1 * *', 'month-end')]);
     await expect(when(page).nth(0)).toHaveAccessibleName('Every weekday at 10:00 PM, next today');
-    await expect(when(page).nth(2)).toHaveText('10:00 AMNext: today');
+    await expect(when(page).nth(2)).toHaveText('MTWTFSS10:00 AMNext: today');
     await expect(when(page).nth(3)).toHaveText('4Monthly10:00 PM');
     // The evening before day 1 is another date each month, so this one keeps its clock.
     await expect(when(page).nth(4)).toHaveText('1Monthly2:00 AM UTC');

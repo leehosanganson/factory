@@ -333,9 +333,10 @@ function AfterClose({ run }: { run: () => void }) {
 // MenuButton is a small popover menu: the trigger toggles it, arrow keys move between its items, and
 // Escape or choosing an item closes it and puts focus back on the trigger. Tabbing or clicking away closes
 // it without moving focus.
-export function MenuButton({ label, icon = 'more', className, menuClassName, disabled, children }: {
+export function MenuButton({ label, icon = 'more', text, className, menuClassName, disabled, children }: {
   label: string;
   icon?: IconName;
+  text?: string;
   className?: string;
   menuClassName?: string;
   disabled?: boolean;
@@ -375,21 +376,25 @@ export function MenuButton({ label, icon = 'more', className, menuClassName, dis
       : event.key === 'ArrowDown' ? (index + 1) % items.length : (index <= 0 ? items.length - 1 : index - 1);
     items[next].focus();
   }
+  const triggerProps = {
+    ref: trigger, disabled, 'aria-expanded': open,
+    onClick: () => setOpen(!open),
+    onKeyDown: (event: ReactKeyboardEvent) => {
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      if (!open) {
+        event.preventDefault();
+        setOpen(true);
+        requestAnimationFrame(() => menu.current && focusable(menu.current)[event.key === 'ArrowUp' ? focusable(menu.current).length - 1 : 0]?.focus());
+        return;
+      }
+      move(event, null);
+    },
+  };
   return <div className={className} ref={wrapper} onBlur={(event) => {
     if (open && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
   }}>
-    <IconButton icon={icon} label={label} title={label} ref={trigger} disabled={disabled} aria-expanded={open}
-      onClick={() => setOpen(!open)}
-      onKeyDown={(event) => {
-        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-        if (!open) {
-          event.preventDefault();
-          setOpen(true);
-          requestAnimationFrame(() => menu.current && focusable(menu.current)[event.key === 'ArrowUp' ? focusable(menu.current).length - 1 : 0]?.focus());
-          return;
-        }
-        move(event, null);
-      }}/>
+    {text ? <button type="button" className="page-create" aria-label={label} {...triggerProps}>{text}</button>
+      : <IconButton icon={icon} label={label} title={label} {...triggerProps}/>}
     {open && <div ref={menu} className={menuClassName}
       onKeyDown={(event) => move(event, document.activeElement as HTMLElement)}
       onClick={(event) => { if ((event.target as HTMLElement).closest('button, a')) close(); }}>{children}</div>}

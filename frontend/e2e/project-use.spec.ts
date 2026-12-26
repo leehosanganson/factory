@@ -388,14 +388,24 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     expect(await send(page)).toBe('suppliers');
   });
 
-  test('a project without open requests offers one where they would be', async ({ page }) => {
+  test('an empty project starts tickets from Add without a second button in the body', async ({ page }) => {
     await openProjects(page, { projects: [garden()], address: '#project/p2' });
+    await expect(page.locator('.first-steps')).toBeVisible();
+    await expect(page.getByRole('main').getByRole('button', { name: 'New ticket' })).toHaveCount(0);
+    if (width === 390) expect((await plus(page).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await expectNoHorizontalScroll(page);
+    await start(page, 'New ticket');
+    await expect(chosen(page)).toHaveText('Garden / Names');
+  });
+
+  test('a project with notes but no open requests offers one where they would be', async ({ page }) => {
+    await openProjects(page, { projects: [project('p2', 'Kitchen', ['recipes'])], address: '#project/p2' });
     const place = page.getByRole('complementary', { name: 'Project activity' }).getByRole('button', { name: 'New ticket' });
     await expect(place).toBeVisible();
     expect((await place.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await expectNoHorizontalScroll(page);
     await place.click();
-    await expect(chosen(page)).toHaveText('Garden / Names');
+    await expect(chosen(page)).toHaveText('Kitchen / Recipes');
   });
 
   test('a draft for another project stays as it is until the person moves it', async ({ page }) => {

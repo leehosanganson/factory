@@ -329,7 +329,7 @@ test('on a desktop every goal keeps its owner and due date on one line', async (
   expect(faces.size).toBe(1);
 });
 
-test('on a desktop the filter and New goal end where the rows end', async ({ page }) => {
+test('on a desktop New goal ends at the panel edge above the centred rows', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 844 });
   await mockGoals(page, [launch]);
   await signIn(page, 'submitter');
@@ -338,7 +338,10 @@ test('on a desktop the filter and New goal end where the rows end', async ({ pag
   const row = page.locator('.goal-list > li').first();
   await expect(row).toBeVisible();
   const button = await right(page.getByRole('button', { name: 'New goal', exact: true }).boundingBox());
-  expect(Math.abs(button - await right(row.boundingBox()))).toBeLessThanOrEqual(1);
+  const panel = await right(page.locator('.goals-page').boundingBox());
+  expect(button).toBeCloseTo(panel - 20);
+  expect((await row.boundingBox())!.width).toBeCloseTo(960, 1);
+  expect(button).toBeGreaterThan(await right(row.boundingBox()));
 });
 
 test('goals and requests that need attention come first, and every request the reader can open is a link', async ({ page }) => {

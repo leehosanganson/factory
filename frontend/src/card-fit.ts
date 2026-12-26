@@ -4,7 +4,7 @@ import { threadLabel, updatedAgo, type Thread } from './thread-card';
 import { dueDayWords, dueWords } from './thread-due-date';
 
 // A card's details stay on one line at every width. When they do not fit, whole items are left out, the least useful
-// first, and named in the card's tooltip; the sheet shows them all. board-kanban.css hides what data-drop names. A lane card with a date
+// first, and named in the card's tooltip; the sheet shows them all. board-kanban.css and board.css hide what data-drop names. A lane card with a date
 // never shows the updated time, because two times side by side read as one; everywhere else it goes nearly last, so cards
 // side by side all show it. Last, a status pill gives up its fill and padding, and then the due date goes.
 const steps = (dueFirst: boolean) => ['weekday', 'project', 'label', 'labels', 'start', 'mark', ...(dueFirst ? [] : ['time']), 'day', 'pill', 'due'];
@@ -40,16 +40,20 @@ export function useCardFit(card: RefObject<HTMLElement | null>, thread: Thread) 
       if (!row || !button || !row.clientWidth) return;
       fitted.current = threadLabel(thread) + row.innerHTML;
       const dueFirst = !!(thread.start_date || thread.due_date) && !row.closest('.ticket-rows');
+      // A narrow lane uses the same short date even when one card has room for the weekday.
       const dropped: string[] = dueFirst ? ['time'] : [];
+      if (dueFirst && row.clientWidth < 216) dropped.push('weekday');
+      const fixed = dropped.length;
       row.dataset.drop = dropped.join(' ');
       for (const step of steps(dueFirst)) {
         if (fits(row)) break;
+        if (dropped.includes(step)) continue;
         dropped.push(step);
         row.dataset.drop = dropped.join(' ');
       }
-      // Leaving out a wide item can make room again for one dropped before it, but never for the updated time beside a due date.
-      for (const step of [...dropped].reverse()) {
-        if ((step === 'project' && dropped.includes('mark')) || (step === 'time' && dueFirst) || (step === 'start' && dropped.includes('due') && thread.due_date)) continue;
+      // Leaving out a wide item can make room again for one dropped before it, but never for what was left out from the start.
+      for (const step of dropped.slice(fixed).reverse()) {
+        if ((step === 'project' && dropped.includes('mark')) || (step === 'start' && dropped.includes('due') && thread.due_date)) continue;
         const rest = dropped.filter((other) => other !== step);
         row.dataset.drop = rest.join(' ');
         if (fits(row)) dropped.splice(dropped.indexOf(step), 1);

@@ -121,14 +121,18 @@ for (const [width, height] of [[1280, 900], [1920, 1080], [390, 844]] as const) 
         await expect(frame.locator('.page-messages > [data-message="note"]').filter({ hasText: /Loading/ })).toHaveCount(0);
         const measured = await frame.evaluate(geometry);
         if (width === 390 && name === 'Board') {
-          expect(measured.height).toBe(95);
+          expect(measured.height).toBe(101);
           expect(measured.scopeGap).toBe(4);
         } else if (measured.singleLine) heights.set(name, measured.height);
-        expect(measured.content).toBe(measured.left);
-        if (name === 'Board') {
-          const body = (await frame.locator('.page-content').boundingBox())!;
-          const whole = (await frame.boundingBox())!;
-          expect(body.width).toBeCloseTo(whole.width - 2 * (body.x - whole.x));
+        const whole = (await frame.boundingBox())!;
+        const body = (await frame.locator('.page-content').boundingBox())!;
+        const edge = width === 390 ? 16 : 20;
+        expect(measured.left).toBe(whole.x + edge);
+        expect(body.width).toBeCloseTo(whole.width - 2 * (body.x - whole.x));
+        if (width === 390 || name === 'Board' || name === 'Calendar') expect(measured.content).toBe(measured.left);
+        if (['Inbox', 'Settings', 'Goals', 'Schedules'].includes(name)) {
+          expect(body.width).toBeCloseTo(Math.min(960, whole.width - 2 * edge), 0);
+          if (name === 'Inbox') expect((await frame.locator('.notification-list').boundingBox())!.width).toBe(body.width);
         }
         expect(measured.toolsOnTitleRow).toBe(true);
         // A back arrow's glyph lines up with the page's left edge, so its target reaches into the gutter.
