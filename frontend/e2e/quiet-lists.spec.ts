@@ -97,7 +97,14 @@ test('Enter on a title and a click anywhere on its row open the ticket', async (
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/#request\/ask$/);
   await page.evaluate(() => { location.hash = '#inbox-title'; });
-  await row.locator('time').click();
+  const time = row.locator('time');
+  await row.hover();
+  const open = row.getByRole('button', { name: `Open: ${long}`, exact: true });
+  await expect(open).toHaveCSS('opacity', '1');
+  await expect(time).toHaveCSS('opacity', '0');
+  const stamp = (await time.boundingBox())!;
+  const box = (await row.boundingBox())!;
+  await row.click({ position: { x: stamp.x + stamp.width / 2 - box.x, y: stamp.y + stamp.height / 2 - box.y } });
   await expect(page).toHaveURL(/#request\/ask$/);
 });
 
