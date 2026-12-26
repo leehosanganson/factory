@@ -84,8 +84,10 @@ test('a saved phone link shows two rows, and Change opens every control', async 
   // Two rows, not the two blocks that took about 450px.
   for (const width of [1280, 360]) {
     await page.setViewportSize({ width, height: 844 });
-    const box = await page.locator('.notify').boundingBox();
-    expect(box!.height, `collapsed alerts at ${width}px`).toBeLessThanOrEqual(width === 1280 ? 90 : 140);
+    const heights = await page.locator('.notify-row').evaluateAll(rows => rows.map(row => row.getBoundingClientRect().height));
+    expect(heights).toHaveLength(2);
+    await expect(page.getByRole('group', { name: 'Tab alerts' })).toBeVisible();
+    expect(heights[0] + heights[1], `collapsed alerts at ${width}px`).toBeLessThanOrEqual(width === 1280 ? 90 : 140);
     expect((await changeAlerts(page).boundingBox())!.height).toBeGreaterThanOrEqual(width === 1280 ? 30 : 44);
     await noSidewaysScroll(page);
   }

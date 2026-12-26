@@ -60,6 +60,7 @@ async function mockRequests(page: Page, mock: Mock) {
       const job = { id: `${row.id}-job`, status: row.status === 'in_progress' ? 'running' : 'succeeded', created_at: created, updated_at: created, specification: { repository: 'fixture', task: row.title } };
       return route.fulfill({ json: { thread: row, jobs: [job], read_only: false } });
     }
+    if (path.endsWith('/entries')) return route.fulfill({ json: { entries: [], has_more: false } });
     if (complete) {
       if (mock.failComplete) return route.fulfill({ status: 503, json: { error: { code: 'server_busy', message: busy } } });
       mock.completed.push(complete[1]);

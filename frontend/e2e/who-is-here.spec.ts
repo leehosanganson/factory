@@ -191,7 +191,7 @@ for (const [screen, viewport] of [['desktop', wide], ['phone', phone]] as const)
     await page.getByRole('button', { name: 'Your account' }).click();
     await expect(page.getByRole('link', { name: 'Your account' }).or(page.getByRole('button', { name: 'Sign out' })).first()).toBeVisible();
     await expect(page.getByRole('link', { name: 'Invite a teammate', exact: true })).toHaveCount(on ? 1 : 0);
-    await expect(page.getByText(/invite/i).filter({ visible: true })).toHaveCount(on ? 1 : 0);
+    await expect(page.getByText(/invite/i).filter({ visible: true })).toHaveText([on ? 'Invite a teammate' : 'Invites: ask the admin']);
     await page.evaluate(() => { location.hash = '#request/t1'; });
     await page.reload();
     await page.locator('#thread-assignee').click();
@@ -255,6 +255,9 @@ test('names are read again every 30 seconds, but not in a hidden window or after
   await hide(false);
   await later(1);
   await page.keyboard.press('Escape');
+  await expect(alice).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.request-peek')).toBeHidden();
   await page.getByRole('button', { name: 'Your account' }).click();
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByLabel('Access token')).toBeVisible();
