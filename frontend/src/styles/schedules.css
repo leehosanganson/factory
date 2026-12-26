@@ -202,7 +202,6 @@
 .schedule-plain { color: var(--muted); font: var(--type-small); overflow-wrap: anywhere; }
 .schedule-row .day-marks > i { border-radius: 6px; }
 .schedules-panel .schedule-more { margin-inline: 16px; }
-.schedules-panel .schedules-head { padding-inline: 16px; }
 .schedules-panel { --schedule-columns: 20px minmax(0,1fr) 128px 132px minmax(0,15%) var(--face-size) 44px 34px; }
 .schedules-panel .schedule-switch { grid-column: -3; display: grid; place-items: center; width: 44px; height: var(--button-height); padding: 0; border: none; background: transparent; box-shadow: none; }
 .schedule-switch::before, .schedule-switch::after { content: ''; grid-area: 1 / 1; border-radius: 22px; }
