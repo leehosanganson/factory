@@ -7,7 +7,7 @@ You need two files, a Linux computer with Docker and Compose v2 or later, and a 
 ## Start
 
 1. Put [`compose.yaml`](../../deploy/compose/compose.yaml) and [`.env.example`](../../deploy/compose/.env.example) in an empty folder, and save the second one as `.env`.
-2. In `.env`, set `FACTORY_UI_HOSTNAME` to the name people will open, such as `factory.home.arpa`. Use `localhost` to try it on this computer only.
+2. In `.env`, set `FACTORY_UI_HOSTNAME` to the name people will open, such as `factory.home.arpa`. To try it on this computer only, use `localhost` and also set `FACTORY_UI_BIND=127.0.0.1`.
 3. Behind your own reverse proxy, also set `FACTORY_PROXY_ADDRESS`. See [Behind your reverse proxy](#behind-your-reverse-proxy).
 4. Start it, and read the password it made:
 

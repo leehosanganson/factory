@@ -76,13 +76,12 @@ You need Linux with Docker and Compose, and an API key for your agent, such as o
 ```sh
 mkdir factory && cd factory
 curl -fsSLO https://raw.githubusercontent.com/leehosanganson/factory/main/deploy/compose/compose.yaml
-curl -fsSL https://raw.githubusercontent.com/leehosanganson/factory/main/deploy/compose/.env.example \
-  | sed 's/^FACTORY_UI_HOSTNAME=$/FACTORY_UI_HOSTNAME=localhost/' > .env
+printf 'FACTORY_UI_HOSTNAME=localhost\nFACTORY_UI_BIND=127.0.0.1\nFACTORY_VERSION=dev\n' > .env
 docker compose up -d
 docker compose run --rm --no-deps --entrypoint cat prepare /data/setup/admin-password
 ```
 
-Open `https://localhost:8443`, accept the certificate that Factory made for itself, and sign in as `admin` with the password from the last command. Paste your key in **Settings > AI model**, and write your first ticket. You do not need GitHub to start; [connect it](docs/features/rest-web-ui.md#connecting-github-repositories-controller-api) when results should become pull requests.
+Open `https://localhost:8443`, accept the certificate that Factory made for itself, and sign in as `admin` with the password from the last command. Open your agent in **Settings > Agents**, paste its key, and write your first ticket. You do not need GitHub to start; [connect it](docs/features/rest-web-ui.md#connecting-github-repositories-controller-api) when results should become pull requests.
 
 Each agent runs in a container of its own, but the Worker controls Docker, so let in only people you trust. The [Docker Compose guide](docs/features/docker-compose.md) has your own host name, a reverse proxy, updates and backups.
 
