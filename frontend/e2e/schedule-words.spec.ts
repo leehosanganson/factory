@@ -94,7 +94,7 @@ test.describe('in New York in winter', () => {
     await expect(page.locator('.day-marks')).toBeHidden();
   });
 
-  test('a list with dots names their days once', async ({ page }) => {
+  test('each row names its days', async ({ page }) => {
     await openSchedules(page, [row('0 14 1 * *', 'monthly'), row('0 14 * * 1', 'weekly')]);
     await expect(when(page).nth(1)).toHaveAccessibleName(/^Every Monday/);
     await expect(when(page).nth(1).locator('.day-marks')).toBeVisible();
