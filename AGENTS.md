@@ -1,8 +1,43 @@
 # Agent guidance
 
+This file is for AI agents. People who want to know or try Factory read the [README](README.md).
+
+Factory is a self-hosted home for all of someone's projects, where people and AI agents work as one team. A Controller keeps the projects, tickets, notes and schedules in a database and serves the web app. Workers run the agents on their own computers and send the results back.
+
+## Where to look
+
+Read only what your task needs.
+
+| You want to know | Read |
+| --- | --- |
+| What Factory is for, for whom, and what it will not do | [Product brief](docs/roadmap/product-brief.md) |
+| What works today | [Implemented features](docs/features/README.md), then the page of that feature |
+| What is planned; not proof that it exists | [Roadmap](docs/roadmap/roadmap.md) |
+| How each screen behaves | [Web app](docs/features/rest-web-ui.md) |
+| How a screen must look | [Style direction](docs/ux/taste.md) and the [UI design skill](.agents/skills/ui-design/SKILL.md) |
+| The HTTP API | [OpenAPI file](docs/openapi/rest-api-v1.json) and [server operations](docs/features/rest-server-operations.md) |
+| How to manage tickets, projects and goals for someone | [Connect an agent](docs/features/connected-agents.md) |
+| How to install or update a server | [Docker Compose](docs/features/docker-compose.md), [Kubernetes](docs/features/kubernetes.md), [NixOS](docs/features/nixos-server.md) |
+| How to set up a Worker and its agents | [Workers](docs/features/rest-worker.md), [Workers with Nix](docs/features/nix-worker.md) |
+| How to change the code and open a pull request | [Contributing](CONTRIBUTING.md), then the rules below |
+
+When something does not work:
+
+| Problem | Read |
+| --- | --- |
+| The server does not start or is not ready | [Health and readiness](docs/features/rest-server-operations.md#health-and-readiness), then the Controller's log |
+| Sign-in fails, or the page names a wrong address or proxy | [Behind your reverse proxy](docs/features/docker-compose.md#behind-your-reverse-proxy), or for a cluster [If something is wrong](docs/features/kubernetes.md#if-something-is-wrong) |
+| An agent is not ready or cannot sign in | [Workers](docs/features/rest-worker.md), above all [Host sandbox](docs/features/rest-worker.md#host-sandbox) |
+| Work stopped halfway | [Restart and interrupted work](docs/features/rest-server-operations.md#restart-and-interrupted-work) |
+| A project's check failed | [What a check printed](docs/features/rest-worker.md#what-a-check-printed) |
+| Data must come back from a copy | The restore part of the guide for [Compose](docs/features/compose-backup-restore.md#restore), [Kubernetes](docs/features/kubernetes.md#restore) or [NixOS](docs/features/nixos-server.md#restore) |
+| Something looks like a bug in Factory | [Open issues](https://github.com/leehosanganson/factory/issues) |
+
+Never print or copy passwords, keys or tokens while you look for a cause. If a page and the code disagree, the code is right: correct the page in the same change.
+
 ## Working in this repository
 
-- This is a standard-library Go CLI with a local REST job server. Read `README.md`, the [implemented feature documentation](docs/features/README.md), the [target REST job contract](docs/roadmap/rest-api-contract.md), and nearby code before substantive changes.
+- Before substantive changes, read the feature's page from the map above and the nearby code.
 - Preserve user changes. Keep changes focused, avoid speculative abstractions/dependencies, and do not reformat or alter unrelated files.
 - Keep auxiliary scripts few and small. Prefer existing Make targets or short shell commands for orchestration. Do not build a parallel setup or operational framework in Python or Bash; substantial reusable behavior belongs in a deliberately scoped Factory feature with behavioral tests. Keep necessary test fixtures distinct from product functionality.
 - Implement changes directly by default. Use Factory's [`implement` workflow](.agents/skills/factory/SKILL.md) only when requested. If already inside an active Factory workflow, continue there rather than starting a nested Factory workflow. Use a focused direct edit for small isolated fixes, questions, research, and review-only work; consult the skill for `tidy` and `monitor` limits.
@@ -34,8 +69,13 @@ Actionable code-review findings belong in `docs/to-fix.md` only when a code revi
 - `internal/workflow/` — shared workflow implementation, configuration, execution/state, and embedded prompts.
 - `internal/issue/` — provider-neutral issue snapshots and issue-tracker integrations; `internal/issue/poller/` admits issues to REST jobs.
 - `internal/{api,client,jobs,provider,server,web,worker,workspace}/` — current REST service responsibilities, split by package.
+- `frontend/` — the web app (React and TypeScript), with its browser tests in `frontend/e2e/` and user journeys in `frontend/journeys/`.
+- `desktop/` — the desktop client.
+- `deploy/`, `nix/`, `packaging/` — Compose, Kubernetes and Nix setup, and packages.
+- `e2e/` — tests of the whole system in Docker.
 - `.agents/skills/` — agent procedures and workflow guidance.
-- `docs/features/` — descriptions of capabilities implemented in the current CLI.
+- `docs/features/` — descriptions of what works today.
+- `docs/ux/` — the style direction.
 - GitHub Issues — categorized usability findings and actionable follow-up tracking.
 - `docs/roadmap/` — future direction and design notes; aspirational items are not claims of current behavior.
 - `.github/workflows/` — CI and release automation.
