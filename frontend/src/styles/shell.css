@@ -22,6 +22,7 @@
 /* The same width as a project's picture, so that every word of the sidebar starts on one line. */
 .nav-icon { display: grid; place-items: center; flex: none; width: 24px; height: 24px; color: var(--muted); }
 :is(a:hover, a[aria-current], button:hover) > .nav-icon { color: inherit; }
+.sidebar nav a[aria-current]:not(.brand):not(:focus-visible) { background: var(--panel); box-shadow: inset 3px 0 var(--accent), var(--shadow-card); }
 .sidebar a[aria-current] > .nav-icon { color: var(--accent); }
 .workbench .new-request > .nav-icon { color: inherit; }
 .sidebar nav, .sidebar-footer { display: grid; gap: 2px; }
@@ -106,7 +107,7 @@ button:not(.icon-action) > svg[aria-hidden] { flex: none; }
 .command-menu [data-navigation] + [role="option"]:not([data-navigation])::before { content: ''; position: absolute; inset: -5px 0 auto; border-top: 1px solid var(--line); }
 .command-menu [role="listbox"] { margin-top: 4px; overflow: auto; max-height: 60dvh; }
 .command-menu [role="option"] { display: flex; align-items: center; gap: 10px; min-height: var(--row-height); padding: 4px 10px; border-radius: var(--radius); cursor: pointer; }
-.command-menu [aria-selected="true"] { background: var(--accent-tint); color: var(--accent); }
+.command-menu [aria-selected="true"] { box-shadow: inset 3px 0 var(--accent); background: var(--accent-tint); color: var(--accent); }
 .command-menu kbd { margin-left: auto; }
 .command-menu p[data-message] { margin: 0; padding: var(--space-2) 10px; }
 .command-pages { padding: var(--space-2) 10px var(--space-1); font-weight: 500; color: var(--muted); }
