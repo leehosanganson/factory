@@ -1,5 +1,5 @@
 /* At most four lanes side by side: Todo (while it holds tickets, or where a fourth lane fits), Needs you, Ready to review, Working. Failed sits above them, Done and Stopped below. */
-.workbench .ticket-lanes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; gap: var(--space-2); }
+.workbench .ticket-lanes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; gap: var(--space-3); }
 .workbench .ticket-lanes[data-count="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .workbench .ticket-lanes[data-count="5"] { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .workbench .ticket-lanes[data-count="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -23,13 +23,13 @@
 .workbench .ticket-rows .ticket-stack { border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-card); }
 .workbench .ticket-rows .ticket-stack > :first-child, .workbench .ticket-rows .ticket-stack > :first-child .request-card { border-start-start-radius: var(--radius-md); border-start-end-radius: var(--radius-md); }
 .workbench .ticket-rows .ticket-stack > :last-child, .workbench .ticket-rows .ticket-stack > :last-child .request-card { border-bottom: 0; border-end-start-radius: var(--radius-md); border-end-end-radius: var(--radius-md); }
-/* A lane is one quiet well as tall as its neighbours, so the cards in it need no edges of their own to be found. */
 .workbench .ticket-lane { position: relative; min-width: 0; padding-bottom: 12px; overflow-wrap: anywhere; }
 @media (width >= 941px) {
-  .workbench .ticket-lanes > .ticket-lane { padding: 0 var(--space-2) var(--space-2); border-radius: var(--radius-lg); background: var(--ground); }
+  .workbench .ticket-lanes > .ticket-lane { padding: 0 6px 6px; border-radius: var(--radius-lg); background: var(--ground); }
   /* An empty lane is only its heading, not a tall empty tray. */
   .workbench .ticket-lanes > .ticket-lane:not(:has(.ticket, form, .work-drop)) { background: none; }
-  .workbench .ticket-lane > .lane-heading { padding-inline: 12px 4px; }
+  .workbench .ticket-lane > .lane-heading { padding-inline: 8px 4px; }
+  .ticket-lanes .ticket-lane .ticket:where(:not(:hover, :focus-within, .is-selected, .is-menu)) { border-color: var(--divider); box-shadow: none; }
   /* A group across the page needs no well: its cards fill the row they are in. */
   .workbench .ticket-lane:is(.ticket-failed, .drafts-tray) { padding: 0 0 6px; background: none; }
 }
@@ -230,8 +230,12 @@ body:has(.request-composer[open]) { overflow: hidden; }
   .workbench .ticket-lanes .ticket-label { gap: 4px; }
 }
 .ticket-lane .ticket:has(.assignee-menu) { z-index: 5; }
-.workbench .ticket-lanes .lane-heading { min-height: 40px; padding-block: 0; }
-.workbench .ticket-lanes .ticket-stack { margin-top: 0; }
+.workbench .ticket-lanes .lane-heading { min-height: 44px; padding-block: 0; }
+.workbench .ticket-lanes .ticket-stack { margin-top: 0; gap: 6px; }
+@media (width < 941px) {
+  .workbench .ticket-lanes .ticket-stack { gap: 0; border-radius: var(--radius-md); background: var(--panel); }
+  .workbench .ticket-lanes .ticket:where(:not(:focus-within, .is-menu, .is-selected)) { border-width: 0 0 1px; border-color: var(--divider); border-radius: 0; background: transparent; box-shadow: none; }
+}
 
 /* A range stands together under one calendar, with the same small space on both sides of its dash. */
 .ticket-label .ticket-start { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
