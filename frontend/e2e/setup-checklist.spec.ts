@@ -51,6 +51,28 @@ async function expectStep(page: Page, name: string, status: string, detail?: str
   if (detail) await expect(step(page, name).locator('.setup-step-detail')).toHaveText(detail);
 }
 
+test('loading the AI model keeps New project still and finishing it carries focus forward', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const setup = await mockAISetup(page, { repositories: ['local'] });
+  let release!: () => void;
+  const response = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/ui/api/v1/harness', async route => {
+    await response;
+    await route.fallback();
+  });
+  await signIn(page, (await fixture()).token);
+  const project = summaryLine(page).getByRole('button', { name: 'New project' });
+  await expect(project).toBeVisible();
+  const before = await project.boundingBox();
+  release();
+  const model = summaryLine(page).getByRole('link', { name: 'Choose an AI model' });
+  await model.focus();
+  expect((await project.boundingBox())!.y).toBe(before!.y);
+  setup.makeReady();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(project).toBeFocused();
+});
+
 test('with nothing set up, Requests names what is still needed and Settings shows every step as not done', async ({ page }) => {
   const { token } = await fixture();
   await mockSetup(page, { ready: false, repositories: ['local'], github: 'not_connected', teammates: 0, phone: false });
