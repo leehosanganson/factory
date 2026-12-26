@@ -120,6 +120,8 @@ html:has(.menu-drawer[open]) { overflow: hidden; }
 html:has(.phone-bar) { scroll-padding-bottom: calc(61px + env(safe-area-inset-bottom)); }
 .workbench:has(.phone-bar) { padding-top: env(safe-area-inset-top); }
 .workbench:has(.phone-bar) main { padding-bottom: var(--phone-bar-height); }
+/* A message floats over the end of the page, so the page can scroll its last row out from under it. */
+.workbench:has(.phone-bar):has(.action-toast):not(:has(.has-canvas)) main { padding-bottom: calc(var(--phone-bar-height) + 80px); }
 body:has(dialog[open], .request-peek, .thread-review, .review-screen, .selection-action, .is-sheet, .page-editor:focus-within, input:focus, textarea:focus, [contenteditable]:focus) .phone-bar { visibility: hidden; }
 @media (width < 941px) {
   .workbench .writing-page .page-format { bottom: var(--phone-bar-height, 0px); }

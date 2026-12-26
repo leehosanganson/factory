@@ -151,6 +151,6 @@ test('a finished card whose checks all passed says how many passed in the calm t
 
   await page.setViewportSize({ width: 360, height: 740 });
   await expect(passedCheck).toBeVisible();
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  expect(overflow).toBeLessThanOrEqual(0);
+  // The open menu finds its new place a moment after the window shrinks.
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });

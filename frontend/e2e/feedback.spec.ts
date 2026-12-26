@@ -174,9 +174,9 @@ test('on a phone in light mode the loading rows show, Refresh is a plain icon an
   expect(contrast(ink, paper)).toBeGreaterThanOrEqual(3);
   const box = (await refresh.boundingBox())!;
   expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
-  // New is the bar's one filled accent tile, so it reads as an action rather than a place.
+  // New is the bar's one accent icon, so it reads as an action rather than a place.
   const tile = page.getByRole('navigation', { name: 'Quick navigation' }).getByRole('button', { name: 'New ticket' });
-  const [fill, word] = await tile.evaluate(element => [getComputedStyle(element).backgroundColor, getComputedStyle(element).color]);
+  const [fill, word] = await tile.evaluate(element => [getComputedStyle(element.closest('.phone-bar')!).backgroundColor, getComputedStyle(element).color]);
   expect(contrast(fill, word)).toBeGreaterThanOrEqual(4.5);
 });
 

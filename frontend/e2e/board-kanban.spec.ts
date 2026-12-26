@@ -542,12 +542,13 @@ test('at 1000px a long title is cut after a whole word, and narrow cards keep ti
   for (const id of ['a', 'r', 'w', 'ask']) {
     await expect(card(page, id).locator('.ticket-when')).toHaveText(/^\d+[a-z]+ ago$/);
     const time = card(page, id).locator('.ticket-when');
-    if (id === 'r' || id === 'ask') {
+    if (id === 'r') {
       expect((await time.boundingBox())!.width).toBe(1);
       await expect(card(page, id).locator('.ticket-open')).toHaveAttribute('title', new RegExp('Updated ' + await time.textContent()));
-      await expect(card(page, id).getByRole('button', { name: id === 'r' ? 'Approve' : /^Answer:/ })).toBeVisible();
     } else expect((await time.boundingBox())!.width, id).toBeGreaterThan(10);
   }
+  await expect(card(page, 'r').getByRole('button', { name: 'Approve' })).toBeVisible();
+  await expect(card(page, 'ask').getByRole('button', { name: /^Answer:/ })).toBeVisible();
 });
 
 test('a question card shows Answer without hover, and it opens the answer box', async ({ page }, info) => {

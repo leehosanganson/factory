@@ -269,15 +269,16 @@ for (const storage of ['saved', 'blocked']) {
   });
 }
 
-test('Interrupted runs come first, and the lanes scroll in the same order on a phone', async ({ page }) => {
+test('Interrupted runs come first, and the lanes stand below each other in the same order on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openBoard(page, boardThreads.filter((row) => row.id !== 'question'));
   await expect(page.locator('.all-clear')).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Needs you', exact: true })).toHaveCount(0);
   const lanes = page.locator('.ticket-lanes > .ticket-lane');
   await expect(lanes.locator('.lane-heading h2')).toHaveText(['Ready to review', 'Working']);
-  const [first, second] = await lanes.evaluateAll((items) => items.map((item) => item.getBoundingClientRect().left));
-  expect(second).toBeGreaterThan(first);
+  const [first, second] = await lanes.evaluateAll((items) => items.map((item) => item.getBoundingClientRect()).map(({ left, top, bottom }) => ({ left, top, bottom })));
+  expect(second.left).toBe(first.left);
+  expect(second.top).toBeGreaterThanOrEqual(first.bottom);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });
 
