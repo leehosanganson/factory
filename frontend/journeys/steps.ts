@@ -18,7 +18,11 @@ export const test = base.extend<{ factory: Factory; teammates: Map<string, { pag
     }
   },
   // eslint-disable-next-line no-empty-pattern
-  teammates: async ({}, use) => { await use(new Map()); },
+  teammates: async ({}, use) => {
+    const joined = new Map<string, { page: Page; invite: string }>();
+    await use(joined);
+    for (const { page } of joined.values()) await page.context().close();
+  },
 });
 
 const { Given, When, Then } = createBdd(test);

@@ -12,6 +12,8 @@ export default defineConfig({
   timeout: 90_000,
   expect: { timeout: 15_000 },
   forbidOnly: !!process.env.CI,
+  // Playwright itself sometimes loses a response it traced ("was not bound in the connection"). A second try tells that from a real failure.
+  retries: process.env.CI ? 1 : 0,
   reporter: 'list',
   // The server is reached over HTTPS with a certificate made for the run.
   use: { ignoreHTTPSErrors: true, actionTimeout: 15_000, trace: 'retain-on-failure', screenshot: 'only-on-failure', launchOptions: executablePath ? { executablePath } : {} },
