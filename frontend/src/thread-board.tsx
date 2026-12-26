@@ -598,7 +598,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   const jump = !waitingOnly && firstAnswer && firstAnswer !== visibleAnswer && <button type="button" className="answer-jump" onClick={() => onSelect(firstAnswer, 'answer')}>
     <span className="jump-short" aria-hidden="true">Needs you </span>{awaitingAnswer.length}<span className="jump-words"> {awaitingAnswer.length === 1 ? 'ticket needs' : 'tickets need'} you</span>
   </button>;
-  const compact = useNarrowScreen('(width < 370px)');
+  const compact = useNarrowScreen('(width < 410px)');
   const scopeInMenu = phone && (compact || !!filterWords);
   const tools = <>
     <div className="board-tools">
@@ -607,6 +607,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
         {waitingToggle}{jump}
         <IconLink icon="digest" label="This week" href="#digest" />
       </>}
+      <IconButton icon="refresh" label="Refresh" onClick={() => { setFiltersOpen(false); onRefresh(); }}/>
       <span className={filterWords ? 'filter-on' : 'filter-off'}>
         <button type="button" className="secondary filter-button" aria-label={filterWords ? `Filter: ${filterWords}` : 'Filter'} title={filterWords ? `Filter: ${filterWords}` : undefined} {...filterToggle}>
           <Icon name="filter"/>{filterWords && <span className="filter-label">{filterWords}</span>}
@@ -632,7 +633,6 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
         {phone && waitingToggle}
         {phone && jump}
         {phone && <IconLink icon="digest" label="This week" href="#digest"/>}
-        <IconButton icon="refresh" label="Refresh" onClick={() => { setFiltersOpen(false); onRefresh(); }}/>
       </div>
       <div className="board-filter-fields">
         <span className="board-owner"><label htmlFor="board-owner-filter">Owner</label><Select listboxLabel="Owner" id="board-owner-filter" value={ownerFilter} onChange={(event) => setOwnerFilter(event.currentTarget.value)}><option value="any">Anyone</option><option value="me">Me</option><option value="none">No owner</option>{people.map((person) => <option key={person.id} value={`id:${person.id}`}>{person.name || person.id}</option>)}</Select></span>
