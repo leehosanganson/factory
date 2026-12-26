@@ -283,8 +283,10 @@ test('the form of an agent without a model comes with its page', async ({ page }
   await mockAgents(page, [codex({ settings: nothingChosen() })]);
   // Notes whether the Model row was ever there with its form closed.
   await page.addInitScript(() => {
-    new MutationObserver(() => {
-      if (document.querySelector('.agent-page button.agent-row[aria-expanded="false"]') && !document.querySelector('.agent-model-form')) document.documentElement.dataset.sawClosed = 'yes';
+    new MutationObserver((_, observer) => {
+      if (!document.querySelector('.agent-page button.agent-row[aria-expanded="false"]') || document.querySelector('.agent-model-form')) return;
+      observer.disconnect();
+      document.documentElement.dataset.sawClosed = 'yes';
     }).observe(document, { childList: true, subtree: true, attributes: true });
   });
   await openAgent(page, '#agents/codex', info);
