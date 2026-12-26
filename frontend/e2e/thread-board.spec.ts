@@ -266,7 +266,7 @@ test('Queue keeps keyboard focus through a failed admission and can be retried i
     await expect(queue).toBeFocused();
     await page.keyboard.press('Space');
     await page.keyboard.press('Enter');
-    expect(writes).toHaveLength(1);
+    await expect.poll(() => writes).toHaveLength(1);
   } finally { release(); }
   await expect(ticket.locator('[data-message="error"]')).toBeVisible();
   await expect(queue).toBeEnabled();

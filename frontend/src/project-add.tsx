@@ -1,7 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { endToast, notify } from './actions';
 import { useAnnounce } from './announcer';
-import { IconButton } from './icons';
 import { MenuButton, Sheet } from './layer';
 import { messageOf, notebookCall, NotebookError, type PageInfo } from './notebook-api';
 import { notebookHref } from './notebook-links';
@@ -43,20 +42,20 @@ export function useNewNote(destination?: string) {
   } : undefined;
   function cancel() {
     setWriting(undefined);
-    document.querySelector<HTMLButtonElement>('.project-add button, .project-new')?.focus();
+    document.querySelector<HTMLButtonElement>('.project-add button, .page-create')?.focus();
   }
   return { writing, setWriting, newNote, cancel };
 }
 
-// ProjectAdd is the + of a project's page and of Assets: everything that can be started or put in there. With nothing
+// ProjectAdd is the creation menu of a project's page and of Assets: everything that can be started or put in there. With nothing
 // but a request to start, it is a plain button.
 export function ProjectAdd({ label = 'Add to project', newRequest, newNote, newNotebook, adding }: { newNotebook?: () => void; label?: string; newRequest?: () => void; newNote?: () => void; adding?: Adding }) {
   const [open, setOpen] = useState<'folders' | 'notebook'>();
   const box = useRef<HTMLSpanElement>(null);
   const close = () => setOpen(undefined);
-  if (!adding && !newNote && !newNotebook) return newRequest && <IconButton icon="plus" className="project-new" label="New ticket" onClick={newRequest}/>;
+  if (!adding && !newNote && !newNotebook) return newRequest && <button type="button" className="page-create" onClick={newRequest}>New ticket</button>;
   return <span ref={box} className="project-add">
-    <MenuButton label={label} icon="plus" className="page-more" menuClassName="page-more-menu">
+    <MenuButton label={label} text="Add" className="page-more" menuClassName="page-more-menu">
       {newRequest && <button type="button" onClick={newRequest}>New ticket</button>}
       {newNote && <button type="button" onClick={newNote}>New note</button>}
       {(adding || newNotebook) && <button type="button" onClick={newNotebook ?? (() => setOpen('notebook'))}>Start notes</button>}

@@ -238,7 +238,7 @@ test('the hand-off form explains what the agent may read and what is sent, and s
   await expect(send).toBeDisabled();
   await form.getByLabel('Describe the work').fill(task);
   await send.click();
-  expect(posted).toHaveLength(1);
+  await expect.poll(() => posted).toHaveLength(1);
   expect(posted[0].body).toEqual({ repository: 'house-plan', task });
   expect(posted[0].key).toMatch(/^[0-9a-f-]{36}$/);
   const status = page.getByRole('region', { name: 'Sent to the agent', exact: true });
@@ -474,7 +474,7 @@ test('a finished hand-off takes more instructions in the same thread, and the fo
   await cropScreen(page, more_form, 'follow-up-form', { dark: true });
   await more_form.getByLabel('Describe the change').fill(more);
   await more_form.getByRole('button', { name: 'Send more instructions', exact: true }).click();
-  expect(follow).toHaveLength(1);
+  await expect.poll(() => follow).toHaveLength(1);
   expect(follow[0].body).toEqual({ repository: 'house-plan', task: more });
   expect(follow[0].key).toMatch(/^[0-9a-f-]{36}$/);
   await expect(status).toContainText('Queued');

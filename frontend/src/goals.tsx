@@ -159,7 +159,7 @@ export function GoalsPage({ csrf, repositories, people, creator }: GoalPeople & 
           </Select>
           <label className="goal-toggle"><input type="checkbox" checked={showClosed} onChange={(event) => setShowClosed(event.target.checked)}/> Show closed goals</label>
         </div>
-        <button type="button" onClick={() => setCreating(true)}>New goal</button>
+        <button type="button" className="page-create" onClick={() => setCreating(true)}>New goal</button>
       </>}
       messages={!creating && failed && <ListError message={loadFailure} pending={pending} retry={() => setAttempt((value) => value + 1)}/>}>
       {creating && <GoalForm people={people} creator={creator} csrf={csrf} repositories={repositories} cancel={() => setCreating(false)}/>}

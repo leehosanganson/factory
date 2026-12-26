@@ -13,14 +13,14 @@ license: MIT
 
 Factory's dashboard should feel like a calm, Linear-like workspace where people assign work to agents and approve the results. The most common failure is too much: too many words, too many sections, too many equal-weight buttons. Each rule below removes something. When in doubt, remove.
 
-**House style: utilitarian and minimalistic, Linear first.** Read [Factory taste](../../../docs/ux/taste.md) first for the chosen compact density, type, blue palette, hairlines and radii. On 2026-12-18 the product owner compared three styles side by side (quiet words, icons and colour, big and bold) and chose icons and colour as "the obvious choice". Meaning is carried by icons, status colour, and avatars first; words label only what a picture cannot. On 2026-12-21 the owner added: "icons with words either means the icon is not clear enough or the words is unneccessary". We apply it as: a control shows an icon or words, never both. Section 3a describes the pattern.
+**House style: utilitarian and minimalistic, Linear first.** Read [Factory taste](../../../docs/ux/taste.md) first: it is the approved style direction, with the widths, density, type, colours and radii, and what to do when you find a flaw. Follow it for new features and for fixes alike. When this skill and that file disagree, that file wins; correct this one in the same pull request. On 2026-12-18 the product owner compared three styles side by side (quiet words, icons and colour, big and bold) and chose icons and colour as "the obvious choice". Meaning is carried by icons, status colour, and avatars first; words label only what a picture cannot. On 2026-12-21 the owner added: "icons with words either means the icon is not clear enough or the words is unneccessary". We apply it as: a control shows an icon or words, never both. Section 3a describes the pattern.
 
 Use [the review checklist](references/checklist.md) before you finish any screen change. Sources and the reasoning behind each rule are in [sources](references/sources.md).
 
 ## 1. One job per view
 
 - Name the single job of the screen in one short sentence before you design it (for example "approve or send back this result"). Everything on the first phone screen must serve that job.
-- One primary action per view. It is the only filled `--action` button. Every other action is secondary (outline or quiet) or lives behind More (`more` icon) or Filter.
+- One primary action per view. On a main page it is the tinted text button at the right of the bar (`page-create`); in a sheet, form or ticket it is the only filled `--action` button. Every other action is secondary (outline or quiet) or lives behind More (`more` icon) or Filter.
 - De-emphasise rather than emphasise. Make secondary text `--muted`, smaller, or remove it. Do not add boxes, borders, or bold to make something stand out; take weight away from its neighbours instead. Status colour lives in the chip and icon, never in a tinted card.
 - Borders, dividers, numbers, and labels must carry information. If removing one loses nothing, remove it.
 - Hide what is empty. An empty section, heading, or list does not render; use one short line and one action for an empty main list, without a picture.
@@ -66,7 +66,7 @@ Use the shared glyphs in `frontend/src/icons.tsx` for these states and actions. 
 | Needs you (agent asked, needs approval) | speech bubble (`bubble`) | `--warn` | Neutral card with an amber mark and an Answer action |
 | Working | partial ring (`progress`) | `--accent` | Animate the working arc, not the face |
 | Queued | clock (`clock`) | `--muted` | Card chip while the request waits for a helper |
-| Ready to review | eye (`eye`) | `--accent` | Lane heading icon |
+| Ready to review | eye (`eye`) | `--review` in a lane or group heading, else `--accent` | Lane heading icon |
 | Done | check in circle (`checkCircle`) | `--ok` | Lane heading icon and card chip |
 | Stopped | square (`stop`) | `--ink-soft` | Stopped group heading or chip while stopping |
 | Run failed | cross in circle (`failed`) | `--bad` | Run failed group heading |
@@ -74,7 +74,7 @@ Use the shared glyphs in `frontend/src/icons.tsx` for these states and actions. 
 These eight request states are the only status words. `frontend/src/status.tsx` holds them (`statuses`, `requestStatus`, `jobStatus`, `StatusChip`); every screen that shows a request or run status uses it, and a board card shows a chip only when its state differs from its lane or row group. Lists without lanes keep the chip. Check results are not a status: a card shows them as one small icon (check in circle, cross in circle, or clock) whose accessible name says "All 4 checks passed", "A check failed" or "Not checked"; the review sheet lists the checks.
 
 - **Cards are compact.** Title (one or two lines, weight 500), then one row of chips and avatars. No sentence on a card. The project name and owner are small and muted, the project as plain words and the owner as a face, or hidden on phone.
-- **People and agents.** Neutral circles with initials for people, flat rounded squares for agents. Mark the next person, including you, with a 2px state-colour ring at 3:1 contrast, not a fill. Keep the accessible name.
+- **People and agents.** Neutral circles with initials for people, flat rounded squares for agents. Mark the next person, including you, with a 1px state-colour ring at 3:1 contrast, not a fill. Keep the accessible name.
 - **Counts are short.** Use tabular numbers. Show the file count in plain words beside the result links.
 - **Review screens show the product:** checks and links beside the decision, then document pages and web previews. Without a link, show plain file names. Leave code review to the host.
 - **Phone has a bottom bar:** Inbox, Board, New ticket, Assets and More (drawer), as icons with accessible names. Show one title and a clear current page. Let the last card scroll above the bar. Keep the bar out of the way of editing and review. Show the unread count on Inbox, not a loaded count on the Board. The review actions include a labelled Send back button.
@@ -93,7 +93,7 @@ These eight request states are the only status words. `frontend/src/status.tsx` 
 - Spacing uses the scale `--space-1` … `--space-12` (4, 8, 12, 16, 24, 32, 48px). Related items 4–8px apart, groups 16–24px, sections 32–48px. More space between groups than within them.
 - Use 14/20px body text, 13px metadata, 14px card titles at 500, 15–16px page titles at 600 and 20px ticket titles. Notes use 28px titles and 16/26px text.
 - Use 7px corners for controls, 8–9px for cards and 12px for menus and dialogs. Glass belongs only on menus. The phone bottom bar is flat with one thin line above it.
-- Reading text stays within about 70 characters per line (`--page-width` 960px for pages, narrower for forms). Boards may use the full width.
+- Use `Page` from `frontend/src/page.tsx` and set only `--page-max`: `--reading-width` (720px) for a note, `--page-width` (960px, centred) for lists, `100%` for the Board and the Calendar. Never give a page its own margins or left edge.
 - Touch targets at least 44px on phone; on desktop aim for 28–30px buttons and navigation and 36px list rows. Inputs use 16px text on phone.
 - Use tabular numbers for counts and times.
 
@@ -118,7 +118,7 @@ These eight request states are the only status words. `frontend/src/status.tsx` 
 2. Sketch or screenshot at 390px and 1280px in light and dark before changing much code. For a visual direction change, show the user mockups first and let them choose.
 3. Build with existing tokens, components, and icons. Do not add a new pattern when one exists.
 4. Run the [checklist](references/checklist.md) on screenshots, count words on the first phone screen, and fix before review.
-5. Keep docs and Playwright expectations in step with changed wording; prefer role- and label-based selectors so icon swaps do not break tests.
+5. Search `docs/`, this skill and nearby code comments for words that describe the old look or behaviour, and update them in the same pull request. Keep Playwright expectations in step with changed wording; prefer role- and label-based selectors so icon swaps do not break tests.
 
 ## 8. Announcements
 

@@ -9,7 +9,6 @@ import type { Job, Session } from './request-review';
 import { type RequestTemplate, SavedRequests } from './request-templates';
 import { type Schedule, ScheduleCard } from './schedule-card';
 import { NewScheduleSheet, type ScheduleStart } from './schedule-sheet';
-import { DayLetters } from './schedule-words';
 import type { Person } from './thread-owner';
 
 // Loaded is a list this page reads: undefined rows were never read, more says that not all of them were read,
@@ -93,16 +92,16 @@ export function TasksAndSchedules({ session, people, schedules, scheduleRevision
     revision={scheduleRevision} csrf={csrf} onInspect={onInspect} onRefresh={refreshSchedules} onError={onError} onEditing={(open) => setEditing(open ? schedule.id : '')}/>;
 
   return <Page id="operations" title="Schedules" className="schedules-page" messages={messages} tools={<>
-    <button type="button" aria-haspopup="dialog" onClick={() => setComposing(true)}>New schedule</button>
     <IconButton icon="refresh" label="Refresh" onClick={() => {
       onRefresh();
       setRefresh((value) => value + 1);
     }}/>
+    <button type="button" className="page-create" aria-haspopup="dialog" onClick={() => setComposing(true)}>New schedule</button>
   </>}>
     <Recovery recovery={recovery} refresh={refresh} csrf={csrf}>{recent()}</Recovery>
     <section className="panel schedules-panel" aria-labelledby={recovery.count ? 'schedules-title' : 'operations-title'}>
       {/* The page's own title names the list, unless requests to recover stand between them. */}
-      <div className="schedules-head">{!!recovery.count && <h2 id="schedules-title" tabIndex={-1}>All schedules</h2>}{!!schedules.rows?.length && <DayLetters/>}</div>
+      <div className="schedules-head">{!!recovery.count && <h2 id="schedules-title" tabIndex={-1}>All schedules</h2>}</div>
       {schedules.error ? <ListError message={schedulesFailure} retry={() => void refreshSchedules()}/>
         : !kept ? <LoadingRows/>
           : !kept.length && <p className="schedules-empty muted">Nothing repeats yet.</p>}

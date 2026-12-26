@@ -51,7 +51,7 @@
 .calendar-weeks .calendar-cell { position: relative; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .calendar-weeks .calendar-cell:nth-child(7n) { border-right: 0; }
 .calendar-cell[data-past] { background-color: color-mix(in srgb, var(--ground) 40%, var(--panel)); }
-.calendar-cell[data-weekend] { background-color: var(--sunk); }
+.calendar-cell[data-weekend] { background-color: color-mix(in srgb, var(--sunk) 30%, transparent); }
 .calendar-cell[data-today], .calendar-week-day[aria-current] { background-color: color-mix(in srgb, var(--accent-tint) 65%, var(--paper)); }
 .calendar-cell[data-past] .calendar-date, .calendar-week-day[data-past] b { color: var(--muted); font-weight: 400; }
 .calendar-weeks .calendar-cell[data-today], .calendar-strip .calendar-cell[data-today] { box-shadow: inset 0 2px var(--accent); }
@@ -89,8 +89,6 @@
 .calendar-list-day h2[aria-current] { color: var(--accent); }
 .calendar-list-day h2[aria-current] b { background: var(--action); color: var(--on-action); }
 .calendar-list-day[data-past] h2 { color: var(--muted); }
-.calendar-page .page-actions .calendar-add { color: var(--accent); }
-.calendar-add svg { stroke-width: 2; }
 .calendar-lines { margin: 0; padding: 0; list-style: none; }
 .calendar-line { position: relative; width: 100%; min-height: 52px; gap: 6px; padding: 10px 8px; }
 .calendar-entry { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-width: 0; }
@@ -129,9 +127,9 @@
 
 .calendar-stamp { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--hue-edge, var(--accent)); }
 .calendar-item.calendar-bar { font-size: var(--meta); font-weight: 600; border-radius: var(--radius); gap: 4px; overflow: hidden; }
-.calendar-item[data-kind=event]:is(.is-whole, .calendar-block, :has(.calendar-stamp)) { background: var(--event-fill); color: var(--event-ink); }
+.calendar-item[data-kind=event]:is(.is-whole, .calendar-block) { background: var(--event-fill); color: var(--event-ink); }
 
-.calendar-bar.is-whole[data-kind=ticket] { border: 0; background: var(--event-fill); color: var(--event-ink); }
+.calendar-bar.is-whole[data-kind=ticket] { border: 0; background: transparent; }
 .calendar-item[data-late] { --event-edge: var(--bad); --event-ink: var(--bad); --event-fill: var(--panel); }
 .calendar-item[data-late] .calendar-name, .calendar-folder strong { color: var(--bad); }
 .calendar-item[data-late] .calendar-name::before { content: '! '; font-weight: 600; }
@@ -142,7 +140,7 @@
 .calendar-block:hover .calendar-resize::after { inset: 4px 35% 3px; }
 .calendar-weeks, .pocket-month { animation: month-in var(--menu) var(--ease); }
 @keyframes month-in { from { opacity: .45; translate: 0 4px; } }
-.pocket-month { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); text-align: center; font: var(--type-small); color: var(--muted); row-gap: 4px; margin-bottom: 12px; }
+.pocket-month { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); text-align: center; font: var(--type-small); color: var(--muted); row-gap: 4px; padding-bottom: var(--space-3); border-bottom: 1px solid var(--line); }
 .pocket-month button { display: grid; align-content: center; justify-items: center; gap: 4px; min-width: 0; padding: 0; border: none; box-shadow: none; background: transparent; color: var(--ink); font: var(--type-item); font-variant-numeric: tabular-nums; }
 .pocket-month button:enabled:not([aria-pressed=true]):hover { background: var(--hover); color: var(--ink); }
 .pocket-month button[data-outside] { color: var(--muted); font-weight: 400; }
@@ -152,7 +150,8 @@
 .pocket-month i { width: 5px; border-radius: 50%; background: var(--hue-ink, var(--accent)); }
 .pocket-month i[data-late] { background: var(--bad); }
 .pocket-month [aria-pressed=true] i { background: currentColor; }
-.calendar-page .agenda-toggle { float: right; }
+.workbench .calendar-page .agenda-toggle { float: right; min-height: 44px; margin-top: 4px; color: var(--accent); background: transparent; border: none; box-shadow: none; }
+.workbench .calendar-page .agenda-toggle:hover { background: var(--hover); }
 .calendar-list-day h2 { font: var(--type-section); }
 .calendar-list-day { border: none; }
 @media (min-width: 800px) {

@@ -12,7 +12,7 @@ import { plural, type Session } from './request-review';
 import { SetupChecklist, setupNeeds, useTeam } from './setup-checklist';
 
 const sections = {
-  'ai-model': 'AI model',
+  'ai-model': 'Agents',
   code: 'Code',
   'code/link': 'Public link',
   'code/folder': 'Projects folder',
@@ -40,7 +40,7 @@ export const notificationSettings = '#settings/notifications';
 export const settingsTitle = (section: Section) => sections[section];
 
 const identities = {
-  'ai-model': 'key', teammates: 'people', notifications: 'notifications',
+  'ai-model': 'agent', teammates: 'people', notifications: 'notifications',
   code: 'code', 'code/github': 'pullRequest', 'code/folder': 'folder', 'code/link': 'link',
   checks: 'checklist', issues: 'tag',
 } as const;
@@ -86,7 +86,8 @@ function modelStatus(snapshot: Snapshot | undefined | null): { status: string; t
   if (snapshot === undefined) return { status: 'Checking…' };
   if (!snapshot) return { status: 'Status unavailable' };
   const settings = snapshot.agents?.find(agent => agent.ready)?.settings ?? snapshot.settings;
-  if (snapshot.execution_ready) return { status: settings?.model || 'Ready', tone: 'ok' };
+  const ready = snapshot.agents?.filter(agent => agent.ready).length ?? 0;
+  if (snapshot.execution_ready) return { status: ready > 1 ? `${ready} ready` : settings?.model || 'Ready', tone: 'ok' };
   const failed = snapshot.worker_online && settings?.model && !settings.confirmed && settings.status === 'failed';
   if (failed) return { status: 'Model test failed', tone: 'failed' };
   return { tone: 'todo', status: !snapshot.worker_online ? 'Helper offline' : !settings?.model ? 'Choose a model' : settings.confirmed ? 'Helper not ready'
@@ -170,7 +171,7 @@ export function SettingsOverview({ retry, session, source, alertsOn, browserStat
     <section className="settings-group" aria-labelledby="team-settings">
       <h2 id="team-settings">Workspace</h2>
       <ul className="settings-list">
-        <Row section="ai-model" {...modelStatus(model)}/>
+        <Row section="ai-model" href="#agents" {...modelStatus(model)}/>
         {team.state !== 'hidden' && <Row section="teammates" status={team.state === 'known' ? team.teammates || team.invites ? <TeamFaces names={team.names} invites={team.invites}/> : 'Invite' : team.state === 'checking' ? 'Checking…' : 'Status unavailable'}/>}
         <Row section="notifications" tone={alertsOn ? 'ok' : 'idle'} status={alertsOn ? '' : browserStatus === 'Off in this browser' ? 'Off' : browserStatus}/>
       </ul>

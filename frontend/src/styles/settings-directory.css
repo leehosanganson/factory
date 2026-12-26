@@ -13,7 +13,6 @@
 .settings-page .harness-form .label-hint { min-width: 0; }
 .settings-page .harness-form .label-hint label { margin: 0; }
 .settings-group { min-width: 0; }
-.settings-group h2 { margin: 0 0 12px; font: var(--type-section); letter-spacing: -.012em; }
 .settings-page { max-width: 800px; margin-inline: auto; width: 100%; }
 .settings-profile { position: relative; display: flex; gap: 16px; align-items: center; padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
 .settings-profile .ticket-face { display: grid; place-items: center; flex: none; width: 32px; height: 32px; font: var(--type-section); }
@@ -24,7 +23,7 @@
 .settings-profile:has(a:hover) { background: var(--hover); }
 .settings-profile:has(:focus-visible) { outline: 2px solid var(--focus); }
 .settings-profile a:focus-visible { outline: none; }
-.settings-group .settings-list a { min-height: var(--row-height); padding: 2px 0 2px 28px; gap: var(--space-2); }
+.settings-group .settings-list a { min-height: var(--list-height); padding: 2px 0 2px 28px; gap: var(--space-2); }
 .settings-group .settings-list li + li { border-top: 1px solid var(--line); }
 .settings-group .settings-list a:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--ink) 5%, transparent); background-clip: padding-box; }
 .settings-group .settings-list a:focus-visible { outline-offset: -3px; }

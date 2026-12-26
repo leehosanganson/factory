@@ -95,7 +95,7 @@ for (const colorScheme of ['light', 'dark'] as const) test(`a question, a failed
   // The first colour of the face's shadow is its ring; the token is read on the same face.
   const ring = (id: string, token: string) => turn(page, id).locator('.ticket-face').evaluate((face, name) => {
     const probe = document.createElement('i');
-    probe.style.boxShadow = `inset 0 0 0 2px var(--${name})`;
+    probe.style.boxShadow = `inset 0 0 0 1px var(--${name})`;
     face.append(probe);
     const wanted = getComputedStyle(probe).boxShadow;
     probe.remove();
