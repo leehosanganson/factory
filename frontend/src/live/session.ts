@@ -610,7 +610,8 @@ export class LiveSession {
     const shown = this.shownSuggestions(binding.offset, binding.view.state.doc.length).find((entry) => entry.suggestion.id === id);
     if (!shown) return;
     binding.view.focus();
-    binding.view.dispatch({ selection: { anchor: shown.from }, scrollIntoView: true });
+    // Leave room for the decision buttons, not only the line they refer to.
+    binding.view.dispatch({ selection: { anchor: shown.from }, effects: EditorView.scrollIntoView(shown.from, { y: 'center' }) });
     this.activate(id);
   }
 

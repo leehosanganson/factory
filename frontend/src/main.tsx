@@ -612,7 +612,7 @@ function App() {
     if (!mounted.current || loginGeneration.current !== generation) return;
     if (!complete) notify('Ticket sent, but some details could not be saved. Check the ticket.', 'error');
     else if (attached) { if (!sentShown) notify(`Sent: ${shorten(request.task)}`, 'note', 'workbench'); }
-    else notify('Your ticket was sent, but it could not be added to the goal. Try again from the request page.', 'error');
+    else notify('Your ticket was sent, but it could not be added to the goal. Try again from the ticket page.', 'error');
     selectThread(result.thread.id);
     void refreshThreads('quiet');
     return result.thread.id;

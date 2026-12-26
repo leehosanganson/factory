@@ -46,6 +46,7 @@
 .asset-grid .asset-card[data-kind=request] .every-mark svg { width: 20px; height: 20px; }
 .asset-grid .asset-card .canvas-caption { padding: 16px 16px 8px; font: var(--type-item); }
 .asset-grid .asset-card .every-link { font-weight: 600; }
+.asset-grid .book-contents { padding-inline: 16px; }
 .asset-grid .asset-card .canvas-text { flex: none; height: 60px; padding-inline: 16px; }
 .asset-grid .canvas-text .project-excerpt { mask: none; }
 .asset-grid .canvas-text .markdown { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-height: 20px; overflow: hidden; }

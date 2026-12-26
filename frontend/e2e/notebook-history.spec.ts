@@ -519,7 +519,7 @@ test('the header of an old version holds its tools, with Restore as the one soli
     for (const box of boxes) {
       expect(box.right).toBeLessThanOrEqual(width);
       if (width < 941) expect(box.height).toBeGreaterThanOrEqual(44);
-      else expect(box.height).toBe(34);
+      else expect(box.height).toBe(30);
     }
     // One line of tools, and no sideways scroll.
     expect(Math.abs(boxes[0].top - boxes[2].top)).toBeLessThanOrEqual(3);

@@ -308,7 +308,7 @@ test('a Worker refusal keeps the result in review and explains how to retry', as
   mock.refusal = 'The project has uncommitted changes. Commit or discard them, then try again.';
   await open(page, { repositories: ['local', 'site'], folderProjects: ['site'], mock, withThread: true, teammate: true });
   await page.locator('[data-thread-id="thread-1"]').click();
-  const approve = page.getByRole('button', { name: 'Approve', exact: true });
+  const approve = page.getByRole('dialog', { name: 'Ticket review' }).getByRole('button', { name: 'Approve', exact: true });
   await approve.click();
   await page.getByRole('button', { name: 'Approve anyway', exact: true }).click();
   await expect(page.getByText('Applying…')).toBeVisible();

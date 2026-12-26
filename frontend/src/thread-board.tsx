@@ -369,9 +369,14 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   const visible = threads.filter(thread => (!waitingOnly || waitsForMe(thread)) && matchesThreadQuery(thread, query) && matchesOwnerFilter(thread, ownerFilter) && matchesDueFilter(thread.due_date, requestStatus(thread).key === 'done', dueFilter)
     && matchesPriorityFilter(thread, priorityFilter) && matchesLabelFilter(thread, labelFilter));
   const fullBoard = !phone && !waitingOnly && !noMatches && !selectedID;
+  // A card shows the one name that tells the board's tickets apart: the project when they are in several, the folder
+  // when all of them are in one project, and none when they share a folder. The ticket itself shows both.
+  const places = [...new Set(threads.flatMap(thread => thread.project ? [thread.project] : []))].map(folderLabel);
+  const severalProjects = new Set(places.map(({ project, alias }) => project?.id ?? alias)).size > 1;
   const cardProject = (alias?: string) => {
-    if (!alias) return {};
+    if (!alias || places.length < 2) return {};
     const { project, folder } = folderLabel(alias);
+    if (!severalProjects) return { project: folder };
     return { project: project?.name ?? folder, projectID: project?.id ?? alias, picture: project?.picture };
   };
   const firstAnswer = awaitingAnswer[0]?.id;

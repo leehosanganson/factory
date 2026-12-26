@@ -140,8 +140,10 @@ test('moves cards from the keyboard and keeps focus on the card', async ({ page 
 test('sets priority and labels from the card menu, the shortcuts and the sheet', async ({ page }, info) => {
   const state = await open(page, info);
   await expect(card(page, 'b').getByRole('img', { name: 'High priority' })).toBeVisible();
-  await expect(card(page, 'b').locator('.label-chip:visible')).toHaveText(['Design', 'Q1']);
-  await expect(card(page, 'b').locator('.label-more:visible')).toContainText('+1');
+  await expect(card(page, 'b').locator('.label-chip:visible')).toHaveText(['Design']);
+  await expect(card(page, 'b').locator('.label-more:visible')).toContainText('+2');
+  expect((await card(page, 'b').locator('.ticket-labels').boundingBox())!.width).toBeGreaterThan(40);
+  await expect(card(page, 'b').locator('.ticket-open')).toHaveAttribute('title', /Labels: Design, Q1, Launch/);
   await card(page, 'a').hover();
   await card(page, 'a').getByRole('button', { name: 'More', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Priority' }).click();

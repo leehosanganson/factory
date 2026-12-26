@@ -126,6 +126,7 @@ test('a website check that passed says so in plain words', async ({ page }, test
 
 test('cancelling a settings change closes the form and returns focus to its button', async ({ page }, testInfo) => {
   await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } });
+  await page.getByRole('dialog', { name: 'Ticket review' }).getByRole('button', { name: 'Close', exact: true }).click();
   await visitSettings(page, 'checks');
   const change = page.getByRole('button', { name: 'Change how Factory checks fixture', exact: true });
   await change.click();
@@ -139,6 +140,7 @@ test('cancelling a settings change closes the form and returns focus to its butt
 
 test('a current choice that cannot be read in Settings says so, and Try again reads it', async ({ page }, testInfo) => {
   const reads = await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } }, 'automatic', true);
+  await page.getByRole('dialog', { name: 'Ticket review' }).getByRole('button', { name: 'Close', exact: true }).click();
   await visitSettings(page, 'checks');
   const notice = page.locator('[data-message="error"]').filter({ hasText: 'Factory could not load project checks.' });
   await expect(notice).toBeVisible();

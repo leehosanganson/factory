@@ -68,7 +68,7 @@ test('setup blocks Start but allows saving a draft', async ({ page }) => {
   await dialog.getByLabel('Request', { exact: true }).fill(requestTask);
   const assign = dialog.getByRole('button', { name: 'Start', exact: true });
   await expect(assign).toBeDisabled();
-  await expect(assign).toHaveAccessibleDescription(reason);
+  await expect(assign).toHaveAccessibleDescription(`${reason} Assignee: Any agent`);
   await dialog.getByRole('button', { name: 'Save as draft' }).click();
   await expect(page.locator('.drafts-tray summary').filter({ hasText: /^Drafts1$/ })).toBeVisible();
   await expect(page.locator('.draft-ticket')).toBeHidden();

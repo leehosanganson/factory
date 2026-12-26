@@ -71,6 +71,7 @@
 .version-facts > span::before { content: '·' / ''; position: absolute; left: 0; width: var(--space-4); text-align: center; }
 .version-status:empty { display: none; }
 .version-status:focus, .old-version article:focus { outline: none; }
+.workbench .old-version .board-scope button { min-height: var(--button-height); }
 .workbench .old-version .board-scope button:not([aria-pressed="true"]):hover { background: transparent; }
 .old-version .page-actions:empty { display: none; }
 /* The view switch and Restore do not fit beside the title on a phone, so they make one line under the subtitle, with

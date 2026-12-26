@@ -63,7 +63,10 @@ const geometry = (frame: Element) => {
   const box = (el: Element | null | undefined) => el?.getBoundingClientRect();
   const head = box(frame.querySelector('.page-head'))!;
   const h1 = box(frame.querySelector('.page-head h1'))!;
-  const tools = box(frame.querySelector('.page-head > .page-actions'));
+  const actions = frame.querySelector('.page-head > .page-actions');
+  // On phones the board puts its scope below the title and its actions beside it.
+  const tools = box(actions && getComputedStyle(actions).display === 'contents' ? actions.querySelector('.board-waits') : actions);
+  const scope = box(frame.querySelector('.board-tools.is-line'));
   let first: DOMRect | undefined;
   for (const el of frame.querySelectorAll('.page-messages *, .page-content *')) {
     const rect = el.getBoundingClientRect();
@@ -71,6 +74,7 @@ const geometry = (frame: Element) => {
   }
   return {
     height: head.height,
+    scopeGap: scope && tools ? scope.top - tools.bottom : null,
     singleLine: !frame.querySelector('.page-subtitle') && h1.height <= parseFloat(getComputedStyle(frame.querySelector('h1')!).lineHeight) + 1,
     content: box(frame.querySelector('.page-content'))!.left,
     gap: first ? first.top - head.bottom : null,
@@ -113,8 +117,10 @@ for (const [width, height] of [[1280, 900], [1920, 1080], [390, 844]] as const) 
         // The page has settled once its first content shows; loading notes sit in the same message slot.
         await expect(frame.locator('.page-messages > [data-message="note"]').filter({ hasText: /Loading/ })).toHaveCount(0);
         const measured = await frame.evaluate(geometry);
-        // The tools never wrap under the title, at any width.
-        if (measured.singleLine) heights.set(name, measured.height);
+        if (width === 390 && name === 'Board') {
+          expect(measured.height).toBe(95);
+          expect(measured.scopeGap).toBe(4);
+        } else if (measured.singleLine) heights.set(name, measured.height);
         expect(measured.content).toBe(measured.left);
         if (name === 'Board') {
           const body = (await frame.locator('.page-content').boundingBox())!;

@@ -1,3 +1,4 @@
+import { colour } from './colours.js';
 import AxeBuilder from '@axe-core/playwright';
 import { visitPage } from './navigation.js';
 import { expect, test } from './fixture.js';
@@ -226,7 +227,7 @@ test('the cursor is a 2 px accent line and the project strip stays quiet during 
   await expect(rule).toHaveCSS('border-bottom-width', '0px');
   await expect(rule.getByRole('link', { name: 'Back to pages' })).toContainText('house-plan');
   await expect(page.locator('.note-meta time')).toHaveAttribute('datetime', /2026-/);
-  await expect(rule).toHaveCSS('box-shadow', 'none');
+  await expect(rule).toHaveCSS('box-shadow', `${await colour(page, 'line')} 0px -1px 0px 0px inset`);
   await page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 }).click();
   await expect(rule).toHaveCSS('border-bottom-color', divider);
   await expect(cursor).toBeHidden();

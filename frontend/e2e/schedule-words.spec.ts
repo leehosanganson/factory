@@ -133,7 +133,7 @@ test.describe('in New York in winter', () => {
     expect(posted).toEqual(['0 9 * * 1-5', '0 21 * * 1', '0 21 * * 1-5', '0 9 * * 1,3,5'].map((cron) => ({ cron, time_zone: 'America/New_York' })));
 
     await expect(when(page).nth(0)).toHaveAccessibleName('Every weekday at 9:00 AM, next today');
-    await expect(when(page).nth(0)).toHaveText('9:00 AM');
+    await expect(when(page).nth(0)).toHaveText('9:00 AMNext: today');
     await expect(when(page).nth(0).locator('.day-marks i')).toHaveCount(7);
     const centers = (selector: string) => page.locator(selector).evaluateAll(items => items.map(item => {
       const { x, width } = item.getBoundingClientRect();
@@ -204,7 +204,7 @@ test.describe('in New York, with the next run the server sends', () => {
     await reads(1, 'Every day at 9:00 AM, next tomorrow at 10:00 AM');
     await reads(2, 'Every hour, at 20 minutes past, next at 7:20 AM');
     await reads(3, 'Every month on day 1 at 2:20 PM, next Sun, Feb 1 at 2:20 PM');
-    await expect(when(page).nth(3)).toHaveText('1Monthly2:20 PM');
+    await expect(when(page).nth(3)).toHaveText('1Monthly2:20 PMNext: Sun, Feb 1 at 2:20 PM');
     await reads(4, 'Every weekday, every 20 minutes from 9:00 AM to 12:40 PM, next today at 9:00 AM');
     await reads(5, 'Custom timing, next today at 7:07 AM');
     await expect(when(page).nth(5)).toHaveText('Today at 7:07 AM');
@@ -268,7 +268,7 @@ test.describe('in New York around a daylight-saving change', () => {
     const utc = inZone('UTC');
     await openSchedules(page, [utc('0 0 1 1 *'), utc('0 0 31 4 *', 'invalid')]);
     await expect(when(page).first()).toHaveAccessibleName('Every year, Dec 31 at 7:00 PM');
-    await expect(when(page).last()).toHaveAccessibleName('Custom timing');
+    await expect(when(page).last()).toHaveAccessibleName('Custom timing (UTC)');
   });
 
   test('a time stays the same on the clock after the change', async ({ page }) => {
@@ -324,9 +324,9 @@ test.describe('in New York, with schedules of other zones', () => {
     const tokyo = inZone('Asia/Tokyo');
     const posted = await openSchedules(page, [tokyo('0 9 * * 1-5', 'daily', '2026-07-02T00:00:00Z'), tokyo('0 9 * 1 *', 'custom', '2027-01-01T00:00:00Z'), inZone('America/New_York')('0 9 * * *', 'own')]);
     await expect(when(page).nth(0)).toHaveAccessibleName('Every weekday at 9:00 AM (Tokyo), next tomorrow');
-    await expect(when(page).nth(0)).toHaveText('9:00 AM Tokyo');
+    await expect(when(page).nth(0)).toHaveText('9:00 AM TokyoNext: tomorrow');
     await expect(when(page).nth(1)).toHaveText('Fri, Jan 1 at 9:00 AM Tokyo');
-    await expect(when(page).nth(2)).toHaveText('9:00 AM');
+    await expect(when(page).nth(2)).toHaveText('9:00 AMNext: today');
     await page.locator('.schedules-panel .schedule-open').nth(1).click();
     await expect(page.locator('.schedules-panel .schedule-more')).toContainText('Set as cron: 0 9 * 1 * (Tokyo)');
 
@@ -349,7 +349,7 @@ test.describe('in New York, with schedules of other zones', () => {
     const utc = inZone('UTC');
     const posted = await openSchedules(page, [utc('0 2 * * 2-6'), utc('0 9 31 * *', 'custom'), utc('0 14 * * *', 'plain'), utc('0 2 5 * *', 'monthly'), utc('0 2 1 * *', 'month-end')]);
     await expect(when(page).nth(0)).toHaveAccessibleName('Every weekday at 10:00 PM, next today');
-    await expect(when(page).nth(2)).toHaveText('10:00 AM');
+    await expect(when(page).nth(2)).toHaveText('10:00 AMNext: today');
     await expect(when(page).nth(3)).toHaveText('4Monthly10:00 PM');
     // The evening before day 1 is another date each month, so this one keeps its clock.
     await expect(when(page).nth(4)).toHaveText('1Monthly2:00 AM UTC');

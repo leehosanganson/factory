@@ -250,7 +250,7 @@ function Card({ thread, refresh, selected, registerTicket, onSelect, onCheck, as
     </div>}
     {reason && <p className="ticket-reason" title={reason}>{quoted && <span className="visually-hidden">Question for you: </span>}{reason}</p>}
     <div className="ticket-label">
-      {project && <div className="card-place"><ProjectPictureMark mark={{ id: projectID, name: project, picture: picture ?? '' }}/><span className="ticket-project">{project}</span></div>}
+      {project && <div className="card-place">{projectID && <ProjectPictureMark mark={{ id: projectID, name: project, picture: picture ?? '' }}/>}<span className="ticket-project">{project}</span></div>}
       <span className="ticket-progress" data-live={live} data-turn={ownerTurn?.tone} data-mine={ownerTurn?.mine || undefined}>
         {status.key !== laneStatus && <StatusChip status={status} className="ticket-state" title={!teammate && thread.failure_reason || undefined}/>}
         {check && <span className="ticket-check" data-check={check.tone} role="img" aria-label={check.words} title={check.words}><Icon name={check.icon}/></span>}

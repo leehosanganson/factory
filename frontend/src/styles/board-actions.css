@@ -99,6 +99,7 @@
 .ticket-check[data-check="passed"] { color: var(--ok); }
 .ticket-check[data-check="failed"] { color: var(--bad); }
 .action-toast {
+  --enter-scale: 1;
   position: fixed; z-index: 30; bottom: calc(var(--phone-bar-height, env(safe-area-inset-bottom)) + 16px);
   inset-inline: var(--sidebar-width, 0px) 0; margin-inline: auto; width: fit-content; max-width: min(440px, 100% - 32px);
   display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; padding: 6px 12px; min-height: 48px;

@@ -12,12 +12,12 @@
   .writing-page:not(.with-preview) > :not(.page-tools) {
     --writing-width: 760px;
     max-width: var(--writing-width);
-    margin-inline-start: clamp(0px, 100% - var(--writing-width) - 248px, (100% - var(--writing-width)) / 2);
+    margin-inline-start: clamp(0px, 100% - var(--writing-width) - 264px, (100% - var(--writing-width)) / 2);
   }
   .writing-page:not(.with-preview) .page-editor-panes { padding-inline-start: 44px; }
   /* What stands above the text starts where the text does. */
   .writing-page:not(.with-preview) > :is(.live-suggest-bar, .notebook-status, .notebook-error, .hand-status) { padding-inline-start: 52px; }
-  .writing-page:not(.with-preview) > .live-agent-area { margin-inline-start: 44px; }
+  .writing-page:not(.with-preview) > .live-agent-area { padding-inline-start: 44px; }
   .writing-page:not(.with-preview) > :is(.live-gate, .draft-offer, .latest-version, .hand-off) { margin-inline-start: 52px; }
 }
 @media screen and (width >= 1000px) {
@@ -372,8 +372,9 @@
 .live-suggest-reply { display: flex; flex: 1 0 100%; align-items: flex-start; gap: var(--space-1); }
 .live-suggest-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--line); font-size: var(--text); }
 @media (min-width: 641px) {
-  .live-suggest-bar { position: sticky; top: calc(var(--icon-size) + 8px); z-index: 4; background: var(--paper); }
+  .live-suggest-bar { position: sticky; top: 44px; z-index: 4; background: var(--paper); }
 }
+@media (641px <= width < 941px) { .live-suggest-bar { top: 48px; } }
 .live-suggest-when { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
 .live-suggest-bar .notebook-error { flex: 1 0 100%; margin: 0; }
 .live-suggest-count { display: flex; align-items: center; gap: var(--space-2); min-width: 0; margin: 0; font-weight: 500; }
@@ -382,7 +383,7 @@
 .live-suggest-bar .live-ghost { border: 0; background: transparent; color: var(--ink-soft); }
 .live-suggest-bar .live-ghost:hover { background: var(--hover); color: var(--ink); }
 .writing-page .page-editor { position: relative; }
-.live-suggest-pop { position: absolute; z-index: 6; display: grid; gap: var(--space-2); width: max-content; max-width: min(320px, 100%); padding: var(--space-2) var(--space-3); font-size: var(--text); }
+.live-suggest-pop { --enter-scale: 1; position: absolute; z-index: 6; display: grid; gap: var(--space-2); width: max-content; max-width: min(320px, 100%); padding: var(--space-2) var(--space-3); font-size: var(--text); }
 .live-suggest-pop:not(.is-sheet) { max-width: 240px; overflow-wrap: anywhere; }
 .live-suggest-pop p { margin: 0; }
 .live-suggest-by { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-weight: 500; }

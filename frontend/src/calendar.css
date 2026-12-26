@@ -32,6 +32,7 @@
 .calendar-item[data-kind="run"].calendar-block { flex-direction: row; gap: 4px; align-items: center; }
 .calendar-bar:not(.is-whole) { gap: 4px; padding-inline: 3px; }
 /* With a free line below, a title that does not fit beside its time takes that line. */
+.calendar-bar[data-tall] { flex-wrap: wrap; height: auto; min-height: 23px; }
 .calendar-bar[data-tall] .calendar-name { max-width: 100%; }
 .calendar-item:focus-visible { z-index: 3; }
 .calendar-item[data-moving] { z-index: 4; box-shadow: var(--shadow); cursor: grabbing; }
