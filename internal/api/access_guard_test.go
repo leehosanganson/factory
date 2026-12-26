@@ -17,7 +17,7 @@ import (
 // rawReadsAllowed already lists (above all a route in notebook_projects.go before its check), and a method of
 // access.go that forgets CanOpen, unless access_test.go calls it.
 var rawReads = []string{
-	"manager", "pages",
+	"manager", "pages", "backend",
 	"notebookCall", "awaitNotebookCall", "answerNotebookCall", "callNotebook", "enqueue",
 	"readyNotebooks", "readyNotebookNames", "claimableFolderNames", "readyNames", "reportedNames", "folderAliases",
 	"ProjectNames",
@@ -32,7 +32,7 @@ var rawReadsAllowed = map[string]string{
 	"phone_reminders.go":      "builds the operator's reminders",
 	"remote_worker_api.go":    "a Worker claims a run",
 	"github_issue_webhook.go": "GitHub delivers an issue",
-	"handler.go New":          "connects the page store",
+	"handler.go New":          "connects the notebooks",
 
 	// Only an administrator reaches these routes.
 	"intake_handler.go":                         "issue intake settings, and the poller",
