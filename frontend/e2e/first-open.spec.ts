@@ -46,6 +46,7 @@ test('after Try again the title of the next page has the focus', async ({ page }
   answer = 'needed';
   await page.getByRole('button', { name: 'Try again', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Set up Factory', exact: true })).toBeFocused();
+  await expect(page.getByText('Where amazing things start')).toHaveCount(0);
 });
 
 // submitTwice sends the page's form twice in one go, before the page can draw the button as busy.
