@@ -45,6 +45,10 @@ The **Pull request format** check tests this title and these section headings (a
 
 Run `make lint` before opening a pull request that changes Go code. It runs [staticcheck](https://staticcheck.dev/) at the version pinned by `STATICCHECK_VERSION` in the Makefile, with no module dependency. [`staticcheck.conf`](staticcheck.conf) lists the checks turned off for this repository and why; turn a check off there with a one-line reason rather than scattering `//lint:ignore` comments, and keep `//lint:ignore <check> <reason>` for a single deliberate exception, such as a test that passes a nil context on purpose. CI runs the same target in **Linux build, test, and vet**, which **CI result** requires.
 
+## Borders between the parts
+
+Two checks keep one part of Factory from reaching into another. [`internal/borders`](internal/borders/borders_test.go) lists what each Go package may import and runs with `make test`. [`frontend/import-rules.mjs`](frontend/import-rules.mjs) keeps import loops and screens out of the web app's shared parts, and runs with `make frontend-check`. Both also list the links that should go one day; do not add to those. If a change really needs a new link between parts, add it in the same pull request and say why.
+
 ## Dependency vulnerabilities
 
 Run `make vulncheck` before changing dependencies or the Go version. It runs [govulncheck](https://go.dev/doc/security/vuln/) (vulnerabilities your Go code can reach) and `npm audit --audit-level=high` for `frontend/` and `e2e/`. CI runs the same target in **Dependency vulnerabilities**, and **CI result** must pass before a pull request can merge into `main`. Dependabot proposes weekly minor and patch updates for Go modules, npm packages, GitHub Actions and Docker base images. Major versions, the Go image (which follows `go.mod`) and `@playwright/test` (which must match the pinned Playwright image) are upgraded by hand in a deliberate pull request.
