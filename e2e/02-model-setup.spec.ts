@@ -4,7 +4,7 @@ import { addDraft, shot, signIn } from "./helpers";
 async function openAiModelSettings(page: Page) {
   await signIn(page);
   await page.getByRole("complementary", { name: "Workspace navigation" }).getByRole("link", { name: "Settings", exact: true }).click();
-  await page.locator('.settings-list a[href="#agents"]').click();
+  await page.locator('.settings-list a[href="#teammates"]').click();
   // The Worker's agent has a page of its own; until it reports, the empty list links to the same form.
   await page.locator(".agents-list a").or(page.getByRole("link", { name: "Choose an AI model", exact: true })).first().click();
   const model = page.locator(".agent-row[aria-expanded]").filter({ has: page.locator("strong", { hasText: /^Model$/ }) });

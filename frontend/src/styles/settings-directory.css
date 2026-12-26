@@ -1,12 +1,8 @@
 .model-offline { display: flex; align-items: center; gap: var(--space-2); color: var(--warn); font-weight: 500; }
 .model-offline svg { flex: none; }
-.settings-page .teammates-list:not(:empty) { padding-inline: 0; }
-.settings-page .teammates-list > li:first-child { border-top: 0; }
-.settings-page .teammates-list > li { min-height: var(--row-height); }
-.settings-page .teammates-list + .member-invites { margin-top: 16px; }
 .settings-page .teammates-reach { margin-bottom: var(--space-3); }
 .settings-page .teammates-settings :is(.teammates-invites-title, .member-invites) { margin-top: var(--space-4); }
-.settings-page .teammates-settings > form.account-name { margin-top: var(--space-3); padding-top: var(--space-3); }
+.teammates-page .teammates-settings .teammates-invites-title { margin-top: var(--space-6); }
 .invite-faces .invite-face > bdi { white-space: normal; overflow-wrap: anywhere; }
 .invite-faces .invite-path { color: var(--accent); }
 
@@ -62,6 +58,7 @@
 .setting-mark { display: grid; }
 .settings-list .setting-mark > svg { color: inherit; }
 .setting-state[data-tone=ok] > .setting-mark { color: var(--ok); }
+.settings-list a[href="#teammates"] .setting-state { max-width: 100%; flex-wrap: wrap; overflow-wrap: anywhere; }
 .team-faces { display: flex; gap: var(--space-1); }
 .settings-list .team-faces > .ticket-face { font-size: var(--face-text); }
 .team-faces > .is-invited { border: 1.5px dashed var(--control-hover); background: var(--paper); color: var(--muted); }

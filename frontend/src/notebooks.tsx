@@ -15,8 +15,8 @@ import { OldVersion, PageHistory } from './notebook-history';
 import { ResultScreen } from './notebook-review';
 
 // notebookPrivacyWords says where a notebook's text goes. It holds on every setup: pages are files in the projects
-// folder, and a hand-off sends the request and the notebook text to the AI service the operator chose, which everyone can see in Agents.
-const notebookPrivacyWords = (service?: string) => `Pages are plain files on your Factory server. Work you give an agent, and the text of your notes, go to ${service || 'the AI service on the Agents page'}.`;
+// folder, and a hand-off sends the request and the notebook text to the AI service the operator chose, which everyone can see under Teammates.
+const notebookPrivacyWords = (service?: string) => `Pages are plain files on your Factory server. Work you give an agent, and the text of your notes, go to ${service || 'the AI service listed under Teammates'}.`;
 
 export const notebookTemplates = [
   { id: 'blank', label: 'Blank' },
@@ -148,7 +148,7 @@ function NotebookPages({ csrf, name, serviceLabel }: { csrf: string; name: strin
       back={<IconLink icon="back" label="Back to assets" href="#everything?kind=notebook" />}
       tools={<>
         {list && list.pages.length > 0 && !creating && <IconButton icon="plus" label="New page" autoFocus={creating === false} onClick={() => setCreating(true)} />}
-        <IconLink icon="info" label={notebookPrivacyWords(serviceLabel)} href="#agents" />
+        <IconLink icon="info" label={notebookPrivacyWords(serviceLabel)} href="#teammates" />
         {list && list.pages.length > 0 && <IconButton icon="download" label={downloading ? 'Preparing the zip…' : 'Download all notes (.zip)'} disabled={downloading} onClick={() => void downloadNotebook()} />}
       </>}
       messages={<>

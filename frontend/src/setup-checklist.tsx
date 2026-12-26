@@ -80,7 +80,7 @@ function StepMark({ done = false }: { done?: boolean }) {
 type Team = { state: 'checking' | 'hidden' | 'failed' } | { state: 'known'; teammates: number; names: string[]; invites: number };
 
 // useTeam counts and names the enabled teammates and the invites not used yet. A server without teammate accounts has no such
-// route, so the step is left out, as the Teammates page is. It reads again when the window gets focus.
+// route, so the step is left out, as are the account controls. It reads again when the window gets focus.
 export function useTeam(csrf: string): Team {
   const [team, setTeam] = useState<Team>({ state: 'checking' });
   const [attempt, setAttempt] = useState(0);
@@ -141,7 +141,7 @@ export function SetupChecklist({ csrf, team, modelFailed, executionReady, reposi
   const notebookOnly = projects.length > 0 && projects.every(name => notebooks?.includes(name));
   const steps: Step[] = [
     {
-      key: 'ai-model', name: 'AI model', required: true, href: chooseModel, link: 'Go to Agents',
+      key: 'ai-model', name: 'AI model', required: true, href: chooseModel, link: 'Choose an AI model',
       ...(modelFailed ? failedStep : executionReady === undefined ? { state: 'checking', detail: 'Checking the AI model.' }
         : executionReady ? { state: 'done', detail: 'Ready' }
           : { state: 'todo', detail: 'Needed to start tickets' }),
@@ -154,7 +154,7 @@ export function SetupChecklist({ csrf, team, modelFailed, executionReady, reposi
     },
     cr.gitlab ? { key: 'gitlab', name: 'GitLab', required: false, state: 'done', detail: gitLabSetup }
       : { key: 'github', name: 'GitHub', required: false, href: '#github', link: 'Go to GitHub settings', ...(githubFailed ? failedStep : githubStep(github)) },
-    ...(team.state === 'hidden' ? [] : [{ key: 'teammates', name: 'Teammates', required: false, href: '#teammates', link: 'Go to teammate settings', ...teamStep(team) }]),
+    ...(team.state === 'hidden' ? [] : [{ key: 'teammates', name: 'Teammates', required: false, href: '#teammates', link: 'Go to Teammates', ...teamStep(team) }]),
     {
       key: 'alerts', name: 'Phone alerts', required: false, href: '#settings/notifications', link: 'Go to Notification settings',
       ...(phone.failed ? failedStep : phone.linked ? { state: 'done', detail: 'On' }

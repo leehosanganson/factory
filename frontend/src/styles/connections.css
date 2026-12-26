@@ -31,11 +31,11 @@
 .github-settings .github-repositories li > div:first-child { line-height: 1.5; }
 .github-confirm { display: grid; gap: 8px; max-width: 560px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
 .github-confirm p { margin: 0; }
-.github-settings .actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.github-settings .danger { background: var(--bad); color: var(--on-accent); border: 0; }
-.github-settings .danger:hover { background: var(--bad-strong); }
-.workbench .github-settings .github-danger { min-height: 44px; padding: 10px 14px; background: var(--panel); color: var(--bad); border: 1px solid var(--bad-line); font-weight: 500; }
-.workbench .github-settings .github-danger:hover { background: var(--bad-tint); color: var(--bad-strong); }
+:is(.github-settings, .teammates-settings) .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+:is(.github-settings, .teammates-settings) .danger { background: var(--bad); color: var(--on-accent); border: 0; }
+:is(.github-settings, .teammates-settings) .danger:hover { background: var(--bad-strong); }
+.workbench :is(.github-settings, .teammates-settings) .github-danger { min-height: 44px; padding: 10px 14px; background: var(--panel); color: var(--bad); border: 1px solid var(--bad-line); font-weight: 500; }
+.workbench :is(.github-settings, .teammates-settings) .github-danger:hover { background: var(--bad-tint); color: var(--bad-strong); }
 .thread-job > .interrupted-note { grid-column: 1 / -1; margin: 8px 0 0; }
 @media (pointer: coarse) {
   .start-again button { min-height: 44px; }

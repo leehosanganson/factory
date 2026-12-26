@@ -153,8 +153,9 @@ Then('{string} has the note {string}', async ({ page }, project: string, note: s
 });
 
 When('I invite {string}', async ({ page, teammates, browser }, name: string) => {
-  await page.goto(`${new URL(page.url()).origin}/ui#settings/teammates`);
-  const card = page.getByRole('region', { name: /^(Teammates|Invite a teammate)$/ });
+  await page.goto(`${new URL(page.url()).origin}/ui#teammates`);
+  await page.getByRole('button', { name: 'Invite', exact: true }).click();
+  const card = page.getByRole('region', { name: 'People', exact: true });
   await card.getByLabel('Their name (optional)', { exact: true }).fill(name);
   await card.getByRole('button', { name: 'Create invite link', exact: true }).click();
   const invite = await page.getByRole('region', { name: /^Invite link/ }).locator('code').innerText();

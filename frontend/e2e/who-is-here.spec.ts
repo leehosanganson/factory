@@ -183,15 +183,16 @@ for (const [screen, viewport] of [['desktop', wide], ['phone', phone]] as const)
     await expect(page.getByRole('menuitemradio', { name: 'Admin' })).toHaveCount(0);
   });
 
-  for (const on of [true, false]) test(`a member ${on ? 'finds Invite in the account menu' : 'reads who can invite where the team is listed'}`, async ({ page }) => {
+  for (const on of [true, false]) test(`a member ${on ? 'finds Invite on Teammates' : 'reads who can invite where the team is listed'}`, async ({ page }) => {
     const row = todoRow('t1', 'Write the newsletter');
     await mockTickets(page, [row]);
     await mockInvites(page, 'submitter', { on });
     if (screen === 'phone') await page.getByRole('navigation', { name: 'Quick navigation' }).getByRole('button', { name: 'More', exact: true }).click();
     await page.getByRole('button', { name: 'Your account' }).click();
     await expect(page.getByRole('link', { name: 'Your account' }).or(page.getByRole('button', { name: 'Sign out' })).first()).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Invite a teammate', exact: true })).toHaveCount(on ? 1 : 0);
-    await expect(page.getByText(/invite/i).filter({ visible: true })).toHaveText(on ? ['Invite a teammate'] : []);
+    await page.getByRole('link', { name: 'Teammates', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'People', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Invite', exact: true })).toHaveCount(on ? 1 : 0);
     await page.evaluate(() => { location.hash = '#request/t1'; });
     await page.reload();
     await page.locator('#thread-assignee').click();

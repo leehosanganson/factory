@@ -1,8 +1,9 @@
-import { ListError } from './page';
+import { ListError, Page } from './page';
+import type { Person } from './thread-owner';
 import { Select } from './select';
 import { Face } from './face';
 import { useEffect, useRef, useState } from 'react';
-import { Icon, IconButton } from './icons';
+import { Icon, IconButton, IconLink } from './icons';
 import type { FormEvent, ReactNode } from 'react';
 import { useAnnounce } from './announcer';
 import { providerNames } from './sign-in-providers';
@@ -60,9 +61,11 @@ function when(value: string) {
 
 const openLinks = (count: number) => count === 1 ? '1 open invite link' : `${count} open invite links`;
 
-// TeammatesSettings lets the operator invite, add, reset and remove teammate accounts. The card is hidden on servers without teammates.
-// A member the admin lets invite people gets only the invite form and their own open invites.
-export function TeammatesSettings({ csrf, self = '', member = false }: { csrf: string; self?: string; member?: boolean }) {
+type Props = { csrf: string; self?: string; member: boolean; canInvite?: boolean; signInOff?: boolean; people: Person[]; agentsFailed: boolean; retryAgents: () => Promise<void>; children: ReactNode };
+
+export function TeammatesPage({ csrf, self, member, canInvite, signInOff, people, agentsFailed, retryAgents, children }: Props) {
+  const readOnly = signInOff || (member && !canInvite);
+  const [adding, setAdding] = useState(false);
   const [teammates, setTeammates] = useState<Teammate[]>();
   // teamName is undefined until read.
   const [teamName, setTeamName] = useState<string>();
@@ -104,8 +107,10 @@ export function TeammatesSettings({ csrf, self = '', member = false }: { csrf: s
     element.focus();
   });
 
-  const loadFailure = `Factory could not load ${member ? 'your invites' : 'teammates'}. Check your connection.`;
+  const subject = member ? 'your invites' : 'teammates';
+  const loadFailure = `Factory could not load ${subject}. Check your connection.`;
   useEffect(() => {
+    if (readOnly) return;
     const controller = new AbortController();
     const load = async () => {
       try {
@@ -113,7 +118,7 @@ export function TeammatesSettings({ csrf, self = '', member = false }: { csrf: s
           const response = await fetch(path, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
           return { status: response.status, ok: response.ok, value: await response.json().catch(() => ({})) };
         };
-        // A server without teammate accounts has no such route, so the card does not appear.
+        // A server without teammate accounts has no such route, so show only the public names.
         const team = member ? undefined : await read(base);
         if (controller.signal.aborted) return;
         if (team?.status === 404) { setHidden(true); return; }
@@ -133,7 +138,7 @@ export function TeammatesSettings({ csrf, self = '', member = false }: { csrf: s
     };
     void load();
     return () => controller.abort();
-  }, [csrf, attempt, member, loadFailure]);
+  }, [csrf, attempt, member, loadFailure, readOnly]);
 
   const reload = () => setAttempt((current) => current + 1);
   // at registers an element under a key so focus can be moved to it later.
@@ -264,15 +269,13 @@ export function TeammatesSettings({ csrf, self = '', member = false }: { csrf: s
   };
 
   // A notice gets focus when it appears, so it is read without an announcement.
-  useAnnounce(loadError, 'assertive');
+  const failure = agentsFailed ? `Factory could not load ${loadError ? subject + ' and ' : ''}agents. Check your connection.` : loadError;
+  useAnnounce(failure, 'assertive');
   const loading = member ? 'Loading your invites' : 'Loading teammates';
-  useAnnounce(!teammates && !loadError && !hidden && !refused && loading, 'polite', 1000);
+  useAnnounce(!readOnly && !teammates && !loadError && !hidden && !refused && loading, 'polite', 1000);
   useAnnounce(actionError, 'assertive');
   useAnnounce(inviteError, 'assertive');
   useAnnounce(formError, 'assertive');
-  if (hidden) return <p>Teammate accounts aren't available on this server.</p>;
-  if (refused) return <p className="narrow" data-message="note" tabIndex={-1} ref={at('refused')}>The admin turned off invites from members. Any open links you made no longer work.</p>;
-  if (loadError && !teammates) return <ListError message={loadError} retry={reload}/>;
 
   // The answer to a change shows beside what was changed.
   const answer = (where: Place) => place === where && <>
@@ -292,16 +295,21 @@ export function TeammatesSettings({ csrf, self = '', member = false }: { csrf: s
     {answer('password')}
     <div className="actions">
       <button type="button" onClick={() => copy(issued.password, 'password')}>{copied ? 'Copied' : 'Copy password'}</button>
-      <button type="button" className="secondary" onClick={() => { setIssued(null); setCopied(false); focusAfterRender(issued.kind === 'reset' && invites !== null ? 'invite-name' : 'name'); }}>Done, I have passed it on</button>
+      <button type="button" className="secondary" onClick={() => { setIssued(null); setCopied(false); focusAfterRender(issued.kind === 'reset' ? `actions:${issued.username}` : 'name'); }}>Done, I have passed it on</button>
     </div>
   </section>;
 
   const makersShown = !member && (invites ?? []).some((pending) => pending.created_by_name);
 
-  return <section className="panel narrow github-settings teammates-settings" data-member={member || undefined} aria-labelledby="settings-title">
+  const manage = !readOnly && !hidden && !refused && !!teammates;
+  const tools = manage && <button type="button" className="page-create" aria-expanded={adding} aria-disabled={!!busy} onClick={() => {
+    if (busy) return;
+    if (!adding) focusAfterRender(invites === null ? 'name' : 'invite-name');
+    setAdding(!adding);
+  }}>{adding ? 'Close' : invites === null ? 'Add person' : 'Invite'}</button>;
+
+  const forms = manage && adding && <>
     {loopback && <p className="teammates-reach" role="note"><Icon name="warning"/>This address only works on this device. Use a shared address for invites.</p>}
-    {loadError && <ListError message={loadError} retry={reload}/>}
-    {!teammates && !loadError && <p data-message="note">{loading}...</p>}
 
     {invites !== null && <div className="teammates-invite">
       {member && invites && invites.length >= memberInviteLimit ? <p className="muted" tabIndex={-1} ref={at('invite-name')}>You have {memberInviteLimit} open invites, the most you can have. Revoke one to make another.</p>
@@ -341,9 +349,12 @@ export function TeammatesSettings({ csrf, self = '', member = false }: { csrf: s
       </form>
       {answer('add')}
     </details>}
+  </>;
+
+  const accounts = manage && <>
     {issuedPanel('added')}
 
-    {!member && teammates && <ul className="teammates-list" aria-label="Teammates">
+    {!member && teammates && <ul className="teammates-list" aria-label="People">
       {self && <li>
         <Face className="team-avatar" name={self} captioned/>
         <div className="teammate-identity"><strong><bdi>{self}</bdi></strong></div>
@@ -432,7 +443,10 @@ export function TeammatesSettings({ csrf, self = '', member = false }: { csrf: s
     </>}
     {answer('invites')}
 
-    {invites !== null && !member && teammates && <div className="member-invites">
+  </>;
+
+  const settings = manage && !member && <>
+    {invites !== null && <div className="member-invites">
       <label className="issue-intake-toggle">
         <input type="checkbox" role="switch" className="issue-intake-switch" ref={at('member-invites')} checked={membersCanInvite} aria-disabled={busy !== ''} aria-describedby="member-invites-about"
           onChange={(event) => { if (busy === '' && confirming !== 'member-invites') void switchMemberInvites(event.target.checked); }}/>
@@ -453,5 +467,28 @@ export function TeammatesSettings({ csrf, self = '', member = false }: { csrf: s
       {answer('switch')}
     </div>}
     {teamName !== undefined && <NameForm name={teamName} csrf={csrf} saved={setTeamName} id="team-name" label={<label htmlFor="team-name">Team name (optional)</label>} path={`${base}/team-name`} action="Save team name" done="Team name saved." failure="The team name was not saved. Try again."/>}
-  </section>;
+  </>;
+
+  return <Page id="teammates" title="Teammates" className="settings-page agents-page teammates-page" tools={tools}
+    back={!member && <IconLink className="settings-back" icon="back" label="Back to Settings" href="#settings"/>}>
+    {failure && <ListError message={failure} retry={() => { if (loadError) reload(); if (agentsFailed) void retryAgents(); }}/>}
+    <section className="teammates-settings" aria-labelledby="people-heading">
+      <h2 id="people-heading">People</h2>
+      {(member || hidden || signInOff) && (people.length ? <ul className="teammates-list" aria-label="People">
+        {people.map(person => <li key={person.id}>
+          <Face className="team-avatar" name={person.name} captioned/>
+          <strong><bdi>{person.name}</bdi></strong>
+        </li>)}
+      </ul> : <p className="muted">{signInOff ? 'Sign-in is off.' : 'No people listed.'}</p>)}
+      {refused && <p data-message="note" tabIndex={-1} ref={at('refused')}>The admin turned off invites from members. Any open links you made no longer work.</p>}
+      {!readOnly && !hidden && !refused && !teammates && !loadError && <p data-message="note">{loading}...</p>}
+      {forms}
+      {accounts}
+      {settings && <details className="team-options">
+        <summary>Team settings</summary>
+        {settings}
+      </details>}
+    </section>
+    {children}
+  </Page>;
 }

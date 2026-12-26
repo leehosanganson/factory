@@ -12,7 +12,7 @@ import { plural, type Session } from './request-review';
 import { SetupChecklist, setupNeeds, useTeam } from './setup-checklist';
 
 const sections = {
-  'ai-model': 'Agents',
+  'ai-model': 'Teammates',
   code: 'Code',
   'code/link': 'Public link',
   'code/folder': 'Projects folder',
@@ -28,7 +28,6 @@ export function settingsSection(hash: string): Section | undefined {
   if (hash === '#harness' || hash === '#ai-model') return 'ai-model';
   if (hash === '#add-project') return 'code';
   if (hash === '#github' || /^#settings\/code\/(github-new-token|github-token|github-repository)$/.test(hash)) return 'code/github';
-  if (hash === '#teammates') return 'teammates';
   // Notifications was its own page before it became a Settings section, so its old addresses still open it.
   if (hash === '#notifications' || hash === '#alerts') return 'notifications';
   return (Object.keys(sections) as Section[]).find(key => hash === `#settings/${key}`);
@@ -86,8 +85,7 @@ function modelStatus(snapshot: Snapshot | undefined | null): { status: string; t
   if (snapshot === undefined) return { status: 'Checking…' };
   if (!snapshot) return { status: 'Status unavailable' };
   const settings = snapshot.agents?.find(agent => agent.ready)?.settings ?? snapshot.settings;
-  const ready = snapshot.agents?.filter(agent => agent.ready).length ?? 0;
-  if (snapshot.execution_ready) return { status: ready > 1 ? `${ready} ready` : settings?.model || 'Ready', tone: 'ok' };
+  if (snapshot.execution_ready) return { status: '', tone: 'ok' };
   const failed = snapshot.worker_online && settings?.model && !settings.confirmed && settings.status === 'failed';
   if (failed) return { status: 'Model test failed', tone: 'failed' };
   return { tone: 'todo', status: !snapshot.worker_online ? 'Helper offline' : !settings?.model ? 'Choose a model' : settings.confirmed ? 'Helper not ready'
@@ -153,6 +151,7 @@ export function SettingsOverview({ retry, session, source, alertsOn, browserStat
   const notebookOnly = !own.length && !!source?.notebooks?.length;
   // Avoid a request per project on the overview.
   const check = useStatus<{ preset: ProjectCheckPreset }>(known && projects.length === 1 ? projectChecksPath(projects[0]) : undefined);
+  const agent = modelStatus(model);
   const failed = source?.githubFailed || (source && !known) || model === null || team.state === 'failed' || intakeFailed || check === null;
   const message = failed ? 'Factory could not load some settings. Check your connection.' : '';
   useAnnounce(message, 'assertive');
@@ -171,8 +170,10 @@ export function SettingsOverview({ retry, session, source, alertsOn, browserStat
     <section className="settings-group" aria-labelledby="team-settings">
       <h2 id="team-settings">Workspace</h2>
       <ul className="settings-list">
-        <Row section="ai-model" href="#agents" {...modelStatus(model)}/>
-        {team.state !== 'hidden' && <Row section="teammates" status={team.state === 'known' ? team.teammates || team.invites ? <TeamFaces names={team.names} invites={team.invites}/> : 'Invite' : team.state === 'checking' ? 'Checking…' : 'Status unavailable'}/>}
+        <Row section="teammates" href="#teammates" tone={agent.tone} status={<>
+          {agent.status}
+          {team.state === 'known' && (team.teammates > 0 || team.invites > 0) && <TeamFaces names={team.names} invites={team.invites}/>}
+        </>}/>
         <Row section="notifications" tone={alertsOn ? 'ok' : 'idle'} status={alertsOn ? '' : browserStatus === 'Off in this browser' ? 'Off' : browserStatus}/>
       </ul>
     </section>

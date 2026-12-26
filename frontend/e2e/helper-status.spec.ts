@@ -14,8 +14,8 @@ const shotsDir = process.env.FACTORY_HELPER_SHOTS_DIR;
 
 const sentences = {
   stale: "Factory's helper, the program that carries out tickets, has not checked in for 6 minutes. Check that its process is still running.",
-  contactNotConfirmed: /^Factory's helper, the program that carries out tickets, checked in \d+ seconds ago, but its AI model is not confirmed yet\. Open Agents\.$/,
-  inProcessNotReady: "Factory's helper, the program that carries out tickets, is part of this server, but AI model setup is not finished, so tickets cannot be sent yet. Finish setup in Agents.",
+  contactNotConfirmed: /^Factory's helper, the program that carries out tickets, checked in \d+ seconds ago, but its AI model is not confirmed yet\. Open AI model setup\.$/,
+  inProcessNotReady: "Factory's helper, the program that carries out tickets, is part of this server, but AI model setup is not finished, so tickets cannot be sent yet. Finish AI model setup.",
   unreadable: 'Factory could not read whether its helper is running. Try Refresh.',
 };
 
@@ -98,7 +98,7 @@ test('a recent check-in that the settings do not confirm is not called stale', a
   const row = line(page);
   await expect(row).toHaveText(sentences.contactNotConfirmed);
   await expect(row).not.toContainText('has not checked in');
-  await expect(row.getByRole('link', { name: 'Open Agents' })).toHaveAttribute('href', '#ai-model');
+  await expect(row.getByRole('link', { name: 'Open AI model setup' })).toHaveAttribute('href', '#ai-model');
 });
 
 test('a helper that has not checked in for minutes is named as stale, with a plain next step', async ({ page }) => {
@@ -108,13 +108,13 @@ test('a helper that has not checked in for minutes is named as stale, with a pla
   await expect(line(page)).toHaveText(sentences.stale);
 });
 
-test('an in-process helper that is not set up links to Agents', async ({ page }) => {
+test('an in-process helper that is not set up links to AI model setup', async ({ page }) => {
   const fixture = await runtime();
   await mockState(page, 'inProcessNotReady');
   await openTasks(page, fixture);
   const row = line(page);
   await expect(row).toHaveText(sentences.inProcessNotReady);
-  await expect(row.getByRole('link', { name: 'Finish setup in Agents' })).toHaveAttribute('href', '#ai-model');
+  await expect(row.getByRole('link', { name: 'Finish AI model setup' })).toHaveAttribute('href', '#ai-model');
 });
 
 test('a helper status that cannot be read says so and does not claim a state', async ({ page }) => {

@@ -44,7 +44,7 @@ const mainPages = [
   ['Assets', '#everything', 'Assets'],
   ['Inbox', '#inbox-title', 'Inbox'],
   ['Account', '#account', 'Account'],
-  ['Agents', '#agents', 'Agents'],
+  ['Teammates', '#teammates', 'Teammates'],
   ['Notebook', '#notebook/house-plan', 'House renovation plan'],
   ['Calendar', '#calendar', /^Calendar, /],
   ['Goals', '#goals', 'Goals'],
@@ -53,8 +53,8 @@ const mainPages = [
   ['Notifications', '#settings/notifications', 'Notifications'],
   ['History', '#notebook/house-plan/plan.md/history', 'History'],
   ['Settings', '#settings', 'Settings'],
-  ['Settings section', '#settings/teammates', 'Teammates'],
-  ['Agent', '#agents/-', 'Agents'],
+  ['Settings section', '#settings/code', 'Code'],
+  ['Agent', '#agents/-', 'Teammates'],
   ['Schedules', '#operations', 'Schedules'],
 ] as const;
 

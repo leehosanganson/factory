@@ -1,4 +1,4 @@
-export type Route = 'project' | 'everything' | 'inbox' | 'workbench' | 'operations' | 'harness' | 'digest' | 'calendar' | 'goals' | 'goal' | 'notebook' | 'account' | 'agents';
+export type Route = 'project' | 'everything' | 'inbox' | 'workbench' | 'operations' | 'harness' | 'digest' | 'calendar' | 'goals' | 'goal' | 'notebook' | 'account' | 'teammates' | 'agents';
 
 export function decodeRequestID(value: string) {
   try { return decodeURIComponent(value); } catch { return value; }
@@ -21,11 +21,12 @@ export function routeFromHash(hash: string): Route {
   if (hash === '#calendar') return 'calendar';
   if (hash === '#goals') return 'goals';
   if (hash.startsWith('#goal/')) return 'goal';
-  if (hash === '#settings' || hash.startsWith('#settings/') || hash === '#notifications' || hash === '#alerts' || hash === '#harness' || hash === '#setup' || hash === '#ai-model' || hash === '#add-project' || hash === '#github' || hash === '#teammates') return 'harness';
+  if (hash === '#teammates' || hash === '#settings/teammates' || hash === '#agents') return 'teammates';
+  if (hash === '#settings' || hash.startsWith('#settings/') || hash === '#notifications' || hash === '#alerts' || hash === '#harness' || hash === '#setup' || hash === '#ai-model' || hash === '#add-project' || hash === '#github') return 'harness';
   if (hash.startsWith('#notebook/')) return 'notebook';
   if (hash === '#operations') return 'operations';
   if (hash === '#account') return 'account';
-  if (hash === '#agents' || hash.startsWith('#agents/')) return 'agents';
+  if (hash.startsWith('#agents/')) return 'agents';
   return 'workbench';
 }
 
@@ -41,7 +42,7 @@ export const chooseModel = '#ai-model';
 // agentAddress is where an address of the former AI model settings leads now, or undefined for any other address.
 export function agentAddress(hash: string, agents: { name: string }[]) {
   if (hash === `#agents/${unnamedAgent}` ? !agents.length : !['#settings/ai-model', chooseModel, '#harness'].includes(hash)) return undefined;
-  return agents.length > 1 ? '#agents' : agentHref(agents[0]?.name ?? '');
+  return agents.length > 1 ? '#teammates' : agentHref(agents[0]?.name ?? '');
 }
 
 // pageOf names the page an address shows. A request's sheet opens over the board, so the two are one page.

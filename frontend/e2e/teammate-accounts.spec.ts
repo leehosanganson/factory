@@ -13,7 +13,7 @@ async function runtime(): Promise<Runtime> {
   return JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
 }
 
-const teammateCard = (page: Page) => page.getByRole('region', { name: 'Teammates', exact: true });
+const teammateCard = (page: Page) => page.getByRole('region', { name: 'People', exact: true });
 const issuedPanel = (page: Page) => page.getByRole('region', { name: /starting password for|was added/ });
 
 async function signIn(page: Page, url: string, username: string, password: string) {
@@ -47,6 +47,7 @@ test('the admin can change the name other people see', async ({ page }) => {
 
 async function openTeammates(page: Page) {
   await visitSettings(page, 'teammates');
+  await page.getByRole('button', { name: 'Invite', exact: true }).click();
   await expect(teammateCard(page)).toBeVisible();
 }
 
