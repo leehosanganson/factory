@@ -19,8 +19,12 @@
 .project-form:has(#new-project-title) form { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
 .project-form .picture-button .no-picture { background: var(--well); border: none; color: var(--ink-soft); border-radius: var(--radius); }
 .project-form .project-choices .assignee-option[data-active="true"] { box-shadow: inset 3px 0 var(--action); background: var(--accent-tint); }
-.project-form-name { margin-top: var(--space-2); display: flex; align-items: center; gap: var(--space-3); }
-.workbench .project-form-name input { flex: 1; margin: 0; min-height: 44px; font-size: 1rem; font-weight: 500; }
+.project-form-name { display: flex; align-items: center; gap: 12px; margin-top: 8px; padding: 16px; background: var(--well); border-radius: var(--radius-md); }
+.project-form-name .picture-button .no-picture { background: var(--panel); box-shadow: var(--shadow-card); }
+.project-form-name .picture-button svg { width: 30px; height: 30px; }
+.project-import summary { cursor: pointer; width: fit-content; padding: 12px 4px; font: var(--type-item); color: var(--ink-soft); }
+.project-import summary:hover { color: var(--accent); }
+.workbench .project-form-name input { flex: 1; min-width: 0; margin: 0; min-height: 44px; font: var(--type-section); }
 .project-shown { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; margin-top: var(--space-2); font-weight: 500; }
 .project-shown > span { min-width: 0; overflow-wrap: anywhere; }
 .project-form .project-choices { margin-top: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
@@ -65,7 +69,7 @@
 .folder-caption .project-lock { margin-block: 0; }
 /* A result scrolled to keeps a little room above it. */
 .project-made .action-toast { scroll-margin: var(--space-3); }
-.project-made .project-retry { min-height: 88px; }
+.project-options { position: relative; }
 .project-made .project-folders > .project-empty { flex-direction: column; gap: var(--space-4); min-height: 260px; border: 1.5px dashed var(--line-strong); background: none; }
 .project-empty > .project-drawing { flex: none; width: 132px; height: 92px; opacity: .8; }
 .project-drawing-front { fill: var(--paper); }
