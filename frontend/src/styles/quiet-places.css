@@ -6,16 +6,12 @@
 .row-mark[data-tone="ok"] { color: var(--ok); }
 .row-mark[data-tone="neutral"] { color: var(--ink-soft); }
 .row-mark[data-tone="bad"] { color: var(--bad); }
-/* In the Inbox and This week the mark stands on a disc in its own colour, so the list can be read from its left edge. */
-:is(.notice-row, .digest-group h2) > .row-mark:has(> svg) { width: 24px; height: 24px; border-radius: 50%; background: color-mix(in srgb, currentColor 13%, transparent); }
-
-/* A list with nothing in it: one large mark and a few words. */
 .quiet-empty { display: grid; justify-items: center; gap: var(--space-3); padding: 56px var(--space-4); color: var(--muted); font-size: .875rem; text-align: center; }
 .workbench .quiet-empty :is(h2, p) { margin: 0; font-size: .875rem; font-weight: 500; }
-.quiet-empty > .row-mark { width: 56px; height: 56px; border-radius: 50%; background: var(--hover); color: var(--ink-soft); }
-.quiet-empty > .row-mark > svg { width: 24px; height: 24px; }
 
 /* Inbox: why, the ticket, what it asks, then the agent and who acts next, and when, in columns down the page. */
+.inbox-week { display: inline-flex; align-items: center; min-height: var(--button-height); padding-inline: var(--space-2); color: var(--accent); font-size: .875rem; font-weight: 500; text-decoration: none; border-radius: var(--radius); }
+.inbox-week:hover { background: var(--hover); }
 .notification-list { display: grid; grid-template-columns: 24px minmax(0, 1fr) minmax(var(--face-size), max-content) max-content; column-gap: var(--space-3); }
 .notification-list > * { grid-column: 1 / -1; }
 .notice-row { position: relative; display: grid; grid-template-columns: subgrid; align-items: center; min-height: var(--row-height); padding: var(--space-1) 0; border-bottom: 1px solid var(--line); cursor: pointer; }
@@ -23,21 +19,20 @@
 /* The unread dot stands in the page margin, so read and unread titles start on one line. */
 .notice-unread { position: absolute; top: calc(50% - 3px); left: -11px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .notice-title { grid-column: 2; min-width: 0; margin: 0; padding: var(--space-1) 0; border: 0; background: transparent; box-shadow: none; color: var(--ink-soft); font-size: .875rem; font-weight: 400; line-height: 20px; text-align: left; }
-.workbench .notice-title { display: flex; align-items: baseline; justify-content: flex-start; gap: var(--space-3); }
 .notice-title > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.notice-title > :first-child { flex: 0 0 54%; }
 .notice-title > .notice-ask { flex: 1 1 0; color: var(--muted); font-weight: 400; }
 .workbench .notice-title:hover { background: transparent; }
 .notice-row[data-unread] .notice-title { color: var(--ink); font-weight: 600; }
-.notice-row[data-unread] > .row-mark { box-shadow: 0 0 0 1px currentColor; }
-.notice-row .notice-ask[data-tone="warn"] { color: var(--warn); }
-.notice-row .notice-ask[data-tone="bad"] { color: var(--bad); }
-.notice-faces { grid-column: 3; display: flex; --turn-gap: var(--paper); }
+.workbench .notice-answer { grid-column: 4; grid-row: 1; justify-self: end; color: var(--accent); }
+@media (hover: hover) and (pointer: fine) and (width >= 941px) {
+  .notice-row:not(:hover, :focus-within) .notice-answer { opacity: 0; }
+  .notice-row:is(:hover, :focus-within) time { opacity: 0; pointer-events: none; }
+}
+
+.notice-faces { grid-column: 3; display: grid; grid-template-columns: repeat(2, var(--face-size)); gap: 4px; --turn-gap: var(--paper); }
+.notice-faces .turn-face { grid-column: 2; }
 @media (width >= 941px) {
-  .notification-list { grid-template-columns: 24px max-content minmax(0, 1fr) max-content; }
   .notice-row > * { grid-row: 1; }
-  .notice-faces { grid-column: 2; }
-  .notice-title { grid-column: 3; }
 }
 .notice-row time { grid-column: 4; color: var(--muted); font-size: .875rem; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 
@@ -51,7 +46,7 @@
 .book-contents > div > :last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* A notebook's pages: the title, and when it last changed. */
-@media (width >= 941px) { [data-page="notebook"] .actions { --button-height: 30px; } }
+@media (width >= 941px) { :is([data-page="notebook"], .old-version) > .page-head, [data-page="notebook"] :is(.actions, .new-page) { --button-height: 30px; --icon-size: 30px; } }
 .page-list, .skipped-list { font-size: .875rem; }
 .page-list li, .skipped-list li { position: relative; display: flex; align-items: center; gap: var(--space-3); min-width: 0; min-height: 44px; border-bottom: 1px solid var(--line); }
 .page-list .page-link { flex: 1; min-width: 0; padding: var(--space-1) 0; }
@@ -114,18 +109,16 @@
 
 /* New request: the project field is an open slot until it has a project, and turns amber once the request waits for one. */
 .composer-project { display: grid; gap: var(--space-2); margin-top: var(--space-1); }
-.workbench .composer-project:not([data-state="set"]) .select-trigger:not([aria-expanded="true"]) { border-style: dashed; border-color: var(--line-strong); background: transparent; color: var(--muted); }
 .workbench .composer-project[data-state="needed"] .select-trigger:not([aria-expanded="true"]) { border-style: solid; border-color: var(--warn); background: var(--warn-tint); color: var(--warn); }
 .workbench .composer-project[data-state="needed"] .select-trigger:not([aria-expanded="true"]) > svg { color: inherit; }
 .composer-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
 .composer-row > .select-picker { flex: 1 1 180px; min-width: 0; }
 
 @media (width < 941px) {
-  .notice-row { min-height: 48px; }
+  .workbench .notice-answer, .inbox-week { min-height: 44px; }
+  .notice-row > * { grid-row: 1; }
   .notice-unread { left: -9px; }
-  .workbench .notice-title { flex-direction: column; align-items: stretch; gap: 2px; min-height: 44px; }
   .notice-title > :first-child { display: -webkit-box; flex: none; max-width: none; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
-  .notice-title > .notice-ask { flex: none; }
   .history-row { min-height: 48px; column-gap: var(--space-2); padding-block: var(--space-1); }
   .history-row .makers { padding-top: var(--space-1); }
   .history-row time { padding-top: var(--space-1); line-height: 24px; }
@@ -133,3 +126,41 @@
   .history-size { display: inline-flex; line-height: 1.4; flex-wrap: wrap; max-width: 10ch; justify-content: end; gap: 0 var(--space-1); }
   .composer-row > .assignee-picker { flex: 1 1 180px; }
 }
+
+.notification-list { display: block; }
+.notification-list h2 { margin-block: 12px; font: var(--type-section); }
+.notification-list section + section { margin-top: 32px; }
+.notice-row { grid-template-columns: 16px minmax(0, 1fr) calc(2 * var(--face-size) + 4px) 6em; gap: var(--space-2); padding-block: 2px; }
+.workbench .notice-title { display: grid; align-items: center; grid-template-columns: 4fr 3fr 2fr; gap: var(--space-2); font-size: var(--text); }
+.notice-project { text-align: right; }
+.notice-row .notice-project, .notice-row .notice-ask { color: var(--ink-soft); font: var(--type-small); }
+.notice-stack .notice-row > .row-mark { grid-area: 1 / 1; }
+.notice-stack .notice-row time { font: var(--type-small); }
+.inbox-clear { display: grid; justify-items: center; padding-block: 56px; }
+.inbox-clear .quiet-empty { padding: 16px; }
+@media (width < 941px) {
+  .notice-row { grid-template-columns: 16px minmax(0, 1fr) auto; }
+  .workbench .notice-title { grid-template-columns: minmax(0, 1fr); gap: 1px; }
+  .notice-project { text-align: left; }
+  .workbench .notice-row:not([data-question]) .notice-answer, .notice-project { display: none; }
+  .notice-row { row-gap: 0; }
+  .notice-row time { grid-area: 1 / 3; justify-self: end; }
+  .notice-faces { grid-area: 2 / 3; justify-self: end; gap: 4px; }
+  .notice-row .notice-title { grid-row: 1 / 3; grid-template-rows: subgrid; min-height: 48px; }
+  /* A question is read whole, so who asks and the answer stand on a line below it. */
+  .notice-row[data-question] .notice-title { grid-column: 2 / 4; }
+  .notice-row[data-question] .notice-title > :first-child { padding-right: 3em; }
+  .notice-row[data-question] .notice-ask { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; white-space: normal; }
+  .notice-row[data-question] .notice-faces { grid-area: 3 / 2; justify-self: start; }
+  .workbench .notice-row[data-question] .notice-answer { grid-area: 3 / 2 / auto / 4; }
+}
+@media (width >= 941px) and (hover: none) {
+  .notice-row { grid-template-columns: 16px minmax(0, 1fr) calc(2 * var(--face-size) + 4px) auto auto; }
+  .workbench .notice-answer { grid-column: 5; }
+}
+@media(max-width:640px) {
+}
+
+.tab-alerts { display: flex; flex-wrap: wrap; gap: 0 20px; border: none; margin: 12px 0 0; padding: 0; }
+.tab-alerts legend { color: var(--muted); font: var(--type-small); }
+.tab-alerts label { display: inline-flex; align-items: center; gap: 8px; min-height: var(--button-height); cursor: pointer; }

@@ -48,7 +48,7 @@ for (const [title, path] of [['Board', threads], ['Inbox', notices]]) {
     })).toEqual(['hidden', 'visible']);
     await expect(rows.locator('span').first()).toHaveCSS('animation-name', 'none');
     const extras = page.locator('.request-templates-panel, #inbox-title');
-    const scope = page.getByRole('group', { name: 'Which requests to show' });
+    const scope = page.getByRole('group', { name: 'Which tickets to show' });
     const position = title === 'Board' ? await scope.boundingBox() : null;
     if (title === 'Board') await expect(extras).toHaveCount(0);
     release();
@@ -61,13 +61,13 @@ for (const [title, path] of [['Board', threads], ['Inbox', notices]]) {
     }
     await error.getByRole('button', { name: 'Try again' }).click();
     await expect(error).toHaveCount(0);
-    const empty: Record<string, string> = { Inbox: 'Nothing new yet.' };
+    const empty: Record<string, string> = { Inbox: 'All caught up' };
     await expect(title === 'Board' ? page.locator('.request-path') : page.getByText(empty[title], { exact: true })).toBeVisible();
     if (title === 'Board') {
       await expect(extras).toHaveCount(0);
       expect((await scope.boundingBox())!.y).toBe(position!.y);
-      await page.locator('.empty-requests').getByRole('button', { name: 'New request' }).click();
-      await expect(page.getByRole('dialog', { name: 'New request' }).getByLabel('Request', { exact: true })).toBeFocused();
+      await page.locator('.empty-requests').getByRole('button', { name: 'New ticket' }).click();
+      await expect(page.getByRole('dialog', { name: 'New ticket' }).getByLabel('Request', { exact: true })).toBeFocused();
     }
   });
 }
@@ -85,7 +85,7 @@ test('Inbox counts grouped comments once and opens the request discussion', asyn
   const inbox = page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Inbox' });
   await expect(inbox).toHaveAccessibleDescription('1 unread');
   await inbox.click();
-  await expect(inbox).toHaveAccessibleDescription('');
+  await expect(inbox).toHaveAccessibleDescription('1 unread');
   // The mark says these are comments, and the row says how many.
   await expect(page.locator('.notice-row .row-mark')).toHaveAttribute('title', '2 new comments');
   await expect(page.locator('.notice-row .notice-ask')).toHaveText('2 new comments');
@@ -106,7 +106,7 @@ test('Inbox remembers the highest seen notice after reload until a newer one arr
   const badge = nav.locator('.count-badge');
   await expect(badge).toHaveAttribute('data-count', '1');
   await nav.getByRole('link', { name: 'Inbox' }).click();
-  await expect(badge).toHaveCount(0);
+  await expect(badge).toHaveAttribute('data-count', '1');
   await nav.getByRole('link', { name: 'Board' }).click();
   await expect(page.locator('#requests-title')).toBeVisible();
   const loaded = page.waitForResponse(notices);
@@ -153,7 +153,7 @@ function contrast(one: string, two: string) {
   return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
 }
 
-test('on a phone in light mode the loading rows show, Refresh has an edge and New reads as an action', async ({ page }) => {
+test('on a phone in light mode the loading rows show, Refresh is a plain icon and New reads as an action', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ colorScheme: 'light' });
   let release!: () => void;
@@ -168,14 +168,15 @@ test('on a phone in light mode the loading rows show, Refresh has an edge and Ne
   release();
   const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
   await expect(refresh).toBeVisible();
-  const edge = await refresh.evaluate(element => [getComputedStyle(element).borderTopWidth, getComputedStyle(element).borderTopColor, getComputedStyle(document.body).backgroundColor]);
-  expect(edge[0]).toBe('1px');
-  expect(contrast(edge[1], edge[2])).toBeGreaterThan(1.4);
+  await expect(refresh).toHaveCSS('border-top-width', '0px');
+  await expect(refresh).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  const ink = await refresh.locator('svg').evaluate(element => getComputedStyle(element).color);
+  expect(contrast(ink, paper)).toBeGreaterThanOrEqual(3);
   const box = (await refresh.boundingBox())!;
   expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
-  // New is the bar's one filled accent tile, so it reads as an action rather than a place.
-  const tile = page.getByRole('navigation', { name: 'Quick navigation' }).getByRole('button', { name: 'New request' });
-  const [fill, word] = await tile.evaluate(element => [getComputedStyle(element).backgroundColor, getComputedStyle(element).color]);
+  // New is the bar's one accent icon, so it reads as an action rather than a place.
+  const tile = page.getByRole('navigation', { name: 'Quick navigation' }).getByRole('button', { name: 'New ticket' });
+  const [fill, word] = await tile.evaluate(element => [getComputedStyle(element.closest('.phone-bar')!).backgroundColor, getComputedStyle(element).color]);
   expect(contrast(fill, word)).toBeGreaterThanOrEqual(4.5);
 });
 
@@ -240,7 +241,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     const nav = page.getByRole('navigation', { name: 'Quick navigation' });
     const buttons = nav.locator('a, button');
     await expect(buttons).toHaveCount(5);
-    for (const [index, name] of ['Inbox', 'Board', 'New request', 'Assets', 'More'].entries()) await expect(buttons.nth(index)).toHaveAccessibleName(name);
+    for (const [index, name] of ['Inbox', 'Board', 'New ticket', 'Assets', 'More'].entries()) await expect(buttons.nth(index)).toHaveAccessibleName(name);
     for (const target of await buttons.all()) {
       const box = (await target.boundingBox())!;
       expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
@@ -259,8 +260,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await nav.getByRole('link', { name: 'Inbox' }).click();
     await expect(current).toHaveAccessibleName('Inbox');
     await expect(page.getByRole('button', { name: row.title })).toBeVisible();
-    await expect(nav.locator('.count-badge')).toHaveCount(0);
+    await expect(nav.locator('.count-badge')).toBeVisible();
     await nav.getByRole('link', { name: 'Assets' }).click();
+    await expect(nav.locator('.count-badge')).toHaveCount(0);
     await expect(current).toHaveAccessibleName('Assets');
   });
 }

@@ -15,6 +15,8 @@ test('typing / lists what can be inserted, typing filters it, and arrows and Ent
   await page.keyboard.type('/');
   await expect(menu(page).getByRole('option')).toHaveText(['Heading 1', 'Heading 2', 'Heading 3', 'Bulleted list', 'Numbered list', 'Checklist', 'Quote', 'Code', 'Table', 'Divider', 'Date', 'Picture', 'Link to a page', 'Assign to Claude Code', 'Assign to Codex']);
   await expect(chosen(page)).toHaveText('Heading 1');
+  await expect(chosen(page).locator('svg')).toBeVisible();
+  await expect(chosen(page)).not.toHaveCSS('box-shadow', 'none');
   await expect(editor).toBeFocused();
   // The text names the chosen row, so a screen reader reads it while focus stays in the text.
   await expect(editor).toHaveAttribute('aria-controls', 'page-menu');
@@ -85,6 +87,18 @@ test('the mouse and the arrows move one and the same mark', async ({ page }) => 
   await expect(menu(page).getByRole('option', { name: 'Quote' })).toHaveCSS('background-color', plain);
   await page.keyboard.press('Enter');
   await expectPageValue(editor, /```/);
+});
+
+test('Escape cancels a bare slash without removing the previous words', async ({ page }) => {
+  const { editor } = await openEditor(page, 'Plan ');
+  await placePageCursor(editor);
+  await page.keyboard.type('/');
+  await expect(menu(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expectPageValue(editor, 'Plan ');
+  await page.keyboard.type('/he');
+  await page.keyboard.press('Escape');
+  await expectPageValue(editor, 'Plan /he');
 });
 
 test('Escape closes the menu and leaves the typed text, and it stays shut where / is only a character', async ({ page }) => {

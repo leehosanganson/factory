@@ -312,6 +312,7 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
   // The state stands beside the model it is about.
   const state = <span className="model-status"><span className="visually-hidden">Model status: {agentLabel && agentLabel + ': '}</span><span data-message="note" className="model-state" data-state={status}>{status}</span></span>;
   return <>
+    {!snapshot.worker_online && status !== 'Blocked' && status !== 'Passed' && <p className="model-offline"><Icon name="warning"/>Factory's helper is offline. Start it to test models.</p>}
     <form className="harness-form" onSubmit={(event) => { event.preventDefault(); saveAndCheck(); }}>
       <label htmlFor="harness-provider-choice">AI service</label>
       <Select listboxLabel="AI service" id="harness-provider-choice" value={typedProvider ? 'other' : provider} onChange={(event) => chooseService(event.target.value)}>
@@ -358,7 +359,6 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
     {noneReady && <p className="error">Set up at least one agent to start tasks.</p>}
     {failure && <p className="error">{withLinks(failure)}</p>}
     {failure && <p className="muted">{wasInUse && 'The model that was in use is paused too. '}New tasks wait until a model passes.</p>}
-    {!snapshot.worker_online && status !== 'Blocked' && status !== 'Passed' && <p className="muted">Factory&apos;s helper is not connected, so models cannot be tested. Check that it is running.</p>}
     {settings?.status === 'passed' && !settings.confirmed && <>
       <div className="actions"><button type="button" disabled={Boolean(confirmReason)} onClick={confirm}>Use this model for new work</button></div>
       {confirmReason && <p className="muted">{confirmReason}</p>}

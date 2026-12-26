@@ -21,7 +21,6 @@ export function passwordProblem(password: string, kind = 'password') {
   return bytes > maximumBytes ? `Use a ${kind} of at most 1024 bytes.` : '';
 }
 
-// InsecureAddress stands in for every form before the app. The link keeps the whole address, so an invite still works.
 export function InsecureAddress() {
   const { port, href, host } = window.location;
   return <main className="entry">
@@ -43,8 +42,8 @@ export function EntryPage({ titleID, title, headingRef, className, mark, titleHi
   if (insecure) return <InsecureAddress/>;
   return <main className="entry">
     <section className={`entry-page${className ? ` ${className}` : ''}`} aria-labelledby={titleID}>
-      <a className="brand" href="/ui">Factory</a>
       <div className="entry-card">
+        <a className="brand" href="/ui">Factory</a>
         {typeof mark === 'string' ? <span className="entry-mark"><Icon name={mark as IconName}/></span> : mark}
         <h1 id={titleID} className={titleHidden ? 'sr-only' : undefined} tabIndex={headingRef ? -1 : undefined} ref={headingRef}>{title}</h1>
         {children}

@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Face } from './face';
 import { useCommandResults, useResultProject } from './command-results';
 import { typeOf } from './page-types';
 import { useAnnounce } from './announcer';
@@ -9,8 +10,9 @@ import { Sheet, modalOpen, useLayer, useOutsidePointer, useShortcut } from './la
 import { useNarrowScreen } from './phone-fold';
 import { Icon, IconButton, Tooltip, type IconName } from './icons';
 import type { ProjectLink } from './project-directory';
-import { ProjectMark } from './project-pictures';
-import { editorShortcuts, Kbd, shortcuts } from './shortcuts';
+import { useProjectPalette } from './project-look';
+import { ProjectPictureMark } from './project-pictures';
+import { canvasShortcuts, editorShortcuts, Kbd, shortcuts } from './shortcuts';
 
 // A page is listed at the top of the sidebar, at its foot, or only in the command menu.
 export type ShellPage = [key: string, label: string, hash: string, place?: 'foot' | 'commands'];
@@ -68,7 +70,7 @@ function ProjectLinks({ projects, active, shown, onOpen }: { projects: ProjectLi
   }, [projects.length]);
   return <div className="project-nav-list" ref={list} data-above={hidden.above || undefined} data-below={hidden.below || undefined}>
     {projects.map(({ href, name, mark }) => <a key={href} href={href} title={name}
-      aria-current={active === href ? 'page' : undefined} onClick={onOpen}><ProjectMark mark={mark}/><span>{name}</span></a>)}
+      aria-current={active === href ? 'page' : undefined} onClick={onOpen}><ProjectPictureMark mark={mark}/><span>{name}</span></a>)}
   </div>;
 }
 
@@ -109,7 +111,7 @@ function highlight(text: string, query: string) {
   return text.split(new RegExp('(' + terms.join('|') + ')', 'giu')).map((part, i) => i % 2 ? <mark key={i}>{part}</mark> : part);
 }
 
-type Command = { href?: string; navigation?: boolean; page?: PageResult; result?: { kind: string; icon: IconName; project: string; tone?: string; more?: boolean }; name: string; run: () => void };
+type Command = { href?: string; navigation?: boolean; mark?: ProjectLink['mark']; page?: PageResult; result?: { preview?: string; face?: string; agent?: boolean; kind: string; icon: IconName; project: string; tone?: string; more?: boolean }; name: string; run: () => void };
 
 function CommandMenu({ role, projects, commands, close }: { role: string; projects: ProjectLink[]; commands: Command[]; close: () => void }) {
   const [query, setQuery] = useState('');
@@ -157,7 +159,7 @@ function CommandMenu({ role, projects, commands, close }: { role: string; projec
   const searching = !!term && !tooLong && !failure && !answer;
   const gaps = [
     answer?.truncated && (found.length ? 'More pages may match.' : 'No pages found yet. Some pages were not searched.'),
-    incomplete && 'Some requests or goals could not be searched.',
+    incomplete && 'Some tickets or goals could not be searched.',
   ].filter(Boolean).join(' ');
   const message = tooLong ? 'Use up to 200 characters to search pages.'
     : failure || (searching ? !matches.length && 'Searching pages…'
@@ -178,9 +180,11 @@ function CommandMenu({ role, projects, commands, close }: { role: string; projec
         <span className="command-mark" data-tone={item.result.tone} role="img" aria-label={item.result.kind} title={item.result.kind}><Icon name={item.result.icon}/></span>
         <div className="command-page">
           <div className="command-title"><span>{item.result.more ? item.name : highlight(item.name, term)}</span> <span className="muted">{item.result.project}</span></div>
-          {item.page && <div className="muted">{highlight(item.page.snippet, term)}</div>}
+          {item.page ? <div className="muted">{highlight(item.page.snippet, term)}</div>
+            : item.result.preview && <div className="muted">{item.result.preview.slice(0, 240)}</div>}
         </div>
-      </> : <>{item.name}<Kbd action={item.name} /></>}
+        {item.result.face && <Face name={item.result.face} agent={item.result.agent}/>}
+      </> : <>{item.mark && <ProjectPictureMark mark={item.mark}/>}<span className="command-name">{item.name}</span><Kbd action={item.name} /></>}
     </div>
   );
   return <Sheet open label="Command menu" className="confirm-layer command-menu" onClose={close}>
@@ -194,18 +198,29 @@ function CommandMenu({ role, projects, commands, close }: { role: string; projec
           setSelected(undefined);
         }} onKeyDown={event => {
           if (event.nativeEvent.isComposing || !matches.length) return;
-          if (event.key === 'Enter') run(matches[index]);
+          if (event.key === 'Enter') {
+            // Closing gives the focus back to the card or link behind, and the same key press must not press that too.
+            event.preventDefault();
+            run(matches[index]);
+          }
           else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault();
             const next = (index + (event.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length;
             setSelected(keyOf(matches[next]));
           }
         }} />
+      <IconButton icon="close" label="Close search" onClick={close}/>
     </div>
     <div id="commands" role="listbox" aria-label="Commands and pages">
-      {matches.slice(0, firstResult).map(option)}
+      {['Navigate', 'Actions', 'Projects'].map(group => {
+        const rows = matches.slice(0, firstResult).map((item, i) =>
+          (item.navigation ? 'Navigate' : item.mark ? 'Projects' : 'Actions') === group ? option(item, i) : null);
+        return rows.some(Boolean) && <div key={group} role="group" aria-label={group}>
+          <div className="command-pages" aria-hidden="true">{group}</div>{rows}
+        </div>;
+      })}
       {results.length > 0 && <div role="group" aria-labelledby="command-work">
-        <div id="command-work" className="command-pages">Goals and requests</div>
+        <div id="command-work" className="command-pages">Goals and tickets</div>
         {matches.slice(firstResult, firstPage).map((item, i) => option(item, firstResult + i))}
       </div>}
       {found.length > 0 && <div role="group" aria-labelledby="command-pages">
@@ -214,6 +229,7 @@ function CommandMenu({ role, projects, commands, close }: { role: string; projec
       </div>}
     </div>
     {message && <p className="muted" data-message="note">{message}</p>}
+    <div className="command-keys" aria-hidden="true"><kbd>↑</kbd><kbd>↓</kbd> Move <kbd>Enter</kbd> Open <kbd>Esc</kbd> Close</div>
   </Sheet>;
 }
 
@@ -228,18 +244,21 @@ export function AppShell({ role, pages, projects, activeProject, unread, current
       event.preventDefault();
       setPanel('commands');
     }
+    const search = () => setPanel('commands');
+    document.addEventListener('factory-search', search);
     document.addEventListener('keydown', command);
     return () => {
+      document.removeEventListener('factory-search', search);
       document.removeEventListener('keydown', command);
     };
   }, []);
   const commands: Command[] = pages.map(([, name, hash]) => ({ navigation: true, name, run: () => { location.hash = hash; } }));
-  commands.push({ name: 'New request', run: onNewRequest },
+  commands.push({ name: 'New ticket', run: onNewRequest },
     { name: 'Switch theme', run: onSwitchTheme },
     { name: 'Keyboard shortcuts', run: showHelp });
   if (onNewProject) commands.push({ name: 'New project', run: onNewProject });
   if (!signInOff) commands.push({ name: 'Sign out', run: onSignOut });
-  for (const { href, name } of projects) commands.push({ href, name, run: () => { location.hash = href; } });
+  for (const { href, name, mark } of projects) commands.push({ href, name, mark, run: () => { location.hash = href; } });
   const panels = <>
     {panel === 'commands' && <CommandMenu role={role} projects={projects} commands={commands} close={dismiss} />}
     {panel === 'help' && <Sheet open className="confirm-layer shortcuts" labelledBy="shortcut-title" onClose={dismiss}>
@@ -247,9 +266,12 @@ export function AppShell({ role, pages, projects, activeProject, unread, current
       {Object.keys(shortcuts).map(action => <p key={action}>{action} <Kbd action={action} /></p>)}
       <h3>Notebook editor</h3>
       {Object.keys(editorShortcuts).map(action => <p key={action}>{action} <Kbd action={action} /></p>)}
+      <h3>Project canvas</h3>
+      {Object.keys(canvasShortcuts).map(action => <p key={action}>{action} <Kbd action={action} /></p>)}
       <button className="secondary" onClick={dismiss}>Close</button>
     </Sheet>}
   </>;
+  useProjectPalette(projects.map(({ mark }) => mark.id));
   const phone = useNarrowScreen(phoneLayout);
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -264,9 +286,9 @@ export function AppShell({ role, pages, projects, activeProject, unread, current
     <aside className="sidebar" aria-label="Workspace navigation">
       <div className="sidebar-heading">
         <a className="brand" href="/ui" aria-label="Factory home">Factory</a>
-        {phone && <IconButton icon="close" label="Close menu" onClick={close} />}
+        {phone ? <IconButton icon="close" label="Close menu" onClick={close} /> : <IconButton icon="search" label="Search Factory" onClick={() => setPanel('commands')}/>}
       </div>
-      {!phone && <button id="new-request" className="new-request" aria-haspopup="dialog" onClick={onNewRequest}><span className="nav-icon"><Icon name="plus" /></span>New request</button>}
+      {!phone && <button id="new-request" className="new-request" aria-haspopup="dialog" onClick={onNewRequest}><Icon name="plus"/>New ticket</button>}
       <nav aria-label="Pages">
         {pages.filter(([, , , place]) => !place).map(([key, label, hash]) => (
           <a key={key} href={`#${hash}`} aria-current={current === key ? 'page' : undefined}
@@ -288,7 +310,7 @@ export function AppShell({ role, pages, projects, activeProject, unread, current
   return <>
     <nav className="phone-bar" aria-label="Quick navigation">
       {pages.filter(([key]) => barPages.includes(key)).map(([key, label, hash]) => <Fragment key={key}>
-        {key === 'everything' && <button id="new-request" aria-haspopup="dialog" aria-label="New request" onClick={onNewRequest}><Icon name="plus" /><Tooltip label="New request" /></button>}
+        {key === 'everything' && <button id="new-request" aria-haspopup="dialog" aria-label="New ticket" onClick={onNewRequest}><Icon name="plus" /><Tooltip label="New ticket" /></button>}
         <a href={`#${hash}`} aria-label={label} aria-current={current === key ? 'page' : undefined} aria-description={key === 'inbox' && unread ? `${unread} unread` : undefined}>
           <span className="phone-icon"><Icon name={pageIcons[key]} />{badge(key)}</span><Tooltip label={label} />
         </a>

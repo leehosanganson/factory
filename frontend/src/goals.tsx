@@ -1,6 +1,7 @@
 import { Comma, Details } from './details';
 import { Select } from './select';
 import { Hint } from './hint';
+import { hueStyle } from './project-look';
 import { useChangeRequest } from './change-request';
 import { Updated } from './everything';
 import { Icon, IconButton, IconLink } from './icons';
@@ -17,6 +18,7 @@ import { announce, useAnnounce } from './announcer';
 import { AssigneePicker, assigneeOptions, parseAssignee, personValue } from './assignee-picker';
 import { compareDue, DueDateInput, DueLine, dueWords } from './thread-due-date';
 import { Face } from './face';
+import type { Thread } from './thread-card';
 import type { Person } from './thread-owner';
 
 type GoalPeople = { people: Person[]; creator?: string };
@@ -54,7 +56,7 @@ export function goalIDFromHash(hash: string): string {
 const requestRank: Record<StatusKey, number> = { needs_you: 0, failed: 0, review: 1, working: 2, queued: 2, todo: 3, stopped: 4, done: 5 };
 
 function GoalProgress({ progress }: { progress: Progress }) {
-  if (progress.total === 0) return <div className="goal-progress"><span className="muted">No requests yet</span></div>;
+  if (progress.total === 0) return <div className="goal-progress"><span className="muted">No tickets yet</span></div>;
   const summary = `${progress.done} of ${progress.total} done`;
   const counts = [
     { n: progress.todo, status: statuses.todo, word: 'to do' },
@@ -63,14 +65,10 @@ function GoalProgress({ progress }: { progress: Progress }) {
     { n: progress.review, status: statuses.review, word: statuses.review.word.toLowerCase() },
     { n: progress.stopped, status: statuses.stopped, word: statuses.stopped.word.toLowerCase() },
   ].filter(({ n }) => n);
-  const small = progress.total <= 20;
   return (
     <div className="goal-progress">
       <span className="goal-total">{summary}</span>
-      <progress className={small ? 'visually-hidden' : undefined} value={progress.done} max={progress.total} aria-label={summary}/>
-      {small && <span className="goal-steps" aria-hidden="true">
-        {Array.from({ length: progress.total }, (_, i) => <i key={i} data-done={i < progress.done || undefined}/>)}
-      </span>}
+      <progress value={progress.done} max={progress.total} aria-label={summary}/>
       {counts.length > 0 && <div className="goal-counts">{counts.map(({ n, status, word }) => {
         const label = `${n} ${word}`;
         return <span key={word} role="img" title={label} aria-label={label} data-tone={status.tone}>
@@ -149,7 +147,7 @@ export function GoalsPage({ csrf, repositories, people, creator }: GoalPeople & 
   useAnnounce(!failed && !goals && 'Loading goals', 'polite', 1000);
   return (
     <Page id="goals" className="goals-page" title={creating ? 'New goal' : 'Goals'}
-      count={!creating && <Hint id="goal-definition" label="About goals">A goal groups related requests in one project so you can follow their progress together.</Hint>}
+      count={!creating && <Hint id="goal-definition" label="About goals">A goal groups related tickets in one project so you can follow their progress together.</Hint>}
       tools={!creating && <>
         <IconButton icon="filter" label="Filter goals" title="Filter goals" popoverTarget="goal-filters" className={project || showClosed ? 'filtered' : ''} aria-describedby={project || showClosed ? 'goal-filters-on' : undefined}/>
         {(project || showClosed) && <span id="goal-filters-on" className="visually-hidden">Filters on</span>}
@@ -174,7 +172,7 @@ export function GoalsPage({ csrf, repositories, people, creator }: GoalPeople & 
         {shown && shown.length > 0 && (
           <ul className="goal-list">
             {shown.map((goal) => (
-              <li key={goal.id} className="goal-card">
+              <li key={goal.id} className="goal-card" style={hueStyle(folderName(goal.project).project?.id ?? goal.project)}>
                 <div className="goal-identity">
                   <a className="goal-link" href={`#goal/${encodeURIComponent(goal.id)}`} title={goal.name}><span className="two-lines">{goal.name}</span></a>
                   <Details className="muted" items={[<GoalFolder alias={goal.project}/>, goal.closed && 'Closed']}/>
@@ -245,7 +243,9 @@ function GoalAssignment({ goal, people, pending, update }: {
 }
 
 // GoalPage shows one Goal with its progress, requests and pull requests.
-export function GoalPage({ csrf, id, people }: { people: Person[]; csrf: string; id: string }) {
+export function GoalPage({ csrf, id, people, threads, agentOf }: {
+  people: Person[]; csrf: string; id: string; threads: Thread[]; agentOf: (id: string) => string | undefined;
+}) {
   const cr = useChangeRequest();
   const folderName = useContext(FolderNames);
   const [detail, setDetail] = useState<GoalDetail>();
@@ -312,14 +312,14 @@ export function GoalPage({ csrf, id, people }: { people: Person[]; csrf: string;
         {phone ? <MenuButton label="More goal actions" className="page-more" menuClassName="page-more-menu">
           <button type="button" className="secondary" disabled={pending} onClick={() => void update({ closed: !detail.goal.closed })}>{detail.goal.closed ? 'Reopen goal' : 'Close goal'}</button>
           {detail.goal.can_delete && <button type="button" className="secondary danger-text" onClick={() => {
-            void confirmLayer({ title: 'Delete this goal?', body: 'Its requests stay.', action: 'Delete goal', danger: true })
+            void confirmLayer({ title: 'Delete this goal?', body: 'Its tickets stay.', action: 'Delete goal', danger: true })
               .then((ok) => { if (ok) void remove(); });
           }}>Delete goal</button>}
         </MenuButton> : <>
         <button type="button" className="secondary" disabled={pending} onClick={() => void update({ closed: !detail.goal.closed })}>{detail.goal.closed ? 'Reopen goal' : 'Close goal'}</button>
         {detail.goal.can_delete && !confirmDelete && <IconButton icon="trash" className="danger-icon" label="Delete goal" onClick={() => setConfirmDelete(true)} />}
         {detail.goal.can_delete && confirmDelete && <>
-          <span className="muted">Delete this goal? Its requests stay.</span>
+          <span className="muted">Delete this goal? Its tickets stay.</span>
           <button type="button" className="danger" onClick={() => void remove()}>Yes, delete goal</button>
           <button type="button" className="secondary" onClick={() => setConfirmDelete(false)}>Keep goal</button>
         </>}
@@ -337,19 +337,25 @@ export function GoalPage({ csrf, id, people }: { people: Person[]; csrf: string;
           {editing && detail.goal.can_edit && <section className="goal-owner" aria-label="Edit goal">
             <GoalEditor csrf={csrf} goal={detail.goal} saved={() => { setEditing(false); editButton.current?.focus(); void load(); }} fail={setNotice}/>
           </section>}
-          {detail.progress.total > 0 && <GoalProgress progress={detail.progress}/>}
+          {detail.progress.total > 0 && <div className="goal-recap" style={hueStyle(folderName(detail.goal.project).project?.id ?? detail.goal.project)}><GoalProgress progress={detail.progress}/></div>}
           {detail.requests.length === 0 ? <div className="empty">
-            <p>No requests yet.</p>
+            <p>No tickets yet.</p>
           </div> : <section aria-labelledby="goal-requests-title">
-            <h2 id="goal-requests-title">Requests</h2>
+            <h2 id="goal-requests-title">Tickets</h2>
             <ul className="goal-requests">
               {[...detail.requests].sort((a, b) => requestRank[requestStatus(a).key] - requestRank[requestStatus(b).key]).map((request) => {
-                const title = request.title || (request.mine ? 'Untitled request' : 'Teammate request');
+                const title = request.title || (request.mine ? 'Untitled ticket' : 'Teammate ticket');
                 const name = <span className="two-lines" title={title}>{title}</span>;
                 // An older server does not say which requests open, so only the reader's own are links there.
+                const thread = (request.can_open ?? request.mine) && threads.find(item => item.id === request.id);
+                const agent = thread && agentOf(request.id);
                 return <li key={request.id}>
                   <span>{request.can_open ?? request.mine ? <a href={'#request/' + encodeURIComponent(request.id)}>{name}</a> : name}<Comma/></span>
                   <span className="goal-request-state">
+                    {thread && <span className="goal-team">
+                      {agent && <Face name={agent} agent/>}
+                      {thread.owner && <Face name={ownerName(thread.owner, thread.owner_name ?? '')}/>}
+                    </span>}
                     <span><Updated time={request.updated_at}/><Comma/></span>
                     <StatusChip status={requestStatus(request)} className="status"/>
                   </span>
@@ -474,8 +480,8 @@ export function ThreadGoalControl({ threadID, repository, goal, csrf, changed }:
     try {
       const value = await goalCall<{ goal: GoalRef | null }>(`/threads/${encodeURIComponent(threadID)}/goal`, 'PUT', csrf, { goal_id: choice || null });
       changed(value.goal);
-      setNotice(value.goal ? 'Goal updated.' : 'Request removed from its goal.');
-      announce(value.goal ? 'Goal updated.' : 'Request removed from its goal.');
+      setNotice(value.goal ? 'Goal updated.' : 'Ticket removed from its goal.');
+      announce(value.goal ? 'Goal updated.' : 'Ticket removed from its goal.');
     } catch (failure) {
       setNotice((failure as Error).message);
       announce((failure as Error).message, 'assertive');
@@ -484,7 +490,7 @@ export function ThreadGoalControl({ threadID, repository, goal, csrf, changed }:
     }
   }
   return (
-    <form className="thread-goal" onSubmit={save} aria-label="Request goal">
+    <form className="thread-goal" onSubmit={save} aria-label="Ticket goal">
       <GoalSelect id="thread-goal-select" label="Change goal" csrf={csrf} repository={repository} value={choice} current={goal} onChange={setChoice} disabled={pending}/>
       <div className="goal-actions">
         <button type="submit" className="secondary" disabled={pending || unchanged} aria-describedby={unchanged && !pending ? 'thread-goal-save-reason' : undefined}>{pending ? 'Saving…' : 'Save goal'}</button>

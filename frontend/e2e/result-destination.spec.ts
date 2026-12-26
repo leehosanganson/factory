@@ -49,13 +49,13 @@ async function signIn(page: Page, token: string) {
   await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
 }
 
-const draftForm = (page: Page) => page.getByRole('dialog', { name: 'New request' });
+const draftForm = (page: Page) => page.getByRole('dialog', { name: 'New ticket' });
 const destination = (form: Locator) => form.locator('.result-destination');
 
 test('search finds a project by its name and remembers the last choice', async ({ page }) => {
   await mockProjects(page, 'connected', [...repositories, 'team-site', 'team_site', 'office']);
   await signIn(page, (await fixture()).token);
-  await page.getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New ticket' }).click();
   const form = draftForm(page);
   const project = form.getByLabel('Project', { exact: true });
   await project.click();
@@ -86,7 +86,7 @@ test('search finds a project by its name and remembers the last choice', async (
 test('Project supports keyboard selection and submits the chosen alias', async ({ page }) => {
   await mockProjects(page);
   await signIn(page, (await fixture()).token);
-  await page.getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New ticket' }).click();
   const form = draftForm(page);
   const project = form.getByLabel('Project', { exact: true });
   await project.press('ArrowDown');
@@ -112,7 +112,7 @@ test('Project supports keyboard selection and submits the chosen alias', async (
 test('Saving without a Project opens the project list instead of saving', async ({ page }) => {
   await mockProjects(page);
   await signIn(page, (await fixture()).token);
-  await page.getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New ticket' }).click();
   const form = draftForm(page);
   const project = form.getByRole('button', { name: 'Project', exact: true });
   await expect(project).toHaveText('Choose a project');
@@ -126,7 +126,7 @@ test('Saving without a Project opens the project list instead of saving', async 
 test('the new request dialog says where each kind of project sends its result', async ({ page }) => {
   await mockProjects(page);
   await signIn(page, (await fixture()).token);
-  await page.getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New ticket' }).click();
   const form = draftForm(page);
   await expect(destination(form)).toBeHidden();
   const cases: [string, string][] = [['shop', pullRequestLine], ['site', folderLine], ['blog', downloadLine]];
@@ -144,7 +144,7 @@ test('the new request dialog says where each kind of project sends its result', 
 test('a GitHub repository gets no line while GitHub is not connected', async ({ page }) => {
   await mockProjects(page, 'not_connected');
   await signIn(page, (await fixture()).token);
-  await page.getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New ticket' }).click();
   const form = draftForm(page);
   await chooseProject(page, 'shop');
   await expect(destination(form)).toBeHidden();
@@ -155,7 +155,7 @@ test('a GitHub repository gets no line while GitHub is not connected', async ({ 
 test('a submitter reads that a folder result waits for approval, and sees no line for other projects', async ({ page }) => {
   await mockProjects(page);
   await signIn(page, (await fixture()).submitterToken);
-  await page.getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New ticket' }).click();
   const form = draftForm(page);
   for (const project of ['shop', 'blog']) {
     await chooseProject(page, projectLabel(project));
@@ -169,7 +169,7 @@ test('screenshots of the form line for a GitHub and a projects-folder project', 
   test.skip(!shotDir, 'RESULT_PATH_SHOTS is not set');
   await mockProjects(page);
   await signIn(page, (await fixture()).token);
-  await page.getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New ticket' }).click();
   const form = draftForm(page);
   await chooseProject(page, 'shop');
   await checkScreen(page, 'form-github', { dir: shotDir, dark: true, tap: false, scope: '.page-frame' });
@@ -198,9 +198,9 @@ async function openResult(page: Page, changes: Record<string, unknown>[]) {
 // actionNames lists the result's Preview buttons and the download link in page order, each with whether it is the primary action.
 const actionNames = (section: Locator) => section.evaluate((root) => Array.from(root.querySelectorAll('.html-preview-row > button, a.download-link')).map((element) => `${element.textContent}${element.classList.contains('secondary') ? '' : ' (primary)'}`));
 
-test('a website change offers the download first and keeps Preview by each page', async ({ page }) => {
+test('a website change offers the download after the previews and keeps Preview by each page', async ({ page }) => {
   const section = await openResult(page, pageChanges);
-  expect(await actionNames(section)).toEqual(['Download (primary)', 'Preview', 'Preview']);
+  expect(await actionNames(section)).toEqual(['Preview', 'Preview', 'Download (primary)']);
   const preview = section.locator('.html-preview-row').filter({ hasText: 'index.html' }).getByRole('button', { name: 'Preview', exact: true });
   const download = section.getByRole('link', { name: 'Download the changed files (.zip)', exact: true });
   const background = (target: Locator) => target.evaluate((element) => getComputedStyle(element).backgroundColor);

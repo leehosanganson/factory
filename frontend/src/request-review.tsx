@@ -1,4 +1,7 @@
-import { useNarrowScreen } from './phone-fold';
+import { TicketHeader } from './request-peek';
+import { ProjectPictureMark } from './project-pictures';
+import { projectHref } from './project-groups';
+import { movable, useTicketFields } from './ticket-fields';
 import { TicketMarks } from './ticket-marks';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Icon, IconButton, IconLink } from './icons';
@@ -6,18 +9,20 @@ import { useChangeRequest, type PublishingProvider } from './change-request';
 import { RunPlace, runPlaces, TrustLine, type RunDetails } from './trust-line';
 import { AgentChip, updatedAgo, threadLabel, type CardAction, type Thread } from './thread-card';
 import { useTicketPresence } from './ticket-presence';
-import { answerPending, jobStatus, requestStatus, StatusChip, type Status } from './status';
+import { answerPending, jobStatus, requestStatus, StateMark, StatusChip, type Status } from './status';
 import { ownerLabel } from './thread-owner';
 import { assignedAgentLabel, ThreadAssigneePicker, ThreadReviewerPicker, type ThreadAssign } from './assignee-picker';
 import { DateSummary, ThreadDatesControl, type DateFields } from './thread-due-date';
 import { ProjectChecksPanel, noProjectChecksLimitation, noWebPagesLimitation } from './project-checks';
 import { SaveAsTemplate } from './request-templates';
 import { ThreadGoalControl, type GoalRef } from './goals';
+import { plainInline } from './markdown';
 import { NotebookReview } from './notebook-review';
 import { isNotebookRepository } from './notebook-api';
 import { useFolderLabel } from './folder-names';
 import { GivenNotes, type GivenNote } from './given-notes';
-import { Discussion, ViaByline, type DiscussionProps } from './discussion';
+import { personTurn, TurnFace } from './turn';
+import { Discussion, type DiscussionProps } from './discussion';
 import { threadAgentLabel, type AgentChoice } from './agent-field';
 import { StopRequest } from './stop-request';
 import { FolderResultLine, type FolderResult } from './folder-result';
@@ -150,8 +155,8 @@ function AskForCheck({ review, secondary }: { review: OwnerProps; secondary?: bo
 }
 // stoppedNextStep gives a failed, stopped or interrupted request one thing the owner can do now. It is empty when the Start again button already says it.
 function stoppedNextStep(canContinue: boolean, canStartAgain: boolean, canClose: boolean, failure?: string) {
-  if (!canContinue) return 'This request is closed, so start a new request to try again.';
-  if (failure === 'no_changes') return `Add details in a comment and send it back${canClose ? ', or close the request' : ''}.`;
+  if (!canContinue) return 'This ticket is closed, so start a new ticket to try again.';
+  if (failure === 'no_changes') return `Add details in a comment and send it back${canClose ? ', or close the ticket' : ''}.`;
   if (failure === 'unknown') return 'The admin can find more in the log of Factory’s helper on the server.';
   if (failure === 'publish') return 'Check whether the changes were published before you try again.';
   if (failure === 'service' || failure === 'sandbox' || failure === 'start') return 'The admin should check the AI service settings before you try again.';
@@ -163,7 +168,7 @@ function StartAgain({ busy, secondary, start }: { busy: boolean; secondary?: boo
   const [error, setError] = useState('');
   async function click() {
     setError('');
-    if (!(await start())) setError('Factory could not send the request again. Try again, or use Send back.');
+    if (!(await start())) setError('Factory could not send the ticket again. Try again, or use Send back.');
   }
   useAnnounce(error, 'assertive');
   return (
@@ -311,22 +316,40 @@ const pullLink = (job: Job) => job.pull_request?.url?.startsWith('https://') ? j
 // Without a link to read the change elsewhere, the names say what it touched.
 const showNames = (job: Job) => !job.download && !pullLink(job);
 
-// ResultLinks is where a result is: its pull request and its download. Beside Approve they are small marks, and lands
-// draws the arrow from Approve to the pull request it merges, and on to the branch that goes into. Where the link is the next step, it is a button in words.
+function FileTotal({ job }: { job: Job }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const files = job.changes;
+  if (!files?.length || showNames(job)) return null;
+  const count = job.changes_truncated ? files.length + '+ files' : plural(files.length, 'file');
+  if (job.status !== 'succeeded') return <span className="file-total">{count}</span>;
+  return (
+    <>
+      <button type="button" className="file-total" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>
+        {count}
+      </button>
+      {open && <div id={id} className="result-files">
+        <ul>{files.map(file => <li key={file.path}><bdi>{file.path}</bdi></li>)}</ul>
+        {job.changes_truncated && <span className="muted">More files not shown</span>}
+      </div>}
+    </>
+  );
+}
+
+// Keep the target branch beside the pull request when approval will merge it.
 function ResultLinks({ job, secondary = false, teammate = false, lands = false }: { job: Job; secondary?: boolean; teammate?: boolean; lands?: boolean }) {
   const state = !teammate && job.pull_request?.review?.state;
   const needsReview = state === 'waiting' || state === 'changes_requested';
   const cr = useChangeRequest();
   const pull = pullLink(job);
-  const count = job.changes?.length ?? 0;
   const base = lands && pull?.review?.base;
   const name = pull && (needsReview && !cr.gitlab ? `Review on GitHub (#${pull.number})` : cr.open(pull.number)) + (base ? `, into ${base}` : '');
   return (
     <>
       {pull && (secondary ? (
         <a className="pr-link result-place" href={pull.url} target="_blank" rel="noreferrer noopener" aria-label={name} title={name}>
-          {lands && <Icon name="arrow" />}<Icon name="pullRequest" /><span className="result-number">{cr.prefix}{pull.number}</span>
-          {base && <><Icon name="arrow" /><Icon name="merge" /><span className="result-place-name">{base}</span></>}
+          {!base && <Icon name="pullRequest" />}<span className="result-number">{cr.prefix}{pull.number}</span>
+          {base && <span className="result-place-name"> into {base}</span>}
         </a>
       ) : <a className="pr-link" href={pull.url} target="_blank" rel="noreferrer noopener">{name}</a>)}
       {job.download && (secondary || job.pull_request || job.folder_result ? (
@@ -337,15 +360,21 @@ function ResultLinks({ job, secondary = false, teammate = false, lands = false }
           Download
         </a>
       ))}
-      {!showNames(job) && count > 0 && <span className="file-total">{job.changes_truncated ? count + '+ files' : plural(count, 'file')}</span>}
+      <FileTotal key={job.id} job={job} />
     </>
   );
 }
-function ChangedFiles({ job, notes, teammate }: { job: Job; notes?: NoteScope; teammate?: boolean }) {
+function leadPage(job?: Job) {
+  if (!job?.download || job.pull_request || !job.can_accept) return;
+  return job.changes?.find(file => /^index\.html?$/i.test(file.path) && htmlPreviewable(file)) ?? job.changes?.find(htmlPreviewable);
+}
+
+function ChangedFiles({ job, notes, teammate, previewed }: { job: Job; notes?: NoteScope; teammate?: boolean; previewed?: ChangedFile }) {
   const unfinished = isUnfinishedJob(job);
   const names = showNames(job);
   const website = job.download && job.verification?.checks?.some((check) => check.name === 'website');
   const files = job.changes?.map((file) => {
+    if (file === previewed) return null;
     if (documentParts(file)) return <li key={file.path}><DocumentChange file={file} jobID={job.download ? job.id : undefined} notes={notes} /></li>;
     if (job.download && htmlPreviewable(file)) return <li key={file.path}><HtmlPreview jobID={job.id} file={file} /></li>;
     return names && <li key={file.path}><code>{file.path}</code></li>;
@@ -503,13 +532,21 @@ function useApprove(approve: () => Promise<ApproveOutcome>, job?: Job, latestID 
 }
 
 function EarlierChangeNote({ job }: { job: Job }) {
+  const folderLabel = useFolderLabel();
+  const project = job.specification?.repository;
+  const line = job.reply?.trim().split('\n', 1)[0];
+  const summary = line && !/^(?:```|~~~|\||https?:\/\/)/.test(line) && plainInline(line.replace(/^(?:#{1,6}|[-*])\s+/, ''));
   const review = job.pull_request?.review;
   return (
-    <p className="outcome-sentence approve-note" data-message="note">
-      {job.pull_request ? 'Approve merges the pull request from an earlier run.' : 'Approve applies the change from an earlier run.'}
-      {review?.state === 'approved' && <> <ReviewLine review={review} /></>}
-      {review?.state === 'waiting' && ' Waiting for review.'}
-    </p>
+    <>
+      <p className="outcome-sentence approve-note" data-message="note">
+        {job.pull_request ? 'Approve merges the pull request from an earlier run.' : 'Approve applies the change from an earlier run.'}
+        {review?.state === 'approved' && <> <ReviewLine review={review} /></>}
+        {review?.state === 'waiting' && ' Waiting for review.'}
+      </p>
+      {summary && <p className="result-summary">{summary}</p>}
+      {project && <span className="result-project muted">Project: {folderLabel(project).text}</span>}
+    </>
   );
 }
 
@@ -519,6 +556,7 @@ function OwnerApprove({ approve, job, latestID, admin }: { approve: () => Promis
   const checks = useRunChecks(job, { asking: !!question });
   return (
     <section className="decision-block" aria-label="Outcome and next action">
+      {shown && job.id !== latestID && <EarlierChangeNote job={job} />}
       {question}
       <div className="decision-actions">
         {button}
@@ -528,7 +566,6 @@ function OwnerApprove({ approve, job, latestID, admin }: { approve: () => Promis
         {admin && needsCheckSetup(job) && <MoreMenu><CheckSetupLink /></MoreMenu>}
       </div>
       {error}
-      {shown && job.id !== latestID && <EarlierChangeNote job={job} />}
       {checks.below}
     </section>
   );
@@ -541,11 +578,11 @@ function outcomeSentence(thread: Thread, job: Job | undefined) {
   const ended = key === 'done' && job?.status !== 'succeeded';
   if (job?.interrupted && (key === 'needs_you' || ended)) return interruptedWords;
   if (key === 'needs_you') {
-    return answerPending(thread) ? null : 'This request needs attention.';
+    return answerPending(thread) ? null : 'This ticket needs attention.';
   }
   if (key === 'failed' || (ended && (job?.status === 'failed' || thread.outcome === 'failed'))) {
     const reason = thread.failure_reason?.trim();
-    return reason ? reason + (/[.!?]$/.test(reason) ? '' : '.') : 'Factory could not finish this request.';
+    return reason ? reason + (/[.!?]$/.test(reason) ? '' : '.') : 'Factory could not finish this ticket.';
   }
   if (key === 'queued') return job?.waiting;
   if ((key === 'review' || key === 'done') && job?.status === 'succeeded' && job.pull_request?.review && job.pull_request.review.state !== 'waiting') return <ReviewLine review={job.pull_request.review} documents={documentsResult(job)} />;
@@ -559,8 +596,9 @@ export function focusCardAction(heading: HTMLElement, action: CardAction) {
 
   if (action === 'stop') review.querySelector<HTMLButtonElement>('[data-open-stop]')?.click();
   if (action === 'due') {
-    const details = review.querySelector<HTMLDetailsElement>('.request-details');
-    if (details) details.open = true;
+    const dates = review.querySelector<HTMLButtonElement>('[data-ticket-dates]');
+    if (dates?.hidden) review.querySelector<HTMLButtonElement>('[aria-label="Add ticket fields"]')?.click();
+    if (dates?.getAttribute('aria-expanded') !== 'true') dates?.click();
   }
   const target = { answer: '#thread-comment', due: '#thread-due-input', followup: '#thread-comment', stop: '.stop-confirm' };
   requestAnimationFrame(() => review.querySelector<HTMLElement>(target[action])?.focus());
@@ -592,7 +630,7 @@ function TeammateJobs({ jobs, status, decidedAbove }: { jobs: Job[]; status: Sta
       <p className="teammate-callout" role="note"><strong>Read only.</strong> You can comment, but only the submitter can send work back.</p>
       {jobs.map((job, index) => (
         <article className="thread-job teammate-job" data-status={job.status} key={job.id}>
-          {jobs.length > 1 && <strong>{index === 0 ? 'First request' : `Follow-up request ${index}`}</strong>}
+          {jobs.length > 1 && <strong>{index === 0 ? 'First run' : `Follow-up run ${index}`}</strong>}
           {index < jobs.length - 1 && job.failure_reason && <p>{job.failure_reason}</p>}
           {(index < jobs.length - 1 || jobStatus(job).key !== status.key) && <StatusChip status={jobStatus(job)} className="status"/>}
           {job.interrupted && <p className="interrupted-note">{interruptedWords}</p>}
@@ -630,68 +668,73 @@ export function RequestReview(props: ReviewProps) {
   const ran = !threadReadOnly && latest && (latest.status === 'succeeded' || isUnfinishedJob(latest)) ? latest : undefined;
   const answering = !threadReadOnly && answerPending(thread) && !!latest?.awaiting_answer && session.role === 'submitter';
   const todo = !threadJobs.length && (status.key === 'todo' || status.key === 'done');
-  const review = { ...props, threadRepository, answering };
-  const narrow = useNarrowScreen();
   const approval = approvalJob(thread, threadJobs);
-  const approvalFirst = narrow && !!approval && (!threadReadOnly || thread.owner_mine);
+  const [extra, setExtra] = useState(false);
+  const [approved, setApproved] = useState(false);
+  async function approveThread() {
+    const outcome = await props.approveThread();
+    if (outcome.ok) setApproved(true);
+    return outcome;
+  }
+  const review = { ...props, threadRepository, answering, approveThread };
+  const [editing, setEditing] = useState<'dates' | 'goal'>();
+  const project = threadRepository && folderLabel(threadRepository);
+  const fields = useTicketFields()(thread);
+  const dated = !!(thread.start_date || thread.due_date);
+  const missing = (threadMetaEditable && (!dated || (movable(thread) && (!fields.priority || !fields.labels?.length)))) || (!threadReadOnly && !threadGoal);
+  const projectName = project && <><ProjectPictureMark mark={project.project ?? { id: threadRepository, notebook: isNotebookRepository(threadRepository) }}/><span>{project.text}</span></>;
+  const dates = <span className="thread-meta-line meta-due"><span className="visually-hidden">{thread.start_date ? 'Dates: ' : 'Due date: '}</span><DateSummary start={thread.start_date} due={thread.due_date} done={status.key === 'done'} /></span>;
+  const turn = todo || answering || threadReadOnly && status.key === 'needs_you' ? personTurn(thread) : undefined;
+  const ownerTurn = canAssign && turn?.owner && !thread.assigned_agent && !agent ? turn : undefined;
   const assignment = canAssign ? (
-    <span className="assignee-field" data-live={working && showingAgent ? 'true' : undefined}>
-      <ThreadAssigneePicker id="thread-assignee" thread={thread} assign={assign} runAgent={agent}/>
+    <span className="assignee-field" data-turn={ownerTurn?.tone} data-mine={ownerTurn?.mine || undefined} data-live={working && showingAgent ? 'true' : undefined}>
+      <ThreadAssigneePicker id="thread-assignee" thread={thread} assign={assign} runAgent={agent}
+        turnNote={ownerTurn && (ownerTurn.mine ? 'waiting for you' : 'waiting for them')}/>
     </span>
   ) : assignee && <AgentChip name={assignee}/>;
-  // On a phone Approve comes right after who does the work, and before the other fields a person can change.
-  const context = (
-    <div className="request-context">
-      <StatusChip as="p" status={status} className="status"/>
-      {assignment}
-      {agent && (working || ran?.agent) && !showingAgent && (
-        <span className="agent-byline" data-live={working || undefined}><AgentChip name={agent}/></span>
-      )}
-      {ran?.run?.service_label && <span className="muted">{ran.run.service_label}</span>}
-      <RunPlace run={ran?.run}/>
-    </div>
-  );
-  const metadata = (
-    <>
-      <div className="ticket-fields">
-        <TicketMarks thread={thread} assign={assign} canEdit={threadMetaEditable}/>
-      </div>
-      {(threadGoal || thread.start_date || thread.due_date) && <div className="thread-meta-line">
-        {threadGoal && (
-          <a className="goal-link" href={'#goal/' + encodeURIComponent(threadGoal.id)}>
-            <Icon name="goal"/><span className="visually-hidden">Goal: </span>{threadGoal.name}
-          </a>
-        )}
-        {(thread.start_date || thread.due_date) && <span className="meta-due"><Icon name="digest"/><span className="visually-hidden">{thread.start_date ? 'Dates: ' : 'Due date: '}</span><DateSummary start={thread.start_date} due={thread.due_date} done={status.key === 'done'} /></span>}
-      </div>}
-      {latest && <GivenNotes notes={latest.notes} total={latest.notes_total} key={latest.id}/>}
-    </>
-  );
   return (
     <div className="thread-result">
+      <TicketHeader>
+        {project && (project.project ? <a className="ticket-project" href={projectHref(project.project.id)}>{projectName}</a> : <div className="ticket-project">{projectName}</div>)}
+      </TicketHeader>
       <h2 ref={threadHeading} tabIndex={-1} data-current-thread={thread.id}>
         {threadLabel(thread)}
       </h2>
       <div className="ticket-facts">
-        {context}
-        {!approvalFirst && metadata}
+        <div className="request-context">
+          <span className="ticket-state" data-approved={approved && status.key === 'done' || undefined}><StateMark state={status.key}/><StatusChip status={status} className="status"/></span>
+          {assignment}
+          {turn && !ownerTurn && <TurnFace turn={turn}/>}
+        </div>
+        <div className="ticket-properties">
+          {threadMetaEditable ? <button type="button" data-ticket-dates hidden={!dated && !extra} className="ticket-chip" aria-expanded={editing === 'dates'}
+            onClick={() => setEditing(editing === 'dates' ? undefined : 'dates')}>{dated ? dates : 'Dates'}</button> : dated && dates}
+          <TicketMarks thread={thread} assign={assign} canEdit={threadMetaEditable} expanded={extra}/>
+          {!threadReadOnly && (threadGoal || extra) && <button type="button" className="ticket-chip" aria-expanded={editing === 'goal'}
+            onClick={() => setEditing(editing === 'goal' ? undefined : 'goal')}>{threadGoal ? <><span className="visually-hidden">Change goal: </span>{threadGoal.name}</> : 'Goal'}</button>}
+          {threadGoal && (threadReadOnly || editing === 'goal') && <a className="goal-link" href={'#goal/' + encodeURIComponent(threadGoal.id)}>Open {threadGoal.name}</a>}
+        </div>
+        {(missing || extra) && <IconButton icon={extra ? 'close' : 'plus'} label={extra ? 'Hide empty fields' : 'Add ticket fields'} aria-expanded={extra} onClick={() => { setExtra(!extra); setEditing(undefined); }}/>}
       </div>
-      {threadReadOnly && thread.owner_mine && approval && (
-        <OwnerApprove job={approval} latestID={latest?.id} key={latest?.id} approve={props.approveThread} admin={session.role === 'operator'} />
-      )}
-      {threadReadOnly && approvalFirst && metadata}
-      {threadReadOnly && !thread.owner_mine && status.key === 'review' && latest?.status === 'succeeded' && !isNotebookJob(latest) && <p className="muted">The person who sent it, the owner or an admin can approve.</p>}
-      {threadReadOnly && thread.failure && thread.failure_reason && <p className="outcome-sentence">{thread.failure_reason}</p>}
-      {threadReadOnly && thread.via && <p className="discussion-byline"><ViaByline agent={thread.via} person={thread.via_for}/></p>}
-      {threadReadOnly ? <TeammateJobs jobs={threadJobs} status={status} decidedAbove={thread.owner_mine ? approval?.id : undefined} /> : todo ? <TodoTicket review={props}/> : (
-        <article className="thread-job current-attempt" data-status={latest?.status}>
-          <Decision review={review} job={latest} />
-          {approvalFirst && metadata}
-          {!answering && latest && <Attempt key={latest.id} job={latest} review={review} index={threadJobs.length - 1} />}
-        </article>
-      )}
-      <Discussion {...props} noteJobs={threadReadOnly ? undefined : [latest, approval].filter((job) => !!job)} />
-      {!threadReadOnly && !todo && !answering && <EarlierAttempts {...review} />}
+      {editing === 'dates' && <ThreadDatesControl threadID={thread.id} start={thread.start_date} due={thread.due_date} canChange={threadMetaEditable} csrf={session.csrf || ''} changed={(fields) => applyDates(thread.id, fields)}/>}
+      {editing === 'goal' && !threadReadOnly && <ThreadGoalControl threadID={thread.id} repository={threadRepository} goal={threadGoal} csrf={session.csrf || ''} changed={props.setThreadGoal}/>}
+      {latest && <GivenNotes notes={latest.notes} total={latest.notes_total} key={latest.id}/>}
+      <Discussion {...props} decision={!!approval} noteJobs={threadReadOnly ? undefined : [latest, approval].filter((job) => !!job)}>
+        {threadReadOnly && !thread.owner_mine && status.key === 'review' && latest?.status === 'succeeded' && !isNotebookJob(latest) && <p className="muted">The person who sent it, the owner or an admin can approve.</p>}
+        {threadReadOnly && thread.failure && thread.failure_reason && <p className="outcome-sentence">{thread.failure_reason}</p>}
+        {threadReadOnly ? <TeammateJobs jobs={threadJobs} status={status} decidedAbove={thread.owner_mine ? approval?.id : undefined} /> : todo ? <TodoTicket review={props}/> : (
+          <article className="thread-job current-attempt" data-status={latest?.status}>
+            {(working || (ran && agent && !showingAgent && !ran.reply)) && <div className="agent-byline" data-live={working || undefined}>
+              <AgentChip name={agent || 'Any agent'}/>
+              {latest && <time dateTime={latest.created_at} title={date(latest.created_at)}>{updatedAgo(new Date(latest.created_at))}</time>}
+            </div>}
+            <Decision review={review} job={latest} />
+          </article>
+        )}
+        {threadReadOnly && thread.owner_mine && approval && (
+          <OwnerApprove job={approval} latestID={latest?.id} key={latest?.id} approve={approveThread} admin={session.role === 'operator'} />
+        )}
+      </Discussion>
       <details className="request-details technical-details">
         <summary>Details</summary>
         {/* A card leaves the time out when its row is full, so it is always here. */}
@@ -709,26 +752,19 @@ export function RequestReview(props: ReviewProps) {
               : 'Project: '}{folderLabel(threadRepository).text}
           </p>
         )}
-        {!threadReadOnly && <ThreadGoalControl threadID={thread.id} repository={threadRepository} goal={threadGoal} csrf={session.csrf || ''} changed={props.setThreadGoal}/>}
-        <ThreadDatesControl
-          threadID={thread.id}
-          start={thread.start_date}
-          due={thread.due_date}
-          canChange={threadMetaEditable}
-          csrf={session.csrf || ''}
-          changed={(fields) => applyDates(thread.id, fields)}
-        />
+        <RunPlace run={ran?.run}/>
+        {!threadReadOnly && !todo && <EarlierAttempts {...review} />}
         {threadJobs.map((job) => job.folder_result && !isNotebookJob(job) && (
           <p className="job-meta" key={job.id}>Branch <code>{job.folder_result.branch}</code></p>
         ))}
         {!threadReadOnly && !todo && <>
           <p className="job-meta">
-            Request <code>{thread.id}</code>
+            Ticket <code>{thread.id}</code>
           </p>
           <Instructions jobs={threadJobs}/>
           {threadJobs.map((job, index) => (
             <div key={job.id}>
-              <strong>{index === 0 ? 'First request' : 'Follow-up request ' + index}</strong>
+              <strong>{index === 0 ? 'First run' : 'Follow-up run ' + index}</strong>
               {job.run && <p className="job-meta">{[job.run.service_label, job.run.model, runPlaces[job.run.isolation]].filter(Boolean).join(' · ')}</p>}
               <p className="job-meta">
                 Started {date(job.created_at)} · Updated {date(job.updated_at)}
@@ -741,7 +777,6 @@ export function RequestReview(props: ReviewProps) {
         </>}
         {answering && <>
           {latest && <Attempt job={latest} review={review} index={threadJobs.length - 1} />}
-          <EarlierAttempts {...review} />
         </>}
       </details>
     </div>
@@ -757,11 +792,10 @@ function TodoTicket({ review }: { review: ReviewProps }) {
   const text = first.trim() === threadLabel(thread).trim() ? rest.join('\n').trim() : thread.task;
   return (
     <article className="thread-job current-attempt todo-ticket">
-      <section className="decision-block" aria-label="Request">
-        {thread.via && <p className="discussion-byline"><ViaByline agent={thread.via} person={thread.via_for}/></p>}
+      <section className="decision-block" aria-label="Ticket">
         {text ? <p className="specification-text ticket-task">{text}</p> : !thread.task && <p className="muted">No description.</p>}
         {requestStatus(thread).key === 'todo' && <div className="decision-actions">
-          <button type="button" disabled={threadPending} onClick={() => void completeThread()}>Complete</button>
+          <button type="button" className="secondary" disabled={threadPending} onClick={() => void completeThread()}>Complete</button>
         </div>}
       </section>
     </article>
@@ -771,7 +805,7 @@ function TodoTicket({ review }: { review: ReviewProps }) {
 type OwnerProps = ReviewProps & { threadRepository: string; answering: boolean };
 // MoreMenu holds what a finished result offers besides its decision.
 function MoreMenu({ disabled, children }: { disabled?: boolean; children: ReactNode }) {
-  return <MenuButton label="More actions" className="close-options" menuClassName="page-more-menu close-options-menu" disabled={disabled}>{children}</MenuButton>;
+  return <TicketHeader><MenuButton label="More actions" className="close-options" menuClassName="page-more-menu close-options-menu" disabled={disabled}>{children}</MenuButton></TicketHeader>;
 }
 const CheckSetupLink = () => <a href="#settings/checks">Set up checks in Settings</a>;
 
@@ -799,14 +833,14 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
   const canClose = operator && open && !saved?.folder_result?.applying;
   const waiting = approvalJob(thread, threadJobs);
   const closeHelp = job?.pull_request || waiting?.pull_request
-    ? 'Closes this request in Factory. It does not approve or merge the ' + (session.provider === 'gitlab' ? 'merge request.' : 'pull request.')
-    : 'Closes this request in Factory.';
+    ? 'Closes this ticket in Factory. It does not approve or merge the ' + (session.provider === 'gitlab' ? 'merge request.' : 'pull request.')
+    : 'Closes this ticket in Factory.';
   const threadStopping = key === 'stopped' && threadJobs.some((row) => row.stopping);
   const pendingAnswer = answerPending(thread);
   const stoppedHere = job && (isUnfinishedJob(job) || job.interrupted);
   // Without a pull request to review, a run without changes asks for details instead of repeating the same task.
   const canStartAgain = !!stoppedHere && (thread.failure !== 'no_changes' || !!waiting?.pull_request) && open && !pendingAnswer && !!threadRepository && !!job.specification?.task;
-  const step = key === 'working' && job?.status === 'running' && !job.interrupted && job.recorded_progress;
+  const step = key === 'working' && job?.status === 'running' && !job.interrupted && (job.recorded_progress ?? job.progress);
   const firstQueued = thread.id === firstRequestID && key === 'queued' && job?.status === 'queued';
   const approvable = !!waiting;
   // The run on the page: the one Approve is about, or else the latest.
@@ -815,6 +849,9 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
   const askCheck = !!decided && canAskForCheck(review, decided);
   const approval = useApprove(review.approveThread, waiting ?? saved, job?.id, notes.length, askCheck ? <AskForCheck review={review} /> : undefined);
   const checks = useRunChecks(decided && !isNotebookJob(decided) ? decided : undefined, { words: review.limitationWords, asking: approvable && !!approval.question });
+  const approve = approvable && approval.button;
+  const check = askCheck && !approval.question && <AskForCheck review={review} secondary />;
+  const preview = leadPage(waiting);
   const earlierChange = waiting && waiting.id !== job?.id ? waiting : undefined;
   const outcome = !review.answering && outcomeSentence(thread, job);
   // Why a run ended comes before what to do about it. Who approved a result comes after the result.
@@ -826,7 +863,8 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
   const row = useRef<HTMLDivElement>(null);
   function closePanel() {
     setPanel(undefined);
-    row.current?.querySelector<HTMLElement>('.close-options > button')?.focus();
+    const ticket = row.current?.closest('.request-peek') ?? document.querySelector('.request-top');
+    ticket?.querySelector<HTMLElement>('.close-options > button')?.focus();
   }
   const offer = operator && job && !job.awaiting_answer ? pullRequestOffer(job, cr.gitlab, review.projectSource) : undefined;
   // A choice in the menu puts focus back on its button first, so the form opens after that and takes it.
@@ -841,9 +879,9 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
     offer && <a key="github" href="#github">{offer}</a>,
     canClose && (
       <button key="close" type="button" disabled={threadPending} onClick={() => {
-        void confirmLayer({ title: 'Close this request?', body: closeHelp, action: 'Close request' })
+        void confirmLayer({ title: 'Close this ticket?', body: closeHelp, action: 'Close ticket' })
           .then((ok) => { if (ok) void completeThread(); });
-      }}>Close request</button>
+      }}>Close ticket</button>
     ),
   ].filter(Boolean);
   useAnnounce(firstQueued && 'Sent. Factory will start shortly.');
@@ -852,7 +890,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
       {step && <StepLine step={step} />}
       {session.role === 'submitter' && job?.can_stop && (key === 'working' || key === 'queued' || threadStopping) && (job.status === 'queued' || job.status === 'running') && !job.interrupted && (
         <StopRequest
-          key={job.id}
+          key={'stop-' + job.id}
           job={job}
           notebook={isNotebookRepository(threadRepository) || isNotebookJob(job)}
           busy={threadPending}
@@ -864,10 +902,12 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
       )}
       {reasonFirst && said}
       {nextStep && <p className="check-next">{nextStep}</p>}
+      {earlierChange && approval.shown && <EarlierChangeNote job={earlierChange} />}
+      {preview && waiting && <HtmlPreview key={'preview-' + waiting.id} jobID={waiting.id} file={preview} />}
+      {earlierChange && <ChangedFiles job={earlierChange} notes={noteScope(review, earlierChange)} />}
+      {!review.answering && job && <Attempt key={job.id} job={job} review={review} index={threadJobs.length - 1} />}
       {approvable && approval.question}
       <div className="decision-actions" ref={row}>
-        {/* The mark is drawn before Approve, but the keyboard still reaches Approve first. */}
-        {approvable && approval.button}
         {checks.mark}
         {earlierChange && <ResultLinks job={earlierChange} secondary lands={!!approval.button} />}
         {saved?.status === 'succeeded' && !isNotebookJob(saved) && <FolderAction key={'folder-' + saved.id} job={saved} review={review} />}
@@ -881,7 +921,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
           />
         )}
         {job?.status === 'succeeded' && !isNotebookJob(job) && <ResultLinks job={job} secondary={pendingAnswer || approvable || !open} lands={approvable && !earlierChange && !!approval.button} />}
-        {askCheck && !approval.question && <AskForCheck review={review} secondary />}
+        {check}
         {!reasonFirst && said}
         {!!more.length && <MoreMenu>{more}</MoreMenu>}
       </div>
@@ -898,9 +938,11 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
         />
       )}
       {panel === 'checks' && decided?.specification && <ProjectChecksPanel project={decided.specification.repository} csrf={session.csrf || ''} onClose={closePanel} />}
-      {earlierChange && approval.shown && <EarlierChangeNote job={earlierChange} />}
       {checks.below}
-      {earlierChange && <ChangedFiles job={earlierChange} notes={noteScope(review, earlierChange)} />}
+      {approve && <div className="decision-actions ticket-choice">
+        {canSendBack(thread, threadJobs, review.threadReadOnly) && <button type="button" className="secondary" onClick={() => document.getElementById('thread-comment')?.focus()}>Send back</button>}
+        {approve}
+      </div>}
       {threadStopping && <p className="muted">You can add more once the agent has stopped.</p>}
     </section>
   );
@@ -952,12 +994,13 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
   const earlier = index < threadJobs.length - 1;
   const showNotebookReview = isNotebookJob(job) && job.status === 'succeeded' && !!job.changes?.length && !!job.specification;
   // The run the page decides shows its checks beside the decision.
-  const decided = (approvalJob(thread, threadJobs) ?? (answerPending(thread) ? undefined : threadJobs.at(-1)))?.id === job.id;
+  const approval = approvalJob(thread, threadJobs);
+  const decided = (approval ?? (answerPending(thread) ? undefined : threadJobs.at(-1)))?.id === job.id;
   return (
     <>
       {earlier && (
         <>
-          <strong>{index === 0 ? 'First request' : 'Follow-up request ' + index}</strong>
+          <strong>{index === 0 ? 'First run' : 'Follow-up run ' + index}</strong>
           <div className="attempt-context">
             <StatusChip status={jobStatus(job)} className="status"/>
             <TrustLine job={job}/>
@@ -967,12 +1010,13 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
           {job.failure_reason && <p>{job.failure_reason}</p>}
         </>
       )}
+      {!earlier && !decided && approval && job.verification && !isNotebookJob(job) && <strong className="latest-label">Latest run</strong>}
       {!decided && !isNotebookJob(job) && <RunLine job={earlier ? job : { ...job, pull_request: undefined, download: false }} words={review.limitationWords} />}
       {showNotebookReview && job.specification && (
         <NotebookReview name={job.specification.repository} jobID={job.id} csrf={session.csrf || ''} level={3} threadID={thread.id} onUpdate={() => ticketChanged(thread.id)}
           keptAction={['review', 'failed', 'stopped'].includes(requestStatus(thread).key) && <button type="button" disabled={threadPending} onClick={() => void completeThread()}>Complete</button>} />
       )}
-      {!isNotebookJob(job) && <ChangedFiles job={job} notes={earlier ? undefined : noteScope(review, job)} />}
+      {!isNotebookJob(job) && <ChangedFiles job={job} previewed={!earlier && decided ? leadPage(approval) : undefined} notes={earlier ? undefined : noteScope(review, job)} />}
     </>
   );
 }
@@ -1003,7 +1047,7 @@ function Instructions({ jobs }: { jobs: Job[] }) {
             <div key={job.id}>
               {jobs.length > 1 && (
                 <strong>
-                  {index === 0 ? 'First request' : 'Follow-up request ' + index} ·{' '}
+                  {index === 0 ? 'First run' : 'Follow-up run ' + index} ·{' '}
                   {isNotebookJob(job)
                     ? 'Notebook: '
                     : 'Project: '}{folderLabel(job.specification.repository).text}

@@ -84,7 +84,7 @@ test('every request state is said once on the board, with the same word on the r
     }
 
     await card(page, state.id).locator('[data-thread-id]').click();
-    const review = page.getByRole('dialog', { name: 'Request review', exact: true });
+    const review = page.getByRole('dialog', { name: 'Ticket review', exact: true });
     await expect(review.getByRole('heading', { level: 2 })).toHaveText(state.title);
     const header = review.locator('.request-context .status-chip');
     await expect(header).toHaveText(state.word);
@@ -153,10 +153,10 @@ test('an Inbox notice shows the same status label as the review sheet, once per 
   await visitPage(page, 'Inbox');
   const rows = page.locator('.notice-row');
   await expect(rows).toHaveCount(listed.length);
-  for (const [index, state] of listed.entries()) {
-    await expect(rows.nth(index).getByRole('img', { name: state.word, exact: true })).toHaveCount(1);
-    await expect(rows.nth(index).locator('.row-mark')).toHaveAttribute('title', state.word);
-    await expect(rows.nth(index).locator('.row-mark svg')).toHaveCount(1);
+  for (const state of listed) {
+    await expect(rows.filter({ hasText: state.title }).getByRole('img', { name: state.word, exact: true })).toHaveCount(1);
+    await expect(rows.filter({ hasText: state.title }).locator('.row-mark')).toHaveAttribute('title', state.word);
+    await expect(rows.filter({ hasText: state.title }).locator('.row-mark svg')).toHaveCount(1);
   }
 });
 
@@ -164,7 +164,8 @@ test('lane titles use the status words', async ({ page }) => {
   await mockStates(page);
   await signIn(page);
   await expect(page.locator('.ticket-lanes .lane-heading h2')).toHaveText(['Todo', 'Needs you', 'Ready to review', 'Working']);
-  await expect(page.locator('.ticket-rows h2')).toHaveText([/^Done/, /^Stopped/]);
+  await expect(page.locator('.done-lane h2')).toHaveText(/^Done/);
+  await expect(page.locator('.ticket-rows h2')).toHaveText([/^Stopped/]);
 });
 
 for (const [name, viewport] of [['phone', { width: 390, height: 844 }], ['desktop', { width: 1440, height: 900 }]] as const) {

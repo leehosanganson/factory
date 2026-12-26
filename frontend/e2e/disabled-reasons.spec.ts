@@ -68,8 +68,8 @@ async function openThread(page: Page, fixture: Runtime, status: string, job: Rec
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await reopen(page);
-  await page.getByRole('region', { name: 'Your requests' }).locator(`[data-thread-id="${threadID}"]`).click();
-  await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  await page.getByRole('region', { name: 'Your tickets' }).locator(`[data-thread-id="${threadID}"]`).click();
+  await expect(page.getByRole('dialog', { name: 'Ticket review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
 }
 
 // expectReason checks the empty state: the button is disabled and its description is the reason.
@@ -146,14 +146,14 @@ test('Save for reuse names what is missing until a name is written', async ({ pa
   await openThread(page, fixture, 'done', {
     status: 'succeeded', specification: { repository: 'fixture', task: 'Update the notes.' }, reply: 'Done.',
   });
-  await page.locator('.decision-block').getByRole('button', { name: 'More actions', exact: true }).click();
+  await page.locator('.peek-actions').getByRole('button', { name: 'More actions', exact: true }).click();
   await page.getByRole('button', { name: 'Save for reuse', exact: true }).click();
   const form = page.getByRole('form', { name: 'Save for reuse' });
   const save = form.getByRole('button', { name: 'Save', exact: true });
   await expect(save).toBeDisabled();
   await expect(save).toHaveAccessibleDescription('Enter a name to save it.');
   await shot(page, 'template-save-reason', form);
-  await form.getByLabel('Name for this saved request').fill('Update notes');
+  await form.getByLabel('Template name').fill('Update notes');
   await expect(save).toBeEnabled();
   await expect(save).not.toHaveAccessibleDescription(/Enter a name/);
 });

@@ -25,7 +25,7 @@ test('a signed-in reload shows the opening line, never the sign-in form, then th
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('region', { name: 'Your requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Your tickets', exact: true })).toBeVisible();
 
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
@@ -42,7 +42,7 @@ test('a signed-in reload shows the opening line, never the sign-in form, then th
   await expect(page.getByText(opening)).toBeVisible();
   await expect(page.getByLabel('Access token')).toHaveCount(0);
   release();
-  await expect(page.getByRole('region', { name: 'Your requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Your tickets', exact: true })).toBeVisible();
   await expect(page.getByLabel('Access token')).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as { __sawSignIn?: boolean }).__sawSignIn ?? false)).toBe(false);
 });

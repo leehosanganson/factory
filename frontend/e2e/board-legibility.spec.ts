@@ -1,4 +1,5 @@
 import { expect, test } from './fixture.js';
+import { contrast } from './colours.js';
 import type { Locator, Page } from '@playwright/test';
 import { card, mockTickets, signIn, todoRow } from './tickets-mock.js';
 
@@ -44,11 +45,7 @@ async function colours(element: Locator) {
   });
 }
 
-const luminance = ([r, g, b]: number[]) => {
-  const [lr, lg, lb] = [r, g, b].map((value) => { const c = value / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
-  return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
-};
-const contrast = (a: number[], b: number[]) => { const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (high + 0.05) / (low + 0.05); };
+
 
 for (const colorScheme of ['light', 'dark'] as const) {
   test.describe(`${colorScheme} mode`, () => {
@@ -58,7 +55,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page.setViewportSize({ width: 390, height: 844 });
       await mockTickets(page, withQuestion());
       await signIn(page, testInfo);
-      const jump = page.getByRole('button', { name: '1 request needs you', exact: true });
+      const jump = page.getByRole('button', { name: '1 ticket needs you', exact: true });
       await expect(jump).toBeVisible();
       const seen = await colours(jump);
       expect(contrast(seen.text, seen.fill)).toBeGreaterThanOrEqual(4.5);
@@ -77,7 +74,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await mockTickets(page, withQuestion());
       await signIn(page, testInfo);
       await head(page).getByRole('button', { name: 'Filter', exact: true }).click();
-      await page.getByLabel('Search requests').fill('Todo task');
+      await page.getByLabel('Search tickets').fill('Todo task');
       await head(page).getByRole('button', { name: 'Filter: “Todo task”', exact: true }).click();
       const pill = page.locator('.hidden-needs-you');
       await expect(pill).toContainText('1 needs you · hidden by filter');
@@ -111,7 +108,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       for (const [id, project] of [['m-picked', 'billing-api-service'], ['m-named', 'billing-api-service'], ['m-short', 'web']] as const) {
         const meta = card(page, id).locator('.ticket-label');
         await expect(meta.locator('.agent-face')).toBeVisible();
-        const name = meta.locator('.ticket-project');
+        const name = card(page, id).locator('.card-place .ticket-project');
         // A project left out stays in the page for a screen reader, one pixel wide.
         if ((await name.boundingBox())!.width > 1) expect(await shown(name)).toBe(project.length);
         else await expect(card(page, id).locator('.ticket-open')).toHaveAttribute('title', new RegExp(`Project: ${project}`));
@@ -127,7 +124,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       expect(await noSideScroll(page)).toBe(true);
       await page.locator('[data-lane="attention"]').screenshot({ path: testInfo.outputPath(`desktop-1000-needs-you-card-${colorScheme}.png`) });
       // With more room a short project is back.
-      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.setViewportSize({ width: 1440, height: 900 });
       await expect.poll(async () => (await card(page, 'm-short').locator('.ticket-project').boundingBox())!.width).toBeGreaterThan(1);
     });
   });
@@ -136,7 +133,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
 test.describe('on a phone with a filter on', () => {
   async function search(page: Page, words: string) {
     await head(page).getByRole('button', { name: 'Filter', exact: true }).click();
-    await page.getByLabel('Search requests').fill(words);
+    await page.getByLabel('Search tickets').fill(words);
     const active = head(page).getByRole('button', { name: `Filter: “${words}”`, exact: true });
     await expect(active).toBeVisible();
     await active.click();

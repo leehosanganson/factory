@@ -51,7 +51,7 @@ test('the Slack form opens with its lead, its step, the privacy line, and focus 
   await card.getByRole('button', { name: 'Slack', exact: true }).click();
   const form = card.getByRole('form', { name: 'Send alerts to Slack' });
   await expect(form.getByLabel('Slack link')).toBeFocused();
-  await expect(form.getByText('Alerts name your request or notebook, and reach you anywhere you use Slack.', { exact: true })).toBeVisible();
+  await expect(form.getByText('Alerts name your ticket or notebook, and reach you anywhere you use Slack.', { exact: true })).toBeVisible();
   await expect(form.getByText(slackStep, { exact: true })).toBeVisible();
   await expect(form.getByText(keepPrivate, { exact: true })).toBeVisible();
   await expect(form).not.toContainText('Discord:');
@@ -63,7 +63,7 @@ test('the Discord form opens with its own step and label', async ({ page }) => {
   await card.getByRole('button', { name: 'Discord', exact: true }).click();
   const form = card.getByRole('form', { name: 'Send alerts to Discord' });
   await expect(form.getByLabel('Discord link')).toBeFocused();
-  await expect(form.getByText('Alerts name your request or notebook, and reach you anywhere you use Discord.', { exact: true })).toBeVisible();
+  await expect(form.getByText('Alerts name your ticket or notebook, and reach you anywhere you use Discord.', { exact: true })).toBeVisible();
   await expect(form.getByText(discordStep, { exact: true })).toBeVisible();
   await expect(form.getByText(keepPrivate, { exact: true })).toBeVisible();
 });
@@ -114,7 +114,7 @@ test('a Slack webhook link is saved through the same endpoint, then a test is se
   await expect(page.locator('[data-message="note"]').filter({ hasText: 'Saved. A test alert was sent. Check your phone or chat.' })).toBeVisible();
   expect(posted[0]).toEqual({ action: 'save', url: slackLink, origin: new URL(page.url()).origin, time_zone: await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone) });
   expect(posted[1]).toEqual({ action: 'test' });
-  await expect(card.getByText('Messages go through Slack and name your request. Keep the link private.', { exact: true })).toBeVisible();
+  await expect(card.getByText('Messages go through Slack and name your ticket. Keep the link private.', { exact: true })).toBeVisible();
 });
 
 test('a Discord webhook link is saved through the same endpoint and the panel names Discord', async ({ page }) => {
@@ -128,7 +128,7 @@ test('a Discord webhook link is saved through the same endpoint and the panel na
   await expect(page.locator('[data-message="note"]').filter({ hasText: 'Saved. A test alert was sent. Check your phone or chat.' })).toBeVisible();
   expect(posted[0]).toEqual({ action: 'save', url: discordLink, origin: new URL(page.url()).origin, time_zone: await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone) });
   expect(posted[1]).toEqual({ action: 'test' });
-  await expect(card.getByText('Messages go through Discord and name your request. Keep the link private.', { exact: true })).toBeVisible();
+  await expect(card.getByText('Messages go through Discord and name your ticket. Keep the link private.', { exact: true })).toBeVisible();
 });
 
 test('a link that is neither a Slack nor a Discord webhook gets the hint, and the hint clears when a webhook is pasted', async ({ page }) => {

@@ -52,7 +52,7 @@ test('every Needs you card says why, and only Needs you and Run failed cards hav
   for (const id of ['review', 'working', 'todo', 'stopped', 'stopped-closed', 'mate-stopped']) await expect(reason(page, id)).toHaveCount(0);
 });
 
-test('a reason is cut after two lines, between words, at 900px', async ({ page }, info) => {
+test('a Needs you card gives its reason three lines and a failed run two, cut between words, at 900px', async ({ page }, info) => {
   await page.setViewportSize({ width: 900, height: 900 });
   await mockTickets(page, rows());
   await signIn(page, info);
@@ -60,8 +60,9 @@ test('a reason is cut after two lines, between words, at 900px', async ({ page }
     const line = reason(page, id);
     await expect(line).toBeVisible();
     const style = await line.evaluate((el) => { const css = getComputedStyle(el); return { clamp: css.webkitLineClamp, wrap: css.whiteSpace, height: el.clientHeight, line: parseFloat(css.lineHeight) || parseFloat(css.fontSize) * 1.6 }; });
-    expect(style).toMatchObject({ clamp: '2', wrap: 'normal' });
-    expect(style.height).toBeLessThan(style.line * 2.5);
+    const lines = id === 'failed' ? 2 : 3;
+    expect(style).toMatchObject({ clamp: String(lines), wrap: 'normal' });
+    expect(style.height).toBeLessThan(style.line * (lines + 0.5));
   }
   expect(await reason(page, 'failed').evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
   await expect(reason(page, 'failed')).toHaveAttribute('title', longReason);

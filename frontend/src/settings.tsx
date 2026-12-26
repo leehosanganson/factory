@@ -39,11 +39,17 @@ export const notificationSettings = '#settings/notifications';
 
 export const settingsTitle = (section: Section) => sections[section];
 
+const identities = {
+  'ai-model': 'key', teammates: 'people', notifications: 'notifications',
+  code: 'code', 'code/github': 'pullRequest', 'code/folder': 'folder', 'code/link': 'link',
+  checks: 'checklist', issues: 'tag',
+} as const;
+
 // A row that is on ends in a mark; one that waits for the person, or failed, ends in tinted words.
 type Tone = 'ok' | 'todo' | 'failed' | 'idle' | 'action';
 
 function Row({ section, status, label, href = `#settings/${section}`, tone = 'idle' }: { section: Section; href?: string; status?: ReactNode; label?: string; tone?: Tone }) {
-  return <li><a href={href}>
+  return <li><span className="setting-identity"><Icon name={identities[section]}/></span><a href={href}>
     <strong>{label ?? sections[section]}</strong><span className="setting-state" data-tone={tone}>{status}{tone === 'ok' && <span className="setting-mark" role="img" aria-label="On"><Icon name="checkCircle"/></span>}</span><Icon name="next"/>
   </a></li>;
 }
@@ -124,7 +130,7 @@ export function CodeOverview({ session, source, retry, changed }: { session: Ses
       <h2>Add a project</h2>
       <ul className="settings-list">
         <Row section="code/github" status={failure ? 'Status unavailable' : source?.github === 'unavailable' ? 'Not available on this server' : 'Opens pull requests'}/>
-        <Row section="code/folder" label="Folder on your server" status="Approve before saving"/>
+        <Row section="code/folder" label="Folder on your server" status="Approval first"/>
         <Row section="code/link" status="Download the result"/>
       </ul>
     </section>
@@ -155,6 +161,12 @@ export function SettingsOverview({ retry, session, source, alertsOn, browserStat
   const count = source?.githubAliases.length ?? 0;
   return <>
     {failed && <ListError message={message} retry={retry}/>}
+    {session.account_name && <div className="settings-profile">
+      <Face name={session.account_name} captioned/>
+      <div><strong>{session.account_name}</strong><span>{session.sign_in_off ? 'Sign-in off' : 'Operator'}</span></div>
+      {session.password_login && !session.sign_in_off && <a href="#account">Account</a>}
+    </div>}
+    {(showSetup || setupNeeds(model?.execution_ready ?? ready, repositories).length > 0) && <SetupChecklist expanded={showSetup} loading={!source} githubFailed={source?.githubFailed} notebooks={source?.notebooks} csrf={csrf} team={team} modelFailed={model === null} executionReady={model?.execution_ready ?? ready} repositories={repositories} folders={folders} github={github} alertsOn={alertsOn}/>}
     <section className="settings-group" aria-labelledby="team-settings">
       <h2 id="team-settings">Workspace</h2>
       <ul className="settings-list">
@@ -167,11 +179,10 @@ export function SettingsOverview({ retry, session, source, alertsOn, browserStat
       <h2 id="code-settings">Projects</h2>
       <ul className="settings-list">
         <Row section="code" status={!known ? unknown : own.length ? plural(own.length, 'project') : notebookOnly ? 'Notebooks only' : 'Add a project'} tone={known && !own.length && !notebookOnly ? 'action' : 'idle'}/>
-        {source?.githubFailed ? <Row section="code/github" href="#github" status="Status unavailable"/> : source && github !== 'unavailable' && <Row section="code" href="#github" label="GitHub" tone={github === 'connected' ? 'ok' : 'action'} status={github === 'connected' ? `${count} ${count === 1 ? 'repository' : 'repositories'}` : 'Connect'}/>}
+        {source?.githubFailed ? <Row section="code/github" href="#github" status="Status unavailable"/> : source && github !== 'unavailable' && <Row section="code/github" href="#github" tone={github === 'connected' ? 'ok' : 'action'} status={github === 'connected' ? `${count} ${count === 1 ? 'repository' : 'repositories'}` : 'Connect'}/>}
         <Row section="checks" status={!known ? unknown : projects.length ? choice?.title ?? plural(projects.length, 'project') : notebookOnly ? 'Notebooks only' : 'No projects yet'}/>
         {source?.githubFailed || intakeFailed ? <Row section="issues" status="Status unavailable"/> : intake && source && github !== 'unavailable' && <Row section="issues" tone={github === 'connected' && enabled ? 'ok' : 'idle'} status={github !== 'connected' ? 'Needs GitHub' : enabled ? plural(enabled, 'project') : 'Off'}/>}
       </ul>
     </section>
-    {(showSetup || setupNeeds(model?.execution_ready ?? ready, repositories).length > 0) && <SetupChecklist expanded={showSetup} loading={!source} githubFailed={source?.githubFailed} notebooks={source?.notebooks} csrf={csrf} team={team} modelFailed={model === null} executionReady={model?.execution_ready ?? ready} repositories={repositories} folders={folders} github={github} alertsOn={alertsOn}/>}
   </>;
 }

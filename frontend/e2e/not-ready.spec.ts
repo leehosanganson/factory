@@ -39,7 +39,7 @@ test('a refused assignment opens the draft and reuses its key on Send', async ({
     return route.fulfill(notReady);
   });
   await signInAsOperator(page, await runtime(testInfo));
-  await page.getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New ticket' }).click();
   await page.getByRole('dialog').getByLabel('Request', { exact: true }).fill('Check the opening hours.');
   await page.getByRole('button', { name: 'Start', exact: true }).click();
   const ticket = page.locator('.draft-ticket');
@@ -60,7 +60,7 @@ test('a read that gets not_ready is retried, and the board loads without an erro
 
   await signInAsOperator(page, fixture);
 
-  await expect(page.getByRole('region', { name: 'Your requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Your tickets', exact: true })).toBeVisible();
   await expect(page.locator(`[data-thread-id="${thread.id}"]`)).toBeVisible();
   await expect(page.locator('#root').getByText(finalMessage)).toHaveCount(0);
   await expect(page.locator('#root').getByText(writeMessage)).toHaveCount(0);

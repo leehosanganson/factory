@@ -1,10 +1,11 @@
 import { useLayoutEffect, useRef } from 'react';
 import { Updated } from './everything';
 import { Face } from './face';
-import { Icon } from './icons';
+
 import { Markdown } from './markdown';
+import { LinkWords } from './page-links';
 import { pageBody } from './page-types';
-import { requestStatus } from './status';
+import { requestStatus, StateMark } from './status';
 import { type Thread, threadLabel } from './thread-card';
 import { personTurn, TurnFace } from './turn';
 
@@ -16,7 +17,7 @@ export function RequestRow({ thread, finished }: { thread: Thread; finished?: bo
   const title = threadLabel(thread);
   const turn = thread.owner || thread.mine ? personTurn(thread) : undefined;
   return <div className="project-row">
-    <span role="img" aria-label={status.word} title={status.word} className={`project-mark ${status.tone}`}><Icon name={status.key === 'needs_you' ? 'warning' : status.icon}/></span>
+    <span role="img" aria-label={status.word} title={status.word} className={`project-mark ${status.tone}`}><StateMark state={status.key}/></span>
     <a href={`#request/${encodeURIComponent(thread.id)}`} title={title}><span className="two-lines">{title}</span></a>
     <Updated time={time}/>
     {turn ? <TurnFace turn={turn}/> : agent ? <Face name={agent} agent/> : thread.owner && <Face name={thread.owner_name || thread.owner}/>}
@@ -44,5 +45,5 @@ export function Excerpt({ text, title }: { text: string; title: string }) {
     measure();
     return () => observer.disconnect();
   }, [text]);
-  return <div ref={box} className="project-excerpt" inert><Markdown source={pageBody(text)} shift={1} skipTitle={title}/></div>;
+  return <div ref={box} className="project-excerpt" inert><LinkWords value><Markdown source={pageBody(text)} shift={1} skipTitle={title}/></LinkWords></div>;
 }

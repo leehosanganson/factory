@@ -5,7 +5,6 @@
 .workbench .ticket-label > * { flex: none; }
 /* What is left out stays in the page for a screen reader. */
 .workbench .ticket-label[data-drop~="time"] > .ticket-when,
-.workbench .ticket-label[data-drop~="project"] > .ticket-project,
 .workbench .ticket-label[data-drop~="labels"] > .ticket-labels,
 .workbench .ticket-label[data-drop~="due"] > .ticket-due,
 /* The calendar beside a day already says it is due. */
@@ -27,7 +26,8 @@
 .ticket-priority[data-priority="urgent"] { color: var(--ink); }
 .ticket-priority[data-priority="low"] { color: var(--muted); }
 .ticket-labels { display: inline-flex; align-items: center; gap: 4px; }
-.label-chip { display: inline-block; max-width: 24ch; padding: 0 6px; border: 1px solid var(--line); border-radius: var(--radius); color: var(--ink-soft); font-size: .875rem; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ticket-lanes .label-chip { padding-inline: 5px; font: var(--type-small); }
+.label-chip { display: inline-block; max-width: 24ch; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink-soft); font-size: .875rem; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* The card-wide open target hangs from this button, so the press effect must not shrink it: it would leave a click on the
    details row without a target. */
@@ -47,7 +47,7 @@
 @media (prefers-reduced-motion: no-preference) {
   .is-moving-card .request-card:not(.card-ghost) { transition: translate 120ms var(--ease); }
 }
-.ticket-lane[data-drop="assign"] { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: var(--radius); }
+.ticket-lane[data-drop="assign"] { outline: 2px solid var(--accent); outline-offset: 0; border-radius: var(--radius-lg); }
 
 /* The card menu, the priority menu and the label picker share one popover, or a bottom sheet on a phone. */
 .card-popover { position: fixed; inset: auto; margin: 0; padding: 0; width: max-content; min-width: 200px; max-width: min(300px, 92vw); max-height: min(400px, 70vh); overflow-y: auto; }
@@ -84,10 +84,10 @@
 .request-card .card-tools:has(> [aria-disabled="true"]) { visibility: visible; }
 
 /* Above the card-wide open target, at the end of the details row. */
-.workbench .ticket-label > .card-answer { position: relative; z-index: 1; flex: none; width: 28px; min-width: 28px; height: 28px; min-height: 28px; margin: 0; padding: 0; border-radius: var(--radius); background: var(--accent-tint); color: var(--accent); }
+.workbench .ticket-label > .card-answer { position: relative; z-index: 1; flex: none; min-width: 28px; height: 28px; min-height: 28px; margin: 0; padding: 0 6px; border-radius: var(--radius); background: var(--accent-tint); color: var(--accent); }
 .workbench .ticket-label > .card-answer:hover { background: var(--accent-tint-strong); }
 .workbench .ticket-label[data-drop~="time"]:not(:has(> .ticket-due)) > .card-answer { margin-left: auto; }
-@media (width < 941px) { .workbench .ticket-label > .card-answer { width: 44px; height: 44px; } }
+@media (width < 941px) { .workbench .ticket-label > .card-answer { min-width: 44px; height: 44px; } }
 
 .workbench .lane-heading .lane-add { margin: -6px -4px -6px auto; min-width: 32px; width: 32px; min-height: 32px; }
 .quick-add { display: grid; gap: var(--space-2); margin-block: 8px; }

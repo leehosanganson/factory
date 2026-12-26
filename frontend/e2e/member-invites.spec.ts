@@ -188,7 +188,7 @@ test('a name written right to left never rearranges the words around it', async 
   await choose(`Remove ${name}`);
   expect(await loose()).toEqual([]);
   await page.getByRole('group', { name: `Remove ${name}` }).getByRole('button', { name: `Remove ${name}`, exact: true }).click();
-  await shows(`${name} was removed. Their requests keep their name.`);
+  await shows(`${name} was removed. Their tickets keep their name.`);
 
   await card(page).getByRole('button', { name: /^Revoke/ }).click();
   await shows(`The invite for ${name} was revoked. Its link no longer works.`);

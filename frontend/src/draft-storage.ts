@@ -1,3 +1,5 @@
+import { api } from './api';
+import type { Thread } from './thread-card';
 import { clearQuickTickets } from './quick-tickets';
 import type { ThreadRequest } from './thread-board';
 
@@ -28,10 +30,19 @@ function write(key: string, value: string) {
   } catch { /* The text then lasts only as long as this page. */ }
 }
 
+function validDetails(value: unknown): value is TicketDetails {
+  if (!value || typeof value !== 'object') return false;
+  const { due_date, priority, labels } = value as TicketDetails;
+  return (!due_date || typeof due_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(due_date))
+    && (!priority || ['urgent', 'high', 'medium', 'low'].includes(priority))
+    && (!labels || Array.isArray(labels) && labels.every(label => typeof label === 'string'));
+}
+
 function isDraft(value: unknown): value is StoredDraft {
   if (!value || typeof value !== 'object') return false;
   const row = value as Partial<StoredDraft>;
   return typeof row.key === 'string' && typeof row.requestKey === 'string' && !!row.request && typeof row.request.repository === 'string' && typeof row.request.task === 'string'
+    && (row.request.details === undefined || validDetails(row.request.details))
     && (row.goalID === undefined || typeof row.goalID === 'string');
 }
 
@@ -77,16 +88,18 @@ export function saveCompose(task: string) {
 }
 
 // The project and goal chosen for the unsent text stay with it when the person opens another page.
-export function loadComposeFor(): { project: string; goal: string } {
+export function loadComposeFor(): { project: string; goal: string; details?: TicketDetails } {
   try {
-    const { project, goal } = JSON.parse(read(composeForKey) ?? '{}') as Record<string, unknown>;
-    if (typeof project === 'string' && typeof goal === 'string' && (goal || loadCompose().trim())) return { project, goal };
+    const { project, goal, details } = JSON.parse(read(composeForKey) ?? '{}') as Record<string, unknown>;
+    if (typeof project === 'string' && typeof goal === 'string' && (goal || loadCompose().trim())) {
+      return { project, goal, details: validDetails(details) ? details : undefined };
+    }
   } catch { /* An unreadable choice is made again. */ }
   return { project: '', goal: '' };
 }
 
-export function saveComposeFor(project: string, goal: string) {
-  write(composeForKey, project || goal ? JSON.stringify({ project, goal }) : '');
+export function saveComposeFor(project: string, goal: string, details?: TicketDetails) {
+  write(composeForKey, project || goal || (details && Object.keys(details).length) ? JSON.stringify({ project, goal, details }) : '');
 }
 
 // The follow-up text is also kept in memory for this page, so it survives a remount even when storage is blocked.
@@ -157,4 +170,25 @@ export function clearUnsentText() {
       if (key === draftsKey || key === trayKey || key === composeKey || key === composeForKey || key.startsWith(followupPrefix) || key.startsWith(answerPrefix) || key.startsWith(notesPrefix)) window.sessionStorage.removeItem(key);
     }
   } catch { /* Nothing readable was stored. */ }
+}
+
+export type TicketDetails = Pick<Thread, 'priority' | 'due_date' | 'labels'>;
+
+// Creation accepts only the task and assignment. Like a goal, these are separate writes:
+// failure must not turn a successful creation into a second ticket on retry.
+export async function attachTicketDetails(thread: Thread, details: TicketDetails | undefined, csrf?: string) {
+  if (!details) return true;
+  const save = async (path: string, fields: TicketDetails) => {
+    await api('/v1/threads/' + encodeURIComponent(thread.id) + '/' + path, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fields),
+    }, csrf);
+    Object.assign(thread, fields);
+  };
+  const { due_date, priority, labels } = details;
+  const results = await Promise.allSettled([
+    due_date && save('due-date', { due_date }),
+    priority && save('priority', { priority }),
+    labels?.length && save('labels', { labels }),
+  ]);
+  return results.every(result => result.status === 'fulfilled');
 }

@@ -165,7 +165,17 @@ function preview(view: EditorView): DecorationSet {
             ranges.push(Decoration.mark({ class: 'cm-md-task-done' }).range(text, end));
           }
         }
-        if (!hiddenMarks.has(name) || node.from === node.to || isActive(node.from)) return;
+        if (!hiddenMarks.has(name) || node.from === node.to) return;
+        // Selecting prose should not expand every link. Reveal the target for editing only at the caret
+        // or when the selection itself starts or ends in the target.
+        const link = node.node.parent;
+        if (isActive(node.from)) {
+          if (link?.name !== 'Link') return;
+          const url = link.getChild('URL');
+          if (!url) return;
+          const inTarget = (pos: number) => pos >= url.from && pos <= url.to;
+          if (main.empty ? main.head >= link.from && main.head <= link.to : inTarget(main.from) || inTarget(main.to)) return;
+        }
         // A link's URL is hidden only inside a [text](url) link, not when it stands alone as an autolink.
         if (name === 'URL' && node.node.parent?.name !== 'Link') return;
         let end = node.to;

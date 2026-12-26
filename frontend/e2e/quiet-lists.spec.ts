@@ -60,6 +60,8 @@ test('an Inbox row shows why, who and when, and no face the notice does not give
   await signIn(page, '#inbox-title');
   const rows = page.locator('.notice-row');
   await expect(rows).toHaveCount(4);
+  await expect(page.getByRole('region', { name: 'Needs you' }).locator('.notice-row')).toHaveCount(1);
+  await expect(page.getByRole('region', { name: 'Earlier' }).getByRole('button', { name: 'Open: Sort the photos' })).toBeVisible();
   await expect(rows.nth(0).getByRole('img', { name: 'Needs you', exact: true })).toBeVisible();
   await expect(rows.nth(0).getByRole('img', { name: 'Claude Code', exact: true })).toBeVisible();
   await expect(rows.nth(0).locator('time')).toHaveText('2h');
@@ -67,9 +69,11 @@ test('an Inbox row shows why, who and when, and no face the notice does not give
   // Who wrote the comments is not in the notice, no agent was picked, and the last ticket is not loaded.
   for (const row of [1, 2, 3]) await expect(rows.nth(row).locator('.ticket-face')).toHaveCount(0);
   await expect(rows.nth(1).getByRole('button', { name: `4 new comments on ${word}`, exact: true })).toBeVisible();
-  const reasons = await rows.locator('.notice-ask').evaluateAll(items => items.map(item => item.getBoundingClientRect().left));
+  const reasons = await page.locator('.notice-row:not([data-question]) .notice-ask').evaluateAll(items => items.map(item => item.getBoundingClientRect().left));
   expect(new Set(reasons).size).toBe(1);
   await fitsPhone(page, '.notice-row, .notice-title');
+  await page.getByRole('link', { name: 'This week', exact: true }).click();
+  await expect(page).toHaveURL(/#digest$/);
 });
 
 test('unread rows stay marked while the Inbox is open, and are read on the next visit', async ({ page }) => {
@@ -89,11 +93,18 @@ test('Enter on a title and a click anywhere on its row open the ticket', async (
   await mockInbox(page, () => notices);
   await signIn(page, '#inbox-title');
   const row = page.locator('.notice-row').first();
-  await row.getByRole('button').focus();
+  await row.getByRole('button', { name: long, exact: true }).focus();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/#request\/ask$/);
   await page.evaluate(() => { location.hash = '#inbox-title'; });
-  await row.locator('time').click();
+  const time = row.locator('time');
+  await row.hover();
+  const open = row.getByRole('button', { name: `Open: ${long}`, exact: true });
+  await expect(open).toHaveCSS('opacity', '1');
+  await expect(time).toHaveCSS('opacity', '0');
+  const stamp = (await time.boundingBox())!;
+  const box = (await row.boundingBox())!;
+  await row.click({ position: { x: stamp.x + stamp.width / 2 - box.x, y: stamp.y + stamp.height / 2 - box.y } });
   await expect(page).toHaveURL(/#request\/ask$/);
 });
 
@@ -105,7 +116,7 @@ test('the Inbox loads, says it is empty, and offers Try again when it cannot loa
   await expect(inbox.getByRole('button', { name: 'Try again', exact: true })).toBeVisible();
   rows = [];
   await inbox.getByRole('button', { name: 'Try again', exact: true }).click();
-  await expect(inbox).toContainText('Nothing new yet.');
+  await expect(inbox).toContainText('All caught up');
   await expect(inbox.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0);
 });
 
@@ -150,7 +161,7 @@ test('History draws who made each version: an agent, Factory, several people and
   const rows = page.getByRole('list', { name: 'Versions' }).getByRole('listitem');
   await expect(rows).toHaveCount(5);
   await expect(rows.nth(0)).toContainText('Current version');
-  await expect(rows.nth(0).locator('[data-current] .agent-face')).toHaveText('CC');
+  await expect(rows.nth(0).locator('[data-current] .agent-face')).toHaveAttribute('title', 'Claude Code');
   await expect(rows.nth(0)).toContainText(long);
   // A removed person has a plain figure, not letters, and Factory its own mark.
   await expect(rows.nth(1).locator('.ticket-face svg')).toHaveCount(1);
@@ -201,14 +212,14 @@ test('the project field shows by its look that a request still needs a project',
     await route.fulfill({ response, json: { ...await response.json(), repositories: ['fixture', 'website'], folder_projects: [] } });
   });
   await signIn(page, '#workbench');
-  await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
-  const dialog = page.getByRole('dialog', { name: 'New request' });
+  await page.getByRole('button', { name: 'New ticket' }).and(page.locator('#new-request')).click();
+  const dialog = page.getByRole('dialog', { name: 'New ticket' });
   const project = dialog.getByRole('button', { name: 'Project', exact: true });
   const start = dialog.getByRole('button', { name: 'Start', exact: true });
   const look = () => project.evaluate((element) => { const style = getComputedStyle(element); return [style.borderTopStyle, style.borderTopColor === style.color ? 'like the words' : 'plain', style.borderTopColor]; });
   await expect(project).toHaveText('Choose a project');
   const empty = await look();
-  expect(empty[0]).toBe('dashed');
+  expect(empty).toEqual(['solid', 'plain', 'rgba(0, 0, 0, 0)']);
   // The reason is still said on the button that waits for it.
   await expect(start).toBeDisabled();
   await expect(start).toHaveAccessibleDescription(/Choose a project/);

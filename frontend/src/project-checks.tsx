@@ -193,7 +193,6 @@ export function ProjectChecksSettings({ csrf, projects, notebooks }: { csrf: str
   return (
     <section className="panel narrow project-checks-settings" aria-labelledby="settings-title">
       {message && <ListError message={message} retry={() => setAttempt(value => value + 1)}/>}
-      {projects.length > 0 && <p className="muted">Factory checks each finished request. Automatic runs the project’s own tests, or checks a website’s pages and links if it has none.</p>}
       {projects.every(name => notebooks?.includes(name)) && <p>No projects yet. <a href="#settings/code">Add a project</a></p>}
       <ul className="project-checks-list">
         {projects.map((project) => {

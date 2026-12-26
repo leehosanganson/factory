@@ -157,6 +157,23 @@ test('the first account is checked field by field before it is sent', async ({ p
   expect(posted).toHaveLength(2);
 });
 
+test('token sign-in centres the card without a decorative scene on desktop and phone', async ({ page }) => {
+  const { url } = await fixture();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(url);
+  await expect(page.getByLabel('Access token')).toBeVisible();
+  await expect(page.getByText('It stays in this form and is not saved.')).toHaveCount(0);
+  await expect(page.locator('.entry-scene')).toHaveCount(0);
+  const card = page.locator('.entry-card');
+  const desktop = (await card.boundingBox())!;
+  expect(desktop.x + desktop.width / 2).toBeCloseTo(720, 0);
+  expect(desktop.y + desktop.height / 2).toBeCloseTo(450, 0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const phone = (await card.boundingBox())!;
+  expect(phone.y).toBeGreaterThan(100);
+  expect(phone.y + phone.height).toBeLessThanOrEqual(844);
+});
+
 test('a refused sign-in is explained between the password and the button, and the password is ready to retype', async ({ page }) => {
   const { url } = await fixture();
   await signedOut(page);
@@ -209,6 +226,12 @@ async function openInvite(page: Page, name: string, from: { inviter?: string; te
 
 test('an invite from an admin without a shown name names only the team', async ({ page }) => {
   await openInvite(page, '', { inviter: '', team: 'Harbour Lab' });
+});
+
+test('an unnamed team still has a visible invitation title', async ({ page }) => {
+  await openInvite(page, '');
+  await expect(page.locator('#invite-title')).toHaveText(/Join Factory$/);
+  await expect(page.locator('#invite-title')).not.toHaveClass(/sr-only/);
 });
 
 test('the username follows the name until the person chooses their own', async ({ page }) => {

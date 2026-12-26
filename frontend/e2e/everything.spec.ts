@@ -48,6 +48,9 @@ test('asset cards remember the view and preview only visible pages', async ({ pa
   const pagesButton = kindButton(page, 'Notes');
   await expect(pagesButton).toHaveText('Notes');
   await pagesButton.click();
+  await expect(pagesButton).toHaveText('Notes');
+  await expect(pagesButton.locator('svg')).toHaveCount(0);
+  await expect(pagesButton).toBeFocused();
   await expect(rows(page)).toHaveCount(40);
   expect(reads).toHaveLength(0);
   await page.getByRole('button', { name: 'Show cards' }).click();
@@ -58,7 +61,7 @@ test('asset cards remember the view and preview only visible pages', async ({ pa
   await page.reload();
   await page.getByRole('button', { name: 'Show rows' }).click();
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Show cards' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Show rows' })).toHaveAttribute('aria-pressed', 'true');
 });
 
 const requestTitles = ['Pay the plumber', 'Check the roof quote', 'Order tiles', 'Plan the shop window', 'Fix the login bug'];
@@ -119,6 +122,7 @@ function trackNotebookCalls(page: Page) {
 // mockApi mocks the session, request listing and notebook routes. Routes added later take precedence, so a later call
 // replaces the answers of an earlier one.
 async function mockApi(page: Page, options: Options = {}) {
+  await page.route('**/ui/api/v1/schedules', route => route.fulfill({ json: { schedules: [] } }));
   const all = options.requests ?? requests;
   const notebooks = options.notebooks ?? renovation;
   const source = options.pages ?? pages;
@@ -236,6 +240,15 @@ test('the assets alias keeps filters and tells same-named notebooks apart', asyn
   expect((await page.locator('.every-project').allTextContents()).sort()).toEqual(['Welcome (home-reno)', 'Welcome (shop)']);
 });
 
+test('on a desktop every kind of row names its project at the same place', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signIn(page, { notebooks: renovation.map(book => ({ ...book, title: 'Welcome' })), pages: { shop: pages.shop } });
+  await openEverything(page);
+  for (const kind of ['request', 'page', 'notebook']) await expect(page.locator(`.every-row[data-kind="${kind}"] .every-project`).first()).toBeVisible();
+  const starts = await page.locator('.every-project').evaluateAll(all => all.map(one => Math.round(one.getBoundingClientRect().x)));
+  expect(new Set(starts).size).toBe(1);
+});
+
 test('desktop makes room for longer project names', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 844 });
   await signIn(page, { notebooks: [{ name: 'shop', title: 'Shop plan and retail operations' }] });
@@ -281,8 +294,8 @@ test('Assets lists needs-you requests come first, then ready to review, then the
     'Pay the plumber', 'Check the roof quote', 'Order tiles', 'Renovation plan',
     'Window ideas', 'Kitchen budget', 'Plan the shop window', 'Fix the login bug',
   ]);
-  await expect(rows(page).first().getByRole('img', { name: 'Request: Needs you', exact: true })).toBeVisible();
-  await expect(rows(page).nth(1).getByRole('img', { name: 'Request: Ready to review', exact: true })).toBeVisible();
+  await expect(rows(page).first().getByRole('img', { name: 'Ticket: Needs you', exact: true })).toBeVisible();
+  await expect(rows(page).nth(1).getByRole('img', { name: 'Ticket: Ready to review', exact: true })).toBeVisible();
   await expect(rows(page).nth(4).getByRole('img', { name: 'Note', exact: true })).toBeVisible();
   expect(new URL(page.url()).hash).toBe('#everything');
 });
@@ -317,7 +330,8 @@ test('legacy page links select all three types and notebook cards preview them o
   await expect(page.locator('.every-link')).toHaveText(['decision']);
   await kindButton(page, 'Research').click();
   await expect(page.locator('.every-link')).toHaveText(['research']);
-  await kindButton(page, 'Notebooks').click();
+  await expect(kindButton(page, 'Notebooks')).toHaveCount(0);
+  await openEverything(page, '?kind=notebook');
   await page.getByRole('button', { name: 'Show cards' }).click();
   const lines = page.locator('.asset-card').filter({ hasText: 'Shop plan' }).locator('.book-contents > div');
   await expect(lines).toHaveText(['decision', 'research']);
@@ -332,7 +346,8 @@ test('every row names its project, and a row opens the thing it shows', async ({
   await rows(page).first().getByRole('link', { name: 'Pay the plumber', exact: true }).click();
   await expect(page).toHaveURL(/#request\/pay$/);
   await openEverything(page);
-  await kindButton(page, 'Notebooks').click();
+  await expect(kindButton(page, 'Notebooks')).toHaveCount(0);
+  await openEverything(page, '?kind=notebook');
   await rows(page).first().getByRole('link', { name: 'Home renovation', exact: true }).click();
   await expect(page).toHaveURL(/#notebook\/home-reno$/);
 });
@@ -340,9 +355,9 @@ test('every row names its project, and a row opens the thing it shows', async ({
 test('the kind filter, the project filter and the title search each work alone and together', async ({ page }) => {
   await signIn(page);
   await openEverything(page);
-  await kindButton(page, 'Requests').click();
+  await kindButton(page, 'Tickets').click();
   await expect(page).toHaveURL(/#everything\?kind=request$/);
-  await expect(kindButton(page, 'Requests')).toHaveAttribute('aria-pressed', 'true');
+  await expect(kindButton(page, 'Tickets')).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(() => titles(page)).toEqual(['Pay the plumber', 'Check the roof quote', 'Order tiles', 'Plan the shop window', 'Fix the login bug']);
 
   await kindButton(page, 'All').click();
@@ -381,7 +396,8 @@ test('page text is searched too, so a page that matches its text shows', async (
 test('search, project and kind live in the address, so Back and a reload show the same view', async ({ page }) => {
   await signIn(page);
   await openEverything(page);
-  await kindButton(page, 'Notebooks').click();
+  await expect(kindButton(page, 'Notebooks')).toHaveCount(0);
+  await openEverything(page, '?kind=notebook');
   await expect(page).toHaveURL(/#everything\?kind=notebook$/);
   await expect.poll(() => titles(page)).toEqual(['Home renovation', 'Shop plan']);
   await page.goBack();
@@ -404,13 +420,13 @@ test('Back after searching goes to the page before the search, not through each 
   await expect(page).not.toHaveURL(/everything/);
   await expect(page).not.toHaveURL(/q=/);
 });
-test('an empty list says nothing yet, and offers New request', async ({ page }) => {
+test('an empty list says nothing yet, and offers New ticket', async ({ page }) => {
   await signIn(page, { requests: [], notebooks: [], pages: {} });
   await openEverything(page);
   await expect(page.getByText('Nothing yet.', { exact: true })).toBeVisible();
   await expect(page.getByText('Nothing found.', { exact: true })).toHaveCount(0);
   await expect(page.locator('.every-empty').getByRole('button')).toHaveCount(1);
-  await page.locator('.every-empty').getByRole('button', { name: 'New request', exact: true }).click();
+  await page.locator('.every-empty').getByRole('button', { name: 'New ticket', exact: true }).click();
   await expect(page.getByRole('dialog').first()).toBeVisible();
 });
 
@@ -520,7 +536,7 @@ test('a request list that has not answered shows loading rows, not an empty list
 test('requests that fail say so, with a retry, and notebooks still show', async ({ page }) => {
   await signIn(page, { requestsFail: true });
   await openEverything(page);
-  await expect(page.getByText('Requests could not be loaded.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Tickets could not be loaded.', { exact: true })).toBeVisible();
   await expect(page.locator('.every-notes').getByRole('button', { name: 'Try again', exact: true })).toBeVisible();
   await expect.poll(() => titles(page)).toEqual(['Renovation plan', 'Window ideas', 'Kitchen budget']);
 });
@@ -528,7 +544,7 @@ test('requests that fail say so, with a retry, and notebooks still show', async 
 test('requests partly read say the list is not complete, and keep what was read', async ({ page }) => {
   await signIn(page, { requestsFailAfterFirst: true });
   await openEverything(page);
-  await expect(page.getByText('Some requests could not be loaded. This list is not complete.', { exact: true })).toBeVisible({ timeout: 10000 });
+  await expect(page.getByText('Some tickets could not be loaded. This list is not complete.', { exact: true })).toBeVisible({ timeout: 10000 });
   await expect.poll(() => titles(page)).toContain('Pay the plumber');
 });
 
@@ -626,8 +642,8 @@ test('each row has one mark: the status for a request, the kind for a notebook o
   await openEverything(page);
   await expect(rows(page)).toHaveCount(8);
   for (const row of await rows(page).all()) await expect(row.locator('.every-mark')).toHaveCount(1);
-  await expect(rows(page).first().getByRole('img', { name: 'Request: Needs you', exact: true })).toBeVisible();
-  await expect(rows(page).nth(1).getByRole('img', { name: 'Request: Ready to review', exact: true })).toBeVisible();
+  await expect(rows(page).first().getByRole('img', { name: 'Ticket: Needs you', exact: true })).toBeVisible();
+  await expect(rows(page).nth(1).getByRole('img', { name: 'Ticket: Ready to review', exact: true })).toBeVisible();
   await expect(rows(page).nth(4).getByRole('img', { name: 'Note', exact: true })).toBeVisible();
   await expect(page.locator('.every-spacer')).toHaveCount(0);
   await expect(rows(page).nth(2)).toHaveClass(/every-gap/);
@@ -698,7 +714,8 @@ for (const width of [1280, 390]) test(`an old row says its day or its month, cle
 test('a notebook row whose title equals its project shows no project text', async ({ page }) => {
   await signIn(page);
   await openEverything(page);
-  await kindButton(page, 'Notebooks').click();
+  await expect(kindButton(page, 'Notebooks')).toHaveCount(0);
+  await openEverything(page, '?kind=notebook');
   await expect(page.locator('.every-row[data-kind="notebook"]', { hasText: 'Shop plan' }).locator('.every-project')).toHaveCount(0);
 });
 
@@ -730,7 +747,8 @@ test('phone rows centre their text: a title with a project sits in the middle, a
   });
   // The title's space above and the project's space below are the same, so the pair sits in the middle of the row.
   expect(Math.abs(withProject.above - withProject.below)).toBeLessThan(2);
-  await kindButton(page, 'Notebooks').click();
+  await expect(kindButton(page, 'Notebooks')).toHaveCount(0);
+  await openEverything(page, '?kind=notebook');
   const alone = await page.locator('.every-row[data-kind="notebook"]').first().evaluate((row) => {
     const box = row.getBoundingClientRect();
     const link = row.querySelector('.every-link')!.getBoundingClientRect();
@@ -748,7 +766,8 @@ for (const width of [1280, 390]) {
     const edges = await page.locator('.every-time').evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().right)));
     expect(edges).toHaveLength(8);
     expect(Math.max(...edges) - Math.min(...edges)).toBeLessThanOrEqual(1);
-    await kindButton(page, 'Notebooks').click();
+    await expect(kindButton(page, 'Notebooks')).toHaveCount(0);
+    await openEverything(page, '?kind=notebook');
     const beside = await page.locator('.every-row[data-kind="notebook"]', { hasText: 'Home renovation' }).evaluate((row) => {
       const link = row.querySelector('.every-link')!.getBoundingClientRect();
       const lock = row.querySelector('.project-lock')!.getBoundingClientRect();
@@ -831,7 +850,7 @@ test('a phone shows the project under each title and does not scroll sideways', 
   await expect(rows(page)).toHaveCount(8);
   await expect(rows(page).nth(1).locator('.every-project')).toHaveText('site');
   await expectNoHorizontalScroll(page);
-  await expect(kindButton(page, 'Requests')).toHaveText('Requests');
+  await expect(kindButton(page, 'Tickets')).toHaveText('Tickets');
   const found = await new AxeBuilder({ page }).include('.everything-page').withTags(['wcag2a', 'wcag2aa']).analyze();
   expect(found.violations.map(({ id, nodes }) => ({ id, nodes: nodes.map(({ target, failureSummary }) => ({ target, failureSummary })) }))).toEqual([]);
 });
@@ -840,4 +859,64 @@ test('the project menu has an accessible name that includes Project', async ({ p
   await signIn(page);
   await openEverything(page);
   await expect(page.getByRole('button', { name: 'Project', exact: true })).toBeVisible();
+});
+
+test('cards and rows share keyboard navigation and preserve the active kind', async ({ page }) => {
+  await signIn(page);
+  await openEverything(page);
+  await expect(rows(page)).toHaveCount(8);
+  const links = page.locator('.every-link');
+  await links.first().focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(links.nth(1)).toBeFocused();
+  await kindButton(page, 'Tickets').click();
+  const cards = page.getByRole('button', { name: 'Show cards' });
+  await cards.click();
+  await expect(cards).toHaveAttribute('aria-pressed', 'true');
+  await expect(kindButton(page, 'Tickets')).toHaveAttribute('aria-pressed', 'true');
+  await links.first().focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(links.nth(1)).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(links.first()).toBeFocused();
+});
+
+test('on a phone every kind stays in view and the selected kind stays active', async ({ page }) => {
+  await signIn(page);
+  await openEverything(page, '?kind=app');
+  await expect(kindButton(page, 'Apps')).toHaveText('Apps');
+  await page.setViewportSize({ width: 390, height: 840 });
+  const apps = kindButton(page, 'Apps');
+  await expect(apps).toBeInViewport({ ratio: 1 });
+  await expect(apps).toHaveText('Apps');
+  await expect(apps).toHaveAttribute('aria-pressed', 'true');
+  for (const button of await page.locator('.every-kinds button').all()) await expect(button).toBeInViewport({ ratio: 1 });
+  await kindButton(page, 'All').click();
+  await expect(kindButton(page, 'All')).toBeInViewport({ ratio: 1 });
+  await expectNoHorizontalScroll(page);
+});
+
+test('asset filters show pictures, linked code and active schedules from their own sources', async ({ page }) => {
+  await signIn(page);
+  await page.route('**/ui/api/v1/git/projects', route => route.fulfill({ json: { projects: [{ alias: 'site', url: 'https://example.org/team/site' }] } }));
+  await page.route('**/ui/api/v1/folder/notebooks/shop/pages', route => route.fulfill({ json: { pages: [], pictures: [{ file: 'shop front.jpg', size: 122 }] } }));
+  await page.route('**/ui/api/v1/schedules', route => route.fulfill({ json: { schedules: [{ id: 'one', status: 'active' }, { id: 'two', status: 'removed' }] } }));
+  await page.route('**/ui/api/v1/schedules/one', route => route.fulfill({ json: { id: 'one', repository: 'site', task: 'Check front page', cron: '0 8 * * *' } }));
+  await openEverything(page);
+  await kindButton(page, 'Schedules').click();
+  await expect(page.locator('.every-link')).toHaveCount(1);
+  await expect(page.locator('.every-link')).toHaveText('Check front page');
+  await expect(page.locator('.every-link')).toHaveAttribute('href', '#operations');
+  await page.getByRole('button', { name: 'Show cards' }).click();
+  await expect(page.locator('.asset-sample')).toHaveText(/^Every day at /);
+  await page.getByRole('button', { name: 'Show rows' }).click();
+  await kindButton(page, 'Files').click();
+  await expect(page.locator('.every-link')).toHaveCount(1);
+  await expect(page.locator('.every-link')).toHaveAttribute('href', '/ui/api/v1/folder/notebooks/shop/pictures/shop%20front.jpg');
+  await kindButton(page, 'Code').click();
+  await page.getByRole('button', { name: 'Show cards' }).click();
+  await expect(page.locator('.asset-card', { hasText: 'site' })).toContainText('example.org');
+  await kindButton(page, 'Apps').click();
+  await page.locator('.every-empty').getByRole('button', { name: 'Clear' }).click();
+  await expect(kindButton(page, 'All')).toHaveAttribute('aria-pressed', 'true');
 });

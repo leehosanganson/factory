@@ -14,6 +14,7 @@ import { Icon, IconButton } from './icons';
 import { Sheet, useLayer } from './layer';
 import { ListError, LoadingRows, Page, QuietEmpty } from './page';
 import { useNarrowScreen } from './phone-fold';
+import { hueStyle } from './project-look';
 import { Select } from './select';
 import { requestStatus } from './status';
 import './calendar.css';
@@ -71,24 +72,38 @@ const timed = (item: Item) => item.kind === 'run' && item.count > 1 ? `${item.co
 
 type Moving = { item: Item; shift: Shift; keys?: boolean };
 type Handlers = {
-  open: (item: Item) => void; operator: boolean; moving?: Moving;
+  open: (item: Item) => void; anchor?: string; today: string; operator: boolean; moving?: Moving;
   press: (event: PointerEvent, item: Item) => void; key: (event: KeyboardEvent, item: Item) => void; clicked: () => boolean;
 };
+
+function overdue(item: Item, today: string) {
+  return item.kind === 'ticket' && !!item.thread.due_date && item.to < today && !['done', 'stopped'].includes(requestStatus(item.thread).key);
+}
 
 // Thing is one item wherever it stands: a bar in a week, a block among the hours, or a line in a list.
 function Thing({ item, className, tall, style, handlers, children }: { item: Item; className: string; tall?: boolean; style?: CSSProperties; handlers?: Handlers; children: ReactNode }) {
   const { open, operator = false, moving, press, key, clicked } = handlers ?? {};
   const movable = !!press && canMove(item, operator);
   const status = item.kind === 'ticket' ? requestStatus(item.thread) : undefined;
+  const folderLabel = useFolderLabel();
+  const folder = folderLabel(item.repository), project = item.repository && folder.text;
+  const id = folder.project?.id ?? item.repository;
+  const late = overdue(item, handlers!.today);
+  const name = [spoken(item), status?.word, late && 'Overdue', project].filter(Boolean).join(', ');
   const props = {
-    className: `calendar-item ${className}`, style, title: item.title, 'aria-label': spoken(item) + (status ? `, ${status.word}` : ''), 'data-item': item.key, 'data-kind': item.kind, 'data-tone': status?.tone, 'data-tall': tall || undefined,
+    className: `calendar-item ${className}`, style: project ? { ...style, ...hueStyle(id) } : style,
+    'data-late': late || undefined, 'data-anchor': handlers?.anchor === item.key || undefined,
+    title: name, 'aria-label': name, 'data-item': item.key, 'data-kind': item.kind, 'data-tone': status?.tone, 'data-tall': tall || undefined,
     'data-done': status?.key === 'done' || undefined, 'data-moving': moving?.item.key === item.key || undefined,
     ...(movable && { onPointerDown: (event: PointerEvent) => press(event, item), onKeyDown: (event: KeyboardEvent) => key!(event, item), 'aria-keyshortcuts': 'Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown' }),
   };
-  if (item.kind === 'event') return <button type="button" {...props} onClick={() => { if (!clicked?.()) open!(item); }}>{children}</button>;
+  const mark = (project || item.kind === 'event') && !className.includes('calendar-block') && <span className="calendar-stamp" aria-hidden="true"/>;
+  if (item.kind === 'event') return <button type="button" {...props} onClick={() => { if (!clicked?.()) open!(item); }}>{mark}{children}
+    {movable && (item.start === undefined || className === 'calendar-block') && style?.borderEndEndRadius !== 0 && <span aria-hidden="true" className="calendar-resize"/>}
+  </button>;
   const href = item.kind === 'ticket' ? `#request/${encodeURIComponent(item.thread.id)}` : operator ? '#operations' : undefined;
-  if (href) return <a {...props} href={href} draggable={false} onClick={(event) => { if (clicked?.()) event.preventDefault(); }}>{children}</a>;
-  return <span role="note" {...props}>{children}</span>;
+  if (href) return <a {...props} href={href} draggable={false} onClick={(event) => { if (clicked?.()) event.preventDefault(); }}>{mark}{children}</a>;
+  return <span role="note" {...props}>{mark}{children}</span>;
 }
 
 function Words({ item, time = timed(item) }: { item: Item; time?: string }) {
@@ -108,7 +123,7 @@ function MonthView({ day, today, items, handlers, add, more }: { day: string; to
     const sizes = new ResizeObserver(measure);
     sizes.observe(grid.current!); measure();
     return () => sizes.disconnect();
-  }, [weeks]);
+  }, [weeks, days]);
   const carried = handlers.moving?.item.key;
   const rows = useMemo(() => Array.from({ length: weeks }, (_, index) => {
     const parts = placeWeek(items, days[index * 7]), fitted = fitWeek(parts, lanes);
@@ -118,17 +133,18 @@ function MonthView({ day, today, items, handlers, add, more }: { day: string; to
   }), [items, days, weeks, lanes, carried]);
   return <div className="calendar-month">
     <div className="calendar-weekdays" aria-hidden="true">{days.slice(0, 7).map((one) => <span key={one}>{shortWeekday(one)}</span>)}</div>
-    <div className="calendar-weeks" ref={grid} style={{ '--weeks': weeks } as CSSProperties}>
+    <div className="calendar-weeks" key={days[0]} ref={grid} style={{ '--weeks': weeks } as CSSProperties}>
       {days.map((one, index) => {
         const column = index % 7, hidden = rows[Math.floor(index / 7)].hidden[column];
-        return <div key={one} className="calendar-cell" data-day={one} data-outside={one.slice(0, 7) !== day.slice(0, 7) || undefined} data-weekend={column > 4 || undefined}
+        return <div key={one} className="calendar-cell" data-day={one} data-past={one < today || undefined} data-today={one === today || undefined} data-outside={one.slice(0, 7) !== day.slice(0, 7) || undefined} data-weekend={column > 4 || undefined}
           onClick={(event) => { if (event.target === event.currentTarget && !handlers.clicked()) add(one); }}>
           <button type="button" className="calendar-date" aria-label={`${longDay(one)}${one === today ? ', today' : ''}`} aria-current={one === today ? 'date' : undefined} onClick={() => more(one)}>
             {Number(one.slice(8))}{one.endsWith('-01') && ` ${shortMonth(one)}`}</button>
           {hidden > 0 && <button type="button" className="calendar-more" aria-label={`${hidden} more on ${longDay(one)}`} style={{ top: headHeight + (lanes - 1) * laneHeight }} onClick={() => more(one)}>+{hidden}</button>}
         </div>;
       })}
-      {rows.flatMap(({ shown }, week) => shown.map(({ item, column, days: length, lane, before, after }) => <Thing key={`${item.key}:${before ? week : ''}`} item={item} handlers={handlers}
+      {rows.flatMap(({ shown, hidden }, week) => shown.map(({ item, column, days: length, lane, before, after }) => <Thing key={`${item.key}:${before ? week : ''}`} item={item} handlers={handlers}
+        tall={!wholeDays(item) && length === 1 && lane + 1 < lanes && !hidden[column] && !shown.some((part) => part.lane === lane + 1 && part.column <= column && part.column + part.days > column)}
         className={`calendar-bar${wholeDays(item) || length > 1 || before || after ? ' is-whole' : ''}`}
         style={{ top: `calc(${week} * 100% / ${weeks} + ${headHeight + lane * laneHeight}px)`, left: `calc(${column} * 100% / 7 + ${before ? 0 : 3}px)`, width: `calc(${length} * 100% / 7 - ${(before ? 0 : 3) + (after ? 0 : 4)}px)`, ...edges(before, after) }}>
         <Words item={item} time={before ? '' : timed(item)}/></Thing>))}
@@ -137,7 +153,7 @@ function MonthView({ day, today, items, handlers, add, more }: { day: string; to
 }
 const edges = (before: boolean, after: boolean): CSSProperties => ({ ...(before && { borderStartStartRadius: 0, borderEndStartRadius: 0 }), ...(after && { borderStartEndRadius: 0, borderEndEndRadius: 0 }) });
 
-const hourHeight = 48;
+const hourHeight = 48, stripLane = 30, stripInset = 8;
 function useMinute() {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => { const timer = window.setInterval(() => setNow(new Date()), 60_000); return () => window.clearInterval(timer); }, []);
@@ -155,25 +171,25 @@ function WeekView({ day, now, items, handlers, add, more }: { day: string; now: 
   return <div className="calendar-week">
     <div className="calendar-week-head">
       <span/>
-      {days.map((one) => <button key={one} type="button" className="calendar-week-day" data-day={one} aria-label={`${longDay(one)}${one === today ? ', today' : ''}`} aria-current={one === today ? 'date' : undefined} onClick={() => more(one)}><span>{shortWeekday(one)}</span><b>{Number(one.slice(8))}</b></button>)}
+      {days.map((one) => <button key={one} type="button" className="calendar-week-day" data-day={one} data-past={one < today || undefined} aria-label={`${longDay(one)}${one === today ? ', today' : ''}`} aria-current={one === today ? 'date' : undefined} onClick={() => more(one)}><span>{shortWeekday(one)}</span><b>{Number(one.slice(8))}</b></button>)}
     </div>
     <div className="calendar-all-day">
       <span className="calendar-hour">All day</span>
-      <div className="calendar-strip" style={{ height: Math.min(lines, 6) * laneHeight + 6 }}>
-        <div className="calendar-strip-lines" style={{ height: lines * laneHeight + 6 }}>
-          {days.map((one) => <div key={one} className="calendar-cell" data-day={one} onClick={(event) => { if (event.target === event.currentTarget && !handlers.clicked()) add(one); }}/>)}
+      <div className="calendar-strip" style={{ height: Math.min(lines, 6) * stripLane + 2 * stripInset }}>
+        <div className="calendar-strip-lines" style={{ height: lines * stripLane + 2 * stripInset }}>
+          {days.map((one) => <div key={one} className="calendar-cell" data-day={one} data-past={one < today || undefined} data-today={one === today || undefined} onClick={(event) => { if (event.target === event.currentTarget && !handlers.clicked()) add(one); }}/>)}
           {whole.map(({ item, column, days: length, lane, before, after }) => <Thing key={item.key} item={item} handlers={handlers} className="calendar-bar is-whole"
-            style={{ top: 3 + lane * laneHeight, left: `calc(${column} * 100% / 7 + ${before ? 0 : 3}px)`, width: `calc(${length} * 100% / 7 - ${(before ? 0 : 3) + (after ? 0 : 4)}px)`, ...edges(before, after) }}><Words item={item}/></Thing>)}
+            style={{ top: stripInset + lane * stripLane, left: `calc(${column} * 100% / 7 + ${before ? 0 : 3}px)`, width: `calc(${length} * 100% / 7 - ${(before ? 0 : 3) + (after ? 0 : 4)}px)`, ...edges(before, after) }}><Words item={item}/></Thing>)}
         </div>
       </div>
     </div>
     <div className="calendar-hours" ref={hours} tabIndex={0} role="region" aria-label="Hours">
       <div className="calendar-hour-names" aria-hidden="true">{Array.from({ length: 23 }, (_, index) => <span key={index} className="calendar-hour" style={{ top: (index + 1) * hourHeight }}>{clockWords((index + 1) * 60)}</span>)}</div>
-      {days.map((one, index) => <div key={one} className="calendar-column calendar-cell" data-day={one} data-today={one === today || undefined} style={{ height: 24 * hourHeight }}
+      {days.map((one, index) => <div key={one} className="calendar-column calendar-cell" data-day={one} data-past={one < today || undefined} data-today={one === today || undefined} style={{ height: 24 * hourHeight }}
         onClick={(event) => { if (event.target === event.currentTarget && !handlers.clicked()) add(one, Math.floor((event.clientY - event.currentTarget.getBoundingClientRect().top) / hourHeight * 2) * 30); }}>
         {slots[index].map(({ item, top, bottom, side, sides }) => <Thing key={item.key} item={item} handlers={handlers} className="calendar-block" tall={bottom - top >= 75}
           style={{ top: top / 60 * hourHeight + 1, height: (bottom - top) / 60 * hourHeight - 2, left: `calc(${side} * (100% - 6px) / ${sides} + 2px)`, width: `calc((100% - 6px) / ${sides} - 2px)` }}>
-          <span className="calendar-name">{item.kind === 'run' && <Icon name="clock"/>}{item.title}</span>{bottom - top >= 45 && <span className="calendar-time">{sides > 1 ? clockWords(item.start!) : timeWords(item)}</span>}</Thing>)}
+          {item.kind === 'run' && <Icon name="clock"/>}<span className="calendar-name">{item.title}</span>{bottom - top >= 45 && <span className="calendar-time">{sides > 1 ? clockWords(item.start!) : timeWords(item)}</span>}</Thing>)}
         {one === today && <span className="calendar-now" aria-hidden="true" style={{ top: localMinutes(now) / 60 * hourHeight }}/>}
       </div>)}
     </div>
@@ -183,14 +199,39 @@ function WeekView({ day, now, items, handlers, add, more }: { day: string; now: 
 // DayItems is one day as lines, for the list on a phone and for a day that holds more than its square shows.
 function DayItems({ day, items, handlers }: { day: string; items: Item[]; handlers: Handlers }) {
   const folderLabel = useFolderLabel();
-  return <ul className="calendar-lines">{items.map((item) => <li key={item.key}>
-    <Thing item={item} className="calendar-line" handlers={{ ...handlers, press: undefined!, clicked: () => false }}>
-      <span className="calendar-when">{whenOn(item, day)}</span>
-      <Words item={item} time=""/>
-      {item.repository && <span className="calendar-folder">{folderLabel(item.repository).text}</span>}
-    </Thing></li>)}</ul>;
+  const lines = items.map((item) => {
+    const when = whenOn(item, day), late = overdue(item, handlers.today);
+    const meta = [item.repository && folderLabel(item.repository).text, !['Due', 'All day'].includes(when) && when];
+    return <li key={item.key}>
+      <Thing item={item} className="calendar-line" handlers={{ ...handlers, press: undefined!, clicked: () => false }}>
+        <span className="calendar-entry"><Words item={item} time=""/>
+          <span className="calendar-folder">{meta.filter(Boolean).join(' · ')}{late && <strong> Overdue</strong>}</span>
+        </span>
+      </Thing>
+    </li>;
+  });
+  const split = items.findIndex((item) => item.start !== undefined);
+  if (!split) return <ul className="calendar-lines">{lines}</ul>;
+  return <><h3 className="calendar-group">All day</h3><ul className="calendar-lines">{split < 0 ? lines : lines.slice(0, split)}</ul>
+    {split > 0 && <ul className="calendar-lines">{lines.slice(split)}</ul>}</>;
 }
-const kinds = [['event', 'Events'], ['ticket', 'Requests'], ['run', 'Schedules']] as const;
+
+function PocketMonth({ days, day, items, today, select }: { days: string[]; day: string; items: Item[]; today: string; select: (day: string) => void }) {
+  const label = useFolderLabel();
+  return <div className="pocket-month" key={days[0]}>
+    {days.slice(0, 7).map(one => <span key={one}>{shortWeekday(one)}</span>)}
+    {days.map(one => {
+      const entries = onDay(items, one);
+      return <button type="button" key={one} data-outside={day.slice(0, 7) !== one.slice(0, 7) || undefined}
+        aria-current={one === today ? 'date' : undefined} aria-pressed={one === day}
+        aria-label={longDay(one) + (entries.length ? ', ' + entries.length + ' planned' : '')} onClick={() => select(one)}>
+        {Number(one.slice(8))}<span>{entries.slice(0, 4).map(item => <i key={item.key} data-late={overdue(item, today) || undefined}
+          style={item.repository ? hueStyle(label(item.repository).project?.id ?? item.repository) : undefined}/>)}</span>
+      </button>;
+    })}
+  </div>;
+}
+const kinds = [['event', 'Events'], ['ticket', 'Tickets'], ['run', 'Schedules']] as const;
 
 export function CalendarPage({ csrf, operator, repositories }: { csrf: string; operator: boolean; repositories: string[] }) {
   const phone = useNarrowScreen();
@@ -247,7 +288,7 @@ export function CalendarPage({ csrf, operator, repositories }: { csrf: string; o
     if (item.kind === 'event' && item.shown.event.repeat) { setDraft({ shown: item.shown, moved: shift }); return; }
     setHeld((all) => [...all, moved]);
     if (keys) home.current = { key: item.key, day: shifted(item, shift).from };
-    const label = `Moved to ${longDay(shifted(item, shift).from)}.`;
+    const label = shift.resize ? 'Event resized.' : `Moved to ${longDay(shifted(item, shift).from)}.`;
     if (item.kind === 'event') {
       const { event } = item.shown;
       await runAction<CalendarEvent>({ label, run: () => saveEvent(event, moveEvent(fieldsOf(event), shift), csrf), undo: async (value) => { await saveEvent(value, fieldsOf(event), csrf); await load(); } });
@@ -272,12 +313,16 @@ export function CalendarPage({ csrf, operator, repositories }: { csrf: string; o
     const from = dayAt(event.clientX, event.clientY)?.dataset.day;
     if (!from) return;
     const { clientX, clientY, pointerId } = event, hours = (event.currentTarget as HTMLElement).closest<HTMLElement>('.calendar-hours'), scrolled = hours?.scrollTop ?? 0;
+    const resize = (event.target as Element).classList.contains('calendar-resize');
     let now: Moving | undefined;
     const move = (at: globalThis.PointerEvent) => {
       if (at.pointerId !== pointerId || (!now && Math.hypot(at.clientX - clientX, at.clientY - clientY) < 5)) return;
       const cell = dayAt(at.clientX, at.clientY)?.dataset.day;
       const minutes = hours ? Math.round((at.clientY - clientY + hours.scrollTop - scrolled) / hourHeight * 4) * 15 : 0;
-      now = { item, shift: { days: cell ? daysBetween(from, cell) : now?.shift.days ?? 0, minutes } };
+      let days = cell ? daysBetween(from, cell) : now?.shift.days ?? 0;
+      if (resize && hours) days = 0;
+      if (resize && (daysBetween(item.from, item.to) + days) * 1440 + (item.end ?? 15) - (item.start ?? 0) + minutes < 15) return;
+      now = { item, shift: { days, minutes, resize } };
       setMoving(now);
     };
     const end = (keep: boolean) => {
@@ -333,7 +378,7 @@ export function CalendarPage({ csrf, operator, repositories }: { csrf: string; o
   }, [carrying]);
 
   const handlers: Handlers = {
-    operator, moving, press, key, clicked: () => justMoved.current,
+    anchor: draft && 'shown' in draft ? eventKey(draft.shown) : undefined, operator, moving, today, press, key, clicked: () => justMoved.current,
     open: (item) => { if (item.kind === 'event') setDraft({ shown: item.shown }); },
   };
   function add(on = day, minutes?: number) {
@@ -354,14 +399,11 @@ export function CalendarPage({ csrf, operator, repositories }: { csrf: string; o
   const words = shownView === 'week' ? weekWords(day) : phone ? `${shortMonth(day)} ${day.slice(0, 4)}` : monthWords(day), unit = shownView === 'week' ? 'week' : 'month';
   const month = day.slice(0, 7);
   const listDays = shownView === 'list' ? days.filter((one) => one.startsWith(month) && onDay(items, one).length) : [];
-  const start = useRef<HTMLHeadingElement>(null);
-  // This month's list opens at today; what is past stays above.
-  const ready = !!answer;
-  useLayoutEffect(() => { if (shownView === 'list' && ready && today.startsWith(month)) start.current?.scrollIntoView({ block: 'start' }); }, [shownView, ready, month, today]);
-  const upcoming = listDays.find((one) => one >= today);
+  const [agenda, setAgenda] = useState(false);
+  const shownDays = agenda ? listDays : [day];
   return <Page id="calendar" className="calendar-page" title={<><span className="visually-hidden">Calendar, </span>{words}</>}
     tools={<>
-      <span className="calendar-steps"><IconButton icon="previous" label={`Previous ${unit}`} onClick={() => step(-1)}/><button type="button" className="secondary" onClick={() => { setDay(today); start.current?.scrollIntoView({ block: 'start' }); }}>Today</button><IconButton icon="next" label={`Next ${unit}`} onClick={() => step(1)}/></span>
+      <span className="calendar-steps"><IconButton icon="previous" label={`Previous ${unit}`} onClick={() => step(-1)}/><button type="button" className="secondary" onClick={() => { setDay(today); setAgenda(false); }}>Today</button><IconButton icon="next" label={`Next ${unit}`} onClick={() => step(1)}/></span>
       {!phone && <div className="board-scope" role="group" aria-label="Calendar view">
         <button type="button" aria-pressed={view === 'month'} onClick={() => choose('month')}>Month</button>
         <button type="button" aria-pressed={view === 'week'} onClick={() => choose('week')}>Week</button>
@@ -375,7 +417,7 @@ export function CalendarPage({ csrf, operator, repositories }: { csrf: string; o
           <option value="">All projects</option>{repositories.map((name) => <option key={name} value={name}>{folderLabel(name).text}</option>)}
         </Select>
       </div>
-      {phone ? <IconButton icon="plus" label="New event" onClick={() => add()}/> : <button type="button" onClick={() => add()}>New event</button>}
+      {phone ? <IconButton className="calendar-add" icon="plus" label="New event" onClick={() => add()}/> : <button type="button" onClick={() => add()}>New event</button>}
     </>}
     messages={<>
       {failed && <ListError message="Factory could not load the calendar." pending={pending} retry={() => void load()}/>}
@@ -385,14 +427,18 @@ export function CalendarPage({ csrf, operator, repositories }: { csrf: string; o
       {shownView === 'month' && <MonthView day={day} today={today} items={items} handlers={handlers} add={add} more={setListed}/>}
       {shownView === 'week' && <WeekView day={day} now={now} items={items} handlers={handlers} add={add} more={setListed}/>}
       {shownView === 'list' && !answer && !failed && <LoadingRows/>}
-      {shownView === 'list' && listDays.map((one) => <section key={one} className="calendar-list-day" data-past={one < today || undefined}>
-        <h2 ref={one === upcoming ? start : undefined} data-day={one} tabIndex={-1} aria-current={one === today ? 'date' : undefined}>{longDay(one)}</h2><DayItems day={one} items={onDay(items, one)} handlers={handlers}/></section>)}
-      {shownView === 'list' && answer && !listDays.length && <QuietEmpty icon="calendar">Nothing this month.</QuietEmpty>}
+      {shownView === 'list' && answer && <>
+        {!agenda && <PocketMonth days={days} day={day} items={items} today={today} select={setDay}/>}
+        <button type="button" className="secondary agenda-toggle" onClick={() => setAgenda(!agenda)}>{agenda ? 'Month' : 'Agenda'}</button>
+      </>}
+      {shownView === 'list' && answer && shownDays.map((one) => <section key={one} className="calendar-list-day" data-past={one < today || undefined}>
+        <h2 aria-label={longDay(one)} data-day={one} tabIndex={-1} aria-current={one === today ? 'date' : undefined}><b>{Number(one.slice(8))}</b> {longDay(one).split(' ')[0]}</h2>{listDays.includes(one) ? <DayItems day={one} items={onDay(items, one)} handlers={handlers}/> : <p className="muted">Nothing on this day.</p>}</section>)}
+      {shownView === 'list' && answer && agenda && !listDays.length && <QuietEmpty>Nothing this month.</QuietEmpty>}
     </div>
     {listed && <Sheet open onClose={() => setListed(undefined)} className="request-composer calendar-day-sheet" labelledBy="calendar-day-title">
       <header><h2 id="calendar-day-title">{longDay(listed)}</h2><IconButton icon="close" label="Close" onClick={() => setListed(undefined)}/></header>
       {onDay(items, listed).length ? <DayItems day={listed} items={onDay(items, listed)} handlers={{ ...handlers, open: (item) => { setListed(undefined); handlers.open(item); } }}/> : <p className="muted">Nothing on this day.</p>}
-      <div className="composer-actions"><button type="button" className="secondary" onClick={() => { const on = listed; setListed(undefined); add(on); }}>New event</button></div>
+      <div className="calendar-day-actions"><button type="button" onClick={() => { const on = listed; setListed(undefined); add(on); }}>New event</button></div>
     </Sheet>}
     {draft && <EventSheet draft={draft} csrf={csrf} repositories={repositories} close={() => setDraft(undefined)}
       saved={(event) => {

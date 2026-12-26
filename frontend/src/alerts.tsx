@@ -1,6 +1,6 @@
 import { ListError } from './page';
 import { useEffect, useRef, useState } from 'react';
-import { IconButton } from './icons';
+import { Icon, IconButton } from './icons';
 import { isAppleDevice, isHandheld, phoneWay } from './phone-address';
 import { PhoneAlertsChoices, PhoneAlertsSaved, PhoneAlertsSetup, PhoneAlertsSetupCode, usePhoneAlerts } from './phone-alerts';
 import { QrCode } from './qr-code';
@@ -10,6 +10,11 @@ import { useAnnounce } from './announcer';
 
 const storageKey = 'factory.alerts';
 const baseTitle = document.title;
+const tabChoices = { needs_you: 'Needs you', review: 'Ready to review', failed: 'Failed' };
+const tabKey = 'factory.alerts.tab-muted';
+function mutedInTab() {
+  try { return localStorage.getItem(tabKey)?.split(',').filter(Boolean) ?? []; } catch { return []; }
+}
 // Statuses that mean the person should come back and look.
 const alertWords: Record<string, { title: string; body: string }> = {
   review: { title: 'is ready to review', body: 'Check the result before you use it.' },
@@ -125,6 +130,12 @@ async function currentSubscription() {
 // notification is shown when the person turned alerts on and the browser allows them.
 export function useDoneAlerts(threads: Thread[], onOpen: (id: string) => void, csrf: string) {
   const [enabled, setEnabled] = useState(storedOn);
+  const [muted, setMuted] = useState(mutedInTab);
+  function toggleTabAlert(key: string) {
+    const next = muted.includes(key) ? muted.filter(value => value !== key) : [...muted, key];
+    setMuted(next);
+    try { localStorage.setItem(tabKey, next.join(',')); } catch { /* Use this tab only. */ }
+  }
   const [allowed, setAllowed] = useState<Permission>(permission);
   const [push, setPush] = useState<Push>(() => pushSupported() ? 'off' : 'unsupported');
   const [pushNote, setPushNote] = useState('');
@@ -170,7 +181,7 @@ export function useDoneAlerts(threads: Thread[], onOpen: (id: string) => void, c
       const key = next.get(thread.id)!;
       const words = alertWords[answerPending(thread) ? 'needs_answer' : key];
       // Only the requests this person created or is assigned; others' requests are not theirs to follow.
-      if (!thread.mine || !before || before === key || !words) continue;
+      if (!thread.mine || !before || before === key || !words || muted.includes(key)) continue;
       if (document.hidden) {
         unseen.current += 1;
         document.title = `(${unseen.current}) ${baseTitle}`;
@@ -185,7 +196,7 @@ export function useDoneAlerts(threads: Thread[], onOpen: (id: string) => void, c
         } catch { /* the tab title still shows the change */ }
       }
     }
-  }, [threads, enabled, push]);
+  }, [threads, enabled, push, muted]);
 
   async function turnOn() {
     if (!('Notification' in window)) return;
@@ -231,7 +242,7 @@ export function useDoneAlerts(threads: Thread[], onOpen: (id: string) => void, c
   const browserStatus = !window.isSecureContext ? 'Needs a secure address' : allowed === 'denied' ? 'Blocked by this browser'
     : allowed === 'unsupported' ? 'Not supported in this browser'
     : enabled && allowed === 'granted' ? 'On in this browser' : 'Off in this browser';
-  return { browserStatus, enabled: enabled && allowed === 'granted', allowed, push, pushNote, turnOn, turnOff, sendTest };
+  return { browserStatus, muted, toggleTabAlert, enabled: enabled && allowed === 'granted', allowed, push, pushNote, turnOn, turnOff, sendTest };
 }
 
 const homeScreenHint = 'On iPhone or iPad, add Factory to your Home Screen first: tap Share, then Add to Home Screen. Open Factory from there and turn notifications on.';
@@ -244,13 +255,13 @@ function AlertsControl({ alerts }: { alerts: ReturnType<typeof useDoneAlerts> })
   if (alerts.allowed === 'unsupported') return null;
   if (alerts.enabled && alerts.push === 'on') return <section className="alerts-control alerts-panel" aria-label="Notifications">
     <strong className="alerts-title">Notifications</strong>
-    <p>Notifications are on for this browser: you get one when a request finishes, even when Factory is closed.</p>
+    <p>Notifications are on for this browser: you get one when a ticket finishes, even when Factory is closed.</p>
     <div className="alerts-actions"><button className="secondary" type="button" onClick={() => void alerts.sendTest()}>Send a test</button></div>
     {alerts.pushNote && <p className="alerts-note muted" data-message="note">{alerts.pushNote}</p>}
   </section>;
   if (alerts.enabled) return <section className="alerts-control alerts-panel" aria-label="Notifications">
     <strong className="alerts-title">Notifications</strong>
-    <p>You will get a notification when a request finishes or needs you, while Factory is open in a tab.{needsHomeScreen() ? ` ${homeScreenHint}` : ''}</p>
+    <p>You will get a notification when a ticket finishes or needs you, while Factory is open in a tab.{needsHomeScreen() ? ` ${homeScreenHint}` : ''}</p>
     {alerts.push === 'failed' && <p className="alerts-note phone-alerts-failure" data-message="error">Notifications when Factory is closed could not be turned on: {alerts.pushNote}</p>}
   </section>;
   if (alerts.allowed === 'denied') return <p className="alerts-control">Allow notifications for this site in your browser's settings.</p>;
@@ -364,15 +375,20 @@ export function NotificationChoices({ alerts, csrf, operator }: { alerts: Return
     {failure && <ListError message={failure} retry={s.retry}/>}
     <section className="notify-choice" aria-labelledby="notify-computer">
       <div className="notify-row">
-        <h2 id="notify-computer">{mobile ? 'Browser alerts' : 'On this device'}</h2>
+        <Icon name="notifications"/><h2 id="notify-computer">{mobile ? 'Browser alerts' : 'On this device'}</h2>
         <span className="muted">{alerts.push === 'failed' ? 'Only while open' : alerts.browserStatus}</span>
         {canToggle && <button className="secondary" onClick={alerts.enabled ? alerts.turnOff : alerts.turnOn}>{alerts.enabled ? 'Turn off' : 'Turn on'}</button>}
       </div>
       {mobile ? handheldBody(alerts) : computerChoice(alerts)}
+      <fieldset className="tab-alerts"><legend>Tab alerts</legend>
+        {Object.entries(tabChoices).map(([key, label]) => <label key={key}>
+          <input type="checkbox" checked={!alerts.muted.includes(key)} onChange={() => alerts.toggleTabAlert(key)}/>{label}
+        </label>)}
+      </fieldset>
     </section>
     {!failure && (!mobile || s.status?.available) && <section className="notify-choice" aria-labelledby="notify-phone">
       <div className="notify-row">
-        <h2 id="notify-phone">On your phone</h2><span className="muted">{phoneState}</span>
+        <Icon name="send"/><h2 id="notify-phone">On your phone</h2><span className="muted">{phoneState}</span>
         <button className="secondary" aria-expanded={open} disabled={!s.checked} onClick={() => setOpen(!open)}>{open ? 'Hide' : s.linked ? 'Change' : 'Set up'}</button>
       </div>
       {open && <>

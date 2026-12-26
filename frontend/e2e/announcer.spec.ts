@@ -60,6 +60,7 @@ async function mockRequests(page: Page, mock: Mock) {
       const job = { id: `${row.id}-job`, status: row.status === 'in_progress' ? 'running' : 'succeeded', created_at: created, updated_at: created, specification: { repository: 'fixture', task: row.title } };
       return route.fulfill({ json: { thread: row, jobs: [job], read_only: false } });
     }
+    if (path.endsWith('/entries')) return route.fulfill({ json: { entries: [], has_more: false } });
     if (complete) {
       if (mock.failComplete) return route.fulfill({ status: 503, json: { error: { code: 'server_busy', message: busy } } });
       mock.completed.push(complete[1]);
@@ -92,10 +93,10 @@ async function poll(page: Page) {
 const freshMock = (): Mock => ({ rows: startRows(), failComplete: false, completed: [] });
 
 async function closeRequest(page: Page) {
-  const sheet = page.getByRole('dialog', { name: 'Request review', exact: true });
+  const sheet = page.getByRole('dialog', { name: 'Ticket review', exact: true });
   await sheet.getByRole('button', { name: 'More actions' }).click();
-  await sheet.getByRole('button', { name: 'Close request' }).click();
-  await page.getByRole('dialog', { name: 'Close this request?' }).getByRole('button', { name: 'Close request' }).click();
+  await sheet.getByRole('button', { name: 'Close ticket' }).click();
+  await page.getByRole('dialog', { name: 'Close this ticket?' }).getByRole('button', { name: 'Close ticket' }).click();
 }
 
 test('the two regions are there from the first paint and nothing is announced on initial load', async ({ page }) => {
@@ -145,7 +146,7 @@ test('your own success is polite, and it reaches the announcer while a modal she
   const mock = freshMock();
   await signIn(page, mock);
   await page.locator('[data-thread-id="done-thread"]').first().click();
-  const sheet = page.getByRole('dialog', { name: 'Request review', exact: true });
+  const sheet = page.getByRole('dialog', { name: 'Ticket review', exact: true });
   await expect(sheet).toBeVisible();
   await forget(page);
   await closeRequest(page);
@@ -162,7 +163,7 @@ test('a failure is assertive with its reason, and the same failure twice is read
   mock.failComplete = true;
   await signIn(page, mock);
   await page.locator('[data-thread-id="done-thread"]').first().click();
-  await expect(page.getByRole('dialog', { name: 'Request review', exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Ticket review', exact: true })).toBeVisible();
   await forget(page);
   await closeRequest(page);
   await expect.poll(() => said(page)).toEqual([{ tone: 'assertive', text: busy }]);

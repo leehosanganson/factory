@@ -36,8 +36,8 @@ test('new request dialog, desktop and phone', async ({ page }) => {
   await page.goto(runtime.url);
   await page.getByLabel('Access token').fill(runtime.submitterToken);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByRole('button', { name: 'New request' }).click();
-  const dialog = page.getByRole('dialog', { name: 'New request' });
+  await page.getByRole('button', { name: 'New ticket' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New ticket' });
   await shoot(page, 'new-request', desktop, dialog);
   await shoot(page, 'new-request', phone, dialog);
 });
@@ -86,8 +86,8 @@ test('finished request before and after the helper text change, desktop and phon
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await reopen(page);
-  await page.getByRole('region', { name: 'Your requests' }).locator(`[data-thread-id="${threadID}"]`).click();
-  const review = page.getByRole('dialog', { name: 'Request review', exact: true });
+  await page.getByRole('region', { name: 'Your tickets' }).locator(`[data-thread-id="${threadID}"]`).click();
+  const review = page.getByRole('dialog', { name: 'Ticket review', exact: true });
   await expect(review.getByRole('heading', { level: 2 })).toBeVisible();
   await shoot(page, 'finished-request', desktop, review);
   await shoot(page, 'finished-request', phone, review);

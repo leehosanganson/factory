@@ -9,7 +9,9 @@
   .writing-page > :not(h1):not(.page-editor-panes), .writing-page .page-editor { display: none !important; }
   .writing-page > h1 { font-size: 22pt; margin: 0 0 14pt; break-after: avoid; }
   .writing-page .page-body { overflow: visible; }
-  .writing-page .markdown { max-width: none; font-size: 11pt; line-height: 1.5; }
+  .writing-page .markdown { max-width: none; font-size: 11pt; line-height: 1.5; orphans: 3; widows: 3; }
+  .writing-page .page-picture { break-inside: avoid; max-width: 100%; }
+  .writing-page .page-picture img { max-height: 190mm; }
   .writing-page .markdown h2, .writing-page .markdown h3, .writing-page .markdown h4, .writing-page .markdown h5, .writing-page .markdown h6 { break-after: avoid; }
   .writing-page .markdown pre, .writing-page .markdown blockquote, .writing-page .markdown tr, .writing-page .markdown img { break-inside: avoid; }
   .writing-page .markdown-table { overflow: visible; border: 0; border-radius: 0; }

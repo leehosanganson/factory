@@ -106,7 +106,7 @@ test('blocked submissions explain setup and preserve input', async ({ page }) =>
   await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await reopen(page);
   await expect(page.getByRole('link', { name: 'Choose an AI model' })).toBeVisible();
-  await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
+  await page.getByRole('button', { name: 'New ticket' }).and(page.locator('#new-request')).click();
   await chooseProject(page, 'fixture');
   await page.getByLabel('Request', { exact: true }).fill('Keep this draft');
   await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
@@ -467,7 +467,7 @@ test('operator returning from confirmed AI model settings sees readiness without
 
   await page.getByRole('link', { name: 'Board', exact: true }).click();
   await expect(page.getByRole('link', { name: 'Choose an AI model' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
+  await page.getByRole('button', { name: 'New ticket' }).and(page.locator('#new-request')).click();
   await chooseProject(page, 'fixture');
   await page.getByLabel('Request', { exact: true }).fill('Ready after confirming the model.');
   await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
@@ -566,10 +566,10 @@ test('operator can create, edit, pause and remove a schedule', { tag: '@core' },
   };
   await choose('Edit');
   const editForm = page.getByRole('form', { name: `Edit schedule ${scheduleID}` });
-  await expect(editForm.getByLabel('Request', { exact: true })).toHaveValue(marker);
+  await expect(editForm.getByLabel('Ticket', { exact: true })).toHaveValue(marker);
   await editForm.getByRole('radio', { name: 'Custom', exact: true }).check();
   await editForm.getByLabel('Cron', { exact: true }).fill('30 10 * * 1-5');
-  await editForm.getByLabel('Request', { exact: true }).fill('updated schedule task');
+  await editForm.getByLabel('Ticket', { exact: true }).fill('updated schedule task');
   await editForm.getByRole('button', { name: 'Save schedule' }).click();
   await expect(editForm).toHaveCount(0);
   await expect(when).toHaveAccessibleName(new RegExp(` at ${await clock(10, 30)}`));
@@ -617,7 +617,7 @@ test('operator sees the recovery count and can refresh it without inferring Work
   await page.getByRole('link', { name: 'Schedules', exact: true }).click();
   const panel = page.getByRole('region', { name: 'Requests needing recovery' });
   const count = panel.locator('[data-message="note"]');
-  const recent = page.getByRole('region', { name: 'Recent requests' });
+  const recent = page.getByRole('region', { name: 'Recent tickets' });
   // With nothing to recover the page starts with schedules, and recent requests are at most a closed fold.
   await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toBeVisible();
   await expect(panel).toHaveCount(0);
@@ -640,7 +640,7 @@ test('operator sees the recovery count and can refresh it without inferring Work
   await expect(meaning).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(recent).toBeVisible();
-  await expect(recent.getByRole('heading')).toHaveText('Recent requests');
+  await expect(recent.getByRole('heading')).toHaveText('Recent tickets');
   await page.unroute(operationsURL);
 
   await page.route(operationsURL, (route) => route.fulfill({ status: 503, json: { error: { message: 'private diagnostic' } } }));
@@ -770,12 +770,12 @@ test('unsent task text and draft cards survive a reload in this tab until they a
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  const threads = page.getByRole('region', { name: 'Your requests', exact: true });
+  const threads = page.getByRole('region', { name: 'Your tickets', exact: true });
   const drafts = threads.getByRole('region', { name: 'Drafts', exact: true });
-  await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
+  await page.getByRole('button', { name: 'New ticket' }).and(page.locator('#new-request')).click();
   await threads.getByLabel('Request', { exact: true }).fill('Keep this unsent task text');
   await reopen(page);
-  await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
+  await page.getByRole('button', { name: 'New ticket' }).and(page.locator('#new-request')).click();
   await expect(threads.getByLabel('Request', { exact: true })).toHaveValue('Keep this unsent task text');
 
   await chooseProject(page, 'fixture');
@@ -800,9 +800,9 @@ test('a queued draft is removed from browser storage once it is sent', async ({ 
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  const threads = page.getByRole('region', { name: 'Your requests', exact: true });
+  const threads = page.getByRole('region', { name: 'Your tickets', exact: true });
   const drafts = threads.getByRole('region', { name: 'Drafts', exact: true });
-  await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
+  await page.getByRole('button', { name: 'New ticket' }).and(page.locator('#new-request')).click();
   await chooseProject(page, 'fixture');
   await threads.getByLabel('Request', { exact: true }).fill('Queue this draft and then reload');
   await threads.getByRole('button', { name: 'Save as draft', exact: true }).click();
@@ -811,9 +811,12 @@ test('a queued draft is removed from browser storage once it is sent', async ({ 
   await expect(drafts.getByText('Queue this draft and then reload')).toBeVisible();
 
   await drafts.locator('.draft-ticket').getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Ticket review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  const id = await page.locator('.thread-result h2').getAttribute('data-current-thread');
   await reopen(page);
-  await expect(threads.locator('.ticket-open', { hasText: 'Queue this draft and then reload' })).toBeVisible();
+  const queued = threads.locator(`.ticket-open[data-thread-id="${id}"]`);
+  await expect(queued).toBeVisible();
+  await expect(queued).toHaveText('Queue this draft and then reload');
   await expect(drafts.getByText('Queue this draft and then reload')).toHaveCount(0);
   await expect(drafts.locator('.draft-ticket')).toHaveCount(0);
 });
@@ -823,8 +826,8 @@ test('a follow-up typed in a request survives a reload and is cleared once it is
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  const threads = page.getByRole('region', { name: 'Your requests', exact: true });
-  await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
+  const threads = page.getByRole('region', { name: 'Your tickets', exact: true });
+  await page.getByRole('button', { name: 'New ticket' }).and(page.locator('#new-request')).click();
   await chooseProject(page, 'fixture');
   await threads.getByLabel('Request', { exact: true }).fill('Start a request for the follow-up check');
   await threads.getByRole('button', { name: 'Save as draft', exact: true }).click();
@@ -837,7 +840,7 @@ test('a follow-up typed in a request survives a reload and is cleared once it is
   await followUp.fill('Keep this follow-up text');
   // Escape closes the review even with text in the field, because the text is kept.
   await followUp.press('Escape');
-  await expect(page.getByRole('dialog', { name: 'Request review', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Ticket review', exact: true })).toHaveCount(0);
   const card = page.locator(`[data-thread-id="${threadID}"]`);
   await expect(card).toBeFocused();
   await card.click();
@@ -868,8 +871,8 @@ test('unavailable browser storage does not stop drafting or show an error', asyn
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  const threads = page.getByRole('region', { name: 'Your requests', exact: true });
-  await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
+  const threads = page.getByRole('region', { name: 'Your tickets', exact: true });
+  await page.getByRole('button', { name: 'New ticket' }).and(page.locator('#new-request')).click();
   await chooseProject(page, 'fixture');
   await threads.getByLabel('Request', { exact: true }).fill('Draft while storage is blocked');
   await threads.getByRole('button', { name: 'Save as draft', exact: true }).click();
@@ -888,22 +891,22 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
   const submitterCookie = (await page.context().cookies(new URL(fixture.url).origin)).find((cookie) => cookie.name === 'factory_operator_session');
   expect(submitterCookie?.httpOnly).toBe(true);
   expect(submitterCookie?.secure).toBe(true);
-  for (const forbidden of ['Schedules', 'Helper sessions', 'Requests needing recovery', 'Recent requests']) {
+  for (const forbidden of ['Schedules', 'Helper sessions', 'Requests needing recovery', 'Recent tickets']) {
     await expect(page.getByRole('heading', { name: forbidden, exact: true })).toHaveCount(0);
   }
 
-  await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
+  await page.getByRole('button', { name: 'New ticket' }).and(page.locator('#new-request')).click();
   await chooseProject(page, 'fixture');
   await page.getByLabel('Request', { exact: true }).fill(sourceEditTask);
   await page.getByRole('button', { name: 'Save as draft' }).click();
   await page.locator('.drafts-tray summary').click();
   await page.getByRole('button', { name: 'Send', exact: true }).click();
-  const threadHeading = page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 });
+  const threadHeading = page.getByRole('dialog', { name: 'Ticket review', exact: true }).getByRole('heading', { level: 2 });
   await expect(threadHeading).toBeVisible();
   const threadID = (await page.locator('.thread-result h2').getAttribute('data-current-thread')) ?? '';
   expect(threadID).toBeTruthy();
   const job = page.locator('.thread-job').first();
-  await expect(page.locator('.thread-result p.status')).toContainText('Ready to review', { timeout: 30_000 });
+  await expect(page.locator('.thread-result .ticket-facts .status-chip')).toContainText('Ready to review', { timeout: 30_000 });
   const passedCheck = job.getByRole('button', { name: '1 passed: Project check 1 passed', exact: true });
   await expect(passedCheck).toBeVisible();
   await expect(job.locator('.check-mark')).toHaveText('Project check 1');
@@ -914,14 +917,20 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
   await reopen(page);
   await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await expect(page.locator('.thread-result h2')).toHaveAttribute('data-current-thread', threadID);
-  await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
-  await expect(page.locator('.thread-result p.status')).toContainText('Ready to review');
+  await expect(page.getByRole('dialog', { name: 'Ticket review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  await expect(page.locator('.thread-result .ticket-facts .status-chip')).toContainText('Ready to review');
   await expect(page.locator('.submitted-specification')).toContainText(sourceEditTask);
   await expect(page.locator('.submitted-specification script')).toHaveCount(0);
   await expect(passedCheck).toBeVisible();
   await expect(job.locator('.check-mark')).toHaveText('Project check 1');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Ticket review' })).toHaveCount(0);
   await visitPage(page, 'Inbox');
-  await expect(page.locator('.notification-list').getByRole('button', { name: sourceEditTask })).toBeVisible({ timeout: 10_000 });
+  // The fixture reuses this exact task to trigger a verified source edit on each run.
+  const latest = page.locator('.notification-list').getByRole('button', { name: sourceEditTask, exact: true }).first();
+  await expect(latest).toBeVisible({ timeout: 10_000 });
+  await latest.click();
+  await expect(page.locator('.thread-result h2')).toHaveAttribute('data-current-thread', threadID);
   await expect(page.getByRole('heading', { name: 'Schedules' })).toHaveCount(0);
 });
 
@@ -934,14 +943,14 @@ for (const role of ['submitter', 'operator'] as const) {
     await page.getByLabel('Access token').fill(role === 'submitter' ? fixture.submitterToken : fixture.token);
     await page.getByRole('button', { name: 'Sign in' }).click();
 
-    const threads = page.getByRole('region', { name: 'Your requests', exact: true });
-    await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
+    const threads = page.getByRole('region', { name: 'Your tickets', exact: true });
+    await page.getByRole('button', { name: 'New ticket' }).and(page.locator('#new-request')).click();
     await chooseProject(page, 'fixture');
     await threads.getByLabel('Request', { exact: true }).fill('Create a Thread to reopen on mobile.');
     await threads.getByRole('button', { name: 'Save as draft', exact: true }).click();
     await page.locator('.drafts-tray summary').click();
     await threads.getByRole('button', { name: 'Send', exact: true }).click();
-    const heading = page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 });
+    const heading = page.getByRole('dialog', { name: 'Ticket review', exact: true }).getByRole('heading', { level: 2 });
     await expect(heading).toBeVisible();
     const threadID = (await page.locator('.thread-result h2').getAttribute('data-current-thread')) ?? '';
     if (role === 'operator') {
@@ -952,7 +961,7 @@ for (const role of ['submitter', 'operator'] as const) {
     await reopen(page);
 
     const select = threads.locator(`[data-thread-id="${threadID}"]`);
-    const detail = page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 });
+    const detail = page.getByRole('dialog', { name: 'Ticket review', exact: true }).getByRole('heading', { level: 2 });
     await expect(detail).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(select).toBeFocused();
@@ -984,22 +993,52 @@ for (const failure of ['none', 'refresh', 'selection'] as const) {
     await page.clock.install({ time: new Date('2025-01-01T00:00:00Z') });
     await page.clock.pauseAt(new Date('2025-01-01T00:01:00Z'));
     await page.emulateMedia({ reducedMotion: 'reduce' });
+    // A notification can reselect the same ticket while its modal keeps the board inert.
+    await page.addInitScript(() => {
+      localStorage.setItem('factory.alerts', 'on');
+      const alerts = new Map<string, () => void>();
+      Object.assign(window, { alerts });
+      Object.defineProperty(window, 'Notification', { value: class {
+        static permission = 'granted';
+        onclick?: () => void;
+        constructor(_title: string, options: NotificationOptions) {
+          if (options.tag) alerts.set(options.tag, () => this.onclick?.());
+        }
+        close() {}
+      } });
+    });
     await page.goto(fixture.url);
     await page.getByLabel('Access token').fill(fixture.token);
     await page.getByRole('button', { name: 'Sign in' }).click();
 
-    const threads = page.getByRole('region', { name: 'Your requests', exact: true });
-    await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
+    const threads = page.getByRole('region', { name: 'Your tickets', exact: true });
+    await page.getByRole('button', { name: 'New ticket' }).and(page.locator('#new-request')).click();
     await chooseProject(page, 'fixture');
     await threads.getByLabel('Request', { exact: true }).fill('Create a Thread for the completion race.');
     await threads.getByRole('button', { name: 'Save as draft', exact: true }).click();
     await page.locator('.drafts-tray summary').click();
     await threads.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(threads.locator('.thread-job')).toHaveCount(1);
-    const heading = page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 });
+    const heading = page.getByRole('dialog', { name: 'Ticket review', exact: true }).getByRole('heading', { level: 2 });
     const id = (await page.locator('.thread-result h2').getAttribute('data-current-thread')) ?? '';
     const detailURL = `**/ui/api/v1/threads/${id}`;
-    const selection = threads.locator(`[data-thread-id="${id}"]`);
+    const selection = page.getByRole('link', { name: 'Open full page' });
+    const reselect = async () => {
+      await selection.focus();
+      await page.evaluate(id => (window as unknown as { alerts: Map<string, () => void> }).alerts.get(id)!(), id);
+    };
+    // Simulate a new question arriving while this tab is in the background.
+    await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, value: true }); });
+    await page.route(detailURL, async route => {
+      const response = await route.fetch();
+      const body = await response.json();
+      body.thread.mine = true;
+      body.thread.state = 'needs_you';
+      await route.fulfill({ response, json: body });
+    }, { times: 1 });
+    await page.clock.runFor(5000);
+    await page.waitForFunction(id => (window as unknown as { alerts: Map<string, () => void> }).alerts.has(id), id);
+    await page.evaluate(() => Reflect.deleteProperty(document, 'hidden'));
     async function holdNextRequest(url: string) {
       let capture!: (route: Route) => void;
       const request = new Promise<Route>((resolve) => { capture = resolve; });
@@ -1014,15 +1053,15 @@ for (const failure of ['none', 'refresh', 'selection'] as const) {
     const completionRequest = await holdNextRequest(`${detailURL}/complete`);
     const selectionRequest = await holdNextRequest(detailURL);
 
-    const peek = threads.getByRole('dialog', { name: 'Request review' });
+    const peek = threads.getByRole('dialog', { name: 'Ticket review' });
     const controls = peek.getByLabel('More actions', { exact: true });
     await expect(controls).toBeVisible();
-    const complete = peek.getByRole('button', { name: 'Close request' });
+    const complete = peek.getByRole('button', { name: 'Close ticket' });
     await peek.getByLabel('More actions', { exact: true }).click();
     await complete.click();
-    await page.getByRole('dialog', { name: 'Close this request?', exact: true }).getByRole('button', { name: 'Close request', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Close this ticket?', exact: true }).getByRole('button', { name: 'Close ticket', exact: true }).click();
     const completion = await completionRequest.request;
-    await selection.press('Enter');
+    await reselect();
     const selectionRoute = await selectionRequest.request;
     const openDetail = await selectionRoute.fetch();
     expect(openDetail.ok()).toBe(true);
@@ -1061,7 +1100,7 @@ for (const failure of ['none', 'refresh', 'selection'] as const) {
     }
 
     await page.route(detailURL, (route) => route.fulfill({ status: 503, json: { message: 'Detail unavailable' } }), { times: 1 });
-    await selection.press('Enter');
+    await reselect();
     await expect(page.locator('[data-message="error"]').filter({ hasText: 'Detail unavailable' })).toBeVisible();
     await expect(controls).toHaveCount(0);
     await page.route(detailURL, async (route) => {
@@ -1107,13 +1146,16 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
 
   await page.getByRole('link', { name: 'Schedules', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
+  await page.getByRole('button', { name: 'New ticket' }).and(page.locator('#new-request')).click();
   await chooseProject(page, 'fixture');
   await page.getByLabel('Request', { exact: true }).fill(sourceEditTask);
   const admission = page.waitForResponse((response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/ui/api/v1/threads');
-  await page.getByRole('dialog', { name: 'New request' }).getByRole('button', { name: 'Start', exact: true }).click();
+  await page.getByRole('dialog', { name: 'New ticket' }).getByRole('button', { name: 'Start', exact: true }).click();
   const jobID = (await (await admission).json() as { job: { id: string } }).job.id;
   expect(jobID).toBeTruthy();
+  await expect(page.getByRole('dialog', { name: 'Ticket review' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Ticket review' })).toHaveCount(0);
   // Recent requests is on the page while a request needs recovery.
   await page.route('**/ui/api/v1/operations', (route) => route.fulfill({ json: { recovery_needed: 1, running: 0 } }));
   await page.getByRole('link', { name: 'Schedules', exact: true }).click();
@@ -1154,25 +1196,27 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
   });
   await page.getByRole('link', { name: 'Board', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
+  await page.getByRole('button', { name: 'New ticket' }).and(page.locator('#new-request')).click();
   await chooseProject(page, 'fixture');
   await page.getByLabel('Request', { exact: true }).fill(sourceEditTask);
   await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
   await page.locator('.drafts-tray summary').click();
   await page.getByRole('button', { name: 'Send', exact: true }).click();
-  const threadHeading = page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 });
+  const threadHeading = page.getByRole('dialog', { name: 'Ticket review', exact: true }).getByRole('heading', { level: 2 });
   await expect(threadHeading).toBeVisible({ timeout: 10_000 });
   const threadID = (await page.locator('.thread-result h2').getAttribute('data-current-thread')) ?? '';
   expect(threadID).toBeTruthy();
-  const review = page.getByRole('dialog', { name: 'Request review' });
+  const review = page.getByRole('dialog', { name: 'Ticket review' });
   await expect(review.locator('.specification-text')).toHaveText(sourceEditTask);
   await expect(review.locator('.task-reply')).toHaveText(operatorReply);
   await reopen(page);
   await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await expect(page.locator('.thread-result h2')).toHaveAttribute('data-current-thread', threadID);
-  await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Ticket review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
   await expect(review.locator('.specification-text')).toHaveText(sourceEditTask);
   await expect(review.locator('.task-reply')).toHaveText(operatorReply);
+  await page.keyboard.press('Escape');
+  await expect(review).toHaveCount(0);
 
   await openAccount(page);
   await page.getByRole('button', { name: 'Sign out' }).click();

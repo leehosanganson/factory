@@ -3,8 +3,14 @@ import type { Page } from '@playwright/test';
 import { card, dayFrom, dayWords, doneLateRow, futureRow, mockDue, overdueRow, signIn, teammateDatedRow, todayRow, undatedRow } from './due-date-fixtures.js';
 
 const dueInput = (page: Page) => page.getByLabel('Due date', { exact: true });
-const showDueEditor = async (page: Page) => { await page.locator('.request-details > summary').click(); };
-const dueSummary = (page: Page) => page.getByRole('dialog', { name: 'Request review', exact: true }).locator('.thread-meta-line').first();
+const showDueEditor = async (page: Page) => {
+  const dates = page.locator('[data-ticket-dates]');
+  await expect(dates).toBeAttached();
+  if (!await dates.isVisible()) await page.getByRole('button', { name: 'Add ticket fields' }).click();
+  await dates.click();
+  await expect(page.getByRole('button', { name: 'Save dates' })).toHaveCount(0);
+};
+const dueSummary = (page: Page) => page.getByRole('dialog', { name: 'Ticket review', exact: true }).locator('.thread-meta-line').first();
 
 for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['phone', { width: 390, height: 844 }]] as const) {
   test.describe(`due dates on ${name}`, () => {
@@ -33,17 +39,12 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await card(page, undatedRow.id).locator('.thread-select').click();
       await showDueEditor(page);
       await expect(dueSummary(page)).toHaveCount(0);
-      const save = page.getByRole('button', { name: 'Save dates', exact: true });
       await expect(dueInput(page)).toHaveValue('');
-      await expect(save).toBeDisabled();
       await expect(page.getByRole('button', { name: 'Clear dates', exact: true })).toHaveCount(0);
       const next = dayFrom(14);
       await dueInput(page).fill(next);
-      await expect(save).toBeEnabled();
-      await save.click();
       await expect(page.locator('[data-message="note"]').filter({ hasText: 'Dates saved.' })).toBeVisible();
       await expect(card(page, undatedRow.id).getByText(`Due ${dayWords(next)}`, { exact: true })).toBeVisible();
-      await expect(save).toBeDisabled();
       expect(saves).toEqual([{ start_date: null, due_date: next, csrf: expect.any(String) }]);
       expect(saves[0].csrf).not.toBe('');
 
@@ -54,19 +55,61 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       expect(saves[1]).toEqual({ start_date: null, due_date: null, csrf: expect.any(String) });
     });
 
+    test('one add button reveals empty dates; quick choices save and undo', async ({ page }, info) => {
+      const saves = await mockDue(page);
+      await signIn(page, info);
+      await card(page, undatedRow.id).locator('.thread-select').click();
+      const dates = page.locator('[data-ticket-dates]');
+      await expect(dates).toBeHidden();
+      await showDueEditor(page);
+      await page.getByRole('button', { name: 'Tomorrow', exact: true }).click();
+      await expect(dates).toContainText(dayWords(dayFrom(1)));
+      await page.getByRole('button', { name: 'Today', exact: true }).click();
+      await expect(dates).toContainText(dayWords(dayFrom(0)));
+      await page.locator('.action-toast').getByRole('button', { name: 'Undo' }).click();
+      await expect(dates).toContainText(dayWords(dayFrom(1)));
+      expect(saves.map(save => save.due_date)).toEqual([dayFrom(1), dayFrom(0), dayFrom(1)]);
+    });
+
+    test('a typed date saves once, when it is complete', async ({ page }, info) => {
+      const saves = await mockDue(page);
+      await signIn(page, info);
+      await card(page, undatedRow.id).locator('.thread-select').click();
+      await showDueEditor(page);
+      const next = dayFrom(14), [year, month, day] = next.split('-');
+      // The browser of the tests writes dates as month, day, year.
+      const type = (keys: string) => page.keyboard.type(keys);
+      await dueInput(page).focus();
+      await type(month + day + year.slice(0, 2));
+      await expect(dueInput(page)).toBeFocused();
+      expect(saves).toHaveLength(0);
+      await type(year.slice(2));
+      await expect(dueInput(page)).toHaveValue(next);
+      expect(saves).toHaveLength(0);
+      await page.keyboard.press('Enter');
+      await expect(page.locator('[data-ticket-dates]')).toContainText(dayWords(next));
+      await expect(dueInput(page)).toBeFocused();
+      expect(saves.map(save => save.due_date)).toEqual([next]);
+      // Half a date changes nothing when the person leaves the field.
+      await page.keyboard.press('Backspace');
+      await page.getByLabel('Start date', { exact: true }).focus();
+      await expect(dueInput(page)).toHaveValue(next);
+      expect(saves).toHaveLength(1);
+    });
+
     test('a start date stands before the due date, and Undo takes it away', async ({ page }, testInfo) => {
       const saves = await mockDue(page);
       await signIn(page, testInfo);
       await card(page, futureRow.id).locator('.thread-select').click();
       await showDueEditor(page);
-      const start = page.getByLabel('Start date', { exact: true }), save = page.getByRole('button', { name: 'Save dates', exact: true });
+      const start = page.getByLabel('Start date', { exact: true });
       // A start after the due date cannot be saved.
       await start.fill(dayFrom(8));
-      await save.click();
+      await expect(page.getByRole('alert').filter({ hasText: 'Start must be on or before the due date.' })).toHaveCount(1);
+      await expect(page.locator('.thread-due .error')).toBeVisible();
       expect(await start.evaluate((field: HTMLInputElement) => field.validity.rangeOverflow)).toBe(true);
       expect(saves).toHaveLength(0);
       await start.fill(dayFrom(2));
-      await save.click();
       await expect(dueSummary(page)).toHaveText(new RegExp(`Dates: ${dayWords(dayFrom(2))} – ${dayWords(futureRow.due_date!)}$`));
       expect(saves[0]).toMatchObject({ start_date: dayFrom(2), due_date: futureRow.due_date });
       await page.locator('.action-toast').getByRole('button', { name: 'Undo', exact: true }).click();
@@ -82,7 +125,11 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await card(page, row.id).locator('.thread-select').click();
       await showDueEditor(page);
       await dueInput(page).fill(dayFrom(20));
-      row.start_date = dayFrom(3);
+      await expect(page.locator('.action-toast')).toContainText('Dates saved.');
+      // The teammate changes the saved pair, not the fixture's pre-save defaults.
+      await page.route('**/ui/api/v1/threads/' + row.id, route => route.fulfill({ json: {
+        thread: { ...row, start_date: dayFrom(3), due_date: dayFrom(20) }, jobs: [], read_only: false,
+      } }));
       await expect(page.getByLabel('Start date', { exact: true })).toHaveValue(dayFrom(3), { timeout: 15_000 });
       await expect(dueInput(page)).toHaveValue(dayFrom(20));
     });
@@ -96,7 +143,6 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await showDueEditor(page);
       const next = dayFrom(14);
       await dueInput(page).fill(next);
-      await page.getByRole('button', { name: 'Save dates', exact: true }).click();
       await expect(card(page, undatedRow.id).getByText(`Due ${dayWords(next)}`, { exact: true })).toBeVisible();
       await undo.click();
       await expect(card(page, undatedRow.id).getByText(/Due /)).toHaveCount(0);
@@ -109,7 +155,6 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await card(page, futureRow.id).locator('.thread-select').click();
       await showDueEditor(page);
       await dueInput(page).fill(dayFrom(30));
-      await page.getByRole('button', { name: 'Save dates', exact: true }).click();
       await expect(card(page, futureRow.id).getByText(`Due ${dayWords(dayFrom(30))}`, { exact: true })).toBeVisible();
       await undo.click();
       await expect(card(page, futureRow.id).getByText(`Due ${dayWords(futureRow.due_date!)}`, { exact: true })).toBeVisible();
@@ -126,7 +171,6 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await showDueEditor(page);
       await expect(dueInput(page)).toHaveValue(overdueRow.due_date!);
       await dueInput(page).fill(dayFrom(5));
-      await page.getByRole('button', { name: 'Save dates', exact: true }).click();
       await expect(page.locator('[data-message="note"]').filter({ hasText: 'Dates saved.' })).toBeVisible();
       await expect(card(page, overdueRow.id).getByText(/Overdue/)).toHaveCount(0);
       await expect(summary).toHaveText(new RegExp(`Due date: ${dayWords(dayFrom(5))}$`));
@@ -140,7 +184,6 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await card(page, futureRow.id).locator('.thread-select').click();
       await showDueEditor(page);
       await dueInput(page).fill(dayFrom(30));
-      await page.getByRole('button', { name: 'Save dates', exact: true }).click();
       await expect(page.locator('[data-message="error"]').filter({ hasText: 'The dates were not saved. Try again.' })).toBeVisible();
       await expect(card(page, futureRow.id).getByText(`Due ${dayWords(futureRow.due_date!)}`, { exact: true })).toBeVisible();
     });
@@ -152,7 +195,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await expect(card(page, teammateDatedRow.id).getByText(`Due ${dayWords(teammateDatedRow.due_date!)}`, { exact: true })).toBeVisible();
       await card(page, teammateDatedRow.id).locator('.thread-select').click();
       await expect(dueSummary(page)).toHaveText(new RegExp(`Due date: ${dayWords(teammateDatedRow.due_date!)}$`));
-      await showDueEditor(page);
+      await expect(page.locator('[data-ticket-dates]')).toHaveCount(0);
       await expect(dueInput(page)).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Save dates', exact: true })).toHaveCount(0);
     });

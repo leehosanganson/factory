@@ -66,7 +66,7 @@ async function openEveryone(page: Page, testInfo: { config: { metadata: Record<s
   await signIn(page, fixture.url, fixture.submitterToken);
   await reopen(page);
   await page.getByRole('button', { name: 'Everyone', exact: true }).click();
-  await expect(page.getByRole('region', { name: "Everyone's requests", exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: "Everyone's tickets", exact: true })).toBeVisible();
 }
 
 for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['phone', { width: 390, height: 844 }]] as const) {
@@ -75,13 +75,14 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
 
     test('the switch shows one selected option and teammate cards are marked and read-only', async ({ page }, testInfo) => {
       await openEveryone(page, testInfo);
-      const scope = page.getByRole('group', { name: 'Which requests to show' });
+      const scope = page.getByRole('group', { name: 'Which tickets to show' });
       const everyone = scope.getByRole('button', { name: 'Everyone', exact: true });
       const mine = scope.getByRole('button', { name: 'Mine', exact: true });
       await expect(everyone).toHaveAttribute('aria-pressed', 'true');
       await expect(mine).toHaveAttribute('aria-pressed', 'false');
-      // The chosen half has the pale accent; the full accent stays for New request.
-      await expect(everyone).toHaveCSS('background-color', await colour(page, 'accent-tint'));
+      // A raised thumb and a strong edge distinguish the selected side.
+      await expect(everyone).toHaveCSS('background-color', await colour(page, 'thumb'));
+      await expect(everyone).toHaveCSS('box-shadow', /inset/);
       await expect(mine).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
       const card = page.locator(`[data-thread-id="${otherThreadID}"]`).locator('xpath=ancestor::article[1]');
       await expect(card).toHaveAccessibleName("Teammate's request");
@@ -97,7 +98,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
     test('a teammate sees the result and can discuss a question without seeing the first request or controlling jobs', async ({ page }, testInfo) => {
       await openEveryone(page, testInfo);
       // On a phone the empty review is left out, so the lanes come first.
-      await expect(page.getByRole('dialog', { name: 'Request review', exact: true })).toHaveCount(0);
+      await expect(page.getByRole('dialog', { name: 'Ticket review', exact: true })).toHaveCount(0);
       await expect(page.getByText('send a follow-up', { exact: false })).toHaveCount(0);
       const waitingCard = page.locator(`[data-thread-id="${waitingThreadID}"]`).locator('xpath=ancestor::article[1]');
       await expect(waitingCard.locator('.ticket-open')).toHaveText(waitingThread.title);
@@ -124,13 +125,13 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
         return route.fulfill({ json: { entry } });
       });
       await page.locator(`[data-thread-id="${otherThreadID}"]`).click();
-      const review = page.getByRole('dialog', { name: 'Request review', exact: true });
+      const review = page.getByRole('dialog', { name: 'Ticket review', exact: true });
       await expect(review.getByRole('heading', { level: 2 })).toBeVisible();
       await expect(review.getByText('Read only. You can comment', { exact: false })).toBeVisible();
       await expect(review.locator('.trust-line, .run-place')).toHaveCount(0);
       await expect(review.locator('.outcome-sentence')).toHaveCount(0);
       await expect(review.locator('.request-context .ticket-agent')).toHaveAccessibleName('Claude Code');
-      await expect(review.getByRole('img', { name: 'Any agent' }).locator('svg')).toBeVisible();
+      await expect(review.getByRole('img', { name: 'Any agent' }).locator('[data-kind=agent]')).toBeVisible();
       await expect(review).not.toContainText(/Waiting for your review|Approved by|Changes requested by|Merged by|closed without merging/);
       // The limits of the checks are for the person who holds the request; a teammate reads the results only.
       await review.locator('.check-mark').click();
@@ -209,7 +210,7 @@ for (const [failure, reason] of [
     const card = page.locator('[data-thread-id="teammate-failed-thread"]');
     await expect(page.locator('article').filter({ has: card }).locator('.ticket-reason')).toHaveText(reason);
     await card.click();
-    const review = page.getByRole('dialog', { name: 'Request review' });
+    const review = page.getByRole('dialog', { name: 'Ticket review' });
     await expect(review).toContainText(reason);
     await expect(review).toContainText('You can comment');
     await expect(review).not.toContainText(/Partway through|Reply from a failed run/);
@@ -224,13 +225,13 @@ test('a teammate failed request shows the unfinished caution behind a closed dis
   await signIn(page, fixture.url, fixture.submitterToken);
   await reopen(page);
   await page.getByRole('button', { name: 'Everyone', exact: true }).click();
-  await expect(page.getByRole('region', { name: "Everyone's requests", exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: "Everyone's tickets", exact: true })).toBeVisible();
   // A teammate cannot act on someone else's failure, so it sits in Done for them.
   const failed = page.getByRole('region', { name: 'Done' });
   await expect(failed.getByText('Run failed', { exact: true })).toBeVisible();
   await expect(failed).not.toContainText(/Private reason|Private agent/);
   await failed.getByText('Tidy the README').click();
-  const review = page.getByRole('dialog', { name: 'Request review', exact: true });
+  const review = page.getByRole('dialog', { name: 'Ticket review', exact: true });
   await expect(review.getByText('Read only. You can comment', { exact: false })).toBeVisible();
   await expect(review).not.toContainText(/Private reason|Private agent|Private task|Private question|Partway through/);
   await expect(review.locator('.decision-block, .submitted-specification, .comment-composer[data-answering]')).toHaveCount(0);
@@ -240,7 +241,7 @@ test('a teammate failed request shows the unfinished caution behind a closed dis
   await review.getByText('Show the unfinished changes', { exact: true }).click();
   await expect(review.locator('.changed-files')).toContainText('hello.txt');
   await expect(review.getByPlaceholder('Add a comment')).toBeVisible();
-  for (const control of ['Send back', 'Close request', 'Stop', 'Check this work', 'Start again', 'Approve', 'Undo', 'Save for reuse']) {
+  for (const control of ['Send back', 'Close ticket', 'Stop', 'Check this work', 'Start again', 'Approve', 'Undo', 'Save for reuse']) {
     await expect(review.getByRole('button', { name: control, exact: true })).toHaveCount(0);
   }
   await expect(review.getByRole('link', { name: 'Download the changed files (.zip)', exact: true })).toHaveCount(0);

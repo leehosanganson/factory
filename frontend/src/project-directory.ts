@@ -115,10 +115,10 @@ export function useProjects(names: string[], folders: string[], session: string,
     if (!stored) return [];
     const housed = new Set(stored.flatMap(project => project.folders));
     return [...stored.map((project): Project => ({
-      main: project.main ?? '', folders: project.folders, name: project.name, href: projectHref(project.id), mark: { picture: project.picture, name: project.name }, stored: project,
+      main: project.main ?? '', folders: project.folders, name: project.name, href: projectHref(project.id), mark: { id: project.id, picture: project.picture, name: project.name }, stored: project,
     })), ...names.filter(alias => alias !== practiceProject && !housed.has(alias)).map((main): Project => {
       const notebook = list?.find(item => item.name === main);
-      return { main, folders: [main], name: notebook?.title || main, href: folderAddress + encodeURIComponent(main), mark: { notebook: !!notebook } };
+      return { main, folders: [main], name: notebook?.title || main, href: folderAddress + encodeURIComponent(main), mark: { id: main, notebook: !!notebook } };
     })];
   }, [list, names, stored]);
   const nameOf = useMemo(() => nameFolders(stored ?? [], names, alias => folderOf(alias).title), [stored, names, folderOf]);

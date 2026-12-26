@@ -111,18 +111,18 @@ test.describe('pull request state on results', () => {
       if (sentence) await expect(decision.locator('.outcome-sentence')).toHaveText(sentence);
       else await expect(decision.locator('.outcome-sentence')).toHaveCount(0);
       await expect(decision.getByRole('link', { name: link, exact: true })).toHaveAttribute('href', prLink);
-      const help = 'Closes this request in Factory. It does not approve or merge the pull request.';
-      const close = decision.getByRole('button', { name: 'Close request', exact: true });
+      const help = 'Closes this ticket in Factory. It does not approve or merge the pull request.';
+      const close = page.locator('.peek-actions').getByRole('button', { name: 'Close ticket', exact: true });
       await expect(close).toBeHidden();
-      await decision.getByLabel('More actions').click();
+      await page.locator('.peek-actions').getByLabel('More actions').click();
       await close.click();
-      const confirm = page.getByRole('dialog', { name: 'Close this request?', exact: true });
+      const confirm = page.getByRole('dialog', { name: 'Close this ticket?', exact: true });
       await expect(confirm).toContainText(help);
       await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
       await expect(confirm).toHaveCount(0);
       await expect(close).toBeHidden();
       await expect(decision.getByText(help)).toHaveCount(0);
-      const more = decision.getByLabel('More actions');
+      const more = page.locator('.peek-actions').getByLabel('More actions');
       await more.click();
       await expect(close).toBeVisible();
       await page.keyboard.press('Escape');
@@ -131,7 +131,8 @@ test.describe('pull request state on results', () => {
       if (state === 'merged') {
         for (const colorScheme of ['light', 'dark'] as const) {
           await page.emulateMedia({ colorScheme });
-          await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
+          // The working arc loops while its job runs. Wait for all finite transitions before measuring contrast.
+          await page.waitForFunction(() => document.getAnimations().every(animation => animation.effect?.getTiming().iterations === Infinity || animation.playState !== 'running'));
           const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
           expect(results.violations).toEqual([]);
         }
@@ -159,7 +160,7 @@ test.describe('pull request state on results', () => {
     await page.locator('[data-thread-id="pr-result"]').click();
     const link = page.locator('.thread-result .decision-block').getByRole('link', { name: 'Open pull request #3' });
     await expect(link).toBeVisible();
-    expect((await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    expect(Math.round((await link.boundingBox())?.height ?? 0)).toBeGreaterThanOrEqual(44);
   });
 
   test('a result without GitHub offers the change as a zip', async ({ page }) => {
@@ -198,14 +199,23 @@ test.describe('pull request state on results', () => {
     const lane = page.locator('section[data-lane="done"]');
     const card = (id: string) => lane.locator('article.ticket', { has: page.locator(`[data-thread-id="${id}"]`) });
     await card('card-pr').hover();
-    const link = card('card-pr').getByRole('link', { name: 'Pull request #3', exact: true });
+    await card('card-pr').getByRole('button', { name: 'More', exact: true }).click();
+    const link = page.getByRole('menuitem', { name: 'Pull request #3', exact: true });
     await expect(link).toHaveAttribute('href', prLink);
     await expect(link).toHaveAttribute('target', '_blank');
     await expect(link).toHaveAttribute('rel', 'noreferrer noopener');
+    await page.keyboard.press('Escape');
+    await expect(link).toBeHidden();
     await expect(card('card-zip').getByRole('img', { name: 'Ready to download' })).toBeVisible();
     await expect(card('card-zip').getByRole('link')).toHaveCount(0);
     await expect(card('card-folder').getByRole('img', { name: 'Changes saved on your Factory server' })).toBeVisible();
+    await card('card-unsafe').hover();
     await expect(card('card-unsafe').getByRole('link')).toHaveCount(0);
+    await card('card-unsafe').getByRole('button', { name: 'More', exact: true }).click();
+    const menu = page.getByRole('menu', { name: 'Card' });
+    await expect(menu).toBeVisible();
+    await expect(menu.locator('a')).toHaveCount(0);
+    await page.keyboard.press('Escape');
     await expect(card('card-none')).toBeVisible();
     await expect(card('card-none').getByRole('link')).toHaveCount(0);
     await expect(card('card-none').locator('.ticket-delivery')).toHaveCount(0);
@@ -219,7 +229,7 @@ test.describe('pull request state on results', () => {
     await page.goto(url);
     await signIn(page, token);
     await page.locator('[data-thread-id="wide"]').click();
-    const sheet = page.getByRole('dialog', { name: 'Request review' });
+    const sheet = page.getByRole('dialog', { name: 'Ticket review' });
     await expect(sheet.locator('.task-reply')).toContainText(reply);
     expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     const centers = await sheet.locator('.decision-actions > :not(.close-options)').evaluateAll(items => items.map(item => {

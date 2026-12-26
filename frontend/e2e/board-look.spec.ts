@@ -5,6 +5,8 @@ import { chooseProject } from './controls.js';
 import { card, mockTickets, signIn, todoRow } from './tickets-mock.js';
 
 // The board, an opened ticket and the Inbox say what they can with place, marks and faces, and what a card waits for with its own words.
+// The range examples use day before month; the app formats dates in the browser locale.
+test.use({ locale: 'en-GB' });
 const day = (days: number) => new Date(Date.now() + days * 86400_000).toLocaleDateString('en-CA');
 const ago = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString();
 const reason = 'The tests kept failing after three attempts';
@@ -42,8 +44,8 @@ test('phone cards keep the start, deadline and turn legible', async ({ page }) =
   await expect(card(page, 'start').locator('.ticket-start .visually-hidden')).toHaveCount(0);
   const live = card(page, 'late');
   await expect(live.locator('.ticket-due')).toHaveCSS('background-color', await colour(page, 'bad-tint'));
-  await expect(live.locator('.agent-face')).toHaveCSS('background-color', await colour(page, 'accent'));
-  for (const face of [span.locator('.ticket-face'), live.locator('.agent-face')]) await expect(face).toHaveCSS('font-size', '14px');
+  await expect(live.locator('.agent-face')).toHaveCSS('background-image', 'none');
+  for (const face of [span.locator('.ticket-face'), live.locator('.agent-face')]) await expect(face).toHaveCSS('font-size', '12px');
 });
 
 test('a card shows a range of days only when both ends are clear', async ({ page }) => {
@@ -102,12 +104,12 @@ test('Everyone has no dot when the team has no unfinished request', async ({ pag
 test('an empty Mine points to Everyone when the team preview finds work', async ({ page }) => {
   await page.route('**/ui/api/v1/threads?scope=project', route => route.fulfill({ json: { threads: [todoRow('other', 'Book venue', { mine: false })] } }));
   await openBoard(page, []);
-  await expect(page.getByRole('heading', { name: 'Latest requests' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Latest tickets' })).toBeVisible();
   const everyone = page.getByRole('button', { name: 'Everyone', exact: true });
   const dot = await everyone.evaluate(button => getComputedStyle(button, '::after').backgroundColor);
   expect(dot).toBe(await colour(page, 'accent'));
   await page.locator('#new-request').click();
-  await page.getByRole('dialog', { name: 'New request' }).getByLabel('Request', { exact: true }).press('Escape');
+  await page.getByRole('dialog', { name: 'New ticket' }).getByLabel('Request', { exact: true }).press('Escape');
   await expect(page.locator('.empty-requests')).toBeVisible();
   await expect(page.locator('.drafts-tray')).toHaveCount(0);
 });
@@ -124,15 +126,21 @@ for (const phone of [false, true]) {
     await openBoard(page, rows(), phone);
     const answer = card(page, 'ask').getByRole('button', { name: 'Answer: Pick a colour', exact: true });
     await expect(answer).toBeVisible();
-    await expect(answer.getByRole('tooltip', { includeHidden: true })).toHaveText('Answer');
+    await expect(answer).toHaveText('Answer');
+    expect(await answer.evaluate(button => button.scrollWidth <= button.clientWidth)).toBe(true);
     const [asked, details, button, whole] = [(await card(page, 'ask').locator('.ticket-reason').boundingBox())!, (await card(page, 'ask').locator('.ticket-label').boundingBox())!, (await answer.boundingBox())!, (await card(page, 'ask').boundingBox())!];
     expect(asked.y + asked.height).toBeLessThanOrEqual(details.y);
     expect(Math.abs(button.y + button.height / 2 - details.y - details.height / 2)).toBeLessThanOrEqual(2);
     expect(button.x + button.width).toBeLessThanOrEqual(whole.x + whole.width);
-    expect(button.width).toBe(button.height);
+    expect(button.width).toBeGreaterThan(button.height);
+    expect(button.height).toBeGreaterThanOrEqual(28);
     if (phone) expect(button.height).toBeGreaterThanOrEqual(44);
     await answer.click();
-    await expect(page.getByRole('dialog', { name: 'Request review', exact: true })).toBeVisible();
+    await expect(card(page, 'ask').getByLabel('Your answer')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(answer).toBeFocused();
+    await card(page, 'ask').locator('.ticket-open').click();
+    await expect(page.getByRole('dialog', { name: 'Ticket review', exact: true })).toBeVisible();
   });
 }
 
@@ -158,10 +166,10 @@ test('a card draws its due day or its age, and an empty assignee, instead of spe
   expect(await color('work')).not.toBe(bad);
 });
 
-test('on a computer the lanes are wells of one height, and on a phone an empty lane is left out', async ({ page }) => {
+test('on a computer the five open lanes share one height, and on a phone an empty lane is left out', async ({ page }) => {
   await openBoard(page, rows().slice(0, 2));
   const heights = await page.locator('.ticket-lanes > .ticket-lane').evaluateAll((lanes) => lanes.map((lane) => Math.round(lane.getBoundingClientRect().height)));
-  expect(heights).toHaveLength(4);
+  expect(heights).toHaveLength(5);
   expect(new Set(heights).size).toBe(1);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator('.ticket-lanes .lane-heading h2')).toHaveText(['Todo', 'Needs you']);
@@ -188,8 +196,8 @@ test('drafts are their own group above the lanes, and the board shows no numbers
 test('Clear search puts the focus on Filter, and only a longer list mentions what is loaded', async ({ page }) => {
   await openBoard(page);
   await page.getByRole('button', { name: 'Filter', exact: true }).click();
-  await page.getByLabel('Search requests').fill('nothing like this');
-  await expect(page.locator('[data-message="note"]', { hasText: 'No matching requests' })).toHaveText('No matching requests Clear search');
+  await page.getByLabel('Search tickets').fill('nothing like this');
+  await expect(page.locator('[data-message="note"]', { hasText: 'No matching tickets' })).toHaveText('No matching tickets Clear search');
   // A search that finds nothing leaves no empty lanes behind, only Todo with its add button.
   await expect(page.locator('.ticket-lanes .lane-heading h2')).toHaveText(['Todo']);
   await page.getByRole('button', { name: 'Clear search', exact: true }).click();
@@ -197,16 +205,16 @@ test('Clear search puts the focus on Filter, and only a longer list mentions wha
   await expect(card(page, 'free')).toBeVisible();
 });
 
-for (const colorScheme of ['light', 'dark'] as const) test(`Mine and Everyone are a quiet pair in ${colorScheme}: the chosen one is tinted, and only New request is filled with the accent`, async ({ page }) => {
+for (const colorScheme of ['light', 'dark'] as const) test(`Mine and Everyone are a quiet pair in ${colorScheme}: the chosen one is raised, and New ticket uses the panel colour`, async ({ page }) => {
   await page.emulateMedia({ colorScheme });
   await openBoard(page);
   const look = (selector: string) => page.locator(selector).first().evaluate((element) => { const style = getComputedStyle(element); return [style.backgroundColor, style.color]; });
   const [filled] = await look('#new-request');
-  const [tint, accent] = await page.evaluate(() => { const probe = document.body.appendChild(document.createElement('i')); probe.style.cssText = 'background: var(--accent-tint); color: var(--accent)'; const { backgroundColor, color } = getComputedStyle(probe); probe.remove(); return [backgroundColor, color]; });
+  const [tint, accent] = await page.evaluate(() => { const probe = document.body.appendChild(document.createElement('i')); probe.style.cssText = 'background: var(--thumb); color: var(--accent)'; const { backgroundColor, color } = getComputedStyle(probe); probe.remove(); return [backgroundColor, color]; });
   expect(await look('.board-scope [aria-pressed="true"]')).toEqual([tint, accent]);
-  expect(tint).not.toBe(filled);
-  // Nothing but the chosen one has a ground of its own.
-  for (const quiet of ['.board-scope', '.board-scope [aria-pressed="false"]']) expect((await look(quiet))[0]).toBe('rgba(0, 0, 0, 0)');
+  expect(filled).toBe(await colour(page, 'panel'));
+  expect((await look('.board-scope'))[0]).toBe(await colour(page, 'well'));
+  expect((await look('.board-scope [aria-pressed="false"]'))[0]).toBe('rgba(0, 0, 0, 0)');
   const waiting = page.locator('.waiting-toggle');
   await waiting.click();
   await expect(waiting).toHaveAttribute('aria-pressed', 'true');
@@ -216,12 +224,13 @@ for (const colorScheme of ['light', 'dark'] as const) test(`Mine and Everyone ar
   expect(ground).not.toBe(words);
 });
 
-test('a ticket keeps its facts on one line, with its priority as the same mark as on its card', async ({ page }) => {
+test('a ticket keeps its facts on one line, with its priority named and coloured', async ({ page }) => {
   await openBoard(page);
   await card(page, 'free').locator('.thread-select').click();
   const facts = page.locator('.request-peek .ticket-facts');
   const priority = facts.getByRole('button', { name: 'Urgent priority', exact: true });
-  await expect(priority).toHaveText('');
+  await expect(priority).toHaveText('Urgent');
+  await expect(priority).toHaveCSS('color', await colour(page, 'bad'));
   await expect(priority).toHaveAttribute('title', 'Urgent priority');
   const middles = await Promise.all([facts.locator('.status-chip'), facts.getByRole('button', { name: 'Assignee: No one' }), priority].map(async (item) => { const at = (await item.boundingBox())!; return Math.round(at.y + at.height / 2); }));
   expect(Math.max(...middles) - Math.min(...middles)).toBeLessThanOrEqual(2);
@@ -237,13 +246,17 @@ for (const phone of [false, true]) {
       ] } }) : route.fallback());
     await openBoard(page, rows(), phone);
     await visitPage(page, 'Inbox');
-    await expect(page.locator('.notice-ask')).toHaveText(['Blue or green?', reason, 'Assigned to you']);
+    await expect(page.locator('.notice-ask')).toHaveText(['Blue or green?', 'Assigned to you', reason]);
     const row = page.locator('.notice-row').first();
     await expect(row.getByRole('button', { name: 'Pick a colour', exact: true })).toHaveAccessibleDescription('Blue or green?');
     const [title, ask] = [(await row.locator('.notice-title > :first-child').boundingBox())!, (await row.locator('.notice-ask').boundingBox())!];
-    // Beside the title on a computer, under it on a phone.
     if (phone) expect(ask.y).toBeGreaterThanOrEqual(title.y + title.height);
-    else expect(Math.abs(ask.y - title.y)).toBeLessThanOrEqual(2);
+    else {
+      expect(ask.x).toBeGreaterThanOrEqual(title.x + title.width);
+      expect(ask.y + ask.height / 2).toBe(title.y + title.height / 2);
+    }
+    await row.getByRole('button', { name: 'Answer: Pick a colour' }).click();
+    await expect(page).toHaveURL(/#request\/ask$/);
   });
 }
 
@@ -306,6 +319,6 @@ for (const older of [true, false]) {
     await expect(card(page, 'ask')).toBeVisible();
     await page.locator('.page-actions .filter-button').click();
     await page.locator('.board-search input').fill('nothing like this');
-    await expect(page.locator('.workbench p[data-message="note"]').filter({ hasText: 'No matching requests' })).toContainText(older ? 'No matching requests in the loaded history' : /^No matching requests(?! in)/);
+    await expect(page.locator('.workbench p[data-message="note"]').filter({ hasText: 'No matching tickets' })).toContainText(older ? 'No matching tickets in the loaded history' : /^No matching tickets(?! in)/);
   });
 }

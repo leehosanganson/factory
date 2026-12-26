@@ -1,13 +1,11 @@
 import { createContext, Fragment, useContext, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { ToastSlot } from './actions';
-import { Icon, type IconName } from './icons';
 
 export function LoadingRows() {
   return <div className="loading-rows" aria-hidden="true"><span /><span /><span /></div>;
 }
-// QuietEmpty is a list with nothing in it: one picture and a few words.
-export function QuietEmpty({ icon, children }: { icon: IconName; children: ReactNode }) {
-  return <div className="quiet-empty"><span className="row-mark"><Icon name={icon}/></span>{children}</div>;
+export function QuietEmpty({ children }: { children: ReactNode }) {
+  return <div className="quiet-empty">{children}</div>;
 }
 
 // Breakable lets a long name wrap after "/" and "_", as it already does after "-".
@@ -18,7 +16,7 @@ export function Breakable({ name }: { name: string }) {
 export function ListError({ message, retry, pending }: { message: string; retry: () => void; pending?: boolean }) {
   // The button stays focusable while a retry runs, so keyboard focus is still on it if the retry fails.
   return <p data-message="error" className="list-error">
-    <span>{message}</span>
+    <span>{/^Request failed \(\d{3}\)\.$/.test(message) ? 'Factory could not load this list.' : message}</span>
     <button type="button" className="secondary" aria-disabled={pending} onClick={() => { if (!pending) retry(); }}>Try again</button>
   </p>;
 }

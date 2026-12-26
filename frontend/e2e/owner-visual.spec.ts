@@ -26,16 +26,16 @@ for (const width of [1440, 1024, 390]) {
     await page.getByRole('button', { name: 'Sign in' }).click();
     await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
     await reopen(page);
-    const card = page.getByRole('region', { name: 'Your requests' }).locator(`[data-thread-id="${thread.id}"]`);
+    const card = page.getByRole('region', { name: 'Your tickets' }).locator(`[data-thread-id="${thread.id}"]`);
     await expect(card).toHaveAttribute('aria-pressed', 'false');
     // The owner's initials are the face of the card's Assignee picker.
     await expect(page.getByRole('button', { name: 'Assignee: Alice Ray, waiting for them', exact: true }).locator('.ticket-face')).toHaveText('AR');
     await expect(page.locator('.ticket-progress .ticket-agent')).toHaveCount(0);
     await card.focus();
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeFocused();
+    await expect(page.getByRole('dialog', { name: 'Ticket review', exact: true }).getByRole('heading', { level: 2 })).toBeFocused();
     await expect(card).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByRole('dialog', { name: 'Request review', exact: true })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Ticket review', exact: true })).toBeVisible();
     await expect(page.locator('.submitted-specification')).toContainText(task);
     await expect(page.locator('.task-reply')).toHaveText(reply);
     await expect(page.locator('.check-mark')).toHaveAccessibleName('1 passed: exact-content passed');
@@ -59,6 +59,6 @@ for (const width of [1440, 1024, 390]) {
     await expect(card).toBeFocused();
     await expect(card).toHaveAttribute('aria-pressed', 'false');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: 'Ticket review', exact: true }).getByRole('heading', { level: 2 })).toHaveCount(0);
   });
 }

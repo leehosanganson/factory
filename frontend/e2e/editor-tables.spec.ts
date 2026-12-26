@@ -34,9 +34,9 @@ test('both top corners of a table are round', async ({ page }) => {
   const { editor } = await openEditor(page, `Shopping\n\n${table}`);
   const cells = editor.locator('.cm-table-head .cm-table-cell');
   await expect(cells).toHaveCount(2);
-  await expect(cells.first()).toHaveCSS('border-top-left-radius', '6px');
+  await expect(cells.first()).toHaveCSS('border-top-left-radius', '7px');
   await expect(cells.first()).toHaveCSS('border-top-right-radius', '0px');
-  await expect(cells.last()).toHaveCSS('border-top-right-radius', '6px');
+  await expect(cells.last()).toHaveCSS('border-top-right-radius', '7px');
 });
 
 test('Tab in the last cell and Shift+Tab in the first leave the text', async ({ page }) => {
@@ -165,8 +165,11 @@ test('the table controls work by keyboard and pointer at phone width', async ({ 
   await expectPageValue(editor, table);
   await button('Add column').click();
   await expect(editor.locator('.cm-table-cell')).toHaveCount(9);
-  expect(await editor.locator('.cm-table').evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  const scrolls = () => editor.locator('.cm-table').evaluate(node => node.scrollWidth > node.clientWidth);
+  expect(await scrolls()).toBe(false);
+  await page.setViewportSize({ width: 320, height: 844 });
+  await expect.poll(scrolls).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   for (const action of await editor.getByRole('button').all()) {
     const rect = await action.boundingBox();
     expect(Math.min(rect!.height, rect!.width)).toBeGreaterThanOrEqual(44);
@@ -691,7 +694,7 @@ for (const mark of [' /', '[[']) {
     await page.keyboard.press('Escape');
     await expect(menu).toBeHidden();
     await expect(editor).toBeFocused();
-    await expectPageValue(editor, short.replace('1', '1' + mark));
+    await expectPageValue(editor, short.replace('1', mark === ' /' ? '1 ' : '1[['));
   });
 }
 

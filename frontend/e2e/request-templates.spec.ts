@@ -5,7 +5,7 @@ import type { Locator, Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
-// Saved requests are checked against a small in-memory store served by mocked template calls.
+// Templates are checked against a small in-memory store served by mocked template calls.
 // The session, sign-in and the real submitter token come from the running dashboard fixture.
 const agents = [
   { name: 'claude', label: 'Claude Code', ready: false },
@@ -80,7 +80,7 @@ async function openTasks(page: Page) {
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await visitPage(page, 'Schedules');
-  await expect(page.getByRole('heading', { name: 'Saved requests' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Templates' })).toBeVisible();
 }
 
 // openWorkbench signs in as a submitter, who sees saved requests on the Requests page.
@@ -108,22 +108,24 @@ async function mockSessionAgents(page: Page) {
 test('the composer fills the task from the saved request listbox', async ({ page }) => {
   await mockTemplates(page, [hours]);
   await openWorkbench(page);
-  await page.getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New ticket' }).click();
   await page.getByLabel('Project', { exact: true }).click();
   await page.getByRole('option', { name: 'fixture' }).click();
-  await page.getByLabel('Start from a saved request').click();
+  await page.getByLabel('Templates').click();
   await page.getByRole('option', { name: hours.name }).click();
   await expect(page.getByLabel('Request', { exact: true })).toHaveValue(hours.task);
+  await expect(page.locator('#draft-assignee')).toHaveAccessibleName('Assignee: Codex');
+  await expect(page.locator('#assign-request')).toHaveAccessibleDescription(/Codex/);
 });
 
-test('Use opens New request filled in from a saved request, and the text stays editable', async ({ page }) => {
+test('Use opens New ticket filled in from a saved request, and the text stays editable', async ({ page }) => {
   const writes = await mockTemplates(page, [hours]);
   await openTasks(page);
-  const saved = page.getByRole('region', { name: 'Saved requests' });
+  const saved = page.getByRole('region', { name: 'Templates' });
   await saved.getByRole('button', { name: hours.name, exact: true }).click();
   await expect(saved.getByText(hours.task)).toBeVisible();
   await saved.getByRole('button', { name: `Use ${hours.name}`, exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'New request' });
+  const dialog = page.getByRole('dialog', { name: 'New ticket' });
   const task = dialog.getByLabel('Request', { exact: true });
   await expect(task).toHaveValue(hours.task);
   await expect(dialog.getByRole('button', { name: /^Assignee:/ })).toHaveAccessibleName('Assignee: Codex');
@@ -138,8 +140,8 @@ test('Use asks before it replaces an unsent request', async ({ page }) => {
   await mockTemplates(page, [hours]);
   await openTasks(page);
   await visitPage(page, 'Board');
-  await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
-  const dialog = page.getByRole('dialog', { name: 'New request' });
+  await page.getByRole('button', { name: 'New ticket' }).and(page.locator('#new-request')).click();
+  const dialog = page.getByRole('dialog', { name: 'New ticket' });
   await dialog.getByLabel('Request', { exact: true }).fill('My own words.');
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
@@ -154,7 +156,7 @@ test('Use asks before it replaces an unsent request', async ({ page }) => {
   await expect(dialog.getByLabel('Request', { exact: true })).toHaveValue(hours.task);
 });
 
-test('a saved request chosen just before leaving does not fill in a later New request', async ({ page }) => {
+test('a saved request chosen just before leaving does not fill in a later New ticket', async ({ page }) => {
   await mockTemplates(page, [hours]);
   await openTasks(page);
   // Use, then another page in the same moment: the board is never shown, so nothing takes the saved request.
@@ -164,7 +166,7 @@ test('a saved request chosen just before leaving does not fill in a later New re
   });
   await expect(page.getByRole('heading', { level: 1, name: 'Goals', exact: true })).toBeVisible();
   await page.locator('#new-request').click();
-  const dialog = page.getByRole('dialog', { name: 'New request' });
+  const dialog = page.getByRole('dialog', { name: 'New ticket' });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByLabel('Request', { exact: true })).toHaveValue('');
 });
@@ -207,7 +209,7 @@ test('a server without saved requests shows no empty heading', async ({ page }) 
   await visitPage(page, 'Schedules');
   await read;
   await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Saved requests' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Templates' })).toHaveCount(0);
 });
 
 test('a saved request is repeated, edited and deleted from its row on a phone', async ({ page }) => {
@@ -229,7 +231,7 @@ test('a saved request is repeated, edited and deleted from its row on a phone', 
 
   await more.click();
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  const edit = page.getByRole('dialog', { name: 'Edit saved request', exact: true });
+  const edit = page.getByRole('dialog', { name: 'Edit template', exact: true });
   await edit.getByLabel('Name', { exact: true }).fill('Opening hours');
   await edit.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(edit).toHaveCount(0);
@@ -239,7 +241,7 @@ test('a saved request is repeated, edited and deleted from its row on a phone', 
   await page.getByRole('button', { name: 'Delete', exact: true }).click();
   await page.getByRole('dialog', { name: 'Delete “Opening hours”?', exact: true }).getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(row).toHaveCount(0);
-  await expect(page.getByText('Save a finished request to reuse it.', { exact: true })).toBeVisible();
+  await expect(page.getByText('No templates yet.', { exact: true })).toBeVisible();
   expect(writes.map((write) => write.method)).toEqual(['PUT', 'DELETE']);
 });
 
@@ -284,14 +286,14 @@ for (const [role, place] of [['submitter', 'the Board'], ['operator', 'Schedules
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await reopen(page);
-  await page.getByRole('region', { name: 'Your requests' }).locator(`[data-thread-id="${threadID}"]`).click();
-  await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  await page.getByRole('region', { name: 'Your tickets' }).locator(`[data-thread-id="${threadID}"]`).click();
+  await expect(page.getByRole('dialog', { name: 'Ticket review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
-  const more = page.locator('.decision-block').getByRole('button', { name: 'More actions', exact: true });
+  const more = page.locator('.peek-actions').getByRole('button', { name: 'More actions', exact: true });
   await more.click();
   await page.getByRole('button', { name: 'Save for reuse', exact: true }).click();
-  await expect(page.getByLabel('Name for this saved request', { exact: true })).toBeFocused();
-  await page.getByLabel('Name for this saved request', { exact: true }).fill('Tidy notes');
+  await expect(page.getByLabel('Template name', { exact: true })).toBeFocused();
+  await page.getByLabel('Template name', { exact: true }).fill('Tidy notes');
   await shot(page, 'saved-request-save-form-390', page.getByRole('form', { name: 'Save for reuse' }));
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('[data-message="note"]').filter({ hasText: `Saved as “Tidy notes”. Find it on ${place}.` })).toBeVisible();
@@ -304,7 +306,7 @@ test('saved requests can be renamed, edited and deleted only by their creator', 
   await mockJobs(page);
   await openWorkbench(page);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByText('Saved requests', { exact: true }).click();
+  await page.locator('.request-templates-panel').getByText('Templates', { exact: true }).click();
   await shot(page, 'saved-requests-panel-390', page.locator('.request-templates-panel'));
   const row = page.locator(`[data-template-id="${hours.id}"]`);
   await expect(page.locator(`[data-template-id="${holidays.id}"]`).getByText('Saved by someone else. Ask them or an admin to change it.')).toBeVisible();
@@ -351,7 +353,7 @@ test('a failed saved requests load says so, and Try again loads them', async ({ 
   await openWorkbench(page);
   await page.setViewportSize({ width: 390, height: 844 });
   const panel = page.locator('.request-templates-panel');
-  await expect(panel.filter({ hasText: 'Factory could not load your saved requests.' })).toBeVisible();
+  await expect(panel.filter({ hasText: 'Factory could not load templates.' })).toBeVisible();
   await expect(panel.locator('summary')).toHaveCount(0);
   await expect(panel.getByText('Not loaded', { exact: true })).toHaveCount(0);
   failing = false;
@@ -364,5 +366,5 @@ test('an empty saved requests panel has no heading', async ({ page }) => {
   await mockJobs(page);
   await openWorkbench(page);
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByText('Saved requests', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Templates', { exact: true })).toHaveCount(0);
 });

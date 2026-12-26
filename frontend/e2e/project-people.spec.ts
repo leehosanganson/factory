@@ -193,7 +193,7 @@ const lock = (scope: Locator) => scope.getByRole('img', { name: 'Only some peopl
 
 test('a member sees a lock beside a limited project in the picker', async ({ page }) => {
   await openAsTeammate(page);
-  await page.getByRole('button', { name: /^New request/ }).filter({ visible: true }).first().click();
+  await page.getByRole('button', { name: /^New ticket/ }).filter({ visible: true }).first().click();
   const picker = page.getByRole('dialog').getByRole('button', { name: 'Project', exact: true });
   await picker.click();
   await expect(lock(page.getByRole('option', { name: /^site/ }))).toBeVisible();
@@ -205,7 +205,7 @@ test('a member sees a lock beside a limited project in the picker', async ({ pag
 
 test('a change of who can open a project reaches a signed-in member without a reload', async ({ page }) => {
   const world = await openAsTeammate(page);
-  await page.getByRole('button', { name: 'Load older requests', exact: true }).click();
+  await page.getByRole('button', { name: 'Load older tickets', exact: true }).click();
   await expect(page.locator('[data-thread-id="site-older"]')).toBeVisible();
   world.repositories = ['fixture'];
   world.limited = [];

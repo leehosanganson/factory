@@ -2,7 +2,7 @@ import { expect, test } from './fixture.js';
 import type { Page } from '@playwright/test';
 import { at, insertStep, openEditor, shoot, title } from './editor-page.js';
 import { LiveMock } from './live-mock.js';
-import { expectPageValue, pageValue, placePageCursor } from './page-editor.js';
+import { expectPageValue, pageValue, placePageCursor, selectPageText } from './page-editor.js';
 
 // Links between a notebook's pages: "[[" lists the pages, a pick writes a Markdown link, and links open from the text
 // and the preview. A link to a page the notebook does not have looks different.
@@ -59,6 +59,18 @@ test('a link off the cursor line opens with a click, and one on it only with Ctr
   await placePageCursor(editor);
   await link(page, 'the costs').click();
   await expect(page.getByRole('heading', { name: 'Budget', exact: true, level: 1 })).toBeVisible();
+});
+
+test('reading and selecting a line keeps targets hidden until the caret enters a link', async ({ page }) => {
+  const body = 'See [the costs](budget.md) and [tiles](https://tiles.example/list)';
+  const { editor } = await openEditor(page, body);
+  await placePageCursor(editor, 2);
+  await expect(editor).toHaveText('See the costs and tiles');
+  await placePageCursor(editor, 6);
+  await expect(editor).toHaveText('See [the costs](budget.md) and tiles');
+  await selectPageText(editor, 'the costs');
+  await expect(editor).toHaveText('See the costs and tiles');
+  await expectPageValue(editor, body);
 });
 
 test('a web link opens in a new tab', async ({ page, context }) => {

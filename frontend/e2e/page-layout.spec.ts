@@ -63,7 +63,10 @@ const geometry = (frame: Element) => {
   const box = (el: Element | null | undefined) => el?.getBoundingClientRect();
   const head = box(frame.querySelector('.page-head'))!;
   const h1 = box(frame.querySelector('.page-head h1'))!;
-  const tools = box(frame.querySelector('.page-head > .page-actions'));
+  const actions = frame.querySelector('.page-head > .page-actions');
+  // On phones the board puts its scope below the title and its actions beside it.
+  const tools = box(actions && getComputedStyle(actions).display === 'contents' ? actions.querySelector('.board-waits') : actions);
+  const scope = box(frame.querySelector('.board-tools.is-line'));
   let first: DOMRect | undefined;
   for (const el of frame.querySelectorAll('.page-messages *, .page-content *')) {
     const rect = el.getBoundingClientRect();
@@ -71,6 +74,7 @@ const geometry = (frame: Element) => {
   }
   return {
     height: head.height,
+    scopeGap: scope && tools ? scope.top - tools.bottom : null,
     singleLine: !frame.querySelector('.page-subtitle') && h1.height <= parseFloat(getComputedStyle(frame.querySelector('h1')!).lineHeight) + 1,
     content: box(frame.querySelector('.page-content'))!.left,
     gap: first ? first.top - head.bottom : null,
@@ -113,8 +117,10 @@ for (const [width, height] of [[1280, 900], [1920, 1080], [390, 844]] as const) 
         // The page has settled once its first content shows; loading notes sit in the same message slot.
         await expect(frame.locator('.page-messages > [data-message="note"]').filter({ hasText: /Loading/ })).toHaveCount(0);
         const measured = await frame.evaluate(geometry);
-        // The tools never wrap under the title, at any width.
-        if (measured.singleLine) heights.set(name, measured.height);
+        if (width === 390 && name === 'Board') {
+          expect(measured.height).toBe(95);
+          expect(measured.scopeGap).toBe(4);
+        } else if (measured.singleLine) heights.set(name, measured.height);
         expect(measured.content).toBe(measured.left);
         if (name === 'Board') {
           const body = (await frame.locator('.page-content').boundingBox())!;
@@ -164,14 +170,15 @@ async function openBoard(page: Page, threads: unknown[]) {
 
 const box = async (page: Page, selector: string) => (await page.locator(selector).boundingBox())!;
 
-test('the board shows at most four lanes side by side, Failed above and Done and Stopped rows below', async ({ page }) => {
+test('the board shows five lanes side by side, Failed above and Stopped below', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   // Lanes slide in one after another; measure them at rest.
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await openBoard(page, boardThreads);
   const lanes = page.locator('.ticket-lanes > .ticket-lane');
   // An empty Todo keeps its place on a wide screen, for its add button.
-  await expect(lanes).toHaveCount(4);
+  await expect(lanes).toHaveCount(5);
+  await expect(lanes.last().locator('h2')).toHaveText(/^Done/);
   await expect(lanes.locator('.lane-heading h2')).toHaveText(['Todo', 'Needs you', 'Ready to review', 'Working']);
   const tops = await lanes.evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().top)));
   expect(new Set(tops).size).toBe(1);
@@ -180,19 +187,17 @@ test('the board shows at most four lanes side by side, Failed above and Done and
   expect(failed.y + failed.height).toBeLessThanOrEqual(row.y);
   expect(failed.width).toBeGreaterThanOrEqual(row.width - 1);
   await expect(page.getByRole('region', { name: 'Run failed', exact: true }).locator('[data-thread-id="failed"]')).toBeVisible();
-  for (const name of ['Done', 'Stopped']) {
-    const group = page.getByRole('region', { name, exact: true });
-    expect((await group.boundingBox())!.y).toBeGreaterThanOrEqual(row.y + row.height);
-    expect((await group.boundingBox())!.width).toBeGreaterThanOrEqual(row.width - 1);
-  }
-  await expect(lanes.locator('.lane-count')).toHaveText(['0', '1', '1', '1']);
+  const stopped = page.getByRole('region', { name: 'Stopped', exact: true });
+  expect((await stopped.boundingBox())!.y).toBeGreaterThanOrEqual(row.y + row.height);
+  expect((await stopped.boundingBox())!.width).toBeGreaterThanOrEqual(row.width - 1);
+  await expect(lanes.locator('.lane-count')).toHaveText(['0', '1', '1', '1', '1']);
 });
 
 test('with the request sheet open, the Requests title stays on one line and the tools wrap beside it', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openBoard(page, boardThreads);
   await page.locator('[data-thread-id="review"]').click();
-  await expect(page.getByRole('dialog', { name: 'Request review', exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Ticket review', exact: true })).toBeVisible();
   const title = page.locator('.page-head h1');
   await expect(title).toHaveText('Board');
   // One line: the title is no taller than its line height, so no word breaks inside it.
@@ -264,15 +269,16 @@ for (const storage of ['saved', 'blocked']) {
   });
 }
 
-test('Interrupted runs come first, and the lanes stack in the same order on a phone', async ({ page }) => {
+test('Interrupted runs come first, and the lanes stand below each other in the same order on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openBoard(page, boardThreads.filter((row) => row.id !== 'question'));
   await expect(page.locator('.all-clear')).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Needs you', exact: true })).toHaveCount(0);
   const lanes = page.locator('.ticket-lanes > .ticket-lane');
   await expect(lanes.locator('.lane-heading h2')).toHaveText(['Ready to review', 'Working']);
-  const [first, second] = await lanes.evaluateAll((items) => items.map((item) => item.getBoundingClientRect().top));
-  expect(second).toBeGreaterThan(first);
+  const [first, second] = await lanes.evaluateAll((items) => items.map((item) => item.getBoundingClientRect()).map(({ left, top, bottom }) => ({ left, top, bottom })));
+  expect(second.left).toBe(first.left);
+  expect(second.top).toBeGreaterThanOrEqual(first.bottom);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });
 
@@ -280,7 +286,7 @@ test('a request that waits for an unavailable agent says so instead of All clear
   await page.setViewportSize({ width: 390, height: 844 });
   const waiting = 'Claude Code is not available right now. This starts when it is back.';
   await openBoard(page, [thread('review', 'done'), thread('queued', 'in_progress', { queued: true, waiting })]);
-  await expect(page.locator('.agent-waiting')).toHaveText('1 request is waiting for an agent');
+  await expect(page.locator('.agent-waiting')).toHaveText('1 ticket is waiting for an agent');
   await expect(page.getByText('All clear')).toHaveCount(0);
   const reason = page.locator('article', { has: page.locator('[data-thread-id="queued"]') }).locator('.ticket-reason');
   await expect(reason).toHaveText(waiting);
@@ -317,55 +323,58 @@ test('a filter that hides a request needing you says so instead of All clear, an
   await openBoard(page, boardThreads);
   const tools = page.locator('.page-head .page-actions');
   await tools.getByRole('button', { name: 'Filter', exact: true }).click();
-  await page.getByLabel('Search requests').fill('Request review');
+  await page.getByLabel('Search tickets').fill('Request review');
   await tools.getByRole('button', { name: /^Filter: / }).click();
   await expect(page.locator('[data-thread-id]')).toHaveCount(1);
   await expect(page.getByText('All clear')).toHaveCount(0);
   const note = page.locator('.hidden-needs-you');
   await expect(note).toContainText('1 needs you · hidden by filter');
   // With the question out of sight, the jump to it says, in words, that a request needs the person.
-  const jump = tools.getByRole('button', { name: '1 request needs you', exact: true });
+  const jump = tools.getByRole('button', { name: '1 ticket needs you', exact: true });
   await expect(jump).toBeVisible();
-  await expect(jump).toHaveText('1 request needs you', { useInnerText: true });
+  await expect(jump).toHaveText('1 ticket needs you', { useInnerText: true });
 
-  // No group heading stands alone: a group shows its requests, or, folded, how many it holds.
+  // No group heading stands alone: the fixed Done column keeps its zero count when empty.
   const lonely = await page.locator('main .page-content').evaluate((content) => {
     const shown = (el: Element) => { const box = el.getBoundingClientRect(); return box.width > 0 && box.height > 0; };
     return [...content.querySelectorAll('h2, summary')].filter(shown).filter((heading) => {
       const group = heading.closest('section, details')!;
       const count = Number(group.querySelector('.lane-count')?.textContent ?? 0);
       const body = [...group.querySelectorAll('*')].some((el) => shown(el) && !heading.contains(el) && !el.contains(heading));
-      return !body && !count;
+      return !body && !count && !group.matches('.done-lane');
     }).map((heading) => heading.textContent);
   });
   expect(lonely).toEqual([]);
   await expect(page.locator('.request-templates-panel summary')).toContainText('1');
-  for (const name of ['Run failed', 'Done', 'Stopped']) await expect(page.getByRole('region', { name, exact: true })).toHaveCount(0);
+  await expect(page.locator('.done-lane .lane-count')).toHaveText('0');
+  for (const name of ['Run failed', 'Stopped']) await expect(page.getByRole('region', { name, exact: true })).toHaveCount(0);
 
   await note.getByRole('button', { name: 'Show', exact: true }).click();
   await expect(tools.getByRole('button', { name: 'Filter', exact: true })).toBeVisible();
-  await expect(page.getByLabel('Search requests')).toHaveValue('');
+  await expect(page.getByLabel('Search tickets')).toHaveValue('');
   await expect(note).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Needs you', exact: true }).locator('[data-thread-id="question"]')).toBeVisible();
 });
 
-test('on a phone with a filter on the jump stays on the title row, the other tools make one line under it, and the jump keeps its words in its name', async ({ page }) => {
+test('on a phone with a filter on the jump stays on the scope row below the title, and the jump keeps its words in its name', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openBoard(page, boardThreads);
   const tools = page.locator('.page-head .page-actions');
   await tools.getByRole('button', { name: 'Filter', exact: true }).click();
-  await page.getByLabel('Search requests').fill('Request review');
+  await page.getByLabel('Search tickets').fill('Request review');
   const active = tools.getByRole('button', { name: '\u201cRequest review\u201d', exact: false });
   await expect(active).toHaveAccessibleName('Filter: \u201cRequest review\u201d');
   await expect(tools.getByRole('button', { name: 'Clear filters', exact: true })).toBeVisible();
-  const jump = tools.getByRole('button', { name: '1 request needs you', exact: true });
+  const jump = tools.getByRole('button', { name: '1 ticket needs you', exact: true });
   await expect(jump).toBeVisible();
   // Only the count shows on a phone; the words are clipped away but stay in the name.
   expect((await jump.locator('.jump-words').boundingBox())!.width).toBeLessThanOrEqual(1);
   const heading = (await page.locator('.page-head h1').boundingBox())!;
   const jumpBox = (await jump.boundingBox())!;
-  expect(jumpBox.y).toBeLessThan(heading.y + heading.height);
-  expect(jumpBox.y + jumpBox.height).toBeGreaterThan(heading.y);
+  expect(jumpBox.y).toBeGreaterThanOrEqual(heading.y + heading.height);
+  expect(jumpBox.height).toBeGreaterThanOrEqual(44);
+  const scope = (await tools.locator('.board-scope').boundingBox())!;
+  expect(Math.abs(scope.y - jumpBox.y)).toBeLessThanOrEqual(1);
   expect((await page.locator('.page-head .board-tools').boundingBox())!.y).toBeGreaterThanOrEqual(heading.y + heading.height);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });
@@ -375,7 +384,7 @@ test('on a phone the active filter names itself when the header has room, and sh
   await openBoard(page, boardThreads.filter((row) => row.id !== 'question'));
   const tools = page.locator('.page-head .page-actions');
   await tools.getByRole('button', { name: 'Filter', exact: true }).click();
-  await page.getByLabel('Search requests').fill('review');
+  await page.getByLabel('Search tickets').fill('review');
   const active = tools.getByRole('button', { name: 'Filter: \u201creview\u201d', exact: true });
   await expect(active).toBeVisible();
   const label = active.locator('.filter-label');

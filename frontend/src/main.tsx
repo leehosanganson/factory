@@ -4,8 +4,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { FormEvent, ReactNode } from 'react';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { RequestPeek } from './request-peek';
-import { leavePresence, TicketPeople } from './ticket-presence';
+import { RequestPeek, TicketPage } from './request-peek';
+import { leavePresence } from './ticket-presence';
 import { ConfirmHost, confirmLayer } from './layer';
 import { Announcer, useAnnounce, announce } from './announcer';
 import { forgetActions, leavePage, leaveToast, notify, runAction, ToastSlot, UndoShortcut } from './actions';
@@ -59,7 +59,7 @@ import { NotificationChoices, useDoneAlerts } from './alerts';
 import { AppShell, type ShellPage } from './app-shell';
 import { EntryLoading, InsecureAddress, insecure, unreachable } from './entry-page';
 import { SignInPage, addressChanged, passwordAdvice, passwordRefused, signInFailed, tokenRefused } from './sign-in-page';
-import { clearUnsentText, loadCompose } from './draft-storage';
+import { attachTicketDetails, clearUnsentText, loadCompose } from './draft-storage';
 import type { EntryPage } from './discussion';
 import { ProjectSourceContext, useProjectSource } from './project-source';
 import { FolderNames, FolderProjectsContext } from './folder-names';
@@ -68,7 +68,7 @@ import { type ApiError, passwordChangeRequiredEvent, api, idempotency } from './
 import { limitationWords } from './limitation-words';
 import type { History } from './operations';
 import { shorten } from './recent-requests';
-import { type Route, notebookAssets, replaceNotebookLinks, decodeRequestID, pageOf, routeFromHash } from './route';
+import { type Route, replaceNotebookLinks, decodeRequestID, pageOf, routeFromHash } from './route';
 import type { Schedule } from './schedule-card';
 import type { ScheduleStart } from './schedule-sheet';
 import { type Loaded, TasksAndSchedules } from './tasks-and-schedules';
@@ -313,7 +313,7 @@ function App() {
   }
   const inboxRows = [...notices.values()];
   const unreadSince = (seen: number) => (item: Notification) => item.id > seen && !opened.includes(item.id);
-  const unread = inboxRows.filter(unreadSince(lastSeen)).length;
+  const unread = inboxRows.filter(unreadSince(visit?.seen ?? lastSeen)).length;
   const [threadPending, setThreadPending] = useState(false);
   const threadMutationGeneration = useRef(0);
   const mounted = useRef(true);
@@ -370,7 +370,7 @@ function App() {
     const order = ++threadReadOrder.current;
     const current = () => threadListRead.current === read && mounted.current;
     if (!quiet) {
-      setThreadLoading(older ? 'Loading older requests…' : 'Refreshing…');
+      setThreadLoading(older ? 'Loading older tickets…' : 'Refreshing…');
       setThreadPageError('');
     }
     function updatePagination(next: ThreadPagination) {
@@ -592,7 +592,7 @@ function App() {
     }
   }
   // The first request's page says it was sent in place, so that send leaves no toast (sentShown).
-  async function queueDraft(request: ThreadRequest, key: string, goalID?: string, sentShown = false) {
+  async function queueDraft({ details, ...request }: ThreadRequest, key: string, goalID?: string, sentShown = false) {
     const generation = loginGeneration.current;
     const result = await api<{ thread: Thread; job: Job }>('/v1/threads', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify(request),
@@ -608,15 +608,17 @@ function App() {
       }
       if (loginGeneration.current !== generation) return;
     }
-    // One message says how the send went, including a goal that could not be attached.
-    if (attached) { if (!sentShown) notify(`Sent: ${shorten(request.task)}`, 'note', 'workbench'); }
-    else notify('Your request was sent, but it could not be added to the goal. Try again from the request page.', 'error');
+    const complete = await attachTicketDetails(result.thread, details, session.csrf);
+    if (!mounted.current || loginGeneration.current !== generation) return;
+    if (!complete) notify('Ticket sent, but some details could not be saved. Check the ticket.', 'error');
+    else if (attached) { if (!sentShown) notify(`Sent: ${shorten(request.task)}`, 'note', 'workbench'); }
+    else notify('Your ticket was sent, but it could not be added to the goal. Try again from the ticket page.', 'error');
     selectThread(result.thread.id);
     void refreshThreads('quiet');
     return result.thread.id;
   }
   // addTicket adds a ticket that no agent works on yet. It stays on the board, in Todo, until someone assigns an agent or completes it.
-  async function addTicket(ticket: TicketRequest, key: string, goalID?: string, quiet = false) {
+  async function addTicket({ details, ...ticket }: TicketRequest, key: string, goalID?: string, quiet = false) {
     const generation = loginGeneration.current;
     const result = await api<{ thread: Thread }>('/v1/threads', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ ...ticket, start: false }),
@@ -632,9 +634,12 @@ function App() {
       if (loginGeneration.current !== generation) return;
     }
     // Quick add shows the card right under its field, so it only reads the result out.
-    if (attached && quiet) announce(`Added: ${shorten(ticket.task)}`);
+    const complete = await attachTicketDetails(result.thread, details, session.csrf);
+    if (!mounted.current || loginGeneration.current !== generation) return;
+    if (!complete) notify('Ticket added, but some details could not be saved. Check the ticket.', 'error');
+    else if (attached && quiet) announce(`Added: ${shorten(ticket.task)}`);
     else if (attached) notify(`Added: ${shorten(ticket.task)}`);
-    else notify('Your request was added, but it could not be added to the goal. Try again from its page.', 'error');
+    else notify('Your ticket was added, but it could not be added to the goal. Try again from its page.', 'error');
     setThreadReads((rows) => rows.some((row) => row.thread.id === result.thread.id) ? rows : [{ thread: result.thread, order: ++threadReadOrder.current }, ...rows]);
     void refreshThreads('quiet');
     if (boardScope === 'project') void loadProjectThreads(false, true);
@@ -648,7 +653,7 @@ function App() {
     if (!quiet) {
       projectBusy.current = true;
       setProjectError('');
-      setProjectStatus(older ? 'Loading older requests…' : 'Loading requests…');
+      setProjectStatus(older ? 'Loading older tickets…' : 'Loading requests…');
     }
     try {
       const cursor = older && projectCursor ? `&cursor=${encodeURIComponent(projectCursor)}` : '';
@@ -987,7 +992,7 @@ function App() {
   // openSavedRequest opens New request filled in from a saved one. Text not sent yet is replaced only on a yes.
   async function openSavedRequest(template: RequestTemplate) {
     const unsent = loadCompose();
-    if (unsent.trim() && unsent !== template.task && !(await confirmLayer({ title: 'Replace your unsent request?', body: 'New request still holds text you typed earlier.', action: 'Replace', danger: true }))) return;
+    if (unsent.trim() && unsent !== template.task && !(await confirmLayer({ title: 'Replace your unsent request?', body: 'New ticket still holds text you typed earlier.', action: 'Replace', danger: true }))) return;
     startNextRequestFrom(template);
     openNewRequest();
   }
@@ -1034,7 +1039,7 @@ function App() {
   const current: Route = session.role === 'submitter' && submitterBlocked ? 'workbench' : route;
   // A Goal page is listed under Goals in the navigation, notebooks under Assets, and This week under the Board.
   // A submitter opens Notifications from the Inbox and has no Settings link, so the Inbox stays marked as the current page.
-  const navPage: Route = current === 'goal' ? 'goals' : current === 'notebook' ? 'everything' : current === 'digest' ? 'workbench'
+  const navPage: Route = current === 'goal' ? 'goals' : current === 'notebook' ? 'everything' : current === 'digest' ? 'inbox'
     : current === 'agents' && session.role === 'operator' ? 'harness'
     : current === 'harness' && session.role === 'submitter' && !inviting ? 'inbox' : current;
   function refreshBoard() {
@@ -1042,8 +1047,7 @@ function App() {
     if (boardScope === 'project') void loadProjectThreads(false, true);
     if (thread) void inspectThread(thread.id);
   }
-  // The sidebar keeps to the places a person returns to every day. Settings sits at its foot. Notebooks opens from Assets
-  // and This week from the Board; both are also in the command menu.
+  // This week opens from Inbox or the command menu.
   const operator = session.role !== 'submitter';
   const pages: ShellPage[] = [
     ['inbox', 'Inbox', 'inbox-title'],
@@ -1052,7 +1056,6 @@ function App() {
     ['calendar', 'Calendar', 'calendar'],
     ['goals', 'Goals', 'goals'],
     ...(operator ? [['operations', 'Schedules', 'operations'], ['harness', 'Settings', 'settings', 'foot']] as ShellPage[] : []),
-    ['notebooks', 'Notebooks', notebookAssets.slice(1), 'commands'],
     ['digest', 'This week', 'digest', 'commands'],
   ];
   // Every signed-in page shares one frame so navigation and styling stay consistent.
@@ -1126,11 +1129,11 @@ function App() {
   };
   const inbox = <InboxList rows={notifications && inboxRows} asked={(id) => transitions.get(id) === 'needs_answer'}
     unread={unreadSince(visit?.seen ?? lastSeen)} threads={threads} agentOf={agentOf} error={inboxError} retry={() => void refreshInbox()}
-    open={(id) => void selectThread(id)}/>;
+    open={selectThread} canAnswer={!operator}/>;
   const notificationLink = <IconLink icon="notifications" label="Notification settings" href={notificationSettings} />;
   if (current === 'project') return frame(<ProjectPage key={hash + directory.session} directory={directory} onNewRequest={(project, folders) => { startNextRequestFrom({ project, folders }); openNewRequest(); }} role={session.role ?? ''} csrf={session.csrf ?? ''} changed={() => checkSession.current()} />);
   if (current === 'everything') return frame(<EverythingPage key={session.principal_id ?? ''} folders={projectsOf(session)} changed={() => checkSession.current()} csrf={session.csrf ?? ''} directory={directory} role={session.role ?? ''} hash={hash} onNewRequest={openNewRequest} />);
-  if (current === 'inbox') return frame(<Page id="inbox" title="Inbox" tools={notificationLink}>{inbox}</Page>);
+  if (current === 'inbox') return frame(<Page id="inbox" title="Inbox" tools={<><a className="inbox-week" href="#digest">This week</a>{notificationLink}</>}>{inbox}</Page>);
   if (current === 'digest') return frame(<WeeklyDigest />);
   if (current === 'account') return frame(<Page id="account" title="Account">
     {session.account_name && !session.sign_in_off && <AccountName name={session.account_name} csrf={session.csrf || ''} saved={name => setSession(previous => ({ ...previous, account_name: name }))}/>}
@@ -1140,7 +1143,7 @@ function App() {
   if (current === 'calendar') return frame(<CalendarPage key={session.principal_id ?? ''} operator={session.role === 'operator'} csrf={session.csrf || ''} repositories={session.repositories ?? noFolders}/>);
   if (current === 'goals') return frame(<GoalsPage people={people} creator={session.principal_id} csrf={session.csrf || ''} repositories={session.repositories}/>);
   if (current === 'notebook') return frame(<NotebookScreen csrf={session.csrf || ''} hash={hash} setup={{ agents: session.agents, role: session.role, blocked: session.execution_ready === false, refresh: refreshReadiness }}/>);
-  if (current === 'goal') { const goalID = goalIDFromHash(hash); return frame(<GoalPage people={people} key={goalID} csrf={session.csrf || ''} id={goalID}/>); }
+  if (current === 'goal') { const goalID = goalIDFromHash(hash); return frame(<GoalPage threads={threads} agentOf={agentOf} people={people} key={goalID} csrf={session.csrf || ''} id={goalID}/>); }
   const review = (
     <section className="thread-review" aria-label={fullPage ? "Request review" : undefined}>
       {notice && <div className="notice error" data-message="error">{notice}</div>}
@@ -1158,7 +1161,7 @@ function App() {
       ) : <p data-message="note">Loading request…</p>}
     </section>
   );
-  if (fullPage) return frame(<><div className="request-top"><IconLink className="request-back" icon="back" label="← Board" href="#workbench" />{requestID && <TicketPeople id={requestID} />}</div>{review}</>, false);
+  if (fullPage) return frame(<TicketPage id={requestID || undefined}>{review}</TicketPage>, false);
   const boardThreads = boardScope === 'project' ? projectThreads : threads;
   const emptyBoard = boardScope === 'mine' && 'extended' in threadPagination && !threads.length;
   const projectFailed = boardScope === 'project' && !!projectError;
@@ -1176,7 +1179,7 @@ function App() {
         <GetStarted executionReady={session.execution_ready} repositories={session.repositories ?? []} practice={firstRun && firstRequest}
           csrf={session.csrf ?? ''} onModelReady={() => void refreshReadiness()} made={directory.stored.length > 0} newProject={directory.editable ? () => setNewProject(directory.session) : undefined}/>
       </div>}
-      label={boardScope === 'project' ? "Everyone's requests" : 'Your requests'}
+      label={boardScope === 'project' ? "Everyone's tickets" : 'Your tickets'}
       footer={<>
         {boardScope === 'mine' && (
           <div className="thread-pagination">
@@ -1189,15 +1192,15 @@ function App() {
                   if (!threadLoading) void refreshThreads('older');
                 }}
               >
-                Load older requests
+                Load older tickets
               </button>
             )}
             <span data-message="note" className="muted">
               {(!initialLoad && threadLoading) ||
                 (threadPagination.expired
-                  ? 'This page link expired. Select Refresh to restart from the newest requests.'
+                  ? 'This page link expired. Select Refresh to restart from the newest tickets.'
                   : threadPagination.extended && !threadPagination.page.has_more
-                    ? `No older requests in this view. ${threads.length} loaded.`
+                    ? `No older tickets in this view. ${threads.length} loaded.`
                     : threadPagination.extended
                       ? `${threads.length} ${threads.length === 1 ? 'request' : 'requests'} loaded.`
                       : '')}
@@ -1208,7 +1211,7 @@ function App() {
           <div className="thread-pagination">
             {projectHasMore && (
               <button className="secondary" type="button" disabled={!!projectStatus} onClick={() => void loadProjectThreads(true)}>
-                Load older requests
+                Load older tickets
               </button>
             )}
             <span data-message="note" className="muted">

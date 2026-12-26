@@ -6,7 +6,7 @@ import { Sheet, useLayer, useOutsidePointer } from './layer';
 import { useNarrowScreen } from './phone-fold';
 import { FolderName, useFolderLabel, type FolderLabel } from './folder-names';
 import { LimitedProjectsContext, ProjectLock } from './project-lock';
-import { ProjectMark, type Mark } from './project-pictures';
+import { ProjectPictureMark, type Mark } from './project-pictures';
 
 const noMatchText = 'No projects found.';
 
@@ -45,7 +45,7 @@ export function Select({ listboxLabel: label, searchable, projects, triggerLabel
   const lookOf = ({ value }: { value?: unknown }): Look | undefined => look ? look(String(value)) : projects && value ? { label: folderLabel(String(value)) } : undefined;
   const draw = (option: ComponentPropsWithRef<'option'>, valueID?: string) => {
     const { mark, label } = lookOf(option) ?? {};
-    return <>{mark && <ProjectMark mark={mark}/>}<span className="assignee-option-name" id={valueID}>{label?.project ? <FolderName label={label}/> : option.children}</span></>;
+    return <>{mark && <ProjectPictureMark mark={mark}/>}<span className="assignee-option-name" id={valueID}>{label?.project ? <FolderName label={label}/> : option.children}</span></>;
   };
   // A folder is also found by its own name and its alias.
   const wordsOf = (option: ComponentPropsWithRef<'option'>) => {
