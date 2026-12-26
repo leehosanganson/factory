@@ -863,7 +863,8 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
   const row = useRef<HTMLDivElement>(null);
   function closePanel() {
     setPanel(undefined);
-    row.current?.closest('.request-peek, .thread-result')?.querySelector<HTMLElement>('.close-options > button')?.focus();
+    const ticket = row.current?.closest('.request-peek') ?? row.current?.closest('.thread-review');
+    ticket?.querySelector<HTMLElement>('.close-options > button')?.focus();
   }
   const offer = operator && job && !job.awaiting_answer ? pullRequestOffer(job, cr.gitlab, review.projectSource) : undefined;
   // A choice in the menu puts focus back on its button first, so the form opens after that and takes it.
