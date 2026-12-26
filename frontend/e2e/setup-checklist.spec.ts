@@ -155,10 +155,10 @@ test('each step link scrolls to its own control', async ({ page }) => {
   await signIn(page, token);
   await openSettings(page);
   const targets: [string, string, () => Locator][] = [
-    ['Set up: Go to Agents', '#agents/-', () => page.getByRole('region', { name: 'AI model', exact: true })],
+    ['Set up: Choose an AI model', '#agents/-', () => page.getByRole('region', { name: 'AI model', exact: true })],
     ['Set up: Go to project settings', '#add-project', () => page.locator('#add-project')],
     ['Set up: Go to GitHub settings', '#github', () => page.getByRole('heading', { name: 'GitHub', exact: true })],
-    ['Set up: Go to teammate settings', '#teammates', () => page.getByRole('heading', { name: 'Teammates', exact: true })],
+    ['Set up: Go to Teammates', '#teammates', () => page.getByRole('heading', { name: 'Teammates', exact: true })],
   ];
   for (const [link, hash, target] of targets) {
     await page.evaluate(() => { window.location.hash = '#setup'; });

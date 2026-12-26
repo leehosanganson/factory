@@ -19,11 +19,11 @@ factory install
 
 Docker may also need to download PostgreSQL. Factory uses `FACTORY_REGISTRY` (default `ghcr.io/leehosanganson`) and the same [image tag rules as the desktop launcher](desktop-launcher.md). The sandbox helper is for tests only.
 
-Open the printed address (normally `https://localhost:8443/ui`) on the server. Expect a local certificate warning. Read the private password file at the printed path and sign in as `admin`. You can delete that file after you have saved the password somewhere safe. Add an API key in **Settings > Agents**. Claude Code is the default; use `factory install --harness codex` to switch. `factory install --sandbox off` runs agents directly in the Worker without a sandbox. Use `--sandbox on` to switch back.
+Open the printed address (normally `https://localhost:8443/ui`) on the server. Expect a local certificate warning. Read the private password file at the printed path and sign in as `admin`. You can delete that file after you have saved the password somewhere safe. Add an API key in **Teammates > Agents**. Claude Code is the default; use `factory install --harness codex` to switch. `factory install --sandbox off` runs agents directly in the Worker without a sandbox. Use `--sandbox on` to switch back.
 
 ## Share
 
-Point a private DNS name at the server, restrict the port to your trusted network, then run `factory install --share factory.home.arpa`. This listens on all interfaces by default. Send teammates the exported root certificate over a trusted channel, check its fingerprint and [trust the certificate](compose-local-control-plane.md#trust-the-certificate). Invite people in **Settings > Teammates**.
+Point a private DNS name at the server, restrict the port to your trusted network, then run `factory install --share factory.home.arpa`. This listens on all interfaces by default. Send teammates the exported root certificate over a trusted channel, check its fingerprint and [trust the certificate](compose-local-control-plane.md#trust-the-certificate). Invite people in **Teammates > People**.
 
 For public HTTPS, use Compose 2.24.4 or later, point a public domain at this server and open TCP ports 80 and 443. Run `factory install --share factory.example.com --public` with your domain. Factory waits up to two minutes for a trusted certificate. A public server stays public when renamed. `factory install --share off` returns it to this computer only. To go from public to your own network, turn sharing off first, then share again without `--public`.
 

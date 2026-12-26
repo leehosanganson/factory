@@ -28,7 +28,7 @@ export const working = (id: string, task: string, agent: string, fields: Partial
 
 const labelOf = (agent: MockAgent) => agent.custom || agent.program;
 
-export async function mockAgents(page: Page, agents: MockAgent[], options: { rows?: Row[] } = {}): Promise<AgentsMock> {
+export async function mockAgents(page: Page, agents: MockAgent[], options: { rows?: Row[]; accountName?: string; signInOff?: boolean } = {}): Promise<AgentsMock> {
   const mock: AgentsMock = { agents, savedKeys: [{ provider: 'anthropic', saved_at: '2026-12-01T00:00:00Z' }], writes: [], online: true, down: false };
   const ready = (agent: MockAgent) => mock.online && !agent.away && agent.settings.confirmed;
   await mockTickets(page, options.rows ?? []);
@@ -38,7 +38,7 @@ export async function mockAgents(page: Page, agents: MockAgent[], options: { row
       try { response = await route.fetch(); body = await response.json(); }
       catch { return; } // The page closed or navigated while this read was in flight.
       if (mock.down) return route.fulfill({ status: 503, json: {} });
-      await route.fulfill({ response, json: { ...body, execution_ready: mock.agents.some(ready), agents: mock.agents.map((agent) => ({
+      await route.fulfill({ response, json: { ...body, account_name: options.accountName ?? body.account_name, sign_in_off: options.signInOff, execution_ready: mock.agents.some(ready), agents: mock.agents.map((agent) => ({
         name: agent.name, label: labelOf(agent), initials: agent.initials, program: agent.program, ready: ready(agent), isolation: agent.isolation,
         service_label: { anthropic: 'Anthropic', openai: 'OpenAI' }[agent.settings.provider], model: agent.settings.model || undefined,
       })) } });

@@ -27,8 +27,6 @@ type Props = {
   theme: ReactNode;
   passwordLogin?: boolean;
   signInOff?: boolean;
-  // canInvite shows a member the way to invite people; the admin has it in Settings.
-  canInvite?: boolean;
   onNewRequest: () => void;
   // onNewProject is left out while this server cannot keep projects.
   onNewProject?: () => void;
@@ -74,7 +72,7 @@ function ProjectLinks({ projects, active, shown, onOpen }: { projects: ProjectLi
   </div>;
 }
 
-function AccountMenu({ pages, current, theme, passwordLogin, signInOff, canInvite, onSignOut, showHelp, closeDrawer }: Omit<Props, 'role' | 'projects' | 'activeProject' | 'unread' | 'onNewRequest' | 'onNewProject' | 'onSwitchTheme'> & { showHelp: () => void; closeDrawer: () => void }) {
+function AccountMenu({ pages, current, theme, passwordLogin, signInOff, onSignOut, showHelp, closeDrawer }: Omit<Props, 'role' | 'projects' | 'activeProject' | 'unread' | 'onNewRequest' | 'onNewProject' | 'onSwitchTheme'> & { showHelp: () => void; closeDrawer: () => void }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const wrapper = useRef<HTMLDivElement>(null);
@@ -93,8 +91,7 @@ function AccountMenu({ pages, current, theme, passwordLogin, signInOff, canInvit
     {open && <div ref={panel} role="dialog" aria-label="Account menu" className="account-panel"
       onBlur={event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== trigger.current) close(); }}>
       {!signInOff && passwordLogin && <a href="#account" aria-current={current === 'account' ? 'page' : undefined} onClick={() => { close(); closeDrawer(); }}>Account settings</a>}
-      {canInvite && <a href="#settings/teammates" aria-current={current === 'harness' ? 'page' : undefined} onClick={() => { close(); closeDrawer(); }}>Invite a teammate</a>}
-      <a href="#agents" aria-current={current === 'agents' ? 'page' : undefined} onClick={() => { close(); closeDrawer(); }}>Agents</a>
+      <a href="#teammates" aria-current={current === 'teammates' || current === 'agents' ? 'page' : undefined} onClick={() => { close(); closeDrawer(); }}>Teammates</a>
       <button className="quiet" aria-haspopup="dialog" onClick={() => { close(); trigger.current?.focus(); showHelp(); }}>Keyboard shortcuts</button>
       <InstallApp place="sidebar" />
       {theme}
@@ -233,7 +230,7 @@ function CommandMenu({ role, projects, commands, close }: { role: string; projec
   </Sheet>;
 }
 
-export function AppShell({ role, pages, projects, activeProject, unread, current, theme, passwordLogin, signInOff, canInvite, onNewRequest, onNewProject, onSignOut, onSwitchTheme }: Props) {
+export function AppShell({ role, pages, projects, activeProject, unread, current, theme, passwordLogin, signInOff, onNewRequest, onNewProject, onSignOut, onSwitchTheme }: Props) {
   const [panel, setPanel] = useState<'commands' | 'help' | null>(null);
   const dismiss = () => setPanel(null);
   const showHelp = () => setPanel('help');
@@ -302,7 +299,7 @@ export function AppShell({ role, pages, projects, activeProject, unread, current
           {onNewProject && <IconButton icon="plus" label="New project" aria-haspopup="dialog" onClick={() => { close(); onNewProject(); }} />}</div>
         <ProjectLinks projects={projects} active={activeProject} shown={!phone || open} onOpen={close} />
       </nav>}
-      <AccountMenu {...{ pages, current, theme, passwordLogin, signInOff, canInvite, onSignOut }} showHelp={showHelp} closeDrawer={close} />
+      <AccountMenu {...{ pages, current, theme, passwordLogin, signInOff, onSignOut }} showHelp={showHelp} closeDrawer={close} />
     </aside>
   );
   // The empty place keeps the panels third in both layouts, so words typed in the menu survive turning a phone or tablet.

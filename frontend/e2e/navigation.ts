@@ -18,10 +18,11 @@ export async function visitPage(page: Page, name: string) {
 
 export async function visitSettings(page: Page, section: 'ai-model' | 'code' | 'code/link' | 'code/folder' | 'code/github' | 'teammates' | 'checks' | 'issues' | 'notifications') {
   await visitPage(page, 'Settings');
+  if (section === 'teammates') return page.locator('.settings-list a[href="#teammates"]').click();
   if (section === 'ai-model') {
     // The model is on the page of the agent that uses it. Before any Worker names an agent, the empty list links to the setup.
-    await page.locator('.settings-list a[href="#agents"]').click();
-    await page.locator('.agents-list a').or(page.locator('[data-page="agents"]').getByRole('link', { name: 'Choose an AI model', exact: true })).first().click();
+    await page.locator('.settings-list a[href="#teammates"]').click();
+    await page.locator('.agents-list a').or(page.locator('[data-page="teammates"]').getByRole('link', { name: 'Choose an AI model', exact: true })).first().click();
     return openModel(page);
   }
   if (section.startsWith('code/')) await page.locator('.settings-list a[href="#settings/code"]').click();

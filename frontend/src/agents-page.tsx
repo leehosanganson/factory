@@ -32,14 +32,10 @@ const loadFailure = 'Factory could not load agents. Check your connection.';
 
 type Props = { agents?: AgentChoice[]; threads: Thread[]; operator: boolean; csrf: string; failed: boolean; retry: () => Promise<void> };
 
-// AgentsPage lists the agents for everyone, and the ones a person connected themselves. failed means the last read of the
-// session did not work, so whether an agent is ready is no longer known.
-export function AgentsPage({ agents = [], threads, operator, csrf, failed, retry }: Props) {
-  const message = failed ? loadFailure : '';
-  useAnnounce(message, 'assertive');
-  return <Page id="agents" title="Agents" className="settings-page agents-page" back={operator && <IconLink className="settings-back" icon="back" label="Back to Settings" href="#settings" />}>
-    {failed && <ListError message={message} retry={() => void retry()}/>}
-    {agents.length ? <ul className="agents-list" aria-labelledby="agents-title">
+export function AgentsGroup({ agents = [], threads, operator, csrf, failed }: Omit<Props, 'retry'>) {
+  return <section aria-labelledby="agents-heading">
+    <h2 id="agents-heading">Agents</h2>
+    {agents.length ? <ul className="agents-list" aria-labelledby="agents-heading">
       {agents.map(agent => <li key={agent.name}><a href={agentHref(agent.name)}>
         <Face name={agent.label} agent captioned className="agent-mark"/>
         <strong>{agent.label}</strong>
@@ -49,7 +45,7 @@ export function AgentsPage({ agents = [], threads, operator, csrf, failed, retry
       </a></li>)}
     </ul> : <p className="empty">Factory does not know of any agents yet.{operator && <> <a href={agentHref(unnamedAgent)}>Choose an AI model</a></>}</p>}
     <ConnectedAgents csrf={csrf}/>
-  </Page>;
+  </section>;
 }
 
 // WorkRow is the ticket an agent works on now, under its project's picture.
@@ -132,7 +128,7 @@ export function AgentPage({ id, agents = [], threads, operator, csrf, failed, re
   const ticket = agent && currentTicket(agent, threads);
   const name = agent?.label ?? 'Coding agent';
   const known = agent || (operator && id === unnamedAgent);
-  return <Page id="agents" title="Agents" label={known ? name : undefined} className="settings-page agents-page agent-page" back={<IconLink className="settings-back" icon="back" label="Back to Agents" href="#agents" />}>
+  return <Page id="agents" title="Teammates" label={known ? name : undefined} className="settings-page agents-page agent-page" back={<IconLink className="settings-back" icon="back" label="Back to Teammates" href="#teammates" />}>
     {failed && <ListError message={message} retry={() => void retry()}/>}
     {!known ? <p className="empty">Factory does not know this agent.</p> : <>
       <div className="agent-head">

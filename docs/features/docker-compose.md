@@ -17,7 +17,7 @@ docker compose run --rm --no-deps --entrypoint cat prepare /data/setup/admin-pas
 ```
 
 5. Open `https://factory.home.arpa:8443`, or your proxy's address, and sign in as `admin`. Without a proxy, Factory signs its own certificate, so the browser warns you once. To end the warning, copy the certificate out with `docker compose cp ui:/data/caddy/pki/authorities/local/root.crt factory-root-ca.crt` and [trust it](compose-local-control-plane.md#trust-the-certificate).
-6. Paste an AI key in **Settings > Agents**. Invite people in **Settings > Teammates**.
+6. Paste an AI key in **Teammates > Agents**. Invite people in **Teammates > People**.
 
 Each agent runs in a container of its own, without your keys, your other projects or your network. To make those containers, Factory's worker holds the Docker socket, so whoever controls the worker controls this computer. Let in only people you trust. `prepare` and `worker` start as root with that socket, to own the folders and find its group, and then become `FACTORY_UID`.
 
@@ -27,7 +27,7 @@ Use this instead of the container Worker. You need systemd user services, bubble
 
 1. Wait for jobs to finish, and approve or finish open tickets. The new Worker cannot open the old one's files, so a follow-up on an older ticket fails; start a new ticket instead. Notebook pages carry on as before. Copy [compose.host-worker.yaml](../../deploy/compose/compose.host-worker.yaml) beside `compose.yaml`. Set `COMPOSE_FILE=compose.yaml:compose.host-worker.yaml` in `.env` and run `docker compose up -d`. This stops the Worker and gateway and opens the Controller only at `127.0.0.1:18080`. Change the port with `FACTORY_WORKER_PORT` if needed.
 2. From that folder, run `factory worker install` as the user who owns the projects and data. Follow any instruction about lingering so the service starts without a login. See [Worker commands](rest-worker.md#linux-user-service).
-3. Give the agents a key. Paste one in **Settings > Agents**. Claude Code cannot see your own sign-in in the sandbox, and Codex never uses it, with or without the sandbox. Pi can use its own login. To use a token instead, see [Keys for the service](rest-worker.md#keys-for-the-service).
+3. Give the agents a key. Paste one in **Teammates > Agents**. Claude Code cannot see your own sign-in in the sandbox, and Codex never uses it, with or without the sandbox. Pi can use its own login. To use a token instead, see [Keys for the service](rest-worker.md#keys-for-the-service).
 
 A `compose.override.yaml` is not loaded once `COMPOSE_FILE` is set. To keep one, add it to the end: `COMPOSE_FILE=compose.yaml:compose.host-worker.yaml:compose.override.yaml`. Changes you made to the container Worker's `remote-worker.json` do not carry over; make them again in the new Worker's config.
 

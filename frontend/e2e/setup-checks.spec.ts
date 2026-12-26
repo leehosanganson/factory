@@ -59,7 +59,7 @@ async function mockLinks(page: Page) {
 // openSettings opens the Settings page, where the link, folder and AI model cards live.
 async function openSettings(page: Page, section: 'ai-model' | 'code/link' | 'code/folder' | 'code/github') {
   await visitSettings(page, section);
-  if (section === 'ai-model') return expect(page.getByRole('heading', { name: 'Agents', level: 1, exact: true })).toBeVisible();
+  if (section === 'ai-model') return expect(page.getByRole('heading', { name: 'Teammates', level: 1, exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: { 'code/link': 'Public link', 'code/folder': 'Projects folder', 'code/github': 'GitHub' }[section], exact: true })).toBeVisible();
 }
 

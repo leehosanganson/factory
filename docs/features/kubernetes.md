@@ -120,13 +120,13 @@ To upgrade, change the addresses and `FACTORY_VERSION` together. Before a [backu
 
 ## Sign in
 
-Open `https://` and your host name. Sign in as `admin` with the password in `secrets/admin-password`. Invite people in **Settings > Teammates**.
+Open `https://` and your host name. Sign in as `admin` with the password in `secrets/admin-password`. Invite people in **Teammates > People**.
 
 Factory creates this account before it accepts any connection, so a stranger who finds the address first cannot claim it. Changing the file later does not change the password. Change it in Factory instead.
 
 ## Connect an agent
 
-With Claude Code, open **Settings > Agents** and paste an Anthropic API key. To use your Claude subscription instead, sign in inside the Worker: run the command below, type `/login` and follow the steps. The login stays on the Worker's volume.
+With Claude Code, open **Teammates > Agents** and paste an Anthropic API key. To use your Claude subscription instead, sign in inside the Worker: run the command below, type `/login` and follow the steps. The login stays on the Worker's volume.
 
 ```sh
 kubectl -n factory exec -it deploy/worker -- claude

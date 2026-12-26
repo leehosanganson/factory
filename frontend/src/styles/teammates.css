@@ -13,8 +13,9 @@
 .teammates-sign-in dd { margin: 0; overflow-wrap: anywhere; }
 .teammates-confirm { grid-column: 1 / -1; margin: var(--space-2) 0; padding: 12px; border: 1px solid var(--bad-line); border-radius: var(--radius); background: var(--bad-tint); }
 .teammates-confirm p { margin: 0 0 var(--space-3); }
-.teammates-list { margin: var(--space-6) 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
-.teammates-list > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto var(--icon-size); align-items: center; gap: 0 var(--space-3); min-height: 56px; padding-block: 6px; border-bottom: 1px solid var(--line); }
+.teammates-list { margin: var(--space-2) 0 0; padding: 0; list-style: none; }
+.teammates-list strong { font-weight: 500; overflow-wrap: anywhere; }
+.teammates-list > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto var(--icon-size); align-items: center; gap: 0 var(--space-3); min-height: var(--team-row); padding-block: 4px; }
 .teammates-invites > li { grid-template-columns: auto minmax(0, 1fr) auto auto; }
 .teammates-invites > li > .github-danger { grid-column: 4; }
 .teammates-list > li > .teammates-issued { grid-column: 1 / -1; }

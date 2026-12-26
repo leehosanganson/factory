@@ -2,15 +2,15 @@ import { expect, test, type Page } from './fixture.js';
 import { mockInvites } from './settings-mocks.js';
 import { visitSettings } from './navigation.js';
 
-// The admin's page is Teammates; a member gets only its invite part.
-const card = (page: Page) => page.getByRole('region', { name: /^(Teammates|Invite a teammate)$/ });
+const card = (page: Page) => page.getByRole('region', { name: 'People', exact: true });
 const allow = (page: Page) => page.getByRole('switch', { name: 'Members can invite people', exact: true });
 const own = (page: Page) => card(page).getByRole('list', { name: 'Your open invites', exact: true });
 const invites = (count: number) => Array.from({ length: count }, (_, i) => ({ id: `own-${i}`, name: ['Jo Park', 'Sam Ortiz', 'Lee Wong', 'Ana Silva', 'Max Berg'][i] }));
 
 async function openAsMember(page: Page) {
   await page.getByRole('button', { name: 'Your account' }).click();
-  await page.getByRole('link', { name: 'Invite a teammate', exact: true }).click();
+  await page.getByRole('link', { name: 'Teammates', exact: true }).click();
+  await page.getByRole('button', { name: 'Invite', exact: true }).click();
   await expect(card(page)).toBeVisible();
 }
 
@@ -23,6 +23,7 @@ test('the admin allows invites from members, sees who made each one, and is told
     ],
   });
   await visitSettings(page, 'teammates');
+  await page.getByText('Team settings', { exact: true }).click();
   await expect(allow(page)).not.toBeChecked();
   await expect(allow(page)).toHaveAccessibleDescription('Up to 5 open links each, up to 7 days, never admins');
   await allow(page).click();
@@ -32,6 +33,7 @@ test('the admin allows invites from members, sees who made each one, and is told
     { id: 'two', name: '', created_by: 'tom', created_by_name: 'Tom Becker', from_member: true },
   );
   await page.reload();
+  await page.getByText('Team settings', { exact: true }).click();
   const pending = card(page).getByRole('list', { name: 'Open invites', exact: true });
   await expect(pending.locator('li').nth(0)).toContainText(/From PN\s*Priya Nair/);
   await expect(pending.locator('li').nth(1)).toContainText(/From TB\s*Tom Becker/);
@@ -64,7 +66,7 @@ test('the admin allows invites from members, sees who made each one, and is told
 test('the admin comes first in the list of Teammates, with nothing to do to their own row', async ({ page }) => {
   await mockInvites(page, 'operator', { accountName: 'Priya Nair', teammates: [{ username: 'ana', name: 'Ana Silva', principal_id: 'teammate:ana', enabled: true, must_change_password: false }] });
   await visitSettings(page, 'teammates');
-  const people = card(page).getByRole('list', { name: 'Teammates', exact: true }).getByRole('listitem');
+  const people = card(page).getByRole('list', { name: 'People', exact: true }).getByRole('listitem');
   await expect(people).toHaveCount(2);
   await expect(people.first()).toContainText('Priya Nair');
   await expect(people.first().locator('.teammate-role')).toHaveText('Admin');
@@ -75,13 +77,14 @@ test('the admin comes first in the list of Teammates, with nothing to do to thei
 test('turning invites from members off asks nothing when no member has an open link', async ({ page }) => {
   const server = await mockInvites(page, 'operator', { on: true, invites: [{ id: 'mine', name: 'Lee Wong', created_by: 'operator', created_by_name: 'Priya Nair' }] });
   await visitSettings(page, 'teammates');
+  await page.getByText('Team settings', { exact: true }).click();
   await allow(page).click();
   await expect(allow(page)).not.toBeChecked();
   await expect(page.getByRole('group', { name: 'Turn off invites from members' })).toHaveCount(0);
   expect(server.sent).toEqual([{ enabled: false }]);
 });
 
-test('a member the admin allows makes and revokes their own invites and sees nothing else of the team', async ({ page }) => {
+test('a member the admin allows makes and revokes their own invites without seeing account controls', async ({ page }) => {
   const server = await mockInvites(page, 'submitter');
   await openAsMember(page);
   await expect(card(page).getByLabel('Team name (optional)')).toHaveCount(0);
@@ -129,7 +132,8 @@ test('a member sees no way to invite while the admin does not allow it', async (
   await expect(page.getByRole('link', { name: 'Account settings' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Invite a teammate' })).toHaveCount(0);
   await page.evaluate(() => { location.hash = '#settings/teammates'; });
-  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Teammates', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Invite', exact: true })).toHaveCount(0);
   await expect(page.getByLabel('Their name (optional)')).toHaveCount(0);
 });
 
@@ -142,6 +146,7 @@ test('on a phone long names stay inside the page and every control is easy to ta
     teammates: [{ username: 'jo', name: long, principal_id: 'teammate:jo', enabled: true, must_change_password: false, invited_by: 'n'.repeat(80) }],
   });
   await visitSettings(page, 'teammates');
+  await page.getByText('Team settings', { exact: true }).click();
   await allow(page).click();
   await expect(page.getByRole('group', { name: 'Turn off invites from members' })).toContainText('Members have 1 open invite link. It will stop working for good.');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);

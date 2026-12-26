@@ -11,7 +11,6 @@
 .teammates-clock svg, .shown-once svg { flex: none; }
 .shown-once { color: var(--warn); font-weight: 500; }
 .workbench .teammates-settings .teammates-invites-title { margin: var(--space-8) 0 0; font-size: .875rem; font-weight: 600; }
-.teammates-invites-title + .teammates-list { margin-top: var(--space-2); }
 .team-avatar.is-invited { border: 1px dashed var(--line-strong); background: none; color: var(--muted); }
 .teammates-maker { display: flex; align-items: center; gap: var(--space-2); width: 11rem; min-width: 0; color: var(--ink-soft); }
 .teammates-maker > bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -24,8 +23,8 @@
 .member-invites > p { margin: 0 0 0 50px; font-size: .875rem; }
 .member-invites > :is(.teammates-answer, .github-field-error) { margin-top: var(--space-2); }
 .member-invites > .teammates-confirm { margin-top: var(--space-3); }
-.teammates-settings > .account-name > .account-name-row { max-width: 480px; }
-.settings-page .teammates-settings > .account-name { margin-top: var(--space-6); padding-top: var(--space-6); border-top: 1px solid var(--line); }
+.team-options .account-name-row { max-width: 480px; }
+.team-options .account-name { padding-top: var(--space-4); }
 .repeat-schedule > button { min-height: 44px; }
 @media (max-width: 640px) {
   .teammates-invite-form { grid-template-columns: minmax(0, 1fr) auto; }

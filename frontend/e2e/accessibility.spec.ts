@@ -445,10 +445,10 @@ test('secondary pages share the list width on desktop', async ({ page }, testInf
     ['Notifications', '.notifications-page > .page-content', 960],
     ['Schedules', '.schedules-panel', 960],
     ['Settings', 'section[aria-labelledby="settings-title"]', 960],
-    ['Agents', '.agents-page > .page-content', 960],
+    ['Teammates', '.agents-page > .page-content', 960],
   ] as const) {
     if (name === 'Settings') await visitSettings(page, 'checks');
-    else if (name === 'Agents') await page.evaluate(() => { location.hash = '#agents'; });
+    else if (name === 'Teammates') await page.evaluate(() => { location.hash = '#teammates'; });
     else if (name === 'Notifications') await visitSettings(page, 'notifications');
     else await visitPage(page, name);
     const content = page.locator(selector);
