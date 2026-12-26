@@ -484,11 +484,11 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       for (const id of ['d-mira', 'd-codex', 'd-claude']) {
         const ticket = card(page, id);
         const title = (await ticket.locator('.ticket-open').boundingBox())!;
-        const parts = [ticket.locator('.ticket-face').first(), ticket.locator('.ticket-when')];
+        const parts = [ticket.locator('.ticket-face').first(), ticket.locator('.ticket-when'), ticket.locator('.card-place')];
         const boxes = await Promise.all(parts.map(async (part) => (await part.boundingBox())!));
         const middles = boxes.map((box) => box.y + box.height / 2);
-        const place = (await ticket.locator('.ticket-project').boundingBox())!;
-        expect(place.y + place.height).toBeLessThanOrEqual(title.y);
+        await expect(ticket.locator('.card-place .ticket-project')).not.toBeEmpty();
+        expect(boxes[2].width).toBeGreaterThan(1);
         expect(Math.max(...middles) - Math.min(...middles)).toBeLessThanOrEqual(3);
         for (const box of boxes) expect(box.y).toBeGreaterThanOrEqual(title.y + title.height - 1);
         await expect(ticket.locator('.ticket-people')).toHaveCount(0);
@@ -500,7 +500,10 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
         const face = card(page, id).locator('.ticket-face').first();
         await expect(face).toHaveAttribute('title', who);
         if (id === 'd-mira') await expect(face).toHaveText('MC');
-        else await expect(face.locator('svg')).toBeVisible();
+        else {
+          await expect(face).toHaveAttribute('data-kind', 'agent');
+          await expect(face).toHaveText(id === 'd-codex' ? 'CX' : 'CC');
+        }
         expect(await face.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
       }
       if (name === 'desktop') {

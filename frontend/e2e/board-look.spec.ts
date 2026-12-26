@@ -5,6 +5,8 @@ import { chooseProject } from './controls.js';
 import { card, mockTickets, signIn, todoRow } from './tickets-mock.js';
 
 // The board, an opened ticket and the Inbox say what they can with place, marks and faces, and what a card waits for with its own words.
+// The range examples use day before month; the app formats dates in the browser locale.
+test.use({ locale: 'en-GB' });
 const day = (days: number) => new Date(Date.now() + days * 86400_000).toLocaleDateString('en-CA');
 const ago = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString();
 const reason = 'The tests kept failing after three attempts';
@@ -124,12 +126,14 @@ for (const phone of [false, true]) {
     await openBoard(page, rows(), phone);
     const answer = card(page, 'ask').getByRole('button', { name: 'Answer: Pick a colour', exact: true });
     await expect(answer).toBeVisible();
-    await expect(answer.getByRole('tooltip', { includeHidden: true })).toHaveText('Answer');
+    await expect(answer).toHaveText('Answer');
+    expect(await answer.evaluate(button => button.scrollWidth <= button.clientWidth)).toBe(true);
     const [asked, details, button, whole] = [(await card(page, 'ask').locator('.ticket-reason').boundingBox())!, (await card(page, 'ask').locator('.ticket-label').boundingBox())!, (await answer.boundingBox())!, (await card(page, 'ask').boundingBox())!];
     expect(asked.y + asked.height).toBeLessThanOrEqual(details.y);
     expect(Math.abs(button.y + button.height / 2 - details.y - details.height / 2)).toBeLessThanOrEqual(2);
     expect(button.x + button.width).toBeLessThanOrEqual(whole.x + whole.width);
-    expect(button.width).toBe(button.height);
+    expect(button.width).toBeGreaterThan(button.height);
+    expect(button.height).toBeGreaterThanOrEqual(28);
     if (phone) expect(button.height).toBeGreaterThanOrEqual(44);
     await answer.click();
     await expect(card(page, 'ask').getByLabel('Your answer')).toBeFocused();
@@ -220,12 +224,13 @@ for (const colorScheme of ['light', 'dark'] as const) test(`Mine and Everyone ar
   expect(ground).not.toBe(words);
 });
 
-test('a ticket keeps its facts on one line, with its priority as the same mark as on its card', async ({ page }) => {
+test('a ticket keeps its facts on one line, with its priority named and coloured', async ({ page }) => {
   await openBoard(page);
   await card(page, 'free').locator('.thread-select').click();
   const facts = page.locator('.request-peek .ticket-facts');
   const priority = facts.getByRole('button', { name: 'Urgent priority', exact: true });
-  await expect(priority).toHaveText('');
+  await expect(priority).toHaveText('Urgent');
+  await expect(priority).toHaveCSS('color', await colour(page, 'bad'));
   await expect(priority).toHaveAttribute('title', 'Urgent priority');
   const middles = await Promise.all([facts.locator('.status-chip'), facts.getByRole('button', { name: 'Assignee: No one' }), priority].map(async (item) => { const at = (await item.boundingBox())!; return Math.round(at.y + at.height / 2); }));
   expect(Math.max(...middles) - Math.min(...middles)).toBeLessThanOrEqual(2);
@@ -241,11 +246,15 @@ for (const phone of [false, true]) {
       ] } }) : route.fallback());
     await openBoard(page, rows(), phone);
     await visitPage(page, 'Inbox');
-    await expect(page.locator('.notice-ask')).toHaveText(['Blue or green?', reason, 'Assigned to you']);
+    await expect(page.locator('.notice-ask')).toHaveText(['Blue or green?', 'Assigned to you', reason]);
     const row = page.locator('.notice-row').first();
     await expect(row.getByRole('button', { name: 'Pick a colour', exact: true })).toHaveAccessibleDescription('Blue or green?');
     const [title, ask] = [(await row.locator('.notice-title > :first-child').boundingBox())!, (await row.locator('.notice-ask').boundingBox())!];
-    expect(ask.y).toBeGreaterThanOrEqual(title.y + title.height);
+    if (phone) expect(ask.y).toBeGreaterThanOrEqual(title.y + title.height);
+    else {
+      expect(ask.x).toBeGreaterThanOrEqual(title.x + title.width);
+      expect(ask.y + ask.height / 2).toBe(title.y + title.height / 2);
+    }
     await row.getByRole('button', { name: 'Answer: Pick a colour' }).click();
     await expect(page).toHaveURL(/#request\/ask$/);
   });
