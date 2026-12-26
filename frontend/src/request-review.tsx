@@ -6,6 +6,7 @@ import { useChangeRequest, type PublishingProvider } from './change-request';
 import { RunPlace, runPlaces, TrustLine, type RunDetails } from './trust-line';
 import { AgentChip, updatedAgo, threadLabel, type CardAction, type Thread } from './thread-card';
 import { useTicketPresence } from './ticket-presence';
+import { agentMood } from './face';
 import { answerPending, jobStatus, requestStatus, StatusChip, type Status } from './status';
 import { ownerLabel } from './thread-owner';
 import { assignedAgentLabel, ThreadAssigneePicker, ThreadReviewerPicker, type ThreadAssign } from './assignee-picker';
@@ -683,7 +684,7 @@ export function RequestReview(props: ReviewProps) {
       <ThreadAssigneePicker id="thread-assignee" thread={thread} assign={assign} runAgent={agent}
         turnNote={ownerTurn && (ownerTurn.mine ? 'waiting for you' : 'waiting for them')}/>
     </span>
-  ) : assignee && <AgentChip name={assignee}/>;
+  ) : assignee && <AgentChip mood={agentMood(status.key)} name={assignee}/>;
   // On a phone Approve comes right after who does the work, and before the other fields a person can change.
   const context = (
     <div className="request-context">
@@ -691,7 +692,7 @@ export function RequestReview(props: ReviewProps) {
       {assignment}
       {turn && !ownerTurn && <TurnFace turn={turn}/>}
       {agent && (working || ran?.agent) && !showingAgent && (
-        <span className="agent-byline" data-live={working || undefined}><AgentChip name={agent}/></span>
+        <span className="agent-byline" data-live={working || undefined}><AgentChip mood={agentMood(status.key)} name={agent}/></span>
       )}
       {ran?.run?.service_label && <span className="muted">{ran.run.service_label}</span>}
       <RunPlace run={ran?.run}/>

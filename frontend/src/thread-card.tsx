@@ -5,7 +5,7 @@ import { DueLine, dueDayWords, dueWords } from './thread-due-date';
 import { answerPending, requestStatus, StatusChip, type StatusKey } from './status';
 import { UndoChip, useCardTakeBack } from './actions';
 import { ThreadAssigneePicker, assignedAgentLabel, reviewerNote, type ThreadAssign } from './assignee-picker';
-import { Face } from './face';
+import { agentMood, Face, type Mood } from './face';
 import { CardLabels, CardPriority } from './ticket-marks';
 import { useCardFit } from './card-fit';
 import { useClockWords } from './card-clock';
@@ -88,10 +88,10 @@ function AgoWords({ text }: { text: string }) {
 }
 
 // note adds to the chip's name and tooltip, such as who reviews the agent's work.
-export function AgentChip({ name, avatarOnly = false, note }: { name: string; avatarOnly?: boolean; note?: string }) {
+export function AgentChip({ mood, name, avatarOnly = false, note }: { mood?: Mood; name: string; avatarOnly?: boolean; note?: string }) {
   const named = note ? `${name}, ${note}` : name;
   return <span className="ticket-agent" role="img" aria-label={named} title={named}>
-    <Face name={name} agent captioned/>
+    <Face name={name} agent mood={mood} captioned/>
     {!avatarOnly && <span className="agent-name">{name}</span>}
   </span>;
 }
@@ -245,9 +245,9 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
       <span className="ticket-progress" data-live={live} data-turn={ownerTurn?.tone} data-mine={ownerTurn?.mine || undefined}>
         {status.key !== laneStatus && <StatusChip status={status} className="ticket-state" title={!teammate && thread.failure_reason || undefined}/>}
         {check && <span className="ticket-check" data-check={check.tone} role="img" aria-label={check.words} title={check.words}><Icon name={check.icon}/></span>}
-        {!canAssign && runAgent && <AgentChip name={runAgent}/>}
+        {!canAssign && runAgent && <AgentChip mood={agentMood(status.key)} name={runAgent}/>}
         {canAssign ? <ThreadAssigneePicker id={`assignee-${thread.id}`} compact thread={thread} assign={assign} runAgent={runAgent} turnNote={turnNote}/>
-          : thread.assigned_agent ? <AgentChip name={assignedAgentLabel(assign?.agents, thread) ?? thread.assigned_agent} avatarOnly note={reviewerNote(thread)}/>
+          : thread.assigned_agent ? <AgentChip mood={agentMood(status.key)} name={assignedAgentLabel(assign?.agents, thread) ?? thread.assigned_agent} avatarOnly note={reviewerNote(thread)}/>
             : owner && <span className="ticket-owner" role="img" title={ownerWords} aria-label={ownerWords}><Face name={owner} captioned/></span>}
         {turn && !ownerTurn && <TurnFace turn={turn}/>}
         {!teammate && thread.delivery && <span role="img" className="ticket-delivery" aria-label={thread.delivery === 'folder' ? 'Changes saved on your Factory server' : 'Ready to download'}><Icon name={thread.delivery === 'folder' ? 'folder' : 'download'}/></span>}

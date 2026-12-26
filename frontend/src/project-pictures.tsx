@@ -1,5 +1,6 @@
 import { useRef, type KeyboardEvent } from 'react';
-import { Icon, Tooltip } from './icons';
+import { Tooltip } from './icons';
+import { ProjectMark } from './project-look';
 
 // The pictures a project can have, by the keys the server takes. They are drawn like the icons, on 24 units.
 const pictures: Record<string, string> = {
@@ -22,19 +23,15 @@ const pictures: Record<string, string> = {
   plane: 'M10.3 9V5a1.7 2.5 0 0 1 3.4 0v4l7.8 5v2.3l-7.8-2.3v4.2l2.5 1.8v1.5L12 20.5l-4.2 1V20l2.5-1.8V14l-7.8 2.3V14z',
 };
 
-// projectPictures is the choice: first none, which is the letter tile, then every picture.
+// projectPictures is the choice: first none, which is the automatic stamp, then every picture.
 const projectPictures = ['', ...Object.keys(pictures)];
 
-// Mark is what stands for a project beside its name: a picture or its first letter for one a person made, a book or
-// code for a folder that stands alone.
-export type Mark = { notebook: boolean } | { picture: string; name: string };
+export type Mark = { id?: string } & ({ notebook: boolean } | { picture: string; name: string });
 
-export function ProjectMark({ mark }: { mark: Mark }) {
-  if ('notebook' in mark) return <span className="project-tile" aria-hidden="true"><Icon name={mark.notebook ? 'book' : 'code'}/></span>;
-  const path = pictures[mark.picture];
-  return <span className="project-tile project-picture" aria-hidden="true">{path
-    ? <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d={path}/></svg>
-    : Array.from(mark.name.trim())[0]?.toUpperCase()}</span>;
+// A saved picture takes precedence over the automatic stamp.
+export function ProjectPictureMark({ mark }: { mark: Mark }) {
+  const name = 'name' in mark ? mark.name : mark.notebook ? 'Notebook' : 'Code';
+  return <ProjectMark id={mark.id ?? name} name={name} path={'picture' in mark ? pictures[mark.picture] : undefined}/>;
 }
 
 // EmptyProject is a notebook in front of a code folder, for a project that holds neither yet.
@@ -61,9 +58,9 @@ export function PictureChoice({ value, name, onPick }: { value: string; name: st
   }
   return <div ref={box} className="picture-choice" role="radiogroup" aria-label="Picture" onKeyDown={move}>
     {projectPictures.map(picture => {
-      const label = picture ? picture[0].toUpperCase() + picture.slice(1) : 'Letter';
+      const label = picture ? picture[0].toUpperCase() + picture.slice(1) : 'Automatic';
       return <button key={picture} type="button" role="radio" aria-checked={picture === value} aria-label={label} tabIndex={picture === value ? 0 : -1}
-        onClick={() => onPick(picture)}><ProjectMark mark={{ picture, name: name || 'A' }}/><Tooltip label={label}/></button>;
+        onClick={() => onPick(picture)}><ProjectPictureMark mark={{ picture, name: name || 'A' }}/><Tooltip label={label}/></button>;
     })}
   </div>;
 }

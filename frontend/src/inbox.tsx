@@ -1,9 +1,9 @@
 import { useClockWords } from './card-clock';
 import { date, shortAgo } from './dates';
-import { Face } from './face';
+import { agentMood, Face } from './face';
 import { Icon, type IconName } from './icons';
 import { ListError, LoadingRows, QuietEmpty } from './page';
-import { answerPending, requestStatus } from './status';
+import { answerPending, requestStatus, StateMark } from './status';
 import { cardReason, threadLabel, type SelectCard, type Thread } from './thread-card';
 import { personTurn, TurnFace } from './turn';
 
@@ -36,14 +36,14 @@ function NoticeRow({ item, thread, asked, unread, agent, canAnswer, open }: {
     <article className="notice-row" data-unread={unread || undefined} data-question={mustAnswer || undefined} onClick={() => open(item.thread_id)}>
       {unread && <span className="notice-unread" role="img" aria-label="Unread" title="Unread"/>}
       <span className="row-mark" data-tone={event ? 'muted' : status.tone} title={words} role={event ? undefined : 'img'} aria-hidden={event ? true : undefined} aria-label={event ? undefined : words}>
-        <Icon name={event?.icon ?? status.icon}/>
+        {event ? <Icon name={event.icon}/> : <StateMark state={status.key}/>}
       </span>
       <button className="notice-title" type="button" aria-label={event ? event.words + event.name + title : title} aria-describedby={says}>
         <span title={title}>{title}</span>
         <span className="notice-ask" data-tone={event ? undefined : status.tone} id={says} title={ask}>{ask}</span>
       </button>
       {answer && <button type="button" className="notice-answer secondary" aria-label={`Answer: ${title}`} onClick={(event) => { event.stopPropagation(); open(item.thread_id, 'answer'); }}>Answer</button>}
-      {!event && (agent || turn) && <span className="notice-faces" data-live={status.key === 'working' || undefined}>{agent && <Face name={agent} agent/>}{turn && <TurnFace turn={turn}/>}</span>}
+      {!event && (agent || turn) && <span className="notice-faces" data-live={status.key === 'working' || undefined}>{agent && <Face mood={agentMood(status.key)} name={agent} agent/>}{turn && <TurnFace turn={turn}/>}</span>}
       <time dateTime={item.created_at} title={(timed[item.status] ?? 'Run ended ') + date(item.created_at)}>{ago}</time>
     </article>
   );

@@ -8,7 +8,7 @@ import { notebookCall } from './notebook-api';
 import { byTitle, type Folder, type useProjects } from './project-directory';
 import type { ApiError } from './api';
 import { changeProject, createProject, deleteProject, moveFolder, projectHref, type StoredProject } from './project-groups';
-import { PictureChoice, ProjectMark, type Mark } from './project-pictures';
+import { PictureChoice, ProjectPictureMark, type Mark } from './project-pictures';
 import './project-edit.css';
 
 type Directory = ReturnType<typeof useProjects>;
@@ -191,7 +191,7 @@ function Choices({ label, choices, multiple, autoFocus, onPick }: { label: strin
       {shown.map((choice, at) => <div key={choice.id} id={`${id}-${at}`} role="option" aria-selected={!!choice.on} className="assignee-option" data-active={at === index}
         ref={element => { if (at === index && active) element?.scrollIntoView({ block: 'nearest' }); }}
         onPointerDown={event => { if (event.pointerType === 'mouse') event.preventDefault(); }} onClick={() => onPick(choice.id)}>
-        <ProjectMark mark={choice.mark}/><span className="project-choice-name"><span className="assignee-option-name">{choice.name}</span>{choice.main && <MainMark/>}</span>
+        <ProjectPictureMark mark={choice.mark}/><span className="project-choice-name"><span className="assignee-option-name">{choice.name}</span>{choice.main && <MainMark/>}</span>
         {choice.note && <span className="muted">{choice.note}</span>}{choice.on && <Icon name="check"/>}
       </div>)}
     </div> : <p className="muted">{words ? 'No matches' : 'No other folders'}</p>}
@@ -199,16 +199,16 @@ function Choices({ label, choices, multiple, autoFocus, onPick }: { label: strin
 }
 
 const folderChoice = (folder: Folder, chosen: string[], home?: StoredProject): Choice =>
-  ({ id: folder.alias, name: folder.title, mark: { notebook: folder.notebook }, note: home?.name, on: chosen.includes(folder.alias) });
+  ({ id: folder.alias, name: folder.title, mark: { id: folder.alias, notebook: folder.notebook }, note: home?.name, on: chosen.includes(folder.alias) });
 const toggle = (chosen: string[], alias: string) => chosen.includes(alias) ? chosen.filter(item => item !== alias) : [...chosen, alias];
 
 // PictureButton shows the picture of a project and opens the choice of all of them.
-function PictureButton({ picture, name, onPick }: { picture: string; name: string; onPick: (picture: string) => void }) {
+function PictureButton({ id, picture, name, onPick }: { id?: string; picture: string; name: string; onPick: (picture: string) => void }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   return <>
     <button ref={button} type="button" className="picture-button" aria-label="Change picture" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
-      {picture || name.trim() ? <ProjectMark mark={{ picture, name }}/> : <span className="project-tile project-picture no-picture"><Icon name="picture"/></span>}<Tooltip label="Change picture"/>
+      {picture || name.trim() ? <ProjectPictureMark mark={{ id, picture, name }}/> : <span className="project-tile project-picture no-picture"><Icon name="picture"/></span>}<Tooltip label="Change picture"/>
     </button>
     {open && <CardPopover label="Picture" anchor={() => button.current} returnFocus={() => button.current} onClose={() => setOpen(false)}>
       <PictureChoice value={picture} name={name} onPick={value => { setOpen(false); if (value !== picture) onPick(value); }}/>
@@ -388,7 +388,7 @@ export function FolderMenu({ folder, project, directory, csrf }: Editing & { fol
       {project.can_manage && !main && <button type="button" onClick={() => void choose()}>Make main</button>}
     </MenuButton>
     {moving && <CardPopover label={`Move ${folder.title} to`} anchor={() => box.current} returnFocus={button} onClose={() => setMoving(false)}>
-      <Choices label="Find a project" autoFocus choices={others.map(item => ({ id: item.id, name: item.name, mark: { picture: item.picture, name: item.name } }))}
+      <Choices label="Find a project" autoFocus choices={others.map(item => ({ id: item.id, name: item.name, mark: { id: item.id, picture: item.picture, name: item.name } }))}
         onPick={id => { setMoving(false); void move(others.find(item => item.id === id)!); }}/>
     </CardPopover>}
   </span>;
@@ -418,7 +418,7 @@ export function ProjectMenu({ project, directory, csrf, rename }: Editing & { re
 
 // ProjectPicture changes the picture in place.
 export function ProjectPicture({ project, directory, csrf }: Editing) {
-  return <PictureButton picture={project.picture} name={project.name} onPick={picture => {
+  return <PictureButton id={project.id} picture={project.picture} name={project.name} onPick={picture => {
     endToast();
     void runAction({ label: 'Picture changed', quiet: true, wanted: directory.signedIn, run: () => changeProject(project.id, { name: project.name, revision: project.revision, picture }, csrf) }).then(directory.refresh);
   }}/>;

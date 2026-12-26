@@ -3,7 +3,7 @@ import { threadAgentLabel } from './agent-field';
 import { useClockWords } from './card-clock';
 import { date } from './dates';
 import { Comma } from './details';
-import { Face } from './face';
+import { agentMood, Face } from './face';
 import { readNotebooksOnce, type PageList } from './notebook-api';
 import { notebookHref } from './notebook-links';
 import { requestStatus, StatusChip } from './status';
@@ -81,7 +81,7 @@ export function TeamWork() {
             <span className="team-work-name two-lines" title={threadLabel(thread)}>{threadLabel(thread)}<Comma/></span>
             <span><StatusChip status={requestStatus(thread)}/>{who && <Comma/>}</span>
             {who && <span className="team-work-person">
-              <Face name={who} agent={!thread.owner}/>
+              <Face mood={agentMood(requestStatus(thread).key)} name={who} agent={!thread.owner}/>
               <span className="two-lines" title={who} aria-hidden="true">{who}</span>
             </span>}
           </a></li>;

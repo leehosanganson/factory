@@ -90,8 +90,8 @@ const icons = {
   pullRequest: 'M9 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0 M21 18a3 3 0 1 1-6 0 3 3 0 1 1 6 0 M6 9v12 M13 6h1.5A3.5 3.5 0 0 1 18 9.5V15',
 };
 
-export function Icon({ name }: { name: keyof typeof icons }) {
-  return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d={icons[name]} /></svg>;
+export function Icon({ name, className }: { name: keyof typeof icons; className?: string }) {
+  return <svg className={className} aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d={icons[name]} /></svg>;
 }
 
 export type IconName = keyof typeof icons;

@@ -10,7 +10,7 @@ import { Sheet, modalOpen, useLayer, useOutsidePointer, useShortcut } from './la
 import { useNarrowScreen } from './phone-fold';
 import { Icon, IconButton, Tooltip, type IconName } from './icons';
 import type { ProjectLink } from './project-directory';
-import { ProjectMark } from './project-pictures';
+import { ProjectPictureMark } from './project-pictures';
 import { canvasShortcuts, editorShortcuts, Kbd, shortcuts } from './shortcuts';
 
 // A page is listed at the top of the sidebar, at its foot, or only in the command menu.
@@ -69,7 +69,7 @@ function ProjectLinks({ projects, active, shown, onOpen }: { projects: ProjectLi
   }, [projects.length]);
   return <div className="project-nav-list" ref={list} data-above={hidden.above || undefined} data-below={hidden.below || undefined}>
     {projects.map(({ href, name, mark }) => <a key={href} href={href} title={name}
-      aria-current={active === href ? 'page' : undefined} onClick={onOpen}><ProjectMark mark={mark}/><span>{name}</span></a>)}
+      aria-current={active === href ? 'page' : undefined} onClick={onOpen}><ProjectPictureMark mark={mark}/><span>{name}</span></a>)}
   </div>;
 }
 

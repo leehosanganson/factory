@@ -19,7 +19,7 @@ import { NewNotebookButton, noteNotebook, ProjectAdd, useNewNote } from './proje
 import { AddFolders, FolderMenu, MainMark, ProjectMenu, ProjectName, ProjectPicture } from './project-edit';
 import { ProjectLock } from './project-lock';
 import { ProjectPeopleButton, useProjectAccess } from './project-people';
-import { EmptyProject, ProjectMark } from './project-pictures';
+import { EmptyProject, ProjectPictureMark } from './project-pictures';
 import { unavailable, useProjectPages, usePreview, type PreviewCache } from './project-preview';
 import { ProjectCanvas, useProjectView } from './project-canvas';
 import { Excerpt, RequestRow } from './project-parts';
@@ -216,7 +216,7 @@ function FolderCaption({ folder, project, directory, csrf }: { folder: Folder; p
   const { alias, title, notebook, there } = folder;
   const main = project.main === alias;
   return <div className="project-caption folder-caption">
-    <ProjectMark mark={{ notebook }}/>
+    <ProjectPictureMark mark={{ notebook }}/>
     {there ? <a href={notebook ? notebookHref(alias) : '#everything?' + new URLSearchParams({ project: alias })}>{title}</a> : <span className="folder-away">{title} · Not available</span>}
     {main ? <MainMark/> : <ProjectLock name={alias}/>}
     {directory.editable && <FolderMenu {...{ folder, project, directory, csrf }}/>}
@@ -308,7 +308,7 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
   const adding = editable && folders.length ? { project: stored, directory, csrf, changed } : undefined;
   return <Page id="project" className={'project-page' + (stored ? ' project-made' : '') + (canvas ? ' has-canvas' : '')}
     title={editable ? <ProjectName {...{ project: stored, directory, csrf, setProblem }} editing={renaming} setEditing={setRenaming}/> : name}
-    back={editable ? <ProjectPicture {...{ project: stored, directory, csrf }}/> : <ProjectMark mark={mark}/>}
+    back={editable ? <ProjectPicture {...{ project: stored, directory, csrf }}/> : <ProjectPictureMark mark={mark}/>}
     tools={<>
       {!!folders.length && !renaming && <IconButton icon={canvas ? 'bulletList' : 'canvas'} label={canvas ? 'Show lists' : 'Show canvas'} onClick={() => setView(canvas ? 'lists' : 'canvas')}/>}
       {!!folders.length && !renaming && <IconLink icon="search" label="Search this project"
