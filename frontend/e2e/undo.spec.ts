@@ -113,6 +113,8 @@ test.describe('undo on the requests board', () => {
     await signIn(page);
     await setOwner(page, 'undo-plain', 'bob');
     await expect(card(page, 'undo-plain').getByRole('button', { name: 'Assignee: Bob Lee, waiting for them', exact: true })).toBeVisible();
+    await expect(page.locator('.peek-messages > .action-toast')).toHaveText(/Assigned to Bob Lee\./);
+    await page.keyboard.press('Escape');
     // One message, in the Requests page's message slot, clear of every card.
     await expect(toast(page)).toHaveCount(1);
     await expect(page.locator('[data-page="requests"] > .page-messages > .action-toast')).toHaveText(/Assigned to Bob Lee\./);
@@ -142,6 +144,8 @@ test.describe('undo on the requests board', () => {
     await expect(chip).toBeVisible();
     expect((await chip.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await expect(card(page, 'undo-other').getByRole('button', { name: /^Undo/ })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: 'Ticket review' })).toHaveCount(0);
     await chip.click();
     await expect(chip).toHaveCount(0);
     await expect(unowned(page, 'undo-plain')).toBeVisible();
@@ -161,6 +165,8 @@ test.describe('undo on the requests board', () => {
     await page.keyboard.press('z');
     await expect(field).toHaveValue('z');
     expect(saves).toEqual(['bob']);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: 'Ticket review' })).toHaveCount(0);
     await page.getByRole('heading', { name: 'Board', exact: true }).click();
     await page.keyboard.press('z');
     await expect(unowned(page, 'undo-plain')).toBeVisible();
@@ -184,6 +190,8 @@ test.describe('undo on the requests board', () => {
     await page.clock.runFor(10_500);
     await expect(toast(page)).toHaveCount(0);
     await expect(card(page, 'undo-plain').getByRole('button', { name: /^Undo/ })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: 'Ticket review' })).toHaveCount(0);
     await page.getByRole('heading', { name: 'Board', exact: true }).click();
     await page.keyboard.press('z');
     expect(saves).toEqual(['bob']);
@@ -222,6 +230,8 @@ test.describe('undo on the requests board, more', () => {
     const chip = card(page, 'undo-plain').getByRole('button', { name: 'Undo: Assigned to Bob Lee', exact: true });
     await expect(chip).toBeVisible();
     options.failSave = false;
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: 'Ticket review' })).toHaveCount(0);
     await page.getByRole('heading', { name: 'Board', exact: true }).click();
     await page.keyboard.press('z');
     await expect(unowned(page, 'undo-plain')).toBeVisible();
@@ -248,6 +258,8 @@ test.describe('undo on the requests board, more', () => {
     await expect(card(page, 'undo-plain').getByRole('button', { name: 'Assignee: Bob Lee, waiting for them', exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(confirm).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: 'Ticket review' })).toHaveCount(0);
     await page.getByRole('heading', { name: 'Board', exact: true }).click();
     await page.keyboard.press('z');
     await expect(unowned(page, 'undo-plain')).toBeVisible();
