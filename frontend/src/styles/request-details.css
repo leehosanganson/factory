@@ -51,7 +51,6 @@
 :is(.check-row[aria-expanded="true"], .more-checks[open] > summary) > svg:last-child { transform: rotate(180deg); }
 /* A row with nothing to open keeps the chevron's place, so the times line up. */
 .workbench div.check-row { padding-right: calc(16px + 2 * var(--space-2)); }
-.more-checks { margin: 0 calc(-1 * var(--space-2)); }
 .workbench .thread-review .more-checks > summary { min-height: max(36px, var(--button-height)); font-weight: 400; }
 .more-checks > .check-results { margin: 0; }
 .more-checks > summary > span { flex: 1; min-width: 0; }
@@ -230,7 +229,7 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
   .workbench .peek-actions { padding: calc(12px + env(safe-area-inset-top)) 8px 4px 16px; position: relative; }
   .workbench .peek-actions .peek-handle { top: 0; height: 20px; }
   .workbench .request-peek .thread-review { padding: 8px 16px max(16px, env(safe-area-inset-bottom)); }
-  .workbench .thread-result .ticket-choice button { flex: 1 1 0; min-height: 44px; padding-inline: 8px; }
+  .workbench .thread-result .ticket-choice button { flex: 1 1 calc(50% - 4px); min-width: 0; min-height: 44px; padding-inline: 8px; }
   .workbench .decision-block .ticket-choice { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
   .workbench .thread-result .ticket-facts button { min-width: 44px; min-height: 44px; }
 }
