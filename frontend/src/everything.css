@@ -9,16 +9,19 @@
   .everything-page .new-page .select-picker { flex-basis: 100%; }
 }
 .every-tools { display: grid; grid-template-columns: minmax(0, 1fr) minmax(160px, 240px); gap: 12px; margin-bottom: 20px; }
-.asset-mode { display: flex; padding: 2px; border-radius: var(--radius); background: var(--well); }
+.asset-mode { display: flex; padding: 0 2px; border-radius: var(--radius); background: var(--well); }
 .workbench .asset-mode button { color: var(--muted); }
 .workbench .asset-mode button[aria-pressed=true] { background: var(--thumb); box-shadow: var(--thumb-shadow); color: var(--accent); }
 .every-search { position: relative; flex: 1 1 160px; min-width: 0; }
 .every-search > svg { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
 .every-search input { width: 100%; min-height: var(--button-height); padding: 0 var(--space-2) 0 34px; border: 1px solid var(--control-line); border-radius: var(--radius); background: var(--panel); color: var(--ink); font: inherit; }
+@media (width >= 941px) {
+  .everything-page .every-search input, .everything-page .every-project-field .select-trigger { height: 30px; min-height: 30px; padding-block: 0; }
+}
 .every-search input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .every-kinds { grid-area: 2 / 1 / 3 / -1; display: flex; gap: 6px; overflow-x: auto; padding: 4px; margin: -4px; scrollbar-width: thin; }
 .workbench .every-kinds button { flex: none; display: grid; place-items: center; min-width: max(44px, var(--icon-size)); min-height: var(--button-height); padding: 0 9px; background: transparent; border-radius: var(--radius); color: var(--ink-soft); scroll-margin: 4px; }
-.workbench .every-kinds button[aria-pressed=true] { background: var(--hover); color: var(--ink); box-shadow: inset 0 -2px var(--accent); }
+.workbench .every-kinds button[aria-pressed=true] { background: var(--hover); color: var(--ink); box-shadow: none; }
 .workbench .every-kinds button[aria-pressed=false]:hover { background: var(--hover); color: var(--ink); }
 .every-kinds button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .every-project-field { flex: 0 1 210px; min-width: 160px; }

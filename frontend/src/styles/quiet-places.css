@@ -7,7 +7,7 @@
 .row-mark[data-tone="neutral"] { color: var(--ink-soft); }
 .row-mark[data-tone="bad"] { color: var(--bad); }
 /* In the Inbox and This week the mark stands on a disc in its own colour, so the list can be read from its left edge. */
-:is(.notice-row, .digest-group h2) > .row-mark:has(> svg) { width: 24px; height: 24px; border-radius: 50%; background: color-mix(in srgb, currentColor 13%, transparent); }
+.digest-group h2 > .row-mark:has(> svg) { width: 24px; height: 24px; border-radius: 50%; background: color-mix(in srgb, currentColor 13%, transparent); }
 
 /* A list with nothing in it: one large mark and a few words. */
 .quiet-empty { display: grid; justify-items: center; gap: var(--space-3); padding: 56px var(--space-4); color: var(--muted); font-size: .875rem; text-align: center; }
@@ -30,13 +30,12 @@
 .notice-title > .notice-ask { flex: 1 1 0; color: var(--muted); font-weight: 400; }
 .workbench .notice-title:hover { background: transparent; }
 .notice-row[data-unread] .notice-title { color: var(--ink); font-weight: 600; }
-.workbench .notice-answer { grid-column: 5; grid-row: 1; color: var(--accent); }
+.workbench .notice-answer { grid-column: 4; grid-row: 1; justify-self: end; color: var(--accent); }
 @media (hover: hover) and (pointer: fine) and (width >= 941px) {
   .notice-row:not(:hover, :focus-within) .notice-answer { opacity: 0; }
+  .notice-row:is(:hover, :focus-within) time { opacity: 0; pointer-events: none; }
 }
 
-.notice-row .notice-ask[data-tone="warn"] { color: var(--warn); }
-.notice-row .notice-ask[data-tone="bad"] { color: var(--bad); }
 .notice-faces { grid-column: 3; display: flex; --turn-gap: var(--paper); }
 @media (width >= 941px) {
   .notice-row > * { grid-row: 1; }
@@ -138,10 +137,10 @@
 .notification-list { display: block; }
 .notification-list h2 { margin-block: 12px; font: var(--type-section); }
 .notification-list section + section { margin-top: 32px; }
-.notice-row { grid-template-columns: 24px minmax(0, 1fr) 48px 4em 6em; gap: var(--space-2); padding-block: 2px; }
+.notice-row { grid-template-columns: 16px minmax(0, 1fr) 48px 6em; gap: var(--space-2); padding-block: 2px; }
 .workbench .notice-title { display: grid; align-items: center; grid-template-columns: 4fr 3fr 2fr; gap: var(--space-2); font-size: var(--text); }
 .notice-project { text-align: right; }
-.notice-row .notice-project, .notice-row .notice-ask { color: var(--muted); font: var(--type-small); }
+.notice-row .notice-project, .notice-row .notice-ask { color: var(--ink-soft); font: var(--type-small); }
 .notice-stack .notice-row > .row-mark { grid-area: 1 / 1; }
 .notice-stack .notice-row time { font: var(--type-small); }
 .inbox-clear { display: grid; justify-items: center; padding-block: 56px; }
@@ -150,9 +149,12 @@
   .notice-row { grid-template-columns: 24px minmax(0, 1fr) auto auto; }
   .workbench .notice-title { grid-template-columns: minmax(0, 1fr); gap: 1px; }
   .notice-project { text-align: left; }
-  .workbench .notice-answer { grid-column: 4; }
-  .notice-row:has(.notice-answer) time { grid-row: 1; align-self: start; }
-  .notice-row:has(.notice-answer) .notice-answer { align-self: end; justify-self: end; margin-top: 22px; }
+  .workbench .notice-answer, .notice-project { display: none; }
+  .notice-row time { grid-row: 1; align-self: start; padding-top: 5px; }
+}
+@media (width >= 941px) and (hover: none) {
+  .notice-row { grid-template-columns: 16px minmax(0, 1fr) 48px auto auto; }
+  .workbench .notice-answer { grid-column: 5; }
 }
 @media(max-width:640px) {
 }

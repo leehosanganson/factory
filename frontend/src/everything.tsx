@@ -47,7 +47,6 @@ const kinds = [
   { value: 'file', many: 'Files' },
   { value: 'code', many: 'Code' },
   { value: 'app', many: 'Apps' },
-  { value: 'notebook', many: 'Notebooks' },
 ] as const;
 export const statusIcons: Record<StatusKey, IconName> = { todo: 'todo', needs_you: 'bubble', working: 'progress', queued: 'clock', review: 'eye', done: 'checkCircle', stopped: 'stop', failed: 'failed' };
 const requestsFailure = 'Tickets could not be loaded.';

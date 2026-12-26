@@ -162,8 +162,8 @@ function Card({ thread, refresh, selected, registerTicket, onSelect, onCheck, as
   // Once the request is late or done, only the due day matters, so the start leaves the card.
   const showStart = !!thread.start_date && thread.start_date !== thread.due_date && !due?.overdue && status.key !== 'done';
   // A range within one month names the month once, at its end: 26 – 28 Dec.
-  const [, startDay, startMonth] = thread.start_date ? dueDayWords(thread.start_date).split(' ') : [];
-  const sameMonth = !!startMonth && thread.start_date?.slice(0, 7) === thread.due_date?.slice(0, 7) && !!due?.text.endsWith(startMonth);
+  const startDate = thread.start_date && dueDayWords(thread.start_date, false, false);
+  const sameMonth = !!startDate && thread.start_date?.slice(0, 7) === thread.due_date?.slice(0, 7) && !!due && !due.text.endsWith('today') && /^\d/.test(startDate);
   const lane = threadLane(thread);
   const live = status.key === 'working';
   const running = live || status.key === 'queued';
@@ -265,7 +265,7 @@ function Card({ thread, refresh, selected, registerTicket, onSelect, onCheck, as
 
       <CardLabels labels={thread.labels}/>
       {showStart && <span className="ticket-start">
-        <Icon name="digest"/><time dateTime={thread.start_date}><span className={thread.due_date ? 'visually-hidden' : undefined}>From </span>{startDay}<span className={sameMonth ? 'visually-hidden' : undefined}> {startMonth}</span></time>
+        <Icon name="digest"/><time dateTime={thread.start_date}><span className={thread.due_date ? 'visually-hidden' : undefined}>From </span>{sameMonth && thread.start_date ? Number(thread.start_date.slice(-2)) : startDate}</time>
         {thread.due_date && <span aria-hidden="true">–</span>}
       </span>}
       <DueLine mark due={thread.due_date} done={status.key === 'done'} />

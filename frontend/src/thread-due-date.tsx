@@ -6,10 +6,12 @@ import { localDay } from './calendar-days';
 // DateFields are the first and last day a request carries. An unset date is omitted, so it reads as undefined.
 export type DateFields = { start_date?: string; due_date?: string };
 
-// dueDayWords writes a YYYY-MM-DD day as "Mon 15 Dec". The day is built from its parts, so no time zone shifts it.
-export function dueDayWords(day: string, showYear = false) {
+// Build local calendar days without a time zone shift.
+export function dueDayWords(day: string, showYear = false, weekday = true) {
   const [year, month, date] = day.split('-').map(Number);
-  return new Date(year, month - 1, date).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', ...(showYear && { year: 'numeric' }) });
+  const value = new Date(year, month - 1, date);
+  const prefix = weekday ? value.toLocaleDateString(undefined, { weekday: 'short' }) + ' ' : '';
+  return prefix + value.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(showYear && { year: 'numeric' }) });
 }
 
 // dueWords is the card text for a due date: "Overdue · Mon 15 Dec" on a request past its day that no one has finished, "Due today" on the day, otherwise "Due Mon 15 Dec". A Done request never reads as overdue.
@@ -46,7 +48,7 @@ export function compareDue(a: string | undefined, b: string | undefined) {
 // DueParts marks the parts of the due words that a narrow card may leave out: the weekday first, then the word
 // Due or, on an overdue card, the day itself, so the word Overdue always stays.
 function DueParts({ text }: { text: string }) {
-  const parts = /^(.*?)( · )?([^\d\s·]+ )(\d.*)$/.exec(text);
+  const parts = /^(Due |Overdue)( · )?(\S+ )(.+)$/.exec(text);
   if (!parts) return <>{text}</>;
   const [, lead, dot, weekday, day] = parts;
   if (!dot) return <><span className="due-word">{lead}</span><span className="due-weekday">{weekday}</span>{day}</>;
