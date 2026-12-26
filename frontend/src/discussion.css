@@ -113,7 +113,7 @@
 .thread-result :is(.discussion-byline time, .discussion-event) { font: var(--type-small); margin-left: 0; }
 .ticket-story .discussion-byline :is(.comment-avatar, .ticket-face) { top: 0; }
 .thread-result .discussion-question { background: var(--warn-tint); padding: 16px; border-radius: var(--radius-md) var(--radius-md) 0 0; }
-.thread-result .comment-composer[data-answering] { background: var(--warn-tint); padding: 0 16px 16px; border-radius: 0 0 var(--radius-md) var(--radius-md); }
+.thread-result .comment-composer[data-answering] { background: var(--warn-tint); padding: 24px 16px 16px; border-radius: 0 0 var(--radius-md) var(--radius-md); }
 .thread-result .comment-composer:not([data-answering]) { border: 0; background: var(--paper); }
 .thread-result .comment-composer:not([data-answering]) .answer-button:disabled { background: var(--well); color: var(--muted); opacity: 1; }
 .thread-result .read-choice-options { background: var(--well); }
