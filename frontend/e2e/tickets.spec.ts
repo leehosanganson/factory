@@ -493,7 +493,8 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
         for (const box of boxes) expect(box.y).toBeGreaterThanOrEqual(title.y + title.height - 1);
         await expect(ticket.locator('.ticket-people')).toHaveCount(0);
         const height = (await ticket.boundingBox())!.height;
-        expect(height).toBeLessThanOrEqual(name === 'phone' ? 176 : 160);
+        // A project, a title of at most two lines and one meta row.
+        expect(height).toBeLessThanOrEqual(name === 'phone' ? 96 : 104);
       }
       const faces = { 'd-mira': 'Mira Chen', 'd-codex': 'Codex', 'd-claude': 'Claude Code' };
       for (const [id, who] of Object.entries(faces)) {

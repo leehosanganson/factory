@@ -533,7 +533,7 @@ for (const projects of [['alpha', 'beta'], ['alpha', 'alpha']]) {
 }
 
 for (const reducedMotion of ['reduce', 'no-preference'] as const) {
-  test(`the working agent face stays still with ${reducedMotion}`, async ({ page }) => {
+  test(`only the Working mark may turn, never the agent face, with ${reducedMotion}`, async ({ page }) => {
     const { url, submitterToken } = await fixture();
     const now = new Date().toISOString();
     await page.emulateMedia({ reducedMotion });
@@ -545,6 +545,9 @@ for (const reducedMotion of ['reduce', 'no-preference'] as const) {
     await expect(face).toBeVisible();
     const running = () => face.evaluate(el => el.getAnimations().filter(animation => animation.playState === 'running').length);
     expect(await running()).toBe(0);
+    const mark = lane(page, 'Working').locator('.lane-heading .state-working');
+    await expect.poll(() => mark.evaluate(el => el.getAnimations().filter(animation => animation.playState === 'running').length))
+      .toBe(reducedMotion === 'reduce' ? 0 : 1);
   });
 }
 

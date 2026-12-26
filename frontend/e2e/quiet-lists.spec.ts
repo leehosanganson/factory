@@ -126,7 +126,7 @@ test('fifty Inbox rows keep one line each on a desktop', async ({ page }) => {
   await signIn(page, '#inbox-title');
   await expect(page.locator('.notice-row')).toHaveCount(50);
   const heights = await page.locator('.notice-row').evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
-  expect(Math.max(...heights)).toBeLessThanOrEqual(88);
+  expect(Math.max(...heights)).toBeLessThanOrEqual(40);
   await fitsPhone(page, '.notice-row');
 });
 
