@@ -872,7 +872,7 @@ test('cards and rows share keyboard navigation and preserve the active kind', as
   await expect(links.first()).toBeFocused();
 });
 
-test('on a phone the filter row scrolls to the selected kind without wrapping', async ({ page }) => {
+test('on a phone every kind stays in view and the selected kind stays active', async ({ page }) => {
   await signIn(page);
   await openEverything(page, '?kind=app');
   await expect(kindButton(page, 'Apps')).toHaveText('Apps');
@@ -880,8 +880,8 @@ test('on a phone the filter row scrolls to the selected kind without wrapping', 
   const apps = kindButton(page, 'Apps');
   await expect(apps).toBeInViewport({ ratio: 1 });
   await expect(apps).toHaveText('Apps');
-  await expect(kindButton(page, 'All')).not.toBeInViewport();
-  expect((await apps.boundingBox())?.y).toBe((await kindButton(page, 'All').boundingBox())?.y);
+  await expect(apps).toHaveAttribute('aria-pressed', 'true');
+  for (const button of await page.locator('.every-kinds button').all()) await expect(button).toBeInViewport({ ratio: 1 });
   await kindButton(page, 'All').click();
   await expect(kindButton(page, 'All')).toBeInViewport({ ratio: 1 });
   await expectNoHorizontalScroll(page);

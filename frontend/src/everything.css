@@ -121,6 +121,7 @@
   .every-row:has(.every-project) { grid-template-areas: "mark title face time" ". project project project"; grid-template-rows: auto auto; }
   .every-project { font-size: var(--text); }
   .every-tools { display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, 40%); }
+  .every-kinds { flex-wrap: wrap; }
   .workbench .every-kinds button { min-height: 44px; }
   .every-search input { font-size: 1rem; min-height: 44px; }
   .every-row:has(.every-project) .every-mark { grid-row: 1 / -1; }
