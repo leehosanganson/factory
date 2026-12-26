@@ -305,6 +305,8 @@ for (const width of [1280, 390]) {
 }
 
 test('a phone row gives its title the whole width and draws when it runs under it', async ({ page }) => {
+  // Before nine the next run is "today"; the longer "tomorrow" may move the project to a line of its own.
+  await page.clock.setFixedTime(new Date(2026, 0, 15, 7));
   await page.setViewportSize({ width: 390, height: 844 });
   await openRows(page, [row('one', { task: 'Write the weekly summary' })], { one: [{ occurrence_at: '2026-01-15T09:00:00Z', status: 'failed', job_id: 'run-1' }] });
   await expect(listed(page, 'one').locator('.schedule-mark')).toHaveAccessibleName('Last run failed');
@@ -316,6 +318,16 @@ test('a phone row gives its title the whole width and draws when it runs under i
   expect(when.y).toBeGreaterThanOrEqual(heading.y + heading.height - 1);
   expect(Math.abs(when.y + when.height / 2 - project.y - project.height / 2)).toBeLessThan(4);
   expect(menu.x - (heading.x + heading.width)).toBeLessThan(12.5);
+});
+
+test('a row shows a long project whole on a computer and the next date on one line on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openRows(page, [row('one', { cron: '0 8 * * 1', repository: 'new-kitchen-kitchen-renovation' })]);
+  expect(await listed(page, 'one').locator('.schedule-project').evaluate((cell) => cell.scrollWidth <= cell.clientWidth)).toBe(true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const next = listed(page, 'one').locator('.schedule-next');
+  await expect(next).toHaveText(/^Next: Mon/);
+  expect((await next.boundingBox())!.height).toBeLessThan(28);
 });
 
 test('on a phone the skipped dates are as wide as the runs', async ({ page }) => {

@@ -51,7 +51,7 @@
 .setting-state, .model-state { color: var(--muted); }
 .setting-state[data-tone=todo], .model-state[data-state=Blocked] { color: var(--warn); }
 .model-state[data-state=Failed] { color: var(--bad); }
-.team-avatar { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; font-weight: 500; background: var(--hover); color: var(--ink-soft); }
+.team-avatar { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; font-size: var(--face-text); font-weight: 500; background: var(--hover); color: var(--ink-soft); }
 .goal-requests .status { display: inline-flex; align-items: center; gap: var(--space-1); margin: 0; }
 .goal-requests { grid-template-columns: minmax(0, 1fr) auto; }
 .goal-requests li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; overflow-wrap: anywhere; }

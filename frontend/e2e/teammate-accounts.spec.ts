@@ -109,6 +109,21 @@ test('an operator adds a teammate, passes the starting password on once, and the
   await expect(teammateCard(page)).toHaveCount(0);
 });
 
+test('wide initials stay on one line inside the face', async ({ page }) => {
+  const fixture = await runtime();
+  await signInOperator(page, fixture.url, fixture.operatorPassword!);
+  await openTeammates(page);
+  await addTeammate(page, 'Marcus Webb', 'marcus');
+  const face = teammateCard(page).locator('li', { hasText: 'Marcus Webb' }).locator('.team-avatar');
+  const fits = await face.evaluate((node) => {
+    const words = document.createRange();
+    words.selectNodeContents(node);
+    const [text, box] = [words.getBoundingClientRect(), node.getBoundingClientRect()];
+    return text.left >= box.left && text.right <= box.right && text.height <= box.height;
+  });
+  expect(fits).toBe(true);
+});
+
 test('an operator resets a password, and removing a teammate ends their access', async ({ page }) => {
   const { url, operatorPassword } = await runtime();
   if (!operatorPassword) throw new Error('operator password is missing from the setup fixture');
