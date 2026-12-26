@@ -43,4 +43,7 @@ dialog.command-menu.confirm-layer[open] { display: flex; flex-direction: column;
   .command-menu::before { content: ''; flex: none; width: 44px; height: 4px; background: var(--control-line); border-radius: 4px; margin: 0 auto 12px; }
   .command-keys { display: none; }
   .command-menu #commands { height: 58dvh; }
+  .command-menu .command-title { flex-direction: column; gap: 2px; }
+  .command-menu .command-title > .muted { text-align: left; flex: none; }
+  .command-menu #commands .command-title > :first-child { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 }

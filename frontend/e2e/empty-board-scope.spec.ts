@@ -44,14 +44,15 @@ for (const colorScheme of ['light', 'dark'] as const) {
         await mockTickets(page, []);
         await signIn(page, testInfo);
         const empty = page.locator('.empty-requests');
-        // A named region for screen readers, with no visible heading and no sentences.
+        // The invitation names the first ticket without helper text.
         await expect(page.getByRole('region', { name: 'No tickets yet', exact: true })).toBeVisible();
-        await expect(empty.getByRole('heading')).toHaveCount(0);
+        await expect(empty.getByRole('heading')).toHaveText('Your first ticket');
         await expect(empty.locator('p')).toHaveCount(0);
         await expect(empty.getByRole('listitem')).toHaveText(['Todo', 'Working', 'Ready to review', 'Done']);
         await expect(empty.locator('li svg')).toHaveCount(4);
-        // One action only, and no chat composer or Ask agent.
-        await expect(empty.getByRole('button')).toHaveCount(1);
+        // One primary action and three examples, no chat composer or Ask agent.
+        await expect(empty.getByRole('button')).toHaveCount(4);
+        await expect(empty.getByRole('group', { name: 'Examples' }).getByRole('button')).toHaveCount(3);
         await expect(empty.getByRole('textbox')).toHaveCount(0);
         await expect(page.getByRole('button', { name: /ask agent/i })).toHaveCount(0);
         await expect(empty).toBeInViewport({ ratio: 1 });

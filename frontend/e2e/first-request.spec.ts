@@ -172,7 +172,8 @@ test('the empty Requests board shows the way a request goes before a new request
   await expect(page.getByRole('button', { name: 'Filter', exact: true })).toBeVisible();
   const empty = board.locator('.empty-requests');
   await expect(empty.getByRole('listitem')).toHaveCount(4);
-  await expect(empty.getByRole('button')).toHaveCount(1);
+  await expect(empty.getByRole('button')).toHaveCount(4);
+  await expect(empty.getByRole('group', { name: 'Examples' }).getByRole('button')).toHaveCount(3);
   await expect(empty).toBeInViewport({ ratio: 1 });
   const start = empty.getByRole('button', { name: 'New ticket' });
   await expect(start).toBeEnabled();
