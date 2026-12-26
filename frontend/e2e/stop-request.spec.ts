@@ -199,7 +199,8 @@ test('the stop controls keep 44px touch targets at phone width', async ({ page }
   await openRequest(page, mock);
   const stop = page.getByRole('button', { name: 'Stop', exact: true });
   const box = await stop.boundingBox();
-  expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+  // The browser may report 43.99998.
+  expect(Math.round((box?.height ?? 0) * 100) / 100).toBeGreaterThanOrEqual(44);
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(390);
   await shot(page, 'stop-queued-phone');
