@@ -36,7 +36,7 @@ dialog.ticket-compose { width: min(660px, 94vw); padding: 24px; }
 .draft-chips .assignee-trigger { --face-size: 18px; }
 .workbench .draft-chips button.draft-chip { white-space: nowrap; }
 /* The project and who does it come first; everything else shares the next line. */
-.draft-chips::before { content: ''; order: 1; flex-basis: 100%; margin-top: -8px; }
+.draft-chips::before { content: ''; order: 1; flex-basis: 100%; }
 .draft-chips > :not(.composer-project, .assignee-picker) { order: 2; }
 .ticket-compose .draft-chips > .assignee-picker > .assignee-menu { bottom: calc(100% + 4px); top: auto; left: 50%; translate: -50% 0; width: 408px; max-width: 65vw; max-height: min(218px, 36dvh); background: var(--panel); }
 .ticket-compose .assignee-menu:not([data-search]):has(.assignee-group + .assignee-group), .ticket-compose .assignee-menu[data-search] .assignee-groups:has(.assignee-group + .assignee-group) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
