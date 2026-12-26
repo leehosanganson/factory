@@ -43,7 +43,7 @@
 .calendar-weeks .calendar-cell:nth-child(7n) { border-right: 0; }
 .calendar-cell[data-weekend] { background: var(--sunk); }
 .calendar-cell[data-outside] .calendar-date:not([aria-current]) { color: var(--muted); font-weight: 400; }
-.calendar-date { position: absolute; top: 4px; left: 4px; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 12px; }
+.calendar-cell > .calendar-date { position: absolute; top: 4px; left: 4px; min-width: 24px; height: 24px; padding: 0 4px; border-radius: 12px; }
 .calendar-more { position: absolute; left: 3px; height: 23px; padding: 0 6px; border-radius: var(--radius); color: var(--muted); }
 
 .calendar-week { --hour-column: 64px; display: flex; flex-direction: column; height: calc(100dvh - var(--page-head-height, 61px)); min-height: 520px; }

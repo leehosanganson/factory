@@ -1,8 +1,11 @@
 .settings-page .harness-form .label-hint { min-width: 0; }
 .settings-page .harness-form .label-hint label { margin: 0; }
 .settings-group { min-width: 0; }
-.settings-group h2 { margin: 0 0 var(--space-2); color: var(--muted); font-size: .875rem; font-weight: 500; }
-.settings-group .settings-list a { min-height: 44px; }
+.settings-group h2 { margin: 0 var(--space-3) var(--space-2); color: var(--muted); font-size: .875rem; font-weight: 500; }
+.settings-group .settings-list a { min-height: 44px; padding-inline: var(--space-3); border-radius: 0; }
+/* A group of settings is one rounded card, and the lines between its rows start at the words. */
+.settings-group .settings-list { overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-card); }
+.settings-group .settings-list li + li { border-top: 0; background: linear-gradient(var(--line), var(--line)) var(--space-3) 0 / 100% 1px no-repeat; }
 .settings-page:has(#team-settings) .page-content { row-gap: var(--space-6); }
 @media (width >= 1120px) {
   .settings-page:has(#team-settings) .page-content { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--space-8); align-items: start; }
@@ -124,3 +127,8 @@
 .settings-page .list-error { margin: 0; }
 .settings-page :is(.panel, .notify) > .list-error { margin-bottom: var(--space-3); }
 @media (min-width: 941px) { .settings-page .list-error button { min-height: 30px; padding-block: 0; } }
+/* Every list of settings is one rounded group, and its lines start where its words start. */
+.settings-page :is(.notify, .project-directory, .github-repositories:not(.teammates-list), .project-checks-list, ul:has(> .setup-step)):not(:empty) { border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-card); }
+.settings-page :is(.notify > .notify-choice, .project-directory > li, .github-repositories:not(.teammates-list) > li, .project-checks-list > li, .setup-step) { padding-inline: var(--space-3); min-height: 44px; border-block: 0; }
+.settings-page :is(.notify > .notify-choice + .notify-choice, .project-directory > li + li, .github-repositories:not(.teammates-list) > li + li, .project-checks-list > li + li, .setup-step + .setup-step) { background: linear-gradient(var(--line), var(--line)) var(--space-3) 0 / 100% 1px no-repeat; }
+.settings-page .notify > .notify-choice > .notify-row { min-height: 44px; }

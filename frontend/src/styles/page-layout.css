@@ -4,8 +4,10 @@ html:has(.page-frame:not(.has-canvas)) { scroll-padding-top: calc(var(--page-hea
 .page-frame:not(.has-canvas) { --page-gutter: var(--space-6); }
 .page-frame:not(.has-canvas) > .page-head {
   position: sticky; top: env(safe-area-inset-top); z-index: 6;
-  padding: var(--space-3) var(--page-gutter); background: var(--paper); border-bottom: 1px solid var(--line);
+  padding: var(--space-3) var(--page-gutter); border-bottom: 1px solid var(--line);
 }
+/* The glass is a layer of its own, because a blurred element would become the frame of the fixed Filter panel. */
+.page-frame:not(.has-canvas) > .page-head::before { content: ''; position: absolute; inset: 0; z-index: -1; background: var(--glass-page); backdrop-filter: var(--blur); }
 .page-frame:not(.has-canvas) > :is(.page-messages, .page-content) { width: min(var(--page-max), 100% - 2 * var(--page-gutter)); margin-inline: var(--page-gutter); }
 .page-frame:is([data-page="requests"], [data-page="notebooks"], .everything-page:has(.asset-grid)) { --page-max: 100%; }
 @media (width >= 941px) {

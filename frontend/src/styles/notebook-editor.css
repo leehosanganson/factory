@@ -102,7 +102,7 @@
 .markdown-editor .cm-md-rule { background: linear-gradient(var(--line-strong), var(--line-strong)) center / calc(100% - 2 * var(--space-2)) 1px no-repeat; }
 .markdown hr { width: 100%; height: 1px; margin: var(--space-2) 0; border: 0; background: var(--line-strong); }
 .markdown-editor .cm-md-fence-edge { height: var(--space-2); overflow: hidden; }
-.markdown-editor .cm-md-code { padding: 1px 4px; border-radius: var(--radius); background: var(--sunk); }
+.markdown-editor .cm-md-code { padding: 1px 4px; border-radius: var(--radius-sm); background: var(--sunk); }
 .markdown-editor .cm-md-list-mark, .markdown-editor .cm-md-task-mark { color: var(--muted); }
 .markdown-editor .cm-md-task-done { color: var(--muted); text-decoration: line-through; }
 /* A list line hangs its mark in the indent, so wrapped lines start under the text; each nesting level adds 24 px. */

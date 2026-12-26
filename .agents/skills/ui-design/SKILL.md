@@ -49,7 +49,7 @@ These budgets are Factory's own rules, not industry numbers. Exceed one only wit
 
 ## 3. Icons
 
-- Use the shared set in `frontend/src/icons.tsx` (`Icon`, `IconButton`, `IconLink`). Add new glyphs there in the same 24-unit viewBox, 1.6 stroke style at 16px. No emoji, no second icon library.
+- Use the shared set in `frontend/src/icons.tsx` (`Icon`, `IconButton`, `IconLink`). Add new glyphs there in the same 24-unit viewBox, 1.6 stroke style at 16px, with rounded corners: about 3 to 4 units on an outer box, 1.5 to 2 on a small part, and no sharp angle. No emoji, no second icon library.
 - Reach for an icon first. If a familiar glyph can say it, show the glyph and drop the word; keep the word in the `label` (tooltip and `aria-label`).
 - Icon only: secondary actions (close, back, more, refresh, filter, copy, download, expand, edit, delete of one item in a list that can be undone or confirmed, Send back in a sticky bar next to a labelled primary; add a glyph such as search to the set before using it). `IconButton` gives the `aria-label` and tooltip from `label`; the label is the text the button would otherwise show.
 - Never an icon beside words in a button, link, menu item, option or `<summary>`. If the words are needed, the icon adds nothing: drop it. If the icon is clear, drop the words. `frontend/e2e/icon-or-words.spec.ts` checks this and lists each exception with its reason: disclosure and select chevrons, the tick on a chosen option, the search glyph in a search field, the page icons in the sidebar (the owner's own request), faces beside names, and status marks (chips, lane and group headings).

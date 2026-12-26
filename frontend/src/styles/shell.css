@@ -49,8 +49,10 @@
   min-height: var(--phone-bar-height);
   position: fixed; inset: auto 0 0; z-index: 10; display: flex;
   padding: 4px max(4px, env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
-  background: var(--panel); border-top: 1px solid var(--line);
+  border-top: 1px solid var(--line);
 }
+/* The glass is a layer of its own, because a blurred element would become the frame of the fixed parts inside it. */
+.phone-bar::before { content: ''; position: absolute; inset: 0; z-index: -1; background: var(--glass); backdrop-filter: var(--blur); }
 .phone-bar :is(button, a) {
   display: flex; align-items: center; justify-content: center; gap: var(--space-1); flex: 1 1 0; min-width: 44px; min-height: 44px; padding: 0;
   background: transparent; color: var(--muted); border-radius: var(--radius-lg);
@@ -61,7 +63,7 @@
 .phone-bar :is(button, a):hover { background: var(--hover); }
 .phone-bar [aria-current] { color: var(--accent); background: var(--accent-tint); }
 /* New is an action, not a place: its plus sits on the one filled accent tile in the bar. The clear border keeps the 44px target around it. */
-.workbench .phone-bar #new-request { flex: 0 0 68px; border: solid transparent; border-width: 2px 8px; border-radius: 16px; background: var(--action) padding-box; color: var(--on-action); }
+.workbench .phone-bar #new-request { flex: 0 0 68px; border: solid transparent; border-width: 2px 8px; border-radius: 22px; background: var(--action) padding-box; color: var(--on-action); }
 .workbench .phone-bar #new-request:hover { background-color: var(--action-strong); }
 .sidebar .count-badge { margin-left: auto; }
 .count-badge[data-count]::after { content: attr(data-count); }
@@ -77,31 +79,31 @@ button:not(.icon-action) > svg[aria-hidden] { flex: none; }
 .draft-options { border-left: 1px solid var(--line); padding-left: 4px; }
 .workbench .draft-more > .icon-action { color: var(--ink); }
 .draft-more [aria-expanded="true"] { background: var(--accent-tint); }
-.workbench .sidebar .new-request { border-radius: var(--radius-lg); }
+.workbench .sidebar .new-request { border-radius: var(--radius-md); }
 .menu-drawer { position: fixed; inset: 0 auto 0 0; width: min(304px, 86vw); height: 100%; max-height: none; margin: 0; padding: 0; border: none; }
 .menu-drawer .sidebar { height: 100%; padding-top: max(8px, env(safe-area-inset-top)); padding-left: max(12px, env(safe-area-inset-left)); padding-bottom: max(16px, env(safe-area-inset-bottom)); }
 .sidebar-footer .account-trigger > svg[aria-hidden] { margin-left: auto; color: var(--muted); transform: rotate(180deg); }
 .sidebar-footer .account-trigger[aria-expanded="true"] > svg[aria-hidden] { transform: none; }
 .account-panel { position: absolute; bottom: 100%; left: 0; right: 0; padding: 4px; display: grid; gap: 2px; }
 .account-panel .theme { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 8px; margin-block: 2px; border-block: 1px solid var(--line); font-weight: 500; }
-.theme-options { display: flex; background: var(--sunk); border-radius: var(--radius); padding: 2px; }
+.theme-options { display: flex; background: var(--well); border-radius: calc(var(--radius) + 2px); padding: 2px; }
 .theme-options label { position: relative; display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--radius); color: var(--ink-soft); }
 .theme-options input { position: absolute; inset: 0; margin: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .theme-options label:hover { color: var(--ink); }
-.theme-options label:has(:checked) { color: var(--accent); background: var(--accent-tint-strong); box-shadow: inset 0 0 0 1px var(--accent); }
+.theme-options label:has(:checked) { color: var(--accent); background: var(--thumb); box-shadow: var(--thumb-shadow); }
 .shortcuts p { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.command-menu.confirm-layer { padding: 4px; width: min(460px, 100vw - 32px); }
+.command-menu.confirm-layer { padding: 6px; width: min(460px, 100vw - 32px); }
 .command-menu.confirm-layer::backdrop { background: var(--scrim-strong); }
 .command-search { display: flex; align-items: center; gap: 8px; padding: 0 10px; border-bottom: 1px solid var(--line); color: var(--muted); }
 /* The search row fills the menu's top, so focus shows as its blue underline, not a box around the words. */
 .command-search:focus-within { border-bottom-color: var(--accent); box-shadow: 0 1px 0 var(--accent); }
-.command-menu .command-search input, .command-menu .command-search input:focus-visible { border: 0; padding: 12px 0; outline: none; box-shadow: none; }
+.command-menu .command-search input, .command-menu .command-search input:focus-visible { border: 0; padding: 14px 0; background: transparent; outline: none; box-shadow: none; }
 @media (forced-colors: active) { .command-search:focus-within { outline: 2px solid Highlight; outline-offset: -2px; } }
 .command-menu [data-navigation] + [role="option"]:not([data-navigation]) { position: relative; margin-top: 9px; }
 .command-menu [data-navigation] + [role="option"]:not([data-navigation])::before { content: ''; position: absolute; inset: -5px 0 auto; border-top: 1px solid var(--line); }
 .command-menu [role="listbox"] { margin-top: 4px; overflow: auto; max-height: 60dvh; }
 .command-menu [role="option"] { display: flex; align-items: center; gap: 10px; min-height: var(--row-height); padding: 4px 10px; border-radius: var(--radius); cursor: pointer; }
-.command-menu [aria-selected="true"] { background: var(--accent-tint); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.command-menu [aria-selected="true"] { background: var(--accent-tint); color: var(--accent); }
 .command-menu kbd { margin-left: auto; }
 .command-menu p[data-message] { margin: 0; padding: var(--space-2) 10px; }
 .command-pages { padding: var(--space-2) 10px var(--space-1); font-weight: 500; color: var(--muted); }
@@ -109,7 +111,7 @@ button:not(.icon-action) > svg[aria-hidden] { flex: none; }
 .command-page .muted { font-weight: 400; }
 .command-page mark { color: var(--accent); background: transparent; font-weight: 600; }
 .command-page > div:not(.command-title) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-kbd { color: var(--ink-soft); padding: 2px 6px; border: 1px solid var(--line); background: var(--sunk); border-radius: var(--radius); font: inherit; }
+kbd { color: var(--ink-soft); padding: 2px 6px; border: 1px solid var(--line); background: var(--sunk); border-radius: var(--radius-sm); font: inherit; }
 @media (width >= 941px) {
   .theme-options label { width: 36px; height: 30px; }
   .sidebar .account-panel :is(a, .quiet, summary) { min-height: 36px; padding-inline: 8px; }

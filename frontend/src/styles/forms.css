@@ -45,7 +45,7 @@ select:disabled { background-color: var(--hover); color: var(--muted); opacity: 
 .job-id { overflow-wrap: anywhere; }
 .narrow form { display: grid; gap: 10px; margin: 16px 0; }
 .narrow form button { margin-top: 6px; }
-.narrow pre { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: .875rem; background: var(--sunk); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; }
+.narrow pre { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: .875rem; background: var(--sunk); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px 12px; }
 .workbench .narrow { margin: 0 auto; }
 /* Hidden for the first 300ms so a fast session read shows no text at all; no motion, so reduced-motion needs nothing extra. */
 .session-opening { margin: var(--space-8) 0 0; color: var(--muted); }

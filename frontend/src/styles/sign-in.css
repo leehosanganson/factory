@@ -10,7 +10,7 @@
 
 /* Two-step sign-in: the code field reads like the app's code, and each error sits under its own field. */
 /* The app's code is one field drawn as six boxes. The field is a little wider than the boxes, and clip keeps the browser from scrolling the digits off them. */
-.code-boxes { --box: 45px; width: calc(6 * var(--box) + 2px); height: 52px; overflow: clip; border: 1px solid var(--control-line); border-radius: var(--radius); background: repeating-linear-gradient(to right, transparent 0 calc(var(--box) - 1px), var(--control-line) calc(var(--box) - 1px) var(--box)) var(--panel); }
+.code-boxes { --box: 45px; width: calc(6 * var(--box) + 2px); height: 52px; overflow: clip; border: 1px solid var(--control-line); border-radius: var(--radius-sm); background: repeating-linear-gradient(to right, transparent 0 calc(var(--box) - 1px), var(--control-line) calc(var(--box) - 1px) var(--box)) var(--panel); }
 .code-boxes:hover { border-color: var(--control-hover); }
 .code-boxes:focus-within { border-color: var(--accent); outline: 2px solid var(--focus); outline-offset: 1px; }
 .code-boxes:has([aria-invalid=true]) { border-color: var(--bad); }
@@ -43,7 +43,7 @@ input.two-step-code.is-recovery { max-width: 22ch; font-family: var(--font-mono)
 .two-step-steps .two-step-form { margin: 0; }
 .two-step-form > p { margin: 0 0 4px; }
 .two-step-form > .github-subheading { margin-bottom: 0; }
-.two-step-codes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(5, auto); grid-auto-flow: column; gap: 6px 16px; margin: 12px 0; padding: 12px 14px; list-style: none; counter-reset: recovery-code; background: var(--sunk); border: 1px solid var(--line); border-radius: var(--radius); }
+.two-step-codes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(5, auto); grid-auto-flow: column; gap: 6px 16px; margin: 12px 0; padding: 12px 14px; list-style: none; counter-reset: recovery-code; background: var(--sunk); border: 1px solid var(--line); border-radius: var(--radius-sm); }
 .github-settings .two-step-codes li { margin: 0; }
 .two-step-codes li { display: grid; grid-template-columns: 3ch auto; gap: 8px; align-items: baseline; counter-increment: recovery-code; }
 .two-step-codes li::before { content: counter(recovery-code) "."; color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }

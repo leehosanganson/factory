@@ -18,6 +18,10 @@
 .workbench .ticket-rows .ticket-stack { grid-template-columns: minmax(0, 1fr); gap: 0; margin-bottom: var(--space-2); }
 .workbench .ticket-rows .request-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; min-height: var(--row-height); padding-block: 3px; border-width: 0 0 1px; border-radius: 0; box-shadow: none; }
 .workbench .ticket-rows .request-card .ticket-label { margin: 0; }
+/* Rows sit together in one rounded group, like the settings. */
+.workbench .ticket-rows .ticket-stack { border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-card); }
+.workbench .ticket-rows .ticket-stack > :first-child, .workbench .ticket-rows .ticket-stack > :first-child .request-card { border-start-start-radius: var(--radius-md); border-start-end-radius: var(--radius-md); }
+.workbench .ticket-rows .ticket-stack > :last-child, .workbench .ticket-rows .ticket-stack > :last-child .request-card { border-bottom: 0; border-end-start-radius: var(--radius-md); border-end-end-radius: var(--radius-md); }
 /* A lane is one quiet well as tall as its neighbours, so the cards in it need no edges of their own to be found. */
 .workbench .ticket-lane { position: relative; min-width: 0; padding-bottom: 12px; overflow-wrap: anywhere; }
 @media (width >= 941px) {
@@ -80,9 +84,9 @@ body:has(.request-composer[open]) { overflow: hidden; }
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--radius-md);
   background: var(--panel);
-  box-shadow: none;
+  box-shadow: var(--shadow-card);
 }
 .workbench .ticket:hover { border-color: var(--accent); }
 .workbench .ticket:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus-soft); }

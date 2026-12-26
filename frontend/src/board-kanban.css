@@ -27,7 +27,7 @@
 .ticket-priority[data-priority="urgent"] { color: var(--ink); }
 .ticket-priority[data-priority="low"] { color: var(--muted); }
 .ticket-labels { display: inline-flex; align-items: center; gap: 4px; }
-.label-chip { display: inline-block; max-width: 24ch; padding: 0 6px; border: 1px solid var(--line); border-radius: var(--radius); color: var(--ink-soft); font-size: .875rem; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.label-chip { display: inline-block; max-width: 24ch; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink-soft); font-size: .875rem; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* The card-wide open target hangs from this button, so the press effect must not shrink it: it would leave a click on the
    details row without a target. */
@@ -47,7 +47,7 @@
 @media (prefers-reduced-motion: no-preference) {
   .is-moving-card .request-card:not(.card-ghost) { transition: translate 120ms var(--ease); }
 }
-.ticket-lane[data-drop="assign"] { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: var(--radius); }
+.ticket-lane[data-drop="assign"] { outline: 2px solid var(--accent); outline-offset: 0; border-radius: var(--radius-lg); }
 
 /* The card menu, the priority menu and the label picker share one popover, or a bottom sheet on a phone. */
 .card-popover { position: fixed; inset: auto; margin: 0; padding: 0; width: max-content; min-width: 200px; max-width: min(300px, 92vw); max-height: min(400px, 70vh); overflow-y: auto; }

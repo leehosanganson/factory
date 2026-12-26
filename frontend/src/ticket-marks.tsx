@@ -9,10 +9,10 @@ import './board-kanban.css';
 // Each priority has its own shape, so it never depends on colour: a filled diamond with a mark, a filled triangle
 // pointing up, a level bar, and an open triangle pointing down. The urgent mark is cut wide enough to read at 16px.
 const shapes: Record<Priority, { path: string; filled: boolean }> = {
-  urgent: { path: 'M12 0L24 12 12 24 0 12z M10.5 5v8.5h3V5z M10.5 15.5v3h3v-3z', filled: true },
-  high: { path: 'M12 4L21.5 20h-19z', filled: true },
-  medium: { path: 'M3 9.5h18v5H3z', filled: true },
-  low: { path: 'M4 5.5h16L12 19z', filled: false },
+  urgent: { path: 'M9.9 1.4a3 3 0 0 1 4.2 0l8.5 8.5a3 3 0 0 1 0 4.2l-8.5 8.5a3 3 0 0 1-4.2 0l-8.5-8.5a3 3 0 0 1 0-4.2z M10.4 6.6v5.8a1.6 1.6 0 0 0 3.2 0V6.6a1.6 1.6 0 0 0-3.2 0z M10.3 17.3a1.7 1.7 0 1 0 3.4 0 1.7 1.7 0 1 0-3.4 0z', filled: true },
+  high: { path: 'M9.8 4.6a2.5 2.5 0 0 1 4.4 0l7 12.2a2.5 2.5 0 0 1-2.2 3.7H5a2.5 2.5 0 0 1-2.2-3.7z', filled: true },
+  medium: { path: 'M5.5 9.5h13a2.5 2.5 0 0 1 0 5h-13a2.5 2.5 0 0 1 0-5z', filled: true },
+  low: { path: 'M5.9 5.5h12.2a1.8 1.8 0 0 1 1.5 2.7l-6.1 9.9a1.8 1.8 0 0 1-3 0L4.4 8.2a1.8 1.8 0 0 1 1.5-2.7z', filled: false },
 };
 
 export function PriorityMark({ value }: { value?: Priority }) {

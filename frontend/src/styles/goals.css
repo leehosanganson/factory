@@ -69,11 +69,11 @@
   .request-templates-panel .actions button:not(.icon-action), .save-template > button, .repeat-schedule > button { width: 100%; }
 }
 
-/* Mine and Everyone are one segmented control in a quiet edge: the pressed option has the accent tint, in light and dark. */
-.workbench .board-scope { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: var(--radius); box-shadow: inset 0 0 0 1px var(--line); }
+/* A segmented control: a groove, and a raised thumb under the pressed option. */
+.workbench .board-scope { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: calc(var(--radius) + 2px); background: var(--well); }
 .workbench .board-scope button { min-height: var(--button-height); margin: 0; padding: 0 14px; border: 0; border-radius: var(--radius); background: transparent; color: var(--ink-soft); font-weight: 500; }
 .workbench .board-scope button:hover { color: var(--ink); }
-.workbench .board-scope button[aria-pressed="true"] { background: var(--accent-tint); color: var(--accent); }
+.workbench .board-scope button[aria-pressed="true"] { background: var(--thumb); color: var(--accent); box-shadow: var(--thumb-shadow); }
 @media (width >= 941px) {
   .workbench .board-scope { padding: 2px; gap: 2px; }
   .workbench .board-scope button { min-height: calc(var(--button-height) - 4px); }
@@ -81,9 +81,8 @@
 @media (width < 941px) {
   /* On a phone the switch sits in the title row: as tall as Refresh and Filter beside it, with 44px buttons and an inset
      edge instead of a border. */
-  .workbench .board-scope { flex-wrap: nowrap; gap: 0; padding: 0; border: 0; box-shadow: inset 0 0 0 1px var(--control-line); }
+  .workbench .board-scope { flex-wrap: nowrap; gap: 0; padding: 2px; border: 0; }
   .workbench .board-scope button { min-height: 44px; padding-inline: 12px; }
-  .workbench .board-scope button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--accent); }
   /* When the Requests tools do not fit beside the title (thread-board.tsx decides), what waits for you and the Needs you
      jump stay beside the title (turn.css) and the other tools make one left-aligned line under it, and the Filter popover
      opens below that line. An active filter keeps the normal 8px gap from Refresh. */
