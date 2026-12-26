@@ -35,7 +35,7 @@
 .project-desk .project-row { min-height: var(--row-height); margin-inline: -8px; padding-inline: 8px; border-radius: var(--radius); }
 .project-desk .project-row:hover { background: var(--hover); }
 .project-desk .project-row a { min-height: var(--row-height); }
-.project-mark { display: grid; place-items: center; flex: none; width: 24px; height: 24px; color: var(--muted); border-radius: 50%; }
+.project-mark { display: grid; place-items: center; flex: none; width: var(--list-mark); height: var(--list-mark); color: var(--muted); border-radius: 50%; }
 .project-desk .project-requests .project-row { margin-inline: 0; padding-inline: 0; border-bottom: 1px solid var(--divider); border-radius: 0; min-height: var(--list-height); }
 .project-requests .project-row:has(.warn) a { font-weight: 600; }
 .project-mark svg { stroke-width: 1.9; }

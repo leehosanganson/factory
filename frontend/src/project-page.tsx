@@ -340,7 +340,8 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
   const target = noteNotebook(main, aliases, alias => lists.books.get(alias));
   const { writing, newNote, cancel } = useNewNote(target);
   const adding = editable && folders.length ? { project: stored, directory, csrf, changed } : undefined;
-  const firstSteps = stored && !rows.length && requests.state === 'done' && !lists.loading && !lists.pages.length && !lists.pictures.length && newNote && newRequest && !writing && books.every(book => lists.books.get(book.alias)?.pages);
+  const noTickets = stored && !open.length && requests.state === 'done' && !directory.loading && !lists.loading;
+  const firstSteps = noTickets && !rows.length && !lists.pages.length && !lists.pictures.length && newNote && newRequest && !writing && books.every(book => lists.books.get(book.alias)?.pages);
   const id = stored?.id ?? main;
   const agentNames = useContext(AgentNames);
   const crew = new Map<string, ReactNode>();
@@ -400,7 +401,7 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
           {(collapsed ? open.slice(0, phoneRequests) : open).map(thread => <RequestRow key={thread.id} thread={thread}/>)}
           {collapsed && <button className="quiet" onClick={() => setExpanded(true)}>Show all</button>}
         </section>}
-        {firstSteps ? <p className="first-steps">No tickets or notes yet.</p> : stored && !open.length && requests.state === 'done' && newRequest && <button type="button" className="project-start" onClick={newRequest}>New ticket</button>}
+        {firstSteps ? <p className="first-steps">No tickets or notes yet.</p> : noTickets && newRequest && <button type="button" className="project-start" onClick={newRequest}>New ticket</button>}
         <ProjectGoals folders={folders} version={directory.version}/>
         <Pictures pictures={lists.pictures}/>
       </aside>
