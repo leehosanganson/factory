@@ -351,7 +351,9 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     const names = page.locator('.goal-card .folder-name');
     await expect(names).toHaveText(['Bakery / Opening plan', 'Bakery / Opening plan']);
     for (const part of await names.locator('span').all()) expect(await part.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
-    const bars = await page.locator('.goal-steps').evaluateAll(found => found.map(bar => Math.round(bar.getBoundingClientRect().width)));
+    const bars = await page.locator('.goal-list progress').evaluateAll(found => found.map(bar => Math.round(bar.getBoundingClientRect().width)));
+    expect(bars).toHaveLength(2);
+    expect(bars[0]).toBeGreaterThan(0);
     expect(bars[0]).toBe(bars[1]);
     await expectNoHorizontalScroll(page);
   });

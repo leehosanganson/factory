@@ -34,8 +34,6 @@
 .every-row + .every-row:not(.every-gap) { border-top: 1px solid var(--line); }
 .every-link mark { background: var(--accent-tint); color: var(--accent); font-weight: 600; }
 .every-row[data-priority] .every-link { font-weight: 600; }
-.every-row[data-priority] .every-mark { background: var(--accent-tint); }
-.every-row[data-priority] .every-mark[data-tone="warn"] { background: var(--warn-tint); }
 .everything-page [data-kind="notebook"] .every-mark { background: var(--accent-tint); color: var(--accent); border-radius: var(--radius); }
 .every-row[data-kind="page"] .every-link { font-weight: 400; color: var(--ink-soft); }
 .every-row:hover { border-radius: var(--radius); background: var(--hover); }

@@ -175,7 +175,7 @@ async function openGoals(page: Page) {
   await expect(page.getByRole('heading', { name: 'Goals', exact: true })).toBeVisible();
 }
 
-test('attention steps and known faces identify the work that needs a decision', async ({ page }) => {
+test('attention counts and known faces identify the work that needs a decision', async ({ page }) => {
   const requests = launch.requests.map((request, i) => i === 0 ? { ...request, status: 'needs_answer' } : request);
   await mockGoals(page, [{ ...launch, requests, progress: { ...launch.progress, in_progress: 1, needs_attention: 1 } }]);
   await page.route('**/ui/api/v1/threads?*', route => route.fulfill({ json: { has_more: false, threads: [
@@ -183,7 +183,7 @@ test('attention steps and known faces identify the work that needs a decision', 
   ] } }));
   await signIn(page, 'submitter');
   await openGoals(page);
-  await expect(page.locator('.goal-steps [data-blocked]')).toHaveCount(1);
+  await expect(page.getByRole('img', { name: '1 needs attention', exact: true })).toBeVisible();
   await page.getByRole('link', { name: launch.goal.name }).click();
   const rows = page.locator('.goal-requests li');
   await expect(rows.first().getByRole('img', { name: 'Codex' })).toBeVisible();
@@ -200,8 +200,9 @@ test('the creator reads progress and pull requests and can edit the goal', async
   await page.getByRole('link', { name: 'Launch the spring menu', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Launch the spring menu', exact: true })).toBeVisible();
   await expect(page.getByRole('progressbar', { name: '1 of 3 done' })).toHaveAttribute('value', '1');
-  await expect(page.locator('.goal-steps i')).toHaveCount(3);
-  await expect(page.locator('.goal-steps [data-done]')).toHaveCount(1);
+  const line = page.getByRole('progressbar', { name: '1 of 3 done' });
+  await expect(line).toBeVisible();
+  await expect(line).toHaveAttribute('max', '3');
   await expect(page.getByRole('img', { name: '2 in progress', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Pull requests' }).getByRole('link', { name: 'Check the prices', exact: true })).toHaveAttribute('href', 'https://github.com/example/fixture/pull/7');
   await expect(page.getByRole('button', { name: 'Edit goal' })).toBeVisible();

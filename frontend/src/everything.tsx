@@ -21,7 +21,7 @@ import { BookContents } from './book-contents';
 import { api } from './api';
 import type { ScheduleDefinition } from './schedule-sheet';
 import { ProjectSourceContext } from './project-source';
-import { EmptyProject, ProjectPictureMark } from './project-pictures';
+import { ProjectPictureMark } from './project-pictures';
 import { StateMark } from './status';
 import { Excerpt } from './project-parts';
 import { usePreview, type ObservePreview, type PreviewCache } from './project-preview';
@@ -640,7 +640,7 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
       {tooLong && <p className="muted" data-message="note">Use up to 200 characters to search pages.</p>}
       {search.truncated && <p className="muted" data-message="note">More pages may match. Try a longer search.</p>}
     </div>
-    {showEmpty && <div className="empty every-empty" data-message="note"><EmptyProject/><p>{emptyWords}</p>{emptyAction}</div>}
+    {showEmpty && <div className="empty every-empty" data-message="note"><p>{emptyWords}</p>{emptyAction}</div>}
     {!waiting && visible.length > shown.length && <div className="every-more">
       <span className="muted">{`Showing ${shown.length} of ${visible.length}`}</span>
       <button type="button" className="secondary" onClick={() => setLimit((value) => value + pageSize)}>Show more</button>

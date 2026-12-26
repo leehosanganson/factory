@@ -8,10 +8,10 @@
 .goal-requests li { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
 .goal-pulls li { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; }
 .goal-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-.goal-progress progress { appearance: none; flex: 1 1 160px; max-width: 320px; height: 6px; border: 0; border-radius: 999px; overflow: hidden; background: var(--control-line); }
-.goal-progress progress::-webkit-progress-bar { background: var(--control-line); }
-.goal-progress progress::-webkit-progress-value { background: var(--accent); }
-.goal-progress progress::-moz-progress-bar { background: var(--accent); }
+:is(.goal-progress, .project-goal) progress { appearance: none; width: 100%; height: 4px; border: 0; border-radius: 999px; overflow: hidden; background: var(--control-line); }
+:is(.goal-progress, .project-goal) progress::-webkit-progress-bar { background: var(--control-line); }
+:is(.goal-progress, .project-goal) progress::-webkit-progress-value { background: var(--accent); }
+:is(.goal-progress, .project-goal) progress::-moz-progress-bar { background: var(--accent); }
 .goal-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 0; }
 .goal-state { font-size: .875rem; font-weight: 500; border-radius: 999px; padding: 4px 9px; }
 .goal-state.open { background: var(--accent-tint); color: var(--accent); }
@@ -79,16 +79,12 @@
   .workbench .board-scope button { min-height: calc(var(--button-height) - 4px); }
 }
 @media (width < 941px) {
-  /* On a phone the switch sits in the title row: as tall as Refresh and Filter beside it, with 44px buttons and an inset
-     edge instead of a border. */
   .workbench .board-scope { flex-wrap: nowrap; gap: 0; padding: 0; border: 0; }
   .workbench .board-scope button { min-height: 44px; padding-inline: 9px; }
-  /* When the Requests tools do not fit beside the title (thread-board.tsx decides), what waits for you and the Needs you
-     jump stay beside the title (turn.css) and the other tools make one left-aligned line under it, and the Filter popover
-     opens below that line. An active filter keeps the normal 8px gap from Refresh. */
+  /* The title holds utilities; ticket scope and turn share the second row. */
   .page-actions:has(> .board-tools.is-line) { display: contents; }
   .board-tools.is-line { grid-area: 2 / 1 / 3 / -1; display: flex; flex-wrap: nowrap; min-width: 0; align-items: center; gap: var(--space-1); }
-  .board-tools.is-line > .filter-on { margin-left: var(--space-1); }
+  .board-tools.is-line:empty { display: none; }
   .page-actions:has(.filter-on) { flex-wrap: nowrap; }
   .workbench .filter-on .filter-button { padding-inline: 10px 4px; min-width: 52px; }
   .workbench .board-filters { left: var(--page-gutter); width: auto; }

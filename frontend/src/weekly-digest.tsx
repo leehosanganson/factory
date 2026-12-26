@@ -390,7 +390,7 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
       {digest.truncated && <p className="muted">{truncatedNote}</p>}
       {empty && comingUp}
       {!empty && <DigestBar counts={digest.counts}/>}
-      {empty ? <QuietEmpty icon="digest">{digest.truncated
+      {empty ? <QuietEmpty>{digest.truncated
         ? <><h2>Nothing found among the most recent tickets</h2><p className="muted">Older tickets were not checked, so one may still belong to {weekPhrase(digest)}. Use Previous week to look back.</p></>
         : <h2>{`No tickets ${weekPhrase(digest)}`}</h2>}</QuietEmpty> : <>
         {byOwner ? <>{digestOwnerGroups(digest).map((group, index) => <DigestGroup key={group.key} id={`digest-owner-${index}`} heading={group.name} mark={group.key ? <Face name={group.name} captioned/> : <Icon name="assign"/>} count={group.entries.length}>
