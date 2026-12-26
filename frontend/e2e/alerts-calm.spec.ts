@@ -10,7 +10,7 @@ import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 type Status = { available: boolean; configured: boolean; service?: string; host?: string; saved_at?: string; last_failure?: string; last_failure_at?: string };
 
 const off: Status = { available: true, configured: false };
-const publicWarning = 'Anyone with the link can read these alerts, so they never name your request or notebook. They only say that work finished, needs your answer, or a dated note is due.';
+const publicWarning = 'Anyone with the link can read these alerts, so they never name your ticket or notebook. They only say that work finished, needs your answer, or a dated note is due.';
 
 // browserOn makes this browser one that turned alerts on earlier: notifications are allowed and the
 // choice is stored. The server has no browser push, so nothing is registered.
@@ -98,7 +98,7 @@ test('a saved phone link shows two rows, and Change opens every control', async 
   const card = phoneCard(page);
   await expect(card.getByText('Phone alerts are on:', { exact: false })).toBeVisible();
   for (const name of ['Send a test', 'Change link', 'Turn off']) await expect(card.getByRole('button', { name, exact: true })).toBeVisible();
-  await expect(card.getByText('Messages go through Slack and name your request. Keep the link private.')).toBeVisible();
+  await expect(card.getByText('Messages go through Slack and name your ticket. Keep the link private.')).toBeVisible();
 });
 
 test('this browser and a phone link are named in separate rows', async ({ page }) => {

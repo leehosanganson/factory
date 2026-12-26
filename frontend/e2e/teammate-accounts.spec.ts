@@ -134,7 +134,7 @@ test('an operator resets a password, and removing a teammate ends their access',
   await menu.click();
   await teammateCard(page).locator('li', { hasText: 'Sam Ortiz' }).getByRole('button', { name: 'Remove Sam Ortiz', exact: true }).click();
   const confirm = teammateCard(page).getByRole('group', { name: 'Remove Sam Ortiz', exact: true });
-  await expect(confirm.getByText('Their past requests keep their name.')).toBeVisible();
+  await expect(confirm.getByText('Their past tickets keep their name.')).toBeVisible();
   await confirm.getByRole('button', { name: 'Keep teammate', exact: true }).click();
   await expect(confirm).toHaveCount(0);
   await expect(menu).toBeFocused();
@@ -144,8 +144,8 @@ test('an operator resets a password, and removing a teammate ends their access',
   await teammateCard(page).locator('li', { hasText: 'Sam Ortiz' }).getByRole('button', { name: 'Remove Sam Ortiz', exact: true }).click();
   await expect(teammateCard(page).getByRole('button', { name: 'Remove Sam Ortiz', exact: true })).toBeFocused();
   await teammateCard(page).getByRole('button', { name: 'Remove Sam Ortiz', exact: true }).click();
-  await expect(teammateCard(page).getByText('Sam Ortiz was removed. Their requests keep their name.')).toBeVisible();
-  await expect(teammateCard(page).getByText('Sam Ortiz was removed. Their requests keep their name.')).toBeFocused();
+  await expect(teammateCard(page).getByText('Sam Ortiz was removed. Their tickets keep their name.')).toBeVisible();
+  await expect(teammateCard(page).getByText('Sam Ortiz was removed. Their tickets keep their name.')).toBeFocused();
   await expect(teammateCard(page).locator('li', { hasText: 'Sam Ortiz' }).getByText('Removed')).toBeVisible();
 
   await openAccount(page);

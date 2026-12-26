@@ -1,5 +1,9 @@
 .model-offline { display: flex; align-items: center; gap: var(--space-2); color: var(--warn); font-weight: 500; }
 .model-offline svg { flex: none; }
+.settings-page .teammates-list:not(:empty) { padding-inline: 16px; border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-card); }
+.settings-page .teammates-list > li:first-child { border-top: 0; }
+.settings-page .teammates-list > li { min-height: 60px; }
+.settings-page .teammates-list + .member-invites { margin-top: 16px; }
 .settings-page .teammates-reach { margin-bottom: var(--space-3); }
 .settings-page .teammates-settings :is(.teammates-invites-title, .member-invites) { margin-top: var(--space-4); }
 .settings-page .teammates-settings > form.account-name { margin-top: var(--space-3); padding-top: var(--space-3); }
@@ -10,31 +14,52 @@
 .settings-page .harness-form .label-hint { min-width: 0; }
 .settings-page .harness-form .label-hint label { margin: 0; }
 .settings-group { min-width: 0; }
-.settings-group h2 { margin: 0 var(--space-3) var(--space-2); color: var(--muted); font-size: .875rem; font-weight: 500; }
-.settings-group .settings-list a { min-height: 44px; padding-inline: 44px var(--space-3); gap: var(--space-2); border-radius: 0; }
-.settings-group .settings-list { overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-card); }
-.settings-group .settings-list li + li { border-top: 1px solid var(--line); }
+.settings-group h2 { margin: 0 0 12px; font: var(--type-section); letter-spacing: -.012em; }
+.settings-page { max-width: 800px; margin-inline: auto; width: 100%; }
+.settings-profile { position: relative; display: flex; gap: 16px; align-items: center; padding: 16px; border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-card); }
+.settings-profile :is(.ticket-face, .settings-person) { display: grid; place-items: center; flex: none; width: 52px; height: 52px; font: var(--type-section); }
+.settings-person { border-radius: 50%; background: var(--accent-tint); color: var(--accent); }
+.settings-person svg { width: 26px; height: 26px; }
+.settings-profile div { display: grid; overflow-wrap: anywhere; font: var(--type-small); color: var(--muted); }
+.settings-profile strong { font: var(--type-section); color: var(--ink); }
+.settings-profile a { margin-left: auto; color: var(--accent); text-decoration: none; font: var(--type-item); }
+.settings-profile a::after { content: ''; position: absolute; inset: 0; }
+.settings-profile:has(a:hover) { background: var(--hover); }
+.settings-profile:has(:focus-visible) { outline: 2px solid var(--focus); }
+.settings-profile a:focus-visible { outline: none; }
+.settings-group .settings-list a { min-height: 56px; padding-inline: 60px 16px; gap: var(--space-2); border-radius: 0; }
+.settings-group .settings-list { overflow: hidden; border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-card); }
+.settings-group .settings-list li + li { border: 0; background: linear-gradient(var(--line), var(--line)) 60px 0 / 100% 1px no-repeat; }
+.settings-group .settings-list a:focus-visible { outline-offset: -3px; border-radius: var(--radius); }
+.settings-list li:has([href$="teammates"], [href$="checks"]) .setting-identity { color: var(--ok); background: var(--ok-tint); }
+.settings-list li:has([href$="notifications"], [href$="issues"]) .setting-identity { color: var(--warn); background: var(--warn-tint); }
 .settings-list li { position: relative; }
 .setting-identity {
   position: absolute;
-  inset: 0 auto 0 var(--space-2);
+  inset: 0 auto 0 14px;
+  height: 32px;
+  margin: auto;
+  background: var(--accent-tint);
+  color: var(--accent);
+  border-radius: var(--radius);
   display: grid;
   place-items: center;
-  width: 28px;
+  width: 32px;
   pointer-events: none;
 }
-.settings-list .setting-identity svg { color: var(--ink-soft); }
+.settings-list .setting-identity svg { color: inherit; width: 18px; height: 18px; }
 .settings-list li:has(a:is(:hover, :focus-visible)) .setting-identity svg { color: var(--accent); }
 .settings-page :is(.notify-row, .intake-access) > svg { flex: none; color: var(--muted); }
 .settings-page .intake-access { margin-bottom: var(--space-4); font-weight: 500; }
 .settings-page .intake-access .icon-action { margin-left: auto; }
 .settings-page #add-project .settings-list { max-width: 36rem; }
 .settings-page:has(#team-settings) .page-content { row-gap: var(--space-6); }
-@media (width >= 1120px) {
-  .settings-page:has(#team-settings) .page-content { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--space-8); align-items: start; }
-  .settings-page:has(#team-settings) .page-content > :not(.settings-group) { grid-column: 1 / -1; }
+.settings-group strong { font: var(--type-item); }
+@media (width < 480px) {
+  .settings-group .settings-list a { grid-template-columns: minmax(0, 1fr) auto; padding-block: 10px; row-gap: 2px; }
+  .settings-group .setting-state { justify-self: start; text-align: left; min-height: 20px; }
+  .settings-group .settings-list a > svg { grid-area: 1 / 2 / 3; }
 }
-.settings-group strong { font-weight: 500; }
 /* A row ends in its state: the shortest detail, then a mark in one column. A row that waits for the person is tinted. */
 .settings-page .setting-state { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); min-height: 28px; font-variant-numeric: tabular-nums; text-align: right; }
 .settings-page .setting-state[data-tone=ok] { color: var(--muted); }
@@ -161,7 +186,7 @@
 .settings-page :is(.panel, .notify) > .list-error { margin-bottom: var(--space-3); }
 @media (min-width: 941px) { .settings-page .list-error button { min-height: 30px; padding-block: 0; } }
 /* Every list of settings is one rounded group, and its lines start where its words start. */
-.settings-page :is(.notify, .project-directory, .github-repositories:not(.teammates-list), .project-checks-list, ul:has(> .setup-step)):not(:empty) { border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-card); }
+.settings-page :is(.notify, .project-directory, .github-repositories:not(.teammates-list), .project-checks-list, ul:has(> .setup-step)):not(:empty) { border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-card); }
 .settings-page :is(.notify > .notify-choice, .project-directory > li, .github-repositories:not(.teammates-list) > li, .project-checks-list > li, .setup-step) { padding-inline: var(--space-3); min-height: 44px; border-block: 0; }
 .settings-page :is(.notify > .notify-choice + .notify-choice, .project-directory > li + li, .github-repositories:not(.teammates-list) > li + li, .project-checks-list > li + li, .setup-step + .setup-step) { background: linear-gradient(var(--line), var(--line)) var(--space-3) 0 / 100% 1px no-repeat; }
 .settings-page .notify > .notify-choice > .notify-row { min-height: 44px; }

@@ -200,7 +200,7 @@ export function TeammatesSettings({ csrf, self = '', member = false }: { csrf: s
     await call(csrf, '/remove', 'POST', { username: teammate.username });
     setConfirming('');
     focusAfterRender('notice');
-    setNotice(<><bdi>{teammate.name}</bdi> was removed. Their requests keep their name.</>);
+    setNotice(<><bdi>{teammate.name}</bdi> was removed. Their tickets keep their name.</>);
   });
 
   const resetTwoStep = (teammate: Teammate) => run(`two-step:${teammate.username}`, async () => {
@@ -400,7 +400,7 @@ export function TeammatesSettings({ csrf, self = '', member = false }: { csrf: s
             </div>
           </div>}
           {teammate.enabled && removing && <div className="teammates-confirm" role="group" aria-label={`Remove ${teammate.name}`}>
-            <p>Remove <bdi>{teammate.name}</bdi>? They will be signed out and cannot sign in again. Their past requests keep their name.{openLinksOf(teammate) > 0 && ` ${openLinks(openLinksOf(teammate))} they made will stop working.`}</p>
+            <p>Remove <bdi>{teammate.name}</bdi>? They will be signed out and cannot sign in again. Their past tickets keep their name.{openLinksOf(teammate) > 0 && ` ${openLinks(openLinksOf(teammate))} they made will stop working.`}</p>
             <div className="actions">
               <button type="button" className="danger" ref={at('confirm')} aria-disabled={busy !== ''} onClick={() => { if (busy === '') void remove(teammate); }}>{inProgress && busy.startsWith('remove:') ? 'Removing...' : <>Remove <bdi>{teammate.name}</bdi></>}</button>
               <button type="button" className="secondary" aria-disabled={busy !== ''} onClick={() => {

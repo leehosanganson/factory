@@ -236,3 +236,21 @@ test('testing a model again keeps the button label while waiting', async ({ page
   await expect(page.locator('.model-state')).toHaveText('Testing');
   await expect(testAgain).toBeDisabled();
 });
+
+test('the Settings profile opens Account for a password login', async ({ page }) => {
+  const { url, token }: Runtime = JSON.parse(await readFile(dashboardRuntimeFile(test.info()), 'utf8'));
+  await page.route('**/ui/session', async route => {
+    const response = await route.fetch();
+    const session = await response.json();
+    await route.fulfill({ response, json: { ...session, password_login: !!session.authenticated, account_name: 'Taylor Lee' } });
+  });
+  await page.goto(url);
+  await page.getByLabel('Access token').fill(token);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
+  await page.reload();
+  await visitPage(page, 'Settings');
+  await expect(page.locator('.settings-profile')).toContainText('Taylor Lee');
+  await page.locator('.settings-profile a').click();
+  await expect(page.getByRole('heading', { name: 'Account', exact: true })).toBeVisible();
+});
