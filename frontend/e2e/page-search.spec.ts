@@ -266,10 +266,14 @@ test('the command menu finds pages in a phone-sized window with a keyboard and k
   await expect(page.locator('.everything-page')).toBeVisible();
   await page.keyboard.press('Control+k');
   await expect(box(page)).toBeFocused();
+  await expect(box(page)).toHaveCSS('font-size', '16px');
+  await settle(page);
+  const searchTop = (await box(page).boundingBox())!.y;
   for (const query of ['s', 'budget 900']) {
     await box(page).fill(query);
     await expect(pages(page)).toHaveCount(2);
     await expect(menu(page).getByText('More pages may match.', { exact: true })).toBeVisible();
+    expect((await box(page).boundingBox())!.y).toBe(searchTop);
     for (const size of widths) {
       // The typed words stay when the window changes between the desktop and phone layouts.
       await page.setViewportSize({ width: size.width, height: size.height });
