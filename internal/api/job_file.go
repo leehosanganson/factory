@@ -43,7 +43,7 @@ func (h *Handler) serveJobFile(w http.ResponseWriter, r *http.Request, jobID str
 		return
 	}
 	job, err := h.viewer(r, caller).DownloadJob(jobID)
-	if err != nil || !job.Status.Terminal() || !h.downloads.has(jobID) {
+	if err != nil || !job.Status.Terminal() || !h.downloads.available(r.Context(), []string{jobID})[jobID] {
 		writeError(w, http.StatusNotFound, "not_found", "There is no file to preview for this request.")
 		return
 	}
@@ -56,7 +56,16 @@ func (h *Handler) serveJobFile(w http.ResponseWriter, r *http.Request, jobID str
 		writeError(w, http.StatusNotFound, "not_found", "This file is not part of the change.")
 		return
 	}
-	content, err := readJobChangeFile(h.downloads.read, jobID, relative)
+	archive, err := h.downloads.read(r.Context(), jobID)
+	if errors.Is(err, errDownloadUnavailable) {
+		downloadUnavailable(w)
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusNotFound, "not_found", "There is no file to preview for this request.")
+		return
+	}
+	content, err := readJobChangeFile(archive, relative)
 	switch {
 	case errors.Is(err, errJobFileTooLarge):
 		writeError(w, http.StatusRequestEntityTooLarge, "file_too_large", "This file is too large to preview.")
@@ -123,11 +132,7 @@ func changedFileListed(evidence *restjobs.VerificationEvidence, relative string)
 // readJobChangeFile returns the new content of files/<relative> from the change
 // zip. Only regular entries are read, and the size is capped before and while
 // reading.
-func readJobChangeFile(read func(jobID string) ([]byte, error), jobID, relative string) ([]byte, error) {
-	archive, err := read(jobID)
-	if err != nil {
-		return nil, errJobFileMissing
-	}
+func readJobChangeFile(archive []byte, relative string) ([]byte, error) {
 	reader, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
 	if err != nil {
 		return nil, errJobFileMissing

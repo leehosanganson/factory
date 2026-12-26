@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leehosanganson/factory/internal/filestore"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
@@ -50,14 +51,13 @@ func TestWorkerSendsTheChangeDownloadForItsAttempt(t *testing.T) {
 		Ready:               func() bool { return true },
 		ReadyError:          func(context.Context) error { return nil },
 		RemoteWorkerAPI:     &RemoteWorkerAPIConfig{Secret: []byte(remoteTestSecret), Store: store},
-		DownloadsDir:        dir,
+		FileStore:           filestore.NewFolder(dir),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	path := "/v1/worker/attempts/" + remoteTestJobID + "/download"
 	content := testChangeZip(t, "the change")
-	saved := filepath.Join(dir, remoteTestJobID+".zip")
 
 	if response := remoteRequest(handler, path, downloadUploadBody(content), "wrong-secret"); response.Code != http.StatusUnauthorized {
 		t.Fatalf("wrong secret: %d", response.Code)
@@ -69,13 +69,18 @@ func TestWorkerSendsTheChangeDownloadForItsAttempt(t *testing.T) {
 	if response := remoteRequest(handler, path, downloadUploadBody(content), remoteTestSecret); response.Code == http.StatusOK {
 		t.Fatalf("a Worker that lost the attempt saved a download")
 	}
-	if _, err := os.Stat(saved); !os.IsNotExist(err) {
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatalf("download saved for a lost attempt: %v", err)
 	}
 	store.heartbeatErr = nil
 	if response := remoteRequest(handler, path, downloadUploadBody(content), remoteTestSecret); response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"recorded"`) {
 		t.Fatalf("upload: %d %s", response.Code, response.Body.String())
 	}
+	files, err := manager.ReadyFiles(t.Context(), []string{remoteTestJobID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := filepath.Join(dir, files[remoteTestJobID].Key)
 	got, err := os.ReadFile(saved)
 	if err != nil || !bytes.Equal(got, content) {
 		t.Fatalf("saved download differs: %v", err)
@@ -103,7 +108,7 @@ func TestOnlyTheOwnerDownloadsAFinishedChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	content := testChangeZip(t, "the change")
-	if err := downloads.save(job.ID, content); err != nil {
+	if err := downloads.save(t.Context(), job.ID, content); err != nil {
 		t.Fatal(err)
 	}
 	get := func(who, path string) *httptest.ResponseRecorder {
@@ -137,6 +142,16 @@ func TestOnlyTheOwnerDownloadsAFinishedChange(t *testing.T) {
 			t.Fatalf("%s downloaded alice's change: %d", who, response.Code)
 		}
 	}
+	downloads.objects = filestore.NewFolder("/dev/null")
+	if err := downloads.save(t.Context(), job.ID, content); err == nil {
+		t.Fatal("saved to unavailable store")
+	}
+	if got := get("alice", path); got.Code != http.StatusServiceUnavailable || !strings.Contains(got.Body.String(), "file store") {
+		t.Fatalf("unavailable download: %d", got.Code)
+	}
+	if expired, err := downloads.files.ExpiredFiles(t.Context(), time.Now().Add(time.Hour)); err != nil || len(expired) != 1 {
+		t.Fatal("failed upload not pending", err)
+	}
 	detail := get("alice", "/v1/jobs/"+job.ID)
 	if detail.Code != http.StatusOK || !strings.Contains(detail.Body.String(), `"download":true`) {
 		t.Fatalf("owner detail does not offer the download: %s", detail.Body.String())
@@ -146,39 +161,52 @@ func TestOnlyTheOwnerDownloadsAFinishedChange(t *testing.T) {
 	}
 }
 
-func TestDownloadsKeepTheNewestTwoHundred(t *testing.T) {
-	downloads, err := newJobDownloads(t.TempDir())
+func newJobDownloads(dir string) (*jobDownloads, error) {
+	objects := filestore.NewFolder(filepath.Join(dir, "objects"))
+	return &jobDownloads{dir: dir, files: &restjobs.LocalManager{}, objects: objects}, objects.Check(context.Background())
+}
+
+func TestDownloadsKeepOldResultsAndCheckIntegrity(t *testing.T) {
+	d, err := newJobDownloads(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	content := testChangeZip(t, "x")
-	ids := make([]string, 0, maxKeptDownloads+2)
-	for i := range maxKeptDownloads + 2 {
-		id := fmt.Sprintf("00000000-0000-4000-8000-%012d", i)
-		ids = append(ids, id)
-		if err := downloads.save(id, content); err != nil {
-			t.Fatal(err)
-		}
-		// Each download is newer than the one before it.
-		at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(i) * time.Minute)
-		if err := os.Chtimes(downloads.path(id), at, at); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := downloads.save(ids[len(ids)-1], content); err != nil {
+	ctx := t.Context()
+	zip := testChangeZip(t, "first")
+	id := fmt.Sprintf("00000000-0000-4000-8000-%012d", 0)
+	legacy := filepath.Join(d.dir, id+".zip")
+	if err := os.WriteFile(legacy, zip, 0600); err != nil {
 		t.Fatal(err)
 	}
-	entries, err := os.ReadDir(downloads.dir)
+	if got, err := d.read(ctx, id); err != nil || !bytes.Equal(got, zip) {
+		t.Fatal("legacy download", err)
+	}
+	current := testChangeZip(t, "new")
+	for i := range 202 {
+		if err := d.save(ctx, fmt.Sprintf("00000000-0000-4000-8000-%012d", i), current); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := d.read(ctx, id); err != nil || !bytes.Equal(got, current) {
+		t.Fatal("lost download", err)
+	}
+	files, err := d.files.ReadyFiles(ctx, []string{id})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != maxKeptDownloads || downloads.has(ids[0]) || downloads.has(ids[1]) || !downloads.has(ids[2]) {
-		t.Fatalf("kept %d downloads", len(entries))
+	for _, size := range []int{len(current), len(current) - 1} {
+		if err := os.WriteFile(filepath.Join(d.dir, "objects", files[id].Key), make([]byte, size), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.read(ctx, id); err != errDownloadUnavailable {
+			t.Fatal("corrupt download", err)
+		}
+	}
+	if got, err := os.ReadFile(legacy); err != nil || !bytes.Equal(got, zip) {
+		t.Fatal("changed legacy file")
 	}
 }
 
-// In a Thread, only the owner of a Job is told it has a download: the
-// operator sees it on their own Threads but not on anyone else's.
 func TestThreadDetailOffersDownloadsOnlyToTheOwner(t *testing.T) {
 	manager := newTestManager(t, managerConfig(4, 8, 8))
 	h := newTestHandler(t, manager, nil)
@@ -199,7 +227,7 @@ func TestThreadDetailOffersDownloadsOnlyToTheOwner(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := downloads.save(claim.Attempt.JobID, testChangeZip(t, who)); err != nil {
+		if err := downloads.save(t.Context(), claim.Attempt.JobID, testChangeZip(t, who)); err != nil {
 			t.Fatal(err)
 		}
 		if err := manager.FinishAttempt(claim.Attempt, restjobs.StatusSucceeded); err != nil {

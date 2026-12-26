@@ -64,7 +64,7 @@ func TestOwnerPreviewsAChangedFileOnly(t *testing.T) {
 		"big.html":     bytes.Repeat([]byte("a"), maxJobPreviewBytes+1),
 		"broken.html":  {0xff, 0xfe, 'h', 'i'},
 	})
-	if err := downloads.save(job.ID, zipContent); err != nil {
+	if err := downloads.save(t.Context(), job.ID, zipContent); err != nil {
 		t.Fatal(err)
 	}
 	claim, err := manager.ClaimNext()
@@ -171,7 +171,7 @@ func TestJobFilePreviewRefusesWhatIsNotAFinishedChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A zip that exists while the Job is still queued must not be previewed.
-	if err := downloads.save(job.ID, testChangeFilesZip(t, map[string][]byte{"index.html": []byte("<p>draft</p>")})); err != nil {
+	if err := downloads.save(t.Context(), job.ID, testChangeFilesZip(t, map[string][]byte{"index.html": []byte("<p>draft</p>")})); err != nil {
 		t.Fatal(err)
 	}
 	claim, err := manager.ClaimNext()
@@ -204,7 +204,7 @@ func TestJobFilePreviewIsReadOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := downloads.save(job.ID, testChangeFilesZip(t, map[string][]byte{"index.html": []byte("<p>page</p>")})); err != nil {
+	if err := downloads.save(t.Context(), job.ID, testChangeFilesZip(t, map[string][]byte{"index.html": []byte("<p>page</p>")})); err != nil {
 		t.Fatal(err)
 	}
 	claim, err := manager.ClaimNext()

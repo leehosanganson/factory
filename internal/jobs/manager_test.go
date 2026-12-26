@@ -316,6 +316,33 @@ func TestQueueFullRejectsWithoutRecordAndKeyCanBeReused(t *testing.T) {
 	}
 }
 
+func TestFileRetiredWhenMemoryEvictsJob(t *testing.T) {
+	m := testManager(t, Config{QueueCapacity: 1, MaxConcurrentJobs: 1, MaxRecords: 1, MaxEventsPerJob: 4})
+	job, _, err := m.Admit("first", Request{Repository: "widget", Task: "first"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.ClaimNext(); err != nil {
+		t.Fatal(err)
+	}
+	key := "0123456789abcdef0123456789abcdef"
+	if err := m.BeginFile(t.Context(), JobFile{Key: key, JobID: job.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.PublishFile(t.Context(), key); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Finish(job.ID, StatusSucceeded); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := m.Admit("second", Request{Repository: "widget", Task: "second"}); err != nil {
+		t.Fatal(err)
+	}
+	if keys, err := m.ExpiredFiles(t.Context(), time.Now()); err != nil || len(keys) != 1 || keys[0] != key {
+		t.Fatalf("not retired: %v %v", keys, err)
+	}
+}
+
 func TestRegistryEvictsOldestTerminalAndPreservesActiveJobs(t *testing.T) {
 	manager := testManager(t, Config{QueueCapacity: 3, MaxConcurrentJobs: 1, MaxRecords: 3, MaxEventsPerJob: 4})
 	oldest, _, err := manager.Admit("oldest", Request{Repository: "widget", Task: "oldest"})

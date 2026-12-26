@@ -142,3 +142,25 @@ With `backend: "gitlab"`, Factory pushes the job branch to a GitLab project and 
 With SQLite or PostgreSQL selected, queued jobs are eligible for resumption and running jobs require operator investigation; the server does not replay possibly ambiguous provider operations automatically. Confirmed PR identity and URL are returned by authenticated `GET /v1/jobs/{id}` and retained in job history. Separately, for an eligible failed or interrupted job with a persisted provider attempt and retained workspace, the explicit authenticated `POST /v1/jobs/{id}/reconcile` action performs a read-only lookup when the API runtime has the required executor. An exact match is stored as a separate provider observation with an audit event, but no provider outcome or success status is written because the earlier provider write may still complete. The route returns a conflict and the job remains failed or running. Repeating an identical observation does not add another audit event; conflicting observations are rejected. No harness or provider write is replayed. In a workers-disabled control plane backed by separate workers, this endpoint cannot perform the lookup because worker processes do not expose that callback. Repeating the original idempotency key after restart returns the original job rather than creating a second one. Provider failure, an unconfirmed provider write, workflow failure, and cancellation do not produce a successful job result.
 
 Key files must be regular, non-symlink files owned by the effective user, owner-readable, and inaccessible to group/others, or regular files owned by root that no group or other user can write, which may be reached through a symbolic link (as in a Kubernetes Secret volume). The shared key and provider token are read at startup; rotation requires restart. Raw secrets are redacted in formatting and are not passed to the workflow harness.
+
+## Job downloads
+
+With SQLite or PostgreSQL the server keeps change zips in `files` inside `web_ui.setup_directory`. Without that directory, set `file_store` to enable downloads. For a different folder use `"file_store": {"kind":"folder","path":"/srv/factory/files"}`. Give Factory a dedicated folder: it sets permissions to 0700. With memory persistence, Factory instead clears and uses only the `files-temporary` child of the setup directory or configured path. Memory cannot use S3. Servers that share one PostgreSQL database need S3 or a folder that all of them can open.
+
+For S3 or Garage add this top-level setting instead:
+
+```json
+"file_store": {
+  "kind": "s3",
+  "endpoint": "https://garage.example.org",
+  "region": "garage",
+  "bucket": "factory",
+  "prefix": "production",
+  "access_key_id_file": "/etc/factory/s3-id",
+  "secret_access_key_file": "/etc/factory/s3-secret"
+}
+```
+
+Use an existing private bucket. Allow the server to check the bucket and read, write and delete objects under the optional prefix. Each key file must hold one value. Use private files or a read-only root-owned Secret mount. For a private certificate authority, set `ca_file` to its absolute PEM file path. HTTP is allowed only on loopback or with `allow_http: true` on a trusted network. Only the server needs these keys. Changing settings does not move objects.
+
+The server checks the size and SHA-256 checksum before sending a download. There is no longer a 200-file limit. Old zips in `downloads/` remain readable and are never cleaned up. At startup and daily, Factory removes incomplete or replaced files after seven days. Invalid settings stop startup. An unreachable store produces a warning instead. Affected downloads return HTTP 503 until the store works again.
