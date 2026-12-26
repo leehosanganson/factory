@@ -59,7 +59,8 @@ async function mockLinks(page: Page) {
 // openSettings opens the Settings page, where the link, folder and AI model cards live.
 async function openSettings(page: Page, section: 'ai-model' | 'code/link' | 'code/folder' | 'code/github') {
   await visitSettings(page, section);
-  await expect(page.getByRole("heading", { name: { 'code/link': 'Public link', 'code/folder': 'Projects folder', 'code/github': 'GitHub', 'ai-model': 'AI model' }[section], exact: true })).toBeVisible();
+  if (section === 'ai-model') return expect(page.getByRole('heading', { name: 'Agents', level: 1, exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: { 'code/link': 'Public link', 'code/folder': 'Projects folder', 'code/github': 'GitHub' }[section], exact: true })).toBeVisible();
 }
 
 async function addLink(page: Page) {
@@ -240,7 +241,7 @@ for (const width of [1280, 390]) {
       const review = page.getByRole('dialog', { name: 'Ticket review', exact: true });
       await expect(review.getByRole('heading', { level: 2 })).toBeVisible();
       // The review screen shows only the request board and its review, never the Settings page.
-      await expect(page.getByRole('heading', { name: 'AI model', exact: true })).toHaveCount(0);
+      await expect(page.getByRole('region', { name: 'AI model', exact: true })).toHaveCount(0);
       await expect(page.getByRole('complementary', { name: 'Workspace navigation', includeHidden: true })).toHaveCount(1);
       await review.screenshot({ path: `${dir}/request-review-${width}-${scheme}.png` });
 

@@ -53,7 +53,8 @@ const mainPages = [
   ['Notifications', '#settings/notifications', 'Notifications'],
   ['History', '#notebook/house-plan/plan.md/history', 'History'],
   ['Settings', '#settings', 'Settings'],
-  ['Settings section', '#settings/ai-model', 'AI model'],
+  ['Settings section', '#settings/teammates', 'Teammates'],
+  ['Agent', '#agents/-', 'Agents'],
   ['Schedules', '#operations', 'Schedules'],
 ] as const;
 

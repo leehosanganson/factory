@@ -1,0 +1,85 @@
+import { readFile } from 'node:fs/promises';
+import type { Page, TestInfo } from '@playwright/test';
+import { expect } from './fixture.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
+import { mockTickets, todoRow, type Row } from './tickets-mock.js';
+
+// A server with coding agents for browser specs, built on Playwright routes. It follows internal/api/harness_settings.go and
+// agent_names.go: the session lists the agents for everyone, the harness read adds the admin's settings, and a POST saves a
+// choice, tests it, or names an agent. A test passes at once unless failure says why it fails.
+type Settings = { revision: number; validation: number; provider: string; model: string; status: string; confirmed: boolean; failure_reason?: string };
+export type MockAgent = {
+  name: string; program: string; custom?: string; initials?: string; isolation?: string; settings: Settings;
+  models: { provider: string; model: string }[]; keyProviders: string[]; signedIn?: boolean; away?: boolean;
+};
+type Write = { action: string; agent?: string; provider?: string; model?: string; use?: boolean; api_key?: string; remove_key?: boolean; revision: number; name?: string; initials?: string };
+export type AgentsMock = {
+  agents: MockAgent[]; savedKeys: { provider: string; saved_at: string }[]; writes: Write[];
+  online: boolean; down: boolean; failure?: string;
+  // refuse answers the next write of an action with an error instead.
+  refuse?: { action: string; status: number; code: string; message: string };
+};
+
+const chosen = (provider: string, model: string): Settings => ({ revision: 1, validation: 1, provider, model, status: 'passed', confirmed: true });
+export const nothingChosen = (): Settings => ({ revision: 0, validation: 0, provider: '', model: '', status: '', confirmed: false });
+export const claude = (fields: Partial<MockAgent> = {}): MockAgent => ({ name: 'claude', program: 'Claude Code', isolation: 'sandbox', settings: chosen('anthropic', 'sonnet'), models: [{ provider: 'anthropic', model: 'sonnet' }, { provider: 'anthropic', model: 'opus' }], keyProviders: ['anthropic'], ...fields });
+export const codex = (fields: Partial<MockAgent> = {}): MockAgent => ({ name: 'codex', program: 'Codex', isolation: 'sandbox', settings: chosen('openai', 'gpt-5.2'), models: [{ provider: 'openai', model: 'gpt-5.2' }], keyProviders: ['openai'], ...fields });
+export const working = (id: string, task: string, agent: string, fields: Partial<Row> = {}) => todoRow(id, task, { status: 'in_progress', agent, updated_at: new Date(Date.now() - 6 * 60_000).toISOString(), ...fields, ...{ run_agent: agent } });
+
+const labelOf = (agent: MockAgent) => agent.custom || agent.program;
+
+export async function mockAgents(page: Page, agents: MockAgent[], options: { rows?: Row[] } = {}): Promise<AgentsMock> {
+  const mock: AgentsMock = { agents, savedKeys: [{ provider: 'anthropic', saved_at: '2026-12-01T00:00:00Z' }], writes: [], online: true, down: false };
+  const ready = (agent: MockAgent) => mock.online && !agent.away && agent.settings.confirmed;
+  await mockTickets(page, options.rows ?? []);
+  for (const path of ['**/ui/session', '**/ui/login']) {
+    await page.route(path, async (route) => {
+      let response, body;
+      try { response = await route.fetch(); body = await response.json(); }
+      catch { return; } // The page closed or navigated while this read was in flight.
+      if (mock.down) return route.fulfill({ status: 503, json: {} });
+      await route.fulfill({ response, json: { ...body, execution_ready: mock.agents.some(ready), agents: mock.agents.map((agent) => ({
+        name: agent.name, label: labelOf(agent), initials: agent.initials, program: agent.program, ready: ready(agent), isolation: agent.isolation,
+        service_label: { anthropic: 'Anthropic', openai: 'OpenAI' }[agent.settings.provider], model: agent.settings.model || undefined,
+      })) } });
+    });
+  }
+  await page.route('**/ui/api/v1/harness', (route) => {
+    if (mock.down) return route.fulfill({ status: 503, json: {} });
+    const here = mock.agents.filter((agent) => !agent.away);
+    if (route.request().method() === 'GET') {
+      const views = here.map((agent) => ({ name: agent.name, label: labelOf(agent), initials: agent.initials, program: agent.program, adapter: agent.name, ready: ready(agent), settings: agent.settings, worker_models: agent.models, api_key_providers: agent.keyProviders, signed_in: agent.signedIn }));
+      return route.fulfill({ json: { settings: views[0]?.settings ?? nothingChosen(), worker_online: mock.online, execution_ready: here.some(ready), worker_models: views[0]?.worker_models ?? [], api_key_providers: views[0]?.api_key_providers ?? [], saved_keys: mock.savedKeys, agents: views } });
+    }
+    const body = route.request().postDataJSON() as Write;
+    mock.writes.push(body);
+    if (mock.refuse?.action === body.action) return route.fulfill({ status: mock.refuse.status, json: { error: { code: mock.refuse.code, message: mock.refuse.message } } });
+    const agent = mock.agents.find((item) => item.name === body.agent)!;
+    if (body.action === 'name') {
+      Object.assign(agent, { custom: body.name === agent.program ? '' : body.name, initials: body.initials?.toUpperCase() || undefined });
+      return route.fulfill({ json: { label: labelOf(agent), initials: agent.initials } });
+    }
+    const current = agent.settings;
+    if (body.action === 'save') {
+      agent.settings = { ...current, revision: current.revision + 1, provider: body.provider ?? '', model: body.model ?? '', status: '', confirmed: false, failure_reason: undefined };
+      if (body.api_key || body.remove_key) mock.savedKeys = mock.savedKeys.filter(({ provider }) => provider !== body.provider);
+      if (body.api_key) mock.savedKeys.push({ provider: body.provider!, saved_at: '2026-12-26T09:00:00Z' });
+    }
+    if (body.action === 'validate') agent.settings = { ...current, validation: current.validation + 1, status: mock.failure ? 'failed' : 'passed', confirmed: !mock.failure && !!body.use, failure_reason: mock.failure };
+    return route.fulfill({ json: agent.settings });
+  });
+  return mock;
+}
+
+export async function signInAs(page: Page, info: TestInfo, role: 'operator' | 'submitter' = 'operator') {
+  const { url, token, submitterToken }: Runtime = JSON.parse(await readFile(dashboardRuntimeFile(info), 'utf8'));
+  await page.goto(url);
+  await page.getByLabel('Access token').fill(role === 'operator' ? token : submitterToken);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Board', level: 1, exact: true })).toBeVisible();
+}
+
+export async function openAgent(page: Page, hash: string, info: TestInfo, role?: 'operator' | 'submitter') {
+  await signInAs(page, info, role);
+  await page.evaluate((address) => { window.location.hash = address; }, hash);
+}

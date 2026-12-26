@@ -57,7 +57,7 @@ test('with nothing set up, Requests names what is still needed and Settings show
   await signIn(page, token);
 
   await expect(summaryLine(page).locator('[data-message="note"]')).toHaveText('Still needed: an AI model and a project.');
-  await expect(summaryLine(page).getByRole('link', { name: 'Choose an AI model' })).toHaveAttribute('href', '#settings/ai-model');
+  await expect(summaryLine(page).getByRole('link', { name: 'Choose an AI model' })).toHaveAttribute('href', '#ai-model');
   await expect(summaryLine(page).locator('.next')).toHaveText('AI model');
   // The steps are one ordered list, and the ways to begin sit in the last step. Only the next step has a filled button.
   await expect(summaryLine(page).getByRole('heading', { name: 'Get started', exact: true })).toBeVisible();
@@ -155,7 +155,7 @@ test('each step link scrolls to its own control', async ({ page }) => {
   await signIn(page, token);
   await openSettings(page);
   const targets: [string, string, () => Locator][] = [
-    ['Set up: Go to AI model settings', '#ai-model', () => page.getByRole('heading', { name: 'AI model', exact: true })],
+    ['Set up: Go to Agents', '#agents/-', () => page.getByRole('region', { name: 'AI model', exact: true })],
     ['Set up: Go to project settings', '#add-project', () => page.locator('#add-project')],
     ['Set up: Go to GitHub settings', '#github', () => page.getByRole('heading', { name: 'GitHub', exact: true })],
     ['Set up: Go to teammate settings', '#teammates', () => page.getByRole('heading', { name: 'Teammates', exact: true })],

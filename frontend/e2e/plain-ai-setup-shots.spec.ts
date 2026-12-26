@@ -40,7 +40,7 @@ async function open(page: Page, runtime: Runtime, workerModels: { provider: stri
 async function openSettings(page: Page) {
   await visitSettings(page, 'ai-model');
   const section = page.getByRole('region', { name: 'AI model', exact: true });
-  await expect(page.getByRole('heading', { level: 1, name: 'AI model', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'AI model', exact: true })).toBeVisible();
   return section;
 }
 

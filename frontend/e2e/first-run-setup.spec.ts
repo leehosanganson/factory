@@ -41,8 +41,8 @@ test('an operator finishes AI model setup under the draft, then sends it with th
   await expect(draft(page, 'Tidy the footer links').getByText('AI model setup is not finished, so this ticket cannot be sent yet.')).toBeVisible();
 
   await page.getByRole('button', { name: 'Finish AI model setup here', exact: true }).click();
-  const settings = page.getByRole('region', { name: 'AI model settings', exact: true });
-  await expect(settings.getByRole('heading', { name: 'AI model settings', exact: true })).toBeVisible();
+  const settings = page.getByRole('region', { name: 'AI model', exact: true });
+  await expect(settings.getByRole('heading', { name: 'AI model', exact: true })).toBeVisible();
   await expect(page.locator('.draft-task', { hasText: 'Tidy the footer links' })).toBeVisible();
 
   await settings.getByRole('button', { name: 'Use this model' }).click();

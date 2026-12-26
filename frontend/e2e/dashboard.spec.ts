@@ -113,8 +113,8 @@ test('blocked submissions explain setup and preserve input', async ({ page }) =>
   await page.locator('.drafts-tray summary').click();
   await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
   await page.getByRole('link', { name: 'Choose an AI model' }).first().click();
-  await expect(page).toHaveURL(/#settings\/ai-model$/);
-  await expect(page.getByRole('heading', { name: 'AI model', exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/#agents\/-$/);
+  await expect(page.getByRole('region', { name: 'AI model', exact: true })).toBeVisible();
 });
 
 test('operator picks a Worker model, and one press saves, tests and uses it, also when the page is left', { tag: '@core' }, async ({ page }) => {
@@ -138,7 +138,7 @@ test('operator picks a Worker model, and one press saves, tests and uses it, als
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await openAiModelSettings(page);
-  await expect(page.getByRole('heading', { name: 'AI model', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'AI model', exact: true })).toBeVisible();
   // With nothing saved, the Worker's first model is preselected and ready to save.
   await expect(nativeField(page.getByLabel('Model', { exact: true }))).toHaveValue('0');
   await expect(page.locator('.model-state')).toHaveText('Not tested');
@@ -377,7 +377,7 @@ test('AI model settings labels every field and says why actions are off', { tag:
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await openAiModelSettings(page);
-  await expect(page.getByRole('heading', { name: 'AI model', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'AI model', exact: true })).toBeVisible();
   const section = page.getByRole('region', { name: 'AI model', exact: true });
   await expect(section).toContainText('AI service');
   await expect(page.getByLabel('AI service', { exact: true })).toBeVisible();
@@ -461,7 +461,7 @@ test('operator returning from confirmed AI model settings sees readiness without
   await expect(page.getByRole('link', { name: 'Choose an AI model' })).toBeVisible();
 
   await openAiModelSettings(page);
-  await expect(page.getByRole('heading', { name: 'AI model', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'AI model', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Use this model for new work', exact: true }).click();
   await expect(page.locator('.model-state').filter({ hasText: 'In use' })).toBeVisible();
 
@@ -965,8 +965,13 @@ for (const role of ['submitter', 'operator'] as const) {
     await expect(detail).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(select).toBeFocused();
+    // The run may be working, in the last lane, or already failed, in the first one. Opening the card hides its tools and the
+    // poll can change its lane, so the page gets shorter: at the end of the page the browser must then scroll up. Room above
+    // and below the board leaves only scrolling that the app causes.
+    await page.evaluate(() => { document.body.style.paddingBlock = '100vh'; });
     await select.evaluate(button => button.scrollIntoView({ block: 'center' }));
     const before = await page.evaluate(() => window.scrollY);
+    expect(before).toBeGreaterThan(0);
     await select.press('Enter');
     await expect(detail).toBeFocused();
     await expect(detail).toBeInViewport({ ratio: 0.95 });
