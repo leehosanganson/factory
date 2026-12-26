@@ -1,4 +1,4 @@
-import { useId, type CSSProperties } from 'react';
+import { useId, useLayoutEffect, type CSSProperties } from 'react';
 
 // Separate bits choose the landscape and stamp, so projects in the same colour can still look different.
 function seed(id: string) {
@@ -8,15 +8,35 @@ function seed(id: string) {
 }
 
 const hues = [226, 193, 158, 42, 21, 315, 266, 345, 176, 206];
-export const projectHue = (id: string) => hues[seed(id) % hues.length];
+export const projectHue = (id: string) => hues[(seed(id) >>> 8) % hues.length];
+
+// The directory is shared by the sidebar, cards and covers (including portals).
+// Allocate each colour once before reusing it, independent of display order.
+export function useProjectPalette(ids: (string | undefined)[]) {
+  const keys = ids.flatMap(id => id ? [seed(id)] : []).sort((a, b) => a - b).join(',');
+  useLayoutEffect(() => {
+    if (!keys) return;
+    const root = document.documentElement.style;
+    const hashes = keys.split(',').map(Number);
+    const used = new Set<number>();
+    for (const hash of hashes) {
+      if (used.size === hues.length) used.clear();
+      let index = (hash >>> 8) % hues.length;
+      while (used.has(index)) index = (index + 3) % hues.length;
+      used.add(index);
+      root.setProperty(`--project-${hash}`, String(hues[index]));
+    }
+    return () => { for (const hash of hashes) root.removeProperty(`--project-${hash}`); };
+  }, [keys]);
+}
 
 export function hueStyle(id: string) {
-  const h = projectHue(id);
+  const h = `var(--project-${seed(id)}, ${projectHue(id)})`;
   return {
     '--hue-ink': `light-dark(hsl(${h} 62% 26%), hsl(${h} 75% 84%))`,
     '--hue-fill': `light-dark(hsl(${h} 72% 92%), hsl(${h} 42% 18%))`,
     '--hue-edge': `light-dark(hsl(${h} 54% 37%), hsl(${h} 55% 69%))`,
-    '--hue-1': `hsl(${h - 9} 81% 58%)`, '--hue-2': `hsl(${h + 12} 74% 35%)`,
+    '--hue-1': `hsl(calc(${h} - 9) 81% 58%)`, '--hue-2': `hsl(calc(${h} + 12) 74% 35%)`,
   } as CSSProperties;
 }
 

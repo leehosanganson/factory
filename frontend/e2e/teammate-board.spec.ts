@@ -80,12 +80,13 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       const mine = scope.getByRole('button', { name: 'Mine', exact: true });
       await expect(everyone).toHaveAttribute('aria-pressed', 'true');
       await expect(mine).toHaveAttribute('aria-pressed', 'false');
-      // The chosen half has the pale accent; the full accent stays for New request.
-      await expect(everyone).toHaveCSS('background-color', await colour(page, 'accent-tint'));
+      // A raised thumb and a strong edge distinguish the selected side.
+      await expect(everyone).toHaveCSS('background-color', await colour(page, 'thumb'));
+      await expect(everyone).toHaveCSS('box-shadow', /inset/);
       await expect(mine).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
       const card = page.locator(`[data-thread-id="${otherThreadID}"]`).locator('xpath=ancestor::article[1]');
       await expect(card).toHaveAccessibleName("Teammate's request");
-      await expect(card.getByText('fixture', { exact: true })).toHaveCount(0);
+      await expect(card.locator('.card-place .ticket-project')).toHaveText('fixture');
       await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
       await await shot(page, scope, testInfo.outputPath(`switch-everyone-${name}.png`));
       await await shot(page, card, testInfo.outputPath(`teammate-card-${name}.png`));

@@ -10,6 +10,7 @@ import { Sheet, modalOpen, useLayer, useOutsidePointer, useShortcut } from './la
 import { useNarrowScreen } from './phone-fold';
 import { Icon, IconButton, Tooltip, type IconName } from './icons';
 import type { ProjectLink } from './project-directory';
+import { useProjectPalette } from './project-look';
 import { ProjectPictureMark } from './project-pictures';
 import { canvasShortcuts, editorShortcuts, Kbd, shortcuts } from './shortcuts';
 
@@ -258,6 +259,7 @@ export function AppShell({ role, pages, projects, activeProject, unread, current
       <button className="secondary" onClick={dismiss}>Close</button>
     </Sheet>}
   </>;
+  useProjectPalette(projects.map(({ mark }) => mark.id));
   const phone = useNarrowScreen(phoneLayout);
   const [open, setOpen] = useState(false);
   useEffect(() => {

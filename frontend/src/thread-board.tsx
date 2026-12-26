@@ -18,13 +18,15 @@ import { phoneLayout } from './app-shell';
 import { answerPending, requestStatus, StateMark, statuses, type StatusKey } from './status';
 import { announce, useAnnounce } from './announcer';
 import { boardLabels, comparePosition, comparePriority, movable, priorities, priorityName, sameLabel, savePlace, useTicketFields } from './ticket-fields';
+import { BoardLanes } from './board-lanes';
 import { useBoardMove } from './board-move';
 import { CardMenu, type CardMenuView, type Move } from './card-menu';
 import { FailedTickets, QuickAdd } from './quick-add';
 import { discardQuickTicket, sendQuickTicket, setQuickTickets, useQuickTickets } from './quick-tickets';
 import { useLatestCallback } from './use-latest-callback';
 import { Page } from './page';
-import { personTurn, TurnFace } from './turn';
+import { ProjectCover } from './project-look';
+import { personTurn } from './turn';
 
 export type ThreadRequest = { repository: string; task: string; agent?: string };
 // goalID is attached after the request is queued; it is never part of the create body.
@@ -239,7 +241,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
     if (!previous || previous.button.isConnected || document.activeElement !== document.body) return;
     const id = previous.ids.find((item) => ticketButtons.current.has(item));
     if (id) ticketButtons.current.get(id)!.focus({ preventScroll: id === previous.ids[0] });
-    else (waitingButton.current ?? filterButton.current)?.focus();
+    else (waitingButton.current?.offsetWidth ? waitingButton.current : filterButton.current)?.focus();
   });
 
   useLayoutEffect(() => {
@@ -381,7 +383,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
       setVisibleAnswer(undefined);
       return;
     }
-    const observer = new IntersectionObserver(([entry]) => setVisibleAnswer(entry.isIntersecting ? firstAnswer : undefined));
+    const observer = new IntersectionObserver(([entry]) => setVisibleAnswer(entry.intersectionRatio >= 0.5 ? firstAnswer : undefined), { threshold: 0.5 });
     observer.observe(button);
     return () => observer.disconnect();
   }, [firstAnswer, threads, query, ownerFilter, dueFilter, priorityFilter, labelFilter, sortOrder, waitingOnly]);
@@ -452,7 +454,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
       const at = laneRows(group).findIndex((row) => row.id === id);
       if (!place(id, group, step < 0 ? at - 1 : at + 2)) announce(step < 0 ? 'Already at the top' : 'Already at the bottom');
     },
-    onMenu: (id) => { const thread = rowOf(id); if (thread && editable(thread)) setCardMenu({ id, view: 'menu' }); },
+    onMenu: (id) => { const thread = rowOf(id); if (thread && (editable(thread) || thread.mine !== false || thread.owner_mine)) setCardMenu({ id, view: 'menu' }); },
   });
   // P and L act on the card with focus, then the one under the pointer, then the open request.
   function openMarks(view: 'priority' | 'labels') {
@@ -466,6 +468,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   useShortcut('l', () => openMarks('labels'));
   const menuThread = cardMenu ? rowOf(cardMenu.id) : undefined;
   // A card draws again only when something it shows changed, so what it gets here stays the same between renders.
+  const refresh = useLatestCallback(onRefresh);
   const selectCard = useLatestCallback(onSelect);
   const checkCard = useLatestCallback((id: string) => { void cardFollowup(id, onAskCheck, setAsking); });
   const restartCard = useLatestCallback((id: string) => { void cardFollowup(id, onRestart, setRestarting); });
@@ -478,7 +481,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   const cardAssign = useMemo<ThreadAssign | undefined>(() => canAssign ? { people: assignPeople ?? [], agents: assignAgents, csrf: assignCSRF ?? '', changed: assigned } : undefined, [canAssign, assignPeople, assignAgents, assignCSRF, assigned]);
   // Each lane or row group names its status, so its cards leave out that chip.
   const cards = (rows: Thread[], group: BoardLane) => rows.map((thread) => <ThreadCard key={thread.id} thread={thread} selected={selectedID === thread.id}
-    registerTicket={registerTicket} onSelect={selectCard} onCheck={onAskCheck && checkCard} asking={asking}
+    registerTicket={registerTicket} refresh={refresh} onSelect={selectCard} onCheck={onAskCheck && checkCard} asking={asking}
     onRestart={onRestart && restartCard} restarting={restarting} error={cardErrors[thread.id]}
     {...cardProject(thread.project)} submitter={!!onScope} agentLabel={threadAgentLabel(agents, thread)} assign={cardAssign} laneStatus={laneStatus[group]}
     onMenu={openMenu} menuTools={!phone && (fullBoard || group !== 'done') && group !== 'stopped'} canMark={editable(thread)} menuOpen={menuThread?.id === thread.id}
@@ -553,7 +556,8 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   // On a computer an empty Working stays while there are drafts, because a draft is dragged there.
   const shownLanes = [...(showTodo ? [todoGroup] : []), ...boardLanes.filter(group => (!clear || group.id !== 'attention') && ((!waitingOnly && !phone && !noMatches) || laneRows(group.id).length > 0 || (group.id === 'work' && !phone && !!draftsTray)))];
   // The button that clears the filters goes away with them, so the focus moves to Filter, which stays.
-  const clearFilters = () => { filterButton.current?.focus({ preventScroll: true }); setOwnerFilter('any'); setDueFilter('any'); setPriorityFilter('any'); setLabelFilter('any'); setQuery(''); };
+  const clearFilters = () => { filterButton.current?.focus({ preventScroll: true }); setOwnerFilter('any'); setDueFilter('any'); setPriorityFilter('any'); setLabelFilter('any'); setQuery(''); if (phone) setWaitingOnly(false); };
+  const slider = phone && shownLanes.length > 1;
   const board = <>
     {draftsTray}
     {failedRows.length > 0 && <section className="ticket-lane ticket-failed" data-lane="failed" aria-labelledby="lane-failed">
@@ -566,9 +570,9 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
       {hiddenNeedsYou} {hiddenWords} · hidden by filter
       <button type="button" className="secondary" onClick={clearFilters}>Show</button>
     </p>}
-    <div className="ticket-lanes" data-count={fullBoard ? 5 : shownLanes.length}>
+    <BoardLanes slider={slider} groups={shownLanes.map(group => ({ ...group, state: laneStatus[group.id], size: laneRows(group.id).length }))} count={fullBoard ? 5 : shownLanes.length}>
       {fullBoard ? <>{[todoGroup, ...boardLanes].map(lane)}{rowGroup(rowGroups[0])}</> : shownLanes.map(lane)}
-    </div>
+    </BoardLanes>
     {!fullBoard && rowGroup(rowGroups[0])}
     {rowGroup(rowGroups[1])}
   </>;
@@ -576,6 +580,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   const labelNames = boardLabels(threads);
   if (labelFilter.startsWith('is:') && !labelNames.some((name) => sameLabel(name, labelFilter.slice('is:'.length)))) labelNames.push(labelFilter.slice('is:'.length));
   const activeFilters = [
+    phone && waitingOnly && 'Waiting for you',
     ownerFilter === 'me' ? 'Owner: Me' : ownerFilter === 'none' ? 'No owner' : ownerFilter !== 'any' && `Owner: ${people.find(person => `id:${person.id}` === ownerFilter)?.name || ownerFilter.slice('id:'.length)}`,
     dueFilter !== 'any' && dueWords[dueFilter],
     priorityFilter === 'none' ? 'No priority' : priorityFilter !== 'any' && `${priorityName(priorityFilter as Priority)} priority`,
@@ -588,33 +593,26 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
     <button type="button" aria-pressed={scope === 'mine'} onClick={() => onScope('mine')}>Mine</button>
     <button type="button" aria-pressed={scope === 'project'} onClick={() => onScope('project')}>Everyone</button>
   </div>;
-  // My own face, filled as it is on the cards that wait for me, keeps only those cards. A tick says it is on. The press
-  // takes the focus itself, because the Needs you jump beside it goes away and not every browser focuses a pressed button.
   const waitingToggle = hasWaited && <button type="button" ref={waitingButton} className={waitingCount ? 'waiting-toggle' : 'waiting-toggle is-zero'} aria-pressed={waitingOnly} aria-label={`Waiting for you: ${waitingCount}`} title="Waiting for you" onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); setWaitingOnly(!waitingOnly); }}>
-    <TurnFace turn={{ mine: true, owner: false, tone: 'accent' }}/>{waitingCount}{waitingOnly && <Icon name="check"/>}
+    Waiting for you · {waitingCount}
   </button>;
-  // On a phone the short words Needs you and the count show; the whole sentence stays in the button's name. While only
-  // what waits for me shows, my face already counts it, so the jump is left out.
   const jump = !waitingOnly && firstAnswer && firstAnswer !== visibleAnswer && <button type="button" className="answer-jump" onClick={() => onSelect(firstAnswer, 'answer')}>
     <span className="jump-short" aria-hidden="true">Needs you </span>{awaitingAnswer.length}<span className="jump-words"> {awaitingAnswer.length === 1 ? 'ticket needs' : 'tickets need'} you</span>
   </button>;
-  // What waits for me and the Needs you jump lead the tools at every width. When the tools do not fit beside the title on
-  // a phone (the jump, what waits for me beside the switch, an active filter, or a very narrow screen), those two stay
-  // beside the title and the rest make one left-aligned line under it. The page source follows that reading order, so the
-  // tab order matches, and each tool keeps its one place in it, so nothing remounts and loses the focus.
-  const line = phone;
+  const compact = useNarrowScreen('(width < 370px)');
+  const scopeInMenu = phone && (compact || !!filterWords);
   const tools = <>
-    {(phone || waitingToggle || jump) && <span className="board-waits">{waitingToggle}{jump}{phone && <IconButton icon="search" label="Search Factory" onClick={() => document.dispatchEvent(new Event('factory-search'))}/>}</span>}
-    <div className={line ? 'board-tools is-line' : 'board-tools'}>
-      {scopeSwitch}
-      {/* On a phone the words of an active filter need this room. */}
-      {!(phone && filterWords) && <IconLink icon="digest" label="This week" href="#digest" />}
-      <IconButton icon="refresh" label="Refresh" onClick={onRefresh} />
+    <div className="board-tools">
+      {!scopeInMenu && scopeSwitch}
+      {phone ? <IconButton icon="search" label="Search Factory" onClick={() => document.dispatchEvent(new Event('factory-search'))}/> : <>
+        {waitingToggle}{jump}
+        <IconLink icon="digest" label="This week" href="#digest" />
+      </>}
       <span className={filterWords ? 'filter-on' : 'filter-off'}>
         <button type="button" className="secondary filter-button" aria-label={filterWords ? `Filter: ${filterWords}` : 'Filter'} title={filterWords ? `Filter: ${filterWords}` : undefined} {...filterToggle}>
           <Icon name="filter"/>{filterWords && <span className="filter-label">{filterWords}</span>}
           {/* On a phone's tools line a single filter leaves out its count, so the words keep that room. */}
-          {filterWords && (!line || activeFilters.length > 1) && <span className="filter-count">{activeFilters.length}</span>}
+          {filterWords && (!phone || activeFilters.length > 1) && <span className="filter-count">{activeFilters.length}</span>}
           {!filterWords && <Tooltip label="Filter" />}
         </button>
         {filterWords && <IconButton icon="close" label="Clear filters" onClick={clearFilters}/>}
@@ -630,6 +628,13 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   </>}>
     {intro}
     <section ref={filters} id="board-filters" className="board-filters" aria-label="Filter and sort" hidden={!filtersOpen}>
+      <div className="board-filter-actions">
+        {scopeInMenu && scopeSwitch}
+        {phone && waitingToggle}
+        {phone && jump}
+        {phone && <IconLink icon="digest" label="This week" href="#digest"/>}
+        <IconButton icon="refresh" label="Refresh" onClick={() => { setFiltersOpen(false); onRefresh(); }}/>
+      </div>
       <div className="board-filter-fields">
         <span className="board-owner"><label htmlFor="board-owner-filter">Owner</label><Select listboxLabel="Owner" id="board-owner-filter" value={ownerFilter} onChange={(event) => setOwnerFilter(event.currentTarget.value)}><option value="any">Anyone</option><option value="me">Me</option><option value="none">No owner</option>{people.map((person) => <option key={person.id} value={`id:${person.id}`}>{person.name || person.id}</option>)}</Select></span>
         <span className="board-owner"><label htmlFor="board-due-filter">Due</label><Select listboxLabel="Due" id="board-due-filter" value={dueFilter} onChange={(event) => setDueFilter(event.currentTarget.value as DueFilter)}><option value="any">Any due date</option><option value="overdue">{dueWords.overdue}</option><option value="week">{dueWords.week}</option><option value="none">{dueWords.none}</option></Select></span>
@@ -644,7 +649,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
     {draftsTray && queueBlocked && queueSetup}
     <div id="threads-title" className="owner-board">
       <div className="ticket-board" {...handlers}>
-        {listError}
+        {listError && <div className="board-error">{!threads.length && <ProjectCover id="board"/>}{listError}</div>}
         {loading ? <>{draftsTray}{emptyState}</> : threads.length || draftsTray || quick.failed.length ? board : emptyState}
       </div>
       {cardMenu && menuThread && <CardMenu thread={menuThread} canMark={editable(menuThread)}

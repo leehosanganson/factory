@@ -61,10 +61,10 @@ async function signIn(page: Page) {
   await expect(page.locator('[data-lane="work"]')).toBeVisible();
 }
 
-async function top(locator: Locator) {
+async function left(locator: Locator) {
   const box = await locator.boundingBox();
   if (!box) throw new Error('element has no box');
-  return box.y + (await locator.page().evaluate(() => window.scrollY));
+  return box.x;
 }
 
 async function expectNoSidewaysScroll(page: Page) {
@@ -112,6 +112,10 @@ test.describe('on a phone', () => {
 
   test('horizontal swipes reveal or open, outside taps dismiss, the handle closes or expands', async ({ page }) => {
     await signIn(page);
+    // A single visible lane keeps the card swipe; on a full board a swipe changes lanes.
+    await page.getByRole('button', { name: 'Filter', exact: true }).click();
+    await page.getByLabel('Search tickets').fill('grammar');
+    await page.getByRole('button', { name: /^Filter:/ }).click();
     const request = card(page, 'ask-thread');
     const due = request.locator('.card-tools').getByRole('button', { name: 'Set due date', exact: true });
     // Answer is on the card itself, so the tray does not repeat it.
@@ -253,9 +257,9 @@ test.describe('on a 360px phone', () => {
     await signIn(page);
     await expect(page.locator('[data-lane="attention"]')).toBeVisible();
     expect(await laneOrder(page)).toEqual(['attention', 'finished', 'work']);
-    const tops: number[] = [];
-    for (const lane of ['attention', 'finished', 'work']) tops.push(await top(page.locator(`[data-lane="${lane}"]`)));
-    expect(tops).toEqual([...tops].sort((a, b) => a - b));
+    const positions: number[] = [];
+    for (const lane of ['attention', 'finished', 'work']) positions.push(await left(page.locator(`[data-lane="${lane}"]`)));
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
     await expect(card(page, 'ask-thread')).toBeInViewport();
 
     await card(page, 'ask-thread').locator('.thread-select').focus();
@@ -406,7 +410,7 @@ test.describe('on a desktop', () => {
     await expect(refresh).toHaveAccessibleName('Refresh');
     await expect(page.getByLabel('Owner', { exact: true })).toBeVisible();
     await expect(page.locator('#new-request')).toBeVisible();
-    expect(await laneOrder(page)).toEqual(['todo', 'attention', 'finished', 'work']);
+    expect(await laneOrder(page)).toEqual(['todo', 'attention', 'finished', 'work', 'done']);
 
     await card(page, 'ask-thread').locator('.thread-select').click();
     await expect(review(page).locator('.request-context').getByRole('button', { name: /^Assignee:/ })).toBeVisible();

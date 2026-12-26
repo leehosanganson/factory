@@ -1,3 +1,4 @@
+.project-nav a[aria-current] .project-tile.project-stamp,
 .project-tile.project-stamp.project-picture {
   display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 30%;
   color: var(--white); background: linear-gradient(145deg, var(--hue-1), var(--hue-2)); box-shadow: inset 0 1px #fff4;

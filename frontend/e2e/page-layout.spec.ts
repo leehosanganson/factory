@@ -164,14 +164,15 @@ async function openBoard(page: Page, threads: unknown[]) {
 
 const box = async (page: Page, selector: string) => (await page.locator(selector).boundingBox())!;
 
-test('the board shows at most four lanes side by side, Failed above and Done and Stopped rows below', async ({ page }) => {
+test('the board shows five lanes side by side, Failed above and Stopped below', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   // Lanes slide in one after another; measure them at rest.
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await openBoard(page, boardThreads);
   const lanes = page.locator('.ticket-lanes > .ticket-lane');
   // An empty Todo keeps its place on a wide screen, for its add button.
-  await expect(lanes).toHaveCount(4);
+  await expect(lanes).toHaveCount(5);
+  await expect(lanes.last().locator('h2')).toHaveText(/^Done/);
   await expect(lanes.locator('.lane-heading h2')).toHaveText(['Todo', 'Needs you', 'Ready to review', 'Working']);
   const tops = await lanes.evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().top)));
   expect(new Set(tops).size).toBe(1);
@@ -180,12 +181,10 @@ test('the board shows at most four lanes side by side, Failed above and Done and
   expect(failed.y + failed.height).toBeLessThanOrEqual(row.y);
   expect(failed.width).toBeGreaterThanOrEqual(row.width - 1);
   await expect(page.getByRole('region', { name: 'Run failed', exact: true }).locator('[data-thread-id="failed"]')).toBeVisible();
-  for (const name of ['Done', 'Stopped']) {
-    const group = page.getByRole('region', { name, exact: true });
-    expect((await group.boundingBox())!.y).toBeGreaterThanOrEqual(row.y + row.height);
-    expect((await group.boundingBox())!.width).toBeGreaterThanOrEqual(row.width - 1);
-  }
-  await expect(lanes.locator('.lane-count')).toHaveText(['0', '1', '1', '1']);
+  const stopped = page.getByRole('region', { name: 'Stopped', exact: true });
+  expect((await stopped.boundingBox())!.y).toBeGreaterThanOrEqual(row.y + row.height);
+  expect((await stopped.boundingBox())!.width).toBeGreaterThanOrEqual(row.width - 1);
+  await expect(lanes.locator('.lane-count')).toHaveText(['0', '1', '1', '1', '1']);
 });
 
 test('with the request sheet open, the Requests title stays on one line and the tools wrap beside it', async ({ page }) => {
@@ -340,7 +339,8 @@ test('a filter that hides a request needing you says so instead of All clear, an
   });
   expect(lonely).toEqual([]);
   await expect(page.locator('.request-templates-panel summary')).toContainText('1');
-  for (const name of ['Run failed', 'Done', 'Stopped']) await expect(page.getByRole('region', { name, exact: true })).toHaveCount(0);
+  await expect(page.locator('.done-lane .lane-count')).toHaveText('0');
+  for (const name of ['Run failed', 'Stopped']) await expect(page.getByRole('region', { name, exact: true })).toHaveCount(0);
 
   await note.getByRole('button', { name: 'Show', exact: true }).click();
   await expect(tools.getByRole('button', { name: 'Filter', exact: true })).toBeVisible();
