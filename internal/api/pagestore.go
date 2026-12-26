@@ -19,19 +19,30 @@ type notebookPages interface {
 	Restore(ctx context.Context, notebook, pagePath, version, baseHash, credits string) (json.RawMessage, error)
 }
 
-// workerPages runs page calls through the Worker's notebook op queue.
+// notebookBackend is the place that keeps notebooks, and the API's only way to what is in them. The calls that do not
+// read or save one page share callNotebook: kind and args are those of the Worker's runNotebookCall, and the answer has
+// its JSON. callNotebook refuses with a *notebookCallError only: callers take any other error for ctx's, and then send no
+// response.
+//
+// A call of kind create or search_pages names no notebook. It makes one, or asks many.
+type notebookBackend interface {
+	notebookPages
+	callNotebook(ctx context.Context, kind, notebook string, args any) (json.RawMessage, error)
+}
+
+// workerPages is the notebookBackend of notebooks in a Worker's folder. Each call goes through the queue in h.notebooks.
 type workerPages struct{ h *Handler }
 
 func (p workerPages) Read(ctx context.Context, notebook, pagePath string) (json.RawMessage, error) {
-	return p.h.callNotebook(ctx, "read_page", notebook, map[string]string{"path": pagePath})
+	return p.callNotebook(ctx, "read_page", notebook, map[string]string{"path": pagePath})
 }
 
 func (p workerPages) Save(ctx context.Context, notebook, pagePath, content, baseHash, credits string) (json.RawMessage, error) {
-	return p.h.callNotebook(ctx, "save_page", notebook, map[string]string{"path": pagePath, "content": content, "base_hash": baseHash, "credits": credits})
+	return p.callNotebook(ctx, "save_page", notebook, map[string]string{"path": pagePath, "content": content, "base_hash": baseHash, "credits": credits})
 }
 
 func (p workerPages) Restore(ctx context.Context, notebook, pagePath, version, baseHash, credits string) (json.RawMessage, error) {
-	return p.h.callNotebook(ctx, "restore_page", notebook, map[string]string{"path": pagePath, "version": version, "base_hash": baseHash, "credits": credits})
+	return p.callNotebook(ctx, "restore_page", notebook, map[string]string{"path": pagePath, "version": version, "base_hash": baseHash, "credits": credits})
 }
 
 // notebookCallError is a notebook call that got no data. code is the Worker's failure code, empty

@@ -74,7 +74,7 @@ func (h *Handler) chooseOnce(w http.ResponseWriter, r *http.Request, identity co
 		}
 		if replay.owed {
 			// The pages may have gone back since then. The Worker refuses a kept result and changes nothing.
-			_, err := h.callNotebook(r.Context(), "choose", name, args)
+			_, err := h.backend.callNotebook(r.Context(), "choose", name, args)
 			replay.owed = refusedAs(err, "result_kept")
 		}
 		return replay, true
