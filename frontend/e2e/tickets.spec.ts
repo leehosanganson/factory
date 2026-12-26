@@ -200,9 +200,9 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       await signIn(page, test.info());
       const refusals: [Ticketing['refuse'], string, string][] = [
         [() => ({ status: 409, code: 'agent_not_ready' }), 'Any agent', 'This agent is not ready. Choose another agent.'],
-        [() => ({ status: 409, code: 'thread_closed' }), 'Codex', 'This request is already completed.'],
+        [() => ({ status: 409, code: 'thread_closed' }), 'Codex', 'This ticket is already completed.'],
         [() => ({ status: 400, code: 'invalid_request' }), 'Codex', 'That agent is not available. Choose another.'],
-        [() => ({ status: 404, code: 'not_found' }), 'Codex', 'This request is not available.'],
+        [() => ({ status: 404, code: 'not_found' }), 'Codex', 'This ticket is not available.'],
         [() => 'abort', 'Codex', 'The assignee was not saved. Check your connection, then try again.'],
       ];
       for (const [refuse, agent, words] of refusals) {

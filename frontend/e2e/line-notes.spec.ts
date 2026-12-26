@@ -29,7 +29,7 @@ test('a document note can be edited and removed', async ({ page }) => {
 
   await greet.getByRole('button', { name: 'Remove the note on “Use make run to start.”', exact: true }).click();
   await expect(greet.locator('.line-note')).toHaveCount(0);
-  await expect(review(page).getByRole('button', { name: 'Send back', exact: true })).toBeDisabled();
+  await expect(review(page).getByRole('button', { name: 'Send changes', exact: true })).toBeDisabled();
 });
 
 test('Escape saves the note and returns focus to the block', async ({ page }) => {
