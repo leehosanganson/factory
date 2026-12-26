@@ -186,6 +186,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       if (phone) await page.getByRole('button', { name: 'More', exact: true }).click();
       await page.getByRole('button', { name: 'New project' }).click();
       const form = page.getByRole('dialog', { name: 'New project' });
+      await form.locator('.project-import summary').click();
       await form.getByRole('option').first().click();
       await expectIconOrWords(page, 'new project', 'Create project');
       await form.getByRole('button', { name: 'Change picture' }).click();

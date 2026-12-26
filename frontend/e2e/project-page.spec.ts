@@ -68,7 +68,9 @@ for (const width of [1280, 390]) test.describe(`project at ${width}`, () => {
     const calls = await open(page, 'notebook');
     await expect(page.locator('.project-caption a')).toHaveText(titles.slice(0, 6));
     await expect(page.locator('.project-caption time').first()).toHaveAttribute('datetime', pages[0].updated_at);
+    if (width < 941) await page.getByRole('button', { name: 'Project options' }).click();
     await expect(page.getByRole('link', { name: 'Search this project' })).toHaveAttribute('href', '#everything?project=bakery');
+    if (width < 941) await page.keyboard.press('Escape');
     await expect(page.getByText('Sign the lease', { exact: false })).toBeVisible();
     await expect(page.locator('[inert]').getByText('Price list')).toBeVisible();
     const goals = page.getByRole('region', { name: 'Open goals' });

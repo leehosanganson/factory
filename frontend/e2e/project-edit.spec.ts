@@ -112,6 +112,7 @@ for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
   test('make a project with a picture and two folders', async ({ page }) => {
     const state = await openProjects(page, { projects: [garden()] });
     const form = await newProject(page);
+    await form.locator('.project-import summary').click();
     await expect(form.getByRole('option')).toHaveText([site, 'Market stall', 'Opening plan', 'Recipes', 'Suppliers']);
     await form.getByRole('button', { name: 'Create project' }).click();
     await expect(form.getByText('Give the project a name.')).toBeVisible();
@@ -149,6 +150,7 @@ for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
   test('a folder that could not be put in is said, and the project is still there', async ({ page }) => {
     const state = await openProjects(page);
     const form = await newProject(page);
+    await form.locator('.project-import summary').click();
     await form.getByLabel('Name', { exact: true }).fill('Fair');
     await form.getByRole('option', { name: 'Market stall' }).click();
     await form.getByRole('option', { name: 'Recipes' }).click();
@@ -168,6 +170,7 @@ for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
   ] as const) test('a refusal keeps the form as it was: ' + code, async ({ page }) => {
     const state = await openProjects(page);
     const form = await newProject(page);
+    await form.locator('.project-import summary').click();
     await form.getByLabel('Name', { exact: true }).fill('Fair');
     await form.getByRole('option', { name: 'Recipes' }).click();
     state.refuse = { status, code };
@@ -462,7 +465,7 @@ for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
     await expect(cardNames(page)).toHaveCount(3);
     const controls = main(page).locator('.page-head, .folder-caption').getByRole('button');
     await expect(controls).toHaveCount(2);
-    for (const name of ['Show canvas', 'Add to project']) await expect(controls.and(page.getByRole('button', { name, exact: true }))).toBeVisible();
+    for (const name of [phone(page) ? 'Project options' : 'Show canvas', 'Add to project']) await expect(controls.and(page.getByRole('button', { name, exact: true }))).toBeVisible();
   });
 
   test('projects that cannot be read are not called missing', async ({ page }) => {
@@ -487,6 +490,7 @@ for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
     await openProjects(page, { names: ['bakery'] });
     expect(await links(page)).toEqual(['Opening plan']);
     const form = await newProject(page);
+    await form.locator('.project-import summary').click();
     await expect(form.getByRole('option')).toHaveText(['Opening plan']);
     await page.keyboard.press('Escape');
     await expect(form).toHaveCount(0);
@@ -515,6 +519,7 @@ for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
     await check('add list');
     await page.keyboard.press('Escape');
     const form = await newProject(page);
+    await form.locator('.project-import summary').click();
     await form.getByRole('option').first().click();
     await check('form');
     await form.getByRole('button', { name: 'Change picture' }).click();
@@ -533,6 +538,9 @@ test('everything by keyboard', async ({ page }) => {
   const form = page.getByRole('dialog', { name: 'New project' });
   await expect(form.getByLabel('Name', { exact: true })).toBeFocused();
   await page.keyboard.type('Fair');
+  await page.keyboard.press('Tab');
+  await expect(form.locator('.project-import summary')).toBeFocused();
+  await page.keyboard.press('Enter');
   await page.keyboard.press('Tab');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
@@ -968,6 +976,7 @@ for (const width of [1280, 390]) test.describe(`a refused rename at ${width}`, (
 test('no other folder silently becomes the main one of a new project', async ({ page }) => {
   const state = await openProjects(page, { projects: [garden()] });
   const form = await newProject(page);
+  await form.locator('.project-import summary').click();
   await form.getByLabel('Name', { exact: true }).fill('Fair');
   await form.getByRole('option', { name: 'Market stall' }).click();
   await form.getByRole('option', { name: 'Recipes' }).click();

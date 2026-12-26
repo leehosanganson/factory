@@ -66,6 +66,7 @@ async function openCanvas(page: Page, { notes = plan, view = 'canvas', failed = 
   await page.evaluate((hash) => { location.hash = hash; }, address);
   await expect(page.locator('h1')).toHaveText(address === '#project/p1' ? 'Bakery' : 'Opening plan');
   if (view === 'canvas') {
+    if (page.viewportSize()!.width < 941) await page.getByRole('button', { name: 'Project options' }).click();
     await page.getByRole('button', { name: 'Show canvas' }).click();
     await expect(alone ? page.getByText('Nothing here yet.') : cards(page).first()).toBeVisible();
   }
@@ -112,13 +113,15 @@ for (const width of [1280, 390]) test.describe(`canvas at ${width}`, () => {
   test('a project opens the way this person last looked at it', async ({ page }) => {
     await openCanvas(page, { view: 'lists' });
     await expect(page.getByRole('region', { name: 'Open tickets' })).toBeVisible();
+    if (page.viewportSize()!.width < 941) await page.getByRole('button', { name: 'Project options' }).click();
     await page.getByRole('button', { name: 'Show canvas' }).click();
-    await expect(page.getByRole('button', { name: 'Show lists' })).toBeFocused();
+    await expect(page.getByRole('button', { name: page.viewportSize()!.width < 941 ? 'Project options' : 'Show lists' })).toBeFocused();
     await expect(page.getByRole('region', { name: 'Open tickets' })).toHaveCount(0);
     await page.evaluate(() => { location.hash = '#goals'; });
     await expect(page.locator('h1')).toHaveText('Goals');
     await page.goBack();
     await expect(canvas(page)).toBeVisible();
+    if (page.viewportSize()!.width < 941) await page.getByRole('button', { name: 'Project options' }).click();
     await page.getByRole('button', { name: 'Show lists' }).click();
     await page.evaluate(() => { location.hash = '#goals'; });
     await expect(page.locator('h1')).toHaveText('Goals');
@@ -166,7 +169,7 @@ for (const width of [1280, 390]) test.describe(`canvas at ${width}`, () => {
     await openCanvas(page);
     for (let i = 0; i < 12; i++) await tool(page, 'Zoom in').click();
     const frame = (await canvas(page).boundingBox())!;
-    await page.getByRole('button', { name: 'Show lists' }).focus();
+    await page.getByRole('button', { name: width < 941 ? 'Project options' : 'Show lists' }).focus();
     const links = await cards(page).getByRole('link').count();
     for (let i = 0; i < 30; i++) {
       await page.keyboard.press('Tab');
@@ -267,6 +270,7 @@ test('an empty canvas starts the first note and the first request', async ({ pag
 test('a phone shows a small canvas whole, with titles large enough to read', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openCanvas(page, { notes: plan.slice(0, 3), alone: true, view: 'lists' });
+  if (page.viewportSize()!.width < 941) await page.getByRole('button', { name: 'Project options' }).click();
   await page.getByRole('button', { name: 'Show canvas' }).click();
   await expect(cards(page)).toHaveCount(3);
   for (const one of await cards(page).all()) {
@@ -764,6 +768,7 @@ test.describe('moving cards', () => {
     const state = await openCanvas(page, { view: 'lists', places: [spot('menu.md', 700, 900)] });
     const { shut, open } = gate();
     state.wait = shut;
+    if (page.viewportSize()!.width < 941) await page.getByRole('button', { name: 'Project options' }).click();
     await page.getByRole('button', { name: 'Show canvas' }).click();
     await expect.poll(() => state.read.includes('pages?links=true')).toBe(true);
     await page.waitForTimeout(300);

@@ -274,6 +274,7 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
   test('search from a project spans its notebooks and code but not the next project', async ({ page }) => {
     await openProjects(page, { projects: [bakery(), garden()], address: '#project/p1' });
     await expect(page.locator('.project-excerpt').first()).toBeVisible();
+    if (width < 941) await page.getByRole('button', { name: 'Project options' }).click();
     await page.getByRole('link', { name: 'Search this project' }).click();
     await expect(page).toHaveURL(/#everything\?group=p1$/);
     await expect(row(page, 'Compare flour prices')).toBeVisible();
