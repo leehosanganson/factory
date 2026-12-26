@@ -62,3 +62,28 @@ test('Add in the Todo lane submits and keeps the title ready', async ({ page }, 
   await expect.poll(() => state.created.length).toBe(1);
   await expect(add.getByLabel('Title')).toBeFocused();
 });
+
+test('reopening a draft keeps the text and priority; a failed detail does not resend it', async ({ page }, info) => {
+  const state = await mockTickets(page, [todoRow('one', 'Book the room', { position: 10 })]);
+  await page.route('**/ui/api/v1/threads/*/priority', route => route.abort());
+  await signIn(page, info);
+  await page.keyboard.press('c');
+  const title = page.getByPlaceholder('Ticket title');
+  await title.fill('Write a review');
+  await chooseProject(page, 'fixture');
+  await page.getByLabel('Description').fill('Check the kitchen.');
+  await page.getByRole('dialog').getByRole('button', { name: 'Priority', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'High' }).click();
+  await page.keyboard.press('Escape');
+  await page.reload();
+  await expect(page.locator('#new-request')).toBeVisible();
+  await page.keyboard.press('c');
+  await expect(title).toHaveValue('Write a review');
+  await expect(page.getByLabel('Description')).toHaveValue('Check the kitchen.');
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Priority: High' })).toBeVisible();
+  await page.locator('#draft-state').click();
+  await page.getByRole('option', { name: 'Todo' }).click();
+  await title.press('Control+Enter');
+  await expect(page.getByText(/Ticket added, but some details/)).toBeVisible();
+  expect(state.created).toHaveLength(1);
+});

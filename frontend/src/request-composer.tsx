@@ -50,7 +50,7 @@ export function RequestComposer({ repositories, agents, people, labels, queueBlo
   const [restored, setRestored] = useState(false);
   const [title, setTitle] = useState(() => loadCompose().split('\n', 1)[0]);
   const [body, setBody] = useState(() => loadCompose().split('\n').slice(1).join('\n'));
-  const [details, setDetails] = useState<TicketDetails>({});
+  const [details, setDetails] = useState<TicketDetails>(() => loadComposeFor().details ?? {});
   const task = body ? title + '\n' + body : title;
   function write(nextTitle: string, nextBody: string) {
     setTitle(nextTitle);
@@ -65,7 +65,7 @@ export function RequestComposer({ repositories, agents, people, labels, queueBlo
   }
   const [project, setProject] = useState(() => loadComposeFor().project);
   const [goal, setGoal] = useState(() => loadComposeFor().goal);
-  useEffect(() => saveComposeFor(project, goal), [project, goal]);
+  useEffect(() => saveComposeFor(project, goal, details), [project, goal, details]);
   const [assignee, setAssignee] = useState(() => startingAgent(agents));
   // offer is the folder of the project page this was opened from, while a draft for another project stays as it is.
   const [offer, setOffer] = useState('');
@@ -148,7 +148,7 @@ export function RequestComposer({ repositories, agents, people, labels, queueBlo
         if (!repository || (!task.trim() && !goal)) setProject(start.project);
         else if (!start.folders.includes(repository)) setOffer(start.project);
       } else if (start) {
-        setProject(start.project);
+        if (start.project) setProject(start.project);
         setGoal('');
         fill(start.task);
         setDetails({});
@@ -167,7 +167,7 @@ export function RequestComposer({ repositories, agents, people, labels, queueBlo
       <form onSubmit={(event) => void submit(event)} autoComplete="off" onKeyDown={(event) => {
         if (event.key !== 'Enter' || event.defaultPrevented || event.nativeEvent.isComposing) return;
         if (!(event.target instanceof HTMLElement) || event.target.closest('.card-popover, .assignee-sheet, .select-list')) return;
-        if (!event.ctrlKey && !event.metaKey && event.target.id !== 'draft-repository') return;
+        if (!event.ctrlKey && !event.metaKey && !(event.target instanceof HTMLInputElement && event.target.id === 'draft-repository')) return;
         event.preventDefault();
         if (!reason) event.currentTarget.requestSubmit(event.currentTarget.querySelector<HTMLButtonElement>('#assign-request'));
       }}>
@@ -183,7 +183,7 @@ export function RequestComposer({ repositories, agents, people, labels, queueBlo
             <RepositoryField id="draft-repository" label="Project" hideLabel repositories={repositories} value={repository} onChange={(value) => { setProject(value); setGoal(''); setOffer(''); }}/>
           </div>
           <AssigneePicker id="draft-assignee" value={assignee} options={options} onPick={setAssignee}/>
-          <Select id="draft-state" aria-label="State" listboxLabel="State" value={starting ? 'start' : 'todo'} onChange={event => setAssignee(event.currentTarget.value === 'todo' ? '' : startingAgent(agents))}>
+          <Select id="draft-state" triggerLabel="State" listboxLabel="State" value={starting ? 'start' : 'todo'} onChange={event => setAssignee(event.currentTarget.value === 'todo' ? '' : startingAgent(agents))}>
             <option value="todo">Todo</option><option value="start">Start now</option>
           </Select>
           <DraftFields details={details} labels={labels} change={setDetails}/>
