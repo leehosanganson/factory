@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { IconLink } from './icons';
 import { Markdown } from './markdown';
 import { pageBody } from './page-types';
@@ -6,8 +6,9 @@ import { LoadedPageLinks } from './page-links';
 import { useAnnounce } from './announcer';
 import { PageChange, SameBlock } from './page-change-view';
 import { isParagraph, pageChanges, type Change } from './page-changes';
-import { ListError, Page } from './page';
+import { ListError, Page, QuietEmpty } from './page';
 import { messageOf, notebookCall, NotebookError, type PageRead, type VersionList, type Version, type VersionRead } from './notebook-api';
+import { plural } from './request-review';
 import { historyHref, pageHref, versionHref } from './notebook-links';
 import { carryNotice, PageBoundary } from './notebook-page';
 import { Makers } from './maker-faces';
@@ -15,7 +16,7 @@ import { makerWords } from './version-makers';
 
 // A page's History: the list of its saved versions, and one version, read-only. An old version can be restored.
 
-const staleRestoreMessage = 'This page changed since you opened its History. Reload the History to see the newest versions, then restore again.';
+const staleRestoreMessage = 'This page changed since you opened its History. Look at the newest version first, then restore again if you still want to.';
 // Why a version shows whole, with no changes marked.
 const notListed = "This is the whole version. The one before it is no longer listed, so Factory can't show what changed.";
 const notRead = "This is the whole version. Factory could not read the one before it, so it can't show what changed.";
@@ -62,47 +63,80 @@ async function readPage(pagePath: string, show: (page: PageRead) => void) {
   show(loaded);
 }
 
+// Size says how much a version changed. An agent's version and a person's look alike without it.
+function Size({ added = 0, removed = 0 }: Version) {
+  if (!added && !removed) return null;
+  const label = [added && `${plural(added, 'line')} added`, removed && `${plural(removed, 'line')} removed`].filter(Boolean).join(', ');
+  return <span className="history-size" role="img" aria-label={label} title={label}>
+    {added > 0 && <span className="history-added">+{added}</span>}
+    {removed > 0 && <span>−{removed}</span>}
+  </span>;
+}
+
+// checkMs is how often an open list looks for new versions.
+const checkMs = 30_000;
+
 // PageHistory lists the saved versions of one page, newest first. Each version opens read-only.
 export function PageHistory({ name, file }: { name: string; file: string }) {
   const [page, setPage] = useState<PageRead>();
   const [history, setHistory] = useState<VersionList>();
   const [failed, setFailed] = useState('');
   const pagePath = `/${encodeURIComponent(name)}/pages/${encodeURIComponent(file)}`;
-  useEffect(() => {
-    let active = true;
-    Promise.all([readPage(pagePath, (loaded) => { if (active) setPage(loaded); }), notebookCall<VersionList>(`${pagePath}/history`)])
-      .then(([, versions]) => {
-        if (!active) return;
-        setHistory(versions);
-        setFailed('');
-      })
-      .catch((caught) => { if (active) setFailed(messageOf(caught)); });
-    return () => { active = false; };
+  const latest = useRef(0), running = useRef(false);
+  // load reads the list again. Only the newest read may show its answer. While a list shows, a read that fails says
+  // nothing, because the next one follows soon.
+  const load = useCallback(async () => {
+    const order = ++latest.current;
+    running.current = true;
+    try {
+      const [, versions] = await Promise.all([
+        readPage(pagePath, (loaded) => { if (order === latest.current) setPage(loaded); }),
+        notebookCall<VersionList>(`${pagePath}/history`),
+      ]);
+      if (order !== latest.current) return;
+      setHistory(versions);
+      setFailed('');
+    } catch (caught) {
+      if (order === latest.current) setFailed(messageOf(caught));
+    } finally {
+      if (order === latest.current) running.current = false;
+    }
   }, [pagePath]);
-  useAnnounce(failed, 'assertive');
+  useEffect(() => {
+    void load();
+    const again = () => { if (!document.hidden && !running.current) void load(); };
+    const timer = window.setInterval(again, checkMs);
+    window.addEventListener('focus', again);
+    return () => { latest.current += 1; window.clearInterval(timer); window.removeEventListener('focus', again); };
+  }, [load]);
+  const problem = history ? '' : failed;
+  useAnnounce(problem, 'assertive');
   useAnnounce(!failed && !history && 'Loading history', 'polite', 1000);
   const pageTitle = page?.page.title || pageTitles.get(pagePath) || '';
   return (
     <Page id="history" className="notebook-page history-page" title="History" subtitle={pageTitle || (failed ? file : '\u00a0')}
       back={<IconLink icon="back" label="Back to page" href={pageHref(name, file)} />}
       messages={<>
-        {failed && <p data-message="error" className="notebook-error">{failed}</p>}
+        {problem && <ListError message={problem} retry={() => void load()} />}
         {!failed && !history && <p className="muted" data-message="note">Loading history…</p>}
       </>}>
-      {history && history.versions.length === 0 && <p className="empty">No earlier versions yet.</p>}
+      {history && history.versions.length === 0 && <QuietEmpty icon="history">No earlier versions yet.</QuietEmpty>}
       {history && history.versions.length > 0 && (
         <ol className="history-list" aria-label="Versions">
           {history.versions.map((version, index) => {
             const day = dayText(version.time), title = changeTitle(version, pageTitle);
             return <li key={version.id} className="history-item" title={makerWords(version.who, version.makers).join(' ')}>
-              {day && (index === 0 || day !== dayText(history.versions[index - 1].time)) && <p className="history-day">{day}</p>}
+              {day && (index === 0 || day !== dayText(history.versions[index - 1].time)) && <h2 className="history-day">{day}</h2>}
               <div className="history-row" data-current={index === 0 || undefined}>
                 {index === 0 && <span className="sr-only">Current version</span>}
                 <Makers who={version.who} makers={version.makers} most={3}/>
                 <a className="history-version" href={versionHref(name, file, version.id)}>
                   <span className={title ? undefined : 'sr-only'}>{version.description || 'Changed this page'}</span>
                 </a>
-                {day && <time dateTime={version.time}>{clockText(version.time)}</time>}
+                <div className="history-meta">
+                  <Size {...version} />
+                  {day && <time dateTime={version.time}>{clockText(version.time)}</time>}
+                </div>
               </div>
             </li>;
           })}
@@ -122,7 +156,15 @@ function Unchanged({ blocks }: { blocks: string[] }) {
   if (open) return <div ref={text} className="markdown unchanged-text" role="group" aria-label="Unchanged text" tabIndex={-1}>
     {blocks.map((block, i) => <SameBlock key={i} text={block} shift={1} />)}
   </div>;
-  const start = blocks.join(' ').match(/[\p{L}\p{M}\p{N}]+/gu)?.slice(0, 6).join(' ');
+  const words: string[] = [];
+  for (const block of blocks) {
+    for (const [word] of block.matchAll(/[\p{L}\p{M}\p{N}]+/gu)) {
+      words.push(word);
+      if (words.length === 6) break;
+    }
+    if (words.length === 6) break;
+  }
+  const start = words.join(' ');
   const what = !blocks.every(isParagraph) ? 'unchanged text' : blocks.length === 1 ? '1 unchanged paragraph' : `${blocks.length} unchanged paragraphs`;
   return <button type="button" className="unchanged-fold" onClick={() => setOpen(true)}>
     Show {what}{start && <span className="sr-only">starting with {start}</span>}
@@ -274,7 +316,7 @@ export function OldVersion({ csrf, name, file, version }: { csrf: string; name: 
         </div>
         {restoreError && <p ref={problem} tabIndex={-1} data-message="error" className={stale ? undefined : 'notebook-error'}>
           <span>{restoreError}</span>
-          {stale && <button type="button" onClick={() => { window.location.hash = historyHref(name, file); }}>Reload History</button>}
+          {stale && <button type="button" onClick={() => { window.location.hash = historyHref(name, file); }}>Open History</button>}
         </p>}
         {note && <p className="muted" data-message="note">{note}</p>}
       </>}>

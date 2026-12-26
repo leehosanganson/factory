@@ -34,11 +34,11 @@ func TestNotebookHistoryRoutesQueueTheirCalls(t *testing.T) {
 	version := strings.Repeat("a", 40)
 	page := "/v1/folder/notebooks/plan/pages/welcome.md/history"
 
-	response, call := historyAnswer(t, handler, http.MethodGet, page, "", notebookResultDTO{OK: true, Message: "Listed.", Data: json.RawMessage(`{"versions":[{"id":"` + version + `","who":"You"}],"truncated":false}`)})
+	response, call := historyAnswer(t, handler, http.MethodGet, page, "", notebookResultDTO{OK: true, Message: "Listed.", Data: json.RawMessage(`{"versions":[{"id":"` + version + `","who":"You","added":2,"removed":1}],"truncated":false}`)})
 	if call.Kind != "history" || call.Notebook != "plan" || !strings.Contains(string(call.Args), `"path":"pages/welcome.md"`) {
 		t.Fatalf("history call = %+v", call)
 	}
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"who":"Before names were recorded"`) {
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"who":"Before names were recorded"`) || !strings.Contains(response.Body.String(), `"added":2,"removed":1`) {
 		t.Fatalf("history status=%d body=%s", response.Code, response.Body.String())
 	}
 

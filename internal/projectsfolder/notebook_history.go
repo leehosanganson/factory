@@ -19,8 +19,9 @@ const MaxHistoryVersions = 50
 // one commit.
 var versionIDPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
-// historyLogFormat prints one version per record: id, date, author, subject and optional contributor data.
-const historyLogFormat = "--format=%x00%H%x1f%aI%x1f%an <%ae>%x1f%s%x1f%(trailers:key=Factory-Contributors,valueonly,separator=%x2c)"
+// historyLogFormat prints one version per record: id, date, author, subject and optional contributor data. What git
+// adds after it, such as the line counts of --numstat, is the last field.
+const historyLogFormat = "--format=%x00%H%x1f%aI%x1f%an <%ae>%x1f%s%x1f%(trailers:key=Factory-Contributors,valueonly,separator=%x2c)%x1f"
 
 // ValidVersionID reports whether id is a full commit id of 40 lowercase hex characters.
 func ValidVersionID(id string) bool {
@@ -34,6 +35,9 @@ type Version struct {
 	Time        time.Time `json:"time"`
 	Who         string    `json:"who"`
 	Description string    `json:"description"`
+	// Added and Removed count the lines this version changed. A list has them; a single version does not.
+	Added   int `json:"added,omitempty"`
+	Removed int `json:"removed,omitempty"`
 }
 
 // VersionList is a page's versions, newest first. Truncated says whether more versions exist
@@ -55,7 +59,7 @@ func (f *Folder) PageHistory(ctx context.Context, name, pagePath string) (Versio
 	if !ValidPagePath(pagePath) {
 		return VersionList{}, ErrBadPageName
 	}
-	out, err := git(ctx, dir, "log", "--first-parent", "-m", "--diff-merges=first-parent", "--no-patch",
+	out, err := git(ctx, dir, "log", "--first-parent", "-m", "--diff-merges=first-parent", "--numstat", "--ignore-blank-lines",
 		"-n", strconv.Itoa(MaxHistoryVersions+1), historyLogFormat, "--", pagePath)
 	if err != nil {
 		return VersionList{}, historyFailure(err)
@@ -80,7 +84,7 @@ func (f *Folder) PageHistory(ctx context.Context, name, pagePath string) (Versio
 
 // parseVersionRecord reads one record written with historyLogFormat.
 func parseVersionRecord(record string) (Version, error) {
-	fields := strings.SplitN(strings.Trim(record, "\x00\r\n"), "\x1f", 5)
+	fields := strings.SplitN(strings.Trim(record, "\x00\r\n"), "\x1f", 6)
 	if len(fields) < 4 {
 		return Version{}, ErrUnsupportedLayout
 	}
@@ -93,7 +97,7 @@ func parseVersionRecord(record string) (Version, error) {
 		who = "Factory"
 	}
 	var credits string
-	if len(fields) == 5 && DecodeContributors(fields[4]) != nil {
+	if len(fields) > 4 && DecodeContributors(fields[4]) != nil {
 		credits = fields[4]
 	}
 	// A subject written outside Factory can be any length; cap it like Factory's own subjects so
@@ -102,7 +106,15 @@ func parseVersionRecord(record string) (Version, error) {
 	if utf8.RuneCountInString(description) > 72 {
 		description = string([]rune(description)[:72])
 	}
-	return Version{Credits: credits, ID: fields[0], Time: when.UTC(), Who: who, Description: description}, nil
+	version := Version{Credits: credits, ID: fields[0], Time: when.UTC(), Who: who, Description: description}
+	if len(fields) > 5 {
+		if counts := strings.Fields(fields[5]); len(counts) > 1 {
+			// Git writes "-" for a page that is not text, which counts as nothing.
+			version.Added, _ = strconv.Atoi(counts[0])
+			version.Removed, _ = strconv.Atoi(counts[1])
+		}
+	}
+	return version, nil
 }
 
 // historyFailure keeps the refusal for an unsafe settings file and maps any other git failure

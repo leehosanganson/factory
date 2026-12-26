@@ -9,7 +9,7 @@ export type PageInfo = { file: string; title: string; type?: string; hash: strin
 export type PageList = { pages: PageInfo[]; pictures?: { file: string; size: number }[]; truncated: boolean; skipped: { file: string; problem: string }[] };
 export type PageRead = { page: PageInfo; content: string };
 // makers is missing when no names were recorded, and who still says so.
-export type Version = { id: string; time: string; who: string; makers?: Maker[]; description: string };
+export type Version = { id: string; time: string; who: string; makers?: Maker[]; description: string; added?: number; removed?: number };
 export type VersionList = { versions: Version[]; truncated: boolean };
 export type VersionRead = { version: Version; content: string };
 export type JobStatus = { id: string; status: string };

@@ -167,8 +167,8 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       await page.getByRole('link', { name: 'Spring at the cafe', exact: true }).click();
       await page.getByRole('link', { name: 'Menu planning', exact: true }).click();
       await page.getByRole('button', { name: 'Page options', exact: true }).click();
-      await expect(page.getByRole('link', { name: 'History', exact: true })).toBeVisible();
-      await expectIconOrWords(page, 'notebook menu', 'History');
+      await expect(page.getByRole('button', { name: 'Copy formatted text', exact: true })).toBeVisible();
+      await expectIconOrWords(page, 'notebook menu', 'Copy formatted text');
     });
 
     test('a project with several folders, its lists and the new project form', async ({ page }) => {

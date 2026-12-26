@@ -2272,6 +2272,8 @@
           "time": { "type": "string", "format": "date-time" },
           "description": { "type": "string" },
           "who": { "type": "string", "description": "A short line of the writers, and of agents with the people who approved their changes, using current display names and you for the reader. Without names: Before names were recorded or Factory." },
+          "added": { "type": "integer", "minimum": 1, "description": "Lines added, in the list only. Left out when zero." },
+          "removed": { "type": "integer", "minimum": 1, "description": "Lines removed, in the list only. Left out when zero." },
           "makers": {
             "type": "array",
             "description": "Everyone who made the version, one entry each. Missing when no names were recorded.",
