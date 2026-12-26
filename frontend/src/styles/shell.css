@@ -12,11 +12,11 @@
 .sidebar {
   display: flex; flex-direction: column; gap: 16px;
   padding: 8px 12px 16px; overflow-y: auto;
-  color: var(--ink-soft); background: var(--sunk); border-right: 1px solid var(--line);
+  color: var(--ink-soft); background: var(--sunk);
   font-size: .875rem;
 }
 .sidebar-heading { display: flex; align-items: center; justify-content: space-between; }
-.sidebar .brand { display: flex; align-items: center; gap: 8px; min-height: 44px; padding-inline: 10px; font-size: .875rem; letter-spacing: -.02em; }
+.sidebar .brand { display: flex; align-items: center; gap: 8px; min-height: 44px; padding-inline: 10px; font: var(--type-section); letter-spacing: -.02em; }
 .sidebar .brand::before { width: 20px; height: 20px; }
 .sidebar svg { flex: none; }
 /* The same width as a project's picture, so that every word of the sidebar starts on one line. */
@@ -38,21 +38,22 @@
   background: var(--hover); color: var(--ink);
 }
 @media (min-width: 941px) {
-  .workbench { --sidebar-width: 228px; padding-left: var(--sidebar-width); }
+  body:has(.workbench) { background: var(--sunk); }
+  .workbench { --sidebar-width: clamp(188px, 16vw, 224px); margin: 10px 10px 10px var(--sidebar-width); min-height: calc(100dvh - 20px); border-radius: var(--radius-lg); box-shadow: var(--shadow-sheet); }
+  .page-frame > .page-head::before { border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+  .sidebar a[aria-current]:not(.brand) { background: var(--panel); box-shadow: var(--shadow-card); color: var(--ink); border-radius: var(--radius-pill); }
   .sidebar { position: fixed; inset: 0 auto 0 0; width: var(--sidebar-width); z-index: 10; }
-  .sidebar nav a, .sidebar-footer a, .sidebar-footer .quiet, .sidebar .install-app-menu summary { min-height: 32px; }
+  .sidebar nav a, .sidebar-footer a, .sidebar-footer .quiet, .sidebar .install-app-menu summary { min-height: 40px; }
   .sidebar .new-request { min-height: var(--button-height); }
   .workbench .selection-action { left: var(--sidebar-width); }
 }
-.workbench:has(.phone-bar) { --phone-bar-height: calc(53px + env(safe-area-inset-bottom)); }
+.workbench:has(.phone-bar) { --phone-bar-height: calc(76px + env(safe-area-inset-bottom)); }
 .phone-bar {
-  min-height: var(--phone-bar-height);
-  position: fixed; inset: auto 0 0; z-index: 10; display: flex;
-  padding: 4px max(4px, env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
-  border-top: 1px solid var(--line);
+  position: fixed; inset: auto 12px calc(12px + env(safe-area-inset-bottom)); z-index: 10; display: flex;
+  max-width: 440px; margin-inline: auto; padding: 6px; border-radius: var(--radius-pill); box-shadow: var(--shadow);
 }
 /* The glass is a layer of its own, because a blurred element would become the frame of the fixed parts inside it. */
-.phone-bar::before { content: ''; position: absolute; inset: 0; z-index: -1; background: var(--glass); backdrop-filter: var(--blur); }
+.phone-bar::before { border-radius: inherit; content: ''; position: absolute; inset: 0; z-index: -1; background: var(--glass); backdrop-filter: var(--blur); }
 .phone-bar :is(button, a) {
   display: flex; align-items: center; justify-content: center; gap: var(--space-1); flex: 1 1 0; min-width: 44px; min-height: 44px; padding: 0;
   background: transparent; color: var(--muted); border-radius: var(--radius-lg);

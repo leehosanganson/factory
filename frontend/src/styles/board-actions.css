@@ -103,9 +103,13 @@
 .ticket-check { display: inline-flex; align-items: center; color: var(--muted); }
 .ticket-check[data-check="passed"] { color: var(--ok); }
 .ticket-check[data-check="failed"] { color: var(--bad); }
-/* The action toast sits in the page flow (a page's message slot, a modal sheet's top, or a review's result line),
-   never over cards or controls. It is one row: a few words, and Undo when the change can be taken back. */
-.action-toast { display: flex; align-items: center; gap: var(--space-2) var(--space-3); flex-wrap: wrap; padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); color: var(--ink); font-size: .875rem; min-height: 44px; }
+.action-toast {
+  position: fixed; z-index: 30; bottom: calc(var(--phone-bar-height, env(safe-area-inset-bottom)) + 16px);
+  inset-inline: var(--sidebar-width, 0px) 0; margin-inline: auto; width: fit-content; max-width: min(440px, 100% - 32px);
+  display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; padding: 6px 12px; min-height: 48px;
+  border-radius: var(--radius-md); background: var(--glass); backdrop-filter: var(--blur); box-shadow: var(--shadow); color: var(--ink);
+}
+.page-messages:has(> .action-toast):not(:has(> :not(:empty, .action-toast))), :is(.peek-messages, .frame-messages):has(> .action-toast:only-child) { display: contents; }
 .action-toast[data-toast="error"] { border-color: var(--bad-line); background: var(--bad-tint); }
 .action-toast > p { flex: 1 1 10rem; min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .action-toast > p:focus { outline: none; }
@@ -113,9 +117,6 @@
 .frame-messages { margin-bottom: var(--space-4); }
 .peek-messages { padding: var(--space-3) var(--space-6) 0; }
 @media (max-width: 1199px) { .peek-messages { padding: var(--space-3) var(--space-4) 0; } }
-.review .action-toast { margin: var(--space-3) 0; }
-/* In a ticket the link to the review's own page stands beside the message, never over its Undo. */
-.review:not(.writing-page *):has(> .inline-review-link) > .action-toast { margin-right: calc(var(--icon-size) + var(--space-4)); }
 .review-state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .review-state > p { margin: 0; }
 /* The Undo chip left on a card or line after its toast ends: one word, with a 44px target in a compact row. */
@@ -163,18 +164,18 @@ textarea::-webkit-resizer { background: transparent; }
   .workbench:has(.request-peek) .ticket-lanes[data-count] { grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); }
 }
 @media (prefers-reduced-motion: no-preference) {
-  button:enabled:active { scale: .98; }
-  .account-panel, .install-app-pop, .icon-hint:popover-open, .board-filters, .page-more-menu, .assignee-menu, .close-options-menu, .draft-options, .command-menu[open], .action-toast, .download-options, .live-suggest-pop { animation: surface-in 140ms var(--ease); }
-  .request-peek, .menu-drawer[open] { animation: slide-in 180ms var(--ease); }
+  button:enabled:active { scale: .97; }
+  .account-panel, .install-app-pop, .icon-hint:popover-open, .board-filters, .page-more-menu, .assignee-menu, .close-options-menu, .draft-options, .command-menu[open], .action-toast, .download-options, .live-suggest-pop { animation: surface-in var(--menu) var(--ease); }
+  .request-peek, .menu-drawer[open] { animation: slide-in var(--open) var(--ease); }
   .menu-drawer { --slide-x: -100%; }
   @media (width < 941px) {
     /* A fractional transform can shrink measured 44px targets during the slide, so sheets slide by position: their
        size never changes and the layout keeps whole pixels. */
-    .request-peek { height: 100%; animation: peek-in 180ms var(--ease); }
-    .assignee-sheet[open], .request-composer[open], .live-suggest-pop.is-sheet { animation: sheet-in 180ms var(--ease); }
+    .request-peek { height: 100%; animation: peek-in var(--rise) var(--ease); }
+    .assignee-sheet[open], .request-composer[open], .live-suggest-pop.is-sheet { animation: sheet-in var(--rise) var(--ease); }
   }
 }
-@keyframes surface-in { from { opacity: 0; } }
+@keyframes surface-in { from { opacity: 0; scale: .98; } }
 @keyframes slide-in { from { translate: var(--slide-x, 100%) 0; } }
 @keyframes peek-in { from { top: 100%; } }
 @keyframes sheet-in { from { bottom: -100dvh; } }
