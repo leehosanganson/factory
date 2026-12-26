@@ -25,7 +25,7 @@ func TestEmptyReadyAgentsIsANamedWorkerNotLegacy(t *testing.T) {
 			h := newRemoteWorkerHandler(t, store).(*Handler)
 			ready := HarnessSettings{Revision: 1, Validation: 1, Provider: "local", Model: "safe", Status: "passed", Confirmed: true}
 			h.harness.agents = map[string]*agentHarness{"": {present: true, settings: ready}}
-			h.harness.seen = h.now()
+			passOnTestWorker(h, "worker-1")
 			body := fmt.Sprintf(`{"claim_id":"claim-1","worker_id":"worker-1","boot_id":"boot-1","repositories":["widget"],"ready_agents":%s}`, tc.ready)
 			if claim := remoteRequest(h, "/v1/worker/claims", body, remoteTestSecret); claim.Code != 200 && claim.Code != 204 {
 				t.Fatalf("claim: %d %s", claim.Code, claim.Body.String())

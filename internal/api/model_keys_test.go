@@ -58,7 +58,8 @@ func TestSavedModelKeyReachesOnlyTheWorker(t *testing.T) {
 	if providers := harnessSnapshot(t, h)["api_key_providers"].([]any); len(providers) != 1 || providers[0] != "anthropic" {
 		t.Fatalf("key providers %+v", providers)
 	}
-	testAgentFor(h).settings.Status, testAgentFor(h).settings.Confirmed, h.harness.seen = "passed", true, h.now()
+	testAgentFor(h).settings.Status, testAgentFor(h).settings.Confirmed = "passed", true
+	passOnTestWorker(h, "worker-1")
 	claim := remoteRequest(h, "/v1/worker/claims", `{"claim_id":"claim-1","worker_id":"worker-1","boot_id":"boot-1","repositories":["widget"]}`, remoteTestSecret)
 	if claim.Code != 200 || !strings.Contains(claim.Body.String(), `"api_key":"`+testModelKey+`"`) {
 		t.Fatalf("claim: %d %s", claim.Code, claim.Body.String())

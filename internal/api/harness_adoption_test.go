@@ -68,11 +68,11 @@ func TestDefaultAgentIsFirstReadyInFixedOrder(t *testing.T) {
 	for _, name := range []string{"pi", "gemini", "opencode", "codex", "claude", "zeta"} {
 		h.harness.agents[name] = &agentHarness{present: true, settings: ready}
 	}
-	h.harness.seen = h.now()
+	passOnTestWorker(h, "worker-1")
 	pick := func(workerReady func(string) bool) string {
 		h.harness.mu.Lock()
 		defer h.harness.mu.Unlock()
-		name, ok := firstSelection(h.claimableHarnessSelectionsLocked(workerReady))
+		name, ok := firstSelection(h.claimableHarnessSelectionsLocked("worker-1", workerReady))
 		if !ok {
 			return ""
 		}
@@ -97,10 +97,10 @@ func TestDefaultSkipsAnAgentTheWorkerCannotRunNow(t *testing.T) {
 		"claude": {present: true, settings: ready},
 		"codex":  {present: true, settings: ready},
 	}
-	h.harness.seen = h.now()
+	passOnTestWorker(h, "worker-1")
 	h.harness.mu.Lock()
 	defer h.harness.mu.Unlock()
-	name, ok := firstSelection(h.claimableHarnessSelectionsLocked(func(agent string) bool { return agent != "claude" }))
+	name, ok := firstSelection(h.claimableHarnessSelectionsLocked("worker-1", func(agent string) bool { return agent != "claude" }))
 	if !ok || name != "codex" {
 		t.Fatalf("default = %q (%v), want codex when claude is not ready on the Worker", name, ok)
 	}
@@ -110,7 +110,7 @@ func TestDefaultWithNoVisibleAgentNamesNothing(t *testing.T) {
 	h := newRemoteWorkerHandler(t, &remoteWorkerStoreFake{}).(*Handler)
 	h.harness.mu.Lock()
 	defer h.harness.mu.Unlock()
-	if name, ok := firstSelection(h.claimableHarnessSelectionsLocked(func(string) bool { return true })); ok || name != "" {
+	if name, ok := firstSelection(h.claimableHarnessSelectionsLocked("worker-1", func(string) bool { return true })); ok || name != "" {
 		t.Fatalf("default = %q with no agent; the Worker should apply the SHA rule", name)
 	}
 }

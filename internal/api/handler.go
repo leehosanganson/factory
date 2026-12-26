@@ -156,9 +156,7 @@ type Handler struct {
 	cursors          map[string]submitterCursor
 	cursorKeys       map[submitterCursorKey]string
 	now              func() time.Time
-	workerReadyMu    sync.Mutex
-	workerReadyUntil time.Time
-	workerReported   bool
+	workerReportSeen bool // guarded by harness.mu
 	// merging holds the Threads with a merge in flight, so one Approve runs at a time per Thread.
 	mergeMu sync.Mutex
 	merging map[string]struct{}

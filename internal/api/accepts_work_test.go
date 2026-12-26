@@ -65,11 +65,11 @@ func TestWorkIsNotAcceptedForAnUnavailableWorker(t *testing.T) {
 	if !h.AcceptsWork() {
 		t.Fatal("work is refused while the agent is only being checked")
 	}
-	h.recordWorkerReadiness(false)
+	h.recordWorkerReadiness("worker-1", false)
 	if h.AcceptsWork() {
 		t.Fatal("work is accepted although the Worker says it cannot run")
 	}
-	h.recordWorkerReadiness(true)
+	h.recordWorkerReadiness("worker-1", true)
 	if !h.AcceptsWork() {
 		t.Fatal("work is refused with a ready Worker")
 	}

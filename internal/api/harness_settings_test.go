@@ -38,7 +38,7 @@ func TestClaimSelectionSerializesWithSaveAndReplaysOriginal(t *testing.T) {
 	h := newRemoteWorkerHandler(t, store).(*Handler)
 	h.config.DashboardOperatorID = "operator"
 	testAgentFor(h).settings = HarnessSettings{Revision: 1, Provider: "local", Model: "original", Status: "passed", Confirmed: true}
-	h.harness.seen = h.now()
+	passOnTestWorker(h, "worker-1")
 	body := `{"claim_id":"claim-1","worker_id":"worker-1","boot_id":"boot-1","repositories":["widget"]}`
 	done := make(chan *httptest.ResponseRecorder, 1)
 	go func() { done <- remoteRequest(h, "/v1/worker/claims", body, remoteTestSecret) }()
@@ -70,7 +70,7 @@ func TestFreshSetupRequiresHarnessValidationBeforeClaim(t *testing.T) {
 	h := newRemoteWorkerHandler(t, store).(*Handler)
 	h.config.HarnessSettingsFile = filepath.Join(t.TempDir(), "harness.json")
 	h.config.RequireWorkerReadiness = true
-	h.recordWorkerReadiness(true)
+	h.recordWorkerReadiness("worker", true)
 	if h.CanExecute() {
 		t.Fatal("fresh setup is ready without harness validation")
 	}
@@ -147,7 +147,7 @@ func TestHarnessOperatorWritesPersistButNeverPersistReadiness(t *testing.T) {
 func TestHarnessSettingsRequireValidatedRevisionAndConfirmation(t *testing.T) {
 	h := newRemoteWorkerHandler(t, &remoteWorkerStoreFake{}).(*Handler)
 	h.config.RequireWorkerReadiness = true
-	h.recordWorkerReadiness(true)
+	h.recordWorkerReadiness("worker", true)
 	put := func(body string) int { return remoteRequest(h, "/v1/harness", body, remoteTestSecret).Code }
 	// Worker credentials do not authorize operator configuration.
 	if got := put(`{"provider":"openai","model":"gpt-test"}`); got == http.StatusOK {
@@ -176,7 +176,7 @@ func TestHarnessSettingsRequireValidatedRevisionAndConfirmation(t *testing.T) {
 func TestHarnessStaleValidationCannotRestoreReadiness(t *testing.T) {
 	h := newRemoteWorkerHandler(t, &remoteWorkerStoreFake{}).(*Handler)
 	h.config.RequireWorkerReadiness = true
-	h.recordWorkerReadiness(true)
+	h.recordWorkerReadiness("worker", true)
 	testAgentFor(h).settings = HarnessSettings{Revision: 2, Provider: "openai", Model: "gpt-test", Validation: 2, Status: "pending"}
 	h.applyHarnessReport(harnessReport{WorkerID: "worker", BootID: "boot", Revision: 1, Validation: 1, Result: "passed"})
 	if h.confirmHarness("", 2, 2) || h.CanExecute() {
@@ -204,7 +204,7 @@ func TestStaleForeignHarnessReportPreservesConfirmedReadiness(t *testing.T) {
 	}
 	before := testAgentFor(h).settings
 	h.applyHarnessReport(harnessReport{WorkerID: "old", BootID: "old-boot", Revision: 1, Validation: 1, Result: "failed"})
-	if testAgentFor(h).settings != before || h.harness.worker != "current" || h.harness.boot != "current-boot" || !h.harnessReady() {
+	if testAgentFor(h).settings != before || h.harness.isolation["current"].boot != "current-boot" || !h.harnessReady() {
 		t.Fatal("stale foreign report changed current readiness")
 	}
 }
@@ -304,19 +304,19 @@ func TestHelperContactUpdatesWithoutSettingsAgreement(t *testing.T) {
 	h := newRemoteWorkerHandler(t, &remoteWorkerStoreFake{}).(*Handler)
 	h.config.DashboardOperatorID = "operator"
 	testAgentFor(h).settings = HarnessSettings{Revision: 2, Validation: 3, Status: "passed", Confirmed: true}
-	readyBefore, seenBefore := h.CanExecute(), h.harness.seen
+	readyBefore, seenBefore := h.CanExecute(), h.harness.isolation["worker"].agreed
 	h.applyHarnessReport(harnessReport{WorkerID: "worker", BootID: "boot", Revision: 1, Validation: 1, Result: "idle"})
 	if h.harness.contact.IsZero() || h.now().Sub(h.harness.contact) >= 15*time.Second {
 		t.Fatalf("mismatched authenticated report did not record contact: %v", h.harness.contact)
 	}
-	if !h.harness.seen.Equal(seenBefore) || h.CanExecute() != readyBefore {
-		t.Fatalf("mismatched report changed readiness: seen %v ready %v -> %v", h.harness.seen, readyBefore, h.CanExecute())
+	if !h.harness.isolation["worker"].agreed.Equal(seenBefore) || h.CanExecute() != readyBefore {
+		t.Fatalf("mismatched report changed readiness: seen %v ready %v -> %v", h.harness.isolation["worker"].agreed, readyBefore, h.CanExecute())
 	}
 	if testAgentFor(h).settings.Revision != 2 || testAgentFor(h).settings.Status != "passed" {
 		t.Fatalf("mismatched report changed settings: %+v", testAgentFor(h).settings)
 	}
-	if h.harness.worker != "" || h.harness.boot != "" {
-		t.Fatalf("mismatched report claimed worker identity: %q %q", h.harness.worker, h.harness.boot)
+	if h.harness.isolation["worker"].boot != "" {
+		t.Fatalf("mismatched report claimed boot: %q", h.harness.isolation["worker"].boot)
 	}
 	r := httptest.NewRequest("GET", "/v1/harness", nil)
 	w := httptest.NewRecorder()
