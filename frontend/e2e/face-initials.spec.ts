@@ -1,5 +1,5 @@
 import { expect, test } from './fixture.js';
-import { faceInitials } from '../src/face-initials.js';
+import { agentMarks, faceInitials } from '../src/face-initials.js';
 
 // Every face shows at most two letters, so names that look alike still read apart and nothing overflows the circle.
 const cases: [string, string][] = [
@@ -25,3 +25,18 @@ for (const [name, initials] of cases) {
     expect(Array.from(faceInitials(name)).length).toBeLessThanOrEqual(2);
   });
 }
+
+const marks = (...agents: [string, string?][]) => [...agentMarks(agents.map(([label, initials]) => ({ label, initials }))).values()];
+
+test('agents keep the usual letters while they differ', () => {
+  expect(marks(['Claude Code'], ['Codex'])).toEqual(['CC', 'CX']);
+});
+
+test('an agent never gets letters another agent has', () => {
+  // The ones the admin chose win, wherever that agent is in the list.
+  expect(marks(['Toast', 'TO'], ['Tomato'])).toEqual(['TO', 'TM']);
+  expect(agentMarks([{ label: 'Codex' }, { label: 'Reviewer', initials: 'CX' }]).get('Codex')).toBe('CO');
+  const same = marks(['Aa'], ['aA'], ['AA'], ['A']);
+  expect(new Set(same).size).toBe(4);
+  for (const mark of same) expect(Array.from(mark).length).toBeLessThanOrEqual(2);
+});

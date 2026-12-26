@@ -91,11 +91,11 @@ test('an operator finishes setup under a notebook hand-off, and the typed text i
   await expect(page.locator('#hand-off-setup-reason')).toHaveText(reason);
 
   await page.getByRole('button', { name: finish, exact: true }).click();
-  await expect(page.getByRole('region', { name: 'AI model settings', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'AI model', exact: true })).toBeVisible();
   await expect(page.getByLabel('Describe the work')).toHaveValue(handTask);
   expect(posted).toHaveLength(0);
 
-  await page.getByRole('region', { name: 'AI model settings', exact: true }).getByRole('button', { name: 'Use this model' }).click();
+  await page.getByRole('region', { name: 'AI model', exact: true }).getByRole('button', { name: 'Use this model' }).click();
   await expect(send).toBeEnabled({ timeout: 15000 });
   await expect(page.locator('#hand-off-setup-reason')).toHaveCount(0);
   await send.click();
@@ -159,7 +159,7 @@ test.describe('setup gate screenshots', () => {
         await expect(page.getByRole('button', { name: 'Send to the agent', exact: true })).toBeDisabled();
         await page.locator('section.hand-off').screenshot({ path: `${shotFolder}/notebook-not-ready-${scheme}-${width}.png` });
         await page.getByRole('button', { name: finish, exact: true }).click();
-        await expect(page.getByRole('region', { name: 'AI model settings', exact: true })).toBeVisible();
+        await expect(page.getByRole('region', { name: 'AI model', exact: true })).toBeVisible();
         await page.locator('section.hand-off').screenshot({ path: `${shotFolder}/notebook-setup-open-${scheme}-${width}.png` });
       });
     }

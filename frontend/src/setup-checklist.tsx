@@ -5,6 +5,7 @@ import { practiceProject } from './first-request';
 import { Icon } from './icons';
 import { usePhoneAlerts } from './phone-alerts';
 import { ModelStep } from './model-step';
+import { chooseModel } from './route';
 import type { GitHubReady } from './project-source';
 import { plural } from './request-review';
 import { StartChoice, useNotebookList } from './start-choice';
@@ -68,7 +69,7 @@ export function GetStarted({ executionReady, repositories, practice, csrf, onMod
 export function SetupReminder() {
   return <div className="setup-summary setup-reminder">
     <p data-message="note">Tickets cannot start until you choose an AI model.</p>
-    <a className="setup-primary" href="#settings/ai-model">Choose an AI model</a>
+    <a className="setup-primary" href={chooseModel}>Choose an AI model</a>
   </div>;
 }
 
@@ -140,7 +141,7 @@ export function SetupChecklist({ csrf, team, modelFailed, executionReady, reposi
   const notebookOnly = projects.length > 0 && projects.every(name => notebooks?.includes(name));
   const steps: Step[] = [
     {
-      key: 'ai-model', name: 'AI model', required: true, href: '#ai-model', link: 'Go to AI model settings',
+      key: 'ai-model', name: 'AI model', required: true, href: chooseModel, link: 'Go to Agents',
       ...(modelFailed ? failedStep : executionReady === undefined ? { state: 'checking', detail: 'Checking the AI model.' }
         : executionReady ? { state: 'done', detail: 'Ready' }
           : { state: 'todo', detail: 'Needed to start tickets' }),

@@ -4,7 +4,12 @@ import { addDraft, shot, signIn } from "./helpers";
 async function openAiModelSettings(page: Page) {
   await signIn(page);
   await page.getByRole("complementary", { name: "Workspace navigation" }).getByRole("link", { name: "Settings", exact: true }).click();
-  await page.locator('.settings-list a[href="#settings/ai-model"]').click();
+  await page.locator('.settings-list a[href="#agents"]').click();
+  // The Worker's agent has a page of its own; until it reports, the empty list links to the same form.
+  await page.locator(".agents-list a").or(page.getByRole("link", { name: "Choose an AI model", exact: true })).first().click();
+  const model = page.locator(".agent-row[aria-expanded]").filter({ has: page.locator("strong", { hasText: /^Model$/ }) });
+  await expect(model).toBeVisible();
+  if ((await model.getAttribute("aria-expanded")) === "false") await model.click();
 }
 
 // Claude Code offers its tier aliases; Pi lists e2e/pi/models.json; Codex lists
@@ -15,7 +20,7 @@ const keyProvider = { codex: "OpenAI", gemini: "Google" }[harness] ?? "Anthropic
 // The Model list shows model names only once their service is chosen, so these are the names alone.
 const workerModel = { pi: "scripted", codex: "gpt-6.2-sol", opencode: "claude-sonnet-5", gemini: "gemini-3.8-flash" }[harness] ?? "sonnet";
 const noKeySaved = harness === "codex"
-  ? "OpenAI requires a key. Create one at platform.openai.com."
+  ? "Get a key at platform.openai.com."
   : "No key. Uses the server’s own sign-in, if any.";
 
 // An earlier test may leave a typed service saved; then the list is unfiltered and labels read "Service — model".
@@ -30,7 +35,7 @@ const sandboxed = process.env.E2E_SANDBOX === "1";
 
 const readiness = (page: Page) => page.getByRole("region", { name: "AI model", exact: true }).locator(".model-state");
 
-test("before a model is set up, new work is blocked with a pointer to AI model settings", async ({ page }) => {
+test("before a model is set up, new work is blocked with a pointer to the model's settings", async ({ page }) => {
   await signIn(page);
   await expect(page.getByRole("link", { name: /^(Choose an AI model|Another model)$/ }).first()).toBeVisible();
   const draft = await addDraft(page, "a task written before setup");

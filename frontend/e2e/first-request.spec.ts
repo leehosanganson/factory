@@ -242,7 +242,7 @@ test('an operator who already has a request is not offered a first request', asy
   await expect(page.getByRole('button', { name: 'Fix the footer link', exact: true })).toBeVisible();
   await expect(offer(page)).toHaveCount(0);
   await visitSettings(page, 'ai-model');
-  await expect(page.getByRole('heading', { name: 'AI model', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'AI model', exact: true })).toBeVisible();
   await expect(page.locator('.model-state')).toBeVisible();
   await expect(page.getByText(/^Factory's helper is offline/)).toHaveCount(0);
   await expect(offer(page)).toHaveCount(0);
