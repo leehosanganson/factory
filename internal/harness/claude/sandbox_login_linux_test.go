@@ -95,3 +95,28 @@ func TestSandboxedResumeWithoutAFolderSessionIsUnavailable(t *testing.T) {
 		t.Fatalf("resume without a sandbox folder session = %v, want session unavailable", err)
 	}
 }
+
+func TestSandboxedRunCanReadTheProjectsInstructions(t *testing.T) {
+	sb, err := hostsandbox.Open(context.Background(), hostsandbox.Config{Home: t.TempDir()})
+	if err != nil {
+		if os.Getenv("HOSTSANDBOX_REQUIRE") == "1" {
+			t.Fatalf("host sandbox is required here: %v", err)
+		}
+		t.Skipf("host sandbox cannot run on this machine: %v", err)
+	}
+	exe := filepath.Join(t.TempDir(), "claude")
+	if err := os.WriteFile(exe, []byte(`#!/bin/sh
+while [ $# -gt 0 ]; do
+  if [ "$1" = --append-system-prompt-file ]; then cat "$2"; fi
+  shift
+done
+`), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	work := t.TempDir()
+	mustWriteFile(t, filepath.Join(work, "CLAUDE.md"), "Use tabs.")
+	reply, err := Runner{Executable: exe, Sandbox: sb}.Run(context.Background(), harness.Task{WorkDir: work, StateDir: t.TempDir(), Prompt: "x", ReplyLimit: 4096})
+	if err != nil || !strings.Contains(reply.Text, "Use tabs.") {
+		t.Fatalf("instructions seen in the sandbox = %q, %v", reply.Text, err)
+	}
+}
