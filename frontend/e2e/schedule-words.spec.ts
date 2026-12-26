@@ -263,6 +263,14 @@ test.describe('in New York around a daylight-saving change', () => {
   test.use({ timezoneId: 'America/New_York', locale: 'en-US' });
   const row = inZone('America/New_York');
 
+  test('annual times use the offset on the day they run, including a change of year', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-07-01T12:00:00Z'));
+    const utc = inZone('UTC');
+    await openSchedules(page, [utc('0 0 1 1 *'), utc('0 0 31 4 *', 'invalid')]);
+    await expect(when(page).first()).toHaveAccessibleName('Every year, Dec 31 at 7:00 PM');
+    await expect(when(page).last()).toHaveAccessibleName('Custom timing');
+  });
+
   test('a time stays the same on the clock after the change', async ({ page }) => {
     // Friday noon; clocks go forward on Sunday, March 8.
     await page.clock.setFixedTime(new Date('2026-03-06T17:00:00Z'));

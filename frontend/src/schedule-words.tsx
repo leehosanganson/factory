@@ -126,6 +126,22 @@ export function describeCron(cron: string) {
 // describeSchedule adds the zone's name where the clock is not the reader's own.
 export function describeSchedule({ cron, zone }: { cron: string; zone: string }) {
   const other = otherZone(zone);
+  // Use the offset at the next annual run, not today's. Keep the saved clock intact for editing.
+  const annual = /^(\d{1,2}) (\d{1,2}) (\d{1,2}) (\d{1,2}) \*$/.exec(cron.trim());
+  if (annual) {
+    const [, minute, hour, day, month] = annual.map(Number);
+    const clock = zoneClock(zone);
+    if (clock && minute < 60 && hour < 24 && day > 0 && month > 0 && month <= 12) {
+      const now = new Date();
+      const year = wallTime(clock, now).getUTCFullYear();
+      for (const y of [year, year + 1]) {
+        const wall = new Date(Date.UTC(y, month - 1, day, hour, minute));
+        if (wall.getUTCMonth() !== month - 1 || (month === 2 && day === 29)) break;
+        const at = momentOf(clock, wall);
+        if (at >= now) return `Every year, ${at.toLocaleDateString([], { month: 'short', day: 'numeric' })} at ${clockWords(at.getHours(), at.getMinutes())}`;
+      }
+    }
+  }
   return `${describeCron(cron)}${other && ` (${other})`}`;
 }
 
