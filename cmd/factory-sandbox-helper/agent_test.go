@@ -1093,7 +1093,7 @@ func TestStoppedAgentHandsBackItsChangesAndState(t *testing.T) {
 			spec.Prompt, spec.Checks = tc.prompt, tc.checks
 			started := time.Now()
 			got := runAgent(t, spec, baseProject, nil)
-			// The agent's own limit is 3 seconds; the rest is a slow test host.
+			// The agent's own limit is 5 seconds at most; the rest is a slow test host.
 			if elapsed := time.Since(started); elapsed > sandbox.StopGrace {
 				t.Errorf("the stop took %s", elapsed)
 			}

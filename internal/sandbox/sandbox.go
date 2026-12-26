@@ -27,11 +27,11 @@ var ErrWorkLost = errors.New("stopped sandbox run handed back no result")
 var ErrNotRemoved = errors.New("sandbox could not be removed")
 
 // StopGrace is how long a run asked to stop has to hand back its result before
-// it is killed. The agent gets at most 3 seconds of it: its runner sends
-// SIGTERM, SIGKILL one second later, and waits two more for its output to
-// close. The rest, as long as a killed container gets to go, is for the helper
+// it is killed. The agent gets at most 5 seconds of it: its runner sends
+// SIGTERM, SIGKILL one second later (three for Pi), and waits two more for its
+// output to close. The rest, as long as a killed container gets to go, is for the helper
 // to collect the changes and send them.
-const StopGrace = 3*time.Second + killGrace
+const StopGrace = 5*time.Second + killGrace
 
 // Job is the job context a sandbox receives. It never carries provider
 // credentials: the most it holds is an attempt-scoped gateway token and the
