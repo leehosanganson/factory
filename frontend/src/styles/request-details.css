@@ -166,7 +166,7 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
 /* Keep the board in place behind a single reading surface. */
 .workbench:has(.peek-layer .request-peek) { margin-right: 0; }
 .workbench .request-peek {
-  inset: 0; margin: auto; width: min(820px, 94vw); height: fit-content; max-height: calc(100dvh - 64px);
+  inset: 0; margin: var(--space-8) auto auto; width: min(820px, 94vw); height: fit-content; max-height: calc(100dvh - 64px);
   border: 0; border-radius: var(--radius-lg); background: var(--paper); scroll-padding: 72px 0 96px;
 }
 .workbench .peek-actions { gap: 4px; padding: 16px 24px 8px 36px; border: 0; background: var(--paper); z-index: 5; }
@@ -223,7 +223,7 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
 .workbench .decision-block .ticket-choice { justify-content: flex-end; gap: 8px; position: sticky; bottom: 0; z-index: 1; background: var(--paper); padding-block: 8px; margin-bottom: -8px; }
 .workbench .ticket-choice button { padding-inline: var(--space-3); min-height: var(--button-height); }
 .workbench .thread-review .ticket-task { font: var(--type-read); }
-.workbench .thread-result .document-result { border: 0; border-radius: var(--radius); font: var(--type-read); }
+.workbench .thread-result .document-result { font: var(--type-read); }
 .workbench .thread-result .document-result > .markdown { font: inherit; }
 .workbench .thread-result .markdown :is(h1,h2,h3,h4) { font: var(--type-section); }
 .workbench .thread-result .page-picture img { max-height: 65vh; }

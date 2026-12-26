@@ -7,22 +7,28 @@
 .agent-state[data-tone=waiting] { color: var(--warn); }
 
 .teammates-page { --team-row: 56px; --face-size: 36px; }
-.teammates-page .page-content > section + section { margin-top: var(--section-space); }
+.teammates-page .page-content { gap: var(--section-space); }
 .teammates-page .team-avatar { font-weight: 600; }
 .agents-list .agent-state { justify-self: end; }
 .workbench .teammates-page .page-content > section > h2:first-child { font-size: .875rem; font-weight: 600; margin: 0 0 var(--space-2); }
 .teammates-page :is(.teammate-role, .teammate-facts, .agent-model) { font: var(--type-small); }
-.teammates-page .team-options { margin-top: var(--space-6); }
-.team-options > summary { color: var(--muted); font: var(--type-small); }
+.teammates-page :is(.team-options, .starting-password) > summary {
+  display: grid; grid-template-columns: var(--face-size) auto; align-items: center; gap: var(--space-3); width: fit-content;
+  min-height: var(--button-height); padding-block: var(--space-1); color: var(--muted); font: var(--type-small);
+}
+.teammates-page .teammates-settings details > summary::before { margin: 0; justify-self: center; }
 .teammates-page .agent-list > li { min-height: var(--team-row); padding-block: 4px; }
 .teammates-page .agent-list .agent-face { width: 36px; height: 36px; }
 .agents-list, .agent-rows { margin: 0; padding: 0; list-style: none; }
 .agent-rows > li + li { border-top: 1px solid var(--line); }
 .teammates-list > li + li, .agents-list > li + li { box-shadow: inset 0 1px var(--line); }
-.agents-list a { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) 140px var(--icon-size); align-items: center; gap: var(--space-3); min-height: var(--team-row); color: var(--ink); text-decoration: none; }
+.agents-list a { display: grid; grid-template-columns: auto minmax(0, 1fr) auto var(--icon-size); align-items: center; gap: 2px var(--space-3); min-height: var(--team-row); color: var(--ink); text-decoration: none; }
 .agents-list a:hover, button.agent-row:hover { background: var(--hover); }
 .agents-list strong, .agent-row > strong { font-weight: 500; overflow-wrap: anywhere; }
 .agent-model { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agents-list a > :is(.agent-mark, .agent-state, svg) { grid-row: 1 / 3; }
+.agents-list strong { grid-area: 1 / 2; align-self: end; }
+.agents-list .agent-model { grid-area: 2 / 2; align-self: start; }
 .agents-list a > svg { justify-self: center; }
 .agents-list a > svg, .agent-work > svg, .agent-row > svg { flex: none; width: 16px; height: 16px; color: var(--muted); }
 
@@ -32,7 +38,7 @@
 .agent-head > .agent-mark, .agent-name-form .agent-mark { width: 56px; height: 56px; border-radius: 15px; font-size: 1.25rem; }
 .agents-page p a { color: var(--accent); }
 .agents-page h3 { margin: 0 0 var(--space-2); }
-.agent-work { display: flex; align-items: center; gap: var(--space-3); min-height: var(--row-height); padding: 6px 12px; border-radius: var(--radius); background: var(--sunk); color: var(--ink); text-decoration: none; }
+.agent-work { display: flex; align-items: center; gap: var(--space-3); min-height: var(--row-height); padding: 6px calc((var(--icon-size) - 16px) / 2) 6px 12px; border-radius: var(--radius); background: var(--sunk); color: var(--ink); text-decoration: none; }
 .agent-work:hover { background: var(--hover); }
 .agent-work > span:not(.project-tile) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .agent-work > small { flex: none; color: var(--muted); font: var(--type-small); }
@@ -41,6 +47,9 @@
 .workbench button.agent-row:hover { background: var(--hover); }
 .agent-row > strong { flex: none; }
 .agent-row > span { flex: 1; min-width: 0; text-align: right; overflow-wrap: anywhere; }
+.agent-row[aria-expanded=true] > span { text-align: left; }
+.agent-row > svg { margin-inline: calc((var(--icon-size) - 16px) / 2); }
+.settings-page .agent-model-form .harness-form { max-width: none; }
 .agent-model-form { padding-bottom: var(--space-4); }
 .agent-rows > .agent-model-form { border-top: 0; }
 
@@ -53,9 +62,5 @@
   .teammates-page { --team-row: 64px; }
   .teammates-page summary { min-height: 44px; padding-block: 12px; }
   .agents-page .empty a { display: inline-flex; align-items: center; min-height: 44px; }
-  .agents-list a { grid-template-columns: auto minmax(0, 1fr) auto var(--icon-size); gap: 2px var(--space-3); padding-block: var(--space-2); }
-  .agents-list .agent-mark { grid-row: 1 / 3; }
-  .agents-list strong { align-self: end; }
-  .agents-list .agent-model { grid-area: 2 / 2; align-self: start; font: var(--type-small); }
-  .agents-list :is(.agent-state, a > svg) { grid-row: 1 / 3; }
+  .agents-list a { padding-block: var(--space-2); }
 }

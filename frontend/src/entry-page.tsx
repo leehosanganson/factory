@@ -38,12 +38,13 @@ export function InsecureAddress() {
 // EntryPage is the one frame for every screen before the app: the logo, one card with the step, and quieter ways
 // below it. mark is a small picture of the step; without one, the logo and the fields say what the card is, so its
 // title is only read out.
-export function EntryPage({ titleID, title, headingRef, className, mark, titleHidden = !mark, foot, children }: { titleID: string; title: ReactNode; headingRef?: Ref<HTMLHeadingElement>; className?: string; mark?: IconName | ReactNode; titleHidden?: boolean; foot?: ReactNode; children: ReactNode }) {
+export function EntryPage({ titleID, title, headingRef, className, tagline, mark, titleHidden = !mark, foot, children }: { titleID: string; title: ReactNode; headingRef?: Ref<HTMLHeadingElement>; className?: string; tagline?: string; mark?: IconName | ReactNode; titleHidden?: boolean; foot?: ReactNode; children: ReactNode }) {
   if (insecure) return <InsecureAddress/>;
   return <main className="entry">
     <section className={`entry-page${className ? ` ${className}` : ''}`} aria-labelledby={titleID}>
       <div className="entry-card">
         <a className="brand" href="/ui">Factory</a>
+        {tagline && <p className="entry-tagline">{tagline}</p>}
         {typeof mark === 'string' ? <span className="entry-mark"><Icon name={mark as IconName}/></span> : mark}
         <h1 id={titleID} className={titleHidden ? 'sr-only' : undefined} tabIndex={headingRef ? -1 : undefined} ref={headingRef}>{title}</h1>
         {children}
