@@ -30,7 +30,7 @@ func TestClaimKeyGoesOnlyToAnAgentThatCanUseItsProvider(t *testing.T) {
 			h.harness.agents = map[string]*agentHarness{
 				tc.agent: {present: true, adapter: tc.agent, keyProviders: tc.keys, settings: ready},
 			}
-			h.harness.seen = h.now()
+			passOnTestWorker(h, "worker-1")
 			claim := remoteRequest(h, "/v1/worker/claims", fmt.Sprintf(`{"claim_id":"claim-1","worker_id":"worker-1","boot_id":"boot-1","repositories":["widget"],"ready_agents":[%q]}`, tc.agent), remoteTestSecret)
 			if claim.Code != 200 {
 				t.Fatalf("claim: %d %s", claim.Code, claim.Body.String())

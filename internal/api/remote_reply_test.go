@@ -55,8 +55,8 @@ func TestReplyClaimFailsOldWorkerOrStaleJob(t *testing.T) {
 
 func TestPostgresReplyFinishRejectsChangesAndPublication(t *testing.T) {
 	store, h := newPostgresRemoteWorkerHTTPFixture(t)
-	h.harness.seen = time.Now()
 	h.harness.agents = map[string]*agentHarness{"pi": {present: true, settings: HarnessSettings{Revision: 1, Validation: 1, Provider: "anthropic", Model: "m", Status: "passed", Confirmed: true}}}
+	passOnTestWorker(h, "http-worker")
 	h.config.RemoteWorkerAPI.PublicationPolicies = map[string]restjobs.RemotePublicationPolicy{"widget": {Provider: "github", Repository: "owner/widget", BaseBranch: "main"}}
 	th, _, err := store.CreateTicketAs("ticket", "alice", restjobs.Ticket{Repository: "widget", Task: "title"})
 	if err != nil {
