@@ -7,7 +7,7 @@ make backup
 make restore BACKUP=~/factory-backups/factory-backup-factory-20260102T030405Z.tar.gz
 ```
 
-Both need Docker. If Go is not installed, Docker builds the `factory` command first. With `bin/factory` already built, `./bin/factory compose backup` and `./bin/factory compose restore FILE` do the same.
+Both need Docker. If Go or Node.js is not installed, Docker builds the `factory` command first. With `bin/factory` already built, `./bin/factory compose backup` and `./bin/factory compose restore FILE` do the same.
 
 These commands cover the stack you start with `make up`. For `factory install`, use [factory server backup and restore](server-install.md#back-up-and-restore). Each accepts only its own backups. For Kubernetes, see [its own steps](kubernetes.md#back-up). This guide does not cover bare metal, or the stack that `factory start` manages. For a server that uses SQLite, see [the SQLite commands](rest-server-operations.md#backup-and-restore).
 

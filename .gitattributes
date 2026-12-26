@@ -1,2 +1,0 @@
-# Built dashboard files: regenerate with `npm run build --prefix frontend` instead of merging by hand (see CONTRIBUTING.md).
-internal/web/assets/* linguist-generated=true -diff

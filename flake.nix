@@ -38,6 +38,7 @@
     {
       packages = forAllSystems (pkgs: rec {
         factory = factoryFor pkgs;
+        dashboard = factory.passthru.dashboard;
         default = factory;
       });
 

@@ -1,8 +1,23 @@
 .PHONY: up watch down logs frontend-dev build frontend-build frontend-check test-dashboard-e2e e2e-spec container-build test test-coverage fmt vet lint vulncheck test-postgres-up test-postgres test-postgres-run test-postgres-down clean help
 
-build:
+# The built dashboard and the packages that build it. Folders are listed too, so a deleted file counts as a change.
+# Go code built with GO_DASHBOARD does not compile without the dashboard.
+DASHBOARD = internal/web/assets/index.html
+DASHBOARD_SOURCES := $(shell find frontend/src frontend/public 2>/dev/null) $(addprefix frontend/,index.html package.json package-lock.json tsconfig.json vite.config.ts dev-server.mjs)
+NODE_MODULES = frontend/node_modules/.package-lock.json
+GO_DASHBOARD = -tags dashboard
+
+build: $(DASHBOARD)
 	mkdir -p bin
-	go build -o bin/factory ./cmd/factory
+	go build $(GO_DASHBOARD) -o bin/factory ./cmd/factory
+
+$(DASHBOARD): $(DASHBOARD_SOURCES) | $(NODE_MODULES)
+	npm run build --prefix frontend
+
+$(NODE_MODULES): frontend/package.json frontend/package-lock.json
+	@command -v npm >/dev/null || { echo 'Building the dashboard needs Node.js 24. For the factory commands without the dashboard: go build -o bin/factory ./cmd/factory' >&2; exit 1; }
+	npm ci --prefix frontend
+	@touch $@
 
 .PHONY: desktop-check desktop-build
 desktop-check:
@@ -30,12 +45,11 @@ frontend-check:
 	cd frontend && npx tsc -p e2e/tsconfig.json --noEmit && npx tsc -p journeys/tsconfig.json
 	node frontend/e2e/live-contract-fixtures.mjs
 	node frontend/e2e/live-merge.test.mjs
-	@set -eu; output="$$(mktemp -d)"; trap 'rm -rf "$$output"' EXIT; FACTORY_ASSET_OUT_DIR="$$output" npm run build --prefix frontend; for file in index.html dashboard.css dashboard.js InterVariable.woff2 Inter-LICENSE.txt sw.js manifest.webmanifest icon-192.png icon-512.png icon-maskable-192.png icon-maskable-512.png offline.html offline.css offline.js; do cmp "internal/web/assets/$$file" "$$output/$$file"; done; test "$$(find "$$output" -type f | wc -l)" -eq 14
+	@set -eu; output="$$(mktemp -d)"; trap 'rm -rf "$$output"' EXIT; FACTORY_ASSET_OUT_DIR="$$output" npm run build --prefix frontend; test -z "$$(git ls-files internal/web/assets | grep -v /README.md)" || { echo 'Do not commit the built dashboard.' >&2; exit 1; }; for file in index.html dashboard.css dashboard.js InterVariable.woff2 Inter-LICENSE.txt sw.js manifest.webmanifest icon-192.png icon-512.png icon-maskable-192.png icon-maskable-512.png offline.html offline.css offline.js; do test -s "$$output/$$file" || { echo "The dashboard build made no $$file" >&2; exit 1; }; done; test "$$(find "$$output" -type f | wc -l)" -eq 14
 
 DASHBOARD_E2E_SCRIPT ?= test:e2e
 
-test-dashboard-e2e: build
-	npm ci --prefix frontend
+test-dashboard-e2e: build $(NODE_MODULES)
 	@if [ -z "$$PLAYWRIGHT_CHROMIUM_EXECUTABLE" ]; then npm exec --prefix frontend -- playwright install $(PLAYWRIGHT_INSTALL_FLAGS) chromium; fi
 	npm run $(DASHBOARD_E2E_SCRIPT) --prefix frontend
 
@@ -44,9 +58,9 @@ test-dashboard-e2e: build
 # --repeat-each=20, and FACTORY_E2E_WORKERS sets how many workers (and fixture servers) run. A spec with its own
 # fixture needs its variable, such as FACTORY_E2E_SETUP_DIR=1 for teammate-accounts.
 PLAYWRIGHT_IMAGE = mcr.microsoft.com/playwright:v1.58.2-noble
-e2e-spec:
+e2e-spec: $(DASHBOARD)
 	mkdir -p bin
-	CGO_ENABLED=0 go build -o bin/factory ./cmd/factory
+	CGO_ENABLED=0 go build $(GO_DASHBOARD) -o bin/factory ./cmd/factory
 	docker run --rm --init --ipc=host --user "$$(id -u):$$(id -g)" --env HOME=/tmp --env NPM_CONFIG_UPDATE_NOTIFIER=false --env CI --env FACTORY_E2E_WORKERS \
 		--env FACTORY_E2E_SETUP_DIR --env FACTORY_E2E_SIGN_IN_PROVIDERS --env FACTORY_E2E_PASSWORD_LOGIN \
 		--volume "$(CURDIR):/work" --workdir /work/frontend $(PLAYWRIGHT_IMAGE) \
@@ -209,14 +223,14 @@ logs:
 	$(COMPOSE)$(SANDBOX_FILES) logs --follow
 
 # Back up the Compose stack to one private file, and restore it. They run the
-# Factory CLI on the host; without Go installed, Docker builds it.
+# Factory CLI on the host; without Go and Node.js installed, Docker builds it.
 DESTINATION ?=
 BACKUP ?=
 REPLACE ?=
 RECOVER ?=
 .PHONY: backup restore host-cli
 host-cli:
-	@if command -v go >/dev/null; then $(MAKE) --no-print-directory build; else \
+	@if command -v go >/dev/null && command -v npm >/dev/null; then $(MAKE) --no-print-directory build; else \
 	  case "$$(uname -m)" in arm64|aarch64) arch=arm64 ;; *) arch=amd64 ;; esac; \
 	  docker build --quiet --target cli --platform "$$(uname -s | tr '[:upper:]' '[:lower:]')/$$arch" --output type=local,dest=bin . >/dev/null; fi
 
@@ -440,8 +454,8 @@ e2e-down:
 e2e-logs:
 	$(E2E_COMPOSE) logs --no-color
 
-test:
-	go test ./...
+test: $(DASHBOARD)
+	go test $(GO_DASHBOARD) ./...
 
 # Per-job sandbox images: the probe-mode helper and the agent sandbox, which
 # sandbox mode runs. test-sandbox-docker runs the Docker backend's integration
@@ -463,8 +477,8 @@ test-sandbox-docker: sandbox-helper-image sandbox-agent-image
 	  agent="$$(docker image inspect --format '{{.Id}}' '$(SANDBOX_AGENT_IMAGE)')"; \
 	  FACTORY_TEST_SANDBOX_IMAGE="$$helper" FACTORY_TEST_SANDBOX_AGENT_IMAGE="$$agent" go test ./internal/sandbox -run DockerIntegration -count=1 -v
 
-test-coverage:
-	go test ./... -coverprofile=coverage.out -count=1
+test-coverage: $(DASHBOARD)
+	go test $(GO_DASHBOARD) ./... -coverprofile=coverage.out -count=1
 	go run ./cmd/factory-coverage-gate -root . -profile coverage.out
 
 fmt:
@@ -544,7 +558,7 @@ help:
 		frontend-build 'Compile React dashboard assets into the embedded Go asset directory' \
 		desktop-check 'Check desktop formatting, lint and tests' \
 		desktop-build 'Bundle Factory Desktop with the Tauri CLI' \
-		frontend-check 'Type-check dashboard e2e tests and live contract fixtures, build React assets and verify the checked-in assets are current' \
+		frontend-check 'Type-check dashboard e2e tests and live contract fixtures, check that the build gives the expected files and that Git keeps none of them' \
 		test-dashboard-e2e 'Run the authenticated operator dashboard browser test' \
 		e2e-spec 'Run dashboard browser specs in the Playwright Docker image: SPEC=e2e/theme.spec.ts GREP=title PLAYWRIGHT_ARGS=--repeat-each=20' \
 		container-build 'Build the Compose controller, Pi worker, and UI images' \

@@ -26,6 +26,11 @@ coverage.txt
 /frontend/playwright-report/
 /frontend/playwright/.cache/
 /frontend/journeys/.generated/
+
+# The built dashboard; `make build` makes it
+/internal/web/assets/*
+!/internal/web/assets/README.md
+
 /vendor/
 go.work
 go.work.sum

@@ -519,7 +519,13 @@ func TestRunDashboardRoutesAreIntegratedWithoutChangingAPIListener(t *testing.T)
 	}
 	defer listener.Close()
 	baseURL := "http://" + listener.Addr().String()
-	for path, wantType := range map[string]string{"/": "text/html", "/ui/assets/dashboard.js": "text/javascript", "/healthz": "application/json"} {
+	want := map[string]string{"/": "text/html", "/ui/assets/dashboard.js": "text/javascript", "/healthz": "application/json"}
+	// make test always has the built dashboard; plain go test may run without it.
+	if _, err := os.Stat("../../web/assets/index.html"); err != nil {
+		delete(want, "/")
+		delete(want, "/ui/assets/dashboard.js")
+	}
+	for path, wantType := range want {
 		response, err := http.Get(baseURL + path)
 		if err != nil {
 			t.Fatalf("GET %s: %v", path, err)

@@ -390,6 +390,7 @@ func TestInviteAttemptsAreLimitedPerClientAndNeverLogged(t *testing.T) {
 
 func TestInvitePageKeepsTheLinkPrivate(t *testing.T) {
 	h, _ := teammateHandler(t)
+	h.dashboard = stubDashboard
 	r := httptest.NewRequest(http.MethodGet, "https://factory.example/ui/invite", nil)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)

@@ -3,6 +3,7 @@ project_name: factory
 
 before:
   hooks:
+    - make frontend-build
     # GoReleaser OSS cannot template archive files, so the macOS Info.plist version
     # is filled in here, in build/ only.
     - sh -c 'mkdir -p build/macos && sed "s/@VERSION@/{{ .Version }}/g" packaging/macos/Info.plist > build/macos/Info.plist'
@@ -13,6 +14,9 @@ builds:
     binary: factory
     env:
       - CGO_ENABLED=0
+    # Stops the release when the dashboard is missing.
+    tags:
+      - dashboard
     goos:
       - linux
     goarch:
@@ -26,6 +30,9 @@ builds:
     binary: factory
     env:
       - CGO_ENABLED=0
+    # Stops the release when the dashboard is missing.
+    tags:
+      - dashboard
     goos:
       - darwin
     goarch:

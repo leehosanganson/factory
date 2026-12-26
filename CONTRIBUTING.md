@@ -19,7 +19,7 @@ Include relevant tests for changes in behavior. When a change affects behavior, 
 
 Follow the [UI design skill](.agents/skills/ui-design/SKILL.md) for any dashboard screen change, and run its [checklist](.agents/skills/ui-design/references/checklist.md) on 390px and 1280px screenshots in light and dark before review.
 
-The built dashboard files in `internal/web/assets/` are generated, so two frontend branches almost always conflict there. After rebasing a frontend branch, do not merge those files by hand: run `npm run build --prefix frontend` and commit the result. `make frontend-check` proves the committed files match the source.
+Git does not keep the built dashboard. `make build` and `make test` build it into `internal/web/assets/` when it is missing or older than its source, which needs Node.js 24. Plain `go build ./...` and `go test ./...` work without it: that `factory` shows a message instead of the dashboard, and the tests of the built files are skipped.
 
 ## Pull requests
 
