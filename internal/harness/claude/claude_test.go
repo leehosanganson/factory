@@ -72,7 +72,7 @@ func TestResumeWithoutARetainedSessionFails(t *testing.T) {
 	}
 }
 
-func TestClaudeRunsIsolatedFromTheOperatorsSettingsAndEnvironment(t *testing.T) {
+func TestClaudeRunLeavesOutUnrelatedEnvironment(t *testing.T) {
 	exe, log := fakeClaude(t, "echo ok\n")
 	t.Setenv("FACTORY_UNRELATED_SECRET", "must-not-leak")
 	t.Setenv("CLAUDE_CONFIG_DIR", "/private/claude")
@@ -89,11 +89,44 @@ func TestClaudeRunsIsolatedFromTheOperatorsSettingsAndEnvironment(t *testing.T) 
 			t.Errorf("environment is missing %s", want)
 		}
 	}
-	args := read(t, log+".args")
-	for _, want := range []string{"--setting-sources\nuser\n", "--strict-mcp-config\n", "--disable-slash-commands\n"} {
-		if !strings.Contains(args, want) {
-			t.Errorf("args are missing %q", want)
+}
+
+// The project's own .claude and .mcp.json never load: --setting-sources user is what leaves them out.
+func TestTicketRunUsesTheOwnersSetupAndNothingElseDoes(t *testing.T) {
+	exe, log := fakeClaude(t, `echo '{"type":"result","is_error":false,"result":"OK"}'`+"\n")
+	runner := Runner{Executable: exe, Model: "sonnet"}
+	work, state := t.TempDir(), t.TempDir()
+	run := func(task harness.Task) func() error {
+		task.WorkDir, task.StateDir, task.Prompt, task.ReplyLimit = work, state, "x", 64
+		return func() error {
+			_, err := runner.Run(context.Background(), task)
+			return err
 		}
+	}
+	for _, tc := range []struct {
+		name  string
+		call  func() error
+		plain bool
+	}{
+		{"first run", run(harness.Task{}), false},
+		{"resumed run", run(harness.Task{Resume: true}), false},
+		{"text-only reply", run(harness.Task{TextOnly: true}), true},
+		{"model check", func() error { return runner.Validate(context.Background(), Provider) }, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := tc.call(); err != nil {
+				t.Fatal(err)
+			}
+			args := strings.Split(read(t, log+".args"), "\n")
+			if argAfter(args, "--setting-sources") != "user" {
+				t.Errorf("args = %q, want only the owner's settings", args)
+			}
+			for _, flag := range []string{"--strict-mcp-config", "--disable-slash-commands"} {
+				if slices.Contains(args, flag) != tc.plain {
+					t.Errorf("args = %q, want %s: %v", args, flag, tc.plain)
+				}
+			}
+		})
 	}
 }
 

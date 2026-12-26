@@ -46,9 +46,12 @@ type Runner struct {
 	Sandbox *hostsandbox.Sandbox
 }
 
-// isolation keeps the operator's own Claude Code settings, skills, and MCP
-// servers out of Worker runs; only the private CLAUDE_CONFIG_DIR is read.
-var isolation = []string{"--setting-sources", "user", "--strict-mcp-config", "--disable-slash-commands"}
+// ownerSetup makes Claude Code load the settings, skills, agents, commands, hooks and MCP servers in the config folder of
+// the Worker's owner, and none of a project's own (.claude and .mcp.json), which could run anything as the Worker.
+var ownerSetup = []string{"--setting-sources", "user"}
+
+// plain also leaves out the owner's MCP servers, skills and commands, for text-only replies and the model check.
+var plain = append(slices.Clone(ownerSetup), "--strict-mcp-config", "--disable-slash-commands")
 
 // job is the host sandbox's view of one run: its worktree, its Thread state, and the agent program. Claude Code's
 // config folder for a sandboxed run is inside the Thread state (see sandboxConfig), so nothing else is mounted.
@@ -96,10 +99,11 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	if task.TextOnly {
 		// A reply keeps nothing, so it has no state folder: in the sandbox its throwaway work folder serves.
 		task.StateDir = task.WorkDir
+		args = append(args, plain...)
 	} else {
 		args = append(args, "--permission-mode", "bypassPermissions")
+		args = append(args, ownerSetup...)
 	}
-	args = append(args, isolation...)
 	if r.Model != "" {
 		args = append(args, "--model", r.Model)
 	}
@@ -183,7 +187,7 @@ func (r Runner) Validate(ctx context.Context, provider string) error {
 	}
 	defer os.RemoveAll(dir)
 	output := &harness.BoundedCapture{Max: maxDiagnosticBytes}
-	args := append([]string{"-p", "--no-session-persistence", "--tools", "", "--output-format", "json", "--model", r.Model}, isolation...)
+	args := append([]string{"-p", "--no-session-persistence", "--tools", "", "--output-format", "json", "--model", r.Model}, plain...)
 	configDir := ""
 	if r.Sandbox != nil {
 		if configDir, err = sandboxConfig(dir); err != nil {
