@@ -134,6 +134,7 @@ test('a teammate turns on two-step sign-in, signs in with a code or a recovery c
   // The password alone no longer signs in; a wrong code shows its error under the field.
   await signInWithPassword(page, url, 'sasha', password);
   await expect(page.getByRole('heading', { name: 'Enter your code', exact: true })).toBeVisible();
+  await expect(page.getByText('Where amazing things start')).toHaveCount(0);
   await expect(signOut(page)).toHaveCount(0);
   const codeField = page.getByLabel('6-digit code from your authenticator app', { exact: true });
   await expect(codeField).toBeFocused();

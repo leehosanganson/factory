@@ -182,6 +182,7 @@ test('a teammate who must choose a password sees only that screen until it is do
 
   await signIn(page, url, 'jo-park', starting);
   await expect(page.getByRole('heading', { name: 'Choose your password', exact: true })).toBeVisible();
+  await expect(page.getByText('Where amazing things start')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Reset password', exact: true })).toHaveCount(0);
   await expect(page.getByLabel('Starting password', { exact: true })).toHaveCount(0);
   await page.getByLabel('New password', { exact: true }).fill('short one');
