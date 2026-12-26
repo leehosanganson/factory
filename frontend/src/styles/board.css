@@ -236,7 +236,9 @@ body:has(.request-composer[open]) { overflow: hidden; }
 }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .ticket-lane .ticket { transition: translate var(--dur) var(--ease); }
-  .ticket-lane .ticket:hover:not(.is-moving, .is-moving-card *) { translate: 0 -2px; }
+  .ticket-lane .ticket:hover:not(.is-moving, .is-moving-card *, :has(.assignee-menu)) { translate: 0 -2px; }
+  /* A translated card creates a stacking context. Keep its open menu above the next card. */
+  .ticket-lane .ticket:has(.assignee-menu) { z-index: 5; }
 }
 .workbench .ticket-lanes .lane-heading { padding-block: 6px; }
 .workbench .ticket-lanes .ticket-stack { margin-top: 4px; }
