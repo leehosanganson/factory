@@ -71,7 +71,7 @@ e2e-spec: $(DASHBOARD)
 # and CLAUDE_CREDENTIALS picks another file. `make up HARNESS=pi PI_DIR=~/.pi/agent`
 # runs Pi instead and copies its credentials. `make up HARNESS=codex` runs OpenAI
 # Codex, `make up HARNESS=opencode` runs OpenCode, and `make up HARNESS=gemini` runs Gemini CLI; their API keys are pasted into
-# AI model settings in the browser, not read from disk.
+# Settings > Agents in the browser, not read from disk.
 # Recipes that use the generated .env unset POSTGRES_PASSWORD first: an
 # exported value would override the generated one and lock the Controller out.
 COMPOSE ?= docker compose
@@ -210,7 +210,7 @@ ifeq ($(SANDBOX_LEGACY),1)
 	@printf '\nThis stack runs agents inside the Worker, with no sandbox. `make up SANDBOX=on` switches it.\n'
 endif
 ifeq ($(SANDBOX_MODE)$(filter claude,$(HARNESS)),1claude)
-	@printf '\n%s\n' 'Sandbox is on. Your Claude Code login (~/.claude/.credentials.json) is not used inside it. Paste an Anthropic API key in AI model settings, or run `claude setup-token`, set CLAUDE_CODE_OAUTH_TOKEN for the Worker and list it under sandbox.logins (docs/roadmap/docker-sandbox-execution.md#operator-login); job code can read that token. To run agents inside the Worker instead: make up SANDBOX=off'
+	@printf '\n%s\n' 'Sandbox is on. Your Claude Code login (~/.claude/.credentials.json) is not used inside it. Paste an Anthropic API key in Settings > Agents, or run `claude setup-token`, set CLAUDE_CODE_OAUTH_TOKEN for the Worker and list it under sandbox.logins (docs/roadmap/docker-sandbox-execution.md#operator-login); job code can read that token. To run agents inside the Worker instead: make up SANDBOX=off'
 endif
 
 watch:
