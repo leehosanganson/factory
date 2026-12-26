@@ -14,8 +14,7 @@ import { Icon, IconButton } from './icons';
 import { Sheet, useLayer } from './layer';
 import { ListError, LoadingRows, Page, QuietEmpty } from './page';
 import { useNarrowScreen } from './phone-fold';
-import { hueStyle, ProjectMark } from './project-look';
-import { ProjectPictureMark } from './project-pictures';
+import { hueStyle } from './project-look';
 import { Select } from './select';
 import { requestStatus } from './status';
 import './calendar.css';
@@ -98,9 +97,7 @@ function Thing({ item, className, tall, style, handlers, children }: { item: Ite
     'data-done': status?.key === 'done' || undefined, 'data-moving': moving?.item.key === item.key || undefined,
     ...(movable && { onPointerDown: (event: PointerEvent) => press(event, item), onKeyDown: (event: KeyboardEvent) => key!(event, item), 'aria-keyshortcuts': 'Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown' }),
   };
-  const mark = project && !className.includes('calendar-block') && <span className="calendar-stamp" aria-hidden="true">
-    {folder.project?.picture ? <ProjectPictureMark mark={folder.project}/> : <ProjectMark id={id} name={project} size={16}/>}
-  </span>;
+  const mark = (project || item.kind === 'event') && !className.includes('calendar-block') && <span className="calendar-stamp" aria-hidden="true"/>;
   if (item.kind === 'event') return <button type="button" {...props} onClick={() => { if (!clicked?.()) open!(item); }}>{mark}{children}
     {movable && (item.start === undefined || className === 'calendar-block') && style?.borderEndEndRadius !== 0 && <span aria-hidden="true" className="calendar-resize"/>}
   </button>;
@@ -207,7 +204,6 @@ function DayItems({ day, items, handlers }: { day: string; items: Item[]; handle
     const meta = [item.repository && folderLabel(item.repository).text, !['Due', 'All day'].includes(when) && when];
     return <li key={item.key}>
       <Thing item={item} className="calendar-line" handlers={{ ...handlers, press: undefined!, clicked: () => false }}>
-        {item.kind === 'event' && <span className="calendar-dot"/>}
         <span className="calendar-entry"><Words item={item} time=""/>
           <span className="calendar-folder">{meta.filter(Boolean).join(' · ')}{late && <strong> Overdue</strong>}</span>
         </span>
@@ -437,7 +433,7 @@ export function CalendarPage({ csrf, operator, repositories }: { csrf: string; o
       </>}
       {shownView === 'list' && answer && shownDays.map((one) => <section key={one} className="calendar-list-day" data-past={one < today || undefined}>
         <h2 aria-label={longDay(one)} data-day={one} tabIndex={-1} aria-current={one === today ? 'date' : undefined}><b>{Number(one.slice(8))}</b> {longDay(one).split(' ')[0]}</h2>{listDays.includes(one) ? <DayItems day={one} items={onDay(items, one)} handlers={handlers}/> : <p className="muted">Nothing on this day.</p>}</section>)}
-      {shownView === 'list' && answer && agenda && !listDays.length && <QuietEmpty icon="calendar">Nothing this month.</QuietEmpty>}
+      {shownView === 'list' && answer && agenda && !listDays.length && <QuietEmpty>Nothing this month.</QuietEmpty>}
     </div>
     {listed && <Sheet open onClose={() => setListed(undefined)} className="request-composer calendar-day-sheet" labelledBy="calendar-day-title">
       <header><h2 id="calendar-day-title">{longDay(listed)}</h2><IconButton icon="close" label="Close" onClick={() => setListed(undefined)}/></header>

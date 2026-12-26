@@ -214,6 +214,7 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
     skipped && { words: `skipped ${skipped.count} run${skipped.count === 1 ? '' : 's'}`, tone: 'warn' },
     // A paused schedule spends its mark on that, so a last run that needs a look is said here.
     paused && last && lastWords && (last.key === 'failed' ? { words: lastWords.toLowerCase(), tone: 'bad' } : ['needs_you', 'working'].includes(last.key) && lastWords.toLowerCase())].filter((fact): fact is Fact => !!fact);
+  const timing = describeSchedule({ cron, zone });
   const more = `schedule-more-${schedule.id}`;
   return (
     <article className="schedule-row" data-paused={paused || undefined} ref={row}>
@@ -224,11 +225,11 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
           <h3>
             <button type="button" className="schedule-open" data-whole={whole || undefined} aria-expanded={open} aria-controls={open ? more : undefined} onClick={() => setOpen(!open)}><span>{name}</span><Icon name="next"/></button>
           </h3>
-          <span className="schedule-plain">{describeSchedule({ cron, zone })}</span>
+          {(!next || timing.startsWith('Every year,')) && <span className="schedule-plain">{timing}</span>}
           {notes.length > 0 && <Facts facts={notes}/>}
         </div>
         <div className="schedule-glance">
-          <ScheduleWhen cron={cron} zone={zone} next={next} label={[describeSchedule({ cron, zone }), next].filter(Boolean).join(', ')}/>
+          <ScheduleWhen cron={cron} zone={zone} next={next} label={[timing, next].filter(Boolean).join(', ')}/>
           <span className="schedule-project">{project && <FolderName label={project}/>}</span>
           {assigned ? <Face name={assigned} agent={pick?.kind === 'agent'}/> : automatic && <Face name="Any agent" agent/>}
         </div>

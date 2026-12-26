@@ -9,7 +9,7 @@ import type { Job, Session } from './request-review';
 import { type RequestTemplate, SavedRequests } from './request-templates';
 import { type Schedule, ScheduleCard } from './schedule-card';
 import { NewScheduleSheet, type ScheduleStart } from './schedule-sheet';
-import { DayLetters, DayMarks } from './schedule-words';
+import { DayLetters } from './schedule-words';
 import type { Person } from './thread-owner';
 
 // Loaded is a list this page reads: undefined rows were never read, more says that not all of them were read,
@@ -105,7 +105,7 @@ export function TasksAndSchedules({ session, people, schedules, scheduleRevision
       <div className="schedules-head">{!!recovery.count && <h2 id="schedules-title" tabIndex={-1}>All schedules</h2>}{!!schedules.rows?.length && <DayLetters/>}</div>
       {schedules.error ? <ListError message={schedulesFailure} retry={() => void refreshSchedules()}/>
         : !kept ? <LoadingRows/>
-          : !kept.length && <p className="schedules-empty muted"><span aria-hidden="true"><DayMarks days={[1]}/></span>Nothing repeats yet.</p>}
+          : !kept.length && <p className="schedules-empty muted">Nothing repeats yet.</p>}
       {kept?.map(card)}
       {removed.length > 0 && <details className="removed-schedules" open={showRemoved} onToggle={(event) => setShowRemoved(event.currentTarget.open)}>
         <summary>Removed ({removed.length})</summary>

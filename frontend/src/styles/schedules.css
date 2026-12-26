@@ -2,7 +2,7 @@
 /* A project gets more room as the window grows; on a small one the schedule's own name comes first. */
 .schedules-page { --project-width: clamp(144px, 40vw - 275px, 224px); --schedule-columns: 16px minmax(0, 1fr) 128px 136px minmax(0, var(--project-width)) var(--face-size) 32px; --schedule-gap: var(--space-3); }
 .schedules-page h2:focus { outline: none; }
-.workbench .schedules-page .panel { padding: var(--space-6) 0 var(--space-2); }
+.workbench .schedules-page .panel { padding: var(--space-3) 0 var(--space-2); }
 .workbench .schedules-page :is(.panel > h2, .schedules-head > h2) { margin: 0 0 var(--space-1); font-size: 1rem; font-weight: 600; }
 .workbench .schedules-page .schedule-row { padding: 0; }
 .schedules-head { display: grid; grid-template-columns: var(--schedule-columns); align-items: baseline; gap: 0 var(--schedule-gap); }
@@ -21,7 +21,6 @@
 .schedules-page .page-content { gap: var(--space-2); }
 .workbench .schedules-page :is(.jobs-panel, .request-templates-panel) { padding-block: var(--space-2); }
 .schedule-mark { display: grid; place-items: center; color: var(--muted); }
-.schedule-row .schedule-mark { margin-inline: -4px; width: 24px; height: 24px; border-radius: 50%; background: color-mix(in srgb, currentColor 10%, transparent); }
 .schedule-mark[data-tone="ok"] { color: var(--ok); }
 .schedule-mark[data-tone="bad"] { color: var(--bad); }
 .schedule-mark[data-tone="warn"] { color: var(--warn); }
@@ -109,8 +108,10 @@
 .schedules-page .recovery-panel > p { max-width: 72ch; margin: var(--space-2) 0; }
 .schedules-page .helper-status { margin: 0; }
 .workbench .schedules-page .helper-panel { padding-block: var(--space-3); }
-.workbench .schedules-page .worker-sessions-disclosure > summary { padding: 0 var(--space-1) 0 0; border: 0; border-radius: 0; background: transparent; color: var(--muted); }
-.workbench .schedules-page .worker-sessions-disclosure h2 { font-weight: 500; }
+.schedules-page > .page-content { row-gap: 0; }
+.workbench .schedules-page .panel:has(> .worker-sessions-disclosure) { padding: 0; margin: 0; }
+.workbench .schedules-page .worker-sessions-disclosure > summary { min-height: var(--button-height); padding: 0 var(--space-1) 0 0; border: 0; border-radius: 0; background: transparent; color: var(--muted); }
+.workbench .schedules-page .worker-sessions-disclosure h2 { margin: 0; font: var(--type-item); }
 .removed-schedules { border-top: 1px solid var(--line); }
 .removed-schedules > summary { display: flex; align-items: center; min-height: 44px; color: var(--muted); font-size: var(--text); }
 
@@ -175,7 +176,6 @@
   .schedule-line, .saved-requests .schedule-line { grid-template-columns: 16px minmax(0, 1fr) auto auto; padding-block: 0 var(--space-3); }
   .schedule-name { min-height: 44px; }
   .schedule-mark { align-self: start; height: 44px; align-items: center; }
-  .schedule-row .schedule-mark { margin-top: 10px; }
   .schedule-line:not(:has(> .page-more)) > .schedule-name { grid-column: 2 / -1; }
   .schedule-line > .schedule-name { grid-column: 2 / 4; }
   .schedule-line > .page-more { grid-area: 1 / 4; align-self: start; }

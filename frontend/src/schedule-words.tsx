@@ -260,12 +260,13 @@ export function ScheduleWhen({ cron, zone, next, label }: { cron: string; zone: 
   const monthly = monthlyView(cron);
   const other = otherZone(zone);
   const named = other && <> <small>{other}</small></>;
+  const annual = label.startsWith('Every year,');
   return <span className="schedule-when" role="img" aria-label={label} title={label}>
     {view?.hourly ? <><DayMarks days={null}/><span>Hourly{view.minute > 0 && ` :${pad(view.minute)}`}{named}</span></>
       : view ? <><DayMarks days={view.days}/><span>{clockWords(view.hour, view.minute)}{named}</span></>
         : every ? <><DayMarks days={every.days}/><span>Every {every.step} min{every.hours && <><br/>{every.hours.join('–')}</>}{named}</span></>
           : monthly ? <><span className="month-mark"><b>{monthly.day}</b>Monthly</span><span>{clockWords(monthly.hour, monthly.minute)}{named}</span></>
-            : <span className="custom-mark"><Icon name="digest"/><span>{next.replace(/^next (.)/, (_, first: string) => first.toUpperCase())}{named}</span></span>}
+            : <span className="custom-mark"><Icon name="digest"/><span>{annual ? next.replace(/ at .+$/, '') : <>{next.replace(/^next (.)/, (_, first: string) => first.toUpperCase())}{named}</>}</span></span>}
     {next && (view || every || monthly) && <span className="schedule-next">{next.replace(/^next (at )?/, 'Next: ')}</span>}
   </span>;
 }

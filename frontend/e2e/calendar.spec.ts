@@ -74,12 +74,14 @@ test('project events have a consistent colour and a project name, while shared e
   for (const colorScheme of ['light', 'dark'] as const) {
     // Without motion there is no fade, so the colour read here is the final one.
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
-    const fill = await planning.evaluate((item) => getComputedStyle(item).borderLeftColor);
+    const dot = (name: string) => thing(page, 'event:' + name).locator('.calendar-stamp');
+    await expect(dot('planning')).toBeVisible();
+    const fill = await dot('planning').evaluate((item) => getComputedStyle(item).backgroundColor);
     const shared = await colour(page, 'accent');
     expect(fill).not.toBe(shared);
-    await expect(thing(page, 'event:review')).toHaveCSS('border-left-color', fill);
-    await expect(thing(page, 'event:release')).not.toHaveCSS('border-left-color', fill);
-    await expect(thing(page, 'event:trip')).toHaveCSS('border-left-color', shared);
+    await expect(dot('review')).toHaveCSS('background-color', fill);
+    await expect(dot('release')).not.toHaveCSS('background-color', fill);
+    await expect(dot('trip')).toHaveCSS('background-color', shared);
   }
 });
 
