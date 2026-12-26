@@ -127,6 +127,7 @@ test('an admin sends an invite link once, and the invited person chooses their o
   const invited = await openInvite(browser, link);
   await expect(invited.page.getByRole('heading', { name: /invited you to Factory$|^You're invited to Factory$/ })).toBeVisible();
   await expect(invited.page.getByText(/Works once, until /)).toBeVisible();
+  await expect(invited.page.getByText('Where amazing things start')).toHaveCount(0);
   // The username follows the name on the invite, so the person can keep it or choose another.
   await expect(invited.page.getByLabel('Username', { exact: true })).toHaveValue('morgan-diaz');
   await invited.page.getByLabel('Username', { exact: true }).fill('morgan');

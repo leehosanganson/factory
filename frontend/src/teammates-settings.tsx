@@ -470,7 +470,7 @@ export function TeammatesPage({ csrf, self, member, canInvite, signInOff, people
   </>;
 
   return <Page id="teammates" title="Teammates" className="settings-page agents-page teammates-page" tools={tools}
-    back={!member && <IconLink className="settings-back" icon="back" label="Back to Settings" href="#settings"/>}>
+    back={<IconLink className="settings-back" icon="back" label={member ? 'Back to the Board' : 'Back to Settings'} href={member ? '#workbench' : '#settings'}/>}>
     {failure && <ListError message={failure} retry={() => { if (loadError) reload(); if (agentsFailed) void retryAgents(); }}/>}
     <section className="teammates-settings" aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
@@ -483,11 +483,11 @@ export function TeammatesPage({ csrf, self, member, canInvite, signInOff, people
       {refused && <p data-message="note" tabIndex={-1} ref={at('refused')}>The admin turned off invites from members. Any open links you made no longer work.</p>}
       {!readOnly && !hidden && !refused && !teammates && !loadError && <p data-message="note">{loading}...</p>}
       {forms}
-      {accounts}
       {settings && <details className="team-options">
         <summary>Team settings</summary>
         {settings}
       </details>}
+      {accounts}
     </section>
     {children}
   </Page>;

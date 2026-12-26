@@ -78,6 +78,7 @@ test('the admin comes first in the list of Teammates, with nothing to do to thei
   await expect(people.first().locator('.teammate-role')).toHaveText('Admin');
   await expect(people.first().getByRole('button')).toHaveCount(0);
   await expect(people.last().locator('.teammate-role')).toHaveText('Member');
+  await expect(page.getByRole('link', { name: 'Back to Settings', exact: true })).toHaveAttribute('href', '#settings');
 });
 
 test('turning invites from members off asks nothing when no member has an open link', async ({ page }) => {
@@ -141,6 +142,8 @@ test('a member sees no way to invite while the admin does not allow it', async (
   await expect(page.getByRole('heading', { name: 'Teammates', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Invite', exact: true })).toHaveCount(0);
   await expect(page.getByLabel('Their name (optional)')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Back to the Board', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
 });
 
 test('on a phone long names stay inside the page and every control is easy to tap', async ({ page }) => {

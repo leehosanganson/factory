@@ -37,7 +37,7 @@ export function SignInPage({ passwordLogin, username, onUsername, secret, onSecr
   // On a phone, focus in a field would open the keyboard over the other ways to sign in, so the title takes it.
   useEffect(() => { (window.matchMedia('(pointer: fine)').matches ? usernameField.current ?? secretField.current : heading.current)?.focus(); }, []);
   useEffect(() => { if (refused && !pending) secretField.current?.focus(); }, [refused, pending]);
-  return <EntryPage titleID="login-title" title="Sign in" headingRef={heading} foot={<InstallApp place="sign-in"/>}>
+  return <EntryPage titleID="login-title" title="Sign in" tagline="Where amazing things start" headingRef={heading} foot={<InstallApp place="sign-in"/>}>
     <p className="sign-in-notice" data-message="note">{notice}</p>
     {hint && <p className="notice success" data-message="note">{hint}</p>}
     <form onSubmit={onSubmit}>

@@ -131,7 +131,9 @@ type Handler struct {
 	digestCalls *digestCalls
 	// pictures reads the pictures of notebooks and keeps the last ones.
 	pictures *pictureReader
-	// pages reads and writes notebook pages; it runs through notebooks unless a test replaces it.
+	// backend keeps the notebooks: the Worker does, through notebooks.
+	backend notebookBackend
+	// pages reads and writes notebook pages; it is backend unless a test replaces it.
 	pages notebookPages
 	// live holds the live sessions of the pages people have open.
 	live *livePages
@@ -221,8 +223,9 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 		enabled := func(id string) bool { _, ok := h.enabledPerson(id); return ok }
 		store.SetProjectPeople(restjobs.ProjectPeople{IsAdmin: h.isAdmin, IsEnabled: enabled})
 	}
-	h.pages = workerPages{h: h}
-	h.pictures = newPictureReader(h.callNotebook)
+	h.backend = workerPages{h: h}
+	h.pages = h.backend
+	h.pictures = newPictureReader(h.backend.callNotebook)
 	h.live = newLivePages(systemLiveClock{})
 	h.threadEvents = newThreadEvents()
 	h.threadPresence = newThreadPresence()
