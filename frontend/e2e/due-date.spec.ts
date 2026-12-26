@@ -1,3 +1,4 @@
+import { openBoardFilters } from './navigation.js';
 import { expect, test } from './fixture.js';
 import type { Page } from '@playwright/test';
 import { card, dayFrom, dayWords, doneLateRow, futureRow, mockDue, overdueRow, signIn, teammateDatedRow, todayRow, undatedRow } from './due-date-fixtures.js';
@@ -164,7 +165,9 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
     test('a teammate sees the due date read-only on the card and the request, with no date input', async ({ page }, testInfo) => {
       await mockDue(page);
       await signIn(page, testInfo);
+      if (name === 'phone') await openBoardFilters(page);
       await page.getByRole('button', { name: 'Everyone', exact: true }).click();
+      if (name === 'phone') await page.keyboard.press('Escape');
       await expect(card(page, teammateDatedRow.id).getByText(`Due ${dayWords(teammateDatedRow.due_date!)}`, { exact: true })).toBeVisible();
       await card(page, teammateDatedRow.id).locator('.thread-select').click();
       await expect(dueSummary(page)).toHaveText(new RegExp(`Due date: ${dayWords(teammateDatedRow.due_date!)}$`));

@@ -75,7 +75,7 @@ for (const width of [1280, 390]) test.describe(`project at ${width}`, () => {
     await expect(page.locator('[inert]').getByText('Price list')).toBeVisible();
     const goals = page.getByRole('region', { name: 'Open goals' });
     await expect(goals.getByRole('link')).toHaveAccessibleName(/Open the shop, 2 of 5 done.*2030/);
-    await expect(goals.locator('time')).toHaveText('10 Mar');
+    await expect(goals.locator('time')).toHaveText('Mar 10');
     const requests = page.getByRole('region', { name: 'Open tickets' });
     await expect(requests.getByRole('button', { name: 'Show all' })).toHaveCount(0);
     await expect(requests.getByRole('heading')).toHaveText('Tickets');

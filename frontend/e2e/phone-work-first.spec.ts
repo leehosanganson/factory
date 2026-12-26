@@ -232,7 +232,7 @@ test.describe('on a phone', () => {
     await expect(peek.getByRole('region', { name: 'Request review' })).toHaveCount(0);
     expect(await peek.evaluate(el => [el.clientWidth, el.scrollWidth])).toEqual([390, 390]);
     await review(page).locator('[data-ticket-dates]').click();
-    await expect(review(page).getByText('Due date: Wed 16 Dec', { exact: true })).toBeVisible();
+    await expect(review(page).getByText('Due date: Wed Dec 16', { exact: true })).toBeVisible();
     const assignee = review(page).locator('.request-context').getByRole('button', { name: /^Assignee:/ });
     await expect(assignee).toHaveAccessibleName('Assignee: No one');
     const chip = await review(page).locator('.request-context .status').first().boundingBox();
