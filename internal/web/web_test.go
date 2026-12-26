@@ -418,6 +418,8 @@ func TestDashboardAssetsAreEmbeddedAndHardened(t *testing.T) {
 	types := map[string]string{
 		"/ui/sw.js":                        "text/javascript; charset=utf-8",
 		"/ui/assets/manifest.webmanifest":  "application/manifest+json",
+		"/ui/assets/favicon.svg":           "image/svg+xml",
+		"/ui/assets/favicon.png":           "image/png",
 		"/ui/assets/icon-192.png":          "image/png",
 		"/ui/assets/icon-512.png":          "image/png",
 		"/ui/assets/icon-maskable-192.png": "image/png",
@@ -428,11 +430,14 @@ func TestDashboardAssetsAreEmbeddedAndHardened(t *testing.T) {
 		"/ui/assets/Inter-LICENSE.txt":     "text/plain; charset=utf-8",
 		"/ui/assets/offline.js":            "text/javascript; charset=utf-8",
 	}
-	for _, path := range []string{"/ui/", "/ui/assets/dashboard.css", "/ui/assets/dashboard.js", "/ui/assets/InterVariable.woff2", "/ui/assets/Inter-LICENSE.txt", "/ui/sw.js", "/ui/assets/manifest.webmanifest", "/ui/assets/icon-192.png", "/ui/assets/icon-512.png", "/ui/assets/icon-maskable-192.png", "/ui/assets/icon-maskable-512.png", "/ui/assets/offline.html", "/ui/assets/offline.css", "/ui/assets/offline.js"} {
+	for _, path := range []string{"/ui/", "/ui/assets/dashboard.css", "/ui/assets/dashboard.js", "/ui/assets/InterVariable.woff2", "/ui/assets/Inter-LICENSE.txt", "/ui/sw.js", "/ui/assets/manifest.webmanifest", "/ui/assets/favicon.svg", "/ui/assets/favicon.png", "/ui/assets/icon-192.png", "/ui/assets/icon-512.png", "/ui/assets/icon-maskable-192.png", "/ui/assets/icon-maskable-512.png", "/ui/assets/offline.html", "/ui/assets/offline.css", "/ui/assets/offline.js"} {
 		recorder := httptest.NewRecorder()
 		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
 		if recorder.Code != http.StatusOK || recorder.Body.Len() == 0 {
 			t.Errorf("GET %s status=%d body=%q", path, recorder.Code, recorder.Body.String())
+		}
+		if path == "/ui/" && !strings.Contains(recorder.Body.String(), `<meta name="factory-ui" content="dashboard"`) {
+			t.Error("dashboard is missing the launcher marker")
 		}
 		if (path == "/ui/" || path == "/ui/assets/offline.html") && (strings.Contains(recorder.Body.String(), "<script>") || strings.Contains(recorder.Body.String(), "<style") || strings.Contains(recorder.Body.String(), "style=")) {
 			t.Errorf("%s contains inline script or style content", path)

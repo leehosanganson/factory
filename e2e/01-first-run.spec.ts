@@ -39,6 +39,8 @@ test("the dashboard serves the notification worker, Home Screen and offline file
   const files: Record<string, string> = {
     "/ui/sw.js": "text/javascript",
     "/ui/assets/manifest.webmanifest": "application/manifest+json",
+    "/ui/assets/favicon.svg": "image/svg+xml",
+    "/ui/assets/favicon.png": "image/png",
     "/ui/assets/icon-192.png": "image/png",
     "/ui/assets/icon-512.png": "image/png",
     "/ui/assets/icon-maskable-192.png": "image/png",
