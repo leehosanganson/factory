@@ -89,7 +89,7 @@ func TestAgentNameRules(t *testing.T) {
 	}{
 		{"builder", "", 409}, {"CLAUDE", "", 409}, {"claude code", "", 409}, {"Gemini CLI", "", 409},
 		{"any agent", "", 409}, {"jo park", "", 409}, {"Reviewer", "b", 409},
-		{strings.Repeat("x", 41), "", 400}, {"two\nlines", "", 400}, {"tab\there", "", 400}, {"‮right", "", 400}, {"@codex", "", 400}, {"<b>", "", 400}, {"...", "", 400},
+		{strings.Repeat("x", 41), "", 400}, {"two\nlines", "", 400}, {"tab\there", "", 400}, {"\u202eright", "", 400}, {"@codex", "", 400}, {"<b>", "", 400}, {"...", "", 400},
 		{"Reviewer", "RVW", 400}, {"Reviewer", "R!", 400}, {"Reviewer", "R V", 400},
 		{strings.Repeat("é", 40), "ÉÉ", 200}, {"Reviewer 2", "r2", 200},
 	} {
