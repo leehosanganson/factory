@@ -92,8 +92,8 @@ export class LiveMock {
   // known lists the clients the mock still remembers; drop forgets them all.
   private known = new Set<string>();
   private wake: (() => void)[] = [];
-  // sent holds the last event ID each stream address was given. A browser returns it in Last-Event-ID when it reconnects
-  // to the same address, but Playwright leaves that header out of the requests it intercepts.
+  // sent holds the last event ID each stream address was given. An EventSource that reconnects by itself returns it in
+  // Last-Event-ID, but Playwright leaves that header out of the requests it intercepts.
   private sent = new Map<string, string>();
   private answers = new Map<string, { status: number; json: unknown; fingerprint?: string }>();
   private held: { client: string; release: () => void }[] = [];
@@ -548,6 +548,7 @@ export class LiveMock {
     // A client dropped while its stream was held gets the stream closed, and its next request is refused.
     if (!this.known.has(client)) return route.fulfill({ status: 200, headers: { 'Content-Type': 'text/event-stream' }, body: 'retry: 20\n\n' }).catch(() => {});
     let body = 'retry: 20\n\n';
+    let sent = '';
     if (epoch !== this.epoch) {
       const resync = fixture<{ data: object }>('event-resync.json');
       body += `event: resync\ndata: ${JSON.stringify({ ...resync.data, reason: 'epoch_changed', epoch: this.epoch })}\n\n`;
@@ -556,13 +557,14 @@ export class LiveMock {
       for (const frame of this.frames.filter((entry) => entry.seq > from)) {
         const data = frame.type === 'comment' ? { ...frame.data as object, comment: this.seenBy((frame.data as { comment: PageComment }).comment, reader) } : frame.data;
         body += `event: ${frame.type}\nid: ${this.epoch}:${frame.seq}\ndata: ${JSON.stringify(data)}\n\n`;
-        this.sent.set(url.search, `${this.epoch}:${frame.seq}`);
+        sent = `${this.epoch}:${frame.seq}`;
       }
       // After the replay the server names everyone on the page, with their cursors; these events carry no id.
       for (const participant of this.participants.values()) body += `event: participant.join\ndata: ${JSON.stringify({ participant })}\n\n`;
     }
     // A page that closed while its stream was held has nothing left to answer.
-    await route.fulfill({ status: 200, headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' }, body }).catch(() => {});
+    await route.fulfill({ status: 200, headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' }, body })
+      .then(() => { if (sent) this.sent.set(url.search, sent); }, () => {});
   }
 
   private error(route: Route, status: number, code: string, extra: object = {}) {
