@@ -5,7 +5,7 @@ import { expect, test } from './fixture.js';
 import { todoRow } from './tickets-mock.js';
 import type { Page } from '@playwright/test';
 
-// The Agents pages: one list for everyone, and a page for each agent where the admin names it and sets what it runs on.
+// Teammates and agent details: one list for everyone, and a page for each agent where the admin names it and sets what it runs on.
 const sizes = [{ width: 1280, height: 900 }, { width: 390, height: 844 }];
 const main = (page: Page) => page.locator('[data-page="agents"]');
 const list = (page: Page) => page.getByRole('list', { name: 'Agents', exact: true });
@@ -28,8 +28,8 @@ async function openAgents(page: Page) {
   const more = page.locator('.phone-bar').getByRole('button', { name: 'More', exact: true });
   if (await more.isVisible()) await more.click();
   await page.getByRole('button', { name: 'Your account', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Account menu' }).getByRole('link', { name: 'Agents', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Agents', level: 1, exact: true })).toBeFocused();
+  await page.getByRole('dialog', { name: 'Account menu' }).getByRole('link', { name: 'Teammates', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Teammates', level: 1, exact: true })).toBeFocused();
   await expect(page.getByRole('dialog', { name: 'Account menu' })).toHaveCount(0);
 }
 
@@ -43,7 +43,7 @@ for (const size of sizes) {
       await openAgents(page);
       await expect(row(page, 'Toast')).toHaveText('TOToastsonnetWorking');
       await expect(row(page, 'Codex')).toHaveText('CXCodexNo modelNot ready');
-      await expect(main(page).getByRole('textbox')).toHaveCount(0);
+      await expect(page.locator('[data-page="teammates"]').getByRole('textbox')).toHaveCount(0);
       await noProblems(page);
 
       await row(page, 'Toast').getByRole('link').click();
@@ -65,7 +65,7 @@ for (const size of sizes) {
       await main(page).getByRole('region', { name: 'Current ticket' }).getByRole('link', { name: /Update weekend opening hours/ }).click();
       await expect(page).toHaveURL(/#request\/hours$/);
       await page.goBack();
-      await main(page).getByRole('link', { name: 'Back to Agents' }).click();
+      await main(page).getByRole('link', { name: 'Back to Teammates' }).click();
       await row(page, 'Codex').getByRole('link').click();
       await expect(title(page)).toHaveText('Codex');
       await expect(main(page).getByRole('region', { name: 'Current ticket' })).toHaveCount(0);
@@ -81,7 +81,7 @@ for (const size of sizes) {
     const mock = await mockAgents(page, [claude(), codex()], { rows: [todoRow('bread', 'Bake bread')] });
     await openAgent(page, '#agents/claude', info);
     const edit = main(page).getByRole('button', { name: 'Edit agent', exact: true });
-    if (size.width < 640) for (const small of [edit, main(page).getByRole('link', { name: 'Back to Agents' })]) {
+    if (size.width < 640) for (const small of [edit, main(page).getByRole('link', { name: 'Back to Teammates' })]) {
       const box = (await small.boundingBox())!;
       expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
     }
@@ -209,7 +209,7 @@ for (const address of ['#settings/ai-model', '#ai-model', '#harness']) {
     mock.agents = [claude(), codex()];
     await page.goto(new URL(page.url()).origin + '/' + address);
     await page.reload();
-    await expect(page).toHaveURL(/#agents$/);
+    await expect(page).toHaveURL(/#teammates$/);
     await expect(list(page).getByRole('listitem')).toHaveCount(2);
     mock.agents = [];
     await page.goto(new URL(page.url()).origin + '/' + address);
@@ -249,7 +249,7 @@ test('the list says when there are no agents', async ({ page }, info) => {
   await mockAgents(page, []);
   await signInAs(page, info, 'submitter');
   await openAgents(page);
-  await expect(main(page).locator('.page-content')).toHaveText('Factory does not know of any agents yet.');
+  await expect(page.locator('[aria-labelledby=agents-heading] .empty')).toHaveText('Factory does not know of any agents yet.');
 });
 
 test('an open teammate page follows the admin\'s changes', async ({ page }, info) => {
@@ -267,11 +267,14 @@ test('the account menu opens the list from the keyboard, and a row opens its age
   await signInAs(page, info);
   await page.getByRole('button', { name: 'Your account', exact: true }).focus();
   await page.keyboard.press('Enter');
-  const link = page.getByRole('dialog', { name: 'Account menu' }).getByRole('link', { name: 'Agents', exact: true });
+  const link = page.getByRole('dialog', { name: 'Account menu' }).getByRole('link', { name: 'Teammates', exact: true });
   await expect(link).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('heading', { name: 'Agents', level: 1, exact: true })).toBeVisible();
-  await expect(page.getByRole('complementary', { name: 'Workspace navigation' }).getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('heading', { name: 'Teammates', level: 1, exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Your account', exact: true }).click();
+  await expect(link).toHaveAttribute('aria-current', 'page');
+  await page.keyboard.press('Escape');
+  await page.locator('h1').focus();
   const open = row(page, 'Codex').getByRole('link');
   for (let presses = 0; presses < 20 && !await open.evaluate((element) => element === document.activeElement); presses++) await page.keyboard.press('Tab');
   await expect(open).toBeFocused();

@@ -38,7 +38,7 @@ function wrongCode(secret: string, step: number) {
   }
 }
 
-const teammateCard = (page: Page) => page.getByRole('region', { name: 'Teammates', exact: true });
+const teammateCard = (page: Page) => page.getByRole('region', { name: 'People', exact: true });
 const twoStepCard = (page: Page) => page.getByRole('region', { name: 'Two-step sign-in', exact: true });
 async function expectFieldError(page: Page, field: Locator, errorId: string, message: string) {
   await expect(page.locator(`#${errorId}`)).toHaveText(message);
@@ -66,6 +66,7 @@ test('a teammate turns on two-step sign-in, signs in with a code or a recovery c
   await openAccount(page);
   await expect(signOut(page)).toBeVisible();
   await visitSettings(page, 'teammates');
+  await page.getByRole('button', { name: 'Invite', exact: true }).click();
   await page.getByText('Add with a starting password', { exact: true }).click();
   await teammateCard(page).getByLabel('Name', { exact: true }).fill('Sasha Okafor');
   await teammateCard(page).getByLabel('Username to sign in with', { exact: true }).fill('sasha');

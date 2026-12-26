@@ -83,7 +83,7 @@ docker compose run --rm --no-deps --entrypoint cat prepare /data/setup/admin-pas
 
 1. Open `https://localhost:8443`. Your browser warns you, because Factory made its own certificate for this computer. You can continue.
 2. Sign in as `admin` with the password that the last command printed.
-3. Open Claude Code in **Settings > Agents** and paste the API key. To use another agent, set `FACTORY_HARNESS` in `.env`; [the example file](deploy/compose/.env.example) names them.
+3. Open Claude Code in **Teammates > Agents** and paste the API key. To use another agent, set `FACTORY_HARNESS` in `.env`; [the example file](deploy/compose/.env.example) names them.
 4. Write your first ticket and assign it to the agent.
 
 To stop Factory, run `docker compose down` in the same folder. Your projects stay for the next start.

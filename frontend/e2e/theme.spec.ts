@@ -12,7 +12,7 @@ test('Theme overrides the system, persists on reload and can follow system chang
 
   const trigger = page.getByRole('button', { name: 'Your account' });
   await trigger.press('Enter');
-  await expect(page.getByRole('link', { name: 'Agents', exact: true })).toBeFocused();
+  await expect(page.getByRole('link', { name: 'Teammates', exact: true })).toBeFocused();
   const theme = page.getByRole('radiogroup', { name: 'Theme' });
   const canvas = page.locator('.workbench');
   const dark = 'rgb(10, 16, 26)';

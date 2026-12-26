@@ -33,7 +33,7 @@ import { TeamWork } from './team-work';
 import { FirstRequestOffer, practiceProject } from './first-request';
 import { DraftSetup } from './draft-setup';
 import { IssueIntakeSettings } from './issue-intake-settings';
-import { TeammatesSettings } from './teammates-settings';
+import { TeammatesPage } from './teammates-settings';
 import { CodeOverview, SettingsOverview, settingsTitle, settingsSection, notificationSettings } from './settings';
 import { GetStarted, SetupReminder } from './setup-checklist';
 import { SignInCode, TwoStepSettings } from './two-step';
@@ -55,7 +55,7 @@ import { confirmLeave, hasUnsavedText } from './notebook-page';
 import { refreshNotebookRepositories } from './notebook-api';
 import { ProjectUser, recentFolders } from './repository-field';
 import { MyName } from './turn';
-import { AgentPage, AgentsPage } from './agents-page';
+import { AgentPage, AgentsGroup } from './agents-page';
 import { NotificationChoices, useDoneAlerts } from './alerts';
 import { AppShell, type ShellPage } from './app-shell';
 import { EntryLoading, InsecureAddress, insecure, unreachable } from './entry-page';
@@ -174,8 +174,8 @@ function App() {
     setHash(moved);
   }, [moved]);
   useEffect(() => {
-    if (route === 'harness' || route === 'agents') {
-      const id = hash === '#setup' ? 'setup-checklist-title' : route === 'agents' ? 'agents-title' : 'settings-title';
+    if (route === 'harness' || route === 'agents' || route === 'teammates') {
+      const id = hash === '#setup' ? 'setup-checklist-title' : route === 'harness' ? 'settings-title' : `${route}-title`;
       const heading = (route === 'agents' && document.getElementById('agent-title')) || document.getElementById(id);
       // Setup is first in Settings. Keep any load error above it in view too.
       window.scrollTo(0, 0);
@@ -493,7 +493,7 @@ function App() {
           // A submitter cannot change settings, but the operator's setup changes whether their sends are blocked, what runs each agent and which projects they may open, so the same check re-reads them.
           if (typeof current.execution_ready === 'boolean') setSession((previous) => {
             // Someone on the invite page stays there when the admin turns invites off, and the page says so on their next action.
-            const can_invite = current.can_invite || previous.can_invite && settingsSection(window.location.hash) === 'teammates';
+            const can_invite = current.can_invite || previous.can_invite && routeFromHash(window.location.hash) === 'teammates';
             return previous.execution_ready === current.execution_ready && previous.can_invite === can_invite && previous.account_name === current.account_name && JSON.stringify(previous.agents ?? []) === JSON.stringify(current.agents ?? []) && projectsOf(previous) === projectsOf(current)
               ? previous : { ...previous, account_name: current.account_name, execution_ready: current.execution_ready, can_invite, agents: current.agents, repositories: current.repositories, folder_projects: current.folder_projects, limited_projects: current.limited_projects };
           });
@@ -1045,15 +1045,12 @@ function App() {
     providers={session.sign_in_providers ?? []} providerPending={providerPending} onProvider={(provider) => void providerSignIn(provider)} onProviderBack={clearProviderPending}
   />;
 
-  // A submitter has no settings except their own Notifications section and, while the admin allows it, inviting people.
-  const inviting = session.role === 'submitter' && session.can_invite === true && settingsSection(hash) === 'teammates';
-  const submitterBlocked = route === 'operations' || (route === 'harness' && settingsSection(hash) !== 'notifications' && !inviting);
+  const submitterBlocked = route === 'operations' || (route === 'harness' && settingsSection(hash) !== 'notifications');
   const current: Route = session.role === 'submitter' && submitterBlocked ? 'workbench' : route;
   // A Goal page is listed under Goals in the navigation, notebooks under Assets, and This week under the Board.
   // A submitter opens Notifications from the Inbox and has no Settings link, so the Inbox stays marked as the current page.
   const navPage: Route = current === 'goal' ? 'goals' : current === 'notebook' ? 'everything' : current === 'digest' ? 'inbox'
-    : current === 'agents' && session.role === 'operator' ? 'harness'
-    : current === 'harness' && session.role === 'submitter' && !inviting ? 'inbox' : current;
+    : current === 'harness' && session.role === 'submitter' ? 'inbox' : current;
   function refreshBoard() {
     void refreshThreads();
     if (boardScope === 'project') void loadProjectThreads(false, true);
@@ -1109,7 +1106,6 @@ function App() {
           onSwitchTheme={() => chooseTheme(getComputedStyle(document.documentElement).colorScheme === 'dark' ? 'light' : 'dark')}
           passwordLogin={session.password_login}
           signInOff={session.sign_in_off}
-          canInvite={session.role === 'submitter' && session.can_invite === true}
           onNewRequest={newRequestHere}
           onNewProject={directory.editable ? () => setNewProject(directory.session) : undefined}
           onSignOut={() => { void confirmLeave().then((ok) => { if (ok) void logout(); }); }}
@@ -1153,11 +1149,15 @@ function App() {
     {session.account_name && !session.sign_in_off && <AccountName name={session.account_name} csrf={session.csrf || ''} saved={name => setSession(previous => ({ ...previous, account_name: name }))}/>}
     {session.password_change && <PasswordSettings csrf={session.csrf || ''} change={session.password_change} operator={session.role === 'operator'}/>}
     <TwoStepSettings key={`two-step-${session.csrf}`} csrf={session.csrf || ''} /><LinkedSignIns key={`sign-ins-${session.csrf}`} csrf={session.csrf || ''} /></Page>);
-  if (current === 'agents') {
+  if (current === 'agents' || current === 'teammates') {
     // A submitter's own list and the project list overlap.
     const known = { agents: session.agents, threads: [...threads, ...projectThreads.filter(({ id }) => !threads.some(row => row.id === id))], operator: session.role === 'operator', csrf: session.csrf || '', failed: sessionFailed, retry: refreshReadiness };
     const id = agentFromHash(hash);
-    return frame(id ? <AgentPage key={id} id={id} {...known}>{firstRequest && <div className="narrow">{firstRequest}</div>}</AgentPage> : <AgentsPage {...known}/>);
+    return frame(id ? <AgentPage key={id} id={id} {...known}>{firstRequest && <div className="narrow">{firstRequest}</div>}</AgentPage> :
+      <TeammatesPage key={session.csrf} csrf={known.csrf} self={session.account_name} member={!known.operator} canInvite={session.can_invite} signInOff={session.sign_in_off}
+        people={people} agentsFailed={sessionFailed} retryAgents={refreshReadiness}>
+        <AgentsGroup {...known}/>
+      </TeammatesPage>);
   }
   if (current === 'calendar') return frame(<CalendarPage key={session.principal_id ?? ''} operator={session.role === 'operator'} csrf={session.csrf || ''} repositories={session.repositories ?? noFolders}/>);
   if (current === 'goals') return frame(<GoalsPage people={people} creator={session.principal_id} csrf={session.csrf || ''} repositories={session.repositories}/>);
@@ -1279,13 +1279,12 @@ function App() {
       : <IconLink className="settings-back" icon="back" label="Back to Settings" href="#settings" />;
     const notificationsSection = section === 'notifications';
     return frame(<Page id="settings" key={csrf} className={'settings-page' + (notificationsSection ? ' notifications-page' : '')}
-      label={notificationsSection ? 'Notifications' : undefined} title={inviting ? 'Invite a teammate' : section ? settingsTitle(section) : 'Settings'} back={section && !inviting && back}>
+      label={notificationsSection ? 'Notifications' : undefined} title={section ? settingsTitle(section) : 'Settings'} back={section && back}>
       {!section && <SettingsOverview key={settingsAttempt} retry={retrySettings} session={session} source={projectSource} alertsOn={alerts.enabled} browserStatus={alerts.browserStatus} showSetup={hash === '#setup'} />}
       {section === 'code' && <CodeOverview retry={retrySettings} session={session} source={projectSource} changed={refreshReadiness}/>}
       {section === 'code/link' && <GitLinkSettings csrf={csrf} onProjectsChanged={refreshReadiness} />}
       {section === 'code/folder' && <FolderSettings csrf={csrf} onProjectsChanged={refreshReadiness} />}
       {section === 'code/github' && <GitHubSettings csrf={csrf} onRepositoriesChanged={refreshReadiness} />}
-      {section === 'teammates' && <TeammatesSettings csrf={csrf} self={session.account_name} member={inviting} />}
       {(section === 'issues' || section === 'code/github') && <IssueIntakeSettings csrf={csrf} monitorOnly={section === 'code/github'} />}
       {notificationsSection && <NotificationChoices alerts={alerts} csrf={csrf} operator={session.role === 'operator'} />}
       {section === 'checks' && <ProjectChecksSettings csrf={csrf} projects={session.repositories ?? []} notebooks={projectSource?.notebooks} />}

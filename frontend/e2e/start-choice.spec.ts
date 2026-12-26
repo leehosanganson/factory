@@ -15,7 +15,7 @@ const widths = [
   { name: '1280', width: 1280, height: 900 },
   { name: '390', width: 390, height: 844 },
 ];
-const privacyWords = 'Pages are plain files on your Factory server. Work you give an agent, and the text of your notes, go to the AI service on the Agents page.';
+const privacyWords = 'Pages are plain files on your Factory server. Work you give an agent, and the text of your notes, go to the AI service listed under Teammates.';
 const privacyMark = (page: Page) => page.getByRole('link', { name: privacyWords, exact: true });
 const setupTitle = { name: 'Work on your own website', exact: true };
 const choiceTitle = { name: 'Start here' };
@@ -182,7 +182,7 @@ test('the notebook overview explains storage and the hand-off form names what go
   await privacyMark(page).hover();
   await expect(hint).toHaveText(privacyWords);
   await expect(hint).toBeInViewport({ ratio: 1 });
-  await expect(privacyMark(page)).toHaveAttribute('href', '#agents');
+  await expect(privacyMark(page)).toHaveAttribute('href', '#teammates');
   await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 })).toBeVisible();
   await page.getByRole('button', { name: 'Assign' }).click();
