@@ -305,15 +305,15 @@ test('on a desktop board scrolled down, a change made beside the board does not 
   // Opening the review scrolls the selected card into view. Measure only the later owner change.
   await expect(page.locator('[data-current-thread="undo-plain"]')).toBeFocused();
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-  // The toast goes right above the board, so the board's top must be above the screen.
+  // Start with the top of the board off screen.
   const board = page.locator('.owner-board');
   await expect.poll(async () => (await board.boundingBox())!.y).toBeLessThan(0);
   const before = (await board.boundingBox())!.y;
   await saveOwner(page, 'bob');
   await expect(toast(page)).toHaveCount(1);
-  // What the person was looking at stays where it was; the toast above it is not pulled into view.
+  // The floating toast appears without moving the board.
   expect(Math.abs((await board.boundingBox())!.y - before)).toBeLessThanOrEqual(2);
-  await expect(toast(page)).not.toBeInViewport();
+  await expect(toast(page)).toBeInViewport();
 });
 
 test('on a phone, closing the sheet with Escape shows the toast on screen and the card\'s tools inside the card', async ({ page }) => {
