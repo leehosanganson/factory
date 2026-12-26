@@ -80,7 +80,8 @@ type agentHarness struct {
 	validationStarted time.Time
 	recheck           recheckPlan
 	// workerLeft says that the agent failed because the Workers that stood went away, not by their own check. The
-	// confirmation then waits for the next Worker that joins.
+	// confirmation then waits for the next Worker that joins, also after the last automatic check: a laptop can sleep
+	// longer than those last.
 	workerLeft bool
 	// checks holds what each connected Worker that offers this agent says about it, by worker ID.
 	checks map[string]*workerCheck

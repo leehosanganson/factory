@@ -220,6 +220,26 @@ func TestTheLastWorkersFailureIsTheAgents(t *testing.T) {
 	}
 }
 
+func TestARestartEndsTheWaitForAWorkerThatWentAway(t *testing.T) {
+	for _, firstBack := range []string{"worker-a", "worker-b"} {
+		f, a, now := twoWorkers(t, map[string]string{"claude": "passed"})
+		b := f.join("worker-b", "boot-b", map[string]string{"claude": "credentials_unavailable"})
+		rounds(2, b)
+		*now = now.Add(workerIsolationLifetime)
+		rounds(1, b)
+		restarted := newHarnessFixture(t, f.file)
+		restarted.h.now = f.h.now
+		a.f, b.f = restarted, restarted
+		if firstBack == "worker-b" {
+			rounds(3, b)
+		}
+		rounds(3, a, b)
+		if got := restarted.h.CanExecute(); got != (firstBack == "worker-a") {
+			t.Fatalf("%s reported first after the restart: can execute %v", firstBack, got)
+		}
+	}
+}
+
 func TestACheckFailsOnlyWhenNoWorkerCanStillPass(t *testing.T) {
 	for _, onA := range []string{"passed", "credentials_unavailable"} {
 		f, a, _ := twoWorkers(t, map[string]string{"claude": "passed"})
