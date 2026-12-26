@@ -46,6 +46,10 @@ async function send(page: Page) {
 
 for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, () => {
   test.use({ viewport: { width, height: 844 } });
+  // Assets also lists schedules. The fixture server's schedule belongs to a different project.
+  test.beforeEach(async ({ page }) => {
+    await page.route('**/ui/api/v1/schedules', route => route.fulfill({ json: { schedules: [] } }));
+  });
 
   test('Everything filtered to a project shows all of its folders', async ({ page }) => {
     await openProjects(page, { projects: [garden(), bakery()] });
@@ -56,7 +60,7 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     // Projects first, each with its picture, then folders by name.
     await expect(options(page).locator('.assignee-option-name')).toHaveText(
       ['All projects', 'Bakery', 'Garden', `Bakery / ${site}`, 'Bakery / Opening plan', 'Bakery / Suppliers', 'Garden / Names', 'Market stall', 'Recipes']);
-    await expect(options(page).filter({ has: page.locator('.project-picture') })).toHaveCount(2);
+    await expect(options(page).filter({ has: page.locator('.project-picture[title="Bakery"], .project-picture[title="Garden"]') })).toHaveText(['Bakery', 'Garden']);
     // On a wide screen nothing is hidden below without a sign of it.
     if (width === 1280) expect(await page.locator('.select-list').evaluate(list => list.scrollHeight - list.clientHeight)).toBeLessThanOrEqual(0);
     // The search and every name fit in the list.
@@ -193,7 +197,7 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     } finally { delete titles['bakery-2']; titles.names = 'Names'; }
   });
 
-  test('cards name the project when the board has several, and the folder when it has one', async ({ page }) => {
+  test('cards keep the project name even when all the work belongs to it', async ({ page }) => {
     const card = (id: string) => page.locator('.ticket').filter({ has: page.locator(`[data-thread-id="${id}"]`) }).locator('.ticket-project');
     const state = await openProjects(page, { projects: [bakery(), garden()] });
     await visitPage(page, 'Board');
@@ -203,16 +207,14 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     await expect(card('elsewhere')).toHaveText('Market stall');
     state.projects = [project('p1', 'Bakery', ['bakery', 'suppliers', site, 'market'])];
     await page.reload();
-    await expect(card('oven')).toHaveText('Opening plan');
-    await expect(card('menu')).toHaveText(site);
-    await expect(card('elsewhere')).toHaveText('Market stall');
+    for (const id of ['oven', 'menu', 'elsewhere']) await expect(card(id)).toHaveText('Bakery');
     state.projects = [];
     await page.reload();
     await expect(card('oven')).toHaveText('bakery');
     await expect(card('elsewhere')).toHaveText('market');
   });
 
-  test('cards name nothing when every request is in one folder', async ({ page }) => {
+  test('cards keep the project mark and name when every ticket is in one folder', async ({ page }) => {
     await openProjects(page, { projects: [bakery(), garden()] });
     const row = { status: 'todo', state: 'todo', project: 'bakery', created_at: '2026-02-01T00:00:00Z', updated_at: '2026-02-01T00:00:00Z' };
     await page.route('**/ui/api/v1/threads?**', route => route.fulfill({ json: { threads: [{ ...row, id: 'a', title: 'Order flour' }, { ...row, id: 'b', title: 'Order sugar' }], has_more: false } }));
@@ -220,8 +222,8 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     await page.reload();
     await expect(page.locator('.ticket')).toHaveCount(2);
     await expect(page.locator('.ticket')).toHaveText([/Order (flour|sugar)/, /Order (flour|sugar)/]);
-    await expect(page.locator('.ticket-project')).toHaveCount(0);
-    await expect(page.locator('.ticket')).not.toContainText(['Bakery', 'Bakery']);
+    await expect(page.locator('.ticket-project')).toHaveText(['Bakery', 'Bakery']);
+    await expect(page.locator('.ticket .card-place .project-picture')).toHaveCount(2);
   });
 
   test('This week and its copy name the project and the folder', async ({ page, context }) => {
@@ -288,7 +290,8 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     await filter(page).click();
     await expect(options(page)).toHaveText(['All projects', site, 'Market stall', 'Opening plan', 'Recipes', 'Suppliers', 'Names'].sort((a, b) => a === 'All projects' ? -1 : b === 'All projects' ? 1 : a.localeCompare(b)));
     await expect(options(page).locator('.project-tile')).toHaveCount(6);
-    await expect(options(page).locator('.project-picture')).toHaveCount(0);
+    await expect(options(page).locator('.project-picture[title="Notebook"]')).toHaveCount(5);
+    await expect(options(page).filter({ has: page.locator('.project-picture[title="Code"]') })).toHaveText([site]);
     await page.keyboard.press('Escape');
     const form = await newRequest(page);
     await form.locator('#draft-repository').click();
