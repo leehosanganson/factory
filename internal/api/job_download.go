@@ -3,116 +3,101 @@ package restapi
 import (
 	"archive/zip"
 	"bytes"
+	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
-	"sync"
 
+	"github.com/leehosanganson/factory/internal/filestore"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
-const (
-	// maxJobDownloadBytes matches the Worker's limit for one change's zip.
-	maxJobDownloadBytes = 8 << 20
-	// maxKeptDownloads bounds the disk the Controller uses for downloads; the
-	// oldest are removed first.
-	maxKeptDownloads = 200
-)
+const maxJobDownloadBytes = 8 << 20
 
-// jobDownloads keeps the zip of a Job's change that the Worker sends when the
-// project has no GitHub, so the person who asked can take the change away.
+var errDownloadUnavailable = errors.New("download storage unavailable")
+
 type jobDownloads struct {
-	mu  sync.Mutex
-	dir string
+	dir     string // Legacy downloads are read-only.
+	objects filestore.Store
+	files   restjobs.FileRegistry
 }
 
-func newJobDownloads(dir string) (*jobDownloads, error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, fmt.Errorf("create downloads directory: %w", err)
+func (d *jobDownloads) legacy(id string) string {
+	if d == nil || d.dir == "" || !remoteJobIDPattern.MatchString(id) {
+		return ""
 	}
-	if err := os.Chmod(dir, 0o700); err != nil {
-		return nil, fmt.Errorf("protect downloads directory: %w", err)
+	name := filepath.Join(d.dir, id+".zip")
+	info, err := os.Lstat(name)
+	if err != nil || !info.Mode().IsRegular() {
+		return ""
 	}
-	// A crash between writing and renaming leaves a temporary file behind.
-	if leftovers, err := filepath.Glob(filepath.Join(dir, ".download-*")); err == nil {
-		for _, leftover := range leftovers {
-			_ = os.Remove(leftover)
-		}
-	}
-	return &jobDownloads{dir: dir}, nil
+	return name
 }
 
-func (d *jobDownloads) path(jobID string) string {
-	return filepath.Join(d.dir, jobID+".zip")
-}
-
-func (d *jobDownloads) has(jobID string) bool {
-	if d == nil || !remoteJobIDPattern.MatchString(jobID) {
-		return false
-	}
-	info, err := os.Stat(d.path(jobID))
-	return err == nil && info.Mode().IsRegular()
-}
-
-func (d *jobDownloads) read(jobID string) ([]byte, error) {
-	if !remoteJobIDPattern.MatchString(jobID) {
-		return nil, os.ErrNotExist
-	}
-	return os.ReadFile(d.path(jobID))
-}
-
-// save writes the zip atomically, then removes the oldest downloads beyond
-// maxKeptDownloads.
-func (d *jobDownloads) save(jobID string, content []byte) error {
-	if !remoteJobIDPattern.MatchString(jobID) {
-		return errors.New("invalid job id")
-	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	temp, err := os.CreateTemp(d.dir, ".download-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(temp.Name())
-	if _, err := temp.Write(content); err != nil {
-		temp.Close()
-		return err
-	}
-	if err := temp.Sync(); err != nil {
-		temp.Close()
-		return err
-	}
-	if err := temp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(temp.Name(), d.path(jobID)); err != nil {
-		return err
-	}
-	entries, err := os.ReadDir(d.dir)
-	if err != nil {
+func (d *jobDownloads) available(ctx context.Context, ids []string) map[string]bool {
+	if d == nil || len(ids) == 0 {
 		return nil
 	}
-	type kept struct {
-		name string
-		at   int64
+	files, _ := d.files.ReadyFiles(ctx, ids)
+	result := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		_, ready := files[id]
+		result[id] = ready || d.legacy(id) != ""
 	}
-	var files []kept
-	for _, entry := range entries {
-		info, err := entry.Info()
-		if err != nil || !info.Mode().IsRegular() || filepath.Ext(entry.Name()) != ".zip" {
-			continue
+	return result
+}
+
+func (d *jobDownloads) read(ctx context.Context, id string) ([]byte, error) {
+	if d == nil || !remoteJobIDPattern.MatchString(id) {
+		return nil, os.ErrNotExist
+	}
+	files, err := d.files.ReadyFiles(ctx, []string{id})
+	if err != nil {
+		return nil, errDownloadUnavailable
+	}
+	f, ready := files[id]
+	if !ready {
+		name := d.legacy(id)
+		if name == "" {
+			return nil, os.ErrNotExist
 		}
-		files = append(files, kept{entry.Name(), info.ModTime().UnixNano()})
+		return os.ReadFile(name)
 	}
-	sort.Slice(files, func(i, j int) bool { return files[i].at > files[j].at })
-	for _, old := range files[min(len(files), maxKeptDownloads):] {
-		os.Remove(filepath.Join(d.dir, old.name))
+	if d.objects == nil || f.Size < 0 || f.Size > maxJobDownloadBytes {
+		return nil, errDownloadUnavailable
 	}
-	return nil
+	body, err := d.objects.Get(ctx, f.Key)
+	if err != nil {
+		return nil, errDownloadUnavailable
+	}
+	data, err := io.ReadAll(io.LimitReader(body, f.Size+1))
+	if body.Close() != nil || err != nil || int64(len(data)) != f.Size || fmt.Sprintf("%x", sha256.Sum256(data)) != f.SHA256 {
+		return nil, errDownloadUnavailable
+	}
+	return data, nil
+}
+
+func (d *jobDownloads) save(ctx context.Context, id string, content []byte) error {
+	if !remoteJobIDPattern.MatchString(id) || d.objects == nil {
+		return errDownloadUnavailable
+	}
+	f := restjobs.JobFile{Key: filestore.NewKey(), JobID: id, Name: "factory-change-" + shortDownloadID(id) + ".zip", MediaType: "application/zip", Size: int64(len(content)), SHA256: fmt.Sprintf("%x", sha256.Sum256(content))}
+	if err := d.files.BeginFile(ctx, f); err != nil {
+		return err
+	}
+	if err := d.objects.Put(ctx, f.Key, bytes.NewReader(content), f.Size, f.SHA256); err != nil {
+		return err
+	}
+	return d.files.PublishFile(ctx, f.Key)
+}
+
+func downloadUnavailable(w http.ResponseWriter) {
+	writeError(w, http.StatusServiceUnavailable, "service_unavailable", "The file store is unavailable. Please try again later.")
 }
 
 // validDownloadZip accepts only a well-formed zip within the size limit.
@@ -148,7 +133,7 @@ func (h *Handler) remoteDownload(w http.ResponseWriter, r *http.Request, store R
 		writeRemoteWorkerStoreError(w, err)
 		return
 	}
-	if err := h.downloads.save(jobID, request.Zip); err != nil {
+	if err := h.downloads.save(r.Context(), jobID, request.Zip); err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "The change could not be saved.")
 		return
 	}
@@ -159,11 +144,15 @@ func (h *Handler) remoteDownload(w http.ResponseWriter, r *http.Request, store R
 // asked for it.
 func (h *Handler) serveJobDownload(w http.ResponseWriter, r *http.Request, jobID string, caller restserver.Principal) {
 	job, err := h.viewer(r, caller).DownloadJob(jobID)
-	if err != nil || !job.Status.Terminal() || !h.downloads.has(jobID) {
+	if err != nil || !job.Status.Terminal() {
 		writeError(w, http.StatusNotFound, "not_found", "There is no download for this request.")
 		return
 	}
-	content, err := h.downloads.read(jobID)
+	content, err := h.downloads.read(r.Context(), jobID)
+	if errors.Is(err, errDownloadUnavailable) {
+		downloadUnavailable(w)
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusNotFound, "not_found", "There is no download for this request.")
 		return
@@ -184,6 +173,6 @@ func shortDownloadID(jobID string) string {
 }
 
 // jobHasDownload reports whether a finished Job has a change to download.
-func (h *Handler) jobHasDownload(job restjobs.Snapshot) bool {
-	return job.Status.Terminal() && h.downloads.has(job.ID)
+func (h *Handler) jobHasDownload(ctx context.Context, job restjobs.Snapshot) bool {
+	return job.Status.Terminal() && h.downloads.available(ctx, []string{job.ID})[job.ID]
 }

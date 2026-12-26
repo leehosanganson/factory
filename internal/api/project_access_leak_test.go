@@ -333,7 +333,7 @@ func (w *leakWorld) finish(status restjobs.Status, text string) {
 	}
 	w.check(w.store.RecordVerificationEvidenceForAttempt(claim.Attempt, evidence))
 	w.check(w.store.FinishAttempt(claim.Attempt, status))
-	w.check(w.handler.downloads.save(claim.Job.ID, testChangeFilesZip(w.t, map[string][]byte{text + ".txt": []byte(text)})))
+	w.check(w.handler.downloads.save(w.t.Context(), claim.Job.ID, testChangeFilesZip(w.t, map[string][]byte{text + ".txt": []byte(text)})))
 }
 
 // created is the ID in the answer to a create, such as {"goal": {"id": ...}}.

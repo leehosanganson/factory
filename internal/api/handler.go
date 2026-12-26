@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/leehosanganson/factory/internal/filestore"
 	"github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/provider"
 	"github.com/leehosanganson/factory/internal/server"
@@ -64,8 +65,8 @@ type Config struct {
 	// can claim them. Set it when the remote Worker API is enabled and the
 	// in-process executor is off, so no Worker is left without a way to run them.
 	GitHubProjectsRemote bool
-	// DownloadsDir keeps the zip of each change the Worker sends for a
-	// project without GitHub, so its owner can download it.
+	FileStore            filestore.Store
+	// DownloadsDir holds legacy downloads only.
 	DownloadsDir           string
 	MaxRequestBodyBytes    int
 	MaxTaskBytes           int
@@ -292,12 +293,12 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 		}
 		h.gitLinks = links
 	}
-	if config.DownloadsDir != "" {
-		downloads, err := newJobDownloads(config.DownloadsDir)
-		if err != nil {
-			return nil, err
+	if config.FileStore != nil || config.DownloadsDir != "" {
+		files, ok := manager.(restjobs.FileRegistry)
+		if !ok {
+			return nil, errors.New("job store cannot track downloads")
 		}
-		h.downloads = downloads
+		h.downloads = &jobDownloads{dir: config.DownloadsDir, objects: config.FileStore, files: files}
 	}
 	if err := h.restoreLiveDelegations(); err != nil {
 		return nil, err
@@ -1175,7 +1176,7 @@ func (h *Handler) getJobForPrincipal(w http.ResponseWriter, r *http.Request, id 
 	if isDashboardSubmitter(r) {
 		projected := projectSubmitterDashboardJob(snapshot, h.agentStatuses())
 		projected.Waiting = h.waitingRun(snapshot, projected.Waiting)
-		projected.Download = h.jobHasDownload(snapshot)
+		projected.Download = h.jobHasDownload(r.Context(), snapshot)
 		projected.FolderResult = h.folderResultFor(snapshot)
 		writeJSON(w, http.StatusOK, projected)
 		return
