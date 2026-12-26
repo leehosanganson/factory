@@ -53,8 +53,7 @@ func (p *notePause) open() {
 	}
 }
 
-// start runs a change and returns when it waits for a lock or is done. Waiting is how many changes then wait for
-// the gate or for each other, with this one.
+// start runs a change, and returns when that change is done or when this many changes in all wait for a lock.
 func (p *notePause) start(waiting int, change func(context.Context) error) (done chan error) {
 	p.t.Helper()
 	ctx, cancel := context.WithTimeout(p.t.Context(), 30*time.Second)
