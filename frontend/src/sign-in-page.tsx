@@ -47,8 +47,7 @@ export function SignInPage({ passwordLogin, username, onUsername, secret, onSecr
         <PasswordField id="token" name="password" label="Password" value={secret} onChange={onSecret} describedBy={refused ? 'sign-in-error' : undefined} inputRef={secretField}/>
       </> : <>
         <label htmlFor="token">Access token</label>
-        <input id="token" name="token" type="password" autoComplete="current-password" maxLength={1024} required value={secret} onChange={(event) => onSecret(event.target.value)} ref={secretField} aria-describedby={refused ? 'sign-in-error token-hint' : 'token-hint'}/>
-        <p className="entry-hint" id="token-hint">It stays in this form and is not saved.</p>
+        <input id="token" name="token" type="password" autoComplete="current-password" maxLength={1024} required value={secret} onChange={(event) => onSecret(event.target.value)} ref={secretField} aria-describedby={refused ? 'sign-in-error' : undefined}/>
       </>}
       <div id="sign-in-error">
         <p className="error" data-message="error">{error}</p>
