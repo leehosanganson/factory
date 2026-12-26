@@ -141,7 +141,7 @@ function MonthView({ day, today, items, handlers, add, more }: { day: string; to
         </div>;
       })}
       {rows.flatMap(({ shown, hidden }, week) => shown.map(({ item, column, days: length, lane, before, after }) => <Thing key={`${item.key}:${before ? week : ''}`} item={item} handlers={handlers}
-        tall={item.kind === 'run' && lane + 1 < lanes && !hidden[column] && !shown.some((part) => part.lane === lane + 1 && part.column <= column && part.column + part.days > column)}
+        tall={!wholeDays(item) && length === 1 && lane + 1 < lanes && !hidden[column] && !shown.some((part) => part.lane === lane + 1 && part.column <= column && part.column + part.days > column)}
         className={`calendar-bar${wholeDays(item) || length > 1 || before || after ? ' is-whole' : ''}`}
         style={{ top: `calc(${week} * 100% / ${weeks} + ${headHeight + lane * laneHeight}px)`, left: `calc(${column} * 100% / 7 + ${before ? 0 : 3}px)`, width: `calc(${length} * 100% / 7 - ${(before ? 0 : 3) + (after ? 0 : 4)}px)`, ...edges(before, after) }}>
         <Words item={item} time={before ? '' : timed(item)}/></Thing>))}

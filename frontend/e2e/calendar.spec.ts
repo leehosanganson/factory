@@ -72,7 +72,8 @@ test('project events have a consistent colour and a project name, while shared e
   await expect(planning).toHaveAccessibleName(/Planning.*fixture/);
   await expect(planning).toHaveAttribute('title', /fixture/);
   for (const colorScheme of ['light', 'dark'] as const) {
-    await page.emulateMedia({ colorScheme });
+    // Without motion there is no fade, so the colour read here is the final one.
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
     const fill = await planning.evaluate((item) => getComputedStyle(item).backgroundColor);
     const shared = await colour(page, 'accent-tint');
     expect(fill).not.toBe(shared);
@@ -89,6 +90,26 @@ test('a schedule uses spare space for its title without covering another item', 
   expect(await run.locator('.calendar-name').evaluate((name) => name.scrollWidth <= name.clientWidth)).toBe(true);
   const other = (await thing(page, 'run:s1:2026-12-28:480').boundingBox())!;
   expect(other.y + other.height).toBeLessThanOrEqual((await thing(page, 'event:call').boundingBox())!.y);
+});
+
+test('a meeting takes a free line for a title that does not fit beside its time', async ({ page }, info) => {
+  await open(page, info, { events: [event('long', 'Design workshop', '2026-12-21T11:00', '2026-12-21T12:00'), event('short', 'Call', '2026-12-22T11:00', '2026-12-22T12:00')] });
+  const long = thing(page, 'event:long'), short = thing(page, 'event:short');
+  expect(await long.locator('.calendar-name').evaluate((name) => name.scrollWidth <= name.clientWidth)).toBe(true);
+  expect((await long.boundingBox())!.height).toBeGreaterThan((await short.boundingBox())!.height * 1.5);
+});
+
+test('the line for now crosses no words', async ({ page }, info) => {
+  await open(page, info, { events: [event('call', 'Call', '2026-12-16T09:30', '2026-12-16T11:00')] });
+  await week(page);
+  const line = (await page.locator('.calendar-now').boundingBox())!, call = (await thing(page, 'event:call').boundingBox())!;
+  expect(line.y).toBeGreaterThan(call.y); expect(line.y).toBeLessThan(call.y + call.height);
+  const above = await page.locator('.calendar-now').evaluate((now, key) => {
+    now.style.pointerEvents = 'auto';
+    const { left, width, top } = now.getBoundingClientRect();
+    return [document.elementFromPoint(left + width / 2, top + 1)?.closest('[data-item]')?.getAttribute('data-item') === key, document.elementFromPoint(left + 1, top + 1) === now];
+  }, 'event:call');
+  expect(above).toEqual([true, true]);
 });
 
 test('the week shows the whole time on a 45-minute meeting', async ({ page }, info) => {
@@ -448,6 +469,8 @@ test('a week shows the hours, and a drag there also changes the time', async ({ 
   await carry(page, retro, { x: friday.x, y: box.y + box.height / 2 + 72 });
   await expect.poll(() => state.writes.length).toBe(1);
   expect(state.writes[0].body).toMatchObject({ start: '2026-12-18T15:30', end: '2026-12-18T16:30' });
+  // The message about the move takes a line above the calendar, which moves the hours down.
+  await expect(page.locator('[data-toast]')).toContainText('Moved to Friday 18 December.');
   // An empty hour makes an event at that hour.
   const column = page.locator('.calendar-column[data-day="2026-12-15"]'), place = (await column.boundingBox())!;
   await page.mouse.click(place.x + 40, place.y + 13 * 48 + 30);

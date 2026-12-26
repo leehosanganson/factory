@@ -11,7 +11,7 @@
 .calendar-item .calendar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .calendar-item .calendar-time { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; font-weight: 400; }
 .calendar-item:is(button, a):hover { background: var(--hover); color: var(--ink); }
-.calendar-item[data-kind="event"]:is(.is-whole, .calendar-block) { background: var(--event-fill, var(--accent-tint)); color: var(--event-ink, var(--accent-strong)); }
+.calendar-item[data-kind="event"]:is(.is-whole, .calendar-block) { border-color: light-dark(transparent, color-mix(in srgb, var(--event-edge, var(--accent)) 50%, transparent)); background: var(--event-fill, var(--accent-tint)); color: var(--event-ink, var(--accent-strong)); }
 .calendar-item[data-kind="event"]:is(.is-whole, .calendar-block):hover { border-color: var(--event-edge, var(--accent)); }
 .calendar-item[data-kind="event"]:is(.is-whole, .calendar-block) .calendar-time { color: inherit; }
 .calendar-bar[data-kind="event"]:not(.is-whole)::before, .calendar-dot { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--event-edge, var(--accent)); }
@@ -29,8 +29,9 @@
 .calendar-item[data-kind="run"]:is(.calendar-bar, .calendar-block):hover { background: var(--hover); }
 .calendar-item[data-kind="run"].calendar-block { flex-direction: row; gap: 4px; align-items: center; }
 .calendar-bar:not(.is-whole) { gap: 4px; padding-inline: 3px; }
-.calendar-bar[data-kind="run"][data-tall] { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 4px; height: 46px; padding: 2px 6px; }
-.calendar-bar[data-tall] .calendar-name { grid-column: 1 / -1; }
+/* With a free line below, a title that does not fit beside its time takes that line. */
+.calendar-bar[data-tall] { flex-wrap: wrap; row-gap: 0; height: auto; min-height: 23px; line-height: 21px; }
+.calendar-bar[data-tall] .calendar-name { max-width: 100%; }
 .calendar-item:focus-visible { z-index: 3; }
 .calendar-item[data-moving] { z-index: 4; box-shadow: var(--shadow); cursor: grabbing; }
 
@@ -76,8 +77,9 @@
 .calendar-block[data-tall] { justify-content: flex-start; padding-top: 4px; }
 .calendar-block[data-tall] .calendar-name { display: -webkit-box; overflow-wrap: anywhere; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .calendar-block .calendar-time { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
-.calendar-now { position: absolute; z-index: 2; right: 0; left: 0; height: 2px; background: var(--bad); pointer-events: none; }
-.calendar-now::before { content: ""; position: absolute; top: -3px; left: -4px; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); }
+/* The line passes behind what stands at this hour, so that it crosses no words; its dot stays in sight. */
+.calendar-now { position: absolute; right: 0; left: 0; height: 2px; background: var(--bad); pointer-events: none; }
+.calendar-now::before { content: ""; position: absolute; z-index: 2; top: -3px; left: -4px; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); }
 
 .calendar-list-day { padding: 12px 0; border-bottom: 1px solid var(--line); }
 .calendar-list-day h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; color: var(--ink-soft); font-size: 14px; font-weight: 600; scroll-margin-top: 4px; }
