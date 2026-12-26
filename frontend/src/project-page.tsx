@@ -21,6 +21,7 @@ import { byTitle, startFolder, type Folder, type useProjects } from './project-d
 import type { StoredProject } from './project-groups';
 import { NewNotebookButton, noteNotebook, ProjectAdd, useNewNote } from './project-add';
 import { AddFolders, FolderMenu, MainMark, ProjectMenu, ProjectName, ProjectPicture } from './project-edit';
+import { MenuButton } from './layer';
 import { ProjectLock } from './project-lock';
 import { ProjectPeopleButton, useProjectAccess } from './project-people';
 import { EmptyProject, ProjectPictureMark } from './project-pictures';
@@ -69,7 +70,7 @@ function GoalRow({ goal }: { goal: GoalListItem }) {
     <span className="two-lines">{goal.name}</span>
     {!!total && <progress value={done} max={total} aria-label={progress}/>}
     <span className="goal-detail">{progress}
-      {goal.due_date && <time dateTime={goal.due_date} className={due?.overdue ? 'overdue' : ''}>{dueDayWords(goal.due_date).slice(4)}</time>}
+      {goal.due_date && <time dateTime={goal.due_date} className={due?.overdue ? 'overdue' : ''}>{dueDayWords(goal.due_date, false, false)}</time>}
     </span><Tooltip label={details}/>
   </a>;
 }
@@ -115,7 +116,7 @@ function Upcoming({ rows }: { rows: Thread[] }) {
   return <section className="project-next" aria-label="Upcoming tickets">
     <h2>Up next</h2>
     {next.map(({ thread, day, start }) => <div key={thread.id} className="project-row">
-      <time dateTime={day}>{day === today ? 'Today' : day === addDays(today, 1) ? 'Tomorrow' : dueDayWords(day).slice(4)}</time>
+      <time dateTime={day}>{day === today ? 'Today' : day === addDays(today, 1) ? 'Tomorrow' : dueDayWords(day, false, false)}</time>
       <a href={'#request/' + encodeURIComponent(thread.id)}><span className="sr-only">{start ? 'Starts' : 'Due'} </span><span className="two-lines">{threadLabel(thread)}</span></a>
     </div>)}
   </section>;
@@ -245,7 +246,6 @@ function FolderCaption({ folder, project, directory, csrf }: { folder: Folder; p
   const { alias, title, notebook, there } = folder;
   const main = project.main === alias;
   return <div className="project-caption folder-caption">
-    <ProjectPictureMark mark={{ id: alias, notebook }}/>
     {there ? <a href={notebook ? notebookHref(alias) : '#everything?' + new URLSearchParams({ project: alias })}>{title}</a> : <span className="folder-away">{title} · Not available</span>}
     {main ? <MainMark/> : <ProjectLock name={alias}/>}
     {directory.editable && <FolderMenu {...{ folder, project, directory, csrf }}/>}
@@ -343,6 +343,14 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
     if (thread.owner) crew.set('person:' + thread.owner, <Face name={thread.owner_name || thread.owner}/>);
     if (agent && !crew.has('agent:' + agent)) crew.set('agent:' + agent, <Face name={agent} agent/>);
   }
+  const switchView = () => setView(canvas ? 'lists' : 'canvas');
+  const viewLabel = canvas ? 'Show lists' : 'Show canvas';
+  const options = phone && !!folders.length && !renaming && <>
+    <button type="button" onClick={switchView}>{viewLabel}</button>
+    <a href={search}>Search this project</a>
+    {main && role === 'operator' && <People main={main} csrf={csrf} changed={changed}/>}
+  </>;
+  const add = <ProjectAdd {...{ adding, newRequest, newNote }}/>;
   return <Page id="project" className={'project-page' + (stored ? ' project-made' : '') + (canvas ? ' has-canvas' : '')}
     title={editable ? <ProjectName {...{ project: stored, directory, csrf, setProblem }} editing={renaming} setEditing={setRenaming}/> : name}
     back={<>
@@ -356,14 +364,16 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
     </>}
     tools={<>
       {problem && <span id="project-problem" data-message="error">{problem}</span>}
-      {!canvas && !!crew.size && <span className="project-crew" role="group" aria-label="On open tickets">{[...crew].slice(0, 5).map(([key, face]) => <span key={key}>{face}</span>)}</span>}
-      {!!folders.length && !renaming && <IconButton icon={canvas ? 'bulletList' : 'canvas'} label={canvas ? 'Show lists' : 'Show canvas'} onClick={() => setView(canvas ? 'lists' : 'canvas')}/>}
-      {!!folders.length && !renaming && <IconLink icon="search" label="Search this project"
+      {!phone && !canvas && !!crew.size && <span className="project-crew" role="group" aria-label="On open tickets">{[...crew].slice(0, 5).map(([key, face]) => <span key={key}>{face}</span>)}</span>}
+      {!phone && !!folders.length && !renaming && <IconButton icon={canvas ? 'bulletList' : 'canvas'} label={viewLabel} onClick={switchView}/>}
+      {!phone && !!folders.length && !renaming && <IconLink icon="search" label="Search this project"
         href={search}/>}
-      {editable && <ProjectMenu {...{ project: stored, directory, csrf }} rename={() => setRenaming(true)}/>}
-      <ProjectAdd {...{ adding, newRequest, newNote }}/>
+      {phone && add}
+      {editable ? <ProjectMenu {...{ project: stored, directory, csrf }} rename={() => setRenaming(true)}>{options}</ProjectMenu>
+        : options && <MenuButton label="Project options" className="page-more" menuClassName="page-more-menu">{options}</MenuButton>}
+      {!phone && add}
     </>}
-    count={!main ? undefined : role === 'operator' ? <People main={main} csrf={csrf} changed={changed}/> : <ProjectLock name={main}/>}
+    count={phone || !main ? undefined : role === 'operator' ? <People main={main} csrf={csrf} changed={changed}/> : <ProjectLock name={main}/>}
     messages={unread}>
     {writing && <NewPage name={writing} csrf={csrf} cancel={cancel}/>}
     {canvas ? <>

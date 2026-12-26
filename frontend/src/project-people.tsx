@@ -51,7 +51,8 @@ export function ProjectPeopleButton({ project, access, csrf, read, changed }: {
   const named = `${label}: ${project.limited ? inside.map(person => person.name).join(', ') : 'Everyone'}`;
   return <div className="project-people-cell">
     <button ref={button} type="button" className="project-people" aria-label={named} title={named} aria-haspopup="dialog" aria-expanded={open}
-      onClick={() => {
+      onClick={event => {
+        event.stopPropagation();
         if (!open) void read(); // What limiting needs can change while the page is open.
         setOpen(!open);
       }}>

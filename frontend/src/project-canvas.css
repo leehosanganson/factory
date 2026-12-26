@@ -2,7 +2,7 @@
    the header, so the page does not scroll. */
 .workbench main:has(> .has-canvas) { max-width: none; margin: 0; padding-inline: 0; }
 .workbench .page-frame.has-canvas { display: flex; flex-direction: column; gap: 0; max-width: none; height: calc(100dvh - 20px); min-height: 420px; }
-.has-canvas > .page-head { flex: none; padding: var(--space-4) var(--space-6); }
+.has-canvas > .page-head { flex: none; padding: 6px var(--page-edge); }
 .has-canvas > .page-messages { padding: 0 var(--space-6) var(--space-3); }
 .has-canvas > .page-content { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 0; }
 .has-canvas :is(.list-error, .new-page) { margin: 0 var(--space-6) var(--space-3); }
@@ -75,7 +75,7 @@
 .canvas-tools [aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--accent); background: var(--accent-tint); color: var(--accent); }
 @media (width < 941px) {
   .workbench .page-frame.has-canvas { height: calc(100dvh - var(--phone-bar-height, 0px) - env(safe-area-inset-top)); }
-  .has-canvas > .page-head { padding: var(--space-3); }
+  .has-canvas > .page-head { min-height: 48px; padding: 1px var(--page-edge); }
   .has-canvas > .page-messages { padding-inline: var(--space-3); }
   .has-canvas :is(.list-error, .new-page) { margin-inline: var(--space-3); }
 }

@@ -88,8 +88,8 @@
 .project-links > svg { flex: none; margin-right: calc(-1 * var(--space-1)); }
 .project-links a { display: flex; align-items: center; min-width: 0; min-height: 36px; color: var(--ink-soft); text-decoration: none; }
 .project-links a span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.project-sources { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--line); }
-.project-sources .folder-caption { position: relative; min-height: 36px; max-width: 100%; gap: var(--space-2); }
+.project-sources { display: grid; grid-template-columns: minmax(0, 1fr); border-top: 1px solid var(--line); }
+.project-sources .folder-caption { border-bottom: 1px solid var(--line); position: relative; min-height: 36px; max-width: 100%; gap: var(--space-2); }
 .folder-caption a:hover, .project-section-head a:hover, .project-open:hover { text-decoration: underline; }
 .project-paper { background: var(--panel); border-radius: var(--radius); border: 1px solid var(--line); padding: var(--space-4); min-height: 120px; overflow: hidden; }
 .project-excerpt { max-height: 100%; overflow: hidden; }
@@ -127,14 +127,14 @@
   .project-sources .folder-caption { gap: 6px; }
 }
 @media (width < 941px) {
-  .project-page:not(.has-canvas) .page-head > .page-actions, .project-page.has-canvas .page-actions { grid-column: 1 / -1; grid-row: auto; margin: 0; }
-  .project-page .page-title { grid-column: 2 / -1; }
+  .project-page:not(.has-canvas) .page-head > .page-actions, .project-page.has-canvas .page-actions { grid-column: 3; grid-row: 1; margin: 0; }
+  .project-page .page-title { grid-column: 2; }
   .project-page:not(.has-canvas) .page-head h1 { display: block; overflow: visible; }
   .project-page:not(.has-canvas) > .page-head { position: relative; top: auto; row-gap: 8px; }
   .project-crew { margin-right: auto; padding: 0; }
   .project-crew > span:nth-child(n+4) { display: none; }
   .project-crew .ticket-face { width: 26px; height: 26px; }
-  .has-canvas.project-page button.project-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .project-page .page-head button.project-name { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .project-sources .folder-caption { width: 100%; }
   /* At the foot of a list the phone bar would cover the last menu actions. */
   .project-desk:has(.project-card, .project-row, .project-empty) .folder-menu .page-more-menu { top: auto; bottom: calc(100% + 4px); }

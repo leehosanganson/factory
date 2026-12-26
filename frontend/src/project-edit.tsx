@@ -402,7 +402,7 @@ export function FolderMenu({ folder, project, directory, csrf, children }: Editi
 }
 
 // ProjectMenu holds what is done to a whole project.
-export function ProjectMenu({ project, directory, csrf, rename, book }: Editing & { rename: () => void; book?: Folder }) {
+export function ProjectMenu({ project, directory, csrf, rename, book, children }: Editing & { rename: () => void; book?: Folder; children?: ReactNode }) {
   async function remove() {
     if (!await confirmLayer({ title: `Delete ${project.name}?`, body: 'Its folders stay.', action: 'Delete project', danger: true })) return;
     const { signedIn, here } = follow(directory);
@@ -418,6 +418,7 @@ export function ProjectMenu({ project, directory, csrf, rename, book }: Editing 
     if (left) keepFocus(() => document.getElementById('everything-title'));
   }
   const actions = <>
+    {children}
     <button type="button" onClick={rename}>Rename</button>
     {project.can_manage && <button type="button" className="danger-text" onClick={() => void remove()}>Delete project</button>}
   </>;
