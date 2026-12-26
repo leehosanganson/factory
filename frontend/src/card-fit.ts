@@ -40,16 +40,20 @@ export function useCardFit(card: RefObject<HTMLElement | null>, thread: Thread) 
       if (!row || !button || !row.clientWidth) return;
       fitted.current = threadLabel(thread) + row.innerHTML;
       const dueFirst = !!(thread.start_date || thread.due_date) && !row.closest('.ticket-rows');
+      // A narrow lane uses the same short date even when one card has room for the weekday.
       const dropped: string[] = dueFirst ? ['time'] : [];
+      if (dueFirst && row.clientWidth < 216) dropped.push('weekday');
+      const fixed = dropped.length;
       row.dataset.drop = dropped.join(' ');
       for (const step of steps(dueFirst)) {
         if (fits(row)) break;
+        if (dropped.includes(step)) continue;
         dropped.push(step);
         row.dataset.drop = dropped.join(' ');
       }
       // Leaving out a wide item can make room again for one dropped before it, but never for the updated time beside a due date.
-      for (const step of [...dropped].reverse()) {
-        if ((step === 'project' && dropped.includes('mark')) || (step === 'time' && dueFirst) || (step === 'start' && dropped.includes('due') && thread.due_date)) continue;
+      for (const step of dropped.slice(fixed).reverse()) {
+        if ((step === 'project' && dropped.includes('mark')) || (step === 'start' && dropped.includes('due') && thread.due_date)) continue;
         const rest = dropped.filter((other) => other !== step);
         row.dataset.drop = rest.join(' ');
         if (fits(row)) dropped.splice(dropped.indexOf(step), 1);

@@ -215,7 +215,6 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .workbench .ticket-label > .card-place { flex: none; display: flex; gap: 5px; align-items: center; margin-right: auto; }
 .card-place .project-stamp.project-picture { width: 16px; height: 16px; }
 @media (width >= 941px) and (width < 1220px) {
-  .page-frame[data-page="requests"] { --page-gutter: 16px; }
   .workbench .ticket-lanes { gap: 8px; }
   /* Four active lanes keep their labels; the finished work fills the row below. */
   .workbench .ticket-lanes[data-count="5"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -228,6 +227,7 @@ body:has(.request-composer[open]) { overflow: hidden; }
   .workbench .ticket-lanes .ticket-lane .lane-heading > .lane-count { flex: none; min-width: 0; }
   .workbench .ticket-lanes .ticket-lane .lane-heading > .lane-count:last-child { margin-right: calc(-1 * var(--space-2)); }
   .workbench .ticket-lanes .ticket-label { gap: 4px; }
+  .ticket-lanes .card-place .project-stamp.project-picture { display: none; }
 }
 .ticket-lane .ticket:has(.assignee-menu) { z-index: 5; }
 .workbench .ticket-lanes .lane-heading { min-height: 44px; padding-block: 0; }

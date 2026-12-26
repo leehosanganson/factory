@@ -60,6 +60,23 @@ test('on a small computer every lane keeps its icon and its heading on one line'
   expect(count.x + count.width).toBeLessThanOrEqual(lane.x + lane.width);
 });
 
+test('narrow lanes keep project names and use the same short date with or without an owner', async ({ page }) => {
+  const due_date = '2031-03-03';
+  await openBoard(page, [
+    todoRow('one', 'Add a gluten-free menu', { project: 'Kitchen', owner: 'bob', owner_name: 'Bob Lee', due_date }),
+    todoRow('two', 'Print the menu', { project: 'Cafe', due_date }),
+    rows()[1], rows()[2],
+  ]);
+  await page.setViewportSize({ width: 1024, height: 768 });
+  for (const id of ['one', 'two']) {
+    const item = card(page, id);
+    await expect(item.locator('.ticket-project')).not.toHaveCSS('width', '1px');
+    await expect(item.locator('.ticket-due')).toHaveText('Due Mon 3 Mar');
+    await expect(item.locator('.due-weekday')).toHaveCSS('width', '1px');
+    expect((await item.locator('.ticket-due').boundingBox())!.width).toBeGreaterThan(30);
+  }
+});
+
 test('a card shows a range of days only when both ends are clear', async ({ page }) => {
   await openBoard(page, [
     todoRow('months', 'Order the tiles', { position: 9, start_date: '2031-02-27', due_date: '2031-03-03' }),

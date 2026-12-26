@@ -398,9 +398,7 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
           {(collapsed ? open.slice(0, phoneRequests) : open).map(thread => <RequestRow key={thread.id} thread={thread}/>)}
           {collapsed && <button className="quiet" onClick={() => setExpanded(true)}>Show all</button>}
         </section>}
-        {firstSteps ? <div className="first-steps">
-          <span>No tickets or notes yet.</span><button type="button" className="secondary" onClick={newRequest}>New ticket</button>
-        </div> : stored && !open.length && requests.state === 'done' && newRequest && <button type="button" className="project-start" onClick={newRequest}>New ticket</button>}
+        {firstSteps ? <p className="first-steps">No tickets or notes yet.</p> : stored && !open.length && requests.state === 'done' && newRequest && <button type="button" className="project-start" onClick={newRequest}>New ticket</button>}
         <ProjectGoals folders={folders} version={directory.version}/>
         <Pictures pictures={lists.pictures}/>
       </aside>

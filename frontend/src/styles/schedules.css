@@ -32,7 +32,7 @@
 .schedule-next { grid-column: 2; color: var(--muted); }
 .schedule-when:has(.schedule-next) > :first-child { grid-row: 1 / 3; }
 .day-marks { display: grid; grid-template-columns: repeat(7, 22px); gap: var(--space-1); width: max-content; }
-.day-marks > i { display: grid; place-items: center; height: 24px; font: var(--type-small); color: var(--muted); }
+.day-marks > i { display: grid; place-items: center; height: 24px; font: var(--type-small); font-weight: 500; color: var(--ink-soft); }
 .day-marks > i[data-on] { background: var(--action); color: var(--on-action); border-radius: var(--radius-sm); font-weight: 700; }
 .month-mark, .custom-mark { display: flex; align-items: center; gap: var(--space-2); }
 .custom-mark { grid-column: 1 / -1; }
@@ -195,6 +195,11 @@
 .workbench .schedules-page .schedules-panel + .jobs-panel { margin-top: var(--space-4); }
 .schedules-panel .schedule-more { margin-inline: 16px; }
 .schedules-panel { --schedule-columns: 20px minmax(124px,1fr) 178px 132px minmax(0, clamp(100px, 30vw - 200px, 218px)) var(--face-size) 44px 34px; }
+@media (941px <= width < 1180px) {
+  .schedules-panel { --schedule-gap: var(--space-2); --schedule-columns: 16px minmax(0, 1fr) 145px 116px 128px var(--face-size) 44px 30px; }
+  .schedules-panel :is(.schedule-when, .schedule-project) { font: var(--type-small); font-variant-numeric: tabular-nums; }
+  .schedules-panel .day-marks { grid-template-columns: repeat(7, 19px); gap: 2px; }
+}
 .schedules-panel .schedule-switch { grid-column: -3; display: grid; place-items: center; width: 44px; height: var(--button-height); padding: 0; border: none; background: transparent; box-shadow: none; }
 .schedule-switch::before, .schedule-switch::after { content: ''; grid-area: 1 / 1; border-radius: 22px; }
 .schedule-switch::before { width: 38px; height: 22px; background: var(--muted); }

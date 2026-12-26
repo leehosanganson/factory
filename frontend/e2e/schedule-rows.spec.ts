@@ -324,6 +324,16 @@ test('a phone row gives its title the whole width and draws when it runs under i
   expect(menu.x - (heading.x + heading.width)).toBeLessThan(12.5);
 });
 
+test('a compact desktop row fits the title and project without wrapping or clipping', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await openRows(page, [row('one', { task: 'Check the weekly stock levels', repository: 'Bakery / acme/site', cron: '0 8 * * 1' })]);
+  for (const part of ['.schedule-open > span', '.schedule-project']) {
+    const cell = listed(page, 'one').locator(part);
+    await expect(cell).toBeVisible();
+    expect(await cell.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= parseFloat(getComputedStyle(el).lineHeight))).toBe(true);
+  }
+});
+
 test('a row shows a long project whole on a computer and the next date on one line on a phone', async ({ page }) => {
   // A Thursday, so the next Monday is a date and not "today" or "tomorrow".
   await page.clock.setFixedTime(new Date(2026, 0, 15, 7));

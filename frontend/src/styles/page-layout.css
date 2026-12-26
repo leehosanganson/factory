@@ -1,13 +1,13 @@
 /* One page layout for every main page: a header row (back link, title, count, tools), one message slot, then the body. */
 html:has(.page-frame:not(.has-canvas)) { scroll-padding-top: calc(var(--page-head-height) + env(safe-area-inset-top) + var(--space-2)); }
 .workbench main:has(> .page-frame:not(.has-canvas)) { max-width: none; margin-top: 0; padding-inline: 0; }
-.page-frame:not(.has-canvas) { --page-gutter: max(var(--page-edge), round(nearest, (100% - var(--page-max)) / 2, 1px)); }
+.page-frame:not(.has-canvas) { --page-gutter: max(var(--page-edge), (100% - var(--page-max)) / 2); }
 .page-frame:not(.has-canvas) > .page-head {
   position: sticky; top: env(safe-area-inset-top); z-index: 6; background: var(--paper); border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  padding: 6px var(--page-gutter); border-bottom: 1px solid var(--line);
+  padding: 6px var(--page-edge); border-bottom: 1px solid var(--line);
 }
 .page-frame:not(.has-canvas) > :is(.page-messages, .page-content) { margin-inline: var(--page-gutter); min-width: 0; }
-.page-frame:is([data-page="requests"], [data-page="notebooks"], .everything-page:has(.asset-grid)) { --page-max: 100%; }
+.page-frame[data-page="requests"] { --page-max: 100%; }
 @media (width < 941px) {
   .page-frame:not(.has-canvas) > .page-head { min-height: 53px; padding-block: 4px; }
 }
@@ -165,7 +165,7 @@ html:has(.request-peek) { overflow-anchor: none; }
 @media (min-width: 1200px) {
   .workbench { transition: none; }
   .workbench:has(.request-peek) { margin-right: var(--peek-width); }
-  .workbench:has(.request-peek) .board-filters { right: calc(var(--peek-width) + var(--page-gutter)); }
+  .workbench:has(.request-peek) .board-filters { right: calc(var(--peek-width) + var(--page-edge)); }
 }
 @media (width < 941px) {
   .request-peek { width: 100%; border: 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
@@ -197,7 +197,7 @@ html:has(.request-peek) { overflow-anchor: none; }
 .board-owner:has(label:hover, .select-trigger:hover, .select-trigger:focus-visible) { background: var(--hover); }
 .workbench .board-owner-note { display: block; margin: 8px 0 0; font-size: var(--text); }
 .workbench .board-filter-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
-.workbench .board-filters { --enter-scale: 1; background: var(--raised); position: fixed; z-index: 10; top: calc(var(--page-head-height) + env(safe-area-inset-top)); right: var(--page-gutter); width: min(100%, 360px); padding: 12px; }
+.workbench .board-filters { --enter-scale: 1; background: var(--raised); position: fixed; z-index: 10; top: calc(var(--page-head-height) + env(safe-area-inset-top)); right: var(--page-edge); width: min(100%, 360px); padding: 12px; }
 @media (height < 560px) {
   /* The popover keeps its place while the page scrolls, so on a short screen it scrolls itself. */
   .workbench .board-filters { max-height: calc(100dvh - var(--page-head-height) - env(safe-area-inset-top) - var(--phone-bar-height, 0px) - var(--space-2)); overflow-y: auto; overscroll-behavior: contain; }

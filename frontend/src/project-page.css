@@ -135,8 +135,7 @@
   .project-page button { min-height: 44px; min-width: 44px; }
 }
 
-.first-steps { display: flex; flex-wrap: wrap; justify-content: space-between; padding-block: var(--space-3); border-bottom: 1px solid var(--line); align-items: center; gap: var(--space-2); color: var(--muted); }
-.first-steps button.secondary { min-height: 44px; }
+.first-steps { margin: 0; padding-block: var(--space-3); border-bottom: 1px solid var(--line); color: var(--muted); }
 .project-sources .folder-caption[hidden] { display: none; }
 .project-section-head .quiet { margin-left: auto; min-height: var(--button-height); }
 .workbench .project-section-head button.quiet:hover { color: var(--ink); background: var(--hover); }
