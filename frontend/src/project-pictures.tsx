@@ -1,5 +1,5 @@
 import { useRef, type KeyboardEvent } from 'react';
-import { Tooltip } from './icons';
+import { Icon, Tooltip } from './icons';
 import { ProjectMark } from './project-look';
 
 // The pictures a project can have, by the keys the server takes. They are drawn like the icons, on 24 units.
@@ -29,9 +29,9 @@ const projectPictures = ['', ...Object.keys(pictures)];
 export type Mark = { id?: string } & ({ notebook: boolean } | { picture: string; name: string });
 
 // A saved picture takes precedence over the automatic stamp.
-export function ProjectPictureMark({ mark }: { mark: Mark }) {
+export function ProjectPictureMark({ mark, size }: { mark: Mark; size?: number }) {
   const name = 'name' in mark ? mark.name : mark.notebook ? 'Notebook' : 'Code';
-  return <ProjectMark id={mark.id ?? name} name={name} path={'picture' in mark ? pictures[mark.picture] : undefined}/>;
+  return <ProjectMark size={size} id={mark.id ?? name} name={name} path={'picture' in mark ? pictures[mark.picture] : undefined}/>;
 }
 
 // EmptyProject is a notebook in front of a code folder, for a project that holds neither yet.
@@ -43,8 +43,13 @@ export function EmptyProject() {
   </svg>;
 }
 
+// The server chooses an ID on save. Until then only a chosen outline is known.
+export function PictureGlyph({ picture }: { picture: string }) {
+  return pictures[picture] ? <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d={pictures[picture]}/></svg> : <Icon name="picture"/>;
+}
+
 // PictureChoice is every picture on one small sheet. Arrow keys move over the rows, Enter and Space choose.
-export function PictureChoice({ value, name, onPick }: { value: string; name: string; onPick: (picture: string) => void }) {
+export function PictureChoice({ value, id, onPick }: { value: string; id?: string; onPick: (picture: string) => void }) {
   const box = useRef<HTMLDivElement>(null);
   function move(event: KeyboardEvent) {
     const items = Array.from(box.current!.querySelectorAll<HTMLElement>('button'));
@@ -60,7 +65,7 @@ export function PictureChoice({ value, name, onPick }: { value: string; name: st
     {projectPictures.map(picture => {
       const label = picture ? picture[0].toUpperCase() + picture.slice(1) : 'Automatic';
       return <button key={picture} type="button" role="radio" aria-checked={picture === value} aria-label={label} tabIndex={picture === value ? 0 : -1}
-        onClick={() => onPick(picture)}><ProjectPictureMark mark={{ picture, name: name || 'A' }}/><Tooltip label={label}/></button>;
+        onClick={() => onPick(picture)}>{id ? <ProjectPictureMark mark={{ id, picture, name: label }}/> : <PictureGlyph picture={picture}/>} <Tooltip label={label}/></button>;
     })}
   </div>;
 }

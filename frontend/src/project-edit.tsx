@@ -8,7 +8,7 @@ import { notebookCall } from './notebook-api';
 import { byTitle, type Folder, type useProjects } from './project-directory';
 import type { ApiError } from './api';
 import { changeProject, createProject, deleteProject, moveFolder, projectHref, type StoredProject } from './project-groups';
-import { PictureChoice, ProjectPictureMark, type Mark } from './project-pictures';
+import { PictureGlyph, PictureChoice, ProjectPictureMark, type Mark } from './project-pictures';
 import './project-edit.css';
 
 type Directory = ReturnType<typeof useProjects>;
@@ -208,10 +208,10 @@ function PictureButton({ id, picture, name, onPick }: { id?: string; picture: st
   const button = useRef<HTMLButtonElement>(null);
   return <>
     <button ref={button} type="button" className="picture-button" aria-label="Change picture" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
-      {picture || name.trim() ? <ProjectPictureMark mark={{ id, picture, name }}/> : <span className="project-tile project-picture no-picture"><Icon name="picture"/></span>}<Tooltip label="Change picture"/>
+      {id ? <ProjectPictureMark size={44} mark={{ id, picture, name }}/> : <span className="project-tile project-picture no-picture"><PictureGlyph picture={picture}/></span>}<Tooltip label="Change picture"/>
     </button>
     {open && <CardPopover label="Picture" anchor={() => button.current} returnFocus={() => button.current} onClose={() => setOpen(false)}>
-      <PictureChoice value={picture} name={name} onPick={value => { setOpen(false); if (value !== picture) onPick(value); }}/>
+      <PictureChoice value={picture} id={id} onPick={value => { setOpen(false); if (value !== picture) onPick(value); }}/>
     </CardPopover>}
   </>;
 }
