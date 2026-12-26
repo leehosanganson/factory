@@ -41,7 +41,6 @@
 .settings-page .intake-access { margin-bottom: var(--space-4); font-weight: 500; }
 .settings-page .intake-access .icon-action { margin-left: auto; }
 .settings-page #add-project .settings-list { max-width: 36rem; }
-.settings-page:has(#team-settings) .page-content { row-gap: var(--space-6); }
 .settings-group strong { font: var(--type-item); }
 @media (width < 480px) {
   .settings-group .settings-list a { grid-template-columns: minmax(0, 1fr) auto; padding-block: 6px; row-gap: 2px; }
@@ -83,7 +82,7 @@
 .settings-page .github-form, .settings-page .harness-form { margin-block: 16px; gap: 8px; }
 .settings-page form > :is(label, .label-hint):not(:first-child) { margin-top: 8px; }
 .settings-page form label, .settings-page .github-form p { margin-block: 0; }
-.settings-page .starting-password summary, .settings-page .github-settings summary { width: fit-content; color: var(--accent); cursor: pointer; min-height: var(--button-height); }
+.settings-page .github-settings summary { width: fit-content; color: var(--accent); cursor: pointer; min-height: var(--button-height); }
 .settings-page .github-settings .github-repositories, .project-directory { grid-template-columns: minmax(0, 1fr); min-width: 0; margin-block: var(--space-2); padding: 0; gap: 0; }
 .project-directory li, .settings-page .github-repositories:not(.teammates-list) li,
 .settings-page .setup-step { border-top: 1px solid var(--line); }

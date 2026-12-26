@@ -62,7 +62,7 @@ function WorkRow({ ticket }: { ticket: Thread }) {
 }
 
 function Row({ name, children, ...press }: { name: string; children: ReactNode } & ({ expanded: boolean; onPress: () => void } | object)) {
-  const inside = <><strong>{name}</strong><span>{children}</span></>;
+  const inside = <><strong className={'expanded' in press && press.expanded ? 'sr-only' : undefined}>{name}</strong><span>{children}</span></>;
   return <li>{'onPress' in press
     ? <button type="button" className="agent-row" aria-expanded={press.expanded} onClick={press.onPress}>{inside}<Icon name={press.expanded ? 'chevronUp' : 'chevronDown'}/></button>
     : <div className="agent-row">{inside}</div>}</li>;
