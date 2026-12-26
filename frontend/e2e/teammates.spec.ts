@@ -80,3 +80,17 @@ for (const signInOff of [true, false]) test(signInOff ? 'sign-in off skips accou
   }
   expect(reads).toBe(signInOff ? 0 : 1);
 });
+
+for (const colorScheme of ['light', 'dark'] as const) test(`the admin can read every button beside people and invites in ${colorScheme}`, async ({ page }, info) => {
+  await page.emulateMedia({ colorScheme });
+  await mockAgents(page, [claude()], { accountName: names[0] });
+  await page.route('**/ui/api/v1/{teammates,invites}', route => route.fulfill({ json: route.request().url().endsWith('/invites')
+    ? { invites: [{ id: 'open', name: 'Sam Ortiz', expires_at: new Date(Date.now() + 86400000).toISOString() }] } : { teammates } }));
+  await openAgent(page, '#teammates', info);
+  await expect(page.getByRole('button', { name: 'Revoke invite for Sam Ortiz' })).toBeVisible();
+  await page.getByRole('button', { name: 'Invite', exact: true }).click();
+  await page.getByRole('list', { name: 'People', exact: true }).getByRole('button').first().click();
+  await expect(page.getByRole('button', { name: 'Remove Riley Chen' })).toBeVisible();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/menu-${colorScheme}.png` });
+  expect((await new AxeBuilder({ page }).include('[data-page="teammates"]').withRules(['color-contrast']).analyze()).violations.flatMap(item => item.nodes.map(node => node.html))).toEqual([]);
+});

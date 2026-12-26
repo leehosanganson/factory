@@ -2,6 +2,7 @@
 .model-offline svg { flex: none; }
 .settings-page .teammates-reach { margin-bottom: var(--space-3); }
 .settings-page .teammates-settings :is(.teammates-invites-title, .member-invites) { margin-top: var(--space-4); }
+.teammates-page .teammates-settings .teammates-invites-title { margin-top: var(--space-6); }
 .invite-faces .invite-face > bdi { white-space: normal; overflow-wrap: anywhere; }
 .invite-faces .invite-path { color: var(--accent); }
 
