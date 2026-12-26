@@ -65,6 +65,7 @@ var rawReadsAllowed = map[string]string{
 	"dashboard_thread.go nameMerge":       "a ticket that is already open",
 	"dashboard_thread.go interrupted":     "a ticket that is already open",
 	"dashboard_job.go writeDashboardJob":  "a run that is already open",
+	"harness_settings.go filesWait":       "a run that is already open",
 
 	// These define the lists.
 	"notebook_working.go readyNotebookNames": "names of readyNotebooks",
