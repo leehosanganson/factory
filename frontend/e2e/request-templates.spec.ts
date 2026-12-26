@@ -111,7 +111,7 @@ test('the composer fills the task from the saved request listbox', async ({ page
   await page.getByRole('button', { name: 'New ticket' }).click();
   await page.getByLabel('Project', { exact: true }).click();
   await page.getByRole('option', { name: 'fixture' }).click();
-  await page.getByLabel('Start from a saved request').click();
+  await page.getByLabel('Templates').click();
   await page.getByRole('option', { name: hours.name }).click();
   await expect(page.getByLabel('Request', { exact: true })).toHaveValue(hours.task);
   await expect(page.locator('#draft-assignee')).toHaveAccessibleName('Assignee: Codex');

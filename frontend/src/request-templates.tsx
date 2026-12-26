@@ -72,13 +72,6 @@ function formProject(form: HTMLFormElement): string {
   return field instanceof HTMLInputElement || field instanceof HTMLSelectElement ? field.value : '';
 }
 
-// setTextareaValue changes a textarea the way a person typing would, so React-controlled fields see the change.
-function setTextareaValue(field: HTMLTextAreaElement, value: string) {
-  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
-  setter?.call(field, value);
-  field.dispatchEvent(new Event('input', { bubbles: true }));
-}
-
 // useFormProject follows the project chosen in the form that holds the anchor element.
 export function useFormProject(anchor: RefObject<HTMLElement | null>): string {
   const [project, setProject] = useState('');
@@ -101,38 +94,18 @@ export function useFormProject(anchor: RefObject<HTMLElement | null>): string {
   return project;
 }
 
-// StartFromTemplate is a select placed inside a request form. It shows only when the
-// form's project has saved requests. Picking one fills the task and, when the template
-// names an agent the form offers, the agent. The person can still edit both before queueing.
-export function StartFromTemplate({ id, onAgent }: { id: string; onAgent: (name: string) => void }) {
+export function StartFromTemplate({ id, project, onPick }: { id: string; project: string; onPick: (template: RequestTemplate) => void }) {
   const { templates } = useRequestTemplates();
-  const anchor = useRef<HTMLDivElement | null>(null);
-  const project = useFormProject(anchor);
-
-  const choices = (templates ?? []).filter((template) => template.project === project);
-  const fill = (template: RequestTemplate) => {
-    const form = anchor.current?.closest('form');
-    if (!form) return;
-    const task = form.elements.namedItem('task');
-    if (task instanceof HTMLTextAreaElement) {
-      setTextareaValue(task, template.task);
-      task.focus();
-    }
-    onAgent(template.agent);
-  };
-
-  // The picker is not rendered until the project has saved requests, so no hidden control is left behind.
-  return <div className="template-start" ref={anchor}>
-    {choices.length > 0 && <>
-      <label htmlFor={id}>Start from a saved request</label>
-      <Select listboxLabel="Start from a saved request" id={id} value="" onChange={(event) => {
-        const picked = choices.find((template) => template.id === event.currentTarget.value);
-        if (picked) fill(picked);
-      }}>
-        <option value="">Choose a saved request</option>
-        {choices.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
-      </Select>
-    </>}
+  const choices = templates?.filter(template => template.project === project);
+  if (!choices?.length) return null;
+  return <div className="template-start">
+    <Select listboxLabel="Templates" aria-label="Templates" id={id} value="" onChange={event => {
+      const picked = choices.find(template => template.id === event.currentTarget.value);
+      if (picked) onPick(picked);
+    }}>
+      <option value="">Templates</option>
+      {choices.map(template => <option key={template.id} value={template.id}>{template.name}</option>)}
+    </Select>
   </div>;
 }
 
@@ -290,7 +263,7 @@ export function RequestTemplatesPanel({ csrf, repositories, agents }: { csrf: st
 }
 
 // A saved request supplies all of the request. A project's page names only the folder to choose, and all the folders of that project.
-type RequestStart = RequestTemplate | { project: string; folders: string[] };
+type RequestStart = Pick<RequestTemplate, 'task' | 'project' | 'agent'> | { project: string; folders: string[] };
 let nextStart: RequestStart | null = null;
 export function startNextRequestFrom(template: RequestStart) {
   nextStart = template;

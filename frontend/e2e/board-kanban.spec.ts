@@ -247,7 +247,7 @@ test('keeps a refused ticket after the field closes, and Retry sends the same ke
   await expect(page.locator('.quick-add')).toHaveCount(0);
   state.rows = state.rows.filter((row) => row.id !== 't');
   fail();
-  const failed = page.getByRole('list', { name: 'Requests not added' });
+  const failed = page.getByRole('list', { name: 'Tickets not added' });
   await expect(failed).toContainText('Uniform');
   await page.getByRole('button', { name: 'Add to Todo' }).click();
   await expect(failed).toContainText('Uniform');
