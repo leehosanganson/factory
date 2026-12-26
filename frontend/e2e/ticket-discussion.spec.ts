@@ -43,6 +43,18 @@ test('the latest exchange is within reach; folding and choosing a mention preser
   await expect(field).toBeFocused();
 });
 
+test('events do not push the last words out of sight', async ({ page }, info) => {
+  await mockTickets(page, [ticket]);
+  const said = entries.filter(({ kind }) => kind === 'comment').slice(0, 8);
+  const events = Array.from({ length: 6 }, (_, i) => ({ ...entries[4], id: `event-${i}`, body: `Event ${i}` }));
+  await page.route('**/threads/*/entries?*', route => route.fulfill({ json: { ...timeline, entries: [...said, ...events] } }));
+  await signIn(page, info);
+  await page.locator('[data-thread-id="spring"]').click();
+  await expect(page.getByRole('button', { name: 'Show 4 earlier' })).toBeVisible();
+  await expect(page.getByText(said[4].body, { exact: true })).toBeVisible();
+  await expect(page.getByText(said[3].body, { exact: true })).toBeHidden();
+});
+
 test('retry shows the comments and keeps an unsent draft', async ({ page }, info) => {
   await mockTickets(page, [ticket]);
   let failed = true;

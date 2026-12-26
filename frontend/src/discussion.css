@@ -84,7 +84,7 @@
 .ticket-discussion .discussion-event { padding-left: 4px; gap: 10px; }
 .discussion-history { display: flex; align-items: center; gap: 8px; }
 .discussion-history::after { content: ''; flex: 1; border-top: 1px solid var(--line); }
-.workbench .discussion-history button { color: var(--accent); margin: 0; text-decoration: none; }
+.workbench .discussion-history button { color: var(--accent); margin: 0 0 0 -10px; text-decoration: none; }
 .workbench :is(.discussion-history button, .mention-open):hover { background: var(--accent-tint); }
 .ticket-discussion .comment-avatar { font-size: .875rem; }
 .ticket-discussion .discussion-history { padding-block: 0; }

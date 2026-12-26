@@ -1,6 +1,6 @@
 # Ticket comments
 
-Open **Request review** to read or add to a ticket's discussion. Each ticket (Thread) has one timeline. It shows the request, comments, questions, agent replies and Job status events, oldest first. Long discussions show the opening request and the last five entries. Select **Show … earlier** to read the full history, then **Show recent** to fold it again. If comments fail to load, select **Retry** without losing your draft. Earlier answers stay in the discussion. A comment that started a Job appears once, not again as a request.
+Open **Request review** to read or add to a ticket's discussion. Each ticket (Thread) has one timeline. It shows the request, comments, questions, agent replies and Job status events, oldest first. Long discussions show the opening request and the last four messages, with the events between them. Select **Show … earlier** to read the full history, then **Show recent** to fold it again. If comments fail to load, select **Retry** without losing your draft. Earlier answers stay in the discussion. A comment that started a Job appears once, not again as a request.
 
 ## Sending a comment
 

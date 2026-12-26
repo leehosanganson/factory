@@ -250,9 +250,10 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
   // The first run of a ticket a connected agent filed starts with the agent's words, whoever started the run.
   const filed = (entry: Entry) => !!thread.via && entry.kind === 'request' && entry.job_id === threadJobs[0]?.id;
   const history = rows.filter(entry => entry !== asked);
-  // Leave short discussions intact. Keep the opening request above the fold when present.
+  // A long discussion opens with its request and the last four messages, however many events stand between those.
   const first = history[0]?.kind === 'request' ? 1 : 0;
-  const earlier = history.length - first - 5;
+  const fourth = history.filter(entry => entry.kind !== 'status').at(-4);
+  const earlier = (fourth ? history.indexOf(fourth) : 0) - first;
   const fold = earlier >= 3;
   const list = <ol key="list" className="ticket-discussion" aria-label="Discussion">
     {fold && <li className="discussion-history">
