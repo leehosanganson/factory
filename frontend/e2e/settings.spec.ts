@@ -26,6 +26,7 @@ async function openOverview(page: Page) {
   await visitPage(page, 'Settings');
   await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
   await expect(page.locator('#setup-checklist')).toHaveCount(0);
+  await expect(page.locator('.settings-profile')).toHaveCount(0);
   const state = page.locator('.settings-list .setting-state');
   await expect(page.locator('.settings-list li:not(:has(.setting-identity svg))')).toHaveCount(0);
   await expect(state).toHaveText(['sonnet', /^JP\s*RC\s*\+1$/, 'Blocked by this browser', '1 project', '2 repositories', 'Automatic', '1 project']);
@@ -251,6 +252,7 @@ test('the Settings profile opens Account for a password login', async ({ page })
   await page.reload();
   await visitPage(page, 'Settings');
   await expect(page.locator('.settings-profile')).toContainText('Taylor Lee');
+  await expect(page.locator('.settings-profile [data-face]')).toHaveText('TL');
   await page.locator('.settings-profile a').click();
   await expect(page.getByRole('heading', { name: 'Account', exact: true })).toBeVisible();
 });
