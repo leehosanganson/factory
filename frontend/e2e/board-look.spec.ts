@@ -60,6 +60,23 @@ test('on a small computer every lane keeps its icon and its heading on one line'
   expect(count.x + count.width).toBeLessThanOrEqual(lane.x + lane.width);
 });
 
+test('narrow lanes keep project names and use the same short date with or without an owner', async ({ page }) => {
+  const due_date = '2031-03-03';
+  await openBoard(page, [
+    todoRow('one', 'Add a gluten-free menu', { project: 'Kitchen', owner: 'bob', owner_name: 'Bob Lee', due_date }),
+    todoRow('two', 'Print the menu', { project: 'Cafe', due_date }),
+    rows()[1], rows()[2],
+  ]);
+  await page.setViewportSize({ width: 1024, height: 768 });
+  for (const id of ['one', 'two']) {
+    const item = card(page, id);
+    await expect(item.locator('.ticket-project')).not.toHaveCSS('width', '1px');
+    await expect(item.locator('.ticket-due')).toHaveText('Due Mon 3 Mar');
+    await expect(item.locator('.due-weekday')).toHaveCSS('width', '1px');
+    expect((await item.locator('.ticket-due').boundingBox())!.width).toBeGreaterThan(30);
+  }
+});
+
 test('a card shows a range of days only when both ends are clear', async ({ page }) => {
   await openBoard(page, [
     todoRow('months', 'Order the tiles', { position: 9, start_date: '2031-02-27', due_date: '2031-03-03' }),
@@ -93,6 +110,9 @@ test('what a narrow card leaves out is in its tip, and the title is not read twi
     rows()[1], { ...rows()[2], id: 'review', status: 'done', check: 'unchecked' },
   ]);
   await page.setViewportSize({ width: 1024, height: 768 });
+  // The four-column board can now show the start date. Keep exercising the narrower fallback too.
+  await expect(card(page, 'span').locator('.ticket-start')).not.toHaveCSS('width', '1px');
+  await page.locator('.ticket-lanes').evaluate(lanes => { lanes.style.gridTemplateColumns = 'repeat(4, 151px)'; });
   const open = card(page, 'span').locator('.ticket-open');
   await expect(open).toHaveAttribute('title', /Labels: Launch, Design · From Thu 27 Feb/);
   await expect(open).not.toHaveAttribute('title', /Launch the new shop/);
@@ -262,11 +282,8 @@ for (const phone of [false, true]) {
     const row = page.locator('.notice-row').first();
     await expect(row.getByRole('button', { name: 'Pick a colour', exact: true })).toHaveAccessibleDescription('Blue or green?');
     const [title, ask] = [(await row.locator('.notice-title > :first-child').boundingBox())!, (await row.locator('.notice-ask').boundingBox())!];
-    if (phone) expect(ask.y).toBeGreaterThanOrEqual(title.y + title.height);
-    else {
-      expect(ask.x).toBeGreaterThanOrEqual(title.x + title.width);
-      expect(ask.y + ask.height / 2).toBe(title.y + title.height / 2);
-    }
+    expect(ask.x).toBe(title.x);
+    expect(ask.y).toBeGreaterThanOrEqual(title.y + title.height);
     await row.getByRole('button', { name: 'Answer: Pick a colour' }).click();
     await expect(page).toHaveURL(/#request\/ask$/);
   });

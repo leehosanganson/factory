@@ -396,20 +396,18 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
         {error && <ListError message={error} pending={requests.pending} retry={retry}/>}
         {requests.state === 'loading' && <LoadingRows/>}
         {!!open.length && <section className="project-requests" ref={list} aria-label="Open tickets">
-          <h2>Tickets</h2>
+          <div className="project-section-head"><h2>Tickets</h2></div>
           {(collapsed ? open.slice(0, phoneRequests) : open).map(thread => <RequestRow key={thread.id} thread={thread}/>)}
           {collapsed && <button className="quiet" onClick={() => setExpanded(true)}>Show all</button>}
         </section>}
-        {firstSteps ? <div className="first-steps">
-          <span>No tickets or notes yet.</span><button type="button" className="secondary" onClick={newRequest}>New ticket</button>
-        </div> : stored && !open.length && requests.state === 'done' && newRequest && <button type="button" className="project-start" onClick={newRequest}>New ticket</button>}
+        {firstSteps ? <p className="first-steps">No tickets or notes yet.</p> : stored && !open.length && requests.state === 'done' && newRequest && <button type="button" className="project-start" onClick={newRequest}>New ticket</button>}
         <ProjectGoals folders={folders} version={directory.version}/>
-        <Upcoming rows={open}/>
         <Pictures pictures={lists.pictures}/>
       </aside>
       <div className="project-folders">
         {directory.failed && <ListError message="Notes unavailable." pending={directory.pending} retry={retryList}/>}
         {directory.loading ? <LoadingRows/> : <Assets {...{ books, lists, directory, search }} newNote={writing || firstSteps ? undefined : newNote}/>}
+        <Upcoming rows={open}/>
         <Finished rows={rows}/>
         {stored && !directory.loading && <ProjectFolders key={stored.id} {...{ project: stored, directory, csrf, changed }} pages={lists.pages}/>}
       </div>

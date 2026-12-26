@@ -241,17 +241,12 @@ export function Facts({ facts }: { facts: Fact[] }) {
   return <p className="schedule-facts">{facts.map((fact, index) => <Fragment key={index}>{index > 0 && ' '}<bdi>{index > 0 && <i>· </i>}{typeof fact === 'string' ? <span>{fact}</span> : <span data-tone={fact.tone}>{fact.words}</span>}</bdi></Fragment>)}</p>;
 }
 
-// DayMarks draws the days a schedule runs as a week of dots from Monday; null is every day.
-export function DayMarks({ days }: { days: number[] | null }) {
-  return <span className="day-marks">{week.map((day) => <i key={day} data-on={!days || days.includes(day) || undefined}/>)}</span>;
+// Monday first; null means every day.
+function DayMarks({ days }: { days: number[] | null }) {
+  return <span className="day-marks" aria-hidden="true">{week.map((day) => <i key={day} data-on={!days || days.includes(day) || undefined}>{dayNames[day][0]}</i>)}</span>;
 }
 
-// DayLetters names the columns of the dots once, above the rows.
-export function DayLetters() {
-  return <span className="day-letters" aria-hidden="true">{week.map((day) => <i key={day}>{dayNames[day][0]}</i>)}</span>;
-}
-
-// ScheduleWhen is the picture of when a schedule runs: its days as dots, then its time, and the zone's name where it is
+// ScheduleWhen is the picture of when a schedule runs: its days, then its time, and the zone's name where it is
 // not the reader's own. A day of the month gets a calendar leaf, and timing with no plain reading is a calendar with its
 // next run. label says the same in words.
 export function ScheduleWhen({ cron, zone, next, label }: { cron: string; zone: string; next: string; label: string }) {

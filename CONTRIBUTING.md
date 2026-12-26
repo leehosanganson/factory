@@ -13,11 +13,11 @@ Before opening a pull request, update your branch from its target branch (usuall
 
 ## Tests and documentation
 
-Include relevant tests for changes in behavior. When a change affects behavior, update the documentation for the affected feature slice as part of the same pull request. Keep documentation partitioned by feature: add or update the focused page under [`docs/features/`](docs/features/) and update its [index](docs/features/README.md) when adding a page. Keep current behavior distinct from roadmap or other planned behavior.
+Include relevant tests for changes in behavior. When a change affects behavior, update the documentation for the affected feature slice, and the code comments that describe it, as part of the same pull request. Keep documentation partitioned by feature: add or update the focused page under [`docs/features/`](docs/features/) and update its [index](docs/features/README.md) when adding a page. Keep current behavior distinct from roadmap or other planned behavior.
 
 ## Dashboard design
 
-Follow the [UI design skill](.agents/skills/ui-design/SKILL.md) for any dashboard screen change, and run its [checklist](.agents/skills/ui-design/references/checklist.md) on 390px and 1280px screenshots in light and dark before review.
+Follow the [style direction](docs/ux/taste.md) and the [UI design skill](.agents/skills/ui-design/SKILL.md) for any dashboard screen change, and run its [checklist](.agents/skills/ui-design/references/checklist.md) on 390px and 1280px screenshots in light and dark before review.
 
 Git does not keep the built dashboard. `make build` and `make test` build it into `internal/web/assets/` when it is missing or older than its source, which needs Node.js 24. Plain `go build ./...` and `go test ./...` work without it: that `factory` shows a message instead of the dashboard, and the tests of the built files are skipped.
 

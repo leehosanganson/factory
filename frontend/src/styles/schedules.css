@@ -7,7 +7,7 @@
 .workbench .schedules-page .schedule-row { padding: 0; }
 .schedules-head { display: grid; grid-template-columns: var(--schedule-columns); align-items: baseline; gap: 0 var(--schedule-gap); }
 .schedules-head > h2 { grid-column: 1 / 3; }
-.schedule-line { position: relative; display: grid; grid-template-columns: var(--schedule-columns); align-items: center; gap: 0 var(--schedule-gap); min-height: 44px; }
+.schedule-line { position: relative; display: grid; grid-template-columns: var(--schedule-columns); gap: 0 var(--schedule-gap); min-height: var(--list-height); }
 .workbench .schedules-page .schedules-panel:first-child { padding-block: 0; border-top: 0; }
 .schedules-head + .schedule-row { border-top: 0; }
 .schedule-line:hover { background: var(--hover); border-radius: var(--radius); }
@@ -28,19 +28,12 @@
 .schedule-name { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); padding-block: var(--space-1); }
 .schedule-name > * { min-width: 0; max-width: 100%; }
 .schedule-glance { display: contents; }
-.schedule-when { display: grid; grid-column: 3 / 5; grid-template-columns: 128px minmax(0, 1fr); align-items: center; gap: 0 var(--schedule-gap); padding-block: var(--space-2); font-size: var(--text); font-variant-numeric: tabular-nums; }
+.schedule-when { display: grid; grid-column: 3 / 5; grid-template-columns: subgrid; align-items: center; gap: 0 var(--schedule-gap); padding-block: var(--space-2); font-size: var(--text); font-variant-numeric: tabular-nums; }
 .schedule-next { grid-column: 2; color: var(--muted); }
 .schedule-when:has(.schedule-next) > :first-child { grid-row: 1 / 3; }
-/* Seven dots from Monday, the weekend a little apart: a filled one runs. The letters above keep the same steps. */
-.day-marks, .day-letters { display: grid; grid-template-columns: repeat(7, 12px); gap: 5px; width: max-content; }
-.day-marks > i:nth-child(6), .day-letters > i:nth-child(6) { margin-left: 5px; margin-right: -5px; }
-.day-marks > i:nth-child(7), .day-letters > i:nth-child(7) { margin-left: 5px; margin-right: -5px; }
-.day-marks > i { height: 16px; border: 1px solid var(--line); border-radius: 3px; background: var(--sunk); }
-.day-marks > i[data-on] { border-color: var(--accent); background: var(--accent); }
-.day-letters { grid-column: 3; margin-bottom: var(--space-1); color: var(--muted); font-size: var(--text); }
-.day-letters > i { display: grid; justify-content: center; font-style: normal; }
-/* The letters name dots, so a list without any has none. */
-.schedules-panel:not(:has(.schedule-when .day-marks)) .day-letters { display: none; }
+.day-marks { display: grid; grid-template-columns: repeat(7, 22px); gap: var(--space-1); width: max-content; }
+.day-marks > i { display: grid; place-items: center; height: 24px; font: var(--type-small); font-weight: 500; color: var(--ink-soft); }
+.day-marks > i[data-on] { background: var(--action); color: var(--on-action); border-radius: var(--radius-sm); font-weight: 700; }
 .month-mark, .custom-mark { display: flex; align-items: center; gap: var(--space-2); }
 .custom-mark { grid-column: 1 / -1; }
 /* The zone's name, where a schedule keeps another one's time. */
@@ -54,7 +47,7 @@
 .schedule-line:has(.schedule-open[aria-expanded="true"]) .folder-name { display: block; white-space: normal; }
 /* A paused row steps back; what needs a person keeps its colour. */
 [data-paused] :is(.schedule-open, .schedule-when, .month-mark > b) { color: var(--muted); }
-[data-paused] .day-marks > i[data-on] { border-color: var(--muted); background: var(--muted); }
+[data-paused] .day-marks > i[data-on] { background: var(--ink-soft); color: var(--paper); }
 [data-paused] .month-mark > b { border-color: var(--muted); }
 [data-paused] .schedule-line .ticket-face { filter: grayscale(1); opacity: .75; }
 .schedules-empty { display: flex; align-items: center; gap: var(--space-4); min-height: 44px; margin: 0; }
@@ -110,8 +103,8 @@
 .workbench .schedules-page .helper-panel { padding-block: var(--space-3); }
 .schedules-page > .page-content { row-gap: 0; }
 .workbench .schedules-page .panel:has(> .worker-sessions-disclosure) { padding: 0; margin: 0; }
-.workbench .schedules-page .worker-sessions-disclosure > summary { min-height: var(--button-height); padding: 0 var(--space-1) 0 0; border: 0; border-radius: 0; background: transparent; color: var(--muted); }
-.workbench .schedules-page .worker-sessions-disclosure h2 { margin: 0; font: var(--type-item); }
+.workbench .schedules-page .worker-sessions-disclosure > summary { min-height: var(--list-height); padding: 0 var(--space-1) 0 0; border: 0; border-radius: 0; background: transparent; color: var(--muted); }
+.workbench .schedules-page .worker-sessions-disclosure h2 { margin: 0; font: var(--type-section); color: var(--ink-soft); }
 .removed-schedules { border-top: 1px solid var(--line); }
 .removed-schedules > summary { display: flex; align-items: center; min-height: 44px; color: var(--muted); font-size: var(--text); }
 
@@ -182,27 +175,31 @@
   .saved-requests .schedule-line > .schedule-name { grid-column: 2; }
   .saved-requests .schedule-line > .secondary { align-self: start; }
   .saved-requests .schedule-line { padding-top: var(--space-2); }
-  /* The face ends the line, under the menu button, wherever the words before it wrap. */
+  /* A saved request's face ends the line, under the menu button, wherever the words before it wrap. */
   .schedule-glance { --face-inset: calc((var(--icon-size) - var(--face-size)) / 2); grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-height: var(--face-size); padding-right: calc(var(--face-inset) + var(--face-size) + var(--space-2)); }
   .schedules-page .schedule-glance > .ticket-face { position: absolute; right: var(--face-inset); bottom: var(--space-3); }
   .schedule-when { grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-2); padding-block: 0; }
   .schedule-next { max-width: 10rem; }
   .schedule-project { flex: 1 1 48px; }
-  /* A project and its folder get a line of their own, so neither is cut. */
+  /* A saved request's project and folder get a line of their own, so neither is cut. */
   .schedule-project:has(.folder-name-project) { order: 1; flex-basis: 100%; }
   .schedule-line:has(.schedule-open[aria-expanded="true"]) .schedule-project { padding-block: 0; }
   .schedule-more > .schedule-who { display: block; }
   .schedules-head { display: block; }
-  .day-letters { margin: var(--space-2) 0 0 calc(16px + var(--schedule-gap)); }
 }
 
 .schedules-panel .schedule-open { font: var(--type-item); }
 .schedules-panel .schedule-open[aria-expanded=false] > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
 .schedules-panel .schedule-name { row-gap: 4px; }
 .schedule-plain { color: var(--muted); font: var(--type-small); overflow-wrap: anywhere; }
-.schedule-row .day-marks > i { border-radius: 6px; }
+.workbench .schedules-page .schedules-panel + .jobs-panel { margin-top: var(--space-4); }
 .schedules-panel .schedule-more { margin-inline: 16px; }
-.schedules-panel { --schedule-columns: 20px minmax(0,1fr) 128px 132px minmax(0, clamp(120px, 40vw - 320px, 260px)) var(--face-size) 44px 34px; }
+.schedules-panel { --schedule-columns: 20px minmax(124px,1fr) 178px 132px minmax(0, clamp(100px, 30vw - 200px, 232px)) var(--face-size) 44px 34px; }
+@media (941px <= width < 1180px) {
+  .schedules-panel { --schedule-gap: var(--space-2); --schedule-columns: 16px minmax(0, 1fr) 131px 112px 124px var(--face-size) 44px 30px; }
+  .schedules-panel :is(.schedule-when, .schedule-project) { font: var(--type-small); font-variant-numeric: tabular-nums; }
+  .schedules-panel .day-marks { grid-template-columns: repeat(7, 17px); gap: 2px; }
+}
 .schedules-panel .schedule-switch { grid-column: -3; display: grid; place-items: center; width: 44px; height: var(--button-height); padding: 0; border: none; background: transparent; box-shadow: none; }
 .schedule-switch::before, .schedule-switch::after { content: ''; grid-area: 1 / 1; border-radius: 22px; }
 .schedule-switch::before { width: 38px; height: 22px; background: var(--muted); }
@@ -210,12 +207,10 @@
 .schedule-switch[aria-checked=true]::before { background: var(--action); }
 .schedule-switch[aria-checked=true]::after { translate: 8px; background: var(--on-action); }
 @media (max-width: 940px) {
-  .schedules-panel .schedule-line { padding: 4px 8px 12px 16px; grid-template-columns: 16px minmax(0, 1fr) 44px 44px; column-gap: 6px; }
-  .schedules-panel .schedule-line:has(.schedule-switch) .schedule-name { grid-column: 2 / 4; }
-  .schedules-panel .schedule-switch { grid-area: 2 / 4; }
-  .schedules-panel .schedule-glance { grid-area: 2 / 1 / 3 / 4; padding-right: 36px; }
-  .schedules-panel .schedule-when { column-gap: 12px; }
-  .schedules-panel .day-letters { display: none; }
-  .schedules-page .schedule-glance > .ticket-face { right: calc(58px + var(--face-inset)); bottom: 19px; }
-  .schedules-panel .day-marks { gap: 3px; grid-template-columns: repeat(7, 8px); }
+  .schedules-panel .schedule-line { padding: 4px 0 12px; grid-template-columns: 16px minmax(0, 1fr) 44px 44px; column-gap: 6px; }
+  .schedules-panel .schedule-switch { grid-area: 3 / 4; }
+  .schedules-panel .schedule-glance { display: contents; }
+  .schedules-panel .schedule-when { grid-area: 2 / 1 / 3 / -1; column-gap: var(--space-3); overflow-wrap: anywhere; }
+  .schedules-panel .schedule-project { grid-area: 3 / 1 / 4 / 3; }
+  .schedules-panel .schedule-glance > .ticket-face { position: static; grid-area: 3 / 3; justify-self: center; }
 }
