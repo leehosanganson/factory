@@ -1,5 +1,5 @@
-import type { EditorState } from '@codemirror/state';
-import type { EditorView } from '@codemirror/view';
+import { StateField, type EditorState } from '@codemirror/state';
+import { EditorView } from '@codemirror/view';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 
 // Questions about the Markdown around a position, answered from the editor's own syntax tree.
@@ -21,10 +21,23 @@ export function isVerbatim(state: EditorState, pos: number): boolean {
 // hiddenMarks are the Markdown marks the editor hides off the cursor line. A URL hides only inside a [text](url) link.
 export const hiddenMarks = new Set(['HeaderMark', 'EmphasisMark', 'CodeMark', 'CodeInfo', 'QuoteMark', 'StrikethroughMark', 'LinkMark', 'URL']);
 
+// caretPlaced tells a cursor someone put somewhere from the one at the start of a page that has only just opened.
+export const caretPlaced = StateField.define<boolean>({
+  create: ({ selection: { main } }) => main.head > 0 || !main.empty,
+  update: (placed, change) => placed || !!change.selection,
+  // A click where the cursor already stands moves nothing, so the editor would not hear of it.
+  provide: (placed) => EditorView.domEventHandlers({
+    mouseup(_, view) {
+      if (!view.state.field(placed)) view.dispatch({ selection: view.state.selection });
+    },
+  }),
+});
+
 // activeLines are the lines holding the cursor or the selection while the editor has focus. Their marks stay visible.
+// A page that opened with focus has none until its cursor is placed, so its first heading reads as a heading.
 export function activeLines(view: EditorView) {
   const lines = new Set<number>();
-  if (!view.hasFocus) return lines;
+  if (!view.hasFocus || !view.state.field(caretPlaced, false)) return lines;
   for (const range of view.state.selection.ranges) {
     const first = view.state.doc.lineAt(range.from).number;
     const last = view.state.doc.lineAt(range.to).number;

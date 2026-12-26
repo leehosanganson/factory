@@ -220,7 +220,7 @@ export function PhoneAlertsChat({ s, kind, onCancel }: { s: PhoneAlertsState; ki
   useAnnounce(problem, 'assertive');
   return <form className="phone-alerts-form phone-alerts-chat" onSubmit={submit} aria-labelledby="chat-alerts-title">
     <h3 id="chat-alerts-title">Send alerts to {words.name}</h3>
-    <p>Alerts name your ticket or notebook, and reach you anywhere you use {words.name}.</p>
+    <p>Alerts name your ticket or notes, and reach you anywhere you use {words.name}.</p>
     <p>{words.step}</p>
     <p className="phone-alerts-privacy">Keep the link private. Anyone who has it can post to that channel. Factory stores it encrypted and does not show it again.</p>
     <label htmlFor="chat-webhook-link">{words.name} link</label>
@@ -252,7 +252,7 @@ export function PhoneAlertsOwnServer({ s, onCancel }: { s: PhoneAlertsState; onC
   return <form className="phone-alerts-form phone-alerts-own" onSubmit={submit} aria-labelledby="own-ntfy-title">
     <h3 id="own-ntfy-title">Use my own ntfy server</h3>
     <p>Your own ntfy server is one you or your IT team run, instead of the public ntfy.sh service. Most people do not need one.</p>
-    <p className="phone-alerts-privacy">Messages go through your server, not ntfy.sh, so alerts name your ticket or notebook. Anyone who knows the link can read the messages.</p>
+    <p className="phone-alerts-privacy">Messages go through your server, not ntfy.sh, so alerts name your ticket or notes. Anyone who knows the link can read the messages.</p>
     <label htmlFor="own-ntfy-server">Server address</label>
     <input ref={field} id="own-ntfy-server" name="server" type="text" inputMode="url" value={server} onChange={(event) => setServer(event.currentTarget.value)} placeholder="https://ntfy.example.com" autoComplete="off" spellCheck={false} maxLength={512} autoFocus/>
     {problem && <p className="phone-alerts-failure" data-message="error">{problem}</p>}
@@ -287,7 +287,7 @@ export function PhoneAlertsChoices({ s }: { s: PhoneAlertsState }) {
     {choice === 'own' ? <PhoneAlertsOwnServer s={s} onCancel={cancel}/> : choice ? <PhoneAlertsChat key={choice} s={s} kind={choice} onCancel={cancel}/> : null}
     {!choice && <div className="phone-alerts-public">
       <p><strong>Quick setup through the public ntfy.sh service</strong></p>
-      <p className="phone-alerts-privacy" id="public-ntfy-privacy">Anyone with the link can read these alerts, so they never name your ticket or notebook. They only say that work finished, needs your answer, or a dated note is due.</p>
+      <p className="phone-alerts-privacy" id="public-ntfy-privacy">Anyone with the link can read these alerts, so they never name your ticket or notes. They only say that work finished, needs your answer, or a dated note is due.</p>
       <p>Factory makes a hard-to-guess link, saves it, and shows a code to scan with the free ntfy app.</p>
       <div className="notify-actions"><button className="secondary" type="button" disabled={s.busy} aria-describedby="public-ntfy-privacy" onClick={() => void s.oneTap()}>Set up with ntfy.sh</button></div>
     </div>}
@@ -331,14 +331,14 @@ export function PhoneAlertsSaved({ s }: { s: PhoneAlertsState }) {
   if (!status?.configured) return null;
   const host = (status.host || '').toLowerCase().replace(/\.+$/, '');
   const publicRelay = status.service === 'ntfy' && publicNtfyHost(host);
-  const privacy = publicRelay ? 'Alerts reach your phone anywhere it has internet. They go through the free public ntfy.sh service, so only someone with this link can read them, and they never name your ticket or notebook: they only say that work finished, needs your answer, or a dated note is due. For alerts that name the ticket, choose Change link and paste a Slack or Discord link.'
+  const privacy = publicRelay ? 'Alerts reach your phone anywhere it has internet. They go through the free public ntfy.sh service, so only someone with this link can read them, and they never name your ticket or notes: they only say that work finished, needs your answer, or a dated note is due. For alerts that name the ticket, choose Change link and paste a Slack or Discord link.'
     : status.service === 'ntfy' && host ? ownServerPrivacy(host)
     : status.service === 'slack' ? 'Messages go through Slack and name your ticket. Keep the link private.'
     : status.service === 'discord' ? 'Messages go through Discord and name your ticket. Keep the link private.'
     : '';
   return <div className="phone-alerts phone-alerts-saved" ref={savedPanel} tabIndex={-1}>
     <p>Phone alerts are on: when one of your tickets finishes, Factory sends a message to your phone or chat app, even when no Factory tab is open.</p>
-    <p>Factory also reminds your phone on the day a notebook line is dated, at 8:00 in the morning or at the time you add. To date a line, type @ and the date (year-month-day), like @2026-12-18. To choose the time, add it after a space, like @2026-12-18 14:30.</p>
+    <p>Factory also reminds your phone on the day a line in a note is dated, at 8:00 in the morning or at the time you add. To date a line, type @ and the date (year-month-day), like @2026-12-18. To choose the time, add it after a space, like @2026-12-18 14:30.</p>
     <div className="phone-alerts-links">
       <button type="button" disabled={busy} onClick={() => void act({ action: 'test' }, () => 'A test alert was sent. Check your phone or chat.', 'The test alert was not sent: ')}>Send a test</button>
       <IconButton icon="edit" label="Change link" className="secondary" disabled={busy} onClick={begin} />

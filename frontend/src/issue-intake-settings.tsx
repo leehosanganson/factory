@@ -191,7 +191,7 @@ export function IssueIntakeSettings({ csrf, monitorOnly }: { csrf: string; monit
     {connected && Boolean(sources?.length) && <>
       <div className="label-hint intake-access">
         <Icon name="shield"/>Anyone who can add the label can start agent work.
-        <Hint label="How issue intake works" id="intake-help">Factory checks open issues about once a minute. A matching label starts a request on the board. Factory removes the label without closing or commenting on the issue. GitHub links the pull request to the issue. Limit access to people you trust.</Hint>
+        <Hint label="How issue intake works" id="intake-help">Factory checks open issues about once a minute. A matching label starts a ticket on the board. Factory removes the label without closing or commenting on the issue. GitHub links the pull request to the issue. Limit access to people you trust.</Hint>
       </div>
     </>}
     {!sources && !loadError && <p data-message="note">Loading issue settings...</p>}

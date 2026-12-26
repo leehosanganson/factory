@@ -218,6 +218,10 @@ body:has(.request-composer[open]) { overflow: hidden; }
   .workbench .ticket-lanes { gap: 8px; }
   .workbench .ticket-lanes .ticket { padding: 8px; }
   .workbench .ticket-lanes .lane-heading { padding-inline: 0; gap: 4px; min-height: 54px; }
+  /* The count takes only the room its digits need, so the longest heading keeps its icon and stays on one line. */
+  .workbench .ticket-lanes .lane-heading > svg { flex: none; }
+  .workbench .ticket-lanes .ticket-lane .lane-heading > .lane-count { flex: none; min-width: 0; }
+  .workbench .ticket-lanes .ticket-lane .lane-heading > .lane-count:last-child { margin-right: calc(-1 * var(--space-2)); }
   .workbench .ticket-lanes .ticket-label { gap: 4px; }
 }
 .ticket-lane .ticket:has(.assignee-menu) { z-index: 5; }
@@ -251,6 +255,8 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .workbench [data-page="requests"] .board-scope button:focus-visible { box-shadow: none; }
 .workbench .card-popover, .workbench .board-filters { background: var(--raised); border-radius: var(--radius-md); box-shadow: var(--shadow); }
 .workbench .ticket-label > .card-approve { position: relative; z-index: 1; flex: none; color: var(--ok); background: var(--ok-tint); }
+/* A date and Approve do not touch in the tightest row. */
+.workbench .ticket-lanes .ticket-label[data-drop~="pill"] > .ticket-due ~ .card-approve { margin-left: 2px; }
 .workbench .ticket-label > .card-approve:hover { color: var(--panel); background: var(--ok); }
 .workbench .card-reply { position: relative; display: flex; align-items: center; margin-top: 10px; gap: 4px; }
 .workbench .card-reply input { flex: 1; min-width: 0; margin: 0; padding-inline: 8px; }

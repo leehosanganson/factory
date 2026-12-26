@@ -1,5 +1,5 @@
 Feature: A project is ready the moment it is made
-  A project holds notes, requests and everything else. Nobody has to set up a folder or a notebook first.
+  A project holds notes, tickets and everything else. Nobody has to set up a folder first.
 
   Background:
     Given a Factory that is ready for work
@@ -13,8 +13,8 @@ Feature: A project is ready the moment it is made
   Scenario: Ask an agent from inside a project
     Given the projects "Garden" and "Kitchen"
     When I open the project "Garden"
-    And I start a new request
-    Then the new request is for "Garden"
+    And I start a new ticket
+    Then the new ticket is for "Garden"
 
   @phone
   Scenario: Come back the next day

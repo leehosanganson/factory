@@ -121,7 +121,7 @@ export function CodeOverview({ session, source, retry, changed }: { session: Ses
       </ul>
     </section>}
     {notebooks.length > 0 && <section className="settings-group">
-      <h2>Notebooks</h2>
+      <h2>Notes</h2>
       <ul className="project-directory">
         {notebooks.map(item => <li key={item.project}><strong title={item.title || item.project}><Breakable name={item.title || item.project}/></strong>{people(item)}</li>)}
       </ul>
@@ -178,9 +178,9 @@ export function SettingsOverview({ retry, session, source, alertsOn, browserStat
     <section className="settings-group" aria-labelledby="code-settings">
       <h2 id="code-settings">Projects</h2>
       <ul className="settings-list">
-        <Row section="code" status={!known ? unknown : own.length ? plural(own.length, 'project') : notebookOnly ? 'Notebooks only' : 'Add a project'} tone={known && !own.length && !notebookOnly ? 'action' : 'idle'}/>
+        <Row section="code" status={!known ? unknown : own.length ? plural(own.length, 'project') : notebookOnly ? 'Notes only' : 'Add a project'} tone={known && !own.length && !notebookOnly ? 'action' : 'idle'}/>
         {source?.githubFailed ? <Row section="code/github" href="#github" status="Status unavailable"/> : source && github !== 'unavailable' && <Row section="code/github" href="#github" tone={github === 'connected' ? 'ok' : 'action'} status={github === 'connected' ? `${count} ${count === 1 ? 'repository' : 'repositories'}` : 'Connect'}/>}
-        <Row section="checks" status={!known ? unknown : projects.length ? choice?.title ?? plural(projects.length, 'project') : notebookOnly ? 'Notebooks only' : 'No projects yet'}/>
+        <Row section="checks" status={!known ? unknown : projects.length ? choice?.title ?? plural(projects.length, 'project') : notebookOnly ? 'Notes only' : 'No projects yet'}/>
         {source?.githubFailed || intakeFailed ? <Row section="issues" status="Status unavailable"/> : intake && source && github !== 'unavailable' && <Row section="issues" tone={github === 'connected' && enabled ? 'ok' : 'idle'} status={github !== 'connected' ? 'Needs GitHub' : enabled ? plural(enabled, 'project') : 'Off'}/>}
       </ul>
     </section>

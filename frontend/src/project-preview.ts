@@ -8,7 +8,7 @@ const queued = readQueue();
 export const previewLoad = <T>(path: string, signal: AbortSignal, limit = notebookLoadsAtOnce) =>
   queued(() => notebookLoad<T>(path, signal), limit, signal);
 
-export const unavailable = 'Notebook unavailable.';
+export const unavailable = 'Notes unavailable.';
 type Book = { pages?: PageInfo[]; pictures?: string[]; error?: string; pending?: boolean };
 
 async function readBook(alias: string, signal: AbortSignal): Promise<Book> {

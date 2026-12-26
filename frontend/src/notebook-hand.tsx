@@ -14,8 +14,8 @@ import { jobCall, messageOf, uploadFile, notebookCall, NotebookError, type JobSt
 // the status of a sent hand-off.
 
 function handHelp(highlight: boolean, files: boolean, service = 'the AI service') {
-  const request = highlight ? 'The highlighted words, your request' : 'Your request';
-  return `${request}${files ? ', the notebook text and the chosen files' : ' and the notebook text'} are sent to ${service}.`;
+  const request = highlight ? 'The highlighted words, your ticket' : 'Your ticket';
+  return `${request}${files ? ', your notes and the chosen files' : ' and your notes'} are sent to ${service}.`;
 }
 // notebookJobStatus names a notebook hand-off's state: its finished changes always wait for the person to review them.
 export const notebookJobStatus = (job: { status: string }) => (job.status === 'succeeded' ? statusEntry('review') : jobStatus(job));
@@ -32,8 +32,8 @@ const excerptLimit = 240;
 const quoteLimit = 120;
 export const selectionAnnounced = 'Assign this to an agent is available below.';
 // compareInstruction fills an empty hand-off box for a comparison table. The person still sends it themselves.
-const compareInstruction = 'Compare the options in this notebook against what matters in the question. Put the result in a Markdown table with one row per option and a Source column that links where each fact came from. Then add a short recommendation under the table, and say what you could not check.';
-const tooLongMessage = 'This request is too long for Factory to send. Shorten what you wrote, then send it again.';
+const compareInstruction = 'Compare the options in these notes against what matters in the question. Put the result in a Markdown table with one row per option and a Source column that links where each fact came from. Then add a short recommendation under the table, and say what you could not check.';
+const tooLongMessage = 'This ticket is too long for Factory to send. Shorten what you wrote, then send it again.';
 // A refusal for an invalid request is read as too long only when the request is this large, so the plain message is not shown for other refusals.
 const tooLongBytes = 200_000;
 
@@ -136,7 +136,7 @@ export function selectionTask(input: { instruction: string; highlight: Highlight
     ...quote.split('\n').map((line) => `> ${line}`),
   ];
   if (cut) lines.push('', `(The highlight was too long, so only the first ${Array.from(quote).length.toLocaleString('en-US')} characters are quoted here.)`);
-  lines.push('', 'Start with the highlighted part. You may read any page in this notebook. Edit other pages only if the work needs it.');
+  lines.push('', 'Start with the highlighted part. You may read any page in these notes. Edit other pages only if the work needs it.');
   return lines.join('\n');
 }
 
@@ -158,15 +158,15 @@ type SourceListing = { sources: NotebookSource[]; skipped: SkippedSource[]; trun
 const maxSources = 10;
 const maxListedSources = 200;
 const sourcesHelp = 'The agent reads the files you choose and names the file and the page or section for each fact it takes from them.';
-const searchPrivacy = 'Your request text is sent to the search service.';
+const searchPrivacy = 'Your ticket text is sent to the search service.';
 const sourcesKinds = `PDF, Word (.docx), text, Markdown or CSV, up to 20 MB each, ${maxSources} per hand-off.`;
-const sourcesFailure = "Factory couldn't list this notebook's source files. You can still send the request without them.";
+const sourcesFailure = "Factory couldn't list the source files of these notes. You can still send the ticket without them.";
 
 const maxSourceBytes = 20 * 1024 * 1024;
 const sourceKinds = /\.(pdf|docx|txt|md|csv)$/i;
 const sourceKindProblem = "This kind of file can't be added. Use PDF, Word (.docx), text, Markdown or CSV.";
 const sourceSizeProblem = 'This file is larger than 20 MB. Choose a smaller file, or split it into parts.';
-const sourceUnreachable = "Factory couldn't reach this notebook, so the file wasn't added. Try again in a moment.";
+const sourceUnreachable = "Factory couldn't reach these notes, so the file wasn't added. Try again in a moment.";
 // AddedSource is one file the person chose to add, with how far it got or why it was not added.
 type AddedSource = { file: string; state: 'adding' | 'added' | 'failed'; percent: number; message: string };
 
@@ -218,8 +218,8 @@ function SourcePicker({ csrf, name, picked, onPick, disabled, web, onWeb }: { we
   }
   const folder = listing?.folder ? <> (<code>{listing.folder.split('/').map((part, index) => <span key={index}>{index > 0 && <>/<wbr /></>}{part}</span>)}</code>)</> : null;
   const where = listing?.uploads
-    ? <>You can also put files in the sources folder inside this notebook's folder{folder}. Reopen this panel to see files put there.</>
-    : <>To add files, put them in the sources folder inside this notebook's folder{folder}. Reopen this panel to see new files.</>;
+    ? <>You can also put files in the sources folder of these notes{folder}. Reopen this panel to see files put there.</>
+    : <>To add files, put them in the sources folder of these notes{folder}. Reopen this panel to see new files.</>;
   return (
     <fieldset className="hand-sources" aria-describedby="hand-sources-help">
       <legend>Sources (optional)</legend>
@@ -275,7 +275,7 @@ function SourcePicker({ csrf, name, picked, onPick, disabled, web, onWeb }: { we
             <input type="checkbox" name="web_research" checked={web} onChange={(event) => onWeb(event.target.checked)} disabled={disabled} aria-describedby={web ? 'web-research-help search-privacy' : 'web-research-help'} />
             <span className="hand-source-name">Also search the web</span>
           </label>
-          <p id="web-research-help" className="muted">Factory searches the web for your request and adds the pages it finds as sources.{!web && ' ' + searchPrivacy}</p>
+          <p id="web-research-help" className="muted">Factory searches the web for your ticket and adds the pages it finds as sources.{!web && ' ' + searchPrivacy}</p>
         </>
       )}
       {full && <p className="muted">You can choose up to {maxSources} sources.</p>}
@@ -405,7 +405,7 @@ export function HandToAgent({ csrf, name, text, onText, onCancel, onClear, onSen
         <div className="actions">
           <button type="submit" disabled={busy || setup.blocked || text.trim() === ''} className={setup.blocked ? 'setup-blocked' : undefined} aria-label="Send to the agent" aria-describedby={described}>{busy ? 'Sending…' : 'Send'}</button>
           <button type="button" className="secondary" onClick={onCancel} disabled={busy}>Cancel</button>
-          <IconButton icon="more" label="Request options" title="Request options" aria-expanded={options} onClick={() => setOptions(!options)} />
+          <IconButton icon="more" label="Ticket options" title="Ticket options" aria-expanded={options} onClick={() => setOptions(!options)} />
           {!options && sourceSummary && <span>{sourceSummary}</span>}
           {highlight && <button type="button" className="quiet" onClick={onClear} disabled={busy}>Clear the selection</button>}
         </div>
@@ -429,7 +429,7 @@ export function HandToAgent({ csrf, name, text, onText, onCancel, onClear, onSen
 }
 
 // finishedRequestMessage says a follow-up was refused because its request is already complete. The server's code is thread_closed.
-const finishedRequestMessage = "This request is finished, so it can't take more changes. Start a new request from the notebook.";
+const finishedRequestMessage = "This ticket is finished, so it can't take more changes. Start a new ticket from the note.";
 
 // refusalMessage says a refused request in plain words. An invalid request this large is almost always one that is too long.
 export function refusalMessage(caught: unknown, task: string): string {
@@ -499,7 +499,7 @@ export function HandStatus({ job, setJob, quote, csrf, name, threadID }: { job: 
         <summary>Send more instructions</summary>
         <form className="notebook-form hand-more" onSubmit={sendMore} aria-labelledby="hand-more-title">
           <h3 id="hand-more-title">Send more instructions on this hand-off</h3>
-          <p className="muted">Starts a new run with this notebook and the last result.</p>
+          <p className="muted">Starts a new run with these notes and the last result.</p>
           <label htmlFor="hand-more-task">Describe the change</label>
           <textarea id="hand-more-task" className="page-textarea" rows={4} value={more} disabled={sending} aria-invalid={moreError ? true : undefined} onChange={(event) => setMore(event.target.value)} />
           {moreError && <p data-message="error" className="notebook-error">{moreError}</p>}

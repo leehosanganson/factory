@@ -22,8 +22,8 @@ async function signIn(page: Page, token: string, url: string) {
 async function addDraft(page: Page, task: string) {
   await page.getByRole('button', { name: 'New ticket' }).click();
   await chooseProject(page, 'fixture');
-  await page.getByLabel('Request', { exact: true }).fill(task);
-  await expect(page.getByLabel('Request', { exact: true })).toHaveAccessibleDescription('Never paste passwords or API keys.');
+  await page.getByLabel('Ticket title', { exact: true }).fill(task);
+  await expect(page.getByLabel('Ticket title', { exact: true })).toHaveAccessibleDescription('Never paste passwords or API keys.');
   await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
   await page.locator('.drafts-tray summary').click();
 }
@@ -38,7 +38,7 @@ test('an operator finishes AI model setup under the draft, then sends it with th
 
   const send = draft(page, 'Tidy the footer links').getByRole('button', { name: 'Send', exact: true });
   await expect(send).toBeDisabled();
-  await expect(draft(page, 'Tidy the footer links').getByText('AI model setup is not finished, so this request cannot be sent yet.')).toBeVisible();
+  await expect(draft(page, 'Tidy the footer links').getByText('AI model setup is not finished, so this ticket cannot be sent yet.')).toBeVisible();
 
   await page.getByRole('button', { name: 'Finish AI model setup here', exact: true }).click();
   const settings = page.getByRole('region', { name: 'AI model settings', exact: true });
@@ -61,7 +61,7 @@ test('a submitter reads that the admin must finish setup, with no settings form'
   await addDraft(page, 'Check the contact page');
 
   await expect(draft(page, 'Check the contact page').getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
-  await expect(page.getByText('The admin needs to finish AI model setup before requests can be sent. Your drafts stay as they are until then.')).toBeVisible();
+  await expect(page.getByText('The admin needs to finish AI model setup before tickets can be sent. Your drafts stay as they are until then.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Finish AI model setup here', exact: true })).toHaveCount(0);
   await expect(page.getByLabel('AI service', { exact: true })).toHaveCount(0);
 });
@@ -77,7 +77,7 @@ test('a submitter whose draft was blocked can send it once the operator finishes
   setup.makeReady();
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(send).toBeEnabled({ timeout: 15000 });
-  await expect(page.getByText('The admin needs to finish AI model setup before requests can be sent.')).toHaveCount(0);
+  await expect(page.getByText('The admin needs to finish AI model setup before tickets can be sent.')).toHaveCount(0);
   await expect(page.locator('.draft-task', { hasText: 'Confirm the opening hours' })).toBeVisible();
 });
 

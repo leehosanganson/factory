@@ -429,14 +429,14 @@ test.describe('undo on a notebook page', () => {
     const review = await keepInline(page);
     // The result shows once, in place in the review, with Undo.
     const shown = review.locator('.action-toast');
-    await expect(shown).toContainText('Kept. These changes are now in your notebook.');
+    await expect(shown).toContainText('Kept. These changes are now in your notes.');
     await expect(page.locator('.action-toast')).toHaveCount(1);
     await shown.getByRole('button', { name: 'Undo', exact: true }).click();
     await expectPageValue(page.locator('#page-text'), before);
     expect(notebook.actions).toEqual(['keep', 'restore-before']);
     await expect(page.locator('.action-toast')).toHaveCount(0);
     await expect(review.locator('[data-message="note"]')).toHaveText('The pages show the versions from before this was kept.');
-    await heard(page, 'polite', 'Undone: Kept. These changes are now in your notebook');
+    await heard(page, 'polite', 'Undone: Kept. These changes are now in your notes');
   });
 
   test('a kept result can be undone from its line after the toast ends', async ({ page }) => {
@@ -448,7 +448,7 @@ test.describe('undo on a notebook page', () => {
     await expect(review.locator('.action-toast [data-outcome]')).toBeFocused();
     await page.clock.runFor(10_500);
     await expect(page.locator('.action-toast')).toHaveCount(0);
-    await expect(review.locator('[data-message="note"]')).toHaveText('These changes are in your notebook.');
+    await expect(review.locator('[data-message="note"]')).toHaveText('These changes are in your notes.');
     const chip = review.getByRole('button', { name: /^Undo: Kept/ });
     await expect(chip).toBeVisible();
     await chip.click();

@@ -175,7 +175,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
     test('a project with several folders, its lists and the new project form', async ({ page }) => {
       await openProjects(page, { projects: [project('p1', 'Bakery', ['bakery', 'suppliers'], { picture: 'bread' }), project('p2', 'Garden', ['names'])], address: '#project/p1' });
       await expect(page.locator('.folder-caption')).toHaveCount(2);
-      await page.getByRole('button', { name: 'Notebook links' }).click();
+      await page.getByRole('button', { name: 'Links to notes' }).click();
       await expectIconOrWords(page, 'project', 'Options for Suppliers');
       await page.getByRole('button', { name: 'Options for Suppliers' }).click();
       await expectIconOrWords(page, 'folder menu', 'Take out');

@@ -53,7 +53,7 @@ test('Start sends the chosen available agent from the request dialog', async ({ 
   const dialog = page.getByRole('dialog', { name: 'New ticket' });
   const picker = dialog.getByRole('button', { name: /^Assignee:/ });
   await expect(picker).toHaveAccessibleName('Assignee: Any agent');
-  await dialog.getByLabel('Request', { exact: true }).fill('Review the navigation.');
+  await dialog.getByLabel('Ticket title', { exact: true }).fill('Review the navigation.');
   const pick = async (name: string) => { await picker.click(); await page.getByRole('menuitemradio', { name, exact: true }).click(); };
   await pick('Claude Code (not ready)');
   const assign = dialog.getByRole('button', { name: 'Start', exact: true });
@@ -73,7 +73,7 @@ test('an unassigned request sends no agent field', async ({ page }) => {
   await visitPage(page, 'Board');
   await page.getByRole('button', { name: 'New ticket' }).and(page.locator('#new-request')).click();
   const dialog = page.getByRole('dialog', { name: 'New ticket' });
-  await dialog.getByLabel('Request', { exact: true }).fill('Use whichever agent is free.');
+  await dialog.getByLabel('Ticket title', { exact: true }).fill('Use whichever agent is free.');
   const sent = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/v1/threads'));
   await dialog.getByRole('button', { name: 'Start', exact: true }).click();
   expect((await sent).postDataJSON()).not.toHaveProperty('agent');
@@ -96,7 +96,7 @@ test('without agents the request dialog has no recipient or picker', async ({ pa
   await visitPage(page, 'Board');
   await page.getByRole('button', { name: 'New ticket' }).and(page.locator('#new-request')).click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByLabel('Request', { exact: true })).toBeVisible();
+  await expect(dialog.getByLabel('Ticket title', { exact: true })).toBeVisible();
   await expect(dialog.locator('.agent-single, .agent-picker')).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: 'Start', exact: true })).toHaveAccessibleDescription(/AI model setup is not finished/);
 });
@@ -143,7 +143,7 @@ test('a finished request says which agent did the work', async ({ page }) => {
   await expect(page.locator('.request-context .agent-face')).toHaveAttribute('title', 'Codex');
   await shot(page, 'job-done-by-desktop');
   await page.getByRole('link', { name: 'Open full page' }).click();
-  await expect(page.getByRole('region', { name: 'Request review' }).locator('.request-context #thread-assignee')).toHaveAccessibleName('Assignee: Codex');
+  await expect(page.getByRole('region', { name: 'Ticket review' }).locator('.request-context #thread-assignee')).toHaveAccessibleName('Assignee: Codex');
 });
 
 for (const [name, fields] of [['failed', { status: 'failed' }], ['stopped', { status: 'canceled' }], ['waiting for an answer', { awaiting_answer: { question: 'Which notes?' } }]] as const) {

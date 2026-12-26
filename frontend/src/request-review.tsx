@@ -115,7 +115,7 @@ export type Job = RunDetails & {
   verification?: { checks?: CheckEvidence[]; limitations?: string[] };
 };
 const stageWords: Record<string, string> = {
-  requirements: 'reading your request',
+  requirements: 'reading your ticket',
   implement: 'making the change',
   review: 'checking the change',
   document: 'writing up the change',
@@ -748,7 +748,7 @@ export function RequestReview(props: ReviewProps) {
         {threadRepository && (
           <p>
             {isNotebookRepository(threadRepository) || (!threadReadOnly && latest && isNotebookJob(latest))
-              ? 'Notebook: '
+              ? 'Notes: '
               : 'Project: '}{folderLabel(threadRepository).text}
           </p>
         )}
@@ -1049,7 +1049,7 @@ function Instructions({ jobs }: { jobs: Job[] }) {
                 <strong>
                   {index === 0 ? 'First run' : 'Follow-up run ' + index} ·{' '}
                   {isNotebookJob(job)
-                    ? 'Notebook: '
+                    ? 'Notes: '
                     : 'Project: '}{folderLabel(job.specification.repository).text}
                 </strong>
               )}

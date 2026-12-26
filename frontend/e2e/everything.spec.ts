@@ -330,7 +330,7 @@ test('legacy page links select all three types and notebook cards preview them o
   await expect(page.locator('.every-link')).toHaveText(['decision']);
   await kindButton(page, 'Research').click();
   await expect(page.locator('.every-link')).toHaveText(['research']);
-  await expect(kindButton(page, 'Notebooks')).toHaveCount(0);
+  await expect(kindButton(page, 'Notes by project')).toHaveCount(0);
   await openEverything(page, '?kind=notebook');
   await page.getByRole('button', { name: 'Show cards' }).click();
   const lines = page.locator('.asset-card').filter({ hasText: 'Shop plan' }).locator('.book-contents > div');
@@ -346,7 +346,7 @@ test('every row names its project, and a row opens the thing it shows', async ({
   await rows(page).first().getByRole('link', { name: 'Pay the plumber', exact: true }).click();
   await expect(page).toHaveURL(/#request\/pay$/);
   await openEverything(page);
-  await expect(kindButton(page, 'Notebooks')).toHaveCount(0);
+  await expect(kindButton(page, 'Notes by project')).toHaveCount(0);
   await openEverything(page, '?kind=notebook');
   await rows(page).first().getByRole('link', { name: 'Home renovation', exact: true }).click();
   await expect(page).toHaveURL(/#notebook\/home-reno$/);
@@ -396,7 +396,7 @@ test('page text is searched too, so a page that matches its text shows', async (
 test('search, project and kind live in the address, so Back and a reload show the same view', async ({ page }) => {
   await signIn(page);
   await openEverything(page);
-  await expect(kindButton(page, 'Notebooks')).toHaveCount(0);
+  await expect(kindButton(page, 'Notes by project')).toHaveCount(0);
   await openEverything(page, '?kind=notebook');
   await expect(page).toHaveURL(/#everything\?kind=notebook$/);
   await expect.poll(() => titles(page)).toEqual(['Home renovation', 'Shop plan']);
@@ -404,9 +404,9 @@ test('search, project and kind live in the address, so Back and a reload show th
   await expect(page).toHaveURL(/#everything$/);
   await expect(kindButton(page, 'All')).toHaveAttribute('aria-pressed', 'true');
   await page.goForward();
-  await expect(kindButton(page, 'Notebooks')).toHaveAttribute('aria-pressed', 'true');
+  await expect(kindButton(page, 'Notes by project')).toHaveAttribute('aria-pressed', 'true');
   await reopen(page);
-  await expect(kindButton(page, 'Notebooks')).toHaveAttribute('aria-pressed', 'true');
+  await expect(kindButton(page, 'Notes by project')).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(() => titles(page)).toEqual(['Home renovation', 'Shop plan']);
 });
 
@@ -434,9 +434,9 @@ test('the notebook filter with no notebook offers New notebook, which opens the 
   await signIn(page, { notebooks: [], pages: {} });
   await openEverything(page, '?kind=notebook');
   await expect(page.getByText('Nothing yet.', { exact: true })).toBeVisible();
-  await page.locator('.every-empty').getByRole('button', { name: 'New notebook', exact: true }).click();
+  await page.locator('.every-empty').getByRole('button', { name: 'Start notes', exact: true }).click();
   await expect(page).toHaveURL(/#everything\?kind=notebook$/);
-  await expect(page.getByRole('heading', { name: 'New notebook', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Start notes', exact: true })).toBeVisible();
 });
 
 test('a search with no match says nothing was found, and Clear empties the search, kind and project', async ({ page }) => {
@@ -462,7 +462,7 @@ test('requests show while the notebooks never answer, loading rows stand under t
   await expect(rows(page).first()).toBeVisible();
   await expect.poll(() => titles(page)).toEqual(requestTitles);
   await expect(page.locator('.every-list + .loading-rows')).toBeVisible();
-  await expect(page.getByText('Notebooks could not be read.', { exact: true })).toBeVisible({ timeout: 25000 });
+  await expect(page.getByText('Notes could not be read.', { exact: true })).toBeVisible({ timeout: 25000 });
   await expect.poll(() => titles(page)).toEqual(requestTitles);
 });
 
@@ -714,7 +714,7 @@ for (const width of [1280, 390]) test(`an old row says its day or its month, cle
 test('a notebook row whose title equals its project shows no project text', async ({ page }) => {
   await signIn(page);
   await openEverything(page);
-  await expect(kindButton(page, 'Notebooks')).toHaveCount(0);
+  await expect(kindButton(page, 'Notes by project')).toHaveCount(0);
   await openEverything(page, '?kind=notebook');
   await expect(page.locator('.every-row[data-kind="notebook"]', { hasText: 'Shop plan' }).locator('.every-project')).toHaveCount(0);
 });
@@ -747,7 +747,7 @@ test('phone rows centre their text: a title with a project sits in the middle, a
   });
   // The title's space above and the project's space below are the same, so the pair sits in the middle of the row.
   expect(Math.abs(withProject.above - withProject.below)).toBeLessThan(2);
-  await expect(kindButton(page, 'Notebooks')).toHaveCount(0);
+  await expect(kindButton(page, 'Notes by project')).toHaveCount(0);
   await openEverything(page, '?kind=notebook');
   const alone = await page.locator('.every-row[data-kind="notebook"]').first().evaluate((row) => {
     const box = row.getBoundingClientRect();
@@ -766,7 +766,7 @@ for (const width of [1280, 390]) {
     const edges = await page.locator('.every-time').evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().right)));
     expect(edges).toHaveLength(8);
     expect(Math.max(...edges) - Math.min(...edges)).toBeLessThanOrEqual(1);
-    await expect(kindButton(page, 'Notebooks')).toHaveCount(0);
+    await expect(kindButton(page, 'Notes by project')).toHaveCount(0);
     await openEverything(page, '?kind=notebook');
     const beside = await page.locator('.every-row[data-kind="notebook"]', { hasText: 'Home renovation' }).evaluate((row) => {
       const link = row.querySelector('.every-link')!.getBoundingClientRect();
@@ -783,7 +783,7 @@ test('the notebook error sits between the filters and the list, with the warning
   await signIn(page, { list: 'unavailable' });
   await openEverything(page);
   const error = page.locator('.every-error');
-  await expect(error).toContainText('Notebooks could not be read.', { timeout: 20000 });
+  await expect(error).toContainText('Notes could not be read.', { timeout: 20000 });
   await expect(error.locator('svg')).toHaveCount(1);
   const below = await page.evaluate(() => {
     const tools = document.querySelector('.every-tools')!.getBoundingClientRect();

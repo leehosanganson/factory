@@ -98,7 +98,7 @@ test('a refused Restart says why on the card and can be pressed again', async ({
   await signIn(page, info);
   await card(page, 'stopped').hover();
   await restart(page, 'stopped').click();
-  await expect(card(page, 'stopped').locator('.draft-error')).toHaveText('This request is already completed.');
+  await expect(card(page, 'stopped').locator('.draft-error')).toHaveText('This ticket is already completed.');
   await card(page, 'stopped').hover();
   await restart(page, 'stopped').click();
   await expect.poll(() => jobs.length).toBe(2);

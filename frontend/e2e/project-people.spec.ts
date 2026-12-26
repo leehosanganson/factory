@@ -37,7 +37,7 @@ test('each project and notebook shows who can open it', async ({ page }) => {
   // A project that starts closed shows only the admin, and one that is offline is still listed.
   await expect(control(page, 'archive').locator('.ticket-face')).toHaveText(['KA']);
   await expect(page.locator('.project-directory li').filter({ hasText: 'archive' })).toContainText('Offline');
-  const notebooks = page.locator('.settings-group').filter({ has: page.getByRole('heading', { name: 'Notebooks', exact: true }) });
+  const notebooks = page.locator('.settings-group').filter({ has: page.getByRole('heading', { name: 'Notes', exact: true }) });
   await expect(notebooks.getByRole('listitem')).toHaveCount(1);
   await expect(notebooks).toContainText('Spring at the cafe');
   await expect(control(page, 'Spring at the cafe')).toHaveAccessibleName('Who can open Spring at the cafe: Kim Admin, Bob Lee');
@@ -231,7 +231,7 @@ test('an open request goes away when its project closes', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Work on site' })).toBeVisible();
   world.repositories = ['fixture'];
   world.limited = [];
-  await expect(page.getByText('This request is not available.')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('This ticket is not available.')).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole('heading', { name: 'Work on site' })).toHaveCount(0);
 });
 

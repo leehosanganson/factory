@@ -392,7 +392,7 @@ function App() {
       if (!controller.signal.aborted && owner && older && (error as ApiError).code === 'invalid_request') {
         updatePagination({ ...pagination, expired: true });
       } else {
-        const message = controller.signal.aborted ? 'Loading requests timed out. Try again.' : (error as Error).message;
+        const message = controller.signal.aborted ? 'Loading tickets timed out. Try again.' : (error as Error).message;
         setThreadPageError(message);
       }
     } finally {
@@ -653,7 +653,7 @@ function App() {
     if (!quiet) {
       projectBusy.current = true;
       setProjectError('');
-      setProjectStatus(older ? 'Loading older tickets…' : 'Loading requests…');
+      setProjectStatus(older ? 'Loading older tickets…' : 'Loading tickets…');
     }
     try {
       const cursor = older && projectCursor ? `&cursor=${encodeURIComponent(projectCursor)}` : '';
@@ -730,7 +730,7 @@ function App() {
     try {
       const result = await api<{ thread: Thread; jobs?: Job[]; read_only?: boolean; goal?: GoalRef | null }>(`/v1/threads/${encodeURIComponent(id)}`, {}, session.csrf);
       if (!current()) return;
-      if (result.thread.id !== id) throw new Error('Request details did not match the requested request.');
+      if (result.thread.id !== id) throw new Error('Ticket details did not match the requested ticket.');
       threadDetailApplied.current = order;
       // Older detail responses only carry some of the fallback fields on the last run.
       const last = result.jobs?.at(-1);
@@ -894,14 +894,14 @@ function App() {
     const detail = await api<{ jobs?: Job[] }>(`/v1/threads/${encodeURIComponent(id)}`, {}, session.csrf);
     const specification = [...(detail.jobs ?? [])].reverse().find((job) => job.specification)?.specification;
     const task = kind === 'check' ? checkRequestTask : specification?.task;
-    if (!specification?.repository || !task) throw new Error(kind === 'check' ? 'Open the request to check this work.' : 'Open the request to start it again.');
+    if (!specification?.repository || !task) throw new Error(kind === 'check' ? 'Open the ticket to check this work.' : 'Open the ticket to start it again.');
     const body = JSON.stringify({ repository: specification.repository, task });
     const attempt = boardFollowupAttempt.current;
     if (attempt?.thread !== id || attempt.kind !== kind) boardFollowupAttempt.current = { thread: id, kind, key: idempotency() };
     try {
       await postFollowup(id, body, boardFollowupAttempt.current!.key);
     } catch (error) {
-      if ((error as ApiError).code === 'thread_closed') { void refreshThreads('quiet'); throw new Error('This request is already completed.', { cause: error }); }
+      if ((error as ApiError).code === 'thread_closed') { void refreshThreads('quiet'); throw new Error('This ticket is already completed.', { cause: error }); }
       throw error;
     }
     boardFollowupAttempt.current = null;
@@ -922,7 +922,7 @@ function App() {
           catch (error) {
             if ((error as ApiError).code !== 'thread_closed') throw error;
             if (activeThreadID.current === id && mounted.current) await inspectThread(id);
-            throw new Error('This request is already completed. Its current state has been refreshed.', { cause: error });
+            throw new Error('This ticket is already completed. Its current state has been refreshed.', { cause: error });
           }
         },
       });
@@ -941,13 +941,13 @@ function App() {
     if (!thread || requestStatus(thread).key === 'done' || threadPending) return; const id = thread.id; setThreadPending(true);
     try {
       const outcome = await runAction({
-        label: 'Request marked complete.',
+        label: 'Ticket marked complete.',
         run: async () => {
           try { await api(`/v1/threads/${encodeURIComponent(id)}/complete`, { method: 'POST' }, session.csrf); }
           catch (error) {
             if ((error as ApiError).code !== 'thread_closed') throw error;
             if (activeThreadID.current === id && mounted.current) await inspectThread(id);
-            throw new Error('This request is already completed. Its current state has been refreshed.', { cause: error });
+            throw new Error('This ticket is already completed. Its current state has been refreshed.', { cause: error });
           }
         },
       });
@@ -956,7 +956,7 @@ function App() {
   }
   // A folder approval is queued. The normal ticket refresh reads the Worker's outcome.
   async function approveThread(): Promise<ApproveOutcome> {
-    if (!thread || requestStatus(thread).key === 'done') return { ok: false, code: 'thread_closed', message: 'This request is already completed.' };
+    if (!thread || requestStatus(thread).key === 'done') return { ok: false, code: 'thread_closed', message: 'This ticket is already completed.' };
     const id = thread.id; setThreadPending(true);
     const job = threadJobs.at(-1);
     const merging = threadJobs.find((row) => row.pull_request?.can_merge);
@@ -965,7 +965,7 @@ function App() {
     try {
       const outcome = await runAction({
         inlineFailure: true,
-        label: (answer) => answer.applying ? 'Approval sent' : documents ? 'Approved.' : answer.merged ? `Approved. Pull request #${merging?.pull_request?.number} merged.` : 'Approved. Request marked as done.',
+        label: (answer) => answer.applying ? 'Approval sent' : documents ? 'Approved.' : answer.merged ? `Approved. Pull request #${merging?.pull_request?.number} merged.` : 'Approved. Ticket marked as done.',
         run: async () => {
           const headers = job ? { 'If-Match': '"' + job.id + '"' } : undefined;
           return api<{ applying?: boolean; merged?: boolean }>(`/v1/threads/${encodeURIComponent(id)}/merge`, { method: 'POST', headers }, session.csrf);
@@ -973,7 +973,7 @@ function App() {
       });
       if (!outcome.ok) {
         const error = outcome.error as ApiError;
-        return { ok: false, code: error.code ?? '', message: error.code ? error.message : threadJobs.some((row) => row.folder_result?.can_approve) ? 'Check the project before retrying. Factory did not respond.' : job?.can_accept ? 'Factory did not respond. Refresh the request before trying again.' : 'Factory could not reach GitHub. Try again in a minute.' };
+        return { ok: false, code: error.code ?? '', message: error.code ? error.message : threadJobs.some((row) => row.folder_result?.can_approve) ? 'Check the project before retrying. Factory did not respond.' : job?.can_accept ? 'Factory did not respond. Refresh the ticket before trying again.' : 'Factory could not reach GitHub. Try again in a minute.' };
       }
       if (activeThreadID.current === id && mounted.current) {
         threadMutationGeneration.current++;
@@ -992,7 +992,7 @@ function App() {
   // openSavedRequest opens New request filled in from a saved one. Text not sent yet is replaced only on a yes.
   async function openSavedRequest(template: RequestTemplate) {
     const unsent = loadCompose();
-    if (unsent.trim() && unsent !== template.task && !(await confirmLayer({ title: 'Replace your unsent request?', body: 'New ticket still holds text you typed earlier.', action: 'Replace', danger: true }))) return;
+    if (unsent.trim() && unsent !== template.task && !(await confirmLayer({ title: 'Replace your unsent ticket?', body: 'New ticket still holds text you typed earlier.', action: 'Replace', danger: true }))) return;
     startNextRequestFrom(template);
     openNewRequest();
   }
@@ -1013,13 +1013,13 @@ function App() {
   useAnnounce(loginError === passwordRefused ? `${passwordRefused} ${passwordAdvice}` : loginError, 'assertive');
   useAnnounce(setupNotice);
   // A message is read when it changes, so a failed refresh that repeats the same words is read once.
-  useAnnounce(!!requestID && thread?.id !== requestID && unavailable !== requestID && 'Loading request', 'polite', 1000);
-  useAnnounce(!!requestID && thread?.id !== requestID && unavailable === requestID && 'This request is not available.', 'assertive');
+  useAnnounce(!!requestID && thread?.id !== requestID && unavailable !== requestID && 'Loading ticket', 'polite', 1000);
+  useAnnounce(!!requestID && thread?.id !== requestID && unavailable === requestID && 'This ticket is not available.', 'assertive');
   useAnnounce(threadPageError, 'assertive');
   useAnnounce(boardScope === 'project' && projectError, 'assertive');
   useAnnounce(route === 'inbox' && inboxError, 'assertive');
   useAnnounce(route === 'inbox' && !inboxError && !notifications && 'Loading Inbox', 'polite', 1000);
-  useAnnounce(route === 'workbench' && !!threadLoading && !threads.length && 'Loading requests', 'polite', 1000);
+  useAnnounce(route === 'workbench' && !!threadLoading && !threads.length && 'Loading tickets', 'polite', 1000);
 
   if (sessionLoaded && session.authenticated && session.must_change_password)
     return <ChoosePasswordPage csrf={session.csrf || ''} known={session.starting_password_known === true} onChanged={() => void finishPasswordChange()} onSignOut={() => void logout()} />;
@@ -1145,7 +1145,7 @@ function App() {
   if (current === 'notebook') return frame(<NotebookScreen csrf={session.csrf || ''} hash={hash} setup={{ agents: session.agents, role: session.role, blocked: session.execution_ready === false, refresh: refreshReadiness }}/>);
   if (current === 'goal') { const goalID = goalIDFromHash(hash); return frame(<GoalPage threads={threads} agentOf={agentOf} people={people} key={goalID} csrf={session.csrf || ''} id={goalID}/>); }
   const review = (
-    <section className="thread-review" aria-label={fullPage ? "Request review" : undefined}>
+    <section className="thread-review" aria-label={fullPage ? "Ticket review" : undefined}>
       {notice && <div className="notice error" data-message="error">{notice}</div>}
       {thread?.id === requestID ? <RequestReview
         key={thread.id} thread={thread} threadJobs={threadJobs} threadReadOnly={threadReadOnly}
@@ -1157,8 +1157,8 @@ function App() {
         cancel={(id) => api(`/v1/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }, session.csrf).then(() => undefined)}
         readStatus={(id) => api<Job>(`/v1/jobs/${encodeURIComponent(id)}`, {}, session.csrf).then((latest) => latest.status)}
       /> : unavailable === requestID ? (
-        <><p data-message="note">This request is not available.</p>{!fullPage && <IconLink className="request-back" icon="back" label="Back to the Board" href="#workbench" />}</>
-      ) : <p data-message="note">Loading request…</p>}
+        <><p data-message="note">This ticket is not available.</p>{!fullPage && <IconLink className="request-back" icon="back" label="Back to the Board" href="#workbench" />}</>
+      ) : <p data-message="note">Loading ticket…</p>}
     </section>
   );
   if (fullPage) return frame(<TicketPage id={requestID || undefined}>{review}</TicketPage>, false);
@@ -1202,7 +1202,7 @@ function App() {
                   : threadPagination.extended && !threadPagination.page.has_more
                     ? `No older tickets in this view. ${threads.length} loaded.`
                     : threadPagination.extended
-                      ? `${threads.length} ${threads.length === 1 ? 'request' : 'requests'} loaded.`
+                      ? `${threads.length} ${threads.length === 1 ? 'ticket' : 'tickets'} loaded.`
                       : '')}
             </span>
           </div>

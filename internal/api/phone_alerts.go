@@ -464,7 +464,7 @@ func (h *Handler) newestNotification(ctx context.Context, owner string) (int64, 
 
 func (h *Handler) notificationAlert(owner string, entry restjobs.ThreadNotification, link string, named bool) alertMessage {
 	if entry.Status == restjobs.NotificationComment {
-		return alertMessage{Title: "New comment on a request", Body: "Open Factory to read the discussion.", Link: link}
+		return alertMessage{Title: "New comment on a ticket", Body: "Open Factory to read the discussion.", Link: link}
 	}
 	if entry.Status == restjobs.NotificationAssigned {
 		return h.assignmentAlert(owner, entry.ThreadID, link, named)
@@ -472,9 +472,9 @@ func (h *Handler) notificationAlert(owner string, entry restjobs.ThreadNotificat
 	return h.alertForThread(owner, entry.ThreadID, link, entry.NeedsAnswer, named)
 }
 
-// assignmentAlert says that a request was assigned to owner, with its title when named.
+// assignmentAlert says that a ticket was assigned to owner, with its title when named.
 func (h *Handler) assignmentAlert(owner, threadID, link string, named bool) alertMessage {
-	title := "A request"
+	title := "A ticket"
 	if store, ok := h.manager.(restjobs.ThreadStore); ok && named {
 		if snapshot, err := store.GetThreadForPrincipal(threadID, owner); err == nil {
 			if label := restjobs.SnapshotTitle(snapshot); label != "" {
@@ -486,10 +486,10 @@ func (h *Handler) assignmentAlert(owner, threadID, link string, named bool) aler
 }
 
 // alertForThread words a message about one finished request. Only the owner's
-// own request is described, so the title is theirs to see. Without named, the
-// message says only what happened: no request title and no notebook name in the link.
+// own ticket is described, so the title is theirs to see. Without named, the
+// message says only what happened: no ticket title and no notebook name in the link.
 func (h *Handler) alertForThread(owner, threadID, link string, needsAnswer, named bool) alertMessage {
-	title := "A request"
+	title := "A ticket"
 	outcome := "finished"
 	review := ""
 	if store, ok := h.manager.(interface {

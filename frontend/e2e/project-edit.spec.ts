@@ -15,7 +15,7 @@ const toast = (page: Page) => page.locator('[data-toast]');
 const question = (page: Page) => page.getByRole('dialog');
 const agree = (page: Page) => question(page).getByRole('button', { name: 'Make main' }).click();
 const phone = (page: Page) => page.viewportSize()!.width < 941;
-const notebookLinks = (page: Page) => page.getByRole('button', { name: 'Notebook links', exact: true });
+const notebookLinks = (page: Page) => page.getByRole('button', { name: 'Links to notes', exact: true });
 async function settled(page: Page) {
   await expect(cards(page)).toHaveCount(3);
   await notebookLinks(page).click();

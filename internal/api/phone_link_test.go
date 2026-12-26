@@ -98,7 +98,7 @@ func TestPhoneAlertOnPublicNtfyNeverNamesTheRequest(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("want one message, got %+v", got)
 	}
-	if got[0].title != "A request is finished" || strings.Contains(got[0].title+got[0].body+got[0].click, "menu") {
+	if got[0].title != "A ticket is finished" || strings.Contains(got[0].title+got[0].body+got[0].click, "menu") {
 		t.Fatalf("a message through public ntfy.sh named the request: %+v", got[0])
 	}
 	if got[0].click != "https://factory.example.test/ui/" {
@@ -163,7 +163,7 @@ func TestPhoneAlertNamesTheRequestOnlyOffTheNtfyShService(t *testing.T) {
 		if named != strings.Contains(text, "Fix the menu colours") {
 			t.Errorf("%s: message %+v; want named=%v", link, got[0], named)
 		}
-		if !named && !strings.Contains(text, "A request is finished") {
+		if !named && !strings.Contains(text, "A ticket is finished") {
 			t.Errorf("%s: message %+v; want the unnamed wording", link, got[0])
 		}
 	}

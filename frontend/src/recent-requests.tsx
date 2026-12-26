@@ -5,11 +5,11 @@ import type { Job } from './request-review';
 import { jobStatus, StatusChip } from './status';
 import { updatedAgo } from './thread-card';
 
-// recentRequestsStep is how many requests Recent requests shows at first, and how many more each Show more requests adds.
+// recentRequestsStep is how many tickets Recent tickets shows at first, and how many more each Show more tickets adds.
 const recentRequestsStep = 10;
 
 // RecentRequests lists the loaded requests newest first. It shows the first 10 and adds 10 more each time
-// Show more requests is pressed, so the page stays short. When the last ones are shown the button goes away,
+// Show more tickets is pressed, so the page stays short. When the last ones are shown the button goes away,
 // so focus moves to the first request it revealed.
 export function RecentRequests({ jobs, onOpen }: { jobs: Job[]; onOpen: (id: string) => void }) {
   const [shown, setShown] = useState(recentRequestsStep);
@@ -25,7 +25,7 @@ export function RecentRequests({ jobs, onOpen }: { jobs: Job[]; onOpen: (id: str
   function showMore() {
     if (shown + recentRequestsStep >= newest.length) focusAt.current = shown;
     setShown(shown + recentRequestsStep);
-    announce(`Showing ${Math.min(shown + recentRequestsStep, newest.length)} of ${newest.length} requests.`);
+    announce(`Showing ${Math.min(shown + recentRequestsStep, newest.length)} of ${newest.length} tickets.`);
   }
   return <>
     <div className="job-list" ref={list}>
@@ -48,12 +48,12 @@ export function RecentRequests({ jobs, onOpen }: { jobs: Job[]; onOpen: (id: str
           </article>
         ))
       ) : (
-        <p className="muted">No requests yet.</p>
+        <p className="muted">No tickets yet.</p>
       )}
     </div>
     {newest.length > recentRequestsStep && <div className="job-more">
-      <p className="muted" data-message="note">Showing {visible.length} of {newest.length} requests.</p>
-      {visible.length < newest.length && <button type="button" className="secondary" onClick={showMore}>Show more requests</button>}
+      <p className="muted" data-message="note">Showing {visible.length} of {newest.length} tickets.</p>
+      {visible.length < newest.length && <button type="button" className="secondary" onClick={showMore}>Show more tickets</button>}
     </div>}
   </>;
 }
@@ -63,7 +63,7 @@ export function RecentRequests({ jobs, onOpen }: { jobs: Job[]; onOpen: (id: str
 export function jobLabel(job: Job) {
   const line = job.title || (job.specification ? shorten(job.specification.task) : '');
   if (line) return line;
-  return job.submitter_name ? `Request by ${job.submitter_name}, ${shortDate(job.created_at)}` : `Request from ${shortDate(job.created_at)}`;
+  return job.submitter_name ? `Ticket by ${job.submitter_name}, ${shortDate(job.created_at)}` : `Ticket from ${shortDate(job.created_at)}`;
 }
 
 export function shorten(text: string): string {

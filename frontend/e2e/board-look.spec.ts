@@ -48,6 +48,18 @@ test('phone cards keep the start, deadline and turn legible', async ({ page }) =
   for (const face of [span.locator('.ticket-face'), live.locator('.agent-face')]) await expect(face).toHaveCSS('font-size', '12px');
 });
 
+test('on a small computer every lane keeps its icon and its heading on one line', async ({ page }) => {
+  await openBoard(page, Array.from({ length: 12 }, (_, i) => todoRow(`review-${i}`, `Check page ${i}`, { status: 'done', agent: 'Codex', assigned_agent: 'codex' })));
+  await page.setViewportSize({ width: 1000, height: 700 });
+  const heading = page.locator('.lane-heading').filter({ hasText: 'Ready to review' });
+  await expect(heading.locator('.lane-count')).toHaveText('12');
+  const [icon, words, count, lane] = await Promise.all([heading.locator('svg'), heading.locator('h2'), heading.locator('.lane-count'), page.locator('.ticket-lane').filter({ has: heading })].map(async part => (await part.boundingBox())!));
+  expect(icon.width).toBe(16);
+  expect(words.height).toBeLessThan(24);
+  expect(count.x).toBeGreaterThanOrEqual(words.x + words.width);
+  expect(count.x + count.width).toBeLessThanOrEqual(lane.x + lane.width);
+});
+
 test('a card shows a range of days only when both ends are clear', async ({ page }) => {
   await openBoard(page, [
     todoRow('months', 'Order the tiles', { position: 9, start_date: '2031-02-27', due_date: '2031-03-03' }),
@@ -109,7 +121,7 @@ test('an empty Mine points to Everyone when the team preview finds work', async 
   const dot = await everyone.evaluate(button => getComputedStyle(button, '::after').backgroundColor);
   expect(dot).toBe(await colour(page, 'accent'));
   await page.locator('#new-request').click();
-  await page.getByRole('dialog', { name: 'New ticket' }).getByLabel('Request', { exact: true }).press('Escape');
+  await page.getByRole('dialog', { name: 'New ticket' }).getByLabel('Ticket title', { exact: true }).press('Escape');
   await expect(page.locator('.empty-requests')).toBeVisible();
   await expect(page.locator('.drafts-tray')).toHaveCount(0);
 });
@@ -117,7 +129,7 @@ test('an empty Mine points to Everyone when the team preview finds work', async 
 async function saveDraft(page: Page, words: string) {
   await page.locator('#new-request').click();
   await chooseProject(page, 'fixture');
-  await page.getByLabel('Request', { exact: true }).fill(words);
+  await page.getByLabel('Ticket title', { exact: true }).fill(words);
   await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
 }
 

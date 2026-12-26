@@ -18,8 +18,8 @@ const actionName = 'Assign this to an agent';
 const sendName = 'Send to the agent';
 const cappedNote = 'Shortened here. Only the first 4,000 characters of your highlight are sent.';
 const longNote = '(The highlight was too long, so only the first 4,000 characters are quoted here.)';
-const tooLongMessage = 'This request is too long for Factory to send. Shorten what you wrote, then send it again.';
-const selectionHelp = 'The highlighted words, your request and the notebook text are sent to the AI service.';
+const tooLongMessage = 'This ticket is too long for Factory to send. Shorten what you wrote, then send it again.';
+const selectionHelp = 'The highlighted words, your ticket and your notes are sent to the AI service.';
 
 type Posted = { body: { repository: string; task: string }; key: string };
 
@@ -102,7 +102,7 @@ function expectedRequest(quote: string, lines: string, hash = sha(pageText)) {
     'Highlighted words, as shown on the page and quoted exactly:',
     `> ${quote}`,
     '',
-    'Start with the highlighted part. You may read any page in this notebook. Edit other pages only if the work needs it.',
+    'Start with the highlighted part. You may read any page in these notes. Edit other pages only if the work needs it.',
   ].join('\n');
 }
 
@@ -218,7 +218,7 @@ test('clearing the selection returns the form to a whole-page hand-off, and the 
   const form = page.getByRole('form', { name: 'Assign to an agent', exact: true });
   await expect(form.getByLabel('Describe the work')).toBeFocused();
   await expect(form.locator('blockquote')).toHaveCount(0);
-  await expect(page.locator('#hand-off-help')).toHaveText('Your request and the notebook text are sent to the AI service.');
+  await expect(page.locator('#hand-off-help')).toHaveText('Your ticket and your notes are sent to the AI service.');
   expect(await page.evaluate(() => window.getSelection()?.isCollapsed)).toBe(true);
   await form.getByLabel('Describe the work').fill(instruction);
   await form.getByRole('button', { name: sendName, exact: true }).click();

@@ -78,7 +78,7 @@ for (const role of ['operator', 'submitter'] as const) {
     await pages.getByRole('link', { name: 'Goals' }).click();
     await expect(pages.getByRole('link', { name: 'Goals' })).toHaveAttribute('aria-current', 'page');
     await sidebar.getByRole('button', { name: 'New ticket' }).click();
-    await expect(page.getByRole('dialog', { name: 'New ticket' }).getByLabel('Request', { exact: true })).toBeFocused();
+    await expect(page.getByRole('dialog', { name: 'New ticket' }).getByLabel('Ticket title', { exact: true })).toBeFocused();
   });
 }
 
@@ -173,7 +173,7 @@ test('phone menu restores focus, dismisses on backdrop taps and navigates withou
   await expect(menu).toHaveAttribute('aria-current', 'page');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await bar.getByRole('button', { name: 'New ticket' }).click();
-  await expect(page.getByRole('dialog', { name: 'New ticket' }).getByLabel('Request', { exact: true })).toBeFocused();
+  await expect(page.getByRole('dialog', { name: 'New ticket' }).getByLabel('Ticket title', { exact: true })).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 

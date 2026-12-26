@@ -361,7 +361,7 @@ for (const width of [390, 1280]) {
       await expect(review.getByText('Done', { exact: true })).toBeVisible();
       await expect(review.getByText('Alice approved this result.')).toBeVisible();
       await expect(approve).toHaveCount(0);
-      await expect(page.locator('[data-announcer="polite"]')).toContainText('Approved. Request marked as done.');
+      await expect(page.locator('[data-announcer="polite"]')).toContainText('Approved. Ticket marked as done.');
       if (kind === 'practice') await expect(download).toHaveClass(/secondary/);
     });
   }

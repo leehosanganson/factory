@@ -191,8 +191,8 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
       await signIn(page, fixture, fixture.token);
       await visitPage(page, 'Notebooks');
       await page.getByRole('button', { name: 'Add an asset' }).click();
-      await page.locator('.project-add').getByRole('button', { name: 'New notebook', exact: true }).click();
-      await expect(page.getByRole('dialog', { name: 'New notebook', exact: true })).toBeVisible();
+      await page.locator('.project-add').getByRole('button', { name: 'Start notes', exact: true }).click();
+      await expect(page.getByRole('dialog', { name: 'Start notes', exact: true })).toBeVisible();
     },
   },
   {

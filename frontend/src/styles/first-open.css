@@ -79,8 +79,6 @@
 .command-line pre { margin: 0; padding: 9px 44px 9px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--sunk); color: var(--ink); font: .875rem/20px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .command-line .icon-action { position: absolute; top: 4px; right: 4px; }
 .command-line p { margin-top: var(--space-1); }
-@media (width < 620px) {
-}
 @media (width < 941px) {
   .entry-page .brand { margin-bottom: var(--space-4); }
   .entry-card { --entry-pad: 20px; }

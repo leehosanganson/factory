@@ -30,7 +30,7 @@ export function FirstRequestOffer({ step = false, onSend }: { step?: boolean; on
         {!step && <p className="eyebrow">Your AI model is ready</p>}
         <Title id="first-request-title">Try Factory with a practice ticket</Title>
         <p>It runs in an empty practice project and changes nothing of yours.</p>
-        <label htmlFor="first-request-task">Request</label>
+        <label htmlFor="first-request-task">Ticket</label>
         <textarea id="first-request-task" aria-describedby="practice-security" rows={2} maxLength={262144} required value={task} onChange={(event) => { setTask(event.currentTarget.value); key.current = crypto.randomUUID(); }}/>
         <p id="practice-security">Never include passwords or API keys.</p>
         {error && <p className="error" data-message="error">{error}</p>}

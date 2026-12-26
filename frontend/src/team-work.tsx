@@ -64,7 +64,7 @@ export function TeamWork() {
   return <section className="team-work" aria-labelledby="team-work-title">
     <h2 id="team-work-title">Your team is working on</h2>
     {work.notebooks.length > 0 && <>
-      <h3 id="team-work-notebooks">Project notes</h3>
+      <h3 id="team-work-notebooks">Notes</h3>
       <ul className="notebook-list" aria-labelledby="team-work-notebooks">
         {work.notebooks.map((notebook) => <li key={notebook.name}><a className="notebook-link" href={notebookHref(notebook.name)}>
           <span className="team-work-name two-lines" title={notebook.title}>{notebook.title}<Comma/></span>

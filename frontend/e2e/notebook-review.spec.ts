@@ -20,14 +20,14 @@ const askShots = resolve(process.cwd(), '..', '.local', 'ask-changes-shots');
 const askShotsOn = Boolean(process.env.ASK_CHANGES_SHOTS);
 const askInstruction = 'Compare these two mortgages again with a 25-year term.';
 const askSent = 'Sent. When the new result is ready, find it on the Board.';
-const finishedWords = "This request is finished, so it can't take more changes. Start a new request from the notebook.";
+const finishedWords = "This ticket is finished, so it can't take more changes. Start a new ticket from the note.";
 const reviewHandOff = { notebook: 'house-plan', job_id: jobID, thread_id: askThread, status: 'succeeded', changes_waiting: true, request: task };
 const reviewShots = resolve(process.cwd(), '..', '.local', 'notebooks-f1');
 const cantKeepShots = resolve(process.cwd(), '..', '.local', 'review', 'notebook-cant-keep');
 const notebookLimitation = 'Factory did not run checks because this is a notebook.';
-const keptNotice = 'Kept. These changes are now in your notebook.';
-const keptStateNotice = 'These changes are in your notebook.';
-const discardedNotice = "Discarded. These changes are not in your notebook.";
+const keptNotice = 'Kept. These changes are now in your notes.';
+const keptStateNotice = 'These changes are in your notes.';
+const discardedNotice = "Discarded. These changes are not in your notes.";
 const restoredNotice = "Restored. The pages show the versions from before this was kept. The newer text is still in each page's History.";
 const staleMessage = 'These pages changed after this was kept, so nothing was restored. Open History on each page to choose a version:';
 const goneMessage = 'This result is no longer saved. It may have been discarded.';
@@ -72,7 +72,7 @@ const keepRestShots = resolve(process.cwd(), '..', '.local', 'keep-rest-shots');
 const keepRestButton = 'Keep the 3 pages that can be kept';
 const keepRestAsk = "Keep the 3 pages that can be kept? Shared links can't be kept, so it is left out and not changed. You can restore the version before this from History.";
 const keepRestYes = 'Yes, keep the 3 pages';
-const keepRestNotice = 'Kept 3 pages. Shared links was left out, so it is not in your notebook.';
+const keepRestNotice = 'Kept 3 pages. Shared links was left out, so it is not in your notes.';
 const keepRestLeftOut = "This page is a link to another file, which Factory can't show or keep. It will be left out if you keep the rest.";
 
 // freshMock is a result with a new page, a changed page, a removed page and a page Factory cannot keep.
@@ -300,7 +300,7 @@ test('a result counts its pictures apart from pages and files, and gives the rea
   await expect(fake.getByRole('button')).toHaveCount(0);
   await page.getByRole('button', { name: 'Keep the 1 page and 1 picture that can be kept', exact: true }).click();
   await page.getByRole('button', { name: 'Yes, keep the 1 page and 1 picture', exact: true }).click();
-  await expect(page.locator('[data-message="note"]').filter({ hasText: 'Kept 1 page and 1 picture. Fake and notes.txt were left out, so they are not in your notebook.' })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: 'Kept 1 page and 1 picture. Fake and notes.txt were left out, so they are not in your notes.' })).toBeVisible();
 });
 
 test('a link with no words shows its address', async ({ page }) => {
@@ -387,7 +387,7 @@ test('the review shows new, changed and removed pages as readable Before and Aft
 
 // Each reason a page cannot be kept shows its own sentence under Can't keep, and a summary sits above the actions. No
 // page can be kept, so the server would refuse any Keep: Keep is not offered and Discard is the main action. A file
-// outside the notebook's pages is named by its path and counted as a file, not a page.
+// outside your notes is named by its path and counted as a file, not a page.
 test('each reason a page cannot be kept gives its sentence, and the result offers Discard instead of Keep', async ({ page }) => {
   const mock = freshMock();
   const reasons = [
@@ -448,7 +448,7 @@ test('Keep asks first, then keeps the result, names the changed pages and offers
   const mock = keepableMock();
   await openResult(page, mock);
   await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
-  await expect(page.getByText('Keep these changes in your notebook. You can restore the version before this from History.')).toBeVisible();
+  await expect(page.getByText('Keep these changes in your notes. You can restore the version before this from History.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Yes, keep these changes', exact: true })).toBeFocused();
   expect(mock.calls).toEqual(['review']);
   await checkScreen(page, 'keep-confirm', { dir: reviewShots });
@@ -798,7 +798,7 @@ test('a review treats a page with a human name as a page', async ({ page }) => {
   await expect(page.locator('.review-cannot-keep')).toHaveText("1 page can't be kept (Opening hours), so it will be left out if you keep the rest. The other 3 pages can be kept.");
 });
 
-// A file outside the notebook's pages is left out like a page with a problem. The review names it by its path, says
+// A file outside your notes is left out like a page with a problem. The review names it by its path, says
 // why it can't be kept, and offers Keep of the pages that can be kept; the kept view says what was left out. The
 // screenshots show the review before Keep, in both colour schemes at both widths.
 test('a mixed result with a file outside pages/ keeps the pages that can be kept and leaves the file out', async ({ page }) => {
@@ -811,7 +811,7 @@ test('a mixed result with a file outside pages/ keeps the pages that can be kept
   const changed = page.getByRole('list', { name: 'Changed pages', exact: true });
   const outside = changed.locator(':scope > li').filter({ has: page.getByRole('heading', { name: 'notes.txt', exact: true }) });
   await expect(outside.locator('.review-status')).toHaveText('Will be left out');
-  await expect(outside.locator('.review-problem')).toHaveText("This file is outside the notebook's pages, so Factory can't keep it. It will be left out if you keep the rest.");
+  await expect(outside.locator('.review-problem')).toHaveText("This file is outside your notes, so Factory can't keep it. It will be left out if you keep the rest.");
   await expect(changed.getByRole('heading', { name: 'Notes.txt', exact: true })).toHaveCount(0);
   const link = changed.locator(':scope > li').filter({ hasText: 'Shared links' });
   await expect(link.locator('.review-problem')).toHaveText(keepRestLeftOut);
@@ -821,7 +821,7 @@ test('a mixed result with a file outside pages/ keeps the pages that can be kept
   await page.getByRole('button', { name: keepRestButton, exact: true }).click();
   await expect(page.getByText("Keep the 3 pages that can be kept? Shared links and notes.txt can't be kept, so they are left out and not changed. You can restore the version before this from History.", { exact: true })).toBeVisible();
   await page.getByRole('button', { name: keepRestYes, exact: true }).click();
-  const notice = page.locator('[data-message="note"]').filter({ hasText: 'Kept 3 pages. Shared links and notes.txt were left out, so they are not in your notebook.' });
+  const notice = page.locator('[data-message="note"]').filter({ hasText: 'Kept 3 pages. Shared links and notes.txt were left out, so they are not in your notes.' });
   await expect(notice).toBeVisible();
   await expect(notice).toBeFocused();
   expect(mock.calls).toEqual(['review', 'keep-rest']);

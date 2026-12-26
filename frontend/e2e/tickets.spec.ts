@@ -29,7 +29,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       // An agent is picked at first, so the work starts now as before.
       await expect(picker).toHaveAccessibleName('Assignee: Any agent');
       await expect(dialog.getByRole('button', { name: 'Start', exact: true })).toBeVisible();
-      await dialog.getByLabel('Request', { exact: true }).fill('Write the release notes');
+      await dialog.getByLabel('Ticket title', { exact: true }).fill('Write the release notes');
       await picker.click();
       const menu = page.getByRole('menu', { name: 'Assignee' });
       await expect(menu.getByRole('group', { name: 'People' }).locator('.assignee-option-name')).toHaveText(['No one', 'Alice Ray', 'Bob Lee']);
@@ -65,7 +65,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       await signIn(page, test.info());
       await openComposer(page);
       const dialog = composer(page);
-      await dialog.getByLabel('Request', { exact: true }).fill('Tidy the backlog');
+      await dialog.getByLabel('Ticket title', { exact: true }).fill('Tidy the backlog');
       await dialog.getByRole('button', { name: /^Assignee:/ }).click();
       await page.getByRole('menuitemradio', { name: 'No one' }).click();
       await dialog.getByRole('button', { name: 'Add ticket', exact: true }).click();
@@ -74,7 +74,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       await expect(card(page, 'ticket-1').getByRole('button', { name: 'Assignee: No one' }).locator('svg')).toBeVisible();
 
       await openComposer(page);
-      await dialog.getByLabel('Request', { exact: true }).fill('Fix the footer');
+      await dialog.getByLabel('Ticket title', { exact: true }).fill('Fix the footer');
       await dialog.getByRole('button', { name: /^Assignee:/ }).click();
       await page.getByRole('menuitemradio', { name: 'Codex' }).click();
       await dialog.getByRole('button', { name: 'Start', exact: true }).click();
@@ -245,6 +245,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       await expect(page.getByRole('group', { name: 'Agents', exact: true })).toBeInViewport();
       await search.fill('not a match');
       await expect(page.getByText('No matches', { exact: true })).toBeVisible();
+      await expect(page.locator('[data-announcer="polite"]')).toContainText('No matches');
       await search.fill('cod');
       await expect(page.getByRole('menuitemradio', { name: 'Bob Lee' })).toHaveCount(0);
       await page.getByRole('menuitemradio', { name: 'Codex' }).click();

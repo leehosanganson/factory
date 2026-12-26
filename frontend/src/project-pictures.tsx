@@ -30,7 +30,7 @@ export type Mark = { id?: string } & ({ notebook: boolean } | { picture: string;
 
 // A saved picture takes precedence over the automatic stamp.
 export function ProjectPictureMark({ mark, size }: { mark: Mark; size?: number }) {
-  const name = 'name' in mark ? mark.name : mark.notebook ? 'Notebook' : 'Code';
+  const name = 'name' in mark ? mark.name : mark.notebook ? 'Notes' : 'Code';
   return <ProjectMark size={size} id={mark.id ?? name} name={name} path={'picture' in mark ? pictures[mark.picture] : undefined}/>;
 }
 

@@ -214,7 +214,7 @@ function Card({ thread, refresh, selected, registerTicket, onSelect, onCheck, as
     }
     onSelect(thread.id, action);
   }
-  return <article ref={card} aria-label={teammate ? "Teammate's request" : undefined}
+  return <article ref={card} aria-label={teammate ? "Teammate's ticket" : undefined}
     className={`ticket request-card${selected ? ' is-selected' : ''}${teammate ? ' is-teammate' : ''}${moving ? ' is-moving' : ''}${menuOpen ? ' is-menu' : ''}`} data-revealed={revealed} style={shift && { translate: `${shift.x}px ${shift.y}px` }}
     onPointerDown={event => {
       swiped.current = false;

@@ -44,8 +44,8 @@ export function Recovery({ recovery: { count, retrying, retry }, refresh, csrf, 
   if (count === 0 && !retrying) return <HelperStatus csrf={csrf} refresh={refresh} alone/>;
   return <>
     <section className="panel recovery-panel" aria-labelledby="recovery-count-title">
-      <div className="section-heading"><h2 id="recovery-count-title">Requests needing recovery</h2><span className="recovery-count" data-message="note">{count === 'unavailable' ? 'Not loaded' : count}</span>
-        {typeof count === 'number' && <Hint id="recovery-help" label="About recovery">A request needs recovery when Factory restarted while its work was running. Factory does not run it again, because it may already have changed something outside Factory. Open each request under Recent requests and check what it did before choosing a recovery action.</Hint>}</div>
+      <div className="section-heading"><h2 id="recovery-count-title">Tickets needing recovery</h2><span className="recovery-count" data-message="note">{count === 'unavailable' ? 'Not loaded' : count}</span>
+        {typeof count === 'number' && <Hint id="recovery-help" label="About recovery">A ticket needs recovery when Factory restarted while its work was running. Factory does not run it again, because it may already have changed something outside Factory. Open each ticket under Recent tickets and check what it did before choosing a recovery action.</Hint>}</div>
       {(count === 'unavailable' || retrying) && <p className="muted">Factory could not load this count. <button type="button" className="secondary" disabled={retrying} onClick={retry}>Try again</button></p>}
       <HelperStatus csrf={csrf} refresh={refresh}/>
     </section>
@@ -56,7 +56,7 @@ export function Recovery({ recovery: { count, retrying, retry }, refresh, csrf, 
 type HelperCheck = { worker_online?: boolean; helper_checked_at?: string | null; helper_mode?: 'in_process' | 'separate'; execution_ready?: boolean };
 type HelperLine = { text: string; link?: { label: string; href: string } };
 
-const helperName = "Factory's helper, the program that carries out requests,";
+const helperName = "Factory's helper, the program that carries out tickets,";
 const helperRetryLimit = 3;
 // helperFreshSeconds matches the server's worker_online window, so contact inside it is never called stale.
 const helperFreshSeconds = 15;
@@ -66,7 +66,7 @@ const helperFreshSeconds = 15;
 // and not every separate helper checks in, so one that never did is not a fault.
 function helperTrouble(check: HelperCheck, now: number): HelperLine | null {
   if (check.helper_mode === 'in_process') {
-    return check.execution_ready ? null : { text: `${helperName} is part of this server, but AI model setup is not finished, so requests cannot be sent yet.`, link: { label: 'Finish setup in AI model settings', href: '#harness' } };
+    return check.execution_ready ? null : { text: `${helperName} is part of this server, but AI model setup is not finished, so tickets cannot be sent yet.`, link: { label: 'Finish setup in AI model settings', href: '#harness' } };
   }
   if (!check.helper_checked_at || check.worker_online) return null;
   const seconds = Math.max(0, Math.floor((now - Date.parse(check.helper_checked_at)) / 1000));
@@ -296,7 +296,7 @@ export function JobDetail({ job, history, csrf, onRefresh }: { job: Job; history
       </div>
       {job.recovery_state === 'needs_operator' && (
         <p className="muted">
-          Investigate this request before taking action. This signal does not prove the process stopped or that retrying is safe.
+          Investigate this ticket before taking action. This signal does not prove the process stopped or that retrying is safe.
         </p>
       )}
       {job.status === 'running' && job.progress && (

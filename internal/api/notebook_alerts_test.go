@@ -66,7 +66,7 @@ func TestAlertLinksOpenTheNotebookReviewForTheOperatorOnly(t *testing.T) {
 	}
 
 	unnamed := handler.alertForThread("admin", notebookThread.Thread.ID, link, false, false)
-	if unnamed.Title != "A request is finished" || unnamed.Link != link || strings.Contains(unnamed.Title+unnamed.Body+unnamed.Link, "plan") || strings.Contains(unnamed.Title+unnamed.Body, "bathroom") {
+	if unnamed.Title != "A ticket is finished" || unnamed.Link != link || strings.Contains(unnamed.Title+unnamed.Body+unnamed.Link, "plan") || strings.Contains(unnamed.Title+unnamed.Body, "bathroom") {
 		t.Fatalf("an unnamed alert named the request or notebook: %+v", unnamed)
 	}
 	if quiet := handler.alertForThread("admin", notebookThread.Thread.ID, "", false, true); quiet.Link != "" {
@@ -133,7 +133,7 @@ func TestPhoneAlertsNameTheNotebookForOperatorHandOffs(t *testing.T) {
 	}
 
 	unnamed := handler.alertForThread("admin", reviewThread, link, false, false)
-	if unnamed.Title != "A request is finished" || unnamed.Link != link {
+	if unnamed.Title != "A ticket is finished" || unnamed.Link != link {
 		t.Errorf("unnamed alert = %+v, want the unnamed finished wording and the front page link", unnamed)
 	}
 	if strings.Contains(unnamed.Title+unnamed.Body+unnamed.Link, "House") || strings.Contains(unnamed.Title+unnamed.Body+unnamed.Link, "plan") {

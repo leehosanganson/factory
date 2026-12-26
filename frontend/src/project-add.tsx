@@ -59,7 +59,7 @@ export function ProjectAdd({ label = 'Add to project', newRequest, newNote, newN
     <MenuButton label={label} icon="plus" className="page-more" menuClassName="page-more-menu">
       {newRequest && <button type="button" onClick={newRequest}>New ticket</button>}
       {newNote && <button type="button" onClick={newNote}>New note</button>}
-      {(adding || newNotebook) && <button type="button" onClick={newNotebook ?? (() => setOpen('notebook'))}>New notebook</button>}
+      {(adding || newNotebook) && <button type="button" onClick={newNotebook ?? (() => setOpen('notebook'))}>Start notes</button>}
       {adding && <button type="button" onClick={() => setOpen('folders')}>Add folders</button>}
     </MenuButton>
     {adding && open === 'folders' && <FolderChoices {...adding} button={() => box.current?.querySelector('button') ?? null} onClose={close}/>}
@@ -71,7 +71,7 @@ export function ProjectAdd({ label = 'Add to project', newRequest, newNote, newN
 export function NewNotebookButton(adding: Adding) {
   const [open, setOpen] = useState(false);
   return <>
-    <button type="button" className="project-start" aria-haspopup="dialog" onClick={() => setOpen(true)}>New notebook</button>
+    <button type="button" className="project-start" aria-haspopup="dialog" onClick={() => setOpen(true)}>Start notes</button>
     {open && <NewNotebook {...adding} onClose={() => setOpen(false)}/>}
   </>;
 }
@@ -149,7 +149,7 @@ export function NewNotebook({ project: fixed, initial, directory, csrf, changed,
     if (sending.current) return;
     setError('');
     if (!text.trim()) {
-      setError('Give the notebook a title.');
+      setError('Give the notes a title.');
       field.current?.focus();
       return;
     }
@@ -160,7 +160,7 @@ export function NewNotebook({ project: fixed, initial, directory, csrf, changed,
     setBusy(false);
   }
   return <Sheet open onClose={onClose} className="request-composer project-form" labelledBy="new-notebook-title" initialFocus={() => field.current}>
-    <h2 id="new-notebook-title">New notebook</h2>
+    <h2 id="new-notebook-title">Start notes</h2>
     <form noValidate autoComplete="off" onSubmit={event => void submit(event)}>
       <div className="project-form-name">
         <ProjectPictureMark mark={{ notebook: true }}/>
@@ -178,11 +178,11 @@ export function NewNotebook({ project: fixed, initial, directory, csrf, changed,
           {choices.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </Select>
       </>}
-      {empty && <label className="project-shown"><input type="checkbox" checked={shown} onChange={event => setShown(event.target.checked)}/> <span>Show {project.name} to everyone who can open this notebook</span></label>}
+      {empty && <label className="project-shown"><input type="checkbox" checked={shown} onChange={event => setShown(event.target.checked)}/> <span>Show {project.name} to everyone who can open these notes</span></label>}
       {error && <p id="new-notebook-error" data-message="error">{error}</p>}
       <div className="confirm-layer-actions">
         <button type="button" className="secondary" onClick={onClose}>Cancel</button>
-        <button type="submit" aria-disabled={busy}>Create notebook</button>
+        <button type="submit" aria-disabled={busy}>Create</button>
       </div>
     </form>
   </Sheet>;

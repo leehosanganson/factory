@@ -4,7 +4,7 @@ import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
-// Recent tickets on Schedules is open at the top while a request needs recovery, and otherwise a fold at the bottom. It shows the 10 newest requests first, and Show more requests adds 10 more
+// Recent tickets on Schedules is open at the top while a request needs recovery, and otherwise a fold at the bottom. It shows the 10 newest requests first, and Show more tickets adds 10 more
 // each press, so a long history does not make the page very long. The job listing is mocked with 25 requests, oldest first
 // as the server sends them. Each row has the shape the real list sends the operator: the task's first line as title
 // on the operator's own requests, and who sent it. The list never carries the task itself.
@@ -39,40 +39,40 @@ async function openTasks(page: Page) {
 const panel = (page: Page) => page.locator('.jobs-panel');
 const titles = (page: Page) => panel(page).locator('.job-link');
 
-test('Recent tickets shows the 10 newest, then 10 more each time Show more requests is pressed', async ({ page }) => {
+test('Recent tickets shows the 10 newest, then 10 more each time Show more tickets is pressed', async ({ page }) => {
   await openTasks(page);
   await expect(titles(page)).toHaveCount(10);
   await expect(titles(page).first()).toHaveText(label(25));
   await expect(titles(page).last()).toHaveText(label(16));
   const status = panel(page).locator('[data-message="note"]').filter({ hasText: 'Showing' });
-  await expect(status).toHaveText('Showing 10 of 25 requests.');
+  await expect(status).toHaveText('Showing 10 of 25 tickets.');
 
-  const more = panel(page).getByRole('button', { name: 'Show more requests', exact: true });
+  const more = panel(page).getByRole('button', { name: 'Show more tickets', exact: true });
   await more.click();
   await expect(titles(page)).toHaveCount(20);
   await expect(titles(page).nth(10)).toHaveText(label(15));
-  await expect(status).toHaveText('Showing 20 of 25 requests.');
+  await expect(status).toHaveText('Showing 20 of 25 tickets.');
   await expect(more).toBeFocused();
 
   await more.click();
   await expect(titles(page)).toHaveCount(25);
   await expect(titles(page).last()).toHaveText(label(1));
-  await expect(status).toHaveText('Showing 25 of 25 requests.');
+  await expect(status).toHaveText('Showing 25 of 25 tickets.');
   await expect(more).toHaveCount(0);
   await expect(titles(page).nth(20)).toBeFocused();
 });
 
-test('on a 360px phone Show more requests is tall enough to tap and the page does not scroll sideways', async ({ page }) => {
+test('on a 360px phone Show more tickets is tall enough to tap and the page does not scroll sideways', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });
   await openTasks(page);
   await expect(titles(page)).toHaveCount(10);
-  const more = panel(page).getByRole('button', { name: 'Show more requests', exact: true });
+  const more = panel(page).getByRole('button', { name: 'Show more tickets', exact: true });
   expect((await more.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   const widths = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, inner: window.innerWidth }));
   expect(widths.scroll).toBeLessThanOrEqual(widths.inner);
 });
 
-test('a short history shows every request and no Show more requests button', async ({ page }) => {
+test('a short history shows every request and no Show more tickets button', async ({ page }) => {
   const fixture = await runtime();
   await page.route('**/ui/api/v1/jobs?**', (route: Route) => route.request().method() === 'GET' ? route.fulfill({ json: { jobs: jobs.slice(0, 4), has_more: false } }) : route.fallback());
   await page.goto(fixture.url);
@@ -81,7 +81,7 @@ test('a short history shows every request and no Show more requests button', asy
   await visitPage(page, 'Schedules');
   await expect(titles(page)).toHaveCount(4);
   await expect(titles(page).first()).toHaveText(label(4));
-  await expect(panel(page).getByRole('button', { name: 'Show more requests' })).toHaveCount(0);
+  await expect(panel(page).getByRole('button', { name: 'Show more tickets' })).toHaveCount(0);
   await expect(panel(page).getByText(/^Showing/)).toHaveCount(0);
 });
 
@@ -113,7 +113,7 @@ test('a request someone else sent is named by who sent it and when, not by its p
   await expect(titles(page)).toHaveCount(2);
   await expect(titles(page).first()).toHaveText(label(1));
   const shown = await page.evaluate((value) => new Date(value).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }), at);
-  await expect(titles(page).last()).toHaveText(`Request by Alice, ${shown}`);
+  await expect(titles(page).last()).toHaveText(`Ticket by Alice, ${shown}`);
 });
 
 test('a finished run reads as the board does: only the newest run of a request carries its state', async ({ page }) => {
@@ -176,7 +176,7 @@ test.describe('with nothing to recover', () => {
 
     await page.route('**/ui/api/v1/operations', (route) => route.fulfill({ json: { recovery_needed: 1, running: 0 } }));
     await page.getByRole('button', { name: 'Refresh', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Requests needing recovery' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Tickets needing recovery' })).toBeVisible();
     await expect(heading(page)).toHaveCount(1);
     await expect(heading(page)).toHaveText('Recent tickets');
     await expect(titles(page).first()).toBeVisible();
@@ -196,7 +196,7 @@ test.describe('with nothing to recover', () => {
   test('a list that could not be read says so, with Try again', async ({ page }) => {
     let fail = true;
     await open(page, (route) => fail ? route.fulfill({ status: 500, json: { error: { message: 'raw server text' } } }) : route.fulfill({ json: { jobs: jobs.slice(0, 3), has_more: false } }));
-    await expect(panel(page)).toContainText('Factory could not load recent requests.');
+    await expect(panel(page)).toContainText('Factory could not load recent tickets.');
     fail = false;
     await panel(page).getByRole('button', { name: 'Try again', exact: true }).click();
     await expect(heading(page)).toHaveText('Recent tickets (3)');

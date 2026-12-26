@@ -49,7 +49,7 @@ test('one changed word is one suggestion of whole words, and Page options has th
   await expect(page.locator('.live-suggest-insert')).toHaveText('mostly');
 
   await page.getByRole('button', { name: 'Page options', exact: true }).click();
-  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download notebook (.zip)', exact: true }).click()]);
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download all notes (.zip)', exact: true }).click()]);
   expect(download.suggestedFilename()).toBe('reading.zip');
 
   await bar.getByRole('button', { name: 'Keep all' }).click();

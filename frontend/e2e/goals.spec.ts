@@ -507,7 +507,7 @@ async function draftFlow(page: Page, width: number, height: number, suffix: stri
   await picker.click();
   await expect(page.getByRole('option', { name: 'Launch the spring menu' })).toHaveCount(1);
   await page.getByRole('option', { name: 'Launch the spring menu' }).click();
-  await page.getByLabel('Request', { exact: true }).fill('Update the spring menu page.');
+  await page.getByLabel('Ticket title', { exact: true }).fill('Update the spring menu page.');
   await picker.scrollIntoViewIfNeeded();
   await shot(page, `new-request-goal-${suffix}`);
   await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
@@ -588,7 +588,7 @@ test('a failed goal attach keeps the request and says so', async ({ page }) => {
   await expect(picker).toBeVisible();
   await picker.click();
   await page.getByRole('option', { name: 'Launch the spring menu' }).click();
-  await page.getByLabel('Request', { exact: true }).fill('Update the spring menu page.');
+  await page.getByLabel('Ticket title', { exact: true }).fill('Update the spring menu page.');
   await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
   await page.locator('.drafts-tray summary').click();
   await page.getByRole('button', { name: 'Send', exact: true }).click();
@@ -639,7 +639,7 @@ test('a failed goals load leaves the new-request form without a goal picker', as
   await page.setViewportSize({ width: 1280, height: 900 });
   await signIn(page, 'submitter');
   await page.getByRole('button', { name: 'New ticket' }).click();
-  await expect(page.getByLabel('Request', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Ticket title', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Goal', { exact: true })).toHaveCount(0);
   await expect(page.getByText('Factory could not load the goals for this project.')).toHaveCount(0);
 });
@@ -653,9 +653,9 @@ test('a failed goal picker on a request says so, and Try again loads the goals',
   await page.setViewportSize({ width: 1280, height: 900 });
   await signIn(page, 'submitter');
   await page.getByRole('button', { name: 'New ticket' }).click();
-  await expect(page.getByLabel('Request', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Ticket title', { exact: true })).toBeVisible();
   failing = true;
-  await page.getByLabel('Request', { exact: true }).fill('Update the spring menu page.');
+  await page.getByLabel('Ticket title', { exact: true }).fill('Update the spring menu page.');
   await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
   await page.locator('.drafts-tray summary').click();
   await page.getByRole('button', { name: 'Send', exact: true }).click();

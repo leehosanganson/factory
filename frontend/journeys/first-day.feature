@@ -2,7 +2,7 @@ Feature: The first day with Factory
   Somebody has just started Factory. They want to see an agent finish real work in a project of their own.
 
   @phone
-  Scenario: From the first sign-in to a finished request
+  Scenario: From the first sign-in to a finished ticket
     Given a new Factory with a computer that is signed in to Claude Code
     When I sign in
     Then the next step is "AI model"
@@ -10,10 +10,10 @@ Feature: The first day with Factory
     Then the next step is "Project"
     When I make the project "Weekend"
     And I ask for "Write three ideas for a rainy weekend."
-    Then the request belongs to "Weekend"
+    Then the ticket belongs to "Weekend"
     And the agent answers "I wrote a note with three ideas."
     When I keep the result
-    Then the request is done
+    Then the ticket is done
     And "Weekend" has the note "Hello"
 
   Scenario: The computer has no login, so I paste an API key

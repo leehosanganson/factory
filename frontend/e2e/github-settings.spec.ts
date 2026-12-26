@@ -166,7 +166,7 @@ test('connected: repositories can be added, and removal and disconnect ask first
 
   // Disconnect asks first, and keeping the connection sends no request.
   await disconnect.click();
-  await expect(page.getByText(/Queued requests for these projects will be cancelled/)).toBeVisible();
+  await expect(page.getByText(/Queued tickets for these projects will be cancelled/)).toBeVisible();
   await page.getByRole('button', { name: 'Keep it connected' }).click();
   expect(github.sent.filter((item) => item.method === 'DELETE')).toHaveLength(0);
 
@@ -175,7 +175,7 @@ test('connected: repositories can be added, and removal and disconnect ask first
   await page.getByLabel('Add a repository', { exact: true }).fill('https://github.com/octo/site');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(page.locator('[data-message="note"]').filter({ hasText: 'octo/site was added. It now appears in the Project list when you assign work.' })).toBeVisible();
-  await expect(page.locator('[data-message="note"]').filter({ hasText: 'The first request copies the project, so it can take a little longer.' })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: 'The first ticket copies the project, so it can take a little longer.' })).toBeVisible();
   const add = github.sent.find((item) => item.method === 'POST' && item.path === '/projects');
   expect(add?.body).toContain('https://github.com/octo/site');
   await expect(page.getByLabel('Add a repository', { exact: true })).toHaveValue('');
@@ -183,7 +183,7 @@ test('connected: repositories can be added, and removal and disconnect ask first
   // Remove asks first, and confirming removes the repository from the list.
   github.answer({ ...connected, projects: [added] });
   await remove.click();
-  await expect(page.getByText('Remove octo/widgets? Queued requests for this project will be cancelled.')).toBeVisible();
+  await expect(page.getByText('Remove octo/widgets? Queued tickets for this project will be cancelled.')).toBeVisible();
   await page.getByRole('button', { name: 'Yes, remove octo/widgets' }).click();
   await expect(page.locator('[data-message="note"]').filter({ hasText: 'octo/widgets was removed.' })).toBeVisible();
   await expect(page.getByText('octo/widgets', { exact: true })).toHaveCount(0);

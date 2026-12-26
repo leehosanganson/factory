@@ -113,7 +113,7 @@ test('the composer fills the task from the saved request listbox', async ({ page
   await page.getByRole('option', { name: 'fixture' }).click();
   await page.getByLabel('Templates').click();
   await page.getByRole('option', { name: hours.name }).click();
-  await expect(page.getByLabel('Request', { exact: true })).toHaveValue(hours.task);
+  await expect(page.getByLabel('Ticket title', { exact: true })).toHaveValue(hours.task);
   await expect(page.locator('#draft-assignee')).toHaveAccessibleName('Assignee: Codex');
   await expect(page.locator('#assign-request')).toHaveAccessibleDescription(/Codex/);
 });
@@ -126,7 +126,7 @@ test('Use opens New ticket filled in from a saved request, and the text stays ed
   await expect(saved.getByText(hours.task)).toBeVisible();
   await saved.getByRole('button', { name: `Use ${hours.name}`, exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'New ticket' });
-  const task = dialog.getByLabel('Request', { exact: true });
+  const task = dialog.getByLabel('Ticket title', { exact: true });
   await expect(task).toHaveValue(hours.task);
   await expect(dialog.getByRole('button', { name: /^Assignee:/ })).toHaveAccessibleName('Assignee: Codex');
   await task.fill('Update the opening hours on the contact page and the footer.');
@@ -142,18 +142,18 @@ test('Use asks before it replaces an unsent request', async ({ page }) => {
   await visitPage(page, 'Board');
   await page.getByRole('button', { name: 'New ticket' }).and(page.locator('#new-request')).click();
   const dialog = page.getByRole('dialog', { name: 'New ticket' });
-  await dialog.getByLabel('Request', { exact: true }).fill('My own words.');
+  await dialog.getByLabel('Ticket title', { exact: true }).fill('My own words.');
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await visitPage(page, 'Schedules');
   const use = page.getByRole('button', { name: `Use ${hours.name}`, exact: true });
   await use.click();
-  const confirm = page.getByRole('dialog', { name: 'Replace your unsent request?', exact: true });
+  const confirm = page.getByRole('dialog', { name: 'Replace your unsent ticket?', exact: true });
   await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(dialog).toBeHidden();
   await use.click();
   await confirm.getByRole('button', { name: 'Replace', exact: true }).click();
-  await expect(dialog.getByLabel('Request', { exact: true })).toHaveValue(hours.task);
+  await expect(dialog.getByLabel('Ticket title', { exact: true })).toHaveValue(hours.task);
 });
 
 test('a saved request chosen just before leaving does not fill in a later New ticket', async ({ page }) => {
@@ -168,7 +168,7 @@ test('a saved request chosen just before leaving does not fill in a later New ti
   await page.locator('#new-request').click();
   const dialog = page.getByRole('dialog', { name: 'New ticket' });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByLabel('Request', { exact: true })).toHaveValue('');
+  await expect(dialog.getByLabel('Ticket title', { exact: true })).toHaveValue('');
 });
 
 test('Repeat on a schedule asks before it replaces an unsent schedule', async ({ page }) => {
@@ -318,7 +318,7 @@ test('saved requests can be renamed, edited and deleted only by their creator', 
   await expect(page.locator('[data-message="note"]').filter({ hasText: 'Saved “Opening hours”.' })).toBeVisible();
   await expect(row.locator('.template-name')).toHaveText('Opening hours');
   await row.getByRole('button', { name: 'Edit', exact: true }).click();
-  await row.getByLabel('Request', { exact: true }).fill('Update the opening hours on the contact and footer pages.');
+  await row.getByLabel('Ticket', { exact: true }).fill('Update the opening hours on the contact and footer pages.');
   await row.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(row.locator('.template-task')).toHaveText('Update the opening hours on the contact and footer pages.');
   await row.getByRole('button', { name: 'Delete', exact: true }).click();

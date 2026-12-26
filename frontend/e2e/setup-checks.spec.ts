@@ -77,13 +77,13 @@ test('adding a project offers the check choice, and saving it sets the first req
   await signIn(page, runtime);
   await addLink(page);
   const setup = page.locator('.project-setup-checks');
-  await expect(setup.getByRole('heading', { name: 'Check notes before its first request' })).toBeVisible();
-  await expect(setup.getByRole('heading', { name: 'Check notes before its first request' })).toBeFocused();
+  await expect(setup.getByRole('heading', { name: 'Check notes before its first ticket' })).toBeVisible();
+  await expect(setup.getByRole('heading', { name: 'Check notes before its first ticket' })).toBeFocused();
   await expect(setup.getByText("Automatic runs the project's own tests, or checks the pages and links of a website that has none.", { exact: false })).toBeVisible();
   await expect(setup.getByRole('radio', { name: /Automatic/ })).toBeChecked();
   await setup.getByRole('radio', { name: /Check the website's pages and links/ }).check();
   await setup.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(setup.locator('.project-checks-status')).toHaveText("Saved. Factory will check this project's requests this way.");
+  await expect(setup.locator('.project-checks-status')).toHaveText("Saved. Factory will check this project's tickets this way.");
   expect(presets.saves).toEqual(['website']);
 });
 
@@ -100,7 +100,7 @@ test('skipping the check choice saves nothing and keeps Automatic', async ({ pag
   expect(presets.saves).toEqual([]);
 });
 
-test('creating an empty project offers the check choice before its first request', async ({ page }, testInfo) => {
+test('creating an empty project offers the check choice before its first ticket', async ({ page }, testInfo) => {
   const runtime = await fixture(testInfo);
   const presets: Presets = { current: 'automatic', saves: [] };
   const folders = [{ name: 'site', versioned: true, state: 'ready', reason: '' }];
@@ -126,10 +126,10 @@ test('creating an empty project offers the check choice before its first request
   await page.getByLabel('Name for a new empty project').fill('notes');
   await page.getByRole('button', { name: 'Create empty project', exact: true }).click();
   const setup = page.locator('.project-setup-checks');
-  await expect(setup.getByRole('heading', { name: 'Check notes before its first request' })).toBeVisible();
+  await expect(setup.getByRole('heading', { name: 'Check notes before its first ticket' })).toBeVisible();
   await setup.getByRole('radio', { name: /I'll check it myself/ }).check();
   await setup.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(setup.locator('.project-checks-status')).toHaveText("Saved. Factory will check this project's requests this way.");
+  await expect(setup.locator('.project-checks-status')).toHaveText("Saved. Factory will check this project's tickets this way.");
   expect(presets.saves).toEqual(['none']);
 });
 
@@ -166,7 +166,7 @@ test('adding a GitHub repository offers the check choice, which Done closes with
   await page.getByLabel('Add a repository').fill('octo/site');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   const setup = page.locator('.project-setup-checks');
-  await expect(setup.getByRole('heading', { name: 'Check site before its first request' })).toBeFocused();
+  await expect(setup.getByRole('heading', { name: 'Check site before its first ticket' })).toBeFocused();
   await expect(setup.getByRole('radio', { name: /Automatic/ })).toBeChecked();
   await setup.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(page.locator('.project-setup-checks')).toHaveCount(0);
@@ -198,7 +198,7 @@ test('setting up version control for a folder project offers the check choice', 
   await openSettings(page, 'code/folder');
   await page.getByRole('button', { name: 'Set up notes to track changes', exact: true }).click();
   const setup = page.locator('.project-setup-checks');
-  await expect(setup.getByRole('heading', { name: 'Check notes before its first request' })).toBeVisible();
+  await expect(setup.getByRole('heading', { name: 'Check notes before its first ticket' })).toBeVisible();
   await setup.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(page.locator('.project-setup-checks')).toHaveCount(0);
   expect(presets.saves).toEqual([]);

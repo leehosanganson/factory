@@ -50,7 +50,7 @@
 .project-row { gap: var(--space-2); }
 .project-row a, .project-open { min-height: 36px; }
 .project-row a:hover, .project-card:not(:has(.project-links a:hover)):hover .project-caption a, .project-links a:hover, .project-open { color: var(--accent); }
-.project-requests button.quiet { margin-left: 20px; padding: 0 var(--space-2); text-decoration: none; color: var(--muted); }
+.project-requests button.quiet { margin-left: var(--space-6); padding: 0 var(--space-2); text-decoration: none; color: var(--muted); }
 .project-requests button.quiet:hover { background: var(--hover); color: var(--ink); }
 .project-caption, .project-open { font: var(--type-item); }
 .project-card { position: relative; display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); align-self: stretch; }

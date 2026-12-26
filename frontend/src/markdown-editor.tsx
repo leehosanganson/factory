@@ -6,7 +6,7 @@ import { Language, defineLanguageFacet, syntaxHighlighting, syntaxTree } from '@
 import { parser as markdownParser, Strikethrough, TaskList } from '@lezer/markdown';
 import { tagHighlighter, tags } from '@lezer/highlight';
 import { notebookName, PictureWidget } from './editor/pictures';
-import { activeLines, hiddenMarks } from './editor/syntax';
+import { activeLines, caretPlaced, hiddenMarks } from './editor/syntax';
 import { cellAt } from './editor/tables';
 
 // Pipe rows stay paragraphs in the syntax tree. The notebook wraps their text in a grid.
@@ -294,6 +294,7 @@ export function MarkdownEditor({ value, onChange, readOnly = false, label, id, d
           EditorView.lineWrapping,
           markdownLanguage,
           syntaxHighlighting(highlight),
+          caretPlaced,
           livePreview,
           keepHeading,
           // The sticky page tools above and the formatting bar below stay clear of the cursor line.

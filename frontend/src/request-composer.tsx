@@ -56,7 +56,7 @@ export function RequestComposer({ repositories, agents, people, labels, queueBlo
     setTitle(nextTitle);
     setBody(nextBody);
     saveCompose(nextBody ? nextTitle + '\n' + nextBody : nextTitle);
-    field.current?.setCustomValidity(nextTitle.trim() ? '' : 'Enter a request.');
+    field.current?.setCustomValidity(nextTitle.trim() ? '' : 'Enter a title.');
   }
   function fill(text: string) {
     const [first, ...rest] = text.split('\n');
@@ -116,7 +116,7 @@ export function RequestComposer({ repositories, agents, people, labels, queueBlo
     const form = event.currentTarget;
     const primary = (event.nativeEvent as SubmitEvent).submitter?.id === 'assign-request';
     if (!title.trim()) {
-      field.current?.setCustomValidity('Enter a request.');
+      field.current?.setCustomValidity('Enter a title.');
       field.current?.reportValidity();
       return;
     }
@@ -168,7 +168,7 @@ export function RequestComposer({ repositories, agents, people, labels, queueBlo
       initialFocus={() => field.current} kept={() => task.trim() !== ''}>
       <div className="request-heading">
         <h2 id="composer-title">New ticket</h2>
-        <Hint id="draft-task-warning" label="Request privacy" icon="shield">Never paste passwords or API keys.</Hint>
+        <Hint id="draft-task-warning" label="Ticket privacy" icon="shield">Never paste passwords or API keys.</Hint>
         <IconButton icon="close" label="Cancel" onClick={cancel}/>
       </div>
       <form onSubmit={(event) => void submit(event)} autoComplete="off" onKeyDown={(event) => {
@@ -178,7 +178,7 @@ export function RequestComposer({ repositories, agents, people, labels, queueBlo
         event.preventDefault();
         if (!reason) event.currentTarget.requestSubmit(event.currentTarget.querySelector<HTMLButtonElement>('#assign-request'));
       }}>
-        <label htmlFor="draft-task" className="sr-only">Request</label>
+        <label htmlFor="draft-task" className="sr-only">Ticket title</label>
         <textarea ref={field} id="draft-task" name="task" aria-describedby="draft-task-warning" rows={1} maxLength={262144 - (body ? body.length + 1 : 0)} required value={title} placeholder="Ticket title" onChange={({ currentTarget }) => {
           const [first, ...rest] = currentTarget.value.split('\n');
           write(first, rest.length ? (body ? [...rest, body] : rest).join('\n') : body);

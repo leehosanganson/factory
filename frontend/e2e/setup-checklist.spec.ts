@@ -71,7 +71,7 @@ test('with nothing set up, Requests names what is still needed and Settings show
   const summary = checklist(page).locator('summary');
   await expect(summary).toContainText('0 of 5 done');
   await expect(checklist(page).locator('details')).toHaveAttribute('open', '');
-  await expectStep(page, 'AI model', 'Not done', 'Needed to start requests');
+  await expectStep(page, 'AI model', 'Not done', 'Needed to start tickets');
   await expectStep(page, 'Your projects', 'Not done', 'Practice only');
   await expectStep(page, 'GitHub', 'Not done', 'Zip downloads only');
   await expectStep(page, 'Teammates', 'Not done', 'No teammates yet');
@@ -132,8 +132,8 @@ test('someone with only a notebook has that step done, and all setup steps open 
   await expect(summaryLine(page).locator('.done')).toHaveText('Project');
   await expect(summaryLine(page).getByRole('button', { name: 'New project' })).toHaveCount(0);
   await summaryLine(page).getByRole('link', { name: 'See all setup steps' }).click();
-  await expectStep(page, 'Notebooks', 'Done', '1 notebook');
-  await step(page, 'Notebooks').getByRole('link').click();
+  await expectStep(page, 'Notes', 'Done', '1 project');
+  await step(page, 'Notes').getByRole('link').click();
   await expect(page).toHaveURL(/#everything\?kind=notebook$/);
 });
 

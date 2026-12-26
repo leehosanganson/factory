@@ -57,7 +57,7 @@ test('the operator sees the check choice on an unchecked result and saves a pres
   await expect(page.getByRole('radio', { name: /Automatic/ })).toBeFocused();
   await page.getByRole('radio', { name: /Check the website's pages and links/ }).check();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.locator('.project-checks-status')).toHaveText('Saved. Factory will use this for future requests in this project. This result stays as it is.');
+  await expect(page.locator('.project-checks-status')).toHaveText('Saved. Factory will use this for future tickets in this project. This result stays as it is.');
   await page.locator('.project-checks-panel').getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page.locator('.project-checks-panel')).toHaveCount(0);
   await expect(page.locator('.peek-actions').getByRole('button', { name: 'More actions', exact: true })).toBeFocused();

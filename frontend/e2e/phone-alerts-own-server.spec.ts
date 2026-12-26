@@ -43,11 +43,11 @@ const ownServerLink = /^https:\/\/ntfy\.example\.com\/factory-[A-Za-z0-9_-]{22,}
 test('one tap with the public ntfy.sh default keeps the public warning in the card and the saved panel', async ({ page }) => {
   const posted = await openNotifications(page);
   const card = phoneCard(page);
-  await expect(card.getByText('Anyone with the link can read these alerts, so they never name your ticket or notebook. They only say that work finished, needs your answer, or a dated note is due.')).toBeVisible();
+  await expect(card.getByText('Anyone with the link can read these alerts, so they never name your ticket or notes. They only say that work finished, needs your answer, or a dated note is due.')).toBeVisible();
   await card.getByRole('button', { name: 'Set up with ntfy.sh' }).click();
   await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toBeVisible();
   expect(posted[0]?.url).toMatch(/^https:\/\/ntfy\.sh\/factory-[A-Za-z0-9_-]{22,}$/);
-  await expect(card.getByText('Alerts reach your phone anywhere it has internet. They go through the free public ntfy.sh service, so only someone with this link can read them, and they never name your ticket or notebook: they only say that work finished, needs your answer, or a dated note is due. For alerts that name the ticket, choose Change link and paste a Slack or Discord link.')).toBeVisible();
+  await expect(card.getByText('Alerts reach your phone anywhere it has internet. They go through the free public ntfy.sh service, so only someone with this link can read them, and they never name your ticket or notes: they only say that work finished, needs your answer, or a dated note is due. For alerts that name the ticket, choose Change link and paste a Slack or Discord link.')).toBeVisible();
   await expect(card.getByText('Messages go through', { exact: false })).toHaveCount(0);
 });
 
@@ -94,7 +94,7 @@ test('an address that is not a plain server address gets a plain error and nothi
   await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toHaveCount(0);
 });
 
-const publicWarning = 'Alerts reach your phone anywhere it has internet. They go through the free public ntfy.sh service, so only someone with this link can read them, and they never name your ticket or notebook: they only say that work finished, needs your answer, or a dated note is due. For alerts that name the ticket, choose Change link and paste a Slack or Discord link.';
+const publicWarning = 'Alerts reach your phone anywhere it has internet. They go through the free public ntfy.sh service, so only someone with this link can read them, and they never name your ticket or notes: they only say that work finished, needs your answer, or a dated note is due. For alerts that name the ticket, choose Change link and paste a Slack or Discord link.';
 
 // The server may report the host as it was written. The saved panel must word it truthfully, and a bare IP
 // address, which means nothing to a person, is not shown.

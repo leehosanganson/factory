@@ -3,14 +3,14 @@ import { expectNoHorizontalScroll } from './notebook-screens.js';
 import { openProjects, project, site } from './projects-mock.js';
 
 const filter = '#everything?kind=notebook';
-const sheet = (page: Page) => page.getByRole('dialog', { name: 'New notebook' });
+const sheet = (page: Page) => page.getByRole('dialog', { name: 'Start notes' });
 const plus = (page: Page) => page.getByRole('button', { name: 'Add an asset' });
 const title = (page: Page) => sheet(page).getByRole('textbox', { name: 'Title', exact: true });
-const create = (page: Page) => sheet(page).getByRole('button', { name: 'Create notebook' }).click();
+const create = (page: Page) => sheet(page).getByRole('button', { name: 'Create' }).click();
 
 async function start(page: Page) {
   await plus(page).click();
-  await page.locator('.project-add').getByRole('button', { name: 'New notebook', exact: true }).click();
+  await page.locator('.project-add').getByRole('button', { name: 'Start notes', exact: true }).click();
   await expect(title(page)).toBeFocused();
 }
 
@@ -22,7 +22,7 @@ for (const old of ['#notebooks', '#notebooks/new']) test(`${old} replaces the ad
     await page.keyboard.press('Escape');
   }
   await expect(page).toHaveURL(/#everything\?kind=notebook$/);
-  await expect(page.getByRole('button', { name: 'Notebooks', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Notes by project', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.goBack();
   await expect(page).toHaveURL(/#workbench$/);
 });
@@ -66,7 +66,7 @@ test('Assets defaults to no project and creates in the one chosen', async ({ pag
 
 test('the empty filter selects its project and a refusal keeps the title and shows the error', async ({ page }) => {
   const state = await openProjects(page, { address: filter + '&group=p1', names: [site], projects: [project('p1', 'Shop', [site])] });
-  await page.locator('.every-empty').getByRole('button', { name: 'New notebook' }).click();
+  await page.locator('.every-empty').getByRole('button', { name: 'Start notes' }).click();
   await expect(sheet(page).locator('#new-notebook-project')).toHaveText('Shop');
   state.refuse = { status: 409, code: 'worker_outdated', message: 'Update the helper to add a notebook.' };
   await title(page).fill('Stock');
@@ -95,7 +95,7 @@ test('the pages on a notebook card line up under its title', async ({ page }) =>
 for (const old of ['#notebooks', '#notebook/', '#notebooks/new']) test(`${old} opens after signing in, and again when the page is loaded with it`, async ({ page }) => {
   await openProjects(page, { address: old, names: ['bakery'] });
   const opened = async () => {
-    await expect(page.getByRole('button', { name: 'Notebooks', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: 'Notes by project', exact: true })).toHaveAttribute('aria-pressed', 'true');
     if (old.endsWith('/new')) await expect(title(page)).toBeFocused();
     else await expect(page).toHaveURL(/#everything\?kind=notebook$/);
   };
@@ -128,6 +128,6 @@ test('a notebook created from the address opens, and Back returns to the filter 
   await expect(page).toHaveURL(/#notebook\/orders$/);
   await page.goBack();
   await expect(page).toHaveURL(/#everything\?kind=notebook$/);
-  await expect(page.getByRole('button', { name: 'Notebooks', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Notes by project', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(sheet(page)).toHaveCount(0);
 });

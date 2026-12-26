@@ -158,7 +158,7 @@ test('a schedule removed during an edit keeps the typed text until the sheet clo
 test('beside requests to recover, the list has its own heading, which gets the focus when a schedule goes away', async ({ page }) => {
   await page.route('**/ui/api/v1/operations', (route) => route.fulfill({ json: { recovery_needed: 2, running: 0 } }));
   const state = await openRows(page, [row('one'), row('two')]);
-  await expect(page.getByRole('heading', { name: 'Requests needing recovery', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Tickets needing recovery', exact: true })).toBeVisible();
   const list = page.getByRole('region', { name: 'All schedules', exact: true });
   await expect(list.locator('.schedule-row')).toHaveCount(2);
   const sheet = await openEdit(page, 'one');

@@ -58,7 +58,7 @@ async function signIn(page: Page, token: string) {
 }
 
 const offer = (page: Page) => page.getByRole('region', { name: offerName, exact: true });
-const taskField = (page: Page) => offer(page).getByLabel('Request', { exact: true });
+const taskField = (page: Page) => offer(page).getByLabel('Ticket', { exact: true });
 const review = (page: Page) => page.getByRole('dialog', { name: 'Ticket review', exact: true });
 
 test('the offer appears after the first passing model test, and the edited task is sent and opened', async ({ page }) => {
@@ -130,7 +130,7 @@ test('a draft card for the practice project names it in plain words', async ({ p
   await page.getByRole('button', { name: 'New ticket' }).click();
   const form = page.getByRole('dialog', { name: 'New ticket' });
   await chooseProject(page, 'Practice project (empty)');
-  await form.getByLabel('Request', { exact: true }).fill('Draft for the practice project');
+  await form.getByLabel('Ticket title', { exact: true }).fill('Draft for the practice project');
   await form.getByRole('button', { name: 'Save as draft', exact: true }).click();
   await page.locator('.drafts-tray summary').click();
   const card = page.locator('.draft-ticket').filter({ hasText: 'Draft for the practice project' });
@@ -178,7 +178,7 @@ test('the empty Requests board shows the way a request goes before a new request
   const start = empty.getByRole('button', { name: 'New ticket' });
   await expect(start).toBeEnabled();
   await start.click();
-  await expect(page.getByRole('dialog', { name: 'New ticket' }).getByLabel('Request', { exact: true })).toBeFocused();
+  await expect(page.getByRole('dialog', { name: 'New ticket' }).getByLabel('Ticket title', { exact: true })).toBeFocused();
 });
 
 test('with a ready model and no requests, the Requests page offers the ready-made task and sends it as it is', async ({ page }) => {
@@ -226,7 +226,7 @@ test('text typed in the practice request stays when the last setup step is done'
   await mockRequests(page);
   await signIn(page, token);
   await taskField(page).fill(editedTask);
-  await expect(page.getByRole('link', { name: 'New notebook', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Start notes', exact: true })).toBeVisible();
   // A project is added in another tab, and Factory reads the projects again when this one gets the focus.
   await mockAISetup(page, { ready: true, repositories: ['local', 'fixture'] });
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));

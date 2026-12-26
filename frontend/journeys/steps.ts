@@ -58,7 +58,7 @@ async function makeProject(page: Page, name: string) {
   await expect(projectTitle(page, name)).toBeVisible();
 }
 
-const startRequest = (page: Page) => page.getByRole('button', { name: 'New ticket', exact: true }).first().click();
+const startTicket = (page: Page) => page.getByRole('button', { name: 'New ticket', exact: true }).first().click();
 
 // chooseModel puts the computer's first model to use, for the journeys that start after setup.
 async function chooseModel(request: APIRequestContext, origin: string) {
@@ -119,25 +119,25 @@ Given('the projects {string} and {string}', async ({ page }, first: string, seco
 When('I open the project {string}', ({ page }, name: string) => openProject(page, name));
 Then('I can open the project {string}', ({ page }, name: string) => openProject(page, name));
 
-When('I start a new request', ({ page }) => startRequest(page));
-Then('the new request is for {string}', ({ page }, project: string) => expect(sheet(page, 'New ticket').getByRole('button', { name: 'Project', exact: true })).toHaveText(project));
+When('I start a new ticket', ({ page }) => startTicket(page));
+Then('the new ticket is for {string}', ({ page }, project: string) => expect(sheet(page, 'New ticket').getByRole('button', { name: 'Project', exact: true })).toHaveText(project));
 When('I ask for {string}', async ({ page }, task: string) => {
-  await startRequest(page);
-  await sheet(page, 'New ticket').getByLabel('Request', { exact: true }).fill(task);
+  await startTicket(page);
+  await sheet(page, 'New ticket').getByLabel('Ticket title', { exact: true }).fill(task);
   await sheet(page, 'New ticket').locator('#assign-request').click();
 });
-Then('the request belongs to {string}', async ({ page }, project: string) => {
-  // Sending a request opens it.
-  const request = sheet(page, 'Ticket review');
-  await request.getByText('Details', { exact: true }).click();
-  await expect(request.getByText(`: ${project}`)).toBeVisible();
+Then('the ticket belongs to {string}', async ({ page }, project: string) => {
+  // Sending a ticket opens it.
+  const ticket = sheet(page, 'Ticket review');
+  await ticket.getByText('Details', { exact: true }).click();
+  await expect(ticket.getByText(`: ${project}`)).toBeVisible();
 });
 Then('the agent answers {string}', ({ page }, words: string) => expect(page.getByText(words).first()).toBeVisible({ timeout: 45_000 }));
 When('I keep the result', async ({ page }) => {
   await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
   await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
 });
-Then('the request is done', ({ page }) => expect(sheet(page, 'Ticket review').getByText('Done', { exact: true }).first()).toBeVisible());
+Then('the ticket is done', ({ page }) => expect(sheet(page, 'Ticket review').getByText('Done', { exact: true }).first()).toBeVisible());
 
 When('I write the note {string}', async ({ page }, title: string) => {
   await page.getByRole('button', { name: 'Add to project', exact: true }).click();

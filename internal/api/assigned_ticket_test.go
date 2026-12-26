@@ -184,11 +184,11 @@ func TestAssignmentAlertNamesTheRequestOnlyWhenAllowed(t *testing.T) {
 	if got := handler.notificationAlert("bob", notice, "", true); got.Title != `"Plan the party" was assigned to you` || strings.Contains(got.Body, "SECRET-BRIEF") {
 		t.Errorf("alert = %+v", got)
 	}
-	if got := handler.notificationAlert("bob", notice, "", false); got.Title != "A request was assigned to you" {
+	if got := handler.notificationAlert("bob", notice, "", false); got.Title != "A ticket was assigned to you" {
 		t.Errorf("alert on a public relay = %+v", got)
 	}
 	// By the time it is sent the ticket may have moved on.
-	if got := handler.notificationAlert("dana", notice, "", true); got.Title != "A request was assigned to you" {
+	if got := handler.notificationAlert("dana", notice, "", true); got.Title != "A ticket was assigned to you" {
 		t.Errorf("alert for someone who does not hold it = %+v", got)
 	}
 }
