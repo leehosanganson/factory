@@ -67,7 +67,7 @@ export function CommentField({ value, change, choices, answering, pending, ready
   function pick(item: Mention) {
     if ((!token && !browse) || !input.current || caret === undefined) return;
     const duplicate = choices.some(other => other !== item && other.name.toLowerCase() === item.name.toLowerCase());
-    const prefix = value.slice(0, token?.index ?? caret);
+    const prefix = value.slice(0, browse ? caret : token?.index);
     const before = prefix + (prefix && !/\s$/.test(prefix) && browse ? ' @' : '@') + (duplicate ? item.id : item.name);
     const rest = value.slice(caret);
     change(before + (rest.startsWith(' ') ? '' : ' ') + rest);
@@ -78,45 +78,45 @@ export function CommentField({ value, change, choices, answering, pending, ready
 
   return <>
     <div className="comment-input">
-    <textarea id="thread-comment" ref={input} placeholder={answering ? undefined : 'Add a comment'}
-      rows={1} data-kept required={!optional} value={value} readOnly={pending} aria-autocomplete="list"
-      aria-controls={open ? id : undefined} aria-activedescendant={open ? `${id}-${active}` : undefined}
-      onBlur={close} onClick={close} onChange={event => {
-        setBrowse(false);
-        change(event.currentTarget.value);
-        setCaret(event.currentTarget.selectionStart);
-        setIndex(0);
-      }}
-      onKeyDown={event => {
-        if (event.nativeEvent.isComposing) return;
-        if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-          event.preventDefault();
-          close();
-          event.currentTarget.form?.requestSubmit();
-        } else if (open && !event.shiftKey) {
-          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      <textarea id="thread-comment" ref={input} placeholder={answering ? undefined : 'Add a comment'}
+        rows={1} data-kept required={!optional} value={value} readOnly={pending} aria-autocomplete="list"
+        aria-controls={open ? id : undefined} aria-activedescendant={open ? `${id}-${active}` : undefined}
+        onBlur={close} onClick={close} onChange={event => {
+          setBrowse(false);
+          change(event.currentTarget.value);
+          setCaret(event.currentTarget.selectionStart);
+          setIndex(0);
+        }}
+        onKeyDown={event => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
             event.preventDefault();
-            setIndex((active + (event.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length);
-          } else if (event.key === 'Enter' || event.key === 'Tab') {
+            close();
+            event.currentTarget.form?.requestSubmit();
+          } else if (open && !event.shiftKey) {
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+              event.preventDefault();
+              setIndex((active + (event.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length);
+            } else if (event.key === 'Enter' || event.key === 'Tab') {
+              event.preventDefault();
+              pick(matches[active]);
+            } else if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) close();
+          } else if (event.key === 'Enter' && !event.shiftKey && !event.altKey && matchMedia('(pointer: fine)').matches) {
+            // A touch keyboard has no Shift+Enter, so there Enter makes the new line.
             event.preventDefault();
-            pick(matches[active]);
-          } else if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) close();
-        } else if (event.key === 'Enter' && !event.shiftKey && !event.altKey && matchMedia('(pointer: fine)').matches) {
-          // A touch keyboard has no Shift+Enter, so there Enter makes the new line.
-          event.preventDefault();
-          if (ready && value.trim() && !event.repeat) event.currentTarget.form?.requestSubmit();
-        }
-      }} />
-    {!!choices.length && <button type="button" className="quiet mention-open" aria-label="Mention" title="Mention" disabled={pending}
-      aria-expanded={open} aria-haspopup="listbox" onMouseDown={event => event.preventDefault()} onClick={() => {
-        const field = input.current;
-        if (!field) return;
-        field.focus();
-        if (open) return close();
-        setIndex(0);
-        setCaret(field.selectionStart);
-        setBrowse(true);
-      }}>@</button>}
+            if (ready && value.trim() && !event.repeat) event.currentTarget.form?.requestSubmit();
+          }
+        }} />
+      {!!choices.length && <button type="button" className="quiet mention-open" aria-label="Mention" title="Mention" disabled={pending}
+        aria-expanded={open} aria-haspopup="listbox" onMouseDown={event => event.preventDefault()} onClick={() => {
+          const field = input.current;
+          if (!field) return;
+          field.focus();
+          if (open) return close();
+          setIndex(0);
+          setCaret(field.selectionStart);
+          setBrowse(true);
+        }}>@</button>}
     </div>
     {open && <div className="mention-list" id={id} ref={list} role="listbox" aria-label="Mention">
       {matches.map((item, i) => <div key={`${item.kind}:${item.id}`} id={`${id}-${i}`} role="option" aria-selected={i === active}

@@ -114,6 +114,8 @@ test('the composer fills the task from the saved request listbox', async ({ page
   await page.getByLabel('Start from a saved request').click();
   await page.getByRole('option', { name: hours.name }).click();
   await expect(page.getByLabel('Request', { exact: true })).toHaveValue(hours.task);
+  await expect(page.locator('#draft-assignee')).toHaveAccessibleName('Assignee: Codex');
+  await expect(page.locator('#assign-request')).toHaveAccessibleDescription(/Codex/);
 });
 
 test('Use opens New request filled in from a saved request, and the text stays editable', async ({ page }) => {

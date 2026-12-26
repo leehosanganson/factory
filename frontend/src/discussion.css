@@ -36,7 +36,7 @@
 .comment-input { position: relative; min-width: 0; }
 .comment-input textarea { display: block; }
 .comment-input:has(.mention-open) textarea { padding-left: calc(var(--button-height) + 4px); }
-.workbench .comment-input .mention-open { position: absolute; left: 0; top: 0; width: var(--button-height); height: var(--button-height); padding: 0; margin: 0; color: var(--accent); font-size: 18px; }
+.workbench .comment-input .mention-open { position: absolute; left: 0; top: 0; width: var(--button-height); height: var(--button-height); padding: 0; margin: 0; color: var(--accent); font-size: 18px; text-decoration: none; }
 .comment-composer:focus-within { position: sticky; bottom: 0; z-index: 1; }
 /* One line of text makes the box exactly as tall as the button beside it; longer text grows it (CommentField). */
 .comment-composer textarea { min-height: var(--button-height); max-height: 28dvh; padding-block: calc((var(--button-height) - 1.5em - 2px) / 2); font-size: .875rem; line-height: 1.5; }
@@ -63,7 +63,9 @@
 .request-heading { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
 .request-composer .request-heading h2 { margin: 0 auto 0 0; }
 .request-send { align-items: center; margin-top: 4px; padding-top: 12px; }
-.request-send .assignee-picker { min-width: 0; }
+.request-send .assignee-picker { min-width: 0; max-width: 100%; }
+.request-send .assignee-trigger { --face-size: 24px; }
+.request-send .assignee-trigger .ticket-face[data-wide] { width: 30px; }
 .request-send[data-starting] .assignee-picker > .assignee-trigger { color: var(--accent-strong); border-color: var(--accent); background: var(--accent-tint); }
 .request-send[data-starting] .assignee-trigger .agent-face { color: var(--on-accent); background: var(--accent); }
 .request-send .assignee-picker > .assignee-menu { top: auto; bottom: calc(100% + 4px); left: auto; right: 0; max-height: min(260px, 40dvh); }
@@ -72,7 +74,7 @@
 .ticket-facts .assignee-field[data-turn] .assignee-trigger > .ticket-face { box-shadow: inset 0 0 0 1.5px var(--turn); }
 .ticket-facts .assignee-field[data-mine] .assignee-trigger > .ticket-face { background: var(--turn); color: var(--on-accent); }
 .workbench .ticket-facts .ticket-marks > .mark-chip:not(:hover, :focus-visible, [aria-expanded=true]) { background: var(--hover); border-color: transparent; }
-.ticket-discussion:not(:empty) { border-top: 1px solid var(--line); padding-top: 4px; }
+.ticket-discussion:not(:empty, :has(.discussion-history)) { border-top: 1px solid var(--line); padding-top: 4px; }
 .ticket-discussion > li[data-kind] { position: relative; padding-left: calc(var(--face-size) + 10px); }
 .ticket-discussion .discussion-byline { min-height: var(--face-size); gap: 6px; }
 .ticket-discussion .discussion-byline :is(.comment-avatar, .ticket-face) { position: absolute; left: 0; top: 8px; }
@@ -82,14 +84,21 @@
 .ticket-discussion .discussion-event { padding-left: 4px; gap: 10px; }
 .discussion-history { display: flex; align-items: center; gap: 8px; }
 .discussion-history::after { content: ''; flex: 1; border-top: 1px solid var(--line); }
-.workbench .discussion-history button { color: var(--accent); margin: 0; }
+.workbench .discussion-history button { color: var(--accent); margin: 0; text-decoration: none; }
+.workbench :is(.discussion-history button, .mention-open):hover { background: var(--accent-tint); }
+.ticket-discussion .comment-avatar { font-size: .875rem; }
+.ticket-discussion .discussion-history { padding-block: 0; }
+.ticket-discussion .comment-avatar[data-wide] { width: 32px; }
 .discussion-error { display: flex; align-items: center; gap: 8px; color: var(--bad); font-size: .875rem; }
 @media (max-width: 640px) {
   .request-send { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; }
-  .request-send .assignee-trigger { width: 100%; padding-inline: 5px; }
+  .request-send .assignee-trigger { --face-size: 28px; width: 100%; padding-inline: 5px; }
   .request-send button:first-child { padding-inline: 4px; }
   .request-send #assign-request { min-width: 0; }
   .workbench .ticket-facts { gap: 4px; }
+  .workbench .ticket-facts .mark-chip { padding-inline: 6px; }
+  .workbench .discussion-history button { min-height: 44px; }
+  .comment-composer .read-choice-options label { min-height: 44px; }
   .workbench .comment-input .mention-open { width: 44px; height: 44px; }
   .comment-input:has(.mention-open) textarea { padding-left: 48px; }
 }
