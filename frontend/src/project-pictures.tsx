@@ -34,14 +34,6 @@ export function ProjectPictureMark({ mark, size }: { mark: Mark; size?: number }
   return <ProjectMark size={size} id={mark.id ?? name} name={name} path={'picture' in mark ? pictures[mark.picture] : undefined}/>;
 }
 
-// EmptyProject is a notebook in front of a code folder, for a project that holds neither yet.
-export function EmptyProject() {
-  return <svg className="project-drawing" aria-hidden="true" width="132" height="92" viewBox="0 0 132 92" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M52 27a5 5 0 0 1 5-5h16l7 8h38a5 5 0 0 1 5 5v39a5 5 0 0 1-5 5H57a5 5 0 0 1-5-5z M52 39h71 M93 50l-7 8 7 8 M108 50l7 8-7 8"/>
-    <g transform="rotate(-7 38 46)"><path className="project-drawing-front" d="M18 13h38a5 5 0 0 1 5 5v56a5 5 0 0 1-5 5H18a4 4 0 0 1-4-4V17a4 4 0 0 1 4-4z"/>
-      <path d="M24 13v66 M10 25h8 M10 40h8 M10 55h8 M10 70h8 M33 28h18 M33 38h18 M33 48h10"/></g>
-  </svg>;
-}
 
 // The server chooses an ID on save. Until then only a chosen outline is known.
 export function PictureGlyph({ picture }: { picture: string }) {

@@ -15,7 +15,12 @@ const toast = (page: Page) => page.locator('[data-toast]');
 const question = (page: Page) => page.getByRole('dialog');
 const agree = (page: Page) => question(page).getByRole('button', { name: 'Make main' }).click();
 const phone = (page: Page) => page.viewportSize()!.width < 941;
-const settled = (page: Page) => expect(cards(page)).toHaveCount(3);
+const notebookLinks = (page: Page) => page.getByRole('button', { name: 'Notebook links', exact: true });
+async function settled(page: Page) {
+  await expect(cards(page)).toHaveCount(3);
+  await notebookLinks(page).click();
+  await expect(notebookLinks(page)).toHaveAttribute('aria-expanded', 'true');
+}
 
 async function links(page: Page) {
   if (phone(page)) await page.getByRole('button', { name: 'More' }).click();
@@ -48,7 +53,7 @@ async function addFolders(page: Page) {
 for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
   test.use({ viewport: { width, height: 844 } });
 
-  test('one page shows every folder, the main one first, with the work of all of them', async ({ page }) => {
+  test('Assets avoids duplicate previews and reveals notebook links with the main folder first', async ({ page }) => {
     await openProjects(page, { projects: [bakery(), garden()], address: '#project/p1' });
     await expect(page.locator('h1')).toHaveText('Bakery');
     await expect(cardNames(page)).toHaveText(['Opening plan', site, 'Suppliers']);
@@ -58,11 +63,14 @@ for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
     await expect(main(page).getByText('Hill Farm')).toBeVisible();
     await expect(page.getByRole('region', { name: 'Open goals' }).getByRole('link')).toHaveText(/Open the shop/);
     await expect(page.getByRole('region', { name: 'Open tickets' }).getByRole('link')).toHaveText(['Order the oven', 'Menu on the website', 'Compare flour prices']);
+    await expect(page.locator('.folder-caption:visible > a')).toHaveText([site]);
+    await notebookLinks(page).click();
     await expect(page.getByRole('img', { name: 'Main folder' })).toHaveCount(1);
     await expect(cards(page).first().getByRole('img', { name: 'Main folder' })).toBeVisible();
     const boxes = await Promise.all([0, 1, 2].map(async at => (await cards(page).nth(at).boundingBox())!));
-    if (width === 1280) expect(new Set(boxes.map(box => box.y)).size).toBe(1);
-    else expect(new Set(boxes.map(box => Math.round(box.width))).size).toBe(1);
+    expect(new Set(boxes.map(box => Math.round(box.x))).size).toBe(1);
+    expect(new Set(boxes.map(box => Math.round(box.width))).size).toBe(1);
+    expect(new Set(boxes.map(box => box.y)).size).toBe(3);
     const finished = (await page.getByRole('region', { name: 'Finished tickets' }).boundingBox())!;
     expect(boxes[0].y).toBeGreaterThan(finished.y + finished.height);
     await expectNoHorizontalScroll(page);
@@ -269,7 +277,8 @@ for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
     const add = main(page).getByRole('button', { name: 'Add folders' });
     await expect(add).toHaveCount(1);
     await expect(add).toHaveText('Add folders');
-    expect((await main(page).locator('.project-empty svg').boundingBox())!.width).toBeGreaterThan(100);
+    await expect(main(page).locator('.project-empty svg')).toHaveCount(0);
+    expect((await add.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     // The edge around it can be told from the page.
     const contrast = await main(page).locator('.project-empty').evaluate(paper => {
       const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
@@ -408,6 +417,7 @@ for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
   test('a member of the project cannot choose who sees it', async ({ page }) => {
     const state = await openProjects(page, { projects: [{ ...bakery(), can_manage: false }, garden()], role: 'submitter', address: '#project/p1', limited: ['suppliers'] });
     await expect(cardNames(page)).toHaveText(['Opening plan', site, 'Suppliers']);
+    await notebookLinks(page).click();
     await expect(card(page, 'Opening plan')).toHaveCount(0);
     await expect(cards(page).nth(2).getByRole('img', { name: 'Only some people can open this' })).toBeVisible();
     await card(page, 'Suppliers').click();
@@ -569,6 +579,7 @@ test('everything by keyboard', async ({ page }) => {
   await expect(cardNames(page)).toHaveText(['Market stall', 'Recipes']);
   await expect(page.getByRole('button', { name: 'Add to project' })).toBeFocused();
   // Move one, then take the move back with Z.
+  await notebookLinks(page).click();
   await card(page, 'Recipes').focus();
   await page.keyboard.press('Enter');
   await page.keyboard.press('ArrowDown');

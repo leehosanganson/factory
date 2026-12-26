@@ -17,7 +17,7 @@ async function open(page: Page, folders: string[], standalone = false) {
 
 test('one ordered section per type across notebooks, with more of just this type and project', async ({ page }) => {
   await open(page, ['bakery', site, 'suppliers']);
-  await expect(page.locator('.project-folders h2')).toHaveText(['Notes', 'Decisions', 'Research', 'Finished tickets']);
+  await expect(page.locator('.project-folders h2')).toHaveText(['Notes', 'Decisions', 'Research', 'Finished tickets', 'Assets']);
   await expect(page.locator('.project-card a')).toHaveText(['Order5', 'Order4', 'Order3', 'Opening', 'Order2', 'Order1', 'Quote', 'Lease', 'Mill']);
   const more = page.getByRole('link', { name: 'View all notes' });
   await expect(more).toHaveAttribute('href', '#everything?group=p1&kind=note');
@@ -167,7 +167,7 @@ test('cards of a notebook the person may no longer open go away', async ({ page 
 test('a type without pages has no section', async ({ page }) => {
   await open(page, ['bakery']);
   await expect(page.locator('.project-card a')).toHaveText(['Opening', 'Lease']);
-  await expect(page.locator('.project-folders h2')).toHaveText(['Notes', 'Decisions']);
+  await expect(page.locator('.project-folders h2')).toHaveText(['Notes', 'Decisions', 'Assets']);
 });
 
 test('pages show while the list of notebooks fails, with one error, and Try again reads them all', async ({ page }) => {

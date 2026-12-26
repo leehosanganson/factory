@@ -71,8 +71,6 @@
 .project-made .action-toast { scroll-margin: var(--space-3); }
 .project-options { position: relative; }
 .project-made .project-folders > .project-empty { flex-direction: column; gap: var(--space-4); min-height: 260px; border: 1.5px dashed var(--line-strong); background: none; }
-.project-empty > .project-drawing { flex: none; width: 132px; height: 92px; opacity: .8; }
-.project-drawing-front { fill: var(--paper); }
 .workbench .project-empty .project-first { min-height: 44px; margin: 0; padding-inline: var(--space-4); border: 0; background: var(--action); color: var(--on-action); }
 .workbench .project-empty .project-first:hover { background: var(--action-strong); }
 

@@ -16,7 +16,6 @@ import { Picture } from './picture';
 import type { Folder, useProjects } from './project-directory';
 import { hueStyle } from './project-look';
 import { Excerpt, RequestRow } from './project-parts';
-import { EmptyProject } from './project-pictures';
 import { usePreview, type useProjectPages, type PreviewCache } from './project-preview';
 import { ProjectUser } from './repository-field';
 import { type Thread, threadLabel } from './thread-card';
@@ -143,7 +142,7 @@ export function ProjectCanvas({ home, folders, requests, directory, csrf, lists,
   return <>
     {failure && <ListError message={failure} pending={pending} retry={() => { for (const [alias] of failed) void lists.retry(alias); put.retry(); }}/>}
     {cards.length ? <Board id={'project' in home ? home.project : home.folder} cards={cards} cache={directory.cache} put={put}/>
-      : <div className="project-canvas is-empty"><EmptyProject/><span>Nothing here yet.</span><div className="project-starts">{children}</div></div>}
+      : <div className="project-canvas is-empty"><span>Nothing here yet.</span><div className="project-starts">{children}</div></div>}
   </>;
 }
 

@@ -250,11 +250,17 @@ test('a focused card has one ring, and cards that step back have another ground'
   expect(await ground('Names for the shop')).not.toBe(await ground('Menu'));
 });
 
-test('the empty project starts a ticket, note or canvas', async ({ page }) => {
+test('the empty project offers one start and keeps notes and canvas in the header', async ({ page }) => {
   await openCanvas(page, { notes: [], alone: true, view: 'lists' });
   const steps = page.locator('.first-steps');
-  await expect(steps.getByRole('button')).toHaveText(['New ticket', 'New note', 'Canvas']);
-  await steps.getByRole('button', { name: 'Canvas' }).click();
+  await expect(steps.getByRole('button')).toHaveText(['New ticket']);
+  await steps.getByRole('button').click();
+  await expect(page.getByLabel('Request', { exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await page.locator('.project-add').getByRole('button').click();
+  await expect(page.getByRole('button', { name: 'New note', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Show canvas' }).click();
   await expect(canvasPlace(page)).toBeVisible();
 });
 

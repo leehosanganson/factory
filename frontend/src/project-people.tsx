@@ -41,7 +41,8 @@ export function useProjectAccess(csrf: string, known: string) {
 }
 
 // ProjectPeopleButton shows who may open a project, as one group mark or a lock and faces, and opens the choice.
-export function ProjectPeopleButton({ project, access, csrf, read, changed }: {
+export function ProjectPeopleButton({ project, access, csrf, read, changed, menu }: {
+  menu?: boolean;
   project: ProjectPeople; access: Access; csrf: string; read: () => Promise<void>; changed: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -50,13 +51,13 @@ export function ProjectPeopleButton({ project, access, csrf, read, changed }: {
   const label = `Who can open ${project.title || project.project}`;
   const named = `${label}: ${project.limited ? inside.map(person => person.name).join(', ') : 'Everyone'}`;
   return <div className="project-people-cell">
-    <button ref={button} type="button" className="project-people" aria-label={named} title={named} aria-haspopup="dialog" aria-expanded={open}
+    <button ref={button} type="button" className="project-people" aria-label={menu ? `People: ${named}` : named} title={named} aria-haspopup="dialog" aria-expanded={open}
       onClick={event => {
         event.stopPropagation();
         if (!open) void read(); // What limiting needs can change while the page is open.
         setOpen(!open);
       }}>
-      {project.limited ? <>
+      {menu ? 'People' : project.limited ? <>
         <Icon name="lock"/>
         <span className="face-stack">
           {inside.slice(0, shownFaces).map(person => <Face key={person.id} name={person.name} captioned/>)}

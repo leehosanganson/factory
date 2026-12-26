@@ -24,7 +24,7 @@ import { AddFolders, FolderMenu, MainMark, ProjectMenu, ProjectName, ProjectPict
 import { MenuButton } from './layer';
 import { ProjectLock } from './project-lock';
 import { ProjectPeopleButton, useProjectAccess } from './project-people';
-import { EmptyProject, ProjectPictureMark } from './project-pictures';
+import { ProjectPictureMark } from './project-pictures';
 import { observePage, unavailable, useProjectPages, usePreview, type PreviewCache } from './project-preview';
 import { ProjectCanvas, useProjectView } from './project-canvas';
 import { Excerpt, RequestRow } from './project-parts';
@@ -55,10 +55,10 @@ function useRetryFocus(error: string, pending: boolean | undefined, retry: () =>
   };
 }
 
-function People({ main, csrf, changed }: { main: string; csrf: string; changed: () => void }) {
+function People({ main, csrf, changed, menu }: { menu?: boolean; main: string; csrf: string; changed: () => void }) {
   const { access, read } = useProjectAccess(csrf, main);
   const project = access?.projects.find(item => item.project === main);
-  return access && project ? <ProjectPeopleButton project={project} access={access} csrf={csrf} read={read} changed={changed}/> : <ProjectLock name={main}/>;
+  return access && project ? <ProjectPeopleButton project={project} menu={menu} access={access} csrf={csrf} read={read} changed={changed}/> : <ProjectLock name={main}/>;
 }
 
 function GoalRow({ goal }: { goal: GoalListItem }) {
@@ -235,37 +235,43 @@ function Assets({ books, lists, directory, search, newNote }: {
       </section>;
     })}</div>
     {loading && <LoadingRows/>}
-    {empty && <div className="project-paper project-empty"><EmptyProject/><span>No pages yet.</span>
+    {empty && <div className="project-paper project-empty"><span>No pages yet.</span>
       {newNote && <div className="project-starts"><button type="button" className="project-start" onClick={newNote}>New note</button></div>}</div>}
     {standalone && books.length > 0 && lists.books.get(books[0].alias)?.pages && <a className="project-open" href={notebookHref(books[0].alias)}>Open notebook</a>}
   </>;
 }
 
 // FolderCaption names a folder inside a project somebody made. Its link opens the notebook, or everything of a code folder.
-function FolderCaption({ folder, project, directory, csrf }: { folder: Folder; project: StoredProject; directory: Directory; csrf: string }) {
+function FolderCaption({ folder, project, directory, csrf, hidden }: { hidden: boolean; folder: Folder; project: StoredProject; directory: Directory; csrf: string }) {
   const { alias, title, notebook, there } = folder;
   const main = project.main === alias;
-  return <div className="project-caption folder-caption">
+  return <div className="project-caption folder-caption" hidden={hidden}>
+    <Icon name={notebook ? 'book' : 'code'}/>
     {there ? <a href={notebook ? notebookHref(alias) : '#everything?' + new URLSearchParams({ project: alias })}>{title}</a> : <span className="folder-away">{title} · Not available</span>}
     {main ? <MainMark/> : <ProjectLock name={alias}/>}
     {directory.editable && <FolderMenu {...{ folder, project, directory, csrf }}/>}
   </div>;
 }
 
-function ProjectFolders({ project, directory, csrf, changed }: { project: StoredProject; directory: Directory; csrf: string; changed: () => void }) {
+function ProjectFolders({ project, directory, csrf, changed, pages }: { pages: Item[]; project: StoredProject; directory: Directory; csrf: string; changed: () => void }) {
+  const [expanded, setExpanded] = useState(false);
   const folders = project.folders.map(directory.folderOf).sort((a, b) =>
     Number(b.alias === project.main) - Number(a.alias === project.main) || byTitle(a, b));
-  if (!folders.length) return <div className="project-paper project-empty"><EmptyProject/>{directory.editable && <div className="project-starts">
+  if (!folders.length) return <div className="project-paper project-empty">{directory.editable && <div className="project-starts">
     <AddFolders {...{ project, directory, csrf }}/><NewNotebookButton {...{ project, directory, csrf, changed }}/>
   </div>}</div>;
   // A project of code only has no pages yet.
   const first = directory.editable && !directory.failed && folders.every(folder => folder.there && !folder.notebook) && <NewNotebookButton {...{ project, directory, csrf, changed }}/>;
-  return <>
-    {first}
-    <div className="project-sources">
-      {folders.map(folder => <FolderCaption key={folder.alias} {...{ folder, project, directory, csrf }}/>)}
+  const shown = new Set(pageTypes.flatMap(type => pages.filter(item => typeOf(item.page.type) === type).slice(0, 6).map(item => item.folder)));
+  return <section aria-label="Assets">
+    <div className="project-section-head">
+      <h2>Assets</h2>{first}
+      {!!shown.size && <button type="button" className="quiet" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>Notebook links</button>}
     </div>
-  </>;
+    <div className="project-sources">
+      {folders.map(folder => <FolderCaption key={folder.alias} hidden={!expanded && shown.has(folder.alias)} {...{ folder, project, directory, csrf }}/>)}
+    </div>
+  </section>;
 }
 
 const projectsFailure = 'Projects could not be loaded.';
@@ -348,7 +354,7 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
   const options = phone && !!folders.length && !renaming && <>
     <button type="button" onClick={switchView}>{viewLabel}</button>
     <a href={search}>Search this project</a>
-    {main && role === 'operator' && <People main={main} csrf={csrf} changed={changed}/>}
+    {main && role === 'operator' && <People menu main={main} csrf={csrf} changed={changed}/>}
   </>;
   const add = <ProjectAdd {...{ adding, newRequest, newNote }}/>;
   return <Page id="project" className={'project-page' + (stored ? ' project-made' : '') + (canvas ? ' has-canvas' : '')}
@@ -393,9 +399,7 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
           {collapsed && <button className="quiet" onClick={() => setExpanded(true)}>Show all</button>}
         </section>}
         {firstSteps ? <div className="first-steps">
-          <div><Icon name="todo"/><button type="button" onClick={newRequest}>New ticket</button></div>
-          <div><Icon name="page"/><button type="button" onClick={newNote}>New note</button></div>
-          <div><Icon name="canvas"/><button type="button" onClick={() => setView('canvas')}>Canvas</button></div>
+          <span>No tickets or notes yet.</span><button type="button" className="secondary" onClick={newRequest}>New ticket</button>
         </div> : stored && !open.length && requests.state === 'done' && newRequest && <button type="button" className="project-start" onClick={newRequest}>New ticket</button>}
         <ProjectGoals folders={folders} version={directory.version}/>
         <Upcoming rows={open}/>
@@ -405,7 +409,7 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
         {directory.failed && <ListError message="Notebooks unavailable." pending={directory.pending} retry={retryList}/>}
         {directory.loading ? <LoadingRows/> : <Assets {...{ books, lists, directory, search }} newNote={writing || firstSteps ? undefined : newNote}/>}
         <Finished rows={rows}/>
-        {stored && !directory.loading && <ProjectFolders {...{ project: stored, directory, csrf, changed }}/>}
+        {stored && !directory.loading && <ProjectFolders key={stored.id} {...{ project: stored, directory, csrf, changed }} pages={lists.pages}/>}
       </div>
     </div>}
   </Page>;
