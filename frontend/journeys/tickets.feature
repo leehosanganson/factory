@@ -1,0 +1,38 @@
+Feature: Tickets from the first idea to done
+  A ticket says what has to be done. A person or an agent does the work, and nothing changes in the project before somebody
+  keeps the result.
+
+  Background:
+    Given a Factory that is ready for work
+    And I am signed in
+    And the project "Garden"
+
+  Scenario: Write a ticket for later, then give it to an agent
+    When I write the ticket "Write three ideas" for tomorrow
+    Then the Board shows "Write three ideas" under "Todo", due tomorrow
+    When I open the ticket "Write three ideas"
+    And I give it to "Claude Code"
+    Then the agent answers "I wrote a note with three ideas."
+    And the Board shows "Write three ideas" under "Ready to review"
+
+  Scenario: Send a result back and keep the better one
+    When I ask for "Write three ideas"
+    Then the agent answers "I wrote a note with three ideas."
+    When I send it back with "Make it shorter."
+    Then the agent answers "I kept one idea."
+    When I keep the result
+    Then the ticket is done
+    And "Garden" has the note "Hello"
+
+  Scenario: The agent fails, so I start it again
+    When I ask for "Print the menu"
+    Then the ticket says "Run failed"
+    When I press "Start again"
+    Then the agent answers "The menu is printed."
+    And the ticket says "Ready to review"
+
+  Scenario: Ask an agent something in a comment
+    Given the ticket "Buy paint"
+    When I open the ticket "Buy paint"
+    And I comment "@Claude Code which shop is open?"
+    Then the agent answers "The shop by the station."

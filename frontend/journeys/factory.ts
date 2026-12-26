@@ -10,16 +10,49 @@ import { join, resolve } from 'node:path';
 const binary = resolve(import.meta.dirname, '../../bin/factory');
 export const owner = { username: 'owner', password: 'a-long-test-password' };
 
-// Stands in for Claude Code: it answers the model test, and writes a note for any request.
+// Stands in for Claude Code. It answers the model test, and otherwise does the few things the journeys ask for.
+// It works in a folder of notes (pages/) and in any other folder.
 const agent = `#!/bin/sh
 case " $* " in *' json '*)
   if [ "\${ANTHROPIC_API_KEY:-$CLAUDE_CODE_OAUTH_TOKEN}" = good-login ]; then echo '{"is_error":false}'; exit; fi
   echo '{"is_error":true,"api_error_status":401}'; exit 1 ;;
 esac
-cat > /dev/null
+prompt=$(cat)
+asked() { printf '%s' "$prompt" | grep -qi "$1"; }
+write() { if [ -d pages ]; then cd pages; fi; printf '%s\\n' "$2" > "$1.md"; }
 sleep 1
-printf '# Hello\\n\\nBake bread, build a fort, read together.\\n' > pages/hello.md
-echo 'I wrote a note with three ideas.'
+if asked 'Triggering comment'; then
+  echo 'The shop by the station.'
+elif asked '^Add chives'; then
+  sed -i 's/Tomatoes and basil/Tomatoes, basil and chives/' "$(printf '%s\\n' "$prompt" | sed -n 's/^Path: //p')"
+  echo 'I added chives.'
+elif asked '^Print the menu' && [ ! -e "$0.failed" ]; then
+  touch "$0.failed"
+  echo 'The printer did not answer.' >&2
+  exit 1
+elif asked '^Print the menu'; then
+  write menu '# Menu
+
+Soup and bread.'
+  echo 'The menu is printed.'
+elif asked '^Paint the shed'; then
+  echo "$(printf '%s' "$prompt" | sed -n 's/.*\\(FACTORY-ASK-[0-9a-f]*:\\).*/\\1/p') Which colour do you want?"
+elif asked '^Blue'; then
+  write shed '# Shed
+
+The shed is blue.'
+  echo 'I painted the shed blue.'
+elif asked '^Make it shorter'; then
+  write hello '# Hello
+
+Bake bread.'
+  echo 'I kept one idea.'
+else
+  write hello '# Hello
+
+Bake bread, build a fort, read together.'
+  echo 'I wrote a note with three ideas.'
+fi
 `;
 
 function postgresBinary(name: string): string {
@@ -142,6 +175,9 @@ export class Factory {
     git('commit', '-q', '--allow-empty', '-m', 'Start');
     return path;
   }
+
+  // A folder of code that its owner keeps in the projects folder of the computer.
+  addCodeFolder(name: string) { this.repository(join('projects', name)); }
 
   // A Worker's login is the one its owner set up on that computer. Factory never sees it.
   startWorker(login?: string) {
