@@ -329,6 +329,11 @@ test('jump to the work, move between notes and open the next dated ticket', asyn
   await expect(next.locator('time').first()).toHaveAttribute('datetime', '2099-05-08');
 });
 
+test('a preview shows the words of a link to another note, not its address', async ({ page }) => {
+  await open(page, 'notebook', () => page.route('**/pages/plan0.md', route => route.fulfill({ json: { page: pages[0], content: 'See the [prices](Our%20prices.md) first.' } })));
+  await expect(page.locator('.project-excerpt').first()).toHaveText('See the prices first.');
+});
+
 test('preview skips remote images and keyboard focus', async ({ page }) => {
   const remote: string[] = [];
   await open(page, 'notebook', async () => {

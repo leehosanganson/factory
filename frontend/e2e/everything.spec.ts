@@ -240,6 +240,15 @@ test('the assets alias keeps filters and tells same-named notebooks apart', asyn
   expect((await page.locator('.every-project').allTextContents()).sort()).toEqual(['Welcome (home-reno)', 'Welcome (shop)']);
 });
 
+test('on a desktop every kind of row names its project at the same place', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signIn(page, { notebooks: renovation.map(book => ({ ...book, title: 'Welcome' })), pages: { shop: pages.shop } });
+  await openEverything(page);
+  for (const kind of ['request', 'page', 'notebook']) await expect(page.locator(`.every-row[data-kind="${kind}"] .every-project`).first()).toBeVisible();
+  const starts = await page.locator('.every-project').evaluateAll(all => all.map(one => Math.round(one.getBoundingClientRect().x)));
+  expect(new Set(starts).size).toBe(1);
+});
+
 test('desktop makes room for longer project names', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 844 });
   await signIn(page, { notebooks: [{ name: 'shop', title: 'Shop plan and retail operations' }] });

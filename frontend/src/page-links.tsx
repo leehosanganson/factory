@@ -39,6 +39,8 @@ export function usePages(name: string, text: string, needDates = false) {
 }
 
 export const PageLinkContext = createContext<PageLinkFacts | null>(null);
+// Under LinkWords a link to a page is only its words: nothing in a preview can be pressed.
+export const LinkWords = createContext(false);
 
 // PageLinks makes the page links in rendered Markdown under it work, as links between this notebook's pages.
 export function PageLinks({ name, pages, children }: PageLinkFacts & { children: ReactNode }) {
@@ -54,6 +56,7 @@ export function LoadedPageLinks({ name, text, children }: { name: string; text: 
 // PageAnchor is a link to a page, or its words and address where the text does not belong to a notebook.
 export function PageAnchor({ file, address, children }: { file: string; address: string; children: ReactNode }) {
   const facts = useContext(PageLinkContext);
+  if (useContext(LinkWords)) return <>{children || file}</>;
   if (!facts) return children ? <>{children} ({address})</> : <>{address}</>;
   const missing = isMissing(facts.pages, file);
   return (

@@ -312,6 +312,20 @@ test('a retry keeps its button in place until the goal loads, and saving the edi
   await expect(page.getByRole('button', { name: 'Edit goal' })).toBeFocused();
 });
 
+test('on a desktop every goal keeps its owner and due date on one line', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockGoals(page, ['2031-01-17', '2031-11-26', '2031-03-31'].map((due_date, i) => ({ ...launch, goal: { ...launch.goal, id: 'goal_' + i, name: 'Menu ' + i, due_date, owner: 'raw-id', owner_name: 'Alice' } })));
+  await signIn(page, 'submitter');
+  await openGoals(page);
+  const rows = page.locator('.goal-card');
+  await expect(rows).toHaveCount(3);
+  for (const row of await rows.all()) {
+    const [face, due] = await Promise.all([row.locator('.goal-facts .ticket-face').boundingBox(), row.locator('.ticket-due').boundingBox()]);
+    expect(face!.x + face!.width).toBeLessThanOrEqual(due!.x);
+    expect(due!.height).toBeLessThan(30);
+  }
+});
+
 test('on a desktop the filter and New goal end where the rows end', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 844 });
   await mockGoals(page, [launch]);

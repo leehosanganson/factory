@@ -30,7 +30,7 @@
 .every-project-field .select-trigger .project-tile { width: 20px; height: 20px; }
 .every-project-field.filtered .select-trigger { border-color: var(--accent); background: var(--accent-tint); color: var(--accent); }
 .every-list { list-style: none; margin: 0; padding: 0; }
-.every-row { position: relative; display: grid; grid-template-columns: 26px minmax(0, 1fr) minmax(0, 36%) 26px 4.25rem; grid-template-areas: "mark title project face time"; align-items: center; column-gap: var(--space-3); height: var(--row-height); }
+.every-row { position: relative; display: grid; grid-template-columns: 26px minmax(0, 1fr) minmax(0, 36%) 4rem 4.25rem; grid-template-areas: "mark title project face time"; align-items: center; column-gap: var(--space-3); height: var(--row-height); }
 .every-row + .every-row:not(.every-gap) { border-top: 1px solid var(--line); }
 .every-link mark { background: var(--accent-tint); color: var(--accent); font-weight: 600; }
 .every-row[data-priority] .every-link { font-weight: 600; }
@@ -87,6 +87,7 @@
 .asset-details .every-face:empty + time { margin-left: auto; }
 .asset-card :is(.asset-details, .asset-sample) { font-size: var(--text); }
 .every-row.every-gap { margin-top: var(--space-4); }
+.every-row:has(+ .every-gap) { border-bottom: 1px solid var(--line); }
 .every-row:has(.every-link:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
 .every-mark { grid-area: mark; width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--muted); }
 .command-menu [data-more] { color: var(--accent); font-weight: 500; }
@@ -102,9 +103,8 @@
 .every-link:focus { outline: none; }
 .every-project { grid-area: project; display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--muted); }
 .every-project-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.every-face { grid-area: face; display: flex; justify-content: center; min-width: 0; }
+.every-face { grid-area: face; display: flex; justify-content: end; min-width: 0; }
 .every-count { gap: var(--space-1); align-items: center; justify-content: end; color: var(--muted); font-size: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.every-row[data-kind="notebook"] { grid-template-columns: 26px minmax(0, 1fr) minmax(0, 36%) 4rem 4.25rem; }
 .every-time { grid-area: time; justify-self: end; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .every-notes { display: grid; gap: var(--space-2); position: sticky; bottom: var(--phone-bar-height, 0); background: var(--paper); padding-block: var(--space-2); z-index: 1; max-height: 25dvh; overflow: auto; }
 .every-notes:empty { display: none; }

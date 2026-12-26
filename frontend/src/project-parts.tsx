@@ -3,6 +3,7 @@ import { Updated } from './everything';
 import { Face } from './face';
 
 import { Markdown } from './markdown';
+import { LinkWords } from './page-links';
 import { pageBody } from './page-types';
 import { requestStatus, StateMark } from './status';
 import { type Thread, threadLabel } from './thread-card';
@@ -44,5 +45,5 @@ export function Excerpt({ text, title }: { text: string; title: string }) {
     measure();
     return () => observer.disconnect();
   }, [text]);
-  return <div ref={box} className="project-excerpt" inert><Markdown source={pageBody(text)} shift={1} skipTitle={title}/></div>;
+  return <div ref={box} className="project-excerpt" inert><LinkWords value><Markdown source={pageBody(text)} shift={1} skipTitle={title}/></LinkWords></div>;
 }

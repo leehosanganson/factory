@@ -18,9 +18,9 @@
   padding: var(--space-2) 0;
 }
 .goal-list .goal-card { grid-template-columns: minmax(0, 1fr) minmax(30rem, 58%); gap: var(--space-4); align-items: center; }
-.goal-status { display: grid; grid-template-columns: minmax(0, 1fr) 11rem; align-items: center; gap: 12px; }
+.goal-status { display: grid; grid-template-columns: minmax(0, 1fr) 13rem; align-items: center; gap: 12px; }
 .goal-status .goal-progress { grid-area: 1 / 1; }
-.goal-status .goal-facts { grid-area: 1 / 2; justify-content: end; }
+.goal-status .goal-facts { grid-area: 1 / 2; justify-content: end; flex-wrap: nowrap; white-space: nowrap; }
 .goal-team { display: flex; gap: var(--space-1); }
 .goal-request-state > .status { justify-self: end; }
 .goal-page .goal-request-state { display: grid; grid-template-columns: auto auto 9rem; margin-left: auto; }
