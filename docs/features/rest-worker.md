@@ -133,7 +133,7 @@ When Claude Code or Pi works on a ticket, it runs as the owner of the Worker set
 - **Never from a project.** The setup inside a project's code does not load, because anyone who can change the code could then run programs on the Worker. For Claude Code that is everything in `.claude` and `.mcp.json`. For Pi that is everything in `.pi` and `.agents/skills`.
 - **A project's written instructions do load.** Pi reads a project's `AGENTS.md` and `CLAUDE.md` by itself. Claude Code gets the text of `CLAUDE.md` at the top of the project, or of `AGENTS.md` when there is no usable `CLAUDE.md`, with or without a sandbox. A file over 64 KiB is cut there, and Claude is told to read the rest. A link that leads out of the project is not followed. Claude Code does not load `CLAUDE.md` files in subfolders, `CLAUDE.local.md`, or files named with `@path`; it is told that it can open the `@path` ones. A ticket's conversation keeps the instructions it started with, so a changed file counts from the next new conversation, or once Claude shortens a long one.
 - **Your setup has the Worker's rights.** Skills, hooks, extensions and MCP servers can do everything that the Worker's user can do, and nobody is asked first. They get the same few environment variables as the agent, so put a key that an MCP server needs in that server's own config. Without a sandbox, an agent can also change this folder, and later runs load what it left there.
-- **In a sandbox your setup is hidden.** In the [host sandbox](#host-sandbox) and the Docker sandbox, agents start without it.
+- **In a sandbox your setup is hidden.** In the [host sandbox](#host-sandbox) and the Docker sandbox, agents start without it. In the host sandbox you can still [share skills with Claude Code](#share-skills-in-the-host-sandbox).
 - **Short replies and the model check stay plain.** A [ticket reply](#ticket-replies) and the model check load no skills, slash commands, extensions, MCP servers or project instructions. Claude Code still reads your `CLAUDE.md` and runs your hooks there.
 
 An MCP server that does not start, or does not answer, does not stop the run: the agent works without its tools. A Pi extension that fails to load does stop the run, and one that never ends keeps it going until `limits.job_timeout`. When a run is stopped, its MCP servers are stopped too; one that ignores this is killed after a few seconds. Without a sandbox, a program that hides from the agent, by starting in a session of its own, can keep running. What an extension prints with `console.log` is not in the reply. Text that it or a program it starts writes straight to standard output appears in the reply, before or after the agent's own words.
@@ -259,6 +259,27 @@ If an agent needs a tool that is somewhere else, such as `/opt`, or a check need
 - A Claude Code Thread that started before you turned the sandbox on keeps its files, but its next run does not remember the earlier conversation.
 - The Worker reports such runs as `process` and does not claim `sandboxed`, so it gets no work from [limited projects](server-install.md#limiting-who-can-open-a-project), and no project can be limited while it is connected.
 - The sandbox relies on the Linux kernel. Someone who can break the kernel's user namespaces can break out.
+
+#### Share skills in the host sandbox
+
+Claude Code also reads a folder for the whole machine, `/etc/claude-code`. An agent in the host sandbox can read it and cannot change it, so what you put there reaches Claude Code's work on tickets:
+
+| Put | At |
+| --- | --- |
+| Instructions | `/etc/claude-code/CLAUDE.md` |
+| Skills | `/etc/claude-code/.claude/skills/<name>/SKILL.md` |
+| Sub-agents | `/etc/claude-code/.claude/agents/<name>.md` |
+
+Everybody who runs Claude Code on that machine gets these too, with or without the sandbox. The Docker sandbox does not show this folder. Agents can read all of it, so keep keys out of it. A link works when it leads to a folder that agents can see, such as `/usr` or the Nix store, and not when it leads into your home folder.
+
+On NixOS, take the files from a repository. Here `dotfiles` is an input of your flake:
+
+```nix
+environment.etc = {
+  "claude-code/CLAUDE.md".source = "${inputs.dotfiles}/ai/AGENTS.md";
+  "claude-code/.claude/skills".source = "${inputs.dotfiles}/ai/skills";
+};
+```
 
 ## Legacy direct-PostgreSQL Worker
 

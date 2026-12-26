@@ -24,6 +24,10 @@ This index links to documentation for behavior in the current Factory CLI and RE
 
 - [App marketability evaluation](../marketability-evaluation.md) - Playwright journeys, screenshot inspection, usability, and product-readiness scoring.
 
+## Product pictures
+
+- The pictures and films of the main README show the web app with the sample data in [`frontend/media/`](../../frontend/media/sample.ts), light and dark. To take them again, run `make build`, then `npx playwright test -c playwright.media.config.ts` in `frontend/`. It needs `ffmpeg` and writes to `docs/media/`; add `-g hero` for one of them. No test suite runs it.
+
 ## Technical references
 
 - [REST server configuration](rest-server-config.md)
