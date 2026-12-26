@@ -131,7 +131,8 @@ test.describe('pull request state on results', () => {
       if (state === 'merged') {
         for (const colorScheme of ['light', 'dark'] as const) {
           await page.emulateMedia({ colorScheme });
-          await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
+          // The working arc loops while its job runs. Wait for all finite transitions before measuring contrast.
+          await page.waitForFunction(() => document.getAnimations().every(animation => animation.effect?.getTiming().iterations === Infinity || animation.playState !== 'running'));
           const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
           expect(results.violations).toEqual([]);
         }
@@ -198,14 +199,23 @@ test.describe('pull request state on results', () => {
     const lane = page.locator('section[data-lane="done"]');
     const card = (id: string) => lane.locator('article.ticket', { has: page.locator(`[data-thread-id="${id}"]`) });
     await card('card-pr').hover();
-    const link = card('card-pr').getByRole('link', { name: 'Pull request #3', exact: true });
+    await card('card-pr').getByRole('button', { name: 'More', exact: true }).click();
+    const link = page.getByRole('menuitem', { name: 'Pull request #3', exact: true });
     await expect(link).toHaveAttribute('href', prLink);
     await expect(link).toHaveAttribute('target', '_blank');
     await expect(link).toHaveAttribute('rel', 'noreferrer noopener');
+    await page.keyboard.press('Escape');
+    await expect(link).toBeHidden();
     await expect(card('card-zip').getByRole('img', { name: 'Ready to download' })).toBeVisible();
     await expect(card('card-zip').getByRole('link')).toHaveCount(0);
     await expect(card('card-folder').getByRole('img', { name: 'Changes saved on your Factory server' })).toBeVisible();
+    await card('card-unsafe').hover();
     await expect(card('card-unsafe').getByRole('link')).toHaveCount(0);
+    await card('card-unsafe').getByRole('button', { name: 'More', exact: true }).click();
+    const menu = page.getByRole('menu', { name: 'Card' });
+    await expect(menu).toBeVisible();
+    await expect(menu.locator('a')).toHaveCount(0);
+    await page.keyboard.press('Escape');
     await expect(card('card-none')).toBeVisible();
     await expect(card('card-none').getByRole('link')).toHaveCount(0);
     await expect(card('card-none').locator('.ticket-delivery')).toHaveCount(0);

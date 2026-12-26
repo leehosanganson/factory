@@ -79,7 +79,7 @@ test('a failed run with a reason states each check once', async ({ page }) => {
   const admin = await page.context().newPage();
   await admin.context().clearCookies();
   await openThread(admin, fixture, [attempt('none', { status: 'failed', changes: [], failure_reason: none })], 'done', 'operator', { outcome: 'failed', failure: 'no_changes', failure_reason: none });
-  await expect(admin.locator('.thread-job .check-next')).toHaveText('Add details in a comment and send it back, or close the request.');
+  await expect(admin.locator('.thread-job .check-next')).toHaveText('Add details in a comment and send it back, or close the ticket.');
   await expect(empty.locator('.thread-job .check-mark')).toHaveCount(0);
 });
 
@@ -369,7 +369,7 @@ test('a finished website change offers steps to put it on the website, and other
   const download = result.getByRole('link', { name: 'Download the changed files (.zip)', exact: true });
   const toggle = result.getByText('How to put this on your website', { exact: true });
   await expect(toggle).toBeVisible();
-  expect(await top(download)).toBeLessThan(await top(toggle));
+  expect(await top(toggle)).toBeLessThan(await top(download));
   expect((await toggle.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   const steps = result.locator('.website-steps li');
   await expect(steps.first()).toBeHidden();
@@ -423,7 +423,7 @@ for (const [status, label] of [['failed', 'failed'], ['canceled', 'stopped']] as
     await expect(caution).toBeHidden();
     await disclosure.click();
     await expect(caution).toBeVisible();
-    expect(await top(job.getByRole('button', { name: 'Start again', exact: true }))).toBeLessThan(await top(caution));
+    expect(await top(download)).toBeLessThan(await top(job.getByRole('button', { name: 'Start again', exact: true })));
     await expect(job.locator('.unfinished-changes')).toHaveAttribute('open', '');
     await expect(job.locator('.html-preview-row')).toContainText('footer.html');
     await expect(download).toBeVisible();

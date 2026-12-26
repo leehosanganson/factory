@@ -226,12 +226,13 @@ for (const [label, viewport] of viewports) {
       await capture(page, label, 'stop-running');
     });
 
-    test('a finished run reads Ready to review in the calm accent pill, not amber', async ({ page }) => {
+    test('a finished run reads Ready to review with a plain accent mark, not amber', async ({ page }) => {
       const seen: Seen = { followups: [] };
       await openRequest(page, freshThreads(), seen, 'done-thread', 'Finished request');
       const pill = page.locator('.thread-result .ticket-facts .status-chip');
       await expect(pill).toHaveText('Ready to review');
-      await expect(pill).toHaveCSS('background-color', await colour(page, 'accent-tint'));
+      await expect(pill).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      await expect(pill).toHaveCSS('color', await colour(page, 'accent'));
       await capture(page, label, 'finished-pill');
       await noSideScroll(page, viewport.width);
     });

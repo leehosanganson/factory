@@ -198,9 +198,9 @@ async function openResult(page: Page, changes: Record<string, unknown>[]) {
 // actionNames lists the result's Preview buttons and the download link in page order, each with whether it is the primary action.
 const actionNames = (section: Locator) => section.evaluate((root) => Array.from(root.querySelectorAll('.html-preview-row > button, a.download-link')).map((element) => `${element.textContent}${element.classList.contains('secondary') ? '' : ' (primary)'}`));
 
-test('a website change offers the download first and keeps Preview by each page', async ({ page }) => {
+test('a website change offers the download after the previews and keeps Preview by each page', async ({ page }) => {
   const section = await openResult(page, pageChanges);
-  expect(await actionNames(section)).toEqual(['Download (primary)', 'Preview', 'Preview']);
+  expect(await actionNames(section)).toEqual(['Preview', 'Preview', 'Download (primary)']);
   const preview = section.locator('.html-preview-row').filter({ hasText: 'index.html' }).getByRole('button', { name: 'Preview', exact: true });
   const download = section.getByRole('link', { name: 'Download the changed files (.zip)', exact: true });
   const background = (target: Locator) => target.evaluate((element) => getComputedStyle(element).backgroundColor);
