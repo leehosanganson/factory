@@ -1,4 +1,4 @@
-.PHONY: up watch down logs frontend-dev build frontend-build frontend-check test-dashboard-e2e e2e-spec container-build test test-coverage fmt vet lint vulncheck test-postgres-up test-postgres test-postgres-run test-postgres-down clean help
+.PHONY: up watch down logs frontend-dev build frontend-build frontend-check test-dashboard-e2e e2e-spec container-build test test-coverage fmt fmt-check check vet lint vulncheck test-postgres-up test-postgres test-postgres-run test-postgres-down clean help
 
 # The built dashboard and the packages that build it. Folders are listed too, so a deleted file counts as a change.
 # Go code built with GO_DASHBOARD does not compile without the dashboard.
@@ -42,7 +42,7 @@ frontend-check:
 	node frontend/import-rules.mjs
 	@# Screens announce through frontend/src/announcer.tsx only (ui-design skill, section 8).
 	@if grep -rnE 'aria-live|role="(status|alert)"|role=\{[^}]*(status|alert)' frontend/src --include='*.tsx' --include='*.ts' | grep -v '^frontend/src/announcer.tsx:'; then echo 'Use announce() from frontend/src/announcer.tsx instead of aria-live, role="status" or role="alert".'; exit 1; fi
-	cd frontend && npx tsc -p e2e/tsconfig.json --noEmit && npx tsc -p journeys/tsconfig.json
+	cd frontend && npx tsc -p e2e/tsconfig.json --noEmit && npx tsc -p journeys/tsconfig.json && npx tsc -p ../e2e/tsconfig.check.json
 	node frontend/e2e/live-contract-fixtures.mjs
 	node frontend/e2e/live-merge.test.mjs
 	@set -eu; output="$$(mktemp -d)"; trap 'rm -rf "$$output"' EXIT; FACTORY_ASSET_OUT_DIR="$$output" npm run build --prefix frontend; test -z "$$(git ls-files internal/web/assets | grep -v /README.md)" || { echo 'Do not commit the built dashboard.' >&2; exit 1; }; for file in index.html dashboard.css dashboard.js InterVariable.woff2 Inter-LICENSE.txt sw.js manifest.webmanifest icon-192.png icon-512.png icon-maskable-192.png icon-maskable-512.png offline.html offline.css offline.js; do test -s "$$output/$$file" || { echo "The dashboard build made no $$file" >&2; exit 1; }; done; test "$$(find "$$output" -type f | wc -l)" -eq 14
@@ -484,6 +484,18 @@ test-coverage: $(DASHBOARD)
 fmt:
 	gofmt -w $$(find . -name node_modules -prune -o -name '*.go' -type f -print)
 
+fmt-check:
+	@files="$$(gofmt -l $$(find . -name node_modules -prune -o -name '*.go' -type f -print))" && test -z "$$files" || { echo "Not formatted, run make fmt: $$files" >&2; exit 1; }
+
+# Everything quick to run before a pull request. Tests take longer and stay on their own: make test, make e2e-spec.
+check:
+	$(MAKE) --no-print-directory fmt-check
+	go test ./internal/borders
+	$(MAKE) --no-print-directory vet
+	$(MAKE) --no-print-directory lint
+	$(MAKE) --no-print-directory frontend-check
+	@echo 'All quick checks pass.'
+
 vet:
 	go vet ./...
 
@@ -558,6 +570,7 @@ help:
 		frontend-build 'Compile React dashboard assets into the embedded Go asset directory' \
 		desktop-check 'Check desktop formatting, lint and tests' \
 		desktop-build 'Bundle Factory Desktop with the Tauri CLI' \
+		check 'Run the quick checks before a pull request: formatting, borders, vet, lint and the dashboard' \
 		frontend-check 'Type-check dashboard e2e tests and live contract fixtures, check that the build gives the expected files and that Git keeps none of them' \
 		test-dashboard-e2e 'Run the authenticated operator dashboard browser test' \
 		e2e-spec 'Run dashboard browser specs in the Playwright Docker image: SPEC=e2e/theme.spec.ts GREP=title PLAYWRIGHT_ARGS=--repeat-each=20' \
