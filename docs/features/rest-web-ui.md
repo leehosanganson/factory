@@ -459,19 +459,28 @@ The former extended-suite target and mock Compose smoke are removed, not hidden 
 | File | What people do |
 | --- | --- |
 | `first-day.feature` | Go from the first sign-in to a finished ticket, or connect an AI model |
-| `projects.feature` | Make a project, use it at once, and come back to it |
-| `tickets.feature` | Write a ticket for later, give it to an agent, send a result back, start a failed run again, ask in a comment |
-| `inbox.feature` | Answer an agent's question, and give a ticket to a teammate |
-| `notes.feature` | Format and link notes, go back to an earlier version, decide on an agent's suggestion, write together, add a picture |
+| `projects.feature` | Make a project, use it at once, come back to it, rename it, keep code beside its notes, and delete it |
+| `code.feature` | Add a folder of code, approve an agent's change and undo it, mend what a check found, and leave a note beside a line |
+| `tickets.feature` | Write a ticket for later, give it to an agent, send a result back, stop a run or start it again, ask in a comment, use a template or a draft, filter the Board |
+| `inbox.feature` | Answer an agent's question, give a ticket to a teammate, and get alerts from an own message server |
+| `notes.feature` | Format and link notes, go back to an earlier version, decide on an agent's suggestion, write and comment together, add a picture, record a decision, download a note, write without a connection, combine two changes |
 | `finding.feature` | Search, look through Assets, and use the canvas |
-| `planning.feature` | Use the calendar, a goal, and a schedule for a teammate |
-| `team.feature` | Join by a link, remove a teammate, and name an agent |
-| `account.feature` | Change a password, and turn on two-step sign-in |
+| `planning.feature` | Use the calendar, a repeating event, a goal, a schedule for a teammate, and the week's digest |
+| `team.feature` | Join by a link, let members invite people, reset a teammate's sign-in, remove a teammate, name an agent and see what it does, and connect an own agent |
+| `account.feature` | Change a password or the shown name, turn on two-step sign-in, and use a recovery code |
+
+Not written yet:
+
+- **Choose who can open a project**: agents in such a project need the Docker sandbox, which this run does not start.
+- **Give an agent work on a schedule**: the result of such a run opens only as a job page, where nobody can approve it, so the journey has no end yet.
+- **Connect GitHub or GitLab, add a public Git link, take in issues, open a pull request, and sign in with Google or GitHub**: each needs a service outside this computer.
+- **Get alerts in the browser, or through Slack, Discord or ntfy.sh**: they go through outside services too.
+- **Install Factory as an app**: the browser's own window asks for it, and a test cannot press its buttons.
 
 A scenario is one goal of a person, from the start to a result they can see, in the words on the screen. It names no code, selector or address. When a change alters what a person does, change the journey in the same pull request.
 
 The journeys run as the last part of `make test-dashboard-e2e`, and alone with `make test-dashboard-e2e DASHBOARD_E2E_SCRIPT=test:journeys`. Each scenario starts its own server, Worker and PostgreSQL database and drives a real browser, so no scenario depends on another, and two run side by side. The agent is a small script in place of a model; `frontend/journeys/factory.ts` holds it and says what it answers to. A scenario marked `@phone` also runs at phone size.
 
-`frontend/journeys/steps.ts` holds the steps that every area uses, the `*.steps.ts` files those of one or two areas, and `shared.ts` what they share. Steps find things by their role and visible name, so a new layout does not break them.
+`frontend/journeys/steps.ts` holds the steps that every area uses, the `*.steps.ts` files those of one or two areas, and `shared.ts` what they share. Most steps find things by their role and visible name, so a new layout alone rarely breaks them. A few look for a class or an element where the page gives no name, such as a code to copy or a teammate's cursor.
 
 The run needs PostgreSQL's `initdb` and `postgres` programs, which it finds on the path or in `/usr/lib/postgresql`; `FACTORY_JOURNEYS_POSTGRES_BIN` names another folder.

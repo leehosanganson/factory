@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
-import { expect, type Page } from '@playwright/test';
+import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { owner } from './factory.js';
-import { board, Given, invite, join, openMenu, openProject, sheet, signIn, signOut, Then, When } from './shared.js';
+import { board, Given, invite, join, openMenu, openPage, openProject, review, sheet, signIn, signOut, Then, When } from './shared.js';
 
 Given('{string} is on the team', async ({ page, teammates, browser }, name: string) => {
   const back = page.url();
@@ -78,19 +78,141 @@ function phoneCode(key: string, later = 0) {
   return String((mac.readUInt32BE(mac[19] & 15) & 0x7fffffff) % 1e6).padStart(6, '0');
 }
 
-When('I turn on two-step sign-in', async ({ page, phone }) => {
+async function turnOnTwoStep(page: Page, password: string, phone: { key: string; codes: string[] }) {
   await openAccount(page);
   await page.getByRole('button', { name: 'Turn on two-step sign-in', exact: true }).click();
   await page.getByText('Type a key instead', { exact: true }).click();
   phone.key = await page.getByRole('main').locator('code').first().innerText();
-  await page.getByRole('textbox', { name: 'Password', exact: true }).fill(owner.password);
+  await page.getByRole('textbox', { name: 'Password', exact: true }).fill(password);
   await page.getByLabel('6-digit code the app shows').fill(phoneCode(phone.key));
   await page.getByRole('button', { name: 'Turn on', exact: true }).click();
-  await page.getByRole('button', { name: 'Done, I have saved them', exact: true }).click();
-});
+  const done = page.getByRole('button', { name: 'Done, I have saved them', exact: true });
+  await expect(done).toBeVisible();
+  phone.codes = await page.getByRole('main').locator('code').allInnerTexts();
+  await done.click();
+}
+When('I turn on two-step sign-in', ({ page, phone }) => turnOnTwoStep(page, owner.password, phone));
 Then('Factory asks for a code', ({ page }) => expect(page.getByRole('heading', { name: 'Enter your code' })).toBeVisible());
 When('I enter the code from my phone', async ({ page, phone }) => {
   // Each code works once. The next one is accepted a little early, so the journey does not wait half a minute for it.
   await page.getByRole('textbox', { name: /code/i }).fill(phoneCode(phone.key, 1));
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+});
+
+const people = (page: Page) => page.getByRole('list', { name: 'People', exact: true }).getByRole('listitem');
+async function forTeammate(page: Page, name: string, action: string) {
+  await page.goto(`${new URL(page.url()).origin}/ui#teammates`);
+  await page.getByRole('button', { name: `Actions for ${name}`, exact: true }).click();
+  await page.getByRole('button', { name: action, exact: true }).click();
+}
+
+Given('{string} asks for a code from the phone at every sign-in', async ({ teammates, phone }, name: string) => {
+  const { page, login } = teammates.get(name)!;
+  await turnOnTwoStep(page, login.password, phone);
+});
+When('I reset the two-step sign-in of {string}', async ({ page }, name: string) => {
+  await forTeammate(page, name, 'Reset two-step sign-in');
+  await page.getByRole('group', { name: `Reset two-step sign-in for ${name}` }).getByRole('button', { name: 'Reset two-step sign-in', exact: true }).click();
+  await expect(page.getByText(`Two-step sign-in is off for ${name}.`)).toBeVisible();
+});
+When('I reset the password of {string}', async ({ page, teammates }, name: string) => {
+  await forTeammate(page, name, 'Reset password');
+  const panel = page.getByRole('region', { name: `New starting password for ${name}` });
+  teammates.get(name)!.login.password = await panel.locator('code').last().innerText();
+  await panel.getByRole('button', { name: 'Done, I have passed it on', exact: true }).click();
+});
+When('{string} signs in with the starting password and chooses a new one', async ({ teammates, factory }, name: string) => {
+  const { page, login } = teammates.get(name)!;
+  await page.goto(factory.url);
+  await signIn(page, login);
+  await expect(page.getByRole('heading', { name: 'Choose your password', exact: true })).toBeVisible();
+  await page.getByLabel('New password', { exact: true }).fill('a-third-long-password');
+  await page.getByRole('button', { name: 'Save password', exact: true }).click();
+});
+
+When('I name the team {string} and let members invite people', async ({ page, factory }, team: string) => {
+  await page.goto(`${factory.url}/ui#teammates`);
+  await page.getByText('Team settings', { exact: true }).click();
+  await page.getByLabel('Team name (optional)', { exact: true }).fill(team);
+  await page.getByRole('button', { name: 'Save team name', exact: true }).click();
+  await expect(page.getByText('Team name saved.')).toBeVisible();
+  const allow = page.getByRole('switch', { name: 'Members can invite people', exact: true });
+  await allow.click();
+  await expect(allow).toBeChecked();
+});
+When('{string} invites {string}', async ({ teammates, browser }, name: string, friend: string) => {
+  const { page } = teammates.get(name)!;
+  await page.reload();
+  teammates.set(friend, await invite(page, browser, friend));
+});
+Then('{string} is invited to {string}', async ({ teammates }, name: string, team: string) => {
+  const { page, invite: link } = teammates.get(name)!;
+  await page.goto(link);
+  await expect(page.getByRole('heading', { name: new RegExp(`invited.* to ${team}$`) })).toBeVisible();
+});
+Then('I see that {string} invited {string}', async ({ page }, name: string, friend: string) => {
+  await page.reload();
+  await expect(people(page).filter({ hasText: friend })).toContainText(`Invited by ${name}`);
+});
+
+When('I open the page of the agent {string}', async ({ page, factory }, name: string) => {
+  await page.goto(`${factory.url}/ui#teammates`);
+  await page.getByRole('list', { name: 'Agents', exact: true }).getByRole('link', { name: new RegExp(`^${name}`) }).click();
+  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+});
+Then('the agent is working on {string}', async ({ page }, title: string) => {
+  await expect(page.getByRole('main').getByText('Working', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Current ticket', exact: true }).getByRole('link', { name: new RegExp(title) })).toBeVisible();
+});
+When('I open the ticket {string} from there', ({ page }, title: string) => page.getByRole('region', { name: 'Current ticket', exact: true }).getByRole('link', { name: new RegExp(title) }).click());
+
+// My own agent is a program outside Factory. It writes tickets through the address and the key that the page shows.
+const own = (page: Page) => page.getByRole('region', { name: 'Your own agents', exact: true });
+let access = { address: '', key: '' };
+const writeTicket = (request: APIRequestContext, folder: string, text: string) => request.post(access.address, {
+  headers: { Authorization: access.key, Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2025-11-25' },
+  data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'create_ticket', arguments: { folder, text } } },
+});
+
+When('I connect my own agent {string}', async ({ page, factory }, name: string) => {
+  await page.goto(`${factory.url}/ui#teammates`);
+  await own(page).getByLabel("Agent's name", { exact: true }).fill(name);
+  await own(page).getByRole('button', { name: 'Connect', exact: true }).click();
+  const command = await own(page).getByRole('group', { name: 'connect command' }).textContent();
+  const [, address, key] = /(http\S+) --header "Authorization: (Bearer \S+)"/.exec(command!)!;
+  access = { address, key };
+});
+When('my agent writes the ticket {string} in {string}', async ({ request }, title: string, project: string) => {
+  const answer = await writeTicket(request, project.toLowerCase(), title);
+  expect(await answer.text()).not.toContain('"isError":true');
+});
+Then('{string} is connected', ({ page }, name: string) => expect(own(page).getByRole('heading', { name: `${name} is connected`, exact: true })).toBeVisible());
+When('I disconnect my agent {string}', async ({ page, factory }, name: string) => {
+  await page.goto(`${factory.url}/ui#teammates`);
+  await own(page).getByRole('button', { name: `Disconnect ${name}`, exact: true }).click();
+  await own(page).getByRole('group', { name: `Disconnect ${name}` }).getByRole('button', { name: 'Disconnect', exact: true }).click();
+  await expect(own(page).getByRole('listitem')).toHaveCount(0);
+});
+Then('my agent cannot write tickets any more', async ({ request }) => expect((await writeTicket(request, 'garden', 'One more')).status()).toBe(401));
+
+When('I enter one of my recovery codes', async ({ page, phone }) => {
+  await page.getByRole('button', { name: 'Use a recovery code', exact: true }).click();
+  await page.getByLabel('Recovery code', { exact: true }).fill(phone.codes[0]);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+});
+When('I change my name to {string}', async ({ page }, name: string) => {
+  await openAccount(page);
+  await page.getByLabel('Your name', { exact: true }).fill(name);
+  await page.getByRole('button', { name: 'Save name', exact: true }).click();
+  await expect(page.getByText('Name saved.')).toBeVisible();
+});
+Then('{string} sees {string} in the team', async ({ teammates, factory }, name: string, other: string) => {
+  const { page } = teammates.get(name)!;
+  await page.goto(`${factory.url}/ui#teammates`);
+  await expect(people(page).filter({ hasText: other })).toBeVisible();
+});
+Then('the ticket {string} on the Board is from {string}', async ({ page }, title: string, name: string) => {
+  await openPage(page, 'Board');
+  await page.getByRole('button', { name: title, exact: true }).click();
+  await expect(review(page).getByText(`${name}, for Admin`).first()).toBeVisible();
 });

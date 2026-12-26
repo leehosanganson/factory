@@ -19,3 +19,16 @@ Feature: Keep my account safe
     Then Factory asks for a code
     When I enter the code from my phone
     Then I am in again
+
+  Scenario: Get in without my phone
+    Given I turn on two-step sign-in
+    When I sign out
+    And I sign in with my password
+    Then Factory asks for a code
+    When I enter one of my recovery codes
+    Then I am in again
+
+  Scenario: Change the name that my team sees
+    Given "Sam" is on the team
+    When I change my name to "Priya"
+    Then "Sam" sees "Priya" in the team

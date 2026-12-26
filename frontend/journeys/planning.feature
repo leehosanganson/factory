@@ -21,7 +21,23 @@ Feature: Plan the work ahead
 
   Scenario: Give a teammate the same work every weekday
     Given "Sam" is on the team
-    When I schedule "Water the plants" for "Sam" every weekday at 9:00
-    Then I read "It runs every weekday at 9:00 AM."
+    When I schedule "Water the plants" in "Garden" for "Sam" every weekday at 9:00
+    Then the schedule of "Water the plants" says "Every weekday at 9:00 AM"
     When I run "Water the plants" now
     Then "Sam" finds "Assigned to you: Water the plants" in the Inbox
+
+  Scenario: Cancel one day of an event that comes back every week
+    When I add the event "Market" for every week
+    Then the Calendar shows "Market" next week
+    When I delete "Market" of next week only
+    Then the Calendar does not show "Market" next week
+    But the Calendar shows "Market" the week after
+
+  Scenario: Look back on the week and see what comes
+    Given the note "Seeds to buy" that says "Order the seeds" for today
+    When I ask for "Write three ideas"
+    Then the agent answers "I wrote a note with three ideas."
+    When I keep the result
+    Then the ticket is done
+    And the summary of this week has "Write three ideas" under "Finished"
+    And the summary of this week has "Order the seeds" under "Coming up"

@@ -29,3 +29,14 @@ Feature: The Inbox shows what needs me
     When I open "New comment on Buy paint" from the Inbox
     Then I read the comment "The shop had blue."
     And the ticket is done
+
+  Scenario: Hear about finished work on my phone
+    Given a computer with the code folder "shed"
+    And a Factory that is ready for work
+    And I am signed in
+    And I have a message server of my own
+    When I send the alerts to my own message server
+    Then my phone gets a test alert
+    When I open the project "shed"
+    And I ask for "Write three ideas"
+    Then my phone gets an alert about "Write three ideas"

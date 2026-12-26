@@ -1,8 +1,9 @@
-import { expect } from '@playwright/test';
-import { addTicket, openPage, openProject, sheet, Then, When } from './shared.js';
+import { expect, type Page } from '@playwright/test';
+import { addTicket, awayFromMidnight, choose, openPage, openProject, sheet, Then, untilStored, When } from './shared.js';
 
 When('I open the Calendar', ({ page }) => openPage(page, 'Calendar'));
 When('I add the event {string} for today', async ({ page }, title: string) => {
+  await awayFromMidnight();
   await page.getByRole('button', { name: 'New event', exact: true }).click();
   await sheet(page, 'New event').getByLabel('Title', { exact: true }).fill(title);
   await sheet(page, 'New event').getByRole('button', { name: 'Add event', exact: true }).click();
@@ -33,19 +34,68 @@ Then('the goal {string} is at {string}', async ({ page }, goal: string, progress
   await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: goal })).toContainText(progress);
 });
 
-When('I schedule {string} for {string} every weekday at 9:00', async ({ page }, title: string, assignee: string) => {
+When('I schedule {string} in {string} for {string} every weekday at 9:00', async ({ page }, title: string, project: string, assignee: string) => {
   await openPage(page, 'Schedules');
   await page.getByRole('button', { name: 'New schedule', exact: true }).click();
   const form = sheet(page, 'New schedule');
   await form.getByRole('textbox', { name: 'Ticket', exact: true }).fill(title);
+  await form.getByText('Days', { exact: true }).click();
+  for (const day of ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']) {
+    const pressed = String(!day.startsWith('S'));
+    const button = form.getByRole('group', { name: 'Days', exact: true }).getByRole('button', { name: day, exact: true });
+    if (await button.getAttribute('aria-pressed') !== pressed) await button.click();
+    await expect(button).toHaveAttribute('aria-pressed', pressed);
+  }
   await form.getByLabel('Time', { exact: true }).fill('09:00');
   await form.getByRole('button', { name: 'Project', exact: true }).click();
-  await page.getByRole('option', { name: 'Garden', exact: true }).click();
+  await page.getByRole('option', { name: project, exact: true }).click();
   await form.getByRole('button', { name: /^Assignee/ }).click();
   await page.getByRole('menuitemradio', { name: assignee, exact: true }).click();
   await form.getByRole('button', { name: 'Create schedule', exact: true }).click();
 });
+Then('the schedule of {string} says {string}', async ({ page }, title: string, words: string) => {
+  await expect(sheet(page, 'New schedule')).toBeHidden();
+  await expect(page.getByRole('main').getByRole('article').filter({ hasText: title }).getByRole('img', { name: new RegExp(`^${words}`) })).toBeVisible();
+});
 When('I run {string} now', async ({ page }, title: string) => {
   await page.getByRole('button', { name: `More for ${title}`, exact: true }).click();
   await page.getByRole('button', { name: 'Run now', exact: true }).or(page.getByRole('menuitem', { name: 'Run now', exact: true })).click();
+});
+
+const weekStep = (page: Page, to: 'Next' | 'Previous') => page.getByRole('button', { name: `${to} week`, exact: true }).click();
+const events = (page: Page, title: string) => page.getByRole('main').getByRole('button', { name: new RegExp(`^Event: ${title}`) });
+
+When('I add the event {string} for every week', async ({ page }, title: string) => {
+  await openPage(page, 'Calendar');
+  await page.getByRole('button', { name: 'New event', exact: true }).click();
+  const form = sheet(page, 'New event');
+  await form.getByLabel('Title', { exact: true }).fill(title);
+  await choose(page, form.getByLabel('Repeats', { exact: true }), /^Every \w+day$/);
+  await form.getByRole('button', { name: 'Add event', exact: true }).click();
+  await expect(form).toBeHidden();
+});
+Then('the Calendar shows {string} next week', async ({ page }, title: string) => {
+  await page.getByRole('group', { name: 'Calendar view' }).getByRole('button', { name: 'Week', exact: true }).click();
+  await expect(events(page, title)).toBeVisible();
+  await weekStep(page, 'Next');
+  await expect(events(page, title)).toBeVisible();
+});
+When('I delete {string} of next week only', async ({ page }, title: string) => {
+  await events(page, title).click();
+  await expect(page.getByRole('dialog').getByRole('button', { name: /^Only / })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Delete event', exact: true }).click();
+  await page.getByRole('dialog', { name: /^Delete this/ }).getByRole('button', { name: 'Delete', exact: true }).click();
+});
+Then('the Calendar does not show {string} next week', ({ page }, title: string) => expect(events(page, title)).toHaveCount(0));
+Then('the Calendar shows {string} the week after', async ({ page }, title: string) => {
+  await weekStep(page, 'Next');
+  await expect(events(page, title)).toBeVisible();
+});
+
+Then('the summary of this week has {string} under {string}', async ({ page }, words: string, heading: string) => {
+  await untilStored(async () => {
+    await openPage(page, 'Inbox');
+    await page.getByRole('link', { name: 'This week', exact: true }).click();
+    await expect(page.getByRole('region', { name: new RegExp(`^${heading}`) })).toContainText(words, { timeout: 2000 });
+  });
 });

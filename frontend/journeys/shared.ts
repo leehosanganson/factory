@@ -1,4 +1,4 @@
-import { expect, type APIRequestContext, type Browser, type Page } from '@playwright/test';
+import { expect, type APIRequestContext, type Browser, type Locator, type Page } from '@playwright/test';
 import { createBdd, test as base } from 'playwright-bdd';
 import { Factory, owner } from './factory.js';
 
@@ -6,7 +6,7 @@ type Login = { username: string; password: string };
 export type Teammate = { page: Page; invite: string; login: Login };
 
 // factory is one installation per scenario, so no journey depends on what another one did.
-export const test = base.extend<{ factory: Factory; teammates: Map<string, Teammate>; phone: { key: string } }>({
+export const test = base.extend<{ factory: Factory; teammates: Map<string, Teammate>; phone: { key: string; codes: string[] } }>({
   // eslint-disable-next-line no-empty-pattern
   factory: async ({}, use, info) => {
     const factory = new Factory();
@@ -24,9 +24,9 @@ export const test = base.extend<{ factory: Factory; teammates: Map<string, Teamm
     await use(joined);
     for (const { page } of joined.values()) await page.context().close();
   },
-  // phone holds the key of an authenticator app.
+  // phone holds the key of an authenticator app, and the recovery codes its owner wrote down.
   // eslint-disable-next-line no-empty-pattern
-  phone: async ({}, use) => use({ key: '' }),
+  phone: async ({}, use) => use({ key: '', codes: [] }),
 });
 
 export const { Given, When, Then } = createBdd(test);
@@ -102,10 +102,21 @@ export async function closeTicket(page: Page) {
   await expect(review(page)).toBeHidden();
 }
 
-type Ticket = { due?: 'Today' | 'Tomorrow'; assignee?: string; goal?: string };
+type Ticket = { due?: 'Today' | 'Tomorrow'; assignee?: string; goal?: string; priority?: string; label?: string };
+
+// awayFromMidnight keeps "today" the same day from here to the end of the scenario.
+export async function awayFromMidnight() {
+  const midnight = new Date();
+  midnight.setHours(24, 0, 0, 0);
+  const left = midnight.getTime() - Date.now();
+  if (left > 60_000) return;
+  test.setTimeout(test.info().timeout + left);
+  await new Promise((next) => setTimeout(next, left));
+}
 
 // addTicket writes a ticket that no agent starts on, from the page of its project.
-export async function addTicket(page: Page, title: string, { due, assignee = 'No one', goal }: Ticket = {}) {
+export async function addTicket(page: Page, title: string, { due, assignee = 'No one', goal, priority, label }: Ticket = {}) {
+  if (due) await awayFromMidnight();
   await startTicket(page);
   const form = sheet(page, 'New ticket');
   await form.getByLabel('Ticket title', { exact: true }).fill(title);
@@ -118,6 +129,16 @@ export async function addTicket(page: Page, title: string, { due, assignee = 'No
   if (goal) {
     await form.getByRole('button', { name: 'Goal', exact: true }).click();
     await page.getByRole('option', { name: goal }).click();
+  }
+  if (priority) {
+    await form.getByRole('button', { name: 'Priority', exact: true }).click();
+    await page.getByRole('menuitemradio', { name: priority }).click();
+  }
+  if (label) {
+    await form.getByRole('button', { name: 'Labels', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Find or create a label' }).fill(label);
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Escape');
   }
   await form.getByRole('button', { name: 'Add ticket', exact: true }).click();
   await expect(form).toBeHidden();
@@ -145,4 +166,17 @@ export async function join({ page, invite: link, login }: Teammate) {
 
 // untilStored looks again until a note that was just written is in the project. The server stores it about a second after the last
 // person leaves it, and the other pages show what was there when they were opened.
-export const untilStored = (look: () => Promise<void>) => expect(look).toPass({ timeout: 30_000 });
+export const untilStored = (look: () => Promise<void>) => expect(look).toPass({ timeout: 10_000 });
+
+// choose picks from a list that opens under its field.
+export async function choose(page: Page, field: Locator, option: string | RegExp) {
+  await field.click();
+  await page.getByRole('option', { name: option, exact: true }).click();
+}
+
+// openSettings opens one page of the settings.
+export async function openSettings(page: Page, name: string) {
+  await openPage(page, 'Settings');
+  await page.getByRole('main').getByRole('link', { name: new RegExp(`^${name}\\b`) }).click();
+  await expect(page.getByRole('heading', { name, exact: true }).first()).toBeVisible();
+}

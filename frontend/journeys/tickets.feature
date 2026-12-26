@@ -22,7 +22,7 @@ Feature: Tickets from the first idea to done
     Then the agent answers "I kept one idea."
     When I keep the result
     Then the ticket is done
-    And "Garden" has the note "Hello"
+    And the note "Hello" in "Garden" says "Bake bread."
 
   Scenario: The agent fails, so I start it again
     When I ask for "Print the menu"
@@ -36,3 +36,41 @@ Feature: Tickets from the first idea to done
     When I open the ticket "Buy paint"
     And I comment "@Claude Code which shop is open?"
     Then the agent answers "The shop by the station."
+
+  Scenario: Stop the agent and tell it to do something else
+    Given "Sam" is on the team
+    When "Sam" asks for "Count the stars" in "Garden"
+    And "Sam" stops the agent and sends "Write three ideas instead."
+    Then the agent answers "Sam" with "I wrote a note with three ideas."
+
+  Scenario: Stop work that nobody needs any more
+    When I ask for "Count the stars"
+    Then the ticket says "Working"
+    When I cancel "Count the stars" under the recent tickets
+    And I open the ticket "Count the stars"
+    Then the ticket says "Stopped"
+    When I close the ticket for good
+    Then the Board does not show "Count the stars" as open work
+
+  Scenario: Use a good ticket again
+    When I ask for "Write three ideas"
+    Then the agent answers "I wrote a note with three ideas."
+    When I save the ticket for reuse as "Ideas"
+    And I use the template "Ideas" in "Garden"
+    Then the agent answers "I wrote a note with three ideas."
+    And the Board shows 2 tickets "Write three ideas" under "Ready to review"
+
+  Scenario: Put a ticket aside and finish it later
+    When I save the draft "Write ideas"
+    And I open the project "Garden"
+    And I open the Board
+    And I change the draft "Write ideas" to "Write three ideas" and send it
+    Then the Board shows "Write three ideas" under "Ready to review"
+
+  Scenario: See only the work that matters most
+    Given the ticket "Buy paint"
+    And the ticket "Repair the roof" in "Garden" with high priority and the label "house"
+    When I filter the Board by high priority
+    Then the Board shows "Repair the roof" but not "Buy paint"
+    When I clear the filters and filter by the label "house"
+    Then the Board shows "Repair the roof" but not "Buy paint"
