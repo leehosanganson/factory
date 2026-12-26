@@ -1,10 +1,11 @@
 # The factory CLI, built like the release images: pure Go (CGO_ENABLED=0),
-# trimmed paths, and the version stamped into main.version. The dashboard
-# assets are committed under internal/web/assets and embedded by go:embed,
-# so no frontend build runs here.
+# trimmed paths, and the version stamped into main.version. It embeds the
+# dashboard that dashboard.nix builds.
 {
   lib,
   buildGoModule,
+  callPackage,
+  dashboard ? callPackage ./dashboard.nix { },
   version ? "dev",
 }:
 
@@ -31,6 +32,15 @@ buildGoModule {
   vendorHash = "sha256-GJ57ao09dzOr+SjrZR/seVbsWILhhyLZKk5wkiBGW1c=";
 
   subPackages = [ "cmd/factory" ];
+
+  preBuild = ''
+    cp -r --no-preserve=mode ${dashboard}/. internal/web/assets/
+  '';
+  # The Go modules are the same without the dashboard.
+  overrideModAttrs = _: { preBuild = ""; };
+  passthru = { inherit dashboard; };
+  # Stops the build when the dashboard is missing.
+  tags = [ "dashboard" ];
 
   env.CGO_ENABLED = "0";
   flags = [ "-trimpath" ];
