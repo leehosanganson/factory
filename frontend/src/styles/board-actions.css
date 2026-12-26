@@ -72,7 +72,7 @@
   .decision-actions:has(> .ask-check) > :not(.check-mark, .approve-button, .ask-check) { order: 1; }
 }
 /* A stopped row's Restart is a small text button in the card's tools: it shows with them on a computer and always on a phone. */
-.workbench .card-tools .row-restart { min-height: 32px; padding: 0 var(--space-2); background: transparent; color: var(--accent); font-size: .875rem; }
+.workbench .card-tools .row-restart { min-height: 32px; padding: 0 var(--space-2); background: transparent; color: var(--accent); font-size: var(--text); }
 .workbench .card-tools .row-restart:is(:hover, :focus-visible) { background: var(--accent-tint); }
 @media (width < 941px) {
   .workbench .ticket-rows .request-card:has(.row-restart):not([data-revealed="true"], :has(:focus-visible)) { padding-right: 96px; }
@@ -83,7 +83,7 @@
 }
 
 /* One status chip for every request and run status: the table's word, coloured by its tone (status.tsx). */
-.status-chip { display: inline-flex; align-items: center; padding: 2px var(--space-2); border-radius: 999px; font-size: .875rem; font-weight: 500; }
+.status-chip { display: inline-flex; align-items: center; padding: 2px var(--space-2); border-radius: 999px; font-size: var(--text); font-weight: 500; }
 .status-chip[data-tone="warn"] { color: var(--warn); background: var(--warn-tint); }
 .status-chip[data-tone="accent"] { color: var(--accent); background: var(--accent-tint); }
 .status-chip[data-tone="muted"] { color: var(--muted); background: var(--sunk); }
@@ -115,7 +115,7 @@
 .review-state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .review-state > p { margin: 0; }
 /* The Undo chip left on a card or line after its toast ends: one word, with a 44px target in a compact row. */
-.undo-chip { position: relative; z-index: 2; display: inline-flex; align-items: center; min-height: 44px; margin-block: -10px; padding: 0 4px; border: 0; border-radius: 999px; background: transparent; color: var(--accent); font-size: .875rem; font-weight: 500; scroll-margin-block: var(--space-3); }
+.undo-chip { position: relative; z-index: 2; display: inline-flex; align-items: center; min-height: 44px; margin-block: -10px; padding: 0 4px; border: 0; border-radius: 999px; background: transparent; color: var(--accent); font-size: var(--text); font-weight: 500; scroll-margin-block: var(--space-3); }
 .undo-chip:hover { background: var(--accent-tint); }
 /* On a card the chip joins the details row; the time caption gives way to it. */
 .workbench .ticket-label > .undo-chip { flex: none; margin-left: auto; margin-right: -4px; }

@@ -2,7 +2,7 @@ import { useContext, useEffect, useMemo, useRef, useState, type FormEvent, type 
 import { useAnnounce } from './announcer';
 import { notebookLoad, notebookLoadsAtOnce, useRequests } from './resource-loads';
 import { Face } from './face';
-import { Icon, IconButton, Tooltip, type IconName } from './icons';
+import { Icon, IconButton, type IconName } from './icons';
 import { describeSchedule, onReaderClock } from './schedule-words';
 import { LoadingRows, Page } from './page';
 import { FolderName, type FolderLabel } from './folder-names';
@@ -608,7 +608,7 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
           const selected = address.kind === option.value || (address.kind === 'page' && 'name' in option);
           return <button type="button" key={option.value} aria-label={option.many} aria-pressed={selected}
             onClick={() => openAddress({ ...address, kind: option.value })}>
-            {selected ? option.many : <><Icon name={'icon' in option ? option.icon : rowIcons[option.value]}/><Tooltip label={option.many}/></>}
+            {option.many}
           </button>;
         })}
       </div>

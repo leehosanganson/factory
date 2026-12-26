@@ -124,9 +124,9 @@
 .setup-text > span { color: var(--ink-soft); font-weight: 500; }
 .setup-text > .next, .setup-practice h3 { color: var(--ink); font-weight: 600; }
 .setup-text > :is(h2, h3, p) { margin: 0; }
-.setup-text > :is(h3, p) { font-size: .875rem; }
+.setup-text > :is(h3, p) { font-size: var(--text); }
 .setup-text > p:not(.error) { color: var(--muted); }
-.setup-step-mark { display: inline-grid; place-items: center; width: 20px; height: 20px; border: 2px solid var(--line-strong); border-radius: 50%; font-size: .875rem; line-height: 1; }
+.setup-step-mark { display: inline-grid; place-items: center; width: 20px; height: 20px; border: 2px solid var(--line-strong); border-radius: 50%; font-size: var(--text); line-height: 1; }
 .setup-step-mark svg { width: 12px; height: 12px; stroke-width: 3; }
 .setup-step-mark.is-done { border-color: var(--ok); background: var(--ok-tint); color: var(--ok); }
 .setup-primary { display: inline-flex; align-items: center; justify-content: center; min-height: var(--button-height); padding: 4px 12px; border-radius: var(--radius); background: var(--action); color: var(--on-action); font-weight: 500; text-decoration: none; }

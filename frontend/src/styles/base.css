@@ -41,6 +41,7 @@
   --button-height: 30px; --icon-size: 28px; --row-height: 36px; --face-size: 24px; --face-text: 11px;
   --page-edge: 20px;
   --text: .875rem; --meta: .8125rem;
+  --type-note: 600 1.75rem/2.125rem var(--font-ui);
   --type-ticket: 600 1.25rem/1.625rem var(--font-ui);
   --type-title: 600 1rem/1.25rem var(--font-ui);
   --type-section: 600 var(--text)/1.25rem var(--font-ui);
