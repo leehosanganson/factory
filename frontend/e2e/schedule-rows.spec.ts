@@ -305,7 +305,6 @@ for (const width of [1280, 390]) {
 }
 
 test('a phone row gives its title the whole width and draws when it runs under it', async ({ page }) => {
-  // Before nine the next run is "today"; the longer "tomorrow" may move the project to a line of its own.
   await page.clock.setFixedTime(new Date(2026, 0, 15, 7));
   await page.setViewportSize({ width: 390, height: 844 });
   await openRows(page, [row('one', { task: 'Write the weekly summary' })], { one: [{ occurrence_at: '2026-01-15T09:00:00Z', status: 'failed', job_id: 'run-1' }] });
@@ -316,7 +315,12 @@ test('a phone row gives its title the whole width and draws when it runs under i
   expect(await title.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   const [heading, when, project, menu] = [await box('.schedule-name'), await box('.schedule-when'), await box('.schedule-project'), await box('.page-more')];
   expect(when.y).toBeGreaterThanOrEqual(heading.y + heading.height - 1);
-  expect(Math.abs(when.y + when.height / 2 - project.y - project.height / 2)).toBeLessThan(4);
+  const toggle = await box('.schedule-switch');
+  const face = await box('.schedule-glance .ticket-face');
+  expect(Math.abs(toggle.y + toggle.height / 2 - face.y - face.height / 2)).toBeLessThan(1);
+  expect(project.y).toBeGreaterThanOrEqual(when.y + when.height - 1);
+  expect(Math.abs(project.x - when.x)).toBeLessThan(1);
+  expect(Math.abs(toggle.y + toggle.height / 2 - project.y - project.height / 2)).toBeLessThan(1);
   expect(menu.x - (heading.x + heading.width)).toBeLessThan(12.5);
 });
 
