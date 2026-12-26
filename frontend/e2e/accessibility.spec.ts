@@ -435,16 +435,16 @@ function describe(violations: Violation[]) {
   return violations.map((violation) => `${violation.impact ?? 'unknown'} ${violation.id}: ${violation.help} (${violation.nodes.map((node) => `${JSON.stringify(node.target)} ${node.failureSummary?.split('\n').pop() ?? ''}`).join('; ')})`);
 }
 
-test('secondary pages use the list and reading widths on desktop', async ({ page }, testInfo) => {
+test('secondary pages share the list width on desktop', async ({ page }, testInfo) => {
   const fixture = await runtimeFixture(testInfo);
   await page.setViewportSize({ width: 1280, height: 800 });
   await signIn(page, fixture, fixture.token);
   for (const [name, selector, width] of [
     ['Goals', '.goals-page > .page-content', 960],
-    ['This week', '.digest-panel > .page-content', 720],
-    ['Notifications', '.notifications-page > .page-content', 720],
+    ['This week', '.digest-panel > .page-content', 960],
+    ['Notifications', '.notifications-page > .page-content', 960],
     ['Schedules', '.schedules-panel', 960],
-    ['Settings', 'section[aria-labelledby="settings-title"]', 720],
+    ['Settings', 'section[aria-labelledby="settings-title"]', 960],
   ] as const) {
     if (name === 'Settings') await visitSettings(page, 'ai-model');
     else if (name === 'Notifications') await visitSettings(page, 'notifications');

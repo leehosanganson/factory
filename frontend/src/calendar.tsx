@@ -417,7 +417,7 @@ export function CalendarPage({ csrf, operator, repositories }: { csrf: string; o
           <option value="">All projects</option>{repositories.map((name) => <option key={name} value={name}>{folderLabel(name).text}</option>)}
         </Select>
       </div>
-      <IconButton className="page-create" icon="plus" label="New event" onClick={() => add()}/>
+      <button type="button" className="page-create" aria-label="New event" onClick={() => add()}>{phone ? 'New' : 'New event'}</button>
     </>}
     messages={<>
       {failed && <ListError message="Factory could not load the calendar." pending={pending} retry={() => void load()}/>}

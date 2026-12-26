@@ -11,18 +11,16 @@ html:has(.page-frame:not(.has-canvas)) { scroll-padding-top: calc(var(--page-hea
 @media (width < 941px) {
   .page-frame:not(.has-canvas) > .page-head { min-height: 53px; padding-block: 4px; }
 }
-.page-frame:is(.settings-page, .digest-panel, [data-page="notebook"]) { --page-max: var(--reading-width); }
+.page-frame[data-page="notebook"] { --page-max: var(--reading-width); }
 :where(.settings-group, .project-desk, .notification-list) h2:not(.markdown *) { margin: 0 0 var(--space-3); font: var(--type-section); letter-spacing: -.012em; }
 .page-frame :where(.every-row, .project-row, .schedule-line, .goal-card, .settings-list a) { min-width: 0; align-items: center; column-gap: var(--space-3); }
 .page-frame :where(.every-time, .project-row time, .goal-facts .ticket-due, .setting-state) { font: var(--type-small); font-variant-numeric: tabular-nums; color: var(--muted); }
 .page-frame { --section-space: var(--space-6); --list-height: max(44px, var(--row-height)); --rest-space: clamp(72px, 19dvh, 192px); }
-.workbench .page-head .page-actions :is(.project-new, .project-add .icon-action, .page-create) {
-  width: var(--icon-size); max-width: none; height: var(--icon-size);
-  color: var(--accent); background: var(--accent-tint);
-  border: max(0px, (var(--icon-size) - 36px) / 2) solid transparent; background-clip: padding-box;
+.workbench .page-head .page-create {
+  min-height: var(--button-height); padding-inline: var(--space-3); white-space: nowrap;
+  color: var(--accent); background: var(--accent-tint); border: 1px solid currentColor; font: var(--type-section);
 }
-.workbench .page-head .page-actions :is(.project-new, .project-add .icon-action, .page-create):hover { background: var(--accent-tint-strong); }
-.workbench .page-head .page-actions :is(.project-new, .project-add .icon-action, .page-create) svg { width: 18px; height: 18px; stroke-width: 2; }
+.workbench .page-head .page-create:hover { background: var(--accent-tint-strong); }
 .workbench .page-frame { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); width: 100%; max-width: none; min-width: 0; margin: 0 auto; padding: 0; border: 0; }
 /* Title row: back link, title (with its count), tools. The tools never wrap under the title; the title cell keeps at
    least its longest word, so a title never breaks inside a word, and the tools wrap within their own cell when the row

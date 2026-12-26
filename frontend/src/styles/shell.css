@@ -78,9 +78,8 @@ button:not(.icon-action) > svg[aria-hidden] { flex: none; }
 .draft-options { border-left: 1px solid var(--line); padding-left: 4px; }
 .workbench .draft-more > .icon-action { color: var(--ink); }
 .draft-more [aria-expanded="true"] { background: var(--accent-tint); }
-.workbench .sidebar .new-request { align-self: start; margin-left: 10px; padding-block: 0; background: var(--panel); color: var(--ink); box-shadow: none; font: var(--type-section); }
+.workbench .sidebar .new-request { align-self: start; margin-left: 10px; padding-block: 0; border: 1px solid var(--control-hover); background: var(--panel); color: var(--ink); box-shadow: none; font: var(--type-section); }
 .workbench .sidebar .new-request:hover { background: var(--hover); }
-.workbench .sidebar .new-request > svg { width: 16px; height: 16px; color: var(--accent); }
 .sidebar-footer .account-trigger { white-space: nowrap; }
 @media (941px <= width < 1200px) { .sidebar-footer .account-trigger { gap: 4px; padding-inline: 6px; } }
 .menu-drawer { position: fixed; inset: 0 auto 0 0; width: min(304px, 86vw); height: 100%; max-height: none; margin: 0; padding: 0; border: none; }

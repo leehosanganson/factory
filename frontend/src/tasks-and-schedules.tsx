@@ -96,7 +96,7 @@ export function TasksAndSchedules({ session, people, schedules, scheduleRevision
       onRefresh();
       setRefresh((value) => value + 1);
     }}/>
-    <IconButton className="page-create" icon="plus" label="New schedule" aria-haspopup="dialog" onClick={() => setComposing(true)}/>
+    <button type="button" className="page-create" aria-haspopup="dialog" onClick={() => setComposing(true)}>New schedule</button>
   </>}>
     <Recovery recovery={recovery} refresh={refresh} csrf={csrf}>{recent()}</Recovery>
     <section className="panel schedules-panel" aria-labelledby={recovery.count ? 'schedules-title' : 'operations-title'}>
