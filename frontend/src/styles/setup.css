@@ -42,7 +42,7 @@
 .label-hint small { color: var(--muted); }
 .field-hint, .goal-filters, .team-actions { width: min(18rem, 100vw - 32px); padding: var(--space-4); max-height: 70dvh; font: 400 .875rem/1.5 var(--font-ui); text-align: left; white-space: normal; }
 @supports (top: anchor(bottom)) {
-  :is(.field-hint, .team-actions):popover-open { inset: auto; margin: 0; top: anchor(bottom); left: clamp(16px, anchor(center) - min(9rem, 50vw - 16px), 100vw - min(18rem, 100vw - 32px) - 16px); position-try-fallbacks: flip-block; }
+  :is(.field-hint, .team-actions):popover-open { inset: auto; margin: 0; position-anchor: auto; top: anchor(bottom); left: clamp(16px, anchor(center) - min(9rem, 50vw - 16px), 100vw - min(18rem, 100vw - 32px) - 16px); position-try-fallbacks: flip-block; }
 }
 .page-head .goal-filters:popover-open { inset: calc(var(--page-head-height) + env(safe-area-inset-top) + 4px) var(--page-edge) auto auto; margin: 0; }
 .goal-filters:not(:popover-open) { display: none; }
