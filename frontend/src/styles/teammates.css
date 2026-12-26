@@ -52,3 +52,12 @@
   .worker-session-table td::before { content: attr(data-label); display: block; font-size: .875rem; color: var(--muted); }
   select { min-height: 44px; }
 }
+
+.team-actions { width: 13rem; padding: var(--space-1); font: var(--type-body); }
+.team-actions:popover-open { display: grid; }
+.workbench .teammates-settings .team-actions > button { min-height: max(32px, var(--row-height)); padding: 0 var(--space-3); border: 0; background: transparent; color: var(--ink); font-weight: 500; text-align: left; justify-content: flex-start; }
+.workbench .teammates-settings .team-actions > button:is(:hover, :focus-visible) { background: var(--hover); }
+.workbench .teammates-settings .team-actions > .github-danger { color: var(--bad); }
+.workbench .teammates-settings .team-actions > .github-danger:is(:hover, :focus-visible) { background: var(--bad-tint); }
+.workbench .teammates-invite-form input { min-height: var(--button-height); height: var(--button-height); }
+@media (max-width: 640px) { .workbench .teammates-settings .team-actions > button { min-height: 44px; } }

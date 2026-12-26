@@ -12,7 +12,7 @@
 .agents-list .agent-state { justify-self: end; }
 .workbench .teammates-page .page-content > section > h2:first-child { font-size: .875rem; font-weight: 600; margin: 0 0 var(--space-2); }
 .teammates-page :is(.teammate-role, .teammate-facts, .agent-model) { font: var(--type-small); }
-.teammates-page .team-options { margin-top: var(--space-2); }
+.teammates-page .team-options { margin-top: var(--space-6); }
 .team-options > summary { color: var(--muted); font: var(--type-small); }
 .teammates-page .agent-list > li { min-height: var(--team-row); padding-block: 4px; }
 .teammates-page .agent-list .agent-face { width: 36px; height: 36px; }
