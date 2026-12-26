@@ -64,7 +64,7 @@ type delegationResults interface {
 type workerResults struct{ h *Handler }
 
 func (r workerResults) ResultPage(ctx context.Context, notebook, jobID, pagePath string) (projectsfolder.ResultPageText, error) {
-	data, err := r.h.callNotebook(ctx, "result_page", notebook, map[string]string{"short_id": jobID[:8], "path": pagePath})
+	data, err := r.h.backend.callNotebook(ctx, "result_page", notebook, map[string]string{"short_id": jobID[:8], "path": pagePath})
 	if err != nil {
 		return projectsfolder.ResultPageText{}, err
 	}
@@ -76,7 +76,7 @@ func (r workerResults) ResultPage(ctx context.Context, notebook, jobID, pagePath
 }
 
 func (r workerResults) Discard(ctx context.Context, notebook, jobID string) error {
-	_, err := r.h.callNotebook(ctx, "discard", notebook, map[string]string{"short_id": jobID[:8]})
+	_, err := r.h.backend.callNotebook(ctx, "discard", notebook, map[string]string{"short_id": jobID[:8]})
 	return err
 }
 
