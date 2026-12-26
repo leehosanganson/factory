@@ -4,6 +4,47 @@ import { expect, test } from './fixture.js';
 import { openProjects, project } from './projects-mock.js';
 import type { Locator } from '@playwright/test';
 
+test('Factory keeps its tab icon and mark from sign-in to the sidebar', async ({ page }, info) => {
+  const runtime: Runtime = JSON.parse(await readFile(dashboardRuntimeFile(info), 'utf8'));
+  await page.goto(runtime.url);
+  for (const [type, path] of [['image/svg+xml', '/ui/assets/favicon.svg'], ['image/png', '/ui/assets/favicon.png']]) {
+    const icon = page.locator(`link[rel="icon"][type="${type}"]`);
+    await expect(icon).toHaveAttribute('href', path);
+    await icon.evaluate(async link => {
+      const image = new Image();
+      image.src = (link as HTMLLinkElement).href;
+      await image.decode();
+    });
+  }
+  // The tab icon follows the browser's theme.
+  const colours: string[] = [];
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    colours.push(await page.evaluate(async () => {
+      const image = new Image();
+      image.src = '/ui/assets/favicon.svg';
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 32;
+      const context = canvas.getContext('2d')!;
+      context.drawImage(image, 0, 0);
+      return context.getImageData(6, 20, 1, 1).data.join();
+    }));
+  }
+  expect(colours).toEqual(['44,64,197,255', '162,186,254,255']);
+  async function checkMark(name: string) {
+    const brand = page.getByRole('link', { name, exact: true });
+    await expect(brand).toBeVisible();
+    await expect(brand).toHaveText('Factory');
+    await expect(page).toHaveTitle('Factory');
+    expect(await brand.evaluate(node => getComputedStyle(node, '::before').maskImage)).toContain('/ui/assets/favicon.svg');
+  }
+  await checkMark('Factory');
+  await page.getByLabel('Access token').fill(runtime.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await checkMark('Factory home');
+});
+
 test('only sign-in has the line below the logo', async ({ page }, info) => {
   const runtime: Runtime = JSON.parse(await readFile(dashboardRuntimeFile(info), 'utf8'));
   await page.goto(runtime.url);

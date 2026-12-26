@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Factory
-Comment=Start the local Factory control plane
+Comment=Start Factory locally
 Exec=factory
 Terminal=false
 Categories=Development;

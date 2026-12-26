@@ -563,12 +563,12 @@ func portFree(port int) bool {
 	return listener.Close() == nil
 }
 
-// factoryTitle is the title of the Factory UI page. Only the Factory UI serves
-// it, so it tells Factory apart from another web server on the same port.
-const factoryTitle = "<title>Factory Control Plane</title>"
+// Older dashboards used a distinctive title. The new title alone is too common.
+const factoryMarker = `<meta name="factory-ui" content="dashboard"`
+const legacyTitle = "<title>Factory Control Plane</title>"
 
 // isFactory reports whether the UI on the loopback port is Factory's own page.
-// It requests /ui, which needs no sign-in, and checks the page title, so a
+// It requests /ui, which needs no sign-in, and checks the HTML, so a
 // different program that answers on the port is not mistaken for Factory.
 // The request names localhost, because the UI's certificate is issued for that
 // name and a bare IP address sends no name to the proxy. The UI uses a local
@@ -597,7 +597,7 @@ func isFactory(parent context.Context, port int) bool {
 		return false
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
-	return err == nil && strings.Contains(string(body), factoryTitle)
+	return err == nil && (strings.Contains(string(body), factoryMarker) || strings.Contains(string(body), legacyTitle))
 }
 
 func uiURL(port int) string {

@@ -892,19 +892,19 @@ test('opted-in owners get a notification and a tab count when a ticket finishes 
   await page.evaluate(() => (window as unknown as { setHidden: (value: boolean) => void }).setHidden(true));
   state = 'failed';
   await page.clock.runFor(5000);
-  await expect(page).toHaveTitle(/^\(1\) /);
+  await expect(page).toHaveTitle('(1) Factory');
   const shown = () => page.evaluate(() => (window as unknown as { shown: { title: string; body?: string }[] }).shown);
   expect(await shown()).toEqual([{ title: '"Update the prices" failed', body: 'Open Factory to see what went wrong.' }]);
 
   state = 'done';
   status = 'done';
   await page.clock.runFor(5000);
-  await expect(page).toHaveTitle(/^\(2\) /);
+  await expect(page).toHaveTitle('(2) Factory');
   expect(await shown()).toHaveLength(2);
   expect((await shown())[1]).toEqual({ title: '"Fix the opening hours" is ready to review', body: 'Check the result before you use it.' });
 
   await page.evaluate(() => (window as unknown as { setHidden: (value: boolean) => void }).setHidden(false));
-  await expect(page).not.toHaveTitle(/^\(/);
+  await expect(page).toHaveTitle('Factory');
   await page.evaluate(() => (window as unknown as { clickAlert: () => void }).clickAlert());
   await expect(lane(page, 'Ready to review').locator('[data-thread-id="alert-ticket"]')).toHaveCount(1);
   await expect(page.locator('.thread-result h2[data-current-thread="alert-ticket"]')).toBeFocused();
