@@ -685,7 +685,7 @@ func (h *Handler) settleResult(w http.ResponseWriter, r *http.Request, kind stri
 		return
 	}
 	defer unlock()
-	data, err := h.callNotebook(r.Context(), kind, result.Request.Repository, args)
+	data, err := h.backend.callNotebook(r.Context(), kind, result.Request.Repository, args)
 	if err == nil || refusedAs(err, done) {
 		moveTicket()
 	}
@@ -1026,8 +1026,7 @@ func (h *Handler) savePage(w http.ResponseWriter, r *http.Request, name, pagePat
 	writePageAnswer(w, data, err)
 }
 
-// notebookCall queues one call for the Worker, waits for its answer, and writes the
-// Worker's data as the response. A call the Worker does not answer in time is abandoned.
+// notebookCall makes one call to the notebook's backend and writes its data as the response.
 func (h *Handler) notebookCall(w http.ResponseWriter, r *http.Request, status int, kind, notebook string, args any) {
 	data, ok := h.awaitNotebookCall(w, r, kind, notebook, args)
 	if !ok {
@@ -1038,9 +1037,8 @@ func (h *Handler) notebookCall(w http.ResponseWriter, r *http.Request, status in
 	_, _ = w.Write(append(data, '\n'))
 }
 
-// awaitNotebookCall queues one call and waits for the Worker's answer, and returns the data the
-// Worker sent. When the call fails, its refusal is written here and ok is false. When the request
-// ends first, nothing is written and ok is false.
+// awaitNotebookCall makes one call to the notebook's backend and returns its data. When the call fails, its refusal is
+// written here and ok is false. When the request ends first, nothing is written and ok is false.
 func (h *Handler) awaitNotebookCall(w http.ResponseWriter, r *http.Request, kind, notebook string, args any) (json.RawMessage, bool) {
 	data, ok, refusal := h.answerNotebookCall(r, kind, notebook, args)
 	if refusal != nil {
@@ -1052,7 +1050,7 @@ func (h *Handler) awaitNotebookCall(w http.ResponseWriter, r *http.Request, kind
 // answerNotebookCall is awaitNotebookCall without the response. When the call gets no data, refusal
 // writes the response a refusal gets. It is nil when the request ended first, so nothing is written.
 func (h *Handler) answerNotebookCall(r *http.Request, kind, notebook string, args any) (json.RawMessage, bool, func(http.ResponseWriter)) {
-	data, err := h.callNotebook(r.Context(), kind, notebook, args)
+	data, err := h.backend.callNotebook(r.Context(), kind, notebook, args)
 	var refusal *notebookCallError
 	switch {
 	case errors.As(err, &refusal):
@@ -1063,9 +1061,9 @@ func (h *Handler) answerNotebookCall(r *http.Request, kind, notebook string, arg
 	return data, true, nil
 }
 
-// callNotebook queues one call and waits for the Worker's answer. A call that gets no data returns a
-// *notebookCallError, or ctx's error when ctx ended first.
-func (h *Handler) callNotebook(ctx context.Context, kind, notebook string, args any) (json.RawMessage, error) {
+// callNotebook queues one call and waits for the Worker's answer. A call the Worker does not answer in time is
+// abandoned. A call that gets no data returns a *notebookCallError, or ctx's error when ctx ended first.
+func (p workerPages) callNotebook(ctx context.Context, kind, notebook string, args any) (json.RawMessage, error) {
 	refuse := func(code string, respond func(http.ResponseWriter)) error {
 		return &notebookCallError{code: code, respond: respond}
 	}
@@ -1075,7 +1073,7 @@ func (h *Handler) callNotebook(ctx context.Context, kind, notebook string, args 
 			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		})
 	}
-	op, err := h.notebooks.enqueue(kind, notebook, raw)
+	op, err := p.h.notebooks.enqueue(kind, notebook, raw)
 	switch {
 	case errors.Is(err, errNotebookBusy):
 		return nil, refuse("", func(w http.ResponseWriter) { writeError(w, http.StatusConflict, "notebook_busy", notebookBusyMessage) })
@@ -1089,12 +1087,12 @@ func (h *Handler) callNotebook(ctx context.Context, kind, notebook string, args 
 	select {
 	case <-op.done:
 	case <-timer.C:
-		h.notebooks.abandon(op)
+		p.h.notebooks.abandon(op)
 		return nil, refuse("", func(w http.ResponseWriter) {
 			writeError(w, http.StatusGatewayTimeout, "notebook_timeout", notebookTimeoutMessage)
 		})
 	case <-ctx.Done():
-		h.notebooks.abandon(op)
+		p.h.notebooks.abandon(op)
 		return nil, ctx.Err()
 	}
 	if !op.result.ok {

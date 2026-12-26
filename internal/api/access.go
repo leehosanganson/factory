@@ -1161,7 +1161,7 @@ func (v viewer) AskNotebook(ctx context.Context, kind, name string) (json.RawMes
 	if !v.CanOpen(name) {
 		return nil, false
 	}
-	data, err := v.h.callNotebook(ctx, kind, name, map[string]string{})
+	data, err := v.h.backend.callNotebook(ctx, kind, name, map[string]string{})
 	return data, err == nil
 }
 
@@ -1171,7 +1171,7 @@ func (v viewer) AskNotebookForDigest(ctx context.Context, kind, name string) (js
 		return nil, false
 	}
 	return v.h.digestCalls.ask(ctx, digestCallKey{kind, name}, func(ctx context.Context) (json.RawMessage, bool) {
-		data, err := v.h.callNotebook(ctx, kind, name, map[string]string{})
+		data, err := v.h.backend.callNotebook(ctx, kind, name, map[string]string{})
 		return data, err == nil
 	})
 }
