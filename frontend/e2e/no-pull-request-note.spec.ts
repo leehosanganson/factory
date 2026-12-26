@@ -12,7 +12,7 @@ const threadID = 'no-pr-note-thread';
 const changes = [{ path: 'footer.html', added: 1, deleted: 1 }];
 const screenshotDir = process.env.NO_GITHUB_SHOT_DIR;
 const githubConnection = (page: Page) => page.locator('#github-connection');
-const more = (page: Page) => page.locator('.decision-block').getByRole('button', { name: 'More actions', exact: true });
+const more = (page: Page) => page.locator('.peek-actions').getByRole('button', { name: 'More actions', exact: true });
 const download = (page: Page) => page.locator('.decision-block .download-link');
 
 // githubOffers opens the result's menu and returns its GitHub links.

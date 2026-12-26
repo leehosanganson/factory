@@ -672,7 +672,7 @@ test('leaving an unsaved notebook for a request prompts only once', async ({ pag
   const leave = page.getByRole('dialog', { name: 'Leave this page?', exact: true });
   await expect(leave).toContainText(leaveText);
   await leave.getByRole('button', { name: 'Leave', exact: true }).click();
-  const peek = page.getByRole('dialog', { name: 'Request review' });
+  const peek = page.getByRole('dialog', { name: 'Ticket review' });
   await expect(peek).toBeVisible();
   await peek.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page).toHaveURL(/#workbench$/);

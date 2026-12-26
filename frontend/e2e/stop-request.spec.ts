@@ -145,7 +145,7 @@ test('one request saves instructions that remain visible after leaving and retur
   await openRequest(page, mock);
   await page.getByRole('button', { name: 'Stop and send new instructions', exact: true }).click();
   await page.getByLabel('New instructions', { exact: true }).fill('Use the staging notes instead.');
-  await expect(page.getByText('Factory keeps the changes it already made, or says on this request if it could not.')).toBeVisible();
+  await expect(page.getByText('Factory keeps the changes it already made, or says on this ticket if it could not.')).toBeVisible();
   const primary = page.locator('.stop-redirect button:not(.secondary)');
   await expect(primary).toHaveText(['Stop and send']);
   await expect(primary).toHaveCSS('background-color', await colour(page, 'action'));
@@ -212,7 +212,7 @@ test('stopping a running request says what happens to the changes', async ({ pag
   const mock = newMock('running');
   await openRequest(page, mock);
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
-  await expect(page.getByText('The agent stops. Factory keeps the changes it already made, or says on this request if it could not. You can send new instructions afterwards.')).toBeVisible();
+  await expect(page.getByText('The agent stops. Factory keeps the changes it already made, or says on this ticket if it could not. You can send new instructions afterwards.')).toBeVisible();
   await shot(page, 'stop-confirm-running');
 });
 

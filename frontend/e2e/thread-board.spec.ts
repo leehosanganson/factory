@@ -102,7 +102,7 @@ test('owned pagination opens real older Threads, retains them on polling, and re
   await page.clock.runFor(5000);
   await poll;
   await oldest.press('Enter');
-  await expect(board.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeFocused();
+  await expect(board.getByRole('dialog', { name: 'Ticket review', exact: true }).getByRole('heading', { level: 2 })).toBeFocused();
   await board.locator('.technical-details').filter({ hasText: 'ID retained-job-1' }).getByText('Details', { exact: true }).click();
   await expect(board.getByText('ID retained-job-1')).toBeVisible();
   await expect(board.locator('.request-context .status')).toHaveText('Ready to review');
@@ -188,7 +188,7 @@ test('drafts admit only from the Working drop zone or Queue, and retry a lost re
   } finally { release(); }
   await expect(ticket.locator('[data-message="error"]')).toBeVisible();
   await queue.click();
-  const heading = page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 });
+  const heading = page.getByRole('dialog', { name: 'Ticket review', exact: true }).getByRole('heading', { level: 2 });
   await expect(heading).toBeFocused();
   await expect(ticket).toHaveCount(0);
   await expect(drafts).toContainText(otherTask);
@@ -230,7 +230,7 @@ test('a draft moves to Working from its card with the keyboard alone, the same w
   await queue.focus();
   await expect(queue).toBeFocused();
   await page.keyboard.press('Enter');
-  const heading = page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 });
+  const heading = page.getByRole('dialog', { name: 'Ticket review', exact: true }).getByRole('heading', { level: 2 });
   await expect(heading).toBeVisible();
   await expect(ticket).toHaveCount(0);
   await expect(page.locator('.thread-job')).toHaveCount(1);
@@ -272,7 +272,7 @@ test('Queue keeps keyboard focus through a failed admission and can be retried i
   await expect(queue).toBeEnabled();
   await expect(queue).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeFocused();
+  await expect(page.getByRole('dialog', { name: 'Ticket review', exact: true }).getByRole('heading', { level: 2 })).toBeFocused();
   expect(writes).toHaveLength(2);
   expect(writes[0]).toBeTruthy();
   expect(writes[1]).toBe(writes[0]);
@@ -348,7 +348,7 @@ test('sending a follow-up says so in plain words and lists it as the next reques
   await signIn(page, submitterToken);
   await addDraft(page, 'First request for a follow-up');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
-  const review = page.getByRole('dialog', { name: 'Request review', exact: true });
+  const review = page.getByRole('dialog', { name: 'Ticket review', exact: true });
   await expect(review.getByRole('heading', { level: 2 })).toBeVisible();
   // The card under the pointer shows its own Send back on hover, so use the one in the review.
   await expect(review.getByRole('button', { name: 'Send back' })).toBeVisible({ timeout: 15000 });
@@ -371,7 +371,7 @@ test('follow-up fields have readable labels and text with visible hairlines', as
   await signIn(page, submitterToken);
   await addDraft(page, 'Inspect follow-up field boundaries');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Ticket review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
   for (const name of ['Add a comment']) {
     await expectFieldContrast(page.getByPlaceholder(name));
   }
@@ -444,6 +444,7 @@ test('owner activity shows recorded stages without claiming live harness visibil
   await page.goto(url);
   await signIn(page, submitterToken);
   await page.locator(`[data-thread-id="recorded-activity"]`).click();
+  await page.locator('.request-details > summary').click();
   await page.getByText('Earlier attempts', { exact: true }).click();
   const jobs = page.locator('.thread-job');
   await expect(jobs.nth(1).locator('.status')).toHaveText('Working');
@@ -475,6 +476,7 @@ test('finished project checks name the checks in plain words and say when none w
   await page.goto(url);
   await signIn(page, submitterToken);
   await page.locator('[data-thread-id="named-checks"]').click();
+  await page.locator('.request-details > summary').click();
   await page.getByText('Earlier attempts', { exact: true }).click();
   const jobs = page.locator('.thread-job');
   const outcome = jobs.nth(1).locator('.safe-outcome');
@@ -647,7 +649,7 @@ for (const pollFails of [false, true]) {
       await poll;
       await failed;
       releaseSelection();
-      await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeFocused();
+      await expect(page.getByRole('dialog', { name: 'Ticket review', exact: true }).getByRole('heading', { level: 2 })).toBeFocused();
       await expect(page.getByText(failure)).toHaveCount(0);
     } finally {
       releaseSelection();
@@ -828,7 +830,7 @@ test('owner can read the retained specification after reloading', async ({ page 
   await signIn(page, submitterToken);
   await addDraft(page, 'Retained specification <script>not executable</script>');
   await page.locator('.draft-ticket').getByRole('button', { name: 'Send', exact: true }).click();
-  const heading = page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 });
+  const heading = page.getByRole('dialog', { name: 'Ticket review', exact: true }).getByRole('heading', { level: 2 });
   await expect(heading).toBeVisible();
   const id = (await page.locator('.thread-result h2').getAttribute('data-current-thread')) ?? '';
   await reopen(page);
@@ -1004,6 +1006,7 @@ test('only an attempt with a pull request links to one', async ({ page }) => {
   await page.goto(url);
   await signIn(page, submitterToken);
   await page.locator('[data-thread-id="delivery-ticket"]').click();
+  await page.locator('.request-details > summary').click();
   await page.getByText('Earlier attempts', { exact: true }).click();
   const jobs = page.locator('.thread-job');
   await expect(jobs).toHaveCount(4);

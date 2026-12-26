@@ -287,9 +287,9 @@ for (const [role, place] of [['submitter', 'the Board'], ['operator', 'Schedules
   await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await reopen(page);
   await page.getByRole('region', { name: 'Your tickets' }).locator(`[data-thread-id="${threadID}"]`).click();
-  await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Ticket review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
-  const more = page.locator('.decision-block').getByRole('button', { name: 'More actions', exact: true });
+  const more = page.locator('.peek-actions').getByRole('button', { name: 'More actions', exact: true });
   await more.click();
   await page.getByRole('button', { name: 'Save for reuse', exact: true }).click();
   await expect(page.getByLabel('Name for this saved request', { exact: true })).toBeFocused();

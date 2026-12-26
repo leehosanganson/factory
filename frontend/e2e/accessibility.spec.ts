@@ -76,7 +76,7 @@ async function openRequestResult(page: Page, fixture: Runtime) {
   await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await reopen(page);
   await page.getByRole('region', { name: 'Your tickets' }).locator(`[data-thread-id="${threadID}"]`).click();
-  await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Ticket review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
 }
 
 const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<void> }[] = [

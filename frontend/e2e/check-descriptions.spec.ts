@@ -38,7 +38,7 @@ async function openRequest(page: Page, fixture: Runtime, token: string, job: Rec
   await expect(page.getByRole('heading', { name: /^(Inbox|Board)$/ }).first()).toBeVisible();
   await reopen(page);
   await page.locator(`[data-thread-id="${threadID}"]`).first().click();
-  await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Ticket review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
 }
 
 for (const scheme of ['light', 'dark'] as const) {
@@ -51,15 +51,13 @@ for (const scheme of ['light', 'dark'] as const) {
     });
     const context = page.locator('.request-context');
     await expect(context.locator('.agent-face')).toHaveAttribute('title', 'Codex');
-    await expect(context.getByRole('img', { name: 'Sandboxed on your server', exact: true })).toBeVisible();
-    // Who read the text is always in view, also on a phone; the model is one press away.
-    await expect(context.getByText('OpenAI', { exact: true })).toBeVisible();
+    await page.locator('.request-details > summary').click();
+    await expect(page.locator('.request-details').getByRole('img', { name: 'Sandboxed on your server', exact: true })).toBeVisible();
     await expect(context).not.toContainText(/Done by|sandbox|gpt/i);
     const mark = page.locator('.check-mark');
     await expect(mark).toHaveText('3 passed');
     await expect(mark).toHaveAccessibleName('3 passed: Project tests passed, Go code check passed, Project build passed');
     await expect(page.locator('.safe-outcome')).toHaveCount(0);
-    await page.locator('.request-details > summary').click();
     await expect(page.locator('.request-details').getByText('OpenAI · gpt-5.6-sol · Sandboxed on your server', { exact: true })).toBeVisible();
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
     expect(results.violations).toEqual([]);
@@ -109,7 +107,8 @@ test('a failed check prevents a pass claim for a process run', async ({ page }, 
     run: { service_label: 'Anthropic', isolation: 'process' },
   });
   // A run without a sandbox is its own mark beside the status, and Details says it in words.
-  await expect(page.locator('.request-context').getByRole('img', { name: 'Ran without a sandbox', exact: true })).toBeVisible();
+  await page.locator('.request-details > summary').click();
+  await expect(page.locator('.request-details').getByRole('img', { name: 'Ran without a sandbox', exact: true })).toBeVisible();
   await expect(page.locator('.request-details')).toContainText('Anthropic · Ran without a sandbox');
   await expect(page.locator('.check-mark')).toHaveText('1 failed');
   await expect(page.locator('.safe-outcome .check-results > li')).toHaveText(['Go code check failed.']);

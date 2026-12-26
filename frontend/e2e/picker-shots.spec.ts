@@ -87,7 +87,7 @@ test('finished request before and after the helper text change, desktop and phon
   await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await reopen(page);
   await page.getByRole('region', { name: 'Your tickets' }).locator(`[data-thread-id="${threadID}"]`).click();
-  const review = page.getByRole('dialog', { name: 'Request review', exact: true });
+  const review = page.getByRole('dialog', { name: 'Ticket review', exact: true });
   await expect(review.getByRole('heading', { level: 2 })).toBeVisible();
   await shoot(page, 'finished-request', desktop, review);
   await shoot(page, 'finished-request', phone, review);

@@ -64,7 +64,7 @@ async function openFinished(page: Page) {
     await page.getByRole('button', { name: 'Sign in' }).click();
   }
   await page.locator(`[data-thread-id="${threadID}"]`).click();
-  const review = page.getByRole('dialog', { name: 'Request review', exact: true });
+  const review = page.getByRole('dialog', { name: 'Ticket review', exact: true });
   await expect(review.locator('[data-kind=result] .discussion-byline')).toBeVisible();
   return review.locator('.task-reply');
 }

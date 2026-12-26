@@ -34,11 +34,11 @@ test('the run that Approve will merge supplies its summary, project and checks b
   const block = review(page).locator('.decision-block');
   await expect(block.locator('.result-summary')).toHaveText('Replaced the logo.');
   await expect(block.locator('.result-project')).toHaveText('Project: site');
-  await expect(block.locator('.check-mark')).toHaveAttribute('data-check', 'passed');
+  await expect(block.locator('.decision-actions > .check-mark')).toHaveAttribute('data-check', 'passed');
   await expect(review(page).getByText('Latest run', { exact: true })).toBeVisible();
   const top = async (selector: string) => (await block.locator(selector).boundingBox())!.y;
-  expect(await top('.approve-note')).toBeLessThan(await top('.check-mark'));
-  expect(await top('.result-summary')).toBeLessThan(await top('.check-mark'));
+  expect(await top('.approve-note')).toBeLessThan(await top('.decision-actions > .check-mark'));
+  expect(await top('.result-summary')).toBeLessThan(await top('.decision-actions > .check-mark'));
   expect(await top('.pr-link')).toBeLessThanOrEqual(await top('.approve-button'));
 });
 
@@ -56,7 +56,7 @@ test('a downloadable page is ready to preview before approval, with index first 
   const pages = ['contact.html', 'index.html'].map(path => ({ ...code, path }));
   await openReview(page, { jobs: [result({ changes: pages, pull_request: undefined, download: true, can_accept: true })] });
   await expect(review(page).locator('.html-preview-row > span')).toHaveText(['index.html', 'contact.html']);
-  await expect(review(page).locator('.decision-block .html-preview-row')).toContainText('index.html');
+  await expect(review(page).locator('.decision-block > .html-preview-row')).toContainText('index.html');
 });
 
 for (const folder of [false, true]) {
@@ -152,3 +152,20 @@ for (const [reason, fields, warning] of [
     expect(mock.merges).toBe(0);
   });
 }
+
+
+test('Send back opens the field without sending or approving the result', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  const mock = await openReview(page, { jobs: [result({ changes, reply: 'Updated the trail guide.' })] });
+  const decision = review(page).locator('.ticket-choice');
+  const send = decision.getByRole('button', { name: 'Send back' });
+  await expect(send).toBeInViewport();
+  await expect(decision.getByRole('button', { name: 'Approve' })).toBeInViewport();
+  await send.click();
+  await expect(page.getByLabel('Add a comment')).toBeFocused();
+  expect(mock.bodies).toEqual([]);
+  await page.getByLabel('Add a comment').fill('Include the distance.');
+  await page.getByRole('button', { name: 'Send changes' }).click();
+  await expect.poll(() => mock.bodies).toEqual(['Include the distance.']);
+  expect(mock.merges).toBe(0);
+});

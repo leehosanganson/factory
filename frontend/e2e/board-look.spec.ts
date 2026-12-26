@@ -133,7 +133,7 @@ for (const phone of [false, true]) {
     expect(button.width).toBe(button.height);
     if (phone) expect(button.height).toBeGreaterThanOrEqual(44);
     await answer.click();
-    await expect(page.getByRole('dialog', { name: 'Request review', exact: true })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Ticket review', exact: true })).toBeVisible();
   });
 }
 

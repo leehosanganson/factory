@@ -224,7 +224,7 @@ async function openThread(page: Page, token: string, mock: Mock, job: object = n
   await expect(page.getByRole('region', { name: 'Your tickets' })).toBeVisible();
   await reopen(page);
   await page.getByRole('region', { name: 'Your tickets' }).locator(`[data-thread-id="${thread.id}"]`).click();
-  await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Ticket review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
 }
 
 // resultPictures answers the result's own pictures and records which were asked for. The notebook's pictures are not

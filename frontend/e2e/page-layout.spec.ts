@@ -192,7 +192,7 @@ test('with the request sheet open, the Requests title stays on one line and the 
   await page.setViewportSize({ width: 1440, height: 900 });
   await openBoard(page, boardThreads);
   await page.locator('[data-thread-id="review"]').click();
-  await expect(page.getByRole('dialog', { name: 'Request review', exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Ticket review', exact: true })).toBeVisible();
   const title = page.locator('.page-head h1');
   await expect(title).toHaveText('Board');
   // One line: the title is no taller than its line height, so no word breaks inside it.

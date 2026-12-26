@@ -77,7 +77,7 @@ test('the card sends the check follow-up without opening the request, then moves
   await expect(ownCard.getByRole('img', { name: 'Not checked', exact: true })).toBeVisible();
   await noCheck(page, passedID);
 
-  const peek = page.getByRole('dialog', { name: 'Request review' });
+  const peek = page.getByRole('dialog', { name: 'Ticket review' });
   await ownCard.locator('[data-thread-id]').click();
   await expect(peek.getByRole('heading', { level: 2 })).toHaveText(own.title);
   await peek.getByRole('button', { name: 'Close', exact: true }).click();
@@ -117,7 +117,7 @@ test('the card stays clickable to open the request', async ({ page }, testInfo) 
   await mockBoard(page, () => [own]);
   await signIn(page, testInfo);
   await card(page, ownID).locator(`[data-thread-id="${ownID}"]`).click();
-  await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Ticket review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Check this work', exact: true })).toBeVisible();
 });
 

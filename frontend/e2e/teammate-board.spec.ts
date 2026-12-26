@@ -97,7 +97,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
     test('a teammate sees the result and can discuss a question without seeing the first request or controlling jobs', async ({ page }, testInfo) => {
       await openEveryone(page, testInfo);
       // On a phone the empty review is left out, so the lanes come first.
-      await expect(page.getByRole('dialog', { name: 'Request review', exact: true })).toHaveCount(0);
+      await expect(page.getByRole('dialog', { name: 'Ticket review', exact: true })).toHaveCount(0);
       await expect(page.getByText('send a follow-up', { exact: false })).toHaveCount(0);
       const waitingCard = page.locator(`[data-thread-id="${waitingThreadID}"]`).locator('xpath=ancestor::article[1]');
       await expect(waitingCard.locator('.ticket-open')).toHaveText(waitingThread.title);
@@ -124,7 +124,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
         return route.fulfill({ json: { entry } });
       });
       await page.locator(`[data-thread-id="${otherThreadID}"]`).click();
-      const review = page.getByRole('dialog', { name: 'Request review', exact: true });
+      const review = page.getByRole('dialog', { name: 'Ticket review', exact: true });
       await expect(review.getByRole('heading', { level: 2 })).toBeVisible();
       await expect(review.getByText('Read only. You can comment', { exact: false })).toBeVisible();
       await expect(review.locator('.trust-line, .run-place')).toHaveCount(0);
@@ -209,7 +209,7 @@ for (const [failure, reason] of [
     const card = page.locator('[data-thread-id="teammate-failed-thread"]');
     await expect(page.locator('article').filter({ has: card }).locator('.ticket-reason')).toHaveText(reason);
     await card.click();
-    const review = page.getByRole('dialog', { name: 'Request review' });
+    const review = page.getByRole('dialog', { name: 'Ticket review' });
     await expect(review).toContainText(reason);
     await expect(review).toContainText('You can comment');
     await expect(review).not.toContainText(/Partway through|Reply from a failed run/);
@@ -230,7 +230,7 @@ test('a teammate failed request shows the unfinished caution behind a closed dis
   await expect(failed.getByText('Run failed', { exact: true })).toBeVisible();
   await expect(failed).not.toContainText(/Private reason|Private agent/);
   await failed.getByText('Tidy the README').click();
-  const review = page.getByRole('dialog', { name: 'Request review', exact: true });
+  const review = page.getByRole('dialog', { name: 'Ticket review', exact: true });
   await expect(review.getByText('Read only. You can comment', { exact: false })).toBeVisible();
   await expect(review).not.toContainText(/Private reason|Private agent|Private task|Private question|Partway through/);
   await expect(review.locator('.decision-block, .submitted-specification, .comment-composer[data-answering]')).toHaveCount(0);
@@ -240,7 +240,7 @@ test('a teammate failed request shows the unfinished caution behind a closed dis
   await review.getByText('Show the unfinished changes', { exact: true }).click();
   await expect(review.locator('.changed-files')).toContainText('hello.txt');
   await expect(review.getByPlaceholder('Add a comment')).toBeVisible();
-  for (const control of ['Send back', 'Close request', 'Stop', 'Check this work', 'Start again', 'Approve', 'Undo', 'Save for reuse']) {
+  for (const control of ['Send back', 'Close ticket', 'Stop', 'Check this work', 'Start again', 'Approve', 'Undo', 'Save for reuse']) {
     await expect(review.getByRole('button', { name: control, exact: true })).toHaveCount(0);
   }
   await expect(review.getByRole('link', { name: 'Download the changed files (.zip)', exact: true })).toHaveCount(0);
