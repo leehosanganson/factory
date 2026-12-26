@@ -157,8 +157,7 @@ func TestAgentChoicesCarryNoKeysReasonsOrWorkers(t *testing.T) {
 		"codex":  {present: true, adapter: "codex", settings: ready, models: []HarnessModel{{Provider: "p", Model: "other-model"}}, keyProviders: []string{"openai"}},
 		"claude": {present: true, adapter: "claude", settings: HarnessSettings{Revision: 1, Validation: 1, Provider: "openrouter", Status: "failed", FailureReason: "auth"}},
 	}
-	h.harness.worker = "worker-secret"
-	h.harness.seen = h.now()
+	passOnTestWorker(h, "worker-secret")
 	h.recordIsolationLocked("worker-secret", []harnessAgentReport{{Name: "codex", Isolation: restjobs.IsolationSandbox}, {Name: "claude"}}, h.now())
 	encoded, err := json.Marshal(h.AgentChoices())
 	if err != nil {

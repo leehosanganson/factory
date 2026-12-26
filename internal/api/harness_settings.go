@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -81,6 +82,40 @@ type agentHarness struct {
 	// when the next automatic check starts; zero means none is due.
 	recheckFailures int
 	retryAt         time.Time
+	// checks holds what each connected Worker that offers this agent says about it, by worker ID.
+	checks map[string]*workerCheck
+}
+
+// workerCheck is one Worker's own check of an agent. The settings above are what the admin sees: they pass with the
+// first Worker that passes, and fail only when no other Worker passed or still checks.
+type workerCheck struct {
+	models       []HarnessModel
+	keyProviders []string
+	// revision and base are the agent's choice and check that this belongs to. validation is the number this Worker is
+	// asked for; it differs from base when only this Worker checks again.
+	revision, base, validation uint64
+	status                     string // pending, passed or failed
+	failures                   int
+	retryAt                    time.Time
+}
+
+// check returns a Worker's check of the current choice, or nil when the Worker does not offer the agent.
+func (a *agentHarness) check(workerID string) *workerCheck {
+	c, s := a.checks[workerID], a.settings
+	if c != nil && (c.status == "" || c.revision != s.Revision || c.base != s.Validation) {
+		*c = workerCheck{models: c.models, keyProviders: c.keyProviders, revision: s.Revision, base: s.Validation, validation: s.Validation, status: "pending"}
+	}
+	return c
+}
+
+// othersStand reports whether a Worker other than this one passed the current check or still has to finish it.
+func (a *agentHarness) othersStand(workerID string) bool {
+	for id := range a.checks {
+		if id != workerID && a.check(id).status != "failed" {
+			return true
+		}
+	}
+	return false
 }
 
 // agentRecheckDelays are the pauses before each automatic check of a confirmed
@@ -111,12 +146,10 @@ type harnessState struct {
 	names map[string]agentName
 	// legacy marks the "" entry as not yet matched to a named agent. The first
 	// Worker report decides whether it becomes that agent or is dropped.
-	legacy       bool
-	worker, boot string
-	seen         time.Time
+	legacy bool
 	// contact is the last accepted Worker report of any settings revision; it feeds only helper_checked_at.
 	contact time.Time
-	// isolation holds each Worker's own report of where its agents run, by worker ID.
+	// isolation holds what each Worker said about itself, by worker ID.
 	isolation map[string]workerIsolation
 	// keyStore is nil when this server cannot store API keys.
 	keyStore *modelKeyStore
@@ -126,7 +159,10 @@ type harnessState struct {
 // workerIsolation is one Worker's last report of where each agent it names
 // runs. An empty mode means the Worker did not say.
 type workerIsolation struct {
-	seen   time.Time
+	seen time.Time
+	// boot and agreed are from the Worker's last report that matched the settings of an agent.
+	boot   string
+	agreed time.Time
 	agents map[string]string
 	// busy is when the Worker last said that a run goes on. It asks for no other run meanwhile, so seen gets old.
 	busy time.Time
@@ -146,6 +182,12 @@ type workerOffer struct{ agents, projects []string }
 // workerIsolationLifetime is how long a silent Worker's report counts. A Worker
 // sends no report while it checks agents, which can take several minutes.
 const workerIsolationLifetime = 10 * time.Minute
+
+// maxKeptWorkers bounds what is kept about Workers, because a caller with the shared secret chooses its worker ID.
+const maxKeptWorkers = 100
+
+// workerFreshness is how long a Worker's last report lets its agents take work.
+const workerFreshness = 15 * time.Second
 
 // filesWorkerLifetime is how long a silent Worker counts as there for the ticket whose files it has. It is shorter, so
 // that a person soon reads why the ticket waits.
@@ -366,7 +408,22 @@ func (h *Handler) agentReadyLocked(agent *agentHarness) bool {
 	if agent.settings.Revision == 0 {
 		return h.config.HarnessSettingsFile == ""
 	}
-	return agent.settings.Confirmed && agent.settings.Status == "passed" && h.now().Sub(h.harness.seen) < 15*time.Second
+	return agent.settings.Confirmed && h.checkedLocked(agent)
+}
+
+// checkedLocked reports whether a connected Worker passed the agent's current check.
+func (h *Handler) checkedLocked(agent *agentHarness) bool {
+	for id := range agent.checks {
+		if h.checkedOnLocked(id, agent) {
+			return true
+		}
+	}
+	return false
+}
+
+func (h *Handler) checkedOnLocked(workerID string, agent *agentHarness) bool {
+	c := agent.check(workerID)
+	return c != nil && c.status == "passed" && agent.settings.Status == "passed" && h.now().Sub(h.harness.isolation[workerID].agreed) < workerFreshness
 }
 
 // harnessReady reports whether any agent may run work. Without a configured agent, only a server with no settings file is ready.
@@ -388,12 +445,16 @@ func (h *Handler) harnessReady() bool {
 // claimableHarnessSelectionsLocked lists every agent that both the Controller
 // and the claiming Worker report ready, in default order. The first entry runs
 // Jobs that name no agent; a Job that names an agent runs only on its entry.
-func (h *Handler) claimableHarnessSelectionsLocked(workerReady func(string) bool) []restjobs.HarnessSelection {
+// A configured agent counts only when it passed its check on this Worker.
+func (h *Handler) claimableHarnessSelectionsLocked(workerID string, workerReady func(string) bool) []restjobs.HarnessSelection {
 	var selections []restjobs.HarnessSelection
 	for _, name := range h.visibleAgentsLocked() {
 		agent := h.harness.agents[name]
-		if workerReady(name) && h.agentReadyLocked(agent) {
+		if workerReady(name) && h.agentReadyLocked(agent) && (agent.settings.Revision == 0 || h.checkedOnLocked(workerID, agent)) {
 			s := agent.settings
+			if s.Revision != 0 {
+				s.Validation = agent.check(workerID).validation
+			}
 			selections = append(selections, restjobs.HarnessSelection{Agent: name, Revision: s.Revision, Provider: s.Provider, Model: s.Model, Validation: s.Validation})
 		}
 	}
@@ -433,32 +494,46 @@ func (h *Handler) agentStatuses() map[string]agentStatus {
 
 // recordIsolationLocked keeps where one Worker runs its agents and forgets Workers that went silent.
 func (h *Handler) recordIsolationLocked(workerID string, reports []harnessAgentReport, now time.Time) {
+	boot := h.harness.isolation[workerID].boot
 	for id, worker := range h.harness.isolation {
 		if now.Sub(worker.seen) >= workerIsolationLifetime && now.Sub(worker.busy) >= workerIsolationLifetime {
 			delete(h.harness.isolation, id)
 		}
-	}
-	if h.harness.isolation == nil {
-		h.harness.isolation = map[string]workerIsolation{}
 	}
 	agents := make(map[string]string, len(reports))
 	for _, r := range reports {
 		agents[r.Name] = r.Isolation
 	}
 	worker := h.harness.isolation[workerID]
-	worker.seen, worker.agents = now, agents
-	h.harness.isolation[workerID] = worker
+	worker.seen, worker.agents, worker.boot = now, agents, boot
+	h.keepWorkerLocked(workerID, worker)
+}
+
+// keepWorkerLocked stores what is known about a Worker. When there are too many, it forgets the longest silent one.
+func (h *Handler) keepWorkerLocked(workerID string, worker workerIsolation) {
+	kept := h.harness.isolation
+	if kept == nil {
+		kept = map[string]workerIsolation{}
+		h.harness.isolation = kept
+	}
+	if _, known := kept[workerID]; !known && len(kept) >= maxKeptWorkers {
+		silent := func(id string) time.Time {
+			if kept[id].busy.After(kept[id].seen) {
+				return kept[id].busy
+			}
+			return kept[id].seen
+		}
+		delete(kept, slices.MinFunc(slices.Collect(maps.Keys(kept)), func(a, b string) int { return silent(a).Compare(silent(b)) }))
+	}
+	kept[workerID] = worker
 }
 
 // recordSandboxedLocked keeps what a Worker says about the sandbox, the projects folder, its ready agents and its former
 // IDs when it asks for a run.
 func (h *Handler) recordSandboxedLocked(workerID string, sandboxed, folders bool, ready []string, former ...string) {
-	if h.harness.isolation == nil {
-		h.harness.isolation = map[string]workerIsolation{}
-	}
 	worker := h.harness.isolation[workerID]
 	worker.seen, worker.sandboxed, worker.folders, worker.ready, worker.former = h.now(), sandboxed, folders, ready, former
-	h.harness.isolation[workerID] = worker
+	h.keepWorkerLocked(workerID, worker)
 }
 
 // signedInLocked reports whether a connected Worker has its own login for the agent. A Worker also names an agent ready
@@ -467,7 +542,10 @@ func (h *Handler) signedInLocked(name string, agent *agentHarness) bool {
 	if len(agent.keyProviders) == 0 || slices.ContainsFunc(agent.keyProviders, func(provider string) bool { return h.harness.keys[provider].value != "" }) {
 		return false
 	}
-	for _, worker := range h.harness.isolation {
+	for id, worker := range h.harness.isolation {
+		if c := agent.checks[id]; c != nil && len(c.keyProviders) == 0 {
+			continue
+		}
 		if h.now().Sub(worker.seen) < workerIsolationLifetime && slices.Contains(worker.ready, name) {
 			return true
 		}
@@ -496,12 +574,9 @@ func (h *Handler) workerThereLocked(id string) bool {
 func (h *Handler) recordBusy(workerID string) {
 	h.harness.mu.Lock()
 	defer h.harness.mu.Unlock()
-	if h.harness.isolation == nil {
-		h.harness.isolation = map[string]workerIsolation{}
-	}
 	worker := h.harness.isolation[workerID]
 	worker.busy = h.now()
-	h.harness.isolation[workerID] = worker
+	h.keepWorkerLocked(workerID, worker)
 }
 
 // filesWorker returns the connected Worker that has the files recorded under id. A Worker that has the ID now comes
@@ -701,15 +776,20 @@ func (h *Handler) AgentChoices() []AgentChoice {
 	return choices
 }
 
-// startRevalidationLocked asks the Worker to check a previously confirmed
+// nextValidationLocked returns a number that no Worker was asked for yet, so that no old result can answer it.
+func (h *Handler) nextValidationLocked(agent *agentHarness) uint64 {
+	last := agent.settings.Validation
+	for id := range agent.checks {
+		last = max(last, agent.check(id).validation)
+	}
+	return max(uint64(h.now().UnixMilli()), last+1)
+}
+
+// startRevalidationLocked asks the Workers to check a previously confirmed
 // choice again; new work stays blocked until it passes.
 func (h *Handler) startRevalidationLocked(agent *agentHarness) {
 	s := &agent.settings
-	next := uint64(h.now().UnixMilli())
-	if next <= s.Validation {
-		next = s.Validation + 1
-	}
-	s.Validation = next
+	s.Validation = h.nextValidationLocked(agent)
 	s.Status = "pending"
 	s.Confirmed = false
 	s.CheckedAt = nil
@@ -727,7 +807,7 @@ func (h *Handler) confirmHarness(agentName string, revision, validation uint64) 
 		return false
 	}
 	s := &agent.settings
-	if s.Revision != revision || s.Validation != validation || s.Status != "passed" || h.now().Sub(h.harness.seen) >= 15*time.Second {
+	if s.Revision != revision || s.Validation != validation || !h.checkedLocked(agent) {
 		return false
 	}
 	s.Confirmed = true
@@ -804,47 +884,110 @@ func (h *Handler) applyHarnessReport(report harnessReport) {
 	now := h.now()
 	h.adoptLegacyAgentLocked(reports)
 	h.recordIsolationLocked(report.WorkerID, reports, now)
+	h.recordOffersLocked(report.WorkerID, reports)
+	worker := h.harness.isolation[report.WorkerID]
+	bootChanged := worker.boot != "" && worker.boot != report.BootID
+	matched := false
+	for _, r := range reports {
+		agent := h.harness.agents[r.Name]
+		if agent.settings.Revision != r.Revision || agent.check(report.WorkerID).validation != r.Validation {
+			continue
+		}
+		matched = true
+		h.applyWorkerResultLocked(report.WorkerID, bootChanged, agent, r, now)
+	}
+	if matched {
+		worker.boot, worker.agreed = report.BootID, now
+		h.harness.isolation[report.WorkerID] = worker
+	}
+	// Every accepted report is contact for the helper line only; readiness keeps requiring agreement through agreed.
+	h.harness.contact = now
+}
+
+// recordOffersLocked keeps which agents a Worker offers. An agent is present, and lists its models and key providers,
+// for as long as any connected Worker offers it.
+func (h *Handler) recordOffersLocked(workerID string, reports []harnessAgentReport) {
 	named := make(map[string]bool, len(reports))
 	for _, r := range reports {
 		named[r.Name] = true
 		agent := h.agentLocked(r.Name)
-		agent.present = true
 		if r.Adapter != "" {
 			agent.adapter = r.Adapter
 		}
-		agent.models = r.Models
-		agent.keyProviders = r.APIKeyProviders
+		if agent.checks == nil {
+			agent.checks = map[string]*workerCheck{}
+		}
+		if agent.checks[workerID] == nil {
+			agent.checks[workerID] = &workerCheck{}
+		}
+		c := agent.checks[workerID]
+		c.models, c.keyProviders = r.Models, r.APIKeyProviders
 	}
-	// Agents the Worker no longer reports are dropped once they were never configured, so the map stays bounded.
 	for name, agent := range h.harness.agents {
-		if named[name] {
+		maps.DeleteFunc(agent.checks, func(id string, _ *workerCheck) bool {
+			_, kept := h.harness.isolation[id]
+			return !kept || id == workerID && !named[name]
+		})
+		agent.present = len(agent.checks) > 0
+		if !agent.present {
+			// An agent that no Worker offers is dropped when it was never configured, so the map stays bounded.
+			if agent.settings.Revision == 0 && !h.harness.legacy {
+				delete(h.harness.agents, name)
+			}
 			continue
 		}
-		agent.present = false
-		if agent.settings.Revision == 0 && !h.harness.legacy {
-			delete(h.harness.agents, name)
+		agent.models, agent.keyProviders = nil, nil
+		for _, id := range slices.Sorted(maps.Keys(agent.checks)) {
+			agent.models = appendMissing(agent.models, agent.checks[id].models)
+			agent.keyProviders = appendMissing(agent.keyProviders, agent.checks[id].keyProviders)
 		}
 	}
-	bootChanged := h.harness.boot != "" && (h.harness.boot != report.BootID || h.harness.worker != report.WorkerID)
-	matched := false
-	for _, r := range reports {
-		agent := h.harness.agents[r.Name]
-		if agent.settings.Revision != r.Revision || agent.settings.Validation != r.Validation {
-			continue
+}
+
+func appendMissing[T comparable](list, more []T) []T {
+	if list == nil {
+		return slices.Clip(more)
+	}
+	for _, item := range more {
+		if !slices.Contains(list, item) {
+			list = append(list, item)
 		}
-		matched = true
-		if bootChanged {
+	}
+	return list
+}
+
+// applyWorkerResultLocked keeps what one Worker says about an agent. While another Worker passed or still checks, a
+// restart or a failure on this Worker is only its own: it checks again alone and takes no work of this agent meanwhile.
+func (h *Handler) applyWorkerResultLocked(workerID string, bootChanged bool, agent *agentHarness, r harnessAgentReport, now time.Time) {
+	c, s := agent.check(workerID), &agent.settings
+	others := (s.Status == "passed" || s.Status == "pending") && agent.othersStand(workerID)
+	again := func() { c.validation, c.status, c.retryAt = h.nextValidationLocked(agent), "pending", time.Time{} }
+	switch {
+	case bootChanged:
+		// The new process has checked nothing yet, so it answers the agent's own number.
+		c.status = ""
+		if !others {
 			h.resetAgentForBootLocked(agent)
-			continue
 		}
+	case !others && (c.status != "failed" || s.Status != "passed"):
 		h.applyAgentResultLocked(agent, r, now)
+		if r.Result == "passed" && s.Status == "passed" {
+			c.status, c.failures = "passed", 0
+		}
+	case r.Result == "passed" && c.status == "pending":
+		c.status, c.failures = "passed", 0
+		h.applyAgentResultLocked(agent, r, now)
+	case r.Result == "execution_failed" && c.status == "passed":
+		again()
+	case r.Result == "failed" && c.status != "failed":
+		c.status = "failed"
+		if passingFailureReasons[r.Reason] && c.failures < len(agentRecheckDelays) {
+			c.retryAt = now.Add(agentRecheckDelays[c.failures])
+			c.failures++
+		}
+	case c.status == "failed" && !c.retryAt.IsZero() && !now.Before(c.retryAt):
+		again()
 	}
-	if matched {
-		h.harness.worker, h.harness.boot = report.WorkerID, report.BootID
-		h.harness.seen = now
-	}
-	// Every accepted report is contact for the helper line only; readiness keeps requiring agreement through seen.
-	h.harness.contact = now
 }
 
 // resetAgentForBootLocked re-checks an agent after a new Worker boot, restoring a confirmation that was held.
@@ -925,6 +1068,30 @@ func (h *Handler) failAgentLocked(agent *agentHarness, reason string, now time.T
 	}
 }
 
+// workerSettingsLocked returns an agent's settings as one Worker must see them: with its own check, so that a Worker
+// that joins later is asked to check too. The key goes only when that Worker's agent can use the provider.
+func (h *Handler) workerSettingsLocked(workerID, name string) (HarnessSettings, string) {
+	agent := h.harness.agents[name]
+	if agent == nil {
+		return HarnessSettings{}, ""
+	}
+	s, c := agent.settings, agent.check(workerID)
+	if c != nil {
+		s.Validation = c.validation
+		if s.Status == "passed" {
+			s.Status, s.Confirmed = c.status, s.Confirmed && c.status == "passed"
+		}
+	}
+	return s, h.workerKeyLocked(workerID, agent, s.Provider)
+}
+
+func (h *Handler) workerKeyLocked(workerID string, agent *agentHarness, provider string) string {
+	if c := agent.checks[workerID]; c == nil || !slices.Contains(c.keyProviders, provider) {
+		return ""
+	}
+	return h.harness.keys[provider].value
+}
+
 func (h *Handler) harnessControl(w http.ResponseWriter, r *http.Request) {
 	var report harnessReport
 	if !decodeRemoteWorkerJSON(w, r, &report, maxHarnessReportBytes) {
@@ -938,26 +1105,13 @@ func (h *Handler) harnessControl(w http.ResponseWriter, r *http.Request) {
 	h.harness.mu.Lock()
 	var reply WorkerHarnessReply
 	if len(report.Agents) == 0 {
-		agent := h.harness.agents[""]
-		if agent == nil {
-			agent = &agentHarness{}
-		}
-		// The key goes only when the Worker reported that its agent can use the provider.
-		var key string
-		if slices.Contains(agent.keyProviders, agent.settings.Provider) {
-			key = h.harness.keys[agent.settings.Provider].value
-		}
-		reply = WorkerHarnessReply{HarnessSettings: agent.settings, APIKey: key}
+		settings, key := h.workerSettingsLocked(report.WorkerID, "")
+		reply = WorkerHarnessReply{HarnessSettings: settings, APIKey: key}
 	} else {
 		reply.Agents = make(map[string]WorkerAgentReply, len(report.Agents))
 		for _, r := range report.Agents {
-			agent := h.harness.agents[r.Name]
-			// A key goes only to an agent whose provider can use it.
-			var key string
-			if slices.Contains(agent.keyProviders, agent.settings.Provider) {
-				key = h.harness.keys[agent.settings.Provider].value
-			}
-			reply.Agents[r.Name] = WorkerAgentReply{HarnessSettings: agent.settings, APIKey: key}
+			settings, key := h.workerSettingsLocked(report.WorkerID, r.Name)
+			reply.Agents[r.Name] = WorkerAgentReply{HarnessSettings: settings, APIKey: key}
 		}
 	}
 	h.harness.mu.Unlock()
@@ -1062,7 +1216,10 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 		if len(views) > 0 {
 			first = views[0]
 		}
-		fresh := h.now().Sub(h.harness.seen) < 15*time.Second
+		fresh := false
+		for _, worker := range h.harness.isolation {
+			fresh = fresh || h.now().Sub(worker.agreed) < workerFreshness
+		}
 		// helper_checked_at is the last accepted Worker report of any revision; null until one arrives after this server started.
 		var helperCheckedAt *string
 		if !h.harness.contact.IsZero() {
@@ -1206,12 +1363,8 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 200, s)
 			return
 		}
-		next := uint64(h.now().UnixMilli())
-		if next <= s.Validation {
-			next = s.Validation + 1
-		}
 		pending := s
-		pending.Validation = next
+		pending.Validation = h.nextValidationLocked(agent)
 		pending.Status = "pending"
 		pending.Confirmed = false
 		pending.CheckedAt = nil
@@ -1224,7 +1377,7 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 		agent.validationStarted = h.now()
 		agent.useOncePassed = input.Use
 	case "confirm":
-		if input.Validation != s.Validation || s.Status != "passed" || h.now().Sub(h.harness.seen) >= 15*time.Second {
+		if input.Validation != s.Validation || !h.checkedLocked(agent) {
 			h.harness.mu.Unlock()
 			writeError(w, 409, "not_ready", "Test this model first, with Factory's helper connected.")
 			return

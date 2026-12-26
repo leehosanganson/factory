@@ -1,6 +1,7 @@
 package restapi
 
 import (
+	"maps"
 	"net/http"
 	"sort"
 	"time"
@@ -8,15 +9,27 @@ import (
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
-func (h *Handler) recordWorkerReadiness(ready bool) {
+// recordWorkerReadiness keeps one Worker's own answer, so that a Worker that cannot run does not hide one that can.
+func (h *Handler) recordWorkerReadiness(workerID string, ready bool) {
 	h.workerReadyMu.Lock()
 	defer h.workerReadyMu.Unlock()
 	h.workerReported = true
+	maps.DeleteFunc(h.workerReadyUntil, func(id string, until time.Time) bool { return id == workerID || !h.now().Before(until) })
 	if ready {
-		h.workerReadyUntil = h.now().Add(15 * time.Second)
-	} else {
-		h.workerReadyUntil = time.Time{}
+		if h.workerReadyUntil == nil {
+			h.workerReadyUntil = map[string]time.Time{}
+		}
+		h.workerReadyUntil[workerID] = h.now().Add(workerFreshness)
 	}
+}
+
+func (h *Handler) anyWorkerReadyLocked() bool {
+	for _, until := range h.workerReadyUntil {
+		if h.now().Before(until) {
+			return true
+		}
+	}
+	return false
 }
 
 // ExecutionReady separates a configured, recently polling Worker from HTTP
@@ -24,7 +37,7 @@ func (h *Handler) recordWorkerReadiness(ready bool) {
 func (h *Handler) ExecutionReady() bool {
 	h.workerReadyMu.Lock()
 	defer h.workerReadyMu.Unlock()
-	return h.now().Before(h.workerReadyUntil)
+	return h.anyWorkerReadyLocked()
 }
 
 func (h *Handler) CanExecute() bool { return h.executionReady() }
@@ -91,7 +104,7 @@ func (h *Handler) AcceptsWork() bool {
 	h.workerReadyMu.Lock()
 	defer h.workerReadyMu.Unlock()
 	// No Worker has reported since this server started, so it has not said it cannot run.
-	return !h.workerReported || h.now().Before(h.workerReadyUntil)
+	return !h.workerReported || h.anyWorkerReadyLocked()
 }
 
 // agentReturning reports whether any offered agent still holds the operator's confirmation.

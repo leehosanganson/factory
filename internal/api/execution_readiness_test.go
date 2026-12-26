@@ -72,7 +72,7 @@ func TestWorkerReadinessExpiresWithoutReplayingWork(t *testing.T) {
 	if h.CanExecute() {
 		t.Fatal("ready without configured Worker")
 	}
-	h.workerReadyUntil = now.Add(15 * time.Second)
+	h.recordWorkerReadiness("worker-1", true)
 	if !h.CanExecute() {
 		t.Fatal("configured polling Worker not ready")
 	}

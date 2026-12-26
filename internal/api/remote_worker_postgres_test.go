@@ -229,8 +229,8 @@ func TestPostgresRemoteWorkerHTTPFinishingFinalThreadJobNotifiesOwnerOnce(t *tes
 	assertPostgresHTTPInbox(t, handler, "alice", 0)
 
 	// The owner sees the service and model selected at claim time even if Settings change before the finish.
-	handler.harness.seen = handler.now()
 	handler.harness.agents = map[string]*agentHarness{"": {present: true, settings: HarnessSettings{Revision: 1, Validation: 1, Confirmed: true, Status: "passed", Provider: "openai", Model: "private-model"}}}
+	passOnTestWorker(handler, "http-worker")
 	finalClaim := claimPostgresHTTPWorkerJob(t, handler, "claim-final")
 	delete(handler.harness.agents, "")
 	if finalClaim.Job.ID != finalJob.ID {
@@ -265,7 +265,7 @@ func TestPostgresRemoteWorkerHTTPFinishingFinalThreadJobNotifiesOwnerOnce(t *tes
 
 	handler.config.DashboardOperatorID = "operator"
 	handler.config.RequireWorkerReadiness = true
-	handler.workerReadyUntil = time.Now().Add(time.Minute)
+	handler.workerReadyUntil = map[string]time.Time{"http-worker": time.Now().Add(time.Minute)}
 	operatorCreate := httptest.NewRequest(http.MethodPost, "/v1/threads", strings.NewReader(`{"repository":"widget","task":"operator session task"}`))
 	operatorCreate.Header.Set("Content-Type", "application/json")
 	operatorCreate.Header.Set("Idempotency-Key", "operator-session-thread")

@@ -373,7 +373,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		return
 	}
 	if request.ExecutionReady != nil {
-		h.recordWorkerReadiness(*request.ExecutionReady)
+		h.recordWorkerReadiness(request.WorkerID, *request.ExecutionReady)
 		if !*request.ExecutionReady {
 			h.harness.mu.Lock()
 			h.recordOfferLocked(request.WorkerID, nil, nil)
@@ -412,7 +412,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	h.harness.mu.Lock()
 	// A Worker that is connected under one of these IDs now has the files itself.
 	folders.FormerWorkerIDs = slices.DeleteFunc(slices.Clone(request.FormerWorkerIDs), h.workerThereLocked)
-	selections := h.claimableHarnessSelectionsLocked(workerReady)
+	selections := h.claimableHarnessSelectionsLocked(request.WorkerID, workerReady)
 	// With no agent configured at all, the claim keeps the legacy agent "" selection.
 	legacy := len(selections) == 0 && len(h.visibleAgentsLocked()) == 0 && h.config.HarnessSettingsFile == ""
 	if legacy {
@@ -579,8 +579,8 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		// A key goes only to an agent that reported it can use the key's provider.
 		h.harness.mu.Lock()
 		apiKey := ""
-		if agent := h.harness.agents[claim.Harness.Agent]; agent != nil && slices.Contains(agent.keyProviders, claim.Harness.Provider) {
-			apiKey = h.harness.keys[claim.Harness.Provider].value
+		if agent := h.harness.agents[claim.Harness.Agent]; agent != nil {
+			apiKey = h.workerKeyLocked(request.WorkerID, agent, claim.Harness.Provider)
 		}
 		h.harness.mu.Unlock()
 		harnessSettings = &WorkerHarnessReply{HarnessSettings: HarnessSettings{Revision: claim.Harness.Revision, Provider: claim.Harness.Provider, Model: claim.Harness.Model, Validation: claim.Harness.Validation}, APIKey: apiKey, Agent: claim.Harness.Agent}
@@ -736,7 +736,7 @@ func (h *Handler) remoteHeartbeat(w http.ResponseWriter, r *http.Request, store 
 	}
 	h.recordBusy(attempt.WorkerID)
 	if request.ExecutionReady != nil {
-		h.recordWorkerReadiness(*request.ExecutionReady)
+		h.recordWorkerReadiness(attempt.WorkerID, *request.ExecutionReady)
 	}
 	writeJSON(w, http.StatusOK, remoteHeartbeatResponse{CancellationRequested: cancellationRequested})
 }

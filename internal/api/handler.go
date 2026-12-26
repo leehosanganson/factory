@@ -155,7 +155,7 @@ type Handler struct {
 	cursorKeys       map[submitterCursorKey]string
 	now              func() time.Time
 	workerReadyMu    sync.Mutex
-	workerReadyUntil time.Time
+	workerReadyUntil map[string]time.Time // by worker ID
 	workerReported   bool
 	// merging holds the Threads with a merge in flight, so one Approve runs at a time per Thread.
 	mergeMu sync.Mutex
