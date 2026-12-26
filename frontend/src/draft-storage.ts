@@ -1,3 +1,5 @@
+import { api } from './api';
+import type { Thread } from './thread-card';
 import { clearQuickTickets } from './quick-tickets';
 import type { ThreadRequest } from './thread-board';
 
@@ -157,4 +159,25 @@ export function clearUnsentText() {
       if (key === draftsKey || key === trayKey || key === composeKey || key === composeForKey || key.startsWith(followupPrefix) || key.startsWith(answerPrefix) || key.startsWith(notesPrefix)) window.sessionStorage.removeItem(key);
     }
   } catch { /* Nothing readable was stored. */ }
+}
+
+export type TicketDetails = Pick<Thread, 'priority' | 'due_date' | 'labels'>;
+
+// Creation accepts only the task and assignment. Like a goal, these are separate writes:
+// failure must not turn a successful creation into a second ticket on retry.
+export async function attachTicketDetails(thread: Thread, details: TicketDetails | undefined, csrf?: string) {
+  if (!details) return true;
+  const save = async (path: string, fields: TicketDetails) => {
+    await api('/v1/threads/' + encodeURIComponent(thread.id) + '/' + path, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fields),
+    }, csrf);
+    Object.assign(thread, fields);
+  };
+  const { due_date, priority, labels } = details;
+  const results = await Promise.allSettled([
+    due_date && save('due-date', { due_date }),
+    priority && save('priority', { priority }),
+    labels?.length && save('labels', { labels }),
+  ]);
+  return results.every(result => result.status === 'fulfilled');
 }

@@ -59,7 +59,7 @@ import { NotificationChoices, useDoneAlerts } from './alerts';
 import { AppShell, type ShellPage } from './app-shell';
 import { EntryLoading, InsecureAddress, insecure, unreachable } from './entry-page';
 import { SignInPage, addressChanged, passwordAdvice, passwordRefused, signInFailed, tokenRefused } from './sign-in-page';
-import { clearUnsentText, loadCompose } from './draft-storage';
+import { attachTicketDetails, clearUnsentText, loadCompose } from './draft-storage';
 import type { EntryPage } from './discussion';
 import { ProjectSourceContext, useProjectSource } from './project-source';
 import { FolderNames, FolderProjectsContext } from './folder-names';
@@ -592,7 +592,7 @@ function App() {
     }
   }
   // The first request's page says it was sent in place, so that send leaves no toast (sentShown).
-  async function queueDraft(request: ThreadRequest, key: string, goalID?: string, sentShown = false) {
+  async function queueDraft({ details, ...request }: ThreadRequest, key: string, goalID?: string, sentShown = false) {
     const generation = loginGeneration.current;
     const result = await api<{ thread: Thread; job: Job }>('/v1/threads', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify(request),
@@ -608,15 +608,17 @@ function App() {
       }
       if (loginGeneration.current !== generation) return;
     }
-    // One message says how the send went, including a goal that could not be attached.
-    if (attached) { if (!sentShown) notify(`Sent: ${shorten(request.task)}`, 'note', 'workbench'); }
+    const complete = await attachTicketDetails(result.thread, details, session.csrf);
+    if (!mounted.current || loginGeneration.current !== generation) return;
+    if (!complete) notify('Ticket sent, but some details could not be saved. Check the ticket.', 'error');
+    else if (attached) { if (!sentShown) notify(`Sent: ${shorten(request.task)}`, 'note', 'workbench'); }
     else notify('Your ticket was sent, but it could not be added to the goal. Try again from the request page.', 'error');
     selectThread(result.thread.id);
     void refreshThreads('quiet');
     return result.thread.id;
   }
   // addTicket adds a ticket that no agent works on yet. It stays on the board, in Todo, until someone assigns an agent or completes it.
-  async function addTicket(ticket: TicketRequest, key: string, goalID?: string, quiet = false) {
+  async function addTicket({ details, ...ticket }: TicketRequest, key: string, goalID?: string, quiet = false) {
     const generation = loginGeneration.current;
     const result = await api<{ thread: Thread }>('/v1/threads', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ ...ticket, start: false }),
@@ -632,7 +634,10 @@ function App() {
       if (loginGeneration.current !== generation) return;
     }
     // Quick add shows the card right under its field, so it only reads the result out.
-    if (attached && quiet) announce(`Added: ${shorten(ticket.task)}`);
+    const complete = await attachTicketDetails(result.thread, details, session.csrf);
+    if (!mounted.current || loginGeneration.current !== generation) return;
+    if (!complete) notify('Ticket added, but some details could not be saved. Check the ticket.', 'error');
+    else if (attached && quiet) announce(`Added: ${shorten(ticket.task)}`);
     else if (attached) notify(`Added: ${shorten(ticket.task)}`);
     else notify('Your ticket was added, but it could not be added to the goal. Try again from its page.', 'error');
     setThreadReads((rows) => rows.some((row) => row.thread.id === result.thread.id) ? rows : [{ thread: result.thread, order: ++threadReadOrder.current }, ...rows]);

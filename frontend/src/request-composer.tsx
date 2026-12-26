@@ -8,7 +8,7 @@ import type { AgentChoice } from './agent-field';
 import { AssigneePicker, agentValue, anyAgent, assigneeOptions, parseAssignee } from './assignee-picker';
 import type { Person } from './thread-owner';
 import { setupBlockedReason } from './draft-setup';
-import { loadCompose, loadComposeFor, saveCompose, saveComposeFor, type StoredDraft } from './draft-storage';
+import { loadCompose, loadComposeFor, saveCompose, saveComposeFor, type StoredDraft, type TicketDetails } from './draft-storage';
 import { GoalSelect } from './goals';
 import { useFolderLabel } from './folder-names';
 import { RepositoryField, useRecentFolders } from './repository-field';
@@ -27,13 +27,14 @@ export function assignmentBlock({ repositories, agents, queueBlocked }: Availabi
 }
 
 // TicketRequest is a ticket no agent works on yet: its project, its text and, when a person was picked, its owner.
-export type TicketRequest = { repository: string; task: string; owner?: string };
+export type TicketRequest = { repository: string; task: string; owner?: string; details?: TicketDetails };
 
 // The composer starts with an agent picked, as one would usually do the work: Any agent, or the only one there is.
 const startingAgent = (agents?: AgentChoice[]) => agentValue(agents?.length === 1 ? agents[0].name : anyAgent);
 
-export function RequestComposer({ repositories, agents, people, queueBlocked, pending, onCreate, onAddTicket, onOpen }: Availability & {
+export function RequestComposer({ repositories, agents, people, labels, queueBlocked, pending, onCreate, onAddTicket, onOpen }: Availability & {
   people: Person[];
+  labels?: string[];
   pending: boolean;
   onCreate: (draft: StoredDraft, assign: boolean) => void;
   // onAddTicket adds a ticket for a person or no one; it rejects with the reason to show here.
