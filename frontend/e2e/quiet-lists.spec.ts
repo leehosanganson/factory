@@ -178,9 +178,11 @@ test('History says when it is empty or cannot load, and holds fifty versions', a
   let versions: unknown[] | undefined;
   await mockHistory(page, () => versions);
   await signIn(page, historyHash);
-  await expect(page.locator('.history-page [data-message="error"]')).toHaveText('The history is not available right now.');
+  const problem = page.locator('.history-page [data-message="error"]');
+  await expect(problem).toContainText('The history is not available right now.');
   versions = [];
-  await page.reload();
+  await problem.getByRole('button', { name: 'Try again', exact: true }).click();
+  await expect(problem).toHaveCount(0);
   await expect(page.locator('.history-page')).toContainText('No earlier versions yet.');
   versions = Array.from({ length: 50 }, (_, i) => edited(i + 1, ago(i * 7), 'Mira', [{ name: 'Mira' }]));
   await page.reload();

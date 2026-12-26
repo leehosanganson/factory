@@ -10,6 +10,7 @@ import { editorPictures } from './editor/pictures';
 import { EditorFind } from './editor/find';
 import { EditorLinks } from './editor/links';
 import { FindBar, type Finding } from './find-bar';
+import { useNarrowScreen } from './phone-fold';
 import { cellAt, cellForFormat, tableKey } from './editor/tables';
 import { tableGrid } from './editor/table-grid';
 import { moveSelected, type MoveOutcome } from './editor/blocks';
@@ -166,6 +167,7 @@ function repeatedHeading(text: string, title: string): string {
 
 // NotebookPage shows one page rendered from Markdown, and edits it in a Markdown editor.
 export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string; file: string; setup: HandSetup }) {
+  const phone = useNarrowScreen('(max-width: 640px)');
   const [loaded, setLoaded] = useState<PageRead>();
   const [failed, setFailed] = useState('');
   const [mention, setMention] = useState<{ agent: string; remaining: string; line?: { text: string; place: ReturnType<LiveSession['follow']> } }>();
@@ -817,12 +819,13 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
         {liveSession && livePeople && <LivePeopleStack session={liveSession} people={livePeople} />}
         {liveSession && livePeople && <CommentList session={liveSession} people={livePeople} />}
         {dirty && <IconButton icon="save" label="Save" title="Save" aria-keyshortcuts="Control+S Meta+S" disabled={saving || handing} onClick={() => void save()} />}
+        {!phone && <IconLink icon="history" label="History" href={historyHref(name, file)} />}
         <PageMenu>
           <button type="button" aria-pressed={preview} onClick={() => { setPreview(!preview); setSelection(null); find.close(false); setFinding(null); }}>{preview ? 'Write' : 'Preview'}</button>
           {!preview && <button type="button" aria-keyshortcuts="Control+F Meta+F" onClick={() => window.setTimeout(openFind)}>Find</button>}
           <button type="button" aria-pressed={formatting} onClick={() => setFormatting(!formatting)}>Formatting</button>
           {(titleHidden(pageBody(draft)) || raw) && <button type="button" onClick={() => { setRaw(!raw); setSelection(null); }}>{raw ? 'Hide repeated title' : 'Edit Markdown title'}</button>}
-          <a href={historyHref(name, file)}>History</a>
+          {phone && <a href={historyHref(name, file)}>History</a>}
           <button type="button" onClick={() => void copyPage()}>Copy formatted text</button>
           <button type="button" title="To make a PDF, choose Save as PDF as the destination in the print dialog." aria-description="To make a PDF, choose Save as PDF as the destination in the print dialog." onClick={() => window.print()}>Print or save as PDF</button>
           <button type="button" className="page-export" onClick={() => saveFile(new Blob([liveSession ? draft : loaded.content], { type: 'text/markdown;charset=utf-8' }), file)}>Download Markdown (.md)</button>

@@ -4,6 +4,7 @@ import type { Page, Route } from '@playwright/test';
 import { isPagePath, linkedPage, pageFileName, pageLink, pageTitle } from '../src/page-names.js';
 import { expect, test } from './fixture.js';
 import { LiveMock } from './live-mock.js';
+import { openPageHistory } from './navigation.js';
 import { expectNoHorizontalScroll } from './notebook-screens.js';
 import { expectPageValue, pageValue, placePageCursor } from './page-editor.js';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -101,8 +102,7 @@ for (const width of [1280, 390]) test(`a page called Opening hours is made, edit
   await expect(page.getByRole('heading', { name: 'Opening hours', exact: true, level: 1 })).toBeVisible();
   await expect(page.locator('main').getByRole('link', { name: 'Plan', exact: true })).toHaveAttribute('href', '#notebook/shop/plan.md');
 
-  await page.getByRole('button', { name: 'Page options', exact: true }).click();
-  await page.getByRole('link', { name: 'History', exact: true }).or(page.getByRole('menuitem', { name: 'History', exact: true })).first().click();
+  await openPageHistory(page);
   await expect.poll(() => hash(page)).toBe('#notebook/shop/Opening%20hours.md/history');
   await expect(page.locator('main').getByText('Ana').first()).toBeVisible();
 
