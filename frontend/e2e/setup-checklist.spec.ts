@@ -54,6 +54,8 @@ async function expectStep(page: Page, name: string, status: string, detail?: str
 test('loading the AI model keeps New project still and finishing it carries focus forward', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const setup = await mockAISetup(page, { repositories: ['local'] });
+  // Start with an empty Board so a late Waiting for you row cannot move both steps.
+  await page.route('**/ui/api/v1/threads?**', route => route.fulfill({ json: { threads: [], has_more: false } }));
   let release!: () => void;
   const response = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/ui/api/v1/harness', async route => {
