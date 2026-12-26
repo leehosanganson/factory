@@ -81,6 +81,10 @@ for (const size of sizes) {
     const mock = await mockAgents(page, [claude(), codex()], { rows: [todoRow('bread', 'Bake bread')] });
     await openAgent(page, '#agents/claude', info);
     const edit = main(page).getByRole('button', { name: 'Edit agent', exact: true });
+    if (size.width < 640) for (const small of [edit, main(page).getByRole('link', { name: 'Back to Agents' })]) {
+      const box = (await small.boundingBox())!;
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+    }
     await edit.click();
     const dialog = page.getByRole('dialog', { name: 'Edit agent', exact: true });
     const name = dialog.getByLabel('Name', { exact: true });
