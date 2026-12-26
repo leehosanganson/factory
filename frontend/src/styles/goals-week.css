@@ -124,3 +124,23 @@
   .workbench .digest-panel .digest-group h2 { padding-bottom: 0; }
   .team-work-person { width: auto; grid-column: 1 / -1; }
 }
+
+.goal-list { gap: 12px; }
+.goal-list .goal-card, .goal-recap, .workbench .digest-panel .digest-group { padding: 16px; background: var(--panel); box-shadow: var(--shadow-card); border: none; border-radius: var(--radius-md); }
+.goal-list .goal-card { transition: translate var(--dur) var(--ease); }
+.goal-list .goal-card:hover { translate: 0 -2px; }
+.goal-identity .goal-link, .goal-total, .digest-list .digest-title { font: var(--type-item); color: var(--ink); }
+.goal-identity { gap: 4px; }
+.goal-recap { margin-block: 16px 28px; }
+.goal-progress .goal-steps > i { border-radius: 6px; }
+.goal-progress .goal-steps > [data-done] { background: var(--hue-ink); }
+.goal-progress progress::-webkit-progress-value { background: var(--hue-ink); }
+.goal-progress progress::-moz-progress-bar { background: var(--hue-ink); }
+.goal-page .goal-requests li { min-height: var(--row-height); padding-block: 10px; }
+.goal-page .goal-requests li:hover { background: var(--hover); }
+.workbench .digest-panel .digest-group { margin-block: 12px; }
+@media(min-width: 941px) {
+  .goal-list .goal-card { grid-template-columns: minmax(0,1fr) auto; }
+  .goal-status { display: contents; }
+  .goal-status .goal-progress { grid-column: 1 / -1; }
+}

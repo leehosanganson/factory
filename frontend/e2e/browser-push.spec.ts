@@ -64,7 +64,7 @@ test('turning notifications on also reaches this browser when Factory is closed'
   });
   await signIn(page);
   await page.getByRole('button', { name: 'Turn on' }).click();
-  await expect(page.getByText('Notifications are on for this browser: you get one when a request finishes, even when Factory is closed.')).toBeVisible();
+  await expect(page.getByText('Notifications are on for this browser: you get one when a ticket finishes, even when Factory is closed.')).toBeVisible();
   expect(posted[0]).toEqual({ action: 'subscribe', origin: new URL(page.url()).origin, subscription: { endpoint: 'https://fcm.googleapis.com/fcm/send/test-browser', keys: { p256dh: 'p256dh-key', auth: 'auth-key' } } });
   // The first registration is the one every visit makes for the offline page.
   expect(await page.evaluate(() => (window as unknown as { pushCalls: string[] }).pushCalls)).toEqual(['register /ui/sw.js /ui/', 'register /ui/sw.js /ui/', 'subscribe']);
@@ -84,7 +84,7 @@ test('a server without browser push keeps notifications to open tabs and says so
   await page.route('**/ui/api/v1/browser-push', (route) => route.fulfill({ json: { available: false } }));
   await signIn(page);
   await page.getByRole('button', { name: 'Turn on' }).click();
-  await expect(page.getByText('You will get a notification when a request finishes or needs you, while Factory is open in a tab.')).toBeVisible();
+  await expect(page.getByText('You will get a notification when a ticket finishes or needs you, while Factory is open in a tab.')).toBeVisible();
 });
 
 test('a refused push subscription is explained in plain words', async ({ page }) => {
@@ -118,7 +118,7 @@ test('turning off stops this browser even when the server cannot be told', async
   });
   await signIn(page);
   await page.getByRole('button', { name: 'Turn on' }).click();
-  await expect(page.getByText('Notifications are on for this browser: you get one when a request finishes, even when Factory is closed.')).toBeVisible();
+  await expect(page.getByText('Notifications are on for this browser: you get one when a ticket finishes, even when Factory is closed.')).toBeVisible();
   await page.getByRole('button', { name: 'Turn off' }).first().click();
   await expect(page.getByRole('button', { name: 'Turn on' })).toBeVisible();
   await expect.poll(() => page.evaluate(() => (window as unknown as { pushCalls: string[] }).pushCalls)).toEqual(['register /ui/sw.js /ui/', 'register /ui/sw.js /ui/', 'subscribe', 'unsubscribe']);

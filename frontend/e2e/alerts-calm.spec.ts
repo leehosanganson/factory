@@ -107,7 +107,7 @@ test('this browser and a phone link are named in separate rows', async ({ page }
   await expect(page.getByText('On in this browser', { exact: true })).toBeVisible();
   await expect(page.getByText('On · Discord', { exact: true })).toBeVisible();
   await expandNotifications(page);
-  await expect(page.getByText('You will get a notification when a request finishes or needs you, while Factory is open in a tab.')).toBeVisible();
+  await expect(page.getByText('You will get a notification when a ticket finishes or needs you, while Factory is open in a tab.')).toBeVisible();
   await expect(phoneCard(page).getByRole('button', { name: 'Change link' })).toBeVisible();
 });
 

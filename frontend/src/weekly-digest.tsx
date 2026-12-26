@@ -144,7 +144,7 @@ export function countSentence(counts: Digest['counts']) {
   return countedLanes(counts).map(([key, label]) => laneCount(key, label, counts[key] ?? 0)).join(', ');
 }
 
-const truncatedNote = 'Only the most recent requests were checked, so older ones may be missing from this week.';
+const truncatedNote = 'Only the most recent tickets were checked, so older ones may be missing from this week.';
 const remindersTruncatedNote = 'More dated notes exist than this list shows.';
 
 // ownerSuffix adds "Owner: <name>" to a line of the copy text, and nothing for an unassigned request.
@@ -391,8 +391,8 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
       {empty && comingUp}
       {!empty && <DigestBar counts={digest.counts}/>}
       {empty ? <QuietEmpty icon="digest">{digest.truncated
-        ? <><h2>Nothing found among the most recent requests</h2><p className="muted">Older requests were not checked, so one may still belong to {weekPhrase(digest)}. Use Previous week to look back.</p></>
-        : <h2>{`No requests ${weekPhrase(digest)}`}</h2>}</QuietEmpty> : <>
+        ? <><h2>Nothing found among the most recent tickets</h2><p className="muted">Older tickets were not checked, so one may still belong to {weekPhrase(digest)}. Use Previous week to look back.</p></>
+        : <h2>{`No tickets ${weekPhrase(digest)}`}</h2>}</QuietEmpty> : <>
         {byOwner ? <>{digestOwnerGroups(digest).map((group, index) => <DigestGroup key={group.key} id={`digest-owner-${index}`} heading={group.name} mark={group.key ? <Face name={group.name} captioned/> : <Icon name="assign"/>} count={group.entries.length}>
           <ul className="digest-list">{group.entries.map(({ item, laneStatus }) => <li key={item.id} data-digest-id={item.id}>{result(item, laneStatus)}</li>)}</ul>
         </DigestGroup>)}{comingUp}</> : lanes.map(([key, , heading, status]) => {

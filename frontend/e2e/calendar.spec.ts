@@ -65,7 +65,7 @@ test('project events have a consistent colour and a project name, while shared e
   await open(page, info, { events: [
     event('planning', 'Planning', '2026-12-14', '2026-12-14', { repository: 'fixture' }),
     event('review', 'Review', '2026-12-15', '2026-12-15', { repository: 'fixture' }),
-    event('release', 'Release', '2026-12-16', '2026-12-16', { repository: 'atlas' }),
+    event('release', 'Release', '2026-12-16', '2026-12-16', { repository: 'oceans' }),
     event('trip', 'Trip', '2026-12-17', '2026-12-17'),
   ] });
   const planning = thing(page, 'event:planning');
@@ -310,6 +310,7 @@ test('the focus stays on the page after an event is deleted from the list', asyn
     await page.getByRole('dialog', { name: 'Delete this event?' }).getByRole('button', { name: 'Delete' }).click();
     await expect(thing(page, key)).toHaveCount(0);
   };
+  await page.getByRole('button', { name: 'Agenda' }).click();
   await remove('event:retro');
   await expect(page.getByRole('heading', { level: 2, name: 'Wednesday 16 December' })).toBeFocused();
   // Nothing else is on the first day of the trip.
@@ -460,6 +461,16 @@ test('Shift and the arrow keys carry an event across weeks and save once', async
   expect(state.writes[0].body).toMatchObject({ start: '2026-12-24T14:00' });
 });
 
+test('resizing a meeting keeps its start and moves only the end', async ({ page }, info) => {
+  const state = await open(page, info);
+  await week(page);
+  const grip = thing(page, 'event:retro').locator('.calendar-resize');
+  const { x, y } = await middle(grip);
+  await carry(page, grip, { x, y: y + 24 });
+  await expect.poll(() => state.writes.length).toBe(1);
+  expect(state.writes[0].body).toMatchObject({ start: '2026-12-16T14:00', end: '2026-12-16T15:30' });
+});
+
 test('a week shows the hours, and a drag there also changes the time', async ({ page }, info) => {
   const state = await open(page, info);
   await week(page);
@@ -523,11 +534,14 @@ test.describe('live', () => {
 
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 } });
-  test('the month is a list that starts today', async ({ page }, info) => {
+  test('the month opens on today, picks another day and still offers the whole agenda', async ({ page }, info) => {
     await open(page, info);
     const today = page.getByRole('heading', { level: 2, name: 'Wednesday 16 December' });
     await expect(today).toBeInViewport();
     await expect(page.getByRole('heading', { level: 2, name: 'Monday 14 December' })).not.toBeInViewport();
+    await page.getByRole('button', { name: /^Monday 14 December,/ }).click();
+    await expect(page.getByRole('heading', { name: 'Monday 14 December' })).toBeVisible();
+    await page.getByRole('button', { name: 'Agenda' }).click();
     await expect(page.locator('.calendar-list-day')).toHaveCount(11);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.getByRole('button', { name: 'New event', exact: true }).click();
@@ -535,6 +549,7 @@ test.describe('on a phone', () => {
   });
   test('a request with only a start says that it starts', async ({ page }, info) => {
     await open(page, info, { tickets: [ticket('begin', 'Begin the menu', '2026-12-18', undefined)] });
+    await page.getByRole('button', { name: /^Friday 18 December,/ }).click();
     await expect(page.locator('.calendar-line', { hasText: 'Begin the menu' })).toContainText('Starts');
   });
   test('long titles wrap and Save stays visible while editing all days', async ({ page }, info) => {

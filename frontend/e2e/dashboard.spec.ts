@@ -617,7 +617,7 @@ test('operator sees the recovery count and can refresh it without inferring Work
   await page.getByRole('link', { name: 'Schedules', exact: true }).click();
   const panel = page.getByRole('region', { name: 'Requests needing recovery' });
   const count = panel.locator('[data-message="note"]');
-  const recent = page.getByRole('region', { name: 'Recent requests' });
+  const recent = page.getByRole('region', { name: 'Recent tickets' });
   // With nothing to recover the page starts with schedules, and recent requests are at most a closed fold.
   await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toBeVisible();
   await expect(panel).toHaveCount(0);
@@ -640,7 +640,7 @@ test('operator sees the recovery count and can refresh it without inferring Work
   await expect(meaning).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(recent).toBeVisible();
-  await expect(recent.getByRole('heading')).toHaveText('Recent requests');
+  await expect(recent.getByRole('heading')).toHaveText('Recent tickets');
   await page.unroute(operationsURL);
 
   await page.route(operationsURL, (route) => route.fulfill({ status: 503, json: { error: { message: 'private diagnostic' } } }));
@@ -888,7 +888,7 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
   const submitterCookie = (await page.context().cookies(new URL(fixture.url).origin)).find((cookie) => cookie.name === 'factory_operator_session');
   expect(submitterCookie?.httpOnly).toBe(true);
   expect(submitterCookie?.secure).toBe(true);
-  for (const forbidden of ['Schedules', 'Helper sessions', 'Requests needing recovery', 'Recent requests']) {
+  for (const forbidden of ['Schedules', 'Helper sessions', 'Requests needing recovery', 'Recent tickets']) {
     await expect(page.getByRole('heading', { name: forbidden, exact: true })).toHaveCount(0);
   }
 

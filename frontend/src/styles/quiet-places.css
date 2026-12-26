@@ -147,3 +147,31 @@
   .history-size { display: inline-flex; line-height: 1.4; flex-wrap: wrap; max-width: 10ch; justify-content: end; gap: 0 var(--space-1); }
   .composer-row > .assignee-picker { flex: 1 1 180px; }
 }
+
+.notification-list { display: block; }
+.notification-list h2 { margin-block: 12px; font: var(--type-section); }
+.notification-list section + section { margin-top: 32px; }
+.notice-stack { background: var(--panel); border-radius: var(--radius-md); box-shadow: var(--shadow-card); }
+.notice-stack .notice-row { grid-template-columns: 24px minmax(0,1fr) auto auto; min-height: 76px; column-gap: 12px; padding: 10px 16px; border: 0; border-radius: var(--radius-md); }
+.notice-stack .notice-title { grid-column: 2; display: grid; grid-template-columns: minmax(0,1fr); gap: 2px; font: var(--type-item); transition: color var(--dur), translate var(--dur); }
+.notice-stack .notice-row:not([data-unread]) .notice-title { translate: -2px; }
+.notice-stack .notice-faces { grid-column: 3; }
+.notice-row .notice-project, .notice-row .notice-ask { color: var(--muted); font: var(--type-small); }
+.notice-row .notice-unread { left: 5px; }
+.notice-stack .notice-row > .row-mark { grid-area: 1 / 1; }
+.notice-stack .notice-row time { font: var(--type-small); }
+.inbox-clear { display: grid; justify-items: center; padding-block: 56px; }
+.inbox-clear > .ticket-face { --face-size: 72px; rotate: -9deg; }
+.inbox-clear .quiet-empty { padding: 16px; }
+@media(max-width:640px) {
+  .notice-stack .notice-row { column-gap: 8px; padding-inline: 14px 8px; }
+  .notice-stack .notice-faces { grid-area: 1 / 1; align-self: start; flex-direction: column; gap: 2px; }
+  .notice-stack .notice-faces > .ticket-face { margin: 0; }
+  .notice-stack .notice-row:has(.notice-faces) > .row-mark { grid-area: 1 / 1; align-self: end; }
+  .notice-stack .notice-row:has(.notice-faces) { min-height: 112px; }
+  .notice-stack .notice-row { grid-template-columns: 28px minmax(0, 1fr) 0 auto; }
+}
+
+.tab-alerts { display: flex; flex-wrap: wrap; gap: 0 20px; border: none; margin: 12px 0 0; padding: 0; }
+.tab-alerts legend { color: var(--muted); font: var(--type-small); }
+.tab-alerts label { display: inline-flex; align-items: center; gap: 8px; min-height: var(--button-height); cursor: pointer; }

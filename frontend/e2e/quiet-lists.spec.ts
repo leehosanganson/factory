@@ -60,6 +60,8 @@ test('an Inbox row shows why, who and when, and no face the notice does not give
   await signIn(page, '#inbox-title');
   const rows = page.locator('.notice-row');
   await expect(rows).toHaveCount(4);
+  await expect(page.getByRole('region', { name: 'Needs you' }).locator('.notice-row')).toHaveCount(1);
+  await expect(page.getByRole('region', { name: 'Earlier' }).getByRole('button', { name: 'Open: Sort the photos' })).toBeVisible();
   await expect(rows.nth(0).getByRole('img', { name: 'Needs you', exact: true })).toBeVisible();
   await expect(rows.nth(0).getByRole('img', { name: 'Claude Code', exact: true })).toBeVisible();
   await expect(rows.nth(0).locator('time')).toHaveText('2h');
@@ -91,7 +93,7 @@ test('Enter on a title and a click anywhere on its row open the ticket', async (
   await mockInbox(page, () => notices);
   await signIn(page, '#inbox-title');
   const row = page.locator('.notice-row').first();
-  await row.getByRole('button').focus();
+  await row.getByRole('button', { name: long, exact: true }).focus();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/#request\/ask$/);
   await page.evaluate(() => { location.hash = '#inbox-title'; });
@@ -117,7 +119,7 @@ test('fifty Inbox rows keep one line each on a desktop', async ({ page }) => {
   await signIn(page, '#inbox-title');
   await expect(page.locator('.notice-row')).toHaveCount(50);
   const heights = await page.locator('.notice-row').evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
-  expect(Math.max(...heights)).toBeLessThanOrEqual(40);
+  expect(Math.max(...heights)).toBeLessThanOrEqual(88);
   await fitsPhone(page, '.notice-row');
 });
 
