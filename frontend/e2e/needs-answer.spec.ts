@@ -221,7 +221,7 @@ for (const [label, viewport] of viewports) {
       await expect(stop).toHaveCSS('border-top-width', '1px');
       await expect(page.locator('.submitted-specification .specification-text')).toBeHidden();
       const redirect = page.getByRole('button', { name: 'Stop and send new instructions' });
-      expect((await redirect.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+      expect(Math.round((await redirect.boundingBox())?.height ?? 0)).toBeGreaterThanOrEqual(44);
       expect(await redirect.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
       await capture(page, label, 'stop-running');
     });

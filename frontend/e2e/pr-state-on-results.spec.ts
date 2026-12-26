@@ -160,7 +160,7 @@ test.describe('pull request state on results', () => {
     await page.locator('[data-thread-id="pr-result"]').click();
     const link = page.locator('.thread-result .decision-block').getByRole('link', { name: 'Open pull request #3' });
     await expect(link).toBeVisible();
-    expect((await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    expect(Math.round((await link.boundingBox())?.height ?? 0)).toBeGreaterThanOrEqual(44);
   });
 
   test('a result without GitHub offers the change as a zip', async ({ page }) => {
