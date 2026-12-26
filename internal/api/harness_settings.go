@@ -125,6 +125,8 @@ type harnessState struct {
 type workerIsolation struct {
 	seen   time.Time
 	agents map[string]string
+	// busy is when the Worker last said that a run goes on. It asks for no other run meanwhile, so seen gets old.
+	busy time.Time
 	// sandboxed and folders are what the Worker said when it last asked for a run: that its agents use the sandbox, and
 	// that it has the projects folder.
 	sandboxed, folders bool
@@ -423,7 +425,7 @@ func (h *Handler) agentStatuses() map[string]agentStatus {
 // recordIsolationLocked keeps where one Worker runs its agents and forgets Workers that went silent.
 func (h *Handler) recordIsolationLocked(workerID string, reports []harnessAgentReport, now time.Time) {
 	for id, worker := range h.harness.isolation {
-		if now.Sub(worker.seen) >= workerIsolationLifetime {
+		if now.Sub(worker.seen) >= workerIsolationLifetime && now.Sub(worker.busy) >= workerIsolationLifetime {
 			delete(h.harness.isolation, id)
 		}
 	}
@@ -478,7 +480,19 @@ func (h *Handler) recordOfferLocked(workerID string, selections []restjobs.Harne
 // workerThereLocked says whether a Worker is connected under this ID now.
 func (h *Handler) workerThereLocked(id string) bool {
 	worker, known := h.harness.isolation[id]
-	return known && h.now().Sub(worker.seen) < filesWorkerLifetime
+	return known && (h.now().Sub(worker.seen) < filesWorkerLifetime || h.now().Sub(worker.busy) < filesWorkerLifetime)
+}
+
+// recordBusy keeps that a Worker's run goes on.
+func (h *Handler) recordBusy(workerID string) {
+	h.harness.mu.Lock()
+	defer h.harness.mu.Unlock()
+	if h.harness.isolation == nil {
+		h.harness.isolation = map[string]workerIsolation{}
+	}
+	worker := h.harness.isolation[workerID]
+	worker.busy = h.now()
+	h.harness.isolation[workerID] = worker
 }
 
 // filesWorker returns the connected Worker that has the files recorded under id. A Worker that has the ID now comes

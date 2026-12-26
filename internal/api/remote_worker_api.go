@@ -734,6 +734,7 @@ func (h *Handler) remoteHeartbeat(w http.ResponseWriter, r *http.Request, store 
 		writeRemoteWorkerStoreError(w, err)
 		return
 	}
+	h.recordBusy(attempt.WorkerID)
 	if request.ExecutionReady != nil {
 		h.recordWorkerReadiness(*request.ExecutionReady)
 	}

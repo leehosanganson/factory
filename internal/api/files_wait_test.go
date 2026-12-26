@@ -116,6 +116,40 @@ func TestPostgresTicketSaysItWaitsForTheComputerWithItsFiles(t *testing.T) {
 	f.takes("one", bothProjects, bothAgents+`,"sandboxed":true`, f.next)
 }
 
+// A computer with a long run asks for no other one. It is still there, and the ticket is simply next.
+func TestPostgresTicketDoesNotCallABusyComputerAway(t *testing.T) {
+	f := newFilesTicket(t)
+	if _, _, err := f.store.AdmitSessionThreadAs("long", "alice", restjobs.Request{Repository: "other", Task: "long"}); err != nil {
+		t.Fatal(err)
+	}
+	response := remoteRequest(f.h, "/v1/worker/claims", `{"claim_id":"long","worker_id":"one","boot_id":"boot","repositories":[`+bothProjects+`],"thread_sessions":true`+bothAgents+`}`, remoteTestSecret)
+	var long postgresHTTPWorkerClaim
+	if err := json.Unmarshal(response.Body.Bytes(), &long); err != nil || long.Job.ID == "" {
+		t.Fatalf("claim = %d %s", response.Code, response.Body)
+	}
+	beat := func() {
+		t.Helper()
+		body := fmt.Sprintf(`{"generation":%d,"owner_token":%q,"worker_id":"one","boot_id":"boot"}`, long.Attempt.Generation, long.Attempt.OwnerToken)
+		if response := remoteRequest(f.h, "/v1/worker/attempts/"+long.Job.ID+"/heartbeat", body, remoteTestSecret); response.Code != http.StatusOK {
+			t.Fatalf("heartbeat = %d %s", response.Code, response.Body)
+		}
+	}
+	f.follow("widget", "codex")
+	for range 2 * int(workerIsolationLifetime/filesWorkerLifetime) {
+		f.now = f.now.Add(filesWorkerLifetime)
+		beat()
+		f.elsewhere()
+		// The other computer reports its agents, which forgets silent ones.
+		f.h.harness.mu.Lock()
+		f.h.recordIsolationLocked("two", nil, f.now)
+		f.h.harness.mu.Unlock()
+		f.says("the computer is busy", "")
+	}
+	f.now = f.now.Add(filesWorkerLifetime)
+	f.elsewhere()
+	f.says("the busy computer went silent", computerAway)
+}
+
 func TestPostgresTicketSaysNoAgentIsOnTheComputerWithItsFiles(t *testing.T) {
 	f := newFilesTicket(t)
 	f.follow("widget", "")
