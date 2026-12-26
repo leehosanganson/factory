@@ -114,7 +114,9 @@ for (const [width, height] of [[1280, 900], [1920, 1080], [390, 844]] as const) 
         if (width === 390) {
           expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
         }
-        // The page has settled once its first content shows; loading notes sit in the same message slot.
+        // The page has settled once its first content shows. The Board shows bare rows until its tickets are here, and only
+        // then knows whether one waits for the person, which is a line of its own on a phone.
+        await expect(frame.locator('.loading-rows')).toHaveCount(0);
         await expect(frame.locator('.page-messages > [data-message="note"]').filter({ hasText: /Loading/ })).toHaveCount(0);
         const measured = await frame.evaluate(geometry);
         if (width === 390 && name === 'Board') {
