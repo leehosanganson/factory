@@ -321,6 +321,8 @@ test('a phone row gives its title the whole width and draws when it runs under i
 });
 
 test('a row shows a long project whole on a computer and the next date on one line on a phone', async ({ page }) => {
+  // A Thursday, so the next Monday is a date and not "today" or "tomorrow".
+  await page.clock.setFixedTime(new Date(2026, 0, 15, 7));
   await page.setViewportSize({ width: 1440, height: 900 });
   await openRows(page, [row('one', { cron: '0 8 * * 1', repository: 'new-kitchen-kitchen-renovation' })]);
   expect(await listed(page, 'one').locator('.schedule-project').evaluate((cell) => cell.scrollWidth <= cell.clientWidth)).toBe(true);
