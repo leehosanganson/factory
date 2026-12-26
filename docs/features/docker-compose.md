@@ -1,13 +1,13 @@
 # Run Factory with Docker Compose
 
-**No images are published yet.** Until they are, [build them yourself](#build-the-images) first. The rest of this guide stays the same.
+There is no versioned release yet. The images on `ghcr.io/leehosanganson` follow the newest code: `FACTORY_VERSION=dev` is the last change that passed every check, and `nightly` moves once a day. To stay on one build, use a dated tag such as `nightly-20261226`. See [Images and tags](desktop-launcher.md#images-and-tags).
 
 You need two files, a Linux computer with Docker and Compose v2 or later, and a name that points at it.
 
 ## Start
 
 1. Put [`compose.yaml`](../../deploy/compose/compose.yaml) and [`.env.example`](../../deploy/compose/.env.example) in an empty folder, and save the second one as `.env`.
-2. In `.env`, set `FACTORY_UI_HOSTNAME` to the name people will open, such as `factory.home.arpa`. Use `localhost` to try it on this computer only.
+2. In `.env`, set `FACTORY_UI_HOSTNAME` to the name people will open, such as `factory.home.arpa`. To try it on this computer only, use `localhost` and also set `FACTORY_UI_BIND=127.0.0.1`.
 3. Behind your own reverse proxy, also set `FACTORY_PROXY_ADDRESS`. See [Behind your reverse proxy](#behind-your-reverse-proxy).
 4. Start it, and read the password it made:
 
@@ -74,7 +74,7 @@ Later, change the admin password in Factory. The file is not read again once the
 
 ## Update
 
-Read the release notes, [back up](#back-up), set the new `FACTORY_VERSION` in `.env`, then:
+[Back up](#back-up) first. With `dev` or `nightly`, the commands below fetch the newest build. With a dated tag, set the new `FACTORY_VERSION` in `.env` before you run them:
 
 ```sh
 docker compose pull
@@ -125,7 +125,7 @@ This was tested with Docker Engine 29 and Compose 5.8 on Linux. Docker Desktop, 
 
 ## Build the images
 
-On a computer with Docker, in a checkout of this repository. The Kubernetes guide and `factory install` use these too:
+You need this only to run your own changes. On a computer with Docker, in a checkout of this repository:
 
 ```sh
 registry=ghcr.io/leehosanganson
