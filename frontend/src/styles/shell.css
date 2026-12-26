@@ -22,7 +22,7 @@
 /* The same width as a project's picture, so that every word of the sidebar starts on one line. */
 .nav-icon { display: grid; place-items: center; flex: none; width: 24px; height: 24px; color: var(--muted); }
 :is(a:hover, a[aria-current], button:hover) > .nav-icon { color: inherit; }
-.sidebar nav a[aria-current]:not(.brand):not(:focus-visible) { background: var(--panel); box-shadow: inset 3px 0 var(--accent), var(--shadow-card); }
+.sidebar nav a[aria-current]:not(.brand):not(:focus-visible) { background: var(--panel); box-shadow: var(--shadow-card); }
 .sidebar a[aria-current] > .nav-icon { color: var(--accent); }
 .workbench .new-request > .nav-icon { color: inherit; }
 .sidebar nav, .sidebar-footer { display: grid; gap: 2px; }
