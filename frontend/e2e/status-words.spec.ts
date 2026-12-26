@@ -153,10 +153,10 @@ test('an Inbox notice shows the same status label as the review sheet, once per 
   await visitPage(page, 'Inbox');
   const rows = page.locator('.notice-row');
   await expect(rows).toHaveCount(listed.length);
-  for (const [index, state] of listed.entries()) {
-    await expect(rows.nth(index).getByRole('img', { name: state.word, exact: true })).toHaveCount(1);
-    await expect(rows.nth(index).locator('.row-mark')).toHaveAttribute('title', state.word);
-    await expect(rows.nth(index).locator('.row-mark svg')).toHaveCount(1);
+  for (const state of listed) {
+    await expect(rows.filter({ hasText: state.title }).getByRole('img', { name: state.word, exact: true })).toHaveCount(1);
+    await expect(rows.filter({ hasText: state.title }).locator('.row-mark')).toHaveAttribute('title', state.word);
+    await expect(rows.filter({ hasText: state.title }).locator('.row-mark svg')).toHaveCount(1);
   }
 });
 

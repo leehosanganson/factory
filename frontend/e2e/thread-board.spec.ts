@@ -840,7 +840,7 @@ test('owner can read the retained specification after reloading', async ({ page 
   await expect(page.locator('.submitted-specification script')).toHaveCount(0);
 });
 
-test('opted-in owners get a notification and a tab count when a request finishes while the page is hidden', async ({ page }) => {
+test('opted-in owners get a notification and a tab count when a ticket finishes while the page is hidden', async ({ page }) => {
   const { url, submitterToken } = await fixture();
   const now = new Date().toISOString();
   let status = 'in_progress';
@@ -877,7 +877,7 @@ test('opted-in owners get a notification and a tab count when a request finishes
   await expect(lane(page, 'Working').locator('[data-thread-id="alert-ticket"]')).toBeVisible();
   await visitNotifications(page);
   await page.getByRole('button', { name: 'Turn on' }).click();
-  await expect(page.getByText('You will get a notification when a request finishes or needs you, while Factory is open in a tab.')).toBeVisible();
+  await expect(page.getByText('You will get a notification when a ticket finishes or needs you, while Factory is open in a tab.')).toBeVisible();
 
   await page.evaluate(() => (window as unknown as { setHidden: (value: boolean) => void }).setHidden(true));
   state = 'failed';
@@ -901,7 +901,7 @@ test('opted-in owners get a notification and a tab count when a request finishes
   await visitNotifications(page);
   await reopen(page);
   await expect(page.getByText('On in this browser', { exact: true })).toBeVisible();
-  await expect(page.getByText('You will get a notification when a request finishes or needs you, while Factory is open in a tab.')).toBeVisible();
+  await expect(page.getByText('You will get a notification when a ticket finishes or needs you, while Factory is open in a tab.')).toBeVisible();
   await page.getByRole('button', { name: 'Turn off' }).click();
   await expect(page.getByRole('button', { name: 'Turn on' })).toBeVisible();
 });

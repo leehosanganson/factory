@@ -1,6 +1,7 @@
 import { useClockWords } from './card-clock';
 import { date, shortAgo } from './dates';
 import { agentMood, Face } from './face';
+import { useFolderLabel } from './folder-names';
 import { Icon, type IconName } from './icons';
 import { ListError, LoadingRows, QuietEmpty } from './page';
 import { answerPending, requestStatus, StateMark } from './status';
@@ -16,7 +17,8 @@ function NoticeRow({ item, thread, asked, unread, agent, canAnswer, open }: {
   item: Notification; thread?: Thread; asked: boolean; unread: boolean; agent?: string; canAnswer: boolean; open: SelectCard;
 }) {
   const ago = useClockWords(() => shortAgo(item.created_at));
-  const title = thread ? threadLabel(thread) : item.title || `Request from ${date(item.created_at)}`;
+  const folder = useFolderLabel();
+  const title = thread ? threadLabel(thread) : item.title || `Ticket from ${date(item.created_at)}`;
   const question = thread ? answerPending(thread) : asked;
   // Someone else's question asks nothing of me, so it does not hide why the notice is here.
   const mustAnswer = question && thread?.mine !== false;
@@ -30,6 +32,7 @@ function NoticeRow({ item, thread, asked, unread, agent, canAnswer, open }: {
   // What the row asks for, in the words its card has: the question, why the run failed, or the state.
   const ask = event ? words : question || status.key === 'failed' ? (thread ? cardReason(thread) : 'Needs your answer') || words : words;
   const says = ask === words ? undefined : `notice-ask-${item.id}`;
+  const action = answer ? 'Answer' : !event && status.key === 'review' && thread?.mine ? 'Review' : 'Open';
   const turn = !event && thread && personTurn(thread);
   return (
     // The whole row opens the ticket. A click or a key press on the title's button is handled here too.
@@ -41,8 +44,9 @@ function NoticeRow({ item, thread, asked, unread, agent, canAnswer, open }: {
       <button className="notice-title" type="button" aria-label={event ? event.words + event.name + title : title} aria-describedby={says}>
         <span title={title}>{title}</span>
         <span className="notice-ask" data-tone={event ? undefined : status.tone} id={says} title={ask}>{ask}</span>
+        {thread?.project && <span className="notice-project">{folder(thread.project).text}</span>}
       </button>
-      {answer && <button type="button" className="notice-answer secondary" aria-label={`Answer: ${title}`} onClick={(event) => { event.stopPropagation(); open(item.thread_id, 'answer'); }}>Answer</button>}
+      <button type="button" className="notice-answer secondary" aria-label={`${action}: ${title}`} onClick={(event) => { event.stopPropagation(); open(item.thread_id, answer ? 'answer' : undefined); }}>{action}</button>
       {!event && (agent || turn) && <span className="notice-faces" data-live={status.key === 'working' || undefined}>{agent && <Face mood={agentMood(status.key)} name={agent} agent/>}{turn && <TurnFace turn={turn}/>}</span>}
       <time dateTime={item.created_at} title={(timed[item.status] ?? 'Run ended ') + date(item.created_at)}>{ago}</time>
     </article>
@@ -54,12 +58,20 @@ export function InboxList({ rows, asked, unread, threads, agentOf, error, retry,
   rows?: Notification[]; asked: (threadID: string) => boolean; unread: (item: Notification) => boolean;
   threads: Thread[]; agentOf: (threadID: string) => string | undefined; error: string; retry: () => void; canAnswer: boolean; open: SelectCard;
 }) {
+  const groups = { 'Needs you': [] as Notification[], Earlier: [] as Notification[] };
+  const byID = new Map(threads.map(thread => [thread.id, thread]));
+  for (const item of rows ?? []) {
+    const thread = byID.get(item.thread_id);
+    const needs = thread ? thread.mine !== false && ['needs_you', 'review'].includes(requestStatus(thread).key) : asked(item.thread_id);
+    groups[needs || item.status === 'assigned' && unread(item) ? 'Needs you' : 'Earlier'].push(item);
+  }
   return (
     <div className="notification-list">
       {error && <ListError message={error} retry={retry}/>}
-      {!rows ? !error && <LoadingRows/> : rows.length === 0 ? !error && <QuietEmpty icon="checkCircle"><p>All caught up</p></QuietEmpty>
-        : rows.map((item) => <NoticeRow key={item.id} item={item} thread={threads.find((row) => row.id === item.thread_id)}
-          asked={asked(item.thread_id)} unread={unread(item)} agent={agentOf(item.thread_id)} canAnswer={canAnswer} open={open}/>)}
+      {!rows ? !error && <LoadingRows/> : rows.length === 0 ? !error && <div className="inbox-clear"><Face name="All caught up" agent mood="done" captioned/><QuietEmpty icon="checkCircle"><p>All caught up</p></QuietEmpty></div>
+        : Object.entries(groups).map(([heading, items]) => items.length > 0 && <section key={heading} aria-label={heading}>
+          <h2>{heading}</h2><div className="notice-stack">{items.map((item) => <NoticeRow key={item.id} item={item} thread={byID.get(item.thread_id)}
+          asked={asked(item.thread_id)} unread={unread(item)} agent={agentOf(item.thread_id)} canAnswer={canAnswer} open={open}/>)}</div></section>)}
     </div>
   );
 }
