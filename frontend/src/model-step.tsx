@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAnnounce } from './announcer';
+import { agentHref, chooseModel } from './route';
 import { checkFailure, readSettings, sendSettings, watchCheck, type Snapshot } from './harness-settings';
 
 // signedInAgent is the first agent whose computer has its own login for it, and that names a model to start with.
 const signedInAgent = (snapshot: Snapshot) => snapshot.agents?.find((agent) => agent.signed_in && agent.worker_models?.length);
 
 // ModelStep is the AI model step of the first steps. An agent that is already signed in on its computer needs one press:
-// its model is tested and put to use here. Every other case goes to the AI model settings.
+// its model is tested and put to use here. Every other case goes to the agent's page.
 export function ModelStep({ csrf, onReady }: { csrf: string; onReady: () => void }) {
   const [agent, setAgent] = useState<ReturnType<typeof signedInAgent>>();
   const [known, setKnown] = useState(false);
@@ -31,7 +32,7 @@ export function ModelStep({ csrf, onReady }: { csrf: string; onReady: () => void
   useAnnounce(error, 'assertive');
   useAnnounce(pending && 'Testing the AI model');
   if (!known) return null;
-  if (!agent) return <a className="setup-primary" href="#settings/ai-model">Choose an AI model</a>;
+  if (!agent) return <a className="setup-primary" href={chooseModel}>Choose an AI model</a>;
   // A model chosen earlier stays the choice.
   const { provider, model } = agent.settings.model ? agent.settings : agent.worker_models![0];
   async function use() {
@@ -55,7 +56,7 @@ export function ModelStep({ csrf, onReady }: { csrf: string; onReady: () => void
   }
   return <>
     <div className="setup-model">
-      <a href="#settings/ai-model">Another model</a>
+      <a href={agentHref(agent.name)}>Another model</a>
       <button type="button" className="setup-primary" aria-disabled={pending} title={model} onClick={() => void use()}>{pending ? 'Testing…' : `Use ${agent.label}`}</button>
     </div>
     {error && <p className="error" data-message="error">{error}</p>}

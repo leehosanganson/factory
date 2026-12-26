@@ -18,8 +18,22 @@ export async function visitPage(page: Page, name: string) {
 
 export async function visitSettings(page: Page, section: 'ai-model' | 'code' | 'code/link' | 'code/folder' | 'code/github' | 'teammates' | 'checks' | 'issues' | 'notifications') {
   await visitPage(page, 'Settings');
+  if (section === 'ai-model') {
+    // The model is on the page of the agent that uses it. Before any Worker names an agent, the empty list links to the setup.
+    await page.locator('.settings-list a[href="#agents"]').click();
+    await page.locator('.agents-list a').or(page.locator('[data-page="agents"]').getByRole('link', { name: 'Choose an AI model', exact: true })).first().click();
+    return openModel(page);
+  }
   if (section.startsWith('code/')) await page.locator('.settings-list a[href="#settings/code"]').click();
   await page.locator(`.settings-list a[href="#settings/${section}"]`).click();
+}
+
+// openModel shows the model form on an agent's page, which starts folded once a model is in use.
+export async function openModel(page: Page) {
+  const row = page.locator('.agent-row[aria-expanded]').filter({ has: page.locator('strong').getByText('Model', { exact: true }) });
+  await expect(row).toBeVisible();
+  if (await row.getAttribute('aria-expanded') === 'false') await row.click();
+  await expect(page.getByRole('region', { name: 'AI model', exact: true })).toBeVisible();
 }
 
 // visitNotifications opens Settings › Notifications the way every role can: the bell on the Inbox.

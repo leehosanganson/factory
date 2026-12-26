@@ -7,6 +7,7 @@ import { Hint } from './hint';
 import { limitationWords } from './limitation-words';
 import { jobLabel } from './recent-requests';
 import { checkSentence } from './check-results';
+import { chooseModel } from './route';
 import { plural, type Job } from './request-review';
 import { jobStatus } from './status';
 
@@ -66,12 +67,12 @@ const helperFreshSeconds = 15;
 // and not every separate helper checks in, so one that never did is not a fault.
 function helperTrouble(check: HelperCheck, now: number): HelperLine | null {
   if (check.helper_mode === 'in_process') {
-    return check.execution_ready ? null : { text: `${helperName} is part of this server, but AI model setup is not finished, so tickets cannot be sent yet.`, link: { label: 'Finish setup in AI model settings', href: '#harness' } };
+    return check.execution_ready ? null : { text: `${helperName} is part of this server, but AI model setup is not finished, so tickets cannot be sent yet.`, link: { label: 'Finish setup in Agents', href: chooseModel } };
   }
   if (!check.helper_checked_at || check.worker_online) return null;
   const seconds = Math.max(0, Math.floor((now - Date.parse(check.helper_checked_at)) / 1000));
   // A recent report that does not match the server's settings revision is contact without confirmation: never call it "not checked in".
-  if (seconds < helperFreshSeconds) return { text: `${helperName} checked in ${plural(seconds, 'second')} ago, but its AI model settings are not confirmed yet.`, link: { label: 'Open AI model settings', href: '#harness' } };
+  if (seconds < helperFreshSeconds) return { text: `${helperName} checked in ${plural(seconds, 'second')} ago, but its AI model is not confirmed yet.`, link: { label: 'Open Agents', href: chooseModel } };
   const since = seconds < 120 ? plural(seconds, 'second') : plural(Math.floor(seconds / 60), 'minute');
   return { text: `${helperName} has not checked in for ${since}. Check that its process is still running.` };
 }

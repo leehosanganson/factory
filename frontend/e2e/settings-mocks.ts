@@ -15,7 +15,7 @@ export const settingsPages: { name: string; hash: string; thing: string }[] = [
   { name: 'code-link', hash: '#settings/code/link', thing: 'your link projects' },
   { name: 'issues', hash: '#settings/issues', thing: 'issue settings' },
   { name: 'checks', hash: '#settings/checks', thing: 'project checks' },
-  { name: 'ai-model', hash: '#settings/ai-model', thing: 'AI model settings' },
+  { name: 'agent', hash: '#agents/claude', thing: 'agents' },
   { name: 'teammates', hash: '#settings/teammates', thing: 'teammates' },
   { name: 'notifications', hash: '#settings/notifications', thing: 'phone alerts' },
   { name: 'agents', hash: '#agents', thing: 'agents' },

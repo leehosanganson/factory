@@ -16,6 +16,6 @@ export function DraftSetup({ role, csrf, onReady, kept }: { role?: 'operator' | 
       <button type="button" className="secondary" aria-expanded={open} aria-controls="draft-setup-panel" onClick={() => setOpen((value) => !value)}>{open ? 'Hide AI model setup' : 'Finish AI model setup here'}</button>
       <p className="muted">{kept ?? 'Your drafts stay as they are.'}</p>
     </div>
-    {open && <div id="draft-setup-panel" className="panel draft-setup-card"><HarnessSettings csrf={csrf} onReady={onReady} embedded/></div>}
+    {open && <div id="draft-setup-panel" className="panel draft-setup-card"><HarnessSettings csrf={csrf} onReady={onReady}/></div>}
   </div>;
 }

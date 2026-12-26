@@ -47,10 +47,10 @@ for (const scheme of schemes) {
       await shoot(page, `not-ready-${scheme}-${width}`);
 
       await page.getByRole('button', { name: 'Finish AI model setup here', exact: true }).click();
-      await expect(page.getByRole('region', { name: 'AI model settings', exact: true })).toBeVisible();
+      await expect(page.getByRole('region', { name: 'AI model', exact: true })).toBeVisible();
       await shoot(page, `setup-in-place-${scheme}-${width}`);
 
-      await page.getByRole('region', { name: 'AI model settings', exact: true }).getByRole('button', { name: 'Use this model' }).click();
+      await page.getByRole('region', { name: 'AI model', exact: true }).getByRole('button', { name: 'Use this model' }).click();
       await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled({ timeout: 15000 });
       await shoot(page, `ready-to-send-${scheme}-${width}`);
     });
