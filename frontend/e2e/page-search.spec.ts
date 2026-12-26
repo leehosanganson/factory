@@ -161,7 +161,7 @@ test('requests that cannot be read are not told as no matches', async ({ page })
   await answerSearch(page, (_, route) => route.fulfill(found()));
   await page.keyboard.press('Control+k');
   await box(page).fill('paint');
-  await expect(menu(page).getByText('Some requests or goals could not be searched.', { exact: true })).toBeVisible();
+  await expect(menu(page).getByText('Some tickets or goals could not be searched.', { exact: true })).toBeVisible();
   await expect(menu(page).getByText('No matches')).toHaveCount(0);
 });
 

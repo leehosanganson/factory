@@ -16,8 +16,8 @@ export type RequestTemplate = { id: string; project: string; name: string; task:
 
 const base = '/ui/api/v1/templates';
 const changedEvent = 'factory:request-templates-changed';
-const loadFailure = 'Factory could not load your saved requests. Try again in a moment.';
-const saveFailure = 'Factory could not save this saved request. Try again.';
+const loadFailure = 'Factory could not load templates. Try again in a moment.';
+const saveFailure = 'Factory could not save this template. Try again.';
 
 // RequestFailure keeps the server's plain message for the screen.
 class RequestFailure extends Error {
@@ -99,7 +99,8 @@ export function StartFromTemplate({ id, project, onPick }: { id: string; project
   const choices = templates?.filter(template => template.project === project);
   if (!choices?.length) return null;
   return <div className="template-start">
-    <Select listboxLabel="Templates" aria-label="Templates" id={id} value="" onChange={event => {
+    <label className="sr-only" htmlFor={id}>Templates</label>
+    <Select listboxLabel="Templates" id={id} value="" onChange={event => {
       const picked = choices.find(template => template.id === event.currentTarget.value);
       if (picked) onPick(picked);
     }}>
@@ -141,7 +142,7 @@ export function SaveAsTemplate({ csrf, project, task, agent, agents, admin, onCl
 
   useAnnounce(error, 'assertive');
   return <form className="save-template template-form" aria-label="Save for reuse" onSubmit={(event) => void submit(event)}>
-    <label htmlFor="save-template-name">Name for this saved request</label>
+    <label htmlFor="save-template-name">Template name</label>
     <input ref={field} id="save-template-name" maxLength={80} required autoComplete="off" value={name} onChange={(event) => setName(event.target.value)} aria-describedby="save-template-help"/>
     <p className="muted" id="save-template-help">Everyone on {folderLabel(project).text} can use it.</p>
     {error && <p className="error" data-message="error">{error}</p>}
@@ -221,9 +222,9 @@ export function RequestTemplatesPanel({ csrf, repositories, agents }: { csrf: st
   if (!count) return failed ? <p className="request-templates-panel muted" data-message="note">{loadFailure} <button type="button" className="secondary" disabled={pending} onClick={retry}>Try again</button></p> : null;
   return <details className="panel request-templates-panel">
     {/* Like the Done and Stopped rows, the closed group shows how many it holds, so it never reads as an empty heading. */}
-    <summary><span className="templates-summary-title">Saved requests</span>{!failed && <span className="lane-count">{count}</span>}<Icon name="next"/></summary>
+    <summary><span className="templates-summary-title">Templates</span>{!failed && <span className="lane-count">{count}</span>}<Icon name="next"/></summary>
     {!failed && <p className="muted" data-message="note">{count} saved</p>}
-    <p className="muted">Saved requests are wording you use again, such as “Update the opening hours on the contact page”. Start a new request from one in its project. Only the person who saved it, or an admin, can rename, edit or delete it.</p>
+    <p className="muted">Only the creator or an admin can edit or delete templates.</p>
     {notice && <p className="muted" data-message="note">{notice}</p>}
     {error && <p className="error" data-message="error">{error}</p>}
     {projects.map((project) => {
@@ -299,10 +300,10 @@ export function SavedRequests({ csrf, agents, onUse, onRepeat }: { csrf: string;
   // A server that does not offer saved requests gets no empty heading.
   if (!templates && !failed && !pending) return null;
   return <section className="panel saved-requests" aria-labelledby="saved-title">
-    <h2 id="saved-title" tabIndex={-1}>Saved requests</h2>
+    <h2 id="saved-title" tabIndex={-1}>Templates</h2>
     {!templates && !failed && pending && <LoadingRows/>}
     {!templates && failed && <ListError message={loadFailure} retry={retry} pending={pending}/>}
-    {templates?.length === 0 && <p className="muted">Save a finished request to reuse it.</p>}
+    {templates?.length === 0 && <p className="muted">No templates yet.</p>}
     {templates?.map((template) => <SavedRequest key={template.id} template={template} agents={agents} onUse={onUse} onRepeat={onRepeat} onEdit={setEditing} onDelete={(row) => void remove(row)}/>)}
     {editing && <EditSavedRequest key={editing.id} csrf={csrf} agents={agents} template={editing} onClose={() => setEditing(null)}/>}
   </section>;
@@ -366,7 +367,7 @@ function EditSavedRequest({ csrf, agents, template, onClose }: { csrf: string; a
   }
 
   return <Sheet open onClose={onClose} className="request-composer schedule-sheet" labelledBy="edit-saved-title">
-    <h2 id="edit-saved-title">Edit saved request</h2>
+    <h2 id="edit-saved-title">Edit template</h2>
     <form autoComplete="off" onSubmit={(event) => void save(event)}>
       <label htmlFor="saved-name">Name</label>
       <input id="saved-name" name="name" maxLength={80} required defaultValue={template.name}/>
