@@ -8,3 +8,18 @@ export function faceInitials(name: string) {
   const letters = Array.from(words[0] ?? '');
   return (letters.length > 1 ? letters[0] + letters[letters.length - 1] : letters.join('')).toUpperCase();
 }
+
+// agentMarks gives each agent its own letters: the ones the admin chose, or else letters of its name that no other agent has.
+export function agentMarks(agents: { label: string; initials?: string }[]) {
+  const marks = new Map<string, string>();
+  for (const { label, initials } of agents) if (initials) marks.set(label, initials);
+  for (const { label } of agents) {
+    if (marks.has(label)) continue;
+    const usual = faceInitials(label);
+    const first = Array.from(usual)[0] ?? '';
+    const letters = Array.from(label.toUpperCase()).filter(letter => /[\p{L}\p{N}]/u.test(letter)).slice(1);
+    const taken = new Set(marks.values());
+    marks.set(label, [usual, ...letters.map(letter => first + letter), ...Array.from({ length: 8 }, (_, index) => first + (index + 2))].find(mark => !taken.has(mark)) ?? usual);
+  }
+  return marks;
+}

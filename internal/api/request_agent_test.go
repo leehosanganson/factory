@@ -164,7 +164,7 @@ func TestAgentChoicesCarryNoKeysReasonsOrWorkers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(encoded) != `[{"service_label":"OpenRouter","name":"claude","label":"Claude Code","ready":false},{"name":"codex","label":"Codex","ready":true,"model":"local-model","isolation":"sandbox"}]` {
+	if string(encoded) != `[{"service_label":"OpenRouter","name":"claude","label":"Claude Code","program":"Claude Code","ready":false},{"name":"codex","label":"Codex","program":"Codex","ready":true,"model":"local-model","isolation":"sandbox"}]` {
 		t.Fatalf("choices JSON = %s", encoded)
 	}
 }

@@ -1,10 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useAnnounce } from './announcer';
 import { api } from './api';
 import { phoneLayout } from './app-shell';
 import { addDays, localDay } from './calendar-days';
 import { useClockWords } from './card-clock';
-import { Face } from './face';
+import { AgentNames, Face } from './face';
 import { hueStyle } from './project-look';
 import { Updated } from './everything';
 import type { GoalListItem } from './goals';
@@ -342,10 +342,12 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
   const adding = editable && folders.length ? { project: stored, directory, csrf, changed } : undefined;
   const firstSteps = stored && !rows.length && requests.state === 'done' && !lists.loading && !lists.pages.length && !lists.pictures.length && newNote && newRequest && !writing && books.every(book => lists.books.get(book.alias)?.pages);
   const id = stored?.id ?? main;
+  const agentNames = useContext(AgentNames);
   const crew = new Map<string, ReactNode>();
   for (const thread of open) {
     if (canvas || crew.size >= 5) break;
-    const agent = thread.assigned_agent || thread.run_agent || thread.agent;
+    const agentID = thread.assigned_agent || thread.run_agent || thread.agent;
+    const agent = agentID && (agentNames.get(agentID) ?? agentID);
     if (thread.owner) crew.set('person:' + thread.owner, <Face name={thread.owner_name || thread.owner}/>);
     if (agent && !crew.has('agent:' + agent)) crew.set('agent:' + agent, <Face name={agent} agent/>);
   }

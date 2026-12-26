@@ -60,7 +60,7 @@ for (const [size, height] of [[desktop, 30], [phone, 44]] as const) test(`every 
   for (const { name, hash, thing } of settingsPages) {
     await openSettingsPage(page, hash);
     const error = page.locator('.settings-page [data-message="error"]');
-    if (name === 'agents') await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    if (name.startsWith('agent')) await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     await expect(error, name).toHaveCount(1);
     await expect(error.locator('span'), name).toHaveText(`Factory could not load ${thing}. Check your connection.`);
     places[name] = await error.evaluate((node) => {
@@ -93,8 +93,8 @@ test('a status that could not load is quiet everywhere and never counted', async
   control.fail = true;
   await openSettingsPage(page, '#setup');
   const unavailable = page.locator('.settings-page .setting-state, .settings-page .setup-step-detail, .settings-page .setup-checklist-count').filter({ hasText: /^Status unavailable$/ });
-  for (const section of ['ai-model', 'code', 'checks']) {
-    await expect(page.locator(`.settings-list a[href="#settings/${section}"] .setting-state`), section).toHaveText('Status unavailable');
+  for (const section of ['agents', 'settings/code', 'settings/checks']) {
+    await expect(page.locator(`.settings-list a[href="#${section}"] .setting-state`), section).toHaveText('Status unavailable');
   }
   await expect(page.locator('.setup-checklist-count')).toHaveText('Status unavailable');
   const colours = await unavailable.evaluateAll((nodes) => {
