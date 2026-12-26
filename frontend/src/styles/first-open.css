@@ -1,16 +1,24 @@
 /* Every screen before the app shares one frame: the logo, one quiet card with a picture of the step, its fields and one
    main button, and quieter ways below the card. */
-.entry { max-width: none; margin: 0; padding: clamp(24px, 9vh, 96px) 16px 32px; }
-.entry-page { max-width: 384px; margin: 0 auto; font-size: .875rem; }
+.entry { max-width: none; margin: 0; padding: 24px 16px; min-height: 100svh; display: grid; align-items: center; isolation: isolate; }
+.entry-page { width: 100%; min-width: 0; max-width: 420px; margin: 0 auto; font: var(--type-body); }
 /* Commands need the room, so this step's card is wider. */
 .entry-page:has(.entry-steps) { max-width: 520px; }
-.entry-page > .brand { display: flex; align-items: center; justify-content: center; gap: 10px; width: fit-content; min-height: 44px; margin: 0 auto var(--space-6); font-size: 18px; font-weight: 600; letter-spacing: -.02em; }
-.entry-page > .brand::before { width: 30px; height: 30px; }
+.entry-page .brand { display: flex; align-items: center; justify-content: center; gap: 10px; width: fit-content; min-height: 44px; margin: 0 auto var(--space-6); font-size: 18px; font-weight: 600; letter-spacing: -.02em; }
+.entry-page .brand::before { width: 30px; height: 30px; }
 .entry-page > .session-opening { text-align: center; }
-.entry-card { padding: var(--space-8); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); }
+.entry-scene {
+  position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background: radial-gradient(circle at 20% 28%, light-dark(#fffdea, #e0efff) 0 5vmin, transparent calc(5vmin + 1px)),
+    radial-gradient(circle at 20% 28%, light-dark(#fff4cb, #a6ceff44), transparent 28%),
+    linear-gradient(light-dark(#8dbdea, #0b1531), light-dark(#ffe4cd, #616b94) 60%, var(--sunk));
+}
+.entry-scene svg { width: 100%; height: 100%; }
+.entry-page:has(.entry-mark) .brand { margin-bottom: 12px; }
+.entry-card { --entry-pad: clamp(18px, 5vw, 32px); padding: var(--entry-pad); box-shadow: var(--shadow-sheet); border-radius: var(--radius-lg); background: var(--panel); }
 .entry-mark { display: grid; place-items: center; width: 48px; height: 48px; margin: 0 auto; border-radius: 50%; background: var(--accent-tint); color: var(--accent); }
 .entry-mark svg { width: 22px; height: 22px; }
-.entry-page h1:not(.sr-only) { margin: var(--space-4) 0 0; font-size: 18px; font-weight: 600; text-align: center; overflow-wrap: anywhere; }
+.entry-page h1:not(.sr-only) { margin: var(--space-4) 0 0; font: var(--type-title); letter-spacing: -.02em; text-align: center; overflow-wrap: anywhere; }
 .entry-page h1:focus { outline: none; }
 .entry-page p { margin: 0; }
 .entry-card > h1:not(.sr-only) + p { margin-top: var(--space-2); text-align: center; text-wrap: balance; }
@@ -19,7 +27,7 @@
 .entry-page :is(h1:not(.sr-only), .invite-faces) ~ form { margin-top: var(--space-6); }
 .entry-page form label:not(:first-child) { margin-top: var(--space-3); }
 .entry-page form label { color: var(--ink); }
-.entry-page :is(input, button:not(.icon-action)) { min-height: 40px; }
+.entry-page :is(input, button:not(.icon-action)) { min-height: 44px; }
 .entry-page form button[type=submit] { width: 100%; margin-top: var(--space-4); }
 .entry-card > button { width: 100%; margin-top: var(--space-6); }
 .entry-card > .setup-primary { box-sizing: border-box; width: 100%; min-height: 40px; margin-top: var(--space-6); overflow-wrap: anywhere; text-align: center; }
@@ -46,7 +54,7 @@
 .entry-page .sign-in-notice { margin-bottom: var(--space-4); padding: 8px 12px; background: var(--accent-tint); border-radius: var(--radius); color: var(--ink-soft); }
 .entry-page .sign-in-notice:empty { display: none; }
 .entry-page .notice { margin-bottom: var(--space-4); }
-.entry-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 var(--space-6); margin-top: var(--space-4); color: var(--muted); }
+.entry-foot { padding: 4px 12px; border-radius: var(--radius-md); background: var(--panel); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 var(--space-6); margin-top: var(--space-4); color: var(--muted); }
 .entry-foot:empty { display: none; }
 .entry-foot p:has(> svg) { display: flex; align-items: flex-start; gap: var(--space-2); }
 .entry-foot svg { flex: none; margin-top: 2px; }
@@ -78,10 +86,13 @@
 .command-line pre { margin: 0; padding: 9px 44px 9px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--sunk); color: var(--ink); font: .875rem/20px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .command-line .icon-action { position: absolute; top: 4px; right: 4px; }
 .command-line p { margin-top: var(--space-1); }
+@media (width < 620px) {
+  .entry:has(.entry-scene) { align-items: start; padding-top: clamp(100px, 25svh, 240px); }
+  .entry-scene { position: absolute; height: clamp(180px, 42svh, 410px); mask-image: linear-gradient(black 70%, transparent); }
+}
 @media (width < 941px) {
-  .entry { padding-top: 12px; }
-  .entry-page > .brand { margin-bottom: var(--space-4); }
-  .entry-card { padding: var(--space-6) 20px; }
+  .entry-page .brand { margin-bottom: var(--space-4); }
+  .entry-card { --entry-pad: 20px; }
   .entry-page :is(input, button:not(.icon-action), .entry-card > .setup-primary) { min-height: 44px; }
   .command-line pre { padding-block: 13px; padding-right: 48px; }
   .command-line .icon-action { top: 1px; right: 1px; }

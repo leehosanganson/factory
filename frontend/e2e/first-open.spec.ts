@@ -157,6 +157,25 @@ test('the first account is checked field by field before it is sent', async ({ p
   expect(posted).toHaveLength(2);
 });
 
+test('token sign-in centres the card over a full-window scene and leaves the phone sky visible', async ({ page }) => {
+  const { url } = await fixture();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(url);
+  await expect(page.getByLabel('Access token')).toBeVisible();
+  await expect(page.getByText('It stays in this form and is not saved.')).toHaveCount(0);
+  const scene = page.locator('.entry-scene');
+  await expect(scene).toHaveAttribute('aria-hidden', 'true');
+  expect(await scene.boundingBox()).toEqual({ x: 0, y: 0, width: 1440, height: 900 });
+  const card = page.locator('.entry-card');
+  const desktop = (await card.boundingBox())!;
+  expect(desktop.x + desktop.width / 2).toBeCloseTo(720, 0);
+  expect(desktop.y + desktop.height / 2).toBeCloseTo(450, 0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const phone = (await card.boundingBox())!;
+  expect(phone.y).toBeGreaterThan(100);
+  expect(phone.y).toBeLessThan((await scene.boundingBox())!.height);
+});
+
 test('a refused sign-in is explained between the password and the button, and the password is ready to retype', async ({ page }) => {
   const { url } = await fixture();
   await signedOut(page);

@@ -47,7 +47,7 @@ test('one tap saves a random ntfy link, sends a test, and shows the code to scan
   const { posted } = await openNotifications(page, acceptSetup);
   const card = phoneCard(page);
   await expect(card.getByRole('button', { name: 'Set up with ntfy.sh' })).toBeVisible();
-  await expect(card).toContainText('Anyone with the link can read these alerts, so they never name your request or notebook. They only say that work finished, needs your answer, or a dated note is due.');
+  await expect(card).toContainText('Anyone with the link can read these alerts, so they never name your ticket or notebook. They only say that work finished, needs your answer, or a dated note is due.');
   await expect(card.locator('.phone-alerts-privacy')).not.toHaveClass(/calm/);
 
   await card.getByRole('button', { name: 'Set up with ntfy.sh' }).click();

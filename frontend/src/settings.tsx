@@ -161,6 +161,11 @@ export function SettingsOverview({ retry, session, source, alertsOn, browserStat
   const count = source?.githubAliases.length ?? 0;
   return <>
     {failed && <ListError message={message} retry={retry}/>}
+    {session.account_name && <div className="settings-profile">
+      <Face name={session.account_name} captioned/>
+      <div><strong>{session.account_name}</strong><span>{session.sign_in_off ? 'Sign-in off' : 'Operator'}</span></div>
+      {session.password_login && !session.sign_in_off && <a href="#account">Account</a>}
+    </div>}
     {(showSetup || setupNeeds(model?.execution_ready ?? ready, repositories).length > 0) && <SetupChecklist expanded={showSetup} loading={!source} githubFailed={source?.githubFailed} notebooks={source?.notebooks} csrf={csrf} team={team} modelFailed={model === null} executionReady={model?.execution_ready ?? ready} repositories={repositories} folders={folders} github={github} alertsOn={alertsOn}/>}
     <section className="settings-group" aria-labelledby="team-settings">
       <h2 id="team-settings">Workspace</h2>
