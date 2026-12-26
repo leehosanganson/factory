@@ -39,7 +39,13 @@ test('the admin allows invites from members, sees who made each one, and is told
   await expect(card(page).locator('li', { hasText: 'Ana Silva' })).toContainText('Invited by Tom Becker');
   await expect(card(page).getByText('Invited by')).toHaveCount(1);
 
-  await page.getByRole('button', { name: 'Actions for Tom Becker' }).click();
+  const more = page.getByRole('button', { name: 'Actions for Tom Becker' });
+  await more.click();
+  // The menu opens at its button, not in a corner of the page.
+  const [button, menu] = [(await more.boundingBox())!, (await page.locator('.team-actions:popover-open').boundingBox())!];
+  expect(Math.min(Math.abs(menu.y - button.y - button.height), Math.abs(menu.y + menu.height - button.y))).toBeLessThan(2);
+  expect(menu.x).toBeLessThan(button.x + button.width);
+  expect(menu.x + menu.width).toBeGreaterThan(button.x);
   await page.getByRole('button', { name: 'Remove Tom Becker', exact: true }).click();
   await expect(page.getByRole('group', { name: 'Remove Tom Becker' })).toContainText('2 open invite links they made will stop working.');
   await page.getByRole('button', { name: 'Keep teammate', exact: true }).click();
