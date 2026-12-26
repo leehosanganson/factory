@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -451,6 +452,21 @@ func TestAgentModeTranslatesTheGatewayForEachAgent(t *testing.T) {
 				t.Fatalf("pi args = %q", args)
 			}
 		})
+	}
+}
+
+func TestAgentModeGivesClaudeTheProjectsInstructions(t *testing.T) {
+	agentEnv(t)
+	project := maps.Clone(baseProject)
+	project["AGENTS.md"] = "Use tabs.\n"
+	got := runAgent(t, agentJob("claude", "anthropic"), project, nil)
+	args := strings.Split(readText(t, filepath.Join(got.scratch, "claude.args")), "\n")
+	at := slices.Index(args, "--append-system-prompt-file")
+	if at < 0 || !strings.Contains(readText(t, args[at+1]), "Use tabs.") {
+		t.Fatalf("args = %q, want a file with the project's instructions", args)
+	}
+	if hasFile(got.bundle, "patch/files/claude-project-instructions.md") {
+		t.Fatal("the copy of the instructions became part of the result")
 	}
 }
 

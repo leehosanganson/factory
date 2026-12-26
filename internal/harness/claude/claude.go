@@ -47,7 +47,8 @@ type Runner struct {
 }
 
 // ownerSetup makes Claude Code load the settings, skills, agents, commands, hooks and MCP servers in the config folder of
-// the Worker's owner, and none of a project's own (.claude and .mcp.json), which could run anything as the Worker.
+// the Worker's owner, and none of a project's own (.claude and .mcp.json), which could run anything as the Worker. It also
+// leaves out the project's CLAUDE.md, so instructionArgs passes that text on.
 var ownerSetup = []string{"--setting-sources", "user"}
 
 // plain also leaves out the owner's MCP servers, skills and commands, for text-only replies and the model check.
@@ -139,6 +140,9 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 			return harness.Reply{}, err
 		}
 		args = append(args, "--session-id", id)
+	}
+	if !task.TextOnly {
+		args = append(args, instructionArgs(task.WorkDir, task.StateDir)...)
 	}
 	cmd := r.Sandbox.Command(ctx, r.job(task.WorkDir, task.StateDir, task.NotesDir), r.Executable, args...)
 	cmd.Dir = task.WorkDir
