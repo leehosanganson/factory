@@ -72,7 +72,6 @@
 .request-send #assign-request { min-width: 80px; }
 .request-send .assignee-trigger, .ticket-facts .assignee-trigger { max-width: 100%; }
 .ticket-facts .assignee-field[data-turn] .assignee-trigger > .ticket-face { box-shadow: inset 0 0 0 1.5px var(--turn); }
-.ticket-facts .assignee-field[data-mine] .assignee-trigger > .ticket-face { background: var(--turn); color: var(--on-accent); }
 .workbench .ticket-facts .ticket-marks > .mark-chip:not(:hover, :focus-visible, [aria-expanded=true]) { background: var(--hover); border-color: transparent; }
 .ticket-discussion:not(:empty, :has(.discussion-history)) { border-top: 1px solid var(--line); padding-top: 4px; }
 :is(.ticket-discussion, .ticket-story) > li[data-kind] { position: relative; padding-left: calc(var(--face-size) + 10px); }
@@ -88,7 +87,6 @@
 .workbench :is(.discussion-history button, .mention-open):hover { background: var(--accent-tint); }
 :is(.ticket-discussion, .ticket-story) .comment-avatar { font-size: var(--face-text); }
 :is(.ticket-discussion, .ticket-story) .discussion-history { padding-block: 0; }
-:is(.ticket-discussion, .ticket-story) .comment-avatar[data-wide] { width: 32px; }
 .discussion-error { display: flex; align-items: center; gap: 8px; color: var(--bad); font-size: .875rem; }
 @media (max-width: 640px) {
   .request-send { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; }

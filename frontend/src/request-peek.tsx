@@ -7,7 +7,18 @@ import { TicketPeople } from './ticket-presence';
 
 const Header = createContext<HTMLElement | null>(null);
 
-// Full pages have their own navigation, so their tools stay above the title.
+export function TicketPage({ id, children }: { id?: string; children: ReactNode }) {
+  const [header, setHeader] = useState<HTMLDivElement | null>(null);
+  return <>
+    <div className="request-top">
+      <IconLink className="request-back" icon="back" label="← Board" href="#workbench" />
+      <div className="ticket-header" ref={setHeader}/>
+      {id && <TicketPeople id={id}/>}
+    </div>
+    <Header.Provider value={header}>{children}</Header.Provider>
+  </>;
+}
+
 export function TicketHeader({ children }: { children: ReactNode }) {
   const header = useContext(Header);
   return header ? createPortal(children, header) : children;

@@ -4,8 +4,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { FormEvent, ReactNode } from 'react';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { RequestPeek } from './request-peek';
-import { leavePresence, TicketPeople } from './ticket-presence';
+import { RequestPeek, TicketPage } from './request-peek';
+import { leavePresence } from './ticket-presence';
 import { ConfirmHost, confirmLayer } from './layer';
 import { Announcer, useAnnounce, announce } from './announcer';
 import { forgetActions, leavePage, leaveToast, notify, runAction, ToastSlot, UndoShortcut } from './actions';
@@ -1163,7 +1163,7 @@ function App() {
       ) : <p data-message="note">Loading request…</p>}
     </section>
   );
-  if (fullPage) return frame(<><div className="request-top"><IconLink className="request-back" icon="back" label="← Board" href="#workbench" />{requestID && <TicketPeople id={requestID} />}</div>{review}</>, false);
+  if (fullPage) return frame(<TicketPage id={requestID || undefined}>{review}</TicketPage>, false);
   const boardThreads = boardScope === 'project' ? projectThreads : threads;
   const emptyBoard = boardScope === 'mine' && 'extended' in threadPagination && !threads.length;
   const projectFailed = boardScope === 'project' && !!projectError;

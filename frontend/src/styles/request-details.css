@@ -116,7 +116,9 @@
 .workbench .thread-review button.file-total:hover { background: var(--hover); color: var(--ink); }
 button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(--space-1) 3px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 .file-total[aria-expanded="true"]::after { transform: rotate(225deg); margin-block: 3px 0; }
-.workbench .decision-actions a.result-place { color: var(--accent); background: var(--accent-tint); margin: 0; padding-inline: var(--space-2); }
+.workbench .thread-review .decision-actions :is(.check-mark, .file-total, a.result-place) { font: var(--type-small); color: var(--ink-soft); margin: 0; padding-inline: 4px; }
+.workbench .thread-review .decision-actions .check-mark[data-check="passed"] > svg:first-child { color: var(--ok); }
+.workbench .thread-review .decision-actions .check-mark[data-check="failed"] > svg:first-child { color: var(--bad); }
 .workbench .decision-actions a.result-place:hover { text-decoration: underline; }
 .latest-label { border-top: 1px solid var(--line); padding-top: var(--space-3); font-weight: 500; }
 .decision-block .approve-note { color: var(--ink-soft); font-weight: 500; }
@@ -185,7 +187,7 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
 @media (width >= 941px) {
   main > .thread-review .thread-result { display: grid; align-items: start; grid-template-columns: minmax(0, 720px) minmax(200px, 1fr); column-gap: var(--space-6); }
   main > .thread-review .thread-result > :not(.ticket-facts) { grid-column: 1; min-width: 0; }
-  main > .thread-review .thread-result > .ticket-facts { grid-area: 1 / 2 / span 5; align-self: start; flex-direction: column; align-items: start; gap: 0; padding-left: var(--space-4); border-left: 1px solid var(--line); margin: 0; }
+  main > .thread-review .thread-result > .ticket-facts { grid-area: 1 / 2 / span 5; align-self: stretch; flex-direction: column; align-items: start; gap: 0; padding-left: var(--space-4); border-left: 1px solid var(--line); margin: 0; }
   main > .thread-review .ticket-facts .request-context { display: contents; }
   main > .thread-review .ticket-facts .assignee-menu { right: 0; left: auto; }
 }

@@ -1,13 +1,20 @@
 /* Notebook writing surface, menus and inline review */
+.workbench main:has(> .writing-page) { max-width: none; padding-inline: 0; margin-top: 0; }
+.workbench main > .writing-page { max-width: none; padding-top: 0; margin-inline: 0; }
+.workbench .writing-page > .page-tools { min-height: 44px; padding: 0 var(--page-edge); box-shadow: inset 0 -1px var(--line); }
+@media (width < 941px) {
+  .workbench main > .writing-page { padding-inline: var(--page-edge); }
+  .workbench .writing-page > .page-tools { min-height: 48px; margin-inline: calc(-1 * var(--page-edge)); }
+}
 .writing-page { grid-template-columns: minmax(0, 1fr); align-content: start; }
 /* Keep the writing column near the centre, leaving room for a 240px comment and its gutters. */
 @media screen and (width >= 941px) {
-  .writing-page:not(.with-preview) {
+  .writing-page:not(.with-preview) > :not(.page-tools) {
     --writing-width: 760px;
     max-width: var(--writing-width);
     margin-inline-start: clamp(0px, 100% - var(--writing-width) - 248px, (100% - var(--writing-width)) / 2);
   }
-  .writing-page:not(.with-preview) .page-editor-panes { margin-inline-start: 44px; }
+  .writing-page:not(.with-preview) .page-editor-panes { padding-inline-start: 44px; }
   /* What stands above the text starts where the text does. */
   .writing-page:not(.with-preview) > :is(.live-suggest-bar, .notebook-status, .notebook-error, .hand-status) { padding-inline-start: 52px; }
   .writing-page:not(.with-preview) > .live-agent-area { margin-inline-start: 44px; }
@@ -42,7 +49,7 @@
 }
 .note-space { flex: 1; }
 @media screen and (width >= 941px) {
-  .writing-page:not(.with-preview) > :is(.page-tools, .note-heading) { padding-left: 52px; }
+  .writing-page:not(.with-preview) > .note-heading { padding-left: 52px; }
   .note-heading { margin-top: var(--space-3); }
   .writing-page .page-editor .page-format, .writing-page .page-format button { border-radius: var(--radius-pill); }
 }
