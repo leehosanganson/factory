@@ -1,15 +1,16 @@
-/* The ring marks whose turn it is, without filling the face. */
+/* The ring marks whose turn it is; a soft fill marks your own turn. */
 [data-turn] { --turn: var(--muted); }
 [data-turn="warn"] { --turn: var(--warn); }
 [data-turn="accent"] { --turn: var(--accent); }
 [data-turn="bad"] { --turn: var(--bad); }
+[data-turn][data-mine] .ticket-face { background: color-mix(in srgb, var(--turn) 14%, var(--panel)); }
 .turn-face { position: relative; display: inline-grid; flex: none; }
 /* The name on the mark says whose turn it is, so the face's own tip stays away. */
 .turn-face > .ticket-face { pointer-events: none; }
 .turn-face > .ticket-face, .ticket-progress[data-turn] > .ticket-owner > .ticket-face, .ticket-progress[data-turn] > .assignee-picker > .assignee-trigger > .ticket-face { box-shadow: inset 0 0 0 1.5px var(--turn); }
 /* The person stands right beside the agent's tile and never covers its letters. */
-.ticket-progress > :is(.assignee-picker:not(.is-empty), .ticket-agent) + .turn-face { margin-left: -5px; }
-@media (width >= 941px) { .ticket-progress > .assignee-picker:not(.is-empty) + .turn-face { margin-left: -6px; } }
+.ticket-progress > .ticket-agent + .turn-face { margin-left: -4px; }
+.ticket-progress > .assignee-picker:not(.is-empty) + .turn-face { margin-left: -5px; }
 .notice-faces > .agent-face + .turn-face { margin-left: -1px; }
 /* The Inbox keeps both faces in columns: a person without an agent stands in the person's place, and the ring of a
    working agent starts on the tile's edge, so the tile is as wide as those above and below it. */
