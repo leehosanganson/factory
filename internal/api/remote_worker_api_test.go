@@ -602,3 +602,31 @@ func TestRemoteWorkerFinishAcceptsSandboxUnavailableLimitation(t *testing.T) {
 		t.Fatalf("finish calls=%d status=%s limitations=%v", store.finishCalls, store.storedStatus, store.storedEvidence.Limitations)
 	}
 }
+
+func TestRemoteWorkerClaimRefusesABadFormerIDList(t *testing.T) {
+	many := make([]string, restserver.MaxFormerWorkerIDs+1)
+	for i := range many {
+		many[i] = fmt.Sprintf("former-%d", i)
+	}
+	for _, test := range []struct {
+		name   string
+		former any
+		code   int
+	}{
+		{"good", many[1:], http.StatusNoContent},
+		{"too many", many, http.StatusBadRequest},
+		{"an invalid ID", []string{"not an ID"}, http.StatusBadRequest},
+		{"a duplicate", []string{"a", "a"}, http.StatusBadRequest},
+		{"the current ID", []string{"worker-1"}, http.StatusBadRequest},
+		{"no list", "a", http.StatusBadRequest},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			former, _ := json.Marshal(test.former)
+			store := &remoteWorkerStoreFake{claimErr: restjobs.ErrNoQueuedJobs}
+			response := remoteRequest(newRemoteWorkerHandler(t, store), "/v1/worker/claims", `{"claim_id":"claim-1","worker_id":"worker-1","boot_id":"boot-1","repositories":["widget"],"former_worker_ids":`+string(former)+`}`, remoteTestSecret)
+			if response.Code != test.code || (store.claimCalls > 0) != (test.code == http.StatusNoContent) {
+				t.Fatalf("claim = %d %s after %d store calls, want %d", response.Code, response.Body, store.claimCalls, test.code)
+			}
+		})
+	}
+}

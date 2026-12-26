@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -59,6 +60,9 @@ type RemoteWorkerConfig struct {
 	// WebResearch lets the Worker search the web and read result pages
 	// before a notebook agent starts, only when the hand-off asks for it.
 	WebResearch *webresearch.Config `json:"web_research,omitempty"`
+	// FormerWorkerIDs are the IDs this Worker had before, oldest first. The Controller gives it the next runs of the
+	// tickets it worked on under them, because it still has their files.
+	FormerWorkerIDs []string `json:"former_worker_ids,omitempty"`
 }
 
 // RemoteSandboxConfig is the Worker's Docker sandbox. See
@@ -220,6 +224,27 @@ func LoadRemoteWorkerConfig(path string) (RemoteWorkerConfig, error) {
 	return config, nil
 }
 
+// MaxFormerWorkerIDs is how many former IDs a Worker may have.
+const MaxFormerWorkerIDs = 16
+
+// ValidateFormerWorkerIDs checks the former IDs of the Worker that is now called current.
+func ValidateFormerWorkerIDs(current string, former []string) error {
+	if len(former) > MaxFormerWorkerIDs {
+		return fmt.Errorf("former_worker_ids lists more than %d IDs", MaxFormerWorkerIDs)
+	}
+	for i, id := range former {
+		switch {
+		case !postgresWorkerIDPattern.MatchString(id):
+			return errors.New("former_worker_ids contains an invalid ID")
+		case id == current:
+			return errors.New("former_worker_ids must not contain worker_id")
+		case slices.Contains(former[:i], id):
+			return errors.New("former_worker_ids contains a duplicate ID")
+		}
+	}
+	return nil
+}
+
 func (c RemoteWorkerConfig) Validate() error {
 	if c.ProjectsFolder != "" && !filepath.IsAbs(c.ProjectsFolder) {
 		return errors.New("projects_folder must be an absolute path")
@@ -252,6 +277,9 @@ func (c RemoteWorkerConfig) Validate() error {
 	}
 	if !postgresWorkerIDPattern.MatchString(c.WorkerID) {
 		return errors.New("worker_id is invalid")
+	}
+	if err := ValidateFormerWorkerIDs(c.WorkerID, c.FormerWorkerIDs); err != nil {
+		return err
 	}
 	if c.MaxConcurrentJobs < 0 || c.MaxConcurrentJobs > 2 {
 		return errors.New("max_concurrent_jobs must be 1 or 2")

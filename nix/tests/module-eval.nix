@@ -139,6 +139,7 @@ let
   overrides = settingsFor {
     services.factory-worker.instances.local.settings = {
       worker_id = "custom";
+      former_worker_ids = [ "local-worker" ];
       projects_folder = "/srv/projects";
       limits = {
         job_timeout = "45m";
@@ -215,6 +216,7 @@ let
         ];
     "server defaults can be changed" =
       overrides.worker_id == "custom"
+      && overrides.former_worker_ids == [ "local-worker" ]
       && overrides.projects_folder == "/srv/projects"
       &&
         overrides.limits == {

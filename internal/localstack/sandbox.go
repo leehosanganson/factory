@@ -12,7 +12,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
+
+	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
 // The sandbox overlay (docker-compose.sandbox.yaml) reads these from the
@@ -177,6 +180,10 @@ func configureSandbox(options Options, report *Report) error {
 		}
 		config["worker_id"] = mustJSON(workerID)
 	}
+	if generatedWorkerID.MatchString(workerID) {
+		// An older Factory renamed the Worker without a note of the name it had.
+		addFormerWorkerID(config, defaultWorkerID)
+	}
 	setPiAdapter(config, "pi")
 	return writeConfigObject(workerPath, config, report)
 }
@@ -207,6 +214,17 @@ func updateGatewayConfig(path, gatewayIP, upstream string, report *Report) error
 	config["admin_secret_file"] = mustJSON(gatewaySecretFile)
 	config["upstreams"] = mustJSON(upstreams)
 	return writeConfigObject(path, config, report)
+}
+
+// addFormerWorkerID notes that the Worker had this ID, so that it still gets the next runs of the tickets whose files it
+// has. The oldest IDs make room for new ones.
+func addFormerWorkerID(config map[string]json.RawMessage, id string) {
+	var former []string
+	if json.Unmarshal(config["former_worker_ids"], &former) != nil && config["former_worker_ids"] != nil || slices.Contains(former, id) {
+		return
+	}
+	former = append(former, id)
+	config["former_worker_ids"] = mustJSON(former[max(0, len(former)-restserver.MaxFormerWorkerIDs):])
 }
 
 // setPiAdapter picks the Pi adapter for the generated "pi" profile: the

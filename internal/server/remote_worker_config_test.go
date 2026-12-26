@@ -1,6 +1,7 @@
 package restserver
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -138,6 +139,38 @@ func TestRemoteWorkerConcurrencyConfig(t *testing.T) {
 			}
 			if _, err := LoadRemoteWorkerConfig(path); (err == nil) != test.valid {
 				t.Fatalf("LoadRemoteWorkerConfig() error=%v, want valid=%v", err, test.valid)
+			}
+		})
+	}
+}
+
+func TestRemoteWorkerFormerIDsConfig(t *testing.T) {
+	many := make([]string, MaxFormerWorkerIDs+1)
+	for i := range many {
+		many[i] = fmt.Sprintf("worker-%d", i)
+	}
+	list := func(ids ...string) string {
+		data, _ := json.Marshal(ids)
+		return string(data)
+	}
+	for _, test := range []struct{ name, ids, want string }{
+		{"one", list("local-worker"), ""},
+		{"none", "[]", ""},
+		{"the most", list(many[1:]...), ""},
+		{"too many", list(many...), "former_worker_ids lists more than 16 IDs"},
+		{"invalid", list("local worker"), "former_worker_ids contains an invalid ID"},
+		{"empty", list(""), "former_worker_ids contains an invalid ID"},
+		{"duplicate", list("a", "b", "a"), "former_worker_ids contains a duplicate ID"},
+		{"current", list("worker-a"), "former_worker_ids must not contain worker_id"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "worker.json")
+			if err := os.WriteFile(path, fmt.Appendf(nil, `{"controller_base_url":"https://controller.example","shared_secret_file":"/run/worker-secret","worker_id":"worker-a","former_worker_ids":%s,"repositories":{"widget":"/srv/widget"},"harness_profiles":{"fast":{"adapter":"pi","executable":"/usr/bin/pi","repositories":["widget"]}},"limits":{"job_timeout":"1m","harness_output_bytes":4096}}`, test.ids), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, err := LoadRemoteWorkerConfig(path)
+			if (err == nil) != (test.want == "") || err != nil && !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("LoadRemoteWorkerConfig() error=%v, want %q", err, test.want)
 			}
 		})
 	}

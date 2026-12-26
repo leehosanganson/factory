@@ -105,6 +105,16 @@ Then run `chmod 600 .env`, delete `.factory-restore.json` and run `make up`. Aft
 
 Pages and folder projects are always restored into `.local/factory-runtime/projects`, even if `FACTORY_PROJECTS_DIR` pointed somewhere else before.
 
+### If earlier tickets keep waiting after a restore
+
+A restore can give the Worker a new ID, and notes the old one, so follow-up messages on earlier tickets still work. A Factory from before this note existed did not write it down. If a ticket then says that the computer with its files is not available, add the old ID yourself:
+
+1. Read the old `worker_id` in the backup: `tar -xOzf <file> runtime/worker/remote-worker.json`.
+2. Add it to `.local/factory-runtime/worker/remote-worker.json`, for example `"former_worker_ids": ["local-worker-0123abcd"]`. If the list is already there, add the ID to it.
+3. Run `docker compose restart worker`.
+
+For `factory install`, the file is `runtime/worker/remote-worker.json` in [its private folder](server-install.md#manage-the-server). Change it after `factory server stop`, then run `factory install`.
+
 ## Test a restore
 
 A backup is only proven once you have restored it. You can do that next to your real Factory, in a second copy of the code with its own name and port:

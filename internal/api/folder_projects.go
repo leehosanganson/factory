@@ -134,6 +134,15 @@ func (f *folderRegistry) offersWebResearch(name string) bool {
 	return false
 }
 
+// isNotebook reports whether any Worker has told about the project as a notebook, also one that is offline now.
+func (f *folderRegistry) isNotebook(name string) bool {
+	if f == nil {
+		return false
+	}
+	projects, _ := f.known(nil)
+	return slices.ContainsFunc(projects, func(p FolderProject) bool { return p.Name == name && p.Kind == projectsfolder.NotebookKind })
+}
+
 var bareFolderName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
 // validProjectsDisplay accepts only the shortened forms the launcher writes: ~ or
