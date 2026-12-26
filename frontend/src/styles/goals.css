@@ -105,7 +105,6 @@
 .workbench .thread-job.teammate-job { border: 0; padding: 0 0 12px; margin: 0 0 12px; background: none;  }
 
 /* Weekly digest */
-.workbench .digest-panel { display: grid; gap: var(--space-4); padding-inline: 0; }
 .workbench .digest-copied { margin: 12px 0 0; color: var(--accent); font-weight: 500; }
 .workbench .digest-group > p { margin: 0; }
 .goal-page h2, .workbench .digest-panel h2 { margin: 0 0 var(--space-2); }
