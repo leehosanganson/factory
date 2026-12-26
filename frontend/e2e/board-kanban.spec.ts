@@ -545,6 +545,10 @@ test('at 1000px a long title is cut after a whole word, and narrow cards keep ti
   expect(words.rows.every(([, tops]) => tops === 1)).toBe(true);
   expect(words.height).toBeLessThan(48);
   await expect(page.locator('[data-thread-id="ask"]')).toHaveAccessibleName(new RegExp(title.replace('?', '\\?')));
+  // Done wraps below four lanes now. Exercise both the wider card and the original narrow fit.
+  expect((await card(page, 'r').locator('.ticket-when').boundingBox())!.width).toBeGreaterThan(10);
+  await page.locator('.ticket-lanes').evaluate(lanes => { lanes.style.gridTemplateColumns = 'repeat(4, 146px)'; });
+  await expect(card(page, 'r').locator('.ticket-when')).toHaveCSS('width', '1px');
   for (const id of ['a', 'r', 'w', 'ask']) {
     await expect(card(page, id).locator('.ticket-when')).toHaveText(/^\d+[a-z]+ ago$/);
     const time = card(page, id).locator('.ticket-when');

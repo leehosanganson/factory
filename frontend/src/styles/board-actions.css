@@ -1,7 +1,7 @@
 /* Request board gestures and review sheet */
 .lane-heading svg { color: var(--muted); }
 .workbench .request-card { position: relative; touch-action: pan-y; background: var(--panel); }
-.workbench .request-card .ticket-open { min-height: 0; margin-bottom: 6px; padding: 0; font: var(--type-item); letter-spacing: -.006em; }
+.workbench .request-card .ticket-open { min-height: 0; margin-bottom: 8px; padding: 0; font: var(--type-item); letter-spacing: -.012em; text-wrap: pretty; }
 .workbench .ticket-rows .request-card .ticket-open { margin-bottom: 0; }
 .workbench .request-card .ticket-open::after { content: ''; position: absolute; inset: 0; }
 .ticket-when { font-variant-numeric: tabular-nums; }
@@ -22,7 +22,7 @@
   .request-card:not(.is-selected):hover .card-tools { visibility: visible; }
   /* A lane card has one tool, More, in the corner its title always leaves free, so it covers nothing and moves nothing. */
   .request-card .card-tools { top: 2px; right: 2px; background: transparent; box-shadow: none; }
-  .workbench .ticket-lane .request-card:has(> .card-tools) > .ticket-open { padding-right: 24px; }
+  .workbench .ticket-lane .request-card:has(> .card-tools) > .ticket-open { padding-right: 20px; }
   /* On a Done or Stopped row the tools take their own place before the meta, hidden until hover or focus, so they never cover the face, project or time and the row never moves. */
   /* The title keeps at least two fifths of the row; the details leave out what does not fit the rest. */
   .workbench .ticket-rows .request-card { grid-template-columns: minmax(40%, 1fr) auto minmax(0, max-content); }

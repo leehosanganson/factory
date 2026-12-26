@@ -22,7 +22,7 @@
 .notice-title > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .notice-title > .notice-ask { flex: 1 1 0; color: var(--muted); font-weight: 400; }
 .workbench .notice-title:hover { background: transparent; }
-.notice-row[data-unread] .notice-title { color: var(--ink); font-weight: 600; }
+.notice-row[data-unread] .notice-title { color: var(--ink); font-weight: 500; }
 .workbench .notice-answer { grid-column: 4; grid-row: 1; justify-self: end; color: var(--accent); }
 @media (hover: hover) and (pointer: fine) and (width >= 941px) {
   .notice-row:not(:hover, :focus-within) .notice-answer { opacity: 0; }
@@ -127,15 +127,26 @@
   .composer-row > .assignee-picker { flex: 1 1 180px; }
 }
 
-.notification-list { display: block; }
+.notification-list { display: block; max-width: var(--page-width); margin-inline: auto; }
+.notification-list > .list-error { padding-block: var(--space-6); justify-content: center; }
+.notification-list .loading-rows { gap: 0; }
+.notification-list .loading-rows span { height: max(40px, var(--row-height)); border-color: var(--divider); }
 .notification-list h2 { margin-block: 12px; font: var(--type-section); }
 .notification-list section + section { margin-top: 32px; }
 .notice-row { grid-template-columns: 16px minmax(0, 1fr) calc(2 * var(--face-size) + 4px) 6em; gap: var(--space-2); padding-block: 2px; }
 .workbench .notice-title { display: grid; align-items: center; grid-template-columns: 4fr 3fr 2fr; gap: var(--space-2); font-size: var(--text); }
 .notice-project { text-align: right; }
-.notice-row .notice-project, .notice-row .notice-ask { color: var(--ink-soft); font: var(--type-small); }
+.notice-row { border-color: var(--divider); transition: background-color var(--menu) var(--ease); }
+.notice-row:is(:hover, :focus-within) { background: var(--sunk); border-radius: var(--radius); }
+@media (width >= 941px) {
+  .notice-row { min-height: 40px; }
+  .notice-row[data-question] .notice-title { grid-template-columns: minmax(0, 7fr) minmax(0, 2fr); row-gap: 1px; padding-block: 6px; }
+  .notice-row[data-question] .notice-ask { grid-area: 2 / 1; }
+  .notice-row[data-question] .notice-project { grid-area: 1 / 2 / span 2; }
+}
+.notice-row .notice-project, .notice-row .notice-ask { color: var(--muted); font: var(--type-small); }
 .notice-stack .notice-row > .row-mark { grid-area: 1 / 1; }
-.notice-stack .notice-row time { font: var(--type-small); }
+.notice-stack .notice-row time { font: var(--type-small); font-variant-numeric: tabular-nums; }
 .inbox-clear { display: grid; justify-items: center; padding-block: 56px; }
 .inbox-clear .quiet-empty { padding: 16px; }
 @media (width < 941px) {
@@ -143,16 +154,14 @@
   .workbench .notice-title { grid-template-columns: minmax(0, 1fr); gap: 1px; }
   .notice-project { text-align: left; }
   .workbench .notice-row:not([data-question]) .notice-answer, .notice-project { display: none; }
-  .notice-row { row-gap: 0; }
+  .notice-row { row-gap: 0; padding-block: 6px; }
   .notice-row time { grid-area: 1 / 3; justify-self: end; }
   .notice-faces { grid-area: 2 / 3; justify-self: end; gap: 4px; }
   .notice-row .notice-title { grid-row: 1 / 3; grid-template-rows: subgrid; min-height: 48px; }
-  /* A question is read whole, so who asks and the answer stand on a line below it. */
-  .notice-row[data-question] .notice-title { grid-column: 2 / 4; }
-  .notice-row[data-question] .notice-title > :first-child { padding-right: 3em; }
   .notice-row[data-question] .notice-ask { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; white-space: normal; }
-  .notice-row[data-question] .notice-faces { grid-area: 3 / 2; justify-self: start; }
-  .workbench .notice-row[data-question] .notice-answer { grid-area: 3 / 2 / auto / 4; }
+  .notice-row[data-question] { grid-template-columns: 16px minmax(0, 1fr) auto auto; }
+  .workbench .notice-row[data-question] .notice-answer { grid-area: 1 / 4 / 3; min-width: 44px; padding-inline: 4px; border: 0; background: transparent; box-shadow: none; }
+  .workbench .notice-row[data-question] .notice-answer:is(:hover, :focus-visible) { background: var(--accent-tint); }
 }
 @media (width >= 941px) and (hover: none) {
   .notice-row { grid-template-columns: 16px minmax(0, 1fr) calc(2 * var(--face-size) + 4px) auto auto; }
