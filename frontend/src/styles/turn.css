@@ -1,5 +1,4 @@
-/* Whose turn it is. The person who must act next stands in front of the agent that is finished, ringed in the colour of
-   the status; your own face is filled with that colour, so it is found without reading. */
+/* The ring marks whose turn it is, without filling the face. */
 [data-turn] { --turn: var(--muted); }
 [data-turn="warn"] { --turn: var(--warn); }
 [data-turn="accent"] { --turn: var(--accent); }
@@ -8,7 +7,6 @@
 /* The name on the mark says whose turn it is, so the face's own tip stays away. */
 .turn-face > .ticket-face { pointer-events: none; }
 .turn-face > .ticket-face, .ticket-progress[data-turn] > .ticket-owner > .ticket-face, .ticket-progress[data-turn] > .assignee-picker > .assignee-trigger > .ticket-face { box-shadow: inset 0 0 0 1.5px var(--turn); }
-.turn-face[data-mine] > .ticket-face, .ticket-progress[data-mine] > .ticket-owner > .ticket-face, .ticket-progress[data-mine] > .assignee-picker > .assignee-trigger > .ticket-face { background: var(--turn); color: var(--on-accent); }
 /* The person stands right beside the agent's tile and never covers its letters. */
 .ticket-progress > :is(.assignee-picker:not(.is-empty), .ticket-agent) + .turn-face { margin-left: -5px; }
 @media (width >= 941px) { .ticket-progress > .assignee-picker:not(.is-empty) + .turn-face { margin-left: -6px; } }
@@ -19,7 +17,7 @@
 :is(.assignee-picker, .ticket-agent, .agent-face) + .turn-face > .ticket-face { box-shadow: inset 0 0 0 1.5px var(--turn), 0 0 0 2px var(--turn-gap, var(--panel)); }
 
 /* The board's one press: my own face with the number of requests that wait for me. */
-.workbench .waiting-toggle { display: inline-flex; align-items: center; gap: 6px; min-height: var(--button-height); margin: 0; padding: 0 8px 0 1px; border: 0; border-radius: 999px; background: transparent; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink-soft); font-size: .875rem; font-weight: 500; font-variant-numeric: tabular-nums; }
+.workbench .waiting-toggle { display: inline-flex; align-items: center; gap: 6px; min-height: var(--button-height); margin: 0; padding: 0 8px; border: 0; border-radius: 999px; background: transparent; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink-soft); font-size: .875rem; font-weight: 500; font-variant-numeric: tabular-nums; }
 .workbench .waiting-toggle:hover { background: var(--hover); }
 /* With nothing waiting it is only an outline. */
 .workbench .waiting-toggle.is-zero[aria-pressed="false"] { color: var(--muted); }

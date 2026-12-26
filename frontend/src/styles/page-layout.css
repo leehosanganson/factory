@@ -9,7 +9,7 @@ html:has(.page-frame:not(.has-canvas)) { scroll-padding-top: calc(var(--page-hea
 .page-frame:not(.has-canvas) > :is(.page-messages, .page-content) { width: min(var(--page-max), 100% - 2 * var(--page-gutter)); margin-inline: var(--page-gutter); }
 .page-frame:is([data-page="requests"], [data-page="notebooks"], .everything-page:has(.asset-grid)) { --page-max: 100%; }
 @media (width < 941px) {
-  .page-frame:not(.has-canvas) > .page-head { min-height: 61px; padding-block: var(--space-2); }
+  .page-frame:not(.has-canvas) > .page-head { min-height: 48px; padding-block: 1px; }
 }
 .workbench .page-frame { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); width: 100%; max-width: none; min-width: 0; margin: 0 auto; padding: 0; border: 0; }
 /* Title row: back link, title (with its count), tools. The tools never wrap under the title; the title cell keeps at
@@ -58,7 +58,7 @@ html:has(.page-frame:not(.has-canvas)) { scroll-padding-top: calc(var(--page-hea
   .workbench .filter-on .filter-button { padding-inline: 6px; }
   .workbench .filter-off .filter-button:not([aria-expanded="true"]) { border-color: var(--control-line); background: var(--panel); }
   /* A page's icon tools, such as Refresh, get the same soft edge and 44px target as Filter beside them. */
-  .workbench :is(.page-actions, .board-tools) > .icon-action, .workbench .threads-panel .section-heading > .icon-action { width: 44px; min-width: 44px; max-width: 44px; min-height: 44px; border: 1px solid var(--control-line); background: var(--panel); }
+  .workbench :is(.page-actions, .board-tools) > .icon-action, .workbench .threads-panel .section-heading > .icon-action { width: 44px; min-width: 44px; max-width: 44px; min-height: 44px; border: 0; background: transparent; box-shadow: none; }
   .answer-jump .jump-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 /* One ··· menu holds a page's less-used tools on a phone, so the tools stay on the title row. */

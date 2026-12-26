@@ -50,6 +50,7 @@
   max-width: 440px; margin-inline: auto; padding: 6px; border-radius: var(--radius-pill); box-shadow: var(--shadow);
 }
 /* The glass is a layer of its own, because a blurred element would become the frame of the fixed parts inside it. */
+.phone-bar::after { content: ""; position: absolute; inset: 50% -12px calc(-12px - env(safe-area-inset-bottom)); background: var(--paper); z-index: -2; pointer-events: none; }
 .phone-bar::before { border-radius: inherit; content: ''; position: absolute; inset: 0; z-index: -1; background: var(--glass); backdrop-filter: var(--blur); }
 .phone-bar :is(button, a) {
   display: flex; align-items: center; justify-content: center; gap: var(--space-1); flex: 1 1 0; min-width: 44px; min-height: 44px; padding: 0;
@@ -61,7 +62,7 @@
 .phone-bar :is(button, a):hover { background: var(--hover); }
 .phone-bar [aria-current] { color: var(--accent); background: var(--accent-tint); }
 /* New is an action, not a place: its plus sits on the one filled accent tile in the bar. The clear border keeps the 44px target around it. */
-.workbench .phone-bar #new-request { flex: 0 0 68px; border: solid transparent; border-width: 2px 8px; border-radius: 22px; background: var(--action) padding-box; color: var(--on-action); }
+.workbench .phone-bar #new-request { flex: 0 0 52px; margin-inline: 8px; border-radius: 14px; background: var(--action); color: var(--on-action); }
 .workbench .phone-bar #new-request:hover { background-color: var(--action-strong); }
 .sidebar .count-badge { margin-left: auto; }
 .count-badge[data-count]::after { content: attr(data-count); }
@@ -77,8 +78,8 @@ button:not(.icon-action) > svg[aria-hidden] { flex: none; }
 .draft-options { border-left: 1px solid var(--line); padding-left: 4px; }
 .workbench .draft-more > .icon-action { color: var(--ink); }
 .draft-more [aria-expanded="true"] { background: var(--accent-tint); }
-.workbench .sidebar .new-request { align-self: start; margin-left: 10px; padding-block: 0; background: var(--panel); color: var(--ink); border: 1px solid var(--control-line); font: var(--type-section); }
-.workbench .sidebar .new-request:hover { background: var(--hover); }
+.workbench .sidebar .new-request { align-self: start; margin-left: 10px; padding-block: 0; background: var(--action); color: var(--on-action); font: var(--type-section); }
+.workbench .sidebar .new-request:hover { background: var(--action-strong); }
 .sidebar-footer .account-trigger { white-space: nowrap; }
 @media (941px <= width < 1200px) { .sidebar-footer .account-trigger { gap: 4px; padding-inline: 6px; } }
 .menu-drawer { position: fixed; inset: 0 auto 0 0; width: min(304px, 86vw); height: 100%; max-height: none; margin: 0; padding: 0; border: none; }
