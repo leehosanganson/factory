@@ -38,13 +38,13 @@ async function openResult(page: Page, testInfo: { config: { metadata: Record<str
   await expect(card).toBeVisible();
   if (boardCheck) await expect(card.locator('xpath=ancestor::article[1]').locator('.ticket-label').getByRole('img', { name: boardCheck.pill, exact: true })).toBeVisible();
   await card.click();
-  await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Ticket review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
   return reads;
 }
 
 // openChoice opens the check choice from the ticket's More menu.
 async function openChoice(page: Page) {
-  await page.locator('.decision-block').getByRole('button', { name: 'More actions', exact: true }).click();
+  await page.locator('.peek-actions').getByRole('button', { name: 'More actions', exact: true }).click();
   await page.getByRole('button', { name: checkButton, exact: true }).click();
 }
 
@@ -60,7 +60,7 @@ test('the operator sees the check choice on an unchecked result and saves a pres
   await expect(page.locator('.project-checks-status')).toHaveText('Saved. Factory will use this for future requests in this project. This result stays as it is.');
   await page.locator('.project-checks-panel').getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page.locator('.project-checks-panel')).toHaveCount(0);
-  await expect(page.locator('.decision-block').getByRole('button', { name: 'More actions', exact: true })).toBeFocused();
+  await expect(page.locator('.peek-actions').getByRole('button', { name: 'More actions', exact: true })).toBeFocused();
 });
 
 test('the operator can have an unchecked result checked in one press', async ({ page }, testInfo) => {
@@ -94,7 +94,7 @@ test('a choice that cannot be read says so, and Try again reads it', async ({ pa
 test('a teammate does not see the check choice on an unchecked result', async ({ page }, testInfo) => {
   await openResult(page, testInfo, 'submitter', { verification: { checks: [], limitations: [unchecked] } });
   await expect(page.locator('.check-mark')).toContainText('Not checked');
-  await page.locator('.decision-block').getByRole('button', { name: 'More actions', exact: true }).click();
+  await page.locator('.peek-actions').getByRole('button', { name: 'More actions', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Save for reuse', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: checkButton, exact: true })).toHaveCount(0);
 });
@@ -104,7 +104,7 @@ test('a result the operator chose not to check reads as a choice, not a warning'
   await expect(page.locator('.check-mark')).toContainText('Checks off');
   await expect(page.locator('.check-mark')).toContainText('You chose to check this project yourself, so Factory ran no checks.');
   await expect(page.locator('.check-mark')).toHaveAttribute('data-check', 'quiet');
-  await page.locator('.decision-block').getByRole('button', { name: 'More actions', exact: true }).click();
+  await page.locator('.peek-actions').getByRole('button', { name: 'More actions', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Save for reuse', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: checkButton, exact: true })).toHaveCount(0);
 });

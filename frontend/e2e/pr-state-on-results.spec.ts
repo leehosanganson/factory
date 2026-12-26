@@ -111,18 +111,18 @@ test.describe('pull request state on results', () => {
       if (sentence) await expect(decision.locator('.outcome-sentence')).toHaveText(sentence);
       else await expect(decision.locator('.outcome-sentence')).toHaveCount(0);
       await expect(decision.getByRole('link', { name: link, exact: true })).toHaveAttribute('href', prLink);
-      const help = 'Closes this request in Factory. It does not approve or merge the pull request.';
-      const close = decision.getByRole('button', { name: 'Close request', exact: true });
+      const help = 'Closes this ticket in Factory. It does not approve or merge the pull request.';
+      const close = page.locator('.peek-actions').getByRole('button', { name: 'Close ticket', exact: true });
       await expect(close).toBeHidden();
-      await decision.getByLabel('More actions').click();
+      await page.locator('.peek-actions').getByLabel('More actions').click();
       await close.click();
-      const confirm = page.getByRole('dialog', { name: 'Close this request?', exact: true });
+      const confirm = page.getByRole('dialog', { name: 'Close this ticket?', exact: true });
       await expect(confirm).toContainText(help);
       await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
       await expect(confirm).toHaveCount(0);
       await expect(close).toBeHidden();
       await expect(decision.getByText(help)).toHaveCount(0);
-      const more = decision.getByLabel('More actions');
+      const more = page.locator('.peek-actions').getByLabel('More actions');
       await more.click();
       await expect(close).toBeVisible();
       await page.keyboard.press('Escape');
@@ -219,7 +219,7 @@ test.describe('pull request state on results', () => {
     await page.goto(url);
     await signIn(page, token);
     await page.locator('[data-thread-id="wide"]').click();
-    const sheet = page.getByRole('dialog', { name: 'Request review' });
+    const sheet = page.getByRole('dialog', { name: 'Ticket review' });
     await expect(sheet.locator('.task-reply')).toContainText(reply);
     expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     const centers = await sheet.locator('.decision-actions > :not(.close-options)').evaluateAll(items => items.map(item => {

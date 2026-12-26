@@ -1,6 +1,6 @@
-import { requestStatus } from './status';
+import { jobStatus, requestStatus } from './status';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Face } from './face';
+import { agentMood, Face } from './face';
 import { AgentChip, updatedAgo, type Thread } from './thread-card';
 import { loadAnswer, loadFollowup, saveAnswer, saveFollowup } from './draft-storage';
 import { Markdown } from './markdown';
@@ -44,7 +44,7 @@ export function ViaByline({ agent, person }: { agent: string; person?: string })
   return <><Face className="comment-avatar agent" name={agent} agent captioned/>{agent}{person && `, for ${person}`}</>;
 }
 
-type Props = DiscussionProps & { thread: Thread; threadJobs: Job[]; threadReadOnly: boolean; threadPending: boolean; noteJobs?: Job[] };
+type Props = DiscussionProps & { children: React.ReactNode; decision?: boolean; thread: Thread; threadJobs: Job[]; threadReadOnly: boolean; threadPending: boolean; noteJobs?: Job[] };
 
 function skippedNote(entry: Entry) {
   const skip = entry.skipped_replies?.[0];
@@ -106,7 +106,7 @@ function EntryTime({ created }: { created: string }) {
   return <time dateTime={created} title={date.toLocaleString()}>{updatedAgo(date)}</time>;
 }
 
-export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, noteJobs = [], readEntries, sendComment }: Props) {
+export function Discussion({ children, decision, thread, threadJobs, threadReadOnly, threadPending, noteJobs = [], readEntries, sendComment }: Props) {
   const [entries, setEntries] = useState<Entry[]>();
   const [choices, setChoices] = useState<Mention[]>([]);
   const [failed, setFailed] = useState(false);
@@ -196,6 +196,10 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
     const sheet = composer.current?.closest<HTMLElement>('.request-peek');
     if (!viewport || !sheet) return;
     const fit = () => {
+      if (window.innerWidth > 680) {
+        sheet.style.height = sheet.style.top = '';
+        return;
+      }
       sheet.style.height = viewport.height + 'px';
       sheet.style.top = viewport.offsetTop + 'px';
     };
@@ -238,66 +242,73 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
   }
 
   const rows = entries ?? (threadReadOnly ? [] : jobMessages(threadJobs));
+  const firstJob = threadJobs[0];
+  const initial = rows.find(entry => entry.kind === 'request' && (!entry.job_id || entry.job_id === firstJob?.id));
+  const author = firstJob?.submitter_name || firstJob?.submitted_by;
+  const request: Entry | undefined = initial ?? (thread.via || (!threadReadOnly && author) ? {
+    id: 'origin', kind: 'request', job_id: firstJob?.id, author: author || '', author_kind: 'person', created_at: thread.created_at,
+    body: threadReadOnly ? '' : firstJob?.specification?.task ?? '',
+  } : undefined);
+  const result = !threadReadOnly && latest?.status === 'succeeded' && !answering
+    ? rows.find(entry => entry.kind === 'result' && entry.job_id === latest.id) ?? jobMessages([latest]).find(entry => entry.kind === 'result') : undefined;
   // The open question leads, with the answer field right under it, and what was said before follows.
   const asked = answering ? rows.filter(entry => entry.kind === 'question' && entry.job_id === latest?.id).at(-1) : undefined;
   const question = answering && <div key="question" className="discussion-question" data-kind="question">
     <div className="discussion-byline">
-      <AgentChip name={latest!.agent || asked?.author_name || 'Any agent'} />
+      <AgentChip mood="asking" name={latest!.agent || asked?.author_name || 'Any agent'} />
       <EntryTime created={asked?.created_at ?? latest!.updated_at} />
     </div>
     <p className="discussion-text">{asked ? mentionText(asked.body, asked.mentions) : latest!.awaiting_answer!.question}</p>
   </div>;
   // The first run of a ticket a connected agent filed starts with the agent's words, whoever started the run.
   const filed = (entry: Entry) => !!thread.via && entry.kind === 'request' && entry.job_id === threadJobs[0]?.id;
-  const history = rows.filter(entry => entry !== asked);
+  const history = rows.filter(entry => entry !== asked && entry !== result && entry !== request);
   // A long discussion opens with its request and the last four messages, however many events stand between those.
-  const first = history[0]?.kind === 'request' ? 1 : 0;
   const fourth = history.filter(entry => entry.kind !== 'status').at(-4);
-  const earlier = (fourth ? history.indexOf(fourth) : 0) - first;
+  const earlier = fourth ? history.indexOf(fourth) : 0;
   const fold = earlier >= 3;
+  function messageRow(entry: Entry) {
+    const person = entry.author_name || entry.author;
+    const time = <EntryTime created={entry.created_at} />;
+    if (entry.kind === 'status') return <li key={entry.id} className="discussion-event">{entry.body}{time}</li>;
+    const reply = entry.kind === 'agent_reply';
+    const note = skippedNote(entry);
+    const job = threadJobs.find(item => item.id === entry.job_id);
+    const delivery = deliveryWords(entry, hasAgent);
+    const steer = entry.kind === 'steer_note' ? ' steer-state' : '';
+    const mark = delivery && deliveryMarks[delivery];
+    const body = entry.kind === 'request' ? requestWords(entry.body, thread.title ?? '') : entry.body;
+    return <li key={entry.id} className={entry.kind === 'request' && !body ? 'is-bare' : undefined} data-kind={entry.kind}>
+      <div className="discussion-byline">
+        {reply ? <><Face className="comment-avatar agent" name={person} agent captioned/>{person}</> : entry.via ? <ViaByline agent={entry.via} person={person}/> : filed(entry) ? <ViaByline agent={thread.via!} person={thread.via_for}/> : entry.author_kind === 'person' ? <><Face className="comment-avatar" name={person} captioned/>{person}</> :
+          <AgentChip mood={job && agentMood(jobStatus(job).key)} name={job?.agent || entry.author_name || 'Any agent'} />}
+        {entry.kind === 'result' && job?.status === 'failed' && <span className="muted">Reply from a failed run</span>}{time}
+        {mark && <span className={'delivery-mark' + steer} role="img" aria-label={delivery} title={delivery}><Icon name={mark}/></span>}
+      </div>
+      {reply && <small className="discussion-delivery reply-to"><Icon name="reply"/><span className="visually-hidden">Reply to </span>{entry.requested_by_name || entry.requested_by}</small>}
+      {reply && entry.reply_state !== 'done' ?
+        <p className="discussion-text muted">{entry.reply_state === 'pending' ? 'Replying…' : `Couldn't reply. Mention ${person} again to retry.`}</p> :
+        reply || entry.kind === 'result' ? <div className="task-reply"><Markdown source={entry.body} shift={3} breaks />{job?.reply_truncated && <p className="muted">Reply truncated.</p>}</div> :
+        body && <p className="discussion-text">{mentionText(body, entry.mentions)}</p>}
+      {delivery && !mark && <small className={'discussion-delivery' + steer} data-unsure={entry.live_state === 'uncertain' || undefined}>{delivery}</small>}
+      {note && <small className="discussion-delivery">{note}</small>}
+    </li>;
+  }
   const list = <ol key="list" className="ticket-discussion" aria-label="Discussion">
     {fold && <li className="discussion-history">
       <button type="button" className="quiet" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
         {expanded ? 'Show recent' : `Show ${earlier} earlier`}
       </button>
     </li>}
-    {history.map((entry, index) => {
-      const folded = fold && index >= first && index < first + earlier;
-      if (folded && !expanded) return null;
-      const person = entry.author_name || entry.author;
-      const time = <EntryTime created={entry.created_at} />;
-      if (entry.kind === 'status') return <li key={entry.id} className="discussion-event">{entry.body}{time}</li>;
-      const reply = entry.kind === 'agent_reply';
-      const note = skippedNote(entry);
-      const job = threadJobs.find(item => item.id === entry.job_id);
-      const delivery = deliveryWords(entry, hasAgent);
-      const steer = entry.kind === 'steer_note' ? ' steer-state' : '';
-      const mark = delivery && deliveryMarks[delivery];
-      const body = entry.kind === 'request' ? requestWords(entry.body, thread.title ?? '') : entry.body;
-      return <li key={entry.id} className={entry.kind === 'request' && !body ? 'is-bare' : undefined} data-kind={entry.kind}>
-        <div className="discussion-byline">
-          {reply ? <><Face className="comment-avatar agent" name={person} agent captioned/>{person}</> : entry.via ? <ViaByline agent={entry.via} person={person}/> : filed(entry) ? <ViaByline agent={thread.via!} person={thread.via_for}/> : entry.author_kind === 'person' ? <><Face className="comment-avatar" name={person} captioned/>{person}</> :
-            <AgentChip name={job?.agent || entry.author_name || 'Any agent'} />}
-          {entry.kind === 'result' && job?.status === 'failed' && <span className="muted">Reply from a failed run</span>}{time}
-          {mark && <span className={'delivery-mark' + steer} role="img" aria-label={delivery} title={delivery}><Icon name={mark}/></span>}
-        </div>
-        {reply && <small className="discussion-delivery reply-to"><Icon name="reply"/><span className="visually-hidden">Reply to </span>{entry.requested_by_name || entry.requested_by}</small>}
-        {reply && entry.reply_state !== 'done' ?
-          <p className="discussion-text muted">{entry.reply_state === 'pending' ? 'Replying…' : `Couldn't reply. Mention ${person} again to retry.`}</p> :
-          reply || entry.kind === 'result' ? <div className="task-reply"><Markdown source={entry.body} shift={3} breaks />{job?.reply_truncated && <p className="muted">Reply truncated.</p>}</div> :
-          body && <p className="discussion-text">{mentionText(body, entry.mentions)}</p>}
-        {delivery && !mark && <small className={'discussion-delivery' + steer} data-unsure={entry.live_state === 'uncertain' || undefined}>{delivery}</small>}
-        {note && <small className="discussion-delivery">{note}</small>}
-      </li>;
-    })}
+    {history.slice(fold && !expanded ? earlier : 0).map(messageRow)}
   </ol>;
   const readNote = readNow === 'now' ? 'The agent pauses, reads this note and carries on with its work kept.' : 'The agent keeps working and reads this when it next starts.';
   const form = <form key="composer" ref={composer} className="comment-composer" data-answering={answering || undefined} data-notes={!!going.length || undefined} aria-label="Post to discussion" onSubmit={event => { event.preventDefault(); void send(); }}>
     <TicketTyping id={thread.id} />
     <label className="visually-hidden" htmlFor="thread-comment">{answering ? 'Your answer' : 'Add a comment'}</label>
     <CommentField value={text} change={change} choices={choices} answering={answering} pending={threadPending} ready={ready} optional={!!going.length} />
-    {answering
-      ? <button type="submit" className="answer-button" aria-label={action} title={action} disabled={!ready}><Icon name="send"/></button>
+    {answering || (decision && !going.length)
+      ? <button type="submit" className="answer-button" aria-label={answering ? action : 'Send changes'} title={action} disabled={!ready}><Icon name="send"/></button>
       : <button type="submit" className="secondary" disabled={!ready}>{going.length ? `${action} with ${going.length} ${going.length === 1 ? 'note' : 'notes'}` : action}</button>}
     {running && canReadNow && <div className="read-choice">
       <div role="radiogroup" aria-label="When the agent reads it" aria-describedby="read-choice-note" title={readNote} className="read-choice-options">
@@ -318,6 +329,11 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
   </form>;
 
   return <>
+    {(request || result) && <ol className="ticket-story">
+      {request && messageRow(!firstJob ? { ...request, body: '' } : request)}
+      {result && messageRow(result)}
+    </ol>}
+    {children}
     {/* Keys keep the field and its text when the order changes. */}
     {answering ? [question, form, list] : [list, form]}
     {failed && <div className="discussion-error">Could not refresh comments.

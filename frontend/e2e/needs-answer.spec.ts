@@ -184,6 +184,7 @@ for (const [label, viewport] of viewports) {
       await expect(page.getByText('Answer sent. The agent is working on it.')).toBeVisible();
       // The field moves below the comments, and the typing person stays in it.
       await expect(page.getByLabel('Add a comment', { exact: true })).toBeFocused();
+      await page.locator('.request-details > summary').click();
       await page.getByText('Earlier attempts', { exact: true }).click();
       await expect(page.locator('[data-kind=question]')).toBeVisible();
       await expect(page.locator('[data-kind=comment]').getByText('Switch to the new grammar.')).toBeVisible();

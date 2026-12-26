@@ -84,7 +84,7 @@ async function setOwner(page: Page, id: string, owner: string) {
 }
 const ownerNames: Record<string, string> = { alice: 'Alice Ray', bob: 'Bob Lee' };
 async function saveOwner(page: Page, owner: string) {
-  await page.getByRole('dialog', { name: 'Request review' }).locator('.request-context').getByRole('button', { name: /^Assignee:/ }).click();
+  await page.getByRole('dialog', { name: 'Ticket review' }).locator('.request-context').getByRole('button', { name: /^Assignee:/ }).click();
   await page.getByRole('menuitemradio', { name: ownerNames[owner], exact: true }).click();
 }
 // unowned is the card's Assignee picker with nobody picked.
@@ -237,8 +237,8 @@ test.describe('undo on the requests board, more', () => {
     await setOwner(page, 'undo-plain', 'bob');
     await expect(toast(page)).toHaveCount(1);
     await page.getByRole('button', { name: 'More actions', exact: true }).click();
-    await page.getByRole('button', { name: 'Close request', exact: true }).click();
-    const confirm = page.getByRole('dialog', { name: 'Close this request?', exact: true });
+    await page.getByRole('button', { name: 'Close ticket', exact: true }).click();
+    const confirm = page.getByRole('dialog', { name: 'Close this ticket?', exact: true });
     await expect(confirm).toBeVisible();
     // Focus is on the confirm's buttons, not in a text field.
     expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('BUTTON');
@@ -264,7 +264,7 @@ for (const [name, width, height] of [['desktop', 1440, 900], ['phone', 390, 844]
     await signIn(page);
     const target = card(page, 'undo-plain');
     await target.locator('.thread-select').click();
-    const sheet = page.getByRole('dialog', { name: 'Request review', exact: true });
+    const sheet = page.getByRole('dialog', { name: 'Ticket review', exact: true });
     await expect(sheet).toBeVisible();
     // On a wide screen the sheet stays open beside the narrowed board, so the card is measured with it open.
     if (name === 'phone') {
@@ -329,7 +329,7 @@ test('on a phone, closing the sheet with Escape shows the toast on screen and th
   // The page's message slot, where the toast moves to, sits just above the board, and the board's top is above the screen.
   expect((await page.locator('[data-page="requests"] > .page-content').boundingBox())!.y).toBeLessThan(0);
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog', { name: 'Request review', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Ticket review', exact: true })).toHaveCount(0);
   await expect(toast(page)).toBeInViewport();
   // Focus is back on the card from the keyboard, so its tools show; they and the focus ring stay clear of each other.
   const target = card(page, 'undo-plain');

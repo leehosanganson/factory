@@ -26,6 +26,7 @@ test('a list that was cut says how many more there were', async ({ page }) => {
 test('each earlier attempt has its own list, and a run without notes has none', async ({ page }) => {
   await openReview(page, { jobs: [result({ notes: [notes[1]], notes_total: 1 }), result({ id: 'run-2' })] });
   await expect(review(page).locator('.given-notes')).toHaveCount(1);
+  await review(page).locator('.request-details > summary').click();
   await review(page).getByText('Earlier attempts', { exact: true }).click();
   await review(page).locator('.earlier-attempts').getByText('Given 1 note', { exact: true }).click();
   await expect(review(page).getByRole('link', { name: 'Rye bread' })).toBeVisible();

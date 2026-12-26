@@ -168,7 +168,7 @@ for (const operator of [true, false]) {
     await openReview(page, { operator, jobs: [result({ verification: { checks: [], limitations: [agentOnly, 'No operator-configured verification checks were run.'] } })] });
     await expect(review(page).getByText(/not checked/i)).toHaveCount(1);
     await expect(review(page).getByText(/did not run|The agent can still be wrong/)).toHaveCount(0);
-    const more = review(page).getByRole('button', { name: 'More actions', exact: true });
+    const more = page.locator('.peek-actions').getByRole('button', { name: 'More actions', exact: true });
     await more.click();
     const link = review(page).getByRole('link', { name: 'Set up checks in Settings', exact: true });
     if (!operator) return expect(link).toHaveCount(0);

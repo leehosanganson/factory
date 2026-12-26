@@ -38,7 +38,7 @@ for (const provider of ['gitlab', 'github']) {
       await result.locator('.decision-block').scrollIntoViewIfNeeded();
       await page.screenshot({ path: `${path}-result.png` });
       if (gitlab) {
-        await page.getByRole('dialog', { name: 'Request review' }).getByRole('button', { name: 'Close', exact: true }).click();
+        await page.getByRole('dialog', { name: 'Ticket review' }).getByRole('button', { name: 'Close', exact: true }).click();
         await visitPage(page, 'Settings');
         await page.evaluate(() => { location.hash = '#setup'; });
         const checklist = page.locator('#setup-checklist');

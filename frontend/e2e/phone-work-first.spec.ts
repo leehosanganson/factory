@@ -72,7 +72,7 @@ async function expectNoSidewaysScroll(page: Page) {
   expect(widths.scroll).toBeLessThanOrEqual(widths.inner);
 }
 
-const review = (page: Page) => page.getByRole('dialog', { name: 'Request review', exact: true });
+const review = (page: Page) => page.getByRole('dialog', { name: 'Ticket review', exact: true });
 const card = (page: Page, id: string) => page.locator(`[data-thread-id="${id}"]`).locator('xpath=ancestor::article[1]');
 
 // A finger swipe: touch pointer events from the middle of the target, moved by dx and dy.
@@ -231,7 +231,7 @@ test.describe('on a phone', () => {
     await expect(peek).toHaveCSS('top', '0px');
     await expect(peek.getByRole('region', { name: 'Request review' })).toHaveCount(0);
     expect(await peek.evaluate(el => [el.clientWidth, el.scrollWidth])).toEqual([390, 390]);
-    await review(page).getByText('Details', { exact: true }).click();
+    await review(page).locator('[data-ticket-dates]').click();
     await expect(review(page).getByText('Due date: Wed 16 Dec', { exact: true })).toBeVisible();
     const assignee = review(page).locator('.request-context').getByRole('button', { name: /^Assignee:/ });
     await expect(assignee).toHaveAccessibleName('Assignee: No one');
@@ -281,7 +281,7 @@ test('Close, Escape and Back each restore the selected card and keep filters', a
   await search.fill('pricing');
   await page.getByRole('button', { name: /^Filter:/ }).click();
   const pick = page.locator('[data-thread-id="run-thread"]');
-  const peek = page.getByRole('dialog', { name: 'Request review' });
+  const peek = page.getByRole('dialog', { name: 'Ticket review' });
   for (const action of ['Close', 'Escape', 'Back']) {
     await pick.click();
     await expect(page).toHaveURL(/#request\/run-thread$/);
@@ -335,6 +335,8 @@ test('a late response cannot replace the next card’s review', async ({ page })
   await page.route('**/ui/api/v1/threads/ask-thread', route => hold(route), { times: 1 });
   await page.locator('[data-thread-id="ask-thread"]').click();
   const first = await pending;
+  await page.keyboard.press('Escape');
+  await expect(review(page)).toHaveCount(0);
   await page.locator('[data-thread-id="run-thread"]').click();
   const title = review(page).getByRole('heading', { level: 2 });
   await expect(title).toHaveText('Update the pricing page');
@@ -378,7 +380,7 @@ test.describe('on a desktop', () => {
     await expect(review(page).getByLabel('Due date', { exact: true })).toBeFocused();
   });
 
-  test('the highlighted card stays visible when the board narrows', async ({ page }) => {
+  test('the ticket is centered over the selected card without moving the board', async ({ page }) => {
     await signIn(page);
     const selected = card(page, 'done-thread');
     const button = selected.locator('.thread-select');
@@ -387,14 +389,17 @@ test.describe('on a desktop', () => {
     await button.press('Enter');
     await expect(review(page).getByRole('heading', { level: 2 })).toBeFocused();
     await expect(selected).toBeInViewport({ ratio: 1 });
-    const box = await selected.boundingBox();
-    expect(box!.x + box!.width).toBeLessThan((await review(page).boundingBox())!.x);
+    await expect.poll(async () => (await review(page).boundingBox())?.width).toBe(820);
+    const box = (await review(page).boundingBox())!;
+    expect(box.width).toBe(820);
+    expect(box.x * 2 + box.width).toBe(1280);
+    await expect(review(page)).toHaveAttribute('aria-modal', 'true');
     await review(page).getByRole('button', { name: 'Close', exact: true }).click();
     await expect(review(page)).toHaveCount(0);
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(before);
   });
 
-  test('filters fold behind Filter, the due date folds away, and the assignee stays out', async ({ page }) => {
+  test('filters fold behind Filter, the date chip opens the editor, and the assignee stays out', async ({ page }) => {
     await signIn(page);
     await expect(review(page)).toHaveCount(0);
     await expect(page.getByLabel('Owner', { exact: true })).toBeHidden();
@@ -414,7 +419,7 @@ test.describe('on a desktop', () => {
 
     await card(page, 'ask-thread').locator('.thread-select').click();
     await expect(review(page).locator('.request-context').getByRole('button', { name: /^Assignee:/ })).toBeVisible();
-    await review(page).getByText('Details', { exact: true }).click();
+    await review(page).locator('[data-ticket-dates]').click();
     await expect(review(page).getByLabel('Due date', { exact: true })).toBeVisible();
     await expect(review(page).locator('.thread-meta-line')).toBeVisible();
   });

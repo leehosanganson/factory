@@ -75,7 +75,7 @@ async function signIn(page: Page) {
 }
 
 const card = (page: Page, id: string) => page.locator(`[data-thread-id="${id}"]`).locator('xpath=ancestor::article[1]');
-const review = (page: Page) => page.getByRole('dialog', { name: 'Request review', exact: true });
+const review = (page: Page) => page.getByRole('dialog', { name: 'Ticket review', exact: true });
 // Someone who may change the owner gets the Assignee picker beside the status; anyone else reads "Owner:" in Details.
 const ownerRow = (page: Page) => review(page).locator('.request-details');
 const pagePicker = (page: Page) => review(page).locator('.request-context').getByRole('button', { name: /^Assignee:/ });

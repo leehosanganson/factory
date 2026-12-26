@@ -137,7 +137,7 @@ for (const phone of [false, true]) {
     await page.keyboard.press('Escape');
     await expect(answer).toBeFocused();
     await card(page, 'ask').locator('.ticket-open').click();
-    await expect(page.getByRole('dialog', { name: 'Request review', exact: true })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Ticket review', exact: true })).toBeVisible();
   });
 }
 

@@ -98,7 +98,7 @@ export function LabelPicker({ value, known, onChange }: { value: string[]; known
 }
 
 // TicketMarks is the ticket sheet's line for priority and labels. Older servers keep neither, so it is left out there.
-export function TicketMarks({ thread: saved, assign, canEdit }: { thread: Thread; assign: ThreadAssign; canEdit: boolean }) {
+export function TicketMarks({ thread: saved, assign, canEdit, expanded }: { expanded?: boolean; thread: Thread; assign: ThreadAssign; canEdit: boolean }) {
   const thread = useTicketFields()(saved);
   const [open, setOpen] = useState<'priority' | 'labels' | null>(null);
   const priority = useRef<HTMLButtonElement>(null);
@@ -110,10 +110,10 @@ export function TicketMarks({ thread: saved, assign, canEdit }: { thread: Thread
   const close = () => setOpen(null);
   const button = open === 'priority' ? priority : labels;
   return <div className="ticket-marks">
-    <button ref={priority} data-mark="priority" type="button" className="mark-chip mark-priority" data-priority={thread.priority} aria-haspopup="menu" aria-expanded={open === 'priority'} aria-label={name ? `${name} priority` : 'Set priority'} title={name ? `${name} priority` : 'Set priority'} onClick={() => setOpen(open === 'priority' ? null : 'priority')}><PriorityMark value={thread.priority}/></button>
+    {(name || expanded) && <button ref={priority} data-mark="priority" type="button" className="mark-chip mark-priority" data-priority={thread.priority} aria-haspopup="menu" aria-expanded={open === 'priority'} aria-label={name ? `${name} priority` : 'Set priority'} title={name ? `${name} priority` : 'Set priority'} onClick={() => setOpen(open === 'priority' ? null : 'priority')}>{name || 'Priority'}</button>}
     {/* A label opens the same list as the button beside it, so it is as easy to press on a phone. */}
     {thread.labels?.map((label) => <button key={label} type="button" className="mark-chip mark-label" aria-haspopup="dialog" onClick={() => setOpen('labels')}>{label}</button>)}
-    <IconButton ref={labels} data-mark="labels" icon="tag" label="Edit labels" aria-haspopup="dialog" aria-expanded={open === 'labels'} onClick={() => setOpen(open === 'labels' ? null : 'labels')}/>
+    {(expanded || !!thread.labels?.length || open === 'labels') && <IconButton ref={labels} data-mark="labels" icon="tag" label="Edit labels" aria-haspopup="dialog" aria-expanded={open === 'labels'} onClick={() => setOpen(open === 'labels' ? null : 'labels')}/>}
     {open && <CardPopover key={open} label={open === 'priority' ? 'Priority' : 'Labels'} anchor={() => button.current} returnFocus={() => button.current} onClose={close}>
       {open === 'priority'
         ? <PriorityMenu value={thread.priority} onPick={(value) => { close(); if (value !== thread.priority) void savePriority(thread, value, assign); }}/>

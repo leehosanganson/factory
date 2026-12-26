@@ -84,7 +84,7 @@ test('every request state is said once on the board, with the same word on the r
     }
 
     await card(page, state.id).locator('[data-thread-id]').click();
-    const review = page.getByRole('dialog', { name: 'Request review', exact: true });
+    const review = page.getByRole('dialog', { name: 'Ticket review', exact: true });
     await expect(review.getByRole('heading', { level: 2 })).toHaveText(state.title);
     const header = review.locator('.request-context .status-chip');
     await expect(header).toHaveText(state.word);

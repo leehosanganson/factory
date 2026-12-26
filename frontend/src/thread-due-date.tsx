@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { Icon } from './icons';
-import type { FormEvent } from 'react';
 import { runAction } from './actions';
 import { localDay } from './calendar-days';
 
@@ -103,19 +102,16 @@ export function ThreadDatesControl({ threadID, start = '', due = '', canChange, 
 }) {
   const [choice, setChoice] = useState({ start_date: start, due_date: due });
   const [pending, setPending] = useState(false);
-  // saved hides the reason to turn Save on just after a save, until the choice changes.
-  const [saved, setSaved] = useState(false);
-  const unchanged = choice.start_date === start && choice.due_date === due;
-  const showReason = unchanged && !pending && !saved;
   // A date that changed elsewhere shows at once, and leaves the other as it was picked here.
   useEffect(() => { setChoice((last) => ({ ...last, start_date: start })); }, [start, threadID]);
   useEffect(() => { setChoice((last) => ({ ...last, due_date: due })); }, [due, threadID]);
-  useEffect(() => { setSaved(false); }, [threadID]);
   if (!canChange) return null;
-  const pick = (fields: DateFields) => { setChoice((last) => ({ ...last, ...fields })); setSaved(false); };
   async function send(next: Required<DateFields>) {
+    if (pending) return;
+    setChoice(next);
+    if (next.start_date && next.due_date && next.start_date > next.due_date) return;
+    if (next.start_date === start && next.due_date === due) return;
     setPending(true);
-    setSaved(false);
     const previous = { start_date: start, due_date: due };
     const outcome = await runAction({
       label: next.start_date || next.due_date ? 'Dates saved.' : 'Dates cleared.',
@@ -125,26 +121,27 @@ export function ThreadDatesControl({ threadID, start = '', due = '', canChange, 
       target: `thread:${threadID}`,
     });
     setPending(false);
-    if (outcome.ok) setSaved(true);
+    if (!outcome.ok) setChoice(previous);
   }
-  function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (pending) return;
-    void send(choice);
+  function quickDate(offset: number) {
+    const day = new Date();
+    day.setDate(day.getDate() + offset);
+    const value = localDay(day);
+    return <button type="button" className="secondary" disabled={pending || choice.start_date > value} onClick={() => void send({ ...choice, due_date: value })}>{offset ? 'Tomorrow' : 'Today'}</button>;
   }
   return (
-   <form className="thread-owner thread-owner-form thread-due" onSubmit={save}>
+    <div className="thread-owner thread-due">
       <div className="thread-dates">
         <div><label htmlFor="thread-start-input">Start date</label>
-          <DueDateInput id="thread-start-input" value={choice.start_date} max={choice.due_date || undefined} disabled={pending} changed={(day) => pick({ start_date: day })}/></div>
+          <DueDateInput id="thread-start-input" value={choice.start_date} max={choice.due_date || undefined} disabled={pending} changed={(day) => void send({ ...choice, start_date: day })}/></div>
         <div><label htmlFor="thread-due-input">Due date</label>
-          <DueDateInput id="thread-due-input" value={choice.due_date} min={choice.start_date || undefined} disabled={pending} changed={(day) => pick({ due_date: day })}/></div>
+          <DueDateInput id="thread-due-input" value={choice.due_date} min={choice.start_date || undefined} disabled={pending} changed={(day) => void send({ ...choice, due_date: day })}/></div>
       </div>
       <div className="thread-owner-actions">
-        <button type="submit" className="secondary" disabled={pending || unchanged} aria-describedby={showReason ? 'thread-due-save-reason' : undefined}>{pending ? 'Saving…' : 'Save dates'}</button>
+        {quickDate(0)}{quickDate(1)}
         {(start || due) && <button type="button" className="secondary" disabled={pending} onClick={() => void send({ start_date: '', due_date: '' })}>Clear dates</button>}
-        {showReason && <span className="muted disabled-reason" id="thread-due-save-reason">Pick a different date to turn on Save.</span>}
+        {choice.due_date && choice.start_date > choice.due_date && <span className="error" role="alert">Start must be on or before the due date.</span>}
       </div>
-    </form>
+    </div>
   );
 }

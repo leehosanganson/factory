@@ -200,9 +200,9 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       await signIn(page, test.info());
       const refusals: [Ticketing['refuse'], string, string][] = [
         [() => ({ status: 409, code: 'agent_not_ready' }), 'Any agent', 'This agent is not ready. Choose another agent.'],
-        [() => ({ status: 409, code: 'thread_closed' }), 'Codex', 'This request is already completed.'],
+        [() => ({ status: 409, code: 'thread_closed' }), 'Codex', 'This ticket is already completed.'],
         [() => ({ status: 400, code: 'invalid_request' }), 'Codex', 'That agent is not available. Choose another.'],
-        [() => ({ status: 404, code: 'not_found' }), 'Codex', 'This request is not available.'],
+        [() => ({ status: 404, code: 'not_found' }), 'Codex', 'This ticket is not available.'],
         [() => 'abort', 'Codex', 'The assignee was not saved. Check your connection, then try again.'],
       ];
       for (const [refuse, agent, words] of refusals) {
@@ -240,6 +240,13 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       await page.locator('[data-thread-id="t-start"]').click();
       const review = page.locator('.thread-result');
       await review.getByRole('button', { name: 'Assignee: No one' }).click();
+      const search = page.getByRole('searchbox', { name: 'Find people or agents' });
+      await expect(page.getByRole('group', { name: 'People', exact: true })).toBeInViewport();
+      await expect(page.getByRole('group', { name: 'Agents', exact: true })).toBeInViewport();
+      await search.fill('not a match');
+      await expect(page.getByText('No matches', { exact: true })).toBeVisible();
+      await search.fill('cod');
+      await expect(page.getByRole('menuitemradio', { name: 'Bob Lee' })).toHaveCount(0);
       await page.getByRole('menuitemradio', { name: 'Codex' }).click();
       await expect(review.locator('.request-context .status')).toHaveText('Working');
       await expect(review.getByRole('button', { name: 'Complete', exact: true })).toHaveCount(0);
