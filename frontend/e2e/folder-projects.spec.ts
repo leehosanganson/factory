@@ -165,8 +165,8 @@ test('the projects folder card shows the path, each state, and the picker label'
   await page.keyboard.press('Escape');
   // A draft card names the folder project the same way the picker does.
   await visitPage(page, 'Board');
-  await page.getByRole('button', { name: 'New request' }).click();
-  const draft = page.getByRole('dialog', { name: 'New request' });
+  await page.getByRole('button', { name: 'New ticket' }).click();
+  const draft = page.getByRole('dialog', { name: 'New ticket' });
   await chooseProject(page, 'site');
   await draft.getByLabel('Request', { exact: true }).fill('Tidy the site footer');
   await draft.getByRole('button', { name: 'Save as draft', exact: true }).click();

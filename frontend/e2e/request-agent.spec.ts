@@ -49,8 +49,8 @@ test('Start sends the chosen available agent from the request dialog', async ({ 
   await openDashboard(page, agents);
   await visitPage(page, 'Board');
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
-  const dialog = page.getByRole('dialog', { name: 'New request' });
+  await page.getByRole('button', { name: 'New ticket' }).and(page.locator('#new-request')).click();
+  const dialog = page.getByRole('dialog', { name: 'New ticket' });
   const picker = dialog.getByRole('button', { name: /^Assignee:/ });
   await expect(picker).toHaveAccessibleName('Assignee: Any agent');
   await dialog.getByLabel('Request', { exact: true }).fill('Review the navigation.');
@@ -60,7 +60,7 @@ test('Start sends the chosen available agent from the request dialog', async ({ 
   await expect(assign).toBeDisabled();
   await expect(assign).toHaveAccessibleDescription(/agent is not ready/);
   await pick('Codex');
-  await expect(picker.locator('.agent-face')).toHaveText('CX');
+  await expect(picker.locator('.agent-face')).toHaveAttribute('title', 'Codex');
   expect(await dialog.evaluate((element) => [element.clientWidth, element.scrollWidth])).toEqual([390, 390]);
   const sent = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/v1/threads'));
   await assign.click();
@@ -71,8 +71,8 @@ test('Start sends the chosen available agent from the request dialog', async ({ 
 test('an unassigned request sends no agent field', async ({ page }) => {
   await openDashboard(page, agents);
   await visitPage(page, 'Board');
-  await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
-  const dialog = page.getByRole('dialog', { name: 'New request' });
+  await page.getByRole('button', { name: 'New ticket' }).and(page.locator('#new-request')).click();
+  const dialog = page.getByRole('dialog', { name: 'New ticket' });
   await dialog.getByLabel('Request', { exact: true }).fill('Use whichever agent is free.');
   const sent = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/v1/threads'));
   await dialog.getByRole('button', { name: 'Start', exact: true }).click();
@@ -82,11 +82,11 @@ test('an unassigned request sends no agent field', async ({ page }) => {
 test('a single agent configuration shows no agent choice', async ({ page }) => {
   await openDashboard(page, [agents[1]]);
   await visitPage(page, 'Board');
-  await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
+  await page.getByRole('button', { name: 'New ticket' }).and(page.locator('#new-request')).click();
   // The only agent is picked at first, and Any agent is left out of the list.
   const picker = page.getByRole('dialog').getByRole('button', { name: /^Assignee:/ });
   await expect(picker).toHaveAccessibleName('Assignee: Codex');
-  await expect(picker.locator('.agent-face')).toHaveText('CX');
+  await expect(picker.locator('.agent-face')).toHaveAttribute('title', 'Codex');
   await picker.click();
   await expect(page.getByRole('menuitemradio', { name: 'Any agent' })).toHaveCount(0);
 });
@@ -94,7 +94,7 @@ test('a single agent configuration shows no agent choice', async ({ page }) => {
 test('without agents the request dialog has no recipient or picker', async ({ page }) => {
   await openDashboard(page, []);
   await visitPage(page, 'Board');
-  await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
+  await page.getByRole('button', { name: 'New ticket' }).and(page.locator('#new-request')).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByLabel('Request', { exact: true })).toBeVisible();
   await expect(dialog.locator('.agent-single, .agent-picker')).toHaveCount(0);
@@ -140,7 +140,7 @@ test('a finished request says which agent did the work', async ({ page }) => {
   // The ticket's assignee is the agent that did the work, so its face stands once.
   const picker = page.locator('.request-context #thread-assignee');
   await expect(picker).toHaveAccessibleName('Assignee: Codex');
-  await expect(page.locator('.request-context .agent-face')).toHaveText('CX');
+  await expect(page.locator('.request-context .agent-face')).toHaveAttribute('title', 'Codex');
   await shot(page, 'job-done-by-desktop');
   await page.getByRole('link', { name: 'Open full page' }).click();
   await expect(page.getByRole('region', { name: 'Request review' }).locator('.request-context #thread-assignee')).toHaveAccessibleName('Assignee: Codex');
@@ -211,7 +211,7 @@ test('a comment cannot override the thread agent', async ({ page }) => {
 test('the job card and follow-up form fit a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openAgentThread(page, [finishedJob({ agent: 'Codex', agent_name: 'codex', requested_agent: 'codex' })], { body: null });
-  await expect(page.locator('.request-context .agent-face')).toHaveText('CX');
+  await expect(page.locator('.request-context .agent-face')).toHaveAttribute('title', 'Codex');
   await expect(page.locator('#thread-comment')).toBeVisible();
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(390);

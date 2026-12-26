@@ -108,7 +108,7 @@ async function mockSessionAgents(page: Page) {
 test('the composer fills the task from the saved request listbox', async ({ page }) => {
   await mockTemplates(page, [hours]);
   await openWorkbench(page);
-  await page.getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New ticket' }).click();
   await page.getByLabel('Project', { exact: true }).click();
   await page.getByRole('option', { name: 'fixture' }).click();
   await page.getByLabel('Start from a saved request').click();
@@ -118,14 +118,14 @@ test('the composer fills the task from the saved request listbox', async ({ page
   await expect(page.locator('#assign-request')).toHaveAccessibleDescription(/Codex/);
 });
 
-test('Use opens New request filled in from a saved request, and the text stays editable', async ({ page }) => {
+test('Use opens New ticket filled in from a saved request, and the text stays editable', async ({ page }) => {
   const writes = await mockTemplates(page, [hours]);
   await openTasks(page);
   const saved = page.getByRole('region', { name: 'Saved requests' });
   await saved.getByRole('button', { name: hours.name, exact: true }).click();
   await expect(saved.getByText(hours.task)).toBeVisible();
   await saved.getByRole('button', { name: `Use ${hours.name}`, exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'New request' });
+  const dialog = page.getByRole('dialog', { name: 'New ticket' });
   const task = dialog.getByLabel('Request', { exact: true });
   await expect(task).toHaveValue(hours.task);
   await expect(dialog.getByRole('button', { name: /^Assignee:/ })).toHaveAccessibleName('Assignee: Codex');
@@ -140,8 +140,8 @@ test('Use asks before it replaces an unsent request', async ({ page }) => {
   await mockTemplates(page, [hours]);
   await openTasks(page);
   await visitPage(page, 'Board');
-  await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
-  const dialog = page.getByRole('dialog', { name: 'New request' });
+  await page.getByRole('button', { name: 'New ticket' }).and(page.locator('#new-request')).click();
+  const dialog = page.getByRole('dialog', { name: 'New ticket' });
   await dialog.getByLabel('Request', { exact: true }).fill('My own words.');
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
@@ -156,7 +156,7 @@ test('Use asks before it replaces an unsent request', async ({ page }) => {
   await expect(dialog.getByLabel('Request', { exact: true })).toHaveValue(hours.task);
 });
 
-test('a saved request chosen just before leaving does not fill in a later New request', async ({ page }) => {
+test('a saved request chosen just before leaving does not fill in a later New ticket', async ({ page }) => {
   await mockTemplates(page, [hours]);
   await openTasks(page);
   // Use, then another page in the same moment: the board is never shown, so nothing takes the saved request.
@@ -166,7 +166,7 @@ test('a saved request chosen just before leaving does not fill in a later New re
   });
   await expect(page.getByRole('heading', { level: 1, name: 'Goals', exact: true })).toBeVisible();
   await page.locator('#new-request').click();
-  const dialog = page.getByRole('dialog', { name: 'New request' });
+  const dialog = page.getByRole('dialog', { name: 'New ticket' });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByLabel('Request', { exact: true })).toHaveValue('');
 });
@@ -286,7 +286,7 @@ for (const [role, place] of [['submitter', 'the Board'], ['operator', 'Schedules
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await reopen(page);
-  await page.getByRole('region', { name: 'Your requests' }).locator(`[data-thread-id="${threadID}"]`).click();
+  await page.getByRole('region', { name: 'Your tickets' }).locator(`[data-thread-id="${threadID}"]`).click();
   await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   const more = page.locator('.decision-block').getByRole('button', { name: 'More actions', exact: true });

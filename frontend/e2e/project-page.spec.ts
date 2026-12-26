@@ -294,7 +294,7 @@ for (const from of ['the Board', 'another project']) test('project plus keeps th
   await page.keyboard.press('Escape');
   await page.locator('.project-nav').getByText('Bakery').click();
   await page.getByRole('button', { name: 'Add to project' }).click();
-  await page.locator('.project-page').getByRole('button', { name: 'New request' }).click();
+  await page.locator('.project-page').getByRole('button', { name: 'New ticket' }).click();
   await expect(task).toHaveValue('Keep my words');
   // A draft that has a project keeps it until the person moves it.
   if (from === 'another project') {
@@ -422,13 +422,13 @@ for (const [target, path, message, button] of [
   await expect(page.locator('.project-page :focus')).toHaveCount(1);
 });
 
-test('empty goal and project preset in New request', async ({ page }) => {
+test('empty goal and project preset in New ticket', async ({ page }) => {
   await open(page, 'notebook', async () => {
     await page.route('**/ui/api/v1/goals**', route => route.fulfill({ json: { goals: [{ id: 'new', name: 'Plan', project: 'bakery', progress: { total: 0, done: 0 } }] } }));
   });
   await expect(page.getByRole('link', { name: /Plan, No requests yet/ })).toBeVisible();
   await page.getByRole('button', { name: 'Add to project' }).click();
-  await page.locator('.project-page').getByRole('button', { name: 'New request' }).click();
+  await page.locator('.project-page').getByRole('button', { name: 'New ticket' }).click();
   await expect(page.locator('#draft-repository-value')).toContainText('bakery');
 });
 

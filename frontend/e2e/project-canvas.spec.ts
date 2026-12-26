@@ -249,7 +249,7 @@ test('a focused card has one ring, and cards that step back have another ground'
 
 test('an empty canvas starts the first note and the first request', async ({ page }) => {
   await openCanvas(page, { notes: [], alone: true });
-  await canvasPlace(page).getByRole('button', { name: 'New request' }).click();
+  await canvasPlace(page).getByRole('button', { name: 'New ticket' }).click();
   await expect(page.getByLabel('Request', { exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await canvasPlace(page).getByRole('button', { name: 'New note' }).click();

@@ -126,8 +126,8 @@ async function captureLinkStates(page: Page, name: string, width: number, height
   await keepOnlyPracticeProject(page);
   await shot(page, `${name}-requests-first-run`);
   if (screenshotDir) {
-    await page.getByRole('button', { name: 'New request', exact: true }).click();
-    const composer = page.getByRole('dialog', { name: 'New request' });
+    await page.getByRole('button', { name: 'New ticket', exact: true }).click();
+    const composer = page.getByRole('dialog', { name: 'New ticket' });
     await composer.getByRole('button', { name: 'Project', exact: true }).screenshot({ path: join(screenshotDir, `${name}-project-picker.png`) });
     await page.keyboard.press('Escape');
   }

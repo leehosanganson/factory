@@ -63,8 +63,8 @@ test('setup blocks Start but allows saving a draft', async ({ page }) => {
   const { url, token } = await fixture();
   await mockAISetup(page);
   await signIn(page, url, token);
-  await page.getByRole('button', { name: 'New request' }).click();
-  const dialog = page.getByRole('dialog', { name: 'New request' });
+  await page.getByRole('button', { name: 'New ticket' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New ticket' });
   await dialog.getByLabel('Request', { exact: true }).fill(requestTask);
   const assign = dialog.getByRole('button', { name: 'Start', exact: true });
   await expect(assign).toBeDisabled();

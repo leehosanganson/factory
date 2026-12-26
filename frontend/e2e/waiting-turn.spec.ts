@@ -170,7 +170,7 @@ test('it stays pressed at zero with All clear, and is away on a board where noth
   // My queued request that no agent can take says so instead of All clear.
   Object.assign(list[0], { queued: true, waiting: 'Codex is not available right now. This starts when it is back.' });
   await refresh(page).click();
-  await expect(page.locator('.all-clear')).toHaveText(['1 request is waiting for an agent']);
+  await expect(page.locator('.all-clear')).toHaveText(['1 ticket is waiting for an agent']);
   Object.assign(list[0], { queued: false, waiting: undefined });
   await refresh(page).click();
   await expect(page.locator('.all-clear')).toContainText(['All clear']);
@@ -198,7 +198,7 @@ test('the lane and the hidden note say you only when all they count waits for yo
   await expect(attention).toHaveText('Needs attention');
   // A search that leaves only mine, then only theirs, then nothing.
   await page.locator('.filter-button').click();
-  const search = page.getByLabel('Search requests');
+  const search = page.getByLabel('Search tickets');
   await search.fill('Choose a cover');
   await expect(attention).toHaveText('Needs you');
   await search.fill('Name the garden');
@@ -220,7 +220,7 @@ test('a request that does not say who sent it does not make the lane say you', a
   await expect(turn(page, 'unsaid')).toHaveAccessibleName('Waiting for whoever sent it');
   await expect(page.locator('.ticket-lane[data-lane="attention"] h2')).toHaveText('Needs attention');
   await page.locator('.filter-button').click();
-  await page.getByLabel('Search requests').fill('nothing like this');
+  await page.getByLabel('Search tickets').fill('nothing like this');
   await expect(page.locator('.hidden-needs-you')).toContainText('1 needs attention · hidden by filter');
 });
 
@@ -332,7 +332,7 @@ test('a card that another filter drops hands its focus on as well, and to Filter
   const list = [todoRow('one', 'Order paper'), todoRow('two', 'Order ink')];
   await openBoard(page, testInfo, list, false);
   await page.locator('.filter-button').click();
-  await page.getByLabel('Search requests').fill('Order');
+  await page.getByLabel('Search tickets').fill('Order');
   await page.locator('.filter-button').click();
   for (const [id, next] of [['one', 'two'], ['two', '']]) {
     await card(page, id).locator('.ticket-open').focus();
@@ -348,9 +348,9 @@ for (const width of [1280, 390]) test(`while it is on, its count stands in for t
   await page.setViewportSize({ width, height: 844 });
   await openBoard(page, testInfo);
   await page.locator('.filter-button').click();
-  await page.getByLabel('Search requests').fill('Update the menu');
+  await page.getByLabel('Search tickets').fill('Update the menu');
   await page.locator('.filter-button').click();
-  const jump = page.getByRole('button', { name: '2 requests need you', exact: true });
+  const jump = page.getByRole('button', { name: '2 tickets need you', exact: true });
   await expect(jump).toBeVisible();
   // Pressed from code, as in a browser that gives a pressed button no focus: the jump has it and goes away.
   await jump.focus();
@@ -419,8 +419,8 @@ test('another filter that hides what waits for me says so, and Show brings it ba
   await toggle(page).click();
   const filter = page.locator('.filter-button');
   const search = async (words: string) => {
-    if (!await page.getByLabel('Search requests').isVisible()) await filter.click();
-    await page.getByLabel('Search requests').fill(words);
+    if (!await page.getByLabel('Search tickets').isVisible()) await filter.click();
+    await page.getByLabel('Search tickets').fill(words);
     await filter.click();
   };
   const note = page.locator('.hidden-needs-you');
@@ -471,8 +471,8 @@ test('it stays on across Mine and Everyone, and counts what older pages bring', 
   await refresh(page).click();
   await toggle(page).click();
   await expect(toggle(page)).toHaveAccessibleName('Waiting for you: 5');
-  await expect(page.locator('[data-message="note"]', { hasText: 'Filters only the requests loaded so far.' })).toBeVisible();
-  await page.getByRole('button', { name: 'Load older requests', exact: true }).click();
+  await expect(page.locator('[data-message="note"]', { hasText: 'Filters only the tickets loaded so far.' })).toBeVisible();
+  await page.getByRole('button', { name: 'Load older tickets', exact: true }).click();
   await expect(toggle(page)).toHaveAccessibleName('Waiting for you: 6');
   await expect(card(page, 'older-ask')).toBeVisible();
   await expect(card(page, 'older-free')).toHaveCount(0);

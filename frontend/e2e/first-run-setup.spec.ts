@@ -20,7 +20,7 @@ async function signIn(page: Page, token: string, url: string) {
 }
 
 async function addDraft(page: Page, task: string) {
-  await page.getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New ticket' }).click();
   await chooseProject(page, 'fixture');
   await page.getByLabel('Request', { exact: true }).fill(task);
   await expect(page.getByLabel('Request', { exact: true })).toHaveAccessibleDescription('Never paste passwords or API keys.');

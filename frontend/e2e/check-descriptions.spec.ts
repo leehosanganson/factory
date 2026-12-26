@@ -50,7 +50,7 @@ for (const scheme of ['light', 'dark'] as const) {
       agent: 'Codex', run: { service_label: 'OpenAI', isolation: 'sandbox', model: 'gpt-5.6-sol' },
     });
     const context = page.locator('.request-context');
-    await expect(context.locator('.agent-face')).toHaveText('CX');
+    await expect(context.locator('.agent-face')).toHaveAttribute('title', 'Codex');
     await expect(context.getByRole('img', { name: 'Sandboxed on your server', exact: true })).toBeVisible();
     // Who read the text is always in view, also on a phone; the model is one press away.
     await expect(context.getByText('OpenAI', { exact: true })).toBeVisible();

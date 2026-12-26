@@ -132,7 +132,7 @@ for (const [label, viewport] of viewports) {
       await expect(page.locator('[data-lane="work"] .ticket-state')).toHaveText('Queued');
       await expect(page.locator('[data-lane="work"] .ticket-state', { hasText: 'Working' })).toHaveCount(0);
       await expect(page.locator('[data-lane="answer"]')).toHaveCount(0);
-      const jump = page.getByRole('button', { name: '1 request needs you', exact: true });
+      const jump = page.getByRole('button', { name: '1 ticket needs you', exact: true });
       await expect(jump).toHaveCount(0);
       await captureBoard(page, label, 'board');
       if (label === 'desktop') {
@@ -143,7 +143,7 @@ for (const [label, viewport] of viewports) {
       }
       await noSideScroll(page, viewport.width);
       await openBoardFilters(page);
-      await page.getByLabel('Search requests').fill('Running');
+      await page.getByLabel('Search tickets').fill('Running');
       await expect(jump).toBeVisible();
       expect((await jump.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
       await jump.click();

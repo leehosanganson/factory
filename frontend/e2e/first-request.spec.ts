@@ -127,8 +127,8 @@ test('a draft card for the practice project names it in plain words', async ({ p
   await mockAISetup(page, { ready: true, repositories: ['local', 'fixture'] });
   await mockRequests(page);
   await signIn(page, token);
-  await page.getByRole('button', { name: 'New request' }).click();
-  const form = page.getByRole('dialog', { name: 'New request' });
+  await page.getByRole('button', { name: 'New ticket' }).click();
+  const form = page.getByRole('dialog', { name: 'New ticket' });
   await chooseProject(page, 'Practice project (empty)');
   await form.getByLabel('Request', { exact: true }).fill('Draft for the practice project');
   await form.getByRole('button', { name: 'Save as draft', exact: true }).click();
@@ -168,16 +168,16 @@ test('the empty Requests board shows the way a request goes before a new request
   await expect(page.getByLabel('Access token')).toBeVisible();
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  const board = page.getByRole('region', { name: 'Your requests' });
+  const board = page.getByRole('region', { name: 'Your tickets' });
   await expect(page.getByRole('button', { name: 'Filter', exact: true })).toBeVisible();
   const empty = board.locator('.empty-requests');
   await expect(empty.getByRole('listitem')).toHaveCount(4);
   await expect(empty.getByRole('button')).toHaveCount(1);
   await expect(empty).toBeInViewport({ ratio: 1 });
-  const start = empty.getByRole('button', { name: 'New request' });
+  const start = empty.getByRole('button', { name: 'New ticket' });
   await expect(start).toBeEnabled();
   await start.click();
-  await expect(page.getByRole('dialog', { name: 'New request' }).getByLabel('Request', { exact: true })).toBeFocused();
+  await expect(page.getByRole('dialog', { name: 'New ticket' }).getByLabel('Request', { exact: true })).toBeFocused();
 });
 
 test('with a ready model and no requests, the Requests page offers the ready-made task and sends it as it is', async ({ page }) => {

@@ -170,7 +170,7 @@ for (const multiple of [false, true]) {
       await expect(form.getByText('Codex')).toBeVisible();
       await expect(form.getByRole('button', { name: /^Assign to:/ })).toHaveCount(0);
     }
-    await expect(form.locator('.agent-face')).toHaveText('CX');
+    await expect(form.locator('.agent-face')).toHaveAttribute('title', 'Codex');
     await form.getByLabel('Describe the work').fill(task);
     await form.getByRole('button', { name: 'Send to the agent' }).click();
     await expect.poll(() => posted[0]?.body).toEqual({ repository: 'house-plan', task, ...(multiple ? { agent: 'codex' } : {}) });
@@ -356,9 +356,9 @@ async function openNotebookJob(page: Page, token: string, job: object = notebook
   await page.goto(runtime.url);
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('region', { name: 'Your requests' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Your tickets' })).toBeVisible();
   await reopen(page);
-  await page.getByRole('region', { name: 'Your requests' }).locator(`[data-thread-id="${thread.id}"]`).click();
+  await page.getByRole('region', { name: 'Your tickets' }).locator(`[data-thread-id="${thread.id}"]`).click();
   await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
 }
 

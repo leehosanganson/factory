@@ -26,7 +26,7 @@ for (const width of [1440, 1024, 390]) {
     await page.getByRole('button', { name: 'Sign in' }).click();
     await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
     await reopen(page);
-    const card = page.getByRole('region', { name: 'Your requests' }).locator(`[data-thread-id="${thread.id}"]`);
+    const card = page.getByRole('region', { name: 'Your tickets' }).locator(`[data-thread-id="${thread.id}"]`);
     await expect(card).toHaveAttribute('aria-pressed', 'false');
     // The owner's initials are the face of the card's Assignee picker.
     await expect(page.getByRole('button', { name: 'Assignee: Alice Ray, waiting for them', exact: true }).locator('.ticket-face')).toHaveText('AR');

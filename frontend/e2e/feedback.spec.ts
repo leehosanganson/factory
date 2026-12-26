@@ -48,7 +48,7 @@ for (const [title, path] of [['Board', threads], ['Inbox', notices]]) {
     })).toEqual(['hidden', 'visible']);
     await expect(rows.locator('span').first()).toHaveCSS('animation-name', 'none');
     const extras = page.locator('.request-templates-panel, #inbox-title');
-    const scope = page.getByRole('group', { name: 'Which requests to show' });
+    const scope = page.getByRole('group', { name: 'Which tickets to show' });
     const position = title === 'Board' ? await scope.boundingBox() : null;
     if (title === 'Board') await expect(extras).toHaveCount(0);
     release();
@@ -66,8 +66,8 @@ for (const [title, path] of [['Board', threads], ['Inbox', notices]]) {
     if (title === 'Board') {
       await expect(extras).toHaveCount(0);
       expect((await scope.boundingBox())!.y).toBe(position!.y);
-      await page.locator('.empty-requests').getByRole('button', { name: 'New request' }).click();
-      await expect(page.getByRole('dialog', { name: 'New request' }).getByLabel('Request', { exact: true })).toBeFocused();
+      await page.locator('.empty-requests').getByRole('button', { name: 'New ticket' }).click();
+      await expect(page.getByRole('dialog', { name: 'New ticket' }).getByLabel('Request', { exact: true })).toBeFocused();
     }
   });
 }
@@ -174,7 +174,7 @@ test('on a phone in light mode the loading rows show, Refresh has an edge and Ne
   const box = (await refresh.boundingBox())!;
   expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
   // New is the bar's one filled accent tile, so it reads as an action rather than a place.
-  const tile = page.getByRole('navigation', { name: 'Quick navigation' }).getByRole('button', { name: 'New request' });
+  const tile = page.getByRole('navigation', { name: 'Quick navigation' }).getByRole('button', { name: 'New ticket' });
   const [fill, word] = await tile.evaluate(element => [getComputedStyle(element).backgroundColor, getComputedStyle(element).color]);
   expect(contrast(fill, word)).toBeGreaterThanOrEqual(4.5);
 });
@@ -240,7 +240,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     const nav = page.getByRole('navigation', { name: 'Quick navigation' });
     const buttons = nav.locator('a, button');
     await expect(buttons).toHaveCount(5);
-    for (const [index, name] of ['Inbox', 'Board', 'New request', 'Assets', 'More'].entries()) await expect(buttons.nth(index)).toHaveAccessibleName(name);
+    for (const [index, name] of ['Inbox', 'Board', 'New ticket', 'Assets', 'More'].entries()) await expect(buttons.nth(index)).toHaveAccessibleName(name);
     for (const target of await buttons.all()) {
       const box = (await target.boundingBox())!;
       expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);

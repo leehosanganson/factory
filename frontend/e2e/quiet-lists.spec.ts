@@ -152,7 +152,7 @@ test('History draws who made each version: an agent, Factory, several people and
   const rows = page.getByRole('list', { name: 'Versions' }).getByRole('listitem');
   await expect(rows).toHaveCount(5);
   await expect(rows.nth(0)).toContainText('Current version');
-  await expect(rows.nth(0).locator('[data-current] .agent-face')).toHaveText('CC');
+  await expect(rows.nth(0).locator('[data-current] .agent-face')).toHaveAttribute('title', 'Claude Code');
   await expect(rows.nth(0)).toContainText(long);
   // A removed person has a plain figure, not letters, and Factory its own mark.
   await expect(rows.nth(1).locator('.ticket-face svg')).toHaveCount(1);
@@ -203,8 +203,8 @@ test('the project field shows by its look that a request still needs a project',
     await route.fulfill({ response, json: { ...await response.json(), repositories: ['fixture', 'website'], folder_projects: [] } });
   });
   await signIn(page, '#workbench');
-  await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
-  const dialog = page.getByRole('dialog', { name: 'New request' });
+  await page.getByRole('button', { name: 'New ticket' }).and(page.locator('#new-request')).click();
+  const dialog = page.getByRole('dialog', { name: 'New ticket' });
   const project = dialog.getByRole('button', { name: 'Project', exact: true });
   const start = dialog.getByRole('button', { name: 'Start', exact: true });
   const look = () => project.evaluate((element) => { const style = getComputedStyle(element); return [style.borderTopStyle, style.borderTopColor === style.color ? 'like the words' : 'plain', style.borderTopColor]; });

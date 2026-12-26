@@ -173,7 +173,7 @@ test('many matching requests come after goals, and the last row shows the rest i
   await answerSearch(page, (_, route) => route.fulfill(found()));
   await page.keyboard.press('Control+k');
   await box(page).fill('paint');
-  const work = menu(page).getByRole('group', { name: 'Goals and requests', exact: true }).getByRole('option');
+  const work = menu(page).getByRole('group', { name: 'Goals and tickets', exact: true }).getByRole('option');
   await expect(work).toHaveCount(8);
   await expect(work.first()).toContainText('Finish painting');
   await expect(work.last()).toHaveText('Show all 40 requests');

@@ -55,7 +55,7 @@ async function signIn(page: Page, role: 'submitter' | 'operator' = 'submitter', 
 }
 
 const review = (page: Page) => page.getByRole('dialog', { name: 'Request review', exact: true });
-const composer = (page: Page) => page.getByRole('dialog', { name: 'New request' });
+const composer = (page: Page) => page.getByRole('dialog', { name: 'New ticket' });
 const cardButton = (page: Page, id: string) => page.locator(`[data-thread-id="${id}"]`);
 const notOnBody = async (page: Page) => expect.poll(() => page.evaluate(() => document.activeElement !== document.body && document.activeElement !== null)).toBe(true);
 const inert = (page: Page, selector: string) => page.evaluate((target) => !!document.querySelector(target)?.closest('[inert]'), selector);
@@ -74,7 +74,7 @@ async function focusTrail(page: Page, key: string, count: number) {
   return trail;
 }
 
-test.describe('New request composer', () => {
+test.describe('New ticket composer', () => {
   test('is modal, keeps Tab and Shift+Tab inside, and returns focus to the button that opened it', async ({ page }) => {
     await signIn(page);
     const opener = page.locator('#new-request');
@@ -107,11 +107,11 @@ test.describe('New request composer', () => {
 
     // A focused field takes the letter as text.
     await openBoardFilters(page);
-    await page.getByLabel('Search requests').fill('');
-    await page.getByLabel('Search requests').press('c');
-    await expect(page.getByLabel('Search requests')).toHaveValue('c');
+    await page.getByLabel('Search tickets').fill('');
+    await page.getByLabel('Search tickets').press('c');
+    await expect(page.getByLabel('Search tickets')).toHaveValue('c');
     await expect(composer(page)).toBeHidden();
-    await page.getByLabel('Search requests').fill('');
+    await page.getByLabel('Search tickets').fill('');
 
     await page.keyboard.press('Escape');
 
@@ -244,7 +244,7 @@ test.describe('docked review on a wide screen', () => {
     await expect(card).toBeFocused();
   });
 
-  test('C still opens New request beside it, and Escape in a field outside it leaves it open', async ({ page }) => {
+  test('C still opens New ticket beside it, and Escape in a field outside it leaves it open', async ({ page }) => {
     await signIn(page);
     const card = cardButton(page, 'done-thread');
     await card.click();
@@ -258,7 +258,7 @@ test.describe('docked review on a wide screen', () => {
     await expect(other).toBeFocused();
     await expect(review(page)).toBeVisible();
 
-    const search = page.getByLabel('Search requests');
+    const search = page.getByLabel('Search tickets');
     await openBoardFilters(page);
     const [filters, sheet] = [(await page.locator('#board-filters').boundingBox())!, (await review(page).boundingBox())!];
     expect(filters.x + filters.width).toBeLessThanOrEqual(sheet.x);
@@ -299,7 +299,7 @@ for (const [width, height] of [[568, 280], [1000, 280]] as const) test(`every fi
   await signIn(page);
   await page.setViewportSize({ width, height });
   await openBoardFilters(page);
-  const search = page.getByLabel('Search requests');
+  const search = page.getByLabel('Search tickets');
   // Tab brings the last field into view, above the phone's bottom bar, where a person can press it.
   await page.locator('#board-sort').focus();
   await page.keyboard.press('Tab');
@@ -335,7 +335,7 @@ test.describe('menus', () => {
     // A click elsewhere closes the menu and leaves focus where the person clicked.
     await more.click();
     await openBoardFilters(page);
-    const search = page.getByLabel('Search requests');
+    const search = page.getByLabel('Search tickets');
     await search.click();
     await expect(page.locator('.draft-ticket').getByRole('button', { name: 'Discard', exact: true })).toHaveCount(0);
     await expect(search).toBeFocused();

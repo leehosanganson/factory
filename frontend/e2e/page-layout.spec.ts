@@ -280,7 +280,7 @@ test('a request that waits for an unavailable agent says so instead of All clear
   await page.setViewportSize({ width: 390, height: 844 });
   const waiting = 'Claude Code is not available right now. This starts when it is back.';
   await openBoard(page, [thread('review', 'done'), thread('queued', 'in_progress', { queued: true, waiting })]);
-  await expect(page.locator('.agent-waiting')).toHaveText('1 request is waiting for an agent');
+  await expect(page.locator('.agent-waiting')).toHaveText('1 ticket is waiting for an agent');
   await expect(page.getByText('All clear')).toHaveCount(0);
   const reason = page.locator('article', { has: page.locator('[data-thread-id="queued"]') }).locator('.ticket-reason');
   await expect(reason).toHaveText(waiting);
@@ -317,16 +317,16 @@ test('a filter that hides a request needing you says so instead of All clear, an
   await openBoard(page, boardThreads);
   const tools = page.locator('.page-head .page-actions');
   await tools.getByRole('button', { name: 'Filter', exact: true }).click();
-  await page.getByLabel('Search requests').fill('Request review');
+  await page.getByLabel('Search tickets').fill('Request review');
   await tools.getByRole('button', { name: /^Filter: / }).click();
   await expect(page.locator('[data-thread-id]')).toHaveCount(1);
   await expect(page.getByText('All clear')).toHaveCount(0);
   const note = page.locator('.hidden-needs-you');
   await expect(note).toContainText('1 needs you · hidden by filter');
   // With the question out of sight, the jump to it says, in words, that a request needs the person.
-  const jump = tools.getByRole('button', { name: '1 request needs you', exact: true });
+  const jump = tools.getByRole('button', { name: '1 ticket needs you', exact: true });
   await expect(jump).toBeVisible();
-  await expect(jump).toHaveText('1 request needs you', { useInnerText: true });
+  await expect(jump).toHaveText('1 ticket needs you', { useInnerText: true });
 
   // No group heading stands alone: a group shows its requests, or, folded, how many it holds.
   const lonely = await page.locator('main .page-content').evaluate((content) => {
@@ -344,7 +344,7 @@ test('a filter that hides a request needing you says so instead of All clear, an
 
   await note.getByRole('button', { name: 'Show', exact: true }).click();
   await expect(tools.getByRole('button', { name: 'Filter', exact: true })).toBeVisible();
-  await expect(page.getByLabel('Search requests')).toHaveValue('');
+  await expect(page.getByLabel('Search tickets')).toHaveValue('');
   await expect(note).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Needs you', exact: true }).locator('[data-thread-id="question"]')).toBeVisible();
 });
@@ -354,11 +354,11 @@ test('on a phone with a filter on the jump stays on the title row, the other too
   await openBoard(page, boardThreads);
   const tools = page.locator('.page-head .page-actions');
   await tools.getByRole('button', { name: 'Filter', exact: true }).click();
-  await page.getByLabel('Search requests').fill('Request review');
+  await page.getByLabel('Search tickets').fill('Request review');
   const active = tools.getByRole('button', { name: '\u201cRequest review\u201d', exact: false });
   await expect(active).toHaveAccessibleName('Filter: \u201cRequest review\u201d');
   await expect(tools.getByRole('button', { name: 'Clear filters', exact: true })).toBeVisible();
-  const jump = tools.getByRole('button', { name: '1 request needs you', exact: true });
+  const jump = tools.getByRole('button', { name: '1 ticket needs you', exact: true });
   await expect(jump).toBeVisible();
   // Only the count shows on a phone; the words are clipped away but stay in the name.
   expect((await jump.locator('.jump-words').boundingBox())!.width).toBeLessThanOrEqual(1);
@@ -375,7 +375,7 @@ test('on a phone the active filter names itself when the header has room, and sh
   await openBoard(page, boardThreads.filter((row) => row.id !== 'question'));
   const tools = page.locator('.page-head .page-actions');
   await tools.getByRole('button', { name: 'Filter', exact: true }).click();
-  await page.getByLabel('Search requests').fill('review');
+  await page.getByLabel('Search tickets').fill('review');
   const active = tools.getByRole('button', { name: 'Filter: \u201creview\u201d', exact: true });
   await expect(active).toBeVisible();
   const label = active.locator('.filter-label');

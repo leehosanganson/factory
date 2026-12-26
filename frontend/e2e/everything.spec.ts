@@ -404,13 +404,13 @@ test('Back after searching goes to the page before the search, not through each 
   await expect(page).not.toHaveURL(/everything/);
   await expect(page).not.toHaveURL(/q=/);
 });
-test('an empty list says nothing yet, and offers New request', async ({ page }) => {
+test('an empty list says nothing yet, and offers New ticket', async ({ page }) => {
   await signIn(page, { requests: [], notebooks: [], pages: {} });
   await openEverything(page);
   await expect(page.getByText('Nothing yet.', { exact: true })).toBeVisible();
   await expect(page.getByText('Nothing found.', { exact: true })).toHaveCount(0);
   await expect(page.locator('.every-empty').getByRole('button')).toHaveCount(1);
-  await page.locator('.every-empty').getByRole('button', { name: 'New request', exact: true }).click();
+  await page.locator('.every-empty').getByRole('button', { name: 'New ticket', exact: true }).click();
   await expect(page.getByRole('dialog').first()).toBeVisible();
 });
 

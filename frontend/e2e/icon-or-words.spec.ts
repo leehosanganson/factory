@@ -110,7 +110,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       const filter = page.locator('.filter-button');
       await expect(filter.locator(':scope > svg')).toBeVisible();
       await filter.click();
-      await page.getByLabel('Search requests').fill('footer');
+      await page.getByLabel('Search tickets').fill('footer');
       const active = page.getByRole('button', { name: 'Filter: “footer”', exact: true });
       await expect(active.locator('.filter-label')).toBeVisible();
       await expectIconOrWords(page, 'board with a filter on', 'Filter: “footer”');

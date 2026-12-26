@@ -16,7 +16,7 @@ async function signIn(page: Page, token: string) {
 }
 
 async function addDraft(page: Page, task: string) {
-  await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
+  await page.getByRole('button', { name: 'New ticket' }).and(page.locator('#new-request')).click();
   await chooseProject(page, 'fixture');
   await page.getByLabel('Request', { exact: true }).fill(task);
   await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
@@ -28,19 +28,19 @@ const lane = (page: Page, name: string) => page.getByRole('region', { name, exac
 const firstPage = '**/ui/api/v1/threads?limit=50';
 const olderPage = '**/ui/api/v1/threads?limit=50&cursor=*';
 
-test('C opens New request outside text fields and Escape restores focus', async ({ page }) => {
+test('C opens New ticket outside text fields and Escape restores focus', async ({ page }) => {
   const { url, submitterToken } = await fixture();
   await page.goto(url);
   await signIn(page, submitterToken);
-  const trigger = page.getByRole('button', { name: 'New request' });
+  const trigger = page.getByRole('button', { name: 'New ticket' });
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 844 });
     await expect(trigger).toHaveCount(1);
     await expect(trigger).toBeVisible();
     await expect(page.locator('#board-new-request')).toBeHidden();
   }
-  const dialog = page.getByRole('dialog', { name: 'New request' });
-  const search = page.getByLabel('Search requests');
+  const dialog = page.getByRole('dialog', { name: 'New ticket' });
+  const search = page.getByLabel('Search tickets');
   await openBoardFilters(page);
   await search.press('c');
   await expect(search).toHaveValue('c');
@@ -62,8 +62,8 @@ test('a task of only spaces is refused with a message and saves nothing', async 
   const { url, submitterToken } = await fixture();
   await page.goto(url);
   await signIn(page, submitterToken);
-  await page.getByRole('button', { name: 'New request' }).click();
-  const dialog = page.getByRole('dialog', { name: 'New request' });
+  await page.getByRole('button', { name: 'New ticket' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New ticket' });
   const task = dialog.getByLabel('Request', { exact: true });
   await task.fill('   ');
   await dialog.getByRole('button', { name: 'Save as draft' }).click();
@@ -77,8 +77,8 @@ test('owned pagination opens real older Threads, retains them on polling, and re
   await page.clock.install();
   await page.goto(url);
   await signIn(page, submitterToken);
-  const board = lane(page, 'Your requests');
-  const load = board.getByRole('button', { name: 'Load older requests', exact: true });
+  const board = lane(page, 'Your tickets');
+  const load = board.getByRole('button', { name: 'Load older tickets', exact: true });
   const oldest = board.locator(`[data-thread-id="retained-thread-1"]`);
   const checkPrivacy = async () => {
     for (const id of ['retained-thread-2', 'retained-thread-54']) {
@@ -96,7 +96,7 @@ test('owned pagination opens real older Threads, retains them on polling, and re
   await expect(oldest).toBeVisible();
   await expect(load).toBeFocused();
   await expect(load).toBeDisabled();
-  await expect(board.locator('.owner-board [data-message="note"]')).toHaveText(/No older requests in this view/);
+  await expect(board.locator('.owner-board [data-message="note"]')).toHaveText(/No older tickets in this view/);
   await checkPrivacy();
   const poll = page.waitForResponse(firstPage);
   await page.clock.runFor(5000);
@@ -336,7 +336,7 @@ test('draft fields have readable labels and text with visible hairlines', async 
   const { url, submitterToken } = await fixture();
   await page.goto(url);
   await signIn(page, submitterToken);
-  await page.getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New ticket' }).click();
   for (const name of ['Project', 'Request']) {
     await expectFieldContrast(page.getByRole('dialog').getByLabel(name, { exact: true }));
   }
@@ -400,7 +400,7 @@ test('refresh preserves focus on a ticket that moves lanes without scrolling or 
   await expect(workTicket).toHaveCount(0);
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 
-  await page.getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New ticket' }).click();
   const task = page.getByLabel('Request', { exact: true });
   await task.focus();
   status = 'in_progress';
@@ -450,7 +450,7 @@ test('owner activity shows recorded stages without claiming live harness visibil
   await expect(jobs.nth(2).locator('.status')).toHaveText('Queued');
   const byline = jobs.nth(3).locator('.trust-line');
   await expect(byline).toContainText('Codex');
-  await expect(byline.locator('.agent-face')).toHaveText('CX');
+  await expect(byline.locator('.agent-face')).toHaveAttribute('title', 'Codex');
   await expect(jobs.nth(0)).not.toContainText('Worker');
   await expect(jobs.nth(0)).not.toContainText('writing up');
   await expect(page.getByText('No steps recorded yet.')).toHaveCount(0);
@@ -495,7 +495,7 @@ test('Thread ID search filters across lanes and clearing restores cards', async 
   ] } }));
   await page.goto(url);
   await signIn(page, submitterToken);
-  const search = page.getByRole('searchbox', { name: 'Search requests' });
+  const search = page.getByRole('searchbox', { name: 'Search tickets' });
   await openBoardFilters(page);
   await search.fill('SHARED');
   await expect(page.locator('[data-thread-id]')).toHaveCount(2);
@@ -503,14 +503,13 @@ test('Thread ID search filters across lanes and clearing restores cards', async 
   await expect(lane(page, 'Ready to review').locator('[data-thread-id="shared-done"]')).toHaveCount(1);
   await search.fill('missing');
   await expect(page.locator('[data-thread-id]')).toHaveCount(0);
-  await expect(page.locator('[data-message="note"]').filter({ hasText: 'No matching requests' })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: 'No matching tickets' })).toBeVisible();
   await page.getByRole('button', { name: 'Clear search', exact: true }).click();
   await expect(page.locator('[data-thread-id]')).toHaveCount(3);
 });
 
-// The project only tells cards apart when the board mixes projects, so one project shows no label.
 for (const projects of [['alpha', 'beta'], ['alpha', 'alpha']]) {
-  test(`cards ${projects[0] === projects[1] ? 'hide' : 'name'} the project when the board has ${new Set(projects).size} project(s)`, async ({ page }) => {
+  test(`cards name the project when the board has ${new Set(projects).size} project(s)`, async ({ page }) => {
     const { url, submitterToken } = await fixture();
     const now = new Date().toISOString();
     await page.route(firstPage, (route) => route.fulfill({ json: { threads: projects.map((project, index) => (
@@ -519,8 +518,8 @@ for (const projects of [['alpha', 'beta'], ['alpha', 'alpha']]) {
     await signIn(page, submitterToken);
     const labels = lane(page, 'Working').locator('.ticket-project');
     await expect(lane(page, 'Working').locator('[data-thread-id]')).toHaveCount(2);
-    if (projects[0] === projects[1]) await expect(labels).toHaveCount(0);
-    else await expect(labels).toHaveText(projects);
+    await expect(labels).toHaveText(projects);
+    await expect(lane(page, 'Working').locator('.project-stamp')).toHaveCount(2);
   });
 }
 
@@ -563,7 +562,7 @@ test('submitted cards follow recorded Thread status without treating Finished as
   await expect(lane(page, 'Working').locator(`[data-thread-id="active-ticket"]`)).toBeVisible();
   await expect(lane(page, 'Needs you').locator(`[data-thread-id="attention-ticket"]`)).toBeVisible();
   await expect(lane(page, 'Ready to review').locator(`[data-thread-id="finished-ticket"]`)).toBeVisible();
-  await expect(lane(page, 'Working').locator('.assignee-trigger .ticket-face')).toHaveText('PI');
+  await expect(lane(page, 'Working').locator('.assignee-trigger .agent-face')).toHaveAttribute('title', 'Pi');
   // Each lane says its status once; its cards do not repeat it.
   await expect(lane(page, 'Needs you').locator('.ticket-state')).toHaveCount(0);
   await expect(lane(page, 'Run failed').locator('[data-thread-id="failed"]')).toBeVisible();
@@ -584,7 +583,7 @@ test('submitted cards follow recorded Thread status without treating Finished as
   // A status code this page does not know yet still gets one status from the table rather than the raw code.
   await expect(lane(page, 'Working').locator('[data-thread-id="unknown-ticket"]')).toBeVisible();
   await expect(card('unknown-ticket').locator('.status-chip')).toHaveText('Queued');
-  await expect(lane(page, 'Your requests').locator('[draggable="true"]')).toHaveCount(0);
+  await expect(lane(page, 'Your tickets').locator('[draggable="true"]')).toHaveCount(0);
 });
 
 test('owned pagination keeps loaded cards on cursor rejection and resumes after Refresh', async ({ page }) => {
@@ -599,8 +598,8 @@ test('owned pagination keeps loaded cards on cursor rejection and resumes after 
   } }));
   await page.goto(url);
   await signIn(page, submitterToken);
-  const board = lane(page, 'Your requests');
-  const load = board.getByRole('button', { name: 'Load older requests', exact: true });
+  const board = lane(page, 'Your tickets');
+  const load = board.getByRole('button', { name: 'Load older tickets', exact: true });
   await load.click();
   await expect(board.locator(`[data-thread-id="older"]`)).toBeVisible();
   await load.press('Enter');
@@ -624,7 +623,7 @@ for (const pollFails of [false, true]) {
     await page.clock.install();
     await page.goto(url);
     await signIn(page, submitterToken);
-    const ticket = lane(page, 'Your requests').locator(`[data-thread-id="${id}"]`);
+    const ticket = lane(page, 'Your tickets').locator(`[data-thread-id="${id}"]`);
     let releaseSelection!: () => void;
     let releasePoll!: () => void;
     const selectionHeld = new Promise<void>((resolve) => { releaseSelection = resolve; });
@@ -657,7 +656,7 @@ for (const pollFails of [false, true]) {
   });
 }
 
-for (const stalled of ['quiet refresh', 'Load older requests']) {
+for (const stalled of ['quiet refresh', 'Load older tickets']) {
   test(`quiet refresh recovers after a stalled ${stalled}`, async ({ page }) => {
     const { url, submitterToken } = await fixture();
     const now = new Date().toISOString();
@@ -668,8 +667,8 @@ for (const stalled of ['quiet refresh', 'Load older requests']) {
     await page.clock.install();
     await page.goto(url);
     await signIn(page, submitterToken);
-    const board = lane(page, 'Your requests');
-    const load = board.getByRole('button', { name: 'Load older requests', exact: true });
+    const board = lane(page, 'Your tickets');
+    const load = board.getByRole('button', { name: 'Load older tickets', exact: true });
     await expect(load).toBeEnabled();
     await page.route(firstPage, (route) => route.fulfill({ json: {
       threads: [thread('after-recovery')], has_more: true, next_cursor: 'first',
@@ -709,7 +708,7 @@ test('a delayed Thread detail cannot undo a newer recorded status', async ({ pag
   await page.clock.install();
   await page.goto(url);
   await signIn(page, submitterToken);
-  const ticket = lane(page, 'Your requests').locator(`[data-thread-id="${id}"]`);
+  const ticket = lane(page, 'Your tickets').locator(`[data-thread-id="${id}"]`);
   await expect(ticket).toBeVisible();
   let release!: () => void;
   const held = new Promise<void>((resolve) => { release = resolve; });

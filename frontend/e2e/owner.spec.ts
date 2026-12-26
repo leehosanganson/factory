@@ -116,11 +116,11 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await chooseOption(filter, 'me');
       // The note sits in the message slot, so the header keeps its height with the filter active. On a phone the
       // tools already have their own line, because a request waits for me.
-      await expect(page.locator('.page-head').getByText('Filters only the requests loaded so far.')).toHaveCount(0);
+      await expect(page.locator('.page-head').getByText('Filters only the tickets loaded so far.')).toHaveCount(0);
       expect(Math.abs((await headerHeight()) - unfiltered)).toBeLessThanOrEqual(1);
       await expect(page.locator('[data-thread-id]')).toHaveCount(1);
       await expect(card(page, selfRow.id)).toBeVisible();
-      await expect(page.getByText('Filters only the requests loaded so far.')).toBeVisible();
+      await expect(page.getByText('Filters only the tickets loaded so far.')).toBeVisible();
       if (name === 'desktop') await shoot(page, 'board-owner-filter-me-desktop.png');
       if (name === 'phone') await shoot(page, 'board-owner-filter-me-phone.png');
       await chooseOption(filter, 'none');
@@ -131,7 +131,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await expect(card(page, bobRow.id)).toBeVisible();
       await chooseOption(filter, 'any');
       await expect(page.locator('[data-thread-id]')).toHaveCount(3);
-      await expect(page.getByText('Filters only the requests loaded so far.')).toHaveCount(0);
+      await expect(page.getByText('Filters only the tickets loaded so far.')).toHaveCount(0);
       if (name === 'desktop') await shoot(page, 'board-owner-filter-desktop.png');
       if (name === 'phone') await shoot(page, 'board-owner-filter-phone.png');
     });
@@ -142,7 +142,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await openBoardFilters(page);
       await chooseOption(page.getByLabel('Owner', { exact: true }), 'me');
       await expect(page.locator('[data-thread-id]')).toHaveCount(1);
-      await expect(page.getByText('Filters only the requests loaded so far.')).toHaveCount(0);
+      await expect(page.getByText('Filters only the tickets loaded so far.')).toHaveCount(0);
     });
 
     test('the Assignee picker saves a new owner, then clears it, and the card follows', async ({ page }) => {

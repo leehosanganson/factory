@@ -8,9 +8,9 @@ import { colour } from './colours.js';
 // card and on the request page, lists No one, people and agents. Picking an agent starts its work; picking a person
 // keeps it a human task. The ticket routes are mocked (tickets-mock.ts); the sign-in is the real runtime.
 
-const composer = (page: Page) => page.getByRole('dialog', { name: 'New request' });
+const composer = (page: Page) => page.getByRole('dialog', { name: 'New ticket' });
 async function openComposer(page: Page) {
-  await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
+  await page.getByRole('button', { name: 'New ticket' }).and(page.locator('#new-request')).click();
   await expect(composer(page)).toBeVisible();
 }
 const toast = (page: Page) => page.locator('.action-toast');
@@ -37,7 +37,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       await menu.getByRole('menuitemradio', { name: 'Bob Lee' }).click();
       await expect(menu).toHaveCount(0);
       await expect(picker).toHaveAccessibleName('Assignee: Bob Lee');
-      await dialog.getByRole('button', { name: 'Add request', exact: true }).click();
+      await dialog.getByRole('button', { name: 'Add ticket', exact: true }).click();
       await expect(dialog).toBeHidden();
       expect(state.created).toEqual([{ repository: 'fixture', task: 'Write the release notes', owner: 'bob', start: false }]);
       await expect(lanes(page).first()).toHaveText('Todo');
@@ -68,7 +68,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       await dialog.getByLabel('Request', { exact: true }).fill('Tidy the backlog');
       await dialog.getByRole('button', { name: /^Assignee:/ }).click();
       await page.getByRole('menuitemradio', { name: 'No one' }).click();
-      await dialog.getByRole('button', { name: 'Add request', exact: true }).click();
+      await dialog.getByRole('button', { name: 'Add ticket', exact: true }).click();
       await expect(dialog).toBeHidden();
       expect(state.created[0]).toEqual({ repository: 'fixture', task: 'Tidy the backlog', start: false });
       await expect(card(page, 'ticket-1').getByRole('button', { name: 'Assignee: No one' }).locator('svg')).toBeVisible();
@@ -375,9 +375,9 @@ test.describe('a todo request on other screens', () => {
     await expect(page.locator('.notification-list .notice-row .row-mark')).toHaveAttribute('aria-label', 'Todo');
     await visitPage(page, 'Board');
     await openBoardFilters(page);
-    await page.getByRole('searchbox', { name: 'Search requests' }).fill('badges');
+    await page.getByRole('searchbox', { name: 'Search tickets' }).fill('badges');
     await expect(lane(page, 'todo').locator('[data-thread-id="t-mine"]')).toBeVisible();
-    await page.getByRole('searchbox', { name: 'Search requests' }).fill('');
+    await page.getByRole('searchbox', { name: 'Search tickets' }).fill('');
 
     await page.getByRole('button', { name: 'Everyone', exact: true }).click();
     await expect(lane(page, 'todo').locator('[data-thread-id="t-team"]')).toBeVisible();
@@ -468,7 +468,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
   test.describe(`board density on ${name}`, () => {
     test.use({ viewport });
 
-    test('cards are two lines with one meta row, faces are distinct and fit, and the empty picture is left out', async ({ page }) => {
+    test('cards have a project, a title and one meta row, faces are distinct and fit, and the empty picture is left out', async ({ page }) => {
       await mockTickets(page, denseRows());
       await page.route('**/ui/api/v1/people', (route) => route.fulfill({ json: { people: [{ id: 'alice', name: 'Alice Ray' }, { id: 'mira', name: 'Mira Chen' }] } }));
       await signIn(page, test.info());
@@ -477,21 +477,23 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       for (const id of ['d-mira', 'd-codex', 'd-claude']) {
         const ticket = card(page, id);
         const title = (await ticket.locator('.ticket-open').boundingBox())!;
-        const parts = [ticket.locator('.ticket-face').first(), ticket.locator('.ticket-project'), ticket.locator('.ticket-when')];
+        const parts = [ticket.locator('.ticket-face').first(), ticket.locator('.ticket-when')];
         const boxes = await Promise.all(parts.map(async (part) => (await part.boundingBox())!));
         const middles = boxes.map((box) => box.y + box.height / 2);
-        // Face, project and time share one row, below the title.
+        const place = (await ticket.locator('.ticket-project').boundingBox())!;
+        expect(place.y + place.height).toBeLessThanOrEqual(title.y);
         expect(Math.max(...middles) - Math.min(...middles)).toBeLessThanOrEqual(3);
         for (const box of boxes) expect(box.y).toBeGreaterThanOrEqual(title.y + title.height - 1);
         await expect(ticket.locator('.ticket-people')).toHaveCount(0);
         const height = (await ticket.boundingBox())!.height;
-        expect(height).toBeLessThanOrEqual(name === 'phone' ? 96 : 84);
+        expect(height).toBeLessThanOrEqual(name === 'phone' ? 176 : 160);
       }
-      const faces = { 'd-mira': 'MC', 'd-codex': 'CX', 'd-claude': 'CC' };
-      for (const [id, letters] of Object.entries(faces)) {
+      const faces = { 'd-mira': 'Mira Chen', 'd-codex': 'Codex', 'd-claude': 'Claude Code' };
+      for (const [id, who] of Object.entries(faces)) {
         const face = card(page, id).locator('.ticket-face').first();
-        await expect(face).toHaveText(letters);
-        // Two letters fit inside the circle or square.
+        await expect(face).toHaveAttribute('title', who);
+        if (id === 'd-mira') await expect(face).toHaveText('MC');
+        else await expect(face.locator('svg')).toBeVisible();
         expect(await face.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
       }
       if (name === 'desktop') {
@@ -506,13 +508,13 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       }
     });
 
-    test('an empty board shows the way a request goes and offers a primary New request', async ({ page }) => {
+    test('an empty board shows the way a request goes and offers a primary New ticket', async ({ page }) => {
       await mockTickets(page, []);
       await signIn(page, test.info());
       const empty = page.locator('.empty-requests');
       await expect(empty.getByRole('listitem')).toHaveCount(4);
       await expect(page.locator('[data-page="requests"] .page-subtitle')).toHaveCount(0);
-      const start = empty.getByRole('button', { name: 'New request' });
+      const start = empty.getByRole('button', { name: 'New ticket' });
       await expect(start).not.toHaveClass(/secondary/);
       // The primary fill, as on the sidebar's New request, without the pointer on it.
       await page.mouse.move(0, 0);
@@ -528,7 +530,7 @@ test.describe('the Needs you shortcut on a phone', () => {
     const todos = Array.from({ length: 8 }, (_, index) => todoRow(`n-todo-${index}`, `Todo task ${index}`));
     await mockTickets(page, [...todos, todoRow('n-ask', 'Pick a colour', { status: 'needs_answer', assigned_agent: 'codex', agent: 'Codex' })]);
     await signIn(page, test.info());
-    const jump = page.getByRole('button', { name: '1 request needs you', exact: true });
+    const jump = page.getByRole('button', { name: '1 ticket needs you', exact: true });
     await expect(jump).toBeVisible();
     await expect(jump).toHaveText(/Needs you\s*1/);
     expect((await jump.locator('.jump-short').boundingBox())!.width).toBeGreaterThan(20);

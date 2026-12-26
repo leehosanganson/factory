@@ -51,7 +51,7 @@ async function mockTeam(page: Page, { notebooks = [], rows = [], fail = false }:
   return calls;
 }
 const allNotebooks = Object.keys(pages);
-const emptyBoard = (page: Page) => page.getByRole('region', { name: 'No requests yet', exact: true });
+const emptyBoard = (page: Page) => page.getByRole('region', { name: 'No tickets yet', exact: true });
 
 test('matching titles keep both projects identifiable', async ({ page }, testInfo) => {
   await mockTickets(page, []);
@@ -67,17 +67,17 @@ test('a new teammate sees the latest notebooks and requests of the team, and eac
   await page.route('**/ui/api/v1/threads/t-1', (route) => route.fulfill({ json: { thread: teamRows.find((row) => row.id === 't-1'), read_only: true, jobs: [] } }));
   await mockTeam(page, { notebooks: allNotebooks, rows: teamRows });
   await signIn(page, testInfo);
-  await expect(emptyBoard(page).getByRole('button', { name: 'New request' })).toBeVisible();
+  await expect(emptyBoard(page).getByRole('button', { name: 'New ticket' })).toBeVisible();
   // Newest change first, by the newest page in each notebook.
   await expect(group(page, 'Project notes').getByRole('link')).toHaveText(['Launch plan, 5m ago', 'Hiring notes, 3h ago', 'Team offsite, 2d ago']);
-  await expect(group(page, 'Latest requests').getByRole('link')).toHaveText(['Write the welcome email, Working, BLBob Lee', 'Fix the menu on phones, Ready to review, CCClaude Code', 'Choose a colour for the banner, Todo']);
-  await expect(group(page, 'Latest requests').getByRole('img')).toHaveCount(2);
-  await expect(group(page, 'Latest requests').getByText('Bob Lee')).toBeVisible();
-  await expect(group(page, 'Latest requests').getByText('Claude Code')).toBeVisible();
-  await expect(group(page, 'Latest requests').getByRole('link').first().getByRole('img', { name: 'Bob Lee' })).toBeVisible();
+  await expect(group(page, 'Latest tickets').getByRole('link')).toHaveText(['Write the welcome email, Working, BLBob Lee', 'Fix the menu on phones, Ready to review, CCClaude Code', 'Choose a colour for the banner, Todo']);
+  await expect(group(page, 'Latest tickets').getByRole('img')).toHaveCount(2);
+  await expect(group(page, 'Latest tickets').getByText('Bob Lee')).toBeVisible();
+  await expect(group(page, 'Latest tickets').getByText('Claude Code')).toBeVisible();
+  await expect(group(page, 'Latest tickets').getByRole('link').first().getByRole('img', { name: 'Bob Lee' })).toBeVisible();
   await expect(section(page).getByRole('button')).toHaveCount(0);
 
-  await group(page, 'Latest requests').getByRole('link').first().press('Enter');
+  await group(page, 'Latest tickets').getByRole('link').first().press('Enter');
   await expect(page).toHaveURL(/#request\/t-1$/);
   await expect(page.getByRole('dialog').getByRole('heading', { name: 'Write the welcome email' })).toBeVisible();
   await page.goBack();

@@ -411,7 +411,7 @@ test('an agent a person connected has its own face beside both names', async ({ 
   const row = page.getByRole('list', { name: 'Versions' }).getByRole('listitem').first();
   await expect(row).toContainText('Made by Claude, for Mira and Leo');
   await expect(row.locator('.maker-name')).toHaveText(['Claude, for Mira', 'Leo']);
-  await expect(row.locator('.maker .agent-face')).toHaveText(['CE']);
+  await expect(row.locator('.maker .agent-face')).toHaveAttribute('title', 'Claude, for Mira');
   await expect(row.locator('.maker .ticket-face:not(.agent-face)')).toHaveText(['LO']);
 });
 

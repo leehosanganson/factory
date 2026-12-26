@@ -170,7 +170,7 @@ test.describe('on a phone', () => {
     const lanes = (await page.locator('.ticket-lanes').boundingBox())!;
     expect(panel.x).toBeCloseTo(lanes.x, 0);
     expect(panel.x + panel.width).toBeCloseTo(lanes.x + lanes.width, 0);
-    const [owner, due, sort, search] = await Promise.all(['Owner', 'Due', 'Sort', 'Search requests'].map(async name =>
+    const [owner, due, sort, search] = await Promise.all(['Owner', 'Due', 'Sort', 'Search tickets'].map(async name =>
       (await page.getByLabel(name, { exact: true }).boundingBox())!));
     expect(due.y).toBeGreaterThanOrEqual(owner.y + owner.height);
     expect(sort.y).toBeGreaterThanOrEqual(due.y + due.height);
@@ -180,7 +180,7 @@ test.describe('on a phone', () => {
       expect(field.x + field.width).toBeCloseTo(owner.x + owner.width, 0);
     }
     await chooseOption(page.getByLabel('Sort', { exact: true }), 'due');
-    await page.getByLabel('Search requests').fill('pricing');
+    await page.getByLabel('Search tickets').fill('pricing');
     const active = page.getByRole('button', { name: 'Filter: “pricing”', exact: true });
     await active.click();
     await expect(page.getByLabel('Owner', { exact: true })).toBeHidden();
@@ -188,7 +188,7 @@ test.describe('on a phone', () => {
     await expect(card(page, 'queued-thread')).toBeHidden();
     await expect(card(page, 'run-thread')).toBeVisible();
 
-    await page.getByRole('button', { name: 'New request' }).click();
+    await page.getByRole('button', { name: 'New ticket' }).click();
     await expect(page.getByLabel('Request', { exact: true })).toBeFocused();
     await expect(page.getByLabel('Request', { exact: true })).toBeInViewport();
   });
@@ -197,7 +197,7 @@ test.describe('on a phone', () => {
     await page.setViewportSize({ width: 320, height: 844 });
     await signIn(page);
     // At this width the Mine and Everyone switch, Refresh and Filter make one line under the title.
-    const scope = page.getByRole('group', { name: 'Which requests to show' });
+    const scope = page.getByRole('group', { name: 'Which tickets to show' });
     const filters = page.getByRole('button', { name: 'Filter', exact: true });
     const title = (await page.getByRole('heading', { level: 1, name: 'Board' }).boundingBox())!;
     const filter = (await filters.boundingBox())!;
@@ -208,7 +208,7 @@ test.describe('on a phone', () => {
     expect(filter.y).toBe(group.y);
     await expectNoSidewaysScroll(page);
     await filters.click();
-    await expect(page.getByLabel('Search requests')).toBeVisible();
+    await expect(page.getByLabel('Search tickets')).toBeVisible();
     await expectNoSidewaysScroll(page);
   });
 
@@ -272,7 +272,7 @@ test.describe('on a 360px phone', () => {
 
 test('Close, Escape and Back each restore the selected card and keep filters', async ({ page }) => {
   await signIn(page);
-  const search = page.getByLabel('Search requests');
+  const search = page.getByLabel('Search tickets');
   await openBoardFilters(page);
   await search.fill('pricing');
   await page.getByRole('button', { name: /^Filter:/ }).click();
@@ -349,7 +349,7 @@ test.describe('on a desktop', () => {
   test('a card\'s More menu opens the corresponding form without submitting', async ({ page }) => {
     await signIn(page);
     const request = card(page, 'run-thread');
-    const tray = request.getByRole('group', { name: 'Request actions' });
+    const tray = request.getByRole('group', { name: 'Ticket actions' });
     await expect(tray).toBeHidden();
     await request.hover();
     await expect(tray).toBeVisible();
@@ -399,7 +399,7 @@ test.describe('on a desktop', () => {
     await expect(heading).toBeInViewport({ ratio: 1 });
     // A board with requests leaves out the way a request goes; only the empty board shows it.
     await expect(page.locator('.empty-requests')).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: 'Your requests' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Your tickets' })).toHaveCount(0);
     await expect(page.getByText('4 requests', { exact: true })).toHaveCount(0);
     const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
     await expect(refresh).toBeVisible();

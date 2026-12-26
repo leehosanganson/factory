@@ -133,7 +133,7 @@ test('moves cards from the keyboard and keeps focus on the card', async ({ page 
   await page.keyboard.press('Escape');
   await page.locator('[data-thread-id="r"]').focus();
   await page.keyboard.press('Shift+ArrowLeft');
-  await expect(page.locator('.action-toast')).toContainText('Started work cannot go back to Todo.');
+  await expect(page.locator('.action-toast')).toContainText('A card moves to Needs you when the work needs you.');
 });
 
 test('sets priority and labels from the card menu, the shortcuts and the sheet', async ({ page }, info) => {
@@ -155,7 +155,9 @@ test('sets priority and labels from the card menu, the shortcuts and the sheet',
   await field.fill('Brand new');
   await expect(page.getByRole('option', { name: 'Create “Brand new”' })).toBeVisible();
   await page.keyboard.press('Enter');
-  await expect(card(page, 'a').locator('.label-chip:visible')).toHaveText(['Ops', 'Brand new']);
+  await expect(card(page, 'a').locator('.label-chip:visible')).toHaveText(['Ops']);
+  await expect(card(page, 'a').locator('.label-more:visible')).toContainText('+1');
+  await expect(card(page, 'a').locator('.ticket-open')).toHaveAttribute('title', /Labels: Ops, Brand new/);
   await page.keyboard.press('Escape');
   await expect(page.locator('[data-thread-id="a"]')).toBeFocused();
   await expect.poll(() => state.fieldPuts.map((put) => put.body)).toEqual([{ priority: 'urgent' }, { labels: ['Ops'] }, { labels: ['Ops', 'Brand new'] }]);
@@ -409,8 +411,10 @@ test('a waiting card says why in whole words', async ({ page }, info) => {
   expect(await reason.evaluate((element) => element.scrollHeight <= element.clientHeight + 1 && element.scrollWidth <= element.clientWidth + 1)).toBe(true);
 });
 
-test('finished rows keep their due date and time apart and in line', async ({ page }, info) => {
-  await open(page, info, crowded());
+test('finished rows keep their due date and time apart and in line beside the open sheet', async ({ page }, info) => {
+  await open(page, info, crowded(), { width: 1920, height: 900 });
+  await card(page, 'a').click();
+  await expect(page.locator('.request-peek')).toBeVisible();
   // The time and the due date stand in the same place on every row, with or without a due date.
   const starts = async (part: string, ids: string[]) => new Set(await Promise.all(ids.map(async (id) => Math.round((await card(page, id).locator(part).boundingBox())!.x))));
   expect((await starts('.ticket-when', ['done', 'done2', 'done3'])).size).toBe(1);
@@ -428,7 +432,7 @@ test('a narrow card shows a label with its count or neither, and keeps both for 
   const due = card(page, 'due');
   const width = (part: string) => due.locator(part).evaluate((element) => element.getBoundingClientRect().width);
   expect(await width('.ticket-labels')).toBeLessThanOrEqual(1);
-  expect(await width('.ticket-project')).toBeLessThanOrEqual(1);
+  expect(await width('.ticket-project')).toBeGreaterThan(1);
   await expect(due.getByRole('group', { name: 'Labels' })).toContainText('Documentation');
   await expect(due).toContainText('marketing-site');
   await expect(due).toContainText('1 Dec');
@@ -588,10 +592,10 @@ for (const [name, size, sheet] of [['1440', laptop, false], ['1440 with the shee
         const inner = item.getBoundingClientRect();
         if (inner.width > 1 && (inner.right > box.right + 1 || Math.abs(inner.top + inner.height / 2 - box.top - box.height / 2) > 2)) wrong.push(`${item.className} out of line`);
       }
-      const project = row.querySelector<HTMLElement>('.ticket-project');
+      const project = article.querySelector<HTMLElement>('.ticket-project');
       if (project && project.offsetWidth > 1 && project.scrollWidth > project.clientWidth + 1) wrong.push('project cut');
       const title = article.querySelector<HTMLElement>('.ticket-open')!.title;
-      if (row.querySelector('.ticket-project') && project!.offsetWidth <= 1 && !title.includes('Project: ')) wrong.push('project not in tooltip');
+      if (project && project.offsetWidth <= 1) wrong.push('project hidden');
       if (row.querySelector<HTMLElement>('.ticket-when')!.offsetWidth <= 1 && !title.includes('Updated ')) wrong.push('time not in tooltip');
       return wrong.map((words) => `${article.querySelector('.ticket-open')!.textContent}: ${words} [${row.dataset.drop}]`);
     }));

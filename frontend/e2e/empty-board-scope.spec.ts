@@ -9,7 +9,7 @@ import { colour } from './colours.js';
 // line under it, in tab order. Thread routes are mocked
 // (tickets-mock.ts); the sign-in is the real runtime.
 
-const scope = (page: Page) => page.getByRole('group', { name: 'Which requests to show' });
+const scope = (page: Page) => page.getByRole('group', { name: 'Which tickets to show' });
 const head = (page: Page) => page.locator('[data-page="requests"] .page-head');
 const noSideScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 const rows = () => [todoRow('s-1', 'Write the release notes'), todoRow('s-2', 'Tidy the backlog')];
@@ -39,13 +39,13 @@ for (const colorScheme of ['light', 'dark'] as const) {
     test.use({ colorScheme });
 
     for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['phone', { width: 390, height: 844 }]] as const) {
-      test(`the empty board on ${name} shows the way a request goes and opens New request`, async ({ page }, testInfo) => {
+      test(`the empty board on ${name} shows the way a request goes and opens New ticket`, async ({ page }, testInfo) => {
         await page.setViewportSize(viewport);
         await mockTickets(page, []);
         await signIn(page, testInfo);
         const empty = page.locator('.empty-requests');
         // A named region for screen readers, with no visible heading and no sentences.
-        await expect(page.getByRole('region', { name: 'No requests yet', exact: true })).toBeVisible();
+        await expect(page.getByRole('region', { name: 'No tickets yet', exact: true })).toBeVisible();
         await expect(empty.getByRole('heading')).toHaveCount(0);
         await expect(empty.locator('p')).toHaveCount(0);
         await expect(empty.getByRole('listitem')).toHaveText(['Todo', 'Working', 'Ready to review', 'Done']);
@@ -57,27 +57,27 @@ for (const colorScheme of ['light', 'dark'] as const) {
         await expect(empty).toBeInViewport({ ratio: 1 });
         expect(await noSideScroll(page)).toBe(true);
         await page.screenshot({ path: testInfo.outputPath(`empty-${name}-${colorScheme}.png`) });
-        const start = empty.getByRole('button', { name: 'New request' });
+        const start = empty.getByRole('button', { name: 'New ticket' });
         await page.mouse.move(0, 0);
         await expect(start).toHaveCSS('background-color', await colour(page, 'action'));
         await start.click();
-        await expect(page.getByRole('dialog', { name: 'New request' }).getByLabel('Request', { exact: true })).toBeFocused();
+        await expect(page.getByRole('dialog', { name: 'New ticket' }).getByLabel('Request', { exact: true })).toBeFocused();
       });
     }
 
     test.describe('on a phone', () => {
       test.use({ viewport: { width: 390, height: 844 } });
 
-      test('the switch shares the title row, keeps 44px targets and the board starts higher', async ({ page }, testInfo) => {
+      test('the switch sits below the title and Search, keeps 44px targets and the board starts higher', async ({ page }, testInfo) => {
         await mockTickets(page, rows());
         await signIn(page, testInfo);
         const group = scope(page);
         const groupBox = (await group.boundingBox())!;
         const titleBox = (await title(page).boundingBox())!;
         const headBox = (await head(page).boundingBox())!;
-        // The switch is inside the title row, beside the title, not on a row of its own.
-        await expect(head(page).getByRole('group', { name: 'Which requests to show' })).toBeVisible();
-        expect(groupBox.x).toBeGreaterThan(titleBox.x + titleBox.width);
+        await expect(head(page).getByRole('button', { name: 'Search Factory' })).toBeVisible();
+        await expect(head(page).getByRole('group', { name: 'Which tickets to show' })).toBeVisible();
+        expect(groupBox.y).toBeGreaterThanOrEqual(titleBox.y + titleBox.height);
         expect(groupBox.y + groupBox.height).toBeLessThanOrEqual(headBox.y + headBox.height);
         expect(groupBox.height).toBeGreaterThanOrEqual(44);
         for (const button of await group.getByRole('button').all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -105,7 +105,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       test('with the Needs you jump it stays beside the title, the rest make one line under it, in tab order', async ({ page }, testInfo) => {
         await mockTickets(page, withQuestion());
         await signIn(page, testInfo);
-        const jump = page.getByRole('button', { name: '1 request needs you', exact: true });
+        const jump = page.getByRole('button', { name: '1 ticket needs you', exact: true });
         await expect(jump).toBeVisible();
         await toolsUnderTitle(page);
         const heading = (await title(page).boundingBox())!;
@@ -113,11 +113,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
         const headBox = (await head(page).boundingBox())!;
         expect(jumpBox.y).toBeLessThan(heading.y + heading.height);
         expect(jumpBox.y + jumpBox.height).toBeGreaterThan(heading.y);
-        // It ends at the header's 12px side gutter.
-        expect(Math.abs(jumpBox.x + jumpBox.width - (headBox.x + headBox.width - 12))).toBeLessThanOrEqual(1);
+        const search = head(page).getByRole('button', { name: 'Search Factory' });
+        const searchBox = (await search.boundingBox())!;
+        expect(searchBox.x).toBeGreaterThanOrEqual(jumpBox.x + jumpBox.width);
+        expect(Math.abs(searchBox.x + searchBox.width - (headBox.x + headBox.width - 16))).toBeLessThanOrEqual(1);
         await page.screenshot({ path: testInfo.outputPath(`board-phone-needs-you-${colorScheme}.png`) });
         // Tab follows the reading order: the jump on the title row, then the line under it left to right.
         const order = [
+          search,
           scope(page).getByRole('button', { name: 'Mine', exact: true }),
           scope(page).getByRole('button', { name: 'Everyone', exact: true }),
           head(page).getByRole('link', { name: 'This week', exact: true }),
@@ -144,7 +147,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         await mockTickets(page, rows());
         await signIn(page, testInfo);
         await head(page).getByRole('button', { name: 'Filter', exact: true }).click();
-        await page.getByLabel('Search requests').fill('release');
+        await page.getByLabel('Search tickets').fill('release');
         const active = head(page).getByRole('button', { name: 'Filter: \u201crelease\u201d', exact: true });
         await expect(active).toBeVisible();
         expect((await active.locator('.filter-label').boundingBox())!.width).toBeGreaterThan(40);
@@ -176,11 +179,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(head(page).locator('.page-actions .board-scope')).toBeVisible();
       await expect(group.getByRole('button', { name: 'Everyone', exact: true })).toHaveText('Everyone');
       const box = (await group.boundingBox())!;
-      // First of the tools in the title row, at x 1140, y 15, 162 by 30px, beside This week, Refresh and the 30px Filter icon.
-      expect(Math.round(box.x)).toBe(1140);
-      expect(Math.round(box.y)).toBe(15);
-      expect(Math.round(box.width)).toBe(162);
-      expect(Math.round(box.height)).toBe(30);
+      const heading = (await title(page).boundingBox())!;
+      expect(box.x).toBeGreaterThan(heading.x + heading.width);
+      expect(Math.abs(box.y + box.height / 2 - heading.y - heading.height / 2)).toBeLessThanOrEqual(1);
+      expect(box.height).toBeGreaterThanOrEqual(34);
       const refresh = (await head(page).getByRole('button', { name: 'Refresh' }).boundingBox())!;
       expect(box.x + box.width).toBeLessThan(refresh.x);
       await page.screenshot({ path: testInfo.outputPath(`board-desktop-${colorScheme}.png`) });

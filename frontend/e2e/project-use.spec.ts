@@ -19,12 +19,12 @@ const has = (page: Page, titles: string[]) => expect.poll(async () => [...new Se
 async function newRequest(page: Page) {
   await visitPage(page, 'Board');
   await page.locator('#new-request').click();
-  const form = page.getByRole('dialog', { name: 'New request' });
+  const form = page.getByRole('dialog', { name: 'New ticket' });
   await expect(form.getByLabel('Request', { exact: true })).toBeFocused();
   return form;
 }
 
-const composer = (page: Page) => page.getByRole('dialog', { name: 'New request' });
+const composer = (page: Page) => page.getByRole('dialog', { name: 'New ticket' });
 const notebookForm = (page: Page) => page.getByRole('dialog', { name: 'New notebook' });
 const chosen = (page: Page) => page.locator('#draft-repository-value');
 const toast = (page: Page) => page.locator('[data-toast]');
@@ -142,7 +142,7 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     await has(page, ['Names']);
   });
 
-  test('New request names the project of a folder and sends the folder', async ({ page }) => {
+  test('New ticket names the project of a folder and sends the folder', async ({ page }) => {
     await openProjects(page, { projects: [bakery(), garden()] });
     const form = await newRequest(page);
     await form.getByLabel('Request', { exact: true }).fill('Order flour');
@@ -357,7 +357,7 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
 
   test('a request started in a project has its folder chosen', async ({ page }) => {
     await openProjects(page, { projects: [bakery(), garden()], address: '#project/p1' });
-    await start(page, 'New request');
+    await start(page, 'New ticket');
     const form = composer(page);
     await expect(form.getByLabel('Request', { exact: true })).toBeFocused();
     await expect(chosen(page)).toHaveText('Bakery / Opening plan'); // The main one.
@@ -367,13 +367,13 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     await expect(form).toBeHidden();
     // Next time it is the one this person used last here. One used in another project changes nothing.
     await page.evaluate(() => { location.hash = '#project/p2'; });
-    await start(page, 'New request');
+    await start(page, 'New ticket');
     await expect(chosen(page)).toHaveText('Garden / Names');
     await expect(form.getByLabel('Request', { exact: true })).toBeFocused(); // fill types where the focus is.
     await form.getByLabel('Request', { exact: true }).fill('Weed the beds');
     expect(await send(page)).toBe('names');
     await page.evaluate(() => { location.hash = '#project/p1'; });
-    await start(page, 'New request');
+    await start(page, 'New ticket');
     await expect(chosen(page)).toHaveText('Bakery / Suppliers');
     await expect(form.getByLabel('Request', { exact: true })).toBeFocused();
     await form.getByLabel('Request', { exact: true }).fill('Order flour');
@@ -382,7 +382,7 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
 
   test('a project without open requests offers one where they would be', async ({ page }) => {
     await openProjects(page, { projects: [garden()], address: '#project/p2' });
-    const place = page.getByRole('complementary', { name: 'Project activity' }).getByRole('button', { name: 'New request' });
+    const place = page.getByRole('complementary', { name: 'Project activity' }).getByRole('button', { name: 'New ticket' });
     await expect(place).toBeVisible();
     expect((await place.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await expectNoHorizontalScroll(page);
@@ -395,7 +395,7 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     const form = composer(page);
     const text = form.getByLabel('Request', { exact: true });
     const goal = page.locator('#draft-goal-value');
-    await start(page, 'New request');
+    await start(page, 'New ticket');
     await expect(text).toBeFocused(); // fill types where the focus is.
     await text.fill('Bake the first loaf');
     await form.locator('#draft-goal').click();
@@ -403,13 +403,13 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     await page.keyboard.press('Escape');
     // Another folder of the same project is not forced on it.
     await page.evaluate(() => { location.hash = '#project/p1'; });
-    await start(page, 'New request');
+    await start(page, 'New ticket');
     await expect(chosen(page)).toHaveText('Bakery / Opening plan');
     await expect(goal).toHaveText('Open the shop');
     await expect(form.getByRole('button', { name: /^Move to/ })).toHaveCount(0);
     await page.keyboard.press('Escape');
     await page.evaluate(() => { location.hash = '#project/p2'; });
-    await start(page, 'New request');
+    await start(page, 'New ticket');
     await expect(text).toHaveValue('Bake the first loaf');
     await expect(chosen(page)).toHaveText('Bakery / Opening plan');
     await expect(goal).toHaveText('Open the shop');
@@ -536,7 +536,7 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     await expect(page.locator('.folder-caption')).toHaveCount(3);
     await plus(page).click();
     await expect(page.getByRole('main').getByRole('button', { name: 'New notebook' })).toHaveCount(0);
-    await page.locator('.project-page').getByRole('button', { name: 'New request' }).click();
+    await page.locator('.project-page').getByRole('button', { name: 'New ticket' }).click();
     await expect(chosen(page)).toHaveText('Bakery / Opening plan');
   });
 });
@@ -575,7 +575,7 @@ test('closing the form before the notebook is asked for makes none', async ({ pa
 test('a request added after the person left the page leaves no choice behind', async ({ page }) => {
   await openProjects(page, { projects: [bakery(), garden()], address: '#project/p1' });
   const form = composer(page);
-  await start(page, 'New request');
+  await start(page, 'New ticket');
   await expect(form.getByLabel('Request', { exact: true })).toBeFocused();
   await form.getByLabel('Request', { exact: true }).fill('Bake the first loaf');
   await form.locator('#draft-goal').click();
@@ -597,7 +597,7 @@ test('a request added after the person left the page leaves no choice behind', a
   await expect(page.locator('h1')).toHaveText('Garden');
   answer();
   await expect.poll(() => page.evaluate(() => Object.keys(sessionStorage).concat(Object.keys(localStorage)).filter(key => key.includes('compose')))).toEqual([]);
-  await start(page, 'New request');
+  await start(page, 'New ticket');
   await expect(chosen(page)).toHaveText('Garden / Names');
   await expect(page.locator('#draft-goal-value')).not.toHaveText('Open the shop');
 });
@@ -731,7 +731,7 @@ test('starting work by keyboard only', async ({ page }) => {
   await expect(page.locator('.folder-caption')).toHaveCount(3);
   await plus(page).focus();
   await page.keyboard.press('ArrowDown');
-  await expect(page.getByRole('main').getByRole('button', { name: 'New request' })).toBeFocused();
+  await expect(page.getByRole('main').getByRole('button', { name: 'New ticket' })).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(page.locator('.project-add').getByRole('button', { name: 'New note', exact: true })).toBeFocused();
   await page.keyboard.press('ArrowDown');
@@ -740,7 +740,7 @@ test('starting work by keyboard only', async ({ page }) => {
   await page.keyboard.press('Escape');
   await expect(plus(page)).toBeFocused();
   await page.keyboard.press('ArrowDown');
-  await expect(page.getByRole('main').getByRole('button', { name: 'New request' })).toBeFocused();
+  await expect(page.getByRole('main').getByRole('button', { name: 'New ticket' })).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(page.locator('.project-add').getByRole('button', { name: 'New note', exact: true })).toBeFocused();
   await page.keyboard.press('ArrowDown');
@@ -752,7 +752,7 @@ test('starting work by keyboard only', async ({ page }) => {
   await page.goBack();
   await plus(page).focus();
   await page.keyboard.press('ArrowDown');
-  await expect(page.getByRole('main').getByRole('button', { name: 'New request' })).toBeFocused();
+  await expect(page.getByRole('main').getByRole('button', { name: 'New ticket' })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(composer(page).getByLabel('Request', { exact: true })).toBeFocused();
 });

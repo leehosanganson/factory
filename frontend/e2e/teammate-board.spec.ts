@@ -66,7 +66,7 @@ async function openEveryone(page: Page, testInfo: { config: { metadata: Record<s
   await signIn(page, fixture.url, fixture.submitterToken);
   await reopen(page);
   await page.getByRole('button', { name: 'Everyone', exact: true }).click();
-  await expect(page.getByRole('region', { name: "Everyone's requests", exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: "Everyone's tickets", exact: true })).toBeVisible();
 }
 
 for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['phone', { width: 390, height: 844 }]] as const) {
@@ -75,7 +75,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
 
     test('the switch shows one selected option and teammate cards are marked and read-only', async ({ page }, testInfo) => {
       await openEveryone(page, testInfo);
-      const scope = page.getByRole('group', { name: 'Which requests to show' });
+      const scope = page.getByRole('group', { name: 'Which tickets to show' });
       const everyone = scope.getByRole('button', { name: 'Everyone', exact: true });
       const mine = scope.getByRole('button', { name: 'Mine', exact: true });
       await expect(everyone).toHaveAttribute('aria-pressed', 'true');
@@ -224,7 +224,7 @@ test('a teammate failed request shows the unfinished caution behind a closed dis
   await signIn(page, fixture.url, fixture.submitterToken);
   await reopen(page);
   await page.getByRole('button', { name: 'Everyone', exact: true }).click();
-  await expect(page.getByRole('region', { name: "Everyone's requests", exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: "Everyone's tickets", exact: true })).toBeVisible();
   // A teammate cannot act on someone else's failure, so it sits in Done for them.
   const failed = page.getByRole('region', { name: 'Done' });
   await expect(failed.getByText('Run failed', { exact: true })).toBeVisible();
