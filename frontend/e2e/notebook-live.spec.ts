@@ -418,6 +418,7 @@ test('after Drop in the middle of a long page, Review one goes on to the change 
   const line = page.locator('.cm-line', { hasText: 'Line 51 here.' });
   // The offer shows before the editor has scrolled to it.
   await expect(line).toBeInViewport();
+  await expect(offer(page)).toBeInViewport({ ratio: 1 });
   const spot = () => line.evaluate((el) => Math.round(el.getBoundingClientRect().top));
   const before = await spot();
   await offer(page).getByRole('button', { name: 'Drop' }).click();
@@ -778,7 +779,9 @@ test('a name label keeps off the text and off the line this person types on', as
 
 for (const [screen, width, spot] of [['a phone', 390, 'hidden'], ['a wide page', 1280, 'above']] as const) test(`with text all around, a cursor on ${screen} has its name label ${spot}`, async ({ page }) => {
   await page.setViewportSize({ width, height: 844 });
-  const words = 'The hall needs two coats of white paint and the tiles go down after that. '.repeat(12).trim().replaceAll(' ', '\u00a0');
+  // Avoid a non-breaking space run: Chrome can wrap it at the cursor widget,
+  // leaving half the line free for the label.
+  const words = 'The hall needs two coats of white paint and the tiles go down after that. '.repeat(12).trim();
   const mock = new LiveMock(title + words);
   const middle = title.length + Math.floor(words.length / 2);
   mock.join('c-ben-1', { id: 'u-ben', name: 'Ben', kind: 'person' }, { anchor: middle, head: middle });
