@@ -278,3 +278,18 @@ test('the account menu opens the list from the keyboard, and a row opens its age
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/#agents\/codex$/);
 });
+
+test('the form of an agent without a model comes with its page', async ({ page }, info) => {
+  await mockAgents(page, [codex({ settings: nothingChosen() })]);
+  // Notes whether the Model row was ever there with its form closed.
+  await page.addInitScript(() => {
+    new MutationObserver((_, observer) => {
+      if (!document.querySelector('.agent-page button.agent-row[aria-expanded="false"]') || document.querySelector('.agent-model-form')) return;
+      observer.disconnect();
+      document.documentElement.dataset.sawClosed = 'yes';
+    }).observe(document, { childList: true, subtree: true, attributes: true });
+  });
+  await openAgent(page, '#agents/codex', info);
+  await expect(model(page)).toBeVisible();
+  await expect(page.locator('html')).not.toHaveAttribute('data-saw-closed', 'yes');
+});

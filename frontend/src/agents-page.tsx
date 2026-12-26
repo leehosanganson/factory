@@ -96,7 +96,8 @@ function AgentSettings({ agent, id, csrf, refresh, failed }: { agent?: AgentChoi
   const reported = snapshot?.agents?.find(item => item.name === name);
   const settings = snapshot && (reported || !name) ? scopeView(snapshot, name) : undefined;
   const needed = settings && !(settings.settings.confirmed && (reported?.ready ?? settings.execution_ready));
-  useEffect(() => { if (needed !== undefined) setOpen(value => value ?? needed); }, [needed]);
+  // Set while rendering, so the form comes with the page and a quick press on Model does not close it.
+  if (open === undefined && needed !== undefined) setOpen(needed);
   // The Worker's first report names the agent, which then gets an address of its own.
   const named = !name && !!snapshot?.agents?.some(item => item.name);
   const ready = reported?.ready;
