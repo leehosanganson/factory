@@ -600,11 +600,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   </button>;
   const tools = <>
     <div className="board-waits">
-      {waitingToggle}{jump}
       {phone && <IconButton icon="search" label="Search Factory" onClick={() => document.dispatchEvent(new Event('factory-search'))}/>}
-    </div>
-    <div className={phone ? 'board-tools is-line' : 'board-tools'}>
-      {scopeSwitch}
       {(!phone || !filterWords) && <IconLink icon="digest" label="This week" href="#digest" />}
       <IconButton icon="refresh" label="Refresh" onClick={() => { setFiltersOpen(false); onRefresh(); }}/>
       <span className={filterWords ? 'filter-on' : 'filter-off'}>
@@ -617,6 +613,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
         {filterWords && <IconButton icon="close" label="Clear filters" onClick={clearFilters}/>}
       </span>
     </div>
+    <div className={phone ? 'board-tools is-line' : 'board-tools'}>{scopeSwitch}{waitingToggle}{jump}</div>
     <RequestComposer labels={kanban || !threads.length ? labelNames : undefined} repositories={repositories} agents={agents} people={people} queueBlocked={queueBlocked} pending={pending !== null} onOpen={() => { if (scope === 'project') onScope?.('mine'); }} onCreate={create} onAddTicket={onAddTicket}/>
   </>;
 

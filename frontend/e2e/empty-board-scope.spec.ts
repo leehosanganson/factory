@@ -3,11 +3,7 @@ import type { Page } from '@playwright/test';
 import { lanes, mockTickets, signIn, todoRow } from './tickets-mock.js';
 import { colour } from './colours.js';
 
-// The empty board draws the way a request goes, offers New request, and the Mine and
-// Everyone switch sits in the title row's tools at every width, so a phone board starts higher. When the tools do not
-// fit beside the title on a phone, the Needs you jump stays beside the title and the rest make one left-aligned
-// line under it, in tab order. Thread routes are mocked
-// (tickets-mock.ts); the sign-in is the real runtime.
+// Scope and turn share one row under the phone title.
 
 const scope = (page: Page) => page.getByRole('group', { name: 'Which tickets to show' });
 const head = (page: Page) => page.locator('[data-page="requests"] .page-head');
@@ -18,13 +14,18 @@ const title = (page: Page) => page.getByRole('heading', { name: 'Board', exact: 
 const withQuestion = () => [...Array.from({ length: 8 }, (_, index) => todoRow(`s-todo-${index}`, `Todo task ${index}`)),
   todoRow('s-ask', 'Pick a colour', { status: 'needs_answer', assigned_agent: 'codex', agent: 'Codex' })];
 
-// toolsUnderTitle checks the wrapped header: the switch, Refresh and Filter on one line below the title, starting at
-// the title's left edge, left to right in the same order as the page source (and so the tab order).
 async function toolsUnderTitle(page: Page) {
   const heading = (await title(page).boundingBox())!;
   const boxes = [];
   for (const control of await head(page).locator('.board-tools button:visible').all()) boxes.push((await control.boundingBox())!);
-  expect(boxes.length).toBeGreaterThan(2);
+  expect(boxes.length).toBeGreaterThanOrEqual(2);
+  const utilities = head(page).locator('.board-waits :is(button, a):visible');
+  expect(await utilities.count()).toBeGreaterThanOrEqual(3);
+  for (const control of await utilities.all()) {
+    const tool = (await control.boundingBox())!;
+    expect(tool.y + tool.height).toBeLessThanOrEqual(boxes[0].y);
+    expect(tool.height).toBeGreaterThanOrEqual(44);
+  }
   expect(Math.abs(boxes[0].x - heading.x)).toBeLessThanOrEqual(1);
   for (const [index, box] of boxes.entries()) {
     expect(box.y).toBeGreaterThanOrEqual(heading.y + heading.height);
@@ -103,7 +104,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         await expect(mine).toHaveAttribute('aria-pressed', 'false');
       });
 
-      test('with the Needs you jump it stays beside the title, the rest make one line under it, in tab order', async ({ page }, testInfo) => {
+      test('Needs you stays on the scope row and Tab follows both rows', async ({ page }, testInfo) => {
         await mockTickets(page, withQuestion());
         await signIn(page, testInfo);
         const jump = page.getByRole('button', { name: '1 ticket needs you', exact: true });
@@ -112,23 +113,21 @@ for (const colorScheme of ['light', 'dark'] as const) {
         const heading = (await title(page).boundingBox())!;
         const jumpBox = (await jump.boundingBox())!;
         const headBox = (await head(page).boundingBox())!;
-        expect(jumpBox.y).toBeLessThan(heading.y + heading.height);
-        expect(jumpBox.y + jumpBox.height).toBeGreaterThan(heading.y);
+        expect(jumpBox.y).toBeGreaterThanOrEqual(heading.y + heading.height);
+        expect(jumpBox.height).toBeGreaterThanOrEqual(44);
         const search = head(page).getByRole('button', { name: 'Search Factory' });
-        const searchBox = (await search.boundingBox())!;
-        expect(searchBox.x).toBeGreaterThanOrEqual(jumpBox.x + jumpBox.width);
-        expect(Math.abs(searchBox.x + searchBox.width - (headBox.x + headBox.width - 16))).toBeLessThanOrEqual(1);
+        const filter = head(page).getByRole('button', { name: 'Filter', exact: true });
+        const filterBox = (await filter.boundingBox())!;
+        expect(Math.abs(filterBox.x + filterBox.width - (headBox.x + headBox.width - 16))).toBeLessThanOrEqual(1);
         await page.screenshot({ path: testInfo.outputPath(`board-phone-needs-you-${colorScheme}.png`) });
-        // Tab follows the reading order: the jump on the title row, then the line under it left to right.
         const order = [
-          search,
+          head(page).getByRole('link', { name: 'This week', exact: true }),
+          head(page).getByRole('button', { name: 'Refresh', exact: true }), filter,
           scope(page).getByRole('button', { name: 'Mine', exact: true }),
           scope(page).getByRole('button', { name: 'Everyone', exact: true }),
-          head(page).getByRole('link', { name: 'This week', exact: true }),
-          head(page).getByRole('button', { name: 'Refresh', exact: true }),
-          head(page).getByRole('button', { name: 'Filter', exact: true }),
+          head(page).getByRole('button', { name: /^Waiting for you:/ }), jump,
         ];
-        await jump.focus();
+        await search.focus();
         for (const next of order) {
           await page.keyboard.press('Tab');
           await expect(next).toBeFocused();
@@ -185,7 +184,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       expect(Math.abs(box.y + box.height / 2 - heading.y - heading.height / 2)).toBeLessThanOrEqual(1);
       expect(box.height).toBeGreaterThanOrEqual(34);
       const refresh = (await head(page).getByRole('button', { name: 'Refresh' }).boundingBox())!;
-      expect(box.x + box.width).toBeLessThan(refresh.x);
+      expect(refresh.x + refresh.width).toBeLessThan(box.x);
       await page.screenshot({ path: testInfo.outputPath(`board-desktop-${colorScheme}.png`) });
     });
   });

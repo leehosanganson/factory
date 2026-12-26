@@ -1,4 +1,5 @@
 import { expect, test } from './fixture.js';
+import { contrast } from './colours.js';
 import type { Locator, Page } from '@playwright/test';
 import { card, mockTickets, signIn, todoRow } from './tickets-mock.js';
 
@@ -44,11 +45,7 @@ async function colours(element: Locator) {
   });
 }
 
-const luminance = ([r, g, b]: number[]) => {
-  const [lr, lg, lb] = [r, g, b].map((value) => { const c = value / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
-  return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
-};
-const contrast = (a: number[], b: number[]) => { const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (high + 0.05) / (low + 0.05); };
+
 
 for (const colorScheme of ['light', 'dark'] as const) {
   test.describe(`${colorScheme} mode`, () => {

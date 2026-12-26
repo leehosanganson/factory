@@ -1,4 +1,5 @@
 import { expect, reopen, test } from './fixture.js';
+import { contrast } from './colours.js';
 import type { Page, Route, TestInfo } from '@playwright/test';
 import { card, lanes, mockTickets, self, signIn, todoRow, type Row } from './tickets-mock.js';
 import { visitPage } from './navigation.js';
@@ -72,14 +73,14 @@ test('each card shows the face of whoever must act next, and none while nobody m
   await named('todo-theirs', 'Bob Lee, waiting for them');
 });
 
-test('my face is filled with the status colour and stands clear of the agent letters', async ({ page }, testInfo) => {
+test('my face keeps the normal neutral background and stands clear of the agent letters', async ({ page }, testInfo) => {
   await openBoard(page, testInfo);
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 });
     const mine = turn(page, 'review-me').locator('.ticket-face');
     const theirs = turn(page, 'review-bob').locator('.ticket-face');
     const fill = (face: typeof mine) => face.evaluate((element) => getComputedStyle(element).backgroundColor);
-    expect(await fill(mine)).not.toBe(await fill(theirs));
+    expect(await fill(mine)).toBe(await fill(theirs));
     const agent = (await card(page, 'review-me').locator('.agent-face').boundingBox())!;
     const box = (await mine.boundingBox())!;
     // It overlaps no more than the empty edge of the agent's tile.
@@ -94,16 +95,20 @@ for (const colorScheme of ['light', 'dark'] as const) test(`a question, a failed
   // The first colour of the face's shadow is its ring; the token is read on the same face.
   const ring = (id: string, token: string) => turn(page, id).locator('.ticket-face').evaluate((face, name) => {
     const probe = document.createElement('i');
-    probe.style.boxShadow = `inset 0 0 0 1.5px var(--${name})`;
+    probe.style.boxShadow = `inset 0 0 0 2px var(--${name})`;
     face.append(probe);
     const wanted = getComputedStyle(probe).boxShadow;
     probe.remove();
-    return { shown: getComputedStyle(face).boxShadow.slice(0, wanted.length), wanted };
+    const rgb = (value: string) => value.match(/\d+/g)!.slice(0, 3).map(Number);
+    return { shown: getComputedStyle(face).boxShadow.slice(0, wanted.length), wanted,
+      ringColour: rgb(wanted), disc: rgb(getComputedStyle(face).backgroundColor), surface: rgb(getComputedStyle(face.closest('.request-card')!).backgroundColor) };
   }, token);
   const seen = new Set<string>();
   for (const [id, token] of [['ask', 'warn'], ['failed', 'bad'], ['review-me', 'accent'], ['review-bob', 'accent']]) {
-    const { shown, wanted } = await ring(id, token);
+    const { shown, wanted, ringColour, disc, surface } = await ring(id, token);
     expect(shown, id).toBe(wanted);
+    expect(contrast(ringColour, disc), id).toBeGreaterThanOrEqual(3);
+    expect(contrast(ringColour, surface), id).toBeGreaterThanOrEqual(3);
     seen.add(shown);
   }
   expect(seen.size).toBe(3);
@@ -382,7 +387,7 @@ test('on a phone without a switch the tools stay together when the jump disappea
   await expect(toggle(page)).toBeFocused();
   const row = async (name: string) => { const box = (await page.getByRole('button', { name, exact: true }).boundingBox())!; return box.y + box.height / 2; };
   const mine = (await toggle(page).boundingBox())!;
-  expect(await row('Refresh')).toBeGreaterThan(mine.y + mine.height);
+  expect(await row('Refresh')).toBeLessThan(mine.y);
   expect(Math.abs(await row('Refresh') - await row('Filter'))).toBeLessThanOrEqual(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
@@ -411,12 +416,16 @@ for (const width of [1280, 390]) test(`keyboard focus stays on it when the last 
     await expect(toggle(page)).toBeFocused();
   }
   // The keyboard goes on in the order the eye reads.
+  for (const name of ['Everyone', 'Mine', 'Filter', 'Refresh']) {
+    await page.keyboard.press('Shift+Tab');
+    await expect(page.getByRole('button', { name, exact: true })).toBeFocused();
+  }
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.getByRole('link', { name: 'This week', exact: true })).toBeFocused();
   if (width === 390) {
-    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
     await expect(page.getByRole('button', { name: 'Search Factory', exact: true })).toBeFocused();
   }
-  await page.keyboard.press('Tab');
-  await expect(page.getByRole('button', { name: 'Mine', exact: true })).toBeFocused();
 });
 
 test('another filter that hides what waits for me says so, and Show brings it back with the button still on', async ({ page }, testInfo) => {
@@ -492,7 +501,7 @@ test('it stays on across Mine and Everyone, and counts what older pages bring', 
   await expect(page.locator('[data-thread-id]')).toHaveCount(6);
 });
 
-test('on a phone it is a 44px target beside the title, the other tools make a line under it, and the page does not scroll sideways', async ({ page }, testInfo) => {
+test('on a phone it is a 44px target in the scope row under the title, and the page does not scroll sideways', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openBoard(page, testInfo);
   const box = (await toggle(page).boundingBox())!;
@@ -502,11 +511,14 @@ test('on a phone it is a 44px target beside the title, the other tools make a li
   expect((await toggle(page).boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await toggle(page).click();
   const title = (await page.getByRole('heading', { level: 1, name: 'Board' }).boundingBox())!;
-  expect(box.x).toBeGreaterThan(title.x + title.width);
+  expect(box.y).toBeGreaterThanOrEqual(title.y + title.height);
   await expect(page.locator('.board-tools.is-line')).toContainText('Everyone');
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
-    expect((await page.locator('.board-tools').boundingBox())!.y).toBeGreaterThanOrEqual((await toggle(page).boundingBox())!.y + 44);
+    const scope = (await page.locator('.board-scope').boundingBox())!;
+    const disc = (await toggle(page).boundingBox())!;
+    expect(disc.x).toBeGreaterThanOrEqual(scope.x + scope.width);
+    expect(Math.abs(scope.y - disc.y)).toBeLessThanOrEqual(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   }
 });

@@ -349,7 +349,7 @@ test('a filter that hides a request needing you says so instead of All clear, an
   await expect(page.getByRole('region', { name: 'Needs you', exact: true }).locator('[data-thread-id="question"]')).toBeVisible();
 });
 
-test('on a phone with a filter on the jump stays on the title row, the other tools make one line under it, and the jump keeps its words in its name', async ({ page }) => {
+test('on a phone with a filter on the jump stays on the scope row below the title, and the jump keeps its words in its name', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openBoard(page, boardThreads);
   const tools = page.locator('.page-head .page-actions');
@@ -364,8 +364,10 @@ test('on a phone with a filter on the jump stays on the title row, the other too
   expect((await jump.locator('.jump-words').boundingBox())!.width).toBeLessThanOrEqual(1);
   const heading = (await page.locator('.page-head h1').boundingBox())!;
   const jumpBox = (await jump.boundingBox())!;
-  expect(jumpBox.y).toBeLessThan(heading.y + heading.height);
-  expect(jumpBox.y + jumpBox.height).toBeGreaterThan(heading.y);
+  expect(jumpBox.y).toBeGreaterThanOrEqual(heading.y + heading.height);
+  expect(jumpBox.height).toBeGreaterThanOrEqual(44);
+  const scope = (await tools.locator('.board-scope').boundingBox())!;
+  expect(Math.abs(scope.y - jumpBox.y)).toBeLessThanOrEqual(1);
   expect((await page.locator('.page-head .board-tools').boundingBox())!.y).toBeGreaterThanOrEqual(heading.y + heading.height);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });

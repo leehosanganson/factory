@@ -250,7 +250,8 @@ body:has(.request-composer[open]) { overflow: hidden; }
 @media (width >= 941px) {
 }
 @media (width < 375px) {
-  .workbench .board-tools .board-scope button { padding-inline: 6px; }
+  .workbench .board-tools .board-scope button { padding-inline: 4px; }
+  .workbench .board-tools :is(.waiting-toggle, .answer-jump) { padding-inline: 4px; gap: 2px; }
 }
 .workbench [data-page="requests"] .board-scope button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--accent), var(--thumb-shadow); }
 .workbench [data-page="requests"] .board-scope button:focus-visible { box-shadow: none; }
@@ -261,9 +262,9 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .workbench .card-reply input { flex: 1; min-width: 0; margin: 0; padding-inline: 8px; }
 .workbench .card-reply .icon-action { color: var(--accent); flex: none; }
 @media (width < 941px) {
-  .workbench [data-page="requests"] .board-tools > .icon-action, .workbench .board-tools .filter-off .filter-button { border: 0; background: transparent; box-shadow: none; }
-  .workbench .board-waits .answer-jump { border-radius: var(--radius-pill); font: var(--type-small); }
-  .workbench .board-waits .waiting-toggle[aria-pressed="false"] { box-shadow: none; }
+  .workbench [data-page="requests"] .board-waits > .icon-action, .workbench .board-waits .filter-off .filter-button { border: 0; background: transparent; box-shadow: none; }
+  .workbench .board-tools .answer-jump { border-radius: var(--radius-pill); font: var(--type-small); }
+  .workbench .board-tools .waiting-toggle[aria-pressed="false"] { box-shadow: none; }
   .workbench .board-tools .board-scope { margin-right: auto; }
   .workbench .card-reply input { font-size: 16px; min-height: 44px; }
   .workbench .lane-strip { position: relative; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; padding: 3px; }
@@ -274,7 +275,8 @@ body:has(.request-composer[open]) { overflow: hidden; }
   .workbench .lane-slider > .ticket-lane:last-child { margin-right: 44px; }
   .lane-slider .lane-heading:not(:has(button)) { position: absolute; clip-path: inset(50%); }
   .workbench .lane-slider .lane-heading:has(.lane-add) > :not(.lane-add) { position: absolute; clip-path: inset(50%); }
-  .workbench .lane-slider .lane-heading:has(.lane-add) { min-height: 44px; }
+  .workbench .lane-slider .ticket-lane:has(.lane-add) { display: flex; flex-direction: column; }
+  .workbench .lane-slider .lane-heading:has(.lane-add) { order: 1; min-height: 44px; }
   .workbench .lane-slider .request-card { touch-action: auto; }
 }
 @media (prefers-reduced-motion: no-preference) {
