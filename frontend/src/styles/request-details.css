@@ -37,7 +37,7 @@
 .step-track > :is([data-state="completed"], [data-state="started"]) { background: var(--accent); }
 .step-track > [data-state="failed"] { background: var(--bad); }
 /* A check is one row: its mark, its name, its time and, when it printed something, a chevron that opens that. */
-.check-results { list-style: none; margin: 0 calc(-1 * var(--space-2)); padding: 0; }
+.check-results { list-style: none; margin: 0; padding: 0; }
 .check-results > li { display: grid; grid-template-columns: minmax(0, 1fr); color: var(--warn); }
 .check-results > [data-outcome="failed"] { color: var(--bad); }
 .check-results > [data-outcome="passed"] { color: inherit; }
@@ -221,6 +221,7 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
 .workbench .request-peek .request-details { margin-top: 12px; border: 0; }
 .workbench .request-peek .request-details > summary { color: var(--muted); font: var(--type-small); }
 @media (max-width: 680px) {
+  .workbench main > .thread-review { padding-inline: 0; }
   .workbench .request-peek { width: 100%; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; }
   .workbench .peek-actions { padding: calc(12px + env(safe-area-inset-top)) 8px 4px 16px; position: relative; }
   .workbench .peek-actions .peek-handle { top: 0; height: 20px; }
@@ -233,10 +234,8 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
   .workbench .request-peek { animation: open-ticket var(--open) var(--ease); }
   @media (max-width: 680px) { .workbench .request-peek { animation: raise-ticket var(--rise) var(--ease); } }
 }
-@keyframes open-ticket { from { opacity: 0; transform: scale(.94); } }
+@keyframes open-ticket { from { opacity: 0; } }
 @keyframes raise-ticket { from { transform: translateY(100%); } }
-@keyframes approved { from { stroke-dashoffset: 64; } }
-@keyframes burst { from { transform: scale(.25); } to { transform: scale(1.35); opacity: 0; } }
 
 .assignee-menu[data-search] > input { position: sticky; top: 0; z-index: 1; min-height: var(--button-height); }
 .assignee-groups { display: grid; align-items: start; }

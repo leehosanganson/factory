@@ -37,7 +37,7 @@
 .comment-input textarea { display: block; }
 .comment-input:has(.mention-open) textarea { padding-left: calc(var(--button-height) + 4px); }
 .workbench .comment-input .mention-open { position: absolute; left: 0; top: 0; width: var(--button-height); height: var(--button-height); padding: 0; margin: 0; color: var(--accent); font-size: 18px; text-decoration: none; }
-.comment-composer:focus-within { position: sticky; bottom: 0; z-index: 1; }
+.comment-composer:focus-within:not([data-notes]) { position: sticky; bottom: 0; z-index: 1; }
 /* One line of text makes the box exactly as tall as the button beside it; longer text grows it (CommentField). */
 .comment-composer textarea { min-height: var(--button-height); max-height: 28dvh; padding-block: calc((var(--button-height) - 1.5em - 2px) / 2); font-size: .875rem; line-height: 1.5; }
 /* Answering a question is the page's main action, so its box and button stay tall at every width. */

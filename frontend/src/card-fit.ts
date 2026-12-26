@@ -7,14 +7,15 @@ import { dueDayWords, dueWords } from './thread-due-date';
 // first, and named in the card's tooltip; the sheet shows them all. board-kanban.css hides what data-drop names. A lane card with a date
 // never shows the updated time, because two times side by side read as one; everywhere else it goes nearly last, so cards
 // side by side all show it. Last, a status pill gives up its fill and padding, and then the due date goes.
-const steps = (dueFirst: boolean) => ['weekday', 'label', 'labels', 'start', ...(dueFirst ? [] : ['time']), 'day', 'pill', 'due'];
+const steps = (dueFirst: boolean) => ['weekday', 'project', 'label', 'labels', 'start', 'mark', ...(dueFirst ? [] : ['time']), 'day', 'pill', 'due'];
 
-function droppedWords(dropped: string[], thread: Thread) {
+function droppedWords(dropped: string[], thread: Thread, project?: string) {
   const has = (step: string) => dropped.includes(step);
   const labels = thread.labels ?? [];
   const done = requestStatus(thread).key === 'done';
   const due = dueWords(thread.due_date, done);
   return [
+    has('project') && project && `Project: ${project}`,
     (has('labels') || has('label')) && labels.length > (has('labels') ? 0 : 1) && `Labels: ${labels.join(', ')}`,
     (has('start') || due?.overdue || done) && thread.start_date && thread.start_date !== thread.due_date && 'From ' + dueDayWords(thread.start_date),
     (has('weekday') || has('day') || has('due')) && due?.text,
@@ -48,14 +49,14 @@ export function useCardFit(card: RefObject<HTMLElement | null>, thread: Thread) 
       }
       // Leaving out a wide item can make room again for one dropped before it, but never for the updated time beside a due date.
       for (const step of [...dropped].reverse()) {
-        if ((step === 'time' && dueFirst) || (step === 'start' && dropped.includes('due') && thread.due_date)) continue;
+        if ((step === 'project' && dropped.includes('mark')) || (step === 'time' && dueFirst) || (step === 'start' && dropped.includes('due') && thread.due_date)) continue;
         const rest = dropped.filter((other) => other !== step);
         row.dataset.drop = rest.join(' ');
         if (fits(row)) dropped.splice(dropped.indexOf(step), 1);
       }
       row.dataset.drop = dropped.join(' ');
       // The whole title is a tip on the words only: on the button, a screen reader would read the title twice.
-      const words = droppedWords(dropped, thread);
+      const words = droppedWords(dropped, thread, row.querySelector('.ticket-project')?.textContent ?? undefined);
       button.title = words;
       button.querySelector('span')!.title = [threadLabel(thread), words].filter(Boolean).join(' · ');
     };

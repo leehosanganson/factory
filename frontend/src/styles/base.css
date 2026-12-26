@@ -38,7 +38,7 @@
   --ground: light-dark(#f4f7fc, #070c15); --dot: light-dark(#d3dbe9, #263143); --wire: light-dark(#a7b2c6, #4a566b);
   --white: #fff;
   --danger-hover: light-dark(var(--bad-strong), #5a262f);
-  --button-height: 30px; --icon-size: 28px; --row-height: 36px; --face-size: 24px; --face-text: 11px;
+  --button-height: 30px; --icon-size: 28px; --row-height: 36px; --face-size: 24px; --face-text: 12px;
   --page-edge: 20px;
   --text: .875rem; --meta: .8125rem;
   --type-note: 600 1.75rem/2.125rem var(--font-ui);

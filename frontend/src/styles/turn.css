@@ -10,13 +10,12 @@
 .turn-face > .ticket-face, .ticket-progress[data-turn] > .ticket-owner > .ticket-face, .ticket-progress[data-turn] > .assignee-picker > .assignee-trigger > .ticket-face { box-shadow: inset 0 0 0 1.5px var(--turn); }
 .turn-face[data-mine] > .ticket-face, .ticket-progress[data-mine] > .ticket-owner > .ticket-face, .ticket-progress[data-mine] > .assignee-picker > .assignee-trigger > .ticket-face { background: var(--turn); color: var(--on-accent); }
 /* The person stands right beside the agent's tile and never covers its letters. */
-.ticket-progress > :is(.assignee-picker:not(.is-empty), .ticket-agent) + .turn-face { margin-left: -4px; }
-@media (width >= 941px) { .ticket-progress > .assignee-picker:not(.is-empty) + .turn-face { margin-left: -8px; } }
+.ticket-progress > :is(.assignee-picker:not(.is-empty), .ticket-agent) + .turn-face { margin-left: -5px; }
+@media (width >= 941px) { .ticket-progress > .assignee-picker:not(.is-empty) + .turn-face { margin-left: -6px; } }
 .notice-faces > .agent-face + .turn-face { margin-left: -1px; }
 /* The Inbox keeps both faces in columns: a person without an agent stands in the person's place, and the ring of a
    working agent starts on the tile's edge, so the tile is as wide as those above and below it. */
 .notice-faces > .turn-face:first-child { margin-left: calc(var(--face-size) - 1px); }
-.notice-row > .notice-faces[data-live] > .agent-face { outline-offset: -1px; }
 :is(.assignee-picker, .ticket-agent, .agent-face) + .turn-face > .ticket-face { box-shadow: inset 0 0 0 1.5px var(--turn), 0 0 0 2px var(--turn-gap, var(--panel)); }
 
 /* The board's one press: my own face with the number of requests that wait for me. */

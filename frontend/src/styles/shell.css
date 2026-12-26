@@ -77,7 +77,7 @@ button:not(.icon-action) > svg[aria-hidden] { flex: none; }
 .draft-options { border-left: 1px solid var(--line); padding-left: 4px; }
 .workbench .draft-more > .icon-action { color: var(--ink); }
 .draft-more [aria-expanded="true"] { background: var(--accent-tint); }
-.workbench .sidebar .new-request { align-self: start; margin-left: 10px; padding-block: 0; background: var(--panel); color: var(--ink); border: 1px solid var(--control-line); font: var(--type-item); }
+.workbench .sidebar .new-request { align-self: start; margin-left: 10px; padding-block: 0; background: var(--panel); color: var(--ink); border: 1px solid var(--control-line); font: var(--type-section); }
 .workbench .sidebar .new-request:hover { background: var(--hover); }
 .sidebar-footer .account-trigger { white-space: nowrap; }
 @media (941px <= width < 1200px) { .sidebar-footer .account-trigger { gap: 4px; padding-inline: 6px; } }

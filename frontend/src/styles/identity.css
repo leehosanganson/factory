@@ -5,6 +5,7 @@
 }
 .project-stamp.project-picture > svg { width: 78%; height: 78%; }
 
+[data-face][data-wide] { --face-text: 10px; }
 [data-face][data-kind="person"] { border-radius: 50%; background: var(--hue-fill); color: var(--hue-ink); }
 [data-face][data-kind="agent"] { display: grid; place-items: center; border-radius: 28%; background: var(--accent-tint); color: var(--accent); }
 @media (prefers-reduced-motion: no-preference) {

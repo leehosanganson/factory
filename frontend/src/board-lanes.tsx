@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { StateMark, type StatusKey } from './status';
+import type { StatusKey } from './status';
 
 export function BoardLanes({ slider, groups, count, children }: {
   slider: boolean; groups: { id: string; word: string; state: StatusKey; size: number }[]; count: number; children: ReactNode;
@@ -7,6 +7,7 @@ export function BoardLanes({ slider, groups, count, children }: {
   const track = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(0);
+  const previousWidth = useRef(0);
   const previous = useRef(new Map<string, DOMRect>());
   useLayoutEffect(() => {
     const lanes = track.current!;
@@ -16,6 +17,9 @@ export function BoardLanes({ slider, groups, count, children }: {
     }
     const next = new Map<string, DOMRect>();
     const origin = lanes.getBoundingClientRect();
+    // Switching layouts is not a card move.
+    if (previousWidth.current !== origin.width) previous.current.clear();
+    previousWidth.current = origin.width;
     for (const button of lanes.querySelectorAll<HTMLElement>('[data-thread-id]')) {
       const id = button.dataset.threadId!;
       const card = button.closest('article')!;
@@ -28,7 +32,7 @@ export function BoardLanes({ slider, groups, count, children }: {
       const dx = old ? old.x - rect.x : 0;
       const dy = old ? old.y - rect.y : -10;
       if (dx || dy) card.animate([{ transform: `translate(${dx}px, ${dy}px)`, opacity: old ? 1 : 0 }, { transform: 'none', opacity: 1 }],
-        { duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)' });
+        { duration: 180, easing: 'cubic-bezier(.2,.8,.2,1)' });
     }
     previous.current = next;
   }, [children, slider]);
@@ -51,11 +55,11 @@ export function BoardLanes({ slider, groups, count, children }: {
   }
   return <>
     {slider && <div className="lane-strip" role="group" aria-label="Ticket lanes" ref={strip}>
-      {groups.map(({ id, word, state, size }, i) => <button type="button" key={id} aria-pressed={i === Math.min(index, count - 1)} onClick={() => {
+      {groups.map(({ id, word, size }, i) => <button type="button" key={id} aria-pressed={i === Math.min(index, count - 1)} onClick={() => {
         const lanes = track.current!;
         const target = lanes.children[i] as HTMLElement;
         lanes.scrollLeft = target.offsetLeft - (lanes.children[0] as HTMLElement).offsetLeft;
-      }}><StateMark state={state}/>{word}<span>{size}</span></button>)}
+      }}>{word}<span>{size}</span></button>)}
     </div>}
     <div ref={track} className={slider ? 'ticket-lanes lane-slider' : 'ticket-lanes'} data-count={count} onScroll={slider ? follow : undefined}>{children}</div>
   </>;
