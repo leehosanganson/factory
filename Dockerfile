@@ -41,7 +41,7 @@ ENTRYPOINT ["/factory", "server", "--config", "/etc/factory/server.json"]
 FROM scratch AS cli
 COPY --from=build /out/factory /factory
 
-FROM alpine:3.24 AS worker
+FROM alpine:3.25 AS worker
 RUN apk add --no-cache git && addgroup -S -g 65532 factory && adduser -S -D -H -u 65532 -G factory factory
 COPY --from=build /out/factory /factory
 ENV FACTORY_IMAGE_ROLE=worker
