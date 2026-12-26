@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -64,6 +65,17 @@ func ValidPictureName(file string) bool {
 func ValidPicturePath(picturePath string) bool {
 	base, ok := strings.CutPrefix(picturePath, notebookPagesDir+"/")
 	return ok && ValidPictureName(base)
+}
+
+// PagePictures names the pictures of the notebook that a page shows or links to, once each.
+func PagePictures(content string) []string {
+	var files []string
+	for _, link := range textLinks(PageBody(content)) {
+		if ValidPictureName(link.file) && !slices.Contains(files, link.file) {
+			files = append(files, link.file)
+		}
+	}
+	return files
 }
 
 // PictureContentType is the media type of a picture with this name.
@@ -470,7 +482,7 @@ func (f *Folder) AddPicture(ctx context.Context, name string, chunk PictureChunk
 			return Picture{}, ErrUnsupportedLayout
 		}
 		title := pictureTitle(final)
-		if err := commitAs(ctx, dir, ActorYou, pageSubject(ActorYou, "Added "+title, title), "create", contributorTrailers(credits)...); err != nil {
+		if err := commitAs(ctx, dir, ActorYou, PageSubject(ActorYou, "Added "+title, title), "create", contributorTrailers(credits)...); err != nil {
 			return Picture{}, err
 		}
 	}
