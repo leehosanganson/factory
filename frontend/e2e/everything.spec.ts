@@ -58,7 +58,7 @@ test('asset cards remember the view and preview only visible pages', async ({ pa
   await page.reload();
   await page.getByRole('button', { name: 'Show rows' }).click();
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Show cards' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Show rows' })).toHaveAttribute('aria-pressed', 'true');
 });
 
 const requestTitles = ['Pay the plumber', 'Check the roof quote', 'Order tiles', 'Plan the shop window', 'Fix the login bug'];
@@ -119,6 +119,7 @@ function trackNotebookCalls(page: Page) {
 // mockApi mocks the session, request listing and notebook routes. Routes added later take precedence, so a later call
 // replaces the answers of an earlier one.
 async function mockApi(page: Page, options: Options = {}) {
+  await page.route('**/ui/api/v1/schedules', route => route.fulfill({ json: { schedules: [] } }));
   const all = options.requests ?? requests;
   const notebooks = options.notebooks ?? renovation;
   const source = options.pages ?? pages;
@@ -281,8 +282,8 @@ test('Assets lists needs-you requests come first, then ready to review, then the
     'Pay the plumber', 'Check the roof quote', 'Order tiles', 'Renovation plan',
     'Window ideas', 'Kitchen budget', 'Plan the shop window', 'Fix the login bug',
   ]);
-  await expect(rows(page).first().getByRole('img', { name: 'Request: Needs you', exact: true })).toBeVisible();
-  await expect(rows(page).nth(1).getByRole('img', { name: 'Request: Ready to review', exact: true })).toBeVisible();
+  await expect(rows(page).first().getByRole('img', { name: 'Ticket: Needs you', exact: true })).toBeVisible();
+  await expect(rows(page).nth(1).getByRole('img', { name: 'Ticket: Ready to review', exact: true })).toBeVisible();
   await expect(rows(page).nth(4).getByRole('img', { name: 'Note', exact: true })).toBeVisible();
   expect(new URL(page.url()).hash).toBe('#everything');
 });
@@ -340,9 +341,9 @@ test('every row names its project, and a row opens the thing it shows', async ({
 test('the kind filter, the project filter and the title search each work alone and together', async ({ page }) => {
   await signIn(page);
   await openEverything(page);
-  await kindButton(page, 'Requests').click();
+  await kindButton(page, 'Tickets').click();
   await expect(page).toHaveURL(/#everything\?kind=request$/);
-  await expect(kindButton(page, 'Requests')).toHaveAttribute('aria-pressed', 'true');
+  await expect(kindButton(page, 'Tickets')).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(() => titles(page)).toEqual(['Pay the plumber', 'Check the roof quote', 'Order tiles', 'Plan the shop window', 'Fix the login bug']);
 
   await kindButton(page, 'All').click();
@@ -520,7 +521,7 @@ test('a request list that has not answered shows loading rows, not an empty list
 test('requests that fail say so, with a retry, and notebooks still show', async ({ page }) => {
   await signIn(page, { requestsFail: true });
   await openEverything(page);
-  await expect(page.getByText('Requests could not be loaded.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Tickets could not be loaded.', { exact: true })).toBeVisible();
   await expect(page.locator('.every-notes').getByRole('button', { name: 'Try again', exact: true })).toBeVisible();
   await expect.poll(() => titles(page)).toEqual(['Renovation plan', 'Window ideas', 'Kitchen budget']);
 });
@@ -528,7 +529,7 @@ test('requests that fail say so, with a retry, and notebooks still show', async 
 test('requests partly read say the list is not complete, and keep what was read', async ({ page }) => {
   await signIn(page, { requestsFailAfterFirst: true });
   await openEverything(page);
-  await expect(page.getByText('Some requests could not be loaded. This list is not complete.', { exact: true })).toBeVisible({ timeout: 10000 });
+  await expect(page.getByText('Some tickets could not be loaded. This list is not complete.', { exact: true })).toBeVisible({ timeout: 10000 });
   await expect.poll(() => titles(page)).toContain('Pay the plumber');
 });
 
@@ -626,8 +627,8 @@ test('each row has one mark: the status for a request, the kind for a notebook o
   await openEverything(page);
   await expect(rows(page)).toHaveCount(8);
   for (const row of await rows(page).all()) await expect(row.locator('.every-mark')).toHaveCount(1);
-  await expect(rows(page).first().getByRole('img', { name: 'Request: Needs you', exact: true })).toBeVisible();
-  await expect(rows(page).nth(1).getByRole('img', { name: 'Request: Ready to review', exact: true })).toBeVisible();
+  await expect(rows(page).first().getByRole('img', { name: 'Ticket: Needs you', exact: true })).toBeVisible();
+  await expect(rows(page).nth(1).getByRole('img', { name: 'Ticket: Ready to review', exact: true })).toBeVisible();
   await expect(rows(page).nth(4).getByRole('img', { name: 'Note', exact: true })).toBeVisible();
   await expect(page.locator('.every-spacer')).toHaveCount(0);
   await expect(rows(page).nth(2)).toHaveClass(/every-gap/);
@@ -831,7 +832,7 @@ test('a phone shows the project under each title and does not scroll sideways', 
   await expect(rows(page)).toHaveCount(8);
   await expect(rows(page).nth(1).locator('.every-project')).toHaveText('site');
   await expectNoHorizontalScroll(page);
-  await expect(kindButton(page, 'Requests')).toHaveText('Requests');
+  await expect(kindButton(page, 'Tickets')).toHaveText('Tickets');
   const found = await new AxeBuilder({ page }).include('.everything-page').withTags(['wcag2a', 'wcag2aa']).analyze();
   expect(found.violations.map(({ id, nodes }) => ({ id, nodes: nodes.map(({ target, failureSummary }) => ({ target, failureSummary })) }))).toEqual([]);
 });
@@ -840,4 +841,44 @@ test('the project menu has an accessible name that includes Project', async ({ p
   await signIn(page);
   await openEverything(page);
   await expect(page.getByRole('button', { name: 'Project', exact: true })).toBeVisible();
+});
+
+test('cards and rows share keyboard navigation and preserve the active kind', async ({ page }) => {
+  await signIn(page);
+  await openEverything(page);
+  await expect(rows(page)).toHaveCount(8);
+  const links = page.locator('.every-link');
+  await links.first().focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(links.nth(1)).toBeFocused();
+  await kindButton(page, 'Tickets').click();
+  const cards = page.getByRole('button', { name: 'Show cards' });
+  await cards.click();
+  await expect(cards).toHaveAttribute('aria-pressed', 'true');
+  await expect(kindButton(page, 'Tickets')).toHaveAttribute('aria-pressed', 'true');
+  await links.first().focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(links.nth(1)).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(links.first()).toBeFocused();
+});
+
+test('asset filters show pictures, linked code and active schedules from their own sources', async ({ page }) => {
+  await signIn(page);
+  await page.route('**/ui/api/v1/git/projects', route => route.fulfill({ json: { projects: [{ alias: 'site', url: 'https://example.org/team/site' }] } }));
+  await page.route('**/ui/api/v1/folder/notebooks/shop/pages', route => route.fulfill({ json: { pages: [], pictures: [{ file: 'shop front.jpg', size: 122 }] } }));
+  await page.route('**/ui/api/v1/schedules', route => route.fulfill({ json: { schedules: [{ id: 'one', status: 'active' }, { id: 'two', status: 'removed' }] } }));
+  await page.route('**/ui/api/v1/schedules/one', route => route.fulfill({ json: { id: 'one', repository: 'site', task: 'Check front page', cron: '0 8 * * *' } }));
+  await openEverything(page);
+  await kindButton(page, 'Schedules').click();
+  await expect(page.locator('.every-link')).toHaveText('Check front page');
+  await expect(page.locator('.every-link')).toHaveAttribute('href', '#operations');
+  await kindButton(page, 'Files').click();
+  await expect(page.locator('.every-link')).toHaveAttribute('href', '/ui/api/v1/folder/notebooks/shop/pictures/shop%20front.jpg');
+  await kindButton(page, 'Code').click();
+  await page.getByRole('button', { name: 'Show cards' }).click();
+  await expect(page.locator('.asset-card', { hasText: 'site' })).toContainText('example.org');
+  await kindButton(page, 'Apps').click();
+  await page.locator('.every-empty').getByRole('button', { name: 'Clear' }).click();
+  await expect(kindButton(page, 'All')).toHaveAttribute('aria-pressed', 'true');
 });
