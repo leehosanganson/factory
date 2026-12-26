@@ -21,6 +21,7 @@
 .goal-status { display: grid; grid-template-columns: minmax(0, 1fr) 13rem; align-items: center; gap: 12px; }
 .goal-status .goal-progress { grid-area: 1 / 1; }
 .goal-status .goal-facts { grid-area: 1 / 2; justify-content: end; flex-wrap: nowrap; white-space: nowrap; }
+.goal-status .goal-facts .ticket-due { margin-left: auto; }
 .goal-team { display: flex; gap: var(--space-1); }
 .goal-request-state > .status { justify-self: end; }
 .goal-page .goal-request-state { display: grid; grid-template-columns: auto auto 9rem; margin-left: auto; }

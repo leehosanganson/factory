@@ -319,11 +319,14 @@ test('on a desktop every goal keeps its owner and due date on one line', async (
   await openGoals(page);
   const rows = page.locator('.goal-card');
   await expect(rows).toHaveCount(3);
+  const faces = new Set<number>();
   for (const row of await rows.all()) {
     const [face, due] = await Promise.all([row.locator('.goal-facts .ticket-face').boundingBox(), row.locator('.ticket-due').boundingBox()]);
     expect(face!.x + face!.width).toBeLessThanOrEqual(due!.x);
     expect(due!.height).toBeLessThan(30);
+    faces.add(Math.round(face!.x));
   }
+  expect(faces.size).toBe(1);
 });
 
 test('on a desktop the filter and New goal end where the rows end', async ({ page }) => {
