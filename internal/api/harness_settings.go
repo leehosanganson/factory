@@ -79,6 +79,9 @@ type agentHarness struct {
 	useOncePassed     bool
 	validationStarted time.Time
 	recheck           recheckPlan
+	// workerLeft says that the agent failed because the Workers that stood went away, not by their own check. The
+	// confirmation then waits for the next Worker that joins.
+	workerLeft bool
 	// checks holds what each connected Worker that offers this agent says about it, by worker ID.
 	checks map[string]*workerCheck
 }
@@ -945,6 +948,12 @@ func (h *Handler) recordOffersLocked(workerID string, reports []harnessAgentRepo
 		}
 		if agent.checks[workerID] == nil {
 			agent.checks[workerID] = &workerCheck{}
+			if agent.workerLeft {
+				agent.workerLeft = false
+				if agent.settings.Status == "failed" {
+					h.startRevalidationLocked(agent)
+				}
+			}
 		}
 		c := agent.checks[workerID]
 		c.models, c.keyProviders = r.Models, r.APIKeyProviders
@@ -1007,6 +1016,8 @@ func (h *Handler) applyWorkerResultLocked(workerID string, bootChanged bool, age
 			if !alone {
 				c.recheck.failed(r.Reason, now)
 			}
+		} else if alone && s.Status != "failed" {
+			agent.workerLeft = true
 		}
 		if alone {
 			// The checks it already repeated on its own count, so that they do not start over.
@@ -1054,7 +1065,7 @@ func (h *Handler) applyAgentResultLocked(agent *agentHarness, r harnessAgentRepo
 		s.CheckedAt = &now
 		s.Confirmed = agent.reconfirm || agent.useOncePassed
 		save := agent.useOncePassed
-		agent.reconfirm, agent.useOncePassed = false, false
+		agent.reconfirm, agent.useOncePassed, agent.workerLeft = false, false, false
 		agent.recheck = recheckPlan{}
 		if save {
 			if err := h.saveHarnessLocked(); err != nil {
@@ -1082,17 +1093,19 @@ func (h *Handler) applyAgentResultLocked(agent *agentHarness, r harnessAgentRepo
 
 // failAgentLocked takes an agent out of work. A confirmed agent whose failure
 // can pass keeps its confirmation and is checked again after a pause, a bounded
-// number of times. Any other failure withdraws the saved confirmation, so a
+// number of times. It also keeps it while it waits for a Worker that went away.
+// Any other failure withdraws the saved confirmation, so a
 // later restart does not re-confirm a model that stopped working.
 func (h *Handler) failAgentLocked(agent *agentHarness, reason string, now time.Time) {
-	stands := agent.standsConfirmed() && agent.recheck.failed(reason, now)
+	confirmed, again := agent.standsConfirmed(), agent.recheck.failed(reason, now)
+	stands := confirmed && (again || agent.workerLeft)
 	s := &agent.settings
 	s.Status, s.Confirmed, s.FailureReason, s.CheckedAt = "failed", false, reason, &now
 	agent.reconfirm, agent.useOncePassed = stands, false
 	if stands {
 		return
 	}
-	agent.recheck = recheckPlan{}
+	agent.recheck, agent.workerLeft = recheckPlan{}, false
 	if err := h.saveHarnessLocked(); err != nil {
 		log.Printf("harness: could not save the withdrawn confirmation: %v", err)
 	}
@@ -1331,7 +1344,7 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 	commit := func(next HarnessSettings) error {
 		previous := *agent
 		agent.settings = next
-		agent.reconfirm, agent.useOncePassed, agent.recheck = false, false, recheckPlan{}
+		agent.reconfirm, agent.useOncePassed, agent.workerLeft, agent.recheck = false, false, false, recheckPlan{}
 		if err := h.saveHarnessLocked(); err != nil {
 			*agent = previous
 			return err

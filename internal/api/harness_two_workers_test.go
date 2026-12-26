@@ -190,15 +190,31 @@ func TestTheLastWorkersFailureIsTheAgents(t *testing.T) {
 			}
 			b.checks, *now = 0, now.Add(workerIsolationLifetime)
 			rounds(1, b)
-			if s := status(); s.Status != "failed" || s.Confirmed || s.FailureReason != tc.reason || f.h.CanExecute() || f.h.AcceptsWork() != (tc.more > 0) {
+			if s := status(); s.Status != "failed" || s.Confirmed || s.FailureReason != tc.reason || f.h.CanExecute() || !f.h.AcceptsWork() {
 				t.Fatalf("worker-a is gone: %+v, accepts work %v", s, f.h.AcceptsWork())
 			}
 			for range 1000 {
 				*now = now.Add(5 * time.Minute)
 				rounds(1, b)
 			}
-			if s := status(); s.Status != "failed" || b.checks != tc.more || f.h.harness.agents["claude"].standsConfirmed() {
+			if s := status(); s.Status != "failed" || b.checks != tc.more {
 				t.Fatalf("%d more checks, want %d: %+v", b.checks, tc.more, s)
+			}
+			// worker-a comes back, as a laptop does, and can run the agent without a person.
+			a.checks, b.checks = 0, 0
+			rounds(3, a, b)
+			a.wantOffered("claude")
+			b.wantOffered()
+			if s := status(); s.Status != "passed" || !s.Confirmed || a.checks != 1 || b.checks != 1 {
+				t.Fatalf("worker-a is back: %+v, %d and %d checks", s, a.checks, b.checks)
+			}
+			// It leaves again and comes back broken. Only a failure that can pass is then worth waiting for.
+			*now = now.Add(workerIsolationLifetime)
+			rounds(1, b)
+			a.agents["claude"] = "credentials_unavailable"
+			rounds(3, a, b)
+			if s := status(); s.Status != "failed" || f.h.AcceptsWork() != (tc.reason == "timeout") {
+				t.Fatalf("no Worker can run it: %+v, accepts work %v", s, f.h.AcceptsWork())
 			}
 		})
 	}
