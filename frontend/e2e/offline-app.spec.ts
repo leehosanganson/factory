@@ -8,7 +8,7 @@ import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 // Chrome fetches service workers outside the page, so the test server's own
 // certificate needs the browser-wide flag, as in service-worker.spec.ts.
 const executable = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
-test.use({ ...(executable ? {} : { channel: 'chromium' }), launchOptions: { ...(executable ? { executablePath: executable } : {}), args: ['--ignore-certificate-errors'] } });
+test.use({ serviceWorkers: 'allow', ...(executable ? {} : { channel: 'chromium' }), launchOptions: { ...(executable ? { executablePath: executable } : {}), args: ['--ignore-certificate-errors'] } });
 
 async function runtime() {
   const runtimeFile = dashboardRuntimeFile(test.info());

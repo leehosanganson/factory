@@ -35,8 +35,13 @@ export default defineConfig({
   globalTeardown: './e2e/global-teardown.ts',
   use: {
     ...devices['Desktop Chrome'],
-    launchOptions: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {},
+    // The browser accepts the fixture's certificate as a whole. When only the page accepts it (ignoreHTTPSErrors), each new
+    // connection fails first and is tried again, a page load up to 23 times, and past its limit the browser gives up with
+    // net::ERR_TOO_MANY_RETRIES.
+    launchOptions: { args: ['--ignore-certificate-errors'], ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {}) },
     ignoreHTTPSErrors: true,
+    // With that flag the app's service worker would run in every test. Only the specs about it allow it.
+    serviceWorkers: 'block',
     trace: 'off',
     screenshot: 'off',
     video: 'off',

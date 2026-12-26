@@ -4,6 +4,8 @@ This brief is product direction, not a description of shipped behavior. Current 
 
 ## The promise
 
+**Motto: "Where amazing things start."** On 2026-12-26 the owner called this "the core message of factory". The agents read it as being about what people begin here, not about AI. Use these exact words as the only tagline, in few places.
+
 > Factory is the home of your projects. Notes, tickets, schedules and links to code live in one place, always live, and people and AI agents work on them as one team, on your own servers.
 
 On 2026-12-24 the owner put it this way: "I want one place to manage all of my projects", because "my resources are everywhere at the moment, Obsidian, Git, GitHub, Hermes jobs memory etc." It is still "an opinionated Obsidian with strong Linear", and "a layer to move both product and development together in one place for multiple users".
@@ -18,6 +20,7 @@ Two goals follow from this. **Factory replaces Obsidian for its owner**, so Fact
 - **Notes are the team's memory.** People write them, agents add to them, and every agent that works in a project can use that project's notes, also when its ticket is about code. An agent must not carry a private note to people who may not open it (a safety rule chosen by the agents, not by the owner).
 - **Everything is live.** A note or a ticket is always open to everyone who may see it. People see each other type in a note, and comments on a ticket should appear as they are written. There are no channels, message threads or conversations beside the work, which the owner calls "a pattern we differentiate from others". What people and agents say stays on the note or ticket it is about, so the next person or agent finds it there.
 - **Agents are teammates.** People assign, tag and mention an agent as they do a person. It answers and shows its work in the same place, where everyone can see it.
+- **Bring your own agent.** On 2026-12-26 the owner described Factory as "a productivity app that seamlessly add AI agents just like another human teammates", with the Worker as "a thin layer of interfaces and adapters to help with bringing in harnesses like claude and pi". Factory manages the agent at the front of a Worker: its name, the projects it may open, its tickets and its results. The agent's skills, sub-agents, tools, instructions and memory belong to the person who runs the Worker, and Factory has no screens for them. In a managed service, whoever runs the service could curate that setup. For Claude Code and Pi on a Worker without a sandbox this is [shipped](../features/rest-worker.md#use-your-own-agent-setup). In a sandbox the owner's setup is still left out, and so it is for Codex, OpenCode and Gemini CLI.
 - **Results stay at the level of the product.** A finished ticket says in a few words what changed, shows whether the checks passed, and links onward: open the app, download it, or see the pull request. Factory does not show code line by line, because that belongs to the code host and because many projects are not web pages.
 
 ## Where development focuses
