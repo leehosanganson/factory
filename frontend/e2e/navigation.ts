@@ -39,3 +39,11 @@ export async function openBoardFilters(page: Page) {
   const button = page.locator('.page-actions .filter-button');
   if (await button.getAttribute('aria-expanded') !== 'true') await button.click();
 }
+
+// openPageHistory opens the History of the page that shows. On a phone it is in the page's menu.
+export async function openPageHistory(page: Page) {
+  if (await page.evaluate(() => matchMedia('(max-width: 640px)').matches)) {
+    await page.getByRole('button', { name: 'Page options', exact: true }).click();
+  }
+  await page.getByRole('link', { name: 'History', exact: true }).click();
+}

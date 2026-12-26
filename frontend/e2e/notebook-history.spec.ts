@@ -1,6 +1,6 @@
 import { pageChanges } from '../src/page-changes.js';
 import { makerWords, type Maker } from '../src/version-makers.js';
-import { visitPage } from './navigation.js';
+import { openPageHistory, visitPage } from './navigation.js';
 import { expect, test } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
 import { createHash } from 'node:crypto';
@@ -99,7 +99,7 @@ async function open(page: Page, mock: Mock) {
 }
 
 async function openHistory(page: Page) {
-  await page.getByRole('link', { name: 'History', exact: true }).click();
+  await openPageHistory(page);
   await expect(page.getByRole('heading', { name: 'History', exact: true, level: 1 })).toBeVisible();
 }
 
