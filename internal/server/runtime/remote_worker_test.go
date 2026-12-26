@@ -1442,22 +1442,23 @@ func TestRemoteWorkerClaimFallsBackWhenAnOlderControllerRejectsLiveNotes(t *test
 	}
 }
 
-// A Worker says that its agents run in the sandbox, and that it takes the notes of a project. A Controller from before
-// either rejects the field, alone or with older ones, and still hands out its runs.
+// A Worker says that its agents run in the sandbox, that it takes the notes of a project, and which IDs it had. A
+// Controller from before any of them rejects the field, alone or with older ones, and still hands out its runs.
 func TestRemoteWorkerSaysItIsSandboxed(t *testing.T) {
 	const jobID = "00000000-0000-4000-8000-000000000001"
 	claimReply := `{"job":{"id":"` + jobID + `","request":{"repository":"widget","task":"test"}},"attempt":{"job_id":"` + jobID + `","generation":1,"owner_token":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","worker_id":"worker-a","boot_id":"boot-a"}}`
-	fields := []string{"project_notes", "sandboxed", "live_notes", "reply_jobs"}
+	fields := []string{"former_worker_ids", "project_notes", "sandboxed", "live_notes", "reply_jobs"}
 	for unknown := range len(fields) + 1 {
 		for _, sandboxed := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%d unknown fields, sandboxed %v", unknown, sandboxed), func(t *testing.T) {
-				var said, notes []any
+				var said, notes, former []any
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					var payload map[string]any
 					if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 						t.Errorf("decode request: %v", err)
 					}
 					said, notes = append(said, payload["sandboxed"]), append(notes, payload["project_notes"])
+					former = append(former, payload["former_worker_ids"])
 					w.Header().Set("Content-Type", "application/json")
 					for _, field := range fields[:unknown] {
 						if _, sent := payload[field]; sent {
@@ -1468,30 +1469,66 @@ func TestRemoteWorkerSaysItIsSandboxed(t *testing.T) {
 					_, _ = w.Write([]byte(claimReply))
 				}))
 				defer server.Close()
-				client := &remoteWorkerClient{baseURL: server.URL, secret: "secret", client: server.Client(), workerID: "worker-a", bootID: "boot-a", folderProjects: true,
+				client := &remoteWorkerClient{baseURL: server.URL, secret: "secret", client: server.Client(), workerID: "worker-a", bootID: "boot-a", folderProjects: true, formerWorkerIDs: []string{"local-worker"},
 					research:    func(context.Context, string) ([]webresearch.Page, error) { return nil, nil },
 					harnessRuns: map[string]*harnessAgentRun{"claude": {native: nativeHarness{adapter: "claude"}}}}
 				if sandboxed {
 					client.sandbox = &sandboxExecutor{}
 				}
 				for _, id := range []string{"first", "second"} {
-					said, notes = nil, nil
+					said, notes, former = nil, nil, nil
 					claim, err := client.claim(t.Context(), id)
 					if err != nil || claim == nil || claim.Job.ID != jobID {
 						t.Fatalf("%s claim = %+v, %v; want the job", id, claim, err)
 					}
 				}
-				want, wantNotes := any(nil), any(nil)
-				if sandboxed && unknown <= 1 {
+				want, wantNotes, wantFormer := any(nil), any(nil), any(nil)
+				if sandboxed && unknown <= 2 {
 					want = true
 				}
-				if unknown == 0 {
+				if unknown <= 1 {
 					wantNotes = true
 				}
-				if len(said) != 1 || said[0] != want || notes[0] != wantNotes {
-					t.Errorf("second claim said %v and asked for notes %v, want one request with %v and %v", said, notes, want, wantNotes)
+				if unknown == 0 {
+					wantFormer = []any{"local-worker"}
+				}
+				if len(said) != 1 || said[0] != want || notes[0] != wantNotes || !reflect.DeepEqual(former[0], wantFormer) {
+					t.Errorf("second claim said %v, asked for notes %v and had the IDs %v, want one request with %v, %v and %v", said, notes, former, want, wantNotes, wantFormer)
 				}
 			})
+		}
+	}
+}
+
+// A Worker names its former IDs only when its config has some.
+func TestRemoteWorkerSendsTheFormerIDsOfItsConfig(t *testing.T) {
+	const secret = "remote-worker-test-secret-at-least-32-bytes"
+	secretFile := filepath.Join(t.TempDir(), "secret")
+	if err := os.WriteFile(secretFile, []byte(secret), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, former := range [][]string{nil, {"local-worker", "local-worker-0123abcd"}} {
+		var payload map[string]json.RawMessage
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			payload = nil
+			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+				t.Errorf("decode request: %v", err)
+			}
+			w.WriteHeader(http.StatusNoContent)
+		}))
+		client, err := newRemoteWorkerClient(restserver.RemoteWorkerConfig{ControllerBaseURL: server.URL, AllowInsecureHTTP: true, SharedSecretFile: secretFile, WorkerID: "worker", FormerWorkerIDs: former, Repositories: map[string]string{"widget": t.TempDir()}, HarnessProfiles: map[string]restserver.RemoteHarnessConfig{"agent": {Adapter: "pi", Executable: "/bin/true", Repositories: []string{"widget"}}}, Limits: restserver.RemoteWorkerLimits{JobTimeout: "1m", HarnessOutputBytes: 4096}}, []byte(secret))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = client.claim(t.Context(), "claim")
+		server.Close()
+		var got []string
+		sent, ok := payload["former_worker_ids"]
+		if ok {
+			_ = json.Unmarshal(sent, &got)
+		}
+		if len(payload) == 0 || ok != (former != nil) || !reflect.DeepEqual(got, former) {
+			t.Errorf("the claim names the former IDs %s, want %v", sent, former)
 		}
 	}
 }
