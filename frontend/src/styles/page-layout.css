@@ -68,9 +68,9 @@ html:has(.page-frame:not(.has-canvas)) { scroll-padding-top: calc(var(--page-hea
 .workbench .page-more-menu > :is(button, a):is(:hover, :focus-visible) { background: var(--hover); }
 .workbench .page-more-menu > .danger-text { color: var(--bad); }
 /* Filter is an icon alone until a filter is on. The active filter then shows its words alone when the header has room
-   for them (350px), and its icon alone otherwise; its name stays in the button's accessible name. */
+   for them (340px), and its icon alone otherwise; its name stays in the button's accessible name. */
 .filter-on .filter-button > svg { display: none; }
-@container page-head (width < 350px) {
+@container page-head (width < 340px) {
   .filter-on .filter-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .filter-on .filter-button > svg { display: block; }
 }

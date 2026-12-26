@@ -240,7 +240,6 @@ body:has(.request-composer[open]) { overflow: hidden; }
 }
 .workbench .ticket-lanes .lane-heading { padding-block: 6px; }
 .workbench .ticket-lanes .ticket-stack { margin-top: 4px; }
-.request-card .ticket-progress[data-live="true"] :is(.assignee-trigger, .ticket-agent) > .agent-face { background: var(--accent); color: var(--on-accent); }
 
 /* A range stands together under one calendar, with the same small space on both sides of its dash. */
 .ticket-label .ticket-start { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }

@@ -81,8 +81,8 @@
 @media (width < 941px) {
   /* On a phone the switch sits in the title row: as tall as Refresh and Filter beside it, with 44px buttons and an inset
      edge instead of a border. */
-  .workbench .board-scope { flex-wrap: nowrap; gap: 0; padding: 2px; border: 0; }
-  .workbench .board-scope button { min-height: 44px; padding-inline: 12px; }
+  .workbench .board-scope { flex-wrap: nowrap; gap: 0; padding: 0; border: 0; }
+  .workbench .board-scope button { min-height: 44px; padding-inline: 9px; }
   /* When the Requests tools do not fit beside the title (thread-board.tsx decides), what waits for you and the Needs you
      jump stay beside the title (turn.css) and the other tools make one left-aligned line under it, and the Filter popover
      opens below that line. An active filter keeps the normal 8px gap from Refresh. */
