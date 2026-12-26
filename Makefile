@@ -558,7 +558,7 @@ help:
 		frontend-build 'Compile React dashboard assets into the embedded Go asset directory' \
 		desktop-check 'Check desktop formatting, lint and tests' \
 		desktop-build 'Bundle Factory Desktop with the Tauri CLI' \
-		frontend-check 'Type-check dashboard e2e tests and live contract fixtures, build React assets and verify the checked-in assets are current' \
+		frontend-check 'Type-check dashboard e2e tests and live contract fixtures, check that the build gives the expected files and that Git keeps none of them' \
 		test-dashboard-e2e 'Run the authenticated operator dashboard browser test' \
 		e2e-spec 'Run dashboard browser specs in the Playwright Docker image: SPEC=e2e/theme.spec.ts GREP=title PLAYWRIGHT_ARGS=--repeat-each=20' \
 		container-build 'Build the Compose controller, Pi worker, and UI images' \
