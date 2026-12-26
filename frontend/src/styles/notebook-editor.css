@@ -289,8 +289,8 @@
 .live-who-5 { --who: var(--muted); --who-fill: var(--control-line); }
 .live-who-6 { --who: color-mix(in srgb, var(--ink) 75%, var(--panel)); --who-fill: var(--who); --who-ink: var(--panel); }
 .live-who-7 { --who: var(--muted); --who-fill: var(--sunk); }
-.live-face { --face-ring: inset 0 0 0 1px color-mix(in srgb, var(--who, var(--line-strong)) 60%, transparent); display: inline-grid; place-items: center; flex: none; min-width: 32px; height: 32px; border-radius: 50%; background: var(--who-fill, var(--hover)); color: var(--who-ink, var(--ink)); box-shadow: var(--face-ring); font-size: .875rem; font-weight: 500; line-height: 1; }
-.live-face[data-kind="agent"] { --face-ring: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); width: var(--face-size); min-width: var(--face-size); height: var(--face-size); padding-inline: 2px; border-radius: var(--radius); color: var(--accent); }
+.live-face { --face-size: 32px; --face-ring: inset 0 0 0 1px color-mix(in srgb, var(--who, var(--line-strong)) 60%, transparent); display: inline-grid; place-items: center; flex: none; min-width: var(--face-size); height: var(--face-size); border-radius: 50%; background: var(--who-fill, var(--hover)); color: var(--who-ink, var(--ink)); box-shadow: var(--face-ring); font-size: .875rem; font-weight: 500; line-height: 1; }
+.live-face[data-kind="agent"] { --face-size: 30px; --face-ring: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); width: var(--face-size); min-width: var(--face-size); height: var(--face-size); padding-inline: 2px; border-radius: var(--radius); color: var(--accent); }
 .live-face-more { --face-ring: inset 0 0 0 1px var(--line); background: var(--hover); color: var(--ink-soft); }
 .workbench .live-roster { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); min-height: var(--icon-size); margin: 0 0 0 var(--space-1); padding: 0 var(--space-1); border: 0; border-radius: var(--radius); background: transparent; box-shadow: none; }
 .workbench .live-roster:is(:hover, [aria-expanded="true"]) { background: var(--hover); }
