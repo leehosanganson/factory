@@ -195,6 +195,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
     });
 
     test('Inbox and Settings', async ({ page }) => {
+      await page.addInitScript(() => Object.defineProperty(Notification, 'permission', { value: 'denied' }));
       await open(page);
       await visitPage(page, 'Inbox');
       await expect(page.locator('.notice-row').first()).toBeVisible();

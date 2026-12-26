@@ -40,14 +40,15 @@
 .label-hint > :is(label, h2, h1) { margin: 0; }
 .label-hint > .icon-action { margin: -6px; }
 .label-hint small { color: var(--muted); }
-.field-hint, .goal-filters, .team-actions { width: min(18rem, 100vw - 32px); padding: var(--space-4); max-height: 70dvh; font: 400 .875rem/1.5 var(--font-ui); text-align: left; white-space: normal; }
+.field-hint, .goal-filters { width: min(18rem, 100vw - 32px); padding: var(--space-4); max-height: 70dvh; font: 400 .875rem/1.5 var(--font-ui); text-align: left; white-space: normal; }
 @supports (top: anchor(bottom)) {
-  :is(.field-hint, .team-actions):popover-open { inset: auto; margin: 0; position-anchor: auto; top: anchor(bottom); left: clamp(16px, anchor(center) - min(9rem, 50vw - 16px), 100vw - min(18rem, 100vw - 32px) - 16px); position-try-fallbacks: flip-block; }
+  :is(.field-hint, .team-actions):popover-open { inset: auto; margin: 0; position-anchor: auto; top: anchor(bottom); position-try-fallbacks: flip-block; }
+  .team-actions:popover-open { right: anchor(right); }
+  .field-hint:popover-open { left: clamp(16px, anchor(center) - min(9rem, 50vw - 16px), 100vw - min(18rem, 100vw - 32px) - 16px); }
 }
 .page-head .goal-filters:popover-open { inset: calc(var(--page-head-height) + env(safe-area-inset-top) + 4px) var(--page-edge) auto auto; margin: 0; }
 .goal-filters:not(:popover-open) { display: none; }
-.team-actions:popover-open, .goal-filters:popover-open { display: grid; gap: var(--space-2); }
-.team-actions button { min-height: 44px; }
+.goal-filters:popover-open { display: grid; gap: var(--space-2); }
 .project-checks-choices .project-checks-choice { border: none; flex: 1; }
 .setting-state, .model-state { color: var(--muted); }
 .setting-state[data-tone=todo], .model-state[data-state=Blocked] { color: var(--warn); }

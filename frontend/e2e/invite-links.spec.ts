@@ -13,8 +13,7 @@ async function runtime(): Promise<Runtime> {
   return JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
 }
 
-// A member who may invite gets only the invite part, titled Invite a teammate.
-const teammateCard = (page: Page) => page.getByRole('region', { name: /^(Teammates|Invite a teammate)$/ });
+const teammateCard = (page: Page) => page.getByRole('region', { name: 'People', exact: true });
 const linkPanel = (page: Page) => page.getByRole('region', { name: /^Invite link/ });
 const pendingInvites = (page: Page) => teammateCard(page).getByRole('list', { name: 'Open invites', exact: true });
 
@@ -29,6 +28,7 @@ async function signInOperator(page: Page) {
   await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
   await visitSettings(page, 'teammates');
   await expect(teammateCard(page)).toBeVisible();
+  await page.getByRole('button', { name: 'Invite', exact: true }).click();
 }
 
 async function createInvite(page: Page, name: string, days = '7 days') {
@@ -60,6 +60,7 @@ test('the invite page says who invited you and to which team, and a link that do
   await name.fill('Priya Nair');
   await page.getByRole('button', { name: 'Save name', exact: true }).click();
   await visitSettings(page, 'teammates');
+  await page.getByText('Team settings', { exact: true }).click();
   const team = teammateCard(page).getByLabel('Team name (optional)', { exact: true });
   const save = teammateCard(page).getByRole('button', { name: 'Save team name', exact: true });
   await expect(team).toHaveValue('');
@@ -71,6 +72,8 @@ test('the invite page says who invited you and to which team, and a link that do
   await save.click();
   await expect(save).toBeDisabled();
   await page.reload();
+  await page.getByText('Team settings', { exact: true }).click();
+  await page.getByRole('button', { name: 'Invite', exact: true }).click();
   await expect(team).toHaveValue('<b>Harbour</b> Lab');
   // On a phone the name keeps room to be read beside its button.
   await page.setViewportSize({ width: 390, height: 844 });
@@ -253,18 +256,22 @@ test('the admin lets members invite: a member invites someone who joins, and tur
     return joined;
   };
   await signInOperator(page);
+  await page.getByText('Team settings', { exact: true }).click();
   await expect(allow).not.toBeChecked();
   const member = await join(await createInvite(page, 'Tom Becker'), 'Tom Becker', 'tom-b');
-  const inviteLink = member.page.getByRole('link', { name: 'Invite a teammate', exact: true });
+  const inviteLink = member.page.getByRole('link', { name: 'Teammates', exact: true });
   await openAccount(member.page);
   await expect(member.page.getByRole('link', { name: 'Account settings', exact: true })).toBeVisible();
-  await expect(inviteLink).toHaveCount(0);
+  await inviteLink.click();
+  await expect(teammateCard(member.page)).toBeVisible();
+  await expect(member.page.getByRole('button', { name: 'Invite', exact: true })).toHaveCount(0);
 
   await allow.click();
   await expect(allow).toBeChecked();
   await reopen(member.page);
   await openAccount(member.page);
   await inviteLink.click();
+  await member.page.getByRole('button', { name: 'Invite', exact: true }).click();
   await createInvite(member.page, 'Ana Silva');
   const link = (await linkPanel(member.page).locator('code').textContent())!;
 
@@ -275,7 +282,8 @@ test('the admin lets members invite: a member invites someone who joins, and tur
   await invited.context.close();
   const ana = await join(link, 'Ana Silva', 'ana-s');
   await openAccount(ana.page);
-  await expect(ana.page.getByRole('link', { name: 'Invite a teammate', exact: true })).toBeVisible();
+  await ana.page.getByRole('link', { name: 'Teammates', exact: true }).click();
+  await expect(ana.page.getByRole('button', { name: 'Invite', exact: true })).toBeVisible();
 
   await member.page.getByRole('button', { name: 'Done, I have sent it', exact: true }).click();
   await createInvite(member.page, 'Max Berg');
@@ -285,6 +293,7 @@ test('the admin lets members invite: a member invites someone who joins, and tur
   await expect(teammateCard(page).locator('.teammates-list li', { hasText: 'Ana Silva' })).toContainText('Invited by Tom Becker');
   await expect(pendingInvites(page).locator('li', { hasText: 'Max Berg' })).toContainText(/From TB\s*Tom Becker/);
 
+  await page.getByText('Team settings', { exact: true }).click();
   await allow.click();
   const confirm = page.getByRole('group', { name: 'Turn off invites from members' });
   await expect(confirm).toContainText('Members have 1 open invite link.');

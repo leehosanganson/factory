@@ -111,7 +111,7 @@ test('a submitter reaches only the Notifications section of Settings', async ({ 
   await expectNotificationSettings(page, 'submitter');
   for (const hash of ['#settings', '#settings/ai-model', '#teammates']) {
     await page.evaluate((target) => { location.hash = target; }, hash);
-    await expect(page.getByRole('heading', { level: 1, name: 'Board', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: hash === '#teammates' ? 'Teammates' : 'Board', exact: true })).toBeVisible();
     await expect(page.locator('[data-page="settings"]')).toHaveCount(0);
   }
 });

@@ -33,7 +33,7 @@ const unlinked = "This account isn't linked to Factory. Sign in with your passwo
 const signOut = (page: Page) => page.getByRole('button', { name: 'Sign out', exact: true });
 const linkedCard = (page: Page) => page.getByRole('region', { name: 'Sign in with Google or GitHub', exact: true });
 const twoStepCard = (page: Page) => page.getByRole('region', { name: 'Two-step sign-in', exact: true });
-const teammateCard = (page: Page) => page.getByRole('region', { name: 'Teammates', exact: true });
+const teammateCard = (page: Page) => page.getByRole('region', { name: 'People', exact: true });
 
 // chooseAtProvider plays the person at the fake Google or GitHub page, which a real provider would show.
 async function chooseAtProvider(page: Page, provider: 'Google' | 'GitHub', account: string) {
@@ -102,6 +102,7 @@ test('an admin links Google, signs in with it and still gives the two-step code,
 
   // A teammate accepts an invite through GitHub: they choose a username, and the account is created linked to GitHub.
   await visitSettings(page, 'teammates');
+  await page.getByRole('button', { name: 'Invite', exact: true }).click();
   await teammateCard(page).getByLabel('Their name (optional)', { exact: true }).fill('Noor Haddad');
   await teammateCard(page).getByRole('button', { name: 'Create invite link', exact: true }).click();
   const link = (await page.getByRole('region', { name: /^Invite link/ }).locator('code').textContent()) ?? '';
