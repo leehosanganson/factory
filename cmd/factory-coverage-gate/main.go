@@ -55,7 +55,7 @@ func run(stdout io.Writer) error {
 
 const (
 	modulePath       = "github.com/leehosanganson/factory"
-	baselineRevision = "d8f51792084408045cffbb52fba20e073d3c08d2"
+	baselineRevision = "92d0fd1fe2d774b26056c69e6cf648f82e7d831c"
 )
 
 var packagePaths = []string{
