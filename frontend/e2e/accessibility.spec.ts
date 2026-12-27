@@ -124,11 +124,15 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     },
   },
   {
-    name: 'tasks',
+    name: 'open schedule',
     open: async (page, fixture) => {
       await signIn(page, fixture, fixture.token);
       await visitPage(page, 'Schedules');
       await expect(page.getByRole('heading', { name: 'Schedules', exact: true, level: 1 })).toBeVisible();
+      const row = page.locator('.schedules-panel .schedule-open').first();
+      await row.press('Enter');
+      await expect(row).toHaveAttribute('aria-expanded', 'true');
+      await expect(page.getByRole('heading', { name: 'Recent runs' })).toBeVisible();
     },
   },
   {

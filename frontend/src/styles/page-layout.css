@@ -16,11 +16,11 @@ html:has(.page-frame:not(.has-canvas)) { scroll-padding-top: calc(var(--page-hea
 .page-frame :where(.every-row, .project-row, .schedule-line, .goal-card, .settings-list a) { min-width: 0; align-items: center; column-gap: var(--space-3); }
 .page-frame :where(.every-time, .project-row time, .goal-facts .ticket-due, .setting-state) { font: var(--type-small); font-variant-numeric: tabular-nums; color: var(--muted); }
 .page-frame { --list-mark: 26px; --section-space: var(--space-6); --list-height: max(44px, var(--row-height)); --rest-space: clamp(72px, 19dvh, 192px); }
-.workbench .page-head .page-create {
+.workbench .page-frame .page-create {
   min-height: var(--button-height); padding-inline: var(--space-3); white-space: nowrap;
   color: var(--accent); background: var(--accent-tint); border: 1px solid currentColor; font: var(--type-section);
 }
-.workbench .page-head .page-create:hover { background: var(--accent-tint-strong); }
+.workbench .page-frame .page-create:hover { background: var(--accent-tint-strong); }
 .workbench .page-frame { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); width: 100%; max-width: none; min-width: 0; margin: 0 auto; padding: 0; border: 0; }
 /* Title row: back link, title (with its count), tools. The tools never wrap under the title; the title cell keeps at
    least its longest word, so a title never breaks inside a word, and the tools wrap within their own cell when the row

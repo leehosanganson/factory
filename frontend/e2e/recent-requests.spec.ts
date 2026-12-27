@@ -1,10 +1,10 @@
-import { visitPage } from './navigation.js';
+import { visitPage, visitSettings } from './navigation.js';
 import { expect, test } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
-// Recent tickets on Schedules is open at the top while a request needs recovery, and otherwise a fold at the bottom. It shows the 10 newest requests first, and Show more tickets adds 10 more
+// Recent tickets on Schedules is open at the top while a request needs recovery, and always available in Settings. It shows the 10 newest requests first, and Show more tickets adds 10 more
 // each press, so a long history does not make the page very long. The job listing is mocked with 25 requests, oldest first
 // as the server sends them. Each row has the shape the real list sends the operator: the task's first line as title
 // on the operator's own requests, and who sent it. The list never carries the task itself.
@@ -153,20 +153,18 @@ test.describe('with nothing to recover', () => {
     await page.getByLabel('Access token').fill(fixture.token);
     await page.getByRole('button', { name: 'Sign in' }).click();
     const read = page.waitForResponse('**/ui/api/v1/jobs?**');
-    await visitPage(page, 'Schedules');
+    await visitSettings(page, 'activity');
     await read;
-    await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Activity', exact: true })).toBeVisible();
   }
   const heading = (page: Page) => page.getByRole('heading', { name: /^Recent tickets/ });
 
-  test('a run with no ticket can be opened from the fold above Helper sessions, and the list moves to the top when a request needs recovery', async ({ page }) => {
+  test('a run with no ticket can be opened from Settings, and the list also appears on Schedules when a request needs recovery', async ({ page }) => {
     await page.route(`**/ui/api/v1/jobs/${jobs[1].id}`, (route: Route) => route.fulfill({ json: { ...jobs[1], submitted_by: 'operator', recovery_state: 'not_needed' } }));
     await page.route(`**/ui/api/v1/jobs/${jobs[1].id}/history**`, (route: Route) => route.fulfill({ json: { job_id: jobs[1].id, events: [], truncated: false } }));
     await open(page, (route) => route.fulfill({ json: { jobs: jobs.slice(0, 3), has_more: false } }));
     await expect(heading(page)).toHaveText('Recent tickets (3)');
     await expect(titles(page).first()).toBeHidden();
-    const order = await page.locator('#jobs-title, .schedules-panel, #worker-sessions-title').evaluateAll((found) => found.map((element) => element.id || 'schedules'));
-    expect(order).toEqual(['schedules', 'jobs-title', 'worker-sessions-title']);
 
     await heading(page).click();
     await titles(page).filter({ hasText: label(2) }).click();
@@ -175,7 +173,7 @@ test.describe('with nothing to recover', () => {
     await expect(titles(page).filter({ hasText: label(2) })).toBeFocused();
 
     await page.route('**/ui/api/v1/operations', (route) => route.fulfill({ json: { recovery_needed: 1, running: 0 } }));
-    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await visitPage(page, 'Schedules');
     await expect(page.getByRole('heading', { name: 'Tickets needing recovery' })).toBeVisible();
     await expect(heading(page)).toHaveCount(1);
     await expect(heading(page)).toHaveText('Recent tickets');

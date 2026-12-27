@@ -29,6 +29,7 @@ test('a scheduled run ends as a ticket to review, in the Inbox and on its schedu
   if (!recordedRun) throw new Error(`Controller did not record the ${occurrence} run`);
   expect(recordedRun).toMatchObject({ status: 'succeeded', state: 'review' });
 
+  await expect(schedule.getByRole('link', { name: 'Review open ticket' })).toHaveAttribute('href', '#request/' + recordedRun.thread_id);
   // The run leads to its ticket, which is reviewed like any other ticket.
   await run.getByRole('link', { name: /^Open ticket from / }).click();
   await expect(page).toHaveURL(new RegExp(`#request/${recordedRun.thread_id}$`));

@@ -44,6 +44,7 @@ test.describe('in London in summer', () => {
     await expect(page.locator('#schedule-repeat').getByRole('radio', { name: 'Days', exact: true })).toBeFocused();
     await expect(nativeField(page.locator('#schedule-repository'))).toHaveValue('fixture');
     await expect(page.locator('#schedule-task')).toHaveValue(firstTask);
+    await expect(sheet.getByRole('group', { name: 'Days', exact: true }).getByRole('button', { pressed: true })).toHaveCount(5);
 
     let posted: { cron?: string; time_zone?: string; repository?: string; task?: string } = {};
     await page.route('**/ui/api/v1/schedules', (route) => {

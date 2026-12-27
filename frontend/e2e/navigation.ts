@@ -16,7 +16,7 @@ export async function visitPage(page: Page, name: string) {
   await page.getByRole('complementary', { name: 'Workspace navigation' }).getByRole('link', { name, exact: true }).click();
 }
 
-export async function visitSettings(page: Page, section: 'ai-model' | 'code' | 'code/link' | 'code/folder' | 'code/github' | 'teammates' | 'checks' | 'issues' | 'notifications') {
+export async function visitSettings(page: Page, section: 'ai-model' | 'code' | 'code/link' | 'code/folder' | 'code/github' | 'teammates' | 'checks' | 'issues' | 'notifications' | 'activity') {
   await visitPage(page, 'Settings');
   if (section === 'teammates') return page.locator('.settings-list a[href="#teammates"]').click();
   if (section === 'ai-model') {
