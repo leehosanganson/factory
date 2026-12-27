@@ -11,7 +11,7 @@
 | Spec | What a user does |
 | --- | --- |
 | `01-first-run` | Opens a new installation, creates the operator account without a setup token (the first visitor through the local web proxy), signs in and out. |
-| `02-model-setup` | Sees new work blocked until a model is ready, then chooses a model, checks it, and confirms it. |
+| `02-model-setup` | Sees new work blocked until an agent is ready, then checks the agent and uses it. In the sandbox, and with OpenCode or Gemini CLI, also saves a key and chooses a model. |
 | `03-task-and-follow-up` | Starts a Thread, reads the reply, and sends a follow-up that builds on the first task. |
 | `04-after-restart` | After Controller and Worker restart, finds the earlier Thread and its replies, and runs new work. |
 | `05-sign-in-off` | With sign-in off (the Compose default), opens Factory from this computer without a password. |

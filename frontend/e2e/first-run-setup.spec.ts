@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 import { mockAISetup } from './ai-setup-mocks.js';
 
-// A first run whose AI model setup is not finished. A draft's Send is disabled, and the operator finishes setup under
+// A first run whose agent setup is not finished. A draft's Send is disabled, and the operator finishes setup under
 // the drafts without leaving the page, then sends the same draft. A submitter reads a sentence and sees no settings form.
 async function fixture(): Promise<Runtime> {
   const path = dashboardRuntimeFile(test.info());
@@ -30,7 +30,7 @@ async function addDraft(page: Page, task: string) {
 
 const draft = (page: Page, task: string) => page.locator('.draft-ticket').filter({ hasText: task });
 
-test('an operator finishes AI model setup under the draft, then sends it with the draft intact', async ({ page }) => {
+test('an operator finishes agent setup under the draft, then sends it with the draft intact', async ({ page }) => {
   const { url, token } = await fixture();
   await mockAISetup(page);
   await signIn(page, token, url);
@@ -38,9 +38,9 @@ test('an operator finishes AI model setup under the draft, then sends it with th
 
   const send = draft(page, 'Tidy the footer links').getByRole('button', { name: 'Send', exact: true });
   await expect(send).toBeDisabled();
-  await expect(draft(page, 'Tidy the footer links').getByText('AI model setup is not finished, so this ticket cannot be sent yet.')).toBeVisible();
+  await expect(draft(page, 'Tidy the footer links').getByText('Agent setup is not finished, so this ticket cannot be sent yet.')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Finish AI model setup here', exact: true }).click();
+  await page.getByRole('button', { name: 'Finish agent setup here', exact: true }).click();
   const settings = page.getByRole('region', { name: 'AI model', exact: true });
   await expect(settings.getByRole('heading', { name: 'AI model', exact: true })).toBeVisible();
   await expect(page.locator('.draft-task', { hasText: 'Tidy the footer links' })).toBeVisible();
@@ -61,8 +61,8 @@ test('a submitter reads that the admin must finish setup, with no settings form'
   await addDraft(page, 'Check the contact page');
 
   await expect(draft(page, 'Check the contact page').getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
-  await expect(page.getByText('The admin needs to finish AI model setup before tickets can be sent. Your drafts stay as they are until then.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Finish AI model setup here', exact: true })).toHaveCount(0);
+  await expect(page.getByText('The admin needs to finish agent setup before tickets can be sent. Your drafts stay as they are until then.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Finish agent setup here', exact: true })).toHaveCount(0);
   await expect(page.getByLabel('AI service', { exact: true })).toHaveCount(0);
 });
 
@@ -77,17 +77,17 @@ test('a submitter whose draft was blocked can send it once the operator finishes
   setup.makeReady();
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(send).toBeEnabled({ timeout: 15000 });
-  await expect(page.getByText('The admin needs to finish AI model setup before tickets can be sent.')).toHaveCount(0);
+  await expect(page.getByText('The admin needs to finish agent setup before tickets can be sent.')).toHaveCount(0);
   await expect(page.locator('.draft-task', { hasText: 'Confirm the opening hours' })).toBeVisible();
 });
 
-test('when AI model setup is already done, the draft sends with no setup panel', async ({ page }) => {
+test('when agent setup is already done, the draft sends with no setup panel', async ({ page }) => {
   const { url, token } = await fixture();
   await mockAISetup(page, { ready: true });
   await signIn(page, token, url);
   await addDraft(page, 'Update the opening hours');
 
   await expect(draft(page, 'Update the opening hours').getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
-  await expect(page.getByRole('button', { name: 'Finish AI model setup here', exact: true })).toHaveCount(0);
-  await expect(page.getByText('AI model setup is not finished')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Finish agent setup here', exact: true })).toHaveCount(0);
+  await expect(page.getByText('Agent setup is not finished')).toHaveCount(0);
 });

@@ -7,10 +7,10 @@ import { useAnnounce } from './announcer';
 export const practiceProject = 'local';
 const readyTask = 'Add a short welcome note to a new file called README.md.';
 
-// FirstRequestOffer is shown to an operator whose AI model is ready and who has no requests yet. It sends one
+// FirstRequestOffer is shown to an operator whose agent is ready and who has no requests yet. It sends one
 // ready-made, editable task to the practice project through the normal request send, so a new operator sees
 // Factory work without first writing a task. onSend sends the request and opens it. step fits it into the list of first
-// steps on Requests, where the step above already says that the model is ready.
+// steps on Requests, where the step above already says that the agent is ready.
 export function FirstRequestOffer({ step = false, onSend }: { step?: boolean; onSend: (task: string, key: string) => Promise<void> }) {
   const [task, setTask] = useState(readyTask);
   const [pending, setPending] = useState(false);
@@ -27,7 +27,7 @@ export function FirstRequestOffer({ step = false, onSend }: { step?: boolean; on
   return <section className="first-request" aria-labelledby="first-request-title">
     <form onSubmit={(event) => { event.preventDefault(); void send(); }}>
       <div className="setup-text">
-        {!step && <p className="eyebrow">Your AI model is ready</p>}
+        {!step && <p className="eyebrow">Your agent is ready</p>}
         <Title id="first-request-title">Try Factory with a practice ticket</Title>
         <p>It runs in an empty practice project and changes nothing of yours.</p>
         <label htmlFor="first-request-task">Ticket</label>

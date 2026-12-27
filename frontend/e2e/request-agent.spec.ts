@@ -98,7 +98,7 @@ test('without agents the request dialog has no recipient or picker', async ({ pa
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByLabel('Ticket title', { exact: true })).toBeVisible();
   await expect(dialog.locator('.agent-single, .agent-picker')).toHaveCount(0);
-  await expect(dialog.getByRole('button', { name: 'Start', exact: true })).toHaveAccessibleDescription(/AI model setup is not finished/);
+  await expect(dialog.getByRole('button', { name: 'Start', exact: true })).toHaveAccessibleDescription(/Agent setup is not finished/);
 });
 
 // The request page is driven by mocked thread responses so each job-card state is deterministic.

@@ -76,7 +76,7 @@ for (const signInOff of [true, false]) test(signInOff ? 'sign-in off skips accou
     await expect(page.locator('.agents-list strong')).toHaveText('Claude Code');
     if (signInOff) await expect(page.getByText('Sign-in is off.')).toBeVisible();
     else await expect(page.locator('.teammates-list strong')).toHaveText(names);
-    await expect(page.locator('.teammates-page :is(.list-error, .page-create)')).toHaveCount(0);
+    await expect(page.locator('.teammates-page .list-error')).toHaveCount(0);
   }
   expect(reads).toBe(signInOff ? 0 : 1);
 });

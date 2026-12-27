@@ -46,7 +46,7 @@ for (const scheme of schemes) {
       await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
       await shoot(page, `not-ready-${scheme}-${width}`);
 
-      await page.getByRole('button', { name: 'Finish AI model setup here', exact: true }).click();
+      await page.getByRole('button', { name: 'Finish agent setup here', exact: true }).click();
       await expect(page.getByRole('region', { name: 'AI model', exact: true })).toBeVisible();
       await shoot(page, `setup-in-place-${scheme}-${width}`);
 

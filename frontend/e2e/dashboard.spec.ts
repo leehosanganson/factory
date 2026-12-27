@@ -105,16 +105,16 @@ test('blocked submissions explain setup and preserve input', async ({ page }) =>
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await reopen(page);
-  await expect(page.getByRole('link', { name: 'Choose an AI model' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Set up agent' })).toBeVisible();
   await page.getByRole('button', { name: 'New ticket' }).and(page.locator('#new-request')).click();
   await chooseProject(page, 'fixture');
   await page.getByLabel('Ticket title', { exact: true }).fill('Keep this draft');
   await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
   await page.locator('.drafts-tray summary').click();
   await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
-  await page.getByRole('link', { name: 'Choose an AI model' }).first().click();
-  await expect(page).toHaveURL(/#agents\/-$/);
-  await expect(page.getByRole('region', { name: 'AI model', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Set up agent' }).first().click();
+  await expect(page.getByRole('heading', { name: 'New agent' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Connect a computer' })).toBeVisible();
 });
 
 test('operator picks a Worker model, and one press saves, tests and uses it, also when the page is left', { tag: '@core' }, async ({ page }) => {
@@ -458,7 +458,7 @@ test('operator returning from confirmed AI model settings sees readiness without
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('link', { name: 'Choose an AI model' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Set up agent' })).toBeVisible();
 
   await openAiModelSettings(page);
   await expect(page.getByRole('region', { name: 'AI model', exact: true })).toBeVisible();
@@ -466,7 +466,7 @@ test('operator returning from confirmed AI model settings sees readiness without
   await expect(page.locator('.model-state').filter({ hasText: 'In use' })).toBeVisible();
 
   await page.getByRole('link', { name: 'Board', exact: true }).click();
-  await expect(page.getByRole('link', { name: 'Choose an AI model' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Set up agent' })).toHaveCount(0);
   await page.getByRole('button', { name: 'New ticket' }).and(page.locator('#new-request')).click();
   await chooseProject(page, 'fixture');
   await page.getByLabel('Ticket title', { exact: true }).fill('Ready after confirming the model.');

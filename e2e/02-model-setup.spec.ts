@@ -5,11 +5,9 @@ async function openAiModelSettings(page: Page) {
   await signIn(page);
   await page.getByRole("complementary", { name: "Workspace navigation" }).getByRole("link", { name: "Settings", exact: true }).click();
   await page.locator('.settings-list a[href="#teammates"]').click();
-  // The Worker's agent has a page of its own; until it reports, the empty list links to the same form.
-  await page.locator(".agents-list a").or(page.getByRole("link", { name: "Choose an AI model", exact: true })).first().click();
-  const model = page.locator(".agent-row[aria-expanded]").filter({ has: page.locator("strong", { hasText: /^Model$/ }) });
-  await expect(model).toBeVisible();
-  if ((await model.getAttribute("aria-expanded")) === "false") await model.click();
+  await page.locator(".agents-list a").first().click();
+  await page.getByRole("link", { name: "Model settings", exact: true }).click();
+  await expect(page.getByRole("region", { name: "AI model", exact: true })).toBeVisible();
 }
 
 // Claude Code offers its tier aliases; Pi lists e2e/pi/models.json; Codex lists
@@ -33,17 +31,24 @@ async function pickWorkerModel(page: Page) {
 // A sandboxed agent reaches the model only through the gateway, with a key saved in the browser.
 const sandboxed = process.env.E2E_SANDBOX === "1";
 
+// Such an agent, OpenCode and Gemini CLI need a model chosen in Factory. The others run on the Worker's own settings.
+const needsModel = sandboxed || harness === "opencode" || harness === "gemini";
+const setUp = (page: Page) => needsModel
+  ? page.getByRole("link", { name: "Set up agent", exact: true })
+  : page.getByRole("button", { name: /^Use (Claude Code|Codex|Pi)$/ });
+
 const readiness = (page: Page) => page.getByRole("region", { name: "AI model", exact: true }).locator(".model-state");
 
-test("before a model is set up, new work is blocked with a pointer to the model's settings", async ({ page }) => {
+test("before the agent is set up, new work is blocked and the Board offers the setup", async ({ page }) => {
   await signIn(page);
-  await expect(page.getByRole("link", { name: /^(Choose an AI model|Another model)$/ }).first()).toBeVisible();
+  await expect(setUp(page).first()).toBeVisible();
   const draft = await addDraft(page, "a task written before setup");
   await expect(draft.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
   await shot(page, "04-setup-required");
 });
 
 test("a model the Worker cannot use fails with a specific reason and is not used", async ({ page }) => {
+  test.skip(!needsModel, "This agent runs on the Worker's own settings");
   await openAiModelSettings(page);
   await page.getByLabel("Model", { exact: true }).click();
   await page.getByRole("option", { name: "Type a different model…" }).click();
@@ -74,6 +79,7 @@ test("a model the Worker cannot use fails with a specific reason and is not used
 // The fake model accepts only the Worker's own key, "fake-key". A different key
 // saved in the browser must reach the agent and replace it, so the test fails.
 test("an API key saved in the browser reaches the Worker and can be removed", async ({ page }) => {
+  test.skip(!needsModel, "This agent uses the Worker's own login");
   test.skip(harness === "pi", "Pi does not use keys saved in the browser yet");
   await openAiModelSettings(page);
   await pickWorkerModel(page);
@@ -89,16 +95,23 @@ test("an API key saved in the browser reaches the Worker and can be removed", as
   await expect(page.locator("#root").getByText(noKeySaved)).toBeVisible();
 });
 
-test("the operator picks an installed model and one press saves, tests and uses it for new work", async ({ page }) => {
-  await openAiModelSettings(page);
-  await pickWorkerModel(page);
-  if (sandboxed) await page.getByLabel(`API key for ${keyProvider}`).fill("fake-key");
-  await page.getByRole("button", { name: "Use this model", exact: true }).click();
-  await expect(readiness(page)).toHaveText(/(^|: )In use$/, { timeout: 30_000 });
+test("one press tests the agent and uses it for new work", async ({ page }) => {
+  if (needsModel) {
+    await openAiModelSettings(page);
+    await pickWorkerModel(page);
+    if (sandboxed) await page.getByLabel(`API key for ${keyProvider}`).fill("fake-key");
+    await page.getByRole("button", { name: "Use this model", exact: true }).click();
+    await expect(readiness(page)).toHaveText(/(^|: )In use$/, { timeout: 30_000 });
+  } else {
+    await signIn(page);
+    await setUp(page).first().click();
+    // The step says "Checking…" during the test and goes away when the agent is ready.
+    await expect(page.locator(".setup-model")).toHaveCount(0, { timeout: 30_000 });
+  }
   await shot(page, "06-model-confirmed");
 
   await page.getByRole("complementary", { name: "Workspace navigation" }).getByRole("link", { name: /Factory/ }).click();
-  await expect(page.getByRole("link", { name: "Choose an AI model" })).toHaveCount(0);
+  await expect(setUp(page)).toHaveCount(0);
   const draft = await addDraft(page, "a task written after setup");
   await expect(draft.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
   await shot(page, "07-ready-with-draft");

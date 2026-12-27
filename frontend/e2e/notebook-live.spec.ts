@@ -1312,7 +1312,7 @@ test('the field refuses an empty or over-long instruction and says plainly why t
   await expect(page.locator('.live-instruct')).not.toContainText('bytes');
   mock.executionReady = false;
   await field(page).press('Enter');
-  await expect(page.locator('.live-instruct')).toContainText("Agents can't start yet. Finish AI model setup, then try again.");
+  await expect(page.locator('.live-instruct')).toContainText("Agents can't start yet. Finish agent setup, then try again.");
   // Someone changes the selected words before the request is sent.
   mock.executionReady = true;
   mock.remote([at('Monday') + 3, [0, 'X'], planText.length - at('Monday') - 3]);

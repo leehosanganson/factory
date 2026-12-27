@@ -49,7 +49,7 @@ const model = (page: Page) => page.getByLabel('Model', { exact: true });
 
 for (const scheme of ['light', 'dark'] as const) {
   for (const viewport of [desktop, phone]) {
-    test(`AI model setup reported ${scheme} at ${viewport.width}`, async ({ page }) => {
+    test(`agent setup reported ${scheme} at ${viewport.width}`, async ({ page }) => {
       const runtime = await fixture();
       await open(page, runtime, reported, scheme, viewport);
       const section = await openSettings(page);
@@ -62,7 +62,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(nativeField(model(page)).locator('option')).toHaveText(['gpt-5', 'Type a different model…']);
     });
 
-    test(`AI model setup none ${scheme} at ${viewport.width}`, async ({ page }) => {
+    test(`agent setup none ${scheme} at ${viewport.width}`, async ({ page }) => {
       const runtime = await fixture();
       await open(page, runtime, [], scheme, viewport);
       const section = await openSettings(page);
@@ -75,7 +75,7 @@ for (const scheme of ['light', 'dark'] as const) {
 }
 
 for (const viewport of [desktop, phone]) {
-  test(`AI model setup none other light at ${viewport.width}`, async ({ page }) => {
+  test(`agent setup none other light at ${viewport.width}`, async ({ page }) => {
     const runtime = await fixture();
     await open(page, runtime, [], 'light', viewport);
     const section = await openSettings(page);
@@ -85,10 +85,10 @@ for (const viewport of [desktop, phone]) {
   });
 }
 
-test('AI model setup next step panel at 390', async ({ page }) => {
+test('agent setup next step panel at 390', async ({ page }) => {
   const runtime = await fixture();
   await open(page, runtime, reported, 'light', phone);
   const panel = page.locator('.setup-summary');
-  await expect(panel.getByRole('link', { name: 'Choose an AI model' })).toBeVisible();
+  await expect(panel.getByRole('link', { name: 'Set up agent' })).toBeVisible();
   await panel.screenshot({ path: `${folder}/crop-next-step-light-390.png` });
 });

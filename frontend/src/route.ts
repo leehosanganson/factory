@@ -36,12 +36,13 @@ export const unnamedAgent = '-';
 export const agentHref = (name: string) => '#agents/' + encodeURIComponent(name || unnamedAgent);
 export const agentFromHash = (hash: string) => hash.startsWith('#agents/') ? decodeRequestID(hash.slice('#agents/'.length)) : '';
 
-// chooseModel is the address that opens the agent to set up: its own page when there is one, or the list to pick from.
-export const chooseModel = '#ai-model';
+// A setup can itself be named 'new', so creation has a separate address.
+export const newAgent = '#agents/+';
+export const setupAgent = '#ai-model';
 
 // agentAddress is where an address of the former AI model settings leads now, or undefined for any other address.
 export function agentAddress(hash: string, agents: { name: string }[]) {
-  if (hash === `#agents/${unnamedAgent}` ? !agents.length : !['#settings/ai-model', chooseModel, '#harness'].includes(hash)) return undefined;
+  if (hash === `#agents/${unnamedAgent}` ? !agents.length : !['#settings/ai-model', setupAgent, '#harness'].includes(hash)) return undefined;
   return agents.length > 1 ? '#teammates' : agentHref(agents[0]?.name ?? '');
 }
 

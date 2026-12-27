@@ -30,7 +30,7 @@ function refusal(error: unknown): string {
   switch (error.code) {
     case 'target_changed': return 'The text changed; select it again.';
     case 'read_only': return 'You can read this page but not change it.';
-    case 'execution_not_ready': return "Agents can't start yet. Finish AI model setup, then try again.";
+    case 'execution_not_ready': return "Agents can't start yet. Finish agent setup, then try again.";
     case 'not_supported': return "This kind of ticket isn't available yet.";
     case 'network': return 'Factory could not reach the server. Your text is kept. Try again.';
     default: return error.message || "Factory couldn't send this. Try again.";

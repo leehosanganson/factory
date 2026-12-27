@@ -1,19 +1,25 @@
-import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useState, type ReactNode } from 'react';
 import { threadAgentLabel, type AgentChoice } from './agent-field';
 import { AgentName } from './agent-name';
 import './agents-page.css';
-import { useAnnounce } from './announcer';
+import { useAnnounce, useAnnounceChange } from './announcer';
 import { useClockWords } from './card-clock';
 import { ConnectedAgents } from './connected-agents';
 import { Face } from './face';
 import { FolderNames } from './folder-names';
-import { AgentHarnessSettings, savedDate, scopeView, serviceLabel, useHarness } from './harness-settings';
+import { AgentHarnessSettings, useHarness, type Snapshot } from './harness-settings';
 import { Icon, IconButton, IconLink } from './icons';
-import { ListError, Page } from './page';
+import { ListError, LoadingRows, Page, QuietEmpty } from './page';
 import { ProjectPictureMark } from './project-pictures';
 import { agentHref, unnamedAgent } from './route';
 import { requestStatus } from './status';
+import { api } from './api';
 import { threadLabel, updatedAgo, type Thread } from './thread-card';
+import { confirmLayer } from './layer';
+import { CheckAgent, availableSetups, takesKey } from './model-step';
+import { NewAgent, programName, unavailable } from './new-agent';
+import { plural } from './request-review';
+import type { Schedule } from './schedule-card';
 
 type State = { word: string; tone?: 'working' | 'ready' | 'waiting' };
 
@@ -22,9 +28,28 @@ const currentTicket = (agent: AgentChoice, threads: Thread[]) => threads
   .filter(thread => requestStatus(thread).key === 'working' && threadAgentLabel([agent], thread) === agent.label)
   .sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0] as Thread | undefined;
 
-// agentState is unknown while Factory cannot be read, so an old state is never shown as the current one.
-const agentState = (ready: boolean, working: boolean, failed: boolean): State => failed ? { word: 'Status unavailable' }
-  : working ? { word: 'Working', tone: 'working' } : ready ? { word: 'Ready', tone: 'ready' } : { word: 'Not ready', tone: 'waiting' };
+// hasUnnamed is a server whose older Worker reports its one agent without a name. The session does not list that agent.
+const hasUnnamed = (snapshot?: Snapshot) => !!snapshot?.agents?.some(agent => !agent.name);
+
+// describe gives everyone the same state words. Only an admin's snapshot knows the reason an agent is not ready.
+function describe(agent: AgentChoice, snapshot: Snapshot | undefined, working: boolean, failed: boolean) {
+  const view = snapshot?.agents?.find(item => item.name === agent.name);
+  const setups = snapshot && view ? availableSetups(snapshot, view) : [];
+  const program = setups.length === 1 && snapshot?.setups ? programName(setups[0], snapshot.setups) : agent.program || view?.program;
+  const computer = view?.worker || setups.map(item => item.worker).join(', ');
+  const blocked = setups.find(item => item.reason)?.reason;
+  const away = view && snapshot?.setups && !setups.length;
+  const state: State = failed ? { word: 'Status unavailable' }
+    : working ? { word: 'Working', tone: 'working' }
+    : (view?.ready ?? agent.ready) ? { word: 'Ready', tone: 'ready' }
+    : { word: 'Not ready', tone: 'waiting' };
+  const reason = state.word !== 'Not ready' ? undefined
+    : away ? 'Away'
+    : view?.settings.status === 'pending' ? 'Checking'
+    : view?.settings.status === 'failed' ? 'Check failed'
+    : blocked && !view?.settings.model ? unavailable(blocked) : undefined;
+  return { program, computer, state, reason, view, blocked, away };
+}
 
 const StateWord = ({ state }: { state: State }) => <span className="agent-state" data-tone={state.tone}>{state.word}</span>;
 
@@ -33,17 +58,21 @@ const loadFailure = 'Factory could not load agents. Check your connection.';
 type Props = { agents?: AgentChoice[]; threads: Thread[]; operator: boolean; csrf: string; failed: boolean; retry: () => Promise<void> };
 
 export function AgentsGroup({ agents = [], threads, operator, csrf, failed }: Omit<Props, 'retry'>) {
+  const { snapshot, problem, stale } = useHarness(csrf, undefined, operator);
   return <section aria-labelledby="agents-heading">
     <h2 id="agents-heading">Agents</h2>
+    {!failed && (problem || stale)}
     {agents.length ? <ul className="agents-list" aria-labelledby="agents-heading">
-      {agents.map(agent => <li key={agent.name}><a href={agentHref(agent.name)}>
-        <Face name={agent.label} agent captioned className="agent-mark"/>
-        <strong>{agent.label}</strong>
-        <span className="agent-model">{agent.model || 'No model'}</span>
-        <StateWord state={agentState(agent.ready, !!currentTicket(agent, threads), failed)}/>
-        <Icon name="next"/>
-      </a></li>)}
-    </ul> : <p className="empty">Factory does not know of any agents yet.{operator && <> <a href={agentHref(unnamedAgent)}>Choose an AI model</a></>}</p>}
+      {agents.map(agent => {
+        const { program, computer, state } = describe(agent, snapshot, !!currentTicket(agent, threads), failed);
+        return <li key={agent.name}><a href={agentHref(agent.name)}>
+          <Face name={agent.label} agent captioned className="agent-mark"/>
+          <strong>{agent.label}</strong>
+          <span className="agent-program">{[program, computer].filter(Boolean).join(' · ')}</span>
+          <StateWord state={state}/><Icon name="next"/>
+        </a></li>;
+      })}
+    </ul> : <p className="empty">No agents yet.{snapshot && (!snapshot.setups || hasUnnamed(snapshot)) && <> <a href={agentHref('')}>Set up agent</a></>}</p>}
     <ConnectedAgents csrf={csrf}/>
   </section>;
 }
@@ -61,89 +90,82 @@ function WorkRow({ ticket }: { ticket: Thread }) {
   </section>;
 }
 
-function Row({ name, children, ...press }: { name: string; children: ReactNode } & ({ expanded: boolean; onPress: () => void } | object)) {
-  const inside = <><strong className={'expanded' in press && press.expanded ? 'sr-only' : undefined}>{name}</strong><span>{children}</span></>;
-  return <li>{'onPress' in press
-    ? <button type="button" className="agent-row" aria-expanded={press.expanded} onClick={press.onPress}>{inside}<Icon name={press.expanded ? 'chevronUp' : 'chevronDown'}/></button>
-    : <div className="agent-row">{inside}</div>}</li>;
+function RemoveAgent({ agent, working, threads, schedules, csrf, retry }: Pick<Props, 'threads' | 'csrf' | 'retry'> & { agent: AgentChoice; working: boolean; schedules: Schedule[] }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useAnnounce(error, 'assertive');
+  async function remove() {
+    const waiting = threads.filter(thread => requestStatus(thread).key === 'queued' && (thread.agent === agent.name || thread.assigned_agent === agent.name || thread.run_agent === agent.label));
+    const assigned = schedules.filter(row => row.assignee?.kind === 'agent' && row.assignee.agent === agent.name);
+    const left = [waiting.length && plural(waiting.length, 'waiting ticket'), assigned.length && plural(assigned.length, 'schedule')].filter(Boolean).join(' and ');
+    const body = [working && agent.label + ' will finish its ticket.',
+      left && `${left} ${waiting.length + assigned.length === 1 ? 'needs' : 'need'} a new assignee.`].filter(Boolean).join(' ');
+    if (!await confirmLayer({ title: 'Remove ' + agent.label + '?', body: body || 'This cannot be undone.', action: 'Remove', danger: true })) return;
+    setBusy(true);
+    try {
+      await api('/v1/harness', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'remove', agent: agent.name }) }, csrf);
+    } catch (cause) {
+      setError(cause instanceof TypeError ? 'Could not reach Factory. Try again.' : (cause as Error).message);
+      setBusy(false);
+      return;
+    }
+    // The agent is gone, also when the list cannot be read again now.
+    await retry().catch(() => undefined);
+    if (location.hash === agentHref(agent.name)) location.hash = '#teammates';
+  }
+  return <div className="agent-remove-row"><button type="button" className="secondary agent-remove" aria-haspopup="dialog" disabled={busy} onClick={() => void remove()}>Remove agent</button>
+    {error && <p className="error" data-message="error">{error}</p>}</div>;
 }
 
-const Model = ({ service, model }: { service?: string; model?: string }) =>
-  <>{service && <span className="muted">{service}</span>} {model || (service ? 'No model' : 'Not chosen')}</>;
+const back = <IconLink className="settings-back" icon="back" label="Back to Teammates" href="#teammates"/>;
 
-// Facts are the settings an agent has for everyone. The computer it runs on is known only by an ID, which is not shown.
-function Facts({ agent, model, after }: { agent?: AgentChoice; model: ReactNode; after?: ReactNode }) {
-  return <ul className="agent-rows">
-    {agent?.program && <Row name="Program">{agent.program}</Row>}
-    {agent?.isolation && <Row name="Sandbox">{agent.isolation === 'sandbox' ? 'On' : 'Off'}</Row>}
-    {model}
-    {after}
-  </ul>;
-}
-
-// AgentSettings is the admin's half of an agent's page: the model it runs on and the key for it.
-function AgentSettings({ agent, id, csrf, refresh, failed }: { agent?: AgentChoice; id: string; csrf: string; refresh: () => Promise<void>; failed: boolean }) {
-  const { snapshot, setSnapshot, problem, stale } = useHarness(csrf, refresh);
-  // Someone with nothing to choose from yet sees the form at once. After that it opens and closes only when asked.
-  const [open, setOpen] = useState<boolean>();
-  const [toKey, setToKey] = useState(false);
-  const form = useRef<HTMLElement>(null);
-  const name = id === unnamedAgent ? '' : id;
-  const reported = snapshot?.agents?.find(item => item.name === name);
-  const settings = snapshot && (reported || !name) ? scopeView(snapshot, name) : undefined;
-  const needed = settings && !(settings.settings.confirmed && (reported?.ready ?? settings.execution_ready));
-  // Set while rendering, so the form comes with the page and a quick press on Model does not close it.
-  if (open === undefined && needed !== undefined) setOpen(needed);
-  // The Worker's first report names the agent, which then gets an address of its own.
-  const named = !name && !!snapshot?.agents?.some(item => item.name);
-  const ready = reported?.ready;
-  useEffect(() => { if (named || ready !== undefined) void refresh(); }, [named, ready, refresh]);
-  useEffect(() => { if (open && toKey) form.current?.querySelector<HTMLInputElement>('#harness-api-key')?.focus(); }, [open, toKey]);
-  // While the whole page could not load, it says so once.
-  if (problem) return failed ? null : problem;
-  if (!snapshot || !settings) return <Facts agent={agent} model={<Row name="Model"><Model service={agent?.service_label} model={agent?.model}/></Row>}/>;
-  const { provider, model } = settings.settings;
-  const key = settings.saved_keys?.find(item => item.provider === provider);
-  const takesKey = settings.api_key_providers?.includes(provider);
-  const press = (forKey: boolean) => { setToKey(forKey); setOpen(value => !value); };
-  return <>
-    <Facts agent={agent}
-      model={<>
-        <Row name="Model" expanded={!!open} onPress={() => press(false)}><Model service={provider && serviceLabel(provider)} model={model}/></Row>
-        {open && <li className="agent-model-form"><section ref={form} aria-label="AI model"><AgentHarnessSettings csrf={csrf} snapshot={snapshot} agentName={name} setSnapshot={setSnapshot}/></section></li>}
-      </>}
-      // The open form has the key's own box.
-      after={!open && takesKey ? <Row name="API key" expanded={false} onPress={() => press(true)}>{key ? `Saved ${savedDate(new Date(key.saved_at))}` : settings.signed_in ? 'Signed in' : 'None'}</Row>
-        : settings.signed_in && !takesKey && <Row name="API key">Signed in</Row>}/>
-    {!failed && stale}
-  </>;
-}
-
-// AgentPage is one agent's own page: what it works on, then what it runs on. Only the admin can change it.
-export function AgentPage({ id, agents = [], threads, operator, csrf, failed, retry, children }: Props & { id: string; children?: ReactNode }) {
+export function AgentPage({ id, agents = [], threads, schedules = [], operator, csrf, failed, retry, children }: Props & { id: string; schedules?: Schedule[]; children?: ReactNode }) {
   const [editing, setEditing] = useState(false);
-  const edit = useRef<HTMLButtonElement>(null);
-  const agent = agents.find(item => item.name === id);
+  const { snapshot, setSnapshot, problem, stale } = useHarness(csrf, retry, operator);
+  const [name, subpage] = id.split('/');
+  const agent = agents.find(item => item.name === name);
+  const ticket = agent && currentTicket(agent, threads);
+  const facts = agent && describe(agent, snapshot, !!ticket, failed);
   const message = failed ? loadFailure : '';
   useAnnounce(message, 'assertive');
-  const ticket = agent && currentTicket(agent, threads);
-  const name = agent?.label ?? 'Coding agent';
-  const known = agent || (operator && id === unnamedAgent);
-  return <Page id="agents" title="Teammates" label={known ? name : undefined} className="settings-page agents-page agent-page" back={<IconLink className="settings-back" icon="back" label="Back to Teammates" href="#teammates" />}>
-    {failed && <ListError message={message} retry={() => void retry()}/>}
-    {!known ? <p className="empty">Factory does not know this agent.</p> : <>
-      <div className="agent-head">
-        <Face name={name} agent captioned className="agent-mark"/>
-        <div><h2 id="agent-title" tabIndex={-1}>{name}</h2><StateWord state={agentState(!!agent?.ready, !!ticket, failed)}/></div>
-        {operator && agent && <IconButton ref={edit} icon="edit" label="Edit agent" aria-haspopup="dialog" onClick={() => setEditing(true)}/>}
-      </div>
-      {ticket && <WorkRow ticket={ticket}/>}
-      <section aria-label="Settings">
-        {operator ? <AgentSettings key={id} agent={agent} id={id} csrf={csrf} refresh={retry} failed={failed}/>
-          : <Facts agent={agent} model={<Row name="Model"><Model service={agent!.service_label} model={agent!.model}/></Row>}/>}
+  useAnnounceChange(facts && agent && agent.label + ': ' + [facts.state.word, facts.reason].filter(Boolean).join(', '));
+  const issue = failed ? <ListError message={message} retry={() => void retry()}/> : problem || stale;
+  const unnamed = operator && name === unnamedAgent;
+  const create = operator && (id === '+' || (unnamed && snapshot?.setups && !hasUnnamed(snapshot)));
+  if (create) return <Page id="agents" title="New agent" className="settings-page agents-page" back={back}>
+    {issue}
+    {!snapshot ? !issue && <LoadingRows/> : snapshot.setups ? <NewAgent setups={snapshot.setups} agents={snapshot.agents} csrf={csrf} refresh={retry}/> : <QuietEmpty>Update Factory to add agents.</QuietEmpty>}
+  </Page>;
+  const { view, state, reason, program, computer, blocked, away } = facts ?? {};
+  const legacy = snapshot && (unnamed || (!view?.worker && (view?.settings.model || blocked === 'needs_model' || blocked === 'update_worker' || (!snapshot.setups && view))));
+  if (unnamed || (operator && subpage === 'model')) return <Page id="agents" title="Teammates" className="settings-page agents-page" back={agent ? <IconLink className="settings-back" icon="back" label={'Back to ' + agent.label} href={agentHref(name)}/> : back}>
+    {issue}
+    {!snapshot ? !issue && <LoadingRows/> : (legacy || (view && takesKey(view))) && (agent || unnamed) ? <section aria-label="AI model">
+      <h2 id="agent-title" tabIndex={-1}>{agent?.label || 'Coding agent'}</h2>
+      <AgentHarnessSettings csrf={csrf} snapshot={snapshot} agentName={unnamed ? '' : name} setSnapshot={setSnapshot}/>
+    </section> : <QuietEmpty>Settings unavailable</QuietEmpty>}
+    {children}
+  </Page>;
+  return <Page id="agents" title="Teammates" label={agent?.label} className="settings-page agents-page agent-page" back={back}>
+    {issue}
+    {!agent || !state ? !failed && <p className="empty">Factory does not know this agent.</p> : <>
+      <section>
+        <div className="agent-head">
+          <Face name={agent.label} agent captioned className="agent-mark"/>
+          <div><h2 id="agent-title" tabIndex={-1}>{agent.label}</h2><StateWord state={state}/>{reason && <span className="agent-reason">{reason}</span>}</div>
+          {operator && <IconButton icon="edit" label="Edit agent" aria-haspopup="dialog" onClick={() => setEditing(true)}/>}
+        </div>
+        <ul className="agent-rows">
+          {program && <li><div className="agent-row"><strong>Program</strong><span>{program}</span></div></li>}
+          {computer && <li><div className="agent-row"><strong>Computer</strong><span>{computer}</span></div></li>}
+        </ul>
+        {view && !view.ready && !away && !legacy && !blocked && view.settings.status !== 'pending' && <CheckAgent agent={view} csrf={csrf} onReady={retry}/>}
+        {legacy && <a className="agent-settings-link" href={agentHref(name) + '/model'}>Model settings</a>}
       </section>
+      {ticket && <WorkRow ticket={ticket}/>}
+      {snapshot?.setups && <RemoveAgent agent={agent} working={!!ticket} threads={threads} schedules={schedules} csrf={csrf} retry={retry}/>}
       {children}
+      {editing && <AgentName agent={agent} agents={agents} csrf={csrf} changed={retry} onClose={() => setEditing(false)}/>}
     </>}
-    {editing && agent && <AgentName agent={agent} agents={agents} csrf={csrf} changed={retry} onClose={() => setEditing(false)}/>}
   </Page>;
 }

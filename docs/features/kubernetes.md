@@ -126,7 +126,7 @@ Factory creates this account before it accepts any connection, so a stranger who
 
 ## Connect an agent
 
-With Claude Code, open **Teammates > Agents** and paste an Anthropic API key. To use your Claude subscription instead, sign in inside the Worker: run the command below, type `/login` and follow the steps. The login stays on the Worker's volume.
+For Claude Code, sign in inside the Worker before activating the agent in **Teammates**: run the command below, type `/login` and follow the steps. The login stays on the Worker's volume.
 
 ```sh
 kubectl -n factory exec -it deploy/worker -- claude

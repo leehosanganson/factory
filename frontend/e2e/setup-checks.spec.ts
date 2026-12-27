@@ -11,7 +11,6 @@ import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 const shotDir = process.env.SETUP_SHOT_DIR;
 const baseTime = '2026-12-12T09:00:00Z';
 const unchecked = 'Factory found no tests or checks to run in this project.';
-const helperStatus = /^Factory's helper is offline\. Start it to test models\./;
 
 type Presets = { current: string; saves: string[] };
 
@@ -56,10 +55,10 @@ async function mockLinks(page: Page) {
   });
 }
 
-// openSettings opens the Settings page, where the link, folder and AI model cards live.
-async function openSettings(page: Page, section: 'ai-model' | 'code/link' | 'code/folder' | 'code/github') {
+// Open a project connection or the team list from Settings.
+async function openSettings(page: Page, section: 'teammates' | 'code/link' | 'code/folder' | 'code/github') {
   await visitSettings(page, section);
-  if (section === 'ai-model') return expect(page.getByRole('heading', { name: 'Teammates', level: 1, exact: true })).toBeVisible();
+  if (section === 'teammates') return expect(page.getByRole('heading', { name: 'Teammates', level: 1, exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: { 'code/link': 'Public link', 'code/folder': 'Projects folder', 'code/github': 'GitHub' }[section], exact: true })).toBeVisible();
 }
 
@@ -137,10 +136,10 @@ test('creating an empty project offers the check choice before its first ticket'
 test('the main screens use plain words for Factory\'s helper', async ({ page }, testInfo) => {
   const runtime = await fixture(testInfo);
   await signIn(page, runtime);
-  await openSettings(page, 'ai-model');
-  await expect(page.getByText(helperStatus)).toBeVisible();
-  const settings = page.getByRole('region', { name: 'AI model', exact: true });
-  await expect(settings).not.toContainText('Worker');
+  await openSettings(page, 'teammates');
+  await page.getByRole('button', { name: 'New agent' }).click();
+  await expect(page.getByText('No computer connected')).toBeVisible();
+  await expect(page.locator('main')).not.toContainText('Worker');
   await page.getByRole("link", { name: "Schedules", exact: true }).click();
   await expect(page.getByRole('button', { name: 'New schedule', exact: true })).toBeVisible();
   await expect(page.locator('main')).not.toContainText('Worker');

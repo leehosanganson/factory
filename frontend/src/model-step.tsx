@@ -1,64 +1,80 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAnnounce } from './announcer';
-import { agentHref, chooseModel } from './route';
-import { checkFailure, readSettings, sendSettings, watchCheck, type Snapshot } from './harness-settings';
+import { agentHref, newAgent, setupAgent } from './route';
+import { HarnessSettings, sendSettings, useHarness, watchCheck, type AgentView, type Snapshot } from './harness-settings';
 
-// signedInAgent is the first agent whose computer has its own login for it, and that names a model to start with.
-const signedInAgent = (snapshot: Snapshot) => snapshot.agents?.find((agent) => agent.signed_in && agent.worker_models?.length);
+export function checkReason(reason?: string) {
+  switch (reason) {
+    case 'credentials_unavailable': return 'Sign in on the computer.';
+    case 'authentication_rejected': return 'Sign in again on the computer.';
+    case 'model_unavailable': case 'unknown_provider': return 'Check the program settings on the computer.';
+    case 'provider_unreachable': return 'Check the computer’s internet connection.';
+    case 'timeout': return 'The check timed out. Try again.';
+    default: return 'Check the program on the computer.';
+  }
+}
 
-// ModelStep is the AI model step of the first steps. An agent that is already signed in on its computer needs one press:
-// its model is tested and put to use here. Every other case goes to the agent's page.
-export function ModelStep({ csrf, onReady }: { csrf: string; onReady: () => void }) {
-  const [agent, setAgent] = useState<ReturnType<typeof signedInAgent>>();
-  const [known, setKnown] = useState(false);
+// A setup also has an agent of its own. Start that one without making a duplicate or replacing a saved choice.
+export function availableSetups(snapshot: Snapshot, agent: AgentView) {
+  return snapshot.setups?.filter(item => item.harness === (agent.harness || agent.name) && (!agent.worker || item.worker === agent.worker)) ?? [];
+}
+
+// A computer's own agent can use a key saved in Factory when the login there does not work. An agent that an admin made has no such form.
+export function takesKey({ worker, settings, api_key_providers: providers }: AgentView) {
+  return !worker && !!providers?.length && settings.status === 'failed' && ['credentials_unavailable', 'authentication_rejected'].includes(settings.failure_reason ?? '');
+}
+
+export function CheckAgent({ agent, csrf, onReady, first }: { agent: AgentView; csrf: string; onReady: () => void; first?: boolean }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
-  // Aborted on unmount, so the page stops watching a running test. The test itself goes on.
   const lifetime = useRef<AbortController | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     lifetime.current = controller;
-    const read = async () => {
-      try {
-        const next = signedInAgent(await readSettings(controller.signal));
-        if (!controller.signal.aborted) setAgent(next);
-      } catch { /* The settings page says what is wrong. */ }
-      if (!controller.signal.aborted) setKnown(true);
-    };
-    void read();
-    const timer = window.setInterval(() => void read(), 3000);
-    return () => { controller.abort(); window.clearInterval(timer); };
+    return () => controller.abort();
   }, []);
+  const checking = pending || agent.settings.status === 'pending';
   useAnnounce(error, 'assertive');
-  useAnnounce(pending && 'Testing the AI model');
-  if (!known) return <div className="setup-model" aria-hidden="true"/>;
-  if (!agent) return <a className="setup-primary" href={chooseModel}>Choose an AI model</a>;
-  // A model chosen earlier stays the choice.
-  const { provider, model } = agent.settings.model ? agent.settings : agent.worker_models![0];
+  useAnnounce(first && checking && 'Checking the agent');
   async function use() {
     const signal = lifetime.current?.signal;
-    if (!agent || !signal || pending) return;
+    if (!signal || checking) return;
     setPending(true);
     setError('');
     try {
       let { revision, validation } = agent.settings;
-      if (!agent.settings.model) ({ revision, validation } = await sendSettings(csrf, agent.name, { action: 'save', revision, validation, provider, model }));
+      if (!revision) ({ revision, validation } = await sendSettings(csrf, agent.name, { action: 'save', revision }));
       const test = await sendSettings(csrf, agent.name, { action: 'validate', use: true, revision, validation });
       await watchCheck(agent.name, test.validation, signal, ({ settings }) => {
-        if (settings.status === 'failed') setError(checkFailure(settings, false));
+        if (settings.status === 'failed') setError(checkReason(settings.failure_reason));
       });
       onReady();
     } catch (cause) {
-      if (!signal.aborted) setError(cause instanceof TypeError ? 'Could not reach Factory. Check your connection, then try again.' : (cause as Error).message);
+      if (!signal.aborted) setError(cause instanceof TypeError ? 'Could not reach Factory. Try again.' : (cause as Error).message);
     } finally {
       if (!signal.aborted) setPending(false);
     }
   }
-  return <>
-    <div className="setup-model">
-      <a href={agentHref(agent.name)}>Another model</a>
-      <button type="button" className="setup-primary" aria-disabled={pending} title={model} onClick={() => void use()}>{pending ? 'Testing…' : `Use ${agent.label}`}</button>
-    </div>
-    {error && <p className="error" data-message="error">{error}</p>}
-  </>;
+  const failure = agent.settings.status === 'failed' && !checking && checkReason(agent.settings.failure_reason);
+  return <div className="setup-model">
+    <button type="button" className={first ? 'setup-primary' : 'secondary'} aria-disabled={checking} onClick={() => void use()}>
+      {checking ? 'Checking…' : first ? `Use ${agent.label}` : failure ? 'Check again' : 'Use agent'}
+    </button>
+    {(error || failure) && <p className="error" data-message="error">{error || failure}</p>}
+    {!checking && takesKey(agent) && <a href={agentHref(agent.name) + '/model'}>Use an API key</a>}
+  </div>;
+}
+
+export function AgentStep({ csrf, onReady, embedded = false }: { csrf: string; onReady: () => void; embedded?: boolean }) {
+  const { snapshot, problem, stale, setSnapshot } = useHarness(csrf, onReady);
+  if (!snapshot) return problem || <div className="setup-model" aria-hidden="true"/>;
+  const usable = snapshot.setups?.filter(item => !item.reason);
+  const only = usable?.length === 1 ? usable[0] : undefined;
+  // An admin already made an agent of the only usable program. Its own page checks it again, so nobody makes a second one.
+  const made = only && snapshot.agents?.find(item => item.worker === only.worker && item.harness === only.harness);
+  if (made) return <>{stale}<a className="setup-primary" href={agentHref(made.name)}>Set up agent</a></>;
+  const agent = only && snapshot.agents?.find(item => item.name === only.harness && availableSetups(snapshot, item).every(setup => !setup.reason));
+  if (agent) return <>{stale}<CheckAgent key={agent.name} agent={agent} csrf={csrf} onReady={onReady} first/></>;
+  if (embedded && !snapshot.setups) return <HarnessSettings csrf={csrf} snapshot={snapshot} setSnapshot={setSnapshot}/>;
+  return <a className="setup-primary" href={usable?.length || (snapshot.setups && !snapshot.agents?.length) ? newAgent : setupAgent}>Set up agent</a>;
 }

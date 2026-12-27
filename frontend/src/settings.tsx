@@ -82,15 +82,13 @@ function useStatus<T>(path: string | undefined) {
   return result;
 }
 
-function modelStatus(snapshot: Snapshot | undefined | null): { status: string; tone?: Tone } {
+function agentStatus(snapshot: Snapshot | undefined | null): { status: string; tone?: Tone } {
   if (snapshot === undefined) return { status: 'Checking…' };
   if (!snapshot) return { status: 'Status unavailable' };
   const settings = snapshot.agents?.find(agent => agent.ready)?.settings ?? snapshot.settings;
   if (snapshot.execution_ready) return { status: '', tone: 'ok' };
-  const failed = snapshot.worker_online && settings?.model && !settings.confirmed && settings.status === 'failed';
-  if (failed) return { status: 'Model test failed', tone: 'failed' };
-  return { tone: 'todo', status: !snapshot.worker_online ? 'Helper offline' : !settings?.model ? 'Choose a model' : settings.confirmed ? 'Helper not ready'
-    : settings.status === 'pending' ? 'Testing model…' : settings.status === 'passed' ? 'Confirm the model' : 'Test the model' };
+  if (snapshot.worker_online && settings?.status === 'failed') return { status: 'Agent check failed', tone: 'failed' };
+  return { tone: 'todo', status: !snapshot.worker_online ? 'Helper offline' : settings?.status === 'pending' ? 'Checking agent…' : 'Set up agent' };
 }
 
 export function CodeOverview({ session, source, retry, changed }: { session: Session; source?: ProjectSource; retry: () => void; changed: () => void }) {
@@ -142,7 +140,7 @@ type Props = { retry: () => void; session: Session; source?: ProjectSource; aler
 export function SettingsOverview({ retry, session, source, alertsOn, browserStatus, showSetup }: Props) {
   const { csrf = '', repositories = [], folder_projects: folders = [], execution_ready: ready } = session;
   const team = useTeam(csrf);
-  const model = useStatus<Snapshot>('/ui/api/v1/harness');
+  const harness = useStatus<Snapshot>('/ui/api/v1/harness');
   const intake = useStatus<{ sources?: { enabled: boolean }[] }>('/ui/api/v1/intake');
   const intakeFailed = intake === null && source && source.github !== 'unavailable';
   const enabled = intake?.sources?.filter(item => item.enabled).length ?? 0;
@@ -152,8 +150,8 @@ export function SettingsOverview({ retry, session, source, alertsOn, browserStat
   const notebookOnly = !own.length && !!source?.notebooks?.length;
   // Avoid a request per project on the overview.
   const check = useStatus<{ preset: ProjectCheckPreset }>(known && projects.length === 1 ? projectChecksPath(projects[0]) : undefined);
-  const agent = modelStatus(model);
-  const failed = source?.githubFailed || (source && !known) || model === null || team.state === 'failed' || intakeFailed || check === null;
+  const agent = agentStatus(harness);
+  const failed = source?.githubFailed || (source && !known) || harness === null || team.state === 'failed' || intakeFailed || check === null;
   const message = failed ? 'Factory could not load some settings. Check your connection.' : '';
   useAnnounce(message, 'assertive');
   const choice = presetChoices.find(option => option.value === check?.preset);
@@ -167,7 +165,7 @@ export function SettingsOverview({ retry, session, source, alertsOn, browserStat
       <div><strong>{session.account_name}</strong><span>{session.sign_in_off ? 'Sign-in off' : 'Operator'}</span></div>
       {session.password_login && !session.sign_in_off && <a href="#account">Account</a>}
     </div>}
-    {(showSetup || setupNeeds(model?.execution_ready ?? ready, repositories).length > 0) && <SetupChecklist expanded={showSetup} loading={!source} githubFailed={source?.githubFailed} notebooks={source?.notebooks} csrf={csrf} team={team} modelFailed={model === null} executionReady={model?.execution_ready ?? ready} repositories={repositories} folders={folders} github={github} alertsOn={alertsOn}/>}
+    {(showSetup || setupNeeds(harness?.execution_ready ?? ready, repositories).length > 0) && <SetupChecklist expanded={showSetup} loading={!source} githubFailed={source?.githubFailed} notebooks={source?.notebooks} csrf={csrf} team={team} agentFailed={harness === null} executionReady={harness?.execution_ready ?? ready} repositories={repositories} folders={folders} github={github} alertsOn={alertsOn}/>}
     <section className="settings-group" aria-labelledby="team-settings">
       <h2 id="team-settings">Workspace</h2>
       <ul className="settings-list">

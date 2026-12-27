@@ -14,9 +14,9 @@ test.describe("@after-restart", () => {
     await expect(review.getByText("Earlier in this Thread: Created hello.txt.")).toBeVisible();
   });
 
-  test("the confirmed model still runs new work", async ({ page }) => {
+  test("the confirmed agent still runs new work", async ({ page }) => {
     await signIn(page);
-    await expect(page.getByRole("link", { name: "Choose an AI model" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Set up agent" }).or(page.getByRole("button", { name: /^Use (Claude Code|Codex|Pi)$/ }))).toHaveCount(0);
     const task = 'create after-restart.txt containing "still works"';
     const draft = await addDraft(page, task);
     await draft.getByRole("button", { name: "Send", exact: true }).click();

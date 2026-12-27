@@ -128,7 +128,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   // onRestart sends a stopped card's latest task again (the request page's Start again); it rejects with a message to show on the card.
   onRestart?: (id: string) => Promise<void>;
   queueBlocked?: boolean;
-  // queueSetup is shown above the drafts while queueBlocked is set; it says how to finish AI model setup.
+  // queueSetup is shown above the drafts while queueBlocked is set; it says how to finish agent setup.
   queueSetup?: ReactNode;
   repositories?: string[];
   agents?: AgentChoice[];

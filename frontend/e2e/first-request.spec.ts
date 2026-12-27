@@ -8,7 +8,7 @@ import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 import { keepsNoProjects, mockAISetup } from './ai-setup-mocks.js';
 import { checkScreen, cropScreen } from './notebook-screens.js';
 
-// Where the server cannot keep projects, and once the AI model is ready and the operator has no requests, Factory offers one ready-made request to the practice
+// Where the server cannot keep projects, and once the agent is ready and the operator has no requests, Factory offers one ready-made request to the practice
 // project local. The session's projects, readiness, notebooks, goals and requests are mocked; no model is called.
 const offerName = 'Try Factory with a practice ticket';
 const offerText = 'It runs in an empty practice project and changes nothing of yours.';
@@ -61,20 +61,20 @@ const offer = (page: Page) => page.getByRole('region', { name: offerName, exact:
 const taskField = (page: Page) => offer(page).getByLabel('Ticket', { exact: true });
 const review = (page: Page) => page.getByRole('dialog', { name: 'Ticket review', exact: true });
 
-test('the offer appears after the first passing model test, and the edited task is sent and opened', async ({ page }) => {
+test('the offer appears after the first passing agent check, and the edited task is sent and opened', async ({ page }) => {
   const { token } = await fixture();
   await mockAISetup(page, { repositories: ['local'] });
   await page.route('**/ui/api/v1/projects/*/checks', (route: Route) => route.fulfill({ json: { preset: 'automatic' } }));
   const posted = await mockRequests(page);
   await signIn(page, token);
-  await expect(page.getByRole('link', { name: 'Choose an AI model' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Set up agent' })).toBeVisible();
   await expect(offer(page)).toHaveCount(0);
 
-  await page.getByRole('link', { name: 'Choose an AI model', exact: true }).click();
+  await page.getByRole('link', { name: 'Set up agent', exact: true }).click();
   await expect(offer(page)).toHaveCount(0);
   await page.getByRole('button', { name: 'Use this model', exact: true }).click();
   await expect(offer(page)).toBeVisible({ timeout: 15000 });
-  await expect(offer(page).getByText('Your AI model is ready', { exact: true })).toBeVisible();
+  await expect(offer(page).getByText('Your agent is ready', { exact: true })).toBeVisible();
   await expect(offer(page).getByText(offerText, { exact: true })).toBeVisible();
   await expect(taskField(page)).toHaveAccessibleDescription(securityText);
   await expect(taskField(page)).toHaveValue(readyTask);
@@ -181,16 +181,16 @@ test('the empty Requests board shows the way a request goes before a new request
   await expect(page.getByRole('dialog', { name: 'New ticket' }).getByLabel('Ticket title', { exact: true })).toBeFocused();
 });
 
-test('with a ready model and no requests, the Requests page offers the ready-made task and sends it as it is', async ({ page }) => {
+test('with a ready agent and no requests, the Requests page offers the ready-made task and sends it as it is', async ({ page }) => {
   const { token } = await fixture();
   await mockAISetup(page, { ready: true, repositories: ['local'] });
   const posted = await mockRequests(page);
   await signIn(page, token);
   await expect(offer(page)).toBeVisible();
   await expect(page.locator('.empty-requests')).toHaveCount(0);
-  await expect(page.locator('.setup-summary .done')).toHaveText('AI model');
-  // The step above says the model is ready, so the offer does not. The last step stays, with its buttons drawn as secondary.
-  await expect(offer(page).getByText('Your AI model is ready')).toHaveCount(0);
+  await expect(page.locator('.setup-summary .done')).toHaveText('Agent');
+  // The step above says the agent is ready, so the offer does not. The last step stays, with its buttons drawn as secondary.
+  await expect(offer(page).getByText('Your agent is ready')).toHaveCount(0);
   await expect(page.getByRole('link', { name: /^Add a project/ })).toBeVisible();
   if (shots) {
     await checkScreen(page, 'offer-requests', { tap: false, scope: '.first-request', dir: shots, dark: true });
@@ -230,7 +230,7 @@ test('text typed in the practice request stays when the last setup step is done'
   // A project is added in another tab, and Factory reads the projects again when this one gets the focus.
   await mockAISetup(page, { ready: true, repositories: ['local', 'fixture'] });
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await expect(page.locator('.setup-summary .done')).toHaveText(['AI model', 'Project']);
+  await expect(page.locator('.setup-summary .done')).toHaveText(['Agent', 'Project']);
   await expect(taskField(page)).toHaveValue(editedTask);
 });
 

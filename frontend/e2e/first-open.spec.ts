@@ -67,7 +67,7 @@ test('setup sends one request for a double submit, and says so when it is offlin
   });
   await page.goto(url);
   const steps = page.getByRole('list', { name: 'Setup steps', exact: true }).getByRole('listitem');
-  await expect(steps).toHaveText(['Account', 'AI model']);
+  await expect(steps).toHaveText(['Account', 'Agent']);
   await expect(steps.first()).toHaveAttribute('aria-current', 'step');
   await page.getByLabel('Username', { exact: true }).fill('owner');
   const password = page.getByLabel('Password', { exact: true });

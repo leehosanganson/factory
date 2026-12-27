@@ -64,20 +64,20 @@ export async function makeProject(page: Page, name: string) {
 
 export const startTicket = (page: Page) => page.getByRole('button', { name: 'New ticket', exact: true }).first().click();
 
-// chooseModel puts the computer's first model to use, for the journeys that start after setup.
-export async function chooseModel(request: APIRequestContext, origin: string) {
-  type State = { settings: { revision: number; validation: number }; worker_models: object[]; agents: { name: string }[]; execution_ready: boolean };
+// activateAgent puts the computer's agent to use, for the journeys that start after setup.
+export async function activateAgent(request: APIRequestContext, origin: string) {
+  type State = { settings: { revision: number; validation: number }; setups: object[]; agents: { name: string }[]; execution_ready: boolean };
   const path = `${origin}/ui/api/v1/harness`;
   const read = async () => await (await request.get(path)).json() as State;
   await request.post(`${origin}/ui/login`, { form: owner, headers: { Origin: origin } });
   const { csrf } = await (await request.get(`${origin}/ui/session`)).json() as { csrf: string };
   const send = async (data: object) => await (await request.post(path, { data, headers: { Origin: origin, 'X-CSRF-Token': csrf }, failOnStatusCode: true })).json() as State['settings'];
-  await expect.poll(async () => (await read()).worker_models?.length, { message: 'the computer connects' }).toBeGreaterThan(0);
-  const { settings: { revision, validation }, worker_models: [model], agents } = await read();
+  await expect.poll(async () => (await read()).setups?.length, { message: 'the computer connects' }).toBeGreaterThan(0);
+  const { settings: { revision, validation }, agents } = await read();
   const agent = agents[0].name;
-  const saved = await send({ agent, action: 'save', revision, validation, ...model });
+  const saved = await send({ agent, action: 'save', revision, validation });
   await send({ agent, action: 'validate', use: true, revision: saved.revision, validation: saved.validation });
-  await expect.poll(async () => (await read()).execution_ready, { message: 'the model is in use' }).toBe(true);
+  await expect.poll(async () => (await read()).execution_ready, { message: 'the agent is ready' }).toBe(true);
 }
 
 // openPage opens a page of the navigation. Its link may carry a count, such as Inbox 1.
