@@ -165,6 +165,8 @@ pkgs.testers.runNixOSTest {
             worker.succeed(f'{api}/harness --json {shlex.quote(json.dumps(body))}')
             if action == 'validate':
                 worker.wait_until_succeeds(f'{api}/harness | grep -q status.:.passed', timeout=60)
+        # A Worker that stops before it reports that its agent is ready leaves the server refusing work.
+        worker.wait_until_succeeds(f'curl -sSf {url}/ui/session | grep -q execution_ready.:true', timeout=60)
         worker.succeed('systemctl stop factory-worker-main')
         job, files = run_task('note-one')
         worker.sleep(16)
