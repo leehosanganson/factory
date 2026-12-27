@@ -84,6 +84,12 @@ export async function postSteps(path: string, csrf: string, request: StepsReques
   return await response.json() as StepsResponse;
 }
 
+// postSave writes the page's text to its file now. A retry with the same key and body returns the first answer.
+export async function postSave(path: string, csrf: string, epoch: string, key: string): Promise<void> {
+  const response = await post(`${path}/save`, csrf, { epoch }, key);
+  if (!response.ok) throw await failure(response);
+}
+
 // postPresence sends this tab's cursor. The server answers 204 and never acknowledges it further. A request marked last
 // still arrives when the tab closes right after it.
 export async function postPresence(path: string, csrf: string, request: PresenceRequest, last = false): Promise<void> {

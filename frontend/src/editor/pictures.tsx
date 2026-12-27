@@ -80,7 +80,8 @@ class FailedWidget extends WidgetType {
 }
 
 type Batch = { from: number; to: number; original: string; widget?: UploadWidget | FailedWidget };
-type Options = { name: string; csrf: string; error: (message: string) => void };
+// sending is told 1 when a picture starts to be added and -1 when that ended.
+type Options = { name: string; csrf: string; error: (message: string) => void; sending: (change: number) => void };
 const options = Facet.define<Options>();
 
 // A batch has a place in the editor but no text in the document until the server returns the actual name.
@@ -155,7 +156,7 @@ class Uploads {
   }
   async add(batch: Batch, files: File[], pasted: boolean) {
     const { view } = this;
-    const { name, csrf, error } = view.state.facet(options)[0];
+    const { name, csrf, error, sending } = view.state.facet(options)[0];
     const { signal } = this.controller;
     error('');
     for (const file of files) {
@@ -165,6 +166,7 @@ class Uploads {
         break;
       }
       let sent = { title: file.name, preview: '' };
+      sending(1);
       try {
         const { ready, title, preview } = await photo(file, pasted);
         sent = { title, preview };
@@ -195,6 +197,8 @@ class Uploads {
           : caught instanceof Error && !(caught instanceof TypeError) ? caught.message : 'Upload failed.';
         batch.widget = undefined;
         this.fail(batch, file, pasted, reason, sent.preview, sent.title);
+      } finally {
+        sending(-1);
       }
     }
     this.pending.delete(batch);

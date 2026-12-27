@@ -59,6 +59,7 @@ func (h *Handler) chooseResult(w http.ResponseWriter, r *http.Request, name stri
 		replay.owed = false
 		h.notebooks.rememberChoose(identity, replay)
 	}
+	h.live.refreshNotebook(r.Context(), h.pages, name)
 	writeNotebookAnswer(w, replay.data)
 }
 

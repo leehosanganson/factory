@@ -677,8 +677,9 @@ func (h *Handler) serveNotebookResult(w http.ResponseWriter, r *http.Request, ro
 	}
 }
 
-// settleResult keeps or restores a result, then moves its ticket. It also moves the ticket when the Worker refuses
-// because that was done before, so pressing Keep again finishes a ticket that an earlier Keep left open.
+// settleResult keeps or restores a result, then moves its ticket and shows the new text in the pages people have open.
+// It also moves the ticket when the Worker refuses because that was done before, so pressing Keep again finishes a
+// ticket that an earlier Keep left open.
 func (h *Handler) settleResult(w http.ResponseWriter, r *http.Request, kind string, result restjobs.Snapshot, args any, done string, moveTicket func()) {
 	unlock, ok := h.lockResult(w, r, result.ID)
 	if !ok {
@@ -688,6 +689,9 @@ func (h *Handler) settleResult(w http.ResponseWriter, r *http.Request, kind stri
 	data, err := h.backend.callNotebook(r.Context(), kind, result.Request.Repository, args)
 	if err == nil || refusedAs(err, done) {
 		moveTicket()
+	}
+	if err == nil {
+		h.live.refreshNotebook(r.Context(), h.pages, result.Request.Repository)
 	}
 	var refusal *notebookCallError
 	switch {

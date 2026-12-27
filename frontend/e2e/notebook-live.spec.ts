@@ -861,6 +861,45 @@ test('leaving the page takes this tab\'s cursor off it at once', async ({ page }
   await expect.poll(() => mock.cursorSent).toBeNull();
 });
 
+test('the cursor others see follows this tab\'s own typing once it is accepted', async ({ page }) => {
+  const mock = new LiveMock(planText);
+  const editor = await openPlan(page, mock);
+  await placePageCursor(editor, 0);
+  await page.keyboard.type('Now: ');
+  await expect.poll(() => mock.text).toBe(title + 'Now: ' + planBody);
+  await expect.poll(() => mock.cursorSent).toEqual({ anchor: title.length + 5, head: title.length + 5, rev: mock.rev });
+});
+
+test('a note just left is saved before the pages are listed and searched', async ({ page }) => {
+  const mock = new LiveMock(planText);
+  mock.savesSoon = false;
+  let saved!: () => void;
+  mock.saving = new Promise((resolve) => { saved = resolve; });
+  const editor = await openPlan(page, mock);
+  const listed: string[] = [];
+  await page.route('**/notebooks/house-plan/pages', async (route) => {
+    listed.push(mock.disk);
+    await route.fallback();
+  });
+  await page.route('**/notebooks/search?*', (route) => {
+    const found = mock.disk.includes(new URL(route.request().url()).searchParams.get('q')!);
+    return route.fulfill({ json: { truncated: false, results: found ? [{ notebook: 'house-plan', notebook_title: 'House plan', file: 'plan.md', title: 'Renovation plan', snippet: '' }] : [] } });
+  });
+  await placePageCursor(editor, 0);
+  await page.keyboard.type('Marzipan ');
+  await expect.poll(() => mock.text).toBe(title + 'Marzipan ' + planBody);
+  const asked = page.waitForRequest((request) => request.url().endsWith('/live/save'));
+  await page.getByRole('link', { name: 'Back to pages' }).click();
+  await expect(page.getByLabel('Page text')).toHaveCount(0);
+  await page.keyboard.press('Control+k');
+  await page.getByRole('combobox').fill('Marzipan');
+  await asked;
+  saved();
+  await expect(page.getByRole('option', { name: /Renovation plan/ })).toBeVisible();
+  expect(listed.length).toBeGreaterThan(0);
+  expect(listed.filter((text) => !text.includes('Marzipan'))).toEqual([]);
+});
+
 test('an agent at work shows with its activity, and its suggestions arrive when it finishes', async ({ page }) => {
   const mock = new LiveMock(planText);
   mock.delegate('working', 'Reading the page');

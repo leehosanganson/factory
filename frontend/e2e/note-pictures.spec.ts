@@ -195,6 +195,30 @@ test('the insert menu follows its line when a picture above it loads', async ({ 
   }).toBeLessThan(16);
 });
 
+test('leaving while a picture is sent asks first, and staying adds the picture', async ({ page }) => {
+  const live = new LiveMock(title + 'Plan');
+  const { editor } = await openEditor(page, 'Plan', live);
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  await page.route(path, async route => {
+    await wait;
+    await route.fulfill({ json: { file: 'Picture.gif', size: 34 } });
+  });
+  await placePageCursor(editor);
+  await send(editor, 'paste');
+  await expect(editor.getByRole('progressbar')).toBeVisible();
+  await page.getByRole('link', { name: 'Back to pages' }).click();
+  const leave = page.getByRole('dialog', { name: 'Leave this page?', exact: true });
+  await expect(leave).toContainText('The picture is still being added.');
+  await leave.getByRole('button', { name: 'Cancel', exact: true }).click();
+  release();
+  await expect.poll(() => live.text).toBe(title + 'Plan\n![Picture](Picture.gif)\n');
+  // Nothing is lost any more, so the page can be left at once.
+  await page.getByRole('link', { name: 'Back to pages' }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(leave).toHaveCount(0);
+});
+
 test('leaving before a reply aborts the upload without writing a link', async ({ page }) => {
   const live = new LiveMock(title + 'Plan');
   const { editor } = await openEditor(page, 'Plan', live);
@@ -207,6 +231,7 @@ test('leaving before a reply aborts the upload without writing a link', async ({
   await send(editor, 'paste');
   await expect(editor.getByRole('progressbar')).toBeVisible();
   await page.getByRole('link', { name: 'Back to pages' }).click();
+  await page.getByRole('dialog', { name: 'Leave this page?', exact: true }).getByRole('button', { name: 'Leave', exact: true }).click();
   await expect.poll(() => aborted).toBe(true);
   expect(live.text).toBe(title + 'Plan');
 });
