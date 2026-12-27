@@ -7,11 +7,13 @@ import { ProjectSetupChecks } from './project-checks';
 import { useAnnounce } from './announcer';
 
 type FolderProject = { name: string; versioned: boolean; state: string; reason: string };
-type FolderView = { path: string; available: boolean; projects: FolderProject[]; truncated: boolean; refresh_pending: boolean; message?: string };
+export type FolderView = { path: string; available: boolean; projects: FolderProject[]; truncated: boolean; refresh_pending: boolean; message?: string };
 type FolderAction = { id: string; status: string; message: string };
 
 const base = '/ui/api/v1/folder/projects';
 const loadFailure = 'Factory could not load your projects folder. Check your connection.';
+// folderStateWords says a folder's state, here and in the list of projects under Settings › Code.
+export const folderStateWords = (state: string) => stateWords[state] || 'Not available';
 const stateWords: Record<string, string> = {
   ready: 'Ready',
   needs_version_control: 'Not tracking changes yet',
@@ -143,7 +145,7 @@ export function FolderSettings({ csrf, onProjectsChanged }: { csrf: string; onPr
       {view.projects.length === 0 && <p className="muted">No projects yet. Create an empty project below, or add one to the folder yourself.</p>}
       <ul className="github-repositories" aria-label="Projects in your folder">
         {view.projects.filter(project => project.state !== 'ready' || project.reason).map((project) => <li key={project.name}>
-          <strong title={project.name}><Breakable name={project.name}/></strong><span className="folder-state">{stateWords[project.state] || 'Not available'}</span>{project.reason && <span className="folder-reason">{project.reason}</span>}
+          <strong title={project.name}><Breakable name={project.name}/></strong><span className="folder-state">{folderStateWords(project.state)}</span>{project.reason && <span className="folder-reason">{project.reason}</span>}
           {project.state === 'needs_version_control' && <div className="actions"><button type="button" className="secondary" disabled={busy} aria-label={`Set up ${project.name} to track changes`} onClick={() => setUp(project.name)}>Set up</button></div>}
         </li>)}
       </ul>
