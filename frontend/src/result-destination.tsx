@@ -1,8 +1,7 @@
 import { useChangeRequest } from './change-request';
-import { useContext, useRef } from 'react';
+import { useContext } from 'react';
 import { FolderProjectsContext } from './folder-names';
 import { ProjectSourceContext, type ProjectSource } from './project-source';
-import { useFormProject } from './request-templates';
 
 const waitsForApproval = 'The result waits for your approval before anything in this project changes.';
 
@@ -20,9 +19,9 @@ export function resultDestination(project: string, folders: string[], source: Pr
 
 // ResultDestination sits in a request form, below its project, and says where the result will come back before the person sends.
 // Only the operator can read the project settings, so other roles see a line for folder projects alone.
-export function ResultDestination() {
-  const anchor = useRef<HTMLParagraphElement | null>(null);
-  const project = useFormProject(anchor);
+// The form passes its project down. A listener on the form that sets state can redraw it in the middle of an input event,
+// before React has the typed text, and the words are lost.
+export function ResultDestination({ project }: { project: string }) {
   const text = resultDestination(project, useContext(FolderProjectsContext), useContext(ProjectSourceContext), useChangeRequest());
-  return <p ref={anchor} className="muted result-destination" hidden={!text}>{text}</p>;
+  return <p className="muted result-destination" hidden={!text}>{text}</p>;
 }

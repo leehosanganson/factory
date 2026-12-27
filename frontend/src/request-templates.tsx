@@ -1,7 +1,7 @@
 import { Select } from './select';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { Icon, IconButton } from './icons';
-import type { FormEvent, RefObject } from 'react';
+import type { FormEvent } from 'react';
 import { agentLabel, AgentField, type AgentChoice } from './agent-field';
 import { FolderName, FolderNames, useFolderLabel } from './folder-names';
 import { confirmLayer, MenuButton, Sheet } from './layer';
@@ -64,34 +64,6 @@ export function useRequestTemplates(): { templates?: RequestTemplate[]; failed: 
     return () => { active = false; window.removeEventListener(changedEvent, load); };
   }, [attempt]);
   return { templates, failed, pending, retry: () => setAttempt((value) => value + 1) };
-}
-
-function formProject(form: HTMLFormElement): string {
-  // namedItem also matches the picker's button ID, not just the submitted field.
-  const field = form.querySelector('[name="repository"]');
-  return field instanceof HTMLInputElement || field instanceof HTMLSelectElement ? field.value : '';
-}
-
-// useFormProject follows the project chosen in the form that holds the anchor element.
-export function useFormProject(anchor: RefObject<HTMLElement | null>): string {
-  const [project, setProject] = useState('');
-  useEffect(() => {
-    const form = anchor.current?.closest('form');
-    if (!form) return;
-    const read = () => setProject(formProject(form));
-    read();
-    // A reset form restores its project after this event, so read once more afterwards.
-    const readAfterReset = () => window.setTimeout(read, 0);
-    form.addEventListener('change', read);
-    form.addEventListener('input', read);
-    form.addEventListener('reset', readAfterReset);
-    return () => {
-      form.removeEventListener('change', read);
-      form.removeEventListener('input', read);
-      form.removeEventListener('reset', readAfterReset);
-    };
-  }, [anchor]);
-  return project;
 }
 
 export function StartFromTemplate({ id, project, onPick }: { id: string; project: string; onPick: (template: RequestTemplate) => void }) {

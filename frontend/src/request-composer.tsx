@@ -196,7 +196,7 @@ export function RequestComposer({ repositories, agents, people, labels, queueBlo
           <DraftFields details={details} labels={labels} change={setDetails}/>
           <GoalSelect id="draft-goal" repository={repository} value={goal} onChange={setGoal} hideWhenEmpty hideLabel/>
         </div>
-        <ResultDestination/>
+        <ResultDestination project={repository}/>
         {(offer || (restored && task.trim() !== '')) && <p className="draft-kept" role="note">Draft kept{offer && <button type="button" className="quiet" onClick={() => {
           setProject(offer);
           setGoal('');
