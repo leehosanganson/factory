@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { addTicket, choose, Given, openPage, openProject, review, sheet, startTicket, Then, When } from './shared.js';
+import { addTicket, choose, Given, openPage, openProject, openSettings, review, sheet, startTicket, Then, When } from './shared.js';
 
 When('I start a new ticket', ({ page }) => startTicket(page));
 Then('the new ticket is for {string}', ({ page }, project: string) => expect(sheet(page, 'New ticket').getByRole('button', { name: 'Project', exact: true })).toHaveText(project));
@@ -124,7 +124,7 @@ When('{string} stops the agent and sends {string}', async ({ teammates }, name: 
 Then('the agent answers {string} with {string}', ({ teammates }, name: string, words: string) => expect(review(teammates.get(name)!.page).getByText(words).first()).toBeVisible({ timeout: 45_000 }));
 // An admin stops work from the list of recent tickets; the ticket itself has a Stop button only for other members.
 When('I cancel {string} under the recent tickets', async ({ page }, title: string) => {
-  await openPage(page, 'Schedules');
+  await openSettings(page, 'Activity');
   await page.getByRole('heading', { name: /^Recent tickets/ }).click();
   await page.getByRole('region', { name: /^Recent tickets/ }).getByRole('link', { name: new RegExp(title) }).click();
   await page.getByRole('button', { name: 'Request cancellation', exact: true }).click();
