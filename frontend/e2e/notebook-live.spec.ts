@@ -920,6 +920,41 @@ test('a note just left is saved before the pages are listed and searched', async
   expect(listed.filter((text) => !text.includes('Marzipan'))).toEqual([]);
 });
 
+test('a note just left is saved before This week reads its dated lines', async ({ page }) => {
+  const mock = new LiveMock(planText);
+  mock.savesSoon = false;
+  let saved!: () => void;
+  mock.saving = new Promise((resolve) => { saved = resolve; });
+  const editor = await openPlan(page, mock);
+  const read: string[] = [];
+  await page.route('**/ui/api/v1/digest?*', (route) => {
+    const skipped = new URL(route.request().url()).searchParams.get('notebooks') === 'skip';
+    if (!skipped) read.push(mock.disk);
+    const text = mock.disk.includes('Order the seeds') ? 'Order the seeds' : 'Buy tiles';
+    return route.fulfill({ json: {
+      truncated: false, timezone: 'UTC', notebooks_skipped: skipped || undefined,
+      week_start: '2026-12-07', week_end: '2026-12-14', previous_week_start: '2026-11-30', next_week_start: '2026-12-14', current_week_start: '2026-12-07',
+      counts: { needs_attention: 0, in_progress: 0, waiting: 0, finished: 0 }, needs_attention: [], in_progress: [], waiting: [], finished: [],
+      reminders: skipped ? undefined : [{ notebook: 'house-plan', notebook_title: 'House plan', page: 'plan.md', page_title: 'Renovation plan', line: 3, text, date: '2026-12-09' }],
+    } });
+  });
+  await placePageCursor(editor, 0);
+  await page.keyboard.type('Order the seeds ');
+  await expect.poll(() => mock.text).toBe(title + 'Order the seeds ' + planBody);
+  const asked = page.waitForRequest((request) => request.url().endsWith('/live/save'));
+  const first = page.waitForResponse((response) => response.url().includes('notebooks=skip'));
+  await visitPage(page, 'This week');
+  await asked;
+  await first;
+  // The rest of the week shows meanwhile. Its lines stay on their way until the note is saved.
+  await expect(page.locator('#digest-coming-up').locator('..')).toHaveAttribute('aria-busy', 'true');
+  await page.waitForTimeout(300);
+  expect(read).toEqual([]);
+  saved();
+  await expect(page.getByText('Order the seeds', { exact: true })).toBeVisible();
+  expect(read).toEqual([title + 'Order the seeds ' + planBody]);
+});
+
 test('when a note just left cannot be saved, the pages still load and its text is there when it is opened again', async ({ page }) => {
   const mock = new LiveMock(planText);
   mock.savesSoon = false;
