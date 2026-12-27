@@ -55,6 +55,8 @@ type keepBench struct {
 	// slow is a result the Worker does not answer about, and mute stops its list of what waits.
 	slow string
 	mute bool
+	// renamed is what the Worker says of the files when it keeps a result, and restored when it puts them back.
+	renamed, restored string
 }
 
 var keepAdmin = restserver.Principal{ID: "admin", Role: "operator"}
@@ -115,12 +117,18 @@ func (b *keepBench) answer(call notebookOpDeliver) (notebookResultDTO, bool) {
 			b.settled[args.ShortID] = "handled"
 		} else {
 			b.settled[args.ShortID] = "kept"
+			if b.renamed != "" {
+				result.Data = json.RawMessage(b.renamed)
+			}
 		}
 	case "restore_before":
 		if state != "kept" {
 			refuse("result_" + state)
 		} else {
 			b.settled[args.ShortID] = "restored"
+			if b.restored != "" {
+				result.Data = json.RawMessage(b.restored)
+			}
 		}
 	case "discard":
 		b.settled[args.ShortID] = "discarded"

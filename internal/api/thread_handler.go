@@ -82,6 +82,19 @@ func (h *Handler) listNotifications(w http.ResponseWriter, r *http.Request, call
 	writeJSON(w, http.StatusOK, response)
 }
 
+// threadListRow is a Thread listed for an API token caller.
+type threadListRow struct {
+	restjobs.ThreadSummary
+	AssetID string `json:"asset_id,omitempty"`
+}
+
+type threadListPage struct {
+	Threads          []threadListRow `json:"threads"`
+	SnapshotSequence uint64          `json:"snapshot_sequence"`
+	NextSequence     uint64          `json:"next_sequence,omitempty"`
+	HasMore          bool            `json:"has_more"`
+}
+
 func (h *Handler) listThreads(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
 	if r.URL.Query().Has("cursor") || r.URL.Query().Has("scope") {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
@@ -103,10 +116,13 @@ func (h *Handler) listThreads(w http.ResponseWriter, r *http.Request, caller res
 		writeJSON(w, http.StatusOK, dashboardThreadPage{Threads: h.projectDashboardThreadSummaries(page.Threads, caller.ID), SnapshotSequence: page.SnapshotSequence, NextSequence: page.NextSequence, HasMore: page.HasMore})
 		return
 	}
+	assets := h.ticketAssetIDs(page.Threads)
+	rows := make([]threadListRow, len(page.Threads))
 	for i, summary := range page.Threads {
-		page.Threads[i].State = restjobs.DeriveThreadState(summary)
+		summary.State = restjobs.DeriveThreadState(summary)
+		rows[i] = threadListRow{ThreadSummary: summary, AssetID: assets[summary.ID]}
 	}
-	writeJSON(w, http.StatusOK, page)
+	writeJSON(w, http.StatusOK, threadListPage{Threads: rows, SnapshotSequence: page.SnapshotSequence, NextSequence: page.NextSequence, HasMore: page.HasMore})
 }
 
 func (h *Handler) listThreadsForPrincipal(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
@@ -172,9 +188,10 @@ func (h *Handler) listThreadsForPrincipal(w http.ResponseWriter, r *http.Request
 		}
 	}
 	if projectScope {
+		assets := h.ticketAssetIDs(page.Threads)
 		rows := make([]teammateThreadRow, 0, len(page.Threads))
 		for _, thread := range page.Threads {
-			rows = append(rows, h.projectTeammateThreadRow(thread, principalID))
+			rows = append(rows, h.projectTeammateThreadRow(thread, principalID, assets[thread.ID]))
 		}
 		writeJSON(w, http.StatusOK, teammateThreadPage{Threads: rows, HasMore: page.HasMore, NextCursor: cursor})
 		return

@@ -103,6 +103,8 @@ type Limits struct {
 
 // Snapshot answers GET P.
 type Snapshot struct {
+	// AssetID is the lasting ID of the page, such as A-142. The server adds it; a session does not know it.
+	AssetID      string        `json:"asset_id,omitempty"`
 	Epoch        string        `json:"epoch"`
 	Rev          int           `json:"rev"`
 	Seq          int           `json:"seq"`

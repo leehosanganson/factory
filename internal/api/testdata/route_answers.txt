@@ -68,6 +68,7 @@
 /v1/calendar/
 /v1/calendar/extra
 /v1/calendar%2Fextra
+/v1/assets
 
   dashboard admin, dashboard submitter: any 404 not_found
   operator token, submitter token, shared key, worker token, no sign-in: GET HEAD PUT PATCH DELETE OPTIONS 405 "POST" method_not_allowed; POST 401 unauthenticated
@@ -346,6 +347,8 @@
 /v1/events/{event}/occurrences/
 /v1/events/{event}/occurrences/2027-01-08/extra
 /v1/events//occurrences/2027-01-08
+/v1/assets/
+/v1/assets/{asset}/extra
 
   dashboard admin, dashboard submitter: GET 200; HEAD POST PATCH OPTIONS 404 not_found; PUT 400 malformed_json; DELETE 503 durable_store_required
   operator token, submitter token, shared key: any 404 not_found
@@ -397,6 +400,7 @@
 /v1/digest?tz=UTC
 /v1/people?limit=5
 /v1/calendar?from=2026-12-01&to=2027-01-01&time_zone=UTC
+/v1/assets/{asset}
 
   dashboard admin, dashboard submitter, submitter token: GET 200; HEAD PUT PATCH DELETE OPTIONS 404 not_found; POST 400 malformed_json
   operator token: GET 200; HEAD PUT PATCH DELETE OPTIONS 405 "GET, POST" method_not_allowed; POST 400 malformed_json
@@ -447,6 +451,8 @@
 /v1/jobs/{job}/issue-provenance
 /v1/threads/jobs
 /v1/threads/entries
+/v1/assets/A-999999
+/v1/assets/none
 
   dashboard admin, dashboard submitter, submitter token: GET HEAD PUT PATCH DELETE OPTIONS 404 not_found; POST 400 invalid_request
   operator token, shared key: GET HEAD PUT PATCH DELETE OPTIONS 405 "POST" method_not_allowed; POST 400 invalid_request

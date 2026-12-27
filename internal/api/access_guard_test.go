@@ -58,6 +58,8 @@ var rawReadsAllowed = map[string]string{
 	"livedelegations.go":   "work handed off from a live page",
 	"pagestore.go":         "defines the page store",
 
+	"assets.go moveAssetIDs": "IDs of files that a kept result renamed, after the check of its two callers in serveNotebook",
+
 	"agent_access.go agentPage": "a connected agent's change to a page, after the check in serveNotebook",
 
 	// Each limits the answer to the person in another way.

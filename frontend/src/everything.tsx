@@ -13,7 +13,8 @@ import { threadLabel, type Thread } from './thread-card';
 import { findPages, type NotebookSummary, type PageInfo, type PageList, type PageResult, type PageSearch } from './notebook-api';
 import { notebookHref, pageHref } from './notebook-links';
 import { NewPage } from './notebooks';
-import { createNotebook, notebookAssets } from './route';
+import { assetID, pictureHref } from './asset-address';
+import { createNotebook, notebookAssets, scheduleHref } from './route';
 import { NewNotebook, noteNotebook, ProjectAdd, useNewNote } from './project-add';
 import { ProjectLock } from './project-lock';
 import { pageTypes, typeOf, type PageType } from './page-types';
@@ -184,7 +185,7 @@ function usePageSearch(term: string): SearchLoad {
 }
 
 type Row = {
-  key: string; kind: RowKind; title: string; project: string; label: FolderLabel; updated: number; href: string; rank: number;
+  key: string; assetID?: string; kind: RowKind; title: string; project: string; label: FolderLabel; updated: number; href: string; rank: number;
   page?: PageInfo; contents?: PageInfo[]; count?: string; picture?: string; preview?: string;
   status?: Status; agent?: string; owner?: string; textMatch: boolean; type?: string;
 };
@@ -212,7 +213,7 @@ function buildRows(threads: Thread[], list: NotebookSummary[] | undefined, pages
     const status = requestStatus(thread).key;
     const project = thread.project ?? '';
     rows.push({
-      key: `request:${thread.id}`, kind: 'request', title: threadLabel(thread), project, label: labelOf(project),
+      key: `request:${thread.id}`, assetID: thread.asset_id, kind: 'request', title: threadLabel(thread), project, label: labelOf(project),
       updated: Date.parse(thread.updated_at) || 0, href: `#request/${encodeURIComponent(thread.id)}`,
       rank: status === 'needs_you' ? 0 : status === 'review' ? 1 : 2, status: statusEntry(status),
       preview: thread.question || (thread.task !== threadLabel(thread) ? thread.task : undefined),
@@ -233,9 +234,9 @@ function buildRows(threads: Thread[], list: NotebookSummary[] | undefined, pages
   }
   const keys = new Set<string>();
   for (const [name, state] of Object.entries(pages)) {
-    for (const { file } of state.pictures ?? []) {
-      rows.push({ key: 'file:' + name + '/' + file, kind: 'file', title: file, project: name, label: labelOf(name), updated: 0,
-        picture: file, href: '/ui/api/v1/folder/notebooks/' + encodeURIComponent(name) + '/pictures/' + encodeURIComponent(file), rank: 2, textMatch: false });
+    for (const { file, asset_id } of state.pictures ?? []) {
+      rows.push({ key: 'file:' + name + '/' + file, assetID: asset_id, kind: 'file', title: file, project: name, label: labelOf(name), updated: 0,
+        picture: file, href: pictureHref(name, file), rank: 2, textMatch: false });
     }
     for (const page of state.pages) {
       const key = `page:${name}/${page.file}`;
@@ -243,7 +244,7 @@ function buildRows(threads: Thread[], list: NotebookSummary[] | undefined, pages
       keys.add(key);
       newest.set(key, updated);
       rows.push({
-        key, kind: 'page', title: page.title || page.file, project: name, label: labelOf(name), updated,
+        key, assetID: page.asset_id, kind: 'page', title: page.title || page.file, project: name, label: labelOf(name), updated,
         page, preview: textHits.get(key), href: pageHref(name, page.file), rank: 2, textMatch: textHits.has(key), type: page.type,
       });
     }
@@ -253,7 +254,7 @@ function buildRows(threads: Thread[], list: NotebookSummary[] | undefined, pages
     if (keys.has(key)) continue;
     keys.add(key);
     rows.push({
-      key, kind: 'page', title: result.title || result.file, project: result.notebook, label: labelOf(result.notebook),
+      key, assetID: result.asset_id, kind: 'page', title: result.title || result.file, project: result.notebook, label: labelOf(result.notebook),
       updated: newest.get(key) ?? 0, preview: result.snippet, href: pageHref(result.notebook, result.file), rank: 2, textMatch: true, type: result.type,
     });
   }
@@ -331,8 +332,8 @@ function PagePreview({ folder, page, cache }: { folder: string; page: PageInfo; 
 
 // EverythingRow shows one mark: a request's status, or a notebook's or page's kind. A folder that only repeats the
 // row's title is left out, so a notebook does not name itself twice and shows just its project. A limited
-// folder shows its lock beside its name, which for a notebook is the title.
-function EverythingRow({ row, gap, term, scoped, cache }: { cache?: PreviewCache; row: Row; gap: boolean; term: string; scoped: boolean }) {
+// folder shows its lock beside its name, which for a notebook is the title. The ID is marked when it is what was searched.
+function EverythingRow({ row, gap, term, wantedID, scoped, cache }: { wantedID: string; cache?: PreviewCache; row: Row; gap: boolean; term: string; scoped: boolean }) {
   const type = row.kind === 'page' ? typeOf(row.type) : undefined;
   const kind = type?.name ?? rowWords[row.kind];
   const { folder, project } = row.label;
@@ -346,6 +347,7 @@ function EverythingRow({ row, gap, term, scoped, cache }: { cache?: PreviewCache
   </>;
   const details = <>
     {!scoped && (project || !own) && <span className="every-project"><ProjectPictureMark mark={project ? { id: project.id, name: project.name, picture: project.picture } : { id: row.project, notebook: !!row.page || !!row.picture }}/><span className="every-project-name" title={own ? project!.name : row.label.text}>{own ? project!.name : <FolderName label={row.label} />}</span>{!own && <ProjectLock name={row.project} />}</span>}
+    {row.assetID && <span className="every-id"><Match title={row.assetID} term={row.assetID === wantedID ? wantedID : ''}/></span>}
     {row.count ? <span className="every-face every-count"><Icon name="page"/>{row.count}<span className="sr-only">{row.count === '1' ? ' page' : ' pages'}</span></span>
       : <span className="every-face">{row.agent ? <Face name={row.agent} agent /> : row.owner ? <Face name={row.owner} /> : null}</span>}
     {row.updated > 0 && <time className="every-time" dateTime={new Date(row.updated).toISOString()} title={new Date(row.updated).toLocaleString()}>{shortAge(row.updated)}</time>}
@@ -431,7 +433,8 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
   const notebooks = useNotebooks(folders);
   const search = usePageSearch(term);
   const tooLong = [...term].length > searchLimit;
-  const { nameOf, stored, projects } = directory;
+  const { nameOf, stored, projects, code } = directory;
+  const wantedID = assetID(term);
   const group = useGroup(address.group, directory);
   const destinations = useMemo(() => {
     const available = new Set(notebooks.list?.map(book => book.name));
@@ -492,22 +495,24 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
   const schedules = useAssetSchedules(role === 'operator', csrf);
   const rows = useMemo(() => {
     const items = buildRows(requests.threads, notebooks.list, notebooks.pages, search.results, nameOf);
-    for (const { id, task, repository, cron, time_zone } of schedules.data ?? []) {
-      items.push({ key: 'schedule:' + id, kind: 'schedule', project: repository, label: nameOf(repository), title: task,
-        preview: describeSchedule(onReaderClock({ cron, time_zone })), href: '#operations', updated: 0, rank: 2, textMatch: false });
+    for (const { id, asset_id, task, repository, cron, time_zone } of schedules.data ?? []) {
+      items.push({ key: 'schedule:' + id, assetID: asset_id, kind: 'schedule', project: repository, label: nameOf(repository), title: task,
+        preview: describeSchedule(onReaderClock({ cron, time_zone })), href: scheduleHref(id), updated: 0, rank: 2, textMatch: false });
     }
+    const codeIDs = new Map(code?.map(({ folder, asset_id }) => [folder, asset_id]));
     for (const project of projects) {
       for (const alias of project.folders) {
         const link = source?.linkURLs[alias];
         let host = source?.githubAliases.includes(alias) ? 'GitHub' : '';
         if (link) { try { host = new URL(link).hostname; } catch { /* Unknown host. */ } }
-        if (!host && (address.kind !== 'code' || !notebooks.list || folderOf(alias).notebook || !folderOf(alias).there)) continue;
-        items.push({ key: 'code:' + alias, kind: 'code', project: alias, label: nameOf(alias), title: alias,
+        const id = codeIDs.get(alias);
+        if (!host && ((address.kind !== 'code' && (!id || id !== wantedID)) || !notebooks.list || folderOf(alias).notebook || !folderOf(alias).there)) continue;
+        items.push({ key: 'code:' + alias, assetID: id, kind: 'code', project: alias, label: nameOf(alias), title: alias,
           preview: host, href: project.href, updated: 0, rank: 2, textMatch: false });
       }
     }
     return items;
-  }, [requests.threads, notebooks.list, notebooks.pages, search.results, nameOf, schedules.data, projects, source, address.kind, folderOf]);
+  }, [requests.threads, notebooks.list, notebooks.pages, search.results, nameOf, schedules.data, projects, source, address.kind, folderOf, code, wantedID]);
   // The project menu offers the projects people made, then the folder of every row the person can see, before any filter
   // narrows them. A folder in the address that is not in that list still shows as the filter, under the raw value, so the
   // menu never reads All.
@@ -531,9 +536,9 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
         : row.kind === address.kind || (row.kind === 'page' && typeOf(row.type).value === address.kind))
         && (!address.project || row.project === address.project)
         && (!address.group || !!group.project?.folders.includes(row.project))
-        && (!needle || row.textMatch || row.title.toLocaleLowerCase().includes(needle)))
+        && (!needle || row.textMatch || (!!wantedID && row.assetID === wantedID) || row.title.toLocaleLowerCase().includes(needle)))
       .sort((a, b) => a.rank - b.rank || b.updated - a.updated || a.title.localeCompare(b.title));
-  }, [rows, term, address.kind, address.project, address.group, group.project]);
+  }, [rows, term, wantedID, address.kind, address.project, address.group, group.project]);
   const waiting = (role === 'operator' && schedules.data === undefined) || requests.state === 'loading' || notebooks.pending || search.searching || group.waiting;
   const viewKey = JSON.stringify([term, address.kind, address.project, address.group]);
   const [focusInside, setFocusInside] = useState(false);
@@ -624,7 +629,7 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
     {hasRows && <ul ref={listRef} onKeyDown={moveAsset} className={cards ? 'asset-grid' : 'every-list'} aria-label="Assets" onFocus={() => setFocusInside(true)}
       onPointerEnter={() => setHoverInside(true)} onPointerLeave={() => setHoverInside(false)}
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocusInside(false); }}>
-      {shown.map((row, index) => <EverythingRow cache={cards ? cache : undefined} key={row.key} row={row} term={term} scoped={!!address.project} gap={index > 0 && shown[index - 1].rank < 2 && row.rank === 2} />)}
+      {shown.map((row, index) => <EverythingRow cache={cards ? cache : undefined} key={row.key} row={row} term={term} wantedID={wantedID} scoped={!!address.project} gap={index > 0 && shown[index - 1].rank < 2 && row.rank === 2} />)}
     </ul>}
     {/* Loading shows under the rows, so nothing moves under a pointer when it ends. */}
     {loading && <LoadingRows />}

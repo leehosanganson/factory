@@ -77,7 +77,7 @@ func TestPageRoutesAnswerWithTheWorkersBytes(t *testing.T) {
 			if call.Kind != tc.kind || call.Notebook != "plan" || string(call.Args) != tc.args {
 				t.Fatalf("call = %s %s %s, want %s plan %s", call.Kind, call.Notebook, call.Args, tc.kind, tc.args)
 			}
-			if response.Code != tc.status || response.Body.String() != tc.want || response.Header().Get("Content-Type") != "application/json" {
+			if response.Code != tc.status || withoutAssetIDs(t, response.Body.String()) != withoutAssetIDs(t, tc.want) || response.Header().Get("Content-Type") != "application/json" {
 				t.Fatalf("response = %d %q %q, want %d %q", response.Code, response.Header().Get("Content-Type"), response.Body.String(), tc.status, tc.want)
 			}
 		})
@@ -153,7 +153,7 @@ func TestPageRoutesWorkOverAFakePageStoreWithoutAWorker(t *testing.T) {
 	}
 
 	read := operatorRequest(handler, http.MethodGet, page, "")
-	if want := `{"content":"# Welcome\n","page":{"file":"welcome.md","hash":"` + hashOf("# Welcome\n") + `"}}` + "\n"; read.Code != http.StatusOK || read.Body.String() != want {
+	if want := `{"content":"# Welcome\n","page":{"file":"welcome.md","hash":"` + hashOf("# Welcome\n") + `"}}` + "\n"; read.Code != http.StatusOK || withoutAssetIDs(t, read.Body.String()) != withoutAssetIDs(t, want) {
 		t.Fatalf("read = %d %q, want %q", read.Code, read.Body.String(), want)
 	}
 	save := operatorRequest(handler, http.MethodPut, page, `{"content":"# New\n","base_hash":"`+hashOf("# Welcome\n")+`"}`)

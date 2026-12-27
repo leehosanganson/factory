@@ -233,7 +233,7 @@ func TestSearchOfLimitedNotebooks(t *testing.T) {
 	all, err := json.Marshal(leakPages)
 	w.check(err)
 	search := func(caller leakCaller) (body, args string) {
-		body = strings.TrimSpace(w.notebooks(caller, "/search?q=paint"))
+		body = withoutAssetIDs(t, w.notebooks(caller, "/search?q=paint"))
 		calls := w.worker.asked("")
 		return body, calls[len(calls)-1]
 	}
@@ -241,7 +241,7 @@ func TestSearchOfLimitedNotebooks(t *testing.T) {
 	sameAsToday := func(callers ...leakCaller) {
 		t.Helper()
 		for _, caller := range callers {
-			if body, args := search(caller); body != string(all) || args != `search_pages {"q":"paint"}` {
+			if body, args := search(caller); body != withoutAssetIDs(t, string(all)) || args != `search_pages {"q":"paint"}` {
 				t.Errorf("%s: %s = %s, want everything", caller, args, body)
 			}
 		}
@@ -250,11 +250,11 @@ func TestSearchOfLimitedNotebooks(t *testing.T) {
 	w.limit("alice")
 	const open = `{"results":[{"file":"open.md","title":"Open","snippet":"Open paint","notebook":"open-notes","notebook_title":"Open notes"}],"truncated":`
 	for _, caller := range []leakCaller{bob, dana} {
-		if body, args := search(caller); body != open+"false}" || args != `search_pages {"notebooks":["open-notes","widget"],"q":"paint"}` {
+		if body, args := search(caller); body != withoutAssetIDs(t, open+"false}") || args != `search_pages {"notebooks":["open-notes","widget"],"q":"paint"}` {
 			t.Errorf("%s: %s = %s", caller, args, body)
 		}
 	}
-	if body, _ := search(alice); body != string(all) {
+	if body, _ := search(alice); body != withoutAssetIDs(t, string(all)) {
 		t.Errorf("a member finds %s, want everything", body)
 	}
 	sameAsToday(admin)
@@ -262,11 +262,11 @@ func TestSearchOfLimitedNotebooks(t *testing.T) {
 	// but the admin. This one left out nothing.
 	w.worker.old = true
 	for _, caller := range []leakCaller{bob, dana} {
-		if body, _ := search(caller); body != open+"true}" {
+		if body, _ := search(caller); body != withoutAssetIDs(t, open+"true}") {
 			t.Errorf("%s: with an old Worker = %s", caller, body)
 		}
 	}
-	if body, _ := search(alice); body != string(all) {
+	if body, _ := search(alice); body != withoutAssetIDs(t, string(all)) {
 		t.Errorf("a member finds %s with an old Worker, want every page, cut", body)
 	}
 	all, err = json.Marshal(projectsfolder.PageSearch{Results: leakPages.Results})

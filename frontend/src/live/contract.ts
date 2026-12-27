@@ -52,6 +52,7 @@ export interface Limits {
 
 /** GET P */
 export interface Snapshot {
+  asset_id?: string;
   epoch: string;
   rev: number;
   seq: number;

@@ -52,8 +52,8 @@ function useStoredProjects(session: string, active: string, folders: string, ver
     const { session, active } = latest.current;
     if (!session) return;
     try {
-      const { editable, projects } = await api<StoredProjects>('/v1/project-groups', { signal: AbortSignal.timeout(15000) });
-      if (turn === turns.current) setGroups({ session, active, editable: editable === true, projects: projects ?? [], failed: false });
+      const { editable, projects, code } = await api<StoredProjects>('/v1/project-groups', { signal: AbortSignal.timeout(15000) });
+      if (turn === turns.current) setGroups({ session, active, editable: editable === true, projects: projects ?? [], code, failed: false });
       return projects;
     } catch {
       if (turn === turns.current) setGroups(old => old?.session === session ? { ...old, active, failed: true } : { session, active, editable: false, projects: [], failed: true });
@@ -176,7 +176,7 @@ export function useProjects(names: string[], folders: string[], session: string,
   const unread = !!active && !current && !active.startsWith(folderAddress) && !!groups?.failed;
   const waiting = !!active && !current && (!groups || !!home || (!active.startsWith(folderAddress) && groups.active !== active));
   const needsList = folder || current?.stored?.folders.some(alias => folders.includes(alias));
-  return { session, signedIn, links, projects, lastOpened, current, waiting, unread, editable: !!groups?.editable, stored: stored ?? noProjects, read: groups && (groups.failed ? 'failed' as const : 'done' as const), nameOf, stale: !!groups?.failed && !!current?.stored, refresh: read,
+  return { session, signedIn, links, projects, lastOpened, current, waiting, unread, editable: !!groups?.editable, stored: stored ?? noProjects, code: groups?.code, read: groups && (groups.failed ? 'failed' as const : 'done' as const), nameOf, stale: !!groups?.failed && !!current?.stored, refresh: read,
     folderOf, aliases: names.filter(alias => alias !== practiceProject), missing, checking, retryAccess, cache, retry, version, reads: version + attempt,
     pending: result?.pending, loading: needsList && list === undefined, failed: needsList && list === null };
 }

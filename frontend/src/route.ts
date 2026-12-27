@@ -1,4 +1,4 @@
-export type Route = 'project' | 'everything' | 'inbox' | 'workbench' | 'operations' | 'harness' | 'digest' | 'calendar' | 'goals' | 'goal' | 'notebook' | 'account' | 'users' | 'agents';
+export type Route = 'project' | 'everything' | 'inbox' | 'workbench' | 'operations' | 'harness' | 'digest' | 'calendar' | 'goals' | 'goal' | 'notebook' | 'account' | 'asset' | 'users' | 'agents';
 
 export function decodeRequestID(value: string) {
   try { return decodeURIComponent(value); } catch { return value; }
@@ -6,6 +6,11 @@ export function decodeRequestID(value: string) {
 
 export const notebookAssets = '#everything?kind=notebook';
 export const createNotebook = notebookAssets + '&new=notebook';
+
+// A schedule's own address opens its sheet over the list of schedules.
+const scheduleAddress = '#operations/';
+export const scheduleHref = (id: string) => scheduleAddress + encodeURIComponent(id);
+export const scheduleFromHash = (hash: string) => hash.startsWith(scheduleAddress) ? decodeRequestID(hash.slice(scheduleAddress.length)) : '';
 
 // replaceOldLinks turns an address from before a rename into the current one, so saved links keep working.
 export function replaceOldLinks() {
@@ -26,7 +31,8 @@ export function routeFromHash(hash: string): Route {
   if (hash === '#users' || hash === '#settings/users' || hash === '#agents') return 'users';
   if (hash === '#settings' || hash.startsWith('#settings/') || hash === '#notifications' || hash === '#alerts' || hash === '#harness' || hash === '#setup' || hash === '#ai-model' || hash === '#add-project' || hash === '#github') return 'harness';
   if (hash.startsWith('#notebook/')) return 'notebook';
-  if (hash === '#operations') return 'operations';
+  if (hash === '#operations' || hash.startsWith(scheduleAddress)) return 'operations';
+  if (hash.startsWith('#asset/')) return 'asset';
   if (hash === '#account') return 'account';
   if (hash.startsWith('#agents/')) return 'agents';
   return 'workbench';
@@ -52,5 +58,6 @@ export function agentAddress(hash: string, agents: { name: string }[]) {
 export function pageOf(hash: string) {
   // The search, project and kind in an Everything address are one page, so changing them does not count as leaving it.
   if (routeFromHash(hash) === 'everything') return '#everything';
+  if (routeFromHash(hash) === 'operations') return '#operations';
   return routeFromHash(hash) === 'workbench' && !/^#request\/[^/]+\/page$/.test(hash) ? 'workbench' : hash;
 }

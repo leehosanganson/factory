@@ -1,10 +1,15 @@
 import { expect, type Page } from '@playwright/test';
 import { openPage, Then, When } from './shared.js';
 
-When('I search Factory for {string}', async ({ page }, word: string) => {
+async function searchFactory(page: Page, word: string) {
   await page.keyboard.press('Control+k');
   await page.getByRole('combobox', { name: 'Search Factory', exact: true }).fill(word);
+}
+When('I search Factory for {string}', ({ page }, word: string) => searchFactory(page, word));
+When('I write down the ID of the note', async ({ page, paper }) => {
+  paper.id = (await page.getByRole('main').getByRole('button', { name: /^Copy A-\d+$/ }).getAttribute('aria-label'))!.replace('Copy ', '');
 });
+When('I search Factory for that ID', ({ page, paper }) => searchFactory(page, paper.id));
 When('I choose the note {string}', ({ page }, title: string) => page.getByRole('option', { name: new RegExp(`^Note ${title}`) }).click());
 
 const assets = (page: Page) => page.getByRole('list', { name: 'Assets', exact: true });

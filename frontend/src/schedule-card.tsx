@@ -35,7 +35,7 @@ const listHeading = () => document.getElementById('schedules-title') ?? document
 
 // ScheduleCard is one schedule: what it does, when and where, and its next run. The row opens in place for the whole
 // request and its recent runs.
-export function ScheduleCard({ schedule, repositories, people, agents, me, revision, csrf, onInspect, onRefresh, onError, onEditing }: {
+export function ScheduleCard({ schedule, repositories, people, agents, me, revision, csrf, onInspect, onRefresh, onError, opened, onEditing }: {
   schedule: Schedule;
   repositories?: string[];
   people: Person[];
@@ -46,6 +46,8 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
   onInspect: (id: string) => void;
   onRefresh: () => Promise<Schedule[] | null>;
   onError: (message: string, tone?: 'error' | 'success') => void;
+  // opened is true while the page's address names this schedule.
+  opened: boolean;
   // onEditing says whether this schedule's Edit sheet is open, so the page keeps the row, and the typed text, until it closes.
   onEditing: (open: boolean) => void;
 }) {
@@ -112,6 +114,9 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
     const latest = await readLatest();
     if (mounted.current) showEdit({ ...latest, assign });
   });
+
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (opened && !removed && !edit) void openEdit(); }, [opened]);
 
   // saveEdit saves over the version the sheet knows. When a newer one is in the way nothing is saved: the sheet stays
   // open with the typed text, shows the newer version, and only a second, knowing save replaces it. An answer that comes

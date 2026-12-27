@@ -6,7 +6,7 @@ type Login = { username: string; password: string };
 export type User = { page: Page; invite: string; login: Login };
 
 // factory is one installation per scenario, so no journey depends on what another one did.
-export const test = base.extend<{ factory: Factory; users: Map<string, User>; phone: { key: string; codes: string[] } }>({
+export const test = base.extend<{ factory: Factory; users: Map<string, User>; phone: { key: string; codes: string[] }; paper: { id: string } }>({
   // eslint-disable-next-line no-empty-pattern
   factory: async ({}, use, info) => {
     const factory = new Factory();
@@ -27,6 +27,9 @@ export const test = base.extend<{ factory: Factory; users: Map<string, User>; ph
   // phone holds the key of an authenticator app, and the recovery codes its owner wrote down.
   // eslint-disable-next-line no-empty-pattern
   phone: async ({}, use) => use({ key: '', codes: [] }),
+  // paper holds the ID of an asset that a person wrote down.
+  // eslint-disable-next-line no-empty-pattern
+  paper: async ({}, use) => use({ id: '' }),
 });
 
 export const { Given, When, Then } = createBdd(test);

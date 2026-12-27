@@ -36,6 +36,7 @@ import { documentParts, isRemovedDocument } from './document-parts';
 import { canSendBack, useLineNotes, type NoteScope } from './line-notes';
 import { confirmLayer, MenuButton } from './layer';
 import { announce, useAnnounce } from './announcer';
+import { AssetTag } from './asset-tag';
 
 // A Job the server marks interrupted is still recorded as running, but a restart cut it off and Factory does not run it again by itself.
 const interruptedWords = 'Factory lost track of this while it was running, for example after a restart, so it did not finish.';
@@ -696,6 +697,7 @@ export function RequestReview(props: ReviewProps) {
     <div className="thread-result">
       <TicketHeader>
         {project && (project.project ? <a className="ticket-project" href={projectHref(project.project.id)}>{projectName}</a> : <div className="ticket-project">{projectName}</div>)}
+        <AssetTag type="Ticket" id={thread.asset_id}/>
       </TicketHeader>
       <h2 ref={threadHeading} tabIndex={-1} data-current-thread={thread.id}>
         {threadLabel(thread)}

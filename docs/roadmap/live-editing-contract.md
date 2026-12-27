@@ -58,7 +58,7 @@ Every POST except presence and cancel needs an `Idempotency-Key` header (1 to 12
 
 ### Open
 
-`GET P` creates the page's session if none exists (reading the file through the Worker), registers a new client for the caller, and returns a `Snapshot`: `epoch`, `rev`, `seq`, `text`, `hash` (SHA-256 hex of the UTF-8 text), `saved_rev` (the last revision written to disk), `participants`, open and outdated `suggestions`, the page's active `delegations`, its `comments` (open and resolved), `you` (`client_id`, `user`, `can_edit`) and `limits`. The `client_id` is assigned by the server and names this tab's connection in every later call. A client that has not opened its stream within 30 seconds is forgotten.
+`GET P` creates the page's session if none exists (reading the file through the Worker), registers a new client for the caller, and returns a `Snapshot`: `asset_id` (the page's lasting ID, left out when none could be given), `epoch`, `rev`, `seq`, `text`, `hash` (SHA-256 hex of the UTF-8 text), `saved_rev` (the last revision written to disk), `participants`, open and outdated `suggestions`, the page's active `delegations`, its `comments` (open and resolved), `you` (`client_id`, `user`, `can_edit`) and `limits`. The `client_id` is assigned by the server and names this tab's connection in every later call. A client that has not opened its stream within 30 seconds is forgotten.
 
 ### Stream
 

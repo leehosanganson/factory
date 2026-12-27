@@ -110,7 +110,14 @@ func TestProjectGroupsOfLimitedFolders(t *testing.T) {
 	open := w.group(aliceHere, "Plan", "widget")
 	readers := []leakCaller{danaHere, bobHere}
 	list := func(leakCaller) []string { return []string{groupsPath} }
+	// The folder's own code is in the list until the folder is limited.
 	before := w.read(readers, list)
+	for name, body := range before {
+		before[name] = regexp.MustCompile(`,\{"folder":"`+limitedProject+`","asset_id":"A-\d+"\}`).ReplaceAllString(body, "")
+		if before[name] == body {
+			t.Fatalf("%s does not list the folder's code: %s", name, body)
+		}
+	}
 
 	hidden := w.group(bobHere, leakMarker, limitedProject, openNotebook)
 	w.must(aliceHere, "PUT", "/v1/project-folders/"+limitedNotebook, moveBody(open, ""))
@@ -437,7 +444,7 @@ func TestTheAPIDescriptionListsThePictures(t *testing.T) {
 // given after that must not reach them, and nothing of theirs is stored.
 func TestAProjectIsDecidedWithTheAccessOfTheMoment(t *testing.T) {
 	calls := map[string]struct{ method, path, body, answer string }{
-		"list":    {"GET", groupsPath, "", `{"editable":true,"projects":[]}`},
+		"list":    {"GET", groupsPath, "", `{"code":[{"folder":"widget"}],"editable":true,"projects":[]}`},
 		"rename":  {"PUT", groupsPath + "/{group}", `{"name":"Mine","revision":2}`, ""},
 		"picture": {"PUT", groupsPath + "/{group}", `{"name":"` + leakMarker + `","picture":"book","revision":2}`, ""},
 		"delete":  {"DELETE", groupsPath + "/{group}", "", ""},
@@ -462,7 +469,7 @@ func TestAProjectIsDecidedWithTheAccessOfTheMoment(t *testing.T) {
 			fill := strings.NewReplacer("{group}", id)
 			response := w.ask(bobHere, call.method, fill.Replace(call.path), fill.Replace(call.body))
 			if call.answer != "" {
-				if body := strings.TrimSpace(response.Body.String()); response.Code != http.StatusOK || body != call.answer {
+				if body := withoutAssetIDs(t, response.Body.String()); response.Code != http.StatusOK || body != call.answer {
 					t.Errorf("answer = %d %s, want %s", response.Code, body, call.answer)
 				}
 			} else {
@@ -571,7 +578,7 @@ func TestAPITokensHaveNoProjectGroups(t *testing.T) {
 func TestTheMemoryStoreShowsNoProjectGroups(t *testing.T) {
 	handler, _ := ticketHandler(t)
 	w := &leakWorld{t: t, handler: handler}
-	if body := strings.TrimSpace(w.must(aliceHere, "GET", groupsPath, "").Body.String()); body != `{"editable":false,"projects":[]}` {
+	if body := withoutAssetIDs(t, w.must(aliceHere, "GET", groupsPath, "").Body.String()); body != `{"code":[{"folder":"widget"}],"editable":false,"projects":[]}` {
 		t.Errorf("list = %s", body)
 	}
 	for _, call := range []struct{ method, path, body string }{

@@ -509,7 +509,10 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 		if err := folder.ChooseResult(ctx, call.Notebook, args.ShortID, args.Choice, args.Request, args.Supersedes, names.Credits); err != nil {
 			return nil, err
 		}
-		return json.Marshal(map[string]bool{"done": true})
+		if args.Choice == projectsfolder.ChooseMine {
+			return json.Marshal(settledAnswer{Done: true})
+		}
+		return json.Marshal(settledAnswer{Done: true, Renamed: keptRenames(ctx, folder, call.Notebook, args.ShortID)})
 	case "keep", "keep_supported", "discard", "restore_before":
 		var args struct {
 			ShortID    string `json:"short_id"`
@@ -532,9 +535,33 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 		if err != nil {
 			return nil, err
 		}
-		return json.Marshal(map[string]bool{"done": true})
+		answer := settledAnswer{Done: true}
+		if call.Kind != "discard" {
+			answer.Renamed = keptRenames(ctx, folder, call.Notebook, args.ShortID)
+		}
+		if call.Kind == "restore_before" { // The files have their earlier names again.
+			for i, file := range answer.Renamed {
+				answer.Renamed[i] = projectsfolder.Rename{From: file.To, To: file.From}
+			}
+		}
+		return json.Marshal(answer)
 	}
 	return nil, errNotebookKindUnknown
+}
+
+// settledAnswer answers a call that settled a result. The API moves the asset IDs of the renamed files.
+type settledAnswer struct {
+	Done    bool                    `json:"done"`
+	Renamed []projectsfolder.Rename `json:"renamed,omitempty"`
+}
+
+// keptRenames is best effort: the pages are settled already, so a failure must not refuse the call.
+func keptRenames(ctx context.Context, folder *projectsfolder.Folder, notebook, shortID string) []projectsfolder.Rename {
+	renamed, err := folder.KeptRenames(ctx, notebook, shortID)
+	if err != nil {
+		log.Printf("notebook: the renamed files of a kept result are not known: %v", err)
+	}
+	return renamed
 }
 
 // notebookFailureData carries the details a refusal needs to show: the clashing pages and the

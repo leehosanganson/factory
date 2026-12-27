@@ -14,6 +14,14 @@ Feature: Find things again
     And I choose the note "Seeds to buy"
     Then the note says "Tomatoes and basil."
 
+  Scenario: Open a note by its ID
+    Given the note "Seeds to buy" that says "Tomatoes and basil."
+    When I write down the ID of the note
+    And I open the Board
+    And I search Factory for that ID
+    And I choose the note "Seeds to buy"
+    Then the note says "Tomatoes and basil."
+
   Scenario: Look for a ticket among all assets
     Given the ticket "Buy paint"
     When I open Assets

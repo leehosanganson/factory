@@ -950,7 +950,7 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 	if caller.Role != "operator" {
 		snapshot = outcomesOnly(snapshot, caller.ID)
 	}
-	writeJSON(w, http.StatusOK, threadDetailResponse{ThreadSnapshot: snapshot, Title: title, Goal: goal})
+	writeJSON(w, http.StatusOK, threadDetailResponse{ThreadSnapshot: snapshot, AssetID: h.ticketAssetID(id), Title: title, Goal: goal})
 }
 
 func (h *Handler) createJob(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {

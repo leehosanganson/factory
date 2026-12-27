@@ -45,6 +45,7 @@ func scheduleRunView(run restjobs.ScheduleRun) scheduleRunResponse {
 const dashboardScheduleLimit = 20
 
 type dashboardScheduleResponse struct {
+	AssetID       string                    `json:"asset_id,omitempty"`
 	Assignee      restjobs.ScheduleAssignee `json:"assignee"`
 	NeedsAssignee bool                      `json:"needs_assignee,omitempty"`
 	ID            string                    `json:"id"`
@@ -64,6 +65,7 @@ type dashboardScheduleResponse struct {
 }
 
 type scheduleResponse struct {
+	AssetID           string                               `json:"asset_id,omitempty"`
 	Assignee          restjobs.ScheduleAssignee            `json:"assignee"`
 	NeedsAssignee     bool                                 `json:"needs_assignee,omitempty"`
 	ID                string                               `json:"id"`
@@ -89,8 +91,12 @@ func (h *Handler) scheduleNeedsAssignee(r *http.Request, schedule restjobs.Sched
 }
 
 func (h *Handler) scheduleView(r *http.Request, person viewer, schedule restjobs.Schedule) scheduleResponse {
+	return h.scheduleRow(r, person, schedule, h.scheduleAssetIDs(schedule)[schedule.ID])
+}
+
+func (h *Handler) scheduleRow(r *http.Request, person viewer, schedule restjobs.Schedule, assetID string) scheduleResponse {
 	return scheduleResponse{
-		Assignee: schedule.Assignee, NeedsAssignee: h.scheduleNeedsAssignee(r, schedule), ID: schedule.ID, Owner: schedule.Owner, Cron: schedule.Cron, TimeZone: schedule.TimeZone, Repository: schedule.Repository,
+		AssetID: assetID, Assignee: schedule.Assignee, NeedsAssignee: h.scheduleNeedsAssignee(r, schedule), ID: schedule.ID, Owner: schedule.Owner, Cron: schedule.Cron, TimeZone: schedule.TimeZone, Repository: schedule.Repository,
 		Task: schedule.Task, Status: schedule.Status, Revision: schedule.Revision,
 		CreatedAt: schedule.CreatedAt, UpdatedAt: schedule.UpdatedAt,
 		PauseReason: schedule.PauseReason.Reason(), NextRunAt: schedule.NextRunAt(), PendingOccurrence: schedule.PendingOccurrence(), Skipped: schedule.SkippedOccurrences(), OpenThreadID: person.OpenScheduleTicket(r.Context(), schedule),
@@ -116,10 +122,11 @@ func (h *Handler) handleDashboardScheduleList(w http.ResponseWriter, r *http.Req
 		h.writeManagerError(w, err)
 		return
 	}
+	assets := h.scheduleAssetIDs(schedules...)
 	response := make([]dashboardScheduleResponse, 0, len(schedules))
 	for _, schedule := range schedules {
 		response = append(response, dashboardScheduleResponse{
-			Assignee: schedule.Assignee, NeedsAssignee: h.scheduleNeedsAssignee(r, schedule), ID: schedule.ID, Cron: schedule.Cron, TimeZone: schedule.TimeZone, Status: schedule.Status, Revision: schedule.Revision,
+			AssetID: assets[schedule.ID], Assignee: schedule.Assignee, NeedsAssignee: h.scheduleNeedsAssignee(r, schedule), ID: schedule.ID, Cron: schedule.Cron, TimeZone: schedule.TimeZone, Status: schedule.Status, Revision: schedule.Revision,
 			PauseReason: schedule.PauseReason.Reason(), NextRunAt: schedule.NextRunAt(), Pending: schedule.PendingOccurrence(), Skipped: schedule.SkippedOccurrences(), OpenThreadID: person.OpenScheduleTicket(r.Context(), schedule),
 			CreatedAt: schedule.CreatedAt, UpdatedAt: schedule.UpdatedAt,
 		})
@@ -182,9 +189,10 @@ func (h *Handler) handleSchedules(w http.ResponseWriter, r *http.Request, caller
 			h.writeManagerError(w, err)
 			return
 		}
+		assets := h.scheduleAssetIDs(schedules...)
 		response := make([]scheduleResponse, 0, len(schedules))
 		for _, schedule := range schedules {
-			response = append(response, h.scheduleView(r, person, schedule))
+			response = append(response, h.scheduleRow(r, person, schedule, assets[schedule.ID]))
 		}
 		writeJSON(w, http.StatusOK, struct {
 			Schedules []scheduleResponse `json:"schedules"`
@@ -437,7 +445,7 @@ func (h *Handler) createSchedule(w http.ResponseWriter, r *http.Request, person 
 	}
 	if dashboard {
 		projected := dashboardScheduleResponse{
-			Assignee: schedule.Assignee, NeedsAssignee: h.scheduleNeedsAssignee(r, schedule), ID: schedule.ID, Cron: schedule.Cron, TimeZone: schedule.TimeZone, Status: schedule.Status, Revision: schedule.Revision,
+			AssetID: h.scheduleAssetIDs(schedule)[schedule.ID], Assignee: schedule.Assignee, NeedsAssignee: h.scheduleNeedsAssignee(r, schedule), ID: schedule.ID, Cron: schedule.Cron, TimeZone: schedule.TimeZone, Status: schedule.Status, Revision: schedule.Revision,
 			PauseReason: schedule.PauseReason.Reason(), NextRunAt: schedule.NextRunAt(), Pending: schedule.PendingOccurrence(), Skipped: schedule.SkippedOccurrences(), OpenThreadID: person.OpenScheduleTicket(r.Context(), schedule),
 			CreatedAt: schedule.CreatedAt, UpdatedAt: schedule.UpdatedAt,
 		}

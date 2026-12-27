@@ -57,9 +57,9 @@ type: decision
 
 A page without these lines is a note, and Factory adds none to it. The lines between the dashes are the page's head. It starts on the first line of the file and holds at most 59 lines. Its first `type:` names one of these three types, and each other line reads `name: value`, belongs to the line above it, or is a `#` remark. Those other lines stay as they are and do nothing. Lines between two dividers that name no such type are ordinary text, whatever they say, so they stay on the page and the page is a note.
 
-The icon beside a page's title shows its type and changes it. Changing it rewrites only that line, for everyone who has the page open; on a page with a **Save** button it waits for the save. Making a page a note again takes the head away when it says nothing else. The page, its print view and its Word file do not show the head. The change list in History and an agent's review name the type line when it changed. The `.md` file and the notebook's zip hold it.
+The icon below a page's title shows its type and changes it, and the word at the top right follows, beside the page's [ID](rest-web-ui.md#asset-ids). Changing it rewrites only that line, for everyone who has the page open; on a page with a **Save** button it waits for the save. Making a page a note again takes the head away when it says nothing else. The page, its print view and its Word file do not show the head. The change list in History and an agent's review name the type line when it changed. The `.md` file and the notebook's zip hold it.
 
-`GET /v1/folder/notebooks/{notebook}/pages` and the page itself answer `type`: `note`, `decision` or `research`. An agent's index of the project's notes names the type of each page.
+`GET /v1/folder/notebooks/{notebook}/pages` and the page itself answer `type`: `note`, `decision` or `research`, and `asset_id`, the page's ID. An agent's index of the project's notes names the type of each page.
 
 ## Pictures
 
@@ -331,5 +331,5 @@ When the operator has saved a phone alert link, Factory also sends one reminder 
 - Listing pages skips entries that are symlinks, folders, names outside the page-name rule, files over 256 KB, or files that are not text, and reports each one with a plain reason. When a notebook has more than 200 valid pages, the first 200 in name order are listed and the list is marked truncated.
 - Every Worker that serves a notebook must use the same projects folder, because the notebook is one folder on disk.
 - A notebook title is not checked against the aliases of GitHub or Git link projects in the same folder.
-- Pictures cannot be renamed or removed from the dashboard. Remove the file in the folder.
+- Pictures cannot be renamed or removed from the dashboard. Remove the file in the folder. A page or picture renamed in the folder gets a new [asset ID](rest-web-ui.md#asset-ids).
 - Source files cannot be opened from the review, renamed or removed from the dashboard, or given to a follow-up. A file added from the dashboard with a name already used is refused, not renamed.

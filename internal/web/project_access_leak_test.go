@@ -258,8 +258,9 @@ var webLeakCalls = []webLeakCall{
 	{method: "POST", path: "/ui/logout", outsider: 200, signedOut: 401},
 }
 
-// webLeakVolatile is what differs between two servers for no reason that matters: secrets, IDs and times.
-var webLeakVolatile = regexp.MustCompile(`[A-Za-z0-9_-]{20,}|\.\d{10}\.|[0-9a-f]{16}|\b[0-9a-z]{4,5}(-[0-9a-z]{4,5})+\b|\d{4}-\d\d-\d\dT[\d:.]+Z|\w{3}, \d\d \w{3} \d{4} [\d:]+ GMT|127\.0\.0\.1:\d+`)
+// webLeakVolatile is what differs between two servers for no reason that matters: secrets, IDs and times. An asset ID counts
+// the assets of the whole Factory, so its number differs, but not that there is one.
+var webLeakVolatile = regexp.MustCompile(`[A-Za-z0-9_-]{20,}|\.\d{10}\.|[0-9a-f]{16}|\b[0-9a-z]{4,5}(-[0-9a-z]{4,5})+\b|\d{4}-\d\d-\d\dT[\d:.]+Z|\w{3}, \d\d \w{3} \d{4} [\d:]+ GMT|127\.0\.0\.1:\d+|"A-\d+"`)
 
 // webLeakTold is all an answer tells: its status, headers and body.
 func webLeakTold(answer *httptest.ResponseRecorder) string {
@@ -294,6 +295,26 @@ func TestLimitedProjectsOnTheDashboard(t *testing.T) {
 	for _, path := range []string{"/ui/session", "/ui/api/v1/project-groups", "/ui/api/v1/threads/" + limited.thread} {
 		if answer := limited.alice.send(t, limited.handler, "GET", path, ""); answer.Code != 200 || !strings.Contains(answer.Body.String(), webLeakMarker) {
 			t.Fatalf("a member reads %s = %d %s, want the limited project", path, answer.Code, answer.Body)
+		}
+	}
+	// The ID of a hidden ticket answers like one that nothing has.
+	var ticket struct {
+		Thread struct {
+			AssetID string `json:"asset_id"`
+		}
+	}
+	read := limited.alice.send(t, limited.handler, "GET", "/ui/api/v1/threads/"+limited.thread, "")
+	if err := json.Unmarshal(read.Body.Bytes(), &ticket); err != nil || ticket.Thread.AssetID == "" {
+		t.Fatalf("a member reads the ticket = %d %s, want its asset ID", read.Code, read.Body)
+	}
+	hidden := "/ui/api/v1/assets/" + ticket.Thread.AssetID
+	if answer := limited.alice.send(t, limited.handler, "GET", hidden, ""); answer.Code != http.StatusOK {
+		t.Fatalf("a member reads %s = %d %s", hidden, answer.Code, answer.Body)
+	}
+	for who, signedOut := range map[string]bool{"outsider": false, "signed out": true} {
+		got, want := limited.proxied(signedOut, "GET", hidden), limited.proxied(signedOut, "GET", "/ui/api/v1/assets/A-999999")
+		if got.Code < 400 || webLeakTold(got) != webLeakTold(want) {
+			t.Errorf("%s: a hidden ID = %s\nan unknown ID = %s", who, webLeakTold(got), webLeakTold(want))
 		}
 	}
 	for _, path := range apiPaths(t) {
