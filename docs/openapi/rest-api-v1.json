@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Factory REST Job API",
-    "version": "1.31.0",
+    "version": "1.32.0",
     "description": "Authenticated API for submitting and inspecting bounded Factory jobs and direct-request Threads, with an optional shared-secret HTTP Worker pull API on PostgreSQL-backed Controllers. A successful agent process or PR publication is not an independent correctness verdict. Named submitters can create schedules they own, and named operators can create schedules attributed to their own principal identity and manage schedules across owners. The legacy shared operator credential retains schedule list/get/mutate access but cannot create schedules. A bounded server dispatcher admits each due occurrence as a ticket, with a Job in it when an agent does the work, and reports pending and skipped occurrences in schedule responses."
   },
   "paths": {
@@ -335,6 +335,25 @@
           "404": { "description": "The request, or the Goal named in the body, does not exist or is not visible to this principal.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "405": { "description": "Only PUT is supported on this path." },
           "409": { "description": "The Goal is closed (goal_closed), belongs to another project (goal_project_mismatch), or the Goal already holds the most requests it can keep (goal_limit).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/v1/assets/{id}": {
+      "get": {
+        "operationId": "getAsset",
+        "summary": "Find an asset by its short ID",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator", "named submitter" ],
+        "description": "Answers what an ID such as A-142 names, in either case, and what is needed to open it. An ID that is malformed, unknown, or of an asset the caller may not open answers the same 404. The dashboard shows schedules to an administrator only.",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "pattern": "^[Aa]-[1-9][0-9]*$" } }
+        ],
+        "responses": {
+          "200": { "description": "The asset.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Asset" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "description": "Only GET is supported on this path." },
           "500": { "$ref": "#/components/responses/InternalError" }
         }
       }
@@ -2245,6 +2264,7 @@
             "notebook": { "type": "string" },
             "notebook_title": { "type": "string" },
             "file": { "type": "string", "description": "The page's file name, such as Opening hours.md: up to 120 characters in any script, at most 200 bytes before .md, without / \\ : * ? \" < > | or invisible characters. In a request path it is percent-encoded, as in pages/Opening%20hours.md; no other part of the path may be. A Worker too old for such a name answers 409 worker_outdated." },
+            "asset_id": { "$ref": "#/components/schemas/AssetID" },
             "title": { "type": "string" },
             "type": { "type": "string", "enum": ["note", "decision", "research"], "description": "The type the page names in its first lines. Missing from a Worker too old to read types." },
             "snippet": { "type": "string", "description": "Plain text around the first match, without Markdown marks. Empty when the page has only its title." }
@@ -2293,6 +2313,7 @@
         "required": ["file", "size"],
         "properties": {
           "file": { "type": "string", "description": "A human name ending in .png, .jpg, .jpeg, .gif or .webp." },
+          "asset_id": { "$ref": "#/components/schemas/AssetID" },
           "size": { "type": "integer", "maximum": 10485760, "description": "In bytes." }
         }
       },
@@ -2896,6 +2917,25 @@
           "next_cursor": { "type": "string", "description": "Opaque principal-bound continuation for submitter pages; only present when has_more is true." }
         }
       },
+      "AssetID": {
+        "type": "string",
+        "pattern": "^A-[1-9][0-9]*$",
+        "example": "A-142",
+        "description": "The short ID of one ticket, page, picture, schedule or project's code. It stays the same when the asset's title or type changes, and no other asset gets it. Left out while the server cannot read its IDs."
+      },
+      "Asset": {
+        "type": "object",
+        "required": [ "asset_id", "kind" ],
+        "additionalProperties": false,
+        "properties": {
+          "asset_id": { "$ref": "#/components/schemas/AssetID" },
+          "kind": { "type": "string", "enum": [ "ticket", "page", "picture", "schedule", "code" ] },
+          "title": { "type": "string", "description": "The name of a ticket or a schedule. Pages and pictures have their names with their notebook." },
+          "project": { "type": "string", "description": "The folder that holds the asset." },
+          "id": { "type": "string", "description": "The ID of a ticket or a schedule." },
+          "file": { "type": "string", "description": "The file name of a page or a picture." }
+        }
+      },
       "ThreadState": {
         "type": "string",
         "enum": [ "todo", "needs_you", "working", "queued", "review", "done", "stopped", "failed" ],
@@ -2907,6 +2947,7 @@
         "additionalProperties": false,
         "properties": {
           "id": { "type": "string" },
+          "asset_id": { "$ref": "#/components/schemas/AssetID" },
           "state": { "$ref": "#/components/schemas/ThreadState" },
           "status": { "type": "string", "enum": [ "todo", "need_attention", "needs_answer", "in_progress", "done" ] },
           "created_at": { "type": "string", "format": "date-time" },
@@ -3161,11 +3202,15 @@
       },
       "ProjectGroupList": {
         "type": "object",
-        "required": [ "editable", "projects" ],
+        "required": [ "editable", "projects", "code" ],
         "additionalProperties": false,
         "properties": {
           "editable": { "type": "boolean", "description": "False when the server keeps no database, and so no projects." },
-          "projects": { "type": "array", "items": { "$ref": "#/components/schemas/ProjectGroup" } }
+          "projects": { "type": "array", "items": { "$ref": "#/components/schemas/ProjectGroup" } },
+          "code": { "type": "array", "description": "The code of each folder the caller may open that is not a notebook.", "items": { "type": "object", "required": [ "folder" ], "additionalProperties": false, "properties": {
+            "folder": { "type": "string" },
+            "asset_id": { "$ref": "#/components/schemas/AssetID" }
+          } } }
         }
       },
       "ProjectGroup": {
@@ -3279,6 +3324,7 @@
         "required": [ "id", "position", "submitted_by", "created_at", "updated_at", "job_ids", "status" ],
         "properties": {
           "id": { "type": "string" },
+          "asset_id": { "$ref": "#/components/schemas/AssetID" },
           "title": { "type": "string", "description": "First non-empty line of the first Job's task, at most 80 characters. Returned when reading one Thread." },
           "submitted_by": { "type": "string" },
           "created_at": { "type": "string", "format": "date-time" },
@@ -3671,6 +3717,7 @@
           "assignee"
         ],
         "properties": {
+          "asset_id": { "$ref": "#/components/schemas/AssetID" },
           "assignee": { "$ref": "#/components/schemas/ScheduleAssignee" },
           "needs_assignee": { "type": "boolean", "description": "Present and true when the assigned person can no longer be assigned. New tickets then have no assignee until someone else is chosen." },
           "id": {

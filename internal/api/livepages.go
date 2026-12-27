@@ -448,6 +448,7 @@ func (h *Handler) openLivePage(w http.ResponseWriter, r *http.Request, notebook,
 	// nobody else is on it.
 	h.live.clock.AfterFunc(livepage.StreamOpenTimeout+liveDropAfter, func() { h.dropLiveIfIdle(live) })
 	h.resumeSave(live)
+	snapshot.AssetID = h.pageAssetID(notebook, strings.TrimPrefix(pagePath, "pages/"))
 	writeJSON(w, http.StatusOK, snapshot)
 }
 
@@ -750,7 +751,7 @@ func (h *Handler) saveLivePage(w http.ResponseWriter, r *http.Request, live *liv
 	if err == nil {
 		live.importSaved(content)
 	}
-	writePageAnswer(w, data, err)
+	h.writePage(w, live.notebook, data, err)
 }
 
 // restoreLivePage restores an old version of a page that has a live session, and brings the old text
@@ -774,7 +775,7 @@ func (h *Handler) restoreLivePage(w http.ResponseWriter, r *http.Request, live *
 			live.importSaved(text)
 		}
 	}
-	writePageAnswer(w, data, err)
+	h.writePage(w, live.notebook, data, err)
 }
 
 // streaming reports whether anyone has an event stream on the page.

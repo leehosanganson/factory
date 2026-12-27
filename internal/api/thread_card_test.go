@@ -66,7 +66,7 @@ func TestThreadCardProjection(t *testing.T) {
 					t.Fatal(err)
 				}
 				detail := h.projectDashboardThread(snapshot, viewer)
-				for _, row := range []dashboardThreadResponse{h.projectDashboardThreadSummaries(page.Threads, viewer)[0], h.projectTeammateThreadRow(page.Threads[0], viewer).dashboardThreadResponse, detail} {
+				for _, row := range []dashboardThreadResponse{h.projectDashboardThreadSummaries(page.Threads, viewer)[0], h.projectTeammateThreadRow(page.Threads[0], viewer, "").dashboardThreadResponse, detail} {
 					if row.RunAgent != tc.label || row.AssignedAgent != "" {
 						t.Errorf("run must not change the saved assignment: %+v", row)
 					}

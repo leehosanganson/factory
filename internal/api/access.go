@@ -122,6 +122,88 @@ func (v viewer) recent() viewer {
 
 func (v viewer) operator() bool { return v.caller.Role == "operator" }
 
+// assetIDs returns the ID of each asset, and gives one to an asset that has none. Pass only what the person may see. An
+// answer works without IDs, so a store that cannot number them returns fewer or none, and is not waited for long.
+func (h *Handler) assetIDs(refs ...restjobs.AssetRef) map[restjobs.AssetRef]string {
+	ids := make(map[restjobs.AssetRef]string, len(refs))
+	store, ok := h.manager.(restjobs.AssetIDStore)
+	if !ok || len(refs) == 0 {
+		return ids
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	numbers, err := store.AssetNumbers(ctx, refs)
+	if err != nil {
+		return ids
+	}
+	for ref, number := range numbers {
+		ids[ref] = assetID(number)
+	}
+	return ids
+}
+
+// Asset says what a number stands for, when the person may open it. Missing and hidden assets are both ErrNotFound.
+func (v viewer) Asset(ctx context.Context, number int64) (assetResponse, error) {
+	store, ok := v.h.manager.(restjobs.AssetIDStore)
+	if !ok {
+		return assetResponse{}, restjobs.ErrNotFound
+	}
+	ref, err := store.AssetByNumber(ctx, number)
+	if err != nil {
+		return assetResponse{}, err
+	}
+	answer := assetResponse{AssetID: assetID(number), Kind: ref.Kind}
+	switch ref.Kind {
+	case restjobs.AssetTicket:
+		thread, _, err := v.Thread(ref.Ref)
+		if err != nil {
+			return assetResponse{}, err
+		}
+		answer.ID, answer.Title, answer.Project = ref.Ref, restjobs.SnapshotTitle(thread), restjobs.ThreadRepository(thread)
+		return answer, nil
+	case restjobs.AssetSchedule:
+		if v.teammate { // The dashboard shows schedules only to an administrator.
+			return assetResponse{}, restjobs.ErrNotFound
+		}
+		schedule, err := v.Schedule(ref.Ref)
+		if err != nil {
+			return assetResponse{}, err
+		}
+		answer.ID, answer.Title, answer.Project = ref.Ref, restjobs.TaskTitle(schedule.Task), schedule.Repository
+		return answer, nil
+	case restjobs.AssetPage, restjobs.AssetPicture:
+		answer.Project, answer.File, _ = strings.Cut(ref.Ref, "/")
+	default:
+		answer.Project = ref.Ref
+	}
+	if !v.CanOpen(answer.Project) {
+		return assetResponse{}, restjobs.ErrNotFound
+	}
+	return answer, nil
+}
+
+// CodeFolders names the code of every project the person may open, with its asset ID. It is in the order of the names,
+// in which new IDs are given too, because the known projects come in no fixed order.
+func (v viewer) CodeFolders() []codeFolder {
+	known, _ := v.h.knownProjects()
+	folders := []codeFolder{}
+	var refs []restjobs.AssetRef
+	for _, project := range known {
+		if !project.notebook && v.CanOpen(project.alias) {
+			folders = append(folders, codeFolder{Folder: project.alias})
+		}
+	}
+	slices.SortFunc(folders, func(a, b codeFolder) int { return cmp.Compare(a.Folder, b.Folder) })
+	for _, folder := range folders {
+		refs = append(refs, restjobs.AssetRef{Kind: restjobs.AssetCode, Ref: folder.Folder})
+	}
+	ids := v.h.assetIDs(refs...)
+	for i, ref := range refs {
+		folders[i].AssetID = ids[ref]
+	}
+	return folders
+}
+
 // openProjects is CanOpen for the lists of the store. Its error is the one to answer with.
 func (v viewer) openProjects() (restjobs.OpenProjects, error) {
 	switch v.caller.Role {
@@ -1291,18 +1373,20 @@ func (v viewer) projectGroupStore() (restjobs.ProjectGroupStore, error) {
 	return store, nil
 }
 
-// ProjectGroups lists the projects the person sees, each with only the folders they may open. It returns an error, never
-// a shorter list, when the access or the projects cannot be read.
-func (v viewer) ProjectGroups(ctx context.Context) ([]projectGroupView, error) {
+// ProjectGroups lists the projects the person sees, each with only the folders they may open, and the code they may open
+// by the same read of the access. It returns an error, never a shorter list, when the access or the projects cannot be
+// read.
+func (v viewer) ProjectGroups(ctx context.Context) ([]projectGroupView, []codeFolder, error) {
 	store, err := v.projectGroupStore()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	access, stored, err := store.StoredProjectGroups(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return v.projectGroups(access, stored), nil
+	v.access = func() (restjobs.ProjectAccessState, error) { return access, nil }
+	return v.projectGroups(access, stored), v.CodeFolders(), nil
 }
 
 // canvasGate decides what a person sees and moves on one canvas: the cards of folders they may open, and of the requests

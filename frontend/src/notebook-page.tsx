@@ -24,6 +24,7 @@ import type { FormatAction } from './page-format';
 import { tableCsv } from './table-csv';
 import { notify } from './actions';
 import { announce, useAnnounce } from './announcer';
+import { AssetTag } from './asset-tag';
 import { MarkdownEditor } from './markdown-editor';
 import { EditorView } from '@codemirror/view';
 import { downloadFailure, findPages, messageOf, notebookCall, NotebookError, notebookWord, notebookZip, saveFile, type JobStatus, type PageInfo, type PageMatch, type PageRead } from './notebook-api';
@@ -31,7 +32,7 @@ import { historyHref, notebookHref, pageHref } from './notebook-links';
 import { HandStatus, HandToAgent, readHighlight, sameHighlight, selectionAnnounced, shortened, type HandSetup, type Highlight, type PageFacts } from './notebook-hand';
 import { NotebookReview, PageMenu } from './notebook-review';
 import { PageTypeButton, PageTypeMark } from './page-type-mark';
-import { changeType, pageBody, pageType, splitHead, type PageType } from './page-types';
+import { changeType, pageBody, pageType, splitHead, typeOf, type PageType } from './page-types';
 import { LiveSession, type FinishedDelegation } from './live/session';
 import { livePath, openLive } from './live/transport';
 import { pageTitle } from './page-names';
@@ -357,7 +358,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
       session = new LiveSession(path, () => csrfRef.current, snapshot);
       session.start();
       setLiveSession(session);
-      setLoaded({ page: { file, title: pageTitle(file, snapshot.text), hash: snapshot.hash, size: new TextEncoder().encode(snapshot.text).length, updated_at: '' }, content: snapshot.text });
+      setLoaded({ page: { file, asset_id: snapshot.asset_id, title: pageTitle(file, snapshot.text), hash: snapshot.hash, size: new TextEncoder().encode(snapshot.text).length, updated_at: '' }, content: snapshot.text });
       setDraft(snapshot.text);
       setBaseHash(snapshot.hash);
       setMode('live');
@@ -867,6 +868,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
         </a>
         {liveSession && livePeople && <LivePeopleStack session={liveSession} people={livePeople} />}
         {dirty && <IconButton icon="save" label="Save" title="Save" aria-keyshortcuts="Control+S Meta+S" disabled={saving || handing} onClick={() => void save()} />}
+        <AssetTag type={typeOf(pageType(draft)).name} id={loaded.page.asset_id}/>
         {!phone && <IconLink icon="history" label="History" href={historyHref(name, file)} />}
         <PageMenu>
           <button type="button" aria-pressed={preview} onClick={() => { setPreview(!preview); setSelection(null); find.close(false); setFinding(null); }}>{preview ? 'Write' : 'Preview'}</button>
@@ -887,7 +889,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
         <h1 id="notebook-page-title" title={title}>{title}</h1>
         <div className="note-meta">
           {liveStatus && !liveStatus.canEdit ? <PageTypeMark type={pageType(draft)} />
-            : <PageTypeButton showName type={pageType(draft)} disabled={saving || handing || offer !== null} onPick={changePageType} />}
+            : <PageTypeButton type={pageType(draft)} disabled={saving || handing || offer !== null} onPick={changePageType} />}
           {updated && <time dateTime={updated.toISOString()} title={updated.toLocaleString()}>{updated.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</time>}
           <span className="note-space" />
           {!preview && <PageOutline body={body} backlinks={backlinks.length} jump={jump} />}

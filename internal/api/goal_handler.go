@@ -189,8 +189,9 @@ type goalRef struct {
 // threadDetailResponse is a Thread for an API token caller, with its Goal when readable.
 type threadDetailResponse struct {
 	restjobs.ThreadSnapshot
-	Title string   `json:"title,omitempty"`
-	Goal  *goalRef `json:"goal,omitempty"`
+	AssetID string   `json:"asset_id,omitempty"`
+	Title   string   `json:"title,omitempty"`
+	Goal    *goalRef `json:"goal,omitempty"`
 }
 
 // goalRequests loads the requests in a Goal, oldest first.

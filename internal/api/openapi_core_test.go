@@ -190,6 +190,7 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 		"PUT /v1/threads/{id}/priority":             "setThreadPriority",
 		"PUT /v1/threads/{id}/labels":               "setThreadLabels",
 		"PUT /v1/threads/{id}/position":             "moveThread",
+		"GET /v1/assets/{id}":                       "getAsset",
 		"GET /v1/people":                            "listPeople",
 		"GET /v1/projects/access":                   "listProjectAccess",
 		"PUT /v1/projects/{alias}/access":           "setProjectAccess",
@@ -381,8 +382,8 @@ func TestThreadOpenAPIContract(t *testing.T) {
 	if err := json.Unmarshal(document.Components.Schemas["RemoteWorkerJob"]["properties"], &worker); err != nil || worker.Comments.Properties.Notes.MaxItems != 20 {
 		t.Fatalf("worker comment schema: %+v %v", worker, err)
 	}
-	if document.Info.Version != "1.31.0" {
-		t.Fatalf("version=%q want 1.31.0", document.Info.Version)
+	if document.Info.Version != "1.32.0" {
+		t.Fatalf("version=%q want 1.32.0", document.Info.Version)
 	}
 	if document.Paths["/v1/threads"]["get"] == nil {
 		t.Error("OpenAPI missing GET /v1/threads operation")
@@ -579,8 +580,8 @@ func TestOpenAPIRoleDependentListingContract(t *testing.T) {
 	if err := json.Unmarshal(data, &document); err != nil {
 		t.Fatal(err)
 	}
-	if document.Info.Version != "1.31.0" {
-		t.Errorf("OpenAPI version = %q, want 1.31.0", document.Info.Version)
+	if document.Info.Version != "1.32.0" {
+		t.Errorf("OpenAPI version = %q, want 1.32.0", document.Info.Version)
 	}
 	workerSessions := document.Paths["/v1/worker-sessions"].Get
 	if !strings.Contains(workerSessions.Description, "Heartbeat is advisory") || !strings.Contains(workerSessions.Description, "boot ID") || !strings.Contains(workerSessions.Description, "active and retired") {

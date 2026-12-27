@@ -139,7 +139,14 @@ func TestAPictureGoesFromTheBrowserToTheFolderAndBack(t *testing.T) {
 		t.Fatalf("the folder does not hold the picture: %v", err)
 	}
 	response, answer = send(http.MethodGet, base+"/pages", "", "")
-	if !strings.Contains(string(answer), fmt.Sprintf(`"pictures":[{"file":"Kitchen plan.png","size":%d}]`, len(content))) {
+	var list struct {
+		Pictures []struct {
+			AssetID string `json:"asset_id"`
+			File    string
+			Size    int
+		}
+	}
+	if json.Unmarshal(answer, &list) != nil || len(list.Pictures) != 1 || list.Pictures[0].File != "Kitchen plan.png" || list.Pictures[0].Size != len(content) || list.Pictures[0].AssetID == "" {
 		t.Fatalf("pages = %d %s", response.StatusCode, answer)
 	}
 	for _, name := range []string{"first", "second"} {

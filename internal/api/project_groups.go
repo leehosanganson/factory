@@ -32,6 +32,8 @@ type projectGroupsResponse struct {
 	// Editable is false when this server cannot keep projects.
 	Editable bool               `json:"editable"`
 	Projects []projectGroupView `json:"projects"`
+	// Code is the code of every project the person may open, also of a server that cannot keep projects.
+	Code []codeFolder `json:"code"`
 }
 
 type folderProjectResponse struct {
@@ -67,16 +69,17 @@ func (h *Handler) serveProjectGroups(w http.ResponseWriter, r *http.Request, cal
 		h.createProjectGroup(w, r, caller)
 		return
 	}
-	seen, err := h.viewer(r, caller).ProjectGroups(r.Context())
+	person := h.viewer(r, caller)
+	seen, code, err := person.ProjectGroups(r.Context())
 	if errors.Is(err, restjobs.ErrProjectGroupsUnsupported) {
-		writeJSON(w, http.StatusOK, projectGroupsResponse{Projects: []projectGroupView{}})
+		writeJSON(w, http.StatusOK, projectGroupsResponse{Projects: []projectGroupView{}, Code: person.CodeFolders()})
 		return
 	}
 	if err != nil {
 		h.writeProjectGroupError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, projectGroupsResponse{Editable: true, Projects: seen})
+	writeJSON(w, http.StatusOK, projectGroupsResponse{Editable: true, Projects: seen, Code: code})
 }
 
 func (h *Handler) serveProjectGroup(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal) {

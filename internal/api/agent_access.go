@@ -89,7 +89,7 @@ func (h *Handler) agentPage(w http.ResponseWriter, r *http.Request, name, pagePa
 		credit := h.contribution(caller.ID, "")
 		credit.Agent, credit.Label, credit.Direct = author.ID, agent.Name, true
 		data, err := h.pages.Save(r.Context(), name, pagePath, content, "", projectsfolder.EncodeContributors([]projectsfolder.Contribution{credit}))
-		writePageAnswer(w, data, err)
+		h.writePage(w, name, data, err)
 		return
 	}
 	if !h.live.canEdit(caller.ID) {

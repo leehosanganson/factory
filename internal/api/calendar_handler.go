@@ -320,7 +320,7 @@ func (h *Handler) calendarTickets(threads []restjobs.ThreadSummary, person viewe
 	projected := h.projectDashboardThreadSummaries(threads, person.caller.ID)
 	for i, thread := range threads {
 		if person.teammate && !restjobs.HoldsThread(person.caller.ID, thread.Submitter, thread.Owner) {
-			rows = append(rows, h.projectTeammateThreadRow(thread, person.caller.ID))
+			rows = append(rows, h.projectTeammateThreadRow(thread, person.caller.ID, projected[i].AssetID))
 			continue
 		}
 		row := projected[i]

@@ -77,6 +77,7 @@ class Proxy(http.server.BaseHTTPRequestHandler):
             or self.command == "PUT" and re.fullmatch(r"/ui/api/v1/intake/[A-Za-z0-9_.-]+", path) and not parsed.query
             or self.command == "GET" and path == "/ui/api/v1/projects/access" and not parsed.query
             or self.command == "GET" and path == "/ui/api/v1/project-groups" and not parsed.query
+            or self.command == "GET" and re.fullmatch(r"/ui/api/v1/assets/[A-Za-z0-9-]+", path) and not parsed.query
             or self.command == "GET" and path == "/ui/api/v1/calendar" and re.fullmatch(r"from=[0-9-]{10}&to=[0-9-]{10}&time_zone=[A-Za-z0-9_%+-]+", parsed.query)
             or self.command == "POST" and path == "/ui/api/v1/events" and not parsed.query
             or self.command in ("GET", "PUT") and re.fullmatch(r"/ui/api/v1/events/[A-Za-z0-9_-]+(/occurrences/[0-9-]{10})?", path) and not parsed.query

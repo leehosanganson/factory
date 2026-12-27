@@ -55,6 +55,7 @@ import { confirmLeave, hasUnsavedWork } from './notebook-page';
 import { refreshNotebookRepositories } from './notebook-api';
 import { ProjectUser, recentFolders } from './repository-field';
 import { MyName } from './turn';
+import { AssetAddress } from './asset-address';
 import { AgentPage, AgentsGroup } from './agents-page';
 import { NotificationChoices, useDoneAlerts } from './alerts';
 import { AppShell, type ShellPage } from './app-shell';
@@ -69,7 +70,7 @@ import { type ApiError, passwordChangeRequiredEvent, api, idempotency } from './
 import { limitationWords } from './limitation-words';
 import { type History, WorkerSessions } from './operations';
 import { shorten } from './recent-requests';
-import { agentAddress, agentFromHash, type Route, replaceOldLinks, decodeRequestID, pageOf, routeFromHash } from './route';
+import { agentAddress, agentFromHash, type Route, replaceOldLinks, decodeRequestID, pageOf, routeFromHash, scheduleFromHash } from './route';
 import type { Schedule } from './schedule-card';
 import type { ScheduleStart } from './schedule-sheet';
 import { type Loaded, RecentPanel, RunSheet, TasksAndSchedules } from './tasks-and-schedules';
@@ -166,13 +167,14 @@ function App() {
   const directory = useProjects(session.repositories ?? noFolders, session.folder_projects ?? noFolders, session.authenticated ? JSON.stringify([session.principal_id, session.csrf, session.role]) : '', route === 'project' ? hash : '');
   // The AI model settings became each agent's own page, so their addresses, which are still in links and notes, lead there.
   const moved = session.authenticated && session.role === 'operator' ? agentAddress(hash, session.agents ?? []) : undefined;
-  useLayoutEffect(() => {
-    if (!moved) return;
-    window.history.replaceState(null, '', moved);
-    lastHash.current = moved;
-    setRoute(routeFromHash(moved));
-    setHash(moved);
-  }, [moved]);
+  const replaceAddress = useCallback((address: string) => {
+    if (!address.startsWith('#')) { window.location.replace(address); return; }
+    window.history.replaceState(null, '', address);
+    lastHash.current = address;
+    setRoute(routeFromHash(address));
+    setHash(address);
+  }, []);
+  useLayoutEffect(() => { if (moved) replaceAddress(moved); }, [moved, replaceAddress]);
   useEffect(() => {
     if (route === 'harness' || route === 'agents' || route === 'users') {
       const id = hash === '#setup' ? 'setup-checklist-title' : route === 'harness' ? 'settings-title' : `${route}-title`;
@@ -1048,7 +1050,7 @@ function App() {
   const current: Route = session.role === 'submitter' && submitterBlocked ? 'workbench' : route;
   // A Goal page is listed under Goals in the navigation, notebooks under Assets, and This week under the Board.
   // A submitter opens Notifications from the Inbox and has no Settings link, so the Inbox stays marked as the current page.
-  const navPage: Route = current === 'goal' ? 'goals' : current === 'notebook' ? 'everything' : current === 'digest' ? 'inbox'
+  const navPage: Route = current === 'goal' ? 'goals' : current === 'notebook' || current === 'asset' ? 'everything' : current === 'digest' ? 'inbox'
     : current === 'harness' && session.role === 'submitter' ? 'inbox' : current;
   function refreshBoard() {
     void refreshThreads();
@@ -1143,6 +1145,7 @@ function App() {
   const notificationLink = <IconLink icon="notifications" label="Notification settings" href={notificationSettings} />;
   if (current === 'project') return frame(<ProjectPage key={hash + directory.session} directory={directory} onNewRequest={(project, folders) => { startNextRequestFrom({ project, folders }); openNewRequest(); }} role={session.role ?? ''} csrf={session.csrf ?? ''} changed={() => checkSession.current()} />);
   if (current === 'everything') return frame(<EverythingPage key={session.principal_id ?? ''} folders={projectsOf(session)} changed={() => checkSession.current()} csrf={session.csrf ?? ''} directory={directory} role={session.role ?? ''} hash={hash} onNewRequest={openNewRequest} />);
+  if (current === 'asset') return frame(<AssetAddress hash={hash} open={replaceAddress}/>);
   if (current === 'inbox') return frame(<Page id="inbox" title="Inbox" tools={<><a className="inbox-week" href="#digest">This week</a>{notificationLink}</>}>{inbox}</Page>);
   if (current === 'digest') return frame(<WeeklyDigest />);
   if (current === 'account') return frame(<Page id="account" title="Account">
@@ -1297,7 +1300,7 @@ function App() {
     </Page>);
   }
   return frame(
-    <TasksAndSchedules session={session} people={people} schedules={schedules} scheduleRevision={scheduleRevision} jobs={jobs} runSheet={runSheet}
+    <TasksAndSchedules opened={scheduleFromHash(hash)} session={session} people={people} schedules={schedules} scheduleRevision={scheduleRevision} jobs={jobs} runSheet={runSheet}
       start={scheduleStart} onStarted={() => setScheduleStart(null)}
       messages={<>
         {readiness}

@@ -119,7 +119,7 @@ func TestRouteAnswers(t *testing.T) {
 	byGroup := map[string][]string{}
 	for _, path := range paths {
 		target := path
-		for _, name := range []string{"thread", "job", "goal", "event", "template", "schedule", "project", "action"} {
+		for _, name := range []string{"thread", "job", "goal", "event", "template", "schedule", "project", "action", "asset"} {
 			target = strings.ReplaceAll(target, "{"+name+"}", "x")
 		}
 		var group strings.Builder
