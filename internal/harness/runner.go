@@ -19,6 +19,18 @@ type Runner interface {
 
 var ErrTextOnlyUnsupported = errors.New("agent cannot run without tools")
 
+// OwnProvider is the one provider an adapter's program works with, or "" when it has a choice of several. The program
+// then uses it also when no model is chosen.
+func OwnProvider(adapter string) string {
+	switch adapter {
+	case "claude":
+		return "anthropic"
+	case "codex":
+		return "openai"
+	}
+	return ""
+}
+
 func SupportsTextOnly(adapter string) bool { return adapter == "pi" || adapter == "claude" }
 
 // SupportsLiveNotes reports whether an adapter can resume its session after a stop, so steer notes

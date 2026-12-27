@@ -20,10 +20,13 @@ import (
 
 const maxHarnessModels = 200
 
-// harnessAgentRun is one configured native agent's check state on this Worker.
+// harnessAgentRun is one native agent's check state on this Worker: a
+// configured setup, or an agent an admin made of one.
 // The control loop and claims both read it, so it is guarded by harnessMu.
 type harnessAgentRun struct {
-	native               nativeHarness
+	native nativeHarness
+	// harness names the setup of an agent an admin made; it is empty for the setup itself.
+	harness              string
 	revision, validation uint64
 	result, reason       string
 	models               []restapi.HarnessModel
@@ -45,6 +48,8 @@ type harnessAgentReport struct {
 	Models     []restapi.HarnessModel `json:"models,omitempty"`
 	KeyUsers   []string               `json:"api_key_providers,omitempty"`
 	Isolation  string                 `json:"isolation,omitempty"`
+	Harness    string                 `json:"harness,omitempty"`
+	NeedsModel bool                   `json:"needs_model,omitempty"`
 }
 
 // newHarnessRuns creates one run per native agent. A Worker with no native
@@ -104,15 +109,27 @@ func (c *remoteWorkerClient) reportHarnessExecutionFailure(ctx context.Context, 
 	_ = c.sendAgentReport(requestCtx, report, &result)
 }
 
-// sendAgentReport posts a report. A Controller from before isolation was
-// reported rejects the field with a 400, so the report is sent once more
-// without it, and later reports leave it out.
+// createdAgentsPause is how long a Worker leaves created_agents out after a Controller refused it.
+const createdAgentsPause = 10 * time.Minute
+
+// sendAgentReport posts a report. An older Controller rejects a field it does
+// not know with a 400, so the report is sent once more without the newest one,
+// and then without the one before. Later reports leave out what was rejected.
 func (c *remoteWorkerClient) sendAgentReport(ctx context.Context, report harnessAgentsReport, reply *restapi.WorkerHarnessReply) error {
 	omitted := c.isolationRejected.Load()
+	if time.Since(time.Unix(c.createdAgentsRejected.Load(), 0)) < createdAgentsPause {
+		report = report.withoutCreatedAgents()
+	}
 	if omitted {
 		report = report.withoutIsolation()
 	}
 	status, err := c.do(ctx, http.MethodPost, "/v1/worker/harness", report, reply)
+	rejectedCreated := err != nil && report.CreatedAgents && status == http.StatusBadRequest
+	if rejectedCreated {
+		*reply = restapi.WorkerHarnessReply{}
+		report = report.withoutCreatedAgents()
+		status, err = c.do(ctx, http.MethodPost, "/v1/worker/harness", report, reply)
+	}
 	if err != nil && !omitted && status == http.StatusBadRequest {
 		*reply = restapi.WorkerHarnessReply{}
 		_, err = c.do(ctx, http.MethodPost, "/v1/worker/harness", report.withoutIsolation(), reply)
@@ -120,12 +137,15 @@ func (c *remoteWorkerClient) sendAgentReport(ctx context.Context, report harness
 			c.isolationRejected.Store(true)
 		}
 	}
+	if err == nil && rejectedCreated {
+		c.createdAgentsRejected.Store(time.Now().Unix())
+	}
 	return err
 }
 
 // agentReportLocked builds a report of every native agent's current state.
 func (c *remoteWorkerClient) agentReportLocked() harnessAgentsReport {
-	report := harnessAgentsReport{WorkerID: c.workerID, BootID: c.bootID, Agents: []harnessAgentReport{}}
+	report := harnessAgentsReport{WorkerID: c.workerID, BootID: c.bootID, CreatedAgents: true, Agents: []harnessAgentReport{}}
 	for _, name := range sortedRunNames(c.harnessRuns) {
 		run := c.harnessRuns[name]
 		if name == "" {
@@ -137,7 +157,7 @@ func (c *remoteWorkerClient) agentReportLocked() harnessAgentsReport {
 		if c.requireCredentials {
 			keyUsers = run.native.apiKeyProviders()
 		}
-		report.Agents = append(report.Agents, harnessAgentReport{Name: name, Adapter: run.native.adapter, Revision: run.revision, Validation: run.validation, Result: nonEmpty(run.result, "idle"), Reason: run.reason, Models: run.models, KeyUsers: keyUsers, Isolation: run.native.isolation()})
+		report.Agents = append(report.Agents, harnessAgentReport{Name: name, Adapter: run.native.adapter, Revision: run.revision, Validation: run.validation, Result: nonEmpty(run.result, "idle"), Reason: run.reason, Models: run.models, KeyUsers: keyUsers, Isolation: run.native.isolation(), Harness: run.harness, NeedsModel: run.harness == "" && run.native.needsModel()})
 	}
 	return report
 }
@@ -154,6 +174,18 @@ type harnessAgentsReport struct {
 	WorkerID string               `json:"worker_id"`
 	BootID   string               `json:"boot_id"`
 	Agents   []harnessAgentReport `json:"agents"`
+	// CreatedAgents asks the Controller for the agents an admin made of this Worker's setups.
+	CreatedAgents bool `json:"created_agents,omitempty"`
+}
+
+// withoutCreatedAgents is the report for a Controller that knows only a Worker's own setups.
+func (r harnessAgentsReport) withoutCreatedAgents() harnessAgentsReport {
+	r.CreatedAgents = false
+	r.Agents = slices.DeleteFunc(slices.Clone(r.Agents), func(agent harnessAgentReport) bool { return agent.Harness != "" })
+	for i := range r.Agents {
+		r.Agents[i].NeedsModel = false
+	}
+	return r
 }
 
 func (r harnessAgentsReport) withoutIsolation() harnessAgentsReport {
@@ -213,6 +245,10 @@ func parseHarnessModels(output string) []restapi.HarnessModel {
 func (c *remoteWorkerClient) refreshRunModels(ctx context.Context, name string) {
 	c.harnessMu.Lock()
 	run := c.harnessRuns[name]
+	if run == nil || run.harness != "" {
+		c.harnessMu.Unlock()
+		return // No model is chosen for an agent an admin made, so none is listed.
+	}
 	native := run.native
 	c.harnessMu.Unlock()
 	models := native.models(ctx)
@@ -226,6 +262,9 @@ func (c *remoteWorkerClient) refreshRunModels(ctx context.Context, name string) 
 // Harness diagnostics are never retained: a harness's own failure is a
 // ValidationError, which carries only its reason.
 func (c *remoteWorkerClient) logHarnessFailure(settings restapi.HarnessSettings, reason string, cause error) {
+	if settings.Model == "" {
+		settings.Provider, settings.Model = "its own", "its own"
+	}
 	if cause != nil {
 		log.Printf("harness readiness check failed: provider=%s model=%s reason=%s: %v", settings.Provider, settings.Model, reason, cause)
 		return
@@ -233,8 +272,21 @@ func (c *remoteWorkerClient) logHarnessFailure(settings restapi.HarnessSettings,
 	log.Printf("harness readiness check failed: provider=%s model=%s reason=%s", settings.Provider, settings.Model, reason)
 }
 
-// applyAgentReplyLocked stores the Controller's settings and key for each agent in the reply.
+// applyAgentReplyLocked stores the Controller's settings and key for each agent in the reply. The reply lists every
+// agent an admin made of this Worker's setups, so one that is missing is gone.
 func (c *remoteWorkerClient) applyAgentReplyLocked(reply restapi.WorkerHarnessReply) {
+	for name, run := range c.harnessRuns {
+		if run.harness != "" && reply.Agents[name].Harness != run.harness {
+			delete(c.harnessRuns, name)
+		}
+	}
+	for name, agent := range reply.Agents {
+		setup := c.harnessRuns[agent.Harness]
+		if agent.Harness == "" || setup == nil || setup.harness != "" || c.harnessRuns[name] != nil {
+			continue
+		}
+		c.harnessRuns[name] = &harnessAgentRun{native: setup.native, harness: agent.Harness}
+	}
 	for name, agentReply := range reply.Agents {
 		run, ok := c.harnessRuns[name]
 		if !ok || name == "" {
@@ -242,7 +294,7 @@ func (c *remoteWorkerClient) applyAgentReplyLocked(reply restapi.WorkerHarnessRe
 		}
 		settings := agentReply.HarnessSettings
 		key := agentReply.APIKey
-		if !slices.Contains(run.native.apiKeyProviders(), settings.Provider) {
+		if !run.native.takesKey(settings.Provider) {
 			key = ""
 		}
 		run.settings, run.key = settings, key
@@ -258,6 +310,10 @@ func (c *remoteWorkerClient) applyAgentReplyLocked(reply restapi.WorkerHarnessRe
 func (c *remoteWorkerClient) validateRun(ctx context.Context, name string) {
 	c.harnessMu.Lock()
 	run := c.harnessRuns[name]
+	if run == nil {
+		c.harnessMu.Unlock()
+		return
+	}
 	settings, key, native := run.settings, run.key, run.native
 	run.attemptedRevision, run.attemptedValidation = settings.Revision, settings.Validation
 	// Another agent's failure report can send this state while the check still runs.
@@ -269,7 +325,9 @@ func (c *remoteWorkerClient) validateRun(ctx context.Context, name string) {
 	var cause error
 	// An unknown provider is named first: a key is never kept for one, so a
 	// misspelled service would otherwise read as a missing key.
-	if native.unknownProvider(settings.Provider) {
+	if settings.Model == "" && native.needsModel() {
+		reason = harness.ReasonModelUnavailable
+	} else if native.unknownProvider(settings.Provider) {
 		reason = harness.ReasonUnknownProvider
 	} else if (c.requireCredentials || native.hasOperatorLogin()) && !ready {
 		reason = harness.ReasonCredentialsUnavailable
@@ -306,7 +364,8 @@ func notifyWorkerConnected() {
 	_, _ = fmt.Fprintf(conn, "READY=1\nSTATUS=Connected %d", time.Now().Unix())
 }
 
-// runHarnessControl keeps each configured agent's choice checked, one agent at a time.
+// runHarnessControl keeps each configured agent's choice checked. However many agents are due, one check runs at a
+// time, and its result is reported at once, so an agent never waits for the checks of the others.
 func (c *remoteWorkerClient) runHarnessControl(ctx context.Context) {
 	if !c.hasNativeRuns() {
 		c.runLegacyHarnessControl(ctx)
@@ -316,25 +375,16 @@ func (c *remoteWorkerClient) runHarnessControl(ctx context.Context) {
 		c.refreshRunModels(ctx, name)
 	}
 	for ctx.Err() == nil {
-		c.harnessMu.Lock()
-		report := c.agentReportLocked()
-		c.harnessMu.Unlock()
-		var reply restapi.WorkerHarnessReply
-		requestCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		err := c.sendAgentReport(requestCtx, report, &reply)
-		cancel()
-		if err == nil {
-			c.harnessMu.Lock()
-			c.applyAgentReplyLocked(reply)
-			c.harnessMu.Unlock()
-			notifyWorkerConnected()
+		if c.syncAgents(ctx) == nil {
 			for _, name := range c.runNames() {
 				c.harnessMu.Lock()
 				run := c.harnessRuns[name]
-				due := run.settings.Status == "pending" && (run.attemptedRevision != run.revision || run.attemptedValidation != run.validation)
+				due := run != nil && run.settings.Status == "pending" && (run.attemptedRevision != run.revision || run.attemptedValidation != run.validation)
 				c.harnessMu.Unlock()
 				if due {
 					c.validateRun(ctx, name)
+					// The next round repeats a report that did not arrive.
+					_ = c.syncAgents(ctx)
 				}
 			}
 		}
@@ -344,6 +394,24 @@ func (c *remoteWorkerClient) runHarnessControl(ctx context.Context) {
 		case <-time.After(2 * time.Second):
 		}
 	}
+}
+
+// syncAgents reports every agent and takes the Controller's settings from its reply.
+func (c *remoteWorkerClient) syncAgents(ctx context.Context) error {
+	c.harnessMu.Lock()
+	report := c.agentReportLocked()
+	c.harnessMu.Unlock()
+	var reply restapi.WorkerHarnessReply
+	requestCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if err := c.sendAgentReport(requestCtx, report, &reply); err != nil {
+		return err
+	}
+	c.harnessMu.Lock()
+	c.applyAgentReplyLocked(reply)
+	c.harnessMu.Unlock()
+	notifyWorkerConnected()
+	return nil
 }
 
 func (c *remoteWorkerClient) hasNativeRuns() bool {

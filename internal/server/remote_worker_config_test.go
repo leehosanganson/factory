@@ -279,7 +279,7 @@ func TestRemoteWorkerWebResearchConfig(t *testing.T) {
 	}
 }
 
-func TestRemoteWorkerConfigAcceptsSeveralNativeAgentsOnePerFamily(t *testing.T) {
+func TestRemoteWorkerConfigAcceptsSeveralNativeAgents(t *testing.T) {
 	native := func(adapter, executable string, repository string) RemoteHarnessConfig {
 		return RemoteHarnessConfig{Adapter: adapter, Executable: executable, Repositories: []string{repository}}
 	}
@@ -293,15 +293,32 @@ func TestRemoteWorkerConfigAcceptsSeveralNativeAgentsOnePerFamily(t *testing.T) 
 		"pi":       native("a2a-pi", "/usr/local/bin/pi", "widget"),
 	}
 	if err := base(valid).Validate(); err != nil {
-		t.Fatalf("four native agents, one per family, rejected: %v", err)
+		t.Fatalf("four native agents rejected: %v", err)
+	}
+	for _, adapter := range []string{"claude", "codex", "opencode", "gemini", "pi", "a2a-pi"} {
+		program := "/usr/local/bin/" + adapter
+		if err := base(map[string]RemoteHarnessConfig{"main": native(adapter, program, "widget"), "reviewer": native(adapter, program, "widget"), "writer": native(adapter, program, "widget")}).Validate(); err != nil {
+			t.Fatalf("three %s agents rejected: %v", adapter, err)
+		}
+	}
+	many := map[string]RemoteHarnessConfig{}
+	for i := range MaxWorkerAgents {
+		many[fmt.Sprintf("agent-%d", i)] = native("claude", "/usr/local/bin/claude", "widget")
+	}
+	if err := base(many).Validate(); err != nil {
+		t.Fatalf("%d agents rejected: %v", len(many), err)
+	}
+	many["one-more"] = native("claude", "/usr/local/bin/claude", "widget")
+	if err := base(many).Validate(); err == nil || !strings.Contains(err.Error(), "at most 16") {
+		t.Fatalf("%d agents: %v", len(many), err)
 	}
 	if err := base(map[string]RemoteHarnessConfig{"compose": native("a2a-pi", "/usr/local/bin/pi", "widget")}).Validate(); err != nil {
 		t.Fatalf("single native profile rejected: %v", err)
 	}
 	for name, profiles := range map[string]map[string]RemoteHarnessConfig{
-		"two profiles in the pi family": {"pi": native("pi", "/usr/local/bin/pi", "widget"), "a2a": native("a2a-pi", "/usr/local/bin/pi", "widget")},
-		"relative native executable":    {"claude": native("claude", "claude", "widget")},
-		"generic mixed with native":     {"claude": native("claude", "/usr/local/bin/claude", "widget"), "shell": {Executable: "sh", Args: []string{"{task}"}, Repositories: []string{"widget"}}},
+		"names that differ in case":  {"reviewer": native("claude", "/usr/local/bin/claude", "widget"), "Reviewer": native("codex", "/usr/local/bin/codex", "widget")},
+		"relative native executable": {"claude": native("claude", "claude", "widget")},
+		"generic mixed with native":  {"claude": native("claude", "/usr/local/bin/claude", "widget"), "shell": {Executable: "sh", Args: []string{"{task}"}, Repositories: []string{"widget"}}},
 	} {
 		if err := base(profiles).Validate(); err == nil {
 			t.Fatalf("%s validated", name)

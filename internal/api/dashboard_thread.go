@@ -559,6 +559,9 @@ func waitingFor(agent, label string, statuses map[string]agentStatus) string {
 		if label == "" {
 			label = "The agent"
 		}
+		if statuses[agent].Removed {
+			return label + " was removed. Choose another agent."
+		}
 		return label + " is not available right now. This starts when it is back."
 	}
 	for _, status := range statuses {

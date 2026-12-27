@@ -114,6 +114,9 @@ type markerWorker struct {
 	alias  string // the project of the next run; empty is widget
 	reply  bool   // the next run is a Thread reply
 	notes  []remoteWorkerNotebook
+	agent  string // who does the next run; empty is the agent called agent
+	thread string // the ticket that the next run continues; empty starts one
+	setup  string // the harness of the agent, when an admin made it
 }
 
 func newMarkerWorker(t *testing.T, adapter string) markerWorker {
@@ -267,8 +270,13 @@ func (w markerWorker) attempt(t *testing.T, controller *agentGitController, host
 		Job:          remoteWorkerJob{ID: jobID, ThreadID: jobID, ThreadPosition: 1},
 		Attempt:      remoteWorkerAttempt{JobID: jobID, Generation: 1, OwnerToken: strings.Repeat("aa", 32), WorkerID: "worker", BootID: "boot"},
 	}
-	if w.config.HarnessProfiles["agent"].Adapter != "" {
-		claim.Harness = &restapi.WorkerHarnessReply{Agent: "agent", HarnessSettings: restapi.HarnessSettings{Provider: "anthropic", Model: "some-model"}, APIKey: "made-up-key"}
+	if w.thread != "" {
+		claim.Job.ThreadID, claim.Job.ThreadPosition = w.thread, 2
+	}
+	if agent := cmp.Or(w.agent, "agent"); w.config.HarnessProfiles[agent].Adapter != "" {
+		claim.Harness = &restapi.WorkerHarnessReply{Agent: agent, HarnessSettings: restapi.HarnessSettings{Provider: "anthropic", Model: "some-model"}, APIKey: "made-up-key"}
+	} else if w.setup != "" {
+		claim.Harness = &restapi.WorkerHarnessReply{Agent: w.agent, Harness: w.setup, HarnessSettings: restapi.HarnessSettings{Revision: 1}, APIKey: "made-up-key"}
 	}
 	claim.Job.Request.Repository, claim.Job.Request.Task, claim.Job.Request.Reply = cmp.Or(w.alias, "widget"), task, w.reply
 	if err := runRemoteWorkerAttempt(t.Context(), w.config, client, claim); err != nil {

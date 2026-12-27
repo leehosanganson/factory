@@ -1,8 +1,10 @@
 package restjobs
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"testing"
 )
@@ -98,5 +100,63 @@ func TestPostgresRemoteClaimRunsOnlyTheRequestedAgent(t *testing.T) {
 	}
 	if got, err := store.Get(pending.ID); err != nil || got.Status != StatusQueued {
 		t.Fatalf("agent-bound Job after local claim = %+v err=%v, want queued", got, err)
+	}
+}
+
+// One Worker offers several agents of one program. Its claim gets work for each under that agent's own name, and work
+// that names no agent goes to the first.
+func TestPostgresRemoteClaimKeepsAgentsOfOneProgramApart(t *testing.T) {
+	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
+	if dsn == "" {
+		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
+			t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
+		}
+		t.Skip("set FACTORY_TEST_POSTGRES_URL to run PostgreSQL requested-agent claim coverage")
+	}
+	admin, err := sqlOpenPGX(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = admin.Close() })
+	store, err := NewPostgresStore(scopedPostgresDB(t, admin, dsn), testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.CloseStore()
+	// An agent that an admin made has no model here.
+	const made = "agent-0123456789ab"
+	agents := []string{"claude", "reviewer", made}
+	models := map[string]string{"claude": "opus", "reviewer": "haiku"}
+	var selections []HarnessSelection
+	for _, agent := range agents {
+		selection := HarnessSelection{Agent: agent, Revision: 1, Validation: 1, Model: models[agent]}
+		if selection.Model != "" {
+			selection.Provider = "anthropic"
+		}
+		selections = append(selections, selection)
+	}
+	want := map[string]string{}
+	for i, agent := range []string{made, "", "reviewer", "claude"} {
+		job, _, err := store.Admit(fmt.Sprintf("several-%d", i), Request{Repository: "widget", Task: "work", Agent: agent})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want[job.ID] = cmp.Or(agent, "claude")
+	}
+	for i := range len(want) {
+		claim, err := store.ClaimRemoteAttemptWithHarness(context.Background(), fmt.Sprintf("claim-several-%d", i), "worker", "boot", []string{"widget"}, false, agents, selections)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if agent := want[claim.Job.ID]; claim.Harness.Agent != agent || claim.Harness.Model != models[agent] || claim.Job.ClaimedAgent != agent {
+			t.Errorf("job for %s ran as %s with %s", agent, claim.Job.ClaimedAgent, claim.Harness.Model)
+		}
+		delete(want, claim.Job.ID)
+		if err := store.FinishRemoteAttempt(claim.Attempt, StatusSucceeded, VerificationEvidence{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(want) != 0 {
+		t.Errorf("jobs not claimed: %v", want)
 	}
 }

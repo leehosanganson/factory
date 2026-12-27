@@ -141,7 +141,7 @@ func TestPostgresTicketDoesNotCallABusyComputerAway(t *testing.T) {
 		f.elsewhere()
 		// The other computer reports its agents, which forgets silent ones.
 		f.h.harness.mu.Lock()
-		f.h.recordIsolationLocked("two", nil, f.now)
+		f.h.recordWorkerLocked(harnessReport{WorkerID: "two"}, nil, f.now)
 		f.h.harness.mu.Unlock()
 		f.says("the computer is busy", "")
 	}

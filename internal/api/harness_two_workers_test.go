@@ -1,6 +1,7 @@
 package restapi
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -20,9 +21,12 @@ type testWorker struct {
 	f        *harnessFixture
 	id, boot string
 	agents   map[string]string // agent name to the result of its next check
+	adapter  string            // what every agent runs; empty is the program with the agent's own name
 	reports  map[string]*harnessAgentReport
 	keys     []string // the providers whose saved key its agents can use
 	checks   int
+	// makes is a Worker that takes the agents an admin made of its setups; needsModel is one whose programs need a model.
+	makes, needsModel bool
 }
 
 func (f *harnessFixture) join(id, boot string, agents map[string]string) *testWorker {
@@ -31,12 +35,17 @@ func (f *harnessFixture) join(id, boot string, agents map[string]string) *testWo
 
 func (w *testWorker) report() {
 	w.f.t.Helper()
-	body := harnessReport{WorkerID: w.id, BootID: w.boot}
+	body := harnessReport{WorkerID: w.id, BootID: w.boot, CreatedAgents: w.makes}
 	for name := range w.agents {
 		if w.reports[name] == nil {
-			w.reports[name] = &harnessAgentReport{Name: name, Adapter: name, Result: "idle", APIKeyProviders: w.keys}
+			w.reports[name] = &harnessAgentReport{Name: name, Adapter: cmp.Or(w.adapter, name), Result: "idle", APIKeyProviders: w.keys, NeedsModel: w.needsModel}
 		}
 		body.Agents = append(body.Agents, *w.reports[name])
+	}
+	for _, r := range w.reports {
+		if r.Harness != "" {
+			body.Agents = append(body.Agents, *r)
+		}
 	}
 	data, _ := json.Marshal(body)
 	response := remoteRequest(w.f.h, "/v1/worker/harness", string(data), remoteTestSecret)
@@ -44,16 +53,25 @@ func (w *testWorker) report() {
 	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &reply) != nil {
 		w.f.t.Fatalf("report: %d %s", response.Code, response.Body)
 	}
+	for name, r := range w.reports {
+		if r.Harness != "" && reply.Agents[name].Harness == "" {
+			delete(w.reports, name)
+		}
+	}
 	for name, asked := range reply.Agents {
-		r := w.reports[name]
+		r, setup := w.reports[name], cmp.Or(asked.Harness, name)
+		if r == nil {
+			r = &harnessAgentReport{Name: name, Harness: setup, Adapter: cmp.Or(w.adapter, setup), Result: "idle", APIKeyProviders: w.keys}
+			w.reports[name] = r
+		}
 		if r.Revision == asked.Revision && r.Validation == asked.Validation && (r.Result != "idle" || asked.Status != "pending") {
 			continue
 		}
 		r.Revision, r.Validation, r.Result, r.Reason = asked.Revision, asked.Validation, "idle", ""
 		if asked.Status == "pending" {
 			w.checks++
-			if r.Result = w.agents[name]; r.Result != "passed" {
-				r.Result, r.Reason = "failed", w.agents[name]
+			if r.Result = w.agents[setup]; r.Result != "passed" {
+				r.Result, r.Reason = "failed", w.agents[setup]
 			}
 		}
 	}

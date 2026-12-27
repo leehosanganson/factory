@@ -73,7 +73,7 @@ func TestTeammateSessionSaysWhatRunsEachAgentButNoSecrets(t *testing.T) {
 		if err := json.Unmarshal([]byte(body), &reply); err != nil || reply.Role != "submitter" {
 			t.Fatalf("%s: %s err=%v", name, body, err)
 		}
-		if string(reply.Agents) != `[{"service_label":"OpenAI","name":"codex","label":"Codex","program":"Codex","ready":false,"model":"gpt-5.6-sol","isolation":"sandbox"}]` {
+		if string(reply.Agents) != `[{"service_label":"OpenAI","name":"codex","label":"Codex","program":"Codex","default_label":"Codex","ready":false,"model":"gpt-5.6-sol","isolation":"sandbox"}]` {
 			t.Fatalf("%s agents = %s", name, reply.Agents)
 		}
 		for _, private := range []string{"private-worker", "private-boot", "unused-model", "anthropic", "authentication_rejected"} {

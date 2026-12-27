@@ -20,8 +20,9 @@ import (
 )
 
 // nativeHarness is a coding agent the Worker drives itself, as opposed to a
-// generic command run through the Factory workflow. The operator picks its
-// model in Harness settings; the adapter decides how that choice is used.
+// generic command run through the Factory workflow. It uses the model that its
+// own settings name, unless an older choice in Harness settings names one; the
+// adapter decides how that choice is used.
 type nativeHarness struct {
 	adapter    string
 	executable string
@@ -43,7 +44,7 @@ func isNativeAdapter(adapter string) bool {
 }
 
 // configuredNativeHarnesses returns the Worker's native harnesses keyed by
-// profile name. Validation keeps each adapter family to one profile.
+// profile name. Several profiles may run the same adapter.
 func configuredNativeHarnesses(config restserver.RemoteWorkerConfig) map[string]nativeHarness {
 	harnesses := make(map[string]nativeHarness)
 	for name, profile := range config.HarnessProfiles {
@@ -165,6 +166,22 @@ func (h nativeHarness) hasOperatorLogin() bool {
 // the sandbox, where the harness's own check names an unknown provider.
 func (h nativeHarness) unknownProvider(provider string) bool {
 	return h.sandbox != nil && !slices.Contains(sandbox.GatewayProviders(h.adapter), provider)
+}
+
+// needsModel reports whether the agent can run only with a chosen provider and
+// model. OpenCode and Gemini CLI always get one, and a sandboxed agent has no
+// settings of its own to take one from.
+func (h nativeHarness) needsModel() bool {
+	return h.sandbox != nil || h.adapter == "opencode" || h.adapter == "gemini"
+}
+
+// takesKey reports whether the agent can use a saved key for this provider.
+// Without a chosen provider, only the key for the program's own one counts.
+func (h nativeHarness) takesKey(provider string) bool {
+	if provider == "" && !h.needsModel() {
+		provider = harness.OwnProvider(h.adapter)
+	}
+	return slices.Contains(h.apiKeyProviders(), provider)
 }
 
 // apiKeyProviders are the providers whose browser-saved API key this harness

@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject }
 import { Icon } from '../icons';
 import { useLayer } from '../layer';
 import { announce, useAnnounce } from '../announcer';
-import type { AgentChoice } from '../agent-field';
+import { agentAtStart, type AgentChoice } from '../agent-field';
 import type { DelegationRequest } from './contract';
 import { newStepID, type DelegateTarget, type FinishedDelegation, type LiveSession } from './session';
 import { LiveError } from './transport';
@@ -45,10 +45,10 @@ function mentionAt(text: string, caret: number): { from: number; query: string }
 
 // namedAgent finds an @name typed in full rather than picked from the list, and the instruction without it.
 function namedAgent(text: string, agents: AgentChoice[]): { agent: Agent; rest: string } | null {
-  for (const match of text.matchAll(/(^|\s)@(\S+)/g)) {
-    const word = match[2].toLowerCase();
-    const agent = agents.find((choice) => choice.name.toLowerCase() === word || choice.label.toLowerCase() === word);
-    if (agent) return { agent: { name: agent.name, label: agent.label }, rest: (text.slice(0, match.index) + match[1] + text.slice(match.index + match[0].length)).replace(/\s+/g, ' ') };
+  for (const match of text.matchAll(/(^|\s)@/g)) {
+    const after = text.slice(match.index + match[0].length);
+    const found = agentAtStart(agents, after);
+    if (found) return { agent: { name: found.agent.name, label: found.agent.label }, rest: (text.slice(0, match.index) + match[1] + after.slice(found.length)).replace(/\s+/g, ' ') };
   }
   return null;
 }
