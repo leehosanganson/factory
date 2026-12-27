@@ -18,7 +18,7 @@
 .workbench .card-tools .icon-action { background: transparent; color: var(--ink-soft); justify-content: center; }
 .workbench .card-tools .icon-action:is(:hover, :focus-visible) { background: var(--accent-tint); color: var(--accent); }
 .request-card:is([data-revealed="true"], :focus-within) .card-tools { visibility: visible; }
-@media (--wide) and (pointer: fine) and (not (any-pointer: coarse)) {
+@media (--wide) and (pointer: fine) {
   .request-card:not(.is-selected):hover .card-tools { visibility: visible; }
   /* A lane card has one tool, More, in the corner its title always leaves free, so it covers nothing and moves nothing. */
   .request-card .card-tools { top: 2px; right: 2px; background: transparent; box-shadow: none; }
@@ -56,7 +56,7 @@
   .peek-handle { position: absolute; left: 50%; transform: translateX(-50%); width: 100px; height: 44px; display: grid; place-items: center; touch-action: none; cursor: ns-resize; }
   .peek-handle::before { content: ''; width: 44px; height: 4px; border-radius: var(--radius); background: var(--line-strong); }
 }
-@media (--phone), (any-pointer: coarse) {
+@media (--phone), (pointer: coarse) {
   /* A swipe or keyboard focus opens the tools as the card's own last line, so they never cover what the card says. */
   .workbench .request-card:not(.draft-ticket) { display: flex; flex-direction: column; align-items: stretch; }
   .request-card .card-tools { position: static; order: 1; justify-content: flex-end; margin: var(--space-1) 0 -5px; background: transparent; box-shadow: none; }
@@ -77,7 +77,7 @@
 /* A stopped row's Restart is a small text button in the card's tools: it shows with them on a computer and always on a phone. */
 .workbench .card-tools .row-restart { min-height: 32px; padding: 0 var(--space-2); background: transparent; color: var(--accent); font-size: var(--text); }
 .workbench .card-tools .row-restart:is(:hover, :focus-visible) { background: var(--accent-tint); }
-@media (--phone), (any-pointer: coarse) {
+@media (--phone), (pointer: coarse) {
   .workbench .ticket-rows .request-card:has(.row-restart):not([data-revealed="true"], :has(:focus-visible)) { padding-right: 96px; }
   .request-card .card-tools .row-restart { visibility: visible; min-height: 44px; }
   /* Until a swipe or the keyboard opens the tools, Restart stands alone at the row's end: the other tools take no room, and a tap that focuses the card never hides or moves it. */
