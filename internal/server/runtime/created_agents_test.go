@@ -87,11 +87,12 @@ func TestAProgramThatNeedsAModelIsNotCheckedWithoutOne(t *testing.T) {
 	}
 }
 
-// The real Controller and the real Worker loop: an agent is made, passes its check, takes work, and is removed.
-func TestAMadeAgentFromTheAdminToTheWorkerAndBack(t *testing.T) {
+// adminAndWorker runs the real Controller and the real Worker loop, whose Claude Code is the given script. It returns what
+// an admin sends and a wait for something to become true.
+func adminAndWorker(t *testing.T, script string) (h *restapi.Handler, client *remoteWorkerClient, admin func(method, body string) (int, string), until func(what string, ok func() bool)) {
 	dir := t.TempDir()
 	exe := filepath.Join(dir, "claude")
-	mustWrite(t, exe, "#!/bin/sh\necho '{\"type\":\"result\",\"is_error\":false,\"result\":\"OK\"}'\n", 0o700)
+	mustWrite(t, exe, script, 0o700)
 	t.Setenv("ANTHROPIC_API_KEY", "made-up-key")
 	keyFile := filepath.Join(resolvedTempDir(t), "api-key")
 	mustWrite(t, keyFile, strings.Repeat("k", 48), 0o600)
@@ -99,7 +100,7 @@ func TestAMadeAgentFromTheAdminToTheWorkerAndBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := restapi.New(struct{ restjobs.Manager }{}, key, restapi.Config{
+	h, err = restapi.New(struct{ restjobs.Manager }{}, key, restapi.Config{
 		MaxRequestBodyBytes: 4096, MaxTaskBytes: 2048, RepositoryAliases: map[string]struct{}{"widget": {}}, DashboardOperatorID: "ops",
 		HarnessSettingsFile: filepath.Join(dir, "harness.json"),
 		Ready:               func() bool { return true }, ReadyError: func(context.Context) error { return nil },
@@ -108,21 +109,21 @@ func TestAMadeAgentFromTheAdminToTheWorkerAndBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	client := folderTestClient(h)
+	client = folderTestClient(h)
 	client.harnessRuns = newHarnessRuns(map[string]nativeHarness{"claude": {adapter: "claude", executable: exe}})
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	done := make(chan struct{})
 	go func() { defer close(done); client.runHarnessControl(ctx) }()
-	defer func() { cancel(); <-done }()
+	t.Cleanup(func() { cancel(); <-done })
 
-	admin := func(method, body string) (int, string) {
+	admin = func(method, body string) (int, string) {
 		r := httptest.NewRequest(method, "/v1/harness", strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
 		h.ServeAsDashboardOperator(w, r)
 		return w.Code, w.Body.String()
 	}
-	until := func(what string, ok func() bool) {
+	until = func(what string, ok func() bool) {
 		t.Helper()
 		for !ok() {
 			if ctx.Err() != nil {
@@ -131,6 +132,12 @@ func TestAMadeAgentFromTheAdminToTheWorkerAndBack(t *testing.T) {
 			time.Sleep(20 * time.Millisecond)
 		}
 	}
+	return h, client, admin, until
+}
+
+// The real Controller and the real Worker loop: an agent is made, passes its check, takes work, and is removed.
+func TestAMadeAgentFromTheAdminToTheWorkerAndBack(t *testing.T) {
+	h, client, admin, until := adminAndWorker(t, "#!/bin/sh\necho '{\"type\":\"result\",\"is_error\":false,\"result\":\"OK\"}'\n")
 	var made struct{ Name string }
 	until("the agent is made", func() bool {
 		code, body := admin("POST", `{"action":"create","name":"Writer","worker":"folder-worker","harness":"claude"}`)
@@ -152,4 +159,39 @@ func TestAMadeAgentFromTheAdminToTheWorkerAndBack(t *testing.T) {
 		t.Fatalf("remove: %d %s", code, body)
 	}
 	until("the Worker forgets the agent", func() bool { return slices.Equal(client.readyAgents(), []string{"claude"}) })
+}
+
+// The Worker knows only the settings it is told, so the Controller alone keeps the old model at work.
+func TestTheWorkerGoesBackToTheModelInUseAfterANewOneFailed(t *testing.T) {
+	h, client, admin, until := adminAndWorker(t, "#!/bin/sh\ncase \"$*\" in *bad*) exit 1;; esac\necho '{\"type\":\"result\",\"is_error\":false,\"result\":\"OK\"}'\n")
+	send := func(body string) bool { code, _ := admin("POST", body); return code == http.StatusOK }
+	agent := func() restapi.AgentChoice {
+		if choices := h.AgentChoices(); len(choices) == 1 {
+			return choices[0]
+		}
+		return restapi.AgentChoice{}
+	}
+	told := func() string {
+		client.harnessMu.Lock()
+		defer client.harnessMu.Unlock()
+		return client.harnessRuns["claude"].settings.Model
+	}
+	until("the first model is saved", func() bool {
+		return send(`{"action":"save","agent":"claude","revision":0,"provider":"anthropic","model":"first"}`)
+	})
+	if !send(`{"action":"validate","agent":"claude","revision":1,"use":true}`) {
+		t.Fatal("the first model is not tested")
+	}
+	until("the first model works", func() bool { return agent().Ready })
+	if !send(`{"action":"save","agent":"claude","revision":1,"provider":"anthropic","model":"bad"}`) || !send(`{"action":"validate","agent":"claude","revision":2,"use":true}`) {
+		t.Fatal("the new model is not tested")
+	}
+	until("the new model failed", func() bool {
+		if got := agent(); !got.Ready || got.Model != "first" {
+			t.Fatalf("the agent stopped: %+v", got)
+		}
+		_, body := admin("GET", "")
+		return strings.Contains(body, `"status":"failed"`) && strings.Contains(body, `"in_use":{"provider":"anthropic","model":"first"}`)
+	})
+	until("the Worker is back at the first model", func() bool { return told() == "first" })
 }

@@ -51,6 +51,8 @@ type agentRecord struct {
 	Confirmed bool       `json:"confirmed,omitempty"`
 	Removed   *time.Time `json:"removed,omitempty"`
 	Label     string     `json:"label,omitempty"`
+	// InUse is the confirmed choice that works while the harness's own model does not.
+	InUse *harnessFileChoice `json:"in_use,omitempty"`
 }
 
 // harnessSetupView is one place where an admin can make an agent. Reason says why not: update_worker or needs_model.
@@ -75,7 +77,7 @@ func (h *Handler) agentRecordsLocked() []agentRecord {
 	for _, name := range slices.Sorted(maps.Keys(h.harness.agents)) {
 		agent := h.harness.agents[name]
 		if agent.ownModel() {
-			records = append(records, agentRecord{ID: name, Worker: agent.created.worker, Harness: agent.created.harness, Adapter: agent.adapter, Revision: agent.settings.Revision, Confirmed: agent.standsConfirmed()})
+			records = append(records, agentRecord{ID: name, Worker: agent.created.worker, Harness: agent.created.harness, Adapter: agent.adapter, Revision: agent.settings.Revision, Confirmed: agent.standsConfirmed(), InUse: agent.fileInUse()})
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(h.harness.removed)) {
@@ -107,6 +109,9 @@ func (h *Handler) loadAgentRecordsLocked(records []agentRecord) error {
 		h.harness.agents[record.ID] = agent
 		if record.Confirmed || agent.usedOncePassed() {
 			h.startRevalidationLocked(agent)
+		}
+		if err := h.loadInUseLocked(agent, record.InUse); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -345,11 +350,11 @@ func decodeAgentRecords(data json.RawMessage) ([]agentRecord, error) {
 	return records, nil
 }
 
-// keyProvider is the provider whose saved key an agent takes. An agent without a chosen model has none, so its program's
-// only provider counts.
-func keyProvider(agent *agentHarness, provider string) string {
-	if provider == "" && agent.ownModel() {
-		return harness.OwnProvider(agent.adapter)
+// keyProvider is the provider whose saved key a choice takes. One without a model has none, so the program's only
+// provider counts.
+func keyProvider(adapter string, s HarnessSettings) string {
+	if s.Revision != 0 && s.Model == "" {
+		return harness.OwnProvider(adapter)
 	}
-	return provider
+	return s.Provider
 }

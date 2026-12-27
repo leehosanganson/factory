@@ -272,10 +272,16 @@ func TestASavedModelGoesOnlyWhenTheAdminRemovesIt(t *testing.T) {
 		t.Fatalf("after the update: %+v", got)
 	}
 	f.admin(200, "save", map[string]any{"agent": "claude", "revision": 1})
-	w.wantOffered()
+	w.wantOffered("claude")
+	if got := agentCalled(t, f.h, "claude"); got.Model != "opus" {
+		t.Fatalf("before the program's own model is tested: %+v", got)
+	}
 	f.operator(`{"action":"validate","agent":"claude","revision":2,"use":true}`)
 	rounds(2, w)
 	w.wantOffered("claude")
+	if got := agentCalled(t, f.h, "claude"); got.Model != "" {
+		t.Fatalf("after its test: %+v", got)
+	}
 
 	f = f.restart(w)
 	rounds(2, w)

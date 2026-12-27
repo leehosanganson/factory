@@ -159,7 +159,7 @@ Open [Users > New agent](rest-web-ui.md#adding-and-removing-agents), choose the 
 | `POST` with `action` `create`, `name`, `worker`, `harness` and optional `initials`, `role` and `instructions` | Makes an agent. Its answer has the ID in `name`. The Worker checks it, and it takes work as soon as the check passes. |
 | `POST` with `action` `name`, `agent`, `name`, `initials` and optional `role`, `instructions` and `profile_revision` | Changes what an agent is called and [what it is told](#what-an-agent-is-told). |
 | `POST` with `action` `remove` and `agent` | Removes an agent, also one of a Worker's own, such as `claude`. |
-| `POST` with `action` `save`, `agent`, `revision` and no `provider` or `model` | Takes the saved model away from a Worker's own agent, which then needs **Test again**. |
+| `POST` with `action` `save`, `agent`, `revision` and no `provider` or `model` | Takes the saved model away from a Worker's own agent. It works with that model until the program's own has passed **Test again**. |
 
 - **The ID never changes**, whatever the agent is called. Tickets, schedules and mentions use it.
 - **The agent belongs to its computer.** While that is away, or no longer offers the setup, the agent is not ready and its work waits. When a Worker gets a new `worker_id` and lists the old one in `former_worker_ids`, its agents move with it.
@@ -170,6 +170,14 @@ Open [Users > New agent](rest-web-ui.md#adding-and-removing-agents), choose the 
 - **Older versions.** A Worker from before this offers its own agents only. A Controller from before this refuses the new report, and the Worker sends the old one and asks again every 10 minutes. Going back to an older Controller keeps the agents with a saved model; it drops the others when it next saves a setting.
 
 The agents are in the Controller's settings file, under `agent_records`. Agents with a saved model keep it, and work as before.
+
+#### Trying another model
+
+An agent keeps its last working model until a new one has passed its test and is confirmed, also when the test fails. Work that starts afterwards uses the new model; a run that has started keeps the one it has. While the two differ, `settings` in the answers of `/v1/harness` describes the newest choice and `in_use` names the other, as in `"in_use": {"provider": "anthropic", "model": "sonnet"}`. Both are empty for the program's own model.
+
+- **Go back** with `save` and the provider and model of `in_use`, without a key. That drops the newer choice, and the answer has `confirmed: true`. It needs no test; `validate` would check the model again and stop new work until it passes.
+- **The model in use must still be good.** After a failed run, a restart of the Worker or of the Controller, it is checked again before it takes work, and `in_use` is left out meanwhile. When it fails for good, the agent has no model until one passes. The same happens at once when the API key of its AI service is replaced or removed with a `save` for this agent.
+- **An older Controller** ignores `in_use` in the settings file. It reads only the newest choice, which then needs **Test again**, and drops the other when it next saves a setting.
 
 #### What an agent is told
 

@@ -22,6 +22,7 @@ type testWorker struct {
 	id, boot string
 	agents   map[string]string // agent name to the result of its next check
 	adapter  string            // what every agent runs; empty is the program with the agent's own name
+	models   map[string]string // model to the result of its check, when that is not the agent's
 	reports  map[string]*harnessAgentReport
 	keys     []string // the providers whose saved key its agents can use
 	checks   int
@@ -70,8 +71,8 @@ func (w *testWorker) report() {
 		r.Revision, r.Validation, r.Result, r.Reason = asked.Revision, asked.Validation, "idle", ""
 		if asked.Status == "pending" {
 			w.checks++
-			if r.Result = w.agents[setup]; r.Result != "passed" {
-				r.Result, r.Reason = "failed", w.agents[setup]
+			if r.Result = cmp.Or(w.models[asked.Model], w.agents[setup]); r.Result != "passed" {
+				r.Result, r.Reason = "failed", r.Result
 			}
 		}
 	}
