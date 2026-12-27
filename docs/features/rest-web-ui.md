@@ -350,6 +350,8 @@ The address `#asset/A-142` opens the asset and gives way to the asset's own addr
 
 `GET /v1/assets/{id}` answers the `kind` (`ticket`, `page`, `picture`, `schedule` or `code`), the project and what opens it: `id` for a ticket or schedule, `file` for a page or picture. Lists and single answers of tickets, pages, pictures and schedules carry the ID as `asset_id`, and `GET /v1/project-groups` carries those of code in `code`. An ID is given the first time an answer names the asset. The database keeps the IDs; a server without one starts again at 1 after a restart. An answer without `asset_id` means that the server could not read or give the ID.
 
+`GET /v1/assets?project=<folder>` lists the assets of the project that holds the folder, at most 1000 and at most 500 of them tickets, each with its title. `GET /v1/assets?ids=A-142,A-31` answers up to 100 assets by ID. Both leave out what you cannot see. `incomplete` says that a notebook did not answer within four seconds, or that there are more assets.
+
 ## Weekly digest ("This week")
 
 **This week** opens a digest of what got done in one calendar week. Operators and submitters open it from **This week** in Inbox, the calendar icon at the top of the Board or the command menu, and its back arrow leads to the Board. The page starts on the current week and has **Previous week** (left arrow), **This week**, and **Next week** (right arrow) controls. **Next week** stops at the current week, and **This week** is hidden while the current week is shown, so the page never offers a week that has not started. A week runs Monday to the next Monday at midnight in the browser's own time zone, and the browser sends that zone to the server.

@@ -1,0 +1,156 @@
+package restapi
+
+import (
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	"github.com/leehosanganson/factory/internal/projectsfolder"
+)
+
+func (w *leakWorld) assets(caller leakCaller, query string) assetList {
+	w.t.Helper()
+	var list assetList
+	decodeStrict(w.t, w.must(caller, "GET", "/v1/assets?"+query, "").Body.Bytes(), &list)
+	return list
+}
+
+// shown writes each asset as its kind, title and what else a link shows of it.
+func (l assetList) shown() []string {
+	shown := []string{}
+	for _, row := range l.Assets {
+		text := row.Kind + ": " + row.Title
+		if row.Type != "" {
+			text += " (" + row.Type + ")"
+		}
+		if row.Done != nil {
+			text += fmt.Sprintf(" done=%t", *row.Done)
+		}
+		shown = append(shown, text)
+	}
+	return shown
+}
+
+func (w *leakWorld) wantAssets(caller leakCaller, query string, incomplete bool, want ...string) assetList {
+	w.t.Helper()
+	list := w.assets(caller, query)
+	if got := list.shown(); !slices.Equal(got, want) || list.Incomplete != incomplete {
+		w.t.Errorf("%s: %s = %q incomplete=%t, want %q incomplete=%t", caller, query, got, list.Incomplete, want, incomplete)
+	}
+	return list
+}
+
+// newListWorld is a project of bob's with code, notes, a done ticket, an open ticket and a schedule.
+func newListWorld(t *testing.T) *leakWorld {
+	w := newLeakWorld(t)
+	t.Cleanup(serveNotebookWorker(w.handler, func(op notebookOpDeliver) (any, bool) {
+		if op.Kind != "list_pages" {
+			return nil, false
+		}
+		return map[string]any{"pages": []any{
+			map[string]any{"file": "plan.md", "title": "Plan the beds", "type": "decision", "updated_at": time.Now().Add(time.Hour)},
+			map[string]any{"file": "untitled.md", "updated_at": time.Now().Add(-time.Hour)},
+		}, "pictures": []any{map[string]any{"file": "map.png"}}}, true
+	}))
+	w.group(leakCaller{"bob", true}, "Garden", "widget", openNotebook)
+	done, _ := w.run("bob", "widget", "Clear the shed")
+	w.finish(restjobs.StatusSucceeded, "open")
+	w.must(leakCaller{"bob", false}, "POST", "/v1/threads/"+done+"/complete", "")
+	w.run("bob", "widget", "Order the soil")
+	w.created(leakCaller{"bob", false}, "/v1/schedules", `{"repository":"widget","task":"Water the plants\nEvery week","cron":"0 9 * * 1","assignee":{"kind":"person","owner":"dana"}}`)
+	return w
+}
+
+func TestTheAssetsOfAProject(t *testing.T) {
+	w := newListWorld(t)
+	dana, admin := leakCaller{"dana", true}, leakCaller{"admin", true}
+	// Every folder of the project names the same assets, and other projects add nothing.
+	w.run("bob", limitedProject, "Another project")
+	want := []string{"page: Plan the beds (decision)", "ticket: Order the soil done=false", "ticket: Clear the shed done=true", "page: untitled.md", "code: widget", "picture: map.png"}
+	list := w.wantAssets(dana, "project=widget", false, want...)
+	w.wantAssets(dana, "project="+openNotebook, false, want...)
+	w.wantAssets(admin, "project=widget", false, slices.Insert(slices.Clone(want), 1, "schedule: Water the plants")...)
+	// A token of a member reads the tickets the person holds.
+	w.wantAssets(leakCaller{"dana", false}, "project=widget", false, "page: Plan the beds (decision)", "page: untitled.md", "code: widget", "picture: map.png")
+	w.wantAssets(leakCaller{"bob", false}, "project="+limitedProject, false, "ticket: Another project done=false", "code: "+limitedProject)
+
+	// A link asks for the same assets by ID, in the order asked, each once.
+	var ids []string
+	for _, row := range list.Assets {
+		ids = append(ids, row.AssetID)
+	}
+	named := w.wantAssets(dana, "ids="+strings.ToLower(strings.Join(ids, ","))+","+ids[0]+",A-999999", false, want...)
+	for i, row := range named.Assets {
+		if row.assetResponse != list.Assets[i].assetResponse {
+			t.Errorf("by ID = %+v, in the list %+v", row, list.Assets[i])
+		}
+	}
+	w.wantAssets(dana, "ids=A-999999", false)
+}
+
+func TestAssetsWhileANotebookDoesNotAnswer(t *testing.T) {
+	w := newListWorld(t)
+	bob := leakCaller{"bob", true}
+	page := w.assets(bob, "project=widget").Assets[0].AssetID
+	w.handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{
+		{Name: openNotebook, State: "missing", Kind: projectsfolder.NotebookKind, Title: "Open notes"}}})
+	w.wantAssets(bob, "project=widget", true, "ticket: Order the soil done=false", "ticket: Clear the shed done=true", "code: widget")
+	w.wantAssets(bob, "ids="+page, true, "page: plan.md")
+}
+
+// A link to a page that somebody deleted leads nowhere.
+func TestADeletedPageIsNoAsset(t *testing.T) {
+	w := newListWorld(t)
+	gone := w.assetID(restjobs.AssetPage, openNotebook+"/gone.md") + "," + w.assetID(restjobs.AssetPicture, openNotebook+"/gone.png")
+	w.wantAssets(leakCaller{"bob", true}, "ids="+gone, false)
+}
+
+func TestAssetsWithoutIDsAreLeftOut(t *testing.T) {
+	w := newListWorld(t)
+	w.store.failAssets.Store(true)
+	w.wantAssets(leakCaller{"bob", true}, "project=widget", true)
+}
+
+func TestAssetListRefusesAnotherQuestion(t *testing.T) {
+	w := newLeakWorld(t)
+	bob := leakCaller{"bob", true}
+	many := strings.TrimSuffix(strings.Repeat("A-1,", maxAskedAssets+1), ",")
+	for _, query := range []string{"", "project=", "ids=", "project=widget&ids=A-1", "project=widget&project=widget", "project=widget&more=1", "ids=A-1,", "ids=142", "ids=A-0", "ids=" + many, "project=%zz"} {
+		assertError(t, w.ask(bob, "GET", "/v1/assets?"+query, ""), http.StatusBadRequest, "invalid_request")
+	}
+	assertError(t, w.ask(bob, "GET", "/v1/assets?project=unknown", ""), http.StatusNotFound, "not_found")
+}
+
+func TestAssetsOfLimitedProjects(t *testing.T) {
+	w := newListWorld(t)
+	alice := leakCaller{"alice", true}
+	outsiders := []leakCaller{{"bob", true}, {"dana", true}, {"bob", false}, {"dana", false}}
+	open := func(leakCaller) []string { return []string{"/v1/assets?project=widget"} }
+	before := w.read(outsiders, open)
+
+	thread, _ := w.run("alice", limitedProject, leakMarker)
+	w.must(alice, "PUT", "/v1/project-folders/"+limitedNotebook, moveBody(w.group(alice, "Hidden", limitedProject), ""))
+	var hidden []string
+	for kind, name := range map[string]string{restjobs.AssetTicket: thread, restjobs.AssetCode: limitedProject, restjobs.AssetPage: limitedNotebook + "/plan.md"} {
+		hidden = append(hidden, w.assetID(kind, name))
+	}
+	w.limit("alice")
+
+	w.same(w.read(outsiders, open), before)
+	for _, caller := range outsiders {
+		w.wantAssets(caller, "ids="+strings.Join(hidden, ","), false)
+		for _, name := range []string{limitedProject, limitedNotebook} {
+			got, want := w.ask(caller, "GET", "/v1/assets?project="+name, ""), w.ask(caller, "GET", "/v1/assets?project=unknown", "")
+			if got.Code != http.StatusNotFound || got.Body.String() != want.Body.String() {
+				t.Errorf("%s: %s = %d %s, want %s", caller, name, got.Code, got.Body, want.Body)
+			}
+		}
+	}
+	if got := w.assets(alice, "ids="+strings.Join(hidden, ",")); len(got.Assets) != len(hidden) {
+		t.Errorf("a member's assets = %+v", got)
+	}
+}

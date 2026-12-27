@@ -1,0 +1,298 @@
+package restapi
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	restserver "github.com/leehosanganson/factory/internal/server"
+)
+
+const (
+	maxListedAssets = 1000
+	maxAskedAssets  = 100
+	// maxListedTickets leaves room for the project's other assets, however many tickets it has.
+	maxListedTickets = 500
+	// assetPagesTimeout ends the wait for a notebook. The list and the names of links are useful without it.
+	assetPagesTimeout = 4 * time.Second
+)
+
+// assetRow is an asset as a link and the list under @ show it. Unlike an assetResponse it always has a title.
+type assetRow struct {
+	assetResponse
+	// Type is what a page is, such as a decision. It is empty while the notebook does not answer.
+	Type string `json:"type,omitempty"`
+	// Done is only on a ticket.
+	Done *bool `json:"done,omitempty"`
+
+	changed time.Time
+}
+
+type assetList struct {
+	Assets []assetRow `json:"assets"`
+	// Incomplete says that some assets, titles or types could not be read, or that there are more.
+	Incomplete bool `json:"incomplete"`
+}
+
+// serveAssets lists the assets of one project, or those that ids names.
+func (h *Handler) serveAssets(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
+	invalid := func() { writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.") }
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil || len(query) != 1 {
+		invalid()
+		return
+	}
+	project, ids := query["project"], query["ids"]
+	person := h.viewer(r, caller)
+	var list assetList
+	switch {
+	case len(project) == 1 && project[0] != "":
+		if !person.CanOpen(project[0]) || !h.knowsFolder(project[0]) {
+			writeNotFound(w)
+			return
+		}
+		list, err = h.projectAssets(r.Context(), person, project[0])
+	case len(ids) == 1 && ids[0] != "":
+		asked := strings.Split(ids[0], ",")
+		numbers := make([]int64, 0, len(asked))
+		for _, id := range asked {
+			number, ok := assetNumber(id)
+			if !ok || len(asked) > maxAskedAssets {
+				invalid()
+				return
+			}
+			if !slices.Contains(numbers, number) {
+				numbers = append(numbers, number)
+			}
+		}
+		list, err = h.namedAssets(r.Context(), person, numbers)
+	default:
+		invalid()
+		return
+	}
+	if err != nil {
+		h.writeManagerError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+// namedAssets are the assets with these numbers that the person may open. It says nothing about the others.
+func (h *Handler) namedAssets(ctx context.Context, person viewer, numbers []int64) (assetList, error) {
+	list := assetList{Assets: []assetRow{}}
+	var notebooks []string
+	for _, number := range numbers {
+		row, err := person.assetRow(ctx, number)
+		if errors.Is(err, restjobs.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return assetList{}, err
+		}
+		if row.File != "" && !slices.Contains(notebooks, row.Project) {
+			notebooks = append(notebooks, row.Project)
+		}
+		list.Assets = append(list.Assets, row)
+	}
+	pages := h.askPages(ctx, person, notebooks)
+	list.Assets = slices.DeleteFunc(list.Assets, func(row assetRow) bool {
+		if row.File == "" {
+			return false
+		}
+		notebook, answered := pages[row.Project]
+		if !answered {
+			list.Incomplete = true
+			return false
+		}
+		// A file that is gone keeps its number, but a link to it leads nowhere.
+		return !notebook.truncated && !notebook.has(row)
+	})
+	for i, row := range list.Assets {
+		switch row.Kind {
+		case restjobs.AssetPicture:
+			list.Assets[i].Title = row.File
+		case restjobs.AssetPage:
+			page := pages[row.Project].page(row.File)
+			list.Assets[i].Title, list.Assets[i].Type = cmp.Or(page.Title, row.File), page.Type
+		}
+	}
+	h.nameCode(list.Assets)
+	return list, nil
+}
+
+// projectAssets lists what the person may open in the project that holds the folder, newest first. What has no time comes
+// last.
+func (h *Handler) projectAssets(ctx context.Context, person viewer, folder string) (assetList, error) {
+	folders, err := person.foldersBeside(ctx, folder)
+	if err != nil {
+		return assetList{}, err
+	}
+	list := assetList{Assets: []assetRow{}}
+	var refs []restjobs.AssetRef
+	add := func(ref restjobs.AssetRef, row assetRow) {
+		row.Kind = ref.Kind
+		refs, list.Assets = append(refs, ref), append(list.Assets, row)
+	}
+	threads, more, err := person.folderThreads(ctx, folders)
+	if err != nil {
+		return assetList{}, err
+	}
+	list.Incomplete = more
+	for _, thread := range threads {
+		done := thread.Status == restjobs.ThreadStatusDone
+		add(restjobs.AssetRef{Kind: restjobs.AssetTicket, Ref: thread.ID},
+			assetRow{assetResponse: assetResponse{Title: thread.Title, Project: thread.Repository, ID: thread.ID}, Done: &done, changed: thread.UpdatedAt})
+	}
+	if !person.teammate { // The dashboard shows schedules only to an administrator.
+		schedules, err := person.Schedules()
+		if err != nil && !errors.Is(err, errSchedulesUnavailable) {
+			return assetList{}, err
+		}
+		for _, schedule := range schedules {
+			if slices.Contains(folders, schedule.Repository) {
+				add(restjobs.AssetRef{Kind: restjobs.AssetSchedule, Ref: schedule.ID},
+					assetRow{assetResponse: assetResponse{Title: restjobs.TaskTitle(schedule.Task), Project: schedule.Repository, ID: schedule.ID}, changed: schedule.UpdatedAt})
+			}
+		}
+	}
+	known, _ := h.knownProjects()
+	var notebooks []string
+	for _, one := range folders {
+		at := slices.IndexFunc(known, func(project knownProject) bool { return project.alias == one })
+		switch {
+		case at < 0:
+		case known[at].notebook:
+			notebooks = append(notebooks, one)
+		default:
+			add(restjobs.AssetRef{Kind: restjobs.AssetCode, Ref: one}, assetRow{assetResponse: assetResponse{Project: one}})
+		}
+	}
+	pages := h.askPages(ctx, person, notebooks)
+	for _, notebook := range notebooks {
+		answer, answered := pages[notebook]
+		list.Incomplete = list.Incomplete || !answered || answer.truncated
+		for _, page := range answer.Pages {
+			add(restjobs.AssetRef{Kind: restjobs.AssetPage, Ref: notebook + "/" + page.File},
+				assetRow{assetResponse: assetResponse{Title: cmp.Or(page.Title, page.File), Project: notebook, File: page.File}, Type: page.Type, changed: page.UpdatedAt})
+		}
+		for _, picture := range answer.Pictures {
+			add(restjobs.AssetRef{Kind: restjobs.AssetPicture, Ref: notebook + "/" + picture.File},
+				assetRow{assetResponse: assetResponse{Title: picture.File, Project: notebook, File: picture.File}})
+		}
+	}
+	ids := h.assetIDs(refs...)
+	rows := list.Assets[:0]
+	for i, row := range list.Assets {
+		// Nothing can link to an asset whose ID cannot be read now.
+		if row.AssetID = ids[refs[i]]; row.AssetID != "" {
+			rows = append(rows, row)
+		}
+	}
+	list.Incomplete = list.Incomplete || len(rows) < len(refs)
+	h.nameCode(rows)
+	slices.SortStableFunc(rows, func(a, b assetRow) int { return b.changed.Compare(a.changed) })
+	if len(rows) > maxListedAssets {
+		rows, list.Incomplete = rows[:maxListedAssets], true
+	}
+	list.Assets = rows
+	return list, nil
+}
+
+// nameCode gives code the title of its folder.
+func (h *Handler) nameCode(rows []assetRow) {
+	if !slices.ContainsFunc(rows, func(row assetRow) bool { return row.Kind == restjobs.AssetCode }) {
+		return
+	}
+	known, _ := h.knownProjects()
+	for i, row := range rows {
+		if row.Kind != restjobs.AssetCode {
+			continue
+		}
+		rows[i].Title = row.Project
+		if at := slices.IndexFunc(known, func(project knownProject) bool { return project.alias == row.Project }); at >= 0 {
+			rows[i].Title = cmp.Or(known[at].title, row.Project)
+		}
+	}
+}
+
+// notebookFiles is a Worker's list of the pages and pictures of one notebook.
+type notebookFiles struct {
+	Pages []struct {
+		File      string    `json:"file"`
+		Title     string    `json:"title"`
+		Type      string    `json:"type"`
+		UpdatedAt time.Time `json:"updated_at"`
+	} `json:"pages"`
+	Pictures []struct {
+		File string `json:"file"`
+	} `json:"pictures"`
+	// Truncated and Skipped say that there are files the list does not have.
+	Truncated bool              `json:"truncated"`
+	Skipped   []json.RawMessage `json:"skipped"`
+
+	truncated bool
+}
+
+type namedPage struct{ Title, Type string }
+
+func (n notebookFiles) page(file string) namedPage {
+	for _, page := range n.Pages {
+		if page.File == file {
+			return namedPage{page.Title, page.Type}
+		}
+	}
+	return namedPage{}
+}
+
+func (n notebookFiles) has(row assetRow) bool {
+	if row.Kind == restjobs.AssetPicture {
+		for _, picture := range n.Pictures {
+			if picture.File == row.File {
+				return true
+			}
+		}
+		return false
+	}
+	for _, page := range n.Pages {
+		if page.File == row.File {
+			return true
+		}
+	}
+	return false
+}
+
+// askPages asks the notebooks together for their files. One that is not ready, or does not answer in time, is missing.
+func (h *Handler) askPages(ctx context.Context, person viewer, names []string) map[string]notebookFiles {
+	ready := person.NotebookNames()
+	names = slices.DeleteFunc(slices.Clone(names), func(name string) bool { return !slices.Contains(ready, name) })
+	ctx, cancel := context.WithTimeout(ctx, assetPagesTimeout)
+	defer cancel()
+	answers := make([]*notebookFiles, len(names))
+	var asking sync.WaitGroup
+	for i, name := range names {
+		asking.Go(func() {
+			data, ok := person.AskNotebook(ctx, "list_pages", name)
+			var files notebookFiles
+			if ok && json.Unmarshal(data, &files) == nil {
+				files.truncated = files.Truncated || len(files.Skipped) > 0
+				answers[i] = &files
+			}
+		})
+	}
+	asking.Wait()
+	found := make(map[string]notebookFiles, len(names))
+	for i, name := range names {
+		if answers[i] != nil {
+			found[name] = *answers[i]
+		}
+	}
+	return found
+}

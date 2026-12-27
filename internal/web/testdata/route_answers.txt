@@ -50,7 +50,6 @@
 /v1/project-folders
 /v1/calendar/
 /v1/calendar/extra
-/v1/assets
 /v1/webhooks/github/issues
 /v1/templates/
 /v1/templates/{template}/
@@ -424,6 +423,14 @@
 /v1/webhooks/github%2Fissues
 /v1/worker%2Funknown
 
+  admin: GET 400 invalid_request; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  submitter: GET 400 invalid_request; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/assets
+/v1/calendar
+/v1/folder/notebooks/search
+/v1/folder/notebooks/{project}/pages/plan.md/live/events
+
   admin: GET 200; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
   submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
   no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
@@ -718,13 +725,6 @@
   submitter: GET 503 folder_unavailable; HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 invalid_request
   no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
 /v1/folder/notebooks
-
-  admin: GET 400 invalid_request; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
-  submitter: GET 400 invalid_request; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
-  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
-/v1/folder/notebooks/search
-/v1/folder/notebooks/{project}/pages/plan.md/live/events
-/v1/calendar
 
   admin: GET 503 folder_unavailable; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
   submitter: GET 503 folder_unavailable; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
