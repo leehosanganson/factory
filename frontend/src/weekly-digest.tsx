@@ -342,7 +342,7 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
   // After the person moves to another week, the new week's name is read once it loads.
   useAnnounce(moved && digest && !loading ? weekLabel(digest, true) : '');
   const result = (item: DigestItem, laneStatus: StatusKey) => {
-    // The digest does not say who sent a teammate's request, so one without an owner has no face.
+    // The digest does not say who sent another person's request, so one without an owner has no face.
     const turn = item.owner || item.mine ? personTurn(item) : undefined;
     const { word, tone, saysMore } = itemStatus(item, laneStatus, turn?.mine);
     return <><Line title={threadLabel(item)} href={item.can_open ? `#request/${encodeURIComponent(item.id)}` : undefined} meta={[

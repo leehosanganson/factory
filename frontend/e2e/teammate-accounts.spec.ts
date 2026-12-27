@@ -46,7 +46,7 @@ test('the admin can change the name other people see', async ({ page }) => {
 });
 
 async function openTeammates(page: Page) {
-  await visitSettings(page, 'teammates');
+  await visitSettings(page, 'users');
   await page.getByRole('button', { name: 'Invite', exact: true }).click();
   await expect(teammateCard(page)).toBeVisible();
 }
@@ -55,7 +55,7 @@ async function addTeammate(page: Page, name: string, username: string) {
   await page.getByText('Add with a starting password', { exact: true }).click();
   await teammateCard(page).getByLabel('Name', { exact: true }).fill(name);
   await teammateCard(page).getByLabel('Username to sign in with', { exact: true }).fill(username);
-  await teammateCard(page).getByRole('button', { name: 'Add teammate', exact: true }).click();
+  await teammateCard(page).getByRole('button', { name: 'Add person', exact: true }).click();
   await expect(issuedPanel(page)).toBeVisible();
   await expect(issuedPanel(page)).toBeFocused();
   // The list reloads after the add, so the new teammate is listed with no page reload.
@@ -151,7 +151,7 @@ test('an operator resets a password, and removing a teammate ends their access',
   await teammateCard(page).locator('li', { hasText: 'Sam Ortiz' }).getByRole('button', { name: 'Remove Sam Ortiz', exact: true }).click();
   const confirm = teammateCard(page).getByRole('group', { name: 'Remove Sam Ortiz', exact: true });
   await expect(confirm.getByText('Their past tickets keep their name.')).toBeVisible();
-  await confirm.getByRole('button', { name: 'Keep teammate', exact: true }).click();
+  await confirm.getByRole('button', { name: 'Keep user', exact: true }).click();
   await expect(confirm).toHaveCount(0);
   await expect(menu).toBeFocused();
   await expect(teammateCard(page).locator('li', { hasText: 'Sam Ortiz' }).getByText('Must choose a password')).toBeVisible();

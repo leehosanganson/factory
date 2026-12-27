@@ -2,7 +2,7 @@
 
 Run Factory on your own Kubernetes cluster, such as k3s on a home server. You copy one folder, fill in a few values and apply it. You get one Controller, one Worker, one UI and one PostgreSQL. The Worker can also [run on another machine](#run-the-worker-on-another-machine).
 
-**Agents run inside the Worker's Pod, with no sandbox of their own.** An agent can read everything that Pod can read: every project, the coding agents' logins, the AI key it works with and the secret that connects the Worker to the Controller. Use only trusted teammates and repositories. The Docker sandbox needs the Docker socket, which would give agents the whole node, so it is not used here.
+**Agents run inside the Worker's Pod, with no sandbox of their own.** An agent can read everything that Pod can read: every project, the coding agents' logins, the AI key it works with and the secret that connects the Worker to the Controller. Use only repositories and people you trust. The Docker sandbox needs the Docker socket, which would give agents the whole node, so it is not used here.
 
 ## What you need
 
@@ -120,13 +120,13 @@ To upgrade, change the addresses and `FACTORY_VERSION` together. Before a [backu
 
 ## Sign in
 
-Open `https://` and your host name. Sign in as `admin` with the password in `secrets/admin-password`. Invite people in **Teammates > People**.
+Open `https://` and your host name. Sign in as `admin` with the password in `secrets/admin-password`. Invite people in **Users > People**.
 
 Factory creates this account before it accepts any connection, so a stranger who finds the address first cannot claim it. Changing the file later does not change the password. Change it in Factory instead.
 
 ## Connect an agent
 
-For Claude Code, sign in inside the Worker before activating the agent in **Teammates**: run the command below, type `/login` and follow the steps. The login stays on the Worker's volume.
+For Claude Code, sign in inside the Worker before activating the agent in **Users**: run the command below, type `/login` and follow the steps. The login stays on the Worker's volume.
 
 ```sh
 kubectl -n factory exec -it deploy/worker -- claude

@@ -550,7 +550,7 @@ function EarlierChangeNote({ job }: { job: Job }) {
   );
 }
 
-// OwnerApprove offers Approve to the owner of a request someone else submitted, who otherwise reads it as a teammate does.
+// OwnerApprove offers Approve to the owner of a request someone else submitted, who otherwise reads it as anyone else does.
 function OwnerApprove({ approve, job, latestID, admin }: { approve: () => Promise<ApproveOutcome>; job: Job; latestID?: string; admin: boolean }) {
   const { button, error, question, shown } = useApprove(approve, job, latestID);
   const checks = useRunChecks(job, { asking: !!question });
@@ -622,7 +622,7 @@ function RunLine({ job, words, teammate = false }: { job: Job; words?: Record<st
   );
 }
 
-// TeammateJobs shows a teammate's request: the pull request, What changed and the checks. It shows no reply, question, agent, progress or controls.
+// TeammateJobs shows someone else's request: the pull request, What changed and the checks. It shows no reply, question, agent, progress or controls.
 // decidedAbove is the run whose checks and links already stand beside Approve.
 function TeammateJobs({ jobs, status, decidedAbove }: { jobs: Job[]; status: Status; decidedAbove?: string }) {
   return (

@@ -248,7 +248,7 @@ test('an operator who already has a request is not offered a first request', asy
   await expect(offer(page)).toHaveCount(0);
   await visitPage(page, 'Board');
   await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Teammates' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Users' })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'AI model', exact: true })).toHaveCount(0);
 });
 

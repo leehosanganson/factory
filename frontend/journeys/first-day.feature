@@ -29,7 +29,7 @@ Feature: The first day with Factory
   Scenario: Make, rename and remove an agent on a connected computer
     Given a new Factory with a computer that is signed in to Claude Code
     When I sign in
-    And I open Teammates
+    And I open Users
     And I add the agent "Eden"
     Then the agent "Eden" is ready
     When I rename the agent to "Eden Brooks"

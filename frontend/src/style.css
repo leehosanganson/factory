@@ -9,7 +9,7 @@
 @import './styles/connections.css'; /* GitHub settings, folder results, check headlines and Approve */
 @import './styles/phone.css'; /* the shared phone layout */
 @import './styles/answers.css'; /* pull request links, the answer form and issue intake */
-@import './styles/teammates.css'; /* teammate accounts */
+@import './styles/users.css'; /* user accounts */
 @import './styles/templates.css'; /* request templates */
 @import './styles/goals.css'; /* goals, the Mine and Everyone switch, and the weekly digest */
 @import './styles/first-request.css'; /* the empty board and team work */
@@ -19,9 +19,9 @@
 @import './styles/identity.css';
 @import './styles/print.css'; /* printing a notebook page */
 @import './styles/disabled.css'; /* disabled controls, repeating a request and card reasons */
-@import './styles/invites.css'; /* the invite page and inviting teammates */
+@import './styles/invites.css'; /* the invite page and inviting people */
 @import './styles/sign-in.css'; /* installing, sign-in and two-step sign-in */
-@import './styles/setup.css'; /* phone field sizes, hint popovers, digest counts and teammate rows */
+@import './styles/setup.css'; /* phone field sizes, hint popovers, digest counts and user rows */
 @import './styles/settings-directory.css';
 @import './styles/board-actions.css'; /* board gestures, status chips, messages and the request sheet */
 @import './styles/first-open.css'; /* screens before the app, the account page and the first steps */

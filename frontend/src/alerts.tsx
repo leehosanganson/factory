@@ -278,7 +278,7 @@ const noPushLine = "This browser can't show notifications.";
 type Phone = ReturnType<typeof usePhoneAlerts>;
 
 // phoneOptions says how to reach a phone with the address this page has. The phone
-// app is named only where the person can set one up: operators, not teammates.
+// app is named only where the person can set one up: operators, not members.
 function phoneOptions(operator: boolean) {
   return operator
     ? 'To get them on your phone, open Factory at a secure address (starting with https://), or use a phone app instead.'

@@ -42,7 +42,7 @@ func (h *Handler) goalView(goal restjobs.Goal, caller restserver.Principal) goal
 	if goal.Owner != "" {
 		response.OwnerName = h.PersonName(goal.Owner)
 		if response.OwnerName == goal.Owner {
-			response.OwnerName = "Teammate"
+			response.OwnerName = "Someone"
 		}
 	}
 	if goal.DueDate != "" {
@@ -327,7 +327,7 @@ func (h *Handler) goalAssignment(w http.ResponseWriter, r *http.Request, alias s
 			return nil, nil, false
 		}
 		if id != "" && !h.assignableOwner(r, id, alias) {
-			writeError(w, http.StatusBadRequest, "invalid_owner", "Choose an enabled teammate or admin, or clear the owner.")
+			writeError(w, http.StatusBadRequest, "invalid_owner", "Choose an active person, or clear the owner.")
 			return nil, nil, false
 		}
 		owner = &id

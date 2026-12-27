@@ -17,7 +17,7 @@ Feature: The Inbox shows what needs me
     When I approve the result
     Then the ticket is done
 
-  Scenario: Give a ticket to a teammate
+  Scenario: Give a ticket to another person
     Given a Factory that is ready for work
     And I am signed in
     And the project "Garden"

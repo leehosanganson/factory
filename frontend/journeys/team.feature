@@ -1,5 +1,5 @@
 Feature: People and agents in one team
-  Joining takes one link. A new teammate sees the shared work at once, and an agent is a teammate with a name.
+  Joining takes one link. A new user sees the shared work at once, and an agent is a user with a name.
 
   Background:
     Given a Factory that is ready for work
@@ -12,7 +12,7 @@ Feature: People and agents in one team
     Then "sam" sees the Board
     And "sam" can open the project "Garden"
 
-  Scenario: Remove a teammate who leaves
+  Scenario: Remove a user who leaves
     Given "Sam" is on the team
     When I remove "Sam" from the team
     Then "Sam" cannot sign in any more
@@ -23,7 +23,7 @@ Feature: People and agents in one team
     Then the ticket is with "Robin"
     And the agent answers "I wrote a note with three ideas."
 
-  Scenario: Help a teammate who lost the password and the phone
+  Scenario: Help a user who lost the password and the phone
     Given "Sam" is on the team
     And "Sam" asks for a code from the phone at every sign-in
     When I reset the two-step sign-in of "Sam"

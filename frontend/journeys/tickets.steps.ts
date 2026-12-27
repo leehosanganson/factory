@@ -95,13 +95,13 @@ Then('I find {string} in the Inbox', async ({ page }, words: string) => {
   await expect(inInbox(page, words)).toBeVisible();
 });
 When('I open {string} from the Inbox', ({ page }, words: string) => inInbox(page, words).click());
-Then('{string} finds {string} in the Inbox', async ({ teammates }, name: string, words: string) => {
-  const { page } = teammates.get(name)!;
+Then('{string} finds {string} in the Inbox', async ({ users }, name: string, words: string) => {
+  const { page } = users.get(name)!;
   await openPage(page, 'Inbox');
   await expect(inInbox(page, words)).toBeVisible();
 });
-When('{string} opens it, comments {string} and completes it', async ({ teammates }, name: string, words: string) => {
-  const { page } = teammates.get(name)!;
+When('{string} opens it, comments {string} and completes it', async ({ users }, name: string, words: string) => {
+  const { page } = users.get(name)!;
   await inInbox(page, 'Assigned to you').click();
   await comment(page, words);
   await expect(review(page).getByText(words)).toBeVisible();
@@ -109,19 +109,19 @@ When('{string} opens it, comments {string} and completes it', async ({ teammates
   await expect(review(page).getByText('Done', { exact: true }).first()).toBeVisible();
 });
 
-When('{string} asks for {string} in {string}', async ({ teammates }, name: string, task: string, project: string) => {
-  const { page } = teammates.get(name)!;
+When('{string} asks for {string} in {string}', async ({ users }, name: string, task: string, project: string) => {
+  const { page } = users.get(name)!;
   await openProject(page, project);
   await ask(page, task);
   await expect(review(page).getByText('Working', { exact: true }).first()).toBeVisible({ timeout: 45_000 });
 });
-When('{string} stops the agent and sends {string}', async ({ teammates }, name: string, words: string) => {
-  const ticket = review(teammates.get(name)!.page);
+When('{string} stops the agent and sends {string}', async ({ users }, name: string, words: string) => {
+  const ticket = review(users.get(name)!.page);
   await ticket.getByRole('button', { name: 'Stop and send new instructions', exact: true }).click();
   await ticket.getByLabel('New instructions', { exact: true }).fill(words);
   await ticket.getByRole('button', { name: 'Stop and send', exact: true }).click();
 });
-Then('the agent answers {string} with {string}', ({ teammates }, name: string, words: string) => expect(review(teammates.get(name)!.page).getByText(words).first()).toBeVisible({ timeout: 45_000 }));
+Then('the agent answers {string} with {string}', ({ users }, name: string, words: string) => expect(review(users.get(name)!.page).getByText(words).first()).toBeVisible({ timeout: 45_000 }));
 // An admin stops work from the list of recent tickets; the ticket itself has a Stop button only for other members.
 When('I cancel {string} under the recent tickets', async ({ page }, title: string) => {
   await openSettings(page, 'Activity');

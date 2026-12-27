@@ -10,14 +10,15 @@ import { ProjectPeopleButton, useProjectAccess, type ProjectPeople } from './pro
 import type { ProjectSource } from './project-source';
 import { plural, type Session } from './request-review';
 import { SetupChecklist, setupNeeds, useTeam } from './setup-checklist';
+import { unknownPerson } from './version-makers';
 
 const sections = {
-  'ai-model': 'Teammates',
+  'ai-model': 'Users',
   code: 'Code',
   'code/link': 'Public link',
   'code/folder': 'Projects folder',
   'code/github': 'GitHub',
-  teammates: 'Teammates',
+  users: 'Users',
   checks: 'Project checks',
   issues: 'Issue intake',
   notifications: 'Notifications',
@@ -40,7 +41,7 @@ export const notificationSettings = '#settings/notifications';
 export const settingsTitle = (section: Section) => sections[section];
 
 const identities = {
-  'ai-model': 'agent', teammates: 'people', notifications: 'notifications',
+  'ai-model': 'agent', users: 'people', notifications: 'notifications',
   code: 'code', 'code/github': 'pullRequest', 'code/folder': 'folder', 'code/link': 'link',
   checks: 'checklist', issues: 'tag', activity: 'history',
 } as const;
@@ -58,7 +59,7 @@ function Row({ section, status, label, href = `#settings/${section}`, tone = 'id
 function TeamFaces({ names, invites }: { names: string[]; invites: number }) {
   const shown = names.slice(0, 4);
   return <span className="team-faces" role="img" aria-label={[`${names.length} active`, invites && `${plural(invites, 'invite')} pending`].filter(Boolean).join(', ')}>
-    {shown.map((name, index) => <Face key={index} name={name || 'Teammate'} captioned/>)}
+    {shown.map((name, index) => <Face key={index} name={name || unknownPerson} captioned/>)}
     {names.length > shown.length && <span className="ticket-face">+{names.length - shown.length}</span>}
     {invites > 0 && <span className="ticket-face is-invited">+{invites}</span>}
   </span>;
@@ -169,9 +170,9 @@ export function SettingsOverview({ retry, session, source, alertsOn, browserStat
     <section className="settings-group" aria-labelledby="team-settings">
       <h2 id="team-settings">Workspace</h2>
       <ul className="settings-list">
-        <Row section="teammates" href="#teammates" tone={agent.tone} status={<>
+        <Row section="users" href="#users" tone={agent.tone} status={<>
           {agent.status}
-          {team.state === 'known' && (team.teammates > 0 || team.invites > 0) && <TeamFaces names={team.names} invites={team.invites}/>}
+          {team.state === 'known' && (team.members > 0 || team.invites > 0) && <TeamFaces names={team.names} invites={team.invites}/>}
         </>}/>
         <Row section="activity" status="Helper sessions and runs"/>
         <Row section="notifications" tone={alertsOn ? 'ok' : 'idle'} status={alertsOn ? '' : browserStatus === 'Off in this browser' ? 'Off' : browserStatus}/>

@@ -111,13 +111,13 @@ function RemoveAgent({ agent, working, threads, schedules, csrf, retry }: Pick<P
     }
     // The agent is gone, also when the list cannot be read again now.
     await retry().catch(() => undefined);
-    if (location.hash === agentHref(agent.name)) location.hash = '#teammates';
+    if (location.hash === agentHref(agent.name)) location.hash = '#users';
   }
   return <div className="agent-remove-row"><button type="button" className="secondary agent-remove" aria-haspopup="dialog" disabled={busy} onClick={() => void remove()}>Remove agent</button>
     {error && <p className="error" data-message="error">{error}</p>}</div>;
 }
 
-const back = <IconLink className="settings-back" icon="back" label="Back to Teammates" href="#teammates"/>;
+const back = <IconLink className="settings-back" icon="back" label="Back to Users" href="#users"/>;
 
 export function AgentPage({ id, agents = [], threads, schedules = [], operator, csrf, failed, retry, children }: Props & { id: string; schedules?: Schedule[]; children?: ReactNode }) {
   const [editing, setEditing] = useState(false);
@@ -138,7 +138,7 @@ export function AgentPage({ id, agents = [], threads, schedules = [], operator, 
   </Page>;
   const { view, state, reason, program, computer, blocked, away } = facts ?? {};
   const legacy = snapshot && (unnamed || (!view?.worker && (view?.settings.model || blocked === 'needs_model' || blocked === 'update_worker' || (!snapshot.setups && view))));
-  if (unnamed || (operator && subpage === 'model')) return <Page id="agents" title="Teammates" className="settings-page agents-page" back={agent ? <IconLink className="settings-back" icon="back" label={'Back to ' + agent.label} href={agentHref(name)}/> : back}>
+  if (unnamed || (operator && subpage === 'model')) return <Page id="agents" title="Users" className="settings-page agents-page" back={agent ? <IconLink className="settings-back" icon="back" label={'Back to ' + agent.label} href={agentHref(name)}/> : back}>
     {issue}
     {!snapshot ? !issue && <LoadingRows/> : (legacy || (view && takesKey(view))) && (agent || unnamed) ? <section aria-label="AI model">
       <h2 id="agent-title" tabIndex={-1}>{agent?.label || 'Coding agent'}</h2>
@@ -146,7 +146,7 @@ export function AgentPage({ id, agents = [], threads, schedules = [], operator, 
     </section> : <QuietEmpty>Settings unavailable</QuietEmpty>}
     {children}
   </Page>;
-  return <Page id="agents" title="Teammates" label={agent?.label} className="settings-page agents-page agent-page" back={back}>
+  return <Page id="agents" title="Users" label={agent?.label} className="settings-page agents-page agent-page" back={back}>
     {issue}
     {!agent || !state ? !failed && <p className="empty">Factory does not know this agent.</p> : <>
       <section>

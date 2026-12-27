@@ -3,10 +3,10 @@ import { createBdd, test as base } from 'playwright-bdd';
 import { Factory, owner } from './factory.js';
 
 type Login = { username: string; password: string };
-export type Teammate = { page: Page; invite: string; login: Login };
+export type User = { page: Page; invite: string; login: Login };
 
 // factory is one installation per scenario, so no journey depends on what another one did.
-export const test = base.extend<{ factory: Factory; teammates: Map<string, Teammate>; phone: { key: string; codes: string[] } }>({
+export const test = base.extend<{ factory: Factory; users: Map<string, User>; phone: { key: string; codes: string[] } }>({
   // eslint-disable-next-line no-empty-pattern
   factory: async ({}, use, info) => {
     const factory = new Factory();
@@ -19,8 +19,8 @@ export const test = base.extend<{ factory: Factory; teammates: Map<string, Teamm
     }
   },
   // eslint-disable-next-line no-empty-pattern
-  teammates: async ({}, use) => {
-    const joined = new Map<string, Teammate>();
+  users: async ({}, use) => {
+    const joined = new Map<string, User>();
     await use(joined);
     for (const { page } of joined.values()) await page.context().close();
   },
@@ -144,20 +144,20 @@ export async function addTicket(page: Page, title: string, { due, assignee = 'No
   await expect(form).toBeHidden();
 }
 
-const teammatePassword = 'another-long-password';
+const userPassword = 'another-long-password';
 
 export async function invite(page: Page, browser: Browser, name: string) {
-  await page.goto(`${new URL(page.url()).origin}/ui#teammates`);
+  await page.goto(`${new URL(page.url()).origin}/ui#users`);
   await page.getByRole('button', { name: 'Invite', exact: true }).click();
   const card = page.getByRole('region', { name: 'People', exact: true });
   await card.getByLabel('Their name (optional)', { exact: true }).fill(name);
   await card.getByRole('button', { name: 'Create invite link', exact: true }).click();
   const link = await page.getByRole('region', { name: /^Invite link/ }).locator('code').innerText();
   const context = await browser.newContext({ ignoreHTTPSErrors: true });
-  return { page: await context.newPage(), invite: link, login: { username: name.toLowerCase(), password: teammatePassword } };
+  return { page: await context.newPage(), invite: link, login: { username: name.toLowerCase(), password: userPassword } };
 }
 
-export async function join({ page, invite: link, login }: Teammate) {
+export async function join({ page, invite: link, login }: User) {
   await page.goto(link);
   await page.getByLabel('Username', { exact: true }).fill(login.username);
   await page.getByLabel('Password', { exact: true }).fill(login.password);

@@ -31,7 +31,7 @@ Open `https://factory.home.arpa/ui/` using your name. Sign in as `admin`. Factor
 
 Jobs have a 30-minute limit. To change it, set `services.factory-worker.instances.local.settings.limits.job_timeout = "45m";`. To add a second Git checkout, make it writable by `factory-worker` and set `services.factory-server.repositories.widget = "/srv/widget";`. This adds `widget` alongside `local` on the Controller, Worker and Pi profile.
 
-The Worker runs the Pi agent by default. To replace Pi with Claude Code, add this module to the same list. It allows the Claude Code package, which NixOS blocks by default because its licence is not free, and `lib.mkForce` removes the Pi profile. After rebuilding, supply the Claude login through the [Worker environment file](nix-worker.md#secrets), restart the Worker and activate Claude Code in **Teammates**.
+The Worker runs the Pi agent by default. To replace Pi with Claude Code, add this module to the same list. It allows the Claude Code package, which NixOS blocks by default because its licence is not free, and `lib.mkForce` removes the Pi profile. After rebuilding, supply the Claude login through the [Worker environment file](nix-worker.md#secrets), restart the Worker and activate Claude Code in **Users**.
 
 ```nix
 { config, lib, pkgs, ... }: {

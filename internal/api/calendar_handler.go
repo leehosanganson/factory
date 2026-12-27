@@ -45,7 +45,7 @@ type eventResponse struct {
 func (h *Handler) eventView(event restjobs.CalendarEvent, caller restserver.Principal) eventResponse {
 	name := h.PersonName(event.CreatedBy)
 	if name == event.CreatedBy {
-		name = "Teammate"
+		name = "Someone"
 	}
 	return eventResponse{
 		ID: event.ID, Revision: event.Revision, Title: event.Title, AllDay: event.AllDay, Start: event.Start, End: event.End, TimeZone: event.TimeZone,

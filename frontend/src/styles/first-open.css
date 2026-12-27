@@ -55,7 +55,7 @@
 .entry-foot svg { flex: none; margin-top: 2px; }
 .entry-foot a, .entry-foot .link-button { display: inline-flex; align-items: center; min-height: 44px; padding: 0; background: none; border: 0; color: var(--accent); font-weight: 500; text-decoration: underline; text-underline-offset: .2em; text-decoration-thickness: 1px; }
 .entry-foot .link-button:hover, .entry-foot a:hover { background: none; color: var(--accent-strong); }
-/* An invite shows who invites and, beside them, the person's own face as teammates will see it. */
+/* An invite shows who invites and, beside them, the person's own face as others will see it. */
 .invite-faces { display: flex; align-items: flex-start; justify-content: center; gap: var(--space-3); }
 .invite-face { display: grid; justify-items: center; gap: var(--space-2); flex: 0 1 8rem; min-width: 0; color: var(--ink-soft); }
 .invite-face > bdi { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

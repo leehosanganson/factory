@@ -4,7 +4,7 @@
 	auto_https disable_redirects
 }
 
-# FACTORY_UI_HOSTNAME adds the name teammates use. Compose always sets it; "localhost" adds nothing.
+# FACTORY_UI_HOSTNAME adds the name other people use. Compose always sets it; "localhost" adds nothing.
 https://localhost, https://{$FACTORY_UI_HOSTNAME:localhost} {
 	tls internal
 	header {

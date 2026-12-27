@@ -18,11 +18,11 @@ for (const width of [1280, 390]) for (const role of ['operator', 'submitter'] as
       reads.push(route.request().url());
       return route.fulfill({ json: route.request().url().endsWith('/invites') ? { invites: [] } : { teammates } });
     });
-    await openAgent(page, '#teammates', info, role);
-    const directory = page.locator('[data-page="teammates"]');
+    await openAgent(page, '#users', info, role);
+    const directory = page.locator('[data-page="users"]');
     const list = directory.getByRole('list', { name: 'People', exact: true });
     const agents = directory.getByRole('list', { name: 'Agents', exact: true });
-    await expect(directory.getByRole('heading', { level: 1 })).toHaveText('Teammates');
+    await expect(directory.getByRole('heading', { level: 1 })).toHaveText('Users');
     await expect(list.locator('strong')).toHaveText(names);
     await expect(agents.locator('strong')).toHaveText(['Claude Code', 'Codex']);
     await expect(list.locator('[data-kind=person]')).toHaveCount(names.length);
@@ -57,11 +57,24 @@ test('the admin can add with a starting password when invite links are unavailab
   await mockAgents(page, [claude()], { accountName: names[0] });
   await page.route('**/ui/api/v1/teammates', route => route.fulfill({ json: { teammates: [] } }));
   await page.route('**/ui/api/v1/invites', route => route.fulfill({ status: 404 }));
-  await openAgent(page, '#teammates', info);
+  await openAgent(page, '#users', info);
   await page.getByRole('button', { name: 'Add person' }).click();
   await expect(page.getByLabel('Name', { exact: true })).toBeFocused();
-  await expect(page.getByRole('button', { name: 'Add teammate' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add person' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Create invite link' })).toHaveCount(0);
+});
+
+for (const old of ['#teammates', '#settings/teammates', '#teammates/people']) test(`the old address ${old} opens Users`, async ({ page }, info) => {
+  await mockAgents(page, [claude()], { signInOff: true });
+  await page.route('**/ui/api/v1/people', route => route.fulfill({ json: { people } }));
+  await openAgent(page, old, info);
+  // Once from an open page and once as the first address of a new visit.
+  for (const visit of [() => page.evaluate(hash => { location.hash = '#goals'; location.hash = hash; }, old), async () => { await page.evaluate(hash => { history.replaceState(null, '', hash); }, old); await page.reload(); }]) {
+    await visit();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Users');
+    await expect(page.getByRole('list', { name: 'People' }).locator('strong')).toHaveText(names);
+    await expect(page).toHaveURL(/\/ui\/?#users$/);
+  }
 });
 
 for (const signInOff of [true, false]) test(signInOff ? 'sign-in off skips account reads' : 'no accounts falls back to assignee names', async ({ page }, info) => {
@@ -69,10 +82,10 @@ for (const signInOff of [true, false]) test(signInOff ? 'sign-in off skips accou
   await page.route('**/ui/api/v1/people', route => route.fulfill({ json: { people: signInOff ? [] : people } }));
   let reads = 0;
   await page.route('**/ui/api/v1/teammates', route => { reads++; return route.fulfill({ status: 404 }); });
-  await openAgent(page, '#settings/teammates', info);
-  for (const hash of ['#settings/teammates', '#agents']) {
+  await openAgent(page, '#settings/users', info);
+  for (const hash of ['#settings/users', '#agents']) {
     await page.evaluate(value => { location.hash = value; }, hash);
-    await expect(page.locator('h1')).toHaveText('Teammates');
+    await expect(page.locator('h1')).toHaveText('Users');
     await expect(page.locator('.agents-list strong')).toHaveText('Claude Code');
     if (signInOff) await expect(page.getByText('Sign-in is off.')).toBeVisible();
     else await expect(page.locator('.teammates-list strong')).toHaveText(names);
@@ -86,11 +99,11 @@ for (const colorScheme of ['light', 'dark'] as const) test(`the admin can read e
   await mockAgents(page, [claude()], { accountName: names[0] });
   await page.route('**/ui/api/v1/{teammates,invites}', route => route.fulfill({ json: route.request().url().endsWith('/invites')
     ? { invites: [{ id: 'open', name: 'Sam Ortiz', expires_at: new Date(Date.now() + 86400000).toISOString() }] } : { teammates } }));
-  await openAgent(page, '#teammates', info);
+  await openAgent(page, '#users', info);
   await expect(page.getByRole('button', { name: 'Revoke invite for Sam Ortiz' })).toBeVisible();
   await page.getByRole('button', { name: 'Invite', exact: true }).click();
   await page.getByRole('list', { name: 'People', exact: true }).getByRole('button').first().click();
   await expect(page.getByRole('button', { name: 'Remove Riley Chen' })).toBeVisible();
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/menu-${colorScheme}.png` });
-  expect((await new AxeBuilder({ page }).include('[data-page="teammates"]').withRules(['color-contrast']).analyze()).violations.flatMap(item => item.nodes.map(node => node.html))).toEqual([]);
+  expect((await new AxeBuilder({ page }).include('[data-page="users"]').withRules(['color-contrast']).analyze()).violations.flatMap(item => item.nodes.map(node => node.html))).toEqual([]);
 });

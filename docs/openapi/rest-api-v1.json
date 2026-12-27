@@ -275,7 +275,7 @@
       "get": {
         "operationId": "getGoal",
         "summary": "Read a Goal with its progress and requests",
-        "description": "Returns one Goal the caller can read, its progress, the requests attached to it, and the published pull requests of done requests. A teammate sees other people's requests as titleless rows with their status, and never a request's owner, question, or reply. Unreadable Goals return 404.",
+        "description": "Returns one Goal the caller can read, its progress, the requests attached to it, and the published pull requests of done requests. A member sees other people's requests as titleless rows with their status, and never a request's owner, question, or reply. Unreadable Goals return 404.",
         "security": [{ "bearerAuth": [] }],
         "responses": {
           "200": { "description": "The Goal, its progress, and its requests.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GoalDetail" } } } },
@@ -344,7 +344,7 @@
         "operationId": "listPeople",
         "summary": "List the people who can own a request",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "named submitter" ],
-        "description": "Lists the enabled submitter and operator principals configured on this server, sorted by name, as the choices for a request owner. Operators use their saved account name, configured display name, or Admin, in that order. Teammates use their saved account name, which they can change in the dashboard. Submitters without a name use their ID. Lists no tokens, roles, or disabled principals.",
+        "description": "Lists the enabled submitter and operator principals configured on this server, sorted by name, as the choices for a request owner. Operators use their saved account name, configured display name, or Admin, in that order. Members use their saved account name, which they can change in the dashboard. Submitters without a name use their ID. Lists no tokens, roles, or disabled principals.",
         "security": [{ "bearerAuth": [] }],
         "responses": {
           "200": { "description": "Enabled people.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PeopleResponse" } } } },
@@ -587,7 +587,7 @@
         "operationId": "setThreadDueDate",
         "summary": "Set or clear the due date and the start date of a request",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
-        "description": "Sets or clears the calendar due date of a request as YYYY-MM-DD, with no time or time zone. A request starts with no due date. The due date is shown to teammates as read-only text and does not change who may read or control the request. The submitter, the current owner, or an operator may change it, the same people who may change the owner label. Send null or an empty string to clear it. start_date is optional and has the same form: without it the start date stays, and null or an empty string clears it. Both are saved together, and the start must not be after the due date. Setting the same values again changes nothing. Missing and unauthorized requests return 404.",
+        "description": "Sets or clears the calendar due date of a request as YYYY-MM-DD, with no time or time zone. A request starts with no due date. The due date is shown to other people as read-only text and does not change who may read or control the request. The submitter, the current owner, or an operator may change it, the same people who may change the owner label. Send null or an empty string to clear it. start_date is optional and has the same form: without it the start date stays, and null or an empty string clears it. Both are saved together, and the start must not be after the due date. Setting the same values again changes nothing. Missing and unauthorized requests return 404.",
         "security": [{ "bearerAuth": [] }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadDueDateInput" } } } },
         "responses": {
@@ -1689,7 +1689,7 @@
       "get": {
         "operationId": "listThreadEntries",
         "summary": "Read the ticket timeline",
-        "description": "Oldest first. Use next_cursor as after when has_more is true. The creator and current owner see the full discussion, including the first task, comments and agent replies. Other project teammates see comments, replies and follow-ups, but not the first task or execution evidence.",
+        "description": "Oldest first. Use next_cursor as after when has_more is true. The creator and current owner see the full discussion, including the first task, comments and agent replies. Other project members see comments, replies and follow-ups, but not the first task or execution evidence.",
         "x-allowed-roles": [
           "operator",
           "submitter (own, assigned or visible project)"
@@ -1773,7 +1773,7 @@
       "post": {
         "operationId": "addThreadComment",
         "summary": "Comment on a ticket",
-        "description": "Requires Idempotency-Key per person and Thread. A retained identical replay returns the original entry. A comment by the submitter or the current owner on an open idle Thread with Jobs starts a follow-up. During active work it is stored for the next run. Only the submitter, or the current owner for a Job they started, may specify steer_job_id for a running Job. By default this saves a steer_note for the next eligible claim without starting work or requesting an agent reply. With stop=true the caller must also be able to stop the Job and start work. The stop and instruction are saved together. At Job completion the first pending instruction starts a follow-up in the same transaction; additional instructions or a refused start remain next_run notes. A queued Job stops immediately. An already finished target starts a follow-up immediately if idle, otherwise the message becomes a next_run note. Changing stop on replay conflicts. Other teammates never start project work. Anyone with ticket access can request a read-only reply by mentioning a supported agent in a comment that does not start work. Dashboard sessions also require CSRF and same origin.",
+        "description": "Requires Idempotency-Key per person and Thread. A retained identical replay returns the original entry. A comment by the submitter or the current owner on an open idle Thread with Jobs starts a follow-up. During active work it is stored for the next run. Only the submitter, or the current owner for a Job they started, may specify steer_job_id for a running Job. By default this saves a steer_note for the next eligible claim without starting work or requesting an agent reply. With stop=true the caller must also be able to stop the Job and start work. The stop and instruction are saved together. At Job completion the first pending instruction starts a follow-up in the same transaction; additional instructions or a refused start remain next_run notes. A queued Job stops immediately. An already finished target starts a follow-up immediately if idle, otherwise the message becomes a next_run note. Changing stop on replay conflicts. Other members never start project work. Anyone with ticket access can request a read-only reply by mentioning a supported agent in a comment that does not start work. Dashboard sessions also require CSRF and same origin.",
         "x-allowed-roles": [
           "operator",
           "submitter (own, assigned or visible project)"
@@ -2899,7 +2899,7 @@
       "ThreadState": {
         "type": "string",
         "enum": [ "todo", "needs_you", "working", "queued", "review", "done", "stopped", "failed" ],
-        "description": "Ticket state on list, detail, complete, goal and digest responses. In order: explicit completion wins, then latest failure, cancellation or pending stop, visible question or attention, no runs, terminal work awaiting review, then queued or working. Unknown status defaults to queued. A teammate sees working instead of a hidden question."
+        "description": "Ticket state on list, detail, complete, goal and digest responses. In order: explicit completion wins, then latest failure, cancellation or pending stop, visible question or attention, no runs, terminal work awaiting review, then queued or working. Unknown status defaults to queued. A member sees working instead of a hidden question."
       },
       "ThreadSummary": {
         "type": "object",
@@ -2912,10 +2912,10 @@
           "created_at": { "type": "string", "format": "date-time" },
           "updated_at": { "type": "string", "format": "date-time" },
           "completed_at": { "type": "string", "format": "date-time" },
-          "owner": { "type": "string", "description": "Owner label, present only once assigned; a request starts unassigned. Visible to the submitter, operators, and teammates on the project; teammates see the owner label but never who submitted the request." },
+          "owner": { "type": "string", "description": "Owner label, present only once assigned; a request starts unassigned. Visible to the submitter, operators, and other people on the project; they see the owner label but never who submitted the request." },
           "owner_name": { "type": "string", "description": "Public name. Operators use their saved account name, configured display name, or Admin, in that order. Submitters without a name use their ID." },
           "owner_mine": { "type": "boolean", "description": "True when the caller is the owner." },
-          "due_date": { "type": "string", "format": "date", "description": "Calendar due date as YYYY-MM-DD with no time zone; omitted while none is set. Visible to the submitter, operators, and teammates on the project." },
+          "due_date": { "type": "string", "format": "date", "description": "Calendar due date as YYYY-MM-DD with no time zone; omitted while none is set. Visible to the submitter, operators, and other people on the project." },
           "start_date": { "type": "string", "format": "date", "description": "Calendar start date in the same form, never after due_date; omitted while none is set." },
           "priority": { "type": "string", "enum": [ "urgent", "high", "medium", "low" ], "description": "Omitted while none is set." },
           "labels": { "type": "array", "maxItems": 5, "items": { "type": "string" }, "description": "In the order given. Omitted while none are set." },
@@ -3291,7 +3291,7 @@
           "agent": { "type": "string", "description": "Assigned agent: a configured agent name or automatic. Omitted when no agent is assigned." },
           "completed_at": { "type": "string", "format": "date-time", "description": "Present only after an explicit completion." },
           "completed_by": { "type": "string", "description": "Authenticated principal that explicitly completed the Thread." },
-          "owner": { "type": "string", "description": "Owner label, present only once assigned; a request starts unassigned. Visible to the submitter, operators, and teammates on the project; teammates see the owner label but never who submitted the request." },
+          "owner": { "type": "string", "description": "Owner label, present only once assigned; a request starts unassigned. Visible to the submitter, operators, and other people on the project; they see the owner label but never who submitted the request." },
           "owner_name": { "type": "string", "description": "Public name. Operators use their saved account name, configured display name, or Admin, in that order. Submitters without a name use their ID." },
           "owner_mine": { "type": "boolean", "description": "True when the caller is the owner." },
           "owner_changed_by": { "type": "string", "description": "Who last changed the owner. Present only after the owner was ever set or cleared." },
@@ -3478,7 +3478,7 @@
           "closed": { "type": "boolean" },
           "closed_at": { "type": "string", "format": "date-time" },
           "owner": { "type": "string", "description": "Principal ID or an empty string when unassigned." },
-          "owner_name": { "type": "string", "description": "Public name, Teammate if unknown, or empty when unassigned." },
+          "owner_name": { "type": "string", "description": "Public name, Someone if unknown, or empty when unassigned." },
           "due_date": { "type": "string", "format": "date", "nullable": true },
           "can_edit": { "type": "boolean", "description": "True for the creator, owner and operators." },
           "can_delete": { "type": "boolean", "description": "True for the creator and operators." },

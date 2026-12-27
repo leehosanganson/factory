@@ -8,7 +8,7 @@ import { newStepID, type DelegateTarget, type FinishedDelegation, type LiveSessi
 import { LiveError } from './transport';
 
 // Telling an agent what to do from a live page: highlight text, type the instruction in the slim field that appears
-// under it, and press Enter. An agent is named in the instruction with @, as a teammate is; without one, the automatic
+// under it, and press Enter. An agent is named in the instruction with @, as a person is; without one, the automatic
 // agent takes it. The agent's changes come back as suggestions in the page. A finished delegation takes a reply the
 // same way.
 

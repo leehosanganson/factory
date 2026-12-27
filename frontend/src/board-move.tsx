@@ -26,7 +26,7 @@ const refuseLane = (lane: BoardLane) => notify(refusals[lane]);
 type Point = { x: number; y: number };
 export type Drag = { id: string; from: BoardLane; over?: BoardLane; index?: number; shifts?: Record<string, Point> };
 type Options = {
-  // blocked says why a card cannot be moved at all, such as a sort other than Manual or a teammate's card.
+  // blocked says why a card cannot be moved at all, such as a sort other than Manual or someone else's card.
   blocked: (id: string) => string | undefined;
   // spots are the places in the card's own lane it may go to, as the first and last index; index n is under card n-1.
   spots: (id: string, lane: BoardLane) => [number, number];

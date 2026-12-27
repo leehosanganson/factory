@@ -44,7 +44,7 @@ const mainPages = [
   ['Assets', '#everything', 'Assets'],
   ['Inbox', '#inbox-title', 'Inbox'],
   ['Account', '#account', 'Account'],
-  ['Teammates', '#teammates', 'Teammates'],
+  ['Users', '#users', 'Users'],
   ['Notebook', '#notebook/house-plan', 'House renovation plan'],
   ['Calendar', '#calendar', /^Calendar, /],
   ['Goals', '#goals', 'Goals'],

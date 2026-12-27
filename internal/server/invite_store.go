@@ -154,7 +154,7 @@ func (s *AccountStore) CreateInvite(name, createdBy string, days int) (Invite, s
 		return Invite{}, "", &AccountError{Code: "invite_limit", Message: "Too many invites were created recently. Used and revoked invites count until their link would have expired. Wait for older invites to expire, then try again."}
 	}
 	if len(s.accounts) >= MaxWebAccounts {
-		return Invite{}, "", &AccountError{Code: "account_limit", Message: "This server has reached its limit of 100 accounts, including removed teammates."}
+		return Invite{}, "", &AccountError{Code: "account_limit", Message: "This server has reached its limit of 100 accounts, including removed users."}
 	}
 	record := storedInvite{ID: hex.EncodeToString(id), TokenHash: inviteTokenHash(token), Name: name, CreatedBy: createdBy, CreatedAt: now, ExpiresAt: now.Add(time.Duration(days) * 24 * time.Hour)}
 	if err := s.commitLocked(s.accounts, append(slices.Clone(s.invites), record)); err != nil {

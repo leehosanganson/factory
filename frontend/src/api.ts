@@ -25,7 +25,7 @@ export const api = async <T,>(path: string, options: RequestInit = {}, csrf = ''
       if (body.message) message = body.message;
       if (body.error?.code) { code = body.error.code; message = body.error.message || message; }
     } catch { /* Use the bounded status message. */ }
-    // A teammate who must choose a password is sent back to that screen from any other call.
+    // A person who must choose a password is sent back to that screen from any other call.
     if (code === 'password_change_required') window.dispatchEvent(new Event(passwordChangeRequiredEvent));
     if (code === 'not_ready') {
       if (method !== 'GET') message = notReadyWriteMessage;

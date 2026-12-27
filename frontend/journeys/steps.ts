@@ -28,10 +28,10 @@ Then('I see the Board', ({ page }) => expect(board(page)).toBeVisible());
 Then('I read {string}', ({ page }, words: string) => expect(page.getByRole('main').getByText(words)).toBeVisible());
 Then('the next step is {string}', ({ page }, step: string) => expect(page.getByRole('region', { name: 'Get started' }).locator('[aria-current="step"]')).toContainText(step));
 
-When('I open Teammates', async ({ page }) => {
+When('I open Users', async ({ page }) => {
   await openMenu(page);
   await page.getByRole('button', { name: 'Your account', exact: true }).click();
-  await sheet(page, 'Account menu').getByRole('link', { name: 'Teammates' }).click();
+  await sheet(page, 'Account menu').getByRole('link', { name: 'Users' }).click();
 });
 When('I add the agent {string}', async ({ page }, name: string) => {
   await page.getByRole('button', { name: 'New agent' }).click();
