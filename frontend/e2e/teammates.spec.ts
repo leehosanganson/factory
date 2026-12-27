@@ -60,7 +60,7 @@ test('the admin can add with a starting password when invite links are unavailab
   await openAgent(page, '#users', info);
   await page.getByRole('button', { name: 'Add person' }).click();
   await expect(page.getByLabel('Name', { exact: true })).toBeFocused();
-  await expect(page.getByRole('button', { name: 'Add user' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add person' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Create invite link' })).toHaveCount(0);
 });
 

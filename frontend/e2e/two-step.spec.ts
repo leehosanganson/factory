@@ -70,7 +70,7 @@ test('a teammate turns on two-step sign-in, signs in with a code or a recovery c
   await page.getByText('Add with a starting password', { exact: true }).click();
   await teammateCard(page).getByLabel('Name', { exact: true }).fill('Sasha Okafor');
   await teammateCard(page).getByLabel('Username to sign in with', { exact: true }).fill('sasha');
-  await teammateCard(page).getByRole('button', { name: 'Add user', exact: true }).click();
+  await teammateCard(page).getByRole('button', { name: 'Add person', exact: true }).click();
   const starting = (await teammateCard(page).locator('.teammates-issued .teammates-password code').textContent()) ?? '';
   await openAccount(page);
   await signOut(page).click();

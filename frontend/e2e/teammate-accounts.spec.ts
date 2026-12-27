@@ -55,7 +55,7 @@ async function addTeammate(page: Page, name: string, username: string) {
   await page.getByText('Add with a starting password', { exact: true }).click();
   await teammateCard(page).getByLabel('Name', { exact: true }).fill(name);
   await teammateCard(page).getByLabel('Username to sign in with', { exact: true }).fill(username);
-  await teammateCard(page).getByRole('button', { name: 'Add user', exact: true }).click();
+  await teammateCard(page).getByRole('button', { name: 'Add person', exact: true }).click();
   await expect(issuedPanel(page)).toBeVisible();
   await expect(issuedPanel(page)).toBeFocused();
   // The list reloads after the add, so the new teammate is listed with no page reload.

@@ -340,13 +340,13 @@ export function UsersPage({ csrf, self, member, canInvite, signInOff, people, ag
     </div>}
 
     {!member && <details className="starting-password" open={invites === null}>
-      <summary>{invites === null ? 'Add a user' : 'Add with a starting password'}</summary>
+      <summary>{invites === null ? 'Add a person' : 'Add with a starting password'}</summary>
       <form className="teammates-add-form" onSubmit={add} noValidate>
         <div><label htmlFor="teammate-name">Name</label>
           <input id="teammate-name" ref={at('name')} value={name} onChange={(event) => setName(event.target.value)} autoComplete="off" maxLength={200} readOnly={busy !== ''}/></div>
         <div><label htmlFor="teammate-username">Username to sign in with</label>
           <input id="teammate-username" ref={at('username')} value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="off" spellCheck={false} maxLength={200} readOnly={busy !== ''}/></div>
-        <button type="submit" className={invites === null ? undefined : 'secondary'} aria-disabled={busy !== ''}>{busy === 'add' ? 'Adding...' : 'Add user'}</button>
+        <button type="submit" className={invites === null ? undefined : 'secondary'} aria-disabled={busy !== ''}>{busy === 'add' ? 'Adding...' : 'Add person'}</button>
         {formError && <p className="github-field-error" data-message="error">{formError}</p>}
       </form>
       {answer('add')}
