@@ -71,7 +71,7 @@
   .calendar-weeks { min-height: calc(var(--weeks) * 88px); }
   .calendar-bar, .calendar-bar[data-tall] { min-height: 44px; }
   .workbench .calendar-week .calendar-block { min-width: 0; }
-  /* MonthView reserves 44px for the date and +N, then 30px per title. */
+  /* MonthView reserves 44px for the date and +N, a 2px gap, then 30px per title. */
   .workbench .calendar-month .calendar-bar { height: 28px; min-height: 28px; flex-wrap: nowrap; }
   .calendar-month .calendar-cell > .calendar-date { top: 0; left: 0; width: 44px; height: 44px; padding: 0; border-radius: 0; background: none; isolation: isolate; }
   .calendar-month .calendar-date::before { content: ''; position: absolute; z-index: -1; left: 8px; top: 8px; width: 28px; height: 28px; border-radius: 50%; }

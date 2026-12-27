@@ -115,12 +115,13 @@ for (const [width, height] of sideways) test.describe(`iPad sideways ${width}x${
   test.use({ viewport: { width, height }, hasTouch: true, isMobile: true });
 
   test('projects stay reachable and calendar controls have separate targets', async ({ page }) => {
-    await page.clock.setFixedTime(new Date('2026-12-10T12:00:00Z'));
-    await mockCalendar(page, { events: ['Set up the stall', 'Tasting', 'Pick up the cake'].map((name, index) => event(`e${index}`, name, '2026-12-10T10:00', '2026-12-10T11:00')) });
+    // August spans six weeks, so each day gets the least space.
+    await page.clock.setFixedTime(new Date('2026-08-10T12:00:00Z'));
+    await mockCalendar(page, { events: ['Set up the stall', 'Tasting', 'Pick up the cake'].map((name, index) => event(`e${index}`, name, '2026-08-10T10:00', '2026-08-10T11:00')) });
     const names = ['Bakery', 'Brand', 'Kitchen', 'Market', 'Stall', 'Tea', 'Wine'];
     await openProjects(page, { address: '#workbench', names: [...names.map(name => name.toLowerCase()), site], projects: names.map((name, index) => project(`p${index}`, name, index ? [name.toLowerCase()] : [name.toLowerCase(), site])) });
     const rows = [...Array.from({ length: 10 }, (_, index) => todoRow(`t${index}`, `Task ${index}`, { project: site, position: 100 - index })),
-      ...Array.from({ length: 3 }, (_, index) => todoRow(`d${index}`, `Done ${index}`, { project: site, status: 'done', completed_at: '2026-12-26T10:00:00Z' }))];
+      ...Array.from({ length: 3 }, (_, index) => todoRow(`d${index}`, `Done ${index}`, { project: site, status: 'done', completed_at: '2026-08-10T10:00:00Z' }))];
     await page.route('**/ui/api/v1/threads?**', route => route.fulfill({ json: { threads: rows, has_more: false } }));
     await page.reload();
 
@@ -143,7 +144,9 @@ for (const [width, height] of sideways) test.describe(`iPad sideways ${width}x${
     const grid = (await weeks.boundingBox())!;
     expect(grid.y + grid.height).toBeLessThanOrEqual(height);
     expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(height);
-    const cell = (await page.locator('.calendar-cell[data-day="2026-12-10"]').boundingBox())!;
+    await expect(weeks.locator('.calendar-date')).toHaveCount(42);
+    await expect(weeks.locator('.calendar-more')).toBeVisible();
+    const cell = (await page.locator('.calendar-cell[data-day="2026-08-10"]').boundingBox())!;
     const inside = await page.locator('.calendar-bar').evaluateAll((bars, box) => bars.filter(bar => {
       const one = bar.getBoundingClientRect();
       return one.x >= box.x && one.right <= box.x + box.width + 1 && one.y >= box.y && one.bottom <= box.y + box.height;
@@ -162,7 +165,7 @@ for (const [width, height] of sideways) test.describe(`iPad sideways ${width}x${
 for (const [width, height] of [[744, 1050], [820, 1100]]) test.describe(`iPad upright ${width}x${height}`, () => {
   test.use({ viewport: { width, height }, hasTouch: true, isMobile: true });
 
-  test('a tap opens no tooltip, also when the dialog it opened closes again', async ({ page }) => {
+  test('a tap and restored focus show no tip until the mouse moves', async ({ page }) => {
     await openProjects(page, { address: '#workbench', projects: [project('p1', 'Bakery', ['bakery'])] });
     const create = page.getByRole('button', { name: 'New ticket', exact: true });
     await create.tap();
