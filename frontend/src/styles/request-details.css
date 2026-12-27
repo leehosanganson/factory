@@ -171,6 +171,9 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
 }
 .workbench .peek-actions { gap: 4px; padding: 16px 24px 8px 36px; border: 0; background: var(--paper); z-index: 5; }
 .ticket-header { display: flex; align-items: center; min-width: 0; flex: 1; gap: 8px; }
+.ticket-header > .asset-tag { margin-left: auto; }
+/* Two lines at most beside the ID on a phone. */
+.ticket-header > .ticket-project > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .workbench :is(.ticket-header, .thread-result) > .ticket-project {
   display: flex; flex: 0 1 auto; align-items: center; gap: 8px; min-width: 0; min-height: var(--button-height);
   font: var(--type-small); color: var(--ink-soft); text-decoration: none; white-space: normal; overflow-wrap: anywhere;

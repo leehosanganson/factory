@@ -31,6 +31,7 @@ const sqliteBusyTimeout = 5 * time.Second
 // blindly re-queued because external effects may already have happened.
 type SQLiteStore struct {
 	sqlFiles
+	sqlAssetIDs
 	scheduleDirectory
 	projectAdmin
 	stopPolicy
@@ -81,7 +82,7 @@ func OpenSQLiteStore(path string, config Config) (*SQLiteStore, error) {
 	}
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
-	store := &SQLiteStore{db: db, sqlFiles: sqlFiles{db: db, postgres: false}, dbPath: filepath.Clean(path), config: config, closeCh: make(chan struct{}), closeDone: make(chan struct{})}
+	store := &SQLiteStore{db: db, sqlFiles: sqlFiles{db: db, postgres: false}, sqlAssetIDs: sqlAssetIDs{db: db}, dbPath: filepath.Clean(path), config: config, closeCh: make(chan struct{}), closeDone: make(chan struct{})}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	if err := db.PingContext(ctx); err != nil {

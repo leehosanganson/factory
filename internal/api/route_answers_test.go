@@ -235,6 +235,14 @@ func (a *routeAnswers) seed(path string) string {
 		check(err)
 		path = strings.NewReplacer("{thread}", created.Thread.ID, "{job}", created.Jobs[0].ID).Replace(path)
 	}
+	if strings.Contains(path, "{asset}") {
+		created, _, err := a.manager.(restjobs.ThreadStore).AdmitThreadAs(key, "alice", restjobs.Request{Repository: "widget", Task: "Paint"})
+		check(err)
+		ref := restjobs.AssetRef{Kind: restjobs.AssetTicket, Ref: created.Thread.ID}
+		numbers, err := a.manager.(restjobs.AssetIDStore).AssetNumbers(context.Background(), []restjobs.AssetRef{ref})
+		check(err)
+		path = strings.ReplaceAll(path, "{asset}", assetID(numbers[ref]))
+	}
 	if strings.Contains(path, "{goal}") {
 		goal, err := a.manager.(restjobs.GoalStore).CreateGoal("alice", restjobs.GoalInput{Repository: "widget", Name: key})
 		check(err)

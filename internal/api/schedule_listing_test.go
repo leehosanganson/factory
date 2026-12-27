@@ -103,6 +103,7 @@ func TestScheduleListingScopesOwnersAndRetainsRemovedSchedules(t *testing.T) {
 			"id": true, "owner": true, "cron": true, "time_zone": true, "repository": true, "task": true,
 			"status": true, "revision": true, "created_at": true, "updated_at": true,
 			"assignee": true, "needs_assignee": true, "next_run_at": true, "pending_occurrence_at": true, "skipped_occurrences": true,
+			"asset_id": true,
 		}
 		requiredFields := []string{"id", "owner", "cron", "time_zone", "repository", "task", "status", "revision", "created_at", "updated_at"}
 		for i, fields := range body.Schedules {

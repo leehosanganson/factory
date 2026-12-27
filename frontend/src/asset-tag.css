@@ -1,0 +1,17 @@
+.asset-tag { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); color: var(--muted); font: var(--type-small); white-space: nowrap; }
+.workbench .asset-tag-id { position: relative; display: inline-grid; align-items: center; min-height: var(--button-height); padding: 0 var(--space-1); border: 0; background: transparent; box-shadow: none; color: inherit; font: inherit; }
+/* A short ID is still easy to press: the area reaches to the left, over the type. */
+.asset-tag-id::before { content: ""; position: absolute; inset: 0 0 0 min(0px, 100% - 56px); }
+.asset-tag-id > span { grid-area: 1 / 1; user-select: text; }
+/* The place of an ID that is not known yet. */
+span.asset-tag-id { min-width: 36px; }
+/* "Copied" covers the type and the ID, so pressing it moves nothing. */
+.asset-tag-id > span:last-child { position: absolute; right: var(--space-1); }
+.asset-tag-id > span:last-child, .asset-tag-id[data-copied] > span:first-child, .asset-tag:has([data-copied]) > span { visibility: hidden; }
+.asset-tag-id[data-copied] > span:last-child { visibility: visible; }
+.workbench button.asset-tag-id:enabled:hover { background: var(--hover); color: var(--accent); }
+/* The press area above is wide enough, so the button is only as wide as the ID. */
+.workbench button.asset-tag-id { min-width: 0; }
+/* Where nothing follows it, the ID ends at the edge, not its padding. */
+:is(.request-top, .schedule-title) .asset-tag { margin-right: calc(-1 * var(--space-1)); }
+@media (width < 941px) { .workbench .asset-tag-id { min-height: 44px; } }

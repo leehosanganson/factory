@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Face } from './face';
-import { useCommandResults, useResultProject } from './command-results';
+import { useAssetResult, useCommandResults, useResultProject } from './command-results';
 import { typeOf } from './page-types';
 import { useAnnounce } from './announcer';
 import { findPages, NotebookError, type PageResult, type PageSearch } from './notebook-api';
@@ -110,6 +110,9 @@ function highlight(text: string, query: string) {
 
 type Command = { href?: string; navigation?: boolean; mark?: ProjectLink['mark']; page?: PageResult; result?: { preview?: string; face?: string; agent?: boolean; kind: string; icon: IconName; project: string; tone?: string; more?: boolean }; name: string; run: () => void };
 
+// An asset's address is a place in the app, or a picture's own file.
+const openAddress = (address: string) => { window.location.href = address; };
+
 function CommandMenu({ role, projects, commands, close }: { role: string; projects: ProjectLink[]; commands: Command[]; close: () => void }) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<string>();
@@ -130,15 +133,23 @@ function CommandMenu({ role, projects, commands, close }: { role: string; projec
     }, 200);
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [term, tooLong]);
-  const matches = commands.filter(item => item.name.toLowerCase().includes(term.toLowerCase()));
   const projectOf = useResultProject(projects);
-  const { results, pending, incomplete } = useCommandResults(role, tooLong ? '' : term, projectOf);
+  // An asset named by its ID comes before everything else, and is not listed a second time.
+  const named = useAssetResult(term, projectOf);
+  const matches: Command[] = named.found ? [{ result: named.found, href: named.found.href, name: named.found.name, run: () => { openAddress(named.found.href); } }] : [];
+  const others = (item: { href: string }) => item.href !== named.found?.href;
+  const firstCommand = matches.length;
+  matches.push(...commands.filter(item => item.name.toLowerCase().includes(term.toLowerCase())));
+  const work = useCommandResults(role, tooLong ? '' : term, projectOf);
+  const results = work.results.filter(others);
+  const pending = work.pending || named.pending;
+  const incomplete = work.incomplete;
   const firstResult = matches.length;
   for (const result of results) {
     matches.push({ result, href: result.href, name: result.name, run: () => { location.hash = result.href; } });
   }
   const firstPage = matches.length;
-  const found = answer?.results ?? [];
+  const found = (answer?.results ?? []).filter(page => others({ href: pageHref(page.notebook, page.file) }));
   for (const page of found) {
     const href = pageHref(page.notebook, page.file);
     const type = typeOf(page.type);
@@ -149,20 +160,21 @@ function CommandMenu({ role, projects, commands, close }: { role: string; projec
   const keyOf = (item: Command) => item.href ?? item.name;
   const index = Math.max(0, matches.findIndex(item => keyOf(item) === selected));
   // The first item shown is a choice too, also when it stays first after a letter: Enter must not open what a slower
-  // source puts in its place.
+  // source puts in its place. An ID being looked up is what the person asked for, so nothing is chosen before it.
   const first = matches[index] && keyOf(matches[index]);
-  useEffect(() => { if (first !== undefined) setSelected(first); }, [first, selected]);
+  useEffect(() => { if (first !== undefined && !named.pending) setSelected(first); }, [first, selected, named.pending]);
   useEffect(() => { document.getElementById('command-' + index)?.scrollIntoView({ block: 'nearest' }); }, [index]);
   const searching = !!term && !tooLong && !failure && !answer;
   const gaps = [
     answer?.truncated && (found.length ? 'More pages may match.' : 'No pages found yet. Some pages were not searched.'),
+    named.failed && 'The ID could not be looked up.',
     incomplete && 'Some tickets or goals could not be searched.',
   ].filter(Boolean).join(' ');
   const message = tooLong ? 'Use up to 200 characters to search pages.'
     : failure || (searching ? !matches.length && 'Searching pages…'
       : gaps || (answer && !pending && !matches.length && 'No matches'));
   useAnnounce(!searching && message);
-  const shown = results.filter(result => !('more' in result)).length;
+  const shown = firstCommand + results.filter(result => !('more' in result)).length;
   useAnnounce(shown > 0 && !pending && (shown === 1 ? '1 result found' : shown + ' results found'));
   useAnnounce(found.length > 0 && (found.length === 1 ? '1 page found' : `${found.length} pages found`));
   useAnnounce(searching && 'Searching pages…', 'polite', 1000);
@@ -209,9 +221,12 @@ function CommandMenu({ role, projects, commands, close }: { role: string; projec
       <IconButton icon="close" label="Close search" onClick={close}/>
     </div>
     <div id="commands" role="listbox" aria-label="Commands and pages">
+      {named.found && <div role="group" aria-label="Asset">
+        <div className="command-pages" aria-hidden="true">Asset</div>{option(matches[0], 0)}
+      </div>}
       {['Navigate', 'Actions', 'Projects'].map(group => {
-        const rows = matches.slice(0, firstResult).map((item, i) =>
-          (item.navigation ? 'Navigate' : item.mark ? 'Projects' : 'Actions') === group ? option(item, i) : null);
+        const rows = matches.slice(firstCommand, firstResult).map((item, i) =>
+          (item.navigation ? 'Navigate' : item.mark ? 'Projects' : 'Actions') === group ? option(item, firstCommand + i) : null);
         return rows.some(Boolean) && <div key={group} role="group" aria-label={group}>
           <div className="command-pages" aria-hidden="true">{group}</div>{rows}
         </div>;

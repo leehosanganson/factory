@@ -37,6 +37,7 @@ export class LiveMock {
   rev = 0;
   seq = 0;
   epoch = 'epoch-1';
+  assetID?: string;
   // posts records every steps POST as it arrived, accepted or not.
   readonly posts: Posted[] = [];
   // decisions records every keep and drop POST as it arrived.
@@ -194,6 +195,7 @@ export class LiveMock {
     this.users.set(`client-${this.clients}`, user.id);
     return {
       ...template,
+      asset_id: this.assetID,
       epoch: this.epoch,
       rev: this.rev,
       seq: this.seq,

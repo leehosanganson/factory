@@ -1,10 +1,11 @@
-import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { useAnnounce } from './announcer';
 import { IconButton } from './icons';
 import { confirmLayer, Sheet } from './layer';
 import { type History, JobDetail, Recovery, useRecoveryCount } from './operations';
 import { ListError, LoadingRows, Page } from './page';
 import { RecentRequests } from './recent-requests';
+import { scheduleFromHash } from './route';
 import type { Job, Session } from './request-review';
 import { type RequestTemplate, SavedRequests } from './request-templates';
 import { type Schedule, ScheduleCard } from './schedule-card';
@@ -39,7 +40,9 @@ export function RecentPanel({ jobs, folded, onOpen, retry }: { jobs: Loaded<Job>
 
 // TasksAndSchedules is the admin's page of work that repeats and work kept for reuse. What needs recovery comes first,
 // and only while something does.
-export function TasksAndSchedules({ session, people, schedules, scheduleRevision, jobs, runSheet, start, onStarted, messages, onInspect, onRefresh, refreshSchedules, refreshJobs, onError, onUse }: {
+export function TasksAndSchedules({ opened, session, people, schedules, scheduleRevision, jobs, runSheet, start, onStarted, messages, onInspect, onRefresh, refreshSchedules, refreshJobs, onError, onUse }: {
+  // opened is the schedule its own address names. Its sheet opens, and closing it leads back to the list.
+  opened: string;
   session: Session;
   people: Person[];
   schedules: Loaded<Schedule>;
@@ -66,6 +69,11 @@ export function TasksAndSchedules({ session, people, schedules, scheduleRevision
   const recovery = useRecoveryCount(refresh);
   const [showRemoved, setShowRemoved] = useState(false);
   const [editing, setEditing] = useState('');
+  const edited = useRef('');
+  useEffect(() => {
+    if (edited.current && !editing && scheduleFromHash(window.location.hash)) window.location.replace('#operations');
+    edited.current = editing;
+  }, [editing]);
   // The start is used once, so coming back to this page later does not open the sheet again.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => onStarted(), []);
@@ -90,7 +98,7 @@ export function TasksAndSchedules({ session, people, schedules, scheduleRevision
   const empty = !schedules.error && kept?.length === 0;
   const create = <button type="button" className="page-create" aria-haspopup="dialog" onClick={() => setComposing(true)}>New schedule</button>;
   const card = (schedule: Schedule) => <ScheduleCard key={schedule.id} schedule={schedule} agents={session.agents} repositories={session.repositories} people={people} me={session.principal_id}
-    revision={scheduleRevision} csrf={csrf} onInspect={onInspect} onRefresh={refreshSchedules} onError={onError} onEditing={(open) => setEditing(open ? schedule.id : '')}/>;
+    revision={scheduleRevision} csrf={csrf} onInspect={onInspect} onRefresh={refreshSchedules} onError={onError} opened={opened === schedule.id} onEditing={(open) => setEditing(open ? schedule.id : '')}/>;
 
   return <Page id="operations" title="Schedules" className="schedules-page" messages={messages} tools={<>
     <IconButton icon="refresh" label="Refresh" onClick={() => {

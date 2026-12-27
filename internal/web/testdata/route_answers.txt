@@ -50,6 +50,7 @@
 /v1/project-folders
 /v1/calendar/
 /v1/calendar/extra
+/v1/assets
 /v1/webhooks/github/issues
 /v1/templates/
 /v1/templates/{template}/
@@ -253,6 +254,8 @@
 /v1/events/{event}/occurrences/
 /v1/events/{event}/occurrences/2027-01-08/extra
 /v1/events//occurrences/2027-01-08
+/v1/assets/
+/v1/assets/{asset}/extra
 /v1/goals/
 /v1/goals/{goal}/
 /v1/goals/{goal}/extra
@@ -480,10 +483,13 @@
 /v1/threads/{thread}
 /v1/threads/{thread}/entries
 /v1/jobs/{job}
+/v1/assets/{asset}
 /v1/threads/extra
 /v1/jobs/extra
 /v1/threads/jobs
 /v1/threads/entries
+/v1/assets/A-999999
+/v1/assets/none
 /v1/jobs/{job}/download
 /v1/jobs/{job}/files
 /v1/folder/notebooks/{project}/pages/plan.md/history/extra

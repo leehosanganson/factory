@@ -1,7 +1,10 @@
 import { useContext, useEffect, useState } from 'react';
 import { useKeyboardInset } from './phone-fold';
-import { api } from './api';
+import { api, type ApiError } from './api';
 import { statusIcons } from './everything';
+import { assetHref, assetID, readAsset, type Asset } from './asset-address';
+import { findPages, type PageRead } from './notebook-api';
+import { typeOf } from './page-types';
 import { FolderNames, FolderProjectsContext, repositoryLabel } from './folder-names';
 import type { Goal } from './goals';
 import { folderAddress, type ProjectLink } from './project-directory';
@@ -18,6 +21,42 @@ export function useResultProject(projects: ProjectLink[]) {
   return (alias: string, title?: string) => nameOf(alias, title
     || projects.find(({ href }) => href === folderAddress + encodeURIComponent(alias))?.name
     || repositoryLabel(alias, folders)).text;
+}
+
+const assetLooks = {
+  ticket: { word: 'Ticket', icon: 'checkCircle' }, page: { word: 'Note', icon: 'page' }, picture: { word: 'File', icon: 'picture' },
+  schedule: { word: 'Schedule', icon: 'clock' }, code: { word: 'Code', icon: 'code' },
+} as const;
+
+// useAssetResult finds the one asset a search such as "a-142" names. Only a page's notebook knows its title and type, so that
+// is asked too, and the file name stands in when no Worker answers.
+export function useAssetResult(term: string, projectOf: (alias: string) => string) {
+  const wanted = assetID(term);
+  const [answer, setAnswer] = useState<{ id: string; asset?: Asset; page?: PageRead['page']; failed?: boolean }>();
+  useEffect(() => {
+    if (!wanted) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timer = window.setTimeout(async () => {
+      try {
+        const asset = await readAsset(wanted, signal);
+        const page = asset.kind === 'page' ? await findPages<PageRead>(`/${encodeURIComponent(asset.project!)}/pages/${encodeURIComponent(asset.file!)}`, signal).then(read => read.page, () => undefined) : undefined;
+        if (!signal.aborted) setAnswer({ id: wanted, asset, page });
+      } catch (error) {
+        if (!signal.aborted) setAnswer({ id: wanted, failed: (error as ApiError).status !== 404 });
+      }
+    }, 200);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [wanted]);
+  if (!wanted || answer?.id !== wanted) return { pending: !!wanted, failed: false };
+  const { asset, page } = answer;
+  if (!asset) return { pending: false, failed: !!answer.failed };
+  const type = page && typeOf(page.type);
+  const look = assetLooks[asset.kind];
+  return { pending: false, failed: false, found: {
+    name: page?.title || asset.title || asset.file || asset.project || wanted, href: assetHref(asset), project: projectOf(asset.project ?? ''), preview: wanted,
+    kind: type?.name ?? look.word, icon: type?.icon ?? look.icon,
+  } };
 }
 
 // Read once per search session, not once per letter. Leaving the menu cancels both listings.

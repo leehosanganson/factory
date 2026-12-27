@@ -524,7 +524,7 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, caller r
 			return
 		}
 		if data, ok := h.awaitNotebookCall(w, r, "search_pages", "", person.pageSearch(q)); ok {
-			writeNotebookAnswer(w, person.OpenPages(data))
+			writeNotebookAnswer(w, h.withPageIDs("", person.OpenPages(data)))
 		}
 		return
 	}
@@ -592,7 +592,9 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, caller r
 		if r.URL.Query().Get("links") == "true" {
 			args["links"] = "true"
 		}
-		h.notebookCall(w, r, http.StatusOK, "list_pages", route.name, args)
+		if data, ok := h.awaitNotebookCall(w, r, "list_pages", route.name, args); ok {
+			writeNotebookAnswer(w, h.withPageIDs(route.name, data))
+		}
 		return
 	}
 	pagePath := "pages/" + route.file
@@ -618,7 +620,7 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, caller r
 	}
 	if r.Method == http.MethodGet {
 		data, err := h.pages.Read(r.Context(), route.name, pagePath)
-		writePageAnswer(w, data, err)
+		h.writePage(w, route.name, data, err)
 		return
 	}
 	h.savePage(w, r, route.name, pagePath, caller)
@@ -687,6 +689,9 @@ func (h *Handler) settleResult(w http.ResponseWriter, r *http.Request, kind stri
 	}
 	defer unlock()
 	data, err := h.backend.callNotebook(r.Context(), kind, result.Request.Repository, args)
+	if err == nil {
+		h.moveAssetIDs(result.Request.Repository, data)
+	}
 	if err == nil || refusedAs(err, done) {
 		moveTicket()
 	}
@@ -881,7 +886,7 @@ func (h *Handler) restoreVersion(w http.ResponseWriter, r *http.Request, name, p
 		return
 	}
 	data, err := h.pages.Restore(r.Context(), name, pagePath, version, input.BaseHash, h.pageCredits(principal, ""))
-	writePageAnswer(w, data, err)
+	h.writePage(w, name, data, err)
 }
 
 // notebookSummary is one ready notebook in the notebook list.
@@ -933,7 +938,7 @@ func (h *Handler) createNotebook(w http.ResponseWriter, r *http.Request, maker v
 	}
 	if input.Project != nil {
 		// A project they do not see is refused like one that never was, before anything is made.
-		seen, err := maker.ProjectGroups(r.Context())
+		seen, _, err := maker.ProjectGroups(r.Context())
 		if err == nil && projectGroupByID(seen, *input.Project) == nil {
 			err = restjobs.ErrNotFound
 		}
@@ -1027,7 +1032,7 @@ func (h *Handler) savePage(w http.ResponseWriter, r *http.Request, name, pagePat
 		return
 	}
 	data, err := h.pages.Save(r.Context(), name, pagePath, input.Content, input.BaseHash, h.pageCredits(caller.ID, ""))
-	writePageAnswer(w, data, err)
+	h.writePage(w, name, data, err)
 }
 
 // notebookCall makes one call to the notebook's backend and writes its data as the response.

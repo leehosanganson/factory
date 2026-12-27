@@ -52,6 +52,7 @@ type leakDatabase interface {
 	restjobs.ProjectAccessStore
 	restjobs.ProjectGroupStore
 	restjobs.ProjectCheckPresetStore
+	restjobs.AssetIDStore
 	restjobs.RecoveryClassifier
 	restjobs.RecoveryReader
 	restjobs.WorkerSessionListingStore
@@ -72,6 +73,8 @@ type leakStore struct {
 	late func()
 	// failGroups makes only the projects unreadable.
 	failGroups atomic.Bool
+	// failAssets makes only the asset IDs unreadable.
+	failAssets atomic.Bool
 	// beforeClose runs after a request looked at a ticket and before it closes it.
 	beforeClose func()
 }
@@ -114,6 +117,13 @@ func (s *leakStore) ChangeProjectGroups(ctx context.Context, actor string, chang
 	return s.leakDatabase.ChangeProjectGroups(ctx, actor, change)
 }
 
+func (s *leakStore) AssetNumbers(ctx context.Context, refs []restjobs.AssetRef) (map[restjobs.AssetRef]int64, error) {
+	if s.failAssets.Load() {
+		return nil, errors.New("the database is away")
+	}
+	return s.leakDatabase.AssetNumbers(ctx, refs)
+}
+
 func (s *leakStore) runLate() {
 	if late := s.late; late != nil {
 		s.late = nil
@@ -151,6 +161,7 @@ type leakWorld struct {
 type leakTarget struct {
 	name, thread, job, goal, template, schedule, group     string
 	event                                                  string
+	asset, codeAsset, pageAsset                            string
 	work, client, epoch, suggestion, comment, commentReply string
 }
 
@@ -159,6 +170,7 @@ func (target leakTarget) filled() leakTarget {
 		*id = cmp.Or(*id, unknownID)
 	}
 	for id, unknown := range map[*string]string{
+		&target.asset: "A-999999", &target.codeAsset: "A-999999", &target.pageAsset: "A-999999",
 		&target.work: "d-unknown", &target.client: "c-unknown", &target.epoch: "e-unknown",
 		&target.suggestion: "s-unknown", &target.comment: "pc-unknown", &target.commentReply: "m-unknown",
 	} {
@@ -465,6 +477,9 @@ func (w *leakWorld) addLimitedWork() {
 	mine.group = w.group(bob, leakMarker, limitedProject, "widget")
 	owned.group = w.group(alice, leakMarker)
 	w.must(bob, "PUT", projectCanvas(mine.group), movedBody(card(limitedProject, "page:"+leakMarker+".md", 1, 1), card("widget", "", 2, 2)))
+	mine.asset, owned.asset = w.assetID(restjobs.AssetTicket, created), w.assetID(restjobs.AssetSchedule, mine.schedule)
+	mine.codeAsset, owned.codeAsset = w.assetID(restjobs.AssetCode, limitedProject), w.assetID(restjobs.AssetTicket, assigned)
+	mine.pageAsset, owned.pageAsset = w.assetID(restjobs.AssetPage, limitedNotebook+"/"+leakMarker+".md"), w.assetID(restjobs.AssetPicture, limitedNotebook+"/"+leakMarker+".png")
 	w.holdings = append(w.holdings, mine, owned)
 	for i := range w.targets {
 		w.targets[i].goal = mine.goal
@@ -483,6 +498,14 @@ func (w *leakWorld) addLimitedWork() {
 		w.must(admin, "PUT", path+"/goal", `{"goal_id":"`+mine.goal+`"}`)
 		w.must(alice, "POST", path+"/comments", `{"body":"`+leakMarker+`"}`)
 	}
+}
+
+func (w *leakWorld) assetID(kind, name string) string {
+	w.t.Helper()
+	ref := restjobs.AssetRef{Kind: kind, Ref: name}
+	numbers, err := w.store.leakDatabase.AssetNumbers(context.Background(), []restjobs.AssetRef{ref})
+	w.check(err)
+	return assetID(numbers[ref])
 }
 
 func (w *leakWorld) replyJob(thread, entry string) string {
@@ -669,6 +692,7 @@ var leakExamples = map[string][]leakCall{
 		{"/v1/project-folders/" + openNotebook, `{"project":"{group}","from":"{group}"}`},
 	},
 
+	"GET /v1/assets/{id}": {{path: "/v1/assets/{asset}"}, {path: "/v1/assets/{codeAsset}"}, {path: "/v1/assets/{pageAsset}"}},
 	"POST /v1/goals": {
 		{body: `{"project":"{project}","name":"Ship"}`},
 		{body: `{"project":" {project} ","name":"Ship"}`},
@@ -1144,7 +1168,7 @@ func (w *leakWorld) answer(caller leakCaller, method, path, body string, target 
 	open, key := w.open[caller.id], w.key()
 	fill := strings.NewReplacer("{key}", key, "{work}", target.work, "{client}", target.client, "{epoch}", target.epoch,
 		"{suggestion}", target.suggestion, "{comment}", target.comment, "{reply}", target.commentReply, "{thread}", target.thread, "{job}", target.job, "{goal}", target.goal, "{template}", target.template, "{schedule}", target.schedule, "{group}", target.group, "{openGroup}", open.group,
-		"{event}", target.event, "{openEvent}", open.event,
+		"{event}", target.event, "{asset}", target.asset, "{codeAsset}", target.codeAsset, "{pageAsset}", target.pageAsset, "{openEvent}", open.event,
 		"{project}", project, "{notebook}", notebook, "{open}", open.thread, "{openTemplate}", open.template, "{openSchedule}", open.schedule)
 	response := w.askWith(caller, method, fill.Replace(path), fill.Replace(body), key, 1)
 	header, err := json.Marshal(response.Header())

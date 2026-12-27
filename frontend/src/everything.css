@@ -27,9 +27,9 @@
 .every-project-field .select-trigger .project-tile { width: 20px; height: 20px; }
 .every-project-field.filtered .select-trigger { border-color: var(--accent); background: var(--accent-tint); color: var(--accent); }
 .every-list { list-style: none; margin: 0; padding: 0; }
-.every-row { position: relative; display: grid; grid-template-columns: var(--list-mark) minmax(0, 1fr) minmax(0, 30%) 4rem 4.25rem; grid-template-areas: "mark title project face time"; height: var(--row-height); }
+.every-row { position: relative; display: grid; grid-template-columns: var(--list-mark) minmax(0, 1fr) 4.25rem minmax(0, 30%) 4rem 4.25rem; grid-template-areas: "mark title id project face time"; height: var(--row-height); }
 .every-row + .every-row:not(.every-gap) { border-top: 1px solid var(--line); }
-.every-link mark { background: var(--accent-tint); color: var(--accent); font-weight: 600; }
+.everything-page :is(.every-link, .every-id) mark { background: var(--accent-tint); color: var(--accent); font-weight: 600; }
 .every-row[data-priority] .every-link { font-weight: 600; }
 .everything-page [data-kind="notebook"] .every-mark { background: var(--accent-tint); color: var(--accent); border-radius: var(--radius); }
 .every-row[data-kind="page"] .every-link { font-weight: 400; color: var(--ink-soft); }
@@ -100,6 +100,7 @@
 .every-link:focus { outline: none; }
 .every-project { grid-area: project; display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--muted); }
 .every-project-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.every-id { grid-area: id; flex: none; color: var(--muted); font: var(--type-small); white-space: nowrap; }
 .every-face { grid-area: face; display: flex; justify-content: end; min-width: 0; }
 .every-count { gap: var(--space-1); align-items: center; justify-content: end; color: var(--muted); font-size: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .every-time { grid-area: time; justify-self: end; white-space: nowrap; }
@@ -114,6 +115,11 @@
   .every-row { grid-template-columns: var(--list-mark) minmax(0, 1fr) 26px 4.25rem; grid-template-areas: "mark title face time"; align-content: center; row-gap: 0; height: 56px; }
   .every-row[data-kind="notebook"] { grid-template-columns: var(--list-mark) minmax(0, 1fr) 4rem 4.25rem; }
   .every-row:has(.every-project) { grid-template-areas: "mark title face time" "mark project face time"; grid-template-rows: auto auto; }
+  /* The ID stands under the time, or in its place. */
+  .every-row:has(.every-id) { grid-template-areas: "mark title face time" "mark title face id"; grid-template-rows: auto auto; }
+  .every-row:has(.every-id):has(.every-project) { grid-template-areas: "mark title face time" "mark project face id"; }
+  .every-row > .every-id { justify-self: end; }
+  .every-row:not(:has(.every-time)) > .every-id { grid-row: 1 / -1; }
   .every-project { font-size: var(--text); }
   .every-tools { display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, 40%); }
   .every-kinds { flex-wrap: wrap; gap: 2px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }

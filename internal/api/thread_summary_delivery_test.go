@@ -68,7 +68,7 @@ func TestThreadListingDeliveryFollowsTheRequestPage(t *testing.T) {
 			}
 		}
 		for _, viewer := range []string{"alice", "bob"} {
-			body, err := json.Marshal(handler.projectTeammateThreadRow(tc.thread, viewer))
+			body, err := json.Marshal(handler.projectTeammateThreadRow(tc.thread, viewer, ""))
 			if err != nil {
 				t.Fatal(err)
 			}
