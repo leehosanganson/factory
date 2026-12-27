@@ -31,7 +31,7 @@ export function ModelStep({ csrf, onReady }: { csrf: string; onReady: () => void
   }, []);
   useAnnounce(error, 'assertive');
   useAnnounce(pending && 'Testing the AI model');
-  if (!known) return null;
+  if (!known) return <div className="setup-model" aria-hidden="true"/>;
   if (!agent) return <a className="setup-primary" href={chooseModel}>Choose an AI model</a>;
   // A model chosen earlier stays the choice.
   const { provider, model } = agent.settings.model ? agent.settings : agent.worker_models![0];
