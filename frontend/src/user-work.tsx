@@ -3,7 +3,7 @@ import { api } from './api';
 import { useAnnounce } from './announcer';
 import { FolderNames } from './folder-names';
 import { ListError, LoadingRows } from './page';
-import { requestStatus, StatusChip } from './status';
+import { answerPending, requestStatus, StatusChip } from './status';
 import { threadLabel, type Thread } from './thread-card';
 
 const groups = [
@@ -41,6 +41,13 @@ export function useUserWork(kind: 'person' | 'agent', id: string, threads: Threa
   return { work, content, missing: error === gone };
 }
 
+// "Needs you" speaks to the reader, so another user's page names what the ticket needs.
+function statusHere(ticket: Thread, mine: boolean) {
+  const status = requestStatus(ticket);
+  if (mine || status.key !== 'needs_you') return status;
+  return { ...status, word: answerPending(ticket) ? 'Needs an answer' : 'Needs a decision' };
+}
+
 function WorkGroups({ work }: { work: Work }) {
   const folder = useContext(FolderNames);
   if (!groups.some(([key]) => work[key].tickets.length)) return <p className="muted">No tickets yet.</p>;
@@ -56,7 +63,7 @@ function WorkGroups({ work }: { work: Work }) {
             <small>{ticket.asset_id || ticket.id.replace(/^ticket-(\d+)$/, '#$1')}</small>
             <span>{threadLabel(ticket)}</span>
             <small>{ticket.project && folder(ticket.project).text}</small>
-            {date ? <time dateTime={date}>{new Date(date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</time> : <StatusChip status={requestStatus(ticket)}/>}
+            {date ? <time dateTime={date}>{new Date(date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</time> : <StatusChip status={statusHere(ticket, work.user.me)}/>}
           </a>;
         })}
         {more && <small className="muted">More tickets not shown</small>}

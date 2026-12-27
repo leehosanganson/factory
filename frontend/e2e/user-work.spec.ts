@@ -29,6 +29,8 @@ for (const width of [390, 1440]) {
     await expect(rows).toHaveCount(6);
     await expect(rows.first()).toContainText('A-61');
     await expect(rows.first()).toContainText('Garden');
+    await expect(rows.filter({ hasText: 'greenhouse temperature' })).toContainText('Needs an answer');
+    await expect(profile.getByText('Needs you')).toHaveCount(0);
     await expect(profile.getByRole('heading', { level: 3 })).toHaveText(['Working on', 'Up next', 'Waiting for approval or an answer', 'Finished lately', ...(user === agent ? ['How to work'] : [])]);
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
