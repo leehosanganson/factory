@@ -97,8 +97,8 @@ type remoteWorkerClient struct {
 	formerWorkerIDsRejected atomic.Bool
 	// projectRepliesRejected records that the Controller rejected project_replies, so later claims omit it.
 	projectRepliesRejected atomic.Bool
-	// handInRejected records that the Controller rejected hand_in, so later claims omit it.
-	handInRejected atomic.Bool
+	// handInRejected is when the Controller rejected hand_in, in Unix seconds, as agentBriefsRejected is for its field.
+	handInRejected atomic.Int64
 	// agentBriefsRejected is when the Controller rejected agent_briefs, in Unix seconds. Claims omit it for
 	// createdAgentsPause, and then ask again, so that agents get their instructions soon after the Controller is updated.
 	agentBriefsRejected atomic.Int64
@@ -402,7 +402,7 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 	}
 	// A Worker without named agents has no agent with a brief.
 	sendBriefs := c.hasNativeRuns() && time.Since(time.Unix(c.agentBriefsRejected.Load(), 0)) >= createdAgentsPause
-	sendHandIn := c.hasNativeRuns() && !c.handInRejected.Load()
+	sendHandIn := c.hasNativeRuns() && time.Since(time.Unix(c.handInRejected.Load(), 0)) >= createdAgentsPause
 	status, err := c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, liveSent, sendSandboxed, sendNotes, sendProjectReplies, former, sendBriefs, sendHandIn, &claim)
 	if err != nil && sendHandIn && status == http.StatusBadRequest {
 		// The newest field goes first. A Controller that rejects an older one rejects this too, so no retry below
@@ -411,7 +411,7 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, liveSent, sendSandboxed, sendNotes, sendProjectReplies, former, sendBriefs, false, &claim)
 		defer func() {
 			if err == nil {
-				c.handInRejected.Store(true)
+				c.handInRejected.Store(time.Now().Unix())
 			}
 		}()
 	}

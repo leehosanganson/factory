@@ -123,6 +123,7 @@ type askThread struct {
 	publisher     *remotePublisherFake
 	checks        [][]string
 	jobs          int
+	handIn        bool
 }
 
 func newAskThread(t *testing.T, checks ...[]string) *askThread {
@@ -150,6 +151,7 @@ func (a *askThread) run(runner harness.Runner) remoteWorkerFinish {
 	defer server.Close()
 	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret", publisher: a.publisher}
 	claim := remoteWorkerClaim{
+		HandIn:      a.handIn,
 		Publication: &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"},
 		Job:         remoteWorkerJob{ID: id, ThreadID: "00000000-0000-4000-8000-0000000000aa", ThreadPosition: a.jobs},
 		Attempt:     remoteWorkerAttempt{JobID: id, Generation: 1, OwnerToken: strings.Repeat("a", 64), WorkerID: "worker-a", BootID: "boot-a"},

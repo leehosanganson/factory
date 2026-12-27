@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"unicode/utf8"
@@ -170,6 +171,11 @@ func (f *handInFolder) read(redact func(string) string) *restjobs.HandIn {
 		return nil
 	}
 	return left
+}
+
+// handedInFiles reports whether the agent left a note or ticket that the Controller can make.
+func handedInFiles(left *restjobs.HandIn) bool {
+	return left != nil && slices.ContainsFunc(left.Files, func(file restjobs.HandInFile) bool { return file.Refused == "" })
 }
 
 // readHandInDir lists a folder by name. A folder that the agent locked is opened again.

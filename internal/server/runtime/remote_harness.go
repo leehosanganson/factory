@@ -364,6 +364,9 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		} else if awaitingAnswer != nil && errors.Is(err, restworker.ErrNoProviderChanges) {
 			// The agent asked before it changed anything, so there is nothing to publish yet.
 			err = nil
+		} else if handedInFiles(left) && errors.Is(err, restworker.ErrNoProviderChanges) {
+			// The new notes and tickets are the result.
+			err = nil
 		}
 		if errors.Is(err, restworker.ErrNoProviderChanges) {
 			evidence.Failure = restjobs.FailureNoChanges

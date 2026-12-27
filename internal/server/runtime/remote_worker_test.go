@@ -1428,7 +1428,7 @@ func TestRemoteWorkerClaimFallsBackWhenAnOlderControllerRejectsLiveNotes(t *test
 	client.harnessRuns = map[string]*harnessAgentRun{"pi": {native: nativeHarness{adapter: "pi"}}}
 	// This Controller refused the newer fields just now; TestRemoteWorkerSaysItIsSandboxed has them all.
 	client.agentBriefsRejected.Store(time.Now().Unix())
-	client.handInRejected.Store(true)
+	client.handInRejected.Store(time.Now().Unix())
 	first, err := client.claim(context.Background(), "claim-first")
 	if err != nil || first == nil || first.Job.ID != jobID {
 		t.Fatalf("claim against an older Controller = %+v, %v; want the job", first, err)
@@ -1507,11 +1507,10 @@ func TestRemoteWorkerSaysItIsSandboxed(t *testing.T) {
 				}
 				// A Controller that is updated meanwhile gets asked again, without a restart of the Worker.
 				client.agentBriefsRejected.Store(time.Now().Add(-createdAgentsPause).Unix())
-				if briefs = nil; unknown <= 1 {
-					return
-				}
-				if _, err := client.claim(t.Context(), "third"); err != nil || briefs[0] != true {
-					t.Errorf("after the pause: briefs %v, %v", briefs, err)
+				client.handInRejected.Store(time.Now().Add(-createdAgentsPause).Unix())
+				briefs, handIns = nil, nil
+				if _, err := client.claim(t.Context(), "third"); err != nil || briefs[0] != true || handIns[0] != true {
+					t.Errorf("after the pause: briefs %v, hand-ins %v, %v", briefs, handIns, err)
 				}
 			})
 		}

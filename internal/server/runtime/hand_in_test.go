@@ -176,6 +176,21 @@ func TestARunHandsInWhatItsAgentLeft(t *testing.T) {
 	})
 }
 
+// On a GitHub project new notes and tickets are a result without a pull request. A file that was refused is none.
+func TestAHandInNeedsNoPullRequest(t *testing.T) {
+	for name, want := range map[string]restjobs.Status{"a.md": restjobs.StatusSucceeded, "a.txt": restjobs.StatusFailed} {
+		thread := newAskThread(t)
+		thread.handIn = true
+		finished := thread.run(runnerFunc(func(task harness.Task) error {
+			mustWrite(t, task.HandInDir+"/notes/"+name, "Decision", 0o600)
+			return nil
+		}))
+		if finished.Status != want || (finished.HandIn != nil) != (want == restjobs.StatusSucceeded) || finished.Publication != nil || thread.publisher.calls != 0 {
+			t.Errorf("%s: %+v, published %d times", name, finished, thread.publisher.calls)
+		}
+	}
+}
+
 // A stopped run hands in nothing.
 func TestAStoppedRunHandsInNothing(t *testing.T) {
 	controller := &folderTestController{}
