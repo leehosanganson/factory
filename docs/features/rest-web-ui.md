@@ -485,14 +485,13 @@ The former extended-suite target and mock Compose smoke are removed, not hidden 
 | `inbox.feature` | Answer an agent's question, give a ticket to another person, and get alerts from a message server of your own |
 | `notes.feature` | Format and link notes, go back to an earlier version, decide on an agent's suggestion, write and comment together, add a picture, record a decision, download a note, write without a connection, combine two changes |
 | `finding.feature` | Search, look through Assets, open an asset by its ID, and use the canvas |
-| `planning.feature` | Use the calendar, a repeating event, a goal, a schedule for a teammate, and the week's digest |
+| `planning.feature` | Use the calendar, a repeating event, a goal, a schedule for a teammate or an agent, and the week's digest |
 | `team.feature` | Join by a link, let members invite people, reset a user's sign-in, remove a user, name an agent and see what it does, and connect an agent of your own |
 | `account.feature` | Change a password or the shown name, turn on two-step sign-in, and use a recovery code |
 
 Not written yet:
 
 - **Choose who can open a project**: agents in such a project need the Docker sandbox, which this run does not start.
-- **Give an agent work on a schedule**: the result of such a run opens only as a job page, where nobody can approve it, so the journey has no end yet.
 - **Connect GitHub or GitLab, add a public Git link, take in issues, open a pull request, and sign in with Google or GitHub**: each needs a service outside this computer.
 - **Get alerts in the browser, or through Slack, Discord or ntfy.sh**: they go through outside services too.
 - **Install Factory as an app**: the browser's own window asks for it, and a test cannot press its buttons.
