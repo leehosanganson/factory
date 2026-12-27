@@ -148,9 +148,11 @@ test('an answer to the agent has the typing line right above it, and moves nothi
 
 for (const slow of [false, true]) {
   test(`signing out says that the person left first${slow ? ', and does not wait long for the answer' : ''}`, async ({ page }, info) => {
-    await open(page, info);
+    const { words } = await open(page, info);
     await page.getByRole('link', { name: 'Open full page' }).click();
     await expect(page.getByRole('heading', { name: 'Alpha' })).toBeFocused();
+    // The sheet that closed says so too. Only what the full page says counts from here.
+    await expect.poll(() => words.map((word) => word.state)).toContain('closed');
     const said: string[] = [];
     await page.route('**/ui/api/v1/threads/a/presence', async (route) => {
       said.push(route.request().postDataJSON().state);
