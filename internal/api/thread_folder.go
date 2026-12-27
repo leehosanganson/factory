@@ -193,6 +193,9 @@ func (h *Handler) threadFolderResult(s restjobs.ThreadSnapshot) (string, *Folder
 	if action := f.latestApprovalLocked(job.ID); action != nil {
 		switch action.Status {
 		case "failed":
+			if action.approval.latestID != s.Jobs[len(s.Jobs)-1].ID {
+				break
+			}
 			result.ApprovalError = action.Message
 			if action.Mismatch != nil {
 				result.ApprovalError, result.OtherBranch = "", action.Mismatch

@@ -71,4 +71,22 @@ func TestApproveFolderOnAnotherBranch(t *testing.T) {
 	if len(actions) != 1 || actions[0].ConfirmedBranch != "other" {
 		t.Fatalf("second press: %+v", actions)
 	}
+	sync.Results = []folderResultDTO{{ID: actions[0].ID, Message: "Not applied.", Mismatch: &FolderOtherBranch{Open: "third", Expected: "main"}}}
+	h.folders.sync(sync)
+	if _, _, _, err := m.AdmitThreadJobAs(id, "again", "alice", restjobs.Request{Repository: "site", Task: "Explain"}); err != nil {
+		t.Fatal(err)
+	}
+	next, err := m.ClaimNextAttemptForWorker("worker", "boot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.FinishAttempt(next.Attempt, restjobs.StatusSucceeded); err != nil {
+		t.Fatal(err)
+	}
+	body = teammateGet(t, h, "/v1/threads/"+id, alice).Body.String()
+	if strings.Contains(body, "other_branch") || strings.Contains(body, "approval_error") {
+		t.Error("previous refusal still shown")
+	}
+	approve("third", 409)
+	approve("", 202)
 }
