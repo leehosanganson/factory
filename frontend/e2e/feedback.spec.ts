@@ -239,7 +239,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     expect(Math.min(...ratios)).toBeGreaterThanOrEqual(4.5);
     await page.setViewportSize({ width: 390, height: 844 });
     const nav = page.getByRole('navigation', { name: 'Quick navigation' });
-    const buttons = nav.locator('a, button');
+    const buttons = nav.locator('a:visible, button:visible');
     await expect(buttons).toHaveCount(5);
     for (const [index, name] of ['Inbox', 'Board', 'New ticket', 'Assets', 'More'].entries()) await expect(buttons.nth(index)).toHaveAccessibleName(name);
     for (const target of await buttons.all()) {

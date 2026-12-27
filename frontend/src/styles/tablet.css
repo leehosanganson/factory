@@ -13,7 +13,7 @@
   }
   .phone-bar :is(button, a) { flex: none; }
   .phone-bar .rail-search { display: grid; }
-  .phone-bar .phone-icon .count-badge { left: auto; right: 0; top: 0; bottom: auto; min-width: 18px; padding: 0 4px; font-size: var(--meta); line-height: 18px; }
+  .phone-bar .phone-icon .count-badge { left: 12px; right: auto; top: -8px; bottom: auto; min-width: 18px; padding: 0 4px; font-size: var(--meta); line-height: 18px; }
   .workbench .selection-action { left: var(--sidebar-width); }
   .workbench .ticket-lanes:is([data-count="4"], [data-count="5"]),
   .ticket-lanes > .done-lane .ticket-stack { grid-template-columns: repeat(2, minmax(0, 1fr)); }
