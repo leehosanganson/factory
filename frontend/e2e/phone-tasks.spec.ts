@@ -1,4 +1,4 @@
-import { visitPage } from './navigation.js';
+import { visitPage, visitSettings } from './navigation.js';
 import { expect, test } from './fixture.js';
 import type { Page } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -14,15 +14,15 @@ function shots() {
   return process.env.POLISH_SHOTS ?? 'test-results/polish-shots';
 }
 
-async function openTasks(page: Page, width: number) {
+async function openTasks(page: Page, width: number, activity = false) {
   await mkdir(shots(), { recursive: true });
   const fixture = await runtime();
   await page.setViewportSize({ width, height: 844 });
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await visitPage(page, 'Schedules');
-  await expect(page.getByRole('region', { name: 'Helper sessions' })).toBeVisible();
+  if (activity) await visitSettings(page, 'activity');
+  else await visitPage(page, 'Schedules');
 }
 
 test('the New schedule selects are at least 44px tall on a phone', async ({ page }) => {
@@ -38,7 +38,7 @@ test('the New schedule selects are at least 44px tall on a phone', async ({ page
 });
 
 test('Helper sessions on a phone stack into labelled cards with no clipped cells', async ({ page }) => {
-  await openTasks(page, 390);
+  await openTasks(page, 390, true);
   const panel = page.getByRole('region', { name: 'Helper sessions' });
   await panel.locator('summary').click();
   const wrap = panel.locator('.worker-session-table-wrap');
@@ -66,8 +66,8 @@ test('Helper sessions on a phone stack into labelled cards with no clipped cells
   await page.screenshot({ path: `${shots()}/worker-sessions-phone.png`, clip: { x: top?.x ?? 0, y: top?.y ?? 0, width: top?.width ?? 390, height: (third?.y ?? 0) + (third?.height ?? 0) - (top?.y ?? 0) } });
 });
 
-test('Helper sessions start folded away, below the schedules', async ({ page }) => {
-  await openTasks(page, 390);
+test('Helper sessions start folded away, in Settings', async ({ page }) => {
+  await openTasks(page, 390, true);
   const panel = page.getByRole('region', { name: 'Helper sessions' });
   const summary = panel.locator('summary');
   await expect(summary).toContainText(/Helper sessions \(\d+\+?\)/);
@@ -77,16 +77,15 @@ test('Helper sessions start folded away, below the schedules', async ({ page }) 
   expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
   // The chevron marker is drawn with a border, so a visible border width shows it is there.
   expect(await summary.evaluate((el) => getComputedStyle(el, '::after').borderBottomWidth)).toBe('2px');
-  const schedules = await page.getByRole('region', { name: 'Schedules', exact: true }).boundingBox();
-  expect(schedules?.y ?? 0).toBeLessThan(box?.y ?? 0);
+  await expect(page.getByRole('heading', { name: 'Activity' })).toBeVisible();
   await summary.click();
   await expect(panel.locator('.worker-session-table')).toBeVisible();
   const pageScroll = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(pageScroll).toBeLessThanOrEqual(390);
 });
 
-test('Schedules on a desktop is captured for the polish record', async ({ page }) => {
-  await openTasks(page, 1280);
+test('Helper sessions on a desktop are captured for the polish record', async ({ page }) => {
+  await openTasks(page, 1280, true);
   await page.getByRole('region', { name: 'Helper sessions' }).locator('summary').click();
   await page.getByRole('region', { name: 'Helper sessions' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
   await page.getByRole('region', { name: 'Helper sessions' }).screenshot({ path: `${shots()}/tasks-worker-sessions-desktop.png` });

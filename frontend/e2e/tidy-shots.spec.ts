@@ -1,4 +1,4 @@
-import { visitPage } from './navigation.js';
+import { visitPage, visitSettings } from './navigation.js';
 import { expect, test } from './fixture.js';
 import type { Locator, Page } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -25,23 +25,6 @@ async function spanClip(top: Locator, bottom: Locator, panel: Locator, viewportW
   return { x, y: Math.max(0, start - margin), width: Math.min(box.width + 2 * margin, viewportWidth - x), height: end - start + 2 * margin };
 }
 
-// schedulesAndHelpersClip is the page-coordinate box that holds the Schedules panel and the Helper sessions panel, with a margin.
-async function schedulesAndHelpersClip(page: Page) {
-  return page.evaluate(() => {
-    const rects = ['section.schedules-panel', 'section.worker-sessions-panel'].map((selector) => {
-      const rect = document.querySelector(selector)!.getBoundingClientRect();
-      return { top: rect.top + window.scrollY, bottom: rect.bottom + window.scrollY, left: rect.left, right: rect.right };
-    });
-    const margin = 16;
-    const x = Math.max(0, Math.min(...rects.map((rect) => rect.left)) - margin);
-    const y = Math.max(0, Math.min(...rects.map((rect) => rect.top)) - margin);
-    const right = Math.min(window.innerWidth, Math.max(...rects.map((rect) => rect.right)) + margin);
-    // Extra room below the panel keeps the folded control clear of the crop edge.
-    const bottom = Math.max(...rects.map((rect) => rect.bottom)) + margin * 4;
-    return { x, y, width: right - x, height: bottom - y };
-  });
-}
-
 async function signIn(page: Page, fixture: Runtime) {
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
@@ -61,18 +44,17 @@ for (const width of [1280, 390]) {
       await signIn(page, fixture);
 
       await visitPage(page, 'Schedules');
-      await expect(page.getByRole('region', { name: 'Helper sessions' }).locator('summary')).toBeVisible();
+      await expect(page.locator('section.schedules-panel .schedule-row').first()).toBeVisible();
       await page.getByRole(width < 941 ? 'navigation' : 'complementary').screenshot({ path: `${dir}/nav-${width}-${scheme}.png` });
       await page.screenshot({ path: `${dir}/tasks-${width}-${scheme}.png` });
 
-      // The fixture has a schedule and many helper sessions, both below the first screen. Shoot them as one full-page crop.
+      await visitSettings(page, 'activity');
       const helpers = page.getByRole('region', { name: 'Helper sessions' });
-      await expect(page.locator('section.schedules-panel .schedule-row').first()).toBeAttached();
       await expect(helpers.locator('summary')).toContainText(/Helper sessions \(\d+\+?\)/);
-      await page.screenshot({ path: `${dir}/tasks-schedules-helpers-${width}-${scheme}.png`, fullPage: true, clip: await schedulesAndHelpersClip(page) });
+      await page.screenshot({ path: `${dir}/activity-helpers-${width}-${scheme}.png`, fullPage: true });
       await helpers.locator('summary').click();
       await expect(helpers.locator('.worker-session-table')).toBeVisible();
-      await page.screenshot({ path: `${dir}/tasks-schedules-helpers-open-${width}-${scheme}.png`, fullPage: true, clip: await schedulesAndHelpersClip(page) });
+      await page.screenshot({ path: `${dir}/activity-helpers-open-${width}-${scheme}.png`, fullPage: true });
       if (width === 390) {
         // The opened table is tall at a phone width, so it is also shot in two readable pieces: the top rows and the bottom with paging.
         const rows = helpers.locator('.worker-session-table tbody tr');

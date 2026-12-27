@@ -21,6 +21,7 @@ const sections = {
   checks: 'Project checks',
   issues: 'Issue intake',
   notifications: 'Notifications',
+  activity: 'Activity',
 } as const;
 type Section = keyof typeof sections;
 
@@ -41,7 +42,7 @@ export const settingsTitle = (section: Section) => sections[section];
 const identities = {
   'ai-model': 'agent', teammates: 'people', notifications: 'notifications',
   code: 'code', 'code/github': 'pullRequest', 'code/folder': 'folder', 'code/link': 'link',
-  checks: 'checklist', issues: 'tag',
+  checks: 'checklist', issues: 'tag', activity: 'history',
 } as const;
 
 // A row that is on ends in a mark; one that waits for the person, or failed, ends in tinted words.
@@ -174,6 +175,7 @@ export function SettingsOverview({ retry, session, source, alertsOn, browserStat
           {agent.status}
           {team.state === 'known' && (team.teammates > 0 || team.invites > 0) && <TeamFaces names={team.names} invites={team.invites}/>}
         </>}/>
+        <Row section="activity" status="Helper sessions and runs"/>
         <Row section="notifications" tone={alertsOn ? 'ok' : 'idle'} status={alertsOn ? '' : browserStatus === 'Off in this browser' ? 'Off' : browserStatus}/>
       </ul>
     </section>

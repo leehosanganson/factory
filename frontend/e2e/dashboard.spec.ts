@@ -618,7 +618,9 @@ test('operator sees the recovery count and can refresh it without inferring Work
   const panel = page.getByRole('region', { name: 'Tickets needing recovery' });
   const count = panel.locator('[data-message="note"]');
   const recent = page.getByRole('region', { name: 'Recent tickets' });
-  // With nothing to recover the page starts with schedules, and recent requests are at most a closed fold.
+  // With nothing to recover, activity is only in Settings.
+  await expect(recent).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Helper sessions' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toBeVisible();
   await expect(panel).toHaveCount(0);
   await expect(page.locator('.job-link:visible')).toHaveCount(0);
@@ -733,7 +735,7 @@ test('operator can inspect worker session summaries through the read-only dashbo
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
 
-  await page.getByRole('link', { name: 'Schedules', exact: true }).click();
+  await visitSettings(page, 'activity');
   const panel = page.getByRole('region', { name: 'Helper sessions' });
   // The table is folded away until the person opens it, and the summary shows how many rows are loaded.
   await expect(panel.locator('summary')).toContainText(/Helper sessions \(\d+\+?\)/);

@@ -2,7 +2,7 @@ import { useEffect, useState, type ComponentProps, type ReactNode } from 'react'
 import { useAnnounce } from './announcer';
 import { IconButton } from './icons';
 import { confirmLayer, Sheet } from './layer';
-import { type History, JobDetail, Recovery, useRecoveryCount, WorkerSessions } from './operations';
+import { type History, JobDetail, Recovery, useRecoveryCount } from './operations';
 import { ListError, LoadingRows, Page } from './page';
 import { RecentRequests } from './recent-requests';
 import type { Job, Session } from './request-review';
@@ -20,7 +20,7 @@ const jobsFailure = 'Factory could not load recent tickets.';
 
 // RecentPanel lists what ran lately, so a request that needs recovery can be opened. Folded, it keeps runs that have no
 // ticket within reach while nothing needs recovery.
-function RecentPanel({ jobs, folded, onOpen, retry }: { jobs: Loaded<Job>; folded?: boolean; onOpen: ComponentProps<typeof RecentRequests>['onOpen']; retry: () => void }) {
+export function RecentPanel({ jobs, folded, onOpen, retry }: { jobs: Loaded<Job>; folded?: boolean; onOpen: ComponentProps<typeof RecentRequests>['onOpen']; retry: () => void }) {
   useAnnounce(jobs.error && jobsFailure, 'assertive');
   if (folded && !jobs.error && !jobs.rows?.length) return null;
   if (folded && jobs.rows?.length) return <section className="panel jobs-panel" aria-labelledby="jobs-title">
@@ -39,19 +39,18 @@ function RecentPanel({ jobs, folded, onOpen, retry }: { jobs: Loaded<Job>; folde
 
 // TasksAndSchedules is the admin's page of work that repeats and work kept for reuse. What needs recovery comes first,
 // and only while something does.
-export function TasksAndSchedules({ session, people, schedules, scheduleRevision, jobs, detail, start, onStarted, messages, onInspect, onCloseDetail, onRefresh, refreshSchedules, refreshJobs, onError, onUse }: {
+export function TasksAndSchedules({ session, people, schedules, scheduleRevision, jobs, runSheet, start, onStarted, messages, onInspect, onRefresh, refreshSchedules, refreshJobs, onError, onUse }: {
   session: Session;
   people: Person[];
   schedules: Loaded<Schedule>;
   scheduleRevision: number;
   jobs: Loaded<Job>;
-  detail: { job: Job; history: History } | null;
+  runSheet: ReactNode;
   // start opens New schedule filled in from a finished request.
   start: ScheduleStart | null;
   onStarted: () => void;
   messages: ReactNode;
   onInspect: (id: string) => void;
-  onCloseDetail: () => void;
   onRefresh: () => void;
   refreshSchedules: () => Promise<Schedule[] | null>;
   refreshJobs: () => Promise<void>;
@@ -70,6 +69,7 @@ export function TasksAndSchedules({ session, people, schedules, scheduleRevision
   // The start is used once, so coming back to this page later does not open the sheet again.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => onStarted(), []);
+  useAnnounce(!schedules.rows && !schedules.error && 'Loading schedules.', 'polite', 1000);
   useAnnounce(schedules.error && schedulesFailure, 'assertive');
   // A schedule removed while its Edit sheet is open keeps its row until the sheet closes, so the typed text is not lost.
   const kept = schedules.rows?.filter((schedule) => schedule.status !== 'removed' || schedule.id === editing);
@@ -87,7 +87,8 @@ export function TasksAndSchedules({ session, people, schedules, scheduleRevision
     setSheetKey((value) => value + 1);
     setComposing(true);
   }
-  const recent = (folded = false) => <RecentPanel jobs={jobs} folded={folded} onOpen={onInspect} retry={() => void refreshJobs()}/>;
+  const empty = !schedules.error && kept?.length === 0;
+  const create = <button type="button" className="page-create" aria-haspopup="dialog" onClick={() => setComposing(true)}>New schedule</button>;
   const card = (schedule: Schedule) => <ScheduleCard key={schedule.id} schedule={schedule} agents={session.agents} repositories={session.repositories} people={people} me={session.principal_id}
     revision={scheduleRevision} csrf={csrf} onInspect={onInspect} onRefresh={refreshSchedules} onError={onError} onEditing={(open) => setEditing(open ? schedule.id : '')}/>;
 
@@ -96,15 +97,15 @@ export function TasksAndSchedules({ session, people, schedules, scheduleRevision
       onRefresh();
       setRefresh((value) => value + 1);
     }}/>
-    <button type="button" className="page-create" aria-haspopup="dialog" onClick={() => setComposing(true)}>New schedule</button>
+    {!empty && create}
   </>}>
-    <Recovery recovery={recovery} refresh={refresh} csrf={csrf}>{recent()}</Recovery>
+    <Recovery recovery={recovery} refresh={refresh} csrf={csrf}><RecentPanel jobs={jobs} onOpen={onInspect} retry={refreshJobs}/></Recovery>
     <section className="panel schedules-panel" aria-labelledby={recovery.count ? 'schedules-title' : 'operations-title'}>
       {/* The page's own title names the list, unless requests to recover stand between them. */}
       <div className="schedules-head">{!!recovery.count && <h2 id="schedules-title" tabIndex={-1}>All schedules</h2>}</div>
       {schedules.error ? <ListError message={schedulesFailure} retry={() => void refreshSchedules()}/>
         : !kept ? <LoadingRows/>
-          : !kept.length && <p className="schedules-empty muted">Nothing repeats yet.</p>}
+          : empty && <div className="schedules-empty muted">Nothing repeats yet.{create}</div>}
       {kept?.map(card)}
       {removed.length > 0 && <details className="removed-schedules" open={showRemoved} onToggle={(event) => setShowRemoved(event.currentTarget.open)}>
         <summary>Removed ({removed.length})</summary>
@@ -112,18 +113,26 @@ export function TasksAndSchedules({ session, people, schedules, scheduleRevision
       </details>}
     </section>
     <SavedRequests csrf={csrf} agents={session.agents} onUse={onUse} onRepeat={(template) => void repeat(template)}/>
-    {recovery.count === 0 && recent(true)}
-    <WorkerSessions csrf={csrf}/>
     <NewScheduleSheet key={sheetKey} open={composing} start={filled} people={people} agents={session.agents} repositories={session.repositories} csrf={csrf} onClose={() => setComposing(false)}
       onCreated={() => {
         setFilled(null);
         return refreshSchedules();
       }}/>
-    {detail && <Sheet open onClose={onCloseDetail} className="request-composer run-sheet" labelledBy="detail-title"
-      initialFocus={() => document.getElementById('detail-title')}>
-      <IconButton icon="close" label="Close" className="run-close" onClick={onCloseDetail}/>
-      <JobDetail key={detail.job.id} job={{ ...jobs.rows?.find((row) => row.id === detail.job.id && row.status === detail.job.status), ...detail.job }}
-        history={detail.history} csrf={csrf} onRefresh={() => void refreshJobs()}/>
-    </Sheet>}
+    {runSheet}
   </Page>;
+}
+
+export function RunSheet({ csrf, detail, jobs, onCloseDetail, refreshJobs }: {
+  csrf: string;
+  detail: { job: Job; history: History } | null;
+  jobs: Loaded<Job>;
+  onCloseDetail: () => void;
+  refreshJobs: () => Promise<void>;
+}) {
+  return detail && <Sheet open onClose={onCloseDetail} className="request-composer run-sheet" labelledBy="detail-title"
+    initialFocus={() => document.getElementById('detail-title')}>
+    <IconButton icon="close" label="Close" className="run-close" onClick={onCloseDetail}/>
+    <JobDetail key={detail.job.id} job={{ ...jobs.rows?.find((row) => row.id === detail.job.id && row.status === detail.job.status), ...detail.job }}
+      history={detail.history} csrf={csrf} onRefresh={() => void refreshJobs()}/>
+  </Sheet>;
 }

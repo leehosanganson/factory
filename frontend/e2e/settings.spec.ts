@@ -29,7 +29,7 @@ async function openOverview(page: Page) {
   await expect(page.locator('.settings-profile')).toHaveCount(0);
   const state = page.locator('.settings-list .setting-state');
   await expect(page.locator('.settings-list li:not(:has(.setting-identity svg))')).toHaveCount(0);
-  await expect(state).toHaveText([/^JP\s*RC\s*\+1$/, 'Blocked by this browser', '1 project', '2 repositories', 'Automatic', '1 project']);
+  await expect(state).toHaveText([/^JP\s*RC\s*\+1$/, 'Helper sessions and runs', 'Blocked by this browser', '1 project', '2 repositories', 'Automatic', '1 project']);
   // The state is also a mark, and the team's faces are named.
   for (const row of ['teammates', 'settings/issues']) await expect(page.locator(`.settings-list a[href="#${row}"]`).getByRole('img', { name: 'On', exact: true })).toBeVisible();
   await expect(page.locator('.settings-list a[href="#github"]').getByRole('img', { name: 'On', exact: true })).toBeVisible();
@@ -89,7 +89,7 @@ test('Notebook-only settings lead to code setup without counting notebooks as pr
 test('Settings shows current status and opens just the chosen section', async ({ page }) => {
   await openOverview(page);
   for (const [section, name] of [
-    ['teammates', 'Teammates'], ['settings/code', 'Code'], ['settings/checks', 'Project checks'], ['settings/issues', 'Issue intake'],
+    ['teammates', 'Teammates'], ['settings/activity', 'Activity'], ['settings/code', 'Code'], ['settings/checks', 'Project checks'], ['settings/issues', 'Issue intake'],
   ]) {
     await page.locator(`.settings-list a[href="#${section}"]`).click();
     await expect(page).toHaveURL(new RegExp(`#${section}$`));
