@@ -179,6 +179,14 @@ test('the page says when another window changed the settings, and when the compu
   mock.refuse = { action: 'validate', status: 409, code: 'conflict', message: 'Changed.' };
   await model(page).getByRole('button', { name: 'Test again', exact: true }).click();
   await expect(model(page).locator('[data-message="error"]')).toHaveText('These settings changed in another window. Reload this page, then try again.');
+  for (const [status, message, shown] of [
+    [400, 'Unknown agent.', 'This agent was removed.'],
+    [409, 'Update Factory on that computer first.', 'Update Factory on that computer first.'],
+  ] as const) {
+    mock.refuse = { action: 'validate', status, code: status === 400 ? 'invalid_request' : 'conflict', message };
+    await model(page).getByRole('button', { name: 'Test again', exact: true }).click();
+    await expect(model(page).locator('[data-message="error"]')).toHaveText(shown);
+  }
   mock.online = false;
   await page.reload();
   await expect(model(page).getByText('Blocked', { exact: true })).toBeVisible();

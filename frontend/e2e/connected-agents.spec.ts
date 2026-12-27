@@ -113,6 +113,7 @@ test('an agent is disconnected only after a second press, and stays when that fa
   mock.failRemove = false;
   await confirm.getByRole('button', { name: 'Disconnect', exact: true }).click();
   await expect(mine(page)).toHaveText([/Laptop/]);
+  await expect(section(page).getByRole('heading', { name: 'Agents', exact: true })).toBeFocused();
   expect(mock.removes).toEqual([{ id: 'one' }, { id: 'one' }]);
 });
 

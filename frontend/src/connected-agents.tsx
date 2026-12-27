@@ -39,7 +39,6 @@ export function ConnectedAgents({ csrf, children, adding = false }: { csrf: stri
   const [made, setMade] = useState<{ agent: Agent; key: string }>();
   const [removing, setRemoving] = useState('');
   const panel = useRef<HTMLElement>(null);
-  const field = useRef<HTMLInputElement>(null);
   const confirm = useRef<HTMLButtonElement>(null);
   useAnnounce(loadError, 'assertive');
 
@@ -108,7 +107,7 @@ export function ConnectedAgents({ csrf, children, adding = false }: { csrf: stri
       if (made?.agent.id === agent.id) setMade(undefined);
       setRemoving('');
       announce(`${agent.name} is disconnected`);
-
+      document.getElementById('agents-heading')?.focus();
     } catch {
       const message = `${agent.name} is still connected. Try again.`;
       setListError(message);
@@ -146,7 +145,7 @@ export function ConnectedAgents({ csrf, children, adding = false }: { csrf: stri
       </>}
       <button type="button" className={connected ? undefined : 'secondary'} onClick={() => { location.hash = '#users'; }}>Done</button>
     </section> : <form className="new-agent-form" onSubmit={event => { event.preventDefault(); void connect(); }} noValidate>
-      <label>Name<input id="connected-agent-new" ref={field} value={name} readOnly={!!busy} maxLength={40} placeholder="Release bot" autoComplete="off" onChange={event => {
+      <label>Name<input id="connected-agent-new" value={name} readOnly={!!busy} maxLength={40} placeholder="Release bot" autoComplete="off" onChange={event => {
         setName(event.target.value); saveSettingsDraft('personal', { name: event.target.value }); setError('');
       }} aria-invalid={!!error} aria-describedby={error ? 'connected-agent-error' : undefined}/></label>
       <p className="muted">This agent acts as you. Only connect one you trust.</p>

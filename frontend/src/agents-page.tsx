@@ -64,7 +64,7 @@ export function AgentsGroup({ agents = [], threads, operator, csrf, failed }: Om
   const { rows } = useCompute(operator);
   return <section aria-labelledby="agents-heading">
     <ConnectedAgents csrf={csrf}>{(own, personal, count) => <>
-      <div className="people-head agent-heading"><h2 id="agents-heading">Agents</h2>
+      <div className="people-head agent-heading"><h2 id="agents-heading" tabIndex={-1}>Agents</h2>
         {(operator || own) && <IconButton label="Add agent" icon="plus" onClick={() => { location.hash = newAgent; }}/>}
         {operator && rows && <a href={computeLink}>Compute</a>}
       </div>
@@ -197,7 +197,6 @@ export function AgentPage({ id, agents = [], threads, schedules = [], operator, 
           <li><div className="agent-row"><strong>Model</strong><span>{view && !view.worker ? <a href={agentHref(name) + '/model'}>{model}<Icon name="next"/></a> : model}</span></div></li>
         </ul>
         {view && !view.ready && !away && !legacy && !blocked && view.settings.status !== 'pending' && <CheckAgent agent={view} csrf={csrf} onReady={retry}/>}
-
       </section>
       {ticket && <WorkRow ticket={ticket}/>}
       {snapshot?.setups && <RemoveAgent agent={agent} working={!!ticket} threads={threads} schedules={schedules} csrf={csrf} retry={retry}/>}

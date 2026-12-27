@@ -51,7 +51,7 @@ export function AgentName({ agent, agents, profile, csrf, changed, onClose }: {
       change({ revision: newer.profile_revision });
       setConflict(false);
       setError('');
-    } catch { setError('Could not load the newer version. Try again.'); }
+    } catch (cause) { setError((cause as ApiError).status === 404 ? 'This agent was removed.' : 'Could not load the newer version. Try again.'); }
     finally { setBusy(false); }
   }
   async function save() {

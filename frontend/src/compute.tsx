@@ -65,7 +65,7 @@ function reason(code?: string) {
   }
 }
 
-function Detail({ item, csrf, changed }: { item: Compute; csrf: string; changed: (row: Compute) => void }) {
+function Detail({ item, csrf, changed, forgotten }: { item: Compute; csrf: string; changed: (row: Compute) => void; forgotten: () => void }) {
   const draft = 'compute:' + item.id;
   const [edit, setEdit] = useState(() => settingsDraft(draft, { name: '', open: false }));
   const [forget, setForget] = useState(false);
@@ -99,6 +99,7 @@ function Detail({ item, csrf, changed }: { item: Compute; csrf: string; changed:
       } : { method: 'DELETE' }, csrf);
       if (!fields) {
         saveSettingsDraft(draft);
+        forgotten();
         if (location.hash === computeHref(item.id)) location.hash = computeLink;
         return;
       }
@@ -165,7 +166,7 @@ export function ComputePage({ hash, csrf }: { hash: string; csrf: string }) {
     {unsupported ? <QuietEmpty>This server does not support Compute.</QuietEmpty> : !rows ? !failed && <LoadingRows/> : id ? item ? <Detail item={item} csrf={csrf} changed={next => {
       setRows(current => current?.map(row => row.id === id ? next : row));
       refresh();
-    }}/> : <QuietEmpty>Compute not found</QuietEmpty> : <section>
+    }} forgotten={() => { setRows(current => current?.filter(row => row.id !== id)); refresh(); }}/> : <QuietEmpty>Compute not found</QuietEmpty> : <section>
       <ul className="agent-rows compute-list" aria-label="Compute">{rows.map(row => <li key={row.id}>
         <a className="agent-row compute-row" href={computeHref(row.id)}><Icon name="monitor"/><strong>{row.name || row.id}<small className="agent-role">{row.agents.map(agent => agent.label).join(', ')}</small></strong><State item={row}/><Icon name="next"/></a>
       </li>)}</ul>

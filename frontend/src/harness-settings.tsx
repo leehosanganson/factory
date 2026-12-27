@@ -38,9 +38,14 @@ const failureMessages: Record<string, (service: string, model: string, keyBox: b
 };
 const unknownFailure = 'Test failed. Check the harness logs and try again.';
 
+// Refusals that no change on this page can fix; the server's own words say why.
+const serverWords = ['Update Factory on that computer first.', 'This program needs a model there, so it cannot run on its own settings yet.'];
+
 // Turns a failed API response into a sentence that says what to do next.
 function explainFailure(status: number, code: string | undefined, message: string | undefined): string {
   if (status === 409 && code === 'not_ready') return "Test this model first. It can be used only after a passing test, with the compute connected.";
+  if (message === 'Unknown agent.') return 'This agent was removed.';
+  if (message && serverWords.includes(message)) return message;
   if (status === 409) return 'These settings changed in another window. Reload this page, then try again.';
   if (status === 400 && message?.includes('API key')) return message;
   if (status === 400) return 'Names must start with a letter or digit and use only letters, digits, dots, underscores, slashes, and dashes. Pick a name from the list if you are unsure.';
