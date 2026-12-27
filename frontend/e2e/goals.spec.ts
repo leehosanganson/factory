@@ -56,10 +56,10 @@ test('dated goals come first, only open goals show overdue, and unknown owners s
   await expect(page.locator('.goal-list').getByText(/Overdue/)).toHaveCount(1);
   // The row's link must not cover the face, whose name shows on hover.
   await page.getByRole('img', { name: 'Alice' }).hover({ timeout: 5000 });
-  await expect(page.locator('.goal-card').first().getByRole('img', { name: 'Teammate' })).toBeVisible();
+  await expect(page.locator('.goal-card').first().getByRole('img', { name: 'Someone' })).toBeVisible();
   await expect(page.locator('.goal-card').last()).toContainText('Dec 1, 2000');
   await page.getByRole('link', { name: 'Menu 2' }).click();
-  await expect(page.getByRole('button', { name: 'Owner: Teammate' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Owner: Someone' })).toBeVisible();
   await expect(page.locator('.goal-page')).not.toContainText('raw-id');
   await expect(page.locator('.goal-state')).toHaveText('Overdue');
 });
@@ -359,12 +359,12 @@ test('goals and requests that need attention come first, and every request the r
   const bars = await page.locator('.goal-list progress').evaluateAll((items) => items.map((item) => { const box = item.getBoundingClientRect(); return `${box.left} ${box.right}`; }));
   expect(new Set(bars).size).toBe(1);
   await page.getByRole('link', { name: 'Second urgent goal', exact: true }).click();
-  await expect(page.locator('.goal-requests .two-lines')).toHaveText(['Request failed', 'Teammate ticket', 'Request review', 'Request queued', 'Request working', 'Request todo', 'Request stopped', 'Request done']);
+  await expect(page.locator('.goal-requests .two-lines')).toHaveText(['Request failed', "Someone else's ticket", 'Request review', 'Request queued', 'Request working', 'Request todo', 'Request stopped', 'Request done']);
   await expect(page.locator('.goal-requests .status')).toHaveText(['Run failed', 'Needs you', 'Ready to review', 'Queued', 'Working', 'Todo', 'Stopped', 'Done']);
   await expect(page.locator('.goal-requests time').first()).toHaveAttribute('datetime', created);
   await expect(page.locator('.goal-requests').getByRole('link')).toHaveCount(7);
   await expect(page.locator('.goal-requests').getByRole('link', { name: 'Request working', exact: true })).toHaveAttribute('href', '#request/working');
-  await expect(page.locator('.goal-requests li').filter({ hasText: 'Teammate ticket' }).getByRole('link')).toHaveCount(0);
+  await expect(page.locator('.goal-requests li').filter({ hasText: "Someone else's ticket" }).getByRole('link')).toHaveCount(0);
 });
 
 for (const width of [1280, 390]) {

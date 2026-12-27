@@ -9,7 +9,7 @@ const invites = (count: number) => Array.from({ length: count }, (_, i) => ({ id
 
 async function openAsMember(page: Page) {
   await page.getByRole('button', { name: 'Your account' }).click();
-  await page.getByRole('link', { name: 'Teammates', exact: true }).click();
+  await page.getByRole('link', { name: 'Users', exact: true }).click();
   await page.getByRole('button', { name: 'Invite', exact: true }).click();
   await expect(card(page)).toBeVisible();
 }
@@ -22,7 +22,7 @@ test('the admin allows invites from members, sees who made each one, and is told
       { username: 'ana', name: 'Ana Silva', principal_id: 'teammate:ana', enabled: true, must_change_password: false, invited_by: 'Tom Becker' },
     ],
   });
-  await visitSettings(page, 'teammates');
+  await visitSettings(page, 'users');
   await page.getByText('Team settings', { exact: true }).click();
   await expect(allow(page)).not.toBeChecked();
   await expect(allow(page)).toHaveAccessibleDescription('Up to 5 open links each, up to 7 days, never admins');
@@ -50,7 +50,7 @@ test('the admin allows invites from members, sees who made each one, and is told
   expect(menu.x + menu.width).toBeGreaterThan(button.x);
   await page.getByRole('button', { name: 'Remove Tom Becker', exact: true }).click();
   await expect(page.getByRole('group', { name: 'Remove Tom Becker' })).toContainText('2 open invite links they made will stop working.');
-  await page.getByRole('button', { name: 'Keep teammate', exact: true }).click();
+  await page.getByRole('button', { name: 'Keep user', exact: true }).click();
 
   const confirm = page.getByRole('group', { name: 'Turn off invites from members' });
   await allow(page).click();
@@ -69,9 +69,9 @@ test('the admin allows invites from members, sees who made each one, and is told
   expect(server.sent).toEqual([{ enabled: true }, { enabled: false }]);
 });
 
-test('the admin comes first in the list of Teammates, with nothing to do to their own row', async ({ page }) => {
+test('the admin comes first in the list of Users, with nothing to do to their own row', async ({ page }) => {
   await mockInvites(page, 'operator', { accountName: 'Priya Nair', teammates: [{ username: 'ana', name: 'Ana Silva', principal_id: 'teammate:ana', enabled: true, must_change_password: false }] });
-  await visitSettings(page, 'teammates');
+  await visitSettings(page, 'users');
   const people = card(page).getByRole('list', { name: 'People', exact: true }).getByRole('listitem');
   await expect(people).toHaveCount(2);
   await expect(people.first()).toContainText('Priya Nair');
@@ -83,7 +83,7 @@ test('the admin comes first in the list of Teammates, with nothing to do to thei
 
 test('turning invites from members off asks nothing when no member has an open link', async ({ page }) => {
   const server = await mockInvites(page, 'operator', { on: true, invites: [{ id: 'mine', name: 'Lee Wong', created_by: 'operator', created_by_name: 'Priya Nair' }] });
-  await visitSettings(page, 'teammates');
+  await visitSettings(page, 'users');
   await page.getByText('Team settings', { exact: true }).click();
   await allow(page).click();
   await expect(allow(page)).not.toBeChecked();
@@ -97,7 +97,7 @@ test('a member the admin allows makes and revokes their own invites without seei
   await expect(card(page).getByLabel('Team name (optional)')).toHaveCount(0);
   await expect(allow(page)).toHaveCount(0);
   await expect(card(page).getByText('Add with a starting password')).toHaveCount(0);
-  await expect(card(page).getByText('No teammates yet.')).toHaveCount(0);
+  await expect(card(page).getByText('No members yet')).toHaveCount(0);
   await card(page).getByLabel('Link works for', { exact: true }).click();
   await expect(page.getByRole('option')).toHaveText(['1 day', '2 days', '3 days', '7 days']);
   await page.keyboard.press('Escape');
@@ -138,8 +138,8 @@ test('a member sees no way to invite while the admin does not allow it', async (
   await page.getByRole('button', { name: 'Your account' }).click();
   await expect(page.getByRole('link', { name: 'Account settings' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Invite a teammate' })).toHaveCount(0);
-  await page.evaluate(() => { location.hash = '#settings/teammates'; });
-  await expect(page.getByRole('heading', { name: 'Teammates', exact: true })).toBeVisible();
+  await page.evaluate(() => { location.hash = '#settings/users'; });
+  await expect(page.getByRole('heading', { name: 'Users', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Invite', exact: true })).toHaveCount(0);
   await expect(page.getByLabel('Their name (optional)')).toHaveCount(0);
   await page.getByRole('link', { name: 'Back to the Board', exact: true }).click();
@@ -154,7 +154,7 @@ test('on a phone long names stay inside the page and every control is easy to ta
     invites: [{ id: 'one', name: long, created_by: 'alex', created_by_name: long, from_member: true }],
     teammates: [{ username: 'jo', name: long, principal_id: 'teammate:jo', enabled: true, must_change_password: false, invited_by: 'n'.repeat(80) }],
   });
-  await visitSettings(page, 'teammates');
+  await visitSettings(page, 'users');
   await page.getByText('Team settings', { exact: true }).click();
   await allow(page).click();
   await expect(page.getByRole('group', { name: 'Turn off invites from members' })).toContainText('Members have 1 open invite link. It will stop working for good.');
@@ -169,7 +169,7 @@ test('a name written right to left never rearranges the words around it', async 
   const sara = { username: 'sara', name, principal_id: 'teammate:sara', enabled: true, must_change_password: false, two_step: true };
   await mockInvites(page, 'operator', { invites: [{ id: 'open', name, created_by: 'operator', created_by_name: name }], teammates: [sara] });
   await page.route('**/ui/api/v1/teammates/{reset,remove,two-step/reset}', (route) => route.fulfill({ json: { teammate: sara, starting_password: 'q7Xh-29ab-Lm4c-Tt8w' } }));
-  await visitSettings(page, 'teammates');
+  await visitSettings(page, 'users');
   const loose = () => page.locator('.teammates-settings').evaluate((root, wanted) => {
     // The small label of an icon button ends with the name, so no words follow it there.
     const found: string[] = [];

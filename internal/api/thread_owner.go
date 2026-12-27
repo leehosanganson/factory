@@ -179,7 +179,7 @@ func (h *Handler) assignThreadOwner(w http.ResponseWriter, r *http.Request, thre
 		thread, _, _ := h.viewer(r, caller).Thread(threadID)
 		person, ok := h.enabledPerson(owner)
 		if !ok || !h.viewer(r, person).opensThread(thread) {
-			writeError(w, http.StatusBadRequest, "invalid_owner", "Owner must be an enabled teammate or admin on this server, or empty to clear the owner.")
+			writeError(w, http.StatusBadRequest, "invalid_owner", "Owner must be an active person on this server, or empty to clear the owner.")
 			return
 		}
 	}

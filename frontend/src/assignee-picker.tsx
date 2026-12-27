@@ -321,7 +321,7 @@ export function assignReviewer({ thread, value, options, csrf, changed }: {
   });
 }
 
-// assignedAgentLabel names a request's assigned agent. A teammate's row already carries a label, never an agent name.
+// assignedAgentLabel names a request's assigned agent. Someone else's row already carries a label, never an agent name.
 export function assignedAgentLabel(agents: AgentChoice[] | undefined, thread: Pick<Thread, 'assigned_agent' | 'mine'>) {
   const name = thread.assigned_agent;
   if (!name) return undefined;

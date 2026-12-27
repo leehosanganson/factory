@@ -141,7 +141,7 @@ export function usePhoneAlerts(csrf: string, enabled: boolean) {
   function begin() { setOpen(true); setNote(''); setError(''); }
   function cancel() { setOpen(false); setError(''); }
 
-  // checked says the saved link is known: a teammate has none, and an operator's comes from the server.
+  // checked says the saved link is known: a member has none, and an operator's comes from the server.
   return { status, failed: enabled && loaded && !status, retry: () => setAttempt(value => value + 1), linked: Boolean(status?.configured), checked: !enabled || loaded, open, busy, note, error, setupLink, hideSetupLink: () => setSetupLink(''), field, savedPanel, setupButton, act, oneTap, save, saveLink, turnOff, begin, cancel };
 }
 

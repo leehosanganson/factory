@@ -536,7 +536,7 @@ func TestHostSandboxedClaudeSaysHowToSignIn(t *testing.T) {
 	if reason := client.harnessRuns["claude"].reason; reason != harness.ReasonCredentialsUnavailable {
 		t.Errorf("reason = %q", reason)
 	}
-	for _, want := range []string{"API key saved in Teammates > Agents", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"} {
+	for _, want := range []string{"API key saved in Factory under Users > Agents", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"} {
 		if !strings.Contains(output.String(), want) {
 			t.Errorf("log %q does not name %s", output.String(), want)
 		}

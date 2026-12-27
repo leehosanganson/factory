@@ -4,7 +4,7 @@ import { addDraft, shot, signIn } from "./helpers";
 async function openAiModelSettings(page: Page) {
   await signIn(page);
   await page.getByRole("complementary", { name: "Workspace navigation" }).getByRole("link", { name: "Settings", exact: true }).click();
-  await page.locator('.settings-list a[href="#teammates"]').click();
+  await page.locator('.settings-list a[href="#users"]').click();
   await page.locator(".agents-list a").first().click();
   await page.getByRole("link", { name: "Model settings", exact: true }).click();
   await expect(page.getByRole("region", { name: "AI model", exact: true })).toBeVisible();

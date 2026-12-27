@@ -616,7 +616,7 @@ func (h *Handler) keepsScheduleAssignee(r *http.Request, person viewer, id, alia
 }
 
 func writeScheduleAssigneeRefused(w http.ResponseWriter) {
-	writeError(w, http.StatusBadRequest, "invalid_request", "Choose an agent or a teammate.")
+	writeError(w, http.StatusBadRequest, "invalid_request", "Choose an agent or a person.")
 }
 
 func (h *Handler) scheduleAssignee(w http.ResponseWriter, r *http.Request, person viewer, alias string, raw json.RawMessage) (*restjobs.ScheduleAssignee, bool) {

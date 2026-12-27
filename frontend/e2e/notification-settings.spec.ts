@@ -109,9 +109,9 @@ for (const role of ['operator', 'submitter'] as const) {
 test('a submitter reaches only the Notifications section of Settings', async ({ page }) => {
   await signIn(page, 'submitter', '#settings/notifications');
   await expectNotificationSettings(page, 'submitter');
-  for (const hash of ['#settings', '#settings/ai-model', '#teammates']) {
+  for (const hash of ['#settings', '#settings/ai-model', '#users']) {
     await page.evaluate((target) => { location.hash = target; }, hash);
-    await expect(page.getByRole('heading', { level: 1, name: hash === '#teammates' ? 'Teammates' : 'Board', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: hash === '#users' ? 'Users' : 'Board', exact: true })).toBeVisible();
     await expect(page.locator('[data-page="settings"]')).toHaveCount(0);
   }
 });

@@ -127,7 +127,7 @@ func (e *AccountError) Error() string { return e.Message }
 
 var (
 	errAccountsUnavailable = &AccountError{Code: "unavailable", Message: "Factory could not save the account change. Reload and try again."}
-	errTeammateRemoved     = &AccountError{Code: "removed", Message: "This teammate was removed. Their username stays reserved, so add them again with a new username."}
+	errTeammateRemoved     = &AccountError{Code: "removed", Message: "This user was removed. Their username stays reserved, so add them again with a new username."}
 	errInvalidNewPassword  = &AccountError{Code: "invalid_password", Message: "Use a new password of at least 16 characters."}
 	errSamePassword        = &AccountError{Code: "same_password", Message: "Choose a password that is different from the current one."}
 	errInvalidUsername     = &AccountError{Code: "invalid_username", Message: "Use a username of letters, numbers, dashes or underscores, starting with a letter or number, up to 64 characters."}
@@ -290,7 +290,7 @@ func (s *AccountStore) Teammates() []Teammate {
 func (s *AccountStore) AddTeammate(name, username string) (Teammate, string, error) {
 	name = strings.TrimSpace(name)
 	if !ValidTeammateName(name) {
-		return Teammate{}, "", &AccountError{Code: "invalid_name", Message: "Enter the teammate's name, up to 80 characters."}
+		return Teammate{}, "", &AccountError{Code: "invalid_name", Message: "Enter a name, up to 80 characters."}
 	}
 	if !webUsernamePattern.MatchString(username) {
 		return Teammate{}, "", errInvalidUsername
@@ -463,10 +463,10 @@ func (s *AccountStore) teammateLocked(username string) (int, error) {
 	}
 	index := s.indexLocked(username)
 	if index < 0 {
-		return -1, &AccountError{Code: "not_found", Message: "No teammate has that username."}
+		return -1, &AccountError{Code: "not_found", Message: "No user has that username."}
 	}
 	if !s.accounts[index].teammate {
-		return -1, &AccountError{Code: "not_teammate", Message: "Only teammates can be changed here."}
+		return -1, &AccountError{Code: "not_teammate", Message: "The admin cannot be changed here."}
 	}
 	return index, nil
 }
@@ -487,7 +487,7 @@ func (s *AccountStore) usernameFreeLocked(username string) error {
 		return &AccountError{Code: "username_taken", Message: "That username is already used on this server. Choose another."}
 	}
 	if len(s.accounts) >= MaxWebAccounts {
-		return &AccountError{Code: "account_limit", Message: "This server has reached its limit of 100 accounts, including removed teammates."}
+		return &AccountError{Code: "account_limit", Message: "This server has reached its limit of 100 accounts, including removed users."}
 	}
 	return nil
 }

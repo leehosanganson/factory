@@ -19,7 +19,7 @@ Feature: Plan the work ahead
     When I complete the ticket "Buy seeds"
     Then the goal "A garden in May" is at "1 of 1 done"
 
-  Scenario: Give a teammate the same work every weekday
+  Scenario: Give someone the same work every weekday
     Given "Sam" is on the team
     When I schedule "Water the plants" in "Garden" for "Sam" every weekday at 9:00
     Then the schedule of "Water the plants" says "Every weekday at 9:00 AM"

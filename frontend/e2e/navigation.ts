@@ -16,13 +16,13 @@ export async function visitPage(page: Page, name: string) {
   await page.getByRole('complementary', { name: 'Workspace navigation' }).getByRole('link', { name, exact: true }).click();
 }
 
-export async function visitSettings(page: Page, section: 'ai-model' | 'code' | 'code/link' | 'code/folder' | 'code/github' | 'teammates' | 'checks' | 'issues' | 'notifications' | 'activity') {
+export async function visitSettings(page: Page, section: 'ai-model' | 'code' | 'code/link' | 'code/folder' | 'code/github' | 'users' | 'checks' | 'issues' | 'notifications' | 'activity') {
   await visitPage(page, 'Settings');
-  if (section === 'teammates') return page.locator('.settings-list a[href="#teammates"]').click();
+  if (section === 'users') return page.locator('.settings-list a[href="#users"]').click();
   if (section === 'ai-model') {
     // Old servers may still have one unnamed agent.
-    await page.locator('.settings-list a[href="#teammates"]').click();
-    await page.locator('.agents-list a').or(page.locator('[data-page="teammates"]').getByRole('link', { name: 'Set up agent', exact: true })).first().click();
+    await page.locator('.settings-list a[href="#users"]').click();
+    await page.locator('.agents-list a').or(page.locator('[data-page="users"]').getByRole('link', { name: 'Set up agent', exact: true })).first().click();
     return openModel(page);
   }
   if (section.startsWith('code/')) await page.locator('.settings-list a[href="#settings/code"]').click();

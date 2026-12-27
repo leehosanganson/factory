@@ -16,9 +16,9 @@ export const settingsPages: { name: string; hash: string; thing: string }[] = [
   { name: 'issues', hash: '#settings/issues', thing: 'issue settings' },
   { name: 'checks', hash: '#settings/checks', thing: 'project checks' },
   { name: 'agent', hash: '#agents/claude', thing: 'agents' },
-  { name: 'teammates', hash: '#settings/teammates', thing: 'teammates and agents' },
+  { name: 'users', hash: '#settings/users', thing: 'people and agents' },
   { name: 'notifications', hash: '#settings/notifications', thing: 'phone alerts' },
-  { name: 'agents', hash: '#agents', thing: 'teammates and agents' },
+  { name: 'agents', hash: '#agents', thing: 'people and agents' },
 ];
 
 export type SettingsState = 'many' | 'long' | 'none';
@@ -105,7 +105,7 @@ export async function openSettingsPage(page: Page, hash: string) {
 
 export type MockInvite = { id: string; name: string; created_by?: string; created_by_name?: string; from_member?: boolean };
 
-// mockInvites keeps the Teammates page's invites and its "Members can invite people" setting as the server does.
+// mockInvites keeps the Users page's invites and its "Members can invite people" setting as the server does.
 // A member's page gets only what the server gives a member.
 export async function mockInvites(page: Page, role: 'operator' | 'submitter', start: { on?: boolean; invites?: MockInvite[]; teammates?: Record<string, unknown>[]; accountName?: string } = {}) {
   const server = { on: start.on ?? role === 'submitter', invites: start.invites ?? [], sent: [] as unknown[] };

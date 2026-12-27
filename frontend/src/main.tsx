@@ -33,7 +33,7 @@ import { TeamWork } from './team-work';
 import { FirstRequestOffer, practiceProject } from './first-request';
 import { DraftSetup } from './draft-setup';
 import { IssueIntakeSettings } from './issue-intake-settings';
-import { TeammatesPage } from './teammates-settings';
+import { UsersPage } from './users-settings';
 import { CodeOverview, SettingsOverview, settingsTitle, settingsSection, notificationSettings } from './settings';
 import { GetStarted, SetupReminder } from './setup-checklist';
 import { SignInCode, TwoStepSettings } from './two-step';
@@ -69,7 +69,7 @@ import { type ApiError, passwordChangeRequiredEvent, api, idempotency } from './
 import { limitationWords } from './limitation-words';
 import { type History, WorkerSessions } from './operations';
 import { shorten } from './recent-requests';
-import { agentAddress, agentFromHash, type Route, replaceNotebookLinks, decodeRequestID, pageOf, routeFromHash } from './route';
+import { agentAddress, agentFromHash, type Route, replaceOldLinks, decodeRequestID, pageOf, routeFromHash } from './route';
 import type { Schedule } from './schedule-card';
 import type { ScheduleStart } from './schedule-sheet';
 import { type Loaded, RecentPanel, RunSheet, TasksAndSchedules } from './tasks-and-schedules';
@@ -85,7 +85,7 @@ const threadListTimeoutMs = 10_000;
 const projectsOf = (session: Session) => JSON.stringify([session.repositories ?? [], session.folder_projects ?? [], session.limited_projects ?? []]);
 const noFolders: string[] = [];
 
-replaceNotebookLinks();
+replaceOldLinks();
 
 function App() {
   const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash));
@@ -147,7 +147,7 @@ function App() {
         });
         return;
       }
-      replaceNotebookLinks();
+      replaceOldLinks();
       lastHash.current = window.location.hash;
       const next = routeFromHash(window.location.hash);
       setRoute(next);
@@ -174,7 +174,7 @@ function App() {
     setHash(moved);
   }, [moved]);
   useEffect(() => {
-    if (route === 'harness' || route === 'agents' || route === 'teammates') {
+    if (route === 'harness' || route === 'agents' || route === 'users') {
       const id = hash === '#setup' ? 'setup-checklist-title' : route === 'harness' ? 'settings-title' : `${route}-title`;
       const heading = (route === 'agents' && document.getElementById('agent-title')) || document.getElementById(id);
       // Setup is first in Settings. Keep any load error above it in view too.
@@ -233,7 +233,7 @@ function App() {
     void refreshNotebookRepositories().then(() => { if (active) setNotebookListVersion((version) => version + 1); });
     return () => { active = false; };
   }, [session.authenticated, session.role, session.csrf, thread?.id]);
-  // threadReadOnly is true while the open request is a teammate's: its detail carries no controls.
+  // threadReadOnly is true while the open request is someone else's: its detail carries no controls.
   const [threadReadOnly, setThreadReadOnly] = useState(false);
   const [boardScope, setBoardScope] = useState<'mine' | 'project'>('mine');
   const [projectThreads, setProjectThreads] = useState<Thread[]>([]);
@@ -492,7 +492,7 @@ function App() {
           // A submitter cannot change settings, but the operator's setup changes whether their sends are blocked, what runs each agent and which projects they may open, so the same check re-reads them.
           if (typeof current.execution_ready === 'boolean') setSession((previous) => {
             // Someone on the invite page stays there when the admin turns invites off, and the page says so on their next action.
-            const can_invite = current.can_invite || previous.can_invite && routeFromHash(window.location.hash) === 'teammates';
+            const can_invite = current.can_invite || previous.can_invite && routeFromHash(window.location.hash) === 'users';
             return previous.execution_ready === current.execution_ready && previous.can_invite === can_invite && previous.account_name === current.account_name && JSON.stringify(previous.agents ?? []) === JSON.stringify(current.agents ?? []) && projectsOf(previous) === projectsOf(current)
               ? previous : { ...previous, account_name: current.account_name, execution_ready: current.execution_ready, can_invite, agents: current.agents, repositories: current.repositories, folder_projects: current.folder_projects, limited_projects: current.limited_projects };
           });
@@ -655,7 +655,7 @@ function App() {
     void refreshThreads('quiet');
     if (boardScope === 'project') void loadProjectThreads(false, true);
   }
-  // loadProjectThreads reads the teammate-visible listing of every request in the projects this submitter may read.
+  // loadProjectThreads reads every request others may see in the projects this submitter may read.
   // quiet reads the newest page after a change by someone else: it shows no status and keeps older rows already loaded.
   async function loadProjectThreads(older = false, quiet = false) {
     if (quiet && projectBusy.current) { projectOwed.current = true; return; }
@@ -1149,15 +1149,15 @@ function App() {
     {session.account_name && !session.sign_in_off && <AccountName name={session.account_name} csrf={session.csrf || ''} saved={name => setSession(previous => ({ ...previous, account_name: name }))}/>}
     {session.password_change && <PasswordSettings csrf={session.csrf || ''} change={session.password_change} operator={session.role === 'operator'}/>}
     <TwoStepSettings key={`two-step-${session.csrf}`} csrf={session.csrf || ''} /><LinkedSignIns key={`sign-ins-${session.csrf}`} csrf={session.csrf || ''} /></Page>);
-  if (current === 'agents' || current === 'teammates') {
+  if (current === 'agents' || current === 'users') {
     // A submitter's own list and the project list overlap.
     const known = { agents: session.agents, threads: [...threads, ...projectThreads.filter(({ id }) => !threads.some(row => row.id === id))], operator: session.role === 'operator', csrf: session.csrf || '', failed: sessionFailed, retry: refreshReadiness };
     const id = agentFromHash(hash);
     return frame(id ? <AgentPage schedules={schedules.rows} key={id} id={id} {...known}>{firstRequest && <div className="narrow">{firstRequest}</div>}</AgentPage> :
-      <TeammatesPage key={session.csrf} csrf={known.csrf} self={session.account_name} member={!known.operator} canInvite={session.can_invite} signInOff={session.sign_in_off}
+      <UsersPage key={session.csrf} csrf={known.csrf} self={session.account_name} member={!known.operator} canInvite={session.can_invite} signInOff={session.sign_in_off}
         people={people} agentsFailed={sessionFailed} retryAgents={refreshReadiness}>
         <AgentsGroup {...known}/>
-      </TeammatesPage>);
+      </UsersPage>);
   }
   if (current === 'calendar') return frame(<CalendarPage key={session.principal_id ?? ''} operator={session.role === 'operator'} csrf={session.csrf || ''} repositories={session.repositories ?? noFolders}/>);
   if (current === 'goals') return frame(<GoalsPage people={people} creator={session.principal_id} csrf={session.csrf || ''} repositories={session.repositories}/>);

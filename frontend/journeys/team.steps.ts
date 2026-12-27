@@ -3,31 +3,31 @@ import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { owner } from './factory.js';
 import { board, Given, invite, join, openMenu, openPage, openProject, review, sheet, signIn, signOut, Then, When } from './shared.js';
 
-Given('{string} is on the team', async ({ page, teammates, browser }, name: string) => {
+Given('{string} is on the team', async ({ page, users, browser }, name: string) => {
   const back = page.url();
-  const teammate = await invite(page, browser, name);
-  teammates.set(name, teammate);
-  await join(teammate);
-  await expect(board(teammate.page)).toBeVisible();
+  const user = await invite(page, browser, name);
+  users.set(name, user);
+  await join(user);
+  await expect(board(user.page)).toBeVisible();
   await page.goto(back);
   await page.reload();
 });
-When('I invite {string}', async ({ page, teammates, browser }, name: string) => { teammates.set(name, await invite(page, browser, name)); });
-When('{string} opens the link and chooses a password', ({ teammates }, name: string) => join(teammates.get(name)!));
-Then('{string} sees the Board', ({ teammates }, name: string) => expect(board(teammates.get(name)!.page)).toBeVisible());
-Then('{string} can open the project {string}', ({ teammates }, name: string, project: string) => openProject(teammates.get(name)!.page, project));
+When('I invite {string}', async ({ page, users, browser }, name: string) => { users.set(name, await invite(page, browser, name)); });
+When('{string} opens the link and chooses a password', ({ users }, name: string) => join(users.get(name)!));
+Then('{string} sees the Board', ({ users }, name: string) => expect(board(users.get(name)!.page)).toBeVisible());
+Then('{string} can open the project {string}', ({ users }, name: string, project: string) => openProject(users.get(name)!.page, project));
 
 const refused = 'Username or password was not accepted.';
 
 When('I remove {string} from the team', async ({ page, factory }, name: string) => {
-  await page.goto(`${factory.url}/ui#teammates`);
+  await page.goto(`${factory.url}/ui#users`);
   await page.getByRole('button', { name: `Actions for ${name}`, exact: true }).click();
   await page.getByRole('button', { name: `Remove ${name}`, exact: true }).click();
   await page.getByRole('group', { name: `Remove ${name}`, exact: true }).getByRole('button', { name: `Remove ${name}`, exact: true }).click();
   await expect(page.getByRole('list', { name: 'People', exact: true }).getByRole('listitem').filter({ hasText: name })).toContainText('Removed');
 });
-Then('{string} cannot sign in any more', async ({ teammates, factory }, name: string) => {
-  const { page, login } = teammates.get(name)!;
+Then('{string} cannot sign in any more', async ({ users, factory }, name: string) => {
+  const { page, login } = users.get(name)!;
   await page.goto(factory.url);
   await signIn(page, login);
   await expect(page.getByText(refused)).toBeVisible();
@@ -35,7 +35,7 @@ Then('{string} cannot sign in any more', async ({ teammates, factory }, name: st
 
 When('I name the agent {string}', async ({ page, factory }, name: string) => {
   const back = page.url();
-  await page.goto(`${factory.url}/ui#teammates`);
+  await page.goto(`${factory.url}/ui#users`);
   await page.getByRole('list', { name: 'Agents', exact: true }).getByRole('link', { name: /^Claude Code/ }).click();
   await page.getByRole('button', { name: 'Edit agent', exact: true }).click();
   await sheet(page, 'Edit agent').getByLabel('Name', { exact: true }).fill(name);
@@ -100,29 +100,29 @@ When('I enter the code from my phone', async ({ page, phone }) => {
 });
 
 const people = (page: Page) => page.getByRole('list', { name: 'People', exact: true }).getByRole('listitem');
-async function forTeammate(page: Page, name: string, action: string) {
-  await page.goto(`${new URL(page.url()).origin}/ui#teammates`);
+async function forUser(page: Page, name: string, action: string) {
+  await page.goto(`${new URL(page.url()).origin}/ui#users`);
   await page.getByRole('button', { name: `Actions for ${name}`, exact: true }).click();
   await page.getByRole('button', { name: action, exact: true }).click();
 }
 
-Given('{string} asks for a code from the phone at every sign-in', async ({ teammates, phone }, name: string) => {
-  const { page, login } = teammates.get(name)!;
+Given('{string} asks for a code from the phone at every sign-in', async ({ users, phone }, name: string) => {
+  const { page, login } = users.get(name)!;
   await turnOnTwoStep(page, login.password, phone);
 });
 When('I reset the two-step sign-in of {string}', async ({ page }, name: string) => {
-  await forTeammate(page, name, 'Reset two-step sign-in');
+  await forUser(page, name, 'Reset two-step sign-in');
   await page.getByRole('group', { name: `Reset two-step sign-in for ${name}` }).getByRole('button', { name: 'Reset two-step sign-in', exact: true }).click();
   await expect(page.getByText(`Two-step sign-in is off for ${name}.`)).toBeVisible();
 });
-When('I reset the password of {string}', async ({ page, teammates }, name: string) => {
-  await forTeammate(page, name, 'Reset password');
+When('I reset the password of {string}', async ({ page, users }, name: string) => {
+  await forUser(page, name, 'Reset password');
   const panel = page.getByRole('region', { name: `New starting password for ${name}` });
-  teammates.get(name)!.login.password = await panel.locator('code').last().innerText();
+  users.get(name)!.login.password = await panel.locator('code').last().innerText();
   await panel.getByRole('button', { name: 'Done, I have passed it on', exact: true }).click();
 });
-When('{string} signs in with the starting password and chooses a new one', async ({ teammates, factory }, name: string) => {
-  const { page, login } = teammates.get(name)!;
+When('{string} signs in with the starting password and chooses a new one', async ({ users, factory }, name: string) => {
+  const { page, login } = users.get(name)!;
   await page.goto(factory.url);
   await signIn(page, login);
   await expect(page.getByRole('heading', { name: 'Choose your password', exact: true })).toBeVisible();
@@ -131,7 +131,7 @@ When('{string} signs in with the starting password and chooses a new one', async
 });
 
 When('I name the team {string} and let members invite people', async ({ page, factory }, team: string) => {
-  await page.goto(`${factory.url}/ui#teammates`);
+  await page.goto(`${factory.url}/ui#users`);
   await page.getByText('Team settings', { exact: true }).click();
   await page.getByLabel('Team name (optional)', { exact: true }).fill(team);
   await page.getByRole('button', { name: 'Save team name', exact: true }).click();
@@ -140,13 +140,13 @@ When('I name the team {string} and let members invite people', async ({ page, fa
   await allow.click();
   await expect(allow).toBeChecked();
 });
-When('{string} invites {string}', async ({ teammates, browser }, name: string, friend: string) => {
-  const { page } = teammates.get(name)!;
+When('{string} invites {string}', async ({ users, browser }, name: string, friend: string) => {
+  const { page } = users.get(name)!;
   await page.reload();
-  teammates.set(friend, await invite(page, browser, friend));
+  users.set(friend, await invite(page, browser, friend));
 });
-Then('{string} is invited to {string}', async ({ teammates }, name: string, team: string) => {
-  const { page, invite: link } = teammates.get(name)!;
+Then('{string} is invited to {string}', async ({ users }, name: string, team: string) => {
+  const { page, invite: link } = users.get(name)!;
   await page.goto(link);
   await expect(page.getByRole('heading', { name: new RegExp(`invited.* to ${team}$`) })).toBeVisible();
 });
@@ -156,7 +156,7 @@ Then('I see that {string} invited {string}', async ({ page }, name: string, frie
 });
 
 When('I open the page of the agent {string}', async ({ page, factory }, name: string) => {
-  await page.goto(`${factory.url}/ui#teammates`);
+  await page.goto(`${factory.url}/ui#users`);
   await page.getByRole('list', { name: 'Agents', exact: true }).getByRole('link', { name: new RegExp(`^${name}`) }).click();
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
 });
@@ -175,7 +175,7 @@ const writeTicket = (request: APIRequestContext, folder: string, text: string) =
 });
 
 When('I connect my own agent {string}', async ({ page, factory }, name: string) => {
-  await page.goto(`${factory.url}/ui#teammates`);
+  await page.goto(`${factory.url}/ui#users`);
   await own(page).getByLabel("Agent's name", { exact: true }).fill(name);
   await own(page).getByRole('button', { name: 'Connect', exact: true }).click();
   const command = await own(page).getByRole('group', { name: 'connect command' }).textContent();
@@ -188,7 +188,7 @@ When('my agent writes the ticket {string} in {string}', async ({ request }, titl
 });
 Then('{string} is connected', ({ page }, name: string) => expect(own(page).getByRole('heading', { name: `${name} is connected`, exact: true })).toBeVisible());
 When('I disconnect my agent {string}', async ({ page, factory }, name: string) => {
-  await page.goto(`${factory.url}/ui#teammates`);
+  await page.goto(`${factory.url}/ui#users`);
   await own(page).getByRole('button', { name: `Disconnect ${name}`, exact: true }).click();
   await own(page).getByRole('group', { name: `Disconnect ${name}` }).getByRole('button', { name: 'Disconnect', exact: true }).click();
   await expect(own(page).getByRole('listitem')).toHaveCount(0);
@@ -206,9 +206,9 @@ When('I change my name to {string}', async ({ page }, name: string) => {
   await page.getByRole('button', { name: 'Save name', exact: true }).click();
   await expect(page.getByText('Name saved.')).toBeVisible();
 });
-Then('{string} sees {string} in the team', async ({ teammates, factory }, name: string, other: string) => {
-  const { page } = teammates.get(name)!;
-  await page.goto(`${factory.url}/ui#teammates`);
+Then('{string} sees {string} in the team', async ({ users, factory }, name: string, other: string) => {
+  const { page } = users.get(name)!;
+  await page.goto(`${factory.url}/ui#users`);
   await expect(people(page).filter({ hasText: other })).toBeVisible();
 });
 Then('the ticket {string} on the Board is from {string}', async ({ page }, title: string, name: string) => {

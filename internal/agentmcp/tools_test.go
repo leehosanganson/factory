@@ -567,9 +567,9 @@ func TestCreateSchedule(t *testing.T) {
 	}
 	api.refusedAdmin("create_schedule", `{"folder":"web","task":"x","cron":"0 9 * * *","time_zone":"Europe/London","agent":"pi","assignee":"me"}`, "not both")
 	api.refusedAdmin("create_schedule", `{"folder":"web","task":"x","cron":"0 9 * * *","time_zone":"Europe/London","agent":"claude"}`, "Choose one of: pi.")
-	// It belongs to one teammate, and a time without its zone would run at the wrong hour.
+	// It belongs to one user, and a time without its zone would run at the wrong hour.
 	api.refusedAdmin("create_schedule", `{"folder":"web","task":"x","cron":"0 9 * * *","time_zone":"Europe/London"}`, "Say who does the work")
-	api.refusedAdmin("create_schedule", `{"folder":"web","task":"x","cron":"0 9 * * *","time_zone":"Europe/London","agent":"automatic"}`, "belongs to one teammate")
+	api.refusedAdmin("create_schedule", `{"folder":"web","task":"x","cron":"0 9 * * *","time_zone":"Europe/London","agent":"automatic"}`, "belongs to one user")
 	api.refusedAdmin("create_schedule", `{"folder":"web","task":"x","cron":"0 9 * * *","agent":"pi"}`, `"time_zone" is needed`)
 	api.called()
 	api.on("POST /v1/schedules", 400, `{"error":{"code":"invalid_cron","message":"Cron must be a valid five-field expression."}}`)
@@ -610,7 +610,7 @@ func TestUpdateSchedule(t *testing.T) {
 	api.called("GET "+path, `PATCH /v1/schedules/s1 {"action":"edit","assignee":{"agent":"pi","kind":"agent"},"cron":"30 8 * * 1-5","repository":"till","task":"Dust","time_zone":"Europe/London"} at 4`)
 	api.wantAdmin("update_schedule", `{"id":"s1","time_zone":"Asia/Tokyo"}`, wateringView+`}`)
 	api.called("GET "+path, `PATCH /v1/schedules/s1 {"action":"edit","cron":"30 8 * * 1-5","repository":"web","task":"Water the plants","time_zone":"Asia/Tokyo"} at 4`)
-	api.refusedAdmin("update_schedule", `{"id":"s1","agent":"automatic"}`, "belongs to one teammate")
+	api.refusedAdmin("update_schedule", `{"id":"s1","agent":"automatic"}`, "belongs to one user")
 	api.called("GET " + path)
 
 	// A change with a pause pauses first, and one with a resume resumes last.

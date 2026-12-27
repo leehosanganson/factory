@@ -1,4 +1,4 @@
-/* Teammate accounts: the one-time starting password panel and the removal confirmation. */
+/* User accounts: the one-time starting password panel and the removal confirmation. */
 .teammates-reach { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-6); padding: 10px 12px; background: var(--warn-tint); color: var(--warn); border-radius: var(--radius); }
 .teammates-reach svg { flex: none; }
 .teammates-issued { margin: var(--space-4) 0; padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); }

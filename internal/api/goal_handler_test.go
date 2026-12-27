@@ -125,7 +125,7 @@ func TestGoalAssignment(t *testing.T) {
 	call("bob", "DELETE", "", 403)
 	h.config.People = nil
 	got := call("bob", "PUT", "", 200)
-	if got.CanDelete || !got.CanEdit || got.CreatedBy != "" || got.Owner != "bob" || got.OwnerName != "Teammate" || got.DueDate == nil || *got.DueDate != "2028-02-29" {
+	if got.CanDelete || !got.CanEdit || got.CreatedBy != "" || got.Owner != "bob" || got.OwnerName != "Someone" || got.DueDate == nil || *got.DueDate != "2028-02-29" {
 		t.Fatalf("owner after directory change: %+v", got)
 	}
 	h.config.People = ownerTestPeople

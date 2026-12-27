@@ -75,7 +75,7 @@ for (const [size, height] of [[desktop, 30], [phone, 44]] as const) test(`every 
   expect(places).toEqual(Object.fromEntries(settingsPages.map(({ name }) => [name, first])));
 });
 
-test('Teammates does not say Ready or Not ready when readiness cannot be read', async ({ page }) => {
+test('Users does not say Ready or Not ready when readiness cannot be read', async ({ page }) => {
   const control = await mockSettings(page, 'many');
   await openSettingsPage(page, '#agents');
   await expect(page.locator('.agent-state')).toHaveText(['Ready', 'Not ready']);
@@ -93,7 +93,7 @@ test('a status that could not load is quiet everywhere and never counted', async
   control.fail = true;
   await openSettingsPage(page, '#setup');
   const unavailable = page.locator('.settings-page .setting-state, .settings-page .setup-step-detail, .settings-page .setup-checklist-count').filter({ hasText: /^Status unavailable$/ });
-  for (const section of ['teammates', 'settings/code', 'settings/checks']) {
+  for (const section of ['users', 'settings/code', 'settings/checks']) {
     await expect(page.locator(`.settings-list a[href="#${section}"] .setting-state`), section).toHaveText('Status unavailable');
   }
   await expect(page.locator('.setup-checklist-count')).toHaveText('Status unavailable');

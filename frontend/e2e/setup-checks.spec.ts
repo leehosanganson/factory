@@ -56,9 +56,9 @@ async function mockLinks(page: Page) {
 }
 
 // Open a project connection or the team list from Settings.
-async function openSettings(page: Page, section: 'teammates' | 'code/link' | 'code/folder' | 'code/github') {
+async function openSettings(page: Page, section: 'users' | 'code/link' | 'code/folder' | 'code/github') {
   await visitSettings(page, section);
-  if (section === 'teammates') return expect(page.getByRole('heading', { name: 'Teammates', level: 1, exact: true })).toBeVisible();
+  if (section === 'users') return expect(page.getByRole('heading', { name: 'Users', level: 1, exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: { 'code/link': 'Public link', 'code/folder': 'Projects folder', 'code/github': 'GitHub' }[section], exact: true })).toBeVisible();
 }
 
@@ -136,7 +136,7 @@ test('creating an empty project offers the check choice before its first ticket'
 test('the main screens use plain words for Factory\'s helper', async ({ page }, testInfo) => {
   const runtime = await fixture(testInfo);
   await signIn(page, runtime);
-  await openSettings(page, 'teammates');
+  await openSettings(page, 'users');
   await page.getByRole('button', { name: 'New agent' }).click();
   await expect(page.getByText('No computer connected')).toBeVisible();
   await expect(page.locator('main')).not.toContainText('Worker');

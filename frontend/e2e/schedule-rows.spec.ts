@@ -621,7 +621,7 @@ test('a missing teammate leaves a warning and Run now links to the ticket', asyn
   // The server refuses the removed teammate, so a change to the text alone does not send them again.
   await item.getByRole('button', { name: 'Assign', exact: true }).click();
   const edit = page.getByRole('dialog', { name: 'Edit schedule' });
-  await expect(edit.getByRole('button', { name: 'Assignee: Choose a teammate' })).toBeFocused();
+  await expect(edit.getByRole('button', { name: 'Assignee: Choose who' })).toBeFocused();
   await edit.locator('textarea').fill('Count stock twice');
   await edit.getByRole('button', { name: 'Save schedule' }).click();
   await expect(edit).toBeHidden();
