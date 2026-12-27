@@ -297,6 +297,42 @@ func TestFolderActionWithoutTheFolderSaysWhoToAsk(t *testing.T) {
 	}
 }
 
+func TestFolderStartAgainAfterStopBeforeFinish(t *testing.T) {
+	root, project := folderTestRoot(t)
+	results := resolvedTempDir(t)
+	controller := &folderTestController{}
+	client := &remoteWorkerClient{baseURL: "http://controller.test", client: &http.Client{Transport: handlerTransport{controller}}, folderProjects: true}
+	claim := remoteWorkerClaim{FolderProject: &remoteWorkerFolderProject{Alias: "site"}, Job: remoteWorkerJob{ID: folderTestJobID, ThreadID: notebookTestThreadID, ThreadPosition: 1}, Attempt: remoteWorkerAttempt{JobID: folderTestJobID}}
+	claim.Job.Request.Repository, claim.Job.Request.Task = "site", "save draft"
+	config := restserver.RemoteWorkerConfig{ProjectsFolder: root, CommitName: folderCommitName, CommitEmail: folderCommitEmail, Limits: restserver.RemoteWorkerLimits{JobTimeout: "10s", HarnessOutputBytes: 1024}}
+	heartbeat := make(chan remoteHeartbeatResult, 1)
+	heartbeat <- remoteHeartbeatResult{}
+	// Stop the Worker when it stops the heartbeat, just before sending finish.
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	if err := runRemoteHarnessAttempt(ctx, ctx, stop, heartbeat, config, client, claim, folderEditRunner{writeEdit("draft", "kept")}, project, results, nil, ""); err != nil || controller.finished.Status != "" {
+		t.Fatalf("stop: %v %s", err, controller.finished.Status)
+	}
+	first := folderTestGit(t, project, "rev-parse", "factory/"+folderTestJobID[:8])
+	const next = "0000000b-0000-4000-8000-000000000013"
+	second := runFolderTestJob(t, root, "site", next, notebookTestThreadID, 2, restserver.RemoteWorkerConfig{}, "", folderEditRunner{}, results)
+	if second.Status != restjobs.StatusSucceeded || changedPaths(second.Evidence.Changes) != "draft" || folderTestGit(t, project, "rev-parse", "factory/"+next[:8]) != first {
+		t.Fatalf("retry: %s %v", second.Status, second.Evidence.Changes)
+	}
+	action := folderActionDelivery{Kind: "apply", Name: "site", ShortID: next[:8]}
+	if _, err := runFolderAction(t.Context(), root, action); err != nil {
+		t.Fatal(err)
+	}
+	head := folderTestGit(t, project, "rev-parse", "HEAD")
+	if folderTestGit(t, project, "show", "HEAD:draft") != "kept" {
+		t.Fatal("missing draft")
+	}
+	action.ShortID = folderTestJobID[:8]
+	if _, err := runFolderAction(t.Context(), root, action); err != nil || folderTestGit(t, project, "rev-parse", "HEAD") != head {
+		t.Fatalf("duplicate approval: %v", err)
+	}
+}
+
 func TestFolderStartAgainPublishesKeptCommitOnOriginalBranch(t *testing.T) {
 	for _, blocked := range []string{"refs/factory/from", "refs/heads/factory"} {
 		root, project := folderTestRoot(t)

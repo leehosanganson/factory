@@ -408,11 +408,13 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			evidence.Failure = restjobs.FailurePublish
 		}
 	}
-	if published != "" && since == saved && (err == nil || publication != nil && publication.Uncertain) {
+	advance := func() error {
 		saveCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		saveErr := remoteChangesGit(saveCtx, ws.WorktreePath, nil, "update-ref", "--no-deref", saved, published).Run()
-		stop()
-		if saveErr != nil {
+		defer stop()
+		return remoteChangesGit(saveCtx, ws.WorktreePath, nil, "update-ref", "--no-deref", saved, published).Run()
+	}
+	if since == saved && publication != nil && (err == nil || publication.Uncertain) {
+		if saveErr := advance(); saveErr != nil {
 			err = errors.Join(err, saveErr)
 			evidence.Failure = restjobs.FailureSave
 		}
@@ -426,7 +428,12 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	if err == nil {
 		evidence.AwaitingAnswer = awaitingAnswer
 	}
-	return finishRemoteExecutionWithPublication(parent, cancel, heartbeat, config, client, claim, evidence, err, publication, left)
+	finishErr := finishRemoteExecutionWithPublication(parent, cancel, heartbeat, config, client, claim, evidence, err, publication, left)
+	// A stopped Worker can return nil without sending finish. Keep that folder result for the next run.
+	if finishErr == nil && parent.Err() == nil && err == nil && since == saved && claim.FolderProject != nil && published != "" {
+		return advance()
+	}
+	return finishErr
 }
 
 // makeAgentStateDir creates an agent's own folder in a Thread's state. An earlier run may have had the whole state
