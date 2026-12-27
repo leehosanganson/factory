@@ -11,13 +11,49 @@ import (
 func publishStarted(t *testing.T, folder *Folder, dir string) {
 	t.Helper()
 	ctx := t.Context()
-	start, err := folder.WorkspaceStart(ctx, "site", "ticket", testGit(t, dir, "rev-parse", "HEAD"), false)
+	before, err := folder.ProjectHead(ctx, "site")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start, err := folder.WorkspaceStart(ctx, "site", "ticket", testGit(t, dir, "rev-parse", "HEAD"), before)
 	if err != nil {
 		t.Fatal(err)
 	}
 	job, commit := jobRepo(t, dir, "result.txt")
 	if err := folder.PublishFrom(ctx, "site", job, commit, "ab12cd34", start); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestProjectMovedDuringCopy(t *testing.T) {
+	for _, move := range []string{"branch", "commit"} {
+		root := t.TempDir()
+		dir := newProject(t, root, "site")
+		folder := openFolder(t, root, plentyLimits())
+		ctx := t.Context()
+		before, err := folder.ProjectHead(ctx, "site")
+		if err != nil {
+			t.Fatal(err)
+		}
+		source := testGit(t, dir, "rev-parse", "HEAD")
+		job, commit := jobRepo(t, dir, "result.txt")
+		if move == "branch" {
+			testGit(t, dir, "switch", "-qc", "topic/新")
+		} else {
+			testGit(t, dir, "commit", "--allow-empty", "-qm", "new work")
+		}
+		start, err := folder.WorkspaceStart(ctx, "site", "ticket", source, before)
+		if err != nil {
+			t.Error(err)
+			continue
+		}
+		if err := folder.PublishFrom(ctx, "site", job, commit, "ab12cd34", start); err != nil {
+			t.Fatal(err)
+		}
+		var mismatch *BranchMismatch
+		if err := folder.Apply(ctx, "site", "ab12cd34"); !errors.As(err, &mismatch) || mismatch.Expected != "commit "+source[:8] {
+			t.Errorf("%s moved: %v", move, err)
+		}
 	}
 }
 

@@ -377,7 +377,11 @@ func TestFolderApplyOnAnotherBranchNeedsConfirmation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	origin, err := folder.WorkspaceStart(ctx, "site", folderTestJobID, folderTestGit(t, project, "rev-parse", "HEAD"), false)
+	before, err := folder.ProjectHead(ctx, "site")
+	if err != nil {
+		t.Fatal(err)
+	}
+	origin, err := folder.WorkspaceStart(ctx, "site", folderTestJobID, folderTestGit(t, project, "rev-parse", "HEAD"), before)
 	if err != nil {
 		t.Fatal(err)
 	}

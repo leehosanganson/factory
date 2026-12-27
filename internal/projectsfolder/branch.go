@@ -59,9 +59,33 @@ func branchName(ctx context.Context, dir, oid string) (string, error) {
 	return name, nil
 }
 
+type ProjectHead struct{ branch, commit string }
+
+func (f *Folder) ProjectHead(ctx context.Context, name string) (*ProjectHead, error) {
+	unlock := f.lockProject(name)
+	defer unlock()
+	if err := f.checkUnsafe(ctx, name); err != nil {
+		return nil, err
+	}
+	dir, err := f.versionedProject(name)
+	if err != nil {
+		return nil, err
+	}
+	return projectHead(ctx, dir)
+}
+
+func projectHead(ctx context.Context, dir string) (*ProjectHead, error) {
+	branch, err := openBranch(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	commit, err := git(ctx, dir, "rev-parse", "--verify", "HEAD")
+	return &ProjectHead{branch, commit}, err
+}
+
 // WorkspaceStart saves the project's branch once for all runs sharing this copy.
-// An older workspace has only a source commit, so applying it needs confirmation.
-func (f *Folder) WorkspaceStart(ctx context.Context, name, id, source string, resume bool) (string, error) {
+// On resume before is nil. An older workspace may have only a source commit.
+func (f *Folder) WorkspaceStart(ctx context.Context, name, id, source string, before *ProjectHead) (string, error) {
 	unlock := f.lockProject(name)
 	defer unlock()
 	if err := f.checkUnsafe(ctx, name); err != nil {
@@ -75,23 +99,23 @@ func (f *Folder) WorkspaceStart(ctx context.Context, name, id, source string, re
 		return "", ErrBadInput
 	}
 	ref := "refs/factory/workspace/" + id
-	if resume {
+	if before == nil {
 		oid, err := privateRef(ctx, dir, ref)
 		if err != nil || oid != "" {
 			return oid, err
 		}
 		return source, nil
 	}
-	branch, err := openBranch(ctx, dir)
+	after, err := projectHead(ctx, dir)
 	if err != nil {
 		return "", err
 	}
-	if head, err := git(ctx, dir, "rev-parse", "--verify", "HEAD"); err != nil || head != source {
-		return "", ErrUnsupportedLayout
-	}
-	oid, err := branchObject(ctx, dir, branch)
-	if err != nil {
-		return "", err
+	oid := source
+	if *before == *after && after.commit == source && after.branch != "" {
+		oid, err = branchObject(ctx, dir, after.branch)
+		if err != nil {
+			return "", err
+		}
 	}
 	_, err = git(ctx, dir, "update-ref", "--no-deref", ref, oid)
 	return oid, err

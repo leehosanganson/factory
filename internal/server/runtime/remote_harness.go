@@ -50,6 +50,17 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	var ws restworkspace.Workspace
 	resume := thread && job.ThreadPosition > 1 && !followup
+	var folder *projectsfolder.Folder
+	var before *projectsfolder.ProjectHead
+	var start string
+	var startErr error
+	if claim.FolderProject != nil {
+		// A run that only answers can still finish if the project goes away.
+		folder, startErr = openProjectsFolder(config.ProjectsFolder)
+		if startErr == nil && !resume {
+			before, startErr = folder.ProjectHead(ctx, claim.FolderProject.Alias)
+		}
+	}
 	if resume {
 		ws, err = manager.RetainedWorkspace(id)
 	} else {
@@ -64,15 +75,8 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	if err != nil {
 		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
 	}
-	var folder *projectsfolder.Folder
-	var start string
-	var startErr error
-	if claim.FolderProject != nil {
-		// A run that only answers can still finish if the project goes away.
-		folder, startErr = openProjectsFolder(config.ProjectsFolder)
-		if startErr == nil {
-			start, startErr = folder.WorkspaceStart(ctx, claim.FolderProject.Alias, id, ws.SourceRevision.Commit, resume)
-		}
+	if claim.FolderProject != nil && startErr == nil {
+		start, startErr = folder.WorkspaceStart(ctx, claim.FolderProject.Alias, id, ws.SourceRevision.Commit, before)
 	}
 	// A private copy starts at the project commit. A possible provider write also counts: only explicit recovery may retry it.
 	const saved = "refs/factory/published"
