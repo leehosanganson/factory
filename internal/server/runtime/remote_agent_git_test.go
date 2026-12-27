@@ -206,6 +206,7 @@ exec '`+real+`' "$@"
 
 // agentGitController answers the Worker and keeps what it was sent.
 type agentGitController struct {
+	rejectIntent               bool
 	rejectDownloads, downloads int
 	finished                   remoteWorkerFinish
 	finishBody, zipped         string
@@ -219,6 +220,10 @@ func (c *agentGitController) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"cancellation_requested":false}`))
 		return
 	case "provider-intent":
+		if c.rejectIntent {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
 		_, _ = w.Write([]byte(`{"status":"recorded"}`))
 		return
 	case "finish":
@@ -298,18 +303,40 @@ func runScriptAttempt(t *testing.T, controller *agentGitController, run int, age
 	return jobID
 }
 
+func TestStartAgainAfterUncertainPublication(t *testing.T) {
+	for _, script := range []string{"true", "echo more > more"} {
+		root, results := resolvedTempDir(t), resolvedTempDir(t)
+		initE2ERepository(t, root)
+		controller := &agentGitController{}
+		publisher := &remotePublisherFake{err: os.ErrPermission}
+		runScriptAttempt(t, controller, 0, scriptAgent{script: "echo kept > draft"}, []string{"true"}, root, results, publisher)
+		if controller.finished.Publication == nil || !controller.finished.Publication.Uncertain || publisher.calls != 1 {
+			t.Fatal("expected uncertain publication")
+		}
+		publisher.err = nil
+		runScriptAttempt(t, controller, 1, scriptAgent{script: script}, []string{"true"}, root, results, publisher)
+		if script == "true" {
+			if publisher.calls != 1 || controller.finished.Evidence.Failure != restjobs.FailureNoChanges {
+				t.Error("retried uncertain publication")
+			}
+		} else if publisher.calls != 2 || controller.finished.Status != restjobs.StatusSucceeded || changedPaths(controller.finished.Evidence.Changes) != "more" {
+			t.Error("expected only new edits")
+		}
+	}
+}
+
 func TestStartAgainRetriesGitHubCommit(t *testing.T) {
 	root, results := resolvedTempDir(t), resolvedTempDir(t)
 	initE2ERepository(t, root)
-	controller := &agentGitController{}
-	publisher := &remotePublisherFake{err: os.ErrPermission}
+	controller := &agentGitController{rejectIntent: true}
+	publisher := &remotePublisherFake{}
 	runScriptAttempt(t, controller, 0, scriptAgent{script: "echo kept > draft"}, []string{"true"}, root, results, publisher)
-	if controller.finished.Status != restjobs.StatusFailed || publisher.calls != 1 {
-		t.Fatal("expected publish failure")
+	if controller.finished.Status != restjobs.StatusFailed || publisher.calls != 0 {
+		t.Fatal("expected intent failure")
 	}
-	publisher.err = nil
+	controller.rejectIntent = false
 	runScriptAttempt(t, controller, 1, scriptAgent{script: "true"}, []string{"true"}, root, results, publisher)
-	if controller.finished.Status != restjobs.StatusSucceeded || publisher.calls != 2 || changedPaths(controller.finished.Evidence.Changes) != "draft" {
+	if controller.finished.Status != restjobs.StatusSucceeded || publisher.calls != 1 || changedPaths(controller.finished.Evidence.Changes) != "draft" {
 		t.Fatalf("retry: %s calls %d", controller.finished.Status, publisher.calls)
 	}
 }

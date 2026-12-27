@@ -74,7 +74,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			start, startErr = folder.WorkspaceStart(ctx, claim.FolderProject.Alias, id, ws.SourceRevision.Commit, resume)
 		}
 	}
-	// A private copy starts at the project commit. Only a successful publication advances this ref.
+	// A private copy starts at the project commit. A possible provider write also counts: only explicit recovery may retry it.
 	const saved = "refs/factory/published"
 	since := "HEAD"
 	if thread && !notebook && (claim.FolderProject != nil || claim.Publication != nil && claim.Publication.Provider != "") {
@@ -408,9 +408,12 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			evidence.Failure = restjobs.FailurePublish
 		}
 	}
-	if err == nil && published != "" && since == saved {
-		err = remoteChangesGit(ctx, ws.WorktreePath, nil, "update-ref", "--no-deref", saved, published).Run()
-		if err != nil {
+	if published != "" && since == saved && (err == nil || publication != nil && publication.Uncertain) {
+		saveCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		saveErr := remoteChangesGit(saveCtx, ws.WorktreePath, nil, "update-ref", "--no-deref", saved, published).Run()
+		stop()
+		if saveErr != nil {
+			err = errors.Join(err, saveErr)
 			evidence.Failure = restjobs.FailureSave
 		}
 	}
