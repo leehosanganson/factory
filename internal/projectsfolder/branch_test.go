@@ -208,6 +208,43 @@ func TestUndoOldResultNeedsTheChange(t *testing.T) {
 	}
 }
 
+func TestApplyDoesNotClaimACommitWithThePersonsWork(t *testing.T) {
+	for name, step := range map[string][]string{
+		"merge":       {"merge", "--no-ff", "--no-commit"},
+		"cherry-pick": {"cherry-pick", "-x"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			dir := newProject(t, root, "site")
+			folder := openFolder(t, root, plentyLimits())
+			ctx := t.Context()
+			job, commit := jobRepo(t, dir, "result.txt")
+			if err := folder.Publish(ctx, "site", job, commit, "ab12cd34"); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, filepath.Join(dir, "before"), "x")
+			testGit(t, dir, "add", "before")
+			testGit(t, dir, "commit", "-qm", "before")
+			testGit(t, dir, append(step, commit)...)
+			writeFile(t, filepath.Join(dir, "own"), "keep")
+			testGit(t, dir, "add", "own")
+			if name == "merge" {
+				testGit(t, dir, "commit", "-q", "--no-edit")
+			} else {
+				testGit(t, dir, "commit", "-q", "--amend", "--no-edit")
+			}
+			head := testGit(t, dir, "rev-parse", "HEAD")
+			open := testGit(t, dir, "branch", "--show-current")
+			if err := folder.ApplyHere(ctx, "site", "ab12cd34", open); err != ErrAlreadyApplied {
+				t.Fatalf("apply: %v", err)
+			}
+			if err := folder.Undo(ctx, "site", "ab12cd34"); err != ErrNotLatest || testGit(t, dir, "rev-parse", "HEAD") != head {
+				t.Fatalf("undo took the person's file: %v", err)
+			}
+		})
+	}
+}
+
 func TestRememberedBranchStillAppliesWhereItStarted(t *testing.T) {
 	root := t.TempDir()
 	dir := newProject(t, root, "site")

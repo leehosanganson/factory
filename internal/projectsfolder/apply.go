@@ -152,18 +152,37 @@ func resultPresent(ctx context.Context, dir, tip string) (bool, error) {
 	return !slices.ContainsFunc(nulSplit(brings), func(path string) bool { return slices.Contains(missing, path) }), nil
 }
 
-// mergedUntouched reports whether the merge at HEAD is exactly what Git makes of its two sides. A merge that a person
-// edited can hold their own work, so it is not Factory's to undo.
-func mergedUntouched(ctx context.Context, dir, tip string) (bool, error) {
-	want, err := git(ctx, dir, "merge-tree", "--write-tree", "HEAD^1", tip)
+// onlyResult reports whether the commit at HEAD holds the result and nothing else. Without a record of its own, Factory
+// must not take a commit for its step when a person's work is in it: undoing it would remove that work.
+func onlyResult(ctx context.Context, dir, tip string, kind resultKind) (bool, error) {
+	if kind == resultMerged {
+		want, err := git(ctx, dir, "merge-tree", "--write-tree", "HEAD^1", tip)
+		if err != nil {
+			return false, ErrUnsupportedLayout
+		}
+		have, err := git(ctx, dir, "rev-parse", "--verify", "HEAD^{tree}")
+		if err != nil {
+			return false, ErrUnsupportedLayout
+		}
+		return strings.TrimSpace(want) == strings.TrimSpace(have), nil
+	}
+	if present, err := resultPresent(ctx, dir, tip); err != nil || !present {
+		return false, err
+	}
+	base, err := applyBase(ctx, dir, tip)
+	if err != nil {
+		return false, err
+	}
+	brings, err := gitRaw(ctx, dir, "diff", "-z", "--name-only", "--no-renames", base, tip, "--")
 	if err != nil {
 		return false, ErrUnsupportedLayout
 	}
-	have, err := git(ctx, dir, "rev-parse", "--verify", "HEAD^{tree}")
+	changed, err := gitRaw(ctx, dir, "diff", "-z", "--name-only", "--no-renames", "HEAD^1", "HEAD", "--")
 	if err != nil {
 		return false, ErrUnsupportedLayout
 	}
-	return strings.TrimSpace(want) == strings.TrimSpace(have), nil
+	own := nulSplit(brings)
+	return !slices.ContainsFunc(nulSplit(changed), func(path string) bool { return !slices.Contains(own, path) }), nil
 }
 
 // commitParents returns a commit's parent IDs.
@@ -273,6 +292,11 @@ func (f *Folder) ApplyHere(ctx context.Context, name, shortID, confirmed string)
 	if present && (old != "" || kind == resultNone || kind == resultUndone) {
 		return ErrAlreadyApplied
 	}
+	if present {
+		if only, err := onlyResult(ctx, dir, tip, kind); err != nil || !only {
+			return ErrAlreadyApplied
+		}
+	}
 	if !present {
 		if err := refuseOverwrites(ctx, dir, tip); err != nil {
 			return err
@@ -370,12 +394,8 @@ func (f *Folder) Undo(ctx context.Context, name, shortID string) error {
 		return err
 	}
 	// An old result has no record of its branch, so what stands here must be its own change.
-	if applied == "" {
-		holds := resultPresent
-		if kind == resultMerged {
-			holds = mergedUntouched
-		}
-		if ok, err := holds(ctx, dir, tip); err != nil || !ok {
+	if applied == "" && kind != resultNone && kind != resultUndone {
+		if ok, err := onlyResult(ctx, dir, tip, kind); err != nil || !ok {
 			return ErrNotLatest
 		}
 	}
