@@ -6,7 +6,7 @@ import { runAction } from './actions';
 export type FolderResult = { project: string; branch: string; applied: boolean; undone: boolean; can_approve?: boolean; applying?: boolean; approval_error?: string; other_branch?: { open: string; expected: string } };
 
 // otherBranchWords says why Approve asks first. It is the same sentence in the question and under the button.
-export const otherBranchWords = ({ open, expected }: { open: string; expected: string }) => `Branch ${open} is open, but this change started from ${expected}.`;
+export const otherBranchWords = ({ open, expected }: { open: string; expected: string }) => expected ? `Branch ${open} is open, but this change started from ${expected}.` : `Branch ${open} is open.`;
 
 // Approve is offered only while can_approve is set. A change can be kept with none waiting for approval, as after a
 // request is closed.

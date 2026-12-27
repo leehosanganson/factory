@@ -89,4 +89,16 @@ func TestApproveFolderOnAnotherBranch(t *testing.T) {
 	}
 	approve("third", 409)
 	approve("", 202)
+	sync.Results = nil
+	actions = h.folders.sync(sync).Actions
+	if len(actions) != 1 || actions[0].ConfirmedBranch != "" {
+		t.Fatal("expected fresh check")
+	}
+	sync.Results = []folderResultDTO{{ID: actions[0].ID, Message: "Not applied.", Mismatch: &FolderOtherBranch{Open: "topic/新"}}}
+	h.folders.sync(sync)
+	body = teammateGet(t, h, "/v1/threads/"+id, alice).Body.String()
+	if !strings.Contains(body, `"other_branch":{"open":"topic/新","expected":""}`) {
+		t.Fatal("missing open branch")
+	}
+	approve("topic%2F%E6%96%B0", 202)
 }

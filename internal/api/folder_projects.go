@@ -421,7 +421,7 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 							action.Status = "failed"
 							action.Message = "The change was applied, but the request could not close. Ask an admin to check the latest run."
 						}
-					} else if m := result.Mismatch; req.BranchChecks && m != nil && m.Open != "" && m.Expected != "" {
+					} else if m := result.Mismatch; req.BranchChecks && m != nil && m.Open != "" {
 						action.Mismatch = m
 					} else {
 						if action.Message == "" {

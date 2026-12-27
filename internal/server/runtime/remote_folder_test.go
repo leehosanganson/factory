@@ -158,14 +158,15 @@ func TestFolderActionsSetUpApplyAndUndo(t *testing.T) {
 		t.Fatalf("publish: %v", err)
 	}
 	short := folderTestJobID[:8]
-	if _, err := runFolderAction(ctx, projectRoot, folderActionDelivery{ID: "b", Kind: "apply", Name: "site", ShortID: short}); err != nil {
+	open := folderTestGit(t, project, "branch", "--show-current")
+	if _, err := runFolderAction(ctx, projectRoot, folderActionDelivery{ID: "b", Kind: "apply", Name: "site", ShortID: short, ConfirmedBranch: open}); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(project, "result.txt")); err != nil {
 		t.Fatal("apply did not bring the result into the checkout")
 	}
 	applied := folderTestGit(t, project, "rev-parse", "HEAD")
-	if message, err := runFolderAction(ctx, projectRoot, folderActionDelivery{ID: "c", Kind: "apply", Name: "site", ShortID: short}); err != nil || message != "These changes are already in site." {
+	if message, err := runFolderAction(ctx, projectRoot, folderActionDelivery{ID: "c", Kind: "apply", Name: "site", ShortID: short, ConfirmedBranch: open}); err != nil || message != "These changes are already in site." {
 		t.Fatalf("second apply: %q %v", message, err)
 	}
 	if folderTestGit(t, project, "rev-parse", "HEAD") != applied {

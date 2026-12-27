@@ -4231,7 +4231,7 @@
           "branch": { "type": "string", "description": "Branch in the project that holds the result, factory/<first 8 characters of the job ID>." },
           "applied": { "type": "boolean", "description": "Whether the last Apply put the result into the project's checked-out branch." },
           "undone": { "type": "boolean", "description": "Whether the last Undo removed it." },
-          "other_branch": { "type": "object", "additionalProperties": false, "required": [ "open", "expected" ], "description": "Set after an approval was refused because another branch is open than the one the work started from. Nothing was changed. To approve anyway, send open in Factory-Open-Branch. For a detached start, expected names the commit.", "properties": { "open": { "type": "string" }, "expected": { "type": "string" } } }
+          "other_branch": { "type": "object", "additionalProperties": false, "required": [ "open", "expected" ], "description": "Set after an approval was refused because the starting branch is unknown or another branch is open. Nothing was changed. To approve anyway, send open in Factory-Open-Branch. The expected field names the starting branch or the copied commit. It is empty if no valid record exists.", "properties": { "open": { "type": "string" }, "expected": { "type": "string" } } }
         }
       },
       "JobRequest": {

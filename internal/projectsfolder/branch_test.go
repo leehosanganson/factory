@@ -5,8 +5,18 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+func mainBranch(t *testing.T, dir string) string {
+	t.Helper()
+	oid, err := branchObject(t.Context(), dir, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return oid
+}
 
 func publishStarted(t *testing.T, folder *Folder, dir string) {
 	t.Helper()
@@ -121,18 +131,60 @@ func TestApplyAsksWhenAnotherBranchIsOpen(t *testing.T) {
 	}
 }
 
-func TestApplyWithoutARememberedBranchWorksAsBefore(t *testing.T) {
+func TestApplyAsksWithoutAValidStart(t *testing.T) {
+	for _, record := range []string{"", "not a branch\nprivate content", strings.Repeat("x", 256)} {
+		root := t.TempDir()
+		dir := newProject(t, root, "site")
+		folder := openFolder(t, root, plentyLimits())
+		ctx := context.Background()
+		job, commit := jobRepo(t, dir, "result.txt")
+		if err := folder.Publish(ctx, "site", job, commit, "ab12cd34"); err != nil {
+			t.Fatal(err)
+		}
+		if record != "" {
+			oid, err := branchObject(ctx, dir, record)
+			if err != nil {
+				t.Fatal(err)
+			}
+			testGit(t, dir, "update-ref", "refs/factory/from/ab12cd34", oid)
+		}
+		const open = "topic/新\u00a0"
+		testGit(t, dir, "switch", "-qc", open)
+		var mismatch *BranchMismatch
+		if err := folder.Apply(ctx, "site", "ab12cd34"); !errors.As(err, &mismatch) || mismatch.Open != open || mismatch.Expected != "" || mismatch.Error() != "The branch "+open+" is open." {
+			t.Errorf("record length %d: expected only the open branch", len(record))
+			continue
+		}
+		if err := folder.ApplyHere(ctx, "site", "ab12cd34", "topic/新"); !errors.As(err, &mismatch) {
+			t.Fatal("stale confirmation accepted")
+		}
+		if err := folder.ApplyHere(ctx, "site", "ab12cd34", open); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestUndoOldResultNeedsTheChange(t *testing.T) {
 	root := t.TempDir()
 	dir := newProject(t, root, "site")
 	folder := openFolder(t, root, plentyLimits())
-	ctx := context.Background()
+	ctx := t.Context()
 	job, commit := jobRepo(t, dir, "result.txt")
 	if err := folder.Publish(ctx, "site", job, commit, "ab12cd34"); err != nil {
 		t.Fatal(err)
 	}
-	testGit(t, dir, "checkout", "--quiet", "-b", "other")
-	if err := folder.Apply(ctx, "site", "ab12cd34"); err != nil {
-		t.Fatalf("apply: %v", err)
+	testGit(t, dir, "switch", "-qc", "other")
+	writeFile(t, filepath.Join(dir, "unrelated"), "keep")
+	testGit(t, dir, "add", "unrelated")
+	testGit(t, dir, "commit", "-qm", "(cherry picked from commit "+commit+")")
+	head := testGit(t, dir, "rev-parse", "HEAD")
+	if err := folder.Undo(ctx, "site", "ab12cd34"); err != ErrNotLatest || testGit(t, dir, "rev-parse", "HEAD") != head {
+		t.Fatal("undid an unrelated commit")
+	}
+	testGit(t, dir, "switch", "-q", "main")
+	testGit(t, dir, "merge", "--no-ff", "--no-edit", commit)
+	if err := folder.Undo(ctx, "site", "ab12cd34"); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -193,7 +193,7 @@ func nulSplit(out string) []string {
 // history but its changes were undone, Apply reverts the undo (or cherry-picks
 // that merge if HEAD is not Factory's undo). A conflicting step is aborted.
 //
-// When the branch the result started from is remembered and another branch is open, it refuses with a
+// If the starting branch is unknown or another branch is open, Apply refuses with a
 // *BranchMismatch and changes nothing. Factory never switches branches; ApplyHere adds the result to the open one.
 func (f *Folder) Apply(ctx context.Context, name, shortID string) error {
 	return f.ApplyHere(ctx, name, shortID, "")
@@ -236,7 +236,7 @@ func (f *Folder) ApplyHere(ctx context.Context, name, shortID, confirmed string)
 	if confirmed != "" {
 		target = confirmed
 	}
-	if target != "" && target != open {
+	if target != open {
 		return &BranchMismatch{Open: open, Expected: expected}
 	}
 	if err := requireClean(ctx, dir); err != nil {
@@ -342,12 +342,15 @@ func (f *Folder) Undo(ctx context.Context, name, shortID string) error {
 		if start, err := privateRef(ctx, dir, "refs/factory/from/"+shortID); err != nil || start != "" {
 			return ErrNotLatest
 		}
+		if present, err := resultPresent(ctx, dir, tip); err != nil || !present {
+			return ErrNotLatest
+		}
 	} else {
 		where, err := branchName(ctx, dir, applied)
 		if err != nil {
 			return ErrNotLatest
 		}
-		if open, err := openBranch(ctx, dir); err != nil || where != open {
+		if open, err := openBranch(ctx, dir); err != nil || where == "" || where != open {
 			return ErrNotLatest
 		}
 	}

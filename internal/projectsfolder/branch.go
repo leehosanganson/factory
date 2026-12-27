@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os/exec"
+	"strconv"
 	"strings"
 )
 
@@ -13,6 +14,9 @@ type BranchMismatch struct {
 }
 
 func (e *BranchMismatch) Error() string {
+	if e.Expected == "" {
+		return "The branch " + e.Open + " is open."
+	}
 	return "The branch " + e.Open + " is open, but this change started from " + e.Expected + "."
 }
 
@@ -52,9 +56,23 @@ func branchName(ctx context.Context, dir, oid string) (string, error) {
 	if kind == "commit" {
 		return "commit " + oid[:8], nil
 	}
-	name, err := gitRaw(ctx, dir, "cat-file", "blob", oid)
-	if err != nil || name == "" {
+	if kind != "blob" {
+		return "", nil
+	}
+	size, err := git(ctx, dir, "cat-file", "-s", oid)
+	if err != nil {
 		return "", ErrUnsupportedLayout
+	}
+	n, err := strconv.Atoi(size)
+	if err != nil || n < 1 || n > 255 {
+		return "", nil
+	}
+	name, err := gitRaw(ctx, dir, "cat-file", "blob", oid)
+	if err != nil {
+		return "", ErrUnsupportedLayout
+	}
+	if checked, err := gitRaw(ctx, dir, "check-ref-format", "--branch", name); err != nil || checked != name+"\n" {
+		return "", nil
 	}
 	return name, nil
 }
