@@ -5,7 +5,8 @@ import { addDraft, signIn } from "./helpers";
 test.describe("@after-restart", () => {
   test("earlier Threads, tasks and replies are still there", async ({ page }) => {
     await signIn(page);
-    await page.getByRole("region", { name: "Ready to review" }).getByRole("article").first().locator(".ticket-open").click();
+    // The run of the schedule left a finished ticket too.
+    await page.getByRole("region", { name: "Ready to review" }).getByRole("article").filter({ hasText: "hello.txt" }).locator(".ticket-open").click();
 
     const review = page.getByRole("dialog", { name: "Ticket review" });
     // The first reply is in the discussion, which is open. Only a longer discussion folds its older messages.
@@ -16,10 +17,11 @@ test.describe("@after-restart", () => {
   test("the confirmed model still runs new work", async ({ page }) => {
     await signIn(page);
     await expect(page.getByRole("link", { name: "Choose an AI model" })).toHaveCount(0);
-    const draft = await addDraft(page, 'create after-restart.txt containing "still works"');
+    const task = 'create after-restart.txt containing "still works"';
+    const draft = await addDraft(page, task);
     await draft.getByRole("button", { name: "Send", exact: true }).click();
 
     const finished = page.getByRole("region", { name: "Ready to review" });
-    await expect(finished.getByRole("article")).toHaveCount(2, { timeout: 120_000 });
+    await expect(finished.getByRole("article").filter({ hasText: task })).toHaveCount(1, { timeout: 120_000 });
   });
 });
