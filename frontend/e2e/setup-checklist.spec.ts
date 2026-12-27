@@ -51,7 +51,7 @@ async function expectStep(page: Page, name: string, status: string, detail?: str
   if (detail) await expect(step(page, name).locator('.setup-step-detail')).toHaveText(detail);
 }
 
-for (const stays of [true, false]) test(`loading the AI model keeps New project still, and finishing it ${stays ? 'carries focus forward' : 'leaves focus where the person moved it'}`, async ({ page }) => {
+for (const stays of [true, false]) test(`loading the agent keeps New project still, and finishing it ${stays ? 'carries focus forward' : 'leaves focus where the person moved it'}`, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const setup = await mockAISetup(page, { repositories: ['local'] });
   // Start with an empty Board so a late Waiting for you row cannot move both steps.
@@ -67,7 +67,7 @@ for (const stays of [true, false]) test(`loading the AI model keeps New project 
   await expect(project).toBeVisible();
   const before = await project.boundingBox();
   release();
-  const model = summaryLine(page).getByRole('link', { name: 'Choose an AI model' });
+  const model = summaryLine(page).getByRole('link', { name: 'Set up agent' });
   await model.focus();
   expect((await project.boundingBox())!.y).toBe(before!.y);
   const steps = summaryLine(page).getByRole('link', { name: 'See all setup steps' });
@@ -83,14 +83,14 @@ test('with nothing set up, Requests names what is still needed and Settings show
   await mockSetup(page, { ready: false, repositories: ['local'], github: 'not_connected', teammates: 0, phone: false });
   await signIn(page, token);
 
-  await expect(summaryLine(page).locator('[data-message="note"]')).toHaveText('Still needed: an AI model and a project.');
-  await expect(summaryLine(page).getByRole('link', { name: 'Choose an AI model' })).toHaveAttribute('href', '#ai-model');
-  await expect(summaryLine(page).locator('.next')).toHaveText('AI model');
+  await expect(summaryLine(page).locator('[data-message="note"]')).toHaveText('Still needed: an agent and a project.');
+  await expect(summaryLine(page).getByRole('link', { name: 'Set up agent' })).toHaveAttribute('href', '#ai-model');
+  await expect(summaryLine(page).locator('.next')).toHaveText('Agent');
   // The steps are one ordered list, and the ways to begin sit in the last step. Only the next step has a filled button.
   await expect(summaryLine(page).getByRole('heading', { name: 'Get started', exact: true })).toBeVisible();
   await expect(summaryLine(page).getByRole('listitem')).toHaveCount(2);
   await expect(summaryLine(page).getByRole('listitem').last().getByRole('button', { name: 'New project', exact: true })).toBeVisible();
-  await expect(summaryLine(page).locator('.setup-primary')).toHaveText('Choose an AI model');
+  await expect(summaryLine(page).locator('.setup-primary')).toHaveText('Set up agent');
   await summaryLine(page).getByRole('link', { name: 'See all setup steps' }).click();
   await expect(page).toHaveURL(/#setup$/);
   await expect(checklist(page)).toBeInViewport();
@@ -98,12 +98,12 @@ test('with nothing set up, Requests names what is still needed and Settings show
   const summary = checklist(page).locator('summary');
   await expect(summary).toContainText('0 of 5 done');
   await expect(checklist(page).locator('details')).toHaveAttribute('open', '');
-  await expectStep(page, 'AI model', 'Not done', 'Needed to start tickets');
+  await expectStep(page, 'Agent', 'Not done', 'Needed to start tickets');
   await expectStep(page, 'Your projects', 'Not done', 'Practice only');
   await expectStep(page, 'GitHub', 'Not done', 'Zip downloads only');
   await expectStep(page, 'Teammates', 'Not done', 'No teammates yet');
   await expectStep(page, 'Phone alerts', 'Not done');
-  await expect(step(page, 'AI model')).toContainText('Required');
+  await expect(step(page, 'Agent')).toContainText('Required');
   await expect(step(page, 'Your projects')).toContainText('Required');
   for (const optional of ['GitHub', 'Teammates', 'Phone alerts']) await expect(step(page, optional)).toContainText('Optional');
 });
@@ -122,11 +122,11 @@ test('with the required steps done, the checklist folds to one line that opens a
   await expect(summary).toContainText('2 of 5 done. Required steps done');
   await expect(summary.locator('..')).not.toHaveAttribute('open', '');
   await expect(checklist(page).locator('details')).not.toHaveAttribute('open', '');
-  await expect(step(page, 'AI model')).toBeHidden();
+  await expect(step(page, 'Agent')).toBeHidden();
 
   await summary.click();
   await expect(summary.locator('..')).toHaveAttribute('open', '');
-  await expectStep(page, 'AI model', 'Done', 'Ready');
+  await expectStep(page, 'Agent', 'Done', 'Ready');
   await expectStep(page, 'Your projects', 'Done', '1 project');
   await expectStep(page, 'GitHub', 'Not done');
   await expectStep(page, 'Teammates', 'Not done');
@@ -155,7 +155,7 @@ test('someone with only a notebook has that step done, and all setup steps open 
   await mockSetup(page, { ready: false, repositories: ['local', 'house-plan'], github: 'not_connected', teammates: 0, phone: false });
   await page.route('**/ui/api/v1/folder/notebooks', (route) => route.request().method() === 'GET' ? route.fulfill({ json: { notebooks: [{ name: 'house-plan', title: 'House plan' }] } }) : route.fallback());
   await signIn(page, token);
-  await expect(summaryLine(page).locator('[data-message="note"]')).toHaveText('Still needed: an AI model.');
+  await expect(summaryLine(page).locator('[data-message="note"]')).toHaveText('Still needed: an agent.');
   await expect(summaryLine(page).locator('.done')).toHaveText('Project');
   await expect(summaryLine(page).getByRole('button', { name: 'New project' })).toHaveCount(0);
   await summaryLine(page).getByRole('link', { name: 'See all setup steps' }).click();
@@ -182,7 +182,7 @@ test('each step link scrolls to its own control', async ({ page }) => {
   await signIn(page, token);
   await openSettings(page);
   const targets: [string, string, () => Locator][] = [
-    ['Set up: Choose an AI model', '#agents/-', () => page.getByRole('region', { name: 'AI model', exact: true })],
+    ['Set up: Agent', '#agents/-', () => page.getByRole('region', { name: 'AI model', exact: true })],
     ['Set up: Go to project settings', '#add-project', () => page.locator('#add-project')],
     ['Set up: Go to GitHub settings', '#github', () => page.getByRole('heading', { name: 'GitHub', exact: true })],
     ['Set up: Go to Teammates', '#teammates', () => page.getByRole('heading', { name: 'Teammates', exact: true })],

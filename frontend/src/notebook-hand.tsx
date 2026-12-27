@@ -140,7 +140,7 @@ export function selectionTask(input: { instruction: string; highlight: Highlight
   return lines.join('\n');
 }
 
-// HandSetup says whether a hand-off can be sent now. blocked is true while AI model setup is not finished; refresh re-reads it.
+// HandSetup says whether a hand-off can be sent now. blocked is true while agent setup is not finished; refresh re-reads it.
 export type HandSetup = { agents?: AgentChoice[]; role?: 'operator' | 'submitter'; blocked: boolean; refresh: () => void };
 
 export function handService(agents?: AgentChoice[], selected?: string) {
@@ -359,7 +359,7 @@ export function HandToAgent({ csrf, name, text, onText, onCancel, onClear, onSen
       attempt.current = null;
       onSent(created.thread.id, created.job, agentLabel, highlight ? shortened(highlight.text, quoteLimit) : null);
     } catch (caught) {
-      // A not_ready answer may also mean AI model setup is not finished after all, so readiness is re-read and the reason shows if so.
+      // A not_ready answer may also mean agent setup is not finished after all, so readiness is re-read and the reason shows if so.
       if (caught instanceof NotebookError && caught.code === 'not_ready') setup.refresh();
       setError(refusalMessage(caught, task));
     } finally {

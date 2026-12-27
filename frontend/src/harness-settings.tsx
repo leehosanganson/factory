@@ -1,7 +1,7 @@
 import { Select } from './select';
 import { Hint } from './hint';
 import { Icon } from './icons';
-import { ListError, LoadingRows } from './page';
+import { ListError } from './page';
 import { updatedAgo } from './thread-card';
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { announce, useAnnounce } from './announcer';
@@ -9,9 +9,9 @@ import { announce, useAnnounce } from './announcer';
 type Settings = { revision: number; validation: number; provider: string; model: string; status: string; confirmed: boolean; checked_at?: string; failure_reason?: string };
 type WorkerModel = { provider: string; model: string };
 type SavedKey = { provider: string; saved_at: string };
-// One named agent on the Worker. Agents with a name are listed only when the Worker runs more than one.
-export type AgentView = { name: string; label: string; initials?: string; program?: string; adapter: string; ready: boolean; settings: Settings; worker_models?: WorkerModel[]; api_key_providers?: string[]; signed_in?: boolean };
-export type Snapshot = { settings: Settings; worker_online: boolean; execution_ready: boolean; worker_models: WorkerModel[]; saved_keys?: SavedKey[]; api_key_providers?: string[]; signed_in?: boolean; agents?: AgentView[] };
+export type Setup = { worker: string; harness: string; adapter: string; program: string; reason?: string };
+export type AgentView = { name: string; label: string; initials?: string; program?: string; worker?: string; harness?: string; adapter: string; ready: boolean; settings: Settings; worker_models?: WorkerModel[]; api_key_providers?: string[]; signed_in?: boolean };
+export type Snapshot = { setups?: Setup[]; settings: Settings; worker_online: boolean; execution_ready: boolean; worker_models: WorkerModel[]; saved_keys?: SavedKey[]; api_key_providers?: string[]; signed_in?: boolean; agents?: AgentView[] };
 
 const loadFailure = 'Factory could not load agents. Check your connection.';
 
@@ -113,7 +113,7 @@ export async function watchCheck(agentName: string | undefined, validation: numb
 }
 
 // useHarness reads what the Worker's agents run on, and keeps it current while the page is open.
-export function useHarness(csrf: string, onReady?: () => void) {
+export function useHarness(csrf: string, onReady?: () => void, enabled = true) {
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
@@ -121,6 +121,7 @@ export function useHarness(csrf: string, onReady?: () => void) {
   const ready = snapshot?.execution_ready === true;
   useEffect(() => { if (ready) onReady?.(); }, [ready, onReady]);
   useEffect(() => {
+    if (!enabled) return;
     const controller = new AbortController();
     const refresh = async () => {
       try {
@@ -134,8 +135,8 @@ export function useHarness(csrf: string, onReady?: () => void) {
     void refresh();
     const timer = window.setInterval(() => void refresh(), 3000);
     return () => { controller.abort(); window.clearInterval(timer); };
-  }, [csrf, attempt]);
-  useAnnounce(!snapshot && !failed && 'Loading settings', 'polite', 1000);
+  }, [csrf, attempt, enabled]);
+  useAnnounce(enabled && !snapshot && !failed && 'Loading settings', 'polite', 1000);
   useAnnounce(failed && !snapshot && loadFailure, 'assertive');
   return {
     snapshot, setSnapshot,
@@ -144,16 +145,13 @@ export function useHarness(csrf: string, onReady?: () => void) {
   };
 }
 
-// HarnessSettings sets up an agent's model inside another page's card. An agent's own page is AgentPage.
-export function HarnessSettings({ csrf, onReady }: { csrf: string; onReady?: () => void }) {
-  const { snapshot, setSnapshot, problem, stale } = useHarness(csrf, onReady);
+// Older servers have no setups and still require this form inside a draft.
+export function HarnessSettings({ csrf, snapshot, setSnapshot }: Omit<AgentProps, 'agentName'>) {
   const [chosen, setChosen] = useState('');
   const agents = snapshot?.agents ?? [];
   const agentName = agents.length > 0 ? (agents.find((item) => item.name === chosen) ?? agents[0]).name : undefined;
   return <section className="harness-embedded" aria-labelledby="harness-title">
     <h3 id="harness-title">AI model</h3>
-    {problem}
-    {!snapshot && !problem && <LoadingRows />}
     {agents.length > 1 && <div className="harness-form">
       <div className="label-hint"><label htmlFor="harness-agent">Agent</label><Hint id="agent-hint" label="About agents">Each agent has its own settings.</Hint></div>
       <Select listboxLabel="Agent" id="harness-agent" aria-describedby="agent-hint" value={agentName} onChange={(event) => setChosen(event.target.value)}>
@@ -161,7 +159,6 @@ export function HarnessSettings({ csrf, onReady }: { csrf: string; onReady?: () 
       </Select>
     </div>}
     {snapshot && <AgentHarnessSettings key={agentName ?? ''} csrf={csrf} snapshot={snapshot} agentName={agentName} setSnapshot={setSnapshot} named={agents.length > 1} />}
-    {stale}
   </section>;
 }
 

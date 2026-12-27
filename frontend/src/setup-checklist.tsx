@@ -4,8 +4,8 @@ import type { ReactNode } from 'react';
 import { practiceProject } from './first-request';
 import { Icon } from './icons';
 import { usePhoneAlerts } from './phone-alerts';
-import { ModelStep } from './model-step';
-import { chooseModel } from './route';
+import { AgentStep } from './model-step';
+import { setupAgent } from './route';
 import type { GitHubReady } from './project-source';
 import { plural } from './request-review';
 import { StartChoice, useNotebookList } from './start-choice';
@@ -16,34 +16,34 @@ const ownProjects = (repositories: string[]) => repositories.filter((name) => na
 
 const joinWords = (words: string[]) => words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
 
-// setupNeeds names the required setup steps that are not done: an AI model, without which requests cannot start, and
+// setupNeeds names the required setup steps that are not done: an agent, without which requests cannot start, and
 // a project for the work. An unknown readiness is not named, so the page does not ask for a step that may be done.
 export function setupNeeds(executionReady: boolean | undefined, repositories: string[]): string[] {
   const needs: string[] = [];
-  if (executionReady === false) needs.push('an AI model');
+  if (executionReady === false) needs.push('an agent');
   if (!ownProjects(repositories).length) needs.push('a project');
   return needs;
 }
 
-// GetStarted is the operator's first steps on Requests, in order: an AI model, then a project. Where this server keeps
+// GetStarted is the operator's first steps on Requests, in order: an agent, then a project. Where this server keeps
 // projects, newProject opens the form that makes one, and made says that there is one. A server that cannot keep them offers
 // one practice request instead, and the places for work it does have. The list goes away once nothing is needed and no practice
 // request is offered; until then its steps stay in place, so a finished step never clears a half-written request.
-export function GetStarted({ executionReady, repositories, practice, csrf, onModelReady, made, newProject }: { executionReady?: boolean; repositories: string[]; practice?: ReactNode; csrf: string; onModelReady: () => void; made: boolean; newProject?: () => void }) {
+export function GetStarted({ executionReady, repositories, practice, csrf, onAgentReady, made, newProject }: { executionReady?: boolean; repositories: string[]; practice?: ReactNode; csrf: string; onAgentReady: () => void; made: boolean; newProject?: () => void }) {
   const own = made || ownProjects(repositories).length > 0;
   const notebooks = useNotebookList(!own && !newProject);
   const needs = setupNeeds(executionReady, made ? ['made'] : [...repositories, ...(notebooks ?? []).map((notebook) => notebook.name)]);
   // A step finishing in the background is read once; the first summary on load is not.
   useAnnounceChange(!own && !newProject && notebooks === undefined ? '' : needs.length ? `Still needed: ${joinWords(needs)}.` : 'Setup is done.');
-  const model = needs.includes('an AI model');
+  const agent = needs.includes('an agent');
   const place = needs.includes('a project');
   const projectNext = place && executionReady === true && !practice;
-  const modelFocused = useRef(false);
+  const agentFocused = useRef(false);
   const projectButton = useRef<HTMLButtonElement>(null);
-  // A readiness update can remove the focused model control. Leave anyone who moved on alone.
+  // A readiness update can remove the focused agent control. Leave anyone who moved on alone.
   useLayoutEffect(() => {
-    if (projectNext && modelFocused.current && document.activeElement === document.body) projectButton.current?.focus();
-    modelFocused.current = false;
+    if (projectNext && agentFocused.current && document.activeElement === document.body) projectButton.current?.focus();
+    agentFocused.current = false;
   }, [projectNext]);
   if (!needs.length && !practice) return null;
   return <section className="setup-summary" aria-labelledby="get-started-title">
@@ -53,12 +53,12 @@ export function GetStarted({ executionReady, repositories, practice, csrf, onMod
     </div>
     {needs.length > 0 && <span className="sr-only" data-message="note">Still needed: {joinWords(needs)}.</span>}
     <ol>
-      <li aria-current={model ? 'step' : undefined} onFocus={() => { modelFocused.current = true; }} onBlur={() => { modelFocused.current = false; }}>
+      <li aria-current={agent ? 'step' : undefined} onFocus={() => { agentFocused.current = true; }} onBlur={() => { agentFocused.current = false; }}>
         <StepMark done={executionReady === true}/>
         <div className="setup-text">
-          <span className={executionReady ? 'done' : model ? 'next' : ''}>AI model</span>
+          <span className={executionReady ? 'done' : agent ? 'next' : ''}>Agent</span>
         </div>
-        {model && <ModelStep csrf={csrf} onReady={onModelReady}/>}
+        {agent && <AgentStep csrf={csrf} onReady={onAgentReady}/>}
       </li>
       {practice && <li className="setup-practice"><StepMark/>{practice}</li>}
       <li aria-current={projectNext ? 'step' : undefined}>
@@ -75,8 +75,8 @@ export function GetStarted({ executionReady, repositories, practice, csrf, onMod
 // SetupReminder sits above a request form while no request can start.
 export function SetupReminder() {
   return <div className="setup-summary setup-reminder">
-    <p data-message="note">Tickets cannot start until you choose an AI model.</p>
-    <a className="setup-primary" href={chooseModel}>Choose an AI model</a>
+    <p data-message="note">Tickets cannot start until you set up an agent.</p>
+    <a className="setup-primary" href={setupAgent}>Set up agent</a>
   </div>;
 }
 
@@ -141,15 +141,15 @@ function teamStep(team: Team): Pick<Step, 'state' | 'detail'> {
 }
 
 // Open unfinished steps for #setup, but keep the Settings directory compact.
-export function SetupChecklist({ csrf, team, modelFailed, executionReady, repositories, folders, github, alertsOn, expanded, notebooks, loading, githubFailed }: { loading: boolean; githubFailed?: boolean; expanded: boolean; notebooks?: string[]; csrf: string; team: Team; modelFailed: boolean; executionReady?: boolean; repositories: string[]; folders: string[]; github?: GitHubReady; alertsOn: boolean }) {
+export function SetupChecklist({ csrf, team, agentFailed, executionReady, repositories, folders, github, alertsOn, expanded, notebooks, loading, githubFailed }: { loading: boolean; githubFailed?: boolean; expanded: boolean; notebooks?: string[]; csrf: string; team: Team; agentFailed: boolean; executionReady?: boolean; repositories: string[]; folders: string[]; github?: GitHubReady; alertsOn: boolean }) {
   const cr = useChangeRequest();
   const phone = usePhoneAlerts(csrf, true);
   const projects = ownProjects(repositories);
   const notebookOnly = projects.length > 0 && projects.every(name => notebooks?.includes(name));
   const steps: Step[] = [
     {
-      key: 'ai-model', name: 'AI model', required: true, href: chooseModel, link: 'Choose an AI model',
-      ...(modelFailed ? failedStep : executionReady === undefined ? { state: 'checking', detail: 'Checking the AI model.' }
+      key: 'agent', name: 'Agent', required: true, href: setupAgent, link: 'Agent',
+      ...(agentFailed ? failedStep : executionReady === undefined ? { state: 'checking', detail: 'Checking the agent.' }
         : executionReady ? { state: 'done', detail: 'Ready' }
           : { state: 'todo', detail: 'Needed to start tickets' }),
     },

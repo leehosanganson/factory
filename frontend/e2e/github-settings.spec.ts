@@ -65,8 +65,8 @@ async function signInAsOperator(page: Page, fixture: Runtime) {
 test('the operator sees the GitHub section on Settings', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   await signInAsOperator(page, fixture);
-  await visitSettings(page, 'ai-model');
-  await expect(page.getByRole('region', { name: 'AI model', exact: true })).toBeVisible();
+  await visitSettings(page, 'code/github');
+  await expect(page.getByRole('heading', { name: 'GitHub', level: 1 })).toBeVisible();
 });
 
 test('a submitter does not see the GitHub section', { tag: '@core' }, async ({ page }) => {

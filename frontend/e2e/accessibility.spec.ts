@@ -102,6 +102,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     name: "an agent's model",
     open: async (page, fixture) => {
       await signIn(page, fixture, fixture.token);
+      await page.route('**/ui/api/v1/harness', route => route.fulfill({ json: { settings: { revision: 0, validation: 0, provider: '', model: '', status: '', confirmed: false }, worker_online: false, worker_models: [] } }));
       await visitSettings(page, 'ai-model');
       await expect(page.getByRole('region', { name: 'AI model', exact: true })).toBeVisible();
     },
