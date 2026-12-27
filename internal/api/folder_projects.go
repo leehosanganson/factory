@@ -53,13 +53,12 @@ type FolderProject struct {
 
 // folderAction is a file operation the Worker runs against the projects folder.
 type folderAction struct {
-	approval *folderApproval
-	ID       string `json:"id"`
-	Kind     string `json:"kind"`
-	Alias    string `json:"alias"`
-	ShortID  string `json:"-"`
-	// AnyBranch is a person's choice to add the change to whichever branch is open.
-	AnyBranch bool `json:"-"`
+	approval        *folderApproval
+	ID              string `json:"id"`
+	Kind            string `json:"kind"`
+	Alias           string `json:"alias"`
+	ShortID         string `json:"-"`
+	ConfirmedBranch string `json:"-"`
 	// Mismatch is set when the Worker refused because another branch is open.
 	Mismatch  *FolderOtherBranch `json:"-"`
 	Status    string             `json:"status"`
@@ -326,11 +325,12 @@ func (f *folderRegistry) reportedNames() []string {
 
 // folderSyncRequest is what the Worker sends on each sync.
 type folderSyncRequest struct {
-	WorkerID  string            `json:"worker_id"`
-	BootID    string            `json:"boot_id"`
-	Projects  []FolderProject   `json:"projects"`
-	Truncated bool              `json:"truncated"`
-	Results   []folderResultDTO `json:"results"`
+	BranchChecks bool              `json:"branch_checks,omitempty"`
+	WorkerID     string            `json:"worker_id"`
+	BootID       string            `json:"boot_id"`
+	Projects     []FolderProject   `json:"projects"`
+	Truncated    bool              `json:"truncated"`
+	Results      []folderResultDTO `json:"results"`
 	// Published lists job results the Worker stored in a project since its last sync.
 	Published []folderPublishedDTO `json:"published,omitempty"`
 	// NotebookSources is set by a Worker that copies a hand-off's sources for the agent.
@@ -346,9 +346,10 @@ type folderPublishedDTO struct {
 }
 
 type folderResultDTO struct {
-	ID      string `json:"id"`
-	OK      bool   `json:"ok"`
-	Message string `json:"message"`
+	Mismatch *FolderOtherBranch `json:"other_branch,omitempty"`
+	ID       string             `json:"id"`
+	OK       bool               `json:"ok"`
+	Message  string             `json:"message"`
 }
 
 // folderSyncResponse tells the Worker to rescan and which actions to run.
@@ -358,12 +359,11 @@ type folderSyncResponse struct {
 }
 
 type folderActionDeliver struct {
-	ID      string `json:"id"`
-	Kind    string `json:"kind"`
-	Name    string `json:"name"`
-	ShortID string `json:"short_id,omitempty"`
-	// AnyBranch tells the Worker to apply to the open branch, whichever it is. Only sent after the Worker named a mismatch.
-	AnyBranch bool `json:"any_branch,omitempty"`
+	ID              string `json:"id"`
+	Kind            string `json:"kind"`
+	Name            string `json:"name"`
+	ShortID         string `json:"short_id,omitempty"`
+	ConfirmedBranch string `json:"confirmed_branch,omitempty"`
 	// QueuedMS is how long the action waited, measured on this server's clock.
 	QueuedMS int64 `json:"queued_ms"`
 }
@@ -421,8 +421,8 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 							action.Status = "failed"
 							action.Message = "The change was applied, but the request could not close. Ask an admin to check the latest run."
 						}
-					} else if open, expected, ok := projectsfolder.ParseBranchMismatch(result.Message); ok {
-						action.Mismatch = &FolderOtherBranch{Open: open, Expected: expected}
+					} else if m := result.Mismatch; req.BranchChecks && m != nil && m.Open != "" && m.Expected != "" {
+						action.Mismatch = m
 					} else {
 						if action.Message == "" {
 							action.Message = "Factory could not apply this change"
@@ -439,6 +439,11 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 	f.refresh = false
 	for _, action := range f.actions {
 		if action.Status == "queued" {
+			if !req.BranchChecks && (action.Kind == "apply" || action.Kind == "undo") {
+				action.Status = "failed"
+				action.Message = "Factory's helper for this project is an older version. Update Factory on that computer first."
+				continue
+			}
 			if a := action.approval; a != nil {
 				action.Status = "checking"
 				f.mu.Unlock()
@@ -454,7 +459,7 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 			}
 			action.Status = "running"
 			action.UpdatedAt = now
-			response.Actions = append(response.Actions, folderActionDeliver{ID: action.ID, Kind: action.Kind, Name: action.Alias, ShortID: action.ShortID, AnyBranch: action.AnyBranch, QueuedMS: now.Sub(action.CreatedAt).Milliseconds()})
+			response.Actions = append(response.Actions, folderActionDeliver{ID: action.ID, Kind: action.Kind, Name: action.Alias, ShortID: action.ShortID, ConfirmedBranch: action.ConfirmedBranch, QueuedMS: now.Sub(action.CreatedAt).Milliseconds()})
 		}
 	}
 	return response

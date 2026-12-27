@@ -20,7 +20,7 @@ func TestFolderResultFollowsPublishApplyAndUndo(t *testing.T) {
 	}
 
 	apply, _ := registry.queue("apply", "site", "0a1b2c3d")
-	first := registry.sync(folderSyncRequest{WorkerID: "w1", BootID: "b1"})
+	first := registry.sync(folderSyncRequest{WorkerID: "w1", BootID: "b1", BranchChecks: true})
 	registry.sync(folderSyncRequest{WorkerID: "w1", BootID: "b1", Results: []folderResultDTO{{ID: apply.ID, OK: true}}})
 	if len(first.Actions) != 1 {
 		t.Fatalf("apply not delivered: %+v", first.Actions)
@@ -30,7 +30,7 @@ func TestFolderResultFollowsPublishApplyAndUndo(t *testing.T) {
 	}
 
 	undo, _ := registry.queue("undo", "site", "0a1b2c3d")
-	registry.sync(folderSyncRequest{WorkerID: "w1", BootID: "b1"})
+	registry.sync(folderSyncRequest{WorkerID: "w1", BootID: "b1", BranchChecks: true})
 	registry.sync(folderSyncRequest{WorkerID: "w1", BootID: "b1", Results: []folderResultDTO{{ID: undo.ID, OK: true}}})
 	if result, _ := registry.resultFor(jobID); result.Applied || !result.Undone {
 		t.Fatalf("after undo = %+v", result)

@@ -32,7 +32,7 @@ func TestApproveFolderOnAnotherBranch(t *testing.T) {
 		t.Fatal(err)
 	}
 	alice := restserver.Principal{ID: "alice", Role: "submitter"}
-	approve := func(header string) {
+	approve := func(header string, want int) {
 		t.Helper()
 		res := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodPost, "/v1/threads/"+id+"/merge", nil)
@@ -40,25 +40,35 @@ func TestApproveFolderOnAnotherBranch(t *testing.T) {
 			req.Header.Set("Factory-Open-Branch", header)
 		}
 		h.ServeAsDashboardSubmitter(res, req, alice)
-		if res.Code != 202 {
+		if res.Code != want {
 			t.Fatalf("approve: %d %s", res.Code, res.Body)
 		}
 	}
-	approve("")
+	approve("other", 409)
+	approve("", 202)
+	if actions := h.folders.sync(sync).Actions; len(actions) != 0 {
+		t.Fatal("old Worker received approval")
+	}
+	if body := teammateGet(t, h, "/v1/threads/"+id, alice).Body.String(); !strings.Contains(body, "Update") {
+		t.Fatal(body)
+	}
+	sync.BranchChecks = true
+	approve("", 202)
 	actions := h.folders.sync(sync).Actions
-	if len(actions) != 1 || actions[0].AnyBranch {
+	if len(actions) != 1 || actions[0].ConfirmedBranch != "" {
 		t.Fatalf("first press: %+v", actions)
 	}
-	sync.Results = []folderResultDTO{{ID: actions[0].ID, Message: "The branch other is open, but this change started from main."}}
+	sync.Results = []folderResultDTO{{ID: actions[0].ID, Message: "Not applied.", Mismatch: &FolderOtherBranch{Open: "other", Expected: "main"}}}
 	h.folders.sync(sync)
 	body := teammateGet(t, h, "/v1/threads/"+id, alice).Body.String()
 	if !strings.Contains(body, `"other_branch":{"open":"other","expected":"main"}`) || strings.Contains(body, "approval_error") {
 		t.Fatal(body)
 	}
-	approve("ok")
+	approve("never-shown", 409)
+	approve("other", 202)
 	sync.Results = nil
 	actions = h.folders.sync(sync).Actions
-	if len(actions) != 1 || !actions[0].AnyBranch {
+	if len(actions) != 1 || actions[0].ConfirmedBranch != "other" {
 		t.Fatalf("second press: %+v", actions)
 	}
 }
