@@ -99,4 +99,3 @@ func checkBranch(ctx context.Context, dir, shortID string) error {
 	}
 	return nil
 }
-

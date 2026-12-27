@@ -83,6 +83,21 @@ test('Approve says that a folder change is applied', async ({ page }) => {
   await expect(question(page)).toContainText('If you approve, the change is applied to the project.');
 });
 
+test('Approve asks when another branch is open and then adds the change to it', async ({ page }) => {
+  const other_branch = { open: 'other', expected: 'main' };
+  const mock = await openReview(page, { jobs: [result({ pull_request: undefined, folder_result: { project: 'site', branch: 'factory/x', applied: false, undone: false, can_approve: true, other_branch }, verification: { checks: [{ name: 'tests', outcome: 'passed' }] } })] });
+  const sent: (string | undefined)[] = [];
+  page.on('request', (request) => { if (request.url().endsWith('/merge')) sent.push(request.headers()['factory-open-branch']); });
+  await expect(review(page).locator('.approve-error')).toHaveText('Branch other is open, but this change started from main.');
+  await approve(page).click();
+  await expect(question(page)).toContainText('Branch other is open, but this change started from main.');
+  await expect(question(page)).toContainText('If you approve, the change is added to other. Factory does not switch branches.');
+  expect(mock.merges).toBe(0);
+  await question(page).getByRole('button', { name: 'Approve anyway', exact: true }).click();
+  await expect.poll(() => mock.merges).toBe(1);
+  expect(sent).toEqual(['ok']);
+});
+
 test('Approve asks when document notes were not sent', async ({ page }) => {
   const mock = await openReview(page);
   await addNote(page, '“Use make run to start.”', 'Once is enough.');
