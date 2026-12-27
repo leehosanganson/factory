@@ -636,7 +636,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		checksPreset = preset
 	}
 	var projectNotes []remoteProjectNotesDTO
-	if !reply && request.ProjectNotes {
+	if inProject && request.ProjectNotes {
 		var err error
 		if projectNotes, err = h.projectNotes(r.Context(), claim.Job.Request.Repository, request.WorkerID, folders.Notebooks); err != nil {
 			// The Worker asks again with the same claim ID and gets the same job. A run without the notes would look

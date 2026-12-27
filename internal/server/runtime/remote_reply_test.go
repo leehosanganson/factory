@@ -16,6 +16,7 @@ import (
 	restapi "github.com/leehosanganson/factory/internal/api"
 	"github.com/leehosanganson/factory/internal/harness"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	"github.com/leehosanganson/factory/internal/projectsfolder"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
@@ -162,6 +163,7 @@ type replyProject struct {
 	root, project, base string
 	agent               string
 	config              restserver.RemoteWorkerConfig
+	notes               []remoteWorkerNotebook
 }
 
 func newReplyProject(t *testing.T) replyProject {
@@ -244,7 +246,7 @@ func (p replyProject) run(script string, claim remoteWorkerClaim) remoteWorkerFi
 
 func (p replyProject) reply(script, ticket string) remoteWorkerFinish {
 	p.t.Helper()
-	claim := remoteWorkerClaim{ProjectReply: &remoteWorkerProjectReply{ThreadID: ticket}, Job: remoteWorkerJob{ID: "00000009-0000-4000-8000-000000000011"}}
+	claim := remoteWorkerClaim{ProjectReply: &remoteWorkerProjectReply{ThreadID: ticket}, ProjectNotes: p.notes, Job: remoteWorkerJob{ID: "00000009-0000-4000-8000-000000000011"}}
 	claim.Job.Request.Reply, claim.Job.Request.Task = true, "What does the page say?"
 	before := p.state()
 	finished := p.run(script, claim)
@@ -285,6 +287,34 @@ say "$answer"
 	}
 	if finished := p.reply("exit 1\n", ""); finished.Status != restjobs.StatusFailed || finished.Evidence.Reply != "" {
 		t.Fatalf("a failed agent: %+v", finished)
+	}
+}
+
+// The agent reads the project's notebooks from its own copy, and what it does to the copy is lost too.
+func TestProjectReplyReadsTheProjectsNotes(t *testing.T) {
+	p := newReplyProject(t)
+	folder, err := projectsfolder.Open(p.root, projectsfolder.DefaultLimits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := folder.NewNotebook(t.Context(), "Plan", "blank")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeNote(t, p.root, plan, "costs.md", "# Costs", 1)
+	p.notes = []remoteWorkerNotebook{{plan, "Plan"}}
+	finished := p.reply(codexReply+`
+notes=$(printf '%s' "$prompt" | grep -o '/[^ ]*/project-notes-[A-Za-z0-9]*' | head -n 1)
+page="$notes/`+plan+`/costs.md"
+answer="$state $(tail -n 1 "$page")"
+chmod 600 "$page"; echo changed > "$page"
+say "$answer"
+`, "")
+	if got := finished.Evidence; got.Reply != "current "+noteText || len(got.Notes) > 0 {
+		t.Fatalf("finish %+v", finished)
+	}
+	if page, err := os.ReadFile(filepath.Join(p.root, plan, "pages", "costs.md")); err != nil || !strings.Contains(string(page), noteText) {
+		t.Fatalf("the notebook's page = %q, %v", page, err)
 	}
 }
 

@@ -108,15 +108,16 @@ func TestHostSandboxProbeAgent(t *testing.T) {
 // markerWorker is a Worker whose files all sit in one folder inside that of the agent program, the layout where the
 // sandbox has the most to hide, and whose home folder has the usual logins. Every file holds its own marker.
 type markerWorker struct {
-	config restserver.RemoteWorkerConfig
-	root   string
-	hidden []string
-	alias  string // the project of the next run; empty is widget
-	reply  bool   // the next run is a Thread reply
-	notes  []remoteWorkerNotebook
-	agent  string // who does the next run; empty is the agent called agent
-	thread string // the ticket that the next run continues; empty starts one
-	setup  string // the harness of the agent, when an admin made it
+	config       restserver.RemoteWorkerConfig
+	root         string
+	hidden       []string
+	alias        string // the project of the next run; empty is widget
+	reply        bool   // the next run is a Thread reply
+	projectReply bool   // that reply has its own copy of the project
+	notes        []remoteWorkerNotebook
+	agent        string // who does the next run; empty is the agent called agent
+	thread       string // the ticket that the next run continues; empty starts one
+	setup        string // the harness of the agent, when an admin made it
 }
 
 func newMarkerWorker(t *testing.T, adapter string) markerWorker {
@@ -278,6 +279,9 @@ func (w markerWorker) attempt(t *testing.T, controller *agentGitController, host
 	} else if w.setup != "" {
 		claim.Harness = &restapi.WorkerHarnessReply{Agent: w.agent, Harness: w.setup, HarnessSettings: restapi.HarnessSettings{Revision: 1}, APIKey: "made-up-key"}
 	}
+	if w.projectReply {
+		claim.ProjectReply = &remoteWorkerProjectReply{}
+	}
 	claim.Job.Request.Repository, claim.Job.Request.Task, claim.Job.Request.Reply = cmp.Or(w.alias, "widget"), task, w.reply
 	if err := runRemoteWorkerAttempt(t.Context(), w.config, client, claim); err != nil {
 		t.Fatal(err)
@@ -336,6 +340,14 @@ func TestSandboxedAgentFindsNoHiddenText(t *testing.T) {
 			}
 			if got := markerNames(controller.zipped); !slices.Equal(got, want) {
 				t.Errorf("the collected changes hold %v, want %v", got, want)
+			}
+			if tt.confined {
+				// A mentioned agent sees what a run sees, and no more.
+				w.reply, w.projectReply = true, true
+				reply := w.run(t, host, "00000000-0000-4000-8000-000000000023", "look around").finished.Evidence.Reply
+				if got := markerNames(reply); !slices.Equal(got, want) || strings.Contains(reply, "sees ") {
+					t.Errorf("a mentioned agent's output shows %v, want %v:\n%s", got, want, reply)
+				}
 			}
 			results, err := serverResultsBase()
 			if err != nil {

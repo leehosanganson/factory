@@ -146,18 +146,8 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	dropNotes()
 	defer dropNotes()
-	notesDir, notes, err := prepareProjectNotes(ctx, config.ProjectsFolder, claim, ws.OutputPath)
-	if err != nil {
-		// Notes help, but the ticket can be done without them.
-		log.Printf("job %s: its project's notes could not be prepared, so the agent works without them", job.ID)
-	}
-	if notesDir != "" {
-		seenDir := notesDir
-		if sandboxed {
-			seenDir = sandbox.AgentNotesDir
-		}
-		prompt = projectNotesPrompt(seenDir) + prompt
-	}
+	notesDir, notesPrompt, notes := notesForAgent(ctx, config, claim, ws.OutputPath, sandboxed)
+	prompt = notesPrompt + prompt
 	harnessTask := harness.Task{
 		WorkDir: ws.WorktreePath, StateDir: stateDir, NotesDir: notesDir,
 		Prompt: prompt, ReplyLimit: min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes), Resume: resume,

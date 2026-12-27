@@ -54,7 +54,7 @@ The agent works in its own copy of the ticket's project, with the tools and [set
 
 Only the text of the reply comes back. Factory removes the copy when the reply ends: no changed file is kept, committed or published, and no checks run. For work with a result, assign the ticket to the agent. As in any run, an agent without a sandbox has the rights of its Worker, so what it does outside the copy, for example through one of your MCP servers, stays done.
 
-A Worker from before this gives the agent no files and no tools. The agent is then told so, and only Pi and Claude Code can reply there.
+A Worker from before this gives the agent no files, no notes and no tools. The agent is then told so, and only Pi and Claude Code can reply there.
 
 Factory considers the first two distinct agents per comment. Each agent can have one pending reply per ticket. The rolling hourly limits are five replies per ticket and twenty per person across tickets. If an agent is unavailable, already replying or over a limit, the comment stays and a note explains the skip. A reply queued for more than ten minutes counts as failed. If a reply fails, mention the agent again in a new comment to retry.
 
@@ -72,7 +72,7 @@ Each note includes the author's display name when available (otherwise their ID)
 
 **The agent will see this on its next run** marks a waiting note on a ticket with an agent. **Seen by the agent** means Factory included the note at claim time, not that the agent acted on it. Notebook Jobs skip this context and the ask instruction.
 
-A run in a project can also read the project's notebooks; see [Notes for the project's agents](notebooks.md#notes-for-the-projects-agents). A text-only `@agent` reply cannot.
+A run in a project can also read the project's notebooks; see [Notes for the project's agents](notebooks.md#notes-for-the-projects-agents). An agent you mention can read them too.
 
 ## API
 

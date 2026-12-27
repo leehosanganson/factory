@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
@@ -153,5 +154,36 @@ func TestTheMemoryStoreGivesNoProjectNotes(t *testing.T) {
 	handler := sourcesTestHandler(t)
 	if notes, err := handler.projectNotes(t.Context(), "site", "worker-one", []string{"plan"}); err != nil || notes != nil {
 		t.Fatalf("%T gives %v, %v", handler.manager, notes, err)
+	}
+}
+
+// A mentioned agent reads the notes a run of the same person would. A Worker that answers from text alone gets none.
+func TestAReplyGetsTheProjectsNotesWithItsProject(t *testing.T) {
+	store, handler := newSQLiteWebhookHandler(t, 4096, 2048)
+	handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{
+		{Name: "plan", Title: "Our plan", State: "ready", Kind: "notebook", Versioned: true},
+	}})
+	if err := store.ChangeProjectGroups(t.Context(), "admin", func(ctx context.Context, tx *restjobs.ProjectGroupTx) error {
+		project, err := tx.Create(ctx, "Home", "")
+		return errors.Join(err, tx.PlaceFolder(ctx, "widget", project, false), tx.PlaceFolder(ctx, "plan", project, false))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ticket, _, err := store.CreateTicketAs("ticket", "admin", restjobs.Ticket{Repository: "widget", Task: "Do it"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for kind, want := range map[string]string{"project_replies": `"project_notes":[{"alias":"plan","title":"Our plan"}]`, "reply_jobs": ""} {
+		claim := restjobs.AttemptClaim{
+			Job: restjobs.Snapshot{ID: remoteTestJobID, CreatedAt: time.Now(), Request: restjobs.Request{Repository: "widget",
+				Reply: &restjobs.ReplyRef{ThreadID: ticket.Thread.ID, Agent: "pi", AgentName: "Pi", RequestedBy: "admin"}}},
+			Attempt: restjobs.AttemptHandle{JobID: remoteTestJobID, Generation: 1, OwnerToken: remoteTestToken, WorkerID: "worker-one", BootID: "boot-one"},
+		}
+		handler.config.RemoteWorkerAPI = &RemoteWorkerAPIConfig{Secret: []byte(remoteTestSecret), Store: &followupClaimStore{claim: claim}}
+		body := `{"claim_id":"claim-one","worker_id":"worker-one","boot_id":"boot-one","repositories":["widget"],"folder_projects":true,"project_notes":true,"` + kind + `":true}`
+		response := remoteRequest(handler, "/v1/worker/claims", body, remoteTestSecret)
+		if got := response.Body.String(); response.Code != http.StatusOK || !strings.Contains(got, want) || strings.Contains(got, `"project_notes"`) != (want != "") {
+			t.Errorf("%s: claim %d: %s", kind, response.Code, got)
+		}
 	}
 }
