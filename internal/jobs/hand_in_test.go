@@ -52,6 +52,32 @@ func TestPostgresHandInRecordsStand(t *testing.T) {
 	}
 }
 
+// The Worker may ask again after the run ended. Only a hand-in that was decided before is answered.
+func TestPostgresHandInOfAnEndedRun(t *testing.T) {
+	for _, decided := range []bool{true, false} {
+		store := postgresTicketStore(t)
+		attempt := postgresHandIn(t, store)
+		if _, err := store.BeginHandIn(attempt, 2); err != nil {
+			t.Fatal(err)
+		}
+		for position := range 2 {
+			if position > 0 && !decided {
+				break
+			}
+			if _, err := store.SettleHandIn(attempt, position, "+made"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := store.FinishRemoteAttempt(attempt, StatusFailed, VerificationEvidence{}); err != nil {
+			t.Fatal(err)
+		}
+		state, err := store.BeginHandIn(attempt, 2)
+		if decided && (err != nil || !slices.Equal(state.Results, []string{"+made", "+made"})) || !decided && !errors.Is(err, ErrStaleAttempt) {
+			t.Errorf("decided %v: %+v, %v", decided, state, err)
+		}
+	}
+}
+
 func TestPostgresHandInStopsAtACancellationAndAnExpiredLease(t *testing.T) {
 	store := postgresTicketStore(t)
 	attempt := postgresHandIn(t, store)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"time"
 )
 
@@ -104,9 +105,10 @@ func (s *PostgresStore) BeginHandIn(a AttemptHandle, files int) (HandInState, er
 	if began && len(state.Results) != files {
 		return HandInState{}, ErrInvalidTransition
 	}
-	if began && status.Terminal() {
+	if began && status.Terminal() && !slices.Contains(state.Results, "") {
 		return state, nil // The finish was recorded, and only its answer was lost.
 	}
+	// A run that ended before its files were decided, as interrupted for example, makes no more of them.
 	if status != StatusRunning || !leased {
 		return HandInState{}, ErrStaleAttempt
 	}
