@@ -298,6 +298,22 @@ func runScriptAttempt(t *testing.T, controller *agentGitController, run int, age
 	return jobID
 }
 
+func TestStartAgainRetriesGitHubCommit(t *testing.T) {
+	root, results := resolvedTempDir(t), resolvedTempDir(t)
+	initE2ERepository(t, root)
+	controller := &agentGitController{}
+	publisher := &remotePublisherFake{err: os.ErrPermission}
+	runScriptAttempt(t, controller, 0, scriptAgent{script: "echo kept > draft"}, []string{"true"}, root, results, publisher)
+	if controller.finished.Status != restjobs.StatusFailed || publisher.calls != 1 {
+		t.Fatal("expected publish failure")
+	}
+	publisher.err = nil
+	runScriptAttempt(t, controller, 1, scriptAgent{script: "true"}, []string{"true"}, root, results, publisher)
+	if controller.finished.Status != restjobs.StatusSucceeded || publisher.calls != 2 || changedPaths(controller.finished.Evidence.Changes) != "draft" {
+		t.Fatalf("retry: %s calls %d", controller.finished.Status, publisher.calls)
+	}
+}
+
 func TestTicketCannotListItsChanges(t *testing.T) {
 	for _, script := range []string{"echo draft > draft; chmod 000 draft", "echo draft > 'bad\nname'"} {
 		root, results := resolvedTempDir(t), resolvedTempDir(t)

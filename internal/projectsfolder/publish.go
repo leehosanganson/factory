@@ -11,6 +11,11 @@ import (
 // branch and the working tree are never touched. sourceRepo is the job's own
 // repository, which Factory created and owns; it is not part of the projects folder.
 func (f *Folder) Publish(ctx context.Context, name, sourceRepo, commit, shortID string) error {
+	return f.PublishFrom(ctx, name, sourceRepo, commit, shortID, "")
+}
+
+// PublishFrom records the workspace start before making a job's branch visible.
+func (f *Folder) PublishFrom(ctx context.Context, name, sourceRepo, commit, shortID, start string) error {
 	unlock := f.lockProject(name)
 	defer unlock()
 	if err := f.checkUnsafe(ctx, name); err != nil {
@@ -37,6 +42,14 @@ func (f *Folder) Publish(ctx context.Context, name, sourceRepo, commit, shortID 
 	}
 	if existing != "" {
 		return ErrBranchExists
+	}
+	if start != "" {
+		if !objectIDPattern.MatchString(start) {
+			return ErrBadInput
+		}
+		if _, err := git(ctx, dir, "update-ref", "--no-deref", "refs/factory/from/"+shortID, start); err != nil {
+			return ErrUnsupportedLayout
+		}
 	}
 	_, err = git(ctx, dir, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", "--", sourceRepo, commit+":"+ref)
 	if err != nil {

@@ -2,100 +2,97 @@ package projectsfolder
 
 import (
 	"context"
-	"os"
-	"path/filepath"
+	"errors"
+	"os/exec"
 	"strings"
 )
 
-// BranchMismatch means another branch is open than the one a result started from. Its message is plain words, and
-// ParseBranchMismatch reads the two names back out of it, because the message is all that travels from a Worker.
-type BranchMismatch struct{ Open, Expected string }
-
-const (
-	mismatchHead = "The branch "
-	mismatchMid  = " is open, but this change started from "
-)
+type BranchMismatch struct {
+	Open     string `json:"open"`
+	Expected string `json:"expected"`
+}
 
 func (e *BranchMismatch) Error() string {
-	return mismatchHead + e.Open + mismatchMid + e.Expected + "."
+	return "The branch " + e.Open + " is open, but this change started from " + e.Expected + "."
 }
 
-// ParseBranchMismatch returns the branches named by a BranchMismatch message. Git branch names have no spaces and
-// cannot end in a dot, so the words around them are unambiguous.
-func ParseBranchMismatch(message string) (open, expected string, ok bool) {
-	rest, found := strings.CutPrefix(message, mismatchHead)
-	if !found {
-		return "", "", false
+// Only the line ending is formatting. Unicode spaces can be part of a branch name.
+func openBranch(ctx context.Context, dir string) (string, error) {
+	name, err := gitRaw(ctx, dir, "branch", "--show-current")
+	return strings.TrimSuffix(name, "\n"), err
+}
+
+// A symbolic ref to a deleted branch breaks git fsck. Keep the name as a Git blob
+// instead. A detached start points directly at the commit.
+func branchObject(ctx context.Context, dir, branch string) (string, error) {
+	if branch == "" {
+		return git(ctx, dir, "rev-parse", "--verify", "HEAD^{commit}")
 	}
-	open, rest, found = strings.Cut(rest, mismatchMid)
-	expected, found2 := strings.CutSuffix(rest, ".")
-	if !found || !found2 || !plainBranchName(open) || !plainBranchName(expected) {
-		return "", "", false
+	out, err := gitInput(ctx, dir, branch, "hash-object", "-w", "--stdin")
+	return strings.TrimSpace(out), err
+}
+
+func privateRef(ctx context.Context, dir, ref string) (string, error) {
+	oid, err := git(ctx, dir, "rev-parse", "--verify", "--quiet", ref)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return "", nil
 	}
-	return open, expected, true
+	return oid, err
 }
 
-func plainBranchName(name string) bool {
-	return name != "" && len(name) <= 200 && !strings.ContainsFunc(name, func(r rune) bool { return r <= ' ' || r == 0x7f })
-}
-
-// Each result's remembered branches are small files in the project's own .git, so they stay with the project on
-// the Worker that holds it and survive a restart of either side.
-func branchNote(dir, kind, shortID string) string {
-	return filepath.Join(dir, ".git", "factory-"+kind, shortID)
-}
-
-func readBranchNote(dir, kind, shortID string) string {
-	data, err := os.ReadFile(branchNote(dir, kind, shortID))
-	if err != nil || !plainBranchName(strings.TrimSpace(string(data))) {
-		return ""
+func branchName(ctx context.Context, dir, oid string) (string, error) {
+	if oid == "" {
+		return "", nil
 	}
-	return strings.TrimSpace(string(data))
-}
-
-func writeBranchNote(dir, kind, shortID, branch string) error {
-	path := branchNote(dir, kind, shortID)
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	return os.WriteFile(path, []byte(branch+"\n"), 0o600)
-}
-
-// openBranch returns the checked-out branch, or "" when HEAD is detached.
-func openBranch(ctx context.Context, dir string) string {
-	out, err := git(ctx, dir, "symbolic-ref", "--quiet", "--short", "HEAD")
+	kind, err := git(ctx, dir, "cat-file", "-t", oid)
 	if err != nil {
-		return ""
+		return "", ErrUnsupportedLayout
 	}
-	return out
+	if kind == "commit" {
+		return "commit " + oid[:8], nil
+	}
+	name, err := gitRaw(ctx, dir, "cat-file", "blob", oid)
+	if err != nil || name == "" {
+		return "", ErrUnsupportedLayout
+	}
+	return name, nil
 }
 
-// RememberBranch notes the branch that is open now as the one the job's work starts from. A project on no branch
-// remembers nothing, and Apply then goes on as it always did.
-func (f *Folder) RememberBranch(ctx context.Context, name, shortID string) error {
+// WorkspaceStart saves the project's branch once for all runs sharing this copy.
+// An older workspace has only a source commit, so applying it needs confirmation.
+func (f *Folder) WorkspaceStart(ctx context.Context, name, id, source string, resume bool) (string, error) {
 	unlock := f.lockProject(name)
 	defer unlock()
 	if err := f.checkUnsafe(ctx, name); err != nil {
-		return err
+		return "", err
 	}
 	dir, err := f.versionedProject(name)
 	if err != nil {
-		return err
+		return "", err
 	}
-	if !validShortID(shortID) {
-		return ErrBadInput
+	if !validShortID(id) || !objectIDPattern.MatchString(source) {
+		return "", ErrBadInput
 	}
-	if branch := openBranch(ctx, dir); plainBranchName(branch) {
-		return writeBranchNote(dir, "from", shortID, branch)
+	ref := "refs/factory/workspace/" + id
+	if resume {
+		oid, err := privateRef(ctx, dir, ref)
+		if err != nil || oid != "" {
+			return oid, err
+		}
+		return source, nil
 	}
-	return nil
-}
-
-// checkBranch refuses a result when another branch than the remembered one is open.
-func checkBranch(ctx context.Context, dir, shortID string) error {
-	expected := readBranchNote(dir, "from", shortID)
-	if open := openBranch(ctx, dir); expected != "" && open != expected {
-		return &BranchMismatch{Open: open, Expected: expected}
+	branch, err := openBranch(ctx, dir)
+	if err != nil {
+		return "", err
 	}
-	return nil
+	if head, err := git(ctx, dir, "rev-parse", "--verify", "HEAD"); err != nil || head != source {
+		return "", ErrUnsupportedLayout
+	}
+	oid, err := branchObject(ctx, dir, branch)
+	if err != nil {
+		return "", err
+	}
+	_, err = git(ctx, dir, "update-ref", "--no-deref", ref, oid)
+	return oid, err
 }

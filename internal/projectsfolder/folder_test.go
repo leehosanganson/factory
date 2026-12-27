@@ -312,12 +312,16 @@ func TestApplyConflictIsAbortedAndChangesNothing(t *testing.T) {
 	if err := folder.Publish(ctx, "site", job, commit, "ab12cd34"); err != nil {
 		t.Fatal(err)
 	}
+	testGit(t, dir, "update-ref", "refs/factory/applied/ab12cd34", commit)
 	headBefore := testGit(t, dir, "rev-parse", "HEAD")
 	if err := folder.Apply(ctx, "site", "ab12cd34"); err != ErrConflict {
 		t.Fatalf("conflicting apply: got %v", err)
 	}
 	if got := testGit(t, dir, "rev-parse", "HEAD"); got != headBefore {
 		t.Fatal("conflicting apply moved HEAD")
+	}
+	if got := testGit(t, dir, "rev-parse", "refs/factory/applied/ab12cd34"); got != commit {
+		t.Fatal("conflict lost previous applied ref")
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".git", "MERGE_HEAD")); !os.IsNotExist(err) {
 		t.Fatal("merge was left in progress")

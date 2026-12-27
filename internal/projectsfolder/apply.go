@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 // resultKind says how Factory's commits in HEAD relate to a saved result.
@@ -195,15 +196,11 @@ func nulSplit(out string) []string {
 // When the branch the result started from is remembered and another branch is open, it refuses with a
 // *BranchMismatch and changes nothing. Factory never switches branches; ApplyHere adds the result to the open one.
 func (f *Folder) Apply(ctx context.Context, name, shortID string) error {
-	return f.apply(ctx, name, shortID, false)
+	return f.ApplyHere(ctx, name, shortID, "")
 }
 
-// ApplyHere is Apply for a person who chose to add the result to the open branch, whichever it is.
-func (f *Folder) ApplyHere(ctx context.Context, name, shortID string) error {
-	return f.apply(ctx, name, shortID, true)
-}
-
-func (f *Folder) apply(ctx context.Context, name, shortID string, anyBranch bool) error {
+// ApplyHere accepts a different branch only if the person confirmed that exact name.
+func (f *Folder) ApplyHere(ctx context.Context, name, shortID, confirmed string) error {
 	unlock := f.lockProject(name)
 	defer unlock()
 	if err := f.checkUnsafe(ctx, name); err != nil {
@@ -223,13 +220,24 @@ func (f *Folder) apply(ctx context.Context, name, shortID string, anyBranch bool
 	if tip == "" {
 		return ErrNoResult
 	}
-	if _, err := git(ctx, dir, "symbolic-ref", "--quiet", "HEAD"); err != nil {
+	open, err := openBranch(ctx, dir)
+	if err != nil || open == "" {
 		return ErrDetached
 	}
-	if !anyBranch {
-		if err := checkBranch(ctx, dir, shortID); err != nil {
-			return err
-		}
+	start, err := privateRef(ctx, dir, "refs/factory/from/"+shortID)
+	if err != nil {
+		return ErrUnsupportedLayout
+	}
+	expected, err := branchName(ctx, dir, start)
+	if err != nil {
+		return err
+	}
+	target := expected
+	if confirmed != "" {
+		target = confirmed
+	}
+	if target != "" && target != open {
+		return &BranchMismatch{Open: open, Expected: expected}
 	}
 	if err := requireClean(ctx, dir); err != nil {
 		return err
@@ -238,25 +246,52 @@ func (f *Folder) apply(ctx context.Context, name, shortID string, anyBranch bool
 	if err != nil {
 		return err
 	}
-	if present {
-		return ErrAlreadyApplied
-	}
-	if err := refuseOverwrites(ctx, dir, tip); err != nil {
-		return err
+	ref := "refs/factory/applied/" + shortID
+	old, err := privateRef(ctx, dir, ref)
+	if err != nil {
+		return ErrUnsupportedLayout
 	}
 	kind, err := resultState(ctx, dir, tip)
 	if err != nil {
 		return err
 	}
-	// Undo acts only where the change was applied.
-	applied := func(err error) error {
-		if err == nil {
-			err = writeBranchNote(dir, "applied", shortID, openBranch(ctx, dir))
-		}
-		return err
+	// Repair missing proof only for a Factory step at HEAD. A copy on another branch must not move Undo.
+	if present && (old != "" || kind == resultNone || kind == resultUndone) {
+		return ErrAlreadyApplied
 	}
+	if !present {
+		if err := refuseOverwrites(ctx, dir, tip); err != nil {
+			return err
+		}
+	}
+	oid, err := branchObject(ctx, dir, open)
+	if err != nil {
+		return ErrUnsupportedLayout
+	}
+	if _, err := git(ctx, dir, "update-ref", "--no-deref", ref, oid); err != nil {
+		return ErrUnsupportedLayout
+	}
+	if present {
+		return ErrAlreadyApplied
+	}
+	err = applyStep(ctx, dir, tip, shortID, kind)
+	if err != nil {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		args := []string{"update-ref", "--no-deref", ref, old}
+		if old == "" {
+			args = []string{"update-ref", "--no-deref", "-d", ref}
+		}
+		if _, restoreErr := git(cleanup, dir, args...); restoreErr != nil {
+			return ErrUnsupportedLayout
+		}
+	}
+	return err
+}
+
+func applyStep(ctx context.Context, dir, tip, shortID string, kind resultKind) error {
 	if kind == resultUndone {
-		return applied(runStep(ctx, dir, "revert", nil, "--quiet", "--no-edit", "HEAD"))
+		return runStep(ctx, dir, "revert", nil, "--quiet", "--no-edit", "HEAD")
 	}
 	if _, err := git(ctx, dir, "merge-base", "--is-ancestor", tip, "HEAD"); err == nil {
 		// Already in history but not in the tree: a merge would do nothing, so pick it again. The merge
@@ -266,11 +301,11 @@ func (f *Folder) apply(ctx context.Context, name, shortID string, anyBranch bool
 			return err
 		}
 		if merge != "" {
-			return applied(runStep(ctx, dir, "cherry-pick", nil, "--quiet", "-x", "--no-edit", "-m", "1", merge))
+			return runStep(ctx, dir, "cherry-pick", nil, "--quiet", "-x", "--no-edit", "-m", "1", merge)
 		}
-		return applied(runStep(ctx, dir, "cherry-pick", nil, "--quiet", "-x", "--no-edit", tip))
+		return runStep(ctx, dir, "cherry-pick", nil, "--quiet", "-x", "--no-edit", tip)
 	}
-	return applied(runStep(ctx, dir, "merge", nil, "--quiet", "--no-ff", "--no-edit", "-m", "Apply Factory result factory/"+shortID, branchRef(shortID)))
+	return runStep(ctx, dir, "merge", nil, "--quiet", "--no-ff", "--no-edit", "-m", "Apply Factory result factory/"+shortID, branchRef(shortID))
 }
 
 // Undo reverts the result. Right after a merge it reverts the merge with -m 1.
@@ -299,8 +334,22 @@ func (f *Folder) Undo(ctx context.Context, name, shortID string) error {
 	if err := requireClean(ctx, dir); err != nil {
 		return err
 	}
-	if where := readBranchNote(dir, "applied", shortID); where != "" && where != openBranch(ctx, dir) {
+	applied, err := privateRef(ctx, dir, "refs/factory/applied/"+shortID)
+	if err != nil {
 		return ErrNotLatest
+	}
+	if applied == "" {
+		if start, err := privateRef(ctx, dir, "refs/factory/from/"+shortID); err != nil || start != "" {
+			return ErrNotLatest
+		}
+	} else {
+		where, err := branchName(ctx, dir, applied)
+		if err != nil {
+			return ErrNotLatest
+		}
+		if open, err := openBranch(ctx, dir); err != nil || where != open {
+			return ErrNotLatest
+		}
 	}
 	kind, err := resultState(ctx, dir, tip)
 	if err != nil {

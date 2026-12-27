@@ -112,6 +112,10 @@ func gitRun(ctx context.Context, dir string, args ...string) (string, error) {
 
 // gitRunRaw is gitRun without trimming stdout.
 func gitRunRaw(ctx context.Context, dir string, args ...string) (string, error) {
+	return gitInput(ctx, dir, "", args...)
+}
+
+func gitInput(ctx context.Context, dir, input string, args ...string) (string, error) {
 	full := append([]string{
 		// The projects folder may be owned by another account inside a container,
 		// so git must trust this exact repository path.
@@ -128,6 +132,7 @@ func gitRunRaw(ctx context.Context, dir string, args ...string) (string, error) 
 	}, args...)
 	cmd := exec.CommandContext(ctx, "git", full...)
 	cmd.Dir = dir
+	cmd.Stdin = strings.NewReader(input)
 	cmd.Env = gitEnvironment()
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

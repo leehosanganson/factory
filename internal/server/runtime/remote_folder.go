@@ -51,18 +51,20 @@ type folderReport struct {
 }
 
 type folderResult struct {
-	ID      string `json:"id"`
-	OK      bool   `json:"ok"`
-	Message string `json:"message"`
+	Mismatch *projectsfolder.BranchMismatch `json:"other_branch,omitempty"`
+	ID       string                         `json:"id"`
+	OK       bool                           `json:"ok"`
+	Message  string                         `json:"message"`
 }
 
 type folderSyncRequest struct {
-	WorkerID  string            `json:"worker_id"`
-	BootID    string            `json:"boot_id"`
-	Projects  []folderReport    `json:"projects"`
-	Truncated bool              `json:"truncated"`
-	Results   []folderResult    `json:"results"`
-	Published []folderPublished `json:"published,omitempty"`
+	BranchChecks bool              `json:"branch_checks,omitempty"`
+	WorkerID     string            `json:"worker_id"`
+	BootID       string            `json:"boot_id"`
+	Projects     []folderReport    `json:"projects"`
+	Truncated    bool              `json:"truncated"`
+	Results      []folderResult    `json:"results"`
+	Published    []folderPublished `json:"published,omitempty"`
 	// NotebookSources tells the Controller this Worker copies a hand-off's sources for the agent.
 	NotebookSources bool `json:"notebook_sources,omitempty"`
 	WebResearch     bool `json:"web_research,omitempty"`
@@ -107,12 +109,11 @@ type folderSyncResponse struct {
 }
 
 type folderActionDelivery struct {
-	ID      string `json:"id"`
-	Kind    string `json:"kind"`
-	Name    string `json:"name"`
-	ShortID string `json:"short_id,omitempty"`
-	// AnyBranch is a person's choice to apply to the open branch, whichever it is.
-	AnyBranch bool `json:"any_branch,omitempty"`
+	ID              string `json:"id"`
+	Kind            string `json:"kind"`
+	Name            string `json:"name"`
+	ShortID         string `json:"short_id,omitempty"`
+	ConfirmedBranch string `json:"confirmed_branch,omitempty"`
 	// QueuedMS is how long the Controller held the action, on its own clock.
 	QueuedMS int64 `json:"queued_ms"`
 }
@@ -186,11 +187,7 @@ func runFolderAction(ctx context.Context, root string, action folderActionDelive
 		}
 		return "Created " + action.Name + " with version control.", nil
 	case "apply":
-		apply := folder.Apply
-		if action.AnyBranch {
-			apply = folder.ApplyHere
-		}
-		err := apply(ctx, action.Name, action.ShortID)
+		err := folder.ApplyHere(ctx, action.Name, action.ShortID, action.ConfirmedBranch)
 		if errors.Is(err, projectsfolder.ErrAlreadyApplied) {
 			// The Controller can lose track of an applied change, so asking again succeeds and changes nothing.
 			return "These changes are already in " + action.Name + ".", nil
@@ -206,27 +203,6 @@ func runFolderAction(ctx context.Context, root string, action folderActionDelive
 		return "Undid the result in " + action.Name + ".", nil
 	}
 	return "", errors.New("that projects folder action is not known")
-}
-
-// rememberFolderBranch notes the branch a job's work starts from, so approval can tell when another one is open.
-// Without the note a result is applied to whatever branch is open, as before.
-func rememberFolderBranch(ctx context.Context, root, alias, jobID string) {
-	folder, err := openProjectsFolder(root)
-	if err == nil {
-		err = folder.RememberBranch(ctx, alias, jobID[:8])
-	}
-	if err != nil {
-		log.Printf("job %s: the branch it started from was not remembered", jobID)
-	}
-}
-
-// publishFolderResult stores a job's commit in the project as factory/<short job ID>.
-func publishFolderResult(ctx context.Context, root, alias, worktree, commit, jobID string) error {
-	folder, err := openProjectsFolder(root)
-	if err != nil {
-		return errFolderAway
-	}
-	return folder.Publish(ctx, alias, worktree, commit, jobID[:8])
 }
 
 // runFolderSync reports the folder to the Controller and runs the actions it
@@ -263,6 +239,7 @@ func runFolderSync(ctx context.Context, config restserver.RemoteWorkerConfig, cl
 				result := folderResult{ID: action.ID, OK: actionErr == nil, Message: message}
 				if actionErr != nil {
 					result.Message = actionErr.Error()
+					errors.As(actionErr, &result.Mismatch)
 				}
 				results = append(results, result)
 			}
@@ -278,9 +255,20 @@ func runFolderSync(ctx context.Context, config restserver.RemoteWorkerConfig, cl
 // folderSync posts one sync and returns the Controller's answer.
 func (c *remoteWorkerClient) folderSync(ctx context.Context, request folderSyncRequest) (folderSyncResponse, error) {
 	var response folderSyncResponse
+	request.BranchChecks = true
 	request.NotebookSources = !c.notebookSourcesRejected.Load()
 	request.WebResearch = c.offersWebResearch()
 	status, err := c.do(ctx, http.MethodPost, "/v1/worker/folder/sync", request, &response)
+	if err != nil && status == http.StatusBadRequest {
+		// Older Controllers accept only the plain refusal. Never retry the apply itself.
+		request.BranchChecks = false
+		request.Results = append([]folderResult(nil), request.Results...)
+		for i := range request.Results {
+			request.Results[i].Mismatch = nil
+		}
+		response = folderSyncResponse{}
+		status, err = c.do(ctx, http.MethodPost, "/v1/worker/folder/sync", request, &response)
+	}
 	if err != nil && request.WebResearch && status == http.StatusBadRequest {
 		request.WebResearch = false
 		response = folderSyncResponse{}

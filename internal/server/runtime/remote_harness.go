@@ -64,6 +64,28 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	if err != nil {
 		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
 	}
+	var folder *projectsfolder.Folder
+	var start string
+	if claim.FolderProject != nil {
+		folder, err = openProjectsFolder(config.ProjectsFolder)
+		if err == nil {
+			start, err = folder.WorkspaceStart(ctx, claim.FolderProject.Alias, id, ws.SourceRevision.Commit, resume)
+		}
+		if err != nil {
+			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureSave)
+		}
+	}
+	// A private copy starts at the project commit. Only a successful publication advances this ref.
+	const saved = "refs/factory/published"
+	since := "HEAD"
+	if thread && !notebook && (folder != nil || claim.Publication != nil && claim.Publication.Provider != "") {
+		since = saved
+		if !resume || remoteChangesGit(ctx, ws.WorktreePath, nil, "show-ref", "--verify", "--quiet", saved).Run() != nil {
+			if err := remoteChangesGit(ctx, ws.WorktreePath, nil, "update-ref", "--no-deref", saved, "HEAD").Run(); err != nil {
+				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureSave)
+			}
+		}
+	}
 	// A notebook job's prompt gets the notebook preamble. Only the prompt changes; the job's task keeps naming its commit.
 	// A combine job runs only when the Controller's claim names it, and never from the request text.
 	combine := claim.NotebookCombine
@@ -283,7 +305,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		listChanges := !(unpublished && claim.FolderProject != nil)
 		gitErr := restworker.RemoveNestedRepositories(ctx, ws.WorktreePath)
 		if gitErr == nil && listChanges {
-			evidence.Changes, evidence.ChangesTruncated, gitErr = remoteChangedFiles(ctx, ws.WorktreePath)
+			evidence.Changes, evidence.ChangesTruncated, gitErr = remoteChangedFilesSince(ctx, ws.WorktreePath, since)
 			if gitErr != nil && err == nil {
 				evidence.Failure = restjobs.FailureSave
 			}
@@ -319,14 +341,24 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			evidence.Failure = restjobs.FailureChecks
 		}
 	}
-	if err == nil && !unpublished && claim.FolderProject != nil && harnessSucceeded && len(evidence.Changes) > 0 {
+	prepare := func(change restprovider.Change) (string, error) {
+		commit, err := restworker.PrepareRemoteProviderBranch(ctx, ws.WorktreePath, job.ID, config.CommitName, config.CommitEmail, change.CommitMessage())
+		// The previous attempt committed the files but could not publish them. Its commit is now on this job's branch.
+		if errors.Is(err, restworker.ErrNoProviderChanges) && since == saved && len(evidence.Changes) > 0 {
+			return remoteChangesOutput(remoteChangesGit(ctx, ws.WorktreePath, nil, "rev-parse", "--verify", "HEAD^{commit}"))
+		}
+		return commit, err
+	}
+	var published string
+	if err == nil && !unpublished && folder != nil && harnessSucceeded && len(evidence.Changes) > 0 {
 		// The result is a branch in the project, never a zip. A failed store fails the job.
 		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task, Reply: reply.Text}
-		commit, commitErr := restworker.PrepareRemoteProviderBranch(ctx, ws.WorktreePath, job.ID, config.CommitName, config.CommitEmail, change.CommitMessage())
+		commit, commitErr := prepare(change)
 		if commitErr == nil {
-			commitErr = publishFolderResult(ctx, config.ProjectsFolder, claim.FolderProject.Alias, ws.WorktreePath, commit, job.ID)
+			commitErr = folder.PublishFrom(ctx, claim.FolderProject.Alias, ws.WorktreePath, commit, job.ID[:8], start)
 		}
 		if commitErr == nil {
+			published = commit
 			client.recordFolderPublished(folderPublished{JobID: job.ID, Project: claim.FolderProject.Alias})
 			if resume {
 				evidence.Changes, evidence.ChangesTruncated = folderChangesEvidence(ctx, config.ProjectsFolder, claim.FolderProject.Alias, ws.WorktreePath, job.ID, evidence.Changes, evidence.ChangesTruncated)
@@ -353,12 +385,13 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			}
 			change.Checks = append(change.Checks, restprovider.Check{Name: name, Outcome: check.Outcome})
 		}
-		commit, err = restworker.PrepareRemoteProviderBranch(ctx, ws.WorktreePath, job.ID, config.CommitName, config.CommitEmail, change.CommitMessage())
+		commit, err = prepare(change)
 		if err == nil {
 			result, publishErr := publishRemoteChanges(ctx, publisher, claim, ws.WorktreePath, commit, change, func(intentCtx context.Context, commit string) error {
 				return client.recordPublicationIntent(intentCtx, claim.Attempt, commit)
 			})
 			publication, err = &result, publishErr
+			published = commit
 		} else if awaitingAnswer != nil && errors.Is(err, restworker.ErrNoProviderChanges) {
 			// The agent asked before it changed anything, so there is nothing to publish yet.
 			err = nil
@@ -370,6 +403,12 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			evidence.Failure = restjobs.FailureNoChanges
 		} else if err != nil {
 			evidence.Failure = restjobs.FailurePublish
+		}
+	}
+	if err == nil && published != "" && since == saved {
+		err = remoteChangesGit(ctx, ws.WorktreePath, nil, "update-ref", "--no-deref", saved, published).Run()
+		if err != nil {
+			evidence.Failure = restjobs.FailureSave
 		}
 	}
 	if err != nil && ctx.Err() == context.DeadlineExceeded {
