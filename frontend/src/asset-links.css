@@ -10,6 +10,9 @@ a.asset-chip { position: relative; padding: 2px 6px; border-radius: 6px; backgro
 .mention-heading { padding: 6px 8px 2px; color: var(--muted); font-size: 13px; font-weight: 500; }
 .mention-list .muted, .editor-menu[data-menu=asset] .muted { font-size: 13px; white-space: nowrap; }
 .editor-menu[data-menu=asset] li, .editor-menu[data-menu=asset] li:has(.insert-choice) { min-height: 36px; }
+.editor-menu[data-menu=asset] li > .muted { margin: 0; }
+.editor-menu[data-menu=asset] .insert-choice { gap: 8px; }
+.editor-menu[data-menu=asset] .insert-choice svg { width: 16px; height: 16px; }
 .editor-menu[data-menu=asset] li[aria-selected=true] { font-weight: 500; box-shadow: none; }
 @media (max-width: 680px) {
   a.asset-chip::after { content: ''; position: absolute; inset: -10px 0; }
