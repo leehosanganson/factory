@@ -989,8 +989,8 @@ function App() {
         inlineFailure: true,
         label: (answer) => answer.applying ? 'Approval sent' : documents ? 'Approved.' : answer.merged ? `Approved. Pull request #${merging?.pull_request?.number} merged.` : 'Approved. Ticket marked as done.',
         run: async () => {
-          // Approve asked about the open branch before this request, so the answer is yes.
-          const headers = job ? { 'If-Match': '"' + job.id + '"', ...(threadJobs.some((row) => row.folder_result?.other_branch) && { 'Factory-Open-Branch': 'ok' }) } : undefined;
+          const branch = threadJobs.find((row) => row.folder_result?.can_approve)?.folder_result?.other_branch?.open;
+          const headers = job ? { 'If-Match': '"' + job.id + '"', ...(branch && { 'Factory-Open-Branch': encodeURIComponent(branch) }) } : undefined;
           return api<{ applying?: boolean; merged?: boolean }>(`/v1/threads/${encodeURIComponent(id)}/merge`, { method: 'POST', headers }, session.csrf);
         },
       });

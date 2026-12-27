@@ -95,7 +95,7 @@ test('Approve asks when another branch is open and then adds the change to it', 
   expect(mock.merges).toBe(0);
   await question(page).getByRole('button', { name: 'Approve anyway', exact: true }).click();
   await expect.poll(() => mock.merges).toBe(1);
-  expect(sent).toEqual(['ok']);
+  expect(sent).toEqual(['other']);
 });
 
 test('Approve asks when document notes were not sent', async ({ page }) => {

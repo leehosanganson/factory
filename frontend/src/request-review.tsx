@@ -491,7 +491,7 @@ function useApprove(approve: () => Promise<ApproveOutcome>, job?: Job, latestID 
   const doubts = approvalDoubts(job, notes);
   // The question is about one result. When that changes, or nothing is left to ask, it closes.
   const [askedFor, setAskedFor] = useState('');
-  const result = (job?.id ?? '') + ' ' + latestID;
+  const result = [job?.id, latestID, folder?.other_branch?.open].join(' ');
   const asking = askedFor === result && doubts.length > 0 && !folder?.applying;
   if (askedFor && !asking) setAskedFor('');
   const approveButton = useRef<HTMLButtonElement>(null);
