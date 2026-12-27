@@ -116,7 +116,7 @@ function Words({ item, time = timed(item) }: { item: Item; time?: string }) {
 // MonthView shows whole weeks. Everything stands in one list, so that a thing keeps its focus when it moves to another week.
 function MonthView({ day, today, items, handlers, add, more }: { day: string; today: string; items: Item[]; handlers: Handlers; add: (day: string) => void; more: (day: string) => void }) {
   const touch = useNarrowScreen(touchGrid);
-  const headHeight = touch ? 36 : 32, laneHeight = 26;
+  const headHeight = touch ? 44 : 32, laneHeight = touch ? 30 : 26;
   const days = useMemo(() => monthDays(day), [day]), weeks = days.length / 7;
   const grid = useRef<HTMLDivElement>(null);
   const [lanes, setLanes] = useState(3);
@@ -128,11 +128,11 @@ function MonthView({ day, today, items, handlers, add, more }: { day: string; to
   }, [weeks, days, headHeight, laneHeight]);
   const carried = handlers.moving?.item.key;
   const rows = useMemo(() => Array.from({ length: weeks }, (_, index) => {
-    const parts = placeWeek(items, days[index * 7]), fitted = fitWeek(parts, lanes);
+    const parts = placeWeek(items, days[index * 7]), fitted = fitWeek(parts, lanes, undefined, touch);
     // What is being carried stays in sight, also over a day that is full.
     const lost = carried && parts.some(({ item }) => item.key === carried) && !fitted.shown.some(({ item }) => item.key === carried);
-    return lost ? fitWeek(placeWeek(items, days[index * 7], carried), lanes, carried) : fitted;
-  }), [items, days, weeks, lanes, carried]);
+    return lost ? fitWeek(placeWeek(items, days[index * 7], carried), lanes, carried, touch) : fitted;
+  }), [items, days, weeks, lanes, carried, touch]);
   return <div className="calendar-month">
     <div className="calendar-weekdays" aria-hidden="true">{days.slice(0, 7).map((one) => <span key={one}>{shortWeekday(one)}</span>)}</div>
     <div className="calendar-weeks" key={days[0]} ref={grid} style={{ '--weeks': weeks } as CSSProperties}>
@@ -142,7 +142,7 @@ function MonthView({ day, today, items, handlers, add, more }: { day: string; to
           onClick={(event) => { if (event.target === event.currentTarget && !handlers.clicked()) add(one); }}>
           <button type="button" className="calendar-date" aria-label={`${longDay(one)}${one === today ? ', today' : ''}`} aria-current={one === today ? 'date' : undefined} onClick={() => more(one)}>
             {Number(one.slice(8))}{one.endsWith('-01') && ` ${shortMonth(one)}`}</button>
-          {hidden > 0 && <button type="button" className="calendar-more" aria-label={`${hidden} more on ${longDay(one)}`} style={{ top: headHeight + (lanes - 1) * laneHeight }} onClick={() => more(one)}>+{hidden}</button>}
+          {hidden > 0 && <button type="button" className="calendar-more" aria-label={`${hidden} more on ${longDay(one)}`} style={{ top: touch ? 0 : headHeight + (lanes - 1) * laneHeight }} onClick={() => more(one)}>+{hidden}</button>}
         </div>;
       })}
       {rows.flatMap(({ shown, hidden }, week) => shown.map(({ item, column, days: length, lane, before, after }) => <Thing key={`${item.key}:${before ? week : ''}`} item={item} handlers={handlers}

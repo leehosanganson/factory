@@ -137,9 +137,11 @@ export function Tooltip({ label, detail }: { label: string; detail?: string }) {
     }
     // Waits for a real move: a control that slides under a still mouse is not being pointed at.
     function hover(event: PointerEvent) {
+      if (event.pointerType !== 'mouse') return;
+      touching = false;
       if (moved) return;
       moved = true;
-      if (event.pointerType === 'mouse' && matchMedia('(hover: hover) and (pointer: fine)').matches) timer = window.setTimeout(show, 400);
+      timer = window.setTimeout(show, 400);
     }
     function leave() {
       moved = false;

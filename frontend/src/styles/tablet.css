@@ -33,13 +33,13 @@
   .workbench .calendar-month, .workbench .calendar-week { height: calc(100dvh - var(--page-head-height, 61px) - var(--shell-gap) - var(--space-3)); }
 }
 
-/* Sideways, the window is short: rows keep their 44px of finger but sit 40px apart, so that four projects show and the list still fades where more wait. */
+/* On short screens the project list scrolls between the navigation and the account. */
 @media screen and (width >= 941px) and (height < 760px) and (pointer: coarse) {
-  .sidebar nav a, .sidebar-footer :is(a, .quiet), .sidebar .install-app-menu summary { margin-block: -2px; }
+  .sidebar { --button-height: 40px; }
   .sidebar .new-request { margin-bottom: 0; }
 }
 
-/* Sideways the lanes scroll on their own, so that the row of finished work below them is never cut by the bottom edge. */
+/* Sideways the lanes scroll on their own, leaving more room for Done below. */
 @media screen and (720px <= width < 1220px) and (height < 760px) and (pointer: coarse) {
   .workbench .ticket-lanes > .ticket-lane:not(.done-lane) .ticket-stack {
     max-height: calc(100dvh - 285px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; padding-bottom: 8px;
@@ -70,17 +70,14 @@
   .project-desk:has(aside:not(:empty)) .project-folders { --card-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
   .calendar-weeks { min-height: calc(var(--weeks) * 88px); }
   .calendar-bar, .calendar-bar[data-tall] { min-height: 44px; }
-  .calendar-bar:has(.calendar-time):not(.is-whole) { flex-wrap: wrap; align-content: center; row-gap: 0; }
-  .calendar-bar:has(.calendar-time):not(.is-whole) .calendar-name { flex-basis: 100%; }
-  /* The month keeps the lanes of a mouse, so that a title shows before "+N". A finger presses the date for the whole day. */
-  .workbench .calendar-month .calendar-bar, .workbench .calendar-month .calendar-bar[data-tall] { height: 23px; min-height: 0; flex-wrap: nowrap; align-content: normal; }
-  .workbench .calendar-month .calendar-bar .calendar-name { flex-basis: auto; }
+  .workbench .calendar-week .calendar-block { min-width: 0; }
+  /* MonthView reserves 44px for the date and +N, then 30px per title. */
+  .workbench .calendar-month .calendar-bar { height: 28px; min-height: 28px; flex-wrap: nowrap; }
   .calendar-month .calendar-cell > .calendar-date { top: 0; left: 0; width: 44px; height: 44px; padding: 0; border-radius: 0; background: none; isolation: isolate; }
   .calendar-month .calendar-date::before { content: ''; position: absolute; z-index: -1; left: 8px; top: 8px; width: 28px; height: 28px; border-radius: 50%; }
   .calendar-month .calendar-date[aria-current]::before { background: var(--action); }
   .calendar-month .calendar-date[aria-current] { background: none; }
-  .workbench .calendar-month .calendar-more { height: 24px; min-height: 24px; min-width: 40px; }
-  .calendar-more::after { content: ''; position: absolute; inset: -10px -4px; }
+  .workbench .calendar-month .calendar-more { left: auto; right: 0; max-width: calc(100% - 44px); overflow: hidden; }
   .workbench .digest-panel .digest-group { grid-template-columns: minmax(0, max(22%, 13rem)) minmax(0, 1fr); }
   .goal-list .goal-card { align-items: start; }
   .goal-status { grid-template-rows: var(--button-height) auto; }

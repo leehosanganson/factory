@@ -111,13 +111,12 @@ export function placeWeek<T extends Span>(items: T[], first: string, top?: strin
   }).sort((a, b) => a.column - b.column || a.lane - b.lane);
 }
 
-// fitWeek leaves out what has no room when a day shows only so many lines. The last line of a crowded day says how many
-// are missing, and a thing that would cross such a day there is left out on all its days and counted on each. The one
-// with the key keep always stays.
-export function fitWeek<T extends Span>(parts: Placed<T>[], lanes: number, keep?: string): { shown: Placed<T>[]; hidden: number[] } {
+// A crowded day uses the last line for +N unless the count sits beside the date.
+// Count hidden spans on every day they cross. Keep the dragged item in view.
+export function fitWeek<T extends Span>(parts: Placed<T>[], lanes: number, keep?: string, countByDate = false): { shown: Placed<T>[]; hidden: number[] } {
   const holds = (part: Placed<T>, column: number) => part.column <= column && part.column + part.days > column;
   const crowded = Array.from({ length: 7 }, (_, column) => parts.some((part) => part.lane >= lanes && holds(part, column)));
-  const fits = (part: Placed<T>) => part.item.key === keep || part.lane < lanes - 1 || (part.lane < lanes && !crowded.some((full, column) => full && holds(part, column)));
+  const fits = (part: Placed<T>) => part.item.key === keep || part.lane < lanes - 1 || (part.lane < lanes && (countByDate || !crowded.some((full, column) => full && holds(part, column))));
   return { shown: parts.filter(fits), hidden: crowded.map((_, column) => parts.filter((part) => !fits(part) && holds(part, column)).length) };
 }
 
