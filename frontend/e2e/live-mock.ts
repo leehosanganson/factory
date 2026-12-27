@@ -74,6 +74,12 @@ export class LiveMock {
   readonly presenceFrom: string[] = [];
   // cursorSent is the cursor in the last accepted presence POST, null when it took the cursor off the page.
   cursorSent: unknown;
+  // disk is the text in the page's file: what page lists and searches read. A page is saved a moment after a change.
+  // With savesSoon false it is saved only when asked to, as on a server while people are still typing.
+  disk: string;
+  savesSoon = true;
+  // saving holds the answers of the save route until it is resolved.
+  saving: Promise<void> = Promise.resolve();
   // canEdit is what each new client may do; false opens the page read-only, and decisions are refused with read_only.
   canEdit = true;
   // failDecisions makes the next N keep and drop POSTs fail as a lost network would, after they are recorded.
@@ -101,6 +107,7 @@ export class LiveMock {
 
   constructor(text: string) {
     this.text = text;
+    this.disk = text;
   }
 
   // attach serves the live routes of notebook/file to one page. Each open is a new client, named client-1, client-2...
@@ -114,6 +121,7 @@ export class LiveMock {
     await page.route((url) => url.pathname.startsWith(path + '/comments'), (route) => this.comment(route, path, user));
     const delegations = `/ui/api/v1/folder/notebooks/${encodeURIComponent(notebook)}/delegations`;
     await page.route((url) => url.pathname === delegations || url.pathname.startsWith(delegations + '/'), (route) => this.delegation(route, delegations, notebook, user));
+    await page.route(at('/save'), (route) => this.save(route));
     await page.route(at('/presence'), (route) => {
       if (this.offline) return route.abort('internetdisconnected');
       const { client_id: client, cursor } = route.request().postDataJSON() as { client_id: string; cursor: unknown };
@@ -123,6 +131,17 @@ export class LiveMock {
       this.presenceFrom.push(client);
       return route.fulfill({ status: 204 });
     });
+  }
+
+  // save answers POST P/save.
+  private async save(route: Route) {
+    const { epoch } = route.request().postDataJSON() as { epoch: string };
+    const headers = route.request().headers();
+    if (!headers['idempotency-key'] || !headers['x-csrf-token']) return this.error(route, 400, 'invalid_request');
+    if (epoch !== this.epoch) return this.error(route, 409, 'epoch_changed', { epoch: this.epoch, rev: this.rev });
+    await this.saving;
+    this.disk = this.text;
+    return route.fulfill({ json: { rev: this.rev, hash: sha(this.text), committed: true } });
   }
 
   // hold keeps the steps POSTs of one client unanswered until release is called.
@@ -642,7 +661,8 @@ export class LiveMock {
     const rev = this.rev;
     const epoch = this.epoch;
     setTimeout(() => {
-      if (epoch !== this.epoch || rev !== this.rev) return;
+      if (!this.savesSoon || epoch !== this.epoch || rev !== this.rev) return;
+      this.disk = this.text;
       this.seq++;
       const { commit: _commit, ...saved } = fixture<{ data: { commit?: string } }>('event-saved.json').data;
       this.frames.push({ seq: this.seq, type: 'saved', data: { ...saved, seq: this.seq, rev, hash: sha(this.text), committed: false, at: new Date().toISOString() } });

@@ -139,9 +139,13 @@ func (l *livePages) lookup(notebook, pagePath string) *liveSession {
 }
 
 // open registers a client for user on the page, creating the session from the page on disk when there
-// is none.
+// is none. A session stays for a while after everyone left; the page can have changed on disk since, so
+// it is read again. While someone is on the page, a kept or restored result reaches it by refreshNotebook.
 func (l *livePages) open(ctx context.Context, pages notebookPages, notebook, pagePath string, user livepage.User, canEdit bool) (*liveSession, livepage.Snapshot, error) {
 	key := liveKey(notebook, pagePath)
+	if live := l.lookup(notebook, pagePath); live != nil && !live.streaming() {
+		live.refresh(ctx, pages)
+	}
 	for {
 		live, err := l.ensure(ctx, pages, notebook, pagePath)
 		if err != nil {
@@ -298,6 +302,22 @@ func newLiveEpoch() string {
 		panic(err)
 	}
 	return hex.EncodeToString(raw[:])
+}
+
+// refreshNotebook brings changes just made to a notebook's files into its open pages, so everyone on them sees
+// the new text at once.
+func (l *livePages) refreshNotebook(ctx context.Context, pages notebookPages, notebook string) {
+	l.mu.Lock()
+	var open []*liveSession
+	for _, live := range l.sessions {
+		if live.notebook == notebook {
+			open = append(open, live)
+		}
+	}
+	l.mu.Unlock()
+	for _, live := range open {
+		live.refresh(ctx, pages)
+	}
 }
 
 // readLivePage reads the page text and its hash through the page store.
@@ -757,6 +777,23 @@ func (h *Handler) restoreLivePage(w http.ResponseWriter, r *http.Request, live *
 	writePageAnswer(w, data, err)
 }
 
+// streaming reports whether anyone has an event stream on the page.
+func (live *liveSession) streaming() bool {
+	live.mu.Lock()
+	defer live.mu.Unlock()
+	return len(live.streams) > 0
+}
+
+// refresh brings a change made to the page's file into the session, combined with text not yet saved.
+// Best effort: a change that cannot be brought in now is brought in at the next save.
+func (live *liveSession) refresh(ctx context.Context, pages notebookPages) {
+	live.saveMu.Lock()
+	defer live.saveMu.Unlock()
+	if text, hash, err := readLivePage(ctx, pages, live.notebook, live.page); err == nil && hash != live.diskHash {
+		live.importSaved(text)
+	}
+}
+
 // importSaved brings text just saved to the page's file into the session. The caller holds saveMu.
 func (live *liveSession) importSaved(text string) {
 	if _, _, err := live.session.ImportDisk(text); err != nil {
@@ -942,10 +979,7 @@ func (h *Handler) liveStreamEnded(live *liveSession, clientID string) {
 	}
 	live.mu.Unlock()
 	h.live.clock.AfterFunc(liveSaveAfterLast, func() {
-		live.mu.Lock()
-		empty := len(live.streams) == 0
-		live.mu.Unlock()
-		if empty {
+		if !live.streaming() {
 			_, _ = h.checkpointLive(context.Background(), live, false)
 		}
 	})
