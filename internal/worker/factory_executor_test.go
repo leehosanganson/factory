@@ -122,7 +122,7 @@ func (m *testWorkspaceManager) MarkSucceeded(id string) error {
 func TestFactoryExecutorRejectsReplyBeforeWorkflow(t *testing.T) {
 	job := restjobs.Snapshot{ID: executorJobID, Request: restjobs.Request{Reply: &restjobs.ReplyRef{Agent: "pi"}}}
 	result := (&FactoryExecutor{}).Execute(context.Background(), job, restjobs.AttemptHandle{})
-	if result.Err == nil || !strings.Contains(result.Err.Error(), "text-only remote Worker") {
+	if result.Err == nil || !strings.Contains(result.Err.Error(), "require a remote Worker") {
 		t.Fatalf("reply result: %+v", result)
 	}
 }

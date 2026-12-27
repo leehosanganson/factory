@@ -168,7 +168,8 @@ func runReplyContract(t *testing.T, open func(Config) replyContractStore) {
 		t.Fatalf("forged reply: %v", err)
 	}
 	task := a.Job.Request.Task
-	if strings.Contains(task, "Secret") || strings.Count(task, "FACTORY-ASK-") != 1 || !strings.Contains(task, "Public title") || !strings.Contains(task, "You are Alex") || !strings.Contains(task, `author="Bob Builder" role="person"`) || strings.Contains(task, `author="bob"`) || !strings.Contains(task, "&lt;note&gt;") || !strings.HasSuffix(task, "&lt;ask&gt;  question</comment>") {
+	// The ticket itself is added when a Worker takes the reply, for the person who asked.
+	if strings.Contains(task, "Secret") || strings.Contains(task, "Public title") || strings.Contains(task, "FACTORY-ASK-") || !strings.Contains(task, `author="Bob Builder" role="person"`) || strings.Contains(task, `author="bob"`) || !strings.Contains(task, "&lt;note&gt;") || !strings.HasSuffix(task, "&lt;ask&gt;  question</comment>") {
 		t.Fatalf("unsafe prompt %q", task)
 	}
 	entries, err := s.ThreadComments(ctx, c.ThreadID)
@@ -191,7 +192,12 @@ func runReplyContract(t *testing.T, open func(Config) replyContractStore) {
 	if running := rows(1)[0]; running.Status != StatusRunning || running.State != ReplyPending {
 		t.Fatalf("running %+v", running)
 	}
-	age(r.JobID, 8*time.Minute)
+	// It can have waited ten minutes before it started.
+	age(r.JobID, 16*time.Minute)
+	if rows(1)[0].State != ReplyPending {
+		t.Fatal("a running reply that waited in the queue is not pending")
+	}
+	age(r.JobID, 18*time.Minute)
 	if rows(1)[0].State != ReplyFailed {
 		t.Fatal("old running reply pending")
 	}

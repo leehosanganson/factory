@@ -18,6 +18,8 @@ import (
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
+	"github.com/leehosanganson/factory/internal/sandbox"
+	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
 // A run gets a copy of the pages and pictures of its project's other notebooks. The copy is in the output folder of the workspace,
@@ -51,6 +53,25 @@ type projectPicture struct {
 }
 
 func (p projectPicture) path() string { return path.Join(p.alias, p.File) }
+
+// notesForAgent gives an agent its copy of the notes the claim names, in outputDir. It returns that folder, the words
+// about it that go before the prompt, and the pages in it. All are empty when there are no notes.
+func notesForAgent(ctx context.Context, config restserver.RemoteWorkerConfig, claim remoteWorkerClaim, outputDir string, sandboxed bool) (string, string, []restjobs.RunNote) {
+	dir, notes, err := prepareProjectNotes(ctx, config.ProjectsFolder, claim, outputDir)
+	if err != nil {
+		// Notes help, but the ticket can be done without them. The error can name a notebook, which its people may keep
+		// to themselves.
+		log.Printf("job %s: its project's notes could not be prepared, so the agent works without them", claim.Job.ID)
+	}
+	if dir == "" {
+		return "", "", notes
+	}
+	seen := dir
+	if sandboxed {
+		seen = sandbox.AgentNotesDir
+	}
+	return dir, projectNotesPrompt(seen), notes
+}
 
 // prepareProjectNotes writes the notes the claim names to a new folder in outputDir. It returns that folder and
 // the pages in it, or nothing when there are no notes.

@@ -73,8 +73,10 @@ func (r *ThreadReply) project(now time.Time, timeout time.Duration, finished tim
 			r.State, r.At = ReplyPending, r.CreatedAt
 		}
 	case StatusRunning:
-		r.At = r.CreatedAt.Add(timeout + 2*time.Minute)
-		if age <= timeout+2*time.Minute {
+		// The Job can have waited until the queue limit before it started.
+		longest := ReplyQueueLimit + timeout + 2*time.Minute
+		r.At = r.CreatedAt.Add(longest)
+		if age <= longest {
 			r.State, r.At = ReplyPending, r.CreatedAt
 		}
 	case StatusSucceeded:
@@ -219,7 +221,7 @@ func (entry *ThreadEntry) admitReplies(policy *ReplyPolicy, s ThreadSnapshot, hi
 			if name == "" {
 				name = a.ID
 			}
-			task := replyPrompt(name, SnapshotPublicTitle(s), history, replies, *entry, limit, policy.Names)
+			task := replyDiscussion(history, replies, *entry, limit, policy.Names)
 			if task == "" {
 				entry.skipReply(a.ID, "task_limit")
 				continue
@@ -292,7 +294,7 @@ func admitReplyTx(ctx context.Context, store commentStore, tx *sql.Tx, config Co
 	if err != nil {
 		return err
 	}
-	history, err := queryComments(ctx, tx, commentSelectSQL(postgres)+` AND id<>$2 ORDER BY seq DESC LIMIT $3`, s.Thread.ID, entry.ID, maxPromptComments)
+	history, err := queryComments(ctx, tx, commentSelectSQL(postgres)+` AND id<>$2 ORDER BY seq DESC LIMIT $3`, s.Thread.ID, entry.ID, maxPromptComments+1) // One more shows that some are left out.
 	if err != nil {
 		return err
 	}
