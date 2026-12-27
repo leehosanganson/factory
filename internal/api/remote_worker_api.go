@@ -521,7 +521,22 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	job := remoteJobDTO{ID: claim.Job.ID, Request: remoteRequestDTO{Repository: claim.Job.Request.Repository, Task: claim.Job.Request.Task, Reply: reply}}
+	task := claim.Job.Request.Task
+	if reply {
+		if task, err = h.replyPrompt(r.Context(), claim.Job.Request); errors.Is(err, restjobs.ErrNotFound) {
+			err = store.FinishRemoteAttempt(claim.Attempt, restjobs.StatusFailed, restjobs.VerificationEvidence{Failure: restjobs.FailureAccess, Checks: []restjobs.VerificationCheck{}, Limitations: []string{}})
+			if err == nil {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+		}
+		if err != nil {
+			// The Worker asks again with the same claim ID and gets the same job.
+			writeRemoteWorkerStoreError(w, err)
+			return
+		}
+	}
+	job := remoteJobDTO{ID: claim.Job.ID, Request: remoteRequestDTO{Repository: claim.Job.Request.Repository, Task: task, Reply: reply}}
 	if !reply {
 		job.Request.Issue = claim.Job.Request.Issue
 		job.Request.Sources = claim.Job.Request.Sources

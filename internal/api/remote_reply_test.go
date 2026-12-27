@@ -11,22 +11,33 @@ import (
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
 
+// oldWorkerReplyClaim is what a Worker that answers from text alone sends.
+func oldWorkerReplyClaim() string {
+	return strings.TrimSuffix(claimBody(true), "}") + `,"reply_jobs":true,"git_projects":true,"checks_presets":true}`
+}
+
 func TestReplyClaimOmitsProjectAndBindsEmptyPolicy(t *testing.T) {
 	fake := newFakeGitHub(t)
 	store := &githubClaimStore{bound: restjobs.RemotePublicationPolicy{Provider: "github"}}
-	store.claim = projectClaimFor("gadgets")
-	store.claim.Job.CreatedAt = time.Now()
-	store.claim.Job.Request.Reply = &restjobs.ReplyRef{Agent: "pi"}
 	h := newGitHubTestHandlerWith(t, fake.URL, &RemoteWorkerAPIConfig{Secret: []byte(remoteTestSecret), Store: store}, true)
 	connectGitHub(t, h, githubTestToken)
 	if r := addGitHubProject(h, "octo/gadgets"); r.Code != http.StatusCreated {
 		t.Fatal(r.Body.String())
 	}
-	body := strings.TrimSuffix(claimBody(true), "}") + `,"reply_jobs":true,"git_projects":true,"checks_presets":true}`
-	r := remoteRequest(h, "/v1/worker/claims", body, remoteTestSecret)
+	ticket, _, err := h.manager.(restjobs.ThreadStore).CreateTicketAs("ticket", "alice", restjobs.Ticket{Repository: "gadgets", Task: "Title\nThe details"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.claim = projectClaimFor("gadgets")
+	store.claim.Job.CreatedAt = time.Now()
+	store.claim.Job.Request.Reply = &restjobs.ReplyRef{ThreadID: ticket.Thread.ID, Agent: "pi", AgentName: "Pi", RequestedBy: "alice"}
+	r := remoteRequest(h, "/v1/worker/claims", oldWorkerReplyClaim(), remoteTestSecret)
 	var claim remoteClaimResponse
-	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &claim) != nil || !claim.Job.Request.Reply || claim.Job.Request.Task != "inspect" {
+	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &claim) != nil || !claim.Job.Request.Reply {
 		t.Fatalf("claim %d: %s", r.Code, r.Body)
+	}
+	if task := claim.Job.Request.Task; !strings.Contains(task, "You have no tools and no project access.") || !strings.Contains(task, "<ticket>Title\nThe details</ticket>") || !strings.HasSuffix(task, "inspect") {
+		t.Fatalf("prompt: %s", task)
 	}
 	if store.bound != (restjobs.RemotePublicationPolicy{}) || claim.Publication != nil || claim.GitHubProject != nil || claim.GitProject != nil || claim.FolderProject != nil || claim.ChecksPreset != "" || strings.Contains(r.Body.String(), githubTestToken) {
 		t.Fatalf("reply received project data: %s policy %+v", r.Body, store.bound)
