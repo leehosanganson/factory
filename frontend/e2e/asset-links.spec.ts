@@ -29,8 +29,10 @@ async function mockAssets(page: Page, wait?: Promise<void>) {
 
 async function comment(page: Page) {
   await mockTickets(page, [todoRow('garden', 'Build the raised beds')]);
-  const entries = [links, 'See ' + decision + ' and ' + missing + '.'].map((body, i) => ({
-    id: String(i), kind: 'comment', body, author_kind: 'person', author: 'Mira Chen', created_at: new Date().toISOString(),
+  const entries = [links, 'See ' + decision + ' and ' + missing + '.', 'Made:\n- [Get soil](#asset/A-142), Builder'].map((body, i) => ({
+    id: String(i), body, created_at: new Date().toISOString(),
+    ...(i === 2 ? { kind: 'agent_reply', reply_state: 'done', author_kind: 'agent', author: 'product', author_name: 'Product' }
+      : { kind: 'comment', author_kind: 'person', author: 'Mira Chen' }),
   }));
   const mention_choices = [{ kind: 'person', name: 'Mira Chen', id: 'mira' }, { kind: 'agent', name: 'Codex', id: 'codex' }];
   await page.route('**/threads/garden/entries?*', route => route.fulfill({ json: { entries, mention_choices, has_more: false } }));
@@ -53,7 +55,8 @@ async function comment(page: Page) {
 test('one read across comments, current names, state and private words', async ({ page }) => {
   const queries = await mockAssets(page);
   await comment(page);
-  const open = page.getByRole('link', { name: /Order the soil.*Open/ });
+  const open = page.getByRole('link', { name: /Order the soil.*Open/ }).first();
+  await expect(page.locator('.task-reply li').filter({ hasText: /Order the soil, Builder/ })).toBeVisible();
   await expect(open).toHaveAttribute('href', '#request/soil');
   await expect(page.getByRole('link', { name: /Buy seeds.*Done/ })).toHaveAttribute('href', '#request/seeds');
   await expect(page.getByRole('link', { name: /Raised beds.*Decision/ })).toHaveAttribute('href', '#notebook/house-plan/beds.md');

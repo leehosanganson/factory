@@ -20,13 +20,14 @@ import (
 // that succeeded, and the Controller makes them before it records the finish:
 //
 //  1. BeginHandIn accepts the result. A run that was canceled or taken over ends here, with nothing made.
-//  2. Each file is made or refused, and SettleHandIn records which. When something cannot be reached now, the Worker
+//  2. SettleHandIn records each decision except assignments. When something cannot be reached now, the Worker
 //     gets 503 and sends the same finish again, so the run is not shown as done before its hand-in is decided.
-//  3. The list of what was made joins the run's answer, and the finish is recorded.
+//  3. The finish records the result, settles the assignments and adds the list to the answer in one transaction.
 //
 // A repeated request goes over the same steps. A ticket has an idempotency key from the run and the file, and a note is
 // recognised by the name of its author, which has both too.
 type handInStore interface {
+	FinishHandInAttempt(restjobs.AttemptHandle, restjobs.VerificationEvidence, *restjobs.RemotePublicationResult, restjobs.HandInPlan) error
 	BeginHandIn(a restjobs.AttemptHandle, files int) (restjobs.HandInState, error)
 	PlaceHandIn(a restjobs.AttemptHandle, position int, notebook string) (string, error)
 	SettleHandIn(a restjobs.AttemptHandle, position int, result string) (string, error)
@@ -84,12 +85,8 @@ func validHandIn(handIn restjobs.HandIn) bool {
 	})
 }
 
-// takeHandIn makes what a run left and adds the list of it to the run's answer. Its error is the one to answer with.
-func (h *Handler) takeHandIn(ctx context.Context, store RemoteWorkerStore, attempt restjobs.AttemptHandle, handIn restjobs.HandIn, evidence *restjobs.VerificationEvidence) error {
-	records, ok := store.(handInStore)
-	if !ok {
-		return restjobs.ErrInvalidInput
-	}
+// takeHandIn makes the notes and tickets and leaves assignments for the finish transaction.
+func (h *Handler) takeHandIn(ctx context.Context, records handInStore, attempt restjobs.AttemptHandle, handIn restjobs.HandIn, plan *restjobs.HandInPlan) error {
 	ctx, cancel := context.WithTimeout(ctx, handInRequestTime)
 	defer cancel()
 	files := handIn.Files
@@ -106,7 +103,7 @@ func (h *Handler) takeHandIn(ctx context.Context, store RemoteWorkerStore, attem
 		if err != nil {
 			return err
 		}
-		run.records, run.attempt = records, attempt
+		run.records, run.attempt, run.plan = records, attempt, plan
 		refused := handInLimits(files, h.config.MaxTaskBytes)
 		for i, file := range files {
 			if results[i] != "" {
@@ -119,6 +116,9 @@ func (h *Handler) takeHandIn(ctx context.Context, store RemoteWorkerStore, attem
 			err := refused[i]
 			if err == nil {
 				result, err = run.make(ctx, i, file)
+				if err == nil && result == "" { // Assignment needs the final state of this run.
+					continue
+				}
 			}
 			var reason handInRefused
 			if err != nil && !errors.As(err, &reason) {
@@ -141,7 +141,7 @@ func (h *Handler) takeHandIn(ctx context.Context, store RemoteWorkerStore, attem
 			}
 		}
 	}
-	addHandIn(evidence, results)
+	plan.AddList, plan.Results = addHandIn, results
 	return nil
 }
 
@@ -180,6 +180,7 @@ func handInLimits(files []restjobs.HandInFile, maxTaskBytes int) []error {
 type handInRun struct {
 	h       *Handler
 	records handInStore
+	plan    *restjobs.HandInPlan
 	attempt restjobs.AttemptHandle
 	job     string
 	folder  string
@@ -237,17 +238,17 @@ func (r *handInRun) make(ctx context.Context, position int, file restjobs.HandIn
 	if !r.enabled || !open.All && !r.person.CanOpen(r.folder) {
 		return "", handInRefused("the person who asked may not open this project any more")
 	}
+	if file.Kind == restjobs.HandInTicket {
+		return r.give(ctx, position, file)
+	}
 	head, title, body := readHandIn(file.Text)
 	if title == "" {
 		return "", handInRefused("it has no title")
 	}
-	if file.Kind == restjobs.HandInNote {
-		return r.note(ctx, position, head, title, body)
-	}
-	return r.ticket(position, title, body)
+	return r.note(ctx, position, head, title, body)
 }
 
-func (r *handInRun) ticket(position int, title, body string) (string, error) {
+func (r *handInRun) ticket(position int, title, body string, assignment *restjobs.HandInAssignment) (string, error) {
 	store, ok := r.h.manager.(restjobs.ThreadStore)
 	if !ok {
 		return "", errThreadsUnavailable
@@ -267,6 +268,7 @@ func (r *handInRun) ticket(position int, title, body string) (string, error) {
 	case err != nil:
 		return "", err
 	}
+	assignment.ThreadID = created.Thread.ID
 	return r.h.handInLink(title, restjobs.AssetRef{Kind: restjobs.AssetTicket, Ref: created.Thread.ID}), nil
 }
 

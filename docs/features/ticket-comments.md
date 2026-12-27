@@ -64,8 +64,11 @@ Factory considers the first two distinct agents per comment. Each agent can have
 
 An agent that works on a ticket, or that you mention in a comment, can write new notes and new tickets when you ask for them. For example `@Product yes, build the smallest version. Write the decision down and make the tickets.` Its answer then ends with **Made**, a list with a link to each one.
 
-- **Only new ones, only in the ticket's project.** The agent cannot change, delete, start, approve or merge anything this way. A run in a notebook still suggests its changes to the notebook's pages, and a person keeps or drops them.
-- **A ticket waits in Todo** with no one assigned. Nothing starts, also when its text names an agent.
+- **Only in this project.** An agent can give out tickets, but cannot edit, close, approve or merge them. A person still decides whether to keep a result.
+- **A new ticket waits in Todo** unless the agent assigns it. A person's name in the text alone does nothing. If the name is missing from the project or matches more than one user, the ticket stays unassigned and the answer says why.
+- **An agent can give an open ticket to a person, another agent or itself.** The text goes into the discussion. This works only on tickets the person who asked can assign. A ticket already complete, busy or waiting for an answer stays as it is. The answer says why under **Not made**.
+- **An assigned agent starts at once** or waits in the queue until it can run. On the same ticket, the next run continues from the previous result. The person who asked can still open, stop and approve that work. An assigned person gets the usual notice.
+- **After five starts in a row by agents**, the next ticket still gets its agent but waits for a person. The discussion says so and the person who asked gets a notice. A run started by a person, including by a comment or **Start again**, starts the count over.
 - **A note goes to the project's notes**, where the **New note** button would put it. The agent can mark it as a [decision or research](notebooks.md#page-types). A project without notes that you can write in takes no note.
 - **They show the agent's name**, a ticket under its title and a note in its **History**. They are made for the person who started the run or wrote the comment, with the rights that person has when the agent is done. Without access to the project any more, nothing is made.
 - **At most 5 notes and 10 tickets for each run**, and 512 KiB together. A file that is over a limit, is a link or has no title is not made. The answer lists it under **Not made** with the reason, and the rest of the run counts as usual.

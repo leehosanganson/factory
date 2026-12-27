@@ -1,0 +1,251 @@
+package restapi
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
+)
+
+func give(id, name, text string) restjobs.HandInFile {
+	head := "---\nassign: " + name + "\n"
+	if id != "" {
+		head += "ticket: " + id + "\n"
+	}
+	return ticket("give.md", head+"---\n"+text)
+}
+
+func (test *handInTest) notices(person, thread string) int {
+	page, err := test.store.ListNotificationsForPrincipal(test.Context(), person, restjobs.OpenProjects{All: true}, 0, 50)
+	if err != nil {
+		test.Fatal(err)
+	}
+	n := 0
+	for _, item := range page.Notifications {
+		if item.ThreadID == thread && item.Status == restjobs.NotificationAssigned {
+			n++
+		}
+	}
+	return n
+}
+
+func TestPostgresHandInAssignPrompt(t *testing.T) {
+	test := newHandInTest(t)
+	test.h.harness.names["pi"] = agentName{Name: "Product", Role: "Plan releases", Instructions: "Private instruction"}
+	test.h.config.People[1].Name = "Not a member"
+	test.h.config.People[1].Enabled = false
+	thread, _, err := test.store.AdmitSessionThreadAs("run", "alice", restjobs.Request{Repository: "widget", Task: "Decide", Agent: "pi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, body := test.claim(handInWorker)
+	for _, word := range []string{"assign:", "ticket: " + test.h.ticketAssetID(thread.Thread.ID), "Product", "Plan releases", "Writer"} {
+		if !strings.Contains(body, word) {
+			t.Errorf("missing %s", word)
+		}
+	}
+	if strings.Contains(body, "Not a member") {
+		t.Fatal("prompt included someone outside the project")
+	}
+}
+
+func TestPostgresHandInAssignNew(t *testing.T) {
+	test := newHandInTest(t)
+	claim, thread := test.run()
+	files := []restjobs.HandInFile{give("", "Product", "Draw"), give("", "bob", "Review"), give("", "Nobody", "Plan")}
+	answer := test.finished(claim, files...)
+	test.restart()
+	if again := test.finished(claim, files...); again != answer {
+		t.Fatal(again)
+	}
+	if !strings.Contains(answer, "), Product") || !strings.Contains(answer, "), bob") || !strings.Contains(answer, "not assigned") {
+		t.Error(answer)
+	}
+	made := test.tickets(thread)
+	if len(made) != 3 {
+		t.Fatalf("made %d", len(made))
+	}
+	for _, s := range made {
+		switch s.Thread.Task {
+		case "Draw":
+			if len(s.Jobs) != 1 || s.Jobs[0].Submitter != "alice" || s.Jobs[0].Request.Agent != "pi" {
+				t.Errorf("run: %+v", s.Thread)
+			}
+		case "Review":
+			if s.Thread.Owner != "bob" || test.notices("bob", s.Thread.ID) != 1 {
+				t.Errorf("owner: %+v", s.Thread)
+			}
+		case "Plan":
+			if s.Thread.Agent != "" || s.Thread.Owner != "" || len(s.Jobs) != 0 {
+				t.Fatal(s.Thread)
+			}
+		default:
+			t.Fatal(s.Thread.Task)
+		}
+	}
+}
+
+func TestPostgresHandInAssignLoop(t *testing.T) {
+	test := newHandInTest(t)
+	claim, thread := test.run()
+	id := test.h.ticketAssetID(thread)
+	addBuilder := func() {
+		test.h.harness.agents["build"] = &agentHarness{present: true, settings: test.h.harness.agents["pi"].settings}
+		test.h.harness.names["build"] = agentName{Name: "Builder"}
+		passOnTestWorker(test.h, "http-worker")
+	}
+	addBuilder()
+	for i := 1; i <= 6; i++ {
+		target, agent := "Product", "pi"
+		if i%2 == 1 {
+			target, agent = "Builder", "build"
+		}
+		file := give(id, target, "Continue")
+		answer := test.finished(claim, file)
+		if i == 1 {
+			test.restart()
+			addBuilder()
+			test.finished(claim, file)
+		}
+		s, err := test.store.GetThreadForPrincipal(thread, "alice")
+		if err != nil || len(s.Jobs) != min(6, i+1) || s.Thread.Agent != agent {
+			t.Fatalf("step %d: %v, %d runs: %s", i, err, len(s.Jobs), answer)
+		}
+		entries, err := test.store.ThreadComments(t.Context(), thread)
+		if err != nil || len(entries) != i+i/6 || entries[0].Body != "Continue" || entries[0].Via != "Product" || entries[0].Author != "alice" {
+			t.Fatalf("comments %+v %v", entries, err)
+		}
+		if i == 6 {
+			if !strings.Contains(entries[len(entries)-1].Body, "waits for a person") || test.notices("alice", thread) != 1 {
+				t.Fatal(entries)
+			}
+			break
+		}
+		claim, _ = test.claimAs(fmt.Sprintf("next-%d", i), handInWorker)
+		if claim.Job.ThreadID != thread || claim.Job.ThreadPosition != i+1 || claim.Job.ID != s.Jobs[i].ID || s.Jobs[i].Request.Agent != agent {
+			t.Fatalf("wrong follow-up at step %d", i)
+		}
+	}
+	result, err := test.store.AssignThreadAgentAs(thread, "restart", "alice", false, "pi")
+	if err != nil || result.Job == nil {
+		t.Fatal(err)
+	}
+	claim, _ = test.claimAs("human", handInWorker)
+	test.finished(claim, give(id, "Product", "Again"))
+	s, _ := test.store.GetThread(thread)
+	if len(s.Jobs) != 8 {
+		t.Fatal("person did not reset the limit")
+	}
+}
+
+func TestPostgresHandInAssignMention(t *testing.T) {
+	test := newHandInTest(t)
+	claim, thread, _ := test.mention("alice")
+	target, _, err := test.store.CreateTicketAs("mine", "bob", restjobs.Ticket{Owner: "alice", Repository: "widget", Task: "Build", Sessions: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := target.Thread.ID
+	file := give(test.h.ticketAssetID(id), "Product", "Go")
+	answer := test.finished(claim, give(test.h.ticketAssetID(thread), "Product", "No"), file, file, give("A-999999", "Product", "No"))
+	if !strings.Contains(answer, "Not made:") || len(test.tickets(thread)) != 1 {
+		t.Fatal(answer)
+	}
+	other, _ := test.store.GetThread(thread)
+	if len(other.Jobs) != 0 || other.Thread.Agent != "" {
+		t.Fatal("member started work")
+	}
+	s, err := test.store.GetThread(id)
+	if err != nil || len(s.Jobs) != 1 || s.Jobs[0].Submitter != "alice" || s.Thread.Owner != "alice" {
+		t.Fatalf("target: %+v %v", s.Thread, err)
+	}
+	if _, err := test.store.GetForPrincipal(s.Jobs[0].ID, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if res := keyedRequest(test.h, "POST", "/v1/jobs/"+s.Jobs[0].ID+"/cancel", "", namedPrincipalToken("alice"), ""); res.Code != 200 {
+		t.Fatalf("cancel: %d", res.Code)
+	}
+	if _, err := test.store.CompleteLatestThreadAs(id, "alice", false, s.Jobs[0].ID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPostgresHandInAssignRefused(t *testing.T) {
+	test := newHandInTest(t)
+	claim, thread := test.run()
+	files := []restjobs.HandInFile{give(thread, "Product", "Forged"), ticket("twice.md", "---\nticket: A-1\nticket: A-2\nassign: Product\n---\nTwice")}
+	for _, name := range []string{"other", "hidden", "finished", "busy"} {
+		alias, who := "widget", "alice"
+		if name == "other" {
+			alias = "elsewhere"
+		}
+		if name == "hidden" {
+			who = "bob"
+			alias = "private"
+		}
+		target, _, err := test.store.CreateTicketAs(name, who, restjobs.Ticket{Task: name, Repository: alias})
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := target.Thread.ID
+		switch name {
+		case "finished":
+			_, err = test.store.CompleteThreadAs(id, who, false)
+		case "busy":
+			_, err = test.store.AssignThreadAgentAs(id, "busy", who, false, "pi")
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, give(test.h.ticketAssetID(id), "Writer", "No"))
+	}
+	answer := test.finished(claim, files...)
+	if strings.Count(answer, "- ") != len(files) || !strings.Contains(answer, "Not made:") || strings.Contains(answer, "#asset/") || len(test.tickets(thread)) != 4 {
+		t.Fatal(answer)
+	}
+	for _, s := range test.tickets(thread) {
+		if s.Thread.Owner != "" {
+			t.Fatal(s.Thread.Task)
+		}
+	}
+}
+
+func TestPostgresHandInAssignQuestion(t *testing.T) {
+	test := newHandInTest(t)
+	claim, thread := test.run()
+	left, err := json.Marshal(restjobs.HandIn{Files: []restjobs.HandInFile{give(test.h.ticketAssetID(thread), "Product", "Try again")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := strings.Replace(postgresHTTPFinishBody(claim), `"checks":[]`, `"awaiting_answer":{"question":"Which file?"},"checks":[]`, 1)
+	body = strings.Replace(body, `"status":"succeeded"`, `"status":"succeeded","hand_in":`+string(left), 1)
+	r := remoteRequest(test.h, "/v1/worker/attempts/"+claim.Job.ID+"/finish", body, remoteTestSecret)
+	if r.Code != 200 {
+		t.Fatalf("finish %d: %s", r.Code, r.Body)
+	}
+	s, err := test.store.GetThread(thread)
+	if err != nil || len(s.Jobs) != 1 || s.Thread.Status != restjobs.ThreadStatusNeedsAnswer || !strings.Contains(s.Jobs[0].Verification.Reply, "waits for an answer") {
+		t.Fatalf("question %v %v", s.Thread, err)
+	}
+}
+
+func TestPostgresHandInAssignUnavailable(t *testing.T) {
+	test := newHandInTest(t)
+	claim, thread := test.run()
+	test.h.config.People = append(test.h.config.People, Person{ID: "extra", Name: "Product", Role: "submitter", Enabled: true}, Person{ID: "gone", Name: "Gone", Role: "submitter"})
+	if _, err := test.store.SetProjectAccess(t.Context(), restjobs.ProjectAccessChange{Alias: "widget", Limited: true, Members: []string{"alice", "extra"}, ChangedBy: "admin"}); err != nil {
+		t.Fatal(err)
+	}
+	test.h.harness.removed = map[string]removedAgent{"removed": {label: "Old"}}
+	answer := test.finished(claim, give("", "Product", "Ambiguous"), give("", "bob", "Closed"), give("", "Gone", "Disabled"), give("", "Old", "Removed"))
+	if strings.Count(answer, "not assigned") != 4 {
+		t.Fatal(answer)
+	}
+	for _, s := range test.tickets(thread) {
+		if s.Thread.Agent != "" || s.Thread.Owner != "" || len(s.Jobs) != 0 {
+			t.Fatal(s.Thread)
+		}
+	}
+}
