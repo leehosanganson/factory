@@ -114,7 +114,7 @@ button:not(.icon-action) > svg[aria-hidden] { flex: none; }
 .command-page mark { color: var(--accent); background: transparent; font-weight: 600; }
 .command-page > div:not(.command-title) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 kbd { color: var(--ink-soft); padding: 2px 6px; border: 1px solid var(--line); background: var(--sunk); border-radius: var(--radius-sm); font: inherit; }
-@media (width >= 941px) and (pointer: fine) {
+@media (width >= 941px) and (pointer: fine) and (not (any-pointer: coarse)) {
   .theme-options label { width: 36px; height: 30px; }
   .sidebar .account-panel :is(a, .quiet, summary) { min-height: 36px; padding-inline: 8px; }
 }
@@ -125,7 +125,7 @@ html:has(.phone-bar) { scroll-padding-bottom: calc(53px + env(safe-area-inset-bo
 .workbench:has(.phone-bar) main { padding-bottom: var(--phone-bar-height); }
 /* A message floats over the end of the page, so the page can scroll its last row out from under it. */
 .workbench:has(.phone-bar):has(.action-toast):not(:has(.has-canvas)) main { padding-bottom: calc(var(--phone-bar-height) + 80px); }
-@media (width < 720px) {
+@media (--phone) {
   body:has(dialog[open], .request-peek, .thread-review, .review-screen, .selection-action, .is-sheet, .page-editor:focus-within, input:focus, textarea:focus, [contenteditable]:focus) .phone-bar { visibility: hidden; }
   .workbench .writing-page .page-format { bottom: var(--phone-bar-height, 0px); }
   .writing-page:has(.page-editor:focus-within) .page-format { bottom: calc(8px + env(safe-area-inset-bottom)); }

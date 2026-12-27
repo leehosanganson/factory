@@ -1,7 +1,7 @@
 .page-frame[data-page="calendar"] { --page-max: 100%; }
 .calendar-page .page-content { padding: 0; }
 .calendar-steps { display: inline-flex; align-items: center; gap: 4px; }
-@media (width < 720px) {
+@media (--phone) {
   .workbench .calendar-steps > button.secondary { border: 0; background: transparent; box-shadow: none; }
 }
 .calendar-steps > button:not(.icon-action) { height: var(--button-height); min-height: 0; }
@@ -119,7 +119,7 @@
 @media (min-width: 641px) {
   .request-composer:is(.event-sheet, .calendar-day-sheet) { width: min(520px, 94vw); }
 }
-@media (width < 720px) {
+@media (--phone) {
   .request-composer.event-sheet:has(form) { padding-bottom: 0; scroll-padding-bottom: 76px; }
   .event-sheet .composer-actions { position: sticky; bottom: 0; background: var(--panel); padding-block: 12px max(16px, env(safe-area-inset-bottom)); }
   .request-composer.event-sheet .event-all-day { min-height: 44px; }

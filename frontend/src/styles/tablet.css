@@ -1,6 +1,6 @@
 /* Quick navigation keeps its drawer but moves off the bottom edge. */
 .phone-bar .rail-search { display: none; }
-@media screen and (720px <= width < 941px) {
+@media screen and (--wide) and (width < 941px) {
   .workbench:has(.phone-bar) {
     --phone-bar-height: env(safe-area-inset-bottom);
     --sidebar-width: calc(64px + env(safe-area-inset-left));
@@ -23,7 +23,7 @@
   .project-desk:not([data-first]):has(aside:not(:empty)):has(.project-folders:not(:empty)) { gap: var(--space-4); }
 }
 
-@media screen and (width >= 941px) and (pointer: coarse) {
+@media screen and (width >= 941px) and (any-pointer: coarse) {
   .workbench { --shell-gap: calc(max(7px, env(safe-area-inset-top)) + max(7px, env(safe-area-inset-bottom))); --sidebar-width: calc(clamp(168px, 15vw, 208px) + env(safe-area-inset-left)); margin-right: max(7px, env(safe-area-inset-right)); margin-block: max(7px, env(safe-area-inset-top)) max(7px, env(safe-area-inset-bottom)); }
   .sidebar { padding: max(6px, env(safe-area-inset-top)) 8px max(6px, env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left)); gap: 2px; }
   .sidebar .new-request { margin-bottom: 4px; }
@@ -34,20 +34,20 @@
 }
 
 /* On short screens the project list scrolls between the navigation and the account. */
-@media screen and (width >= 941px) and (height < 760px) and (pointer: coarse) {
+@media screen and (width >= 941px) and (height < 760px) and (any-pointer: coarse) {
   .sidebar { --button-height: 40px; }
   .sidebar .new-request { margin-bottom: 0; }
 }
 
 /* Sideways the lanes scroll on their own, leaving more room for Done below. */
-@media screen and (720px <= width < 1220px) and (height < 760px) and (pointer: coarse) {
+@media screen and (--wide) and (width < 1220px) and (height < 760px) and (any-pointer: coarse) {
   .workbench .ticket-lanes > .ticket-lane:not(.done-lane) .ticket-stack {
     max-height: calc(100dvh - 285px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; padding-bottom: 8px;
     mask-image: linear-gradient(transparent, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent); animation: list-fade linear; animation-timeline: scroll(self block);
   }
 }
 
-@media screen and (width >= 720px) and (pointer: coarse) {
+@media screen and (--wide) and (any-pointer: coarse) {
   :root { --button-height: 44px; --icon-size: 44px; --row-height: 48px; --page-edge: 16px; --face-slot: 44px; }
   .workbench :is(button, summary, [role="option"], .icon-action), .sidebar .account-panel :is(a, .quiet, summary) { min-height: 44px; min-width: 44px; }
   :is(input, textarea, select):not([type="checkbox"], [type="radio"]) { font-size: 16px; }

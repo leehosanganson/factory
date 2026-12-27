@@ -12,7 +12,7 @@
 .every-search { position: relative; flex: 1 1 160px; min-width: 0; }
 .every-search > svg { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
 .every-search input { width: 100%; min-height: var(--button-height); padding: 0 var(--space-2) 0 34px; border: 1px solid var(--control-line); border-radius: var(--radius); background: var(--panel); color: var(--ink); font: inherit; }
-@media (width >= 720px) {
+@media (--wide) {
   .everything-page .every-search input, .everything-page .every-project-field .select-trigger { height: var(--button-height); min-height: var(--button-height); padding-block: 0; }
 }
 .every-search input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
@@ -111,7 +111,7 @@
 .everything-page .every-empty { box-shadow: none; background: transparent; display: grid; justify-items: center; gap: var(--space-3); padding: var(--space-8) var(--space-4); border: 0; color: var(--muted); text-align: center; }
 .everything-page .every-empty p { margin: 0; }
 .every-more { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding-top: var(--space-3); }
-@media (width < 720px) {
+@media (--phone) {
   .every-row { grid-template-columns: var(--list-mark) minmax(0, 1fr) 26px 4.25rem; grid-template-areas: "mark title face time"; align-content: center; row-gap: 0; height: 56px; }
   .every-row[data-kind="notebook"] { grid-template-columns: var(--list-mark) minmax(0, 1fr) 4rem 4.25rem; }
   .every-row:has(.every-project) { grid-template-areas: "mark title face time" "mark project face time"; grid-template-rows: auto auto; }
@@ -129,7 +129,7 @@
   .every-row[data-scoped] { height: 52px; }
   .every-project-field { flex: 1 1 140px; min-width: 120px; }
 }
-@media (width < 720px) {
+@media (--phone) {
   .command-menu [role="option"] { min-height: 44px; }
 }
 .every-project-field .assignee-option:has(.project-picture) + :not(:has(.project-picture)) { margin-top: 4px; border-top: 1px solid var(--line); }
