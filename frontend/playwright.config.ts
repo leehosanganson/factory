@@ -43,7 +43,7 @@ export default defineConfig({
     // With that flag the app's service worker would run in every test. Only the specs about it allow it.
     serviceWorkers: 'block',
     trace: 'off',
-    screenshot: 'off',
+    screenshot: 'only-on-failure',
     video: 'off',
   },
   webServer: servers.map(({ port, runtimeFile }) => ({

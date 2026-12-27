@@ -166,6 +166,14 @@ jobs:
           DASHBOARD_E2E_SCRIPT: ${{ matrix.script }}
         run: make test-dashboard-e2e
 
+      # A flaky test fails the run too, and its first try is kept here.
+      - name: Upload browser test report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.script == 'test:e2e' && 'dashboard' || 'journeys' }}-report
+          path: frontend/test-results
+
   container-image:
     name: Compose images and end-to-end suite
     runs-on: ubuntu-latest
