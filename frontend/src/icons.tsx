@@ -99,7 +99,7 @@ export function Icon({ name, className }: { name: keyof typeof icons; className?
 export type IconName = keyof typeof icons;
 type Action = { icon: IconName; label: string };
 
-export function Tooltip({ label }: { label: string }) {
+export function Tooltip({ label, detail }: { label: string; detail?: string }) {
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const tip = ref.current!;
@@ -139,7 +139,7 @@ export function Tooltip({ label }: { label: string }) {
     }
     function focus() {
       clearTimeout(timer);
-      if (control.matches(':focus-visible')) show();
+      if (detail || control.matches(':focus-visible')) show();
     }
     control.addEventListener('pointermove', hover);
     control.addEventListener('focus', focus);
@@ -154,8 +154,8 @@ export function Tooltip({ label }: { label: string }) {
       control.removeEventListener('blur', hide);
       control.removeEventListener('click', hide);
     };
-  }, []);
-  return <span ref={ref} popover="manual" className="icon-hint" role="tooltip">{label}<Kbd action={label} /></span>;
+  }, [detail]);
+  return <span ref={ref} popover="manual" className="icon-hint" role="tooltip">{label}{detail ? <strong>{detail}</strong> : <Kbd action={label} />}</span>;
 }
 
 function ActionIcon({ icon, label }: Action) {

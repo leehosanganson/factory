@@ -10,13 +10,13 @@ import ts from 'typescript';
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), 'src'));
 
 const shared = [
-  'actions', 'announcer', 'dates', 'face', 'face-initials', 'icons', 'layer', 'markdown', 'markdown-lines', 'page',
-  'page-names', 'page-types', 'picture', 'project-look', 'route', 'shortcuts', 'status',
+  'actions', 'announcer', 'asset-links', 'dates', 'face', 'face-initials', 'icons', 'layer', 'markdown', 'markdown-lines', 'page',
+  'notebook-links', 'page-names', 'page-types', 'picture', 'project-look', 'route', 'shortcuts', 'status',
 ];
 const extra = {
   shared: ['markdown -> page-links', 'picture -> page-links'],
   editor: [
-    'editor/blocks -> live/tracked', 'editor/insert -> agent-field', 'editor/links -> notebook-links',
+    'editor/blocks -> live/tracked', 'editor/insert -> agent-field',
     'editor/links -> page-links', 'editor/pictures -> notebook-api',
   ],
   live: [

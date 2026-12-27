@@ -144,30 +144,38 @@ func (h *Handler) assetIDs(refs ...restjobs.AssetRef) map[restjobs.AssetRef]stri
 
 // Asset says what a number stands for, when the person may open it. Missing and hidden assets are both ErrNotFound.
 func (v viewer) Asset(ctx context.Context, number int64) (assetResponse, error) {
+	row, err := v.assetRow(ctx, number)
+	return row.assetResponse, err
+}
+
+// assetRow is Asset with whether a ticket is done. The title of a page, a picture and code is left to the caller.
+func (v viewer) assetRow(ctx context.Context, number int64) (assetRow, error) {
 	store, ok := v.h.manager.(restjobs.AssetIDStore)
 	if !ok {
-		return assetResponse{}, restjobs.ErrNotFound
+		return assetRow{}, restjobs.ErrNotFound
 	}
 	ref, err := store.AssetByNumber(ctx, number)
 	if err != nil {
-		return assetResponse{}, err
+		return assetRow{}, err
 	}
-	answer := assetResponse{AssetID: assetID(number), Kind: ref.Kind}
+	answer := assetRow{assetResponse: assetResponse{AssetID: assetID(number), Kind: ref.Kind}}
 	switch ref.Kind {
 	case restjobs.AssetTicket:
 		thread, _, err := v.Thread(ref.Ref)
 		if err != nil {
-			return assetResponse{}, err
+			return assetRow{}, err
 		}
 		answer.ID, answer.Title, answer.Project = ref.Ref, restjobs.SnapshotTitle(thread), restjobs.ThreadRepository(thread)
+		done := thread.Thread.Status == restjobs.ThreadStatusDone
+		answer.Done = &done
 		return answer, nil
 	case restjobs.AssetSchedule:
 		if v.teammate { // The dashboard shows schedules only to an administrator.
-			return assetResponse{}, restjobs.ErrNotFound
+			return assetRow{}, restjobs.ErrNotFound
 		}
 		schedule, err := v.Schedule(ref.Ref)
 		if err != nil {
-			return assetResponse{}, err
+			return assetRow{}, err
 		}
 		answer.ID, answer.Title, answer.Project = ref.Ref, restjobs.TaskTitle(schedule.Task), schedule.Repository
 		return answer, nil
@@ -177,9 +185,76 @@ func (v viewer) Asset(ctx context.Context, number int64) (assetResponse, error) 
 		answer.Project = ref.Ref
 	}
 	if !v.CanOpen(answer.Project) {
-		return assetResponse{}, restjobs.ErrNotFound
+		return assetRow{}, restjobs.ErrNotFound
 	}
 	return answer, nil
+}
+
+// foldersBeside are the folders of the project that holds the folder, among those the person may open. A folder in no
+// project the person sees stands alone.
+func (v viewer) foldersBeside(ctx context.Context, folder string) ([]string, error) {
+	store, err := v.projectGroupStore()
+	if errors.Is(err, restjobs.ErrProjectGroupsUnsupported) {
+		return []string{folder}, nil
+	}
+	access, stored, err := store.StoredProjectGroups(ctx)
+	if errors.Is(err, restjobs.ErrProjectGroupsUnsupported) {
+		return []string{folder}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if group := projectGroupOf(v.projectGroups(access, stored), folder); group != nil {
+		return group.Folders, nil
+	}
+	return []string{folder}, nil
+}
+
+// folderThreads lists the newest tickets of the folders that Thread would open. more is true when it stopped early.
+func (v viewer) folderThreads(ctx context.Context, folders []string) (threads []restjobs.ThreadSummary, more bool, err error) {
+	store, err := v.threads()
+	if errors.Is(err, errThreadsUnavailable) {
+		return nil, false, nil
+	}
+	open, err := v.openProjects()
+	if err != nil {
+		return nil, false, err
+	}
+	folders = v.openNames(slices.Clone(folders))
+	// A teammate reads the tickets of a project only while it is there, and an API token of a member only those they hold.
+	var readable []string
+	switch {
+	case v.operator():
+		readable = folders
+	case v.teammate:
+		projects := v.Projects()
+		readable = slices.DeleteFunc(slices.Clone(folders), func(folder string) bool { return !slices.Contains(projects, folder) })
+	}
+	list := func(before, snapshot uint64) (restjobs.ThreadPage, error) {
+		return store.ListThreadsForRepositories(ctx, readable, open, before, snapshot, restjobs.MaxThreadListLimit)
+	}
+	if len(readable) == 0 {
+		list = func(before, snapshot uint64) (restjobs.ThreadPage, error) {
+			return v.HeldThreads(ctx, before, snapshot, restjobs.MaxThreadListLimit)
+		}
+	}
+	var before, snapshot uint64
+	for range maxListedTickets / restjobs.MaxThreadListLimit {
+		page, err := list(before, snapshot)
+		if err != nil {
+			return nil, false, err
+		}
+		for _, thread := range page.Threads {
+			if slices.Contains(folders, thread.Repository) {
+				threads = append(threads, thread)
+			}
+		}
+		if !page.HasMore {
+			return threads, false, nil
+		}
+		before, snapshot = page.NextSequence, page.SnapshotSequence
+	}
+	return threads, true, nil
 }
 
 // CodeFolders names the code of every project the person may open, with its asset ID. It is in the order of the names,

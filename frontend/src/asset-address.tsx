@@ -1,28 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useAnnounce } from './announcer';
 import { api, type ApiError } from './api';
-import { pageHref } from './notebook-links';
+import { assetHref, assetID, type Asset } from './asset-links';
 import { ListError, LoadingRows, Page } from './page';
-import { folderAddress } from './project-directory';
-import { decodeRequestID, scheduleHref } from './route';
+import { decodeRequestID } from './route';
 
-export type Asset = { asset_id: string; kind: 'ticket' | 'page' | 'picture' | 'schedule' | 'code'; title?: string; project?: string; id?: string; file?: string };
-
-const written = /^a-[1-9]\d*$/i;
-// assetID reads typed text as an asset's ID, in the way the server writes it, or as ''.
-export const assetID = (text: string) => written.test(text) ? text.toUpperCase() : '';
 export const readAsset = (id: string, signal: AbortSignal) => api<Asset>('/v1/assets/' + encodeURIComponent(id), { signal });
-export const pictureHref = (notebook: string, file: string) => `/ui/api/v1/folder/notebooks/${encodeURIComponent(notebook)}/pictures/${encodeURIComponent(file)}`;
-
-export function assetHref({ kind, id = '', project = '', file = '' }: Asset) {
-  switch (kind) {
-    case 'ticket': return '#request/' + encodeURIComponent(id);
-    case 'schedule': return scheduleHref(id);
-    case 'page': return pageHref(project, file);
-    case 'picture': return pictureHref(project, file);
-    case 'code': return folderAddress + encodeURIComponent(project);
-  }
-}
 
 const readFailure = 'This asset could not be opened.';
 

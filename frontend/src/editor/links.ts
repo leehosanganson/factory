@@ -1,5 +1,8 @@
 import { StateEffect, type EditorState, type Extension, type Range } from '@codemirror/state';
-import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view';
+import { createElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { assetAddress, assetHref, AssetChip, type AssetMap, type LinkedAsset } from '../asset-links';
+import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
 import { safeHref } from '../markdown';
 import { isMissing, type PageTitles } from '../page-links';
@@ -13,6 +16,22 @@ import { activeLines } from './syntax';
 
 const refreshLinks = StateEffect.define<null>();
 
+class Chip extends WidgetType {
+  private root?: Root;
+  constructor(readonly asset: LinkedAsset | undefined, readonly label: string) { super(); }
+  eq(other: Chip) { return this.asset === other.asset && this.label === other.label; }
+  toDOM() {
+    const host = document.createElement('span');
+    this.root = createRoot(host);
+    this.root.render(createElement(AssetChip, { asset: this.asset, label: this.label }));
+    return host;
+  }
+  destroy() {
+    const root = this.root;
+    queueMicrotask(() => root?.unmount());
+  }
+}
+
 type Link = { from: number; to: number; address: string };
 
 // linksIn are the links between from and to that have an address Factory can open.
@@ -24,7 +43,7 @@ function linksIn(state: EditorState, from: number, to: number): Link[] {
       if (node.name !== 'Link' && node.name !== 'Autolink') return;
       const url = node.node.getChild('URL');
       const address = url ? state.sliceDoc(url.from, url.to).replace(/^<(.*)>$/, '$1') : '';
-      if (linkedPage(address) || safeHref(address)) links.push({ from: node.from, to: node.to, address });
+      if (assetAddress.test(address) || linkedPage(address) || safeHref(address)) links.push({ from: node.from, to: node.to, address });
     },
   });
   return links;
@@ -32,6 +51,7 @@ function linksIn(state: EditorState, from: number, to: number): Link[] {
 
 // EditorLinks draws and opens the links of one notebook page's editor.
 export class EditorLinks {
+  private assets: AssetMap = new Map();
   private pages: PageTitles | null = null;
   private view: EditorView | null = null;
   readonly extension: Extension;
@@ -71,7 +91,8 @@ export class EditorLinks {
   }
 
   // setPages marks links to pages that are not in the list.
-  setPages(pages: PageTitles | null) {
+  setPages(pages: PageTitles | null, assets: AssetMap) {
+    this.assets = assets;
     this.pages = pages;
     this.view?.dispatch({ effects: refreshLinks.of(null) });
   }
@@ -93,6 +114,12 @@ export class EditorLinks {
   }
 
   private open({ address }: Link) {
+    const id = assetAddress.exec(address)?.[1];
+    if (id) {
+      const asset = this.assets.get(id);
+      if (asset) window.location.assign(assetHref(asset));
+      return;
+    }
     const file = linkedPage(address);
     if (file) window.location.hash = notebookPageHref(this.name, file);
     else window.open(address, '_blank', 'noopener,noreferrer');
@@ -104,6 +131,17 @@ export class EditorLinks {
     for (const { from, to } of view.visibleRanges) {
       for (const link of linksIn(view.state, from, to)) {
         const idle = !active.has(view.state.doc.lineAt(link.from).number);
+        const id = assetAddress.exec(link.address)?.[1];
+        if (id) {
+          const asset = this.assets.get(id);
+          const { main } = view.state.selection;
+          if (idle || main.to < link.from || main.from > link.to) {
+            const label = view.state.sliceDoc(link.from + 1, link.to - link.address.length - 3);
+            ranges.push(Decoration.replace({ widget: new Chip(asset, label) }).range(link.from, link.to));
+            continue;
+          }
+          if (!asset) continue;
+        }
         const file = linkedPage(link.address);
         const missing = !!file && isMissing(this.pages, file);
         ranges.push(Decoration.mark({

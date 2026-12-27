@@ -2,6 +2,7 @@ import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { IconButton } from './icons';
 import { cellClass, continuesItem, fenceClose, fenceLine, headingLine, itemLine, paragraphEnd, quoteLine, ruleLine, tableCells, tableEnd, tableStart, type Align } from './markdown-lines';
 import { Picture } from './picture';
+import { AssetAnchor, assetAddress, assetWords } from './asset-links';
 import { PageAnchor } from './page-links';
 import { linkedPage } from './page-names';
 import type { ReactNode } from 'react';
@@ -109,8 +110,8 @@ function parseBlocks(lines: string[], first: number, depth: number, breaks = fal
 // The alternatives are: inline code, a link, strong with ** or __, and emphasis with * or _.
 // An underscore pair must not touch a word character, so names such as my_file stay as they are.
 // An address in angle brackets may hold spaces.
-// Every span is capped, and a link label cannot contain a bracket, so an unmatched delimiter costs a bounded search.
-const inlinePattern = /`([^`\n]{1,300})`|!?\[([^\][\n]{0,200})\]\((<[^<>\n]{1,700}>|(?:[^()\s]|\([^()\s]{0,200}\)){1,700})\)|\*\*([^*\n]{1,300}?)\*\*|__([^_\n]{1,300}?)__|\*([^*\n]{1,300}?)\*|(?<!\w)_([^_\n]{1,300}?)_(?!\w)/g;
+// A link label can contain only escaped brackets. Cap each span to bound the search for an unmatched delimiter.
+const inlinePattern = /`([^`\n]{1,300})`|!?\[((?:[^\][\\\n]|\\[^\n]){0,4000})\]\((<[^<>\n]{1,700}>|(?:[^()\s]|\([^()\s]{0,200}\)){1,700})\)|\*\*([^*\n]{1,300}?)\*\*|__([^_\n]{1,300}?)__|\*([^*\n]{1,300}?)\*|(?<!\w)_([^_\n]{1,300}?)_(?!\w)/g;
 
 // safeHref accepts only an absolute http or https address. The // after the scheme is required,
 // so http:foo and mixed-case javascript: schemes are never links.
@@ -136,11 +137,11 @@ export function renderInline(text: string, keyPrefix: string): ReactNode[] {
       nodes.push(<code key={key}>{match[1]}</code>);
     } else if (match[2] !== undefined) {
       const label = renderInline(match[2], key);
-      // A page's file name links to that page of the notebook the text is in. Any other address that is not http or https is shown as its text and address,
-      // never as a link.
       const address = match[3].replace(/^<(.*)>$/, '$1');
       const page = linkedPage(address);
-      if (safeHref(address)) nodes.push(<a key={key} href={address} target="_blank" rel="noopener noreferrer">{match[2] ? label : address}</a>);
+      const id = assetAddress.exec(address)?.[1];
+      if (id && !match[0].startsWith('!')) nodes.push(<AssetAnchor key={key} id={id} label={match[2]}/>);
+      else if (safeHref(address)) nodes.push(<a key={key} href={address} target="_blank" rel="noopener noreferrer">{match[2] ? label : address}</a>);
       else if (match[0].startsWith('!')) nodes.push(<Picture key={key} address={address} alt={match[2]} />);
       else if (page) nodes.push(<PageAnchor key={key} file={page} address={address}>{match[2] ? label : null}</PageAnchor>);
       else nodes.push(<Fragment key={key}>{match[2] ? <>{label} ({address})</> : address}</Fragment>);
@@ -157,7 +158,7 @@ export function renderInline(text: string, keyPrefix: string): ReactNode[] {
 
 // plainInline is one line of Markdown as the words a reader sees, without its marks or link addresses.
 export function plainInline(text: string): string {
-  return text.replace(inlinePattern, (_, code, label, _address, ...rest) => code ?? plainInline(label ?? rest.slice(0, 4).find((words) => words !== undefined)));
+  return text.replace(inlinePattern, (_, code, label, _address, ...rest) => code ?? (assetAddress.test(_address) ? assetWords(label) : plainInline(label ?? rest.slice(0, 4).find((words) => words !== undefined))));
 }
 
 // takeTask reads the box off the start of a list item's text, as in "[ ] Call" or "[x] Call". task is the box as a picture, which nobody can press.

@@ -2,12 +2,14 @@ import { useContext, useEffect, useState } from 'react';
 import { useKeyboardInset } from './phone-fold';
 import { api, type ApiError } from './api';
 import { statusIcons } from './everything';
-import { assetHref, assetID, readAsset, type Asset } from './asset-address';
+import { readAsset } from './asset-address';
+import { assetHref, assetID, assetLooks, type Asset } from './asset-links';
 import { findPages, type PageRead } from './notebook-api';
 import { typeOf } from './page-types';
 import { FolderNames, FolderProjectsContext, repositoryLabel } from './folder-names';
 import type { Goal } from './goals';
-import { folderAddress, type ProjectLink } from './project-directory';
+import { folderAddress } from './route';
+import { type ProjectLink } from './project-directory';
 import { useRequests } from './resource-loads';
 import { requestStatus } from './status';
 import { threadLabel } from './thread-card';
@@ -22,11 +24,6 @@ export function useResultProject(projects: ProjectLink[]) {
     || projects.find(({ href }) => href === folderAddress + encodeURIComponent(alias))?.name
     || repositoryLabel(alias, folders)).text;
 }
-
-const assetLooks = {
-  ticket: { word: 'Ticket', icon: 'checkCircle' }, page: { word: 'Note', icon: 'page' }, picture: { word: 'File', icon: 'picture' },
-  schedule: { word: 'Schedule', icon: 'clock' }, code: { word: 'Code', icon: 'code' },
-} as const;
 
 // useAssetResult finds the one asset a search such as "a-142" names. Only a page's notebook knows its title and type, so that
 // is asked too, and the file name stands in when no Worker answers.

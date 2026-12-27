@@ -37,15 +37,20 @@ func assetID(number int64) string { return "A-" + strconv.FormatInt(number, 10) 
 
 var assetIDPattern = regexp.MustCompile(`^[Aa]-([1-9][0-9]{0,17})$`)
 
-// getAsset gives the same answer for an ID that is malformed, not given yet, or of an asset the person may not open.
-func (h *Handler) getAsset(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal) {
+// assetNumber reads an ID as people write it.
+func assetNumber(id string) (int64, bool) {
 	written := assetIDPattern.FindStringSubmatch(id)
 	if written == nil {
-		writeNotFound(w)
-		return
+		return 0, false
 	}
 	number, err := strconv.ParseInt(written[1], 10, 64)
-	if err != nil {
+	return number, err == nil
+}
+
+// getAsset gives the same answer for an ID that is malformed, not given yet, or of an asset the person may not open.
+func (h *Handler) getAsset(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal) {
+	number, ok := assetNumber(id)
+	if !ok {
 		writeNotFound(w)
 		return
 	}

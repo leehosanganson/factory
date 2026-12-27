@@ -307,6 +307,18 @@ func TestLimitedProjectsOnTheDashboard(t *testing.T) {
 	if err := json.Unmarshal(read.Body.Bytes(), &ticket); err != nil || ticket.Thread.AssetID == "" {
 		t.Fatalf("a member reads the ticket = %d %s, want its asset ID", read.Code, read.Body)
 	}
+	const named = "/ui/api/v1/assets?ids="
+	if answer := limited.alice.send(t, limited.handler, "GET", named+ticket.Thread.AssetID, ""); answer.Code != http.StatusOK || !strings.Contains(answer.Body.String(), webLeakMarker) {
+		t.Fatalf("a member asks for the ticket by its ID = %d %s", answer.Code, answer.Body)
+	}
+	for who, signedOut := range map[string]bool{"outsider": false, "signed out": true} {
+		for hidden, unknown := range map[string]string{named + ticket.Thread.AssetID: named + "A-999999", "/ui/api/v1/assets?project=" + webLeakProject: "/ui/api/v1/assets?project=nothing-has-this-name"} {
+			got, want := limited.proxied(signedOut, "GET", hidden), limited.proxied(signedOut, "GET", unknown)
+			if webLeakTold(got) != webLeakTold(want) {
+				t.Errorf("%s: %s = %s\nan unknown one = %s", who, hidden, webLeakTold(got), webLeakTold(want))
+			}
+		}
+	}
 	hidden := "/ui/api/v1/assets/" + ticket.Thread.AssetID
 	if answer := limited.alice.send(t, limited.handler, "GET", hidden, ""); answer.Code != http.StatusOK {
 		t.Fatalf("a member reads %s = %d %s", hidden, answer.Code, answer.Body)

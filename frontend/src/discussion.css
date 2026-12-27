@@ -28,7 +28,7 @@
 .mention svg { vertical-align: -3px; margin-right: 3px; }
 .mention-list { position: absolute; bottom: calc(100% + 4px); left: 0; width: min(100%, 300px); max-height: min(240px, 32dvh); overflow: auto; overscroll-behavior: contain; padding: 4px; font-size: .875rem; }
 .mention-list [role=option] { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 8px; border-radius: var(--radius); overflow-wrap: anywhere; cursor: pointer; }
-.mention-list svg { flex: none; color: var(--accent); }
+.mention-list [role=option] > svg { flex: none; color: var(--muted); }
 .mention-list .muted { margin-left: auto; }
 .mention-list [role=option]:hover { background: var(--hover); }
 .mention-list [aria-selected=true] { background: var(--accent-tint); color: var(--accent-strong); }

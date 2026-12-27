@@ -13,7 +13,7 @@ import { threadLabel, type Thread } from './thread-card';
 import { findPages, type NotebookSummary, type PageInfo, type PageList, type PageResult, type PageSearch } from './notebook-api';
 import { notebookHref, pageHref } from './notebook-links';
 import { NewPage } from './notebooks';
-import { assetID, pictureHref } from './asset-address';
+import { assetID, pictureHref } from './asset-links';
 import { createNotebook, notebookAssets, scheduleHref } from './route';
 import { NewNotebook, noteNotebook, ProjectAdd, useNewNote } from './project-add';
 import { ProjectLock } from './project-lock';

@@ -102,6 +102,7 @@ var routes = append([]route{
 	}},
 	{path: "/v1/project-groups/{id}", methods: "PUT, DELETE", agents: "PUT", callers: dashboard, access: accessProject, handle: func(h *Handler, c routeCall) { h.serveProjectGroup(c.w, c.r, c.params["id"], c.caller) }},
 	{path: "/v1/project-folders/{alias}", methods: "PUT", agents: "PUT", callers: dashboard, access: accessProject, handle: func(h *Handler, c routeCall) { h.setFolderProject(c.w, c.r, c.params["alias"], c.caller) }},
+	{path: "/v1/assets", methods: "GET", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.serveAssets(c.w, c.r, c.caller) }},
 	{path: "/v1/assets/{id}", methods: "GET", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.getAsset(c.w, c.r, c.params["id"], c.caller) }},
 	{path: "/v1/goals", methods: "GET, POST", agents: "GET, POST", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.serveGoals(c.w, c.r, c.caller) }},
 	{path: "/v1/goals/{id}", methods: "GET, PUT, DELETE", agents: "GET, PUT", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.serveGoals(c.w, c.r, c.caller) }},

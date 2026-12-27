@@ -190,6 +190,7 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 		"PUT /v1/threads/{id}/priority":             "setThreadPriority",
 		"PUT /v1/threads/{id}/labels":               "setThreadLabels",
 		"PUT /v1/threads/{id}/position":             "moveThread",
+		"GET /v1/assets":                            "listAssets",
 		"GET /v1/assets/{id}":                       "getAsset",
 		"GET /v1/people":                            "listPeople",
 		"GET /v1/agents/{name}":                     "getAgent",

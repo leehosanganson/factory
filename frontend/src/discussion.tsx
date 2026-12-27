@@ -2,10 +2,12 @@ import { requestStatus } from './status';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Face } from './face';
 import { AgentChip, updatedAgo, type Thread } from './thread-card';
-import { loadAnswer, loadFollowup, saveAnswer, saveFollowup } from './draft-storage';
+import { type DraftLink, loadFollowup, saveAnswer, saveFollowup } from './draft-storage';
+import { useLinkedAssets } from './asset-data';
+import { assetLink, AssetLinks } from './asset-links';
 import { Markdown } from './markdown';
 import type { Job } from './request-review';
-import { CommentField, mentionText, type Mention } from './mentions';
+import { CommentField, commentText, mentionText, type Mention } from './mentions';
 import { announce, useAnnounce } from './announcer';
 import { Icon, type IconName } from './icons';
 import { canSendBack, clearSentNotes, messageWithNotes, NotesToSend, useLineNotes } from './line-notes';
@@ -113,7 +115,7 @@ export function Discussion({ children, decision, thread, threadJobs, threadReadO
   const [retry, setRetry] = useState(0);
   const [expanded, setExpanded] = useState(false);
   useAnnounce(failed ? 'Could not refresh comments.' : '');
-  const [text, setText] = useState(() => loadFollowup(thread.id) || loadAnswer(thread.id));
+  const [{ text, links }, setDraft] = useState(() => loadFollowup(thread.id));
   const [kept] = useState(!!text);
   const [steerable, setSteerable] = useState<string>();
   const [steerableNow, setSteerableNow] = useState(false);
@@ -140,7 +142,8 @@ export function Discussion({ children, decision, thread, threadJobs, threadReadO
   // Notes on lines go only with Send back, together with the typed text as one message.
   const notes = useLineNotes(thread.id);
   const going = canSendBack(thread, threadJobs, threadReadOnly) ? notes : [];
-  const message = messageWithNotes(text, going, noteJobs);
+  const linked = links.reduceRight((body, link) => body.slice(0, link.at) + assetLink(link) + body.slice(link.at + link.title.length + 1), text);
+  const message = messageWithNotes(linked, going, noteJobs);
   const tooLong = [...message].length > 4000;
   const tooLarge = steerJob && new TextEncoder().encode(message).length > 8192;
   const ready = !threadPending && !!message && !tooLong && !tooLarge;
@@ -222,10 +225,10 @@ export function Discussion({ children, decision, thread, threadJobs, threadReadO
       announce(words);
     }
   }, [readNow, canReadNow, running]);
-  function change(value: string) {
-    setText(value);
+  function change(value: string, picks: DraftLink[] = []) {
+    setDraft({ text: value, links: picks });
     noteTyping(value);
-    saveFollowup(thread.id, value);
+    saveFollowup(thread.id, value, picks);
     saveAnswer(thread.id, '');
   }
   async function send() {
@@ -258,7 +261,7 @@ export function Discussion({ children, decision, thread, threadJobs, threadReadO
       <AgentChip name={latest!.agent || asked?.author_name || 'Any agent'} />
       <EntryTime created={asked?.created_at ?? latest!.updated_at} />
     </div>
-    <p className="discussion-text">{asked ? mentionText(asked.body, asked.mentions) : latest!.awaiting_answer!.question}</p>
+    <p className="discussion-text">{asked ? commentText(asked.body, asked.mentions) : latest!.awaiting_answer!.question}</p>
   </div>;
   // The first run of a ticket a connected agent filed starts with the agent's words, whoever started the run.
   const filed = (entry: Entry) => !!thread.via && entry.kind === 'request' && entry.job_id === threadJobs[0]?.id;
@@ -289,7 +292,7 @@ export function Discussion({ children, decision, thread, threadJobs, threadReadO
       {reply && entry.reply_state !== 'done' ?
         <p className="discussion-text muted">{entry.reply_state === 'pending' ? 'Replying…' : `Couldn't reply. Mention ${person} again to retry.`}</p> :
         reply || entry.kind === 'result' ? <div className="task-reply"><Markdown source={entry.body} shift={3} breaks />{job?.reply_truncated && <p className="muted">Reply truncated.</p>}</div> :
-        body && <p className="discussion-text">{mentionText(body, entry.mentions)}</p>}
+        body && <p className="discussion-text">{entry.kind === 'request' ? mentionText(body, entry.mentions) : commentText(body, entry.mentions)}</p>}
       {delivery && !mark && <small className={'discussion-delivery' + steer} data-unsure={entry.live_state === 'uncertain' || undefined}>{delivery}</small>}
       {note && <small className="discussion-delivery">{note}</small>}
     </li>;
@@ -306,7 +309,7 @@ export function Discussion({ children, decision, thread, threadJobs, threadReadO
   const form = <form key="composer" ref={composer} className="comment-composer" data-answering={answering || undefined} data-notes={!!going.length || undefined} aria-label="Post to discussion" onSubmit={event => { event.preventDefault(); void send(); }}>
     <TicketTyping id={thread.id} />
     <label className="visually-hidden" htmlFor="thread-comment">{answering ? 'Your answer' : 'Add a comment'}</label>
-    <CommentField value={text} change={change} choices={choices} answering={answering} pending={threadPending} ready={ready} optional={!!going.length} />
+    <CommentField project={thread.project ?? firstJob?.specification?.repository ?? ''} links={links} value={text} change={change} choices={choices} answering={answering} pending={threadPending} ready={ready} optional={!!going.length} />
     {answering || (decision && !going.length)
       ? <button type="submit" className="answer-button" aria-label={answering ? action : 'Send changes'} title={action} disabled={!ready}><Icon name="send"/></button>
       : <button type="submit" className="secondary" disabled={!ready}>{going.length ? `${action} with ${going.length} ${going.length === 1 ? 'note' : 'notes'}` : action}</button>}
@@ -328,7 +331,8 @@ export function Discussion({ children, decision, thread, threadJobs, threadReadO
     {(tooLong && !going.length) || tooLarge ? <p className="error">{tooLong && !going.length ? 'Use 4,000 characters or fewer.' : 'This note is too long. Shorten it.'}</p> : kept && text && <p className="draft-kept" role="note">Draft kept</p>}
   </form>;
 
-  return <>
+  const assets = useLinkedAssets(rows.filter(row => row.kind !== 'request').map(row => row.body).join('\n'));
+  return <AssetLinks value={assets}>
     {(request || result) && <ol className="ticket-story">
       {request && messageRow(!firstJob ? { ...request, body: '' } : request)}
       {result && messageRow(result)}
@@ -339,5 +343,5 @@ export function Discussion({ children, decision, thread, threadJobs, threadReadO
     {failed && <div className="discussion-error">Could not refresh comments.
       <button type="button" className="secondary" onClick={() => { setFailed(false); setRetry(retry + 1); }}>Retry</button>
     </div>}
-  </>;
+  </AssetLinks>;
 }
