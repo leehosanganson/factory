@@ -6,6 +6,7 @@ import { Language, defineLanguageFacet, syntaxHighlighting, syntaxTree } from '@
 import { parser as markdownParser, Strikethrough, TaskList } from '@lezer/markdown';
 import { tagHighlighter, tags } from '@lezer/highlight';
 import { notebookName, PictureWidget } from './editor/pictures';
+import { assetAddress } from './asset-links';
 import { activeLines, caretPlaced, hiddenMarks } from './editor/syntax';
 import { cellAt } from './editor/tables';
 
@@ -113,6 +114,11 @@ function preview(view: EditorView): DecorationSet {
       from, to,
       enter(node) {
         const name = node.name;
+        // The asset widget replaces the whole link. Hiding the brackets separately can mask it.
+        if (name === 'Link' && view.state.facet(notebookName)[0]) {
+          const url = node.node.getChild('URL');
+          if (url && assetAddress.test(doc.sliceString(url.from, url.to))) return false;
+        }
         if (name === 'Image' && !isActive(node.from)) {
           const notebook = view.state.facet(notebookName)[0];
           const image = /^!\[([^\]\n]*)\]\((.+)\)$/.exec(doc.sliceString(node.from, node.to));

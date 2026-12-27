@@ -1,4 +1,7 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useAssetChoices } from './asset-data';
+import { AssetAnchor, assetPattern, AssetTitle, matchingAssets, type LinkedAsset } from './asset-links';
+import type { DraftLink } from './draft-storage';
 import { Icon } from './icons';
 import { useLayer } from './layer';
 
@@ -6,6 +9,16 @@ export type Mention = { kind: 'person' | 'agent'; id: string; name: string };
 
 function MentionIcon({ kind }: Mention) {
   return <><Icon name={kind === 'person' ? 'person' : 'code'} /><span className="visually-hidden">{kind === 'person' ? 'Person' : 'Agent'} </span></>;
+}
+
+export function commentText(body: string, mentions?: Mention[]) {
+  const parts: ReactNode[] = [];
+  let end = 0;
+  for (const match of body.matchAll(assetPattern)) {
+    parts.push(<Fragment key={match.index}>{mentionText(body.slice(end, match.index), mentions)}<AssetAnchor label={match[1]} id={match[2]}/></Fragment>);
+    end = match.index + match[0].length;
+  }
+  return <>{parts}{mentionText(body.slice(end), mentions)}</>;
 }
 
 // Only match the identities saved on this comment, never the current directory.
@@ -28,10 +41,24 @@ export function mentionText(body: string, mentions?: Mention[]) {
   return [...parts, body.slice(end)];
 }
 
-type Props = { value: string; change: (value: string) => void; choices: Mention[]; answering: boolean; pending: boolean; ready: boolean; optional?: boolean };
+// Anchor the unchanged suffix at the new caret, so repeated titles keep their own IDs.
+function moveLinks(links: DraftLink[], before: string, after: string, caret: number) {
+  const delta = after.length - before.length;
+  let start = 0;
+  while (start < caret && before[start] === after[start]) start++;
+  const kept: DraftLink[] = [];
+  for (const link of links) {
+    const end = link.at + link.title.length + 1;
+    if (link.at + delta >= caret && after.startsWith('@' + link.title, link.at + delta)) kept.push({ ...link, at: link.at + delta });
+    else if (end <= start) kept.push(link);
+  }
+  return kept;
+}
+
+type Props = { project: string; links: DraftLink[]; value: string; change: (value: string, links: DraftLink[]) => void; choices: Mention[]; answering: boolean; pending: boolean; ready: boolean; optional?: boolean };
 
 // ready says that the button would send what is typed.
-export function CommentField({ value, change, choices, answering, pending, ready, optional = false }: Props) {
+export function CommentField({ project, links, value, change, choices, answering, pending, ready, optional = false }: Props) {
   const input = useRef<HTMLTextAreaElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -53,24 +80,37 @@ export function CommentField({ value, change, choices, answering, pending, ready
   const [browse, setBrowse] = useState(false);
   const [index, setIndex] = useState(0);
   const token = caret === undefined ? null : value.slice(0, caret).match(/(?<![^\s([{"'])@([^@\n]*)$/u);
-  const query = browse ? '' : token?.[1].toLowerCase();
-  const matches = query === undefined ? [] : choices.filter(item =>
-    item.name.toLowerCase().startsWith(query) || item.id.toLowerCase().startsWith(query));
+  const inPick = token && links.some(link => link.at === token.index);
+  const query = browse ? '' : inPick ? undefined : token?.[1].toLowerCase();
+  const assets = useAssetChoices(project, query);
+  const people = query === undefined ? [] : choices.filter(item =>
+    item.name.toLowerCase().includes(query) || item.id.toLowerCase().includes(query));
+  const visible = query ? people : people.slice(0, 3);
+  const matches = query === undefined ? [] : [...visible, ...matchingAssets(assets, query)];
   const open = matches.length > 0;
   const active = index < matches.length ? index : 0;
   const close = () => { setCaret(undefined); setBrowse(false); };
   useLayer(list, open, { close, initialFocus: 'none', leaveFocus: () => true });
   useEffect(() => {
-    list.current?.children[active]?.scrollIntoView({ block: 'nearest' });
+    if (!active && list.current) list.current.scrollTop = 0;
+    else list.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' });
   }, [active, open]);
 
-  function pick(item: Mention) {
+  function pick(item: Mention | LinkedAsset) {
     if ((!token && !browse) || !input.current || caret === undefined) return;
-    const duplicate = choices.some(other => other !== item && other.name.toLowerCase() === item.name.toLowerCase());
+    const asset = 'asset_id' in item;
+    const duplicate = !asset && choices.some(other => other !== item && other.name.toLowerCase() === item.name.toLowerCase());
     const prefix = value.slice(0, browse ? caret : token?.index);
-    const before = prefix + (prefix && !/\s$/.test(prefix) && browse ? ' @' : '@') + (duplicate ? item.id : item.name);
+    const name = asset ? item.title : duplicate ? item.id : item.name;
+    const before = prefix + (prefix && !/\s$/.test(prefix) && browse ? ' @' : '@') + name;
     const rest = value.slice(caret);
-    change(before + (rest.startsWith(' ') ? '' : ' ') + rest);
+    const next = before + (rest.startsWith(' ') ? '' : ' ') + rest;
+    const picks = moveLinks(links, value, next, next.length - rest.length);
+    if (asset) {
+      picks.push({ at: before.length - name.length - 1, title: name, asset_id: item.asset_id });
+      picks.sort((a, b) => a.at - b.at);
+    }
+    change(next, picks);
     placeCaret.current = before.length + 1;
     close();
     input.current.focus();
@@ -83,7 +123,8 @@ export function CommentField({ value, change, choices, answering, pending, ready
         aria-controls={open ? id : undefined} aria-activedescendant={open ? `${id}-${active}` : undefined}
         onBlur={close} onClick={close} onChange={event => {
           setBrowse(false);
-          change(event.currentTarget.value);
+          const { value: next, selectionStart } = event.currentTarget;
+          change(next, moveLinks(links, value, next, selectionStart));
           setCaret(event.currentTarget.selectionStart);
           setIndex(0);
         }}
@@ -107,7 +148,7 @@ export function CommentField({ value, change, choices, answering, pending, ready
             if (ready && value.trim() && !event.repeat) event.currentTarget.form?.requestSubmit();
           }
         }} />
-      {!!choices.length && <button type="button" className="quiet mention-open" aria-label="Mention" title="Mention" disabled={pending}
+      {(!!project || !!choices.length) && <button type="button" className="quiet mention-open" aria-label="Mention" title="Mention" disabled={pending}
         aria-expanded={open} aria-haspopup="listbox" onMouseDown={event => event.preventDefault()} onClick={() => {
           const field = input.current;
           if (!field) return;
@@ -119,10 +160,18 @@ export function CommentField({ value, change, choices, answering, pending, ready
         }}>@</button>}
     </div>
     {open && <div className="mention-list" id={id} ref={list} role="listbox" aria-label="Mention">
-      {matches.map((item, i) => <div key={`${item.kind}:${item.id}`} id={`${id}-${i}`} role="option" aria-selected={i === active}
-        onMouseDown={event => event.preventDefault()} onClick={() => pick(item)}>
-        <MentionIcon {...item} />{item.name}<span className="muted">@{item.id}</span>
-      </div>)}
+      {matches.map((item, i) => {
+        const asset = 'asset_id' in item;
+        const group = i === visible.length ? 'Assets' : i === 0 ? 'Users' : '';
+        return <Fragment key={asset ? item.asset_id : item.kind + ':' + item.id}>
+          {group && <div className="mention-heading" role="presentation">{group}</div>}
+          <div id={id + '-' + i} role="option" aria-selected={i === active}
+            onMouseDown={event => event.preventDefault()} onClick={() => pick(item)}>
+            {asset ? <AssetTitle asset={item}/> : <><MentionIcon {...item} />{item.name}</>}
+            <span className="muted">{asset ? item.asset_id : '@' + item.id}</span>
+          </div>
+        </Fragment>;
+      })}
     </div>}
   </>;
 }

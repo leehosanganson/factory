@@ -1,16 +1,17 @@
 import { StateEffect, StateField, type EditorState, type Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
+import type { LinkedAsset } from '../asset-links';
 import { isVerbatim } from './syntax';
 
 // The editor's menu at the cursor. Typing "/" at the start of a line or after a space opens the list of things to
-// insert, and typing "[[" opens the list of pages. The words typed after it filter the list. Whether it is open, and
+// insert, "[[" opens the list of pages, and "@" opens assets. The words typed after it filter the list. Whether it is open, and
 // where, is editor state, so another person's change moves it with the text; what it offers comes from the page.
 
-export type MenuKind = 'insert' | 'page';
-export const menuMark: Record<MenuKind, string> = { insert: '/', page: '[[' };
+export type MenuKind = 'insert' | 'page' | 'asset';
+export const menuMark: Record<MenuKind, string> = { insert: '/', page: '[[', asset: '@' };
 
-// MenuOption is one row. run gets the typed "/words" or "[[words" to replace.
-export type MenuOption = { id: string; label: string; note?: string; words?: string; run: (view: EditorView, from: number, to: number) => void };
+// run replaces the typed mark and the words after it.
+export type MenuOption = { id: string; label: string; asset?: LinkedAsset; note?: string; words?: string; run: (view: EditorView, from: number, to: number) => void };
 
 type Trigger = { kind: MenuKind; from: number; active: number };
 
@@ -37,7 +38,7 @@ function typedTrigger(state: EditorState): Trigger | null {
   if (!main.empty || state.readOnly) return null;
   const line = state.doc.lineAt(main.head);
   const before = line.text.slice(0, main.head - line.from);
-  const kind = /(^|\s)\/$/.test(before) ? 'insert' : before.endsWith('[[') ? 'page' : null;
+  const kind = /(^|\s)\/$/.test(before) ? 'insert' : before.endsWith('[[') ? 'page' : /(^|[\s([{"'])@$/.test(before) ? 'asset' : null;
   if (!kind) return null;
   const from = main.head - menuMark[kind].length;
   return isVerbatim(state, from) ? null : { kind, from, active: 0 };
@@ -58,7 +59,7 @@ const trigger = StateField.define<Trigger | null>({
       if (query === null) next = null;
       else if (value && query !== queryOf(transaction.startState, value)) next = { ...next, active: 0 };
     }
-    if (!next && transaction.docChanged && transaction.isUserEvent('input.type')) next = typedTrigger(transaction.state);
+    if ((!next || next.kind === 'asset') && transaction.docChanged && transaction.isUserEvent('input.type')) next = typedTrigger(transaction.state) ?? next;
     return next;
   },
 });
@@ -77,7 +78,8 @@ export type ShownMenu = { kind: MenuKind; from: number; active: number; options:
 
 // EditorMenu connects one editor's menu to the page that draws it.
 export class EditorMenu {
-  // options gives the unfiltered rows for a kind of menu where the cursor is. The page sets it on every render.
+  assets: (query: string, lineStart: boolean) => MenuOption[] = () => [];
+  onAssetQuery: (query?: string) => void = () => {};
   options: (kind: MenuKind, state: EditorState) => MenuOption[] = () => [];
   // onOpen runs when a menu opens, so the page can load what it lists.
   onOpen: (kind: MenuKind) => void = () => {};
@@ -99,6 +101,7 @@ export class EditorMenu {
       const now = update.state.field(trigger, false);
       if (before === now && !update.docChanged && !update.transactions.some((transaction) => transaction.effects.some((effect) => effect.is(refreshMenu)))) return;
       if (now && before?.kind !== now.kind) this.onOpen(now.kind);
+      if (now?.kind === 'asset' || before?.kind === 'asset') this.onAssetQuery(now?.kind === 'asset' ? queryOf(update.state, now) ?? undefined : undefined);
       this.show(this.read(update.state));
     }),
   ];
@@ -159,7 +162,7 @@ export class EditorMenu {
     const open = state.field(trigger, false);
     const query = open && queryOf(state, open);
     if (!open || query === null || query === undefined) return null;
-    const options = matching(this.options(open.kind, state), query);
+    const options = open.kind === 'asset' ? this.assets(query, state.doc.lineAt(open.from).from === open.from) : matching(this.options(open.kind, state), query);
     return options.length ? { kind: open.kind, from: open.from, active: Math.min(open.active, options.length - 1), options } : null;
   }
 

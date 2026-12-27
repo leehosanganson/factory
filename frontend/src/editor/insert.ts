@@ -1,6 +1,7 @@
 import { isolateHistory } from '@codemirror/commands';
 import type { ChangeSpec, Text } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
+import { assetLink, matchingAssets, type LinkedAsset } from '../asset-links';
 import type { AgentChoice } from '../agent-field';
 import { pageLink } from '../page-names';
 import { pickPictures } from './pictures';
@@ -95,6 +96,20 @@ export function insertOptions(agents: AgentChoice[], assign: (view: EditorView, 
       id: `assign-${agent?.name ?? ''}`, label: agent ? `Assign to ${agent.label}` : 'Assign to an agent', words: `agent ${agent?.label ?? ''}`, note: agent && !agent.ready ? 'not ready' : undefined,
       run: (view, from, to) => { remove(view, from, to); assign(view, agent); },
     })),
+  ];
+}
+
+export function assetOptions(assets: LinkedAsset[], agents: AgentChoice[], query: string): MenuOption[] {
+  const word = query.toLowerCase();
+  const option = (id: string, label: string, text: string, asset?: LinkedAsset): MenuOption => ({
+    id, label, asset, note: asset?.asset_id,
+    run: (view, from, to) => apply(view, { changes: { from, to, insert: text }, cursor: from + text.length }),
+  });
+  return [
+    ...matchingAssets(assets, query).map(asset => option(asset.asset_id, asset.title, assetLink(asset), asset)),
+    ...agents.filter(agent => [agent.label, agent.name].some(name => name.toLowerCase().startsWith(word)))
+      .map(agent => option('agent-' + agent.name, agent.label, '@' + agent.name + ' ')),
+    ...('date'.startsWith(word) || 'today'.startsWith(word) ? [option('date', 'Date', today())] : []),
   ];
 }
 

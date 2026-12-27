@@ -36,7 +36,9 @@ When the running agent can read notes now, the composer shows two choices, **Int
 
 ## Mentions
 
-Select **@** or type `@` in a comment to see people who can read the ticket and agents that are ready. Narrow the list by typing a name or ID. Tap a suggestion or use Up and Down, then Enter or Tab. Escape closes the list. The timeline shows a person or code icon beside each matched mention.
+Select **@** or type `@` in a comment. **Users** lists people who can read the ticket and agents that are ready. **Assets** lists work in this project. Type part of a name or an ID such as `142` or `A-142`. Tap a suggestion or use Up and Down, then Enter or Tab. Escape closes the list. The timeline shows a person or code icon beside each matched mention.
+
+Pick an asset and the draft shows `@Order the soil`. Reloading this tab or trying again after a failed send keeps the pick. Edit those words to turn the pick into plain text. Sending an unchanged pick makes an [asset link](rest-web-ui.md#asset-ids), not a mention.
 
 Factory matches names and IDs without regard to case. It keeps the first ten distinct matches. Unknown names, ambiguous names and people without access stay plain text. Mentioning someone does not grant access. The usual **Answer** and **Send back** rules still apply. A comment that starts a Job never requests a separate reply.
 
