@@ -401,7 +401,9 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		if err == nil {
 			sender := publisher
 			if since == saved && publisher != nil {
-				sender = countedPublisher{publisher, advance}
+				sender = countedPublisher{publisher, advance, func() (string, error) {
+					return remoteChangesOutput(remoteChangesGit(ctx, ws.WorktreePath, nil, "rev-parse", "--verify", saved))
+				}}
 			}
 			result, publishErr := publishRemoteChanges(ctx, sender, claim, ws.WorktreePath, commit, change, func(intentCtx context.Context, commit string) error {
 				return client.recordPublicationIntent(intentCtx, claim.Attempt, commit)

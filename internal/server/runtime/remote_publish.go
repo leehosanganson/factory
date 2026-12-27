@@ -43,12 +43,21 @@ func publishRemoteChanges(ctx context.Context, publisher restprovider.Publisher,
 // pull request. When that cannot be saved, nothing is sent and Start again may send the commit.
 type countedPublisher struct {
 	restprovider.Publisher
-	count func(commit string) error
+	count   func(commit string) error
+	counted func() (string, error)
 }
 
 func (p countedPublisher) Publish(ctx context.Context, request restprovider.PublishRequest) (restprovider.Outcome, error) {
+	before, err := p.counted()
+	if err != nil {
+		return restprovider.Outcome{}, err
+	}
 	if err := p.count(request.Commit); err != nil {
 		return restprovider.Outcome{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		// Stopped before the provider was called, so nothing was sent.
+		return restprovider.Outcome{}, errors.Join(err, p.count(before))
 	}
 	return p.Publisher.Publish(ctx, request)
 }

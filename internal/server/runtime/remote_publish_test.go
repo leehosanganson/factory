@@ -193,6 +193,16 @@ func TestRemotePublicationStoppedDuringIntentSaysSo(t *testing.T) {
 	}
 }
 
+func TestCountedPublisherStoppedBeforeSendingCountsNothing(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	inner, saved := &remotePublisherFake{}, "before"
+	sender := countedPublisher{inner, func(commit string) error { saved = commit; cancel(); return nil }, func() (string, error) { return saved, nil }}
+	if _, err := sender.Publish(ctx, restprovider.PublishRequest{Commit: "new"}); !errors.Is(err, context.Canceled) || inner.calls != 0 || saved != "before" {
+		t.Fatalf("err %v calls %d saved %s", err, inner.calls, saved)
+	}
+}
+
 func TestRemotePublicationReportsMatchingConfirmedOutcome(t *testing.T) {
 	publisher := &remotePublisherFake{}
 	policy := restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}

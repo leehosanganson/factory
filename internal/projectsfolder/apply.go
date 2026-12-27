@@ -152,6 +152,21 @@ func resultPresent(ctx context.Context, dir, tip string) (bool, error) {
 	return !slices.ContainsFunc(nulSplit(brings), func(path string) bool { return slices.Contains(missing, path) }), nil
 }
 
+// mergedOnlyResult reports whether the merge at HEAD changed files, and only files that the result changes. A file may
+// also hold a person's own edits.
+func mergedOnlyResult(ctx context.Context, dir, tip string) (bool, error) {
+	brings, err := gitRaw(ctx, dir, "diff", "-z", "--name-only", "--no-renames", "HEAD^1..."+tip, "--")
+	if err != nil {
+		return false, ErrUnsupportedLayout
+	}
+	merged, err := gitRaw(ctx, dir, "diff", "-z", "--name-only", "--no-renames", "HEAD^1", "HEAD", "--")
+	if err != nil {
+		return false, ErrUnsupportedLayout
+	}
+	own, changed := nulSplit(brings), nulSplit(merged)
+	return len(changed) > 0 && !slices.ContainsFunc(changed, func(path string) bool { return !slices.Contains(own, path) }), nil
+}
+
 // commitParents returns a commit's parent IDs.
 func commitParents(ctx context.Context, dir, rev string) ([]string, error) {
 	out, err := git(ctx, dir, "rev-list", "--parents", "--max-count=1", rev, "--")
@@ -355,9 +370,13 @@ func (f *Folder) Undo(ctx context.Context, name, shortID string) error {
 	if err != nil {
 		return err
 	}
-	// A merge proves itself. The other kinds go by a commit message, so an old result must also have its files here.
-	if applied == "" && kind != resultMerged {
-		if present, err := resultPresent(ctx, dir, tip); err != nil || !present {
+	// An old result has no record of its branch, so what stands here must be its own change.
+	if applied == "" {
+		holds := resultPresent
+		if kind == resultMerged {
+			holds = mergedOnlyResult
+		}
+		if ok, err := holds(ctx, dir, tip); err != nil || !ok {
 			return ErrNotLatest
 		}
 	}

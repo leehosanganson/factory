@@ -181,6 +181,16 @@ func TestUndoOldResultNeedsTheChange(t *testing.T) {
 	if err := folder.Undo(ctx, "site", "ab12cd34"); err != ErrNotLatest || testGit(t, dir, "rev-parse", "HEAD") != head {
 		t.Fatal("undid an unrelated commit")
 	}
+	// A merge by hand that dropped the result and holds only the person's work.
+	testGit(t, dir, "merge", "--no-ff", "--no-commit", commit)
+	testGit(t, dir, "rm", "-qf", "result.txt")
+	writeFile(t, filepath.Join(dir, "own"), "keep")
+	testGit(t, dir, "add", "own")
+	testGit(t, dir, "commit", "-q", "--no-edit")
+	head = testGit(t, dir, "rev-parse", "HEAD")
+	if err := folder.Undo(ctx, "site", "ab12cd34"); err != ErrNotLatest || testGit(t, dir, "rev-parse", "HEAD") != head {
+		t.Fatal("undid the person's own work")
+	}
 	testGit(t, dir, "switch", "-q", "main")
 	testGit(t, dir, "merge", "--no-ff", "--no-commit", commit)
 	// The person's own edit beside the agent's makes the merged file differ from the agent's.
