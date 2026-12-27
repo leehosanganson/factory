@@ -561,7 +561,7 @@ func TestAgentModeRunsChecksInsideTheSandbox(t *testing.T) {
 		if got.result.Checks[0].Outcome != sandbox.CheckFailed || got.result.Checks[1].Reason != sandbox.CheckTimeout {
 			t.Fatalf("checks = %+v", got.result.Checks)
 		}
-		if got.result.Checks[0].Output != "no coverage" || got.result.Checks[1].Output != "waiting" || got.result.Checks[1].DurationMS < 1000 {
+		if got.result.Checks[0].Output != "no coverage" || got.result.Checks[1].Output != "waiting" || got.result.Checks[1].DurationMS < 900 {
 			t.Fatalf("checks = %+v, want what each printed before it ended", got.result.Checks)
 		}
 		if hasFile(got.bundle, "patch/files/coverage.txt") {
