@@ -7,24 +7,24 @@
 
 :root {
   color-scheme: light;
-  --paper: light-dark(#fbfcfe, #0a101a); --panel: light-dark(#fff, #151c27);
-  --sunk: light-dark(#eff3fa, #04070e); --hover: light-dark(#dde5f2, #222d3c);
-  --ink: light-dark(#0f1929, #e9f2ff); --ink-soft: light-dark(#373e49, #c8d1de); --muted: light-dark(#4f5766, #a5afbe);
-  --line: light-dark(#dbe1eb, #2d3747); --line-strong: light-dark(#767f8e, #8891a0);
-  --accent: light-dark(#2c40c5, #a2bafe); --accent-strong: light-dark(#202fa6, #c6d6ff); --on-accent: light-dark(#fff, #060d18);
-  --action: light-dark(#334bd7, #405de2); --action-strong: light-dark(#2637bb, #3148cd); --on-action: #fff;
-  --accent-tint: light-dark(#e6edff, #1b264a); --accent-tint-strong: light-dark(#d3dfff, #253467); --info: var(--accent-tint);
+  --paper: light-dark(#fbfcfe, #101620); --panel: light-dark(#fff, #222c39);
+  --sunk: light-dark(#eff3fa, #070b12); --hover: light-dark(#dde5f2, #2c3745);
+  --ink: light-dark(#0f1929, #e9f2ff); --ink-soft: light-dark(#373e49, #d6dfec); --muted: light-dark(#505764, #b2bdce);
+  --line: light-dark(#dbe1eb, #354050); --line-strong: light-dark(#707783, #9ba1ad);
+  --accent: light-dark(#304cae, #a5bfff); --accent-strong: light-dark(#202fa6, #c6d6ff); --on-accent: light-dark(#fff, #060d18);
+  --action: light-dark(#3956c4, #516dd8); --action-strong: light-dark(#293fa5, #526fd9); --on-action: #fff;
+  --accent-tint: light-dark(#eaf0fc, #212e49); --accent-tint-strong: light-dark(#dbe6fb, #293959); --info: var(--accent-tint);
   /* A switch is a groove with a raised thumb on the chosen side. */
   --well: light-dark(#e4e9f2, #0a101a); --thumb: light-dark(#fff, #36435a); --thumb-shadow: 0 0 0 .5px light-dark(#111f341f, #ffffff1f), 0 1px 3px light-dark(#111f3429, #0008);
-  --brand: var(--accent); --focus: var(--accent); --focus-soft: light-dark(#2c40c529, #a2bafe42);
-  --ok: light-dark(#025b47, #7dc3ab); --ok-tint: light-dark(#d8f0e7, #102d25); --ok-line: light-dark(#377e68, #5ea08a);
-  --warn: light-dark(#6b4903, #d4af76); --warn-tint: light-dark(#f4e8d6, #322510);
-  --disabled-edge: light-dark(#dbe0e8, #667080); --control-line: light-dark(#b4bdca, #4b525d); --control-hover: light-dark(#929daf, #5f6a7a);
-  --waiting-tint: light-dark(#fae3c0, #432f0a); --waiting-line: light-dark(#8e6b31, #b18e58);
-  --bad: light-dark(#91253e, #fb99a5); --bad-strong: light-dark(#791a31, #fec2c8);
-  --bad-tint: light-dark(#fce3e5, #381f22); --bad-line: light-dark(#b05463, #d47985);
+  --brand: var(--accent); --focus: var(--accent); --focus-soft: color-mix(in srgb, var(--accent) 20%, transparent);
+  --ok: light-dark(#115f49, #89cdb4); --ok-tint: light-dark(#d8f0e7, #102d25); --ok-line: light-dark(#34765f, #73ae98);
+  --warn: light-dark(#754805, #e5b778); --warn-tint: light-dark(#f4e8d6, #322510);
+  --disabled-edge: light-dark(#727780, #9299a1); --control-line: light-dark(#70757c, #9299a5); --control-hover: light-dark(#585d66, #b4bac3);
+  --waiting-tint: light-dark(#f9e8cc, #3d3018); --waiting-line: light-dark(#826027, #b99a65);
+  --bad: light-dark(#942e42, #ffa4ad); --bad-strong: light-dark(#791a31, #fec2c8);
+  --bad-tint: light-dark(#fce3e5, #381f22); --bad-line: light-dark(#a44e5e, #d9828c);
   /* A menu, popover or dialog floats, so in dark it sits one step lighter than the card under it. */
-  --raised: light-dark(#fff, #202836); --raised-line: light-dark(#d0d7e2, #3b434f); --raised-hover: light-dark(#ebf0f8, #2b3647);
+  --raised: light-dark(#fff, #293341); --raised-line: light-dark(#d0d7e2, #3b434f); --raised-hover: light-dark(#ebf0f8, #2b3647);
   /* Light from above: a near edge and a wide, faint fall. A card barely lifts, a menu floats. */
   --shadow-card: 0 1px 1px light-dark(#16355c0d, #0002);
   --review: light-dark(#5841bd, #bba6ff);
@@ -34,9 +34,10 @@
   --blur: saturate(1.8) blur(20px);
   --scrim: light-dark(#111f3435, #01020785);
   --scrim-strong: light-dark(#111f3469, #010207b5);
-  --lane: light-dark(#eff3fa, #172232);
+  --lane: light-dark(#eff3fa, #18202b);
   /* The canvas: its ground lies between the page and a well, with quiet dots and lines. */
   --ground: light-dark(#f4f7fc, #070c15); --dot: light-dark(#d3dbe9, #263143); --wire: light-dark(#a7b2c6, #4a566b);
+  --stamp-base: #454952;
   --white: #fff;
   --danger-hover: light-dark(var(--bad-strong), #5a262f);
   --button-height: 30px; --icon-size: 28px; --row-height: 36px; --face-size: 24px; --face-text: 12px;

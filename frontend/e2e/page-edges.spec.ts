@@ -31,7 +31,7 @@ test('Factory keeps its tab icon and mark from sign-in to the sidebar', async ({
       return context.getImageData(6, 20, 1, 1).data.join();
     }));
   }
-  expect(colours).toEqual(['44,64,197,255', '162,186,254,255']);
+  expect(colours).toEqual(['48,76,174,255', '165,191,255,255']);
   async function checkMark(name: string) {
     const brand = page.getByRole('link', { name, exact: true });
     await expect(brand).toBeVisible();

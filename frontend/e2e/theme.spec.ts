@@ -15,7 +15,7 @@ test('Theme overrides the system, persists on reload and can follow system chang
   await expect(page.getByRole('link', { name: 'Users', exact: true })).toBeFocused();
   const theme = page.getByRole('radiogroup', { name: 'Theme' });
   const canvas = page.locator('.workbench');
-  const dark = 'rgb(10, 16, 26)';
+  const dark = 'rgb(16, 22, 32)';
   const light = 'rgb(251, 252, 254)';
   // The browser's own bar has the colour of the page: the first bar in force counts.
   const bar = () => page.evaluate(() => {

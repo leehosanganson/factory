@@ -80,7 +80,7 @@
 .program-option small { grid-area: 2 / 2; align-self: start; color: var(--muted); font: var(--type-small); }
 .program-option .agent-state { grid-area: 1 / 3 / 3; }
 /* A program that cannot be picked recedes below muted text, and its words keep 4.5:1. */
-.new-agent-form .program-option:has(:disabled) { --off: light-dark(color-mix(in srgb, var(--muted) 86%, var(--paper)), color-mix(in srgb, var(--muted) 72%, var(--paper))); color: var(--off); cursor: default; }
+.new-agent-form .program-option:has(:disabled) { --off: light-dark(color-mix(in srgb, var(--muted) 86%, var(--paper)), color-mix(in srgb, var(--muted) 70%, var(--paper))); color: var(--off); cursor: default; }
 .program-option:has(:disabled) > :is(span:first-of-type, small) { color: var(--off); font-weight: 400; }
 .program-option:has(:enabled):hover { background: var(--hover); }
 .new-agent-name > span { display: flex; align-items: center; gap: var(--space-3); margin-top: var(--space-2); min-height: 36px; }
