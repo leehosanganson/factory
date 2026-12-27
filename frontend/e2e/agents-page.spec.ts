@@ -503,6 +503,8 @@ test('a harness that needs a model leads to the model of the agent that its comp
   await page.getByRole('link', { name: 'Choose a model' }).click();
   await expect(page).toHaveURL(/#agents\/claude\/model$/);
   await expect(model(page)).toBeVisible();
+  await page.getByRole('link', { name: 'Back to Claude Code' }).click();
+  await expect(page.getByRole('link', { name: 'Not chosen' })).toHaveAttribute('href', '#agents/claude/model');
 });
 
 for (const role of ['operator', 'submitter'] as const) {
