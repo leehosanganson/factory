@@ -65,7 +65,7 @@ func TestPostgresAndSQLiteScheduleNeedsProjectAccess(t *testing.T) {
 				at := schedule.NextOccurrence()
 				tick := func() error {
 					err := store.DispatchDueScheduleKinds(t.Context(), at, 10, allScheduleKinds)
-					// An agent's schedule makes no second run while one waits.
+					// An agent's schedule makes no second run while the ticket of the first is open.
 					page, listErr := store.ListScheduleRuns(schedule.ID, schedule.Owner, false, OpenProjects{All: true}, 0, 50)
 					noticeCheck(t, listErr)
 					for _, run := range page.Runs {
@@ -74,6 +74,8 @@ func TestPostgresAndSQLiteScheduleNeedsProjectAccess(t *testing.T) {
 								Cancel(string) (Snapshot, error)
 							}).Cancel(run.JobID)
 							noticeCheck(t, cancelErr)
+							_, closeErr := store.CompleteThreadAs(run.ThreadID, "root", true)
+							noticeCheck(t, closeErr)
 						}
 					}
 					return err

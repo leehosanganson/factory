@@ -4,8 +4,8 @@ import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // Schedule rows and their Edit sheet, against a small in-memory schedule store served by mocked calls.
-type Row = { assignee?: { kind: string; agent?: string; owner?: string }; needs_assignee?: boolean; id: string; status: string; cron: string; revision: number; repository: string; task: string; owner?: string; pause_reason?: string; pending_occurrence_at?: string; skipped_occurrences?: { count: number; first_at: string; last_at: string } };
-type Run = { occurrence_at: string; status: string; job_id?: string; thread_id?: string; waiting?: string };
+type Row = { assignee?: { kind: string; agent?: string; owner?: string }; needs_assignee?: boolean; id: string; status: string; cron: string; revision: number; repository: string; task: string; owner?: string; pause_reason?: string; pending_occurrence_at?: string; skipped_occurrences?: { count: number; first_at: string; last_at: string }; open_thread_id?: string };
+type Run = { occurrence_at: string; status: string; state?: string; job_id?: string; thread_id?: string; waiting?: string };
 
 const row = (id: string, change: Partial<Row> = {}): Row => ({ id, status: 'active', cron: '0 9 * * *', revision: 1, repository: 'fixture', task: `Task of ${id}`, ...change });
 
@@ -71,7 +71,7 @@ test('a request that could not be read is read again by Refresh and by Try again
 
   await listed(page, 'one').locator('.schedule-open').click();
   const retry = listed(page, 'one').getByRole('button', { name: 'Try again', exact: true });
-  await expect(listed(page, 'one')).toContainText('Factory could not load this ticket.');
+  await expect(listed(page, 'one')).toContainText('Factory could not load this schedule.');
   state.failReads = false;
   await retry.click();
   await expect(listed(page, 'one').locator('h3')).toHaveText('Task of one');
@@ -228,6 +228,38 @@ test('a closed row says when runs were skipped, one is waiting, or the last one 
   await listed(page, 'waiting').locator('.schedule-open').click();
   await expect(listed(page, 'waiting').locator('.schedule-more')).toContainText('Waiting to start: the run due');
 });
+
+for (const width of [1280, 390]) {
+  test(`a schedule that waits for its open ticket leads there at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const at = '2026-01-15T09:00:00Z';
+    const skipped_occurrences = { count: 3, first_at: at, last_at: at };
+    await openRows(page, [row('held', { skipped_occurrences, open_thread_id: 'ticket-1' }), row('free', { skipped_occurrences }), row('asked'), row('closed')], {
+      held: [{ occurrence_at: at, status: 'succeeded', state: 'review', job_id: 'run-1', thread_id: 'ticket-1' }, { occurrence_at: at, status: 'succeeded', job_id: 'run-0' }],
+      asked: [{ occurrence_at: at, status: 'succeeded', state: 'needs_you', job_id: 'run-2', thread_id: 'ticket-2' }],
+      closed: [{ occurrence_at: at, status: 'failed', state: 'done', job_id: 'run-3', thread_id: 'ticket-3' }],
+    });
+    const mark = (id: string) => listed(page, id).locator('.schedule-mark');
+    await expect(mark('held')).toHaveAccessibleName('Last run ready to review');
+    await expect(mark('asked')).toHaveAccessibleName('Last run needs you');
+    await expect(mark('closed')).toHaveAccessibleName('Last run done');
+    await expect(listed(page, 'free').getByText('skipped 3 runs', { exact: true })).toBeVisible();
+    await expect(listed(page, 'free').getByRole('link')).toHaveCount(0);
+
+    // A run leads to its ticket, and one from before runs had tickets to its details.
+    await listed(page, 'held').locator('.schedule-open').click();
+    const runs = listed(page, 'held').getByRole('listitem');
+    await expect(runs.nth(0).getByRole('link', { name: /^Open ticket from / })).toHaveAttribute('href', '#request/ticket-1');
+    await expect(runs.nth(0).locator('.status')).toHaveText('Ready to review');
+    await expect(runs.nth(1).getByRole('link', { name: /^Open run from / })).toHaveAttribute('href', '#job-run-0');
+
+    const link = listed(page, 'held').getByRole('link', { name: 'skipped 3 runs', exact: true });
+    const box = (await link.boundingBox())!;
+    // The words answer a finger that lands just beside them, and never open the row instead.
+    await page.mouse.click(box.x + box.width / 2, box.y - 6);
+    await expect(page).toHaveURL(/#request\/ticket-1$/);
+  });
+}
 
 test('a schedule Factory paused has an amber mark that says why, and the words when opened', async ({ page }) => {
   const reason = 'The owner can no longer open this project.';
@@ -389,7 +421,7 @@ test('a newer version that cannot be read keeps the old name and offers Try agai
   state.failReads = true;
   Object.assign(state.store.get('one')!, { task: 'Their wording', revision: 2 });
   await page.getByRole('button', { name: 'Refresh', exact: true }).click();
-  await expect(listed(page, 'one')).toContainText('This schedule changed, and Factory could not load the newer ticket.');
+  await expect(listed(page, 'one')).toContainText('This schedule changed, and Factory could not load the newer schedule.');
   await expect(listed(page, 'one').locator('h3')).toHaveText('Task of one');
   state.failReads = false;
   await listed(page, 'one').getByRole('button', { name: 'Try again', exact: true }).click();

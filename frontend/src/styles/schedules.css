@@ -68,11 +68,14 @@
 .schedule-line > .page-more:has([aria-expanded="true"]) { z-index: 5; }
 /* Each fact is one piece with room on its left for its separator. The line starts that much early and is clipped there,
    so a separator never starts or ends a line. */
-.schedule-facts { --gap: .56em; margin: 0 0 0 calc(-1 * var(--gap)); clip-path: inset(0 0 0 var(--gap)); color: var(--muted); font-size: var(--text); }
+.schedule-facts { --gap: .56em; margin: 0 0 0 calc(-1 * var(--gap)); clip-path: inset(-12px 0 -12px var(--gap)); color: var(--muted); font-size: var(--text); }
 .schedule-facts > bdi { display: inline-block; max-width: 100%; padding-left: var(--gap); vertical-align: top; overflow-wrap: anywhere; }
 .schedule-facts i { display: inline-block; width: var(--gap); margin-left: calc(-1 * var(--gap)); font-style: normal; white-space: pre; }
 .schedule-facts [data-tone="warn"] { color: var(--warn); }
 .schedule-facts [data-tone="bad"] { color: var(--bad); }
+/* The link is as tall as a finger, without making its line taller. */
+.schedule-facts a { position: relative; }
+.schedule-facts a::after { content: ''; position: absolute; inset: -12px 0; }
 /* An open row's words start in line with its title. */
 .schedule-more { padding: var(--space-2) 0 var(--space-4) calc(16px + var(--schedule-gap)); }
 .schedule-more > p { margin: 0 0 var(--space-2); max-width: 72ch; font-size: var(--text); }

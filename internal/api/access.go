@@ -1057,6 +1057,20 @@ func (v viewer) RecentSchedules(limit int) ([]restjobs.Schedule, error) {
 	return store.ListRecentSchedules(limit)
 }
 
+// OpenScheduleTicket is the ticket that keeps the timed runs of a schedule the person reads from starting, or empty. A
+// read that fails only leaves out the way to the ticket.
+func (v viewer) OpenScheduleTicket(ctx context.Context, schedule restjobs.Schedule) string {
+	store, err := v.schedules()
+	if err != nil {
+		return ""
+	}
+	id, err := store.OpenScheduleTicket(ctx, schedule)
+	if err != nil {
+		return ""
+	}
+	return id
+}
+
 // ScheduleRuns lists the runs of a schedule that Schedule reads. An earlier run can name another project, so the
 // store leaves out what the person may not open before it cuts a page.
 func (v viewer) ScheduleRuns(id string, before uint64, limit int) (restjobs.ScheduleRunPage, error) {

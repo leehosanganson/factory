@@ -369,7 +369,26 @@ func TestScheduleRunsExcludePendingAndSkippedOccurrencesAtCapacity(t *testing.T)
 	var filler struct {
 		Job restjobs.Snapshot `json:"job"`
 	}
-	// With no workers, the first run and this Job fill both admission slots.
+	// Only a closed ticket lets the next timed run start. The canceled Job of the first frees its slot, so two fill both.
+	var firstRuns struct {
+		Runs []struct {
+			JobID    string `json:"job_id"`
+			ThreadID string `json:"thread_id"`
+		} `json:"runs"`
+	}
+	requestJSON(http.MethodGet, path+"/runs", "", http.StatusOK, &firstRuns)
+	if len(firstRuns.Runs) != 1 {
+		t.Fatalf("runs=%+v, want one", firstRuns.Runs)
+	}
+	if _, err := store.Cancel(firstRuns.Runs[0].JobID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CompleteThreadAs(firstRuns.Runs[0].ThreadID, "admin", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store.AdmitAs("first-slot", "admin", restjobs.Request{Repository: "widget", Task: "fill first slot"}); err != nil {
+		t.Fatal(err)
+	}
 	requestJSON(http.MethodPost, "/v1/jobs", `{"repository":"widget","task":"fill remaining slot"}`, http.StatusAccepted, &filler)
 	pending := first.Add(time.Minute)
 	lastSkipped := pending.Add(2 * time.Minute)
@@ -396,8 +415,10 @@ func TestScheduleRunsExcludePendingAndSkippedOccurrencesAtCapacity(t *testing.T)
 		JobID        string          `json:"job_id"`
 		Status       restjobs.Status `json:"status"`
 		JobURL       string          `json:"job_url"`
+		ThreadID     string          `json:"thread_id"`
+		ThreadURL    string          `json:"thread_url"`
 	}
-	readRuns := func(wantOccurrences ...time.Time) []runItem {
+	readRuns := func(newest restjobs.Status, wantOccurrences ...time.Time) []runItem {
 		t.Helper()
 		var page struct {
 			Runs    []runItem `json:"runs"`
@@ -408,15 +429,19 @@ func TestScheduleRunsExcludePendingAndSkippedOccurrencesAtCapacity(t *testing.T)
 			t.Fatalf("runs=%+v has_more=%t, want exactly %v", page.Runs, page.HasMore, wantOccurrences)
 		}
 		for i, run := range page.Runs {
-			if !run.OccurrenceAt.Equal(wantOccurrences[i]) || run.JobID == "" || run.Status != restjobs.StatusQueued || run.JobURL != "/v1/jobs/"+run.JobID {
-				t.Fatalf("run=%+v, want queued Job link for occurrence %s", run, wantOccurrences[i])
+			want := newest
+			if i > 0 {
+				want = restjobs.StatusCanceled
+			}
+			if !run.OccurrenceAt.Equal(wantOccurrences[i]) || run.JobID == "" || run.Status != want || run.JobURL != "/v1/jobs/"+run.JobID || run.ThreadID == "" || run.ThreadURL != "/v1/threads/"+run.ThreadID {
+				t.Fatalf("run=%+v, want a %s Job and its ticket for occurrence %s", run, want, wantOccurrences[i])
 			}
 		}
 		return page.Runs
 	}
 
 	assertScheduleState(&pending)
-	original := readRuns(first)[0]
+	original := readRuns(restjobs.StatusCanceled, first)[0]
 
 	var canceled restjobs.Snapshot
 	requestJSON(http.MethodPost, "/v1/jobs/"+filler.Job.ID+"/cancel", "", http.StatusOK, &canceled)
@@ -425,7 +450,7 @@ func TestScheduleRunsExcludePendingAndSkippedOccurrencesAtCapacity(t *testing.T)
 	}
 	dispatch(lastSkipped)
 	assertScheduleState(nil)
-	runs := readRuns(pending, first)
+	runs := readRuns(restjobs.StatusQueued, pending, first)
 	if runs[1].JobID != original.JobID || runs[0].JobID == original.JobID {
 		t.Fatalf("runs after capacity frees=%+v, want a new Job and original Job %s", runs, original.JobID)
 	}
@@ -438,8 +463,24 @@ func TestScheduleRunsExcludePendingAndSkippedOccurrencesAtCapacity(t *testing.T)
 	}
 	var threads restjobs.ThreadPage
 	requestJSON(http.MethodGet, "/v1/threads", "", http.StatusOK, &threads)
-	if len(threads.Threads) != 0 {
-		t.Fatalf("scheduled Jobs created Threads: %+v", threads.Threads)
+	if len(threads.Threads) != 2 || threads.Threads[0].ID != runs[0].ThreadID || threads.Threads[1].ID != runs[1].ThreadID {
+		t.Fatalf("tickets: %+v, want one for each run", threads.Threads)
+	}
+	// The open ticket is named only while it holds the schedule.
+	var held struct {
+		OpenThreadID string `json:"open_thread_id"`
+	}
+	requestJSON(http.MethodGet, path, "", http.StatusOK, &held)
+	if held.OpenThreadID != runs[0].ThreadID {
+		t.Fatalf("open ticket=%q, want %q", held.OpenThreadID, runs[0].ThreadID)
+	}
+	if _, err := store.CompleteThreadAs(runs[0].ThreadID, "admin", true); err != nil {
+		t.Fatal(err)
+	}
+	held.OpenThreadID = ""
+	requestJSON(http.MethodGet, path, "", http.StatusOK, &held)
+	if held.OpenThreadID != "" {
+		t.Fatalf("open ticket=%q after it was closed", held.OpenThreadID)
 	}
 }
 
@@ -478,6 +519,16 @@ func TestScheduleRunsExposeRetainedJobsWithOwnerFilteringAndPagination(t *testin
 	}
 	first := schedule.NextOccurrence()
 	if err := store.DispatchScheduleOccurrences(context.Background(), first, 1); err != nil {
+		t.Fatal(err)
+	}
+	earlier, err := store.ListScheduleRuns(schedule.ID, "alice", false, restjobs.OpenProjects{All: true}, 0, 1)
+	if err != nil || len(earlier.Runs) != 1 {
+		t.Fatalf("first run=%+v err=%v", earlier.Runs, err)
+	}
+	if _, err := store.Cancel(earlier.Runs[0].JobID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CompleteThreadAs(earlier.Runs[0].ThreadID, "alice", false); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.DispatchScheduleOccurrences(context.Background(), first.Add(time.Minute), 1); err != nil {
