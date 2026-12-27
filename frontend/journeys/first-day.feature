@@ -30,13 +30,13 @@ Feature: The first day with Factory
     Given a new Factory with a computer that is signed in to Claude Code
     When I sign in
     And I open Users
-    And I add the agent "Eden"
-    Then the agent "Eden" is ready
-    When I rename the agent to "Eden Brooks"
-    Then the agent "Eden Brooks" is ready
+    And I add the agent "Editor"
+    Then the agent "Editor" is ready
+    When I rename the agent to "Editor bot"
+    Then the agent "Editor bot" is ready
     When I press "Remove agent"
     And I press "Remove"
-    Then the agent "Eden Brooks" is gone
+    Then the agent "Editor bot" is gone
 
   Scenario: The login of the computer does not work any more
     Given a new Factory with a computer whose login has expired

@@ -167,7 +167,7 @@ Then('the agent is working on {string}', async ({ page }, title: string) => {
 When('I open the ticket {string} from there', ({ page }, title: string) => page.getByRole('region', { name: 'Current ticket', exact: true }).getByRole('link', { name: new RegExp(title) }).click());
 
 // My own agent is a program outside Factory. It writes tickets through the address and the key that the page shows.
-const own = (page: Page) => page.getByRole('region', { name: 'Your own agents', exact: true });
+const own = (page: Page) => page.getByRole('main');
 let access = { address: '', key: '' };
 const writeTicket = (request: APIRequestContext, folder: string, text: string) => request.post(access.address, {
   headers: { Authorization: access.key, Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2025-11-25' },
@@ -176,8 +176,10 @@ const writeTicket = (request: APIRequestContext, folder: string, text: string) =
 
 When('I connect my own agent {string}', async ({ page, factory }, name: string) => {
   await page.goto(`${factory.url}/ui#users`);
-  await own(page).getByLabel("Agent's name", { exact: true }).fill(name);
-  await own(page).getByRole('button', { name: 'Connect', exact: true }).click();
+  await own(page).getByRole('button', { name: 'Add agent' }).click();
+  await own(page).getByRole('button', { name: 'I run it' }).click();
+  await own(page).getByLabel("Name", { exact: true }).fill(name);
+  await own(page).getByRole('button', { name: 'Get command', exact: true }).click();
   const command = await own(page).getByRole('group', { name: 'connect command' }).textContent();
   const [, address, key] = /(http\S+) --header "Authorization: (Bearer \S+)"/.exec(command!)!;
   access = { address, key };
@@ -191,7 +193,7 @@ When('I disconnect my agent {string}', async ({ page, factory }, name: string) =
   await page.goto(`${factory.url}/ui#users`);
   await own(page).getByRole('button', { name: `Disconnect ${name}`, exact: true }).click();
   await own(page).getByRole('group', { name: `Disconnect ${name}` }).getByRole('button', { name: 'Disconnect', exact: true }).click();
-  await expect(own(page).getByRole('listitem')).toHaveCount(0);
+  await expect(own(page).getByText(name, { exact: true })).toHaveCount(0);
 });
 Then('my agent cannot write tickets any more', async ({ request }) => expect((await writeTicket(request, 'garden', 'One more')).status()).toBe(401));
 
@@ -216,3 +218,30 @@ Then('the ticket {string} on the Board is from {string}', async ({ page }, title
   await page.getByRole('button', { name: title, exact: true }).click();
   await expect(review(page).getByText(`${name}, for Admin`).first()).toBeVisible();
 });
+
+When('I give it the responsibility {string} and instructions {string}', async ({ page }, role: string, instructions: string) => {
+  await page.getByRole('button', { name: 'Edit agent' }).click();
+  const edit = sheet(page, 'Edit agent');
+  await edit.getByLabel('Responsibility').fill(role);
+  await edit.getByLabel('How to work').fill(instructions);
+  await edit.getByRole('button', { name: 'Save' }).click();
+  await expect(edit).toBeHidden();
+});
+Then('{string} can read {string} and {string} on the agent', async ({ users, page }, name: string, role: string, instructions: string) => {
+  const member = users.get(name)!.page;
+  await member.goto(page.url());
+  await expect(member.getByText(role, { exact: true })).toBeVisible();
+  await expect(member.getByText(instructions, { exact: true })).toBeVisible();
+  await expect(member.getByRole('button', { name: 'Edit agent' })).toHaveCount(0);
+});
+async function changeCompute(page: Page, action: 'Pause' | 'Resume') {
+  const back = page.url();
+  await page.goto(new URL('/ui#settings/compute', back).href);
+  await page.getByRole('list', { name: 'Compute' }).getByRole('link').click();
+  await page.getByRole('button', { name: action, exact: true }).click();
+  await expect(page.getByRole('button', { name: action === 'Pause' ? 'Resume' : 'Pause', exact: true })).toBeVisible();
+  await page.goto(back);
+}
+When('I pause the compute', ({ page }) => changeCompute(page, 'Pause'));
+Then('the ticket waits because the compute is paused', ({ page }) => expect(review(page).getByText(/is paused/)).toBeVisible());
+When('I resume the compute', ({ page }) => changeCompute(page, 'Resume'));

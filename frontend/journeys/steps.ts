@@ -34,8 +34,8 @@ When('I open Users', async ({ page }) => {
   await sheet(page, 'Account menu').getByRole('link', { name: 'Users' }).click();
 });
 When('I add the agent {string}', async ({ page }, name: string) => {
-  await page.getByRole('button', { name: 'New agent' }).click();
-  await expect(page.getByRole('radio', { name: /Claude Code/ })).toBeChecked();
+  await page.getByRole('button', { name: 'Add agent' }).click();
+  await expect(page.getByLabel('Agent harness', { exact: true }).first()).toBeVisible();
   await expect(page.getByLabel(/Model|AI service|API key/)).toHaveCount(0);
   await page.getByLabel('Name', { exact: true }).fill(name);
   await page.getByRole('button', { name: 'Add agent' }).click();
