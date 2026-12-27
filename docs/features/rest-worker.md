@@ -26,7 +26,7 @@ A claim with `job.request.reply: true` answers a comment that [mentions an agent
 - **With the project.** A Worker sets `project_replies: true` in claims when one of its ready agents is Claude, Codex, Gemini, OpenCode or Pi. The claim then names the project and its [notes](notebooks.md#notes-for-the-projects-agents) as for a run, and carries `project_reply`. The agent gets a new copy of the project in `replies/<job ID>`, beside the workspaces of the project's tickets, and runs with the same sandbox choice, tools and setup as in a run. `project_reply.thread_id` names the ticket when no run of it is waiting or going on. If this Worker has that ticket's workspace and its runs changed something, the copy starts from the same commit with those changes. The workspace itself is only read. If the changes cannot be copied, the agent gets the project as it is now. A notebook is always given as it is now.
 - **From text alone.** An older Worker sets only `reply_jobs: true`. It gets no project, and `pi` or `claude` answers in an empty temporary folder without tools. A newer Worker still does this for an older Controller, which rejects `project_replies`.
 
-In both forms there is no earlier session, no question to the owner, no check and no publication, and the claim carries no `publication`. The Worker sends back only text and removes the folder, also after a failure. `limits.job_timeout` covers the whole reply. If the Worker can do neither form, the project is gone, or the reply has queued for more than ten minutes, the Controller fails the reply and returns HTTP 204. It also fails the reply when the person who mentioned the agent can no longer open the ticket or its project.
+In both forms there is no earlier session, no question to the owner, no check and no publication, and the claim carries no `publication`. The Worker sends back text, with the [new notes and tickets](#new-notes-and-tickets) of an agent that had the project, and removes the folder, also after a failure. `limits.job_timeout` covers the whole reply. If the Worker can do neither form, the project is gone, or the reply has queued for more than ten minutes, the Controller fails the reply and returns HTTP 204. It also fails the reply when the person who mentioned the agent can no longer open the ticket or its project.
 
 ### Controller configuration and transport
 
@@ -188,6 +188,19 @@ An admin can write down what an agent is for: a `role`, its responsibility in on
 - **A run keeps the texts it started with.** A change counts from the next run, also of a schedule.
 - **Two admins at once.** A change of a text needs the `profile_revision` it was read with. When somebody else changed the agent meanwhile, the answer is `409 conflict` and nothing is saved.
 - **Older versions.** A Worker from before this gets the same work without the texts, and the list of [computers](#manage-the-computers) shows that it needs an update. An older Controller refuses the field with which a Worker asks for them, so the Worker leaves it out and tries again every 10 minutes. Before you go back to an older Controller, copy its settings file: the older one does not start with a file over 64 KiB, and drops the texts, the names of computers and their pauses when it next saves a setting.
+
+#### New notes and tickets
+
+An agent can leave [new notes and new tickets](ticket-comments.md#new-notes-and-tickets-from-an-agent) for the project. It gets no key for this and no new way out of its sandbox, only a folder.
+
+1. The Worker claims with `hand_in: true`. When the run may make notes and tickets, the claim answers `hand_in: true`.
+2. The Worker makes an empty folder `hand-in` in the agent's own state folder and names it in the prompt. It is the same with the host sandbox, the Docker sandbox and no sandbox. The agent writes Markdown files to `hand-in/notes` and `hand-in/tickets`. The first line is the title. A note can start with `---`, `type: decision` or `type: research`, and `---`.
+3. When the agent ended well, the Worker reads the files before the checks run, takes out the secrets it also takes out of an answer, and removes the folder. It reads only plain files directly in the two folders. It never follows a link, and refuses a file that has a second name.
+4. The files go to the Controller in `hand_in` of the finish. The Controller checks the limits and the person's rights, makes the notes and tickets, adds the list to the answer and only then records the run as done. If it cannot reach the project's notes, it answers `503` and the Worker sends the finish again, for up to two minutes. After that the answer says what was not made.
+
+Each file is decided once and the decision is stored in `factory_rest_hand_ins`, so a repeated finish or a restart of the Controller makes nothing twice. A stop that arrives before the Controller begins makes nothing, and one that arrives later no longer stops the run. If the Controller stops between making a note and recording the run, and the Worker does not come back before its lease ends, the run ends as interrupted although the note exists.
+
+An older Controller refuses `hand_in` in a claim, so the Worker leaves it out until it restarts. If the Controller goes back to an older version during a run, the run still ends, and its answer says that the notes and tickets were not made. A sandbox image from before this returns the files too, but does not say which links it left out, and Gemini cannot write to the folder there with its file tools. Update the image together with the Worker.
 
 ### Manage the computers
 

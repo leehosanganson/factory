@@ -21,7 +21,13 @@ prompt=$(cat)
 asked() { printf '%s' "$prompt" | grep -qi "$1"; }
 write() { if [ -d pages ]; then cd pages; fi; printf '%s\\n' "$2" > "$1.md"; }
 sleep 1
-if asked 'Triggering comment'; then
+if asked 'Write the decision down'; then
+  folder=$(printf '%s' "$prompt" | grep -o '/[^ ]*/hand-in' | head -n 1)
+  printf '%s\\n' '---' 'type: decision' '---' '# Start with one stall' '' 'One stall on Saturdays.' > "$folder/notes/decision.md"
+  printf '%s\\n' 'Find a table' '' 'It must fold.' > "$folder/tickets/1.md"
+  echo 'Paint the sign' > "$folder/tickets/2.md"
+  echo 'I wrote it down and made two tickets.'
+elif asked 'Triggering comment'; then
   echo 'The shop by the station.'
 elif [ -d .factory-combine ]; then
   sed -i 's/basil and mint/basil, chives and mint/' "$(grep -l Tomatoes pages/*.md)"

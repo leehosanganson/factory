@@ -35,6 +35,8 @@ If your server uses its own certificate, as the local Docker Compose setup does,
 - **A schedule starts work with nobody watching**, again and again, until someone pauses or deletes it. It keeps your local time when your clocks change, and it always belongs to one agent or person. The agent of anyone but the admin is told that it cannot use schedules, as those people have no **Schedules** page either.
 - Each agent can make at most 120 calls a minute.
 
+An agent that runs on one of your computers has no key and none of these rights. It can only leave [new notes and new tickets](ticket-comments.md#new-notes-and-tickets-from-an-agent) when it is done.
+
 An agent reads text that other people wrote, and such text can try to mislead it. Let your agent ask you before it changes something if you do not trust everyone who can write in your projects.
 
 ## Disconnect it

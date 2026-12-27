@@ -54,11 +54,25 @@ Everyone who can open the ticket can read the reply, also people who see only th
 
 The agent works in its own copy of the ticket's project, with the tools and [setup](rest-worker.md#use-your-own-agent-setup) it has in a run, so it can read the files, search them and try things. If the ticket has earlier work on that computer and no run is waiting or going on, the copy holds that work, also when it is not in the project yet. Otherwise the copy is the project as it is now. The agent is told which one it has. The project itself and the files of a run are never touched.
 
-Only the text of the reply comes back. Factory removes the copy when the reply ends: no changed file is kept, committed or published, and no checks run. For work with a result, assign the ticket to the agent. As in any run, an agent without a sandbox has the rights of its Worker, so what it does outside the copy, for example through one of your MCP servers, stays done.
+The text of the reply comes back, and the [new notes and tickets](#new-notes-and-tickets-from-an-agent) that you asked for. Factory removes the copy when the reply ends: no changed file is kept, committed or published, and no checks run. For work with a result, assign the ticket to the agent. As in any run, an agent without a sandbox has the rights of its Worker, so what it does outside the copy, for example through one of your MCP servers, stays done.
 
 A Worker from before this gives the agent no files, no notes and no tools. The agent is then told so, and only Pi and Claude Code can reply there.
 
 Factory considers the first two distinct agents per comment. Each agent can have one pending reply per ticket. The rolling hourly limits are five replies per ticket and twenty per person across tickets. If an agent is unavailable, already replying or over a limit, the comment stays and a note explains the skip. A reply queued for more than ten minutes counts as failed. If a reply fails, mention the agent again in a new comment to retry.
+
+## New notes and tickets from an agent
+
+An agent that works on a ticket, or that you mention in a comment, can write new notes and new tickets when you ask for them. For example `@Product yes, build the smallest version. Write the decision down and make the tickets.` Its answer then ends with **Made**, a list with a link to each one.
+
+- **Only new ones, only in the ticket's project.** The agent cannot change, delete, start, approve or merge anything this way. A run in a notebook still suggests its changes to the notebook's pages, and a person keeps or drops them.
+- **A ticket waits in Todo** with no one assigned. Nothing starts, also when its text names an agent.
+- **A note goes to the project's notes**, where the **New note** button would put it. The agent can mark it as a [decision or research](notebooks.md#page-types). A project without notes that you can write in takes no note.
+- **They show the agent's name**, a ticket under its title and a note in its **History**. They are made for the person who started the run or wrote the comment, with the rights that person has when the agent is done. Without access to the project any more, nothing is made.
+- **At most 5 notes and 10 tickets for each run**, and 512 KiB together. A file that is over a limit, is a link or has no title is not made. The answer lists it under **Not made** with the reason, and the rest of the run counts as usual.
+- **A run that fails or is stopped makes nothing.** Work on a GitHub project fails when it changes no file, so ask for notes alone in a comment there.
+- **Runs of a schedule** follow the same rules, for the person the schedule belongs to.
+
+This needs a server with PostgreSQL, a [Worker](rest-worker.md#new-notes-and-tickets) that is up to date and one of the agents Factory knows: Claude, Codex, Gemini, OpenCode or Pi. Without them the agent is not told that it can do this.
 
 ## Comment notifications
 
