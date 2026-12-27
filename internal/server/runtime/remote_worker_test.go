@@ -1430,8 +1430,8 @@ func TestRemoteWorkerClaimFallsBackWhenAnOlderControllerRejectsLiveNotes(t *test
 	if err != nil || first == nil || first.Job.ID != jobID {
 		t.Fatalf("claim against an older Controller = %+v, %v; want the job", first, err)
 	}
-	if len(sent) != 2 || sent[0]["live_notes"] != true || sent[1]["live_notes"] != nil {
-		t.Fatalf("claim requests = %#v, want one rejected with live_notes then one without", sent)
+	if len(sent) != 3 || sent[0]["project_replies"] != true || sent[1]["project_replies"] != nil || sent[1]["live_notes"] != true || sent[2]["live_notes"] != nil {
+		t.Fatalf("claim requests = %#v, want one rejected with project_replies, one with live_notes, then one without", sent)
 	}
 	sent = nil
 	if _, err := client.claim(context.Background(), "claim-second"); err != nil {
@@ -1447,7 +1447,7 @@ func TestRemoteWorkerClaimFallsBackWhenAnOlderControllerRejectsLiveNotes(t *test
 func TestRemoteWorkerSaysItIsSandboxed(t *testing.T) {
 	const jobID = "00000000-0000-4000-8000-000000000001"
 	claimReply := `{"job":{"id":"` + jobID + `","request":{"repository":"widget","task":"test"}},"attempt":{"job_id":"` + jobID + `","generation":1,"owner_token":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","worker_id":"worker-a","boot_id":"boot-a"}}`
-	fields := []string{"former_worker_ids", "project_notes", "sandboxed", "live_notes", "reply_jobs"}
+	fields := []string{"project_replies", "former_worker_ids", "project_notes", "sandboxed", "live_notes", "reply_jobs"}
 	for unknown := range len(fields) + 1 {
 		for _, sandboxed := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%d unknown fields, sandboxed %v", unknown, sandboxed), func(t *testing.T) {
@@ -1483,13 +1483,13 @@ func TestRemoteWorkerSaysItIsSandboxed(t *testing.T) {
 					}
 				}
 				want, wantNotes, wantFormer := any(nil), any(nil), any(nil)
-				if sandboxed && unknown <= 2 {
+				if sandboxed && unknown <= 3 {
 					want = true
 				}
-				if unknown <= 1 {
+				if unknown <= 2 {
 					wantNotes = true
 				}
-				if unknown == 0 {
+				if unknown <= 1 {
 					wantFormer = []any{"local-worker"}
 				}
 				if len(said) != 1 || said[0] != want || notes[0] != wantNotes || !reflect.DeepEqual(former[0], wantFormer) {

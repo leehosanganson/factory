@@ -44,7 +44,8 @@ func checkReplyPromptAccess(t *testing.T, store replyPromptStore) {
 		t.Fatal(err)
 	}
 	prompt := func(person string) (string, error) {
-		return h.replyPrompt(t.Context(), restjobs.Request{Task: "\nend", Reply: &restjobs.ReplyRef{ThreadID: ticket.Thread.ID, Agent: "pi", AgentName: "Pi", RequestedBy: person}})
+		text, _, err := h.replyPrompt(t.Context(), restjobs.Request{Repository: "widget", Task: "\nend", Reply: &restjobs.ReplyRef{ThreadID: ticket.Thread.ID, Agent: "pi", AgentName: "Pi", RequestedBy: person}}, false)
+		return text, err
 	}
 	check := func(want string) {
 		t.Helper()
@@ -67,6 +68,18 @@ func checkReplyPromptAccess(t *testing.T, store replyPromptStore) {
 	if err != nil || len(thread.Jobs) != 1 {
 		t.Fatalf("run %+v: %v", thread, err)
 	}
+	earlier := func(want string) {
+		t.Helper()
+		request := restjobs.Request{Repository: "widget", Reply: &restjobs.ReplyRef{ThreadID: ticket.Thread.ID, Agent: "pi", AgentName: "Pi", RequestedBy: "carol"}}
+		got, work, err := h.replyPrompt(t.Context(), request, true)
+		if err != nil || work != want || !strings.Contains(got, "your own copy of the project") || strings.Contains(got, "no tools") {
+			t.Fatalf("work of %q, want %q: %v\n%s", work, want, err, got)
+		}
+		if _, work, err := h.replyPrompt(t.Context(), request, false); err != nil || work != "" {
+			t.Fatalf("a reply without the project names the work of %q: %v", work, err)
+		}
+	}
+	earlier("") // A run that is not over can change the ticket's files at any time.
 	if _, err := store.ClaimNext(); err != nil {
 		t.Fatal(err)
 	}
@@ -76,6 +89,7 @@ func checkReplyPromptAccess(t *testing.T, store replyPromptStore) {
 	if err := store.Finish(job.ID, restjobs.StatusSucceeded); err != nil {
 		t.Fatal(err)
 	}
+	earlier(ticket.Thread.ID)
 	check("<answer>All 3 pages &lt;done&gt;</answer>")
 
 	_, err = store.SetProjectAccess(t.Context(), restjobs.ProjectAccessChange{Alias: "widget", Limited: true, Members: []string{"alice"}, ChangedBy: "admin"})

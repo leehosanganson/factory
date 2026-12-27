@@ -80,6 +80,9 @@ type remoteClaimRequest struct {
 	// FormerWorkerIDs are the IDs this Worker had before, oldest first. It still has the files of the tickets it worked
 	// on under them, so it gets their next runs. Factory trusts them as it trusts WorkerID.
 	FormerWorkerIDs []string `json:"former_worker_ids,omitempty"`
+	// ProjectReplies is set by a Worker that gives a mentioned agent its own copy of the project. Any other Worker gets
+	// a reply without the project, and its prompt says so.
+	ProjectReplies bool `json:"project_replies,omitempty"`
 }
 
 // liveNotesStore is optional: a store without it keeps every steer note for the next claim.
@@ -118,8 +121,15 @@ type remoteClaimResponse struct {
 	ChecksPreset string `json:"checks_preset,omitempty"`
 	// ProjectNotes are the other notebooks of the job's project that the agent may read.
 	ProjectNotes []remoteProjectNotesDTO `json:"project_notes,omitempty"`
-	Job          remoteJobDTO            `json:"job"`
-	Attempt      remoteAttemptDTO        `json:"attempt"`
+	// ProjectReply is set only for a reply whose agent gets its own copy of the project.
+	ProjectReply *remoteProjectReplyDTO `json:"project_reply,omitempty"`
+	Job          remoteJobDTO           `json:"job"`
+	Attempt      remoteAttemptDTO       `json:"attempt"`
+}
+
+// remoteProjectReplyDTO names the ticket whose earlier work the agent's copy may start from.
+type remoteProjectReplyDTO struct {
+	ThreadID string `json:"thread_id,omitempty"`
 }
 
 // remoteProjectNotesDTO names one notebook. The Worker reads its pages itself.
@@ -367,6 +377,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	// A Worker that cannot run anything yet is connected too, and limiting a project asks what every one of them says.
 	h.harness.mu.Lock()
 	kept := h.recordSandboxedLocked(request.WorkerID, request.Sandboxed, request.FolderProjects, request.ReadyAgents, request.FormerWorkerIDs...)
+	h.keepWorkerLocked(request.WorkerID, func(worker *workerIsolation) { worker.projectReplies = request.ProjectReplies })
 	h.harness.mu.Unlock()
 	if !kept || h.config.RequireWorkerReadiness && request.ExecutionReady == nil {
 		w.WriteHeader(http.StatusNoContent)
@@ -458,16 +469,17 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		}
 	}
 	reply := claim.Job.Request.Reply != nil
+	inProject := !reply || request.ProjectReplies
 	var project *GitHubProject
 	var projectToken string
 	var projectIdentity gitHubIdentity
-	if err == nil && !reply && projectsClaimable {
+	if err == nil && inProject && projectsClaimable {
 		if found, token, ok := h.github.projectLocked(claim.Job.Request.Repository); ok {
 			project, projectToken, projectIdentity = &found, token, h.github.identityLocked()
 		}
 	}
 	var gitProject *GitLinkProject
-	if err == nil && !reply && gitProjectsClaimable {
+	if err == nil && inProject && gitProjectsClaimable {
 		if found, ok := h.gitLinks.project(claim.Job.Request.Repository); ok {
 			gitProject = &found
 		}
@@ -476,7 +488,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	var notebookCombine *remoteNotebookCombineDTO
 	// Only folder jobs can be assigned outside the repository set. The report
 	// that made the job eligible may have expired before this retry.
-	if err == nil && !reply && request.FolderProjects && !slices.Contains(repositories, claim.Job.Request.Repository) {
+	if err == nil && inProject && request.FolderProjects && !slices.Contains(repositories, claim.Job.Request.Repository) {
 		folderProject = &remoteFolderProjectDTO{Alias: claim.Job.Request.Repository}
 		if combine := claim.Job.Request.Combine; combine != nil {
 			notebookCombine = &remoteNotebookCombineDTO{Result: combine.Result, Request: combine.Request}
@@ -499,7 +511,8 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			sources++
 		}
 	}
-	if reply && (!request.ReplyJobs || h.now().Sub(claim.Job.CreatedAt) > restjobs.ReplyQueueLimit) {
+	// A project that went away since the comment fails the reply too, instead of asking for it again and again.
+	if reply && (!request.ReplyJobs && !request.ProjectReplies || inProject && sources != 1 || h.now().Sub(claim.Job.CreatedAt) > restjobs.ReplyQueueLimit) {
 		if err := store.FinishRemoteAttempt(claim.Attempt, restjobs.StatusFailed, restjobs.VerificationEvidence{Checks: []restjobs.VerificationCheck{}, Limitations: []string{}}); err != nil {
 			writeRemoteWorkerStoreError(w, err)
 			return
@@ -522,8 +535,10 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		return
 	}
 	task := claim.Job.Request.Task
+	var projectReply *remoteProjectReplyDTO
 	if reply {
-		if task, err = h.replyPrompt(r.Context(), claim.Job.Request); errors.Is(err, restjobs.ErrNotFound) {
+		var earlier string
+		if task, earlier, err = h.replyPrompt(r.Context(), claim.Job.Request, inProject); errors.Is(err, restjobs.ErrNotFound) {
 			err = store.FinishRemoteAttempt(claim.Attempt, restjobs.StatusFailed, restjobs.VerificationEvidence{Failure: restjobs.FailureAccess, Checks: []restjobs.VerificationCheck{}, Limitations: []string{}})
 			if err == nil {
 				w.WriteHeader(http.StatusNoContent)
@@ -534,6 +549,9 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			// The Worker asks again with the same claim ID and gets the same job.
 			writeRemoteWorkerStoreError(w, err)
 			return
+		}
+		if inProject {
+			projectReply = &remoteProjectReplyDTO{ThreadID: earlier}
 		}
 	}
 	job := remoteJobDTO{ID: claim.Job.ID, Request: remoteRequestDTO{Repository: claim.Job.Request.Repository, Task: task, Reply: reply}}
@@ -559,7 +577,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	policyStore, bindable := store.(interface {
 		BindRemotePublicationPolicy(restjobs.AttemptHandle, restjobs.RemotePublicationPolicy) (restjobs.RemotePublicationPolicy, error)
 	})
-	if project != nil {
+	if project != nil && !reply {
 		// A project job always publishes to its connected repository.
 		if !bindable {
 			writeError(w, http.StatusServiceUnavailable, "service_unavailable", "Worker operation is unavailable.")
@@ -650,6 +668,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		NotebookFollowup: notebookFollowup,
 		ChecksPreset:     checksPreset,
 		ProjectNotes:     projectNotes,
+		ProjectReply:     projectReply,
 		Job:              job,
 		Attempt:          remoteAttemptDTO{JobID: claim.Attempt.JobID, Generation: claim.Attempt.Generation, OwnerToken: claim.Attempt.OwnerToken, WorkerID: claim.Attempt.WorkerID, BootID: claim.Attempt.BootID},
 	})

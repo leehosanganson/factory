@@ -3,14 +3,17 @@ package restapi
 import (
 	"context"
 	"errors"
+	"slices"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
 
 // replyPrompt writes what a mentioned agent is told, when a Worker takes its reply. The agent sees what the person who
 // mentioned it sees now: the full ticket text when the person may change the ticket, and the title when they only read
-// its discussion. The error is ErrNotFound when the person can no longer open the ticket.
-func (h *Handler) replyPrompt(ctx context.Context, request restjobs.Request) (string, error) {
+// its discussion. The error is ErrNotFound when the person can no longer open the ticket or the project. project says that
+// the agent gets a copy of the project. The second result names the ticket when that copy may start from its earlier
+// work: not while a run is changing it, and not when the ticket is done.
+func (h *Handler) replyPrompt(ctx context.Context, request restjobs.Request, project bool) (string, string, error) {
 	person := h.backgroundViewer(request.Reply.RequestedBy, h.accessReader())
 	thread, err := person.OwnThread(request.Reply.ThreadID)
 	readsText := err == nil
@@ -18,13 +21,16 @@ func (h *Handler) replyPrompt(ctx context.Context, request restjobs.Request) (st
 		thread, err = person.Discussion(request.Reply.ThreadID)
 	}
 	if err != nil {
-		return "", err
+		return "", "", err
+	}
+	if !person.CanOpen(request.Repository) {
+		return "", "", restjobs.ErrNotFound
 	}
 	comments, replies, err := person.Entries(ctx, thread)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	told := restjobs.ReplyContext{Agent: request.Reply.AgentName, Title: restjobs.SnapshotTitle(thread), Discussion: request.Task}
+	told := restjobs.ReplyContext{Agent: request.Reply.AgentName, Title: restjobs.SnapshotTitle(thread), Discussion: request.Task, Project: project}
 	if readsText {
 		told.Ticket = thread.Thread.Task
 		if len(thread.Jobs) > 0 {
@@ -36,5 +42,9 @@ func (h *Handler) replyPrompt(ctx context.Context, request restjobs.Request) (st
 			told.LastRun = entry.Body
 		}
 	}
-	return told.Prompt(), nil
+	earlier := ""
+	if project && thread.Thread.CompletedAt == nil && len(thread.Jobs) > 0 && !slices.ContainsFunc(thread.Jobs, func(job restjobs.Snapshot) bool { return !job.Status.Terminal() }) {
+		earlier = thread.Thread.ID
+	}
+	return told.Prompt(), earlier, nil
 }
