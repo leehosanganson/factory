@@ -943,13 +943,21 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
       {panel === 'checks' && decided?.specification && <ProjectChecksPanel project={decided.specification.repository} csrf={session.csrf || ''} onClose={closePanel} />}
       {checks.below}
       {approve && <div className="decision-actions ticket-choice">
-        {canSendBack(thread, threadJobs, review.threadReadOnly) && <button type="button" className="secondary" onClick={() => document.getElementById('thread-comment')?.focus()}>Send back</button>}
+        {canSendBack(thread, threadJobs, review.threadReadOnly) && <button type="button" className="secondary" onClick={sendBack}>Send back</button>}
         {approve}
       </div>}
       {threadStopping && <p className="muted">You can add more once the agent has stopped.</p>}
     </section>
   );
 }
+// sendBack sends the text and notes that are ready in the comment box, or moves there when nothing is written yet.
+function sendBack() {
+  const box = document.getElementById('thread-comment');
+  const send = box?.closest('form')?.querySelector<HTMLButtonElement>('button[type=submit]');
+  if (send && !send.disabled) send.click();
+  else box?.focus();
+}
+
 function FolderAction({ review, job }: { review: OwnerProps; job: Job }) {
   const { session, inspectThread, thread } = review;
   return (
