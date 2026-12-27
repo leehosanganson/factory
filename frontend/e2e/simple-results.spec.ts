@@ -154,7 +154,7 @@ for (const [reason, fields, warning] of [
 }
 
 
-test('Send back opens the field without sending or approving the result', async ({ page }) => {
+test('Send back opens the empty field, then sends what is typed there', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 700 });
   const mock = await openReview(page, { jobs: [result({ changes, reply: 'Updated the trail guide.' })] });
   const decision = review(page).locator('.ticket-choice');
@@ -165,7 +165,7 @@ test('Send back opens the field without sending or approving the result', async 
   await expect(page.getByLabel('Add a comment')).toBeFocused();
   expect(mock.bodies).toEqual([]);
   await page.getByLabel('Add a comment').fill('Include the distance.');
-  await page.getByRole('button', { name: 'Send changes' }).click();
+  await send.click();
   await expect.poll(() => mock.bodies).toEqual(['Include the distance.']);
   expect(mock.merges).toBe(0);
 });
