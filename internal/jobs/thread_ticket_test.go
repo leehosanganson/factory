@@ -131,6 +131,33 @@ func runThreadTicketStore(t *testing.T, store ThreadStore) {
 		t.Fatalf("automatic=(%+v,%v), want a Job with no named agent", automatic, err)
 	}
 
+	for _, choice := range []string{"codex", AgentAutomatic} {
+		ticket, _, err := store.CreateTicketAs("ticket-retry-"+choice, "alice", Ticket{Repository: "widget", Task: "Retried"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		started, err := store.AssignThreadAgentAs(ticket.Thread.ID, "", "alice", false, choice, true)
+		if err != nil || started.Job == nil {
+			t.Fatalf("%s: first assignment=(%+v,%v)", choice, started, err)
+		}
+		if _, err := store.Cancel(started.Job.ID); err != nil {
+			t.Fatal(err)
+		}
+		// A retry after a lost answer has no key, and the run is already over.
+		if again, err := store.AssignThreadAgentAs(ticket.Thread.ID, "", "alice", false, choice, true); err != nil || again.Job != nil || len(again.Thread.Jobs) != 1 {
+			t.Fatalf("%s: retry=(%+v,%v), want no second run", choice, again, err)
+		}
+		if other, err := store.AssignThreadAgentAs(ticket.Thread.ID, "", "alice", false, "claude", true); err != nil || other.Job == nil {
+			t.Fatalf("%s: another agent=(%+v,%v), want it to start", choice, other, err)
+		}
+		if _, err := store.Cancel(lastJobID(t, store, ticket.Thread.ID)); err != nil {
+			t.Fatal(err)
+		}
+		if keyed, err := store.AssignThreadAgentAs(ticket.Thread.ID, "again-"+choice, "alice", false, "claude", true); err != nil || keyed.Job == nil {
+			t.Fatalf("%s: new key=(%+v,%v), want it to start", choice, keyed, err)
+		}
+	}
+
 	fourth, _, err := store.CreateTicketAs("ticket-four", "alice", Ticket{Repository: "widget", Task: "Started by a follow-up"})
 	if err != nil {
 		t.Fatal(err)
@@ -143,6 +170,15 @@ func runThreadTicketStore(t *testing.T, store ThreadStore) {
 	if err != nil || len(second2.Jobs) != 2 {
 		t.Fatalf("second Job by follow-up=(%d,%v)", len(second2.Jobs), err)
 	}
+}
+
+func lastJobID(t *testing.T, store ThreadStore, id string) string {
+	t.Helper()
+	thread, err := store.GetThread(id)
+	if err != nil || len(thread.Jobs) == 0 {
+		t.Fatalf("read the last run: %v", err)
+	}
+	return thread.Jobs[len(thread.Jobs)-1].ID
 }
 
 func runConcurrentTicketAssign(t *testing.T, store ThreadStore) {
@@ -185,7 +221,9 @@ func runConcurrentTicketAssign(t *testing.T, store ThreadStore) {
 }
 
 func TestThreadTicketMemory(t *testing.T) {
-	manager, err := NewManager(testConfig())
+	config := testConfig()
+	config.MaxRecords, config.QueueCapacity = 20, 20
+	manager, err := NewManager(config)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -114,7 +114,7 @@ func (s *SQLiteStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, op
 		return AgentAssignment{}, err
 	}
 	jobID := ""
-	if request, ok := assignmentRequest(current, agent); ok && start {
+	if request, ok := assignmentRequest(current, agent); ok && start && !repeatsAssignment(current, key, agent) {
 		if jobID, err = s.admitMemberTx(ctx, tx, id, actorID, request, len(current.Jobs)+1); err != nil {
 			return AgentAssignment{}, err
 		}
@@ -347,7 +347,7 @@ func (s *PostgresStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, 
 		return AgentAssignment{}, err
 	}
 	jobID := ""
-	if request, ok := assignmentRequest(current, agent); ok && start {
+	if request, ok := assignmentRequest(current, agent); ok && start && !repeatsAssignment(current, key, agent) {
 		if jobID, err = s.admitMemberTx(ctx, tx, id, actorID, request, len(current.Jobs)+1); err != nil {
 			return AgentAssignment{}, err
 		}

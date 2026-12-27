@@ -192,6 +192,15 @@ func assignmentRequest(snapshot ThreadSnapshot, agent string) (Request, bool) {
 	return ticketRequest(ThreadRepository(snapshot), task, agent), true
 }
 
+// repeatsAssignment reports whether a request without a key names the agent that the ticket already has and that already
+// ran. It can be a retry after a lost answer, so it must not start the work again.
+func repeatsAssignment(snapshot ThreadSnapshot, key, agent string) bool {
+	if key != "" || len(snapshot.Jobs) == 0 || snapshot.Thread.Agent != agent {
+		return false
+	}
+	return agent == AgentAutomatic || snapshot.Jobs[len(snapshot.Jobs)-1].Request.Agent == agent
+}
+
 func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool) (AgentAssignment, error) {
 	key, actorID, err := normalizeAgentAssignment(idempotencyKey, actorID, agent)
 	if err != nil {
@@ -224,7 +233,8 @@ func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, o
 		return AgentAssignment{}, ErrThreadClosed
 	}
 	var started *Snapshot
-	if request, ok := assignmentRequest(m.threadSnapshotLocked(thread), agent); ok && start {
+	current := m.threadSnapshotLocked(thread)
+	if request, ok := assignmentRequest(current, agent); ok && start && !repeatsAssignment(current, key, agent) {
 		job, err := m.admitMemberLocked(thread, actorID, request)
 		if err != nil {
 			return AgentAssignment{}, err
