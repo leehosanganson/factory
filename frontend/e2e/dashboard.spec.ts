@@ -514,11 +514,11 @@ for (const [reason, words] of [
   });
 }
 
-test('a failed test of the model in use says that it is paused too', async ({ page }) => {
+test('a failed test names the model that still runs new work', async ({ page }) => {
   const fixture = await runtime();
-  let settings = { revision: 1, validation: 1, provider: 'anthropic', model: 'sonnet', status: 'passed', confirmed: true, failure_reason: '' };
+  let settings = { revision: 1, validation: 1, provider: 'anthropic', model: 'sonnet', status: 'passed', confirmed: true, failure_reason: '', in_use: undefined as { provider: string; model: string } | undefined };
   await page.route('**/ui/api/v1/harness', async (route) => {
-    if (route.request().method() === 'POST') settings = { ...settings, validation: 2, status: 'failed', confirmed: false, failure_reason: 'timeout' };
+    if (route.request().method() === 'POST') settings = { ...settings, validation: 2, status: 'failed', confirmed: false, failure_reason: 'timeout', in_use: { provider: 'anthropic', model: 'opus' } };
     await route.fulfill({ json: route.request().method() === 'POST' ? settings : { settings, worker_online: true, execution_ready: settings.confirmed, worker_models: [{ provider: 'anthropic', model: 'sonnet' }] } });
   });
   await page.goto(fixture.url);
@@ -527,7 +527,7 @@ test('a failed test of the model in use says that it is paused too', async ({ pa
   await openAiModelSettings(page);
   await page.getByRole('button', { name: 'Test again', exact: true }).click();
   await expect(page.locator('.settings-page p.error')).toHaveText('The test timed out. Try again.');
-  await expect(page.getByText('The model that was in use is paused too. New tasks wait until a model passes.', { exact: true })).toBeVisible();
+  await expect(page.getByText('New tasks keep using opus.', { exact: true })).toBeVisible();
 });
 
 test('operator can create, edit, pause and remove a schedule', { tag: '@core' }, async ({ page }) => {

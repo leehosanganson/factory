@@ -50,10 +50,8 @@ export function useCompute(enabled: boolean) {
 
 function State({ item }: { item: Compute }) {
   const ago = useClockWords(() => item.last_seen_at ? 'Last seen ' + updatedAgo(new Date(item.last_seen_at)) : 'Offline');
-  return <span className="compute-state">
-    <span className="agent-state" data-tone={item.online ? 'ready' : 'waiting'} title={item.last_seen_at && new Date(item.last_seen_at).toLocaleString()}>{item.online ? 'Online' : ago}</span>
-    {item.paused && <small>Paused</small>}{item.needs_update && <small>Needs update</small>}
-  </span>;
+  const state = !item.online ? ago : item.paused ? 'Paused' : item.needs_update ? 'Needs update' : 'Online';
+  return <span className="compute-state agent-state" data-tone={state === 'Online' ? 'ready' : 'waiting'} title={item.last_seen_at && new Date(item.last_seen_at).toLocaleString()}>{state}</span>;
 }
 
 function reason(code?: string) {
@@ -133,7 +131,6 @@ function Detail({ item, csrf, changed }: { item: Compute; csrf: string; changed:
         <label>Name<input autoFocus value={edit.name} placeholder={item.id} readOnly={busy} onChange={event => rename(event.target.value)}/></label>
         <button type="button" className="secondary" disabled={busy} onClick={() => rename()}>Cancel</button><button disabled={busy}>Save</button>
       </form>}
-      {item.needs_update && <p data-message="note">Update Factory to use responsibilities and instructions.</p>}
       <ul className="agent-rows">
         <li className="agent-row"><strong>Sandbox</strong><span>{item.sandboxed ? 'On' : 'Off'}</span></li>
         <li className="agent-row"><strong>Active runs</strong><span>{item.running}</span></li>
@@ -145,7 +142,7 @@ function Detail({ item, csrf, changed }: { item: Compute; csrf: string; changed:
         <span className="agent-state" data-tone={h.ready ? 'ready' : 'waiting'}>{h.ready ? 'Ready' : reason(h.reason)}</span></li>)}
     </ul></section>}
     {!!item.agents.length && <section><h3>Agents</h3><ul className="agent-rows">
-      {item.agents.map(agent => <li key={agent.name}><a className="agent-row" href={agentHref(agent.name)}><Face name={agent.label} agent captioned/><strong>{agent.label}</strong><Icon name="next"/></a></li>)}
+      {item.agents.map(agent => <li key={agent.name}><a className="agent-row" href={agentHref(agent.name)}><Face name={agent.label} agent captioned className="agent-mark"/><strong>{agent.label}</strong><Icon name="next"/></a></li>)}
     </ul></section>}
     {!item.online && (item.agents.length ? <p className="muted">Remove its agents before forgetting this compute.</p> : forget ? <div role="group" aria-label="Forget compute" className="compute-forget">
       <strong>Forget {name}?</strong><p>Its name and pause setting will be lost.</p>

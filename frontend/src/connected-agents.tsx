@@ -142,7 +142,7 @@ export function ConnectedAgents({ csrf, children, adding = false }: { csrf: stri
             <dt>Authorization header</dt><dd><CommandLine what="header">{`Bearer ${made.key}`}</CommandLine></dd>
           </dl>
         </details>
-        <p className="shown-once"><Icon name="lock"/>Shown only once. It works as you, so keep it private.</p>
+        <p className="shown-once"><Icon name="lock"/>Shown only once.</p>
       </>}
       <button type="button" className={connected ? undefined : 'secondary'} onClick={() => { location.hash = '#users'; }}>Done</button>
     </section> : <form className="new-agent-form" onSubmit={event => { event.preventDefault(); void connect(); }} noValidate>

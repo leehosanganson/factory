@@ -81,11 +81,12 @@ test('compute status, checks, agents, rename, pause, resume and confirmed remova
   await openAgent(page, '#agents/claude', info);
   const main = page.getByRole('main');
   await main.getByRole('link', { name: 'mac-mini' }).click();
-  await expect(main.getByText('Online')).toBeVisible();
-  await expect(main.getByText('Needs update')).toBeVisible();
+  await expect(main.locator('.agent-head .agent-state')).toHaveText('Needs update');
   await expect(main.getByText('Choose a model')).toBeVisible();
   await expect(main.getByText('Ready', { exact: true })).toBeVisible();
-  await expect(main.getByRole('link', { name: 'Builder' })).toHaveAttribute('href', '#agents/claude');
+  const builder = main.getByRole('link', { name: 'Builder' });
+  await expect(builder).toHaveAttribute('href', '#agents/claude');
+  expect(await builder.locator('[data-face]').boundingBox()).toMatchObject({ width: 36, height: 36 });
   await expect(main).toContainText('Active runs2');
   const pencil = main.getByRole('button', { name: 'Rename compute' });
   await pencil.press('Enter');
@@ -179,6 +180,49 @@ test('a harness without a catalogue can test a typed model or return to its defa
   await page.getByRole('button', { name: 'Harness default' }).click();
   await expect(page.getByRole('button', { name: /Harness default In use/ })).toBeVisible();
   expect(mock.writes.at(-2)).toMatchObject({ action: 'save', model: '', provider: '' });
+});
+
+for (const kept of [{ provider: 'anthropic', model: 'sonnet' }, { provider: 'local', model: 'typed-model' }, { provider: '', model: '' }]) {
+  const name = kept.model || 'Harness default';
+  test(`a failed choice keeps ${name} in use and going back only saves`, async ({ page }, info) => {
+    const { agent, mock } = await team(page);
+    agent.settings = { ...agent.settings, model: 'opus', confirmed: false, status: 'failed', failure_reason: 'model_unavailable', in_use: kept };
+    await openAgent(page, '#agents/claude', info);
+    await expect(page.locator('.agent-head')).toContainText('Ready');
+    await page.getByRole('link', { name, exact: true }).click();
+    const failed = page.getByRole('button', { name: 'opus Failed' });
+    const working = page.getByRole('button', { name: name + ' In use' });
+    await expect(failed).toHaveAttribute('aria-pressed', 'true');
+    await expect(working).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByRole('listitem').filter({ has: failed }).getByText(/Replace key|Remove saved key/)).toHaveCount(0);
+    if (kept.provider === 'anthropic') {
+      await page.getByRole('button', { name: 'Replace key' }).click();
+      await expect(page.getByText(/Pick another model/)).toHaveCount(0);
+      await page.getByRole('button', { name: 'Cancel' }).click();
+    }
+    await working.click();
+    await expect(working).toHaveAttribute('aria-pressed', 'true');
+    await expect(failed).toHaveCount(0);
+    expect(mock.writes).toHaveLength(1);
+    expect(mock.writes[0]).toMatchObject({ action: 'save', ...kept });
+    expect(mock.writes[0]).not.toHaveProperty('api_key');
+  });
+}
+
+test('an older server reports only the failed choice until a retry passes', async ({ page }, info) => {
+  const { mock } = await team(page);
+  mock.failure = 'timeout';
+  await openAgent(page, '#agents/claude/model', info);
+  await page.getByRole('button', { name: 'opus' }).click();
+  await expect(page.getByRole('button', { name: 'opus Failed' })).toBeVisible();
+  await expect(page.getByText('In use')).toHaveCount(0);
+  await expect(page.getByText(/Replace key|Remove saved key/)).toHaveCount(0);
+  mock.failure = 'authentication_rejected';
+  await page.getByRole('button', { name: 'opus Failed' }).click();
+  await expect(page.getByRole('button', { name: 'Replace key' })).toBeVisible();
+  mock.failure = undefined;
+  await page.getByRole('button', { name: 'opus Failed' }).click();
+  await expect(page.getByRole('button', { name: 'opus In use' })).toBeVisible();
 });
 
 async function phoneTarget(locator: Locator) {
@@ -312,7 +356,10 @@ test('phone rows fit long names and the last model scrolls above the bar', async
   const pause = main.getByRole('button', { name: 'Pause' });
   await expect(pause).toBeVisible();
   await phoneTarget(pause);
+  await phoneTarget(main.getByRole('button', { name: 'Rename compute' }));
   await main.getByRole('link', { name: /Builder/ }).first().click();
+  await phoneTarget(main.getByRole('button', { name: 'Edit agent' }));
+  await phoneTarget(main.getByRole('button', { name: 'Remove agent' }));
   await main.getByRole('link', { name: 'sonnet' }).click();
   const last = main.getByRole('button', { name: 'model-29' });
   await expect(last).toBeVisible();

@@ -8,7 +8,7 @@ import { mockTickets, todoRow, type Row } from './tickets-mock.js';
 // agent_names.go: the session lists the agents for everyone, the harness read adds the admin's settings, and a POST saves a
 // choice, tests it, names, makes or removes an agent. A test passes at once unless failure says why it fails.
 export type Setup = { worker: string; harness: string; program: string; reason?: string };
-type Settings = { revision: number; validation: number; provider: string; model: string; status: string; confirmed: boolean; failure_reason?: string };
+type Settings = { revision: number; validation: number; provider: string; model: string; status: string; confirmed: boolean; in_use?: { provider: string; model: string }; failure_reason?: string };
 export type MockAgent = {
   role?: string; instructions?: string; profile_revision?: string;
   name: string; program: string; worker?: string; harness?: string; custom?: string; initials?: string; isolation?: string; settings: Settings;
@@ -33,7 +33,7 @@ const labelOf = (agent: MockAgent) => agent.custom || agent.program;
 
 export async function mockAgents(page: Page, agents: MockAgent[], options: { rows?: Row[]; accountName?: string; signInOff?: boolean } = {}): Promise<AgentsMock> {
   const mock: AgentsMock = { agents, savedKeys: [{ provider: 'anthropic', saved_at: '2026-12-01T00:00:00Z' }], writes: [], online: true, down: false };
-  const ready = (agent: MockAgent) => mock.online && !agent.away && agent.settings.confirmed;
+  const ready = (agent: MockAgent) => mock.online && !agent.away && (agent.settings.confirmed || !!agent.settings.in_use);
   await mockTickets(page, options.rows ?? []);
   for (const path of ['**/ui/session', '**/ui/login']) {
     await page.route(path, async (route) => {
@@ -83,11 +83,15 @@ export async function mockAgents(page: Page, agents: MockAgent[], options: { row
     const current = agent.settings;
     if (body.action === 'save') {
       agent.settings = { ...current, revision: current.revision + 1, provider: body.provider ?? '', model: body.model ?? '', status: '', confirmed: false, failure_reason: undefined };
+      const kept = current.in_use;
+      if (kept && kept.provider === body.provider && kept.model === body.model && !body.api_key && !body.remove_key) {
+        Object.assign(agent.settings, { status: 'passed', confirmed: true, in_use: undefined });
+      }
       if (body.api_key || body.remove_key) mock.savedKeys = mock.savedKeys.filter(({ provider }) => provider !== body.provider);
       if (body.api_key) mock.savedKeys.push({ provider: body.provider!, saved_at: '2026-12-26T09:00:00Z' });
     }
     if (body.action === 'confirm') agent.settings.confirmed = true;
-    if (body.action === 'validate') agent.settings = { ...current, validation: current.validation + 1, status: mock.failure ? 'failed' : 'passed', confirmed: !mock.failure && !!body.use, failure_reason: mock.failure };
+    if (body.action === 'validate') agent.settings = { ...current, validation: current.validation + 1, status: mock.failure ? 'failed' : 'passed', confirmed: !mock.failure && !!body.use, failure_reason: mock.failure, in_use: mock.failure ? current.in_use : undefined };
     return route.fulfill({ json: agent.settings });
   });
   return mock;

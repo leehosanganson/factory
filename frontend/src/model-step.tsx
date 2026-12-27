@@ -43,7 +43,11 @@ export function CheckAgent({ agent, csrf, onReady, first }: { agent: AgentView; 
     setError('');
     try {
       let { revision, validation } = agent.settings;
-      if (!revision) ({ revision, validation } = await sendSettings(csrf, agent.name, { action: 'save', revision }));
+      if (!revision) {
+        const saved = await sendSettings(csrf, agent.name, { action: 'save', revision });
+        if (saved.confirmed) return onReady();
+        ({ revision, validation } = saved);
+      }
       const test = await sendSettings(csrf, agent.name, { action: 'validate', use: true, revision, validation });
       await watchCheck(agent.name, test.validation, signal, ({ settings }) => {
         if (settings.status === 'failed') setError(checkReason(settings.failure_reason));

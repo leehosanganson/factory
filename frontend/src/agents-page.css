@@ -1,7 +1,7 @@
 /* The list of agents, and an agent's own page. */
 .agent-mark { display: grid; flex: none; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--accent-tint-strong); color: var(--accent-strong); font: 600 .8125rem/1 var(--font-ui); }
 .agent-state { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--muted); font: var(--type-small); white-space: nowrap; }
-.agent-state::before { content: ''; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.agent-state:not([data-tone=working])::before { content: ''; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .agent-state[data-tone=working] { color: var(--accent); }
 .agent-state[data-tone=ready] { color: var(--ok); }
 .agent-state[data-tone=waiting] { color: var(--warn); }
@@ -26,7 +26,7 @@
 .agents-list a, .personal-row { display: grid; grid-template-columns: auto minmax(0, 1fr) 17% 17% 110px var(--icon-size); align-items: center; gap: 2px var(--space-3); min-height: var(--team-row); color: var(--ink); text-decoration: none; padding-block: var(--space-2); }
 .agents-list a:hover, .workbench a.agent-row:hover { background: var(--hover); }
 .agents-list strong, .agent-row > strong { font-weight: 500; overflow-wrap: anywhere; }
-.agent-role, .agent-program, .agent-compute, .personal-row > .muted, .compute-state small { display: block; font: var(--type-small); color: var(--muted); }
+.agent-role, .agent-program, .agent-compute, .personal-row > .muted { display: block; font: var(--type-small); color: var(--muted); }
 .agent-role, .agent-program, .agent-compute, .personal-row > .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-head .agent-role, .agent-head small { white-space: normal; overflow-wrap: anywhere; }
 .personal-row > .muted { grid-column: 4 / 6; text-align: right; }
@@ -47,7 +47,7 @@
 
 .workbench .agent-row { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: max(42px, var(--row-height)); margin: 0; padding: 6px 0; border: 0; border-radius: 0; background: transparent; color: var(--ink); box-shadow: none; font: var(--type-body); text-align: left; }
 .agent-row > strong { min-width: 0; }
-.agent-row > span { flex: 1; min-width: 0; text-align: right; overflow-wrap: anywhere; }
+.agent-row > span:not(.agent-mark) { flex: 1; min-width: 0; text-align: right; overflow-wrap: anywhere; }
 .agent-row > svg { margin-inline: calc((var(--icon-size) - 16px) / 2); }
 
 .agent-name-fields { display: grid; grid-template-columns: auto minmax(0, 1fr) 72px; align-items: end; gap: var(--space-3); margin-bottom: var(--space-2); }
@@ -70,19 +70,18 @@
 .workbench .agent-page button.agent-remove { color: var(--bad); }
 .agent-instructions, .profile-comparison { white-space: pre-wrap; overflow-wrap: anywhere; margin-block: var(--space-4); }
 .profile-comparison { max-height: 22vh; overflow: auto; padding: var(--space-3); background: var(--sunk); }
+.workbench .agent-remove-row button.agent-remove { background: transparent; border: none; box-shadow: none; padding-inline: 0; }
+.agent-row span a svg { flex: none; margin-left: var(--space-1); }
 .agent-rows a { text-decoration: none; }
 .agent-row span a { display: inline-flex; align-items: center; color: var(--accent); min-height: var(--button-height); overflow-wrap: anywhere; }
 .agent-row span > :is(a, span) + :is(a, span) { margin-left: var(--space-3); }
 .agent-row > :last-child { margin-left: auto; }
-.agent-rows .agent-row > .agent-state { justify-content: flex-end; white-space: normal; }
+.agent-rows .agent-row > .agent-state:not(.compute-state) { justify-content: flex-end; white-space: normal; }
 .agent-page .agent-row > strong { max-width: 60%; }
-.agent-row .agent-face { flex: none; }
 .workbench .compute-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto var(--icon-size); min-height: var(--team-row); }
 
 .compute-row > svg:last-child { justify-self: center; margin: 0; }
 .compute-row .compute-state { justify-self: end; }
-.compute-state { display: grid; justify-items: end; text-align: right; }
-.compute-state small { color: var(--warn); }
 .compute-mark { display: grid; place-items: center; width: 48px; height: 48px; background: var(--sunk); border-radius: var(--radius); }
 .compute-mark svg { width: 22px; height: 22px; }
 .compute-rename, .model-key form { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: end; margin-bottom: var(--space-4); }
@@ -101,6 +100,11 @@
 .workbench button.model-choice { display: flex; width: 100%; justify-content: start; gap: var(--space-2); align-items: center; min-height: max(40px, var(--button-height)); border: none; border-radius: 0; background: transparent; box-shadow: none; color: var(--ink); text-align: left; padding: 6px 0; font: var(--type-body); white-space: normal; }
 .workbench button.model-choice:hover { background: var(--hover); }
 .workbench button.model-choice[aria-pressed=true] { color: var(--accent); font-weight: 500; }
+.model-search { display: flex; align-items: center; position: relative; }
+.model-search svg { position: absolute; left: var(--space-3); color: var(--muted); pointer-events: none; }
+.workbench .model-search input { padding-left: 36px; margin: 0; }
+.model-choice > svg { flex: none; }
+.model-choice[aria-pressed=false] > svg { visibility: hidden; }
 .model-choice .model-state::before { content: none; }
 .model-choice small { margin-left: auto; flex: none; }
 .model-picker > button, .model-picker .new-agent-form > button { justify-self: start; }
@@ -127,5 +131,5 @@
   .agent-head > .agent-mark, .agent-name-form .agent-mark { width: 44px; height: 44px; font-size: 1rem; border-radius: 10px; }
   .agent-head h2 { font-size: 1.125rem; line-height: 1.25; }
   .agent-page .agent-row > strong { max-width: 46%; }
-  .workbench button.model-choice, .agent-heading a:not(.icon-action), .agent-row span a { min-height: 44px; }
+  .workbench .agent-remove-row button.agent-remove, .workbench button.model-choice, .agent-heading a:not(.icon-action), .agent-row span a { min-height: 44px; }
 }

@@ -6,7 +6,7 @@ import { updatedAgo } from './thread-card';
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { announce, useAnnounce } from './announcer';
 
-type Settings = { revision: number; validation: number; provider: string; model: string; status: string; confirmed: boolean; checked_at?: string; failure_reason?: string };
+type Settings = { revision: number; validation: number; provider: string; model: string; status: string; confirmed: boolean; in_use?: WorkerModel; checked_at?: string; failure_reason?: string };
 type WorkerModel = { provider: string; model: string };
 type SavedKey = { provider: string; saved_at: string };
 export type Setup = { worker: string; harness: string; adapter: string; program: string; reason?: string };
@@ -28,10 +28,10 @@ function withLinks(text: string) {
 }
 
 // What happened, then what to do. keyBox says whether this page has an API key box for the service.
-const failureMessages: Record<string, (service: string, model: string, keyBox: boolean) => string> = {
+const failureMessages: Record<string, (service: string, model: string, keyBox: boolean, editingKey: boolean) => string> = {
   credentials_unavailable: (service, _model, keyBox) => keyBox ? `Add an API key for ${service}.` : 'Sign in on the compute and try again.',
   authentication_rejected: (service) => `${service} rejected the login or key. Replace the key or sign in again.`,
-  model_unavailable: (service, model) => `${service} does not offer ${model}. Pick another model.`,
+  model_unavailable: (service, model, _keyBox, editingKey) => `${service} does not offer ${model}.` + (editingKey ? '' : ' Pick another model.'),
   provider_unreachable: () => 'Check the network connection and service address.',
   timeout: () => 'The test timed out. Try again.',
   unknown_provider: () => 'Unknown AI service. Choose another or check the name.',
@@ -63,8 +63,8 @@ function mergeView(snapshot: Snapshot, agentName: string | undefined, view: Snap
 }
 
 // checkFailure says why the last test failed, and what to do next.
-export const checkFailure = (settings: Settings, keyBox: boolean) =>
-  failureMessages[settings.failure_reason ?? '']?.(serviceLabel(settings.provider), settings.model, keyBox) ?? unknownFailure;
+export const checkFailure = (settings: Settings, keyBox: boolean, editingKey = false) =>
+  failureMessages[settings.failure_reason ?? '']?.(serviceLabel(settings.provider), settings.model, keyBox, editingKey) ?? unknownFailure;
 
 export async function readSettings(signal: AbortSignal): Promise<Snapshot> {
   const response = await fetch('/ui/api/v1/harness', { signal, cache: 'no-store', credentials: 'same-origin' });
@@ -201,7 +201,6 @@ export function AgentHarnessSettings({ csrf, snapshot: full, agentName, setSnaps
   const [error, setError] = useState('');
   const [pending, setPending] = useState<'' | 'Testing' | 'Saving'>('');
   const [testingAgain, setTestingAgain] = useState(false);
-  const [wasInUse, setWasInUse] = useState(false);
   const preselected = useRef(false);
   // The model the form started from when the helper's first model was preselected; it is not an edit by the operator.
   const [preset, setPreset] = useState<WorkerModel>();
@@ -253,7 +252,7 @@ export function AgentHarnessSettings({ csrf, snapshot: full, agentName, setSnaps
 
   // Writes this agent's part of the snapshot only.
   const commit = (change: (scoped: Snapshot) => Snapshot) => setSnapshot((previous) => previous && mergeView(previous, agentName, change(scopeView(previous, agentName))));
-  const update = (next: Settings) => commit((previous) => ({ ...previous, settings: next, execution_ready: false }));
+  const update = (next: Settings) => commit((previous) => ({ ...previous, settings: next, execution_ready: previous.execution_ready && (next.confirmed || !!next.in_use) }));
   const run = async (task: () => Promise<void>, action: 'Saving' | 'Testing' = 'Saving') => {
     setPending(action); setError('');
     try { await task(); } catch (cause) { if (!lifetime.current?.signal.aborted) setError(cause instanceof TypeError ? 'Could not reach Factory. Check your connection, then try again.' : (cause as Error).message); } finally { setPending(''); }
@@ -265,12 +264,12 @@ export function AgentHarnessSettings({ csrf, snapshot: full, agentName, setSnaps
     const signal = lifetime.current?.signal;
     if (!settings || !signal) return;
     setTestingAgain(retest);
-    setWasInUse(settings.confirmed);
     let current = settings;
     if (dirty) {
       current = await send({ action: 'save', revision: current.revision, validation: current.validation, provider, model, ...(keyOffered && apiKey ? { api_key: apiKey } : {}) });
       update(current);
       if (keyOffered && apiKey) { setApiKey(''); markKeySaved(provider); }
+      if (current.confirmed) return;
     }
     const tested = await send({ action: 'validate', use: true, revision: current.revision, validation: current.validation });
     update(tested);
@@ -301,7 +300,7 @@ export function AgentHarnessSettings({ csrf, snapshot: full, agentName, setSnaps
   };
   const agentLabel = named ? agents.find((item) => item.name === agentName)?.label : undefined;
   const failure = settings?.status === 'failed' && !dirty ? checkFailure(settings, keyOffered) : '';
-  const status = pending ? pending : !settings?.model && !model ? 'Not tested' : settings?.status === 'pending' ? 'Testing'
+  const status = pending ? pending : !settings?.model && !model && !settings?.in_use ? 'Not tested' : settings?.status === 'pending' ? 'Testing'
     : dirty && !untouched ? 'Unsaved'
     : settings?.confirmed ? snapshot.execution_ready ? 'In use' : 'Blocked'
     : settings?.status === 'passed' ? 'Passed'
@@ -360,13 +359,13 @@ export function AgentHarnessSettings({ csrf, snapshot: full, agentName, setSnaps
       {!canCheck && !pending && <p className="muted">{checkReason}</p>}
       <div className="actions harness-test"><button type="submit" className={retest ? 'secondary' : undefined} disabled={!canCheck} aria-describedby="model-test">{retest ? 'Test again' : 'Use this model'}{agentLabel ? ` for ${agentLabel}` : ''}</button>
         <span className="label-hint muted"><span>{settings?.checked_at && <><time dateTime={settings.checked_at} title={new Date(settings.checked_at).toLocaleString()}>Tested {updatedAgo(new Date(settings.checked_at)).toLowerCase()}</time> · </>}May cost a little</span>
-          <Hint id="model-test" label="About model tests">The test sends your AI service one message, which it may charge for. New tasks wait until the test passes. Tests use no tools and change no files. A passing test does not guarantee that later tasks will succeed. Running tasks keep their original model.</Hint></span>
+          <Hint id="model-test" label="About model tests">The test sends your AI service one message, which it may charge for. Tests use no tools and change no files. A passing test does not guarantee that later tasks will succeed. Running tasks keep their original model.</Hint></span>
       </div>
     </form>
     {status === 'Blocked' && <p className="error">Check that the compute is online and signed in.</p>}
     {noneReady && <p className="error">Set up at least one agent to start tasks.</p>}
     {failure && <p className="error">{withLinks(failure)}</p>}
-    {failure && <p className="muted">{wasInUse && 'The model that was in use is paused too. '}New tasks wait until a model passes.</p>}
+    {failure && <p className="muted">{settings?.in_use ? `New tasks keep using ${settings.in_use.model || 'Harness default'}.` : 'New tasks wait until a model passes.'}</p>}
     {settings?.status === 'passed' && !settings.confirmed && <>
       <div className="actions"><button type="button" disabled={Boolean(confirmReason)} onClick={confirm}>Use this model for new work</button></div>
       {confirmReason && <p className="muted">{confirmReason}</p>}

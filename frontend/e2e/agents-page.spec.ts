@@ -51,7 +51,7 @@ for (const size of sizes) {
     test(`${role} opens an agent from the list at ${size.width}`, async ({ page }, info) => {
       await page.setViewportSize(size);
       await mockAgents(page, [claude({ custom: 'Toolsmith', initials: 'TO' }), codex({ settings: nothingChosen(), isolation: 'process' })],
-        { rows: [working('hours', 'Update weekend opening hours', 'Toolsmith'), todoRow('later', 'Bake bread')] });
+        { rows: [working('ticket-184', 'Update weekend opening hours', 'Toolsmith'), todoRow('later', 'Bake bread')] });
       await signInAs(page, info, role);
       await openAgents(page);
       await expect(row(page, 'Toolsmith')).toHaveText('TOToolsmithClaude CodeWorking');
@@ -71,8 +71,8 @@ for (const size of sizes) {
       await expect(main(page).locator('a[href$="/model"]')).toHaveCount(role === 'operator' ? 1 : 0);
       await noProblems(page);
 
-      await main(page).getByRole('region', { name: 'Current ticket' }).getByRole('link', { name: /Update weekend opening hours/ }).click();
-      await expect(page).toHaveURL(/#request\/hours$/);
+      await main(page).getByRole('region', { name: 'Current ticket' }).getByRole('link', { name: /#184 Update weekend opening hours/ }).click();
+      await expect(page).toHaveURL(/#request\/ticket-184$/);
       await page.goBack();
       await main(page).getByRole('link', { name: 'Back to Users' }).click();
       await row(page, 'Codex').getByRole('link').click();
