@@ -3,6 +3,9 @@
 :is(.ticket-discussion, .ticket-story) time { color: var(--muted); font-weight: 400; margin-left: auto; white-space: nowrap; }
 .discussion-byline, :is(.ticket-discussion, .ticket-story) .discussion-event { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .discussion-byline { font-weight: 500; }
+.discussion-byline a, .live-comment-message a { color: inherit; text-decoration: none; }
+.discussion-byline a:hover, .live-comment-message a:hover, a.mention:hover { text-decoration: underline; }
+.assignee-link { position: relative; display: inline-flex; text-decoration: none; }
 /* A request that says no more than its title is only who asked and when. */
 :is(.ticket-discussion, .ticket-story) > .is-bare:not(:last-child) { padding-bottom: 0; }
 .is-bare > .discussion-byline { color: var(--muted); font-weight: 400; }
@@ -24,8 +27,7 @@
 .discussion-question .discussion-text { margin: var(--space-2) 0 0; font-size: 18px; font-weight: 500; line-height: 1.4; white-space: pre-wrap; }
 .comment-composer[data-answering] { border-top: 0; }
 .workbench .answer-button { display: grid; place-items: center; width: 44px; min-width: 44px; padding: 0; }
-.mention { padding: 1px 3px 1px 2px; border-radius: var(--radius); color: var(--accent-strong); background: var(--accent-tint); font-weight: 500; box-decoration-break: clone; }
-.mention svg { vertical-align: -3px; margin-right: 3px; }
+a.mention { text-decoration: none; padding: 1px 3px 1px 2px; border-radius: var(--radius); color: var(--accent-strong); background: var(--accent-tint); font-weight: 500; box-decoration-break: clone; }
 .mention-list { position: absolute; bottom: calc(100% + 4px); left: 0; width: min(100%, 300px); max-height: min(240px, 32dvh); overflow: auto; overscroll-behavior: contain; padding: 4px; font-size: .875rem; }
 .mention-list [role=option] { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 8px; border-radius: var(--radius); overflow-wrap: anywhere; cursor: pointer; }
 .mention-list [role=option] > svg { flex: none; color: var(--muted); }

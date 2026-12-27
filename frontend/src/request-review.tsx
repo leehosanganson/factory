@@ -10,6 +10,7 @@ import { RunPlace, runPlaces, TrustLine, type RunDetails } from './trust-line';
 import { AgentChip, updatedAgo, threadLabel, type CardAction, type Thread } from './thread-card';
 import { useTicketPresence } from './ticket-presence';
 import { answerPending, jobStatus, requestStatus, StateMark, StatusChip, type Status } from './status';
+import { userHref } from './route';
 import { ownerLabel } from './thread-owner';
 import { assignedAgentLabel, ThreadAssigneePicker, ThreadReviewerPicker, type ThreadAssign } from './assignee-picker';
 import { DateSummary, ThreadDatesControl, type DateFields } from './thread-due-date';
@@ -692,7 +693,7 @@ export function RequestReview(props: ReviewProps) {
       <ThreadAssigneePicker id="thread-assignee" thread={thread} assign={assign} runAgent={agent}
         turnNote={ownerTurn && (ownerTurn.mine ? 'waiting for you' : 'waiting for them')}/>
     </span>
-  ) : assignee && <AgentChip name={assignee}/>;
+  ) : assignee && <AgentChip link id={threadReadOnly ? undefined : thread.assigned_agent || latest?.agent_name || thread.agent} name={assignee}/>;
   return (
     <div className="thread-result">
       <TicketHeader>
@@ -727,7 +728,7 @@ export function RequestReview(props: ReviewProps) {
         {threadReadOnly ? <TeammateJobs jobs={threadJobs} status={status} decidedAbove={thread.owner_mine ? approval?.id : undefined} /> : todo ? <TodoTicket review={props}/> : (
           <article className="thread-job current-attempt" data-status={latest?.status}>
             {(working || (ran && agent && !showingAgent && !ran.reply)) && <div className="agent-byline" data-live={working || undefined}>
-              <AgentChip name={agent || 'Any agent'}/>
+              <AgentChip link id={latest?.agent_name} name={agent || 'Any agent'}/>
               {latest && <time dateTime={latest.created_at} title={date(latest.created_at)}>{updatedAgo(new Date(latest.created_at))}</time>}
             </div>}
             <Decision review={review} job={latest} />
@@ -741,7 +742,7 @@ export function RequestReview(props: ReviewProps) {
         <summary>Details</summary>
         {/* A card leaves the time out when its row is full, so it is always here. */}
         <p>Updated {date(thread.updated_at)}</p>
-        {!canAssign && <p>Owner: {ownerLabel(thread)}</p>}
+        {!canAssign && <p>Owner: {thread.owner ? <a href={userHref('person', thread.owner)}>{ownerLabel(thread)}</a> : ownerLabel(thread)}</p>}
         {/* While an agent is assigned, the owner is the person who approves its work. */}
         {canAssign && thread.assigned_agent && <span className="assignee-field is-quiet">
           <span className="assignee-field-label" aria-hidden="true">Reviewer</span>

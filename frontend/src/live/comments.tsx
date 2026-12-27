@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { announce, useAnnounce } from '../announcer';
 import { CardPopover, moveFocus } from '../card-popover';
+import { userHref } from '../route';
 import { Face } from '../face';
 import { Icon, IconButton } from '../icons';
 import { confirmLayer, useLayer } from '../layer';
@@ -86,8 +87,8 @@ function CommentField({ label, text, onText, send, stopped = '' }: { label: stri
 function Message({ message, onDelete }: { message: CommentMessage; onDelete?: () => void }) {
   return (
     <li className="live-comment-message">
-      <Face name={message.author_name} className="live-face" captioned/>
-      <span className="live-comment-by"><span className="live-comment-name">{message.author_name}</span><When at={message.created_at}/></span>
+      <a href={userHref('person', message.author)} aria-label={message.author_name}><Face name={message.author_name} className="live-face" captioned/></a>
+      <span className="live-comment-by"><a className="live-comment-name" href={userHref('person', message.author)}>{message.author_name}</a><When at={message.created_at}/></span>
       {onDelete && <IconButton icon="trash" label="Delete" className="live-comment-delete" onClick={onDelete}/>}
       <p>{message.body}</p>
     </li>

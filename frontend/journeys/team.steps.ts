@@ -160,11 +160,16 @@ When('I open the page of the agent {string}', async ({ page, factory }, name: st
   await page.getByRole('list', { name: 'Agents', exact: true }).getByRole('link', { name: new RegExp(`^${name}`) }).click();
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
 });
-Then('the agent is working on {string}', async ({ page }, title: string) => {
-  await expect(page.getByRole('main').getByText('Working', { exact: true })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Current ticket', exact: true }).getByRole('link', { name: new RegExp(title) })).toBeVisible();
+When('I follow the mention of {string}', ({ page }, name: string) => review(page).getByRole('link', { name: 'Person @' + name, exact: true }).click());
+Then('I see {string} next for {string}', async ({ page }, title: string, name: string) => {
+  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Up next' }).getByRole('link').filter({ hasText: title })).toBeVisible();
 });
-When('I open the ticket {string} from there', ({ page }, title: string) => page.getByRole('region', { name: 'Current ticket', exact: true }).getByRole('link', { name: new RegExp(title) }).click());
+Then('the agent is working on {string}', async ({ page }, title: string) => {
+  await expect(page.getByRole('main').getByText('Working', { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Working on', exact: true }).getByRole('link', { name: new RegExp(title) })).toBeVisible();
+});
+When('I open the ticket {string} from there', ({ page }, title: string) => page.getByRole('region', { name: 'Working on', exact: true }).getByRole('link', { name: new RegExp(title) }).click());
 
 // My own agent is a program outside Factory. It writes tickets through the address and the key that the page shows.
 const own = (page: Page) => page.getByRole('main');

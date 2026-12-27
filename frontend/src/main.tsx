@@ -58,7 +58,7 @@ import { refreshNotebookRepositories } from './notebook-api';
 import { ProjectUser, recentFolders } from './repository-field';
 import { MyName } from './turn';
 import { AssetAddress } from './asset-address';
-import { AgentPage, AgentsGroup } from './agents-page';
+import { AgentPage, AgentsGroup, PersonPage } from './agents-page';
 import { NotificationChoices, useDoneAlerts } from './alerts';
 import { AppShell, type ShellPage } from './app-shell';
 import { EntryLoading, InsecureAddress, insecure, unreachable } from './entry-page';
@@ -255,6 +255,11 @@ function App() {
   const projectOwed = useRef(false);
   const [threadReads, setThreadReads] = useState<ThreadRead[]>([]);
   const threads = useMemo(() => threadReads.map((row) => row.thread), [threadReads]);
+  // A submitter's own list and the project list overlap.
+  const teamThreads = useMemo(() => {
+    const mine = new Set(threads.map(row => row.id));
+    return [...threads, ...projectThreads.filter(row => !mine.has(row.id))];
+  }, [threads, projectThreads]);
   const [threadPagination, setThreadPagination] = useState<ThreadPagination>({ page: {} });
   // The request sent from the first-request offer; set, it hides the offer and confirms the send on that request.
   const [firstRequestID, setFirstRequestID] = useState('');
@@ -1156,18 +1161,18 @@ function App() {
     {session.password_change && <PasswordSettings csrf={session.csrf || ''} change={session.password_change} operator={session.role === 'operator'}/>}
     <TwoStepSettings key={`two-step-${session.csrf}`} csrf={session.csrf || ''} /><LinkedSignIns key={`sign-ins-${session.csrf}`} csrf={session.csrf || ''} /></Page>);
   if (current === 'agents' || current === 'users') {
-    // A submitter's own list and the project list overlap.
-    const known = { agents: session.agents, threads: [...threads, ...projectThreads.filter(({ id }) => !threads.some(row => row.id === id))], operator: session.role === 'operator', csrf: session.csrf || '', failed: sessionFailed, retry: refreshReadiness };
+    if (hash.startsWith('#users/')) return frame(<PersonPage key={hash} id={decodeRequestID(hash.slice('#users/'.length))} threads={teamThreads}/>);
+    const known = { agents: session.agents, threads: teamThreads, operator: session.role === 'operator', csrf: session.csrf || '', failed: sessionFailed, retry: refreshReadiness };
     const id = agentFromHash(hash);
     return frame(id ? <AgentPage schedules={schedules.rows} key={id} id={id} {...known}>{firstRequest && <div className="narrow">{firstRequest}</div>}</AgentPage> :
-      <UsersPage key={session.csrf} csrf={known.csrf} self={session.account_name} member={!known.operator} canInvite={session.can_invite} signInOff={session.sign_in_off}
+      <UsersPage key={session.csrf} csrf={known.csrf} self={session.account_name} selfID={session.principal_id} member={!known.operator} canInvite={session.can_invite} signInOff={session.sign_in_off}
         people={people} agentsFailed={sessionFailed} retryAgents={refreshReadiness}>
         <AgentsGroup {...known}/>
       </UsersPage>);
   }
   if (current === 'calendar') return frame(<CalendarPage key={session.principal_id ?? ''} operator={session.role === 'operator'} csrf={session.csrf || ''} repositories={session.repositories ?? noFolders}/>);
   if (current === 'goals') return frame(<GoalsPage people={people} creator={session.principal_id} csrf={session.csrf || ''} repositories={session.repositories}/>);
-  if (current === 'notebook') return frame(<NotebookScreen csrf={session.csrf || ''} hash={hash} setup={{ agents: session.agents, role: session.role, blocked: session.execution_ready === false, refresh: refreshReadiness }}/>);
+  if (current === 'notebook') return frame(<NotebookScreen csrf={session.csrf || ''} hash={hash} setup={{ people, agents: session.agents, role: session.role, blocked: session.execution_ready === false, refresh: refreshReadiness }}/>);
   if (current === 'goal') { const goalID = goalIDFromHash(hash); return frame(<GoalPage threads={threads} agentOf={agentOf} people={people} key={goalID} csrf={session.csrf || ''} id={goalID}/>); }
   const review = (
     <section className="thread-review" aria-label={fullPage ? "Ticket review" : undefined}>

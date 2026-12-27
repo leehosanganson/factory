@@ -1,6 +1,7 @@
 import { requestStatus } from './status';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Face } from './face';
+import { userHref } from './route';
 import { AgentChip, updatedAgo, type Thread } from './thread-card';
 import { type DraftLink, loadFollowup, saveAnswer, saveFollowup } from './draft-storage';
 import { useLinkedAssets } from './asset-data';
@@ -96,7 +97,7 @@ function requestWords(body: string, title: string) {
 function jobMessages(jobs: Job[]): Entry[] {
   const rows: Entry[] = [];
   for (const job of jobs) {
-    const base = { job_id: job.id, author: job.agent || '', author_kind: 'agent' as const, created_at: job.updated_at };
+    const base = { job_id: job.id, author: job.agent_name || '', author_kind: 'agent' as const, created_at: job.updated_at };
     if (job.reply) rows.push({ ...base, id: job.id + ':result', kind: 'result', body: job.reply });
     if (job.awaiting_answer) rows.push({ ...base, id: job.id + ':question', kind: 'question', body: job.awaiting_answer.question });
   }
@@ -113,7 +114,17 @@ export function Discussion({ children, decision, thread, threadJobs, threadReadO
   const [choices, setChoices] = useState<Mention[]>([]);
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
-  const [expanded, setExpanded] = useState(false);
+  // Back remounts the ticket before its comments arrive. Restore the place once the saved row exists again.
+  const [expanded, setExpanded] = useState(() => !!window.history.state?.discussion?.expanded);
+  useLayoutEffect(() => {
+    const saved = window.history.state?.discussion;
+    if (!entries || !saved || saved.id !== thread.id) return;
+    const link = document.querySelectorAll<HTMLAnchorElement>('.thread-result a')[saved.index];
+    if (link?.hash === saved.hash) link.focus({ preventScroll: true });
+    const peek = document.querySelector('.request-peek');
+    (peek ?? window).scrollTo(0, saved.top);
+    window.history.replaceState({ ...window.history.state, discussion: undefined }, '');
+  }, [entries, thread.id]);
   useAnnounce(failed ? 'Could not refresh comments.' : '');
   const [{ text, links }, setDraft] = useState(() => loadFollowup(thread.id));
   const [kept] = useState(!!text);
@@ -258,7 +269,7 @@ export function Discussion({ children, decision, thread, threadJobs, threadReadO
   const asked = answering ? rows.filter(entry => entry.kind === 'question' && entry.job_id === latest?.id).at(-1) : undefined;
   const question = answering && <div key="question" className="discussion-question" data-kind="question">
     <div className="discussion-byline">
-      <AgentChip name={latest!.agent || asked?.author_name || 'Any agent'} />
+      <AgentChip link id={asked?.author || latest?.agent_name} name={latest!.agent || asked?.author_name || 'Any agent'} />
       <EntryTime created={asked?.created_at ?? latest!.updated_at} />
     </div>
     <p className="discussion-text">{asked ? commentText(asked.body, asked.mentions) : latest!.awaiting_answer!.question}</p>
@@ -281,10 +292,13 @@ export function Discussion({ children, decision, thread, threadJobs, threadReadO
     const steer = entry.kind === 'steer_note' ? ' steer-state' : '';
     const mark = delivery && deliveryMarks[delivery];
     const body = entry.kind === 'request' ? requestWords(entry.body, thread.title ?? '') : entry.body;
+    const byline = reply ? <><Face className="comment-avatar agent" name={person} agent captioned/>{person}</> :
+      entry.author_kind === 'person' ? <><Face className="comment-avatar" name={person} captioned/>{person}</> :
+      <AgentChip name={job?.agent || entry.author_name || 'Any agent'} />;
     return <li key={entry.id} className={entry.kind === 'request' && !body ? 'is-bare' : undefined} data-kind={entry.kind}>
       <div className="discussion-byline">
-        {reply ? <><Face className="comment-avatar agent" name={person} agent captioned/>{person}</> : entry.via ? <ViaByline agent={entry.via} person={person}/> : filed(entry) ? <ViaByline agent={thread.via!} person={thread.via_for}/> : entry.author_kind === 'person' ? <><Face className="comment-avatar" name={person} captioned/>{person}</> :
-          <AgentChip name={job?.agent || entry.author_name || 'Any agent'} />}
+        {entry.via ? <ViaByline agent={entry.via} person={person}/> : filed(entry) ? <ViaByline agent={thread.via!} person={thread.via_for}/> :
+          entry.author && entry.author !== 'automatic' && entry.id !== 'origin' ? <a href={userHref(entry.author_kind, entry.author)}>{byline}</a> : byline}
         {entry.kind === 'result' && job?.status === 'failed' && <span className="muted">Reply from a failed run</span>}{time}
         {mark && <span className={'delivery-mark' + steer} role="img" aria-label={delivery} title={delivery}><Icon name={mark}/></span>}
       </div>
@@ -297,7 +311,13 @@ export function Discussion({ children, decision, thread, threadJobs, threadReadO
       {note && <small className="discussion-delivery">{note}</small>}
     </li>;
   }
-  const list = <ol key="list" className="ticket-discussion" aria-label="Discussion">
+  const list = <ol key="list" className="ticket-discussion" aria-label="Discussion" onClickCapture={event => {
+    const link = event.target instanceof Element && event.target.closest('a');
+    if (!link || !/^#(users|agents)\//.test(link.hash)) return;
+    const index = Array.from(document.querySelectorAll('.thread-result a')).indexOf(link);
+    const top = link.closest('.request-peek')?.scrollTop ?? window.scrollY;
+    window.history.replaceState({ ...window.history.state, discussion: { id: thread.id, expanded, index, top, hash: link.hash } }, '');
+  }}>
     {fold && <li className="discussion-history">
       <button type="button" className="quiet" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
         {expanded ? 'Show recent' : `Show ${earlier} earlier`}

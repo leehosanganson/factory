@@ -29,7 +29,7 @@ export function routeFromHash(hash: string): Route {
   if (hash === '#calendar') return 'calendar';
   if (hash === '#goals') return 'goals';
   if (hash.startsWith('#goal/')) return 'goal';
-  if (hash === '#users' || hash === '#settings/users' || hash === '#agents') return 'users';
+  if (hash === '#users' || /^#users\/.+/.test(hash) || hash === '#settings/users' || hash === '#agents') return 'users';
   if (hash === '#settings' || hash.startsWith('#settings/') || hash === '#notifications' || hash === '#alerts' || hash === '#harness' || hash === '#setup' || hash === '#ai-model' || hash === '#add-project' || hash === '#github') return 'harness';
   if (hash.startsWith('#notebook/')) return 'notebook';
   if (hash === '#operations' || hash.startsWith(scheduleAddress)) return 'operations';
@@ -43,6 +43,7 @@ export function routeFromHash(hash: string): Route {
 // has reported.
 export const unnamedAgent = '-';
 export const agentHref = (name: string) => '#agents/' + encodeURIComponent(name || unnamedAgent);
+export const userHref = (kind: 'person' | 'agent', id: string) => kind === 'agent' ? agentHref(id) : '#users/' + encodeURIComponent(id);
 export const agentFromHash = (hash: string) => hash.startsWith('#agents/') ? decodeRequestID(hash.slice('#agents/'.length)) : '';
 
 // A setup can itself be named 'new', so creation has a separate address.

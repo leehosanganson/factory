@@ -71,13 +71,13 @@ for (const size of sizes) {
       await expect(main(page).locator('a[href$="/model"]')).toHaveCount(role === 'operator' ? 1 : 0);
       await noProblems(page);
 
-      await main(page).getByRole('region', { name: 'Current ticket' }).getByRole('link', { name: /#184 Update weekend opening hours/ }).click();
+      await main(page).getByRole('region', { name: 'Working on' }).getByRole('link', { name: /#184 Update weekend opening hours/ }).click();
       await expect(page).toHaveURL(/#request\/ticket-184$/);
       await page.goBack();
       await main(page).getByRole('link', { name: 'Back to Users' }).click();
       await row(page, 'Codex').getByRole('link').click();
       await expect(title(page)).toHaveText('Codex');
-      await expect(main(page).getByRole('region', { name: 'Current ticket' })).toHaveCount(0);
+      await expect(main(page).getByRole('region', { name: 'Working on' })).toHaveCount(0);
       await expect(model(page)).toHaveCount(0);
     });
   }
@@ -239,7 +239,7 @@ test('a member who opens an address of the AI model settings stays off them', as
   await openAgent(page, '#settings/ai-model', info, 'submitter');
   await expect(page.getByRole('heading', { name: 'Board', level: 1, exact: true })).toBeVisible();
   await page.evaluate(() => { window.location.hash = '#agents/-'; });
-  await expect(main(page).getByText('Factory does not know this agent.', { exact: true })).toBeVisible();
+  await expect(main(page).getByText('This user is not here any more.', { exact: true })).toBeVisible();
 });
 
 test('a ticket that keeps only the agent\'s ID shows its name and letters in Assets and in search', async ({ page }, info) => {
@@ -463,7 +463,7 @@ test('an agent that was made or removed is not reported as failed when the list 
   await page.getByRole('button', { name: 'Add agent' }).dblclick();
   await expect(page).toHaveURL(/#agents\/agent-made$/);
   await expect(main(page)).toContainText('Factory could not load agents.');
-  await expect(main(page)).not.toContainText('Factory does not know this agent.');
+  await expect(main(page)).not.toContainText('This user is not here any more.');
   mock.sessionDown = false;
   await page.reload();
   await expect(title(page)).toHaveText('Builder');
@@ -519,7 +519,8 @@ for (const role of ['operator', 'submitter'] as const) {
     await expect(list(page).locator('.agent-state[data-tone=waiting]')).toHaveCount(3);
     await row(page, 'Designer').getByRole('link').click();
     await expect(main(page).locator('.agent-state')).toHaveText('Not ready');
-    await expect(main(page).locator('.agent-head + .muted')).toHaveText(role === 'operator' ? ['Away'] : []);
+    await expect(main(page).getByText('No tickets yet.')).toBeVisible();
+    await expect(main(page).getByText('Away', { exact: true })).toHaveCount(role === 'operator' ? 1 : 0);
   });
 }
 

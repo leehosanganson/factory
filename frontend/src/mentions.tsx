@@ -5,9 +5,11 @@ import type { DraftLink } from './draft-storage';
 import { Icon } from './icons';
 import { useLayer } from './layer';
 
-export const AgentRoles = createContext<ReadonlyMap<string, string>>(new Map());
+import { userHref } from './route';
+import { mentionMatcher, type Mention } from './user-mentions';
+export type { Mention } from './user-mentions';
 
-export type Mention = { kind: 'person' | 'agent'; id: string; name: string };
+export const AgentRoles = createContext<ReadonlyMap<string, string>>(new Map());
 
 function MentionIcon({ kind }: Mention) {
   return <><Icon name={kind === 'person' ? 'person' : 'code'} /><span className="visually-hidden">{kind === 'person' ? 'Person' : 'Agent'} </span></>;
@@ -26,19 +28,15 @@ export function commentText(body: string, mentions?: Mention[]) {
 // Only match the identities saved on this comment, never the current directory.
 export function mentionText(body: string, mentions?: Mention[]) {
   if (!mentions?.length) return body;
-  const aliases = mentions.flatMap(item => [item.name, item.id].map(alias => ({ alias, item })))
-    .sort((a, b) => b.alias.length - a.alias.length);
   const parts: ReactNode[] = [];
   let end = 0;
-  for (const at of body.matchAll(/(?<![^\s([{"'])@/gu)) {
-    if (at.index < end) continue;
-    const rest = body.slice(at.index + 1);
-    const match = aliases.find(({ alias }) => rest.slice(0, alias.length).toLowerCase() === alias.toLowerCase() &&
-      !/^\.?[\p{L}\p{N}\p{M}_@-]/u.test(rest.slice(alias.length)));
-    if (!match) continue;
-    parts.push(body.slice(end, at.index));
-    end = at.index + 1 + match.alias.length;
-    parts.push(<span className="mention" key={at.index} title={match.item.name}><MentionIcon {...match.item} />@{match.item.name}</span>);
+  for (const match of mentionMatcher(mentions)(body)) {
+    const { item, start } = match;
+    parts.push(body.slice(end, start));
+    end = match.end;
+    parts.push(<a className="mention" key={start} href={userHref(item.kind, item.id)}>
+      <span className="visually-hidden">{item.kind === 'person' ? 'Person' : 'Agent'} </span>@{item.name}
+    </a>);
   }
   return [...parts, body.slice(end)];
 }
