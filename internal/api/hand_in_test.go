@@ -104,7 +104,12 @@ func (test *handInTest) restart() {
 
 func (test *handInTest) claim(extra string) (postgresHTTPWorkerClaim, string) {
 	test.Helper()
-	body := `{"claim_id":"claim-1","worker_id":"http-worker","boot_id":"http-boot","repositories":["widget"],"ready_agents":["pi"],"thread_sessions":true,"reply_jobs":true` + extra + `}`
+	return test.claimAs("claim-1", extra)
+}
+
+func (test *handInTest) claimAs(id, extra string) (postgresHTTPWorkerClaim, string) {
+	test.Helper()
+	body := `{"claim_id":"` + id + `","worker_id":"http-worker","boot_id":"http-boot","repositories":["widget"],"ready_agents":["pi"],"thread_sessions":true,"reply_jobs":true` + extra + `}`
 	r := remoteRequest(test.h, "/v1/worker/claims", body, remoteTestSecret)
 	var claim postgresHTTPWorkerClaim
 	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &claim) != nil {
