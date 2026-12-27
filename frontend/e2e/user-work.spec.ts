@@ -81,7 +81,7 @@ test('loading, retry and a removed user with an encoded ID', async ({ page }, in
   await expect(retry).toHaveCount(0);
 });
 
-for (const key of ['click', 'Enter']) test(`a notebook mention opens the person on ${key} without editing the note or nesting links`, async ({ page }, info) => {
+for (const key of ['click', 'Enter', 'Control+Enter']) test(`a notebook mention opens the person on ${key} without editing the note or nesting links`, async ({ page }, info) => {
   await mockAgents(page, []);
   const content = '# Planting\n\nCheck with @Bob Lee.\n\n[Ask @Bob Lee](https://example.org)\n\n`@Bob Lee`';
   const note = { file: 'plan.md', title: 'Planting', hash: 'a'.repeat(64), updated_at: '2026-12-23T12:00:00Z' };
@@ -91,6 +91,13 @@ for (const key of ['click', 'Enter']) test(`a notebook mention opens the person 
   const link = page.getByRole('link', { name: '@Bob Lee' });
   await expect(link).toHaveCount(1);
   if (key === 'click') await link.click();
-  else await link.press('Enter');
+  else if (key === 'Enter') await link.press('Enter');
+  else {
+    // The cursor stands in the mention itself, so its line shows the plain words.
+    await page.locator('.cm-content').press('Control+Home');
+    for (const step of ['ArrowDown', 'ArrowDown', 'End', 'ArrowLeft', 'ArrowLeft']) await page.keyboard.press(step);
+    await expect(link).toHaveCount(0);
+    await page.keyboard.press('Control+Enter');
+  }
   await expect(page.getByRole('heading', { name: person.name })).toBeVisible();
 });

@@ -114,12 +114,21 @@ export class EditorLinks {
     this.view?.dispatch({ effects: refreshLinks.of(null) });
   }
 
-  // openAtCursor opens the link the cursor is in, and is false when there is none.
+  // openAtCursor opens the link or the mentioned user the cursor is in, and is false when there is none.
   openAtCursor(view: EditorView): boolean {
     const { head } = view.state.selection.main;
     const link = linksIn(view.state, head, head).find((found) => found.from <= head && head <= found.to);
-    if (link) this.open(link);
-    return !!link;
+    if (link) {
+      this.open(link);
+      return true;
+    }
+    const line = view.state.doc.lineAt(head);
+    for (const { start, end, item } of this.mentions(line.text)) {
+      if (head < line.from + start || head > line.from + end || isVerbatim(view.state, line.from + start)) continue;
+      window.location.hash = userHref(item.kind, item.id);
+      return true;
+    }
+    return false;
   }
 
   // pressed is the link a click opens: one off the cursor line, or any with Ctrl or Cmd held.

@@ -8,7 +8,7 @@ export function mentionMatcher(users: Mention[]) {
       if (!alias) continue;
       const key = alias.toLowerCase();
       const previous = aliases.get(key);
-      aliases.set(key, previous === undefined || previous === user ? user : null);
+      aliases.set(key, previous === undefined || (previous?.kind === user.kind && previous.id === user.id) ? user : null);
     }
   }
   const names = [...aliases.keys()].sort((a, b) => b.length - a.length);
