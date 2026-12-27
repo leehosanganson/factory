@@ -14,6 +14,7 @@ Read only what your task needs.
 | What works today | [Implemented features](docs/features/README.md), then the page of that feature |
 | What is planned; not proof that it exists | [Roadmap](docs/roadmap/roadmap.md) |
 | How each screen behaves | [Web app](docs/features/rest-web-ui.md) |
+| How people use Factory, step by step | [User journeys](frontend/journeys), as plain-language `.feature` files that run as tests |
 | How a screen must look | [Style direction](docs/ux/taste.md) and the [UI design skill](.agents/skills/ui-design/SKILL.md) |
 | The HTTP API | [OpenAPI file](docs/openapi/rest-api-v1.json) and [server operations](docs/features/rest-server-operations.md) |
 | How to manage tickets, projects and goals for someone | [Connect an agent](docs/features/connected-agents.md) |
