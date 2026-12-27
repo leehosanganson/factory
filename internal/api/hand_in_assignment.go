@@ -29,12 +29,10 @@ func (h *Handler) handInUsers(folder string) []handInUser {
 	return users
 }
 
-// Use the existing task text so a Worker that already carries files needs no protocol change.
-func (h *Handler) handInPrompt(task, folder, thread string) string {
+func (h *Handler) handInPrompt(folder, thread string) string {
 	users := h.handInUsers(folder)
 	slices.SortFunc(users, func(a, b handInUser) int { return strings.Compare(a.name, b.name) })
 	var out strings.Builder
-	out.WriteString(task)
 	out.WriteString("\n\nGive out tickets only when it helps the task. An assigned agent starts work. A ticket in hand-in/tickets can begin with these lines before the title:\n---\nassign: <name>\n---\n")
 	if id := h.ticketAssetID(thread); id != "" {
 		out.WriteString("To give an existing open ticket in this project, include its ID in that block. For this ticket use ticket: " + id + ". Write a comment below the block instead of a title.\n")
@@ -51,9 +49,6 @@ func (h *Handler) handInPrompt(task, folder, thread string) string {
 		}
 		out.Write(line)
 		out.WriteByte('\n')
-	}
-	if out.Len() > 256<<10 {
-		return task
 	}
 	return out.String()
 }

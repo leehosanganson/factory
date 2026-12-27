@@ -32,9 +32,12 @@ func replyDiscussion(entries []ThreadEntry, replies []ThreadReply, trigger Threa
 		}
 		return e.Author
 	}
+	comment := func(e ThreadEntry) PromptComment {
+		return PromptComment{Via: e.Via, Role: e.AuthorKind, At: e.CreatedAt, Body: e.Body}.Named(author(e))
+	}
 	var history TicketComments
 	for _, e := range entries {
-		history.Notes = append(history.Notes, PromptComment{Author: author(e), Role: e.AuthorKind, At: e.CreatedAt, Body: e.Body})
+		history.Notes = append(history.Notes, comment(e))
 	}
 	for _, r := range replies {
 		if r.State == ReplyDone {
@@ -45,7 +48,7 @@ func replyDiscussion(entries []ThreadEntry, replies []ThreadReply, trigger Threa
 	history = history.bounded()
 	var last strings.Builder
 	last.WriteString(replyTrigger)
-	PromptComment{Author: author(trigger), Role: trigger.AuthorKind, At: trigger.CreatedAt, Body: trigger.Body}.writeTo(&last)
+	comment(trigger).writeTo(&last)
 	if last.Len() > limit {
 		return ""
 	}

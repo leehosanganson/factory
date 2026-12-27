@@ -200,6 +200,8 @@ An agent can leave [new notes and new tickets](ticket-comments.md#new-notes-and-
 3. When the agent ended well, the Worker reads the files before the checks run, takes out the secrets it also takes out of an answer, and removes the folder. It reads only plain files directly in the two folders. It never follows a link, and refuses a file that has a second name.
 4. The files go to the Controller in `hand_in` of the finish. The Controller checks the limits and the person's rights and makes the notes and tickets. It records the result, assigns tickets and adds the list to the answer in one transaction. A run that must publish may then end well without a pull request, when it changed no file. If the Controller cannot reach the project's notes, it answers `503` and the Worker sends the finish again, for up to two minutes. After that the answer says what was not made.
 
+A Worker sends `Factory-Agent-Prompt: 1` to receive assignment instructions in `agent_prompt`. Only the agent sees that text. The task used for web searches and pull requests stays unchanged. An older Worker still handles files but gets no list of names or roles.
+
 The prompt lists names and one-line roles for this project. To assign a new ticket, start its file with this block before the title:
 
 ```text

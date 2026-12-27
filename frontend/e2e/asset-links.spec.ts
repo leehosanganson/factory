@@ -186,7 +186,7 @@ for (const width of [1280, 390]) test.describe(`${width}px`, () => {
   test('users and assets stay in reach', async ({ page }) => {
     await mockAssets(page);
     const { input } = await comment(page);
-    await expect(page.getByRole('link', { name: /Order the soil/ })).toBeVisible();
+    await expect(page.getByRole('paragraph').getByRole('link', { name: /Order the soil/ })).toBeVisible();
     await picture(page, 'comment-chips');
     await input.fill('Please check @');
     await expect(option(page, 'Mira Chen')).toBeInViewport();

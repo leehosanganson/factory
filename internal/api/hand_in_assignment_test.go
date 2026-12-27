@@ -3,10 +3,13 @@ package restapi
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	restprovider "github.com/leehosanganson/factory/internal/provider"
+	"github.com/leehosanganson/factory/internal/webresearch"
 )
 
 func give(id, name, text string) restjobs.HandInFile {
@@ -40,7 +43,27 @@ func TestPostgresHandInAssignPrompt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, body := test.claim(handInWorker)
+	_, legacy := test.claim(handInWorker)
+	if strings.Contains(legacy, "assign:") || strings.Contains(legacy, "Writer") {
+		t.Error("old Worker received names")
+	}
+	handler := test.h
+	req := remoteRequest(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Header.Set("Factory-Agent-Prompt", "1")
+		handler.ServeHTTP(w, r)
+	}), "/v1/worker/claims", `{"claim_id":"claim-1","worker_id":"http-worker","boot_id":"http-boot","repositories":["widget"],"ready_agents":["pi"],"thread_sessions":true,"reply_jobs":true`+handInWorker+"}", remoteTestSecret)
+	if req.Code != http.StatusOK {
+		t.Fatal(req.Code)
+	}
+	var claim remoteClaimResponse
+	if err := json.Unmarshal(req.Body.Bytes(), &claim); err != nil {
+		t.Fatal(err)
+	}
+	body := claim.AgentPrompt
+	task := claim.Job.Request.Task
+	if task != "Decide" || webresearch.RequestQuery(task) != "Decide" || (restprovider.Change{Task: task}).Summary() != (restprovider.Change{Task: "Decide"}).Summary() {
+		t.Error("Factory text leaked into task, search or pull request")
+	}
 	for _, word := range []string{"assign:", "ticket: " + test.h.ticketAssetID(thread.Thread.ID), "Product", "Plan releases", "Writer"} {
 		if !strings.Contains(body, word) {
 			t.Errorf("missing %s", word)
@@ -185,7 +208,11 @@ func TestPostgresHandInAssignLoop(t *testing.T) {
 			}
 			break
 		}
-		claim, _ = test.claimAs(fmt.Sprintf("next-%d", i), handInWorker)
+		var raw string
+		claim, raw = test.claimAs(fmt.Sprintf("next-%d", i), handInWorker)
+		if i == 1 && (!strings.Contains(raw, "Product (agent, for Writer)") || !strings.Contains(raw, `"role":"agent"`)) {
+			t.Error("missing hand-off author or wrong role")
+		}
 		if claim.Job.ThreadID != thread || claim.Job.ThreadPosition != i+1 || claim.Job.ID != s.Jobs[i].ID || s.Jobs[i].Request.Agent != agent {
 			t.Fatalf("wrong follow-up at step %d", i)
 		}

@@ -153,8 +153,48 @@ func (r *promptRunner) Run(_ context.Context, task harness.Task) (harness.Reply,
 	return harness.Reply{Text: "done"}, nil
 }
 
-// A notebook hand-off is a Thread job, but its agent gets no ask instruction: the prompt is only the
-// notebook preamble and the request, so no question marker can be answered into a notebook.
+func TestFirstClaimAfterCancelStartsFresh(t *testing.T) {
+	store := postgresWorkerStores(t)()
+	root, _, site := notebookTestFolder(t)
+	ticket, _, err := store.CreateTicketAs("ticket", "alice", restjobs.Ticket{Repository: site, Task: "Draft", Sessions: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assign := func(key string) string {
+		result, err := store.AssignThreadAgentAs(ticket.Thread.ID, key, "alice", false, restjobs.AgentAutomatic, true)
+		if err != nil || result.Job == nil {
+			t.Fatal(err)
+		}
+		return result.Job.ID
+	}
+	if _, err := store.Cancel(assign("first")); err != nil {
+		t.Fatal(err)
+	}
+	assign("second")
+	claim, err := store.ClaimRemoteAttempt(t.Context(), "claim", "worker", "boot", []string{site}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := &promptRunner{}
+	finish := runFolderTestJob(t, root, site, claim.Job.ID, claim.ThreadID, claim.ThreadPosition, restserver.RemoteWorkerConfig{}, "", runner, resolvedTempDir(t))
+	if finish.Status != restjobs.StatusSucceeded || runner.prompt == "" {
+		t.Fatalf("second run: %s", finish.Status)
+	}
+}
+
+func TestNotebookAgentComment(t *testing.T) {
+	root, notebook, _ := notebookTestFolder(t)
+	runner := &promptRunner{}
+	claim := notesClaim(notebook, 1)
+	claim.Job.Comments = &restjobs.TicketComments{Notes: []restjobs.PromptComment{{Author: "Product (agent, for Writer)", Role: "agent", Body: "Check dates"}}}
+	claim.AgentPrompt = "Choose by name"
+	runNotesClaim(t, root, resolvedTempDir(t), claim, runner)
+	if !strings.Contains(runner.prompt, "Check dates") || !strings.Contains(runner.prompt, claim.AgentPrompt) {
+		t.Fatal("hand-off missing")
+	}
+}
+
+// A notebook agent can read comments but cannot ask a question in the notebook.
 func TestNotebookHandOffPromptHasNoAskInstruction(t *testing.T) {
 	root, notebook, _ := notebookTestFolder(t)
 	runner := &promptRunner{}

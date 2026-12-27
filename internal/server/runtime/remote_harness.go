@@ -118,10 +118,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	// A notebook hand-off is a Thread job, but it gets no ask instruction: an answer would have nowhere to go
 	// in the notebook. Only other Thread Jobs get the ask instruction and marker parsing.
 	askOwner := thread && !notebook
-	prompt, nonce := task, ""
-	if !notebook {
-		prompt = job.Comments.Prompt(task)
-	}
+	prompt, nonce := job.Comments.Prompt(task)+claim.AgentPrompt, ""
 	if askOwner {
 		var nonceErr error
 		nonce, nonceErr = harness.NewAskNonce()
