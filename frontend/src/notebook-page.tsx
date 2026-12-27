@@ -48,6 +48,7 @@ import { insertOptions, pageOptions } from './editor/insert';
 // One notebook page, rendered from Markdown and edited in a Markdown editor, with its unsaved-text guard.
 
 const leaveWarning = 'Your unsaved text stays in this tab until you save or discard it.';
+const liveWarning = 'Your last changes are not saved yet. If you leave now, you can lose them.';
 const pictureWarning = 'The picture is still being added.';
 const discardWarning = 'The text you typed here is removed.';
 const staleMessage = 'This page changed while you were editing. Your text is kept below. Reload to see the newest version, then Save to replace it with your text.';
@@ -316,12 +317,14 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   const body = draft.slice(prefix.length);
   const readOnly = saving || handing || offer !== null || (!!liveStatus && !liveStatus.canEdit);
   // Hand-off text that has not been sent is unsaved text too, so the leave guard covers it.
-  // In a live page, a change the server has not accepted yet is unsaved too.
-  const unsaved = dirty || (handing && handText.trim() !== '') || (!!liveStatus && liveStatus.write !== 'confirmed');
+  const drafted = dirty || (handing && handText.trim() !== '');
+  // In a live page, a change the server has not accepted yet is unsaved too. No draft of it is stored, so leaving drops it.
+  const unsent = !!liveStatus && liveStatus.write !== 'confirmed';
+  const unsaved = drafted || unsent;
   const key = draftKey(name, file, baseHash);
   const dirtyRef = useRef(false);
   dirtyRef.current = unsaved;
-  const warning = [unsaved && leaveWarning, sending > 0 && pictureWarning].filter(Boolean).join(' ');
+  const warning = [drafted && leaveWarning, unsent && liveWarning, sending > 0 && pictureWarning].filter(Boolean).join(' ');
   const warningRef = useRef('');
   warningRef.current = warning;
 

@@ -870,6 +870,26 @@ test('the cursor others see follows this tab\'s own typing once it is accepted',
   await expect.poll(() => mock.cursorSent).toEqual({ anchor: title.length + 5, head: title.length + 5, rev: mock.rev });
 });
 
+test('leaving with words the server does not have yet says they can be lost, and Cancel keeps them', async ({ page }) => {
+  const mock = new LiveMock(planText);
+  const editor = await openPlan(page, mock);
+  mock.hold('client-1');
+  await placePageCursor(editor, 0);
+  await page.keyboard.type('Marzipan ');
+  await page.getByRole('link', { name: 'Back to pages' }).click();
+  const leave = page.getByRole('dialog', { name: 'Leave this page?', exact: true });
+  await expect(leave).toContainText('Your last changes are not saved yet. If you leave now, you can lose them.');
+  await expect(leave).not.toContainText('stays in this tab');
+  await leave.getByRole('button', { name: 'Cancel', exact: true }).click();
+  mock.release('client-1');
+  await expect.poll(() => mock.text).toBe(title + 'Marzipan ' + planBody);
+  await expectPageValue(editor, 'Marzipan ' + planBody);
+  // The server has every word now, so the page can be left at once.
+  await page.getByRole('link', { name: 'Back to pages' }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(leave).toHaveCount(0);
+});
+
 test('a note just left is saved before the pages are listed and searched', async ({ page }) => {
   const mock = new LiveMock(planText);
   mock.savesSoon = false;
