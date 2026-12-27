@@ -60,3 +60,27 @@ func TestExtraEnvironmentReachesRunAndModelCheckBehindPisOwn(t *testing.T) {
 	}
 	check("model check")
 }
+
+// Without a chosen model the check leaves the choice to Pi. Its default can come from an extension, so those load.
+func TestCheckWithoutAModelUsesPisOwn(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "pi")
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > '"+dir+"/args'\necho OK\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := (Runner{Executable: exe}).Validate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(filepath.Join(dir, "args"))
+	for _, flag := range []string{"--provider", "--model", "--thinking", "--no-extensions"} {
+		if strings.Contains(string(data), flag) {
+			t.Errorf("%s in %s", flag, data)
+		}
+	}
+	if !strings.Contains(string(data), "--no-tools") {
+		t.Errorf("tools are not off: %s", data)
+	}
+	if err := (Runner{Executable: exe, Provider: "local"}).Validate(context.Background()); err == nil {
+		t.Error("a provider without a model passed")
+	}
+}

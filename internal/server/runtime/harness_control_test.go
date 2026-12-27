@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -71,6 +72,48 @@ func TestHarnessControlValidatesOnceAndReportsNoDiagnostics(t *testing.T) {
 	data, err := os.ReadFile(marker)
 	if err != nil || string(data) != "call\n" || reports != 2 {
 		t.Fatalf("probe repeated or missing: %q reports=%d %v", data, reports, err)
+	}
+}
+
+// Each agent of one program has its own model and its own real check. The checks take turns, and each result is reported
+// before the next check starts, so an agent is ready without waiting for the others.
+func TestAgentsOfOneProgramAreCheckedOneAtATime(t *testing.T) {
+	dir := t.TempDir()
+	exe, calls, busy := filepath.Join(dir, "claude"), filepath.Join(dir, "calls"), filepath.Join(dir, "busy")
+	// mkdir fails when another check still runs. The model is a flag.
+	mustWrite(t, exe, "#!/bin/sh\ncase \"$*\" in *model-*) ;; *) exit 0;; esac\nmkdir '"+busy+"' || { echo overlap >> '"+calls+"'; exit 1; }\necho \"$*\" | grep -o 'model-[0-9]' >> '"+calls+"'\nsleep 0.1\nrmdir '"+busy+"'\necho '{\"type\":\"result\",\"is_error\":false,\"result\":\"OK\"}'\n", 0o700)
+	t.Setenv("ANTHROPIC_API_KEY", "made-up-key")
+	natives, replies := map[string]nativeHarness{}, map[string]any{}
+	for i := range 6 {
+		name := fmt.Sprintf("agent-%d", i)
+		natives[name] = nativeHarness{adapter: "claude", executable: exe}
+		replies[name] = map[string]any{"revision": 1, "validation": 1, "provider": "anthropic", "model": fmt.Sprintf("model-%d", i), "status": "pending"}
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	var passed []int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var report harnessAgentsReport
+		_ = json.NewDecoder(r.Body).Decode(&report)
+		count := 0
+		for _, agent := range report.Agents {
+			if agent.Result == "passed" {
+				count++
+			}
+		}
+		if passed = append(passed, count); count == len(natives) {
+			cancel()
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"agents": replies})
+	}))
+	defer server.Close()
+	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret", workerID: "worker", bootID: "boot", harnessRuns: newHarnessRuns(natives)}
+	client.runHarnessControl(ctx)
+	if !slices.Equal(passed, []int{0, 1, 2, 3, 4, 5, 6}) {
+		t.Errorf("agents passed in each report: %v, want one more each time", passed)
+	}
+	if data, _ := os.ReadFile(calls); string(data) != "model-0\nmodel-1\nmodel-2\nmodel-3\nmodel-4\nmodel-5\n" {
+		t.Errorf("model calls: %q, want one for each agent and never two at once", data)
 	}
 }
 
@@ -176,7 +219,7 @@ func TestAgentReportReachesAnOlderController(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		status := http.StatusOK
-		if refuseAll || strings.Contains(string(body), "isolation") {
+		if refuseAll || strings.Contains(string(body), "isolation") || strings.Contains(string(body), "created_agents") {
 			status = http.StatusBadRequest
 		}
 		statuses = append(statuses, status)
@@ -192,14 +235,19 @@ func TestAgentReportReachesAnOlderController(t *testing.T) {
 		return reply, err
 	}
 	// A report refused for another reason does not turn the field off.
-	if _, err := send(); err == nil || len(statuses) != 2 || client.isolationRejected.Load() {
+	if _, err := send(); err == nil || len(statuses) != 3 || client.isolationRejected.Load() || client.createdAgentsRejected.Load() != 0 {
 		t.Fatalf("refused report: err=%v statuses=%v", err, statuses)
 	}
 	refuseAll = false
-	if reply, err := send(); err != nil || !slices.Equal(statuses, []int{400, 200}) || reply.Agents["pi"].Revision != 3 {
+	if reply, err := send(); err != nil || !slices.Equal(statuses, []int{400, 400, 200}) || reply.Agents["pi"].Revision != 3 {
 		t.Fatalf("first report: reply=%+v err=%v statuses=%v", reply, err, statuses)
 	}
 	if _, err := send(); err != nil || !slices.Equal(statuses, []int{200}) {
 		t.Fatalf("later report: err=%v statuses=%v", err, statuses)
+	}
+	// The Controller can be updated meanwhile, so the Worker offers to take agents again after a while.
+	client.createdAgentsRejected.Store(time.Now().Add(-createdAgentsPause).Unix())
+	if _, err := send(); err != nil || !slices.Equal(statuses, []int{400, 200}) {
+		t.Fatalf("report after the pause: err=%v statuses=%v", err, statuses)
 	}
 }

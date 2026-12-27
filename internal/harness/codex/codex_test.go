@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -407,5 +408,20 @@ func TestExtraEnvironmentAndRemoteFeaturesOffReachRunAndModelCheck(t *testing.T)
 	}
 	if args := read(t, log+".args"); strings.Contains(args, "remote_plugin") {
 		t.Errorf("remote features are off by default:\n%s", args)
+	}
+}
+
+// Without a chosen model the check leaves the choice to Codex, and one half of a choice is a mistake.
+func TestCheckWithoutAModelUsesCodexsOwn(t *testing.T) {
+	exe, log := fakeCodex(t, replyWith("OK")+"exit 0\n")
+	t.Setenv("CODEX_API_KEY", "made-up-key")
+	if err := (Runner{Executable: exe}).Validate(context.Background(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if args := strings.Split(read(t, log+".args"), "\n"); slices.Contains(args, "-m") {
+		t.Fatalf("args = %s", args)
+	}
+	if err := (Runner{Executable: exe, Model: "gpt-6.2-sol"}).Validate(context.Background(), ""); err == nil {
+		t.Fatal("a model without a provider passed")
 	}
 }

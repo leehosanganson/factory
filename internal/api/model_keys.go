@@ -26,6 +26,8 @@ type WorkerHarnessReply struct {
 	// Agent names the agent a claim runs on. It is sent only to Workers that
 	// claim with ready_agents.
 	Agent string `json:"agent,omitempty"`
+	// Harness names the setup to run when the claim's agent is one an admin made.
+	Harness string `json:"harness,omitempty"`
 	// Agents carries each reported agent's settings to a Worker that sends named agents.
 	Agents map[string]WorkerAgentReply `json:"agents,omitempty"`
 }
@@ -34,6 +36,8 @@ type WorkerHarnessReply struct {
 type WorkerAgentReply struct {
 	HarnessSettings
 	APIKey string `json:"api_key,omitempty"`
+	// Harness is set for an agent an admin made: the name of the Worker's setup it runs.
+	Harness string `json:"harness,omitempty"`
 }
 
 type modelKey struct {

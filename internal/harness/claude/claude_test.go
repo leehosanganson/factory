@@ -275,3 +275,18 @@ func TestTextOnlyRunHasNoToolsPermissionsOrSession(t *testing.T) {
 		t.Fatalf("state dir has %d files, want none", len(entries))
 	}
 }
+
+// Without a chosen model the check leaves the choice to Claude Code, and one half of a choice is a mistake.
+func TestCheckWithoutAModelUsesClaudesOwn(t *testing.T) {
+	exe, log := fakeClaude(t, `echo '{"type":"result","is_error":false,"result":"OK"}'`+"\n")
+	t.Setenv("ANTHROPIC_API_KEY", "made-up-key")
+	if err := (Runner{Executable: exe}).Validate(context.Background(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if args := read(t, log+".args"); strings.Contains(args, "--model") {
+		t.Fatalf("args = %s", args)
+	}
+	if err := (Runner{Executable: exe, Model: "opus"}).Validate(context.Background(), ""); err == nil {
+		t.Fatal("a model without a provider passed")
+	}
+}

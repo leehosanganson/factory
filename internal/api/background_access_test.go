@@ -124,7 +124,7 @@ func TestARunSaysItWaitsForTheSandbox(t *testing.T) {
 	says("a Worker with the sandbox", false)
 	now = now.Add(workerIsolationLifetime - time.Second)
 	w.handler.harness.mu.Lock()
-	w.handler.recordIsolationLocked("new", nil, now)
+	w.handler.recordWorkerLocked(harnessReport{WorkerID: "new"}, nil, now)
 	w.handler.harness.mu.Unlock()
 	now = now.Add(time.Minute)
 	says("a busy Worker still reports", false)

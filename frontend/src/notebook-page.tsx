@@ -40,7 +40,7 @@ import { LiveAgents, LivePeopleStack, SuggestionBar, SuggestionPopover, useLiveP
 import { InstructField, ReplyField } from './live/delegate';
 import { CommentList, focusComment, LiveComments } from './live/comments';
 import { sectionSpan } from './live/sections';
-import type { AgentChoice } from './agent-field';
+import { agentAtStart, type AgentChoice } from './agent-field';
 import { EditorMenu } from './editor/menu';
 import { EditorMenuList } from './editor/menu-list';
 import { insertOptions, pageOptions } from './editor/insert';
@@ -747,18 +747,13 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
     const start = body.lastIndexOf('\n', end - 1) + 1;
     const line = body.slice(start, end);
     if (!line.startsWith('@')) return false;
-    const command = line.slice(1).toLowerCase();
-    for (const agent of setup.agents ?? []) {
-      for (const alias of [agent.label, agent.name]) {
-        if (!alias || !(command === alias.toLowerCase() || command.startsWith(alias.toLowerCase() + ' '))) continue;
-        const remaining = prefix + body.slice(0, start) + body.slice(end + 1);
-        setMention({ agent: agent.name, remaining, ...(liveSession ? { line: { text: line, place: liveSession.follow(prefix.length + start, prefix.length + end) } } : {}) });
-        setHandText(line.slice(alias.length + 1).trim());
-        setHanding(true);
-        return true;
-      }
-    }
-    return false;
+    const found = agentAtStart(setup.agents ?? [], line.slice(1));
+    if (!found) return false;
+    const remaining = prefix + body.slice(0, start) + body.slice(end + 1);
+    setMention({ agent: found.agent.name, remaining, ...(liveSession ? { line: { text: line, place: liveSession.follow(prefix.length + start, prefix.length + end) } } : {}) });
+    setHandText(line.slice(found.length + 1).trim());
+    setHanding(true);
+    return true;
   }
 
   // dropMention takes the line that was sent to the agent out of the page. On a live page others may have written since:

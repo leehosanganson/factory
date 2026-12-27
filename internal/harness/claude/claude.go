@@ -175,15 +175,13 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 }
 
 // Validate makes one tool-free, unsaved request. Like Pi, a failure leaves the
-// Worker only as a fixed reason; Claude Code's output is never retained.
+// Worker only as a fixed reason; Claude Code's output is never retained. Without
+// a provider and model it checks the model Claude Code uses by itself.
 func (r Runner) Validate(ctx context.Context, provider string) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	if provider != Provider {
+	if provider != Provider && (provider != "" || r.Model != "") {
 		return harness.ValidationError{Reason: harness.ReasonUnknownProvider}
-	}
-	if r.Model == "" {
-		return errors.New("model required")
 	}
 	dir, err := os.MkdirTemp("", "factory-model-check-")
 	if err != nil {
@@ -191,7 +189,10 @@ func (r Runner) Validate(ctx context.Context, provider string) error {
 	}
 	defer os.RemoveAll(dir)
 	output := &harness.BoundedCapture{Max: maxDiagnosticBytes}
-	args := append([]string{"-p", "--no-session-persistence", "--tools", "", "--output-format", "json", "--model", r.Model}, plain...)
+	args := append([]string{"-p", "--no-session-persistence", "--tools", "", "--output-format", "json"}, plain...)
+	if r.Model != "" {
+		args = append(args, "--model", r.Model)
+	}
 	configDir := ""
 	if r.Sandbox != nil {
 		if configDir, err = sandboxConfig(dir); err != nil {
