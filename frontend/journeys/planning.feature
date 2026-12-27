@@ -26,6 +26,17 @@ Feature: Plan the work ahead
     When I run "Water the plants" now
     Then "Sam" finds "Assigned to you: Water the plants" in the Inbox
 
+  Scenario: Give an agent work on a schedule
+    When I schedule "Write three ideas" in "Garden" for "Claude Code" every weekday at 9:00
+    Then the schedule of "Write three ideas" says "Every weekday at 9:00 AM"
+    When I run "Write three ideas" now
+    And I open the Board
+    And I open the ticket "Write three ideas"
+    Then the ticket is with "Claude Code"
+    And the agent answers "I wrote a note with three ideas."
+    When I keep the result
+    Then the ticket is done
+
   Scenario: Cancel one day of an event that comes back every week
     When I add the event "Market" for every week
     Then the Calendar shows "Market" next week
