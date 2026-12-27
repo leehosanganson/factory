@@ -890,7 +890,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
   return (
     <section className="decision-block" aria-label="Outcome and next action">
       {step && <StepLine step={step} />}
-      {session.role === 'submitter' && job?.can_stop && (key === 'working' || key === 'queued' || threadStopping) && (job.status === 'queued' || job.status === 'running') && !job.interrupted && (
+      {job?.can_stop && (key === 'working' || key === 'queued' || threadStopping) && (job.status === 'queued' || job.status === 'running') && !job.interrupted && (
         <StopRequest
           key={'stop-' + job.id}
           job={job}

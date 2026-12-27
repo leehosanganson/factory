@@ -6,6 +6,7 @@ import { Breakable, ListError } from './page';
 import { useAnnounce } from './announcer';
 import { Icon } from './icons';
 import { presetChoices, projectChecksPath, type ProjectCheckPreset } from './project-checks';
+import { folderStateWords, type FolderView } from './folder-settings';
 import { ProjectPeopleButton, useProjectAccess, type ProjectPeople } from './project-people';
 import type { ProjectSource } from './project-source';
 import { plural, type Session } from './request-review';
@@ -95,11 +96,19 @@ function agentStatus(snapshot: Snapshot | undefined | null): { status: string; t
 export function CodeOverview({ session, source, retry, changed }: { session: Session; source?: ProjectSource; retry: () => void; changed: () => void }) {
   const { csrf = '', repositories = [] } = session;
   const { access, failed, read } = useProjectAccess(csrf, repositories.join('\n'));
-  // A project that is offline now is only in the list of who can open what.
-  const offline = access?.projects.filter(item => !item.notebook && !repositories.includes(item.project)).map(item => item.project) ?? [];
+  const folders = useStatus<FolderView>('/ui/api/v1/folder/projects');
+  // A project that cannot take work now is only in the list of who can open what.
+  const notReady = access?.projects.filter(item => !item.notebook && !repositories.includes(item.project)).map(item => item.project) ?? [];
   const notebooks = access?.projects.filter(item => item.notebook) ?? [];
   const isNotebook = (name: string) => source?.notebooks?.includes(name) || notebooks.some(item => item.project === name);
-  const projects = [...repositories.filter(name => !isNotebook(name)), ...offline];
+  const projects = [...repositories.filter(name => !isNotebook(name)), ...notReady];
+  // Its folder says why. One that no Worker reports is offline.
+  const whyNotReady = (name: string) => {
+    if (folders === undefined) return 'Checking…';
+    if (!folders) return 'Status unavailable';
+    const state = folders.projects.find(item => item.name === name)?.state;
+    return state ? folderStateWords(state) : 'Offline';
+  };
   const failure = source?.githubFailed ? 'Factory could not load your GitHub settings. Check your connection.' : failed ? 'Factory could not load who can open your projects. Check your connection.' : '';
   const people = (item?: ProjectPeople) => access && item && <ProjectPeopleButton project={item} access={access} csrf={csrf} read={read} changed={changed}/>;
   useAnnounce(failure, 'assertive');
@@ -111,7 +120,7 @@ export function CodeOverview({ session, source, retry, changed }: { session: Ses
         {projects.map(name => {
           const folder = session.folder_projects?.includes(name);
           const github = source.githubAliases.includes(name);
-          const origin = name === practiceProject ? 'Practice' : folder ? 'Projects folder' : github ? 'GitHub' : source.linkURLs[name] ? 'Public link' : offline.includes(name) ? 'Offline' : 'Server';
+          const origin = name === practiceProject ? 'Practice' : folder ? 'Projects folder' : github ? 'GitHub' : source.linkURLs[name] ? 'Public link' : notReady.includes(name) ? whyNotReady(name) : 'Server';
           const unknown = origin === 'Server' && (!source.linksKnown || source.githubFailed);
           return <li key={name}><strong title={name}><Breakable name={name}/></strong><span className="muted">{unknown ? 'Status unavailable' : origin}</span>
             {github && source.github !== 'connected' && <span>Disconnected</span>}
