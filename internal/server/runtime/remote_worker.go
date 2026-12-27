@@ -1335,6 +1335,9 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 	if err != nil {
 		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureWorkspace)
 	}
+	if folder {
+		rememberFolderBranch(jobCtx, config.ProjectsFolder, claim.FolderProject.Alias, claim.Job.ID)
+	}
 	publisher := client.publisher
 	if project != nil {
 		publisher = projectPublisher(*project)

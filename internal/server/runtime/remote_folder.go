@@ -111,6 +111,8 @@ type folderActionDelivery struct {
 	Kind    string `json:"kind"`
 	Name    string `json:"name"`
 	ShortID string `json:"short_id,omitempty"`
+	// AnyBranch is a person's choice to apply to the open branch, whichever it is.
+	AnyBranch bool `json:"any_branch,omitempty"`
 	// QueuedMS is how long the Controller held the action, on its own clock.
 	QueuedMS int64 `json:"queued_ms"`
 }
@@ -184,7 +186,11 @@ func runFolderAction(ctx context.Context, root string, action folderActionDelive
 		}
 		return "Created " + action.Name + " with version control.", nil
 	case "apply":
-		err := folder.Apply(ctx, action.Name, action.ShortID)
+		apply := folder.Apply
+		if action.AnyBranch {
+			apply = folder.ApplyHere
+		}
+		err := apply(ctx, action.Name, action.ShortID)
 		if errors.Is(err, projectsfolder.ErrAlreadyApplied) {
 			// The Controller can lose track of an applied change, so asking again succeeds and changes nothing.
 			return "These changes are already in " + action.Name + ".", nil
@@ -200,6 +206,18 @@ func runFolderAction(ctx context.Context, root string, action folderActionDelive
 		return "Undid the result in " + action.Name + ".", nil
 	}
 	return "", errors.New("that projects folder action is not known")
+}
+
+// rememberFolderBranch notes the branch a job's work starts from, so approval can tell when another one is open.
+// Without the note a result is applied to whatever branch is open, as before.
+func rememberFolderBranch(ctx context.Context, root, alias, jobID string) {
+	folder, err := openProjectsFolder(root)
+	if err == nil {
+		err = folder.RememberBranch(ctx, alias, jobID[:8])
+	}
+	if err != nil {
+		log.Printf("job %s: the branch it started from was not remembered", jobID)
+	}
 }
 
 // publishFolderResult stores a job's commit in the project as factory/<short job ID>.

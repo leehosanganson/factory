@@ -291,3 +291,38 @@ func TestFolderActionWithoutTheFolderSaysWhoToAsk(t *testing.T) {
 		t.Fatalf("error = %v, want %q", err, want)
 	}
 }
+
+func TestFolderApplyOnAnotherBranchNeedsAnyBranch(t *testing.T) {
+	ctx := context.Background()
+	_, project := folderTestRoot(t)
+	projectRoot := filepath.Dir(project)
+	start := folderTestGit(t, project, "symbolic-ref", "--short", "HEAD")
+	rememberFolderBranch(ctx, projectRoot, "site", folderTestJobID)
+	job, commit := folderTestJobClone(t, project, "result.txt")
+	if err := publishFolderResult(ctx, projectRoot, "site", job, commit, folderTestJobID); err != nil {
+		t.Fatal(err)
+	}
+	folderTestGit(t, project, "checkout", "-q", "-b", "other")
+	apply := folderActionDelivery{ID: "a", Kind: "apply", Name: "site", ShortID: folderTestJobID[:8]}
+	_, err := runFolderAction(ctx, projectRoot, apply)
+	if open, expected, ok := projectsfolder.ParseBranchMismatch(errString(err)); !ok || open != "other" || expected != start {
+		t.Fatalf("apply on another branch: %v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(project, "result.txt")); !os.IsNotExist(statErr) {
+		t.Fatal("a refused apply changed the project")
+	}
+	apply.AnyBranch = true
+	if _, err := runFolderAction(ctx, projectRoot, apply); err != nil {
+		t.Fatalf("apply anyway: %v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(project, "result.txt")); statErr != nil {
+		t.Fatal("apply anyway did not bring the result")
+	}
+}
+
+func errString(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}

@@ -138,6 +138,9 @@ func (h *Handler) approveFolder(w http.ResponseWriter, r *http.Request, s restjo
 		return
 	}
 	action, ok := f.queueLocked("apply", name, job.ID[:8])
+	if ok {
+		action.AnyBranch = r.Header.Get("Factory-Open-Branch") == "ok"
+	}
 	if !ok {
 		f.mu.Unlock()
 		writeError(w, 409, "folder_busy", "Factory is busy with other changes. Try again in a moment.")
@@ -187,6 +190,9 @@ func (h *Handler) threadFolderResult(s restjobs.ThreadSnapshot) (string, *Folder
 		switch action.Status {
 		case "failed":
 			result.ApprovalError = action.Message
+			if action.Mismatch != nil {
+				result.ApprovalError, result.OtherBranch = "", action.Mismatch
+			}
 		case "done":
 		default:
 			result.Applying = true

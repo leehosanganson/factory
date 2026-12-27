@@ -53,15 +53,19 @@ type FolderProject struct {
 
 // folderAction is a file operation the Worker runs against the projects folder.
 type folderAction struct {
-	approval  *folderApproval
-	ID        string    `json:"id"`
-	Kind      string    `json:"kind"`
-	Alias     string    `json:"alias"`
-	ShortID   string    `json:"-"`
-	Status    string    `json:"status"`
-	Message   string    `json:"message"`
-	UpdatedAt time.Time `json:"updated_at"`
-	CreatedAt time.Time `json:"-"`
+	approval *folderApproval
+	ID       string `json:"id"`
+	Kind     string `json:"kind"`
+	Alias    string `json:"alias"`
+	ShortID  string `json:"-"`
+	// AnyBranch is a person's choice to add the change to whichever branch is open.
+	AnyBranch bool `json:"-"`
+	// Mismatch is set when the Worker refused because another branch is open.
+	Mismatch  *FolderOtherBranch `json:"-"`
+	Status    string             `json:"status"`
+	Message   string             `json:"message"`
+	UpdatedAt time.Time          `json:"updated_at"`
+	CreatedAt time.Time          `json:"-"`
 }
 
 // folderRegistry holds the latest folder report and pending actions in memory.
@@ -169,6 +173,14 @@ type FolderResult struct {
 	Branch        string `json:"branch"`
 	Applied       bool   `json:"applied"`
 	Undone        bool   `json:"undone"`
+	// OtherBranch is set when the last approval was refused because another branch is open than the one the work started from.
+	OtherBranch *FolderOtherBranch `json:"other_branch,omitempty"`
+}
+
+// FolderOtherBranch names the branch that is open and the one the change started from.
+type FolderOtherBranch struct {
+	Open     string `json:"open"`
+	Expected string `json:"expected"`
 }
 
 const maxFolderResults = 200
@@ -350,6 +362,8 @@ type folderActionDeliver struct {
 	Kind    string `json:"kind"`
 	Name    string `json:"name"`
 	ShortID string `json:"short_id,omitempty"`
+	// AnyBranch tells the Worker to apply to the open branch, whichever it is. Only sent after the Worker named a mismatch.
+	AnyBranch bool `json:"any_branch,omitempty"`
 	// QueuedMS is how long the action waited, measured on this server's clock.
 	QueuedMS int64 `json:"queued_ms"`
 }
@@ -407,6 +421,8 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 							action.Status = "failed"
 							action.Message = "The change was applied, but the request could not close. Ask an admin to check the latest run."
 						}
+					} else if open, expected, ok := projectsfolder.ParseBranchMismatch(result.Message); ok {
+						action.Mismatch = &FolderOtherBranch{Open: open, Expected: expected}
 					} else {
 						if action.Message == "" {
 							action.Message = "Factory could not apply this change"
@@ -438,7 +454,7 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 			}
 			action.Status = "running"
 			action.UpdatedAt = now
-			response.Actions = append(response.Actions, folderActionDeliver{ID: action.ID, Kind: action.Kind, Name: action.Alias, ShortID: action.ShortID, QueuedMS: now.Sub(action.CreatedAt).Milliseconds()})
+			response.Actions = append(response.Actions, folderActionDeliver{ID: action.ID, Kind: action.Kind, Name: action.Alias, ShortID: action.ShortID, AnyBranch: action.AnyBranch, QueuedMS: now.Sub(action.CreatedAt).Milliseconds()})
 		}
 	}
 	return response
