@@ -177,11 +177,14 @@ func checkScheduleKinds(t *testing.T, store scheduleKindStore) {
 	if _, err := store.Cancel(page.Runs[0].JobID); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := store.CompleteThreadAs(page.Runs[0].ThreadID, "alice", false); err != nil {
+		t.Fatal(err)
+	}
 	if err := store.DispatchDueScheduleKinds(t.Context(), due.Add(3*time.Minute), 8, []string{"agent"}); err != nil {
 		t.Fatal(err)
 	}
 	if a := scheduleRunCount(t, store, agent.ID); a != 2 {
-		t.Fatalf("agent runs=%d after the waiting one left the queue, want 2", a)
+		t.Fatalf("agent runs=%d after the ticket of the waiting one was closed, want 2", a)
 	}
 }
 

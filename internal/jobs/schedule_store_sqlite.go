@@ -517,7 +517,7 @@ func normalizeScheduleInput(input ScheduleInput, maxTask int) (ScheduleInput, er
 }
 
 // RunScheduleNow admits one run of the schedule immediately, through the same
-// capacity and provenance rules as a timed occurrence.
+// capacity and provenance rules as a timed occurrence. An open ticket of an earlier run does not hold it back.
 func (s *SQLiteStore) RunScheduleNow(id, actor string, operator bool) (ScheduleRun, error) {
 	owner, err := normalizePrincipalID(actor)
 	if err != nil {
@@ -557,12 +557,12 @@ func (s *SQLiteStore) RunScheduleNow(id, actor string, operator bool) (ScheduleR
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	schedule.startedBy = owner
 	key := scheduleRunNowKey(schedule.ID, schedule.Revision, now)
-	targetID, err := s.admitScheduleRun(context.Background(), tx, s.resolve(schedule), now, key)
+	run, err := admitScheduleRun(context.Background(), s, tx, s.config, s.resolve(schedule), now, key, false)
 	if err != nil {
 		return ScheduleRun{}, err
 	}
 	if err = tx.Commit(); err != nil {
 		return ScheduleRun{}, errors.New("commit SQLite schedule run")
 	}
-	return scheduleRunNow(schedule, targetID, now), nil
+	return run, nil
 }

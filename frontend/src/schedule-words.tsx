@@ -232,13 +232,14 @@ function cronFromPlan(plan: Plan) {
   return cronOnDays(hour, minute, plan.days);
 }
 
-// Fact is one piece of a row's quiet line. A tone colours words that already say what is wrong.
-export type Fact = string | { words: string; tone: 'warn' | 'bad' };
+// Fact is one piece of a row's quiet line. A tone colours words that already say what is wrong, and
+// an href is the ticket they are about.
+export type Fact = string | { words: string; tone: 'warn' | 'bad'; href?: string };
 
 // Facts is a row's one quiet line. Each fact stays whole and carries the separator before it, which is real text for
 // copying and screen readers; the styles hide it where a line starts.
 export function Facts({ facts }: { facts: Fact[] }) {
-  return <p className="schedule-facts">{facts.map((fact, index) => <Fragment key={index}>{index > 0 && ' '}<bdi>{index > 0 && <i>· </i>}{typeof fact === 'string' ? <span>{fact}</span> : <span data-tone={fact.tone}>{fact.words}</span>}</bdi></Fragment>)}</p>;
+  return <p className="schedule-facts">{facts.map((fact, index) => <Fragment key={index}>{index > 0 && ' '}<bdi>{index > 0 && <i>· </i>}{typeof fact === 'string' ? <span>{fact}</span> : <span data-tone={fact.tone}>{fact.href ? <a href={fact.href} title="Open ticket">{fact.words}</a> : fact.words}</span>}</bdi></Fragment>)}</p>;
 }
 
 // Monday first; null means every day.

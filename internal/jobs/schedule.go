@@ -49,7 +49,7 @@ func (a ScheduleAssignee) Valid() bool {
 	return false
 }
 
-// ScheduleDirectory is what a store needs from the server to create a teammate's ticket.
+// ScheduleDirectory is what a store needs from the server to create the ticket of a run.
 type ScheduleDirectory struct {
 	// Assignable reports whether a person can still own a ticket.
 	Assignable func(principalID string) bool
@@ -67,12 +67,10 @@ func (d *scheduleDirectory) SetScheduleDirectory(directory ScheduleDirectory) {
 
 // resolve checks the person when an occurrence is due, not only when the schedule was saved.
 func (d *scheduleDirectory) resolve(schedule Schedule) Schedule {
-	if schedule.Assignee.Kind == "person" {
-		directory := d.directory.Load()
-		if directory == nil || !directory.Assignable(schedule.Assignee.Owner) {
-			schedule.Assignee.Owner = ""
-		}
-		schedule.ticketSessions = directory != nil && directory.Sessions
+	directory := d.directory.Load()
+	schedule.ticketSessions = directory != nil && directory.Sessions
+	if schedule.Assignee.Kind == "person" && (directory == nil || !directory.Assignable(schedule.Assignee.Owner)) {
+		schedule.Assignee.Owner = ""
 	}
 	return schedule
 }
@@ -117,6 +115,7 @@ type ScheduleStore interface {
 	MutateSchedule(id, owner string, revision int64, mutation ScheduleMutation, input *ScheduleInput) (Schedule, error)
 	MutateScheduleAs(id, actor string, operator bool, revision int64, mutation ScheduleMutation, input *ScheduleInput) (Schedule, error)
 	RunScheduleNow(id, actor string, operator bool) (ScheduleRun, error)
+	OpenScheduleTicket(ctx context.Context, schedule Schedule) (string, error)
 }
 
 type ScheduleAuditEvent struct {
@@ -134,6 +133,8 @@ type ScheduleAuditPage struct {
 	NextRevision int64
 }
 
+// ScheduleRun is one run of a schedule. ThreadID is its ticket; an agent's run from before runs had tickets has none.
+// JobID is the first Job of an agent's run, and empty for a teammate's.
 type ScheduleRun struct {
 	ThreadID     string    `json:"thread_id,omitempty"`
 	OccurrenceAt time.Time `json:"occurrence_at"`
