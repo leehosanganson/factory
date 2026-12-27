@@ -1,14 +1,9 @@
 import { expect, type Page } from '@playwright/test';
-import { openPage, Then, untilStored, When } from './shared.js';
+import { openPage, Then, When } from './shared.js';
 
 When('I search Factory for {string}', async ({ page }, word: string) => {
-  const search = page.getByRole('combobox', { name: 'Search Factory', exact: true });
-  await untilStored(async () => {
-    if (await search.isVisible()) await page.keyboard.press('Escape');
-    await page.keyboard.press('Control+k');
-    await search.fill(word);
-    await expect(page.getByRole('option', { name: /^Note / }).first()).toBeVisible({ timeout: 2000 });
-  });
+  await page.keyboard.press('Control+k');
+  await page.getByRole('combobox', { name: 'Search Factory', exact: true }).fill(word);
 });
 When('I choose the note {string}', ({ page }, title: string) => page.getByRole('option', { name: new RegExp(`^Note ${title}`) }).click());
 
@@ -33,10 +28,7 @@ Then('the list has {string} but not {string}', async ({ page }, shown: string, h
 const cards = (page: Page) => page.getByRole('region', { name: 'Canvas', exact: true }).getByRole('group', { name: 'Cards', exact: true });
 
 Then('the canvas shows {string} linked to {string}', async ({ page }, from: string, to: string) => {
-  await untilStored(async () => {
-    await page.reload();
-    await expect(cards(page).getByRole('link', { name: new RegExp(`^${from}`) })).toBeVisible();
-    await expect(cards(page)).toContainText(`Linked to ${to}`, { timeout: 2000 });
-  });
+  await expect(cards(page).getByRole('link', { name: new RegExp(`^${from}`) })).toBeVisible();
+  await expect(cards(page)).toContainText(`Linked to ${to}`);
 });
 When('I open {string} on the canvas', ({ page }, title: string) => cards(page).getByRole('link', { name: new RegExp(`^${title}`) }).click());

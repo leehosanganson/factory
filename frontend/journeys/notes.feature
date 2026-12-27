@@ -92,3 +92,4 @@ Feature: Notes that people and agents write together
     When I let the agent combine the changes
     Then the result says "Tomatoes, basil, chives and mint."
     And I can keep the combined changes
+    And the note "Seeds to buy" in "Garden" says "Tomatoes, basil, chives and mint."

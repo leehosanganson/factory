@@ -861,6 +861,140 @@ test('leaving the page takes this tab\'s cursor off it at once', async ({ page }
   await expect.poll(() => mock.cursorSent).toBeNull();
 });
 
+test('the cursor others see follows this tab\'s own typing once it is accepted', async ({ page }) => {
+  const mock = new LiveMock(planText);
+  const editor = await openPlan(page, mock);
+  await placePageCursor(editor, 0);
+  await page.keyboard.type('Now: ');
+  await expect.poll(() => mock.text).toBe(title + 'Now: ' + planBody);
+  await expect.poll(() => mock.cursorSent).toEqual({ anchor: title.length + 5, head: title.length + 5, rev: mock.rev });
+});
+
+test('leaving with words the server does not have yet says they can be lost, and Cancel keeps them', async ({ page }) => {
+  const mock = new LiveMock(planText);
+  const editor = await openPlan(page, mock);
+  mock.hold('client-1');
+  await placePageCursor(editor, 0);
+  await page.keyboard.type('Marzipan ');
+  await page.getByRole('link', { name: 'Back to pages' }).click();
+  const leave = page.getByRole('dialog', { name: 'Leave this page?', exact: true });
+  await expect(leave).toContainText('Your last changes are not saved yet. If you leave now, you can lose them.');
+  await expect(leave).not.toContainText('stays in this tab');
+  await leave.getByRole('button', { name: 'Cancel', exact: true }).click();
+  mock.release('client-1');
+  await expect.poll(() => mock.text).toBe(title + 'Marzipan ' + planBody);
+  await expectPageValue(editor, 'Marzipan ' + planBody);
+  // The server has every word now, so the page can be left at once.
+  await page.getByRole('link', { name: 'Back to pages' }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(leave).toHaveCount(0);
+});
+
+test('a note just left is saved before the pages are listed and searched', async ({ page }) => {
+  const mock = new LiveMock(planText);
+  mock.savesSoon = false;
+  let saved!: () => void;
+  mock.saving = new Promise((resolve) => { saved = resolve; });
+  const editor = await openPlan(page, mock);
+  const listed: string[] = [];
+  await page.route('**/notebooks/house-plan/pages', async (route) => {
+    listed.push(mock.disk);
+    await route.fallback();
+  });
+  await page.route('**/notebooks/search?*', (route) => {
+    const found = mock.disk.includes(new URL(route.request().url()).searchParams.get('q')!);
+    return route.fulfill({ json: { truncated: false, results: found ? [{ notebook: 'house-plan', notebook_title: 'House plan', file: 'plan.md', title: 'Renovation plan', snippet: '' }] : [] } });
+  });
+  await placePageCursor(editor, 0);
+  await page.keyboard.type('Marzipan ');
+  await expect.poll(() => mock.text).toBe(title + 'Marzipan ' + planBody);
+  const asked = page.waitForRequest((request) => request.url().endsWith('/live/save'));
+  await page.getByRole('link', { name: 'Back to pages' }).click();
+  await expect(page.getByLabel('Page text')).toHaveCount(0);
+  await page.keyboard.press('Control+k');
+  await page.getByRole('combobox').fill('Marzipan');
+  await asked;
+  saved();
+  await expect(page.getByRole('option', { name: /Renovation plan/ })).toBeVisible();
+  expect(listed.length).toBeGreaterThan(0);
+  expect(listed.filter((text) => !text.includes('Marzipan'))).toEqual([]);
+});
+
+test('a note just left is saved before This week reads its dated lines', async ({ page }) => {
+  const mock = new LiveMock(planText);
+  mock.savesSoon = false;
+  let saved!: () => void;
+  mock.saving = new Promise((resolve) => { saved = resolve; });
+  const editor = await openPlan(page, mock);
+  const read: string[] = [];
+  await page.route('**/ui/api/v1/digest?*', (route) => {
+    const skipped = new URL(route.request().url()).searchParams.get('notebooks') === 'skip';
+    if (!skipped) read.push(mock.disk);
+    const text = mock.disk.includes('Order the seeds') ? 'Order the seeds' : 'Buy tiles';
+    return route.fulfill({ json: {
+      truncated: false, timezone: 'UTC', notebooks_skipped: skipped || undefined,
+      week_start: '2026-12-07', week_end: '2026-12-14', previous_week_start: '2026-11-30', next_week_start: '2026-12-14', current_week_start: '2026-12-07',
+      counts: { needs_attention: 0, in_progress: 0, waiting: 0, finished: 0 }, needs_attention: [], in_progress: [], waiting: [], finished: [],
+      reminders: skipped ? undefined : [{ notebook: 'house-plan', notebook_title: 'House plan', page: 'plan.md', page_title: 'Renovation plan', line: 3, text, date: '2026-12-09' }],
+    } });
+  });
+  await placePageCursor(editor, 0);
+  await page.keyboard.type('Order the seeds ');
+  await expect.poll(() => mock.text).toBe(title + 'Order the seeds ' + planBody);
+  const asked = page.waitForRequest((request) => request.url().endsWith('/live/save'));
+  const first = page.waitForResponse((response) => response.url().includes('notebooks=skip'));
+  await visitPage(page, 'This week');
+  await asked;
+  await first;
+  // The rest of the week shows meanwhile. Its lines stay on their way until the note is saved.
+  await expect(page.locator('#digest-coming-up').locator('..')).toHaveAttribute('aria-busy', 'true');
+  await page.waitForTimeout(300);
+  expect(read).toEqual([]);
+  saved();
+  await expect(page.getByText('Order the seeds', { exact: true })).toBeVisible();
+  expect(read).toEqual([title + 'Order the seeds ' + planBody]);
+});
+
+test('when a note just left cannot be saved, the pages still load and its text is there when it is opened again', async ({ page }) => {
+  const mock = new LiveMock(planText);
+  mock.savesSoon = false;
+  const editor = await openPlan(page, mock);
+  let refused = 0;
+  await page.route('**/live/save', (route) => {
+    refused++;
+    return route.fulfill({ status: 503, json: { error: { code: 'notebook_unavailable', message: 'The notebook could not be reached.' } } });
+  });
+  await placePageCursor(editor, 0);
+  await page.keyboard.type('Marzipan ');
+  await expect.poll(() => mock.text).toBe(title + 'Marzipan ' + planBody);
+  await page.getByRole('link', { name: 'Back to pages' }).click();
+  await page.getByRole('main').getByRole('link', { name: 'Renovation plan' }).click();
+  await expectPageValue(editor, 'Marzipan ' + planBody);
+  expect(refused).toBe(1);
+  expect(mock.disk).toBe(planText);
+});
+
+test('when saving a note just left gets no answer, the pages load after five seconds', async ({ page }) => {
+  await page.clock.install();
+  const mock = new LiveMock(planText);
+  mock.savesSoon = false;
+  mock.saving = new Promise(() => undefined);
+  const editor = await openPlan(page, mock);
+  await placePageCursor(editor, 0);
+  await page.keyboard.type('Marzipan ');
+  await expect.poll(() => mock.text).toBe(title + 'Marzipan ' + planBody);
+  const asked = page.waitForRequest((request) => request.url().endsWith('/live/save'));
+  await page.getByRole('link', { name: 'Back to pages' }).click();
+  await asked;
+  const plan = page.getByRole('main').getByRole('link', { name: 'Renovation plan' });
+  await page.clock.runFor(2000);
+  await expect(plan).toHaveCount(0);
+  await page.clock.runFor(3000);
+  await expect(plan).toBeVisible();
+  await plan.click();
+  await expectPageValue(editor, 'Marzipan ' + planBody);
+});
+
 test('an agent at work shows with its activity, and its suggestions arrive when it finishes', async ({ page }) => {
   const mock = new LiveMock(planText);
   mock.delegate('working', 'Reading the page');

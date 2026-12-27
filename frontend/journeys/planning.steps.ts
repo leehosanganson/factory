@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { addTicket, awayFromMidnight, choose, openPage, openProject, sheet, Then, untilStored, When } from './shared.js';
+import { addTicket, awayFromMidnight, choose, openPage, openProject, sheet, Then, When } from './shared.js';
 
 When('I open the Calendar', ({ page }) => openPage(page, 'Calendar'));
 When('I add the event {string} for today', async ({ page }, title: string) => {
@@ -93,9 +93,7 @@ Then('the Calendar shows {string} the week after', async ({ page }, title: strin
 });
 
 Then('the summary of this week has {string} under {string}', async ({ page }, words: string, heading: string) => {
-  await untilStored(async () => {
-    await openPage(page, 'Inbox');
-    await page.getByRole('link', { name: 'This week', exact: true }).click();
-    await expect(page.getByRole('region', { name: new RegExp(`^${heading}`) })).toContainText(words, { timeout: 2000 });
-  });
+  await openPage(page, 'Inbox');
+  await page.getByRole('link', { name: 'This week', exact: true }).click();
+  await expect(page.getByRole('region', { name: new RegExp(`^${heading}`) })).toContainText(words);
 });
