@@ -1,5 +1,5 @@
 import { gitLabSetup, useChangeRequest } from './change-request';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { practiceProject } from './first-request';
 import { Icon } from './icons';
@@ -35,10 +35,17 @@ export function GetStarted({ executionReady, repositories, practice, csrf, onMod
   const needs = setupNeeds(executionReady, made ? ['made'] : [...repositories, ...(notebooks ?? []).map((notebook) => notebook.name)]);
   // A step finishing in the background is read once; the first summary on load is not.
   useAnnounceChange(!own && !newProject && notebooks === undefined ? '' : needs.length ? `Still needed: ${joinWords(needs)}.` : 'Setup is done.');
-  if (!needs.length && !practice) return null;
   const model = needs.includes('an AI model');
   const place = needs.includes('a project');
   const projectNext = place && executionReady === true && !practice;
+  const modelFocused = useRef(false);
+  const projectButton = useRef<HTMLButtonElement>(null);
+  // A readiness update can remove the focused model control. Leave anyone who moved on alone.
+  useLayoutEffect(() => {
+    if (projectNext && modelFocused.current && document.activeElement === document.body) projectButton.current?.focus();
+    modelFocused.current = false;
+  }, [projectNext]);
+  if (!needs.length && !practice) return null;
   return <section className="setup-summary" aria-labelledby="get-started-title">
     <div className="setup-summary-head">
       <h2 id="get-started-title">Get started</h2>
@@ -46,7 +53,7 @@ export function GetStarted({ executionReady, repositories, practice, csrf, onMod
     </div>
     {needs.length > 0 && <span className="sr-only" data-message="note">Still needed: {joinWords(needs)}.</span>}
     <ol>
-      <li aria-current={model ? 'step' : undefined}>
+      <li aria-current={model ? 'step' : undefined} onFocus={() => { modelFocused.current = true; }} onBlur={() => { modelFocused.current = false; }}>
         <StepMark done={executionReady === true}/>
         <div className="setup-text">
           <span className={executionReady ? 'done' : model ? 'next' : ''}>AI model</span>
@@ -59,7 +66,7 @@ export function GetStarted({ executionReady, repositories, practice, csrf, onMod
         <div className="setup-text">
           <span className={!place ? 'done' : projectNext ? 'next' : ''}>Project</span>
         </div>
-        {place && (newProject ? <button type="button" className={projectNext ? 'setup-primary' : 'start-choice-card'} aria-haspopup="dialog" onClick={newProject}>New project</button> : <StartChoice notebooks={notebooks}/>)}
+        {place && (newProject ? <button ref={projectButton} type="button" className={projectNext ? 'setup-primary' : 'start-choice-card'} aria-haspopup="dialog" onClick={newProject}>New project</button> : <StartChoice notebooks={notebooks}/>)}
       </li>
     </ol>
   </section>;

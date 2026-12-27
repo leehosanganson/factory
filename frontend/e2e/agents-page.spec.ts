@@ -163,8 +163,13 @@ for (const size of sizes) {
     // The key's row opens the same form at the key.
     await main(page).getByRole('button', { name: /^API key/ }).click();
     await expect(model(page).getByLabel('API key for Anthropic')).toBeFocused();
+    const testButton = model(page).getByRole('button', { name: /^(Test again|Use this model)$/ });
+    const keyInput = model(page).getByLabel('API key for Anthropic');
+    const gap = async () => (await testButton.boundingBox())!.y - (await keyInput.boundingBox())!.y;
+    const savedGap = await gap();
     await model(page).getByRole('button', { name: 'Remove saved key', exact: true }).click();
     await expect(model(page).getByRole('button', { name: 'Remove saved key', exact: true })).toHaveCount(0);
+    expect(await gap()).toBe(savedGap);
     expect(mock.writes.at(-1)).toMatchObject({ action: 'save', agent: 'claude', remove_key: true });
   });
 }

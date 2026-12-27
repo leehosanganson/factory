@@ -266,10 +266,14 @@ test('the command menu finds pages in a phone-sized window with a keyboard and k
   await expect(page.locator('.everything-page')).toBeVisible();
   await page.keyboard.press('Control+k');
   await expect(box(page)).toBeFocused();
+  await expect(box(page)).toHaveCSS('font-size', '16px');
+  await settle(page);
+  const searchTop = (await box(page).boundingBox())!.y;
   for (const query of ['s', 'budget 900']) {
     await box(page).fill(query);
     await expect(pages(page)).toHaveCount(2);
     await expect(menu(page).getByText('More pages may match.', { exact: true })).toBeVisible();
+    expect((await box(page).boundingBox())!.y).toBe(searchTop);
     for (const size of widths) {
       // The typed words stay when the window changes between the desktop and phone layouts.
       await page.setViewportSize({ width: size.width, height: size.height });
@@ -285,6 +289,26 @@ test('the command menu finds pages in a phone-sized window with a keyboard and k
   }
   await pages(page).first().click();
   await expect(page.getByRole('heading', { level: 1, name: 'Budget', exact: true })).toBeVisible();
+});
+
+for (const size of [{ height: 844, keyboard: 336 }, { height: 480, keyboard: 0 }]) test(`the phone's command menu reaches its last result on a ${size.height}px screen with a ${size.keyboard}px keyboard`, async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: size.height });
+  await openEditor(page, 'Text\n');
+  await answerSearch(page, (_, route) => route.fulfill({ json: { results: Array.from({ length: 20 }, (_, index) => ({ ...budget, file: `budget-${index}.md`, title: `Budget ${index}` })), truncated: true } }));
+  await page.route('**/ui/api/v1/goals', route => route.fulfill({ json: { goals: [] } }));
+  await visitPage(page, 'Notebooks');
+  await page.keyboard.press('Control+k');
+  // A phone's keyboard covers the page without making the window smaller.
+  await page.evaluate(inset => document.documentElement.style.setProperty('--keyboard-inset', `${inset}px`), size.keyboard);
+  await box(page).fill('budget 900');
+  await expect(pages(page).last()).toBeAttached();
+  await pages(page).last().scrollIntoViewIfNeeded();
+  await settle(page);
+  const [field, last, note] = await Promise.all([box(page), pages(page).last(), menu(page).getByText('More pages may match.', { exact: true })].map(part => part.boundingBox()));
+  expect(field!.y).toBeGreaterThanOrEqual(0);
+  expect(last!.y).toBeGreaterThanOrEqual(field!.y + field!.height);
+  expect(last!.y + last!.height).toBeLessThanOrEqual(note!.y);
+  expect(note!.y + note!.height).toBeLessThanOrEqual(size.height - size.keyboard);
 });
 
 test('Linked from lists the pages that link here, below the text and out of print and downloads', async ({ page }) => {
