@@ -7,7 +7,6 @@ import { Icon, IconButton, IconLink } from './icons';
 import type { FormEvent, ReactNode } from 'react';
 import { useAnnounce } from './announcer';
 import { providerNames } from './sign-in-providers';
-import { newAgent } from './route';
 import { NameForm } from './account-name';
 
 // User is a person's account. The server's calls and fields still say teammate.
@@ -471,7 +470,7 @@ export function UsersPage({ csrf, self, member, canInvite, signInOff, people, ag
     {teamName !== undefined && <NameForm name={teamName} csrf={csrf} saved={setTeamName} id="team-name" label={<label htmlFor="team-name">Team name (optional)</label>} path={`${base}/team-name`} action="Save team name" done="Team name saved." failure="The team name was not saved. Try again."/>}
   </>;
 
-  return <Page id="users" title="Users" className="settings-page agents-page teammates-page" tools={member ? inviteButton : <button className="page-create" onClick={() => { location.hash = newAgent; }}>New agent</button>}
+  return <Page id="users" title="Users" className="settings-page agents-page teammates-page" tools={member && inviteButton}
     back={<IconLink className="settings-back" icon="back" label={member ? 'Back to the Board' : 'Back to Settings'} href={member ? '#workbench' : '#settings'}/>}>
     {failure && <ListError message={failure} retry={() => { if (loadError) reload(); if (agentsFailed) void retryAgents(); }}/>}
     <section className="teammates-settings" aria-labelledby="people-heading">

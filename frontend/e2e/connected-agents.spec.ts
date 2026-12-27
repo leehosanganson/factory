@@ -14,8 +14,13 @@ type Mock = { agents: Agent[]; creates: unknown[]; removes: unknown[]; refuseCre
 
 const base = '/ui/api/v1/account/agents';
 const key = 'factory_' + 'k3Yq9'.repeat(8);
-const section = (page: Page) => page.getByRole('region', { name: 'Your own agents', exact: true });
-const mine = (page: Page) => section(page).getByRole('list', { name: 'Your own agents', exact: true }).getByRole('listitem');
+const section = (page: Page) => page.getByRole('main');
+const mine = (page: Page) => section(page).getByRole('list', { name: 'Agents', exact: true }).getByRole('listitem').filter({ hasText: 'Only you' });
+async function add(page: Page) {
+  await section(page).getByRole('button', { name: 'Add agent' }).click();
+  await expect(section(page).getByRole('button', { name: 'Factory runs it' })).toHaveCount(0);
+  await section(page).getByLabel('Name', { exact: true }).fill('Release bot');
+}
 const sizes = [{ width: 1280, height: 900 }, { width: 390, height: 844 }];
 
 async function mockAgents(page: Page, agents: Agent[] = []): Promise<Mock> {
@@ -61,40 +66,39 @@ for (const size of sizes) {
     await signIn(page, test.info());
     await openAgents(page);
     await noProblems(page);
-    await expect(section(page).getByLabel("Agent's name")).toHaveValue('Claude');
-    await section(page).getByRole('button', { name: 'Connect', exact: true }).click();
+    await add(page);
+    await section(page).getByRole('button', { name: 'Get command', exact: true }).click();
 
-    const panel = section(page).getByRole('region', { name: 'Run this where Claude works', exact: true });
+    const panel = section(page).getByRole('region', { name: 'Run this where Release bot works', exact: true });
     await expect(panel).toBeFocused();
-    expect(mock.creates).toEqual([{ name: 'Claude' }]);
+    expect(mock.creates).toEqual([{ name: 'Release bot' }]);
     const command = `claude mcp add --transport http factory ${new URL(page.url()).origin}/ui/api/mcp --header "Authorization: Bearer ${key}"`;
     await expect(panel.getByRole('group', { name: 'connect command' })).toHaveText(command);
     await panel.getByRole('button', { name: 'Copy connect command', exact: true }).click();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(command);
-    await expect(mine(page)).toHaveText([/Claude.*Not used yet/]);
+    await expect(panel).toContainText('Waiting for the first call');
     await panel.getByText('Not Claude Code?', { exact: true }).click();
     await expect(panel.getByRole('group', { name: 'header' })).toHaveText(`Bearer ${key}`);
     await noProblems(page);
 
     // The first call the agent makes turns the panel into good news, and takes the key off the page.
     mock.agents = [{ ...mock.agents[0], last_used_at: new Date().toISOString() }];
-    await expect(section(page).getByRole('heading', { name: 'Claude is connected', exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect(section(page).getByRole('heading', { name: 'Release bot is connected', exact: true })).toBeVisible({ timeout: 10_000 });
     await expect(page.locator('body')).not.toContainText(key);
-    await expect(mine(page)).toHaveText([/Claude.*Just now/]);
     await noProblems(page);
     await section(page).getByRole('button', { name: 'Done', exact: true }).click();
-    await expect(section(page).getByLabel("Agent's name")).toBeFocused();
+    await expect(mine(page)).toHaveText([/Release bot.*Just now/]);
   });
 }
 
 test('an agent is disconnected only after a second press, and stays when that fails', async ({ page }) => {
   const at = '2026-12-20T09:00:00Z';
-  const mock = await mockAgents(page, [{ id: 'one', name: 'Claude', created_at: at, last_used_at: at }, { id: 'two', name: 'Laptop', created_at: at }]);
+  const mock = await mockAgents(page, [{ id: 'one', name: 'Release bot', created_at: at, last_used_at: at }, { id: 'two', name: 'Laptop', created_at: at }]);
   await mockTickets(page, []);
   await signIn(page, test.info());
   await openAgents(page);
-  await section(page).getByRole('button', { name: 'Disconnect Claude', exact: true }).click();
-  const confirm = section(page).getByRole('group', { name: 'Disconnect Claude', exact: true });
+  await section(page).getByRole('button', { name: 'Disconnect Release bot', exact: true }).click();
+  const confirm = section(page).getByRole('group', { name: 'Disconnect Release bot', exact: true });
   await expect(confirm.getByRole('button', { name: 'Disconnect', exact: true })).toBeFocused();
   await noProblems(page);
   await confirm.getByRole('button', { name: 'Keep', exact: true }).click();
@@ -102,13 +106,14 @@ test('an agent is disconnected only after a second press, and stays when that fa
   expect(mock.removes).toEqual([]);
 
   mock.failRemove = true;
-  await section(page).getByRole('button', { name: 'Disconnect Claude', exact: true }).click();
+  await section(page).getByRole('button', { name: 'Disconnect Release bot', exact: true }).click();
   await confirm.getByRole('button', { name: 'Disconnect', exact: true }).click();
-  await expect(section(page).getByText('Claude is still connected. Try again.', { exact: true })).toBeVisible();
+  await expect(section(page).getByText('Release bot is still connected. Try again.', { exact: true })).toBeVisible();
   await expect(mine(page)).toHaveCount(2);
   mock.failRemove = false;
   await confirm.getByRole('button', { name: 'Disconnect', exact: true }).click();
   await expect(mine(page)).toHaveText([/Laptop/]);
+  await expect(section(page).getByRole('heading', { name: 'Agents', exact: true })).toBeFocused();
   expect(mock.removes).toEqual([{ id: 'one' }, { id: 'one' }]);
 });
 
@@ -120,10 +125,11 @@ test('a refused name keeps the text, and a list that does not load can be tried 
   await signIn(page, test.info());
   await openAgents(page);
   await expect(page.getByText('Factory could not load your connected agents. Check your connection.', { exact: true })).toBeVisible();
-  await expect(section(page)).toHaveCount(0);
+  await expect(mine(page)).toHaveCount(0);
   mock.failList = false;
   await page.getByRole('button', { name: 'Try again', exact: true }).click();
-  const field = section(page).getByLabel("Agent's name");
+  await add(page);
+  const field = section(page).getByLabel('Name', { exact: true });
   await field.fill('Desk');
   await field.press('Enter');
   await expect(section(page).getByText(mock.refuseCreate.message, { exact: true })).toBeVisible();
@@ -132,33 +138,33 @@ test('a refused name keeps the text, and a list that does not load can be tried 
 });
 
 test('a ticket and a comment name the agent and the person it worked for', async ({ page }) => {
-  await mockTickets(page, [{ ...todoRow('filed', 'Water the plants\n\nEvery Friday.'), via: 'Claude', via_for: 'Alice Ray' } as ReturnType<typeof todoRow>]);
+  await mockTickets(page, [{ ...todoRow('filed', 'Water the plants\n\nEvery Friday.'), via: 'Release bot', via_for: 'Alice Ray' } as ReturnType<typeof todoRow>]);
   await page.route('**/ui/api/v1/threads/filed/entries**', (route) => route.fulfill({ json: { entries: [
-    { id: 'c1', kind: 'comment', author: 'alice', author_name: 'Alice Ray', author_kind: 'person', via: 'Claude', body: 'The can is in the shed.', created_at: '2026-12-20T09:00:00Z' },
+    { id: 'c1', kind: 'comment', author: 'alice', author_name: 'Alice Ray', author_kind: 'person', via: 'Release bot', body: 'The can is in the shed.', created_at: '2026-12-20T09:00:00Z' },
     { id: 'c2', kind: 'comment', author: 'alice', author_name: 'Alice Ray', author_kind: 'person', body: 'Thanks.', created_at: '2026-12-20T09:05:00Z' },
   ], has_more: false, next_cursor: '' } }));
   await signIn(page, test.info());
   await page.evaluate(() => { window.location.hash = '#request/filed'; });
   const sheet = page.locator('.thread-result');
-  await expect(sheet.locator('.ticket-story .discussion-byline')).toContainText('Claude, for Alice Ray');
+  await expect(sheet.locator('.ticket-story .discussion-byline')).toContainText('Release bot, for Alice Ray');
   const said = sheet.getByRole('list', { name: 'Discussion' }).getByRole('listitem');
-  await expect(said.nth(0).locator('.discussion-byline')).toContainText('Claude, for Alice Ray');
+  await expect(said.nth(0).locator('.discussion-byline')).toContainText('Release bot, for Alice Ray');
   await expect(said.nth(0).locator('.comment-avatar')).toHaveClass(/agent/);
-  await expect(said.nth(1).locator('.discussion-byline')).not.toContainText('Claude');
+  await expect(said.nth(1).locator('.discussion-byline')).not.toContainText('Release bot');
   await expect(said.nth(1).locator('.comment-avatar')).not.toHaveClass(/agent/);
 });
 
 test('only the first run of a ticket an agent filed is signed by that agent', async ({ page }) => {
-  const thread = { via: 'Claude', via_for: 'Alice Ray' };
+  const thread = { via: 'Release bot', via_for: 'Alice Ray' };
   await openReview(page, { thread, jobs: [result({ id: 'run-1' }), result({ id: 'run-2' })] });
   await page.route('**/ui/api/v1/threads/*/entries**', (route) => route.fulfill({ json: { entries: ['run-1', 'run-2'].map((job) => (
     { id: job + ':request', kind: 'request', job_id: job, author: 'bob', author_name: 'Bob Lee', author_kind: 'person', body: 'Words of ' + job, created_at: '2026-12-20T09:00:00Z' })), has_more: false, next_cursor: '' } }));
   await page.evaluate(() => { window.location.hash = '#requests'; });
   await page.evaluate(() => { window.location.hash = '#request/safer-approve'; });
   const said = page.getByRole('list', { name: 'Discussion' }).getByRole('listitem');
-  await expect(page.locator('.ticket-story > li').filter({ hasText: 'Words of run-1' }).locator('.discussion-byline')).toContainText('Claude, for Alice Ray');
+  await expect(page.locator('.ticket-story > li').filter({ hasText: 'Words of run-1' }).locator('.discussion-byline')).toContainText('Release bot, for Alice Ray');
   await expect(said.filter({ hasText: 'Words of run-2' }).locator('.discussion-byline')).toContainText('Bob Lee');
-  await expect(said.filter({ hasText: 'Words of run-2' }).locator('.discussion-byline')).not.toContainText('Claude');
+  await expect(said.filter({ hasText: 'Words of run-2' }).locator('.discussion-byline')).not.toContainText('Release bot');
 });
 
 test('a sign-in with a shared token has no agents of its own', async ({ page }) => {
@@ -169,7 +175,7 @@ test('a sign-in with a shared token has no agents of its own', async ({ page }) 
   const answer = page.waitForResponse(`**${base}`);
   await openAgents(page);
   expect((await answer).status()).toBeGreaterThanOrEqual(400);
-  await expect(section(page)).toHaveCount(0);
+  await expect(mine(page)).toHaveCount(0);
   await expect(page.locator('[data-page="users"] .list-error')).toHaveCount(0);
 });
 
@@ -182,7 +188,10 @@ test('a real key works until its person disconnects the agent', async ({ page, r
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await openAccount(page);
   await page.getByRole('dialog', { name: 'Account menu' }).getByRole('link', { name: 'Users', exact: true }).click();
-  await section(page).getByRole('button', { name: 'Connect', exact: true }).click();
+  await page.getByRole('button', { name: 'Add agent' }).click();
+  await page.getByRole('button', { name: 'I run it' }).click();
+  await section(page).getByLabel('Name', { exact: true }).fill('Release bot');
+  await section(page).getByRole('button', { name: 'Get command', exact: true }).click();
   const words = await section(page).getByRole('group', { name: 'connect command' }).textContent();
   const [, address, bearer] = /(http\S+) --header "Authorization: (Bearer \S+)"/.exec(words!)!;
   const call = () => request.post(address, {
@@ -192,9 +201,10 @@ test('a real key works until its person disconnects the agent', async ({ page, r
   const answer = await call();
   expect(answer.status()).toBe(200);
   expect(await answer.text()).not.toContain('"isError":true');
-  await expect(section(page).getByRole('heading', { name: 'Claude is connected', exact: true })).toBeVisible({ timeout: 10_000 });
-  await section(page).getByRole('button', { name: 'Disconnect Claude', exact: true }).click();
-  await section(page).getByRole('group', { name: 'Disconnect Claude' }).getByRole('button', { name: 'Disconnect', exact: true }).click();
+  await expect(section(page).getByRole('heading', { name: 'Release bot is connected', exact: true })).toBeVisible({ timeout: 10_000 });
+  await section(page).getByRole('button', { name: 'Done', exact: true }).click();
+  await section(page).getByRole('button', { name: 'Disconnect Release bot', exact: true }).click();
+  await section(page).getByRole('group', { name: 'Disconnect Release bot' }).getByRole('button', { name: 'Disconnect', exact: true }).click();
   await expect(mine(page)).toHaveCount(0);
   expect((await call()).status()).toBe(401);
 });

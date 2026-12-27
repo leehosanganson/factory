@@ -24,6 +24,8 @@ import { focusCardAction, RequestReview, checkRequestTask, type Session, type Jo
 import { documentsResult } from './run-checks';
 import { SetupGate, setupOutcome } from './setup';
 import { AgentMarks, AgentNames } from './face';
+import { AgentRoles } from './mentions';
+import { ComputePage } from './compute';
 import { agentMarks } from './face-initials';
 import { GitHubSettings, useIntakeStore } from './github-settings';
 import { GitLinkSettings } from './git-link-settings';
@@ -161,6 +163,7 @@ function App() {
   // A finished action's message does not follow the person to another page.
   useEffect(() => leavePage(pageOf(hash)), [hash]);
   const [session, setSession] = useState<Session>({ authenticated: false });
+  const roles = useMemo(() => new Map((session.agents ?? []).map(agent => [agent.name, agent.role ?? ''])), [session.agents]);
   const marks = useMemo(() => agentMarks(session.agents ?? []), [session.agents]);
   const agentNames = useMemo(() => new Map((session.agents ?? []).map(agent => [agent.name, agent.label])), [session.agents]);
   const [newProject, setNewProject] = useState('');
@@ -1088,7 +1091,7 @@ function App() {
   const runSheet = <RunSheet csrf={session.csrf || ''} detail={detail} jobs={jobs} onCloseDetail={closeDetail} refreshJobs={refreshJobs}/>;
   const frame = (content: ReactNode, pageLayout = true) => (
     <ChangeRequestContext.Provider value={cr}>
-    <AgentMarks.Provider value={marks}><AgentNames.Provider value={agentNames}>
+    <AgentRoles.Provider value={roles}><AgentMarks.Provider value={marks}><AgentNames.Provider value={agentNames}>
     <ProjectUser.Provider value={session.principal_id}>
     <MyName.Provider value={people.find(({ id }) => id === session.principal_id)?.name}>
     <AdminInvites.Provider value={session.role === 'submitter' && session.can_invite === false}>
@@ -1130,7 +1133,7 @@ function App() {
     </AdminInvites.Provider>
     </MyName.Provider>
     </ProjectUser.Provider>
-    </AgentNames.Provider></AgentMarks.Provider>
+    </AgentNames.Provider></AgentMarks.Provider></AgentRoles.Provider>
     </ChangeRequestContext.Provider>
   );
   // agentOf names the agent on a loaded request, or nobody when the request is not loaded or any agent may take it.
@@ -1273,6 +1276,7 @@ function App() {
   );
 
   if (current === 'harness') {
+    if (session.role === 'operator' && /^#settings\/compute(?:\/|$)/.test(hash)) return frame(<ComputePage key={hash} hash={hash} csrf={session.csrf || ''}/>);
     const section = settingsSection(hash);
     const csrf = session.csrf || '';
     // A submitter reaches Notifications from the Inbox and has no other settings, so its back link returns there.

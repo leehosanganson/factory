@@ -7,6 +7,7 @@ import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 async function openOverview(page: Page) {
   const { url, token }: Runtime = JSON.parse(await readFile(dashboardRuntimeFile(test.info()), 'utf8'));
   await page.addInitScript(() => Object.defineProperty(Notification, 'permission', { value: 'denied' }));
+  await page.route('**/ui/api/v1/compute', route => route.fulfill({ json: { compute: [{ online: true }, { online: false }] } }));
   await mockAISetup(page, { ready: true, repositories: ['website'] });
   const projects = ['website', 'docs'].map(alias => ({ alias, repository: `octo/${alias}`, base_branch: 'main' }));
   const teammates = ['Jo Park', 'Riley Chen'].map((name, i) => ({ name, username: name.split(' ')[0].toLowerCase(), principal_id: `mate-${i}`, enabled: true }));
@@ -29,7 +30,7 @@ async function openOverview(page: Page) {
   await expect(page.locator('.settings-profile')).toHaveCount(0);
   const state = page.locator('.settings-list .setting-state');
   await expect(page.locator('.settings-list li:not(:has(.setting-identity svg))')).toHaveCount(0);
-  await expect(state).toHaveText([/^JP\s*RC\s*\+1$/, 'Helper sessions and runs', 'Blocked by this browser', '1 project', '2 repositories', 'Automatic', '1 project']);
+  await expect(state).toHaveText([/^JP\s*RC\s*\+1$/, '1 online', 'Sessions and runs', 'Blocked by this browser', '1 project', '2 repositories', 'Automatic', '1 project']);
   // The state is also a mark, and the team's faces are named.
   for (const row of ['users', 'settings/issues']) await expect(page.locator(`.settings-list a[href="#${row}"]`).getByRole('img', { name: 'On', exact: true })).toBeVisible();
   await expect(page.locator('.settings-list a[href="#github"]').getByRole('img', { name: 'On', exact: true })).toBeVisible();
@@ -198,7 +199,7 @@ test('a network failure offers one retry for the directory', async ({ page }) =>
 
 test('direct Settings addresses focus their headings', async ({ page }) => {
   await openOverview(page);
-  for (const [hash, name] of [['github', 'GitHub'], ['add-project', 'Code'], ['setup', 'Set up Factory'], ['agents', 'Users'], ['ai-model', 'Users'], ['users', 'Users']]) {
+  for (const [hash, name] of [['github', 'GitHub'], ['add-project', 'Code'], ['setup', 'Set up Factory'], ['agents', 'Users'], ['ai-model', 'Model'], ['users', 'Users']]) {
     await page.goto(page.url().split('#')[0] + '#' + hash);
     await page.reload();
     await expect(page.getByRole('heading', { name, exact: true })).toBeFocused();

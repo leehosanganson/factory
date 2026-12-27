@@ -1,9 +1,11 @@
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, Fragment, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useAssetChoices } from './asset-data';
 import { AssetAnchor, assetPattern, AssetTitle, matchingAssets, type LinkedAsset } from './asset-links';
 import type { DraftLink } from './draft-storage';
 import { Icon } from './icons';
 import { useLayer } from './layer';
+
+export const AgentRoles = createContext<ReadonlyMap<string, string>>(new Map());
 
 export type Mention = { kind: 'person' | 'agent'; id: string; name: string };
 
@@ -59,6 +61,7 @@ type Props = { project: string; links: DraftLink[]; value: string; change: (valu
 
 // ready says that the button would send what is typed.
 export function CommentField({ project, links, value, change, choices, answering, pending, ready, optional = false }: Props) {
+  const roles = useContext(AgentRoles);
   const input = useRef<HTMLTextAreaElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -168,7 +171,7 @@ export function CommentField({ project, links, value, change, choices, answering
           <div id={id + '-' + i} role="option" aria-selected={i === active}
             onMouseDown={event => event.preventDefault()} onClick={() => pick(item)}>
             {asset ? <AssetTitle asset={item}/> : <><MentionIcon {...item} />{item.name}</>}
-            <span className="muted">{asset ? item.asset_id : '@' + item.id}</span>
+            <span className="muted">{asset ? item.asset_id : item.kind === 'agent' && roles.get(item.id) || '@' + item.id}</span>
           </div>
         </Fragment>;
       })}

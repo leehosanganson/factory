@@ -30,6 +30,21 @@ function write(key: string, value: string) {
   } catch { /* The text then lasts only as long as this page. */ }
 }
 
+const settingsPrefix = 'factory.settings.draft:';
+
+// Only non-secret form values belong here. Read a draft once, not on every background refresh.
+export function settingsDraft<T extends object>(id: string, fallback: T): T {
+  try {
+    const saved = JSON.parse(read(settingsPrefix + id) || 'null');
+    if (saved && Object.keys(fallback).every(key => typeof saved[key] === typeof fallback[key as keyof T])) return saved;
+  } catch { /* Ignore damaged storage. */ }
+  return fallback;
+}
+
+export function saveSettingsDraft(id: string, value?: object) {
+  write(settingsPrefix + id, value ? JSON.stringify(value) : '');
+}
+
 function validDetails(value: unknown): value is TicketDetails {
   if (!value || typeof value !== 'object') return false;
   const { due_date, priority, labels } = value as TicketDetails;
@@ -179,7 +194,7 @@ export function clearUnsentText() {
   clearQuickTickets();
   try {
     for (const key of Object.keys(window.sessionStorage)) {
-      if (key === draftsKey || key === trayKey || key === composeKey || key === composeForKey || key.startsWith(linkedPrefix) || key.startsWith(followupPrefix) || key.startsWith(answerPrefix) || key.startsWith(notesPrefix)) window.sessionStorage.removeItem(key);
+      if (key.startsWith(settingsPrefix) || key === draftsKey || key === trayKey || key === composeKey || key === composeForKey || key.startsWith(linkedPrefix) || key.startsWith(followupPrefix) || key.startsWith(answerPrefix) || key.startsWith(notesPrefix)) window.sessionStorage.removeItem(key);
     }
   } catch { /* Nothing readable was stored. */ }
 }

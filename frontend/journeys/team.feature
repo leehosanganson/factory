@@ -18,10 +18,28 @@ Feature: People and agents in one team
     Then "Sam" cannot sign in any more
 
   Scenario: Give an agent a name and work with it
-    When I name the agent "Robin"
+    When I name the agent "Writer"
     And I ask for "Write three ideas"
-    Then the ticket is with "Robin"
+    Then the ticket is with "Writer"
     And the agent answers "I wrote a note with three ideas."
+
+  Scenario: Add an agent from the plus beside Agents
+    When I open Users
+    And I add the agent "Builder"
+    Then the agent "Builder" is ready
+
+  Scenario: Share an agent's job with the team
+    Given "Sam" is on the team
+    When I open the page of the agent "Claude Code"
+    And I give it the responsibility "Tests and reviews" and instructions "Check the small screen first."
+    Then "Sam" can read "Tests and reviews" and "Check the small screen first." on the agent
+
+  Scenario: Pause new work and let a waiting ticket go on
+    When I pause the compute
+    And I ask for "Write three ideas"
+    Then the ticket waits because the compute is paused
+    When I resume the compute
+    Then the agent answers "I wrote a note with three ideas."
 
   Scenario: Help a user who lost the password and the phone
     Given "Sam" is on the team
@@ -48,9 +66,9 @@ Feature: People and agents in one team
     Then the ticket is with "Claude Code"
 
   Scenario: Connect an agent of my own
-    When I connect my own agent "Robin"
+    When I connect my own agent "Writer"
     And my agent writes the ticket "Water the plants" in "Garden"
-    Then "Robin" is connected
-    And the ticket "Water the plants" on the Board is from "Robin"
-    When I disconnect my agent "Robin"
+    Then "Writer" is connected
+    And the ticket "Water the plants" on the Board is from "Writer"
+    When I disconnect my agent "Writer"
     Then my agent cannot write tickets any more

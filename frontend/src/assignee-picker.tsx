@@ -23,7 +23,7 @@ export function parseAssignee(value: string): { kind: 'none' } | { kind: 'person
   return { kind: 'none' };
 }
 
-export type AssigneeOption = { value: string; name: string; agent: boolean; disabled?: boolean };
+export type AssigneeOption = { role?: string; value: string; name: string; agent: boolean; disabled?: boolean };
 
 // assigneeOptions lists No one, then the people, then the agents. With two or more agents, or none known, Any agent
 // comes first among them. Not-ready agents are listed but turned off when notReadyOff is set.
@@ -32,7 +32,7 @@ export function assigneeOptions(people: Person[], agents: AgentChoice[] | undefi
   options.push(...people.map((person) => ({ value: personValue(person.id), name: person.name || person.id, agent: false })));
   if (withAgents) {
     if ((agents?.length ?? 0) !== 1) options.push({ value: agentValue(anyAgent), name: 'Any agent', agent: true });
-    options.push(...(agents ?? []).map((agent) => ({ value: agentValue(agent.name), name: agent.ready ? agent.label : `${agent.label} (not ready)`, agent: true, disabled: notReadyOff && !agent.ready })));
+    options.push(...(agents ?? []).map((agent) => ({ value: agentValue(agent.name), role: agent.role, name: agent.ready ? agent.label : `${agent.label} (not ready)`, agent: true, disabled: notReadyOff && !agent.ready })));
   }
   // A current value that is no longer offered, such as a disabled owner, still shows so the trigger names it.
   for (const option of keep) if (option.value && !options.some((known) => known.value === option.value)) options.push(option);
@@ -145,7 +145,7 @@ export function AssigneePicker({ id, value, options, onPick, disabled, compact =
       <p className="assignee-group-name" aria-hidden="true">{group.name}{group.note && <span>{group.note}</span>}</p>
       {group.rows.map((option) => <button key={option.value} type="button" role="menuitemradio" aria-checked={option.value === selected.value}
         className="assignee-option" disabled={option.disabled} onClick={() => pick(option)}>
-        {option.value ? <AssigneeFace option={option}/> : <span className="assignee-no-face"/>}<span className="assignee-option-name">{option.name}</span>
+        {option.value ? <AssigneeFace option={option}/> : <span className="assignee-no-face"/>}<span className="assignee-option-name">{option.name}{option.role && <small className="agent-role">{option.role}</small>}</span>
         {option.value === selected.value && <Icon name="check"/>}
       </button>)}
     </div>)}

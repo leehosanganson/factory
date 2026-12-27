@@ -31,7 +31,7 @@ export async function visitSettings(page: Page, section: 'ai-model' | 'code' | '
 
 // The legacy form is now a separate page, not part of the agent's details.
 export async function openModel(page: Page) {
-  if (!page.url().endsWith('#agents/-')) await page.getByRole('link', { name: 'Model settings' }).click();
+  if (!page.url().endsWith('#agents/-')) await page.locator('a[href$="/model"]').click();
   await expect(page.getByRole('region', { name: 'AI model', exact: true })).toBeVisible();
 }
 

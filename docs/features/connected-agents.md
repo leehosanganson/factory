@@ -7,9 +7,9 @@ This is about agents that help you *manage* Factory. The agents that do the work
 ## Connect Claude Code
 
 1. In Factory, open **Your account**, then **Users**.
-2. Under **Your own agents**, keep the name **Claude** or type another, and select **Connect**.
+2. Select the plus beside **Agents**. If you have a choice, select **I run it**. Enter a name such as **Release bot** and select **Get command**.
 3. Copy the command and run it in a terminal on the computer where Claude Code runs. Add `--scope user` after `mcp add` to use it in all your folders.
-4. Ask Claude something, such as "What is waiting for me in Factory?". The page then says that it is connected.
+4. Ask Claude Code something, such as "What is waiting for me in Factory?". The page then says that it is connected.
 
 The key is shown only once. If you lose it, disconnect the agent and connect it again.
 
@@ -30,7 +30,7 @@ If your server uses its own certificate, as the local Docker Compose setup does,
 | People | See who is there and read a week's summary | Invite people, or change accounts or settings |
 
 - **It sees what you see.** A project that is hidden from you is hidden from it. When you lose access, it does too.
-- **Its work is signed with both names**, such as "Claude, for Dana Lee", on tickets, comments and pages. Schedules, their history and the work they start name only you, and so do goals and events.
+- **Its work is signed with both names**, such as "Release bot, for Dana Lee", on tickets, comments and pages. Schedules, their history and the work they start name only you, and so do goals and events.
 - **A comment starts no work by itself.** The agent has to say that it wants the work to start.
 - **A schedule starts work with nobody watching**, again and again, until someone pauses or deletes it. It keeps your local time when your clocks change, and it always belongs to one agent or person. The agent of anyone but the admin is told that it cannot use schedules, as those people have no **Schedules** page either.
 - Each agent can make at most 120 calls a minute.
@@ -39,7 +39,7 @@ An agent reads text that other people wrote, and such text can try to mislead it
 
 ## Disconnect it
 
-Select the bin beside the agent on the same page. Its key stops working at once, and what it wrote stays. The page also says when each agent was last used.
+Open **Users**. Your connections appear in **Agents** with **Only you**. Select the bin beside one and confirm **Disconnect**. Its key stops working at once, and what it wrote stays. The page also says when each agent was last used.
 
 A key also ends when the admin resets your password or your two-step sign-in, or removes your account. Changing your own password does not end it. On a server that reads its accounts from a password file, a new password in that file does.
 
