@@ -53,8 +53,9 @@ const remoteWorkerHTTPTimeout = 15 * time.Second
 // counts. The rest leaves time to stop the agent before the lease ends.
 const remoteWorkerHeartbeatGrace = time.Minute - remoteWorkerHTTPTimeout - 5*time.Second
 
-// remoteWorkerResponseLimit holds the longest claim, of which up to 32 KiB are an agent's instructions.
-const remoteWorkerResponseLimit = 544 << 10
+// remoteWorkerResponseLimit holds the longest claim, of which up to 32 KiB are an agent's instructions. The past tickets
+// have a part of their own, so they never take the place of the task.
+const remoteWorkerResponseLimit = 544<<10 + restjobs.MaxPastTicketsBytes
 
 type remoteWorkerClient struct {
 	// harnessMu guards harnessRuns, which the control loop and claims share.
@@ -97,6 +98,8 @@ type remoteWorkerClient struct {
 	formerWorkerIDsRejected atomic.Bool
 	// projectRepliesRejected records that the Controller rejected project_replies, so later claims omit it.
 	projectRepliesRejected atomic.Bool
+	// pastTicketsRejected is when the Controller rejected past_tickets, in Unix seconds, as agentBriefsRejected is for its field.
+	pastTicketsRejected atomic.Int64
 	// handInRejected is when the Controller rejected hand_in, in Unix seconds, as agentBriefsRejected is for its field.
 	handInRejected atomic.Int64
 	// agentBriefsRejected is when the Controller rejected agent_briefs, in Unix seconds. Claims omit it for
@@ -181,6 +184,8 @@ type remoteWorkerClaim struct {
 	ChecksPreset string `json:"checks_preset,omitempty"`
 	// ProjectNotes are the other notebooks of the job's project that the agent may read.
 	ProjectNotes []remoteWorkerNotebook `json:"project_notes,omitempty"`
+	// PastTickets are the project's finished tickets that the agent may read, the newest first.
+	PastTickets []remoteWorkerPastTicket `json:"past_tickets,omitempty"`
 	// ProjectReply is set only for a reply whose agent gets its own copy of the project.
 	ProjectReply *remoteWorkerProjectReply `json:"project_reply,omitempty"`
 	// HandIn says that the agent may leave new notes and new tickets, which the finish carries.
@@ -197,6 +202,16 @@ type remoteWorkerProjectReply struct {
 type remoteWorkerNotebook struct {
 	Alias string `json:"alias"`
 	Title string `json:"title"`
+}
+
+// remoteWorkerPastTicket is a finished ticket. Only its ID has a checked form; the texts are as they were written.
+type remoteWorkerPastTicket struct {
+	ID       string    `json:"id"`
+	Title    string    `json:"title"`
+	Finished time.Time `json:"finished"`
+	// Request is empty when the person the run is for sees only the title.
+	Request string `json:"request,omitempty"`
+	Answer  string `json:"answer,omitempty"`
 }
 type remoteWorkerAttemptRequest struct {
 	Generation int64  `json:"generation"`
@@ -403,12 +418,24 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 	// A Worker without named agents has no agent with a brief.
 	sendBriefs := c.hasNativeRuns() && time.Since(time.Unix(c.agentBriefsRejected.Load(), 0)) >= createdAgentsPause
 	sendHandIn := c.hasNativeRuns() && time.Since(time.Unix(c.handInRejected.Load(), 0)) >= createdAgentsPause
-	status, err := c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, liveSent, sendSandboxed, sendNotes, sendProjectReplies, former, sendBriefs, sendHandIn, &claim)
-	if err != nil && sendHandIn && status == http.StatusBadRequest {
+	// As for the briefs: such a Worker runs an agent that can read files.
+	sendPast := c.hasNativeRuns() && time.Since(time.Unix(c.pastTicketsRejected.Load(), 0)) >= createdAgentsPause
+	status, err := c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, liveSent, sendSandboxed, sendNotes, sendProjectReplies, former, sendBriefs, sendHandIn, sendPast, &claim)
+	if err != nil && sendPast && status == http.StatusBadRequest {
 		// The newest field goes first. A Controller that rejects an older one rejects this too, so no retry below
 		// carries it.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, liveSent, sendSandboxed, sendNotes, sendProjectReplies, former, sendBriefs, false, &claim)
+		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, liveSent, sendSandboxed, sendNotes, sendProjectReplies, former, sendBriefs, sendHandIn, false, &claim)
+		defer func() {
+			if err == nil {
+				c.pastTicketsRejected.Store(time.Now().Unix())
+			}
+		}()
+	}
+	if err != nil && sendHandIn && status == http.StatusBadRequest {
+		// The next field, the same way.
+		claim = remoteWorkerClaim{}
+		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, liveSent, sendSandboxed, sendNotes, sendProjectReplies, former, sendBriefs, false, false, &claim)
 		defer func() {
 			if err == nil {
 				c.handInRejected.Store(time.Now().Unix())
@@ -418,7 +445,7 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 	if err != nil && sendBriefs && status == http.StatusBadRequest {
 		// The next field, the same way.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, liveSent, sendSandboxed, sendNotes, sendProjectReplies, former, false, false, &claim)
+		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, liveSent, sendSandboxed, sendNotes, sendProjectReplies, former, false, false, false, &claim)
 		defer func() {
 			if err == nil {
 				c.agentBriefsRejected.Store(time.Now().Unix())
@@ -428,7 +455,7 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 	if err != nil && sendProjectReplies && status == http.StatusBadRequest {
 		// The next field, the same way.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, liveSent, sendSandboxed, sendNotes, false, former, false, false, &claim)
+		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, liveSent, sendSandboxed, sendNotes, false, former, false, false, false, &claim)
 		defer func() {
 			if err == nil {
 				c.projectRepliesRejected.Store(true)
@@ -438,7 +465,7 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 	if err != nil && len(former) > 0 && status == http.StatusBadRequest {
 		// The next field, the same way.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, liveSent, sendSandboxed, sendNotes, false, nil, false, false, &claim)
+		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, liveSent, sendSandboxed, sendNotes, false, nil, false, false, false, &claim)
 		defer func() {
 			if err == nil {
 				c.formerWorkerIDsRejected.Store(true)
@@ -448,7 +475,7 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 	if err != nil && sendNotes && status == http.StatusBadRequest {
 		// And the next.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, liveSent, sendSandboxed, false, false, nil, false, false, &claim)
+		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, liveSent, sendSandboxed, false, false, nil, false, false, false, &claim)
 		defer func() {
 			if err == nil {
 				c.projectNotesRejected.Store(true)
@@ -458,7 +485,7 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 	if err != nil && sendSandboxed && status == http.StatusBadRequest {
 		// And one more. Such a Controller cannot limit a project.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, liveSent, false, false, false, nil, false, false, &claim)
+		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, liveSent, false, false, false, nil, false, false, false, &claim)
 		defer func() {
 			if err == nil {
 				c.sandboxedRejected.Store(true)
@@ -470,7 +497,7 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 		// without it; only a successful retry shows that this field was the one rejected. liveSent stays
 		// set, so a reply_jobs retry below still carries it: that is how a Controller refusing both is told apart.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, false, false, false, false, nil, false, false, &claim)
+		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, false, false, false, false, nil, false, false, false, &claim)
 		if err == nil {
 			c.liveNotesRejected.Store(true)
 		}
@@ -480,12 +507,12 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 		// retry; if that is refused too, the Controller rejected live_notes and reply_jobs together, so
 		// the retry without either field decides it and both refusals are remembered.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, false, liveSent, false, false, false, nil, false, false, &claim)
+		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, false, liveSent, false, false, false, nil, false, false, false, &claim)
 		if err == nil {
 			c.replyJobsRejected.Store(true)
 		} else if liveSent && status == http.StatusBadRequest {
 			claim = remoteWorkerClaim{}
-			status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, false, false, false, false, false, nil, false, false, &claim)
+			status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, false, false, false, false, false, nil, false, false, false, &claim)
 			if err == nil {
 				c.replyJobsRejected.Store(true)
 				c.liveNotesRejected.Store(true)
@@ -495,7 +522,7 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 	if err != nil && sendResearch && status == http.StatusBadRequest {
 		// Keep sources available on Controllers that predate web research.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, sendPresets, sendSources, false, false, liveSent, false, false, false, nil, false, false, &claim)
+		status, err = c.postClaim(ctx, id, sendPresets, sendSources, false, false, liveSent, false, false, false, nil, false, false, false, &claim)
 		if err == nil {
 			c.webResearchRejected.Store(true)
 		}
@@ -504,7 +531,7 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 		// A Controller from before notebook sources rejects notebook_sources the same way. Retry once
 		// without it; such a Controller never admits a hand-off with sources.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, sendPresets, false, false, false, liveSent, false, false, false, nil, false, false, &claim)
+		status, err = c.postClaim(ctx, id, sendPresets, false, false, false, liveSent, false, false, false, nil, false, false, false, &claim)
 		if err == nil {
 			c.notebookSourcesRejected.Store(true)
 		}
@@ -513,7 +540,7 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 		// An older Controller decodes claims strictly and rejects checks_presets with a 400 before
 		// it makes any claim. Retry once without the field, and send no presets from now on.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, false, false, false, false, false, false, false, false, nil, false, false, &claim)
+		status, err = c.postClaim(ctx, id, false, false, false, false, false, false, false, false, nil, false, false, false, &claim)
 		if err == nil {
 			c.checksPresetsRejected.Store(true)
 		}
@@ -534,7 +561,7 @@ func (c *remoteWorkerClient) offersWebResearch() bool {
 	return c.folderProjects && c.research != nil && !c.webResearchRejected.Load()
 }
 
-func (c *remoteWorkerClient) postClaim(ctx context.Context, id string, checksPresets, notebookSources, webResearch, replyJobs, liveNotes, sandboxed, projectNotes, projectReplies bool, former []string, agentBriefs, handIn bool, claim *remoteWorkerClaim) (int, error) {
+func (c *remoteWorkerClient) postClaim(ctx context.Context, id string, checksPresets, notebookSources, webResearch, replyJobs, liveNotes, sandboxed, projectNotes, projectReplies bool, former []string, agentBriefs, handIn, pastTickets bool, claim *remoteWorkerClaim) (int, error) {
 	return c.do(ctx, http.MethodPost, "/v1/worker/claims", struct {
 		ClaimID         string    `json:"claim_id"`
 		WorkerID        string    `json:"worker_id"`
@@ -557,7 +584,8 @@ func (c *remoteWorkerClient) postClaim(ctx context.Context, id string, checksPre
 		FormerWorkerIDs []string  `json:"former_worker_ids,omitempty"`
 		AgentBriefs     bool      `json:"agent_briefs,omitempty"`
 		HandIn          bool      `json:"hand_in,omitempty"`
-	}{id, c.workerID, c.bootID, c.repositories, c.threadSessions, c.executionReadiness(), c.githubProjects, c.gitProjects, c.folderProjects, c.claimReadyAgents(), checksPresets, notebookSources, webResearch, replyJobs, liveNotes, sandboxed, projectNotes, projectReplies, former, agentBriefs, handIn}, claim)
+		PastTickets     bool      `json:"past_tickets,omitempty"`
+	}{id, c.workerID, c.bootID, c.repositories, c.threadSessions, c.executionReadiness(), c.githubProjects, c.gitProjects, c.folderProjects, c.claimReadyAgents(), checksPresets, notebookSources, webResearch, replyJobs, liveNotes, sandboxed, projectNotes, projectReplies, former, agentBriefs, handIn, pastTickets}, claim)
 }
 
 // validateClaim checks a claim the Controller returned.
@@ -584,6 +612,13 @@ func (c *remoteWorkerClient) validateClaim(claim *remoteWorkerClaim) (*remoteWor
 		return !c.folderProjects || !projectsfolder.ValidName(notes.Alias)
 	}) {
 		return nil, errors.New("remote Worker project notes claim is invalid")
+	}
+	pastIDs := map[string]bool{}
+	for _, ticket := range claim.PastTickets {
+		if !pastTicketID.MatchString(ticket.ID) || pastIDs[ticket.ID] || len(pastIDs) == restjobs.MaxPastTickets {
+			return nil, errors.New("remote Worker past tickets claim is invalid")
+		}
+		pastIDs[ticket.ID] = true
 	}
 	if reply := claim.ProjectReply; reply != nil {
 		if !claim.Job.Request.Reply || reply.ThreadID != "" && !remoteWorkerJobIDPattern.MatchString(reply.ThreadID) {

@@ -1429,6 +1429,7 @@ func TestRemoteWorkerClaimFallsBackWhenAnOlderControllerRejectsLiveNotes(t *test
 	// This Controller refused the newer fields just now; TestRemoteWorkerSaysItIsSandboxed has them all.
 	client.agentBriefsRejected.Store(time.Now().Unix())
 	client.handInRejected.Store(time.Now().Unix())
+	client.pastTicketsRejected.Store(time.Now().Unix())
 	first, err := client.claim(context.Background(), "claim-first")
 	if err != nil || first == nil || first.Job.ID != jobID {
 		t.Fatalf("claim against an older Controller = %+v, %v; want the job", first, err)
@@ -1446,15 +1447,15 @@ func TestRemoteWorkerClaimFallsBackWhenAnOlderControllerRejectsLiveNotes(t *test
 }
 
 // A Worker says that its agents run in the sandbox, that it takes the notes of a project, which IDs it had,
-// that it tells an agent what it is for, and that it takes new notes and tickets from one. A Controller from before any of them rejects the field, alone or with older ones, and still hands out its runs.
+// that it tells an agent what it is for, that it takes new notes and tickets from one, and that it gives one the finished tickets. A Controller from before any of them rejects the field, alone or with older ones, and still hands out its runs.
 func TestRemoteWorkerSaysItIsSandboxed(t *testing.T) {
 	const jobID = "00000000-0000-4000-8000-000000000001"
 	claimReply := `{"job":{"id":"` + jobID + `","request":{"repository":"widget","task":"test"}},"attempt":{"job_id":"` + jobID + `","generation":1,"owner_token":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","worker_id":"worker-a","boot_id":"boot-a"}}`
-	fields := []string{"hand_in", "agent_briefs", "project_replies", "former_worker_ids", "project_notes", "sandboxed", "live_notes", "reply_jobs"}
+	fields := []string{"past_tickets", "hand_in", "agent_briefs", "project_replies", "former_worker_ids", "project_notes", "sandboxed", "live_notes", "reply_jobs"}
 	for unknown := range len(fields) + 1 {
 		for _, sandboxed := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%d unknown fields, sandboxed %v", unknown, sandboxed), func(t *testing.T) {
-				var said, notes, former, briefs, handIns []any
+				var said, notes, former, briefs, handIns, past []any
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					var payload map[string]any
 					if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
@@ -1462,7 +1463,7 @@ func TestRemoteWorkerSaysItIsSandboxed(t *testing.T) {
 					}
 					said, notes = append(said, payload["sandboxed"]), append(notes, payload["project_notes"])
 					former, briefs = append(former, payload["former_worker_ids"]), append(briefs, payload["agent_briefs"])
-					handIns = append(handIns, payload["hand_in"])
+					handIns, past = append(handIns, payload["hand_in"]), append(past, payload["past_tickets"])
 					w.Header().Set("Content-Type", "application/json")
 					for _, field := range fields[:unknown] {
 						if _, sent := payload[field]; sent {
@@ -1480,27 +1481,27 @@ func TestRemoteWorkerSaysItIsSandboxed(t *testing.T) {
 					client.sandbox = &sandboxExecutor{}
 				}
 				for _, id := range []string{"first", "second"} {
-					said, notes, former, briefs, handIns = nil, nil, nil, nil, nil
+					said, notes, former, briefs, handIns, past = nil, nil, nil, nil, nil, nil
 					claim, err := client.claim(t.Context(), id)
 					if err != nil || claim == nil || claim.Job.ID != jobID {
 						t.Fatalf("%s claim = %+v, %v; want the job", id, claim, err)
 					}
 				}
 				want, wantNotes, wantFormer, wantBriefs := any(nil), any(nil), any(nil), any(nil)
-				if sandboxed && unknown <= 5 {
+				if sandboxed && unknown <= 6 {
 					want = true
 				}
-				if unknown <= 4 {
+				if unknown <= 5 {
 					wantNotes = true
 				}
-				if unknown <= 3 {
+				if unknown <= 4 {
 					wantFormer = []any{"local-worker"}
 				}
-				if unknown <= 1 {
+				if unknown <= 2 {
 					wantBriefs = true
 				}
-				if (handIns[0] == true) != (unknown == 0) {
-					t.Errorf("second claim said it takes a hand-in: %v", handIns)
+				if (handIns[0] == true) != (unknown <= 1) || (past[0] == true) != (unknown == 0) {
+					t.Errorf("second claim said it takes a hand-in: %v, and past tickets: %v", handIns, past)
 				}
 				if len(said) != 1 || said[0] != want || notes[0] != wantNotes || !reflect.DeepEqual(former[0], wantFormer) || briefs[0] != wantBriefs {
 					t.Errorf("second claim said %v, asked for notes %v, had the IDs %v and took briefs %v, want one request with %v, %v, %v and %v", said, notes, former, briefs, want, wantNotes, wantFormer, wantBriefs)
@@ -1508,9 +1509,10 @@ func TestRemoteWorkerSaysItIsSandboxed(t *testing.T) {
 				// A Controller that is updated meanwhile gets asked again, without a restart of the Worker.
 				client.agentBriefsRejected.Store(time.Now().Add(-createdAgentsPause).Unix())
 				client.handInRejected.Store(time.Now().Add(-createdAgentsPause).Unix())
-				briefs, handIns = nil, nil
-				if _, err := client.claim(t.Context(), "third"); err != nil || briefs[0] != true || handIns[0] != true {
-					t.Errorf("after the pause: briefs %v, hand-ins %v, %v", briefs, handIns, err)
+				client.pastTicketsRejected.Store(time.Now().Add(-createdAgentsPause).Unix())
+				briefs, handIns, past = nil, nil, nil
+				if _, err := client.claim(t.Context(), "third"); err != nil || briefs[0] != true || handIns[0] != true || past[0] != true {
+					t.Errorf("after the pause: briefs %v, hand-ins %v, past tickets %v, %v", briefs, handIns, past, err)
 				}
 			})
 		}
