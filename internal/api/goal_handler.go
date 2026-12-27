@@ -71,7 +71,7 @@ func countGoalProgress(snapshots []restjobs.ThreadSnapshot) goalProgress {
 	progress := goalProgress{Total: len(snapshots)}
 	for _, snapshot := range snapshots {
 		summary := restjobs.SummarizeThread(snapshot)
-		summary.Status = teammateStatus(summary.Status)
+		summary.Status = restjobs.TeammateThreadStatus(summary.Status)
 		switch restjobs.DeriveThreadState(summary) {
 		case restjobs.ThreadStateTodo:
 			progress.Todo++
@@ -114,7 +114,7 @@ type goalRequestRow struct {
 func goalRequestView(snapshot restjobs.ThreadSnapshot, caller restserver.Principal, dashboard bool) goalRequestRow {
 	holds := restjobs.HoldsThread(caller.ID, snapshot.Thread.Submitter, snapshot.Thread.Owner)
 	row := goalRequestRow{
-		ID: snapshot.Thread.ID, Title: goalRequestTitle(snapshot, caller, dashboard), Status: teammateStatus(snapshot.Thread.Status), Mine: holds,
+		ID: snapshot.Thread.ID, Title: goalRequestTitle(snapshot, caller, dashboard), Status: restjobs.TeammateThreadStatus(snapshot.Thread.Status), Mine: holds,
 		CompletedAt: snapshot.Thread.CompletedAt, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
 	}
 	summary := restjobs.SummarizeThread(snapshot)

@@ -1043,6 +1043,24 @@ func (v viewer) DatedThreads(ctx context.Context, dates restjobs.ThreadDates, li
 	}
 }
 
+// Work lists the tickets Thread reads that one person or agent works on, has next, waits with and finished. Exactly one
+// of them is named.
+func (v viewer) Work(ctx context.Context, person, agent string, limit, finished int) (restjobs.ThreadWork, error) {
+	store, err := v.threads()
+	if err != nil {
+		return restjobs.ThreadWork{}, err
+	}
+	open, err := v.openProjects()
+	if err != nil {
+		return restjobs.ThreadWork{}, err
+	}
+	query := restjobs.ThreadWorkQuery{Person: person, Agent: agent, Open: open, Limit: limit, FinishedLimit: finished}
+	if !v.operator() {
+		query.Reader, query.Projects = v.caller.ID, v.ticketProjects()
+	}
+	return store.ListThreadWork(ctx, query)
+}
+
 // ActiveSchedules lists the active schedules of the projects the person may open, also those of others. It is wider
 // than Schedules, so show no more of one than when it runs, for whom, and its title.
 func (v viewer) ActiveSchedules() ([]restjobs.Schedule, error) {

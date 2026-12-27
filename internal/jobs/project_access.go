@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -130,6 +131,20 @@ func (p projectSQL) runsOpen(thread, placeholder string) string {
 // threadOpen is true for a factory_threads row t whose own project and runs are all open.
 func (p projectSQL) threadOpen(placeholder string) string {
 	return `COALESCE(t.repository,'') IN ` + fmt.Sprintf(p.list, placeholder) + ` AND ` + p.runsOpen("t.id", placeholder)
+}
+
+// threadIn is true for a factory_threads row t, with its first run j, that belongs to one of the projects. It returns args
+// with those it added.
+func (p projectSQL) threadIn(projects map[string]struct{}, args []any) (string, []any) {
+	if len(projects) == 0 {
+		return `1=0`, args
+	}
+	marks := make([]string, 0, len(projects))
+	for alias := range projects {
+		args = append(args, alias)
+		marks = append(marks, "$"+fmt.Sprint(len(args)))
+	}
+	return `COALESCE(` + p.runProject("j") + `,NULLIF(t.repository,'')) IN (` + strings.Join(marks, ",") + `)`, args
 }
 
 // jobOpen is true for a factory_jobs row j whose project is open, and those of its Thread's other runs.

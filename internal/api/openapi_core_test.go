@@ -177,6 +177,7 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 		"PUT /v1/goals/{id}":                        "updateGoal",
 		"DELETE /v1/goals/{id}":                     "deleteGoal",
 		"GET /v1/calendar":                          "getCalendar",
+		"GET /v1/users/{kind}/{id}/work":            "getUserWork",
 		"POST /v1/events":                           "createEvent",
 		"GET /v1/events/{id}":                       "getEvent",
 		"PUT /v1/events/{id}":                       "updateEvent",

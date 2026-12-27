@@ -52,16 +52,6 @@ type teammateThreadDetailResponse struct {
 	Goal     *goalRef                    `json:"goal,omitempty"`
 }
 
-// teammateStatus is the Thread status a teammate sees. needs_answer means the owner's
-// agent is waiting on the owner, so a teammate sees the request as still in progress.
-// need_attention and the terminal statuses pass through unchanged.
-func teammateStatus(status restjobs.ThreadStatus) restjobs.ThreadStatus {
-	if status == restjobs.ThreadStatusNeedsAnswer {
-		return restjobs.ThreadStatusInProgress
-	}
-	return status
-}
-
 func (h *Handler) projectTeammateThreadRow(thread restjobs.ThreadSummary, callerID, assetID string) teammateThreadRow {
 	mine := thread.Submitter == callerID
 	holds := restjobs.HoldsThread(callerID, thread.Submitter, thread.Owner)
@@ -69,7 +59,7 @@ func (h *Handler) projectTeammateThreadRow(thread restjobs.ThreadSummary, caller
 	row.Project = thread.Repository
 	h.setTicketFields(&row, thread.Task, thread.Agent, holds)
 	if !holds {
-		row.Status = teammateStatus(thread.Status)
+		row.Status = restjobs.TeammateThreadStatus(thread.Status)
 	}
 	h.setLatestJob(&row, thread, mine, holds)
 	return teammateThreadRow{dashboardThreadResponse: row, Mine: holds}
@@ -89,7 +79,7 @@ func (h *Handler) projectTeammateThreadDetail(snapshot restjobs.ThreadSnapshot, 
 	summary := restjobs.SummarizeThread(snapshot)
 	row := teammateThreadRow{
 		dashboardThreadResponse: dashboardThreadResponse{
-			AssetID: h.ticketAssetID(snapshot.Thread.ID), ID: snapshot.Thread.ID, Via: snapshot.Thread.Via, ViaFor: h.filedFor(snapshot.Thread), Status: teammateStatus(snapshot.Thread.Status), CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
+			AssetID: h.ticketAssetID(snapshot.Thread.ID), ID: snapshot.Thread.ID, Via: snapshot.Thread.Via, ViaFor: h.filedFor(snapshot.Thread), Status: restjobs.TeammateThreadStatus(snapshot.Thread.Status), CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
 			Completed: snapshot.Thread.CompletedAt, Title: summary.Title, threadCheckFields: summaryCheck(summary),
 			threadOwnerFields:   h.threadOwner(snapshot.Thread.Owner, callerID),
 			threadDueDateFields: threadDueDateFields{DueDate: snapshot.Thread.DueDate, StartDate: snapshot.Thread.StartDate},

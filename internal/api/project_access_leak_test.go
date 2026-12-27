@@ -590,6 +590,7 @@ var leakReaders = map[string]func(*testing.T){
 	"DELETE /v1/project-folders/{alias}/canvas": TestCanvasOfLimitedFolders,
 	"GET /v1/schedules":                         TestHoldingsOfLimitedProjects,
 	"GET /v1/calendar":                          TestCalendarOfLimitedProjects,
+	"GET /v1/users/{kind}/{id}/work":            TestUserWorkOfLimitedProjects,
 	"GET /v1/folder/notebooks":                  TestListsOfLimitedNotebooks,
 	"POST /v1/folder/notebooks":                 TestANewNotebookIsItsMakers,
 	"GET /v1/folder/notebooks/search":           TestSearchOfLimitedNotebooks,
@@ -1686,7 +1687,7 @@ func TestUnreadProjectAccessRefuses(t *testing.T) {
 		}
 	}
 	eachLeakCall(t, refused)
-	for _, path := range []string{"/v1/threads", "/v1/threads/events", "/v1/jobs", "/v1/digest", "/v1/goals", "/v1/templates", "/v1/schedules", "/v1/project-groups", leakCalendar(),
+	for _, path := range []string{"/v1/threads", "/v1/threads/events", "/v1/jobs", "/v1/digest", "/v1/goals", "/v1/templates", "/v1/schedules", "/v1/project-groups", leakCalendar(), "/v1/users/person/bob/work",
 		"/v1/folder/notebooks", "/v1/folder/notebooks/search?q=paint", "/v1/folder/notebooks/working"} {
 		route, _, _ := findRoute(strings.Split(path, "?")[0])
 		refused(route, http.MethodGet, leakCall{path: path})

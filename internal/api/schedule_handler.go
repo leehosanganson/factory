@@ -161,7 +161,7 @@ func (h *Handler) handleDashboardScheduleRuns(w http.ResponseWriter, r *http.Req
 			if ticket, _, err := person.Thread(run.ThreadID); err == nil {
 				summary := restjobs.SummarizeThread(ticket)
 				if !restjobs.HoldsThread(caller.ID, summary.Submitter, summary.Owner) {
-					summary.Status = teammateStatus(summary.Status)
+					summary.Status = restjobs.TeammateThreadStatus(summary.Status)
 				}
 				view.State = restjobs.DeriveThreadState(summary)
 			}
