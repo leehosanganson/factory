@@ -213,7 +213,7 @@ Run install again after moving Factory, adding agents, changing the Worker secre
 
 #### Keys for the service
 
-The service does not see keys from your shell. For an original agent with **Model settings** under **Teammates > Agents**, you can save a key there. To use a token from this computer, such as the one `claude setup-token` makes, put it in a file that only you can read, for example `~/.config/factory/agent.env` with the line `CLAUDE_CODE_OAUTH_TOKEN=...` or `CODEX_API_KEY=...`. Then run `systemctl --user edit factory-host-worker.service`, add these lines, and restart the service. Installing again keeps them.
+The service does not see keys from your shell. For an original agent with **Model settings** under **Teammates > Agents**, you can save a key there. When its check fails because there is no login that works, **Use an API key** opens the same form. To use a token from this computer, such as the one `claude setup-token` makes, put it in a file that only you can read, for example `~/.config/factory/agent.env` with the line `CLAUDE_CODE_OAUTH_TOKEN=...` or `CODEX_API_KEY=...`. Then run `systemctl --user edit factory-host-worker.service`, add these lines, and restart the service. Installing again keeps them.
 
 ```ini
 [Service]

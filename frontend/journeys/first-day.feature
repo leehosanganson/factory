@@ -22,6 +22,8 @@ Feature: The first day with Factory
     And I press "Use Claude Code"
     Then I read "Sign in on the computer."
     And the next step is "Agent"
+    When I press "Use an API key"
+    Then I read "API key for Anthropic"
 
   @phone
   Scenario: Make, rename and remove an agent on a connected computer

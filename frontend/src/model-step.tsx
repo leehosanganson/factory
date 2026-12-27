@@ -19,6 +19,11 @@ export function availableSetups(snapshot: Snapshot, agent: AgentView) {
   return snapshot.setups?.filter(item => item.harness === (agent.harness || agent.name) && (!agent.worker || item.worker === agent.worker)) ?? [];
 }
 
+// A computer's own agent can use a key saved in Factory when the login there does not work. An agent that an admin made has no such form.
+export function takesKey({ worker, settings, api_key_providers: providers }: AgentView) {
+  return !worker && !!providers?.length && settings.status === 'failed' && ['credentials_unavailable', 'authentication_rejected'].includes(settings.failure_reason ?? '');
+}
+
 export function CheckAgent({ agent, csrf, onReady, first }: { agent: AgentView; csrf: string; onReady: () => void; first?: boolean }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -56,6 +61,7 @@ export function CheckAgent({ agent, csrf, onReady, first }: { agent: AgentView; 
       {checking ? 'Checking…' : first ? `Use ${agent.label}` : failure ? 'Check again' : 'Use agent'}
     </button>
     {(error || failure) && <p className="error" data-message="error">{error || failure}</p>}
+    {!checking && takesKey(agent) && <a href={agentHref(agent.name) + '/model'}>Use an API key</a>}
   </div>;
 }
 

@@ -393,6 +393,31 @@ async function openDraftSetup(page: Page) {
   await page.getByRole('button', { name: 'Finish agent setup here', exact: true }).click();
 }
 
+for (const reason of ['credentials_unavailable', 'authentication_rejected', 'timeout']) {
+  test(`a failed check offers the key form only when the login is at fault: ${reason}`, async ({ page }, info) => {
+    const mock = await mockAgents(page, [claude({ keyProviders: ['anthropic'], settings: { ...nothingChosen(), revision: 1, status: 'failed', failure_reason: reason } })]);
+    mock.setups = [{ worker: 'office', harness: 'claude', program: 'Claude Code' }];
+    await signInAs(page, info);
+    const link = page.getByRole('link', { name: 'Use an API key' });
+    const board = page.locator('.setup-summary');
+    await expect(board.getByRole('button', { name: 'Use Claude Code' })).toBeVisible();
+    await expect(board.getByRole('link', { name: 'Use an API key' })).toHaveCount(reason === 'timeout' ? 0 : 1);
+    await openAgents(page);
+    await row(page, 'Claude Code').getByRole('link').click();
+    await expect(main(page).getByRole('button', { name: 'Check again' })).toBeVisible();
+    await expect(link).toHaveCount(reason === 'timeout' ? 0 : 1);
+    if (reason === 'timeout') return;
+    await page.setViewportSize(sizes[1]);
+    await noProblems(page);
+    await link.click();
+    await chooseOption(model(page).getByLabel('Model', { exact: true }), { label: 'opus' });
+    await model(page).getByLabel('API key for Anthropic').fill('a-new-key');
+    await model(page).getByRole('button', { name: 'Use this model' }).click();
+    await expect(model(page).locator('.model-state')).toHaveText('In use');
+    expect(mock.writes[0]).toMatchObject({ action: 'save', model: 'opus' });
+  });
+}
+
 test('setup leads to the agent already made of the only usable program', async ({ page }, info) => {
   const failed = { ...nothingChosen(), revision: 1, status: 'failed', failure_reason: 'credentials_unavailable' };
   const mock = await mockAgents(page, [claude({ settings: nothingChosen() }), claude({ name: 'agent-1', custom: 'Rose', worker: 'office', harness: 'claude', settings: failed })]);

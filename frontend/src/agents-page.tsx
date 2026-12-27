@@ -16,7 +16,7 @@ import { requestStatus } from './status';
 import { api } from './api';
 import { threadLabel, updatedAgo, type Thread } from './thread-card';
 import { confirmLayer } from './layer';
-import { CheckAgent, availableSetups } from './model-step';
+import { CheckAgent, availableSetups, takesKey } from './model-step';
 import { NewAgent, programName, unavailable } from './new-agent';
 import { plural } from './request-review';
 import type { Schedule } from './schedule-card';
@@ -140,7 +140,7 @@ export function AgentPage({ id, agents = [], threads, schedules = [], operator, 
   const legacy = snapshot && (unnamed || (!view?.worker && (view?.settings.model || blocked === 'needs_model' || blocked === 'update_worker' || (!snapshot.setups && view))));
   if (unnamed || (operator && subpage === 'model')) return <Page id="agents" title="Teammates" className="settings-page agents-page" back={agent ? <IconLink className="settings-back" icon="back" label={'Back to ' + agent.label} href={agentHref(name)}/> : back}>
     {issue}
-    {!snapshot ? !issue && <LoadingRows/> : legacy && (agent || unnamed) ? <section aria-label="AI model">
+    {!snapshot ? !issue && <LoadingRows/> : (legacy || (view && takesKey(view))) && (agent || unnamed) ? <section aria-label="AI model">
       <h2 id="agent-title" tabIndex={-1}>{agent?.label || 'Coding agent'}</h2>
       <AgentHarnessSettings csrf={csrf} snapshot={snapshot} agentName={unnamed ? '' : name} setSnapshot={setSnapshot}/>
     </section> : <QuietEmpty>Settings unavailable</QuietEmpty>}
