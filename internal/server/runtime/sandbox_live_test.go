@@ -274,7 +274,7 @@ func TestSandboxTimeLimitDuringAnInterruptWins(t *testing.T) {
 		t.Fatalf("err = %v, want the time limit", err)
 	}
 	s.containers(1)
-	if note, state := s.kept(); note != "" || state != "" {
+	if note, state := s.kept(); note != "too late" || state != "too late" {
 		t.Fatalf("kept note=%q state=%q after the time limit", note, state)
 	}
 	// Given back, so it was taken: the limit did hit during the interrupt.

@@ -480,8 +480,8 @@ func runLiveTurn(ctx context.Context, runner harness.Runner, turn harness.Task, 
 			}
 		}
 	}
-	// After a person's stop, lost work is the attempt's result, so the ticket can say so.
-	if res.restarted || (stopRequested(ctx) && errors.Is(res.err, sandbox.ErrWorkLost)) {
+	// An attempt ending during a pause must still report any lost work.
+	if res.restarted || (ctx.Err() != nil && errors.Is(res.err, sandbox.ErrWorkLost)) {
 		return res.reply, false, res.err
 	}
 	// The old container may still run, so nothing starts beside it: the attempt fails.

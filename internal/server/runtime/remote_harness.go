@@ -239,9 +239,12 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		if sandboxFailed {
 			evidence.Limitations = append(evidence.Limitations, restjobs.LimitationSandboxUnavailable)
 		}
-		if sandboxed && agent.keep != nil && stopRequested(ctx) && errors.Is(err, sandbox.ErrWorkLost) {
-			log.Printf("job %s was stopped and its work was not kept: %v", job.ID, err)
-			evidence.Limitations = append(evidence.Limitations, restjobs.LimitationStoppedWorkNotKept)
+		if sandboxed && agent.keep != nil && errors.Is(err, sandbox.ErrWorkLost) {
+			limitation := restjobs.LimitationWorkNotKept
+			if stopRequested(ctx) {
+				limitation = restjobs.LimitationStoppedWorkNotKept
+			}
+			evidence.Limitations = append(evidence.Limitations, limitation)
 		}
 	case sandboxed && commandChecks(plan):
 		plan.redact = redact
@@ -254,7 +257,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		plan.redact = redact
 		evidence, err = runRemoteCheckPlanIn(ctx, client.host, ws.WorktreePath, plan, cacheRoot)
 	}
-	if live.workLost() {
+	if live.workLost() && len(evidence.Limitations) < 4 {
 		evidence.Limitations = append(evidence.Limitations, restjobs.LimitationNotePausedWorkNotKept)
 	}
 	// A check often fails on half-done work. When the agent asked a question, the
