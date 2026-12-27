@@ -17,7 +17,7 @@ func (h *Handler) recordWorkerReadiness(workerID string, ready bool) {
 	if ready {
 		until = h.now().Add(workerFreshness)
 	}
-	h.keepWorkerLocked(workerID, func(worker *workerIsolation) { worker.readyUntil = until })
+	h.keepWorkerLocked(workerID, func(worker *workerIsolation) { worker.readyUntil, worker.cannotRun = until, !ready })
 }
 
 func (h *Handler) anyWorkerReadyLocked() bool {

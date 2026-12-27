@@ -116,7 +116,7 @@ func runProjectReply(ctx context.Context, config restserver.RemoteWorkerConfig, 
 	}
 	agent, sandboxed := runner.(sandboxAgent)
 	notesDir, notesPrompt, _ := notesForAgent(ctx, config, claim, ws.OutputPath, sandboxed)
-	task := harness.Task{WorkDir: ws.WorktreePath, StateDir: ws.StatePath, NotesDir: notesDir, Prompt: notesPrompt + state + claim.Job.Request.Task, ReplyLimit: min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes)}
+	task := harness.Task{WorkDir: ws.WorktreePath, StateDir: ws.StatePath, NotesDir: notesDir, Prompt: briefPrompt(claim) + notesPrompt + state + claim.Job.Request.Task, ReplyLimit: min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes)}
 	var reply harness.Reply
 	if sandboxed {
 		reply, _, err = agent.runAttempt(ctx, claim.Job.ID, claim.Attempt.Generation, task, nil, ws.OutputPath)
@@ -200,7 +200,7 @@ func runThreadReply(ctx context.Context, runner harness.Runner, claim remoteWork
 		return harness.Reply{}, err
 	}
 	defer os.RemoveAll(dir)
-	task := harness.Task{TextOnly: true, WorkDir: dir, Prompt: claim.Job.Request.Task, ReplyLimit: min(limit, restjobs.MaxTaskReplyBytes)}
+	task := harness.Task{TextOnly: true, WorkDir: dir, Prompt: briefPrompt(claim) + claim.Job.Request.Task, ReplyLimit: min(limit, restjobs.MaxTaskReplyBytes)}
 	var reply harness.Reply
 	if agent, ok := runner.(sandboxAgent); ok {
 		reply, _, err = agent.runAttempt(ctx, claim.Job.ID, claim.Attempt.Generation, task, nil, dir)

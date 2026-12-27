@@ -63,9 +63,11 @@ const (
 	// made are reported without one.
 	maxHarnessReportBytes = maxHarnessAgents * 64 << 10
 	maxHarnessAgents      = restserver.MaxWorkerAgents
-	// maxHarnessFileBytes leaves room for every created and removed agent with the longest name and Worker ID.
-	maxHarnessFileBytes   = 64 << 10
-	maxHarnessRequestBody = 4096
+	// maxHarnessFileBytes leaves room for every created and removed agent with the longest name, texts and Worker ID, and
+	// for every computer with a name. JSON uses at most six bytes for a character that it escapes.
+	maxHarnessFileBytes = 64<<10 + 6*maxAgentNames*(maxAgentRoleRunes+maxAgentInstructionsRunes) + 512*maxKeptWorkers
+	// A browser can send twelve bytes for one character of an agent's texts.
+	maxHarnessRequestBody = 4096 + 12*(maxAgentRoleRunes+maxAgentInstructionsRunes)
 )
 
 // agentHarness is one agent's saved choice and its Worker-reported state.
@@ -104,6 +106,7 @@ type workerCheck struct {
 	// asked for; it differs from base when only this Worker checks again.
 	revision, base, validation uint64
 	status                     string // pending, passed or failed
+	reason                     string // why it failed, as the Worker says
 	recheck                    recheckPlan
 }
 
@@ -182,6 +185,8 @@ type harnessState struct {
 	contact time.Time
 	// isolation holds what each Worker said about itself, by worker ID.
 	isolation map[string]workerIsolation
+	// compute holds what the Controller keeps about each computer itself, by worker ID.
+	compute map[string]computeRecord
 	// keyStore is nil when this server cannot store API keys.
 	keyStore *modelKeyStore
 	keys     map[string]modelKey
@@ -199,6 +204,8 @@ type workerIsolation struct {
 	busy time.Time
 	// readyUntil is how long the Worker's last word that it can run counts; zero after it said that it cannot.
 	readyUntil time.Time
+	// cannotRun is the Worker's last word that it cannot run anything now.
+	cannotRun bool
 	// sandboxed and folders are what the Worker said when it last asked for a run: that its agents use the sandbox, and
 	// that it has the projects folder.
 	sandboxed, folders bool
@@ -214,6 +221,8 @@ type workerIsolation struct {
 	// them, and run without a chosen model.
 	setups        map[string]harnessSetup
 	createdAgents bool
+	// briefs says that the Worker tells an agent its responsibility and instructions.
+	briefs bool
 }
 
 type workerOffer struct{ agents, projects []string }
@@ -287,6 +296,7 @@ type harnessAgentView struct {
 	Label           string          `json:"label"`
 	Initials        string          `json:"initials,omitempty"`
 	Program         string          `json:"program,omitempty"`
+	Role            string          `json:"role,omitempty"`
 	Adapter         string          `json:"adapter"`
 	Ready           bool            `json:"ready"`
 	Settings        HarnessSettings `json:"settings"`
@@ -297,6 +307,8 @@ type harnessAgentView struct {
 	// Worker and Harness are the computer and setup of an agent that an admin made.
 	Worker  string `json:"worker,omitempty"`
 	Harness string `json:"harness,omitempty"`
+	// ProfileRevision guards the name, responsibility and instructions; see agentName.revision.
+	ProfileRevision string `json:"profile_revision"`
 }
 
 // harnessFile is the persisted choice. Agents holds every agent; the flat
@@ -311,6 +323,8 @@ type harnessFile struct {
 	Names json.RawMessage `json:"names,omitempty"`
 	// Records holds the agents that Agents cannot: a Controller from before records refuses an agent without a model.
 	Records json.RawMessage `json:"agent_records,omitempty"`
+	// Compute holds the computers an admin named or paused, by worker ID.
+	Compute json.RawMessage `json:"compute,omitempty"`
 }
 
 type harnessFileAgent struct {
@@ -447,6 +461,9 @@ func (h *Handler) loadHarnessSettings() error {
 			return errors.New("invalid harness settings")
 		}
 	}
+	if err := h.loadComputeLocked(file.Compute); err != nil {
+		return err
+	}
 	h.harness.names = readAgentNames(file.Names)
 	if h.harness.agents == nil {
 		h.harness.agents = map[string]*agentHarness{}
@@ -529,6 +546,7 @@ type agentStatus struct {
 	Label         string
 	Initials      string
 	Program       string
+	Role          string
 	DefaultLabel  string
 	Model         string
 	Isolation     string
@@ -552,7 +570,7 @@ func (h *Handler) agentStatuses() map[string]agentStatus {
 			continue
 		}
 		statuses[name] = agentStatus{
-			Label: h.agentLabelLocked(name), Initials: h.harness.names[name].Initials, Program: agentProgram(agent.adapter), DefaultLabel: h.agentDefaultLabelLocked(name), ServiceLabel: serviceLabel(agent.settings.Provider), Model: agent.settings.Model, Isolation: h.isolationLocked(name), Ready: h.agentReadyLocked(agent), Returning: agent.standsConfirmed(),
+			Label: h.agentLabelLocked(name), Initials: h.harness.names[name].Initials, Role: h.harness.names[name].Role, Program: agentProgram(agent.adapter), DefaultLabel: h.agentDefaultLabelLocked(name), ServiceLabel: serviceLabel(agent.settings.Provider), Model: agent.settings.Model, Isolation: h.isolationLocked(name), Ready: h.agentReadyLocked(agent), Returning: agent.standsConfirmed(),
 			supportsReply: agent.present && (harness.SupportsTextOnly(agent.adapter) || h.repliesInProjectLocked(name)),
 		}
 	}
@@ -583,7 +601,7 @@ func (h *Handler) recordWorkerLocked(report harnessReport, reports []harnessAgen
 	return h.keepWorkerLocked(report.WorkerID, func(worker *workerIsolation) {
 		if worker.silent(now) {
 			// It is back after a long time, so only its boot still says something: whether it restarted meanwhile.
-			*worker = workerIsolation{boot: worker.boot, readyUntil: worker.readyUntil}
+			*worker = workerIsolation{boot: worker.boot, readyUntil: worker.readyUntil, cannotRun: worker.cannotRun}
 		}
 		worker.seen, worker.agents, worker.setups, worker.createdAgents = now, agents, setups, report.CreatedAgents
 	})
@@ -594,10 +612,7 @@ func (h *Handler) recordWorkerLocked(report harnessReport, reports []harnessAgen
 func (h *Handler) keepWorkerLocked(workerID string, change func(*workerIsolation)) bool {
 	for id, worker := range h.harness.isolation {
 		if id != workerID && worker.silent(h.now()) {
-			delete(h.harness.isolation, id)
-			for _, agent := range h.harness.agents {
-				delete(agent.checks, id)
-			}
+			h.forgetWorkerLocked(id)
 		}
 	}
 	worker, known := h.harness.isolation[workerID]
@@ -609,6 +624,7 @@ func (h *Handler) keepWorkerLocked(workerID string, change func(*workerIsolation
 	}
 	change(&worker)
 	h.harness.isolation[workerID] = worker
+	h.noteComputeLocked(workerID)
 	return true
 }
 
@@ -619,7 +635,7 @@ func (h *Handler) recordSandboxedLocked(workerID string, sandboxed, folders bool
 		worker.seen, worker.sandboxed, worker.folders, worker.ready, worker.former = h.now(), sandboxed, folders, ready, former
 	})
 	if kept {
-		h.adoptCreatedAgentsLocked(workerID, former)
+		h.adoptFormerLocked(workerID, former)
 	}
 	return kept
 }
@@ -663,22 +679,20 @@ func (h *Handler) recordBusy(workerID string) {
 	h.keepWorkerLocked(workerID, func(worker *workerIsolation) { worker.busy = h.now() })
 }
 
-// filesWorker returns the connected Worker that has the files recorded under id. A Worker that has the ID now comes
-// before one that had it.
-func (h *Handler) filesWorker(id string) (workerIsolation, bool) {
+// filesWorker returns the connected Worker that has the files recorded under id, and whether it is paused. A
+// Worker that has the ID now comes before one that had it.
+func (h *Handler) filesWorker(id string) (found workerIsolation, paused, there bool) {
 	h.harness.mu.Lock()
 	defer h.harness.mu.Unlock()
 	if h.workerThereLocked(id) {
-		return h.harness.isolation[id], true
+		return h.harness.isolation[id], h.harness.compute[id].paused, true
 	}
-	var found workerIsolation
-	there := false
 	for current, worker := range h.harness.isolation {
 		if slices.Contains(worker.former, id) && h.workerThereLocked(current) && worker.seen.After(found.seen) {
-			found, there = worker, true
+			found, paused, there = worker, h.harness.compute[current].paused, true
 		}
 	}
-	return found, there
+	return found, paused, there
 }
 
 // filesWait says why a ticket's next run waits for the computer that has the ticket's files, while others may be there.
@@ -695,7 +709,7 @@ func (h *Handler) filesWait(job, agent, project string) string {
 	if err != nil || id == "" {
 		return ""
 	}
-	worker, there := h.filesWorker(id)
+	worker, paused, there := h.filesWorker(id)
 	const place = " on the computer with this ticket's files. This starts when "
 	switch offer := worker.offer; {
 	case !there:
@@ -710,6 +724,8 @@ func (h *Handler) filesWait(job, agent, project string) string {
 		return cmp.Or(agentLabel(agent, h.agentStatuses()), "The agent") + " is not available" + place + "it is back."
 	case !slices.Contains(offer.projects, project):
 		return "This project is not available" + place + "it is back."
+	case paused:
+		return computePausedWait
 	}
 	return ""
 }
@@ -765,12 +781,17 @@ func (h *Handler) folderWorkers() (workers []string) {
 	return workers
 }
 
-// waitingRun adds filesWait and sandboxWait to what waitingFor said about a run.
+// placeWait says why no computer takes a queued run now, although its agent is ready.
+func (h *Handler) placeWait(job, agent, project string) string {
+	return cmp.Or(h.filesWait(job, agent, project), h.sandboxWait(project), h.pausedWait(agent, project))
+}
+
+// waitingRun adds placeWait to what waitingFor said about a run.
 func (h *Handler) waitingRun(job restjobs.Snapshot, waiting string) string {
 	if waiting != "" || job.Status != restjobs.StatusQueued || job.CancellationRequested {
 		return waiting
 	}
-	return cmp.Or(h.filesWait(job.ID, job.Request.Agent, job.Request.Repository), h.sandboxWait(job.Request.Repository))
+	return h.placeWait(job.ID, job.Request.Agent, job.Request.Repository)
 }
 
 // isolationLocked returns where the named agent runs, or "" when no Worker
@@ -845,6 +866,8 @@ type AgentChoice struct {
 	Initials string `json:"initials,omitempty"`
 	// Program is the coding agent's own name, such as Claude Code.
 	Program string `json:"program,omitempty"`
+	// Role is the agent's responsibility in one line. Its instructions are longer and have their own read.
+	Role string `json:"role,omitempty"`
 	// DefaultLabel is the label without the admin's name, which is not the program when several agents run it.
 	DefaultLabel string `json:"default_label,omitempty"`
 	Ready        bool   `json:"ready"`
@@ -865,7 +888,7 @@ func (h *Handler) AgentChoices() []AgentChoice {
 	choices := make([]AgentChoice, 0, len(names))
 	for _, name := range names {
 		s := statuses[name]
-		choices = append(choices, AgentChoice{Name: name, ServiceLabel: s.ServiceLabel, Label: s.Label, Initials: s.Initials, Program: s.Program, DefaultLabel: s.DefaultLabel, Ready: s.Ready, Model: s.Model, Isolation: s.Isolation, supportsReply: s.supportsReply})
+		choices = append(choices, AgentChoice{Name: name, ServiceLabel: s.ServiceLabel, Label: s.Label, Initials: s.Initials, Program: s.Program, Role: s.Role, DefaultLabel: s.DefaultLabel, Ready: s.Ready, Model: s.Model, Isolation: s.Isolation, supportsReply: s.supportsReply})
 	}
 	return choices
 }
@@ -1082,7 +1105,7 @@ func (h *Handler) applyWorkerResultLocked(workerID string, bootChanged bool, age
 		return
 	case "failed":
 		if c.status != "failed" {
-			c.status = "failed"
+			c.status, c.reason = "failed", r.Reason
 			if !alone {
 				c.recheck.failed(r.Reason, now)
 			}
@@ -1280,6 +1303,11 @@ func (h *Handler) saveHarnessLocked() error {
 			return err
 		}
 	}
+	if compute := h.computeFileLocked(); len(compute) > 0 {
+		if file.Compute, err = json.Marshal(compute); err != nil {
+			return err
+		}
+	}
 	data, err := json.Marshal(file)
 	if err != nil {
 		return err
@@ -1339,7 +1367,7 @@ func (h *Handler) agentViewLocked(name string) harnessAgentView {
 	if h.harness.keyStore != nil {
 		keyProviders = append(keyProviders, agent.keyProviders...)
 	}
-	return harnessAgentView{Name: name, Label: h.agentLabelLocked(name), Initials: h.harness.names[name].Initials, Program: agentProgram(agent.adapter), Adapter: agent.adapter, Ready: h.agentReadyLocked(agent), Settings: agent.settings, WorkerModels: append([]HarnessModel{}, agent.models...), APIKeyProviders: keyProviders, SignedIn: h.signedInLocked(name, agent), Worker: agent.created.worker, Harness: agent.created.harness}
+	return harnessAgentView{Name: name, Label: h.agentLabelLocked(name), Initials: h.harness.names[name].Initials, Program: agentProgram(agent.adapter), Role: h.harness.names[name].Role, ProfileRevision: h.harness.names[name].revision(), Adapter: agent.adapter, Ready: h.agentReadyLocked(agent), Settings: agent.settings, WorkerModels: append([]HarnessModel{}, agent.models...), APIKeyProviders: keyProviders, SignedIn: h.signedInLocked(name, agent), Worker: agent.created.worker, Harness: agent.created.harness}
 }
 
 func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
@@ -1403,6 +1431,8 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 		// Name and Initials belong to name and create; an empty one is the default.
 		Name     string `json:"name,omitempty"`
 		Initials string `json:"initials,omitempty"`
+		// The responsibility and instructions belong to name and create.
+		agentTexts
 		// Worker and Harness belong to create: the computer, and the setup it offers.
 		Worker  string `json:"worker,omitempty"`
 		Harness string `json:"harness,omitempty"`
@@ -1412,10 +1442,10 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	switch input.Action {
 	case "name":
-		h.serveAgentName(w, input.Agent, agentName{Name: input.Name, Initials: input.Initials})
+		h.serveAgentName(w, input.Agent, agentName{Name: input.Name, Initials: input.Initials}, input.agentTexts)
 		return
 	case "create":
-		h.serveCreateAgent(w, input.Worker, input.Harness, agentName{Name: input.Name, Initials: input.Initials})
+		h.serveCreateAgent(w, input.Worker, input.Harness, agentName{Name: input.Name, Initials: input.Initials}, input.agentTexts)
 		return
 	case "remove":
 		h.serveRemoveAgent(w, input.Agent)

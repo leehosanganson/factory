@@ -109,7 +109,7 @@ func (c *remoteWorkerClient) reportHarnessExecutionFailure(ctx context.Context, 
 	_ = c.sendAgentReport(requestCtx, report, &result)
 }
 
-// createdAgentsPause is how long a Worker leaves created_agents out after a Controller refused it.
+// createdAgentsPause is how long a Worker leaves created_agents or agent_briefs out after a Controller refused it.
 const createdAgentsPause = 10 * time.Minute
 
 // sendAgentReport posts a report. An older Controller rejects a field it does

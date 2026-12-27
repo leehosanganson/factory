@@ -149,14 +149,15 @@ After an upgrade from a version that left this setup out, you notice a change on
 
 ### Agents that an admin makes
 
-An admin can make up to 16 agents of the harness setups that connected Workers offer. Each has a name, a computer and a setup, and nothing else: Factory chooses no model for it. The harness uses its own default, and the model, skills and the rest are set by the owner of the computer. Two agents of one setup share that setup, and each keeps its own conversations.
+An admin can make up to 16 agents of the harness setups that connected Workers offer. Each has a name, a computer and a setup, and can have [a responsibility and instructions](#what-an-agent-is-told). Factory chooses no model for it. The harness uses its own default, and the model, skills and the rest are set by the owner of the computer. Two agents of one setup share that setup, and each keeps its own conversations.
 
 Open [Users > New agent](rest-web-ui.md#adding-and-removing-agents), choose the program on the computer and give the agent a name. For scripts, use the operator's `/v1/harness`:
 
 | Request | What it does |
 | --- | --- |
 | `GET` | Lists the agents, and in `setups` what each connected Worker offers. A setup that no agent can be made of has a `reason`: `update_worker` or `needs_model`. |
-| `POST` with `action` `create`, `name`, `worker`, `harness` and optional `initials` | Makes an agent. Its answer has the ID in `name`. The Worker checks it, and it takes work as soon as the check passes. |
+| `POST` with `action` `create`, `name`, `worker`, `harness` and optional `initials`, `role` and `instructions` | Makes an agent. Its answer has the ID in `name`. The Worker checks it, and it takes work as soon as the check passes. |
+| `POST` with `action` `name`, `agent`, `name`, `initials` and optional `role`, `instructions` and `profile_revision` | Changes what an agent is called and [what it is told](#what-an-agent-is-told). |
 | `POST` with `action` `remove` and `agent` | Removes an agent, also one of a Worker's own, such as `claude`. |
 | `POST` with `action` `save`, `agent`, `revision` and no `provider` or `model` | Takes the saved model away from a Worker's own agent, which then needs **Test again**. |
 
@@ -169,6 +170,30 @@ Open [Users > New agent](rest-web-ui.md#adding-and-removing-agents), choose the 
 - **Older versions.** A Worker from before this offers its own agents only. A Controller from before this refuses the new report, and the Worker sends the old one and asks again every 10 minutes. Going back to an older Controller keeps the agents with a saved model; it drops the others when it next saves a setting.
 
 The agents are in the Controller's settings file, under `agent_records`. Agents with a saved model keep it, and work as before.
+
+#### What an agent is told
+
+An admin can write down what an agent is for: a `role`, its responsibility in one line of up to 80 characters, and `instructions`, up to 4000 characters of plain text on how it should work. Both are optional. Everyone who is signed in can read both with `GET /v1/agents/{name}`.
+
+- **A run gets the agent's name and both texts** before the notes and the ticket. A reply to a mention gets them too. They add to the harness's own setup and to the project's rules, and replace nothing. Factory does not read, list or change the skills, tools and other settings on the computer.
+- **An agent with neither text is told nothing about itself**, not even its name.
+- **A run keeps the texts it started with.** A change counts from the next run, also of a schedule.
+- **Two admins at once.** A change of a text needs the `profile_revision` it was read with. When somebody else changed the agent meanwhile, the answer is `409 conflict` and nothing is saved.
+- **Older versions.** A Worker from before this gets the same work without the texts, and the list of [computers](#manage-the-computers) shows that it needs an update. An older Controller refuses the field with which a Worker asks for them, so the Worker leaves it out and tries again every 10 minutes. Before you go back to an older Controller, copy its settings file: the older one does not start with a file over 64 KiB, and drops the texts, the names of computers and their pauses when it next saves a setting.
+
+### Manage the computers
+
+An admin sees each computer that runs agents at `GET /v1/compute`: whether it is online and when it was last seen, whether its agents run in the sandbox, its harnesses with the reason why one is not ready, its agents, and how many runs go on there. The [OpenAPI file](../openapi/rest-api-v1.json) has every field.
+
+| Request | What it does |
+| --- | --- |
+| `PATCH /v1/compute/{id}` with `name` | Gives the computer a name that people read instead of its `worker_id`. An empty name takes it away. |
+| `PATCH /v1/compute/{id}` with `paused` | Pauses the computer, or resumes it. A paused computer finishes its runs and starts no new one. |
+| `DELETE /v1/compute/{id}` | Forgets a computer that is not connected and for which no agent was made. If it connects again, it is new. |
+
+- **Waiting work says why.** A ticket that only paused computers could take waits, and says that it starts when an admin resumes the computer. Other computers go on with the rest.
+- **The name and the pause stay** when the Controller restarts, and move along when the Worker gets a new `worker_id` and lists the old one in `former_worker_ids`. They are in the Controller's settings file, under `compute`. A server without such a file cannot change them.
+- **A computer chooses its own ID and the names of its harnesses.** Treat both as claims, not as proof of which computer it is. The Controller keeps at most 100 connected computers, and 100 with a name or a pause. It forgets the others after a restart, or when there are too many, oldest first.
 
 ### What a check printed
 

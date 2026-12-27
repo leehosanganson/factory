@@ -22,6 +22,7 @@
 /v1/browser-push/extra
 /v1/digest/
 /v1/digest/extra
+/v1/agents
 /v1/people/
 /v1/people/extra
 /v1/notifications/
@@ -51,7 +52,11 @@
 /v1/calendar/
 /v1/calendar/extra
 /v1/assets
-/v1/webhooks/github/issues
+/v1/jobs/{job}/issue-provenance
+/v1/agents/
+/v1/agents/nobody/extra
+/v1/compute/
+/v1/compute/nobody/extra
 /v1/templates/
 /v1/templates/{template}/
 /v1/templates/{template}/extra
@@ -256,11 +261,11 @@
 /v1/events//occurrences/2027-01-08
 /v1/assets/
 /v1/assets/{asset}/extra
+/v1/webhooks/github/issues
 /v1/goals/
 /v1/goals/{goal}/
 /v1/goals/{goal}/extra
 /v1/goals/{goal}/jobs
-/v1/jobs/{job}/issue-provenance
 /v1/jobs/{job}/provider-recovery
 /v1/jobs/{job}/reconcile
 /v1/jobs/{job}/disposition/failed
@@ -339,6 +344,7 @@
   no sign-in: GET 404 refused; HEAD POST PUT PATCH DELETE OPTIONS 400
 /healthz?limit=5
 /v1/folder/notebooks/{project}/unknown?q=plan
+/v1/compute?limit=5
 /v1/people?limit=5
 /v1/goals/{goal}?project=widget
 /v1/projects/access?limit=5
@@ -387,6 +393,8 @@
 /v1/notifications%2Fextra
 /v1/github%2Fextra
 /v1/calendar%2Fextra
+/v1/agents/nobody%2Fextra
+/v1/compute/nobody%2Fextra
 /%761/operations
 /%761/worker-sessions
 /%761/harness
@@ -424,12 +432,28 @@
 /v1/webhooks/github%2Fissues
 /v1/worker%2Funknown
 
-  admin: GET 200; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
-  submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  admin: GET 404 not_found; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  submitter: GET 404 not_found; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
   no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
-/v1/operations
-/v1/projects/access
-/v1/folder/projects
+/v1/agents/nobody
+/v1/threads/extra
+/v1/jobs/extra
+/v1/threads/jobs
+/v1/threads/entries
+/v1/assets/A-999999
+/v1/assets/none
+/v1/folder/notebooks/{project}/results/{job}
+/v1/folder/notebooks/{project}/pictures/plan.md
+/v1/threads/{thread}
+/v1/threads/{thread}/entries
+/v1/jobs/{job}
+/v1/assets/{asset}
+/v1/jobs/{job}/download
+/v1/jobs/{job}/files
+/v1/folder/notebooks/{project}/pages/plan.md/history/extra
+/v1/folder/notebooks/{project}/pages/plan.md/history/v1
+/v1/folder/notebooks/{project}/delegations/extra
+/v1/folder/notebooks/{project}/delegations/d-1
 
   admin: GET HEAD POST PUT PATCH OPTIONS 404 refused; DELETE 404 not_found
   submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
@@ -475,28 +499,6 @@
 /v1/jobs/{job}/history
 /v1/jobs/{job}/events
 
-  admin: GET 404 not_found; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
-  submitter: GET 404 not_found; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
-  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
-/v1/folder/notebooks/{project}/results/{job}
-/v1/folder/notebooks/{project}/pictures/plan.md
-/v1/threads/{thread}
-/v1/threads/{thread}/entries
-/v1/jobs/{job}
-/v1/assets/{asset}
-/v1/threads/extra
-/v1/jobs/extra
-/v1/threads/jobs
-/v1/threads/entries
-/v1/assets/A-999999
-/v1/assets/none
-/v1/jobs/{job}/download
-/v1/jobs/{job}/files
-/v1/folder/notebooks/{project}/pages/plan.md/history/extra
-/v1/folder/notebooks/{project}/pages/plan.md/history/v1
-/v1/folder/notebooks/{project}/delegations/extra
-/v1/folder/notebooks/{project}/delegations/d-1
-
   admin: GET HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 404 not_found
   submitter: GET HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 404 not_found
   no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
@@ -511,6 +513,19 @@
 /v1/threads/{thread}/merge
 /v1/folder/notebooks/{project}/pages/plan.md/history/v1/restore
 /v1/folder/notebooks/{project}/delegations/d-1/cancel
+
+  admin: GET 200; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/compute
+/v1/operations
+/v1/projects/access
+/v1/folder/projects
+
+  admin: GET HEAD POST PUT OPTIONS 404 refused; PATCH 400 invalid_request; DELETE 404 not_found
+  submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/compute/nobody
 
   admin: GET 200; HEAD POST PATCH OPTIONS 404 refused; PUT 400 malformed_json; DELETE 503 durable_store_required
   submitter: GET 200; HEAD POST PATCH OPTIONS 404 refused; PUT 400 malformed_json; DELETE 503 durable_store_required

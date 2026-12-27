@@ -373,6 +373,77 @@
         }
       }
     },
+    "/v1/agents/{name}": {
+      "get": {
+        "operationId": "getAgent",
+        "summary": "Read one agent with its instructions",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator", "named submitter" ],
+        "description": "What an admin wrote about an agent: its name, its responsibility and how it should work. Everyone who is signed in can read it, because work with agents is open to the team. An unknown or removed agent answers 404.",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          { "name": "name", "in": "path", "required": true, "description": "The agent's ID, which never changes.", "schema": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" } }
+        ],
+        "responses": {
+          "200": { "description": "The agent.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AgentProfile" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "description": "Only GET is supported on this path." }
+        }
+      }
+    },
+    "/v1/compute": {
+      "get": {
+        "operationId": "listCompute",
+        "summary": "List the computers that run agents",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator" ],
+        "description": "Every computer the server knows, ordered by ID: those connected now, those with a name or a pause, those agents were made for, and others seen since the server started. A submitter gets 404. A computer chose its own ID and the names of its harnesses, so show both as plain text.",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": { "description": "The computers.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ComputeList" } } } },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "description": "Only GET is supported on this path." },
+          "503": { "description": "The runs cannot be read now (service_unavailable).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+        }
+      }
+    },
+    "/v1/compute/{id}": {
+      "parameters": [ { "name": "id", "in": "path", "required": true, "description": "The ID of a computer of the list.", "schema": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" } } ],
+      "patch": {
+        "operationId": "updateCompute",
+        "summary": "Name, pause or resume a computer",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator" ],
+        "description": "What is left out stays as it is. A paused computer finishes its runs and starts no new one; queued work that only paused computers can take says so in its waiting text. Both survive a restart of the server.",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ComputeUpdate" } } } },
+        "responses": {
+          "200": { "description": "The computer.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Compute" } } } },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "description": "Only PATCH and DELETE are supported on this path." },
+          "409": { "description": "Another computer has the name (name_taken), too many computers have a name or a pause (too_many), or this server has no settings file to save it in (conflict).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "415": { "$ref": "#/components/responses/UnsupportedMediaType" },
+          "503": { "description": "The change could not be saved, or the runs cannot be read now.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+        }
+      },
+      "delete": {
+        "operationId": "forgetCompute",
+        "summary": "Forget a computer that is gone",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator" ],
+        "description": "Drops the name, the pause and what the server knows about the computer. One that connects again is new.",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "204": { "description": "The computer is forgotten." },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "description": "Only PATCH and DELETE are supported on this path." },
+          "409": { "description": "The computer is connected (online), or an agent was made for it (has_agents).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "503": { "description": "The change could not be saved.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+        }
+      }
+    },
     "/v1/projects/access": {
       "get": {
         "operationId": "listProjectAccess",
@@ -2342,12 +2413,77 @@
           "web_research": { "type": "boolean", "readOnly": true, "description": "True when a Worker offering web research has a current report listing this notebook as ready and the notebook name does not match a configured repository. Checked again at Thread admission." }
         }
       },
+      "AgentProfile": {
+        "type": "object", "additionalProperties": false, "required": [ "name", "label", "profile_revision" ],
+        "properties": {
+          "name": { "type": "string", "description": "The agent's ID." },
+          "label": { "type": "string", "description": "What people see: the admin's name for the agent, or a default." },
+          "initials": { "type": "string", "maxLength": 2 },
+          "program": { "type": "string", "description": "The program it runs, such as Claude Code." },
+          "role": { "type": "string", "maxLength": 80, "description": "Its responsibility in one line. Omitted when empty." },
+          "instructions": { "type": "string", "maxLength": 4000, "description": "How it should work, as plain text with line breaks. Omitted when empty." },
+          "profile_revision": { "type": "string", "description": "Send it back with a change of the role or the instructions. It is another one after every change of the name, initials or texts." }
+        }
+      },
+      "AgentBrief": {
+        "type": "object", "additionalProperties": false,
+        "description": "What the claim's agent is told about itself, as it was when the run started. Sent only to a Worker that claims with agent_briefs, and only when the agent has a role or instructions.",
+        "properties": {
+          "name": { "type": "string" },
+          "role": { "type": "string", "maxLength": 80 },
+          "instructions": { "type": "string", "maxLength": 4000 }
+        }
+      },
+      "ComputeList": {
+        "type": "object", "additionalProperties": false, "required": [ "compute" ],
+        "properties": { "compute": { "type": "array", "items": { "$ref": "#/components/schemas/Compute" } } }
+      },
+      "Compute": {
+        "type": "object", "additionalProperties": false,
+        "required": [ "id", "online", "sandboxed", "paused", "needs_update", "running", "harnesses", "agents" ],
+        "properties": {
+          "id": { "type": "string", "description": "The worker_id that the computer chose itself." },
+          "name": { "type": "string", "maxLength": 40, "description": "An admin's name for it. Omitted when there is none." },
+          "online": { "type": "boolean" },
+          "last_seen_at": { "type": "string", "format": "date-time", "description": "Omitted when the computer was not there since the server started." },
+          "sandboxed": { "type": "boolean", "description": "The computer says that its agents run in the sandbox. Factory has no proof of it." },
+          "paused": { "type": "boolean" },
+          "needs_update": { "type": "boolean", "description": "The Factory program on the computer is too old to tell agents their responsibility and instructions. It still gets work." },
+          "running": { "type": "integer", "minimum": 0, "description": "Runs that go on there now." },
+          "harnesses": {
+            "type": "array",
+            "items": {
+              "type": "object", "additionalProperties": false, "required": [ "name", "adapter", "program", "ready" ],
+              "properties": {
+                "name": { "type": "string", "description": "The setup's name, chosen on the computer." },
+                "adapter": { "type": "string" },
+                "program": { "type": "string" },
+                "ready": { "type": "boolean", "description": "An agent of it passed its check there or, while none uses it, one can be made of it." },
+                "reason": { "type": "string", "enum": [ "offline", "checking", "needs_model", "update_worker", "not_ready", "unknown_provider", "credentials_unavailable", "authentication_rejected", "model_unavailable", "provider_unreachable", "timeout", "unknown" ], "description": "Only when it is not ready. not_ready: the computer says that it cannot run any agent now." }
+              }
+            }
+          },
+          "agents": {
+            "type": "array",
+            "description": "The agents made for this computer and, while it is online, those of its own harnesses, which other computers can have too.",
+            "items": { "type": "object", "additionalProperties": false, "required": [ "name", "label" ], "properties": { "name": { "type": "string" }, "label": { "type": "string" } } }
+          }
+        }
+      },
+      "ComputeUpdate": {
+        "type": "object", "additionalProperties": false, "minProperties": 1,
+        "properties": {
+          "name": { "type": "string", "maxLength": 40, "description": "One line. An empty name takes it away." },
+          "paused": { "type": "boolean" }
+        }
+      },
       "HarnessSettings": {
         "type": "object", "additionalProperties": false,
         "required": [ "revision", "provider", "model", "validation", "status", "confirmed" ],
         "properties": {
           "agent": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$", "description": "Named agent the claim was assigned to. Omitted for the single-agent Worker, whose settings use the legacy agent." },
           "harness": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$", "description": "The Worker's harness setup to run, when an admin made the named agent. Omitted for a setup's own agent, which has the setup's name." },
+          "brief": { "$ref": "#/components/schemas/AgentBrief" },
           "revision": { "type": "integer", "minimum": 0 },
           "provider": { "type": "string", "description": "Empty, like the model, when the harness uses its own default." },
           "model": { "type": "string" },
@@ -2379,7 +2515,8 @@
           "live_notes": { "type": "boolean", "description": "This Worker can take steer notes into a running attempt through the live-notes routes. Omitted by older Workers, whose notes wait for the next claim. Notebook and reply jobs never take live notes." },
           "sandboxed": { "type": "boolean", "description": "This Worker says its agents run in the sandbox. A run of a limited project goes only to such a Worker. Factory trusts the report and has no proof of it. Omitted by older Workers, which counts as not sandboxed." },
           "project_notes": { "type": "boolean", "description": "This Worker gives the agent a copy of the notebooks that project_notes names. Without this flag the claim carries no project_notes, so an older Worker never receives a field it rejects." },
-          "former_worker_ids": { "type": "array", "maxItems": 16, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" }, "description": "IDs this Worker had before, oldest first, without its worker_id. It still has the files of the tickets it worked on under them, so it may claim their next runs. An ID that another connected Worker has now is left out. Factory trusts the list, as it trusts worker_id." }
+          "former_worker_ids": { "type": "array", "maxItems": 16, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" }, "description": "IDs this Worker had before, oldest first, without its worker_id. It still has the files of the tickets it worked on under them, so it may claim their next runs. An ID that another connected Worker has now is left out. Factory trusts the list, as it trusts worker_id." },
+          "agent_briefs": { "type": "boolean", "description": "This Worker tells the agent its name, responsibility and instructions. Without this flag the claim carries no brief, so an older Worker never receives a field it rejects." }
         }
       },
       "RemoteWorkerClaimResponse": {
