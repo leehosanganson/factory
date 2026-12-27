@@ -105,7 +105,8 @@ test("one press tests the agent and uses it for new work", async ({ page }) => {
   } else {
     await signIn(page);
     await setUp(page).first().click();
-    await expect(setUp(page)).toHaveCount(0, { timeout: 30_000 });
+    // The step says "Checking…" during the test and goes away when the agent is ready.
+    await expect(page.locator(".setup-model")).toHaveCount(0, { timeout: 30_000 });
   }
   await shot(page, "06-model-confirmed");
 

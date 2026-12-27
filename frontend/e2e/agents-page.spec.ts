@@ -420,12 +420,13 @@ for (const reason of ['credentials_unavailable', 'authentication_rejected', 'tim
 
 test('setup leads to the agent already made of the only usable program', async ({ page }, info) => {
   const failed = { ...nothingChosen(), revision: 1, status: 'failed', failure_reason: 'credentials_unavailable' };
-  const mock = await mockAgents(page, [claude({ settings: nothingChosen() }), claude({ name: 'agent-1', custom: 'Rose', worker: 'office', harness: 'claude', settings: failed })]);
+  const mock = await mockAgents(page, [claude({ settings: nothingChosen() }), claude({ name: 'agent-1', custom: 'Rose', keyProviders: ['anthropic'], worker: 'office', harness: 'claude', settings: failed })]);
   mock.setups = [{ worker: 'office', harness: 'claude', program: 'Claude Code' }, { worker: 'office', harness: 'gemini', program: 'Gemini CLI', reason: 'needs_model' }];
   await signInAs(page, info);
   await page.locator('.setup-summary').getByRole('link', { name: 'Set up agent' }).click();
   await expect(title(page)).toHaveText('Rose');
   await expect(main(page)).toContainText('Sign in on the computer.');
+  await expect(page.getByRole('link', { name: 'Use an API key' })).toHaveCount(0);
   await openDraftSetup(page);
   await page.locator('#draft-setup-panel').getByRole('link', { name: 'Set up agent' }).click();
   await expect(title(page)).toHaveText('Rose');
