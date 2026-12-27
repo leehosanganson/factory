@@ -29,7 +29,7 @@
 .canvas-wires g[data-dim="true"]:not([data-lit="true"]) { opacity: .3; }
 .canvas-card[data-dim="true"] > :not(.sr-only) { opacity: .4; }
 /* A picture is brighter than words, most of all on a dark page. */
-.canvas-card[data-dim="true"][data-kind="picture"]::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: light-dark(#fff0, #151c2799); }
+.canvas-card[data-dim="true"][data-kind="picture"]::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: light-dark(transparent, color-mix(in srgb, var(--panel) 60%, transparent)); }
 .canvas-card { position: absolute; display: flex; flex-direction: column; overflow: hidden; overflow-wrap: anywhere; isolation: isolate; border-radius: var(--radius-md); background: var(--panel); box-shadow: 0 0 0 1px var(--line), var(--shadow-card); }
 .canvas-card:is(:hover, :focus-within) { box-shadow: 0 0 0 1px var(--accent); }
 /* While some cards are lit, the others sink into the ground, so the two are told apart by more than their words. */
