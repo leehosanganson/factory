@@ -94,8 +94,8 @@ for (const key of ['click', 'Enter', 'Control+Enter']) test(`a notebook mention 
   else if (key === 'Enter') await link.press('Enter');
   else {
     // The cursor stands in the mention itself, so its line shows the plain words.
-    await page.locator('.cm-content').press('Control+Home');
-    for (const step of ['ArrowDown', 'ArrowDown', 'End', 'ArrowLeft', 'ArrowLeft']) await page.keyboard.press(step);
+    await page.locator('.cm-line', { hasText: 'Check with' }).click({ position: { x: 5, y: 8 } });
+    for (const step of ['End', 'ArrowLeft', 'ArrowLeft']) await page.keyboard.press(step);
     await expect(link).toHaveCount(0);
     await page.keyboard.press('Control+Enter');
   }

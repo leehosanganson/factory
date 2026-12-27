@@ -370,6 +370,7 @@ export function UsersPage({ csrf, self, selfID, member, canInvite, signInOff, pe
       {users.map((user) => {
         const removing = confirming === `remove:${user.username}`;
         const resettingTwoStep = confirming === `two-step:${user.username}`;
+        const showingPassword = issued?.kind === 'reset' && issued.username === user.username;
         const inProgress = busy.endsWith(`:${user.username}`);
         const facts: ReactNode[] = [];
         if (user.username !== user.name) facts.push(user.username);
@@ -378,7 +379,7 @@ export function UsersPage({ csrf, self, selfID, member, canInvite, signInOff, pe
         return <li key={user.username} data-removed={!user.enabled || undefined}>
           <Face className="team-avatar" name={user.name} captioned/>
           <div className="teammate-identity">
-            <span className="teammate-name">{personName(user.name, user.enabled && !removing && !resettingTwoStep ? user.principal_id : undefined)}{user.enabled && user.two_step && <span className="teammate-two-step" title="Two-step sign-in on"><Icon name="shield"/><span className="sr-only">Two-step sign-in on</span></span>}</span>
+            <span className="teammate-name">{personName(user.name, user.enabled && !removing && !resettingTwoStep && !showingPassword ? user.principal_id : undefined)}{user.enabled && user.two_step && <span className="teammate-two-step" title="Two-step sign-in on"><Icon name="shield"/><span className="sr-only">Two-step sign-in on</span></span>}</span>
             {facts.length > 0 && <span className="teammate-facts">{facts.map((fact, index) => <span key={index}>{fact}</span>)}</span>}
           </div>
           {!user.enabled ? <span className="teammate-role">Removed</span>
@@ -428,7 +429,7 @@ export function UsersPage({ csrf, self, selfID, member, canInvite, signInOff, pe
               }}>Keep user</button>
             </div>
           </div>}
-          {issued?.kind === 'reset' && issued.username === user.username && issuedPanel('reset')}
+          {showingPassword && issuedPanel('reset')}
         </li>;
       })}
     </ul>}
