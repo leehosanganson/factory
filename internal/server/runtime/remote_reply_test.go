@@ -198,6 +198,10 @@ func (p replyProject) state() string {
 			if errors.Is(err, os.ErrNotExist) && path == dir {
 				return nil
 			}
+			// Git's own cleaning after a commit holds this lock for a moment in the background.
+			if entry != nil && entry.Name() == "maintenance.lock" {
+				return nil
+			}
 			if err != nil || entry.IsDir() {
 				return err
 			}

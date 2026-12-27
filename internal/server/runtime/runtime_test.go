@@ -656,6 +656,7 @@ func TestRunLocalReadOnlyPreviewDoesNotGrantAPIAccess(t *testing.T) {
 					t.Error("server did not shut down")
 				}
 			}()
+			waitForStatus(t, "http://"+listener.Addr().String()+"/readyz", http.StatusOK)
 			previewStatus, writeStatus := http.StatusNotFound, http.StatusNotFound
 			var previewText string
 			if enabled {

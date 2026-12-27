@@ -47,7 +47,7 @@ func (t agentTexts) clean() string {
 // hiddenRune finds what breaks a line, or changes how people read the text without being seen: the controls that turn the
 // direction around. Other invisible characters stay, because emoji and some languages need them.
 func hiddenRune(r rune) bool {
-	return unicode.IsControl(r) || r == ' ' || r == ' ' || r >= '‪' && r <= '‮' || r >= '⁦' && r <= '⁩'
+	return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' || r >= '\u202a' && r <= '\u202e' || r >= '\u2066' && r <= '\u2069'
 }
 
 // revision changes with every change of the name or a text. It is made from them, so it needs no counter in the file and

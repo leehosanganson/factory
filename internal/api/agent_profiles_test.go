@@ -66,7 +66,7 @@ func TestLimitsOfAnAgentsTexts(t *testing.T) {
 	for name, fields := range map[string]map[string]any{
 		"long role":            {"role": strings.Repeat("é", 81)},
 		"role of two lines":    {"role": "one\ntwo"},
-		"role that turns":      {"role": "one‮two"},
+		"role that turns":      {"role": "one\u202etwo"},
 		"long instructions":    {"instructions": strings.Repeat("é", 4001)},
 		"control instructions": {"instructions": "one\x1b[2Jtwo"},
 	} {
