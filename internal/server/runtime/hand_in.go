@@ -1,0 +1,253 @@
+package runtime
+
+import (
+	"cmp"
+	"errors"
+	"io"
+	"io/fs"
+	"log"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"unicode/utf8"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	"github.com/leehosanganson/factory/internal/sandbox"
+)
+
+// A hand-in is the folder where an agent leaves new notes and new tickets. It is in the agent's own state folder, which
+// every agent can write to: with no sandbox, in the host sandbox, and in the Docker sandbox, whose helper sends the
+// state back. The Worker only reads it. What is made of the files is for the Controller to decide.
+type handInFolder struct {
+	// state is the folder that the Worker opens, and name is the hand-in in it. Everything is read through the opened
+	// folder, so a link that the agent put anywhere on the way cannot lead out of it.
+	state, name string
+	// seen is the folder as the agent sees it.
+	seen string
+}
+
+var handInKinds = map[string]string{"notes": restjobs.HandInNote, "tickets": restjobs.HandInTicket}
+
+// prepareHandIn makes an empty folder for the hand-in of a claim that allows one. It returns nil when there is none, and
+// then the agent is not told of any.
+func prepareHandIn(claim remoteWorkerClaim, stateDir string, sandboxed bool) *handInFolder {
+	if !claim.HandIn {
+		return nil
+	}
+	folder := &handInFolder{state: stateDir, name: sandbox.HandInDir, seen: filepath.Join(stateDir, sandbox.HandInDir)}
+	if sandboxed {
+		folder.name, folder.seen = path.Join(sandboxStateDir, sandbox.HandInDir), sandbox.AgentHandInDir
+	}
+	err := folder.remove()
+	if err == nil {
+		err = folder.open(func(root *os.Root) error {
+			for kind := range handInKinds {
+				if err := root.MkdirAll(path.Join(folder.name, kind), 0o700); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	}
+	if err != nil {
+		log.Printf("job %s: its folder for new notes and tickets could not be made, so the agent works without it", claim.Job.ID)
+		return nil
+	}
+	return folder
+}
+
+// dir is the folder on this machine, or empty when there is none.
+func (f *handInFolder) dir() string {
+	if f == nil {
+		return ""
+	}
+	return filepath.Join(f.state, filepath.FromSlash(f.name))
+}
+
+func (f *handInFolder) open(use func(*os.Root) error) error {
+	root, err := os.OpenRoot(f.state)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return use(root)
+}
+
+// remove removes the folder with everything in it, also what an earlier run left. It follows no link, and a folder that
+// the agent locked is opened again.
+func (f *handInFolder) remove() error {
+	if f == nil {
+		return nil
+	}
+	return f.open(func(root *os.Root) error {
+		_ = fs.WalkDir(root.FS(), f.name, func(name string, entry fs.DirEntry, err error) error {
+			if entry != nil && entry.IsDir() {
+				_ = root.Chmod(name, 0o700)
+			}
+			return nil
+		})
+		return root.RemoveAll(f.name)
+	})
+}
+
+// drop removes the folder at the end of a run.
+func (f *handInFolder) drop(claim remoteWorkerClaim) {
+	if f.remove() != nil {
+		log.Printf("job %s: its folder for new notes and tickets could not be removed", claim.Job.ID)
+	}
+}
+
+// read returns what the agent left, or nil when it left nothing. Only regular files directly in notes and tickets have
+// their text; of everything else only the name goes on, for the person to see. No link is followed.
+func (f *handInFolder) read(redact func(string) string) *restjobs.HandIn {
+	if f == nil {
+		return nil
+	}
+	left := &restjobs.HandIn{}
+	size := 0
+	add := func(kind, name, text string, refused restjobs.HandInRefusal) {
+		if len(left.Files) == restjobs.MaxHandInFiles {
+			left.More++
+			return
+		}
+		if refused == "" {
+			text = redact(text)
+			if size+len(text) > restjobs.MaxHandInBytes {
+				text, refused = "", restjobs.HandInTooLarge
+			}
+			size += len(text)
+		}
+		name = redact(oneLine(strings.ToValidUTF8(name, " ")))
+		for len(name) > restjobs.MaxHandInNameBytes {
+			_, last := utf8.DecodeLastRuneInString(name)
+			name = name[:len(name)-last]
+		}
+		left.Files = append(left.Files, restjobs.HandInFile{Kind: kind, Name: cmp.Or(name, "file"), Text: text, Refused: refused})
+	}
+	err := f.open(func(root *os.Root) error {
+		top, err := readHandInDir(root, f.name)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		for _, entry := range top {
+			name := entry.Name()
+			kind, known := handInKinds[name]
+			switch {
+			case name == sandbox.HandInLinks && entry.IsDir():
+				for _, kindDir := range []string{"notes", "tickets"} {
+					links, _ := readHandInDir(root, path.Join(f.name, name, kindDir))
+					for _, link := range links {
+						add(handInKinds[kindDir], link.Name(), "", restjobs.HandInLink)
+					}
+				}
+			case !known || !entry.IsDir():
+				refused := restjobs.HandInMisplaced
+				if entry.Type()&fs.ModeSymlink != 0 {
+					refused = restjobs.HandInLink
+				}
+				add("", name, "", refused)
+			default:
+				files, err := readHandInDir(root, path.Join(f.name, name))
+				if err != nil {
+					return err
+				}
+				for _, file := range files {
+					text, refused := readHandInFile(root, path.Join(f.name, name, file.Name()))
+					add(kind, file.Name(), text, refused)
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		add("", sandbox.HandInDir, "", restjobs.HandInUnreadable)
+	}
+	if len(left.Files) == 0 {
+		return nil
+	}
+	return left
+}
+
+// readHandInDir lists a folder by name. A folder that the agent locked is opened again.
+func readHandInDir(root *os.Root, name string) ([]fs.DirEntry, error) {
+	info, err := root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, errors.New("not a folder")
+	}
+	_ = root.Chmod(name, 0o700)
+	return fs.ReadDir(root.FS(), name)
+}
+
+// readHandInFile returns the text of a file, or why it is refused. The checks are on the opened file, so nothing that
+// changes the folder meanwhile gets around them.
+func readHandInFile(root *os.Root, name string) (text string, refused restjobs.HandInRefusal) {
+	info, err := root.Lstat(name)
+	switch {
+	case err != nil:
+		return "", restjobs.HandInUnreadable
+	case info.Mode()&fs.ModeSymlink != 0:
+		return "", restjobs.HandInLink
+	case !info.Mode().IsRegular():
+		return "", restjobs.HandInNotFile
+	case !strings.EqualFold(path.Ext(name), ".md"):
+		return "", restjobs.HandInMisplaced
+	}
+	file, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return "", restjobs.HandInUnreadable
+	}
+	defer file.Close()
+	if info, err = file.Stat(); err != nil || !info.Mode().IsRegular() {
+		return "", restjobs.HandInNotFile
+	}
+	// Another name for a file can be a name for one outside the folder.
+	if stat, ok := info.Sys().(*syscall.Stat_t); !ok || stat.Nlink > 1 {
+		return "", restjobs.HandInLink
+	}
+	data, err := io.ReadAll(io.LimitReader(file, restjobs.MaxHandInBytes+1))
+	switch {
+	case err != nil:
+		return "", restjobs.HandInUnreadable
+	case len(data) > restjobs.MaxHandInBytes:
+		return "", restjobs.HandInTooLarge
+	case !utf8.Valid(data) || strings.ContainsRune(string(data), 0):
+		return "", restjobs.HandInNotText
+	}
+	return string(data), ""
+}
+
+// prompt tells the agent about the folder. notebook says that the run changes the pages of a notebook, whose changes a
+// person approves, so an ordinary note stays one of those. It goes before everything that can speak of the folder.
+func (f *handInFolder) prompt(notebook bool) string {
+	if f == nil {
+		return ""
+	}
+	text := "You can make new notes and new tickets in this project, but only when the task, a comment or your instructions ask for them. " +
+		"Your hand-in folder for them is " + f.seen + ". Write one Markdown file for each new note, such as " + f.seen + "/notes/decision.md, and one for each new ticket, such as " + f.seen + "/tickets/export.md. Make a folder that is missing.\n" +
+		"- The first line of the file is the title. Everything after it is the text.\n" +
+		"- To mark a note as a decision or as research, put three lines above its title: `---`, then `type: decision` or `type: research`, then `---`.\n" +
+		"- Use plain files: no links and no folders of your own. A run can make 5 notes and 10 tickets.\n" +
+		"- Factory makes them when you have finished well, and lists them with links below your answer, so do not say yourself that they exist already. A ticket waits in Todo until a person starts it. You cannot change or remove a note or ticket this way.\n"
+	if notebook {
+		text += "- The pages in your current folder are something else: a person approves your changes to them. When you are asked to write or change a note, do that in your current folder, as always. Use " + f.seen + "/notes only for a note that must be there at once, without approval.\n"
+	}
+	return text + "\n"
+}
+
+// handInLost says in the answer that the Controller did not take the hand-in, which happens when it went back to an
+// older version during the run.
+const handInLost = "The new notes and tickets of this run were not made: Factory could not take them."
+
+func withHandInLost(reply string) string {
+	if room := restjobs.MaxTaskReplyBytes - len(handInLost) - len("\n\n"); len(reply) > room {
+		reply = strings.ToValidUTF8(reply[:room], "")
+	}
+	return strings.TrimSpace(reply + "\n\n" + handInLost)
+}

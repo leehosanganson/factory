@@ -47,8 +47,8 @@ func (c *remoteWorkerClient) offersProjectReplies() bool {
 	})
 }
 
-// runRemoteReplyAttempt answers a comment. Only the text of the reply leaves this Worker, also when the agent had a
-// copy of the project.
+// runRemoteReplyAttempt answers a comment. Only the text of the reply leaves this Worker, and the new notes and tickets
+// that the agent left when it had a copy of the project.
 func runRemoteReplyAttempt(parent, jobCtx context.Context, cancel context.CancelFunc, heartbeat <-chan remoteHeartbeatResult, config restserver.RemoteWorkerConfig, client *remoteWorkerClient, claim remoteWorkerClaim) error {
 	inProject := claim.ProjectReply != nil
 	// A reply from text alone needs no project, so its agent does not have to support the ticket's.
@@ -64,9 +64,10 @@ func answerRemoteReply(parent, jobCtx context.Context, cancel context.CancelFunc
 	ctx, stop := context.WithTimeout(jobCtx, timeout)
 	defer stop()
 	var reply harness.Reply
+	var handIn *restjobs.HandIn
 	var err error
 	if claim.ProjectReply != nil {
-		reply, err = runProjectReply(ctx, config, client, claim, runner)
+		reply, handIn, err = runProjectReply(ctx, config, client, claim, runner)
 	} else {
 		reply, err = runThreadReply(ctx, runner, claim, config.Limits.HarnessOutputBytes)
 	}
@@ -74,7 +75,7 @@ func answerRemoteReply(parent, jobCtx context.Context, cancel context.CancelFunc
 		err = ctx.Err()
 	}
 	evidence := restjobs.VerificationEvidence{Reply: reply.Text, ReplyTruncated: reply.Truncated}
-	return finishRemoteExecution(parent, cancel, heartbeat, config, client, claim, evidence, err)
+	return finishRemoteExecutionWithPublication(parent, cancel, heartbeat, config, client, claim, evidence, err, nil, handIn)
 }
 
 const (
@@ -83,21 +84,21 @@ const (
 )
 
 // runProjectReply answers in a copy of the project that a run would get, with the agent's usual tools and setup. The
-// copy is always removed, so nothing the agent does in it is kept, and it is never the workspace of a run.
-func runProjectReply(ctx context.Context, config restserver.RemoteWorkerConfig, client *remoteWorkerClient, claim remoteWorkerClaim, runner harness.Runner) (harness.Reply, error) {
+// copy is always removed, so nothing the agent does in it is kept but its hand-in, and it is never the workspace of a run.
+func runProjectReply(ctx context.Context, config restserver.RemoteWorkerConfig, client *remoteWorkerClient, claim remoteWorkerClaim, runner harness.Runner) (harness.Reply, *restjobs.HandIn, error) {
 	root, err := prepareClaimedProject(ctx, config, claim)
 	if err != nil {
-		return harness.Reply{}, err
+		return harness.Reply{}, nil, err
 	}
 	base, err := serverResultsBase()
 	if err != nil {
-		return harness.Reply{}, err
+		return harness.Reply{}, nil, err
 	}
 	results := filepath.Join(base, aliasDirectory(claim.Job.Request.Repository))
 	copies := filepath.Join(results, "replies")
 	manager, err := restworkspace.New(restworkspace.Config{RepositoryRoot: root, ResultsRoot: copies})
 	if err != nil {
-		return harness.Reply{}, err
+		return harness.Reply{}, nil, err
 	}
 	remove := func() {
 		if removeReplyCopy(filepath.Join(copies, claim.Job.ID)) != nil {
@@ -111,12 +112,13 @@ func runProjectReply(ctx context.Context, config restserver.RemoteWorkerConfig, 
 		remove()
 		state = replyCurrentState
 		if ws, err = manager.CreateContext(ctx, claim.Job.ID); err != nil {
-			return harness.Reply{}, err
+			return harness.Reply{}, nil, err
 		}
 	}
 	agent, sandboxed := runner.(sandboxAgent)
 	notesDir, notesPrompt, _ := notesForAgent(ctx, config, claim, ws.OutputPath, sandboxed)
-	task := harness.Task{WorkDir: ws.WorktreePath, StateDir: ws.StatePath, NotesDir: notesDir, Prompt: briefPrompt(claim) + notesPrompt + state + claim.Job.Request.Task, ReplyLimit: min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes)}
+	handIn := prepareHandIn(claim, ws.StatePath, sandboxed)
+	task := harness.Task{WorkDir: ws.WorktreePath, StateDir: ws.StatePath, NotesDir: notesDir, HandInDir: handIn.dir(), Prompt: briefPrompt(claim) + handIn.prompt(false) + notesPrompt + state + claim.Job.Request.Task, ReplyLimit: min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes)}
 	var reply harness.Reply
 	if sandboxed {
 		reply, _, err = agent.runAttempt(ctx, claim.Job.ID, claim.Attempt.Generation, task, nil, ws.OutputPath)
@@ -124,9 +126,11 @@ func runProjectReply(ctx context.Context, config restserver.RemoteWorkerConfig, 
 		reply, err = runner.Run(ctx, task)
 	}
 	if err != nil {
-		return harness.Reply{}, err
+		return harness.Reply{}, nil, err
 	}
-	return threadReply(cleanTaskReply(reply, task.ReplyLimit, client, claim))
+	left := handIn.read(func(text string) string { return redactAttemptSecrets(text, client, claim) })
+	reply, err = threadReply(cleanTaskReply(reply, task.ReplyLimit, client, claim))
+	return reply, left, err
 }
 
 // ticketWorkCopy makes the workspace of a reply from what the ticket's earlier runs on this Worker left. It reports

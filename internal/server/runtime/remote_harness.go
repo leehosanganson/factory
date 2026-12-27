@@ -147,9 +147,11 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	dropNotes()
 	defer dropNotes()
 	notesDir, notesPrompt, notes := notesForAgent(ctx, config, claim, ws.OutputPath, sandboxed)
-	prompt = briefPrompt(claim) + notesPrompt + prompt
+	handIn := prepareHandIn(claim, stateDir, sandboxed)
+	defer handIn.drop(claim)
+	prompt = briefPrompt(claim) + handIn.prompt(notebook) + notesPrompt + prompt
 	harnessTask := harness.Task{
-		WorkDir: ws.WorktreePath, StateDir: stateDir, NotesDir: notesDir,
+		WorkDir: ws.WorktreePath, StateDir: stateDir, NotesDir: notesDir, HandInDir: handIn.dir(),
 		Prompt: prompt, ReplyLimit: min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes), Resume: resume,
 	}
 	var reply harness.Reply
@@ -178,6 +180,11 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	// The checks and the result never see the notes, which are outside the worktree.
 	dropNotes()
+	var left *restjobs.HandIn
+	if err == nil {
+		// Before the checks, which run the project's own programs.
+		left = handIn.read(func(text string) string { return redactAttemptSecrets(text, client, claim) })
+	}
 	if combine != nil {
 		// The helper files are not part of the result, so they go before checks and the result commit.
 		_ = os.RemoveAll(filepath.Join(ws.WorktreePath, projectsfolder.CombineDirName))
@@ -373,7 +380,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	if err == nil {
 		evidence.AwaitingAnswer = awaitingAnswer
 	}
-	return finishRemoteExecutionWithPublication(parent, cancel, heartbeat, config, client, claim, evidence, err, publication)
+	return finishRemoteExecutionWithPublication(parent, cancel, heartbeat, config, client, claim, evidence, err, publication, left)
 }
 
 // makeAgentStateDir creates an agent's own folder in a Thread's state. An earlier run may have had the whole state

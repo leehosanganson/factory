@@ -177,6 +177,15 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 	if _, err := os.Stat(notes); err == nil {
 		task.NotesDir = notes
 	}
+	if !task.TextOnly {
+		// The Worker says in the prompt whether the agent may use it. The empty folders do not travel.
+		for _, kind := range handInKinds {
+			if err := os.MkdirAll(filepath.Join(r.state, sandbox.HandInDir, kind), 0o700); err != nil {
+				return err
+			}
+		}
+		task.HandInDir = filepath.Join(r.state, sandbox.HandInDir)
+	}
 	// A runner names a new session before its agent starts, so a job stopped by
 	// now must not reach it: the next job would resume a session that never was.
 	reply, runErr := harness.Reply{}, ctx.Err()
@@ -843,6 +852,9 @@ func (r *result) addState(dir string) {
 	var state []resultFile
 	withheld := 0
 	for _, name := range names {
+		if strings.HasPrefix(name, sandbox.HandInDir+"/") {
+			continue
+		}
 		file, ok, err := readRegular(root, name, limits.MaxFileBytes)
 		if err != nil || !ok {
 			r.status.StateDropped = true
@@ -855,12 +867,91 @@ func (r *result) addState(dir string) {
 		file.name = string(sandbox.KindState) + "/" + name
 		state = append(state, file)
 	}
+	state = append(state, r.handIn(root)...)
 	if !r.budget.take(state, limits) {
 		r.status.StateDropped = true
 		return
 	}
 	r.status.StateWithheld = withheld
 	r.files = append(r.files, state...)
+}
+
+var handInKinds = []string{"notes", "tickets"}
+
+// maxHandInEntries is far more than the Worker names, and keeps a folder full of files from costing the state.
+const maxHandInEntries = 200
+
+// handIn reads the new notes and tickets that the agent left. They are for people and not for its next run, so a secret
+// in one is taken out instead of withholding the file. Nothing else leaves the folder but names, for the person to see
+// what was refused: a link, also a hard one, is an empty file under HandInLinks, a folder or special file in notes or
+// tickets is a folder, and what is outside them is an empty file.
+func (r *result) handIn(root *os.Root) []resultFile {
+	var files []resultFile
+	used := map[string]bool{}
+	add := func(name string, data []byte) {
+		name = strings.Map(func(c rune) rune {
+			if c < 0x20 || c == 0x7f || c == '\\' {
+				return ' '
+			}
+			return c
+		}, strings.ToValidUTF8(r.secrets.redact(name), " ")) // A bundle holds no other names.
+		if used[name] {
+			name = path.Join(path.Dir(name), fmt.Sprintf("%d %s", len(files), path.Base(name)))
+		}
+		used[name] = true
+		files = append(files, resultFile{name: string(sandbox.KindState) + "/" + sandbox.HandInDir + "/" + name, data: []byte(r.secrets.redact(string(data)))})
+	}
+	list := func(dir string) []fs.DirEntry {
+		if info, err := root.Lstat(dir); err != nil || !info.IsDir() {
+			return nil
+		}
+		_ = root.Chmod(dir, 0o700)
+		entries, _ := fs.ReadDir(root.FS(), dir)
+		return entries[:min(len(entries), maxHandInEntries)]
+	}
+	for _, entry := range list(sandbox.HandInDir) {
+		if entry.Name() != sandbox.HandInLinks && !(entry.IsDir() && slices.Contains(handInKinds, entry.Name())) {
+			add(entry.Name(), nil)
+		}
+	}
+	for _, kind := range handInKinds {
+		for _, entry := range list(sandbox.HandInDir + "/" + kind) {
+			name := kind + "/" + entry.Name()
+			switch data, link := readHandInFile(root, sandbox.HandInDir+"/"+name); {
+			case link:
+				add(sandbox.HandInLinks+"/"+name, nil)
+			case data == nil:
+				add(name+" (folder)/refused", nil)
+			default:
+				add(name, data)
+			}
+		}
+	}
+	return files
+}
+
+// readHandInFile returns no data for what is not an ordinary file. Of a file that is too long it returns only enough for
+// the Worker to refuse it.
+func readHandInFile(root *os.Root, name string) (data []byte, link bool) {
+	if info, err := root.Lstat(name); err != nil || info.Mode()&fs.ModeSymlink != 0 {
+		return nil, err == nil
+	}
+	file, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, false
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, false
+	}
+	if stat, ok := info.Sys().(*syscall.Stat_t); !ok || stat.Nlink > 1 {
+		return nil, true
+	}
+	if data, err = io.ReadAll(io.LimitReader(file, restjobs.MaxHandInBytes+1)); err != nil {
+		return nil, false
+	}
+	return data, false
 }
 
 // stateFiles lists the regular files in the agent's state, by their slash
