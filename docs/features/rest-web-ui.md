@@ -386,6 +386,8 @@ Everyone sees an agent as **Working**, **Ready** or **Not ready**. On the agent'
 
 **Edit agent** changes the name and up to two initials without moving tickets. Clear the name to restore the default. **Remove agent** asks once and says how many waiting tickets and schedules need a new assignee, and that an agent at work finishes its ticket. Work waiting for the removed agent needs another agent.
 
+The server also keeps [what an agent is for and how it should work](rest-worker.md#what-an-agent-is-told), and lets an admin [name, pause and forget computers](rest-worker.md#manage-the-computers). Neither has a screen yet. A ticket that waits for a paused computer already says so.
+
 ## An agent's model
 
 An agent with a saved model keeps it. To change it, the admin opens the agent under **Users** and follows **Model settings**. This separate form is also available for the original agents that require a model (OpenCode, Gemini CLI and the Docker sandbox) or an older Worker. When the check of an original agent fails because its computer has no login that works, **Use an API key** beside the message opens the same form; it is there only for a program that can use a saved key. When an older Worker reports one agent without a name, **Set up agent** opens the form. Agents made with **New agent** never have this form. The older addresses `#settings/ai-model`, `#ai-model` and `#harness` open the only agent, the list of several or setup when there are none.

@@ -83,6 +83,9 @@ type remoteClaimRequest struct {
 	// ProjectReplies is set by a Worker that gives a mentioned agent its own copy of the project. Any other Worker gets
 	// a reply without the project, and its prompt says so.
 	ProjectReplies bool `json:"project_replies,omitempty"`
+	// AgentBriefs is set by a Worker that tells the agent its responsibility and instructions. Only then does the claim
+	// carry them, so older Workers never see the field they reject.
+	AgentBriefs bool `json:"agent_briefs,omitempty"`
 }
 
 // liveNotesStore is optional: a store without it keeps every steer note for the next claim.
@@ -377,7 +380,11 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	// A Worker that cannot run anything yet is connected too, and limiting a project asks what every one of them says.
 	h.harness.mu.Lock()
 	kept := h.recordSandboxedLocked(request.WorkerID, request.Sandboxed, request.FolderProjects, request.ReadyAgents, request.FormerWorkerIDs...)
-	h.keepWorkerLocked(request.WorkerID, func(worker *workerIsolation) { worker.projectReplies = request.ProjectReplies })
+	if kept {
+		h.keepWorkerLocked(request.WorkerID, func(worker *workerIsolation) {
+			worker.projectReplies, worker.briefs = request.ProjectReplies, request.AgentBriefs
+		})
+	}
 	h.harness.mu.Unlock()
 	if !kept || h.config.RequireWorkerReadiness && request.ExecutionReady == nil {
 		w.WriteHeader(http.StatusNoContent)
@@ -429,6 +436,11 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	if legacy {
 		selections = []restjobs.HarnessSelection{{}}
 	}
+	if request.AgentBriefs {
+		for i := range selections {
+			selections[i].Brief = h.agentBriefLocked(selections[i].Agent)
+		}
+	}
 	// The connection stays read-locked from the capability list through the
 	// claim and the token lookup, so a token disconnected meanwhile is never
 	// handed out with a job.
@@ -441,6 +453,11 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		repositories = append(append([]string(nil), repositories...), h.gitLinks.aliases()...)
 	}
 	h.recordOfferLocked(request.WorkerID, selections, slices.Concat(repositories, folders.Names))
+	if h.harness.compute[request.WorkerID].paused {
+		// Without a selection the store hands out nothing new. It still repeats a run that this same claim got before the
+		// pause, so an answer that was lost on the way is not a lost run.
+		selections, legacy = nil, false
+	}
 	var claim restjobs.AttemptClaim
 	var err error
 	if capable, ok := store.(interface {
@@ -618,6 +635,9 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		}
 		h.harness.mu.Unlock()
 		harnessSettings = &WorkerHarnessReply{HarnessSettings: HarnessSettings{Revision: claim.Harness.Revision, Provider: claim.Harness.Provider, Model: claim.Harness.Model, Validation: claim.Harness.Validation}, APIKey: apiKey, Agent: claim.Harness.Agent, Harness: setup}
+		if request.AgentBriefs {
+			harnessSettings.Brief = claim.Harness.Brief
+		}
 	}
 	var githubProject *remoteGitHubProjectDTO
 	if project != nil {

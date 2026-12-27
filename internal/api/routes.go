@@ -85,6 +85,7 @@ var routes = append([]route{
 
 	{path: "/v1/notifications", methods: "GET", agents: "GET", callers: signedIn, access: accessOwn, handle: func(h *Handler, c routeCall) { h.listNotifications(c.w, c.r, c.caller) }},
 	{path: "/v1/people", methods: "GET", agents: "GET", callers: signedIn, access: accessOwn, handle: func(h *Handler, c routeCall) { h.listPeople(c.w) }},
+	{path: "/v1/agents/{agent}", methods: "GET", callers: signedIn, access: accessOwn, handle: func(h *Handler, c routeCall) { h.getAgent(c.w, c.params["agent"]) }},
 	// Push subscriptions belong to the dashboard; API tokens have no browser.
 	{path: "/v1/browser-push", methods: "GET, POST", callers: dashboard, access: accessOwn, handle: func(h *Handler, c routeCall) { h.serveBrowserPush(c.w, c.r, c.caller.ID) }},
 
@@ -197,6 +198,8 @@ var routes = append([]route{
 	{path: "/v1/operations", methods: "GET", callers: dashboardAdmin | operatorToken, access: accessAdmin, handle: func(h *Handler, c routeCall) { h.getOperations(c.w, c.r) }},
 	{path: "/v1/worker-sessions", methods: "GET", callers: dashboardAdmin | operatorToken, access: accessAdmin, handle: func(h *Handler, c routeCall) { h.listWorkerSessions(c.w, c.r) }},
 	{path: "/v1/harness", methods: "GET, POST", callers: dashboardAdmin | operatorToken, access: accessAdmin, checksMethod: true, handle: func(h *Handler, c routeCall) { h.serveHarnessSettings(c.w, c.r) }},
+	{path: "/v1/compute", methods: "GET", callers: dashboardAdmin | operatorToken, access: accessAdmin, handle: func(h *Handler, c routeCall) { h.listCompute(c.w, c.r) }},
+	{path: "/v1/compute/{id}", methods: "PATCH, DELETE", callers: dashboardAdmin | operatorToken, access: accessAdmin, handle: func(h *Handler, c routeCall) { h.serveCompute(c.w, c.r, c.params["id"]) }},
 	{path: "/v1/phone-alerts", methods: "GET, POST", callers: dashboardAdmin | operatorToken, access: accessAdmin, checksMethod: true, handle: func(h *Handler, c routeCall) { h.servePhoneAlerts(c.w, c.r, c.caller.ID) }},
 	{path: "/v1/projects/access", methods: "GET", callers: dashboardAdmin, access: accessAdmin, handle: adminRoute((*Handler).listProjectPeople)},
 	{path: "/v1/projects/{alias}/access", methods: "PUT", callers: dashboardAdmin, access: accessAdmin, handle: func(h *Handler, c routeCall) { h.setProjectPeople(c.w, c.r, c.params["alias"], c.caller.ID) }},

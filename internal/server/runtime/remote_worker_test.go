@@ -1426,6 +1426,8 @@ func TestRemoteWorkerClaimFallsBackWhenAnOlderControllerRejectsLiveNotes(t *test
 	}
 	client.bootID = "boot-a"
 	client.harnessRuns = map[string]*harnessAgentRun{"pi": {native: nativeHarness{adapter: "pi"}}}
+	// This Controller refused the newer field just now; TestRemoteWorkerSaysItIsSandboxed has them all.
+	client.agentBriefsRejected.Store(time.Now().Unix())
 	first, err := client.claim(context.Background(), "claim-first")
 	if err != nil || first == nil || first.Job.ID != jobID {
 		t.Fatalf("claim against an older Controller = %+v, %v; want the job", first, err)
@@ -1442,23 +1444,23 @@ func TestRemoteWorkerClaimFallsBackWhenAnOlderControllerRejectsLiveNotes(t *test
 	}
 }
 
-// A Worker says that its agents run in the sandbox, that it takes the notes of a project, and which IDs it had. A
-// Controller from before any of them rejects the field, alone or with older ones, and still hands out its runs.
+// A Worker says that its agents run in the sandbox, that it takes the notes of a project, which IDs it had, and
+// that it tells an agent what it is for. A Controller from before any of them rejects the field, alone or with older ones, and still hands out its runs.
 func TestRemoteWorkerSaysItIsSandboxed(t *testing.T) {
 	const jobID = "00000000-0000-4000-8000-000000000001"
 	claimReply := `{"job":{"id":"` + jobID + `","request":{"repository":"widget","task":"test"}},"attempt":{"job_id":"` + jobID + `","generation":1,"owner_token":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","worker_id":"worker-a","boot_id":"boot-a"}}`
-	fields := []string{"project_replies", "former_worker_ids", "project_notes", "sandboxed", "live_notes", "reply_jobs"}
+	fields := []string{"agent_briefs", "project_replies", "former_worker_ids", "project_notes", "sandboxed", "live_notes", "reply_jobs"}
 	for unknown := range len(fields) + 1 {
 		for _, sandboxed := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%d unknown fields, sandboxed %v", unknown, sandboxed), func(t *testing.T) {
-				var said, notes, former []any
+				var said, notes, former, briefs []any
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					var payload map[string]any
 					if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 						t.Errorf("decode request: %v", err)
 					}
 					said, notes = append(said, payload["sandboxed"]), append(notes, payload["project_notes"])
-					former = append(former, payload["former_worker_ids"])
+					former, briefs = append(former, payload["former_worker_ids"]), append(briefs, payload["agent_briefs"])
 					w.Header().Set("Content-Type", "application/json")
 					for _, field := range fields[:unknown] {
 						if _, sent := payload[field]; sent {
@@ -1476,24 +1478,35 @@ func TestRemoteWorkerSaysItIsSandboxed(t *testing.T) {
 					client.sandbox = &sandboxExecutor{}
 				}
 				for _, id := range []string{"first", "second"} {
-					said, notes, former = nil, nil, nil
+					said, notes, former, briefs = nil, nil, nil, nil
 					claim, err := client.claim(t.Context(), id)
 					if err != nil || claim == nil || claim.Job.ID != jobID {
 						t.Fatalf("%s claim = %+v, %v; want the job", id, claim, err)
 					}
 				}
-				want, wantNotes, wantFormer := any(nil), any(nil), any(nil)
-				if sandboxed && unknown <= 3 {
+				want, wantNotes, wantFormer, wantBriefs := any(nil), any(nil), any(nil), any(nil)
+				if sandboxed && unknown <= 4 {
 					want = true
 				}
-				if unknown <= 2 {
+				if unknown <= 3 {
 					wantNotes = true
 				}
-				if unknown <= 1 {
+				if unknown <= 2 {
 					wantFormer = []any{"local-worker"}
 				}
-				if len(said) != 1 || said[0] != want || notes[0] != wantNotes || !reflect.DeepEqual(former[0], wantFormer) {
-					t.Errorf("second claim said %v, asked for notes %v and had the IDs %v, want one request with %v, %v and %v", said, notes, former, want, wantNotes, wantFormer)
+				if unknown == 0 {
+					wantBriefs = true
+				}
+				if len(said) != 1 || said[0] != want || notes[0] != wantNotes || !reflect.DeepEqual(former[0], wantFormer) || briefs[0] != wantBriefs {
+					t.Errorf("second claim said %v, asked for notes %v, had the IDs %v and took briefs %v, want one request with %v, %v, %v and %v", said, notes, former, briefs, want, wantNotes, wantFormer, wantBriefs)
+				}
+				// A Controller that is updated meanwhile gets asked again, without a restart of the Worker.
+				client.agentBriefsRejected.Store(time.Now().Add(-createdAgentsPause).Unix())
+				if briefs = nil; unknown == 0 {
+					return
+				}
+				if _, err := client.claim(t.Context(), "third"); err != nil || briefs[0] != true {
+					t.Errorf("after the pause: briefs %v, %v", briefs, err)
 				}
 			})
 		}
