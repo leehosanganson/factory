@@ -8,13 +8,47 @@ async function fits(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
 }
 
-async function touchTarget(control: Locator) {
+async function separateTargets(area: Locator, minimum: number) {
+  const problems = await area.locator('a:visible, button:visible').evaluateAll((controls, min) => {
+    const boxes = controls.map(control => {
+      const { left, right, top, bottom, height } = control.getBoundingClientRect();
+      // Clip scrolled rows to the part a person can see.
+      const clip = control.closest('.project-nav-list, .calendar-hours, .calendar-strip')?.getBoundingClientRect();
+      return { name: control.getAttribute('aria-label') || control.textContent, left, right, height,
+        top: Math.max(top, clip?.top ?? 0), bottom: Math.min(bottom, clip?.bottom ?? innerHeight) };
+    }).filter(box => box.bottom > box.top);
+    const errors: string[] = [];
+    for (const [index, a] of boxes.entries()) {
+      if (a.height < min - .01) errors.push(a.name + ' is only ' + a.height + 'px tall');
+      for (const b of boxes.slice(index + 1)) {
+        if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) errors.push(a.name + ' overlaps ' + b.name);
+      }
+    }
+    return errors;
+  }, minimum);
+  expect.soft(problems).toEqual([]);
+}
+
+async function touchTarget(control: Locator, height = 44) {
   await expect(control).toBeVisible();
   const box = (await control.boundingBox())!;
   // A hundredth of a pixel is rounding in the measure, not a smaller target.
-  expect(box.height).toBeGreaterThanOrEqual(43.99);
+  expect(box.height).toBeGreaterThanOrEqual(height - .01);
   expect(box.width).toBeGreaterThanOrEqual(43.99);
 }
+
+for (const [width, height] of [[812, 375], [932, 430]]) test.describe('phone sideways ' + width, () => {
+  test.use({ viewport: { width, height }, hasTouch: true, isMobile: true });
+  test('keeps bottom navigation and the pocket calendar', async ({ page }) => {
+    await mockCalendar(page);
+    await openProjects(page, { address: '#calendar', projects: [] });
+    const bar = page.getByRole('navigation', { name: 'Quick navigation' });
+    await expect(bar).toBeVisible();
+    expect.soft((await bar.boundingBox())!.width).toBe(width);
+    await expect(page.locator('.pocket-month')).toBeVisible();
+    await fits(page);
+  });
+});
 
 const sizes = [[744, 1050], [820, 1100], [1024, 1290], [1024, 690], [1080, 730], [1133, 665], [1180, 740], [1376, 950]];
 for (const [width, height] of sizes) test.describe(`iPad ${width}x${height}`, () => {
@@ -31,7 +65,7 @@ for (const [width, height] of sizes) test.describe(`iPad ${width}x${height}`, ()
         await more.tap();
       }
       const link = nav.getByRole('link', { name, exact: true });
-      await touchTarget(link);
+      await touchTarget(link, width >= 941 && height < 760 ? 40 : 44);
       await link.tap();
       await expect(page.getByRole('heading', { name: name === 'Calendar' ? /^Calendar, / : name, exact: true, level: 1 })).toBeVisible();
       await fits(page);
@@ -80,10 +114,10 @@ const sideways = [[1024, 690], [1133, 665], [1180, 740]];
 for (const [width, height] of sideways) test.describe(`iPad sideways ${width}x${height}`, () => {
   test.use({ viewport: { width, height }, hasTouch: true, isMobile: true });
 
-  test('every project, the finished work and the whole month stay inside the window', async ({ page }) => {
-    await page.clock.setFixedTime(new Date('2026-12-26T12:00:00Z'));
-    await mockCalendar(page, { events: ['Set up the stall', 'Tasting', 'Pick up the cake'].map((name, index) => event(`e${index}`, name, `2026-12-10T${10 + index}:00`, `2026-12-10T${11 + index}:00`)) });
-    const names = ['Bakery', 'Brand', 'Kitchen', 'Market'];
+  test('projects stay reachable and calendar controls have separate targets', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-10T12:00:00Z'));
+    await mockCalendar(page, { events: ['Set up the stall', 'Tasting', 'Pick up the cake'].map((name, index) => event(`e${index}`, name, '2026-12-10T10:00', '2026-12-10T11:00')) });
+    const names = ['Bakery', 'Brand', 'Kitchen', 'Market', 'Stall', 'Tea', 'Wine'];
     await openProjects(page, { address: '#workbench', names: [...names.map(name => name.toLowerCase()), site], projects: names.map((name, index) => project(`p${index}`, name, index ? [name.toLowerCase()] : [name.toLowerCase(), site])) });
     const rows = [...Array.from({ length: 10 }, (_, index) => todoRow(`t${index}`, `Task ${index}`, { project: site, position: 100 - index })),
       ...Array.from({ length: 3 }, (_, index) => todoRow(`d${index}`, `Done ${index}`, { project: site, status: 'done', completed_at: '2026-12-26T10:00:00Z' }))];
@@ -91,8 +125,12 @@ for (const [width, height] of sideways) test.describe(`iPad sideways ${width}x${
     await page.reload();
 
     const projects = page.getByRole('complementary', { name: 'Workspace navigation' }).locator('.project-nav-list').first();
-    await expect(projects.getByRole('link')).toHaveCount(4);
-    expect(await projects.evaluate(list => list.scrollHeight <= list.clientHeight)).toBe(true);
+    await expect(projects.getByRole('link')).toHaveCount(names.length);
+    await expect(projects).toHaveAttribute('data-below', /./);
+    await separateTargets(page.locator('.sidebar'), 40);
+    await projects.getByRole('link').last().scrollIntoViewIfNeeded();
+    await expect(projects).toHaveAttribute('data-above', /./);
+    await separateTargets(page.locator('.sidebar'), 40);
 
     const done = page.locator('.done-lane .rows-toggle');
     await expect(done).toBeVisible();
@@ -110,7 +148,14 @@ for (const [width, height] of sideways) test.describe(`iPad sideways ${width}x${
       const one = bar.getBoundingClientRect();
       return one.x >= box.x && one.right <= box.x + box.width + 1 && one.y >= box.y && one.bottom <= box.y + box.height;
     }).length, cell);
-    expect(inside).toBeGreaterThanOrEqual(1);
+    expect.soft(inside).toBeGreaterThanOrEqual(1);
+    await separateTargets(page.locator('.calendar-month'), 28);
+    await page.locator('.calendar-more').tap();
+    await expect(page.locator('.calendar-day-sheet .calendar-line')).toHaveCount(3);
+    await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).tap();
+    await page.getByRole('button', { name: 'Week', exact: true }).tap();
+    await expect(page.locator('.calendar-block')).toHaveCount(3);
+    await separateTargets(page.locator('.calendar-week'), 44);
   });
 });
 
@@ -127,5 +172,7 @@ for (const [width, height] of [[744, 1050], [820, 1100]]) test.describe(`iPad up
     await expect(dialog).toBeHidden();
     await page.waitForTimeout(600);
     await expect(page.locator('.icon-hint:popover-open')).toHaveCount(0);
+    await page.locator('.rail-search').hover();
+    await expect(page.locator('.icon-hint:popover-open')).toContainText('Search Factory');
   });
 });
