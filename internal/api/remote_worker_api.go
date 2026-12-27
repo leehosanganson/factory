@@ -92,6 +92,9 @@ type remoteClaimRequest struct {
 	// HandIn is set by a Worker that gives the agent a folder for new notes and tickets and sends what it left. Only
 	// then does the claim allow it, so older Workers never see the field they reject.
 	HandIn bool `json:"hand_in,omitempty"`
+	// PastTickets is set by a Worker that gives the agent the project's finished tickets. Only then does the claim carry
+	// them, so older Workers never see the field they reject.
+	PastTickets bool `json:"past_tickets,omitempty"`
 }
 
 // liveNotesStore is optional: a store without it keeps every steer note for the next claim.
@@ -130,6 +133,8 @@ type remoteClaimResponse struct {
 	ChecksPreset string `json:"checks_preset,omitempty"`
 	// ProjectNotes are the other notebooks of the job's project that the agent may read.
 	ProjectNotes []remoteProjectNotesDTO `json:"project_notes,omitempty"`
+	// PastTickets are the project's finished tickets that the agent may read, the newest first.
+	PastTickets []remotePastTicketDTO `json:"past_tickets,omitempty"`
 	// ProjectReply is set only for a reply whose agent gets its own copy of the project.
 	ProjectReply *remoteProjectReplyDTO `json:"project_reply,omitempty"`
 	// HandIn allows the run to leave new notes and tickets. takeHandIn decides about each of them.
@@ -683,6 +688,15 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			return
 		}
 	}
+	var pastTickets []remotePastTicketDTO
+	if inProject && request.PastTickets {
+		var err error
+		if pastTickets, err = h.pastTickets(r.Context(), claim.Job); err != nil {
+			// As for the notes.
+			writeRemoteWorkerStoreError(w, err)
+			return
+		}
+	}
 	var notebookFollowup *remoteNotebookFollowupDTO
 	if folderProject != nil && claim.ThreadID != "" && claim.ThreadPosition > 1 {
 		followup, followupErr := h.notebookFollowupFor(claim)
@@ -706,6 +720,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		NotebookFollowup: notebookFollowup,
 		ChecksPreset:     checksPreset,
 		ProjectNotes:     projectNotes,
+		PastTickets:      pastTickets,
 		ProjectReply:     projectReply,
 		HandIn:           handIn,
 		Job:              job,
@@ -713,23 +728,40 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	})
 }
 
-// projectNotes are the notebooks whose pages a run in folder may read: those in the same project that the Worker holds
-// and that everyone who may open folder may open too. It is decided for each claim, so a change of access counts from
-// the next run.
-func (h *Handler) projectNotes(ctx context.Context, folder, workerID string, held []string) ([]remoteProjectNotesDTO, error) {
+// sharedFolders are folder itself and those in the same project that everyone who may open folder may open too, so a run
+// in folder may use what they hold. It is decided for each claim, so a change of access counts from the next run.
+func (h *Handler) sharedFolders(ctx context.Context, folder string) ([]string, error) {
+	shared := []string{folder}
 	store, ok := h.manager.(restjobs.ProjectGroupStore)
-	if !ok || len(held) == 0 {
-		return nil, nil
+	if !ok {
+		return shared, nil
 	}
 	access, groups, err := store.StoredProjectGroups(ctx)
 	if errors.Is(err, restjobs.ErrProjectGroupsUnsupported) {
-		return nil, nil
+		return shared, nil
 	} else if err != nil {
 		return nil, err
 	}
 	index := slices.IndexFunc(groups, func(group restjobs.ProjectGroup) bool { return slices.Contains(group.Folders, folder) })
 	if index < 0 {
+		return shared, nil
+	}
+	for _, alias := range groups[index].Folders {
+		if alias != folder && access.OpenToAllOf(alias, folder) {
+			shared = append(shared, alias)
+		}
+	}
+	return shared, nil
+}
+
+// projectNotes are the notebooks whose pages a run in folder may read: the sharedFolders that the Worker holds.
+func (h *Handler) projectNotes(ctx context.Context, folder, workerID string, held []string) ([]remoteProjectNotesDTO, error) {
+	if len(held) == 0 {
 		return nil, nil
+	}
+	shared, err := h.sharedFolders(ctx, folder)
+	if err != nil {
+		return nil, err
 	}
 	titles := map[string]string{}
 	h.folders.mu.Lock()
@@ -738,8 +770,8 @@ func (h *Handler) projectNotes(ctx context.Context, folder, workerID string, hel
 	}
 	h.folders.mu.Unlock()
 	var notes []remoteProjectNotesDTO
-	for _, alias := range groups[index].Folders {
-		if alias != folder && slices.Contains(held, alias) && access.OpenToAllOf(alias, folder) {
+	for _, alias := range shared[1:] {
+		if slices.Contains(held, alias) {
 			notes = append(notes, remoteProjectNotesDTO{Alias: alias, Title: cmp.Or(titles[alias], alias)})
 		}
 	}

@@ -278,7 +278,7 @@ func TestProjectNotesAreBounded(t *testing.T) {
 			}
 			data, _ := os.ReadFile(filepath.Join(dir, "index.md"))
 			index := string(data)
-			if want := fmt.Sprintf("Older pages left out: %d. The copy holds at most 500 pages and 8 MiB.", tt.notebooks*tt.pages-tt.kept); !strings.Contains(index, want) {
+			if want := fmt.Sprintf("Pages left out: %d. The copy holds at most 500 pages and 8 MiB, first the decisions and then the newest other pages.", tt.notebooks*tt.pages-tt.kept); !strings.Contains(index, want) {
 				t.Errorf("index lacks %q", want)
 			}
 			changed := regexp.MustCompile(`changed="([^"]+)"`).FindAllString(index, -1)

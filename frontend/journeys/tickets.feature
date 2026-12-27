@@ -48,6 +48,15 @@ Feature: Tickets from the first idea to done
     When I open the ticket "Sell our vegetables"
     Then the answer links to the decision "Start with one stall" by "Product"
 
+  Scenario: An agent knows what the project decided before
+    When I ask for "Choose a paint for the shed"
+    Then the agent answers "The shed gets sage green."
+    When I close the ticket for good
+    Then the Board does not show "Choose a paint for the shed" as open work
+    When I open the project "Garden"
+    And I ask for "Order the paint"
+    Then the agent answers "I ordered sage green, as ticket A-"
+
   Scenario: Stop the agent and tell it to do something else
     Given "Sam" is on the team
     When "Sam" asks for "Count the stars" in "Garden"

@@ -27,6 +27,12 @@ if asked 'Write the decision down'; then
   printf '%s\\n' 'Find a table' '' 'It must fold.' > "$folder/tickets/1.md"
   echo 'Paint the sign' > "$folder/tickets/2.md"
   echo 'I wrote it down and made two tickets.'
+elif asked '^Choose a paint'; then
+  echo 'The shed gets sage green.'
+elif asked '^Order the paint'; then
+  folder=$(printf '%s' "$prompt" | grep -o '/[^ ]*/project-notes-[0-9]*' | head -n 1)
+  ticket=$(grep -l 'sage green' "$folder"/past_tickets/*.md)
+  echo "I ordered $(grep -o 'sage green' "$ticket"), as ticket $(basename "$ticket" .md) says."
 elif asked 'Triggering comment'; then
   echo 'The shop by the station.'
 elif [ -d .factory-combine ]; then
