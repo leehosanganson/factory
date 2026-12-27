@@ -813,7 +813,7 @@
         "operationId": "setThreadAgent",
         "summary": "Assign the agent for a request",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own or owned Threads only)" ],
-        "description": "Sets the Thread's agent: a configured agent name, automatic, or an empty string to clear it. The submitter, the current owner, or an operator may set it. On a todo Thread a non-empty agent atomically admits the first Job with the ticket's task, submitted as the person who assigned it, who must be offered the ticket's project; concurrent assignments start at most one Job. On a Thread with Jobs it only pins the agent, which later follow-ups that omit agent use. Clearing it never cancels a Job. The Idempotency-Key header is optional: the same key and agent replay with replayed true, and the same key with another agent conflicts.",
+        "description": "Sets the Thread's agent: a configured agent name, automatic, or an empty string to clear it. The submitter, the current owner, or an operator may set it. On an idle open Thread a non-empty agent queues a Job with the original task as the person who assigned it. A named agent need not be ready yet. During a run or an unanswered question this only selects the agent for later follow-ups. Clearing it never cancels a Job. The Idempotency-Key header is optional: the same key and agent replay with replayed true, and the same key with another agent conflicts.",
         "security": [{ "bearerAuth": [] }],
         "parameters": [ { "name": "Idempotency-Key", "in": "header", "required": false, "schema": { "type": "string", "minLength": 1, "maxLength": 256 } } ],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadAgentInput" } } } },
@@ -823,7 +823,7 @@
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "description": "The request does not exist or this principal may not set its agent.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "405": { "description": "Only PUT is supported on this path." },
-          "409": { "description": "agent_not_ready when the agent is not ready, thread_closed when the request is completed, or idempotency_conflict when the key was used with another agent.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "thread_closed when the request is completed, or idempotency_conflict when the key was used with another agent.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "500": { "$ref": "#/components/responses/InternalError" }
         }
       }

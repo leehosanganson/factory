@@ -167,21 +167,11 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 			writeError(w, http.StatusBadRequest, "invalid_request", message)
 			return
 		}
-		if status := h.agentStatuses()[agent]; !status.Ready && !(status.Returning && h.AcceptsWork()) {
-			writeError(w, http.StatusConflict, "agent_not_ready", "That agent is not ready. Check it in Settings, or choose another agent.")
-			return
-		}
 	}
 	if agent != "" {
-		// Only a todo Thread starts a Job; pinning or clearing an agent needs no Worker or project.
 		current, err := h.viewer(r, caller).OwnThread(threadID)
-		starts := err == nil && len(current.Jobs) == 0 && current.Thread.CompletedAt == nil
-		if starts && !h.repositoryAllowed(current.Thread.Repository) {
+		if err == nil && current.Thread.CompletedAt == nil && !h.repositoryAllowed(restjobs.ThreadRepository(current)) {
 			writeError(w, http.StatusBadRequest, "invalid_request", "You cannot start an agent in this project.")
-			return
-		}
-		if starts && !h.AcceptsWork() {
-			writeError(w, http.StatusConflict, "agent_not_ready", "No agent is ready to start this request. An admin needs to finish AI model setup.")
 			return
 		}
 	}

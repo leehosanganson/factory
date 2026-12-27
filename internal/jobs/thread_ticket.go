@@ -93,7 +93,7 @@ func normalizeAgentAssignment(key, actorID, agent string) (string, string, error
 	return key, actorID, nil
 }
 
-// ticketRequest is the first Job a ticket runs once agent is assigned. AgentAutomatic
+// ticketRequest is the Job a ticket runs when an agent is assigned. AgentAutomatic
 // lets the Controller pick, as an empty request agent does.
 func ticketRequest(repository, task, agent string) Request {
 	if agent == AgentAutomatic {
@@ -163,12 +163,22 @@ func (m *LocalManager) CreateTicketAs(idempotencyKey, principalID string, ticket
 	return m.threadSnapshotLocked(thread), false, nil
 }
 
-// AssignThreadAgentAs sets a Thread's agent. The actor rules are those of the owner label:
-// the submitter, the current owner, or an operator; anyone else, or a missing Thread, gets
-// ErrNotFound. On a Thread with no Job, a non-empty agent atomically admits the first Job,
-// submitted by the actor, with the ticket's task. On a Thread with Jobs it only
-// pins the agent, and an empty agent never cancels a Job. A non-empty key replays the same
-// agent with the same answer and conflicts with another.
+// Assignment starts idle work. During a run or a question it only selects the agent for the next run.
+func assignmentRequest(snapshot ThreadSnapshot, agent string) (Request, bool) {
+	if agent == "" || snapshot.Thread.CompletedAt != nil {
+		return Request{}, false
+	}
+	status := DeriveThreadStatus(snapshot.Jobs, nil)
+	if status != ThreadStatusTodo && status != ThreadStatusDone {
+		return Request{}, false
+	}
+	task := snapshot.Thread.Task
+	if len(snapshot.Jobs) > 0 {
+		task = snapshot.Jobs[0].Request.Task
+	}
+	return ticketRequest(ThreadRepository(snapshot), task, agent), true
+}
+
 func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string) (AgentAssignment, error) {
 	key, actorID, err := normalizeAgentAssignment(idempotencyKey, actorID, agent)
 	if err != nil {
@@ -201,8 +211,8 @@ func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, o
 		return AgentAssignment{}, ErrThreadClosed
 	}
 	var started *Snapshot
-	if agent != "" && len(thread.jobIDs) == 0 {
-		job, err := m.admitMemberLocked(thread, actorID, ticketRequest(thread.repository, thread.task, agent))
+	if request, ok := assignmentRequest(m.threadSnapshotLocked(thread), agent); ok {
+		job, err := m.admitMemberLocked(thread, actorID, request)
 		if err != nil {
 			return AgentAssignment{}, err
 		}

@@ -207,6 +207,23 @@ func TestAssignAgentConcurrentlyStartsOneJob(t *testing.T) {
 	}
 }
 
+func TestAssignIdleTicketQueuesEvenWhenAgentIsNotReady(t *testing.T) {
+	h, m := ticketHandler(t)
+	id := createTicket(t, h, "queue", `{"repository":"widget","task":"Fix it","start":false}`).Thread.ID
+	first := assignAgent(t, h, id, "codex", namedPrincipalToken("alice"), "one", http.StatusOK)
+	if _, err := m.Cancel(first.Job.ID); err != nil {
+		t.Fatal(err)
+	}
+	next := assignAgent(t, h, id, "claude", namedPrincipalToken("alice"), "two", http.StatusOK)
+	if next.Job == nil {
+		t.Fatal("assignment did not start a run")
+	}
+	job, err := m.Get(next.Job.ID)
+	if err != nil || job.Status != restjobs.StatusQueued || job.Request.Task != "Fix it" || job.Request.Agent != "claude" {
+		t.Fatalf("run: %+v %v", job, err)
+	}
+}
+
 func TestAssignAgentRejections(t *testing.T) {
 	handler, manager := ticketHandler(t)
 	created := createTicket(t, handler, "ticket-reject", `{"repository":"widget","task":"Rejections","start":false}`)
@@ -216,7 +233,6 @@ func TestAssignAgentRejections(t *testing.T) {
 		status            int
 		code              string
 	}{
-		{"not ready", `{"agent":"claude"}`, "alice", http.StatusConflict, "agent_not_ready"},
 		{"unknown", `{"agent":"nope"}`, "alice", http.StatusBadRequest, "invalid_request"},
 		{"invalid name", `{"agent":"no spaces"}`, "alice", http.StatusBadRequest, "invalid_request"},
 		{"missing agent", `{}`, "alice", http.StatusBadRequest, "invalid_request"},
