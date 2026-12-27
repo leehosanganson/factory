@@ -191,7 +191,19 @@ func nulSplit(out string) []string {
 // Normally it is a merge with --no-ff. When the result's merge is already in
 // history but its changes were undone, Apply reverts the undo (or cherry-picks
 // that merge if HEAD is not Factory's undo). A conflicting step is aborted.
+//
+// When the branch the result started from is remembered and another branch is open, it refuses with a
+// *BranchMismatch and changes nothing. Factory never switches branches; ApplyHere adds the result to the open one.
 func (f *Folder) Apply(ctx context.Context, name, shortID string) error {
+	return f.apply(ctx, name, shortID, false)
+}
+
+// ApplyHere is Apply for a person who chose to add the result to the open branch, whichever it is.
+func (f *Folder) ApplyHere(ctx context.Context, name, shortID string) error {
+	return f.apply(ctx, name, shortID, true)
+}
+
+func (f *Folder) apply(ctx context.Context, name, shortID string, anyBranch bool) error {
 	unlock := f.lockProject(name)
 	defer unlock()
 	if err := f.checkUnsafe(ctx, name); err != nil {
@@ -214,6 +226,11 @@ func (f *Folder) Apply(ctx context.Context, name, shortID string) error {
 	if _, err := git(ctx, dir, "symbolic-ref", "--quiet", "HEAD"); err != nil {
 		return ErrDetached
 	}
+	if !anyBranch {
+		if err := checkBranch(ctx, dir, shortID); err != nil {
+			return err
+		}
+	}
 	if err := requireClean(ctx, dir); err != nil {
 		return err
 	}
@@ -231,8 +248,15 @@ func (f *Folder) Apply(ctx context.Context, name, shortID string) error {
 	if err != nil {
 		return err
 	}
+	// Undo acts only where the change was applied.
+	applied := func(err error) error {
+		if err == nil {
+			err = writeBranchNote(dir, "applied", shortID, openBranch(ctx, dir))
+		}
+		return err
+	}
 	if kind == resultUndone {
-		return runStep(ctx, dir, "revert", nil, "--quiet", "--no-edit", "HEAD")
+		return applied(runStep(ctx, dir, "revert", nil, "--quiet", "--no-edit", "HEAD"))
 	}
 	if _, err := git(ctx, dir, "merge-base", "--is-ancestor", tip, "HEAD"); err == nil {
 		// Already in history but not in the tree: a merge would do nothing, so pick it again. The merge
@@ -242,16 +266,16 @@ func (f *Folder) Apply(ctx context.Context, name, shortID string) error {
 			return err
 		}
 		if merge != "" {
-			return runStep(ctx, dir, "cherry-pick", nil, "--quiet", "-x", "--no-edit", "-m", "1", merge)
+			return applied(runStep(ctx, dir, "cherry-pick", nil, "--quiet", "-x", "--no-edit", "-m", "1", merge))
 		}
-		return runStep(ctx, dir, "cherry-pick", nil, "--quiet", "-x", "--no-edit", tip)
+		return applied(runStep(ctx, dir, "cherry-pick", nil, "--quiet", "-x", "--no-edit", tip))
 	}
-	return runStep(ctx, dir, "merge", nil, "--quiet", "--no-ff", "--no-edit", "-m", "Apply Factory result factory/"+shortID, branchRef(shortID))
+	return applied(runStep(ctx, dir, "merge", nil, "--quiet", "--no-ff", "--no-edit", "-m", "Apply Factory result factory/"+shortID, branchRef(shortID)))
 }
 
 // Undo reverts the result. Right after a merge it reverts the merge with -m 1.
 // Right after a re-apply, a cherry-pick, or a revert, it reverts that commit.
-// Anything else is refused, and later commits are never rewritten.
+// Anything else is refused, and later commits are never rewritten. A result applied to one branch is not undone on another.
 func (f *Folder) Undo(ctx context.Context, name, shortID string) error {
 	unlock := f.lockProject(name)
 	defer unlock()
@@ -274,6 +298,9 @@ func (f *Folder) Undo(ctx context.Context, name, shortID string) error {
 	}
 	if err := requireClean(ctx, dir); err != nil {
 		return err
+	}
+	if where := readBranchNote(dir, "applied", shortID); where != "" && where != openBranch(ctx, dir) {
+		return ErrNotLatest
 	}
 	kind, err := resultState(ctx, dir, tip)
 	if err != nil {
