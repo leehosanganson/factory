@@ -7,6 +7,7 @@ import { Icon, IconButton, IconLink } from './icons';
 import type { FormEvent, ReactNode } from 'react';
 import { useAnnounce } from './announcer';
 import { providerNames } from './sign-in-providers';
+import { newAgent } from './route';
 import { NameForm } from './account-name';
 
 type Teammate = { username: string; name: string; principal_id: string; enabled: boolean; must_change_password: boolean; two_step?: boolean; sign_in_providers?: string[]; invited_by?: string };
@@ -302,7 +303,7 @@ export function TeammatesPage({ csrf, self, member, canInvite, signInOff, people
   const makersShown = !member && (invites ?? []).some((pending) => pending.created_by_name);
 
   const manage = !readOnly && !hidden && !refused && !!teammates;
-  const tools = manage && <button type="button" className="page-create" aria-expanded={adding} aria-disabled={!!busy} onClick={() => {
+  const inviteButton = manage && <button type="button" className={member ? 'page-create' : 'quiet'} aria-expanded={adding} aria-disabled={!!busy} onClick={() => {
     if (busy) return;
     if (!adding) focusAfterRender(invites === null ? 'name' : 'invite-name');
     setAdding(!adding);
@@ -469,11 +470,11 @@ export function TeammatesPage({ csrf, self, member, canInvite, signInOff, people
     {teamName !== undefined && <NameForm name={teamName} csrf={csrf} saved={setTeamName} id="team-name" label={<label htmlFor="team-name">Team name (optional)</label>} path={`${base}/team-name`} action="Save team name" done="Team name saved." failure="The team name was not saved. Try again."/>}
   </>;
 
-  return <Page id="teammates" title="Teammates" className="settings-page agents-page teammates-page" tools={tools}
+  return <Page id="teammates" title="Teammates" className="settings-page agents-page teammates-page" tools={member ? inviteButton : <button className="page-create" onClick={() => { location.hash = newAgent; }}>New agent</button>}
     back={<IconLink className="settings-back" icon="back" label={member ? 'Back to the Board' : 'Back to Settings'} href={member ? '#workbench' : '#settings'}/>}>
     {failure && <ListError message={failure} retry={() => { if (loadError) reload(); if (agentsFailed) void retryAgents(); }}/>}
     <section className="teammates-settings" aria-labelledby="people-heading">
-      <h2 id="people-heading">People</h2>
+      <div className="people-head"><h2 id="people-heading">People</h2>{!member && inviteButton}</div>
       {(member || hidden || signInOff) && (people.length ? <ul className="teammates-list" aria-label="People">
         {people.map(person => <li key={person.id}>
           <Face className="team-avatar" name={person.name} captioned/>
@@ -483,11 +484,11 @@ export function TeammatesPage({ csrf, self, member, canInvite, signInOff, people
       {refused && <p data-message="note" tabIndex={-1} ref={at('refused')}>The admin turned off invites from members. Any open links you made no longer work.</p>}
       {!readOnly && !hidden && !refused && !teammates && !loadError && <p data-message="note">{loading}...</p>}
       {forms}
+      {accounts}
       {settings && <details className="team-options">
         <summary>Team settings</summary>
         {settings}
       </details>}
-      {accounts}
     </section>
     {children}
   </Page>;

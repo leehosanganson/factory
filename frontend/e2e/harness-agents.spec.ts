@@ -20,7 +20,7 @@ async function openSettings(page: Page) {
   await page.getByLabel('Ticket title', { exact: true }).fill('Tidy the footer links');
   await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
   await page.locator('.drafts-tray summary').click();
-  await page.getByRole('button', { name: 'Finish AI model setup here', exact: true }).click();
+  await page.getByRole('button', { name: 'Finish agent setup here', exact: true }).click();
 }
 
 async function openAgent(page: Page, name: string) {

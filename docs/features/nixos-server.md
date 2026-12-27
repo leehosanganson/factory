@@ -25,13 +25,13 @@ Use a lowercase DNS name, not `localhost` or an IP address. Make the name resolv
 
 For this home example, copy **only** `/var/lib/factory-ui/caddy/pki/authorities/local/root.crt` over a trusted connection as root and install it as a trusted authority on each client. Keep its private key safe: the authority can sign certificates for other sites too. For a public domain, set `hostName` to that name and omit `internalTLS`. Point public DNS at the machine and forward TCP ports 80 and 443 to it. Caddy gets and renews a public certificate automatically. These ports must be free. Only `openFirewall = true` opens these two TCP ports on all interfaces.
 
-Open `https://factory.home.arpa/ui/` using your name. Sign in as `admin`. Factory creates this account before it starts listening, even on a private network. Changing the file later does not reset it. For Pi, supply a provider key (for example `ANTHROPIC_API_KEY`) through the [Worker environment file](nix-worker.md#secrets) and restart `factory-worker-local`. In **Teammates > Agents**, choose a model and test and confirm it before requesting work. The Worker starts with a `local` Git repository and a projects folder in `/var/lib/factory-worker/local`.
+Open `https://factory.home.arpa/ui/` using your name. Sign in as `admin`. Factory creates this account before it starts listening, even on a private network. Changing the file later does not reset it. For Pi, supply a provider key (for example `ANTHROPIC_API_KEY`) through the [Worker environment file](nix-worker.md#secrets) and restart `factory-worker-local`. On the Board, select **Use Pi** to check the program before requesting work. The Worker starts with a `local` Git repository and a projects folder in `/var/lib/factory-worker/local`.
 
 ## Change the Worker
 
 Jobs have a 30-minute limit. To change it, set `services.factory-worker.instances.local.settings.limits.job_timeout = "45m";`. To add a second Git checkout, make it writable by `factory-worker` and set `services.factory-server.repositories.widget = "/srv/widget";`. This adds `widget` alongside `local` on the Controller, Worker and Pi profile.
 
-The Worker runs the Pi agent by default. To replace Pi with Claude Code, add this module to the same list. It allows the Claude Code package, which NixOS blocks by default because its licence is not free, and `lib.mkForce` removes the Pi profile. After rebuilding, open **Teammates > Agents**, choose Anthropic and a model, paste your Anthropic API key, then test and confirm the choice.
+The Worker runs the Pi agent by default. To replace Pi with Claude Code, add this module to the same list. It allows the Claude Code package, which NixOS blocks by default because its licence is not free, and `lib.mkForce` removes the Pi profile. After rebuilding, supply the Claude login through the [Worker environment file](nix-worker.md#secrets), restart the Worker and activate Claude Code in **Teammates**.
 
 ```nix
 { config, lib, pkgs, ... }: {

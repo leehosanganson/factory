@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import { owner } from './factory.js';
-import { board, chooseModel, Given, makeProject, openPage, openProject, signIn, signOut, Then, When } from './shared.js';
+import { activateAgent, board, Given, makeProject, openMenu, openPage, openProject, sheet, signIn, signOut, Then, When } from './shared.js';
 
 Given('a new Factory with a computer that is signed in to Claude Code', ({ factory }) => factory.startWorker('good-login'));
 Given('a new Factory with a computer that is not signed in', ({ factory }) => factory.startWorker());
@@ -8,7 +8,7 @@ Given('a new Factory with a computer whose login has expired', ({ factory }) => 
 Given('a computer with the code folder {string}', ({ factory }, name: string) => factory.addCodeFolder(name));
 Given('a Factory that is ready for work', async ({ factory, request }) => {
   factory.startWorker('good-login');
-  await chooseModel(request, factory.url);
+  await activateAgent(request, factory.url);
 });
 
 When(/^I (?:am signed|sign) in$/, async ({ factory, page }) => {
@@ -28,11 +28,34 @@ Then('I see the Board', ({ page }) => expect(board(page)).toBeVisible());
 Then('I read {string}', ({ page }, words: string) => expect(page.getByRole('main').getByText(words)).toBeVisible());
 Then('the next step is {string}', ({ page }, step: string) => expect(page.getByRole('region', { name: 'Get started' }).locator('[aria-current="step"]')).toContainText(step));
 
-When('I paste an API key and press {string}', async ({ page }, button: string) => {
-  await page.getByLabel('API key for Anthropic').fill('good-login');
-  await page.getByRole('button', { name: button, exact: true }).click();
+When('I open Teammates', async ({ page }) => {
+  await openMenu(page);
+  await page.getByRole('button', { name: 'Your account', exact: true }).click();
+  await sheet(page, 'Account menu').getByRole('link', { name: 'Teammates' }).click();
 });
-Then('the model is in use', ({ page }) => expect(page.getByText('In use', { exact: true })).toBeVisible());
+When('I add the agent {string}', async ({ page }, name: string) => {
+  await page.getByRole('button', { name: 'New agent' }).click();
+  await expect(page.getByRole('radio', { name: /Claude Code/ })).toBeChecked();
+  await expect(page.getByLabel(/Model|AI service|API key/)).toHaveCount(0);
+  await page.getByLabel('Name', { exact: true }).fill(name);
+  await page.getByRole('button', { name: 'Add agent' }).click();
+});
+When('I rename the agent to {string}', async ({ page }, name: string) => {
+  await page.getByRole('button', { name: 'Edit agent' }).click();
+  const dialog = sheet(page, 'Edit agent');
+  await dialog.getByLabel('Name', { exact: true }).fill(name);
+  await dialog.getByLabel('Initials').fill('EB');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+});
+Then('the agent {string} is ready', async ({ page }, name: string) => {
+  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+  await expect(page.locator('.agent-state')).toHaveText('Ready');
+  await expect(page.locator('.agent-rows')).toContainText('computer');
+});
+Then('the agent {string} is gone', async ({ page }, name: string) => {
+  await expect(page.getByRole('list', { name: 'Agents', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: new RegExp(name) })).toHaveCount(0);
+});
 
 When('I make the project {string}', ({ page }, name: string) => makeProject(page, name));
 Given('the project {string}', ({ page }, name: string) => makeProject(page, name));

@@ -7,10 +7,10 @@ import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 import { mockAISetup } from './ai-setup-mocks.js';
 
-// A send from the notebook hand-off while AI model setup is not finished. The send is disabled with the
+// A send from the notebook hand-off while agent setup is not finished. The send is disabled with the
 // plain reason, the operator finishes setup in place, and the typed text is kept and sent. Readiness is mocked; no model is called.
-const reason = 'AI model setup is not finished, so this ticket cannot be sent yet.';
-const finish = 'Finish AI model setup here';
+const reason = 'Agent setup is not finished, so this ticket cannot be sent yet.';
+const finish = 'Finish agent setup here';
 const notReady = { status: 503, json: { error: { code: 'not_ready', message: 'The server is not accepting requests.' } } };
 const created = '2026-12-10T09:00:00Z';
 const pageText = '# Renovation plan\n\nThe kitchen needs new cabinets.';
@@ -72,7 +72,7 @@ test('setup blocks Start but allows saving a draft', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Save as draft' }).click();
   await expect(page.locator('.drafts-tray summary').filter({ hasText: /^Drafts1$/ })).toBeVisible();
   await expect(page.locator('.draft-ticket')).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Finish AI model setup here', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Finish agent setup here', exact: true })).toBeVisible();
   await page.locator('.drafts-tray summary').click();
   await expect(page.locator('.draft-ticket')).toContainText(requestTask);
 });
@@ -116,7 +116,7 @@ test('a notebook hand-off that the server refuses as not ready says so in plain 
   await expect(page.getByLabel('Describe the work')).toHaveValue(handTask);
 });
 
-test('a not-ready refusal that comes from unfinished AI model setup shows the reason and the setup in place', async ({ page }) => {
+test('a not-ready refusal that comes from unfinished agent setup shows the reason and the setup in place', async ({ page }) => {
   const { url, token } = await fixture();
   const setup = await mockAISetup(page, { ready: true });
   await mockSends(page, [], notReady);
@@ -130,7 +130,7 @@ test('a not-ready refusal that comes from unfinished AI model setup shows the re
   await expect(page.getByLabel('Describe the work')).toHaveValue(handTask);
 });
 
-test('ready AI model setup shows no reason and no setup control on a notebook hand-off', async ({ page }) => {
+test('ready agent setup shows no reason and no setup control on a notebook hand-off', async ({ page }) => {
   const { url, token } = await fixture();
   await mockAISetup(page, { ready: true });
   await openHandOff(page, url, token);

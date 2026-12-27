@@ -41,8 +41,8 @@ for (const size of sizes) {
         { rows: [working('hours', 'Update weekend opening hours', 'Toast'), todoRow('later', 'Bake bread')] });
       await signInAs(page, info, role);
       await openAgents(page);
-      await expect(row(page, 'Toast')).toHaveText('TOToastsonnetWorking');
-      await expect(row(page, 'Codex')).toHaveText('CXCodexNo modelNot ready');
+      await expect(row(page, 'Toast')).toHaveText('TOToastClaude CodeWorking');
+      await expect(row(page, 'Codex')).toHaveText('CXCodexCodexNot ready');
       await expect(page.locator('[data-page="teammates"]').getByRole('textbox')).toHaveCount(0);
       await noProblems(page);
 
@@ -53,13 +53,9 @@ for (const size of sizes) {
       await expect(mark(page)).toHaveText('TO');
       await expect(main(page).locator('.agent-head .agent-state')).toHaveText('Working');
       await expect(fact(page, 'Program')).toHaveText('Claude Code');
-      await expect(fact(page, 'Sandbox')).toHaveText('On');
-      await expect(fact(page, 'Model')).toHaveText('Anthropic sonnet');
-      await expect(main(page)).not.toContainText(/Computer|Project access|Instructions|Memory/);
-      // Only the admin gets controls and the state of the key.
+      await expect(main(page)).not.toContainText(/Computer|API key|AI service|sonnet/);
       await expect(main(page).getByRole('button', { name: 'Edit agent', exact: true })).toHaveCount(role === 'operator' ? 1 : 0);
-      if (role === 'operator') await expect(fact(page, 'API key')).toHaveText('Saved Dec 1');
-      else await expect(main(page).locator('button, input, select, textarea')).toHaveCount(0);
+      await expect(main(page).getByRole('link', { name: 'Model settings' })).toHaveCount(role === 'operator' ? 1 : 0);
       await noProblems(page);
 
       await main(page).getByRole('region', { name: 'Current ticket' }).getByRole('link', { name: /Update weekend opening hours/ }).click();
@@ -69,10 +65,7 @@ for (const size of sizes) {
       await row(page, 'Codex').getByRole('link').click();
       await expect(title(page)).toHaveText('Codex');
       await expect(main(page).getByRole('region', { name: 'Current ticket' })).toHaveCount(0);
-      await expect(fact(page, 'Sandbox')).toHaveText('Off');
-      await expect(fact(page, 'Model')).toHaveText('Not chosen');
-      // With nothing chosen the admin starts in the form.
-      await expect(model(page)).toHaveCount(role === 'operator' ? 1 : 0);
+      await expect(model(page)).toHaveCount(0);
     });
   }
 
@@ -132,15 +125,12 @@ for (const size of sizes) {
     await expect(title(page)).toHaveText('Claude Code');
   });
 
-  test(`the admin changes an agent's model on its page at ${size.width}`, async ({ page }, info) => {
+  test(`the admin changes a saved model separately at ${size.width}`, async ({ page }, info) => {
     await page.setViewportSize(size);
     const mock = await mockAgents(page, [claude(), codex({ models: [{ provider: 'anthropic', model: 'haiku' }], keyProviders: ['anthropic'], custom: 'Rye' })]);
     await openAgent(page, '#agents/claude', info);
-    const open = main(page).locator('.agent-row', { hasText: /^Model/ });
-    await expect(open).toHaveAttribute('aria-expanded', 'false');
     await expect(model(page)).toHaveCount(0);
-    await open.click();
-    await expect(open).toHaveAttribute('aria-expanded', 'true');
+    await main(page).getByRole('link', { name: 'Model settings' }).click();
     await expect(model(page).locator('.model-state')).toHaveText('In use');
     // Both agents use the one saved key, so the form names the other before it is replaced or removed.
     await expect(model(page).getByText('Removing or replacing this key also affects Rye.')).toBeVisible();
@@ -150,19 +140,14 @@ for (const size of sizes) {
     mock.failure = 'authentication_rejected';
     await model(page).getByRole('button', { name: 'Use this model', exact: true }).click();
     await expect(model(page).getByText("Anthropic did not accept the helper's login or key.")).toBeVisible();
-    await expect(main(page).locator('.agent-head .agent-state')).toHaveText('Not ready');
+    await expect(model(page).locator('.model-state')).toHaveText('Failed');
     mock.failure = undefined;
     await model(page).getByLabel('API key for Anthropic').fill('test-only');
     await model(page).getByRole('button', { name: 'Use this model', exact: true }).click();
     await expect(model(page).locator('.model-state')).toHaveText('In use');
-    await expect(main(page).locator('.agent-head .agent-state')).toHaveText('Ready');
-    await expect(fact(page, 'Model')).toHaveText('Anthropic opus');
+    await expect(nativeField(model(page).getByLabel('Model', { exact: true })).locator('option:checked')).toHaveText('opus');
     expect(mock.writes.map(({ action, agent }) => [action, agent])).toEqual([['save', 'claude'], ['validate', 'claude'], ['save', 'claude'], ['validate', 'claude']]);
-    await open.click();
-    await expect(fact(page, 'API key')).toHaveText('Saved Dec 26');
-    // The key's row opens the same form at the key.
-    await main(page).getByRole('button', { name: /^API key/ }).click();
-    await expect(model(page).getByLabel('API key for Anthropic')).toBeFocused();
+    await expect(model(page)).toContainText('Saved Dec 26');
     const testButton = model(page).getByRole('button', { name: /^(Test again|Use this model)$/ });
     const keyInput = model(page).getByLabel('API key for Anthropic');
     const gap = async () => (await testButton.boundingBox())!.y - (await keyInput.boundingBox())!.y;
@@ -177,7 +162,7 @@ for (const size of sizes) {
 test('the page says when another window changed the settings, and when the Worker is offline', async ({ page }, info) => {
   const mock = await mockAgents(page, [claude()]);
   await openAgent(page, '#agents/claude', info);
-  await main(page).locator('.agent-row', { hasText: /^Model/ }).click();
+  await main(page).getByRole('link', { name: 'Model settings' }).click();
   mock.refuse = { action: 'validate', status: 409, code: 'conflict', message: 'Changed.' };
   await model(page).getByRole('button', { name: 'Test again', exact: true }).click();
   await expect(model(page).locator('[data-message="error"]')).toHaveText('These settings changed in another window. Reload this page, then try again.');
@@ -190,7 +175,7 @@ test('the page says when another window changed the settings, and when the Worke
 test('an agent whose Worker is away keeps its page and its name can change', async ({ page }, info) => {
   await mockAgents(page, [claude(), codex({ away: true })]);
   await openAgent(page, '#agents/codex', info);
-  await expect(fact(page, 'Model')).toHaveText('OpenAI gpt-5.2');
+  await expect(fact(page, 'Program')).toHaveText('Codex');
   await expect(main(page).locator('.agent-head .agent-state')).toHaveText('Not ready');
   await expect(main(page).getByRole('button')).toHaveCount(1);
   await expect(main(page).getByRole('button', { name: 'Edit agent', exact: true })).toBeVisible();
@@ -224,7 +209,7 @@ for (const address of ['#settings/ai-model', '#ai-model', '#harness']) {
     // Once a Worker reports, the agent has its own page.
     mock.agents = [claude({ settings: nothingChosen() })];
     await expect(page).toHaveURL(/#agents\/claude$/, { timeout: 15_000 });
-    await expect(nativeField(model(page).getByLabel('Model', { exact: true })).locator('option:checked')).toHaveText('sonnet');
+    await expect(title(page)).toHaveText('Claude Code');
   });
 }
 
@@ -254,16 +239,16 @@ test('the list says when there are no agents', async ({ page }, info) => {
   await mockAgents(page, []);
   await signInAs(page, info, 'submitter');
   await openAgents(page);
-  await expect(page.locator('[aria-labelledby=agents-heading] .empty')).toHaveText('Factory does not know of any agents yet.');
+  await expect(page.locator('[aria-labelledby=agents-heading] .empty')).toHaveText('No agents yet.');
 });
 
 test('an open teammate page follows the admin\'s changes', async ({ page }, info) => {
   const mock = await mockAgents(page, [claude(), codex({ settings: { ...nothingChosen(), provider: 'openai', model: 'gpt-5.2' } })]);
   await signInAs(page, info, 'submitter');
   await openAgents(page);
-  await expect(row(page, 'Codex')).toContainText('gpt-5.2Not ready');
+  await expect(row(page, 'Codex')).toContainText('CodexNot ready');
   mock.agents = [codex({ custom: 'Rye', settings: { ...codex().settings, model: 'gpt-5.3' } })];
-  await expect(row(page, 'Rye')).toContainText('gpt-5.3Ready', { timeout: 15_000 });
+  await expect(row(page, 'Rye')).toContainText('CodexReady', { timeout: 15_000 });
   await expect(list(page).getByRole('listitem')).toHaveCount(1);
 });
 
@@ -287,17 +272,58 @@ test('the account menu opens the list from the keyboard, and a row opens its age
   await expect(page).toHaveURL(/#agents\/codex$/);
 });
 
-test('the form of an agent without a model comes with its page', async ({ page }, info) => {
+test('only connected, supported programs can be picked, including from the keyboard', async ({ page }, info) => {
+  await page.setViewportSize(sizes[1]);
+  const mock = await mockAgents(page, []);
+  mock.setups = [
+    { worker: 'office', harness: 'codex', program: 'Codex', reason: 'update_worker' },
+    { worker: 'office', harness: 'pi', program: 'Pi' },
+    { worker: 'desktop', harness: 'pi', program: 'Pi' },
+    { worker: 'desktop', harness: 'gemini', program: 'Gemini CLI', reason: 'needs_model' },
+  ];
+  await openAgent(page, '#teammates', info);
+  await page.getByRole('button', { name: 'New agent' }).click();
+  await expect(page.getByRole('radio', { name: 'Codex office Update helper' })).toBeDisabled();
+  await expect(page.getByRole('radio', { name: 'Gemini CLI desktop Needs a model' })).toBeDisabled();
+  const first = page.getByRole('radio', { name: 'Pi office' });
+  await expect(first).toBeChecked();
+  await first.press('ArrowDown');
+  await expect(page.getByRole('radio', { name: 'Pi desktop' })).toBeChecked();
+  const add = page.getByRole('button', { name: 'Add agent' });
+  await expect(add).toBeDisabled();
+  await page.getByLabel('Name', { exact: true }).fill('Rowan');
+  await noProblems(page);
+  mock.refuse = { action: 'create', status: 409, code: 'name_taken', message: 'That name is taken.' };
+  await add.click();
+  await expect(page.getByRole('textbox', { name: 'Name' })).toHaveAccessibleDescription('That name is taken.');
+  expect(mock.writes).toEqual([{ action: 'create', name: 'Rowan', worker: 'desktop', harness: 'pi' }]);
+});
+
+test('removing a checked agent names known schedules and waiting tickets before any write', async ({ page }, info) => {
+  const agent = claude({ custom: 'Rose', worker: 'office', harness: 'claude', settings: { ...nothingChosen(), revision: 1, status: 'pending' } });
+  const mock = await mockAgents(page, [agent], { rows: [working('hours', 'Set office hours', 'Rose', { queued: true })] });
+  mock.setups = [{ worker: 'office', harness: 'claude', program: 'Claude Code' }];
+  await page.route('**/ui/api/v1/schedules', route => route.fulfill({ json: { schedules: [{ id: 'weekly-report', assignee: { kind: 'agent', agent: 'claude' } }] } }));
+  await openAgent(page, '#agents/claude', info);
+  await expect(main(page).locator('.agent-state')).toHaveText('Checking');
+  agent.settings.status = 'failed';
+  agent.settings.failure_reason = 'credentials_unavailable';
+  await expect(main(page)).toContainText('Sign in on the computer.');
+  await expect(main(page)).not.toContainText(/API key|Model settings|AI service/);
+  await main(page).getByRole('button', { name: 'Remove agent' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Remove Rose?' });
+  await expect(dialog).toContainText('Set office hours');
+  await expect(dialog).toContainText('weekly-report');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  expect(mock.writes).toHaveLength(0);
+});
+
+test('an older server still has its settings but cannot create or remove', async ({ page }, info) => {
   await mockAgents(page, [codex({ settings: nothingChosen() })]);
-  // Notes whether the Model row was ever there with its form closed.
-  await page.addInitScript(() => {
-    new MutationObserver((_, observer) => {
-      if (!document.querySelector('.agent-page button.agent-row[aria-expanded="false"]') || document.querySelector('.agent-model-form')) return;
-      observer.disconnect();
-      document.documentElement.dataset.sawClosed = 'yes';
-    }).observe(document, { childList: true, subtree: true, attributes: true });
-  });
   await openAgent(page, '#agents/codex', info);
-  await expect(model(page)).toBeVisible();
-  await expect(page.locator('html')).not.toHaveAttribute('data-saw-closed', 'yes');
+  await expect(main(page).getByRole('link', { name: 'Model settings' })).toBeVisible();
+  await expect(main(page).getByRole('button', { name: 'Remove agent' })).toHaveCount(0);
+  await main(page).getByRole('link', { name: 'Back to Teammates' }).click();
+  await page.getByRole('button', { name: 'New agent' }).click();
+  await expect(main(page)).toContainText('Update Factory');
 });

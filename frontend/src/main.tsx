@@ -1009,7 +1009,7 @@ function App() {
   }
 
 
-  // A new operator with a ready AI model and no requests is offered one ready-made request to the practice project.
+  // A new operator with a ready agent and no requests is offered one ready-made request to the practice project.
   // Where this server keeps projects, a person makes their own instead.
   // threadPagination gains extended after the first list read, so the offer never shows before the list is known.
   const firstRequest = session.role === 'operator' && session.execution_ready === true && !firstRequestID && directory.read && !directory.editable && 'extended' in threadPagination
@@ -1153,7 +1153,7 @@ function App() {
     // A submitter's own list and the project list overlap.
     const known = { agents: session.agents, threads: [...threads, ...projectThreads.filter(({ id }) => !threads.some(row => row.id === id))], operator: session.role === 'operator', csrf: session.csrf || '', failed: sessionFailed, retry: refreshReadiness };
     const id = agentFromHash(hash);
-    return frame(id ? <AgentPage key={id} id={id} {...known}>{firstRequest && <div className="narrow">{firstRequest}</div>}</AgentPage> :
+    return frame(id ? <AgentPage schedules={schedules.rows} key={id} id={id} {...known}>{firstRequest && <div className="narrow">{firstRequest}</div>}</AgentPage> :
       <TeammatesPage key={session.csrf} csrf={known.csrf} self={session.account_name} member={!known.operator} canInvite={session.can_invite} signInOff={session.sign_in_off}
         people={people} agentsFailed={sessionFailed} retryAgents={refreshReadiness}>
         <AgentsGroup {...known}/>
@@ -1196,7 +1196,7 @@ function App() {
       listError={boardError && <ListError message={boardError} retry={() => projectFailed ? loadProjectThreads() : refreshThreads()} />}
       intro={session.role === 'operator' && directory.read && <div className="setup-home">
         <GetStarted executionReady={session.execution_ready} repositories={session.repositories ?? []} practice={firstRun && firstRequest}
-          csrf={session.csrf ?? ''} onModelReady={() => void refreshReadiness()} made={directory.stored.length > 0} newProject={directory.editable ? () => setNewProject(directory.session) : undefined}/>
+          csrf={session.csrf ?? ''} onAgentReady={refreshReadiness} made={directory.stored.length > 0} newProject={directory.editable ? () => setNewProject(directory.session) : undefined}/>
       </div>}
       label={boardScope === 'project' ? "Everyone's tickets" : 'Your tickets'}
       footer={<>

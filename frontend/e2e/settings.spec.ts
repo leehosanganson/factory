@@ -44,7 +44,7 @@ test('a failed model test is red in the list and on its page', async ({ page }) 
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   const row = page.locator('.settings-list a[href="#teammates"]');
-  await expect(row.locator('.setting-state')).toHaveText('Model test failed');
+  await expect(row.locator('.setting-state')).toHaveText('Agent check failed');
   const colour = (element: Element) => getComputedStyle(element).color;
   const listed = await row.locator('.setting-state').evaluate(colour);
   await visitSettings(page, 'ai-model');
@@ -198,7 +198,7 @@ test('a network failure offers one retry for the directory', async ({ page }) =>
 
 test('direct Settings addresses focus their headings', async ({ page }) => {
   await openOverview(page);
-  for (const [hash, name] of [['github', 'GitHub'], ['add-project', 'Code'], ['setup', 'Set up Factory'], ['agents', 'Teammates'], ['ai-model', 'Coding agent'], ['teammates', 'Teammates']]) {
+  for (const [hash, name] of [['github', 'GitHub'], ['add-project', 'Code'], ['setup', 'Set up Factory'], ['agents', 'Teammates'], ['ai-model', 'Teammates'], ['teammates', 'Teammates']]) {
     await page.goto(page.url().split('#')[0] + '#' + hash);
     await page.reload();
     await expect(page.getByRole('heading', { name, exact: true })).toBeFocused();

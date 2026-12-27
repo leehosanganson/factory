@@ -5,7 +5,7 @@ Feature: The first day with Factory
   Scenario: From the first sign-in to a finished ticket
     Given a new Factory with a computer that is signed in to Claude Code
     When I sign in
-    Then the next step is "AI model"
+    Then the next step is "Agent"
     When I press "Use Claude Code"
     Then the next step is "Project"
     When I make the project "Weekend"
@@ -16,19 +16,29 @@ Feature: The first day with Factory
     Then the ticket is done
     And "Weekend" has the note "Hello"
 
-  Scenario: The computer has no login, so I paste an API key
+  Scenario: The computer has no login
     Given a new Factory with a computer that is not signed in
     When I sign in
-    Then the next step is "AI model"
-    When I press "Choose an AI model"
-    And I paste an API key and press "Use this model"
-    Then the model is in use
-    When I open the Board
-    Then the next step is "Project"
+    And I press "Use Claude Code"
+    Then I read "Sign in on the computer."
+    And the next step is "Agent"
+
+  @phone
+  Scenario: Make, rename and remove an agent on a connected computer
+    Given a new Factory with a computer that is signed in to Claude Code
+    When I sign in
+    And I open Teammates
+    And I add the agent "Eden"
+    Then the agent "Eden" is ready
+    When I rename the agent to "Eden Brooks"
+    Then the agent "Eden Brooks" is ready
+    When I press "Remove agent"
+    And I press "Remove"
+    Then the agent "Eden Brooks" is gone
 
   Scenario: The login of the computer does not work any more
     Given a new Factory with a computer whose login has expired
     When I sign in
     And I press "Use Claude Code"
-    Then I read "Anthropic did not accept the helper's login or key."
-    And the next step is "AI model"
+    Then I read "Sign in again on the computer."
+    And the next step is "Agent"

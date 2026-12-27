@@ -20,20 +20,18 @@ export async function visitSettings(page: Page, section: 'ai-model' | 'code' | '
   await visitPage(page, 'Settings');
   if (section === 'teammates') return page.locator('.settings-list a[href="#teammates"]').click();
   if (section === 'ai-model') {
-    // The model is on the page of the agent that uses it. Before any Worker names an agent, the empty list links to the setup.
+    // Old servers may still have one unnamed agent.
     await page.locator('.settings-list a[href="#teammates"]').click();
-    await page.locator('.agents-list a').or(page.locator('[data-page="teammates"]').getByRole('link', { name: 'Choose an AI model', exact: true })).first().click();
+    await page.locator('.agents-list a').or(page.locator('[data-page="teammates"]').getByRole('link', { name: 'Set up agent', exact: true })).first().click();
     return openModel(page);
   }
   if (section.startsWith('code/')) await page.locator('.settings-list a[href="#settings/code"]').click();
   await page.locator(`.settings-list a[href="#settings/${section}"]`).click();
 }
 
-// openModel shows the model form on an agent's page, which starts folded once a model is in use.
+// The legacy form is now a separate page, not part of the agent's details.
 export async function openModel(page: Page) {
-  const row = page.locator('.agent-row[aria-expanded]').filter({ has: page.locator('strong').getByText('Model', { exact: true }) });
-  await expect(row).toBeVisible();
-  if (await row.getAttribute('aria-expanded') === 'false') await row.click();
+  if (!page.url().endsWith('#agents/-')) await page.getByRole('link', { name: 'Model settings' }).click();
   await expect(page.getByRole('region', { name: 'AI model', exact: true })).toBeVisible();
 }
 
