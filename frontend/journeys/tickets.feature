@@ -37,6 +37,17 @@ Feature: Tickets from the first idea to done
     And I comment "@Claude Code which shop is open?"
     Then the agent answers "The shop by the station."
 
+  Scenario: An agent writes the decision down and makes the tickets
+    Given the ticket "Sell our vegetables"
+    When I name the agent "Product"
+    And I open the ticket "Sell our vegetables"
+    And I comment "@Product yes, build the smallest version. Write the decision down and make the tickets."
+    Then the agent answers "I wrote it down and made two tickets."
+    And the Board shows "Find a table" under "Todo"
+    And the Board shows "Paint the sign" under "Todo"
+    When I open the ticket "Sell our vegetables"
+    Then the answer links to the decision "Start with one stall" by "Product"
+
   Scenario: Stop the agent and tell it to do something else
     Given "Sam" is on the team
     When "Sam" asks for "Count the stars" in "Garden"

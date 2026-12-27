@@ -29,6 +29,15 @@ const (
 	AgentNotesDir = ScratchDir + "/job/notes"
 )
 
+// HandInDir is the folder in the agent's state where it leaves new notes and new tickets, in notes and tickets. The
+// agent sees it at AgentHandInDir. The helper brings back no link, so it names each one with an empty file at the same
+// path under HandInLinks, for the person to see that it was refused.
+const (
+	HandInDir      = "hand-in"
+	HandInLinks    = ".links"
+	AgentHandInDir = ScratchDir + "/job/state/" + HandInDir
+)
+
 const (
 	jobSpecVersion    = 1
 	maxJobSpecBytes   = 2 << 20

@@ -52,7 +52,7 @@ func TestRemoteWorkerReportsUncertainPublicationDespiteCancellation(t *testing.T
 	claim := remoteWorkerClaim{Attempt: remoteWorkerAttempt{JobID: "00000000-0000-4000-8000-000000000002", Generation: 1, OwnerToken: strings.Repeat("a", 64), WorkerID: "worker-a", BootID: "boot-a"}}
 	heartbeat := make(chan remoteHeartbeatResult, 1)
 	heartbeat <- remoteHeartbeatResult{cancellationRequested: true}
-	err := finishRemoteExecutionWithPublication(context.Background(), func() {}, heartbeat, restserver.RemoteWorkerConfig{}, client, claim, remoteCheckEvidence(nil), context.Canceled, &restjobs.RemotePublicationResult{Uncertain: true})
+	err := finishRemoteExecutionWithPublication(context.Background(), func() {}, heartbeat, restserver.RemoteWorkerConfig{}, client, claim, remoteCheckEvidence(nil), context.Canceled, &restjobs.RemotePublicationResult{Uncertain: true}, nil)
 	if err != nil || finished.Status != restjobs.StatusFailed || finished.Publication == nil || !finished.Publication.Uncertain {
 		t.Fatalf("uncertain write hidden: %+v %v", finished, err)
 	}

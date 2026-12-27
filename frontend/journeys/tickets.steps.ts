@@ -32,7 +32,7 @@ async function openTicket(page: Page, title: string) {
 
 async function comment(page: Page, words: string) {
   const box = review(page).getByRole('textbox', { name: 'Add a comment', exact: true });
-  const [, name, rest] = /^@(Claude Code) (.*)$/.exec(words) ?? [];
+  const [, name, rest] = /^@(Claude Code|Product) (.*)$/.exec(words) ?? [];
   if (name) {
     await box.pressSequentially(`@${name.slice(0, 2)}`);
     await expect(page.getByRole('option', { name: new RegExp(name) })).toBeVisible();
@@ -69,6 +69,13 @@ Then('the ticket is with {string}', ({ page }, name: string) => expect(review(pa
 Then('the ticket says {string}', ({ page }, status: string) => expect(review(page).getByText(status, { exact: true }).first()).toBeVisible({ timeout: 45_000 }));
 When('I comment {string}', ({ page }, words: string) => comment(page, words));
 Then('I read the comment {string}', ({ page }, words: string) => expect(review(page).getByText(words)).toBeVisible());
+Then('the answer links to the decision {string} by {string}', async ({ page }, title: string, agent: string) => {
+  await review(page).getByRole('link', { name: title }).click();
+  await expect(page.getByRole('heading', { name: title }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Type: Decision' })).toBeVisible();
+  await page.getByRole('link', { name: 'History', exact: true }).click();
+  await expect(page.getByRole('main').getByText(agent).first()).toBeVisible();
+});
 When('I send it back with {string}', async ({ page }, words: string) => {
   await review(page).getByRole('textbox', { name: 'Add a comment', exact: true }).fill(words);
   await review(page).getByRole('form', { name: 'Post to discussion' }).getByRole('button', { name: /^Send (back|changes)$/ }).click();

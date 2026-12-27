@@ -1336,6 +1336,55 @@ func (v viewer) AskNotebook(ctx context.Context, kind, name string) (json.RawMes
 	return data, err == nil
 }
 
+// noteNotebook is the notebook a new note of the project that holds the folder goes in, as noteNotebook in the web app
+// chooses it: the main folder, else the only notebook, else the one with the newest page. A handInRefused says that
+// there is none, and any other error that it is not known now.
+func (v viewer) noteNotebook(ctx context.Context, folder string) (string, error) {
+	folders, main := []string{folder}, ""
+	groups, _, err := v.ProjectGroups(ctx)
+	if err != nil && !errors.Is(err, restjobs.ErrProjectGroupsUnsupported) {
+		return "", err
+	}
+	if group := projectGroupOf(groups, folder); group != nil {
+		folders = group.Folders
+		if group.Main != nil {
+			main = *group.Main
+		}
+	}
+	notebooks := v.NotebookNames()
+	if notebooks == nil {
+		return "", errProjectsUnavailable
+	}
+	notebooks = slices.DeleteFunc(notebooks, func(name string) bool { return !slices.Contains(folders, name) })
+	if slices.Contains(notebooks, main) {
+		return main, nil
+	}
+	if len(notebooks) == 0 {
+		return "", handInRefused("this project has no place for notes yet")
+	}
+	newest, at := notebooks[0], time.Time{}
+	if len(notebooks) == 1 {
+		return newest, nil
+	}
+	for _, name := range notebooks {
+		data, ok := v.AskNotebook(ctx, "list_pages", name)
+		var answer struct {
+			Pages []struct {
+				UpdatedAt time.Time `json:"updated_at"`
+			} `json:"pages"`
+		}
+		if !ok || json.Unmarshal(data, &answer) != nil {
+			return "", errProjectsUnavailable
+		}
+		for _, page := range answer.Pages {
+			if page.UpdatedAt.After(at) {
+				newest, at = name, page.UpdatedAt
+			}
+		}
+	}
+	return newest, nil
+}
+
 // AskNotebookForDigest is AskNotebook for the weekly digest, whose readers share the answer of a call that is on its way.
 func (v viewer) AskNotebookForDigest(ctx context.Context, kind, name string) (json.RawMessage, bool) {
 	if !v.CanOpen(name) {

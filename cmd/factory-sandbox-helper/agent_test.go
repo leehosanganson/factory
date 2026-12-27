@@ -54,6 +54,12 @@ case "$prompt" in *"copy the note"*) cp "$PWD/../job/notes/index.md" copied.txt 
 case "$prompt" in *"lock the notes"*) chmod -R a-w "$PWD/../job/notes" && chmod a-w "$PWD/../job" ;; esac
 case "$prompt" in *"delete the job folder"*) rm -rf "$PWD/../job" ;; esac
 case "$prompt" in *"swap the job folder"*) mv "$PWD/../job" "$PWD/../kept" && ln -s "$PWD" "$PWD/../job" ;; esac
+case "$prompt" in *"hand in"*)
+  in="$PWD/../job/state/hand-in"
+  echo A > "$in/notes/a.md"; ln -s /etc/passwd "$in/notes/link.md"; ln "$in/notes/a.md" "$in/notes/hard.md"
+  printf 'Two %s' "$key" > "$in/tickets/b.md"; printf 'x' > "$in/tickets/$(printf 'c\nd').md"; printf 'y' > "$in/tickets/c d.md"
+  mkdir "$in/tickets/deep"; : > "$in/tickets/deep/e.md"; mkfifo "$in/tickets/pipe.md"; : > "$in/top.md"
+  head -c 600000 /dev/zero > "$in/tickets/long.md"; chmod 500 "$in/tickets" ;; esac
 printf 'changed\n' > README.md
 case "$prompt" in *"stubborn"*) trap '' TERM ;; esac
 case "$prompt" in *"wait"*)
@@ -1166,5 +1172,43 @@ func TestAStopKeepsWhatTheChecksPrinted(t *testing.T) {
 		if check := got.Checks[2]; check.Outcome != sandbox.CheckNotCompleted || check.Reason != sandbox.CheckNotRun || check.CheckOutput != (sandbox.CheckOutput{}) {
 			t.Errorf("advisory %v: later check = %+v, want not run", advisory, check)
 		}
+	}
+}
+
+// What the agent hands in comes back with its state: text without secrets, and only a name for what is refused.
+func TestAgentModeReturnsTheHandIn(t *testing.T) {
+	agentEnv(t)
+	spec := agentJob("gemini", "google")
+	spec.Prompt = "hand in"
+	got := runAgent(t, spec, baseProject, nil)
+	if status := got.result.Status; status.Outcome != sandbox.OutcomeSucceeded || status.StateDropped || status.StateWithheld != 0 {
+		t.Fatalf("status = %+v", status)
+	}
+	files := map[string]string{}
+	for _, file := range got.bundle.Files {
+		if name, ok := strings.CutPrefix(file.Path, "state/hand-in/"); ok {
+			files[name] = readText(t, filepath.Join(got.bundle.Dir, filepath.FromSlash(file.Path)))
+		}
+	}
+	if len(files["tickets/long.md"]) != 512<<10+1 {
+		t.Errorf("the long file returned %d bytes", len(files["tickets/long.md"]))
+	}
+	delete(files, "tickets/long.md")
+	want := map[string]string{
+		"top.md": "", ".links/notes/a.md": "", ".links/notes/hard.md": "", ".links/notes/link.md": "",
+		"tickets/b.md": "Two [gateway token]", "tickets/c d.md": "x", "tickets/6 c d.md": "y",
+		"tickets/deep (folder)/refused": "", "tickets/pipe.md (folder)/refused": "",
+	}
+	if !maps.Equal(files, want) {
+		t.Errorf("hand-in = %q, want %q", files, want)
+	}
+	args := readText(t, filepath.Join(got.scratch, "gemini.args"))
+	if !strings.Contains(args, "--include-directories\n"+filepath.Join(got.scratch, "job", "state", "hand-in")+"\n") {
+		t.Errorf("Gemini was not given the folder: %q", args)
+	}
+
+	spec.Prompt = "nothing"
+	if got := runAgent(t, spec, baseProject, nil); slices.ContainsFunc(got.bundle.Files, func(file sandbox.File) bool { return strings.Contains(file.Path, "hand-in") }) {
+		t.Error("an empty folder returned files")
 	}
 }

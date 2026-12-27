@@ -132,6 +132,13 @@ func TestGeminiMayReadTheNotesFolder(t *testing.T) {
 			t.Errorf("notes folder %q: args = %q", notes, args)
 		}
 	}
+	given.HandInDir = "/state/hand-in"
+	if _, err := runner(exe).Run(context.Background(), given); err != nil {
+		t.Fatal(err)
+	}
+	if args := strings.Join(argLines(t, log), " "); !strings.Contains(args, "--include-directories /state/project-notes --include-directories /state/hand-in ") {
+		t.Errorf("with a hand-in folder: args = %q", args)
+	}
 }
 
 func TestEachThreadGetsItsOwnSession(t *testing.T) {

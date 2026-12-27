@@ -181,5 +181,17 @@ func TestPostgresRemotePublicationPolicyIsStable(t *testing.T) {
 		if err != nil || got.Status != StatusSucceeded || got.Verification == nil || got.Verification.AwaitingAnswer == nil || got.Provider != nil {
 			t.Fatalf("question not kept: %+v %v", got, err)
 		}
+		// New notes and tickets are a result of their own.
+		created, _, err = store.AdmitThreadAs("publication-hand-in-thread", "alice", Request{Repository: "widget", Task: "task"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		attempt = claimed(t, created.Jobs[0].ID, "hand-in-claim")
+		if _, err := store.BeginHandIn(attempt, 1); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.FinishRemoteAttempt(attempt, StatusSucceeded, VerificationEvidence{}); err != nil {
+			t.Fatalf("hand-in refused: %v", err)
+		}
 	})
 }

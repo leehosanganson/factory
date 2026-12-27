@@ -552,6 +552,12 @@ func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Repl
 		if err := sandbox.ReplaceState(bundle, stateDir); err != nil {
 			return harness.Reply{}, fmt.Errorf("keep sandboxed agent state: %w", err)
 		}
+		if result.Status.StateDropped && turn.HandInDir != "" {
+			// What the agent handed in is lost with its state. A file in the place of the folder makes the Worker say so.
+			if err := os.WriteFile(turn.HandInDir, nil, 0o600); err != nil {
+				return harness.Reply{}, fmt.Errorf("record the lost hand-in: %w", err)
+			}
+		}
 	}
 	if result.Status.Outcome != sandbox.OutcomeSucceeded {
 		return harness.Reply{}, fmt.Errorf("%w: %w", errSandboxAgentFailed, harness.ValidationError{Reason: validationReason(result.Status.Reason)})

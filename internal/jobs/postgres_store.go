@@ -1610,9 +1610,10 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	}
 	if cancellationRequested && status != StatusCanceled && (publication == nil || status != StatusFailed || !publication.Uncertain) {
 		// Stop and send also accepts a result that won the race with the stop.
+		// So does a run whose hand-in began: its notes and tickets can be there already.
 		// Plain cancellation still requires the Worker to acknowledge it.
 		var redirect bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_thread_entries WHERE steer_job_id=$1 AND delivery='pending')`, a.JobID).Scan(&redirect); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_thread_entries WHERE steer_job_id=$1 AND delivery='pending') OR $2 AND EXISTS(SELECT 1 FROM factory_rest_hand_ins WHERE job_id=$1)`, a.JobID, status == StatusSucceeded).Scan(&redirect); err != nil {
 			return err
 		}
 		if !redirect {
@@ -1642,8 +1643,14 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	}
 	// A Thread run that asked the person a question has not finished the work, so
 	// it may succeed with nothing published. Outside a Thread nobody can answer.
-	asked := threadID != "" && evidence.AwaitingAnswer != nil
-	if status == StatusSucceeded && !asked && (publication == nil || publication.Outcome == nil) {
+	// So may one whose result is the notes and tickets it handed in.
+	unpublished := threadID != "" && evidence.AwaitingAnswer != nil
+	if threadID != "" && !unpublished {
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_rest_hand_ins WHERE job_id=$1)`, a.JobID).Scan(&unpublished); err != nil {
+			return errors.New("read PostgreSQL hand-in")
+		}
+	}
+	if status == StatusSucceeded && !unpublished && (publication == nil || publication.Outcome == nil) {
 		var policyJSON string
 		err = tx.QueryRowContext(ctx, `SELECT policy_json FROM factory_rest_remote_publication_policy WHERE job_id=$1 AND generation=$2`, a.JobID, a.Generation).Scan(&policyJSON)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
