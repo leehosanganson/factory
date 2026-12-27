@@ -89,7 +89,7 @@ func (h *Handler) setComputeLocked(id string, record computeRecord) {
 func (h *Handler) forgetWorkerLocked(id string) {
 	delete(h.harness.isolation, id)
 	for _, agent := range h.harness.agents {
-		delete(agent.checks, id)
+		agent.forgetWorker(id)
 	}
 }
 
@@ -233,14 +233,16 @@ func (h *Handler) harnessProblemLocked(workerID, setupName string, setup harness
 		if name != setupName && agent.created != (createdAgent{worker: workerID, harness: setupName}) || agent.settings.Revision == 0 {
 			continue
 		}
-		c := agent.check(workerID)
-		switch {
-		case c != nil && c.status == "passed":
-			passed = true
-		case c == nil || c.status == "pending":
-			problem = "checking"
-		case problem != "checking":
-			problem = cmp.Or(c.reason, "unknown")
+		for _, choice := range agent.choices() {
+			c := choice.check(workerID)
+			switch {
+			case c != nil && c.status == "passed":
+				passed = true
+			case c == nil || c.status == "pending":
+				problem = "checking"
+			case problem != "checking":
+				problem = cmp.Or(c.reason, "unknown")
+			}
 		}
 	}
 	if !passed && problem != "" {
