@@ -245,6 +245,29 @@ func TestApplyDoesNotClaimACommitWithThePersonsWork(t *testing.T) {
 	}
 }
 
+func TestUndoKeepsWorkAddedToTheAppliedCommit(t *testing.T) {
+	root := t.TempDir()
+	dir := newProject(t, root, "site")
+	folder := openFolder(t, root, plentyLimits())
+	ctx := t.Context()
+	publishStarted(t, folder, dir)
+	if err := folder.Apply(ctx, "site", "ab12cd34"); err != nil {
+		t.Fatal(err)
+	}
+	applied := testGit(t, dir, "rev-parse", "HEAD")
+	writeFile(t, filepath.Join(dir, "own"), "keep")
+	testGit(t, dir, "add", "own")
+	testGit(t, dir, "commit", "-q", "--amend", "--no-edit")
+	head := testGit(t, dir, "rev-parse", "HEAD")
+	if err := folder.Undo(ctx, "site", "ab12cd34"); err != ErrNotLatest || testGit(t, dir, "rev-parse", "HEAD") != head {
+		t.Fatalf("undo took the person's file: %v", err)
+	}
+	testGit(t, dir, "reset", "-q", "--hard", applied)
+	if err := folder.Undo(ctx, "site", "ab12cd34"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRememberedBranchStillAppliesWhereItStarted(t *testing.T) {
 	root := t.TempDir()
 	dir := newProject(t, root, "site")

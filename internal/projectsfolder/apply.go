@@ -152,8 +152,8 @@ func resultPresent(ctx context.Context, dir, tip string) (bool, error) {
 	return !slices.ContainsFunc(nulSplit(brings), func(path string) bool { return slices.Contains(missing, path) }), nil
 }
 
-// onlyResult reports whether the commit at HEAD holds the result and nothing else. Without a record of its own, Factory
-// must not take a commit for its step when a person's work is in it: undoing it would remove that work.
+// onlyResult reports whether the commit at HEAD holds the result and nothing else. Factory must not take a commit for its
+// own step when a person's work is in it: undoing it would remove that work.
 func onlyResult(ctx context.Context, dir, tip string, kind resultKind) (bool, error) {
 	if kind == resultMerged {
 		want, err := git(ctx, dir, "merge-tree", "--write-tree", "HEAD^1", tip)
@@ -393,8 +393,8 @@ func (f *Folder) Undo(ctx context.Context, name, shortID string) error {
 	if err != nil {
 		return err
 	}
-	// An old result has no record of its branch, so what stands here must be its own change.
-	if applied == "" && kind != resultNone && kind != resultUndone {
+	// The record names the branch, not the commit, and a person can amend the commit.
+	if kind != resultNone && kind != resultUndone {
 		if ok, err := onlyResult(ctx, dir, tip, kind); err != nil || !ok {
 			return ErrNotLatest
 		}
