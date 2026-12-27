@@ -163,6 +163,17 @@ func testStopOffer(t *testing.T, store approvalStore) {
 	if res := operator(http.MethodPost, "/v1/jobs/"+next.ID+"/cancel"); res.Code != http.StatusOK {
 		t.Errorf("operator stops bob's run = %d %s, want 200", res.Code, res.Body.String())
 	}
+	// Their own ticket offers it as anyone's does.
+	own, _, err := store.AdmitThreadAs("stop-offer-operator", "admin", restjobs.Request{Repository: "local", Task: "Tidy the shed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res := operator(http.MethodGet, "/v1/threads/"+own.Thread.ID); res.Code != http.StatusOK || strings.Count(res.Body.String(), `"can_stop":true`) != 2 {
+		t.Errorf("operator reads their own ticket = %d %s, want can_stop on the ticket and its run", res.Code, res.Body.String())
+	}
+	if res := operator(http.MethodGet, "/v1/threads?limit=50"); strings.Count(res.Body.String(), `"can_stop":true`) != 1 {
+		t.Errorf("operator lists tickets = %d %s, want can_stop on their own only", res.Code, res.Body.String())
+	}
 }
 
 func TestOwnerAssignmentRejectsOversizedBody(t *testing.T) {

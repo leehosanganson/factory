@@ -35,6 +35,7 @@ function threadPayload(mock: Mock) {
   return {
     id: threadID,
     outcome: mock.status === 'canceled' ? 'stopped' : undefined,
+    can_stop: !mock.othersRun && (mock.status === 'queued' || mock.status === 'running'),
     status: mock.status === 'queued' || mock.status === 'running' ? 'in_progress' : 'done',
     created_at: baseTime,
     updated_at: baseTime,
@@ -83,11 +84,11 @@ async function mockRequests(page: Page, mock: Mock) {
   });
 }
 
-async function openRequest(page: Page, mock: Mock) {
+async function openRequest(page: Page, mock: Mock, role: 'member' | 'admin' = 'member') {
   const runtime = await fixture();
   await mockRequests(page, mock);
   await page.goto(runtime.url);
-  await page.getByLabel('Access token').fill(runtime.submitterToken);
+  await page.getByLabel('Access token').fill(role === 'admin' ? runtime.token : runtime.submitterToken);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await page.locator(`[data-thread-id="${threadID}"]`).click();
   await expect(page.getByRole('heading', { level: 2, name: 'Stop fixture request' })).toBeVisible();
@@ -96,7 +97,7 @@ async function openRequest(page: Page, mock: Mock) {
 // E2E_TOUR set to a folder saves a screenshot of each stop state for review.
 async function shot(page: Page, name: string) {
   const folder = process.env.E2E_TOUR;
-  if (folder) await page.screenshot({ path: `${folder}/${name}.png`, fullPage: true });
+  if (folder) await page.screenshot({ path: `${folder}/${name}.png`, fullPage: true, animations: 'disabled' });
 }
 
 function newMock(status: Status, overrides: Partial<Mock> = {}): Mock {
@@ -254,5 +255,30 @@ test('a run another person started offers no Stop, but keeps the comment box', a
   await openRequest(page, newMock('running', { othersRun: true }));
   await expect(page.locator('.thread-result .status').first()).toHaveText('Working');
   await expect(page.getByRole('textbox', { name: 'Add a comment' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Stop($| and)/ })).toHaveCount(0);
+});
+
+test('an admin stops their own ticket from its page and from its card', async ({ page }) => {
+  const mock = newMock('running');
+  await openRequest(page, mock, 'admin');
+  await expect(page.getByRole('button', { name: 'Stop and send new instructions', exact: true })).toBeVisible();
+  for (const [name, width, height] of [['1280', 1280, 900], ['390', 390, 844]] as const) for (const colorScheme of ['light', 'dark'] as const) {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ colorScheme });
+    await shot(page, `stop-admin-${name}-${colorScheme}`);
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.locator('.request-peek').getByRole('button', { name: 'Close', exact: true }).click();
+  const card = page.locator('article.ticket').filter({ has: page.locator(`[data-thread-id="${threadID}"]`) });
+  await card.hover();
+  await card.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Stop', exact: true }).click();
+  await page.getByRole('group', { name: 'Confirm stop' }).getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect.poll(() => mock.cancels).toBe(1);
+});
+
+test('an admin gets no Stop on a ticket whose run they may only stop from its job page', async ({ page }) => {
+  await openRequest(page, newMock('running', { othersRun: true }), 'admin');
+  await expect(page.locator('.thread-result .status').first()).toHaveText('Working');
   await expect(page.getByRole('button', { name: /^Stop($| and)/ })).toHaveCount(0);
 });

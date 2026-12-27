@@ -43,6 +43,31 @@ test('each project and notebook shows who can open it', async ({ page }) => {
   await expect(control(page, 'Spring at the cafe')).toHaveAccessibleName('Who can open Spring at the cafe: Kim Admin, Bob Lee');
 });
 
+// SETTINGS_SHOT_DIR set to a folder saves pictures of the list.
+test('a folder that cannot be used yet says why, and only one no Worker reports is offline', async ({ page }) => {
+  await mockSettings(page, 'many');
+  await mockProjectAccess(page, access({ projects: ['archive', 'big', 'blog', 'docs', 'market', 'taken', 'website'].map(open) }));
+  const folder = (name: string, state: string) => ({ name, versioned: false, state, reason: '' });
+  let answer: object = { json: { path: '/projects', available: true, truncated: false, refresh_pending: false, projects: [folder('blog', 'needs_version_control'), folder('big', 'too_large'), folder('taken', 'rename')] } };
+  await page.route('**/ui/api/v1/folder/projects', route => route.fulfill(answer));
+  await openSettingsPage(page, '#settings/code');
+  const row = (name: string) => page.locator('.project-directory li').filter({ has: page.getByTitle(name, { exact: true }) });
+  await expect(row('blog').locator('.muted')).toHaveText('Not tracking changes yet');
+  await expect(row('big').locator('.muted')).toHaveText('Too large');
+  await expect(row('taken').locator('.muted')).toHaveText('Rename this folder');
+  await expect(row('archive').locator('.muted')).toHaveText('Offline');
+  for (const width of [1280, 390]) for (const colorScheme of ['light', 'dark'] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    if (process.env.SETTINGS_SHOT_DIR) await page.screenshot({ path: `${process.env.SETTINGS_SHOT_DIR}/code-${width}-${colorScheme}.png`, fullPage: true, animations: 'disabled' });
+  }
+  // Without the folder's own answer, the page does not guess.
+  answer = { status: 500, json: {} };
+  await openSettingsPage(page, '#settings/code');
+  await expect(row('blog').locator('.muted')).toHaveText('Status unavailable');
+});
+
 test('nothing changes before Save, and the row then shows who was let in', async ({ page }) => {
   const writes = await openCode(page, access());
   const box = popover(page, 'website');

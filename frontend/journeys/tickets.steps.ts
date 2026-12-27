@@ -122,7 +122,7 @@ When('{string} stops the agent and sends {string}', async ({ users }, name: stri
   await ticket.getByRole('button', { name: 'Stop and send', exact: true }).click();
 });
 Then('the agent answers {string} with {string}', ({ users }, name: string, words: string) => expect(review(users.get(name)!.page).getByText(words).first()).toBeVisible({ timeout: 45_000 }));
-// An admin stops work from the list of recent tickets; the ticket itself has a Stop button only for other members.
+// An admin can stop any work from the list of recent tickets, also work that is not theirs.
 When('I cancel {string} under the recent tickets', async ({ page }, title: string) => {
   await openSettings(page, 'Activity');
   await page.getByRole('heading', { name: /^Recent tickets/ }).click();
