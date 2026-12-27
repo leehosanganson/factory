@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { useCompute } from './compute';
 import { Face } from './face';
 import type { Snapshot } from './harness-settings';
 import { practiceProject } from './first-request';
@@ -20,6 +21,7 @@ const sections = {
   'code/folder': 'Projects folder',
   'code/github': 'GitHub',
   users: 'Users',
+  compute: 'Compute',
   checks: 'Project checks',
   issues: 'Issue intake',
   notifications: 'Notifications',
@@ -42,7 +44,7 @@ export const notificationSettings = '#settings/notifications';
 export const settingsTitle = (section: Section) => sections[section];
 
 const identities = {
-  'ai-model': 'agent', users: 'people', notifications: 'notifications',
+  compute: 'monitor', 'ai-model': 'agent', users: 'people', notifications: 'notifications',
   code: 'code', 'code/github': 'pullRequest', 'code/folder': 'folder', 'code/link': 'link',
   checks: 'checklist', issues: 'tag', activity: 'history',
 } as const;
@@ -150,6 +152,7 @@ type Props = { retry: () => void; session: Session; source?: ProjectSource; aler
 export function SettingsOverview({ retry, session, source, alertsOn, browserStatus, showSetup }: Props) {
   const { csrf = '', repositories = [], folder_projects: folders = [], execution_ready: ready } = session;
   const team = useTeam(csrf);
+  const { rows: compute, failed: computeFailed } = useCompute(true);
   const harness = useStatus<Snapshot>('/ui/api/v1/harness');
   const intake = useStatus<{ sources?: { enabled: boolean }[] }>('/ui/api/v1/intake');
   const intakeFailed = intake === null && source && source.github !== 'unavailable';
@@ -183,7 +186,8 @@ export function SettingsOverview({ retry, session, source, alertsOn, browserStat
           {agent.status}
           {team.state === 'known' && (team.members > 0 || team.invites > 0) && <TeamFaces names={team.names} invites={team.invites}/>}
         </>}/>
-        <Row section="activity" status="Helper sessions and runs"/>
+        {(compute || computeFailed) && <Row section="compute" status={compute ? compute.filter(row => row.online).length + ' online' : 'Status unavailable'}/>}
+        <Row section="activity" status="Sessions and runs"/>
         <Row section="notifications" tone={alertsOn ? 'ok' : 'idle'} status={alertsOn ? '' : browserStatus === 'Off in this browser' ? 'Off' : browserStatus}/>
       </ul>
     </section>

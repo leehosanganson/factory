@@ -5,12 +5,12 @@ import { HarnessSettings, sendSettings, useHarness, watchCheck, type AgentView, 
 
 export function checkReason(reason?: string) {
   switch (reason) {
-    case 'credentials_unavailable': return 'Sign in on the computer.';
-    case 'authentication_rejected': return 'Sign in again on the computer.';
-    case 'model_unavailable': case 'unknown_provider': return 'Check the program settings on the computer.';
-    case 'provider_unreachable': return 'Check the computer’s internet connection.';
+    case 'credentials_unavailable': return 'Sign in on the compute.';
+    case 'authentication_rejected': return 'Sign in again on the compute.';
+    case 'model_unavailable': case 'unknown_provider': return 'Check the harness settings on the compute.';
+    case 'provider_unreachable': return 'Check the network connection.';
     case 'timeout': return 'The check timed out. Try again.';
-    default: return 'Check the program on the computer.';
+    default: return 'Check the harness on the compute.';
   }
 }
 
@@ -43,7 +43,11 @@ export function CheckAgent({ agent, csrf, onReady, first }: { agent: AgentView; 
     setError('');
     try {
       let { revision, validation } = agent.settings;
-      if (!revision) ({ revision, validation } = await sendSettings(csrf, agent.name, { action: 'save', revision }));
+      if (!revision) {
+        const saved = await sendSettings(csrf, agent.name, { action: 'save', revision });
+        if (saved.confirmed) return onReady();
+        ({ revision, validation } = saved);
+      }
       const test = await sendSettings(csrf, agent.name, { action: 'validate', use: true, revision, validation });
       await watchCheck(agent.name, test.validation, signal, ({ settings }) => {
         if (settings.status === 'failed') setError(checkReason(settings.failure_reason));

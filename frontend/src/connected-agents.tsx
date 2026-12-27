@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { announce, useAnnounce } from './announcer';
 import { useClockWords } from './card-clock';
 import { CommandLine } from './command-line';
+import { saveSettingsDraft, settingsDraft } from './draft-storage';
 import { Face } from './face';
 import { Icon, IconButton } from './icons';
 import { ListError } from './page';
@@ -27,18 +28,17 @@ async function call(path: string, csrf: string, body: object): Promise<{ status:
 
 // ConnectedAgents lets the signed-in person give an AI agent on their own computer a key to Factory, and take it back.
 // It is not there on a server, or for a sign-in, that cannot keep such a key.
-export function ConnectedAgents({ csrf }: { csrf: string }) {
+export function ConnectedAgents({ csrf, children, adding = false }: { csrf: string; adding?: boolean; children: (available: boolean, content: ReactNode, count: number) => ReactNode }) {
   const [agents, setAgents] = useState<Agent[]>();
   const [loadError, setLoadError] = useState('');
   const [attempt, setAttempt] = useState(0);
-  const [name, setName] = useState('Claude');
+  const [name, setName] = useState(() => settingsDraft('personal', { name: '' }).name);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [listError, setListError] = useState('');
   const [made, setMade] = useState<{ agent: Agent; key: string }>();
   const [removing, setRemoving] = useState('');
   const panel = useRef<HTMLElement>(null);
-  const field = useRef<HTMLInputElement>(null);
   const confirm = useRef<HTMLButtonElement>(null);
   useAnnounce(loadError, 'assertive');
 
@@ -52,6 +52,7 @@ export function ConnectedAgents({ csrf }: { csrf: string }) {
         const response = await fetch(base, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
         if (response.ok) {
           const list: { agents: Agent[] } = await response.json();
+          if (controller.signal.aborted) return;
           setAgents(list.agents);
           setLoadError('');
           return;
@@ -81,7 +82,8 @@ export function ConnectedAgents({ csrf }: { csrf: string }) {
         const agent = reply.agent;
         setAgents(list => [...list ?? [], agent]);
         setMade({ agent, key: reply.key });
-        setName('Claude');
+        saveSettingsDraft('personal');
+        setName('');
         return;
       }
       throw new Error(reply?.error?.message);
@@ -105,7 +107,7 @@ export function ConnectedAgents({ csrf }: { csrf: string }) {
       if (made?.agent.id === agent.id) setMade(undefined);
       setRemoving('');
       announce(`${agent.name} is disconnected`);
-      setTimeout(() => field.current?.focus());
+      document.getElementById('agents-heading')?.focus();
     } catch {
       const message = `${agent.name} is still connected. Try again.`;
       setListError(message);
@@ -115,23 +117,22 @@ export function ConnectedAgents({ csrf }: { csrf: string }) {
     }
   }
 
-  if (!agents) return loadError ? <ListError message={loadError} retry={() => { setLoadError(''); setAttempt(attempt + 1); }}/> : null;
-  return <section className="connected-agents" aria-labelledby="connected-agents-title">
-    <h2 id="connected-agents-title">Your own agents</h2>
-    {agents.length > 0 && <ul className="agent-list" aria-labelledby="connected-agents-title">
-      {agents.map(agent => <li key={agent.id}>
-        <Face name={agent.name} agent captioned/>
-        <span className="connected-agent-name"><strong><bdi>{agent.name}</bdi></strong><LastUsed at={agent.last_used_at}/></span>
+  const problem = loadError && <ListError message={loadError} retry={() => { setLoadError(''); setAttempt(attempt + 1); }}/>;
+  const rows = agents && <>
+      {agents.map(agent => <li className="personal-row" key={agent.id}>
+        <Face name={agent.name} className="agent-mark" agent captioned/>
+        <span className="connected-agent-name"><strong><bdi>{agent.name}</bdi></strong><small className="agent-role">Only you</small></span>
+        <span className="agent-program">Runs as you</span><LastUsed at={agent.last_used_at}/>
         {removing === agent.id ? <span className="connected-agent-confirm" role="group" aria-label={`Disconnect ${agent.name}`}>
           <button type="button" className="danger" ref={confirm} aria-disabled={!!busy} onClick={() => void disconnect(agent)}>{busy === agent.id ? 'Disconnecting…' : 'Disconnect'}</button>
           <button type="button" className="secondary" aria-disabled={!!busy} onClick={() => { if (!busy) { setRemoving(''); setListError(''); } }}>Keep</button>
         </span> : <IconButton icon="trash" label={`Disconnect ${agent.name}`} title={`Disconnect ${agent.name}`} onClick={() => { setListError(''); setRemoving(agent.id); }}/>}
       </li>)}
-    </ul>}
-    {listError && <p className="entry-field-error" data-message="error">{listError}</p>}
-    {made ? <section className="connected-agent-key" ref={panel} tabIndex={-1} aria-labelledby="connected-agent-key-title">
+  </>;
+  const form = made ? <section className="connected-agent-key" ref={panel} tabIndex={-1} aria-labelledby="connected-agent-key-title">
       <h3 id="connected-agent-key-title">{connected ? <><Icon name="checkCircle"/><bdi>{made.agent.name}</bdi> is connected</> : <>Run this where <bdi>{made.agent.name}</bdi> works</>}</h3>
       {!connected && <>
+        <p className="muted">Waiting for the first call…</p>
         <CommandLine what="connect command">{connectCommand(made.key)}</CommandLine>
         <details>
           <summary>Not Claude Code?</summary>
@@ -140,14 +141,19 @@ export function ConnectedAgents({ csrf }: { csrf: string }) {
             <dt>Authorization header</dt><dd><CommandLine what="header">{`Bearer ${made.key}`}</CommandLine></dd>
           </dl>
         </details>
-        <p className="shown-once"><Icon name="lock"/>Shown only once. It works as you, so keep it private.</p>
+        <p className="shown-once"><Icon name="lock"/>Shown only once.</p>
       </>}
-      <button type="button" className={connected ? undefined : 'secondary'} onClick={() => { setMade(undefined); setTimeout(() => field.current?.focus()); }}>Done</button>
-    </section> : <form className="connected-agent-form" onSubmit={event => { event.preventDefault(); void connect(); }} noValidate>
-      <label htmlFor="connected-agent-new">Agent's name</label>
-      <div><input id="connected-agent-new" ref={field} value={name} maxLength={40} autoComplete="off" onChange={event => setName(event.target.value)} aria-invalid={!!error} aria-describedby={error ? 'connected-agent-error' : undefined}/>
-        <button type="submit" aria-disabled={!!busy} disabled={!name.trim()}>{busy === 'connect' ? 'Connecting…' : 'Connect'}</button></div>
+      <button type="button" className={connected ? undefined : 'secondary'} onClick={() => { location.hash = '#users'; }}>Done</button>
+    </section> : <form className="new-agent-form" onSubmit={event => { event.preventDefault(); void connect(); }} noValidate>
+      <label>Name<input id="connected-agent-new" value={name} readOnly={!!busy} maxLength={40} placeholder="Release bot" autoComplete="off" onChange={event => {
+        setName(event.target.value); saveSettingsDraft('personal', { name: event.target.value }); setError('');
+      }} aria-invalid={!!error} aria-describedby={error ? 'connected-agent-error' : undefined}/></label>
+      <p className="muted">This agent acts as you. Only connect one you trust.</p>
+      <div className="confirm-layer-actions"><button type="button" className="secondary" onClick={() => { saveSettingsDraft('personal'); location.hash = '#users'; }}>Cancel</button>
+        <button type="submit" disabled={!!busy || !name.trim()}>{busy === 'connect' ? 'Connecting…' : 'Get command'}</button></div>
       {error && <p className="entry-field-error" id="connected-agent-error" data-message="error">{error}</p>}
-    </form>}
-  </section>;
+    </form>;
+  return <>{problem}{children(!!agents, adding ? form : rows, agents?.length ?? 0)}
+    {listError && <p className="entry-field-error" data-message="error">{listError}</p>}
+  </>;
 }

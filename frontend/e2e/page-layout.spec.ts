@@ -54,7 +54,7 @@ const mainPages = [
   ['History', '#notebook/house-plan/plan.md/history', 'History'],
   ['Settings', '#settings', 'Settings'],
   ['Settings section', '#settings/code', 'Code'],
-  ['New agent', '#agents/+', 'New agent'],
+  ['Add agent', '#agents/+', 'Add agent'],
   ['Schedules', '#operations', 'Schedules'],
 ] as const;
 

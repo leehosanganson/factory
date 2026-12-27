@@ -1,6 +1,7 @@
-import { useContext, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useState, type ReactNode } from 'react';
 import { threadAgentLabel, type AgentChoice } from './agent-field';
-import { AgentName } from './agent-name';
+import { computeHref, computeLink, useCompute } from './compute';
+import { AgentName, readProfile, type Profile } from './agent-name';
 import './agents-page.css';
 import { useAnnounce, useAnnounceChange } from './announcer';
 import { useClockWords } from './card-clock';
@@ -11,12 +12,13 @@ import { AgentHarnessSettings, useHarness, type Snapshot } from './harness-setti
 import { Icon, IconButton, IconLink } from './icons';
 import { ListError, LoadingRows, Page, QuietEmpty } from './page';
 import { ProjectPictureMark } from './project-pictures';
-import { agentHref, unnamedAgent } from './route';
-import { requestStatus } from './status';
+import { agentHref, newAgent, unnamedAgent } from './route';
+import { requestStatus, StateMark } from './status';
 import { api } from './api';
 import { threadLabel, updatedAgo, type Thread } from './thread-card';
 import { confirmLayer } from './layer';
-import { CheckAgent, availableSetups, takesKey } from './model-step';
+import { CheckAgent, availableSetups } from './model-step';
+import { ModelPicker } from './model-picker';
 import { NewAgent, programName, unavailable } from './new-agent';
 import { plural } from './request-review';
 import type { Schedule } from './schedule-card';
@@ -36,7 +38,7 @@ function describe(agent: AgentChoice, snapshot: Snapshot | undefined, working: b
   const view = snapshot?.agents?.find(item => item.name === agent.name);
   const setups = snapshot && view ? availableSetups(snapshot, view) : [];
   const program = setups.length === 1 && snapshot?.setups ? programName(setups[0], snapshot.setups) : agent.program || view?.program;
-  const computer = view?.worker || setups.map(item => item.worker).join(', ');
+  const hosts = view?.worker ? [view.worker] : setups.map(item => item.worker);
   const blocked = setups.find(item => item.reason)?.reason;
   const away = view && snapshot?.setups && !setups.length;
   const state: State = failed ? { word: 'Status unavailable' }
@@ -48,10 +50,10 @@ function describe(agent: AgentChoice, snapshot: Snapshot | undefined, working: b
     : view?.settings.status === 'pending' ? 'Checking'
     : view?.settings.status === 'failed' ? 'Check failed'
     : blocked && !view?.settings.model ? unavailable(blocked) : undefined;
-  return { program, computer, state, reason, view, blocked, away };
+  return { program, hosts, state, reason, view, blocked, away };
 }
 
-const StateWord = ({ state }: { state: State }) => <span className="agent-state" data-tone={state.tone}>{state.word}</span>;
+const StateWord = ({ state }: { state: State }) => <span className="agent-state" data-tone={state.tone}>{state.tone === 'working' && <StateMark state="working"/>}{state.word}</span>;
 
 const loadFailure = 'Factory could not load agents. Check your connection.';
 
@@ -59,33 +61,41 @@ type Props = { agents?: AgentChoice[]; threads: Thread[]; operator: boolean; csr
 
 export function AgentsGroup({ agents = [], threads, operator, csrf, failed }: Omit<Props, 'retry'>) {
   const { snapshot, problem, stale } = useHarness(csrf, undefined, operator);
+  const { rows } = useCompute(operator);
   return <section aria-labelledby="agents-heading">
-    <h2 id="agents-heading">Agents</h2>
-    {!failed && (problem || stale)}
-    {agents.length ? <ul className="agents-list" aria-labelledby="agents-heading">
-      {agents.map(agent => {
-        const { program, computer, state } = describe(agent, snapshot, !!currentTicket(agent, threads), failed);
-        return <li key={agent.name}><a href={agentHref(agent.name)}>
-          <Face name={agent.label} agent captioned className="agent-mark"/>
-          <strong>{agent.label}</strong>
-          <span className="agent-program">{[program, computer].filter(Boolean).join(' · ')}</span>
-          <StateWord state={state}/><Icon name="next"/>
-        </a></li>;
-      })}
-    </ul> : <p className="empty">No agents yet.{snapshot && (!snapshot.setups || hasUnnamed(snapshot)) && <> <a href={agentHref('')}>Set up agent</a></>}</p>}
-    <ConnectedAgents csrf={csrf}/>
+    <ConnectedAgents csrf={csrf}>{(own, personal, count) => <>
+      <div className="people-head agent-heading"><h2 id="agents-heading" tabIndex={-1}>Agents</h2>
+        {(operator || own) && <IconButton label="Add agent" icon="plus" onClick={() => { location.hash = newAgent; }}/>}
+        {operator && rows && <a href={computeLink}>Compute</a>}
+      </div>
+      {!failed && (problem || stale)}
+      {agents.length || count ? <ul className="agents-list" aria-labelledby="agents-heading">
+        {agents.map(agent => {
+          const { program, hosts, state } = describe(agent, snapshot, !!currentTicket(agent, threads), failed);
+          const compute = hosts.map(id => rows?.find(row => row.id === id)?.name || id).join(', ');
+          return <li key={agent.name}><a href={agentHref(agent.name)}>
+            <Face name={agent.label} agent captioned className="agent-mark"/>
+            <span className="agent-identity"><strong>{agent.label}</strong>{agent.role && <small className="agent-role">{agent.role}</small>}</span>
+            <span className="agent-program">{program}</span><span className="agent-compute">{compute}</span>
+            <StateWord state={state}/><Icon name="next"/>
+          </a></li>;
+        })}
+        {personal}
+      </ul> : <p className="empty">No agents yet.{snapshot && (!snapshot.setups || hasUnnamed(snapshot)) && <> <a href={agentHref('')}>Set up agent</a></>}</p>}
+    </>}</ConnectedAgents>
   </section>;
 }
 
 // WorkRow is the ticket an agent works on now, under its project's picture.
 function WorkRow({ ticket }: { ticket: Thread }) {
+  const number = /^(?:ticket-)?(\d+)$/.exec(ticket.id)?.[1];
   const project = useContext(FolderNames)(ticket.project ?? '').project;
   const ago = useClockWords(() => updatedAgo(new Date(ticket.updated_at)));
   return <section aria-labelledby="agent-ticket-title">
     <h3 id="agent-ticket-title">Current ticket</h3>
     <a className="agent-work" href={`#request/${encodeURIComponent(ticket.id)}`}>
       {project && <ProjectPictureMark mark={project} size={20}/>}
-      <span>{threadLabel(ticket)}</span><small>{ago}</small><Icon name="next"/>
+      {number && <small>#{number}</small>}<span>{threadLabel(ticket)}</span><small>{ago}</small><Icon name="next"/>
     </a>
   </section>;
 }
@@ -121,9 +131,25 @@ const back = <IconLink className="settings-back" icon="back" label="Back to User
 
 export function AgentPage({ id, agents = [], threads, schedules = [], operator, csrf, failed, retry, children }: Props & { id: string; schedules?: Schedule[]; children?: ReactNode }) {
   const [editing, setEditing] = useState(false);
-  const { snapshot, setSnapshot, problem, stale } = useHarness(csrf, retry, operator);
+  const { snapshot, setSnapshot, problem, stale, refresh } = useHarness(csrf, retry, operator);
   const [name, subpage] = id.split('/');
   const agent = agents.find(item => item.name === name);
+  const { rows } = useCompute(operator);
+  const [profile, setProfile] = useState<Profile>();
+  const [profileFailed, setProfileFailed] = useState(false);
+  const [attempt, reload] = useState(0);
+  const revision = snapshot?.agents?.find(row => row.name === name)?.profile_revision;
+  const known = !!agent;
+  useEffect(() => {
+    if (!known || subpage) return;
+    const controller = new AbortController();
+    readProfile(name, controller.signal).then(value => {
+      if (!controller.signal.aborted) { setProfile(value); setProfileFailed(false); }
+    }, cause => {
+      if (!controller.signal.aborted && (cause.status !== 404 || revision)) setProfileFailed(true);
+    });
+    return () => controller.abort();
+  }, [known, name, revision, subpage, attempt]);
   const ticket = agent && currentTicket(agent, threads);
   const facts = agent && describe(agent, snapshot, !!ticket, failed);
   const message = failed ? loadFailure : '';
@@ -131,41 +157,51 @@ export function AgentPage({ id, agents = [], threads, schedules = [], operator, 
   useAnnounceChange(facts && agent && agent.label + ': ' + [facts.state.word, facts.reason].filter(Boolean).join(', '));
   const issue = failed ? <ListError message={message} retry={() => void retry()}/> : problem || stale;
   const unnamed = operator && name === unnamedAgent;
-  const create = operator && (id === '+' || (unnamed && snapshot?.setups && !hasUnnamed(snapshot)));
-  if (create) return <Page id="agents" title="New agent" className="settings-page agents-page" back={back}>
+  const create = id === '+' || (unnamed && snapshot?.setups && !hasUnnamed(snapshot));
+  if (create) return <Page id="agents" title="Add agent" className="settings-page agents-page agent-page" back={back}>
     {issue}
-    {!snapshot ? !issue && <LoadingRows/> : snapshot.setups ? <NewAgent setups={snapshot.setups} agents={snapshot.agents} csrf={csrf} refresh={retry}/> : <QuietEmpty>Update Factory to add agents.</QuietEmpty>}
+    <NewAgent operator={operator} compute={rows} snapshot={snapshot} csrf={csrf} refresh={retry}/>
   </Page>;
-  const { view, state, reason, program, computer, blocked, away } = facts ?? {};
+  const { view, state, reason, program, hosts, blocked, away } = facts ?? {};
+  const model = (view?.settings.in_use ? view.settings.in_use.model : view?.settings.model || agent?.model) || (blocked === 'needs_model' ? 'Not chosen' : 'Harness default');
   const legacy = snapshot && (unnamed || (!view?.worker && (view?.settings.model || blocked === 'needs_model' || blocked === 'update_worker' || (!snapshot.setups && view))));
-  if (unnamed || (operator && subpage === 'model')) return <Page id="agents" title="Users" className="settings-page agents-page" back={agent ? <IconLink className="settings-back" icon="back" label={'Back to ' + agent.label} href={agentHref(name)}/> : back}>
+  if (unnamed || (operator && subpage === 'model' && !view?.worker)) return <Page id="agents" title={agent ? agent.label + ' · Model' : 'Model'} className="settings-page agents-page agent-page" back={agent ? <IconLink className="settings-back" icon="back" label={'Back to ' + agent.label} href={agentHref(name)}/> : back}>
     {issue}
-    {!snapshot ? !issue && <LoadingRows/> : (legacy || (view && takesKey(view))) && (agent || unnamed) ? <section aria-label="AI model">
-      <h2 id="agent-title" tabIndex={-1}>{agent?.label || 'Coding agent'}</h2>
-      <AgentHarnessSettings csrf={csrf} snapshot={snapshot} agentName={unnamed ? '' : name} setSnapshot={setSnapshot}/>
+    {!snapshot ? !issue && <LoadingRows/> : (view || unnamed) && (agent || unnamed) ? <section aria-label="AI model">
+      <h2 className="visually-hidden" id="agent-title" tabIndex={-1}>{agent?.label || 'Coding agent'}</h2>
+      {snapshot.setups && view ? <ModelPicker agent={view} snapshot={snapshot} csrf={csrf} refresh={refresh}/> :
+        <AgentHarnessSettings csrf={csrf} snapshot={snapshot} agentName={unnamed ? '' : name} setSnapshot={setSnapshot}/>}
     </section> : <QuietEmpty>Settings unavailable</QuietEmpty>}
     {children}
   </Page>;
-  return <Page id="agents" title="Users" label={agent?.label} className="settings-page agents-page agent-page" back={back}>
+  return <Page id="agents" title="Agents" label={agent?.label} className="settings-page agents-page agent-page" back={back}>
     {issue}
+    {profileFailed && <ListError message="Could not load this profile." retry={() => reload(attempt + 1)}/>}
     {!agent || !state ? !failed && <p className="empty">Factory does not know this agent.</p> : <>
       <section>
         <div className="agent-head">
           <Face name={agent.label} agent captioned className="agent-mark"/>
-          <div><h2 id="agent-title" tabIndex={-1}>{agent.label}</h2><StateWord state={state}/>{reason && <span className="agent-reason">{reason}</span>}</div>
-          {operator && <IconButton icon="edit" label="Edit agent" aria-haspopup="dialog" onClick={() => setEditing(true)}/>}
+          <div><h2 id="agent-title" tabIndex={-1}>{profile?.label || agent.label}</h2>
+            <span className="agent-role">{profile ? profile.role : agent.role}</span></div>
+          <StateWord state={state}/>
+          {operator && <IconButton icon="edit" label="Edit agent" disabled={!snapshot || (!!revision && !profile)} aria-haspopup="dialog" onClick={() => setEditing(true)}/>}
         </div>
+        {reason && <p className="muted">{reason}</p>}
+        {profile?.instructions && <div className="agent-instructions"><h3>How to work</h3><div>{profile.instructions}</div></div>}
         <ul className="agent-rows">
-          {program && <li><div className="agent-row"><strong>Program</strong><span>{program}</span></div></li>}
-          {computer && <li><div className="agent-row"><strong>Computer</strong><span>{computer}</span></div></li>}
+          {program && <li><div className="agent-row"><strong>Agent harness</strong><span>{program}</span></div></li>}
+          {!!hosts?.length && <li><div className="agent-row"><strong>Compute</strong><span>{hosts.map(host => {
+            const compute = rows?.find(row => row.id === host);
+            return compute ? <a key={host} href={computeHref(host)}>{compute.name || host}<Icon name="next"/></a> : <span key={host}>{host}</span>;
+          })}</span></div></li>}
+          <li><div className="agent-row"><strong>Model</strong><span>{view && !view.worker ? <a href={agentHref(name) + '/model'}>{model}<Icon name="next"/></a> : model}</span></div></li>
         </ul>
         {view && !view.ready && !away && !legacy && !blocked && view.settings.status !== 'pending' && <CheckAgent agent={view} csrf={csrf} onReady={retry}/>}
-        {legacy && <a className="agent-settings-link" href={agentHref(name) + '/model'}>Model settings</a>}
       </section>
       {ticket && <WorkRow ticket={ticket}/>}
       {snapshot?.setups && <RemoveAgent agent={agent} working={!!ticket} threads={threads} schedules={schedules} csrf={csrf} retry={retry}/>}
       {children}
-      {editing && <AgentName agent={agent} agents={agents} csrf={csrf} changed={retry} onClose={() => setEditing(false)}/>}
+      {editing && <AgentName agent={agent} agents={agents} profile={profile ?? agent} csrf={csrf} changed={saved => { setProfile(saved); void retry().catch(() => undefined); }} onClose={() => setEditing(false)}/>}
     </>}
   </Page>;
 }

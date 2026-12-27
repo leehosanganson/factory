@@ -82,7 +82,7 @@ function AccountMenu({ pages, current, theme, passwordLogin, signInOff, onSignOu
   useOutsidePointer(wrapper, open, close);
 
   return <div className="sidebar-footer" ref={wrapper}>
-    {pages.filter(([, , , place]) => place === 'foot').map(([key, label, hash]) => <a key={key} href={`#${hash}`} aria-current={current === key ? 'page' : undefined} onClick={closeDrawer}>
+    {pages.filter(([, , , place]) => place === 'foot').map(([key, label, hash]) => <a key={key} href={`#${hash}`} aria-current={current === key || (key === 'harness' && (current === 'users' || current === 'agents')) ? 'page' : undefined} onClick={closeDrawer}>
       <span className="nav-icon"><Icon name={pageIcons[key]} /></span>{label}
     </a>)}
     <button className="quiet account-trigger" ref={trigger} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
