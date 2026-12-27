@@ -381,8 +381,14 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	h.harness.mu.Lock()
 	kept := h.recordSandboxedLocked(request.WorkerID, request.Sandboxed, request.FolderProjects, request.ReadyAgents, request.FormerWorkerIDs...)
 	if kept {
+		// A Worker reports no agent while it checks one, which can take minutes. When that is a new choice, the one in use
+		// goes on meanwhile: the same process passed it, and its asking for work shows that it is there.
+		testing := h.testsNewChoiceLocked(request.WorkerID)
 		h.keepWorkerLocked(request.WorkerID, func(worker *workerIsolation) {
 			worker.projectReplies, worker.briefs = request.ProjectReplies, request.AgentBriefs
+			if testing && worker.boot == request.BootID {
+				worker.agreed = h.now()
+			}
 		})
 	}
 	h.harness.mu.Unlock()
@@ -630,7 +636,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		h.harness.mu.Lock()
 		apiKey, setup := "", ""
 		if agent := h.harness.agents[claim.Harness.Agent]; agent != nil {
-			apiKey = h.workerKeyLocked(request.WorkerID, agent, claim.Harness.Provider)
+			apiKey = h.workerKeyLocked(request.WorkerID, agent, HarnessSettings{Revision: claim.Harness.Revision, Provider: claim.Harness.Provider, Model: claim.Harness.Model})
 			setup = agent.created.harness
 		}
 		h.harness.mu.Unlock()

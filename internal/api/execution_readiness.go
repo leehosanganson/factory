@@ -109,7 +109,7 @@ func (h *Handler) agentReturning() bool {
 	h.harness.mu.Lock()
 	defer h.harness.mu.Unlock()
 	for _, name := range h.visibleAgentsLocked() {
-		if h.harness.agents[name].standsConfirmed() {
+		if h.harness.agents[name].current().standsConfirmed() {
 			return true
 		}
 	}
