@@ -152,19 +152,18 @@ func resultPresent(ctx context.Context, dir, tip string) (bool, error) {
 	return !slices.ContainsFunc(nulSplit(brings), func(path string) bool { return slices.Contains(missing, path) }), nil
 }
 
-// mergedOnlyResult reports whether the merge at HEAD changed files, and only files that the result changes. A file may
-// also hold a person's own edits.
-func mergedOnlyResult(ctx context.Context, dir, tip string) (bool, error) {
-	brings, err := gitRaw(ctx, dir, "diff", "-z", "--name-only", "--no-renames", "HEAD^1..."+tip, "--")
+// mergedUntouched reports whether the merge at HEAD is exactly what Git makes of its two sides. A merge that a person
+// edited can hold their own work, so it is not Factory's to undo.
+func mergedUntouched(ctx context.Context, dir, tip string) (bool, error) {
+	want, err := git(ctx, dir, "merge-tree", "--write-tree", "HEAD^1", tip)
 	if err != nil {
 		return false, ErrUnsupportedLayout
 	}
-	merged, err := gitRaw(ctx, dir, "diff", "-z", "--name-only", "--no-renames", "HEAD^1", "HEAD", "--")
+	have, err := git(ctx, dir, "rev-parse", "--verify", "HEAD^{tree}")
 	if err != nil {
 		return false, ErrUnsupportedLayout
 	}
-	own, changed := nulSplit(brings), nulSplit(merged)
-	return len(changed) > 0 && !slices.ContainsFunc(changed, func(path string) bool { return !slices.Contains(own, path) }), nil
+	return strings.TrimSpace(want) == strings.TrimSpace(have), nil
 }
 
 // commitParents returns a commit's parent IDs.
@@ -374,7 +373,7 @@ func (f *Folder) Undo(ctx context.Context, name, shortID string) error {
 	if applied == "" {
 		holds := resultPresent
 		if kind == resultMerged {
-			holds = mergedOnlyResult
+			holds = mergedUntouched
 		}
 		if ok, err := holds(ctx, dir, tip); err != nil || !ok {
 			return ErrNotLatest
