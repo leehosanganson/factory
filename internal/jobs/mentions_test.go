@@ -23,3 +23,18 @@ func TestResolveMentions(t *testing.T) {
 		t.Fatalf("first ten: %+v", got)
 	}
 }
+
+func TestResolveMentionsSkipsTitlesOfLinkedAssets(t *testing.T) {
+	eve := Mention{Kind: "person", ID: "eve", Name: "Eve"}
+	bot := Mention{Kind: "agent", ID: "bot", Name: "Bot"}
+	choices := []Mention{eve, bot}
+	if got := resolveMentions(`See [Ask @bot about [\[]soil\]](#asset/A-7) and [@bot \[draft\]](#asset/A-8), @eve`, choices); !slices.Equal(got, []Mention{bot, eve}) {
+		t.Fatalf("an unfinished link was not read as text: %v", got)
+	}
+	if got := resolveMentions(`See [Ask @bot \[soon\]](#asset/A-7), @eve`, choices); !slices.Equal(got, []Mention{eve}) {
+		t.Fatalf("mentions = %v, want only the person named outside the link", got)
+	}
+	if got := resolveMentions(`[@bot](https://example.test)`, choices); !slices.Equal(got, []Mention{bot}) {
+		t.Fatalf("mentions = %v, want the agent named in an ordinary link", got)
+	}
+}

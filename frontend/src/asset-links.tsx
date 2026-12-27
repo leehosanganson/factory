@@ -34,7 +34,7 @@ export const assetLink = ({ title, asset_id }: Pick<LinkedAsset, 'title' | 'asse
   '[' + title.replace(/[[\]\\]/g, '\\$&') + '](#asset/' + asset_id + ')';
 export const assetWords = (label: string) => label.replace(/\\([[\]\\])/g, '$1');
 export const assetAddress = /^#asset\/(A-[1-9]\d*)$/;
-export const assetPattern = /\[((?:[^[\]\\\n]|\\[[\]\\])*)\]\(#asset\/(A-[1-9]\d*)\)/g;
+export const assetPattern = /\[((?:[^[\]\\\n]|\\[[\]\\]){0,4000})\]\(#asset\/(A-[1-9]\d*)\)/g;
 
 export function matchingAssets(rows: LinkedAsset[], query: string) {
   const word = query.toLowerCase();

@@ -4,6 +4,7 @@ Feature: Links to the work in a project
     And I am signed in
     And the project "Garden"
     And the ticket "Order the soil"
+    And I open the project "Garden"
     And the note "Raised beds" that says "Use cedar."
 
   Scenario: Link a ticket in a note
