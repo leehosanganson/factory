@@ -28,6 +28,7 @@ type scheduleRow struct {
 	Owner         string `json:"owner"`
 	PauseReason   string `json:"pause_reason"`
 	NextRunAt     string `json:"next_run_at"`
+	OpenTicketID  string `json:"open_thread_id"`
 }
 
 type scheduleView struct {
@@ -43,11 +44,12 @@ type scheduleView struct {
 	NeedsAssignee bool   `json:"needs_assignee,omitempty"`
 	CreatedByID   string `json:"created_by_id"`
 	PauseReason   string `json:"pause_reason,omitempty"`
+	OpenTicketID  string `json:"open_ticket_id,omitempty"`
 }
 
 func (row scheduleRow) view() scheduleView {
 	view := scheduleView{ID: row.ID, Status: row.Status, Cron: row.Cron, TimeZone: row.TimeZone, NextRunAt: row.NextRunAt, Folder: row.Folder, Task: row.Task,
-		Agent: row.Assignee.Agent, AssigneeID: row.Assignee.Owner, NeedsAssignee: row.NeedsAssignee, CreatedByID: row.Owner, PauseReason: row.PauseReason}
+		Agent: row.Assignee.Agent, AssigneeID: row.Assignee.Owner, NeedsAssignee: row.NeedsAssignee, CreatedByID: row.Owner, PauseReason: row.PauseReason, OpenTicketID: row.OpenTicketID}
 	if row.Assignee.Kind == "automatic" {
 		view.Agent = "automatic"
 	}
@@ -130,7 +132,8 @@ type scheduleRunRow struct {
 	Waiting  string `json:"waiting"`
 }
 
-// scheduleRunView is a run whose status is ticket when it made a ticket for a person.
+// scheduleRunView is a run and its ticket. The status is ticket when the work is a person's. A run from before agents' runs
+// had tickets has no ticket_id.
 type scheduleRunView struct {
 	At       string `json:"at"`
 	Status   string `json:"status"`

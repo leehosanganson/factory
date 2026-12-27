@@ -532,17 +532,17 @@ func TestReadSchedules(t *testing.T) {
 	api := newFakeAPI(t)
 	long := strings.Repeat("a", maxListedTask+1)
 	api.on("GET /v1/schedules", 200, `{"schedules":[`+watering+`,{"id":"s2","status":"removed"},
-		{"id":"s3","status":"paused","cron":"0 9 * * *","time_zone":"UTC","repository":"till","task":"`+long+`","assignee":{"kind":"automatic"},"owner":"p2","needs_assignee":true,"pause_reason":"The owner can no longer open this project."}]}`)
-	api.wantAdmin("list_schedules", `{}`, `{"schedules":[`+wateringView+`},{"id":"s3","status":"paused","cron":"0 9 * * *","time_zone":"UTC","folder":"till","task":"`+long[1:]+`…","agent":"automatic","needs_assignee":true,"created_by_id":"p2","pause_reason":"The owner can no longer open this project."}]}`)
+		{"id":"s3","status":"paused","cron":"0 9 * * *","time_zone":"UTC","repository":"till","task":"`+long+`","assignee":{"kind":"automatic"},"owner":"p2","needs_assignee":true,"pause_reason":"The owner can no longer open this project.","open_thread_id":"t0"}]}`)
+	api.wantAdmin("list_schedules", `{}`, `{"schedules":[`+wateringView+`},{"id":"s3","status":"paused","cron":"0 9 * * *","time_zone":"UTC","folder":"till","task":"`+long[1:]+`…","agent":"automatic","needs_assignee":true,"created_by_id":"p2","pause_reason":"The owner can no longer open this project.","open_ticket_id":"t0"}]}`)
 
 	api.on("GET /v1/schedules/s1", 200, watering)
 	api.answers["GET /v1/schedules/s1/runs"] = func(call apiCall) (int, string) {
 		if got := call.query.Encode(); got != "limit=5" { // The dashboard's answer refuses more.
 			t.Errorf("get_schedule asks for %s", got)
 		}
-		return 200, `{"runs":[{"occurrence_at":"2026-12-25T08:30:00Z","status":"ticket","thread_id":"t1"},{"occurrence_at":"2026-12-24T08:30:00Z","status":"queued","job_id":"j1","waiting":"Pi is busy."}]}`
+		return 200, `{"runs":[{"occurrence_at":"2026-12-25T08:30:00Z","status":"ticket","thread_id":"t1"},{"occurrence_at":"2026-12-24T08:30:00Z","status":"queued","job_id":"j1","thread_id":"t0","waiting":"Pi is busy."}]}`
 	}
-	api.wantAdmin("get_schedule", `{"id":"s1"}`, wateringView+`,"last_runs":[{"at":"2026-12-25T08:30:00Z","status":"ticket","ticket_id":"t1"},{"at":"2026-12-24T08:30:00Z","status":"queued","waiting":"Pi is busy."}]}`)
+	api.wantAdmin("get_schedule", `{"id":"s1"}`, wateringView+`,"last_runs":[{"at":"2026-12-25T08:30:00Z","status":"ticket","ticket_id":"t1"},{"at":"2026-12-24T08:30:00Z","status":"queued","ticket_id":"t0","waiting":"Pi is busy."}]}`)
 	api.refusedAdmin("get_schedule", `{"id":"a/b"}`, "is not a schedule id")
 	api.on("GET /v1/schedules/s9", 404, `{"error":{"code":"not_found","message":"Resource not found."}}`)
 	api.refusedAdmin("get_schedule", `{"id":"s9"}`, "Not found.")

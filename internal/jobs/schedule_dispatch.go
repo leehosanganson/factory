@@ -1,6 +1,7 @@
 package restjobs
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -124,7 +125,7 @@ func (s *PostgresStore) nextDueScheduleOccurrence(ctx context.Context, now time.
 }
 
 // DispatchScheduleOccurrences commits each due occurrence together with its
-// canonical Job, or durably retains the oldest occurrence when capacity is full.
+// ticket and Job, or durably retains the oldest occurrence when capacity is full.
 func (s *SQLiteStore) DispatchScheduleOccurrences(ctx context.Context, now time.Time, limit int) error {
 	if ctx == nil || limit < 1 || limit > maxSchedulesPerDispatch {
 		return ErrInvalidInput
@@ -305,9 +306,9 @@ func (s *SQLiteStore) dispatchSchedule(ctx context.Context, tx *sql.Tx, schedule
 	if count == 0 {
 		return nil
 	}
-	if waiting, err := agentRunWaiting(ctx, tx, schedule); err != nil {
+	if held, err := scheduleHeld(ctx, tx, schedule, false); err != nil {
 		return err
-	} else if waiting {
+	} else if held {
 		if schedule.pendingOccurrenceAt == nil {
 			_, err = skipMissedSQLiteOccurrences(ctx, tx, schedule, now.Add(time.Minute))
 		}
@@ -321,7 +322,7 @@ func (s *SQLiteStore) dispatchSchedule(ctx context.Context, tx *sql.Tx, schedule
 	if err != nil {
 		return err
 	}
-	_, admitErr := s.admitScheduleRun(ctx, tx, schedule, occurrence, scheduleOccurrenceKey(schedule.ID, schedule.Revision, occurrence))
+	_, admitErr := admitScheduleRun(ctx, s, tx, s.config, schedule, occurrence, scheduleOccurrenceKey(schedule.ID, schedule.Revision, occurrence), false)
 	if admitErr != nil && !errors.Is(admitErr, ErrQueueFull) {
 		return admitErr
 	}
@@ -357,6 +358,53 @@ func (s *SQLiteStore) dispatchSchedule(ctx context.Context, tx *sql.Tx, schedule
 		return ErrScheduleConflict
 	}
 	return nil
+}
+
+// scheduleHeld reports whether a due occurrence is skipped, because an earlier run still waits for an agent or for a person.
+func scheduleHeld(ctx context.Context, tx *sql.Tx, schedule Schedule, postgres bool) (bool, error) {
+	if waiting, err := agentRunWaiting(ctx, tx, schedule); err != nil || waiting {
+		return waiting, err
+	}
+	ticket, err := openScheduleTicket(ctx, tx, schedule, postgres)
+	return ticket != "", err
+}
+
+type scheduleTicketQuery interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// openScheduleTicket is the rule that keeps a schedule from filling the Board: while the ticket of an agent's last timed
+// run is not closed, the next timed runs are skipped. It returns that ticket, or an empty ID when nothing holds the
+// schedule. A Run now is told apart by its time, which is no whole minute, so its ticket never holds a schedule. Neither
+// do a ticket that is gone, the ticket of a project the schedule has left, and a run from before runs had tickets.
+func openScheduleTicket(ctx context.Context, query scheduleTicketQuery, schedule Schedule, postgres bool) (string, error) {
+	if schedule.Assignee.Kind == "person" {
+		return "", nil
+	}
+	timed := `occurrence_at LIKE '%:00Z'`
+	if postgres {
+		timed = `occurrence_at=date_trunc('minute',occurrence_at)`
+	}
+	var id string
+	err := query.QueryRowContext(ctx, `SELECT t.id FROM (SELECT job_id FROM factory_schedule_runs WHERE schedule_id=$1 AND `+timed+` ORDER BY occurrence_at DESC LIMIT 1) last
+		JOIN factory_thread_jobs m ON m.job_id=last.job_id JOIN factory_threads t ON t.id=m.thread_id WHERE t.completed_at IS NULL AND t.repository=$2`, schedule.ID, schedule.Repository).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", errors.New("read the open ticket of a schedule")
+	}
+	return id, nil
+}
+
+// OpenScheduleTicket returns the ticket that keeps the schedule's timed runs from starting, or an empty ID.
+func (s *SQLiteStore) OpenScheduleTicket(ctx context.Context, schedule Schedule) (string, error) {
+	return openScheduleTicket(ctx, s.db, schedule, false)
+}
+
+// OpenScheduleTicket returns the ticket that keeps the schedule's timed runs from starting, or an empty ID.
+func (s *PostgresStore) OpenScheduleTicket(ctx context.Context, schedule Schedule) (string, error) {
+	return openScheduleTicket(ctx, s.db, schedule, true)
 }
 
 // agentRunWaiting reports whether an agent schedule still has a run in the queue. A new occurrence is then skipped, so
@@ -428,9 +476,9 @@ func (s *PostgresStore) dispatchSchedule(ctx context.Context, tx *sql.Tx, schedu
 	if count == 0 {
 		return nil
 	}
-	if waiting, err := agentRunWaiting(ctx, tx, schedule); err != nil {
+	if held, err := scheduleHeld(ctx, tx, schedule, true); err != nil {
 		return err
-	} else if waiting {
+	} else if held {
 		if schedule.pendingOccurrenceAt == nil {
 			_, err = skipMissedPostgresOccurrences(ctx, tx, schedule, now.Add(time.Minute))
 		}
@@ -444,7 +492,7 @@ func (s *PostgresStore) dispatchSchedule(ctx context.Context, tx *sql.Tx, schedu
 	if err != nil {
 		return err
 	}
-	_, admitErr := s.admitScheduleRun(ctx, tx, schedule, occurrence, scheduleOccurrenceKey(schedule.ID, schedule.Revision, occurrence))
+	_, admitErr := admitScheduleRun(ctx, s, tx, s.config, schedule, occurrence, scheduleOccurrenceKey(schedule.ID, schedule.Revision, occurrence), true)
 	if admitErr != nil && !errors.Is(admitErr, ErrQueueFull) {
 		return admitErr
 	}
@@ -511,84 +559,6 @@ func skipMissedPostgresOccurrences(ctx context.Context, tx *sql.Tx, schedule Sch
 	}
 	schedule.nextOccurrenceAt, schedule.skippedRevision, schedule.skippedFirstAt, schedule.skippedLastAt, schedule.skippedCount = next, revision, firstSkipped, lastSkipped, total
 	return schedule, nil
-}
-
-func (s *SQLiteStore) admitScheduleRun(ctx context.Context, tx *sql.Tx, schedule Schedule, occurrence time.Time, key string) (string, error) {
-	if schedule.Assignee.Kind == "person" {
-		return admitScheduleTicket(ctx, s, tx, schedule, occurrence, false)
-	}
-	request, err := normalizeScheduleRequest(schedule, s.config.MaxTaskBytes)
-	if err != nil {
-		return "", err
-	}
-	encoded, err := json.Marshal(request)
-	if err != nil {
-		return "", ErrInvalidInput
-	}
-	if err := checkQueueCapacityTx(ctx, tx, s.config); err != nil {
-		return "", err
-	}
-	var sequence int64
-	if err := tx.QueryRowContext(ctx, sqliteNextSequenceSQL).Scan(&sequence); err != nil {
-		return "", errors.New("allocate SQLite schedule Job position")
-	}
-	id, err := newJobID()
-	if err != nil {
-		return "", errors.New("create SQLite schedule Job identifier")
-	}
-	now := time.Now().UTC()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_jobs(id,request_json,status,created_at,updated_at,queue_sequence,history_truncated,submitter) VALUES(?,?,?,?,?,?,0,?)`, id, string(encoded), StatusQueued, now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano), sequence, schedule.Owner); err != nil {
-		return "", errors.New("persist SQLite scheduled Job")
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_job_idempotency(principal_id,key,job_id,request_json) VALUES(?,?,?,?)`, schedule.Owner, key, id, string(encoded)); err != nil {
-		return "", errors.New("persist SQLite scheduled Job identity")
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_schedule_runs(schedule_id,occurrence_at,schedule_revision,job_id) VALUES(?,?,?,?)`, schedule.ID, occurrence.UTC().Format(time.RFC3339Nano), schedule.Revision, id); err != nil {
-		return "", errors.New("persist SQLite schedule run provenance")
-	}
-	if err := insertEvent(ctx, tx, id, "queued", "Job admitted", now, s.config.MaxEventsPerJob); err != nil {
-		return "", errors.New("persist SQLite scheduled Job history")
-	}
-	return id, nil
-}
-
-func (s *PostgresStore) admitScheduleRun(ctx context.Context, tx *sql.Tx, schedule Schedule, occurrence time.Time, key string) (string, error) {
-	if schedule.Assignee.Kind == "person" {
-		return admitScheduleTicket(ctx, s, tx, schedule, occurrence, true)
-	}
-	request, err := normalizeScheduleRequest(schedule, s.config.MaxTaskBytes)
-	if err != nil {
-		return "", err
-	}
-	encoded, err := json.Marshal(request)
-	if err != nil {
-		return "", ErrInvalidInput
-	}
-	if err := checkQueueCapacityTx(ctx, tx, s.config); err != nil {
-		return "", err
-	}
-	var sequence int64
-	if err := tx.QueryRowContext(ctx, `SELECT nextval('factory_rest_job_sequence')`).Scan(&sequence); err != nil {
-		return "", errors.New("allocate PostgreSQL schedule Job position")
-	}
-	id, err := newJobID()
-	if err != nil {
-		return "", errors.New("create PostgreSQL schedule Job identifier")
-	}
-	var created, updated time.Time
-	if err := tx.QueryRowContext(ctx, `INSERT INTO factory_jobs(id,request_json,status,created_at,updated_at,queue_sequence,submitter) VALUES($1,$2,'queued',clock_timestamp(),clock_timestamp(),$3,$4) RETURNING created_at,updated_at`, id, string(encoded), sequence, schedule.Owner).Scan(&created, &updated); err != nil {
-		return "", errors.New("persist PostgreSQL scheduled Job")
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_job_idempotency(principal_id,key,job_id,request_json) VALUES($1,$2,$3,$4)`, schedule.Owner, key, id, string(encoded)); err != nil {
-		return "", errors.New("persist PostgreSQL scheduled Job identity")
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_schedule_runs(schedule_id,occurrence_at,schedule_revision,job_id) VALUES($1,$2,$3,$4)`, schedule.ID, occurrence.UTC(), schedule.Revision, id); err != nil {
-		return "", errors.New("persist PostgreSQL schedule run provenance")
-	}
-	if err := insertPostgresEvent(ctx, tx, id, "queued", "Job admitted", s.config.MaxEventsPerJob); err != nil {
-		return "", errors.New("persist PostgreSQL scheduled Job history")
-	}
-	return id, nil
 }
 
 func normalizeScheduleRequest(schedule Schedule, maxTaskBytes int) (Request, error) {
@@ -690,47 +660,71 @@ func countScheduleOccurrences(expression string, zone *time.Location, after, thr
 // Tickets and Jobs share the listing sequence. A ticket stays linked even after an agent starts it.
 const scheduleRunsQuery = `SELECT r.occurrence_at,COALESCE(j.id,''),COALESCE(j.status,'ticket'),
  COALESCE(j.created_at,t.created_at),COALESCE(j.updated_at,t.created_at),COALESCE(j.queue_sequence,t.list_sequence),COALESCE(t.id,'')
- FROM factory_schedule_runs r LEFT JOIN factory_jobs j ON j.id=r.job_id LEFT JOIN factory_threads t ON t.id=r.thread_id`
+ FROM factory_schedule_runs r LEFT JOIN factory_jobs j ON j.id=r.job_id LEFT JOIN factory_thread_jobs m ON m.job_id=r.job_id
+ LEFT JOIN factory_threads t ON t.id=COALESCE(r.thread_id,m.thread_id)`
 
-func scheduleRunNow(schedule Schedule, id string, now time.Time) ScheduleRun {
-	run := ScheduleRun{OccurrenceAt: now, CreatedAt: now, UpdatedAt: now}
-	if schedule.Assignee.Kind == "person" {
-		run.ThreadID, run.Status = id, "ticket"
-	} else {
-		run.JobID, run.Status = id, StatusQueued
-	}
-	return run
-}
-
-// scheduleTickets is what a store does for a teammate's ticket.
+// scheduleTickets is what a store does for the ticket of one run.
 type scheduleTickets interface {
 	insertTicket(ctx context.Context, tx *sql.Tx, threadID, principalID string, ticket Ticket) error
+	admitMemberTx(ctx context.Context, tx *sql.Tx, threadID, submitter string, request Request, position int) (string, error)
 	notifyAssignedTx(ctx context.Context, tx *sql.Tx, threadID, actorID, owner string, postgres bool) error
 }
 
-// The occurrence key, ticket, assignment notice and cursor commit together. No public Thread key is consumed.
-func admitScheduleTicket(ctx context.Context, store scheduleTickets, tx *sql.Tx, schedule Schedule, occurrence time.Time, postgres bool) (string, error) {
+// admitScheduleRun makes the ticket of one run. A teammate gets it to do, and an agent starts on it at once. The
+// ticket, its Job, the notice and the run commit together. No public Thread key is consumed.
+func admitScheduleRun(ctx context.Context, store scheduleTickets, tx *sql.Tx, config Config, schedule Schedule, occurrence time.Time, key string, postgres bool) (ScheduleRun, error) {
 	id, err := newJobID()
 	if err != nil {
-		return "", err
+		return ScheduleRun{}, err
 	}
+	run := ScheduleRun{ThreadID: id, Status: "ticket", OccurrenceAt: occurrence, CreatedAt: occurrence, UpdatedAt: occurrence}
 	ticket := Ticket{Repository: schedule.Repository, Task: schedule.Task, Owner: schedule.Assignee.Owner, Sessions: schedule.ticketSessions}
-	query := `INSERT INTO factory_schedule_runs(schedule_id,occurrence_at,schedule_revision,thread_id) VALUES(?,?,?,?)`
-	var at any = occurrence.UTC().Format(time.RFC3339Nano)
-	if postgres {
-		query = `INSERT INTO factory_schedule_runs(schedule_id,occurrence_at,schedule_revision,thread_id) VALUES($1,$2,$3,$4)`
-		at = occurrence.UTC()
+	var at any = occurrence.UTC()
+	if !postgres {
+		at = occurrence.UTC().Format(time.RFC3339Nano)
+	}
+	if schedule.Assignee.Kind == "person" {
+		if err := store.insertTicket(ctx, tx, id, schedule.Owner, ticket); err != nil {
+			return ScheduleRun{}, err
+		}
+		// Work that comes due is news to its owner too, also when they made the schedule. Only the person who pressed Run
+		// now already knows.
+		if err := store.notifyAssignedTx(ctx, tx, id, schedule.startedBy, ticket.Owner, postgres); err != nil {
+			return ScheduleRun{}, errors.New("record schedule ticket notice")
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_schedule_runs(schedule_id,occurrence_at,schedule_revision,thread_id) VALUES($1,$2,$3,$4)`, schedule.ID, at, schedule.Revision, id); err != nil {
+			return ScheduleRun{}, errors.New("persist schedule ticket provenance")
+		}
+		return run, nil
+	}
+	request, err := normalizeScheduleRequest(schedule, config.MaxTaskBytes)
+	if err != nil {
+		return ScheduleRun{}, err
+	}
+	encoded, err := json.Marshal(request)
+	if err != nil {
+		return ScheduleRun{}, ErrInvalidInput
+	}
+	// A full queue only delays the run, and the caller then commits, so nothing may be written before this.
+	if err := checkQueueCapacityTx(ctx, tx, config); err != nil {
+		return ScheduleRun{}, err
 	}
 	if err := store.insertTicket(ctx, tx, id, schedule.Owner, ticket); err != nil {
-		return "", err
+		return ScheduleRun{}, err
 	}
-	// Work that comes due is news to its owner too, also when they made the schedule. Only the person who pressed Run now
-	// already knows.
-	if err := store.notifyAssignedTx(ctx, tx, id, schedule.startedBy, ticket.Owner, postgres); err != nil {
-		return "", errors.New("record schedule ticket notice")
+	if run.JobID, err = store.admitMemberTx(ctx, tx, id, schedule.Owner, request, 1); err != nil {
+		return ScheduleRun{}, err
 	}
-	if _, err := tx.ExecContext(ctx, query, schedule.ID, at, schedule.Revision, id); err != nil {
-		return "", errors.New("persist schedule ticket provenance")
+	run.Status = StatusQueued
+	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET agent=$1 WHERE id=$2`, cmp.Or(request.Agent, AgentAutomatic), id); err != nil {
+		return ScheduleRun{}, errors.New("persist schedule ticket agent")
 	}
-	return id, nil
+	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_job_idempotency(principal_id,key,job_id,request_json) VALUES($1,$2,$3,$4)`, schedule.Owner, key, run.JobID, string(encoded)); err != nil {
+		return ScheduleRun{}, errors.New("persist scheduled Job identity")
+	}
+	// The run names its Job, as runs did before they had tickets. The ticket is the Thread of that Job.
+	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_schedule_runs(schedule_id,occurrence_at,schedule_revision,job_id) VALUES($1,$2,$3,$4)`, schedule.ID, at, schedule.Revision, run.JobID); err != nil {
+		return ScheduleRun{}, errors.New("persist schedule run provenance")
+	}
+	return run, nil
 }

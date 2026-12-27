@@ -30,7 +30,7 @@ var toolList = []tool{
 
 	define("list_schedules", "List schedules", "The schedules. A schedule starts an agent's work again and again by itself, with nobody watching. Only the admin's agent can use the schedule tools. cron is on the clock in time_zone, and next_run_at is in UTC.", reads, runListSchedules),
 	define("get_schedule", "Read a schedule", "One schedule with its whole task and its last 5 runs, whose times are in UTC.", reads, runGetSchedule),
-	define("create_schedule", "Create a schedule", "Makes a schedule. From then on it starts an agent's work at every planned time, unattended, until it is paused or deleted. Use create_ticket for work that is done once.", adds, runCreateSchedule),
+	define("create_schedule", "Create a schedule", "Makes a schedule. It starts an agent's work in a new ticket at every planned time, unattended, but not while the last ticket is open. Use create_ticket for work that is done once.", adds, runCreateSchedule),
 	define("update_schedule", "Change, pause or resume a schedule", "Changes, pauses or resumes a schedule. An active one goes on starting work repeatedly and unattended. Only what is given changes.", changes, runUpdateSchedule),
 	define("delete_schedule", "Delete a schedule", "Deletes a schedule for good, so it starts no more work. Work that has started goes on. Pause it with update_schedule to stop it for a while.", ends, runDeleteSchedule),
 	define("run_schedule", "Run a schedule now", "Starts the work of a schedule once now, besides its planned runs, also when it is paused.", adds, runRunSchedule),

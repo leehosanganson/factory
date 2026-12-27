@@ -25,6 +25,8 @@ type scheduleRunResponse struct {
 	JobURL       string          `json:"job_url,omitempty"`
 	ThreadID     string          `json:"thread_id,omitempty"`
 	ThreadURL    string          `json:"thread_url,omitempty"`
+	// State is, to the dashboard only, where the ticket of an agent's run stands now.
+	State restjobs.ThreadState `json:"state,omitempty"`
 	// Waiting says, to the dashboard only, why a queued run has not started.
 	Waiting string `json:"waiting,omitempty"`
 }
@@ -33,7 +35,8 @@ func scheduleRunView(run restjobs.ScheduleRun) scheduleRunResponse {
 	response := scheduleRunResponse{OccurrenceAt: run.OccurrenceAt, Status: run.Status, CreatedAt: run.CreatedAt, UpdatedAt: run.UpdatedAt}
 	if run.ThreadID != "" {
 		response.ThreadID, response.ThreadURL = run.ThreadID, "/v1/threads/"+run.ThreadID
-	} else {
+	}
+	if run.JobID != "" {
 		response.JobID, response.JobURL = run.JobID, "/v1/jobs/"+run.JobID
 	}
 	return response
@@ -54,8 +57,10 @@ type dashboardScheduleResponse struct {
 	NextRunAt   *time.Time                           `json:"next_run_at,omitempty"`
 	Pending     *time.Time                           `json:"pending_occurrence_at,omitempty"`
 	Skipped     *restjobs.SkippedScheduleOccurrences `json:"skipped_occurrences,omitempty"`
-	CreatedAt   time.Time                            `json:"created_at"`
-	UpdatedAt   time.Time                            `json:"updated_at"`
+	// OpenThreadID is the ticket of the last timed run while it keeps the next ones from starting.
+	OpenThreadID string    `json:"open_thread_id,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }
 
 type scheduleResponse struct {
@@ -75,6 +80,7 @@ type scheduleResponse struct {
 	NextRunAt         *time.Time                           `json:"next_run_at,omitempty"`
 	PendingOccurrence *time.Time                           `json:"pending_occurrence_at,omitempty"`
 	Skipped           *restjobs.SkippedScheduleOccurrences `json:"skipped_occurrences,omitempty"`
+	OpenThreadID      string                               `json:"open_thread_id,omitempty"`
 }
 
 // scheduleNeedsAssignee reports that the schedule's person can no longer be assigned, so its tickets have no assignee.
@@ -82,12 +88,12 @@ func (h *Handler) scheduleNeedsAssignee(r *http.Request, schedule restjobs.Sched
 	return schedule.Assignee.Kind == "person" && !h.assignableOwner(r, schedule.Assignee.Owner, schedule.Repository)
 }
 
-func (h *Handler) scheduleView(r *http.Request, schedule restjobs.Schedule) scheduleResponse {
+func (h *Handler) scheduleView(r *http.Request, person viewer, schedule restjobs.Schedule) scheduleResponse {
 	return scheduleResponse{
 		Assignee: schedule.Assignee, NeedsAssignee: h.scheduleNeedsAssignee(r, schedule), ID: schedule.ID, Owner: schedule.Owner, Cron: schedule.Cron, TimeZone: schedule.TimeZone, Repository: schedule.Repository,
 		Task: schedule.Task, Status: schedule.Status, Revision: schedule.Revision,
 		CreatedAt: schedule.CreatedAt, UpdatedAt: schedule.UpdatedAt,
-		PauseReason: schedule.PauseReason.Reason(), NextRunAt: schedule.NextRunAt(), PendingOccurrence: schedule.PendingOccurrence(), Skipped: schedule.SkippedOccurrences(),
+		PauseReason: schedule.PauseReason.Reason(), NextRunAt: schedule.NextRunAt(), PendingOccurrence: schedule.PendingOccurrence(), Skipped: schedule.SkippedOccurrences(), OpenThreadID: person.OpenScheduleTicket(r.Context(), schedule),
 	}
 }
 
@@ -114,7 +120,7 @@ func (h *Handler) handleDashboardScheduleList(w http.ResponseWriter, r *http.Req
 	for _, schedule := range schedules {
 		response = append(response, dashboardScheduleResponse{
 			Assignee: schedule.Assignee, NeedsAssignee: h.scheduleNeedsAssignee(r, schedule), ID: schedule.ID, Cron: schedule.Cron, TimeZone: schedule.TimeZone, Status: schedule.Status, Revision: schedule.Revision,
-			PauseReason: schedule.PauseReason.Reason(), NextRunAt: schedule.NextRunAt(), Pending: schedule.PendingOccurrence(), Skipped: schedule.SkippedOccurrences(),
+			PauseReason: schedule.PauseReason.Reason(), NextRunAt: schedule.NextRunAt(), Pending: schedule.PendingOccurrence(), Skipped: schedule.SkippedOccurrences(), OpenThreadID: person.OpenScheduleTicket(r.Context(), schedule),
 			CreatedAt: schedule.CreatedAt, UpdatedAt: schedule.UpdatedAt,
 		})
 	}
@@ -144,6 +150,15 @@ func (h *Handler) handleDashboardScheduleRuns(w http.ResponseWriter, r *http.Req
 				view.Waiting = h.waitingRun(job, waitingFor(job.Request.Agent, agentLabel(job.Request.Agent, statuses), statuses))
 			}
 		}
+		if run.JobID != "" && run.ThreadID != "" {
+			if ticket, _, err := person.Thread(run.ThreadID); err == nil {
+				summary := restjobs.SummarizeThread(ticket)
+				if !restjobs.HoldsThread(caller.ID, summary.Submitter, summary.Owner) {
+					summary.Status = teammateStatus(summary.Status)
+				}
+				view.State = restjobs.DeriveThreadState(summary)
+			}
+		}
 		runs = append(runs, view)
 	}
 	writeJSON(w, http.StatusOK, struct {
@@ -169,7 +184,7 @@ func (h *Handler) handleSchedules(w http.ResponseWriter, r *http.Request, caller
 		}
 		response := make([]scheduleResponse, 0, len(schedules))
 		for _, schedule := range schedules {
-			response = append(response, h.scheduleView(r, schedule))
+			response = append(response, h.scheduleView(r, person, schedule))
 		}
 		writeJSON(w, http.StatusOK, struct {
 			Schedules []scheduleResponse `json:"schedules"`
@@ -215,7 +230,7 @@ func (h *Handler) handleScheduleRuns(w http.ResponseWriter, r *http.Request, id 
 }
 
 // handleScheduleRun starts one run of the schedule now. It uses the same
-// admission path as a timed occurrence, and the run appears in Recent runs.
+// admission path as a timed occurrence, so it makes a ticket too.
 func (h *Handler) handleScheduleRun(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal) {
 	if (caller.Role != "submitter" && caller.Role != "operator") || caller.ID == "legacy-shared" || id == "" || strings.Contains(id, "/") {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
@@ -360,7 +375,7 @@ func (h *Handler) handleSchedule(w http.ResponseWriter, r *http.Request, id stri
 			return
 		}
 		setScheduleETag(w, schedule)
-		writeJSON(w, http.StatusOK, h.scheduleView(r, schedule))
+		writeJSON(w, http.StatusOK, h.scheduleView(r, person, schedule))
 	case http.MethodPatch:
 		h.mutateSchedule(w, r, id, person, changes)
 	case http.MethodDelete:
@@ -423,7 +438,7 @@ func (h *Handler) createSchedule(w http.ResponseWriter, r *http.Request, person 
 	if dashboard {
 		projected := dashboardScheduleResponse{
 			Assignee: schedule.Assignee, NeedsAssignee: h.scheduleNeedsAssignee(r, schedule), ID: schedule.ID, Cron: schedule.Cron, TimeZone: schedule.TimeZone, Status: schedule.Status, Revision: schedule.Revision,
-			PauseReason: schedule.PauseReason.Reason(), NextRunAt: schedule.NextRunAt(), Pending: schedule.PendingOccurrence(), Skipped: schedule.SkippedOccurrences(),
+			PauseReason: schedule.PauseReason.Reason(), NextRunAt: schedule.NextRunAt(), Pending: schedule.PendingOccurrence(), Skipped: schedule.SkippedOccurrences(), OpenThreadID: person.OpenScheduleTicket(r.Context(), schedule),
 			CreatedAt: schedule.CreatedAt, UpdatedAt: schedule.UpdatedAt,
 		}
 		writeJSON(w, status, struct {
@@ -435,7 +450,7 @@ func (h *Handler) createSchedule(w http.ResponseWriter, r *http.Request, person 
 	writeJSON(w, status, struct {
 		Schedule scheduleResponse `json:"schedule"`
 		Replayed bool             `json:"replayed"`
-	}{h.scheduleView(r, schedule), replayed})
+	}{h.scheduleView(r, person, schedule), replayed})
 }
 
 // validScheduleZone allows no zone too: a new schedule is then on UTC, and an edited one keeps its own.
@@ -502,7 +517,7 @@ func (h *Handler) mutateSchedule(w http.ResponseWriter, r *http.Request, id stri
 		return
 	}
 	setScheduleETag(w, schedule)
-	writeJSON(w, http.StatusOK, h.scheduleView(r, schedule))
+	writeJSON(w, http.StatusOK, h.scheduleView(r, person, schedule))
 }
 func (h *Handler) removeSchedule(w http.ResponseWriter, r *http.Request, id string, changes scheduleChanges) {
 	revision, ok := scheduleIfMatch(w, r)
@@ -519,7 +534,7 @@ func (h *Handler) removeSchedule(w http.ResponseWriter, r *http.Request, id stri
 		return
 	}
 	setScheduleETag(w, schedule)
-	writeJSON(w, http.StatusOK, h.scheduleView(r, schedule))
+	writeJSON(w, http.StatusOK, h.scheduleView(r, changes.person, schedule))
 }
 func scheduleIfMatch(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	values := r.Header.Values("If-Match")

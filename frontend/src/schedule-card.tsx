@@ -11,17 +11,22 @@ import { shorten } from './recent-requests';
 import { FolderName, useFolderLabel } from './folder-names';
 import { EditScheduleSheet, type ScheduleDefinition, type ScheduleAssignee } from './schedule-sheet';
 import { describeSchedule, type Fact, Facts, nextWords, onReaderClock, otherZone, plainCron, ScheduleWhen } from './schedule-words';
-import { jobStatus, StatusChip, type StatusKey } from './status';
+import { jobStatus, StatusChip, statusEntry, type StatusKey } from './status';
 import type { Person } from './thread-owner';
 
-export type Schedule = { assignee?: ScheduleAssignee; needs_assignee?: boolean; id: string; status: string; cron: string; time_zone?: string; revision: number; pause_reason?: string; next_run_at?: string; pending_occurrence_at?: string; skipped_occurrences?: { count: number; first_at: string; last_at: string } };
-type ScheduleRun = { occurrence_at: string; status: string; waiting?: string } & ({ job_id: string; thread_id?: never } | { thread_id: string; job_id?: never });
+export type Schedule = { assignee?: ScheduleAssignee; needs_assignee?: boolean; id: string; status: string; cron: string; time_zone?: string; revision: number; pause_reason?: string; next_run_at?: string; pending_occurrence_at?: string; skipped_occurrences?: { count: number; first_at: string; last_at: string }; open_thread_id?: string };
+// A teammate's run has only a ticket, and an agent's run a ticket and a job. One from before that has only a job.
+type ScheduleRun = { occurrence_at: string; status: string; state?: StatusKey; waiting?: string } & ({ job_id: string; thread_id?: string } | { thread_id: string; job_id?: never });
 
 // The mark in front of a row is its newest run. The words name the run, so they are never read as the schedule being
 // switched on.
-const lastRunWords: Partial<Record<StatusKey, string>> = { failed: 'Last run failed', needs_you: 'Last run needs you', working: 'Running now', done: 'Last run done', stopped: 'Last run stopped', queued: 'Run waiting' };
-const definitionFailure = 'Factory could not load this ticket.';
-const staleFailure = 'This schedule changed, and Factory could not load the newer ticket.';
+const lastRunWords: Partial<Record<StatusKey, string>> = { failed: 'Last run failed', needs_you: 'Last run needs you', review: 'Last run ready to review', working: 'Running now', done: 'Last run done', stopped: 'Last run stopped', queued: 'Run waiting' };
+const definitionFailure = 'Factory could not load this schedule.';
+const staleFailure = 'This schedule changed, and Factory could not load the newer schedule.';
+
+const ticketLink = (id: string) => `#request/${encodeURIComponent(id)}`;
+// A run stands where its ticket stands, so one that waits for a person says so here too.
+const runStatus = (run: ScheduleRun) => run.state ? statusEntry(run.state) : jobStatus(run);
 
 const changedMeanwhile = (error: unknown) => ['revision_conflict', 'precondition_required'].includes((error as ApiError).code ?? '');
 
@@ -135,10 +140,10 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
   }
 
   const runNow = () => act(async () => {
-    const run = await api<ScheduleRun>(`${path}/run`, { method: 'POST' }, csrf);
+    await api(`${path}/run`, { method: 'POST' }, csrf);
     if (!mounted.current) return;
     setOpen(true);
-    onError(run?.thread_id ? 'Ticket created.' : 'Run started now. It appears under Recent runs.', 'success');
+    onError('Ticket created.', 'success');
     const page = await api<{ runs?: ScheduleRun[] }>(`${path}/runs?limit=5`, {}, csrf);
     if (mounted.current) setRuns(page.runs || []);
   });
@@ -194,7 +199,7 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
   const name = definition ? definition.task.trim().split('\n')[0].slice(0, 300) : definition === null ? 'Schedule' : 'Loading…';
   // A short request is its own title, which wraps when the row opens; a longer one is shown whole inside.
   const whole = !!definition && shorten(definition.task) === definition.task.trim();
-  const last = !removed && runs?.length && !runs[0].thread_id ? jobStatus(runs[0]) : null;
+  const last = !removed && runs?.[0]?.job_id ? runStatus(runs[0]) : null;
   const lastWords = last && lastRunWords[last.key];
   const mark: { icon: IconName; words: string; tone?: string } = removed ? { icon: 'trash', words: 'Removed' }
     // Factory paused it, so a person has to look at why.
@@ -211,7 +216,8 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
   const project = definition && folderLabel(definition.repository);
   // What a picture cannot say, or what needs a person, stays in words beside the name.
   const notes = [creator, schedule.needs_assignee && !removed && { words: 'needs a new assignee', tone: 'warn' }, schedule.pending_occurrence_at && 'waiting to start',
-    skipped && { words: `skipped ${skipped.count} run${skipped.count === 1 ? '' : 's'}`, tone: 'warn' },
+    // While an open ticket is the reason, the words lead to it.
+    skipped && { words: `skipped ${skipped.count} run${skipped.count === 1 ? '' : 's'}`, tone: 'warn', href: schedule.open_thread_id && ticketLink(schedule.open_thread_id) },
     // A paused schedule spends its mark on that, so a last run that needs a look is said here.
     paused && last && lastWords && (last.key === 'failed' ? { words: lastWords.toLowerCase(), tone: 'bad' } : ['needs_you', 'working'].includes(last.key) && lastWords.toLowerCase())].filter((fact): fact is Fact => !!fact);
   const timing = describeSchedule({ cron, zone });
@@ -261,15 +267,16 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
         {!runs ? <p className="muted">{runsFailed ? 'Factory could not load the runs. Try Refresh.' : 'Loading…'}</p>
           : !runs.length ? <p className="muted">No runs yet.</p>
             : <ul className="schedule-runs">
-              {runs.map((run) => run.thread_id !== undefined ? <li key={run.thread_id}>
-                <a className="schedule-run-link" href={`#request/${encodeURIComponent(run.thread_id)}`} title={date(run.occurrence_at)}>Open ticket from {shortDate(run.occurrence_at)}</a>
+              {runs.map((run) => run.job_id === undefined ? <li key={run.thread_id}>
+                <a className="schedule-run-link" href={ticketLink(run.thread_id)} title={date(run.occurrence_at)}>Open ticket from {shortDate(run.occurrence_at)}</a>
               </li> : <li key={run.job_id}>
-                <a className="schedule-run-link" href={`#job-${encodeURIComponent(run.job_id)}`} title={date(run.occurrence_at)} aria-label={`Open run from ${shortDate(run.occurrence_at)}`} data-job-id={run.job_id}
-                  onClick={(event) => {
-                    event.preventDefault();
-                    onInspect(run.job_id);
-                  }}>{shortDate(run.occurrence_at)}</a>
-                <StatusChip status={jobStatus(run)} className="status"/>
+                {run.thread_id ? <a className="schedule-run-link" href={ticketLink(run.thread_id)} title={date(run.occurrence_at)} aria-label={`Open ticket from ${shortDate(run.occurrence_at)}`} data-job-id={run.job_id}>{shortDate(run.occurrence_at)}</a>
+                  : <a className="schedule-run-link" href={`#job-${encodeURIComponent(run.job_id)}`} title={date(run.occurrence_at)} aria-label={`Open run from ${shortDate(run.occurrence_at)}`} data-job-id={run.job_id}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      onInspect(run.job_id);
+                    }}>{shortDate(run.occurrence_at)}</a>}
+                <StatusChip status={runStatus(run)} className="status"/>
                 {run.waiting && <p className="muted">{run.waiting}</p>}
               </li>)}
             </ul>}

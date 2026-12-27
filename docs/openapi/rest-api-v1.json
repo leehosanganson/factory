@@ -3,7 +3,7 @@
   "info": {
     "title": "Factory REST Job API",
     "version": "1.31.0",
-    "description": "Authenticated API for submitting and inspecting bounded Factory jobs and direct-request Threads, with an optional shared-secret HTTP Worker pull API on PostgreSQL-backed Controllers. A successful agent process or PR publication is not an independent correctness verdict. Named submitters can create schedules they own, and named operators can create schedules attributed to their own principal identity and manage schedules across owners. The legacy shared operator credential retains schedule list/get/mutate access but cannot create schedules. A bounded server dispatcher admits due occurrences as standalone Jobs, or as tickets for a person, and reports pending and skipped occurrences in schedule responses."
+    "description": "Authenticated API for submitting and inspecting bounded Factory jobs and direct-request Threads, with an optional shared-secret HTTP Worker pull API on PostgreSQL-backed Controllers. A successful agent process or PR publication is not an independent correctness verdict. Named submitters can create schedules they own, and named operators can create schedules attributed to their own principal identity and manage schedules across owners. The legacy shared operator credential retains schedule list/get/mutate access but cannot create schedules. A bounded server dispatcher admits each due occurrence as a ticket, with a Job in it when an agent does the work, and reports pending and skipped occurrences in schedule responses."
   },
   "paths": {
     "/v1/webhooks/github/issues": {
@@ -833,7 +833,7 @@
       "post": {
         "operationId": "createSchedule",
         "summary": "Create a recurring schedule",
-        "description": "Creates an active persistent schedule for a named submitter or named operator, using the authenticated principal ID as schedule owner, immutable creator, and create-audit actor. Scheduled Jobs are later attributed to that owner. The legacy shared operator credential cannot create schedules. Idempotency-Key is required and scoped to the caller's principal; matching retries return the original schedule and changed requests conflict. The body accepts only cron, repository, task, an optional time_zone, which defaults to UTC, and an optional assignee, which defaults to automatic. A time zone the server does not know returns 400 invalid_time_zone. An unknown agent or a person who cannot be assigned returns 400. A person assignee does not need a ready agent; otherwise creation returns 503 execution_not_ready while no agent accepts work. Cron uses exactly five fields (minute hour day-of-month month day-of-week), read on the clock of the time zone, DOM/DOW OR when both are restricted, and one-minute minimum granularity. Occurrences start at the next matching UTC minute strictly after creation. A bounded server dispatcher admits due occurrences as standalone Jobs, or as one ticket each when the assignee is a person. The oldest due occurrence remains pending if queue capacity is full, while later missed occurrences are summarized as skipped. Dispatch requires SQLite or PostgreSQL; memory mode returns 503 durable_store_required.",
+        "description": "Creates an active persistent schedule for a named submitter or named operator, using the authenticated principal ID as schedule owner, immutable creator, and create-audit actor. The tickets and Jobs of its runs are later attributed to that owner. The legacy shared operator credential cannot create schedules. Idempotency-Key is required and scoped to the caller's principal; matching retries return the original schedule and changed requests conflict. The body accepts only cron, repository, task, an optional time_zone, which defaults to UTC, and an optional assignee, which defaults to automatic. A time zone the server does not know returns 400 invalid_time_zone. An unknown agent or a person who cannot be assigned returns 400. A person assignee does not need a ready agent; otherwise creation returns 503 execution_not_ready while no agent accepts work. Cron uses exactly five fields (minute hour day-of-month month day-of-week), read on the clock of the time zone, DOM/DOW OR when both are restricted, and one-minute minimum granularity. Occurrences start at the next matching UTC minute strictly after creation. A bounded server dispatcher admits each due occurrence as one ticket, with a Job in it unless the assignee is a person. The oldest due occurrence remains pending if queue capacity is full, while later missed occurrences are summarized as skipped. When the assignee is not a person, timed occurrences are also skipped while the ticket of the last timed run is not completed. Dispatch requires SQLite or PostgreSQL; memory mode returns 503 durable_store_required.",
         "security": [
           {
             "bearerAuth": []
@@ -914,7 +914,7 @@
       "get": {
         "operationId": "listScheduleRuns",
         "summary": "List retained runs of a schedule",
-        "description": "Returns recent admitted and still-retained Jobs and tickets for one schedule, newest admission first. Named operators and the legacy shared operator credential can inspect any schedule; submitters can inspect only their own, with foreign and unknown IDs both returning 404. Each item includes the UTC occurrence time, canonical Job ID/status/timestamps, and a link to canonical Job detail, or the ticket's Thread ID and link. This listing never includes task text. The store associates occurrences through explicit durable schedule-run provenance written atomically with dispatch; a matching idempotency key alone does not establish provenance. Only admitted Jobs whose canonical records remain retained are listed. Jobs remain canonical and can be inspected under the normal Job visibility rules. Pages default to 50, accept limit 1..100, and use before_sequence for descending admission-sequence continuation. Requires SQLite or PostgreSQL.",
+        "description": "Returns recent admitted and still-retained runs of one schedule, newest admission first. Named operators and the legacy shared operator credential can inspect any schedule; submitters can inspect only their own, with foreign and unknown IDs both returning 404. Each item includes the UTC occurrence time, the ticket's Thread ID and link, and, for an agent's run, the canonical Job ID/status/timestamps and a link to canonical Job detail. This listing never includes task text. The store associates occurrences through explicit durable schedule-run provenance written atomically with dispatch; a matching idempotency key alone does not establish provenance. Only admitted Jobs whose canonical records remain retained are listed. Jobs remain canonical and can be inspected under the normal Job visibility rules. Pages default to 50, accept limit 1..100, and use before_sequence for descending admission-sequence continuation. Requires SQLite or PostgreSQL.",
         "security": [ { "bearerAuth": [] } ],
         "parameters": [
           { "$ref": "#/components/parameters/ScheduleId" },
@@ -922,7 +922,7 @@
           { "name": "before_sequence", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1 }, "description": "Return older admitted Jobs with an immutable admission sequence less than this value." }
         ],
         "responses": {
-          "200": { "description": "A bounded page of retained scheduled Jobs.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ScheduleRunPage" } } } },
+          "200": { "description": "A bounded page of retained schedule runs.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ScheduleRunPage" } } } },
           "400": { "$ref": "#/components/responses/InvalidRequest" },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "$ref": "#/components/responses/NotFound" },
@@ -936,7 +936,7 @@
       "post": {
         "operationId": "runScheduleNow",
         "summary": "Start one run of a schedule now",
-        "description": "Admits one Job, or one ticket when the assignee is a person, for the schedule immediately, through the same capacity, readiness, and provenance rules as a timed occurrence. The run is recorded as a schedule run, so it appears in the schedule's runs listing with the usual status and Job link. A paused schedule may run now; a removed schedule returns 409 schedule_not_mutable. Submitters may run only their own schedules; named operators may run any schedule, following the same ownership rules as PATCH. The legacy shared operator credential cannot run schedules and gets 404, as for creation. Foreign and unknown IDs both return 404. The request body must be empty. Each request admits a separate run, so retries after a lost response can start another run; clients should disable repeated submission while a request is in flight. Requires SQLite or PostgreSQL. When execution is not ready and the assignee is not a person, the request is refused with the same 503 execution_not_ready error that schedule creation returns, and no run is admitted.",
+        "description": "Admits one ticket, with a Job in it unless the assignee is a person, for the schedule immediately, through the same capacity, readiness, and provenance rules as a timed occurrence. It also runs while the ticket of an earlier run is open. The run is recorded as a schedule run, so it appears in the schedule's runs listing with the usual status and links. A paused schedule may run now; a removed schedule returns 409 schedule_not_mutable. Submitters may run only their own schedules; named operators may run any schedule, following the same ownership rules as PATCH. The legacy shared operator credential cannot run schedules and gets 404, as for creation. Foreign and unknown IDs both return 404. The request body must be empty. Each request admits a separate run, so retries after a lost response can start another run; clients should disable repeated submission while a request is in flight. Requires SQLite or PostgreSQL. When execution is not ready and the assignee is not a person, the request is refused with the same 503 execution_not_ready error that schedule creation returns, and no run is admitted.",
         "security": [ { "bearerAuth": [] } ],
         "parameters": [ { "$ref": "#/components/parameters/ScheduleId" } ],
         "responses": {
@@ -1108,7 +1108,7 @@
       "delete": {
         "operationId": "removeSchedule",
         "summary": "Remove a schedule",
-        "description": "Submitters may remove only their own schedules; named operators and the legacy shared operator credential may remove any schedule. Successful removals are recorded in schedule history with the immutable creator and authenticated actor. Requires a matching strong If-Match revision and an empty request body. Removal creates a retained terminal tombstone and prevents future occurrences. Previously admitted Jobs are unchanged; IDs are never reused.",
+        "description": "Submitters may remove only their own schedules; named operators and the legacy shared operator credential may remove any schedule. Successful removals are recorded in schedule history with the immutable creator and authenticated actor. Requires a matching strong If-Match revision and an empty request body. Removal creates a retained terminal tombstone and prevents future occurrences. Previously admitted Jobs and tickets are unchanged; IDs are never reused.",
         "security": [
           {
             "bearerAuth": []
@@ -1273,7 +1273,7 @@
         "operationId": "createThread",
         "summary": "Create a Thread and its initial Job",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter" ],
-        "description": "Creates one direct-request Thread and its initial Job atomically in the existing Job queue. Scheduled or standalone Jobs continue to use POST /v1/jobs and are not assigned to Threads. The body accepts only repository and task; issue metadata and other fields are rejected. The Idempotency-Key is scoped to the authenticated principal and a Thread-specific namespace: a retained retry with the same normalized request returns the same Thread and Job, changed content conflicts, and a distinct key creates a distinct Thread. Operators can inspect any Thread; submitters can inspect only those they created or currently own. Thread status is derived from member Job state; terminal succeeded, failed, and canceled Jobs are Done, while durable recovery-needed Jobs require attention. Status projection does not close a Thread; closure is explicit through POST /v1/threads/{id}/complete.",
+        "description": "Creates one direct-request Thread and its initial Job atomically in the existing Job queue. Standalone Jobs continue to use POST /v1/jobs and are not assigned to Threads. Each run of a schedule creates its own Thread. The body accepts only repository and task; issue metadata and other fields are rejected. The Idempotency-Key is scoped to the authenticated principal and a Thread-specific namespace: a retained retry with the same normalized request returns the same Thread and Job, changed content conflicts, and a distinct key creates a distinct Thread. Operators can inspect any Thread; submitters can inspect only those they created or currently own. Thread status is derived from member Job state; terminal succeeded, failed, and canceled Jobs are Done, while durable recovery-needed Jobs require attention. Status projection does not close a Thread; closure is explicit through POST /v1/threads/{id}/complete.",
         "security": [ { "bearerAuth": [] } ],
         "parameters": [ { "$ref": "#/components/parameters/IdempotencyKey" } ],
         "requestBody": {
@@ -3594,15 +3594,15 @@
         ]
       },
       "ScheduleRun": {
-        "description": "One admitted occurrence: a Job, or a ticket when the schedule's assignee is a person.",
+        "description": "One admitted occurrence: a ticket, with its Job unless the schedule's assignee is a person. A run from before agents' runs had tickets has only the Job.",
         "type": "object", "required": [ "occurrence_at", "status", "created_at", "updated_at" ],
-        "oneOf": [ { "required": [ "job_id", "job_url" ] }, { "required": [ "thread_id", "thread_url" ] } ],
+        "anyOf": [ { "required": [ "job_id", "job_url" ] }, { "required": [ "thread_id", "thread_url" ] } ],
         "properties": {
-          "occurrence_at": { "type": "string", "format": "date-time", "description": "UTC schedule occurrence admitted as this Job or ticket." },
-          "job_id": { "type": "string", "description": "The canonical Job. Absent for a ticket." }, "status": { "type": "string", "enum": [ "queued", "running", "succeeded", "failed", "canceled", "ticket" ], "description": "The Job's status, or ticket for a person's ticket, which stays ticket after work on it starts." },
+          "occurrence_at": { "type": "string", "format": "date-time", "description": "UTC schedule occurrence admitted as this run." },
+          "job_id": { "type": "string", "description": "The canonical Job. Absent for a person's ticket." }, "status": { "type": "string", "enum": [ "queued", "running", "succeeded", "failed", "canceled", "ticket" ], "description": "The Job's status, or ticket for a person's ticket, which stays ticket after work on it starts." },
           "created_at": { "type": "string", "format": "date-time" }, "updated_at": { "type": "string", "format": "date-time" },
           "job_url": { "type": "string", "description": "Relative link to canonical Job detail; task text is not repeated in this listing." },
-          "thread_id": { "type": "string", "description": "The ticket's Thread. Absent for a Job." },
+          "thread_id": { "type": "string", "description": "The ticket's Thread. Absent for a run from before agents' runs had tickets." },
           "thread_url": { "type": "string", "description": "Relative link to the ticket's Thread." }
         }
       },
@@ -3712,6 +3712,10 @@
           "pause_reason": {
             "type": "string",
             "description": "Why Factory itself paused the schedule: its owner or its assigned person can no longer open the project. It starts again only when a person resumes it. Omitted when a person paused it."
+          },
+          "open_thread_id": {
+            "type": "string",
+            "description": "The ticket of the last timed run, while it is not completed and timed runs are therefore skipped. Omitted when nothing is waited for, and for a schedule whose assignee is a person."
           },
           "next_run_at": {
             "type": "string",
