@@ -121,8 +121,8 @@ export function useHarness(csrf: string, onReady?: () => void, enabled = true) {
   const ready = snapshot?.execution_ready === true;
   useEffect(() => { if (ready) onReady?.(); }, [ready, onReady]);
   useEffect(() => {
-    const controller = new AbortController();
     if (!enabled) return;
+    const controller = new AbortController();
     const refresh = async () => {
       try {
         const value = await readSettings(controller.signal);
@@ -152,7 +152,6 @@ export function HarnessSettings({ csrf, snapshot, setSnapshot }: Omit<AgentProps
   const agentName = agents.length > 0 ? (agents.find((item) => item.name === chosen) ?? agents[0]).name : undefined;
   return <section className="harness-embedded" aria-labelledby="harness-title">
     <h3 id="harness-title">AI model</h3>
-
     {agents.length > 1 && <div className="harness-form">
       <div className="label-hint"><label htmlFor="harness-agent">Agent</label><Hint id="agent-hint" label="About agents">Each agent has its own settings.</Hint></div>
       <Select listboxLabel="Agent" id="harness-agent" aria-describedby="agent-hint" value={agentName} onChange={(event) => setChosen(event.target.value)}>

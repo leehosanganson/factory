@@ -1,9 +1,10 @@
 import AxeBuilder from '@axe-core/playwright';
 import { claude, codex, mockAgents, nothingChosen, openAgent, signInAs, working } from './agents-mock.js';
 import { chooseOption, nativeField } from './controls.js';
+import { contrast } from './colours.js';
 import { expect, test } from './fixture.js';
 import { todoRow } from './tickets-mock.js';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 // Teammates and agent details: one list for everyone, and a page for each agent where the admin names it and sets what it runs on.
 const sizes = [{ width: 1280, height: 900 }, { width: 390, height: 844 }];
@@ -22,6 +23,18 @@ async function noProblems(page: Page) {
     expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()).violations).toEqual([]);
   }
 }
+
+// painted is an element's text colour, or one of its colour tokens, as the red, green and blue that the screen shows.
+const painted = (of: Locator, token?: string) => of.evaluate((element, name) => {
+  const probe = element.appendChild(document.createElement('i'));
+  if (name) probe.style.color = `var(${name})`;
+  const { color } = getComputedStyle(probe);
+  probe.remove();
+  const context = document.createElement('canvas').getContext('2d')!;
+  context.fillStyle = color;
+  context.fillRect(0, 0, 1, 1);
+  return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+}, token);
 
 async function openAgents(page: Page) {
   // The phone bar's More, not the one a card on the Board shows when the mouse is over it.
@@ -283,8 +296,8 @@ test('only connected, supported programs can be picked, including from the keybo
   ];
   await openAgent(page, '#teammates', info);
   await page.getByRole('button', { name: 'New agent' }).click();
-  await expect(page.getByRole('radio', { name: 'Codex office Update helper' })).toBeDisabled();
-  await expect(page.getByRole('radio', { name: 'Gemini CLI desktop Needs a model' })).toBeDisabled();
+  await expect(page.getByRole('radio', { name: 'Codex office Update Factory there' })).toBeDisabled();
+  await expect(page.getByRole('radio', { name: 'Gemini CLI desktop Pick another program' })).toBeDisabled();
   const first = page.getByRole('radio', { name: 'Pi office' });
   await expect(first).toBeChecked();
   await first.press('ArrowDown');
@@ -293,30 +306,173 @@ test('only connected, supported programs can be picked, including from the keybo
   await expect(add).toBeDisabled();
   await page.getByLabel('Name', { exact: true }).fill('Rowan');
   await noProblems(page);
+  // axe leaves out disabled choices, so their words are measured here.
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    const paper = await painted(page.locator('body'), '--paper');
+    const colour = (option: string, part: string) => painted(page.locator('.program-option').filter({ hasText: option }).first().locator(part).first());
+    for (const part of ['span', 'small', '.agent-state']) expect(contrast(await colour('Codex', part), paper), `${colorScheme} ${part}`).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(await colour('Pi', 'span'), await colour('Codex', 'span')), `${colorScheme} disabled name`).toBeGreaterThanOrEqual(3);
+  }
   mock.refuse = { action: 'create', status: 409, code: 'name_taken', message: 'That name is taken.' };
   await add.click();
   await expect(page.getByRole('textbox', { name: 'Name' })).toHaveAccessibleDescription('That name is taken.');
   expect(mock.writes).toEqual([{ action: 'create', name: 'Rowan', worker: 'desktop', harness: 'pi' }]);
 });
 
-test('removing a checked agent names known schedules and waiting tickets before any write', async ({ page }, info) => {
+test('removing a checked agent counts its schedules and waiting tickets before any write', async ({ page }, info) => {
   const agent = claude({ custom: 'Rose', worker: 'office', harness: 'claude', settings: { ...nothingChosen(), revision: 1, status: 'pending' } });
   const mock = await mockAgents(page, [agent], { rows: [working('hours', 'Set office hours', 'Rose', { queued: true })] });
   mock.setups = [{ worker: 'office', harness: 'claude', program: 'Claude Code' }];
-  await page.route('**/ui/api/v1/schedules', route => route.fulfill({ json: { schedules: [{ id: 'weekly-report', assignee: { kind: 'agent', agent: 'claude' } }] } }));
+  await page.route('**/ui/api/v1/schedules', route => route.fulfill({ json: { schedules: ['weekly-report', 'daily-notes'].map(id => ({ id, assignee: { kind: 'agent', agent: 'claude' } })) } }));
   await openAgent(page, '#agents/claude', info);
-  await expect(main(page).locator('.agent-state')).toHaveText('Checking');
+  await expect(main(page).locator('.agent-state')).toHaveText('Not ready');
+  await expect(main(page).locator('.agent-reason')).toHaveText('Checking');
   agent.settings.status = 'failed';
   agent.settings.failure_reason = 'credentials_unavailable';
   await expect(main(page)).toContainText('Sign in on the computer.');
   await expect(main(page)).not.toContainText(/API key|Model settings|AI service/);
   await main(page).getByRole('button', { name: 'Remove agent' }).click();
   const dialog = page.getByRole('dialog', { name: 'Remove Rose?' });
-  await expect(dialog).toContainText('Set office hours');
-  await expect(dialog).toContainText('weekly-report');
+  await expect(dialog.locator('p')).toHaveText('1 waiting ticket and 2 schedules need a new assignee.');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   expect(mock.writes).toHaveLength(0);
 });
+
+test('removing an agent at work says that it finishes its ticket', async ({ page }, info) => {
+  const mock = await mockAgents(page, [claude({ custom: 'Rose' })], { rows: [working('hours', 'Set office hours', 'Rose')] });
+  mock.setups = [{ worker: 'office', harness: 'claude', program: 'Claude Code' }];
+  await page.route('**/ui/api/v1/schedules', route => route.fulfill({ json: { schedules: [{ id: 'weekly-report', assignee: { kind: 'agent', agent: 'claude' } }] } }));
+  await openAgent(page, '#agents/claude', info);
+  const button = main(page).getByRole('button', { name: 'Remove agent' });
+  const [above, below] = [await main(page).locator('.agent-work').boundingBox(), await button.boundingBox()];
+  expect(below!.y - above!.y - above!.height).toBeGreaterThanOrEqual(32);
+  await button.click();
+  await expect(page.getByRole('dialog', { name: 'Remove Rose?' }).locator('p')).toHaveText('Rose will finish its ticket. 1 schedule needs a new assignee.');
+});
+
+// A current server always sends setups. An older Worker reports its one agent without a name, and then the list is empty.
+for (const scenario of ['unnamed', 'saved model', 'needs_model', 'update_worker']) {
+  test(`Model settings with setups present: ${scenario}`, async ({ page }, info) => {
+    const name = scenario === 'unnamed' ? '' : 'claude';
+    const mock = await mockAgents(page, [claude({ name, settings: scenario === 'saved model' ? claude().settings : nothingChosen() })]);
+    mock.setups = name ? [{ worker: 'office', harness: name, program: 'Claude Code', reason: scenario === 'saved model' ? undefined : scenario }] : [];
+    await openAgent(page, '#ai-model', info);
+    if (name) await main(page).getByRole('link', { name: 'Model settings' }).click();
+    else await expect(page).toHaveURL(/#agents\/-$/);
+    await expect(model(page)).toBeVisible();
+    await chooseOption(model(page).getByLabel('Model', { exact: true }), { label: 'opus' });
+    await model(page).getByRole('button', { name: 'Use this model' }).click();
+    await expect(model(page).locator('.model-state')).toHaveText('In use');
+    expect(mock.writes[0]).toMatchObject({ action: 'save', model: 'opus' });
+    expect(mock.writes[0].agent ?? '').toBe(name);
+  });
+}
+
+test('setup, a blocked draft and Teammates lead to the model of an agent without a name', async ({ page }, info) => {
+  const mock = await mockAgents(page, [claude({ name: '', settings: nothingChosen() })]);
+  mock.setups = [];
+  await signInAs(page, info);
+  await page.locator('.setup-summary').getByRole('link', { name: 'Set up agent' }).click();
+  await expect(model(page)).toBeVisible();
+  await openDraftSetup(page);
+  await page.locator('#draft-setup-panel').getByRole('link', { name: 'Set up agent' }).click();
+  await expect(model(page)).toBeVisible();
+  await openAgents(page);
+  await page.getByRole('link', { name: 'Set up agent' }).click();
+  await expect(model(page)).toBeVisible();
+});
+
+// openDraftSetup saves a draft that cannot start yet and opens the setup above it.
+async function openDraftSetup(page: Page) {
+  await page.evaluate(() => { window.location.hash = '#workbench'; });
+  await page.getByRole('button', { name: 'New ticket' }).first().click();
+  const dialog = page.getByRole('dialog', { name: 'New ticket' });
+  await dialog.getByLabel('Ticket title', { exact: true }).fill('Bake bread');
+  await dialog.getByRole('button', { name: 'Save as draft' }).click();
+  await page.getByRole('button', { name: 'Finish agent setup here', exact: true }).click();
+}
+
+test('setup leads to the agent already made of the only usable program', async ({ page }, info) => {
+  const failed = { ...nothingChosen(), revision: 1, status: 'failed', failure_reason: 'credentials_unavailable' };
+  const mock = await mockAgents(page, [claude({ settings: nothingChosen() }), claude({ name: 'agent-1', custom: 'Rose', worker: 'office', harness: 'claude', settings: failed })]);
+  mock.setups = [{ worker: 'office', harness: 'claude', program: 'Claude Code' }, { worker: 'office', harness: 'gemini', program: 'Gemini CLI', reason: 'needs_model' }];
+  await signInAs(page, info);
+  await page.locator('.setup-summary').getByRole('link', { name: 'Set up agent' }).click();
+  await expect(title(page)).toHaveText('Rose');
+  await expect(main(page)).toContainText('Sign in on the computer.');
+  await openDraftSetup(page);
+  await page.locator('#draft-setup-panel').getByRole('link', { name: 'Set up agent' }).click();
+  await expect(title(page)).toHaveText('Rose');
+  expect(mock.writes).toHaveLength(0);
+});
+
+test('an agent that was made or removed is not reported as failed when the list cannot be read after it', async ({ page }, info) => {
+  const mock = await mockAgents(page, [claude()]);
+  mock.setups = [{ worker: 'office', harness: 'claude', program: 'Claude Code' }];
+  await openAgent(page, '#agents/+', info);
+  await page.getByLabel('Name', { exact: true }).fill('Rowan');
+  mock.sessionDown = true;
+  await page.getByRole('button', { name: 'Add agent' }).click();
+  await expect(page).toHaveURL(/#agents\/agent-made$/);
+  await expect(main(page)).toContainText('Factory could not load agents.');
+  await expect(main(page)).not.toContainText('Factory does not know this agent.');
+  mock.sessionDown = false;
+  await page.reload();
+  await expect(title(page)).toHaveText('Rowan');
+  mock.sessionDown = true;
+  await main(page).getByRole('button', { name: 'Remove agent' }).click();
+  await page.getByRole('dialog', { name: 'Remove Rowan?' }).getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(page).toHaveURL(/#teammates$/);
+  expect(mock.writes.map(({ action }) => action)).toEqual(['create', 'remove']);
+});
+
+test('a chosen program that goes away stays chosen with the typed name, and works again when it is back', async ({ page }, info) => {
+  const mock = await mockAgents(page, []);
+  const pi = { worker: 'desktop', harness: 'pi', program: 'Pi' }, office = { worker: 'office', harness: 'claude', program: 'Claude Code' };
+  mock.setups = [pi, office];
+  await openAgent(page, '#agents/+', info);
+  const name = page.getByLabel('Name', { exact: true });
+  const add = page.getByRole('button', { name: 'Add agent' });
+  await name.fill('Rowan');
+  for (const setups of [[office], []]) {
+    mock.setups = setups;
+    await expect(page.getByRole('radio')).toHaveCount(setups.length + 1, { timeout: 15_000 });
+    await expect(page.getByRole('radio', { name: 'Pi desktop Unavailable' })).toBeChecked();
+    await expect(page.getByRole('radio', { name: 'Pi desktop Unavailable' })).toBeDisabled();
+    await expect(name).toHaveValue('Rowan');
+    await expect(add).toBeDisabled();
+  }
+  mock.setups = [pi, office];
+  await expect(add).toBeEnabled({ timeout: 15_000 });
+  await expect(page.getByRole('radio', { name: 'Pi desktop' })).toBeChecked();
+});
+
+test('a program that needs a model leads to the model of the agent that its computer offers', async ({ page }, info) => {
+  const mock = await mockAgents(page, [claude({ settings: nothingChosen() })]);
+  mock.setups = [{ worker: 'office', harness: 'claude', program: 'Claude Code', reason: 'needs_model' }];
+  await openAgent(page, '#agents/+', info);
+  await expect(page.getByRole('radio', { name: 'Claude Code office Choose a model' })).toBeDisabled();
+  await page.getByRole('link', { name: 'Choose a model' }).click();
+  await expect(page).toHaveURL(/#agents\/claude\/model$/);
+  await expect(model(page)).toBeVisible();
+});
+
+for (const role of ['operator', 'submitter'] as const) {
+  test(`${role} reads the same state of an agent that is away, checking or failed`, async ({ page }, info) => {
+    const made = (name: string, custom: string, status: string, worker = 'office') => claude({ name, custom, worker, harness: 'claude', settings: { ...nothingChosen(), revision: 1, status } });
+    const mock = await mockAgents(page, [made('agent-1', 'Rose', 'pending'), made('agent-2', 'Fern', 'failed'), made('agent-3', 'Moss', '', 'laptop')]);
+    mock.setups = [{ worker: 'office', harness: 'claude', program: 'Claude Code' }];
+    await signInAs(page, info, role);
+    await openAgents(page);
+    if (role === 'operator') await expect(row(page, 'Moss')).toContainText('laptop');
+    await expect(list(page).locator('.agent-state')).toHaveText(['Not ready', 'Not ready', 'Not ready']);
+    await expect(list(page).locator('.agent-state[data-tone=waiting]')).toHaveCount(3);
+    await row(page, 'Moss').getByRole('link').click();
+    await expect(main(page).locator('.agent-state')).toHaveText('Not ready');
+    await expect(main(page).locator('.agent-reason')).toHaveText(role === 'operator' ? ['Away'] : []);
+  });
+}
 
 test('an older server still has its settings but cannot create or remove', async ({ page }, info) => {
   await mockAgents(page, [codex({ settings: nothingChosen() })]);

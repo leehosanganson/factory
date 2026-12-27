@@ -6,17 +6,18 @@ import { mockTickets, todoRow, type Row } from './tickets-mock.js';
 
 // A server with coding agents for browser specs, built on Playwright routes. It follows internal/api/harness_settings.go and
 // agent_names.go: the session lists the agents for everyone, the harness read adds the admin's settings, and a POST saves a
-// choice, tests it, or names an agent. A test passes at once unless failure says why it fails.
+// choice, tests it, names, makes or removes an agent. A test passes at once unless failure says why it fails.
 export type Setup = { worker: string; harness: string; program: string; reason?: string };
 type Settings = { revision: number; validation: number; provider: string; model: string; status: string; confirmed: boolean; failure_reason?: string };
 export type MockAgent = {
   name: string; program: string; worker?: string; harness?: string; custom?: string; initials?: string; isolation?: string; settings: Settings;
   models: { provider: string; model: string }[]; keyProviders: string[]; signedIn?: boolean; away?: boolean;
 };
-type Write = { action: string; agent?: string; provider?: string; model?: string; use?: boolean; api_key?: string; remove_key?: boolean; revision: number; name?: string; initials?: string };
+type Write = { action: string; agent?: string; worker?: string; harness?: string; provider?: string; model?: string; use?: boolean; api_key?: string; remove_key?: boolean; revision: number; name?: string; initials?: string };
 export type AgentsMock = {
   setups?: Setup[]; agents: MockAgent[]; savedKeys: { provider: string; saved_at: string }[]; writes: Write[];
-  online: boolean; down: boolean; failure?: string;
+  // sessionDown fails only the list that everyone reads, as when the connection drops after a write.
+  online: boolean; down: boolean; sessionDown?: boolean; failure?: string;
   // refuse answers the next write of an action with an error instead.
   refuse?: { action: string; status: number; code: string; message: string };
 };
@@ -38,8 +39,8 @@ export async function mockAgents(page: Page, agents: MockAgent[], options: { row
       let response, body;
       try { response = await route.fetch(); body = await response.json(); }
       catch { return; } // The page closed or navigated while this read was in flight.
-      if (mock.down) return route.fulfill({ status: 503, json: {} });
-      await route.fulfill({ response, json: { ...body, account_name: options.accountName ?? body.account_name, sign_in_off: options.signInOff, execution_ready: mock.agents.some(ready), agents: mock.agents.map((agent) => ({
+      if (mock.down || mock.sessionDown) return route.fulfill({ status: 503, json: {} });
+      await route.fulfill({ response, json: { ...body, account_name: options.accountName ?? body.account_name, sign_in_off: options.signInOff, execution_ready: mock.agents.some(ready), agents: mock.agents.filter(({ name }) => name).map((agent) => ({
         name: agent.name, label: labelOf(agent), initials: agent.initials, program: agent.program, ready: ready(agent), isolation: agent.isolation,
         service_label: { anthropic: 'Anthropic', openai: 'OpenAI' }[agent.settings.provider], model: agent.settings.model || undefined,
       })) } });
@@ -55,7 +56,16 @@ export async function mockAgents(page: Page, agents: MockAgent[], options: { row
     const body = route.request().postDataJSON() as Write;
     mock.writes.push(body);
     if (mock.refuse?.action === body.action) return route.fulfill({ status: mock.refuse.status, json: { error: { code: mock.refuse.code, message: mock.refuse.message } } });
-    const agent = mock.agents.find((item) => item.name === body.agent)!;
+    if (body.action === 'create') {
+      const made = claude({ name: 'agent-made', custom: body.name, worker: body.worker, harness: body.harness, settings: { ...nothingChosen(), revision: 1, status: 'pending' } });
+      mock.agents.push(made);
+      return route.fulfill({ json: { name: made.name, label: body.name } });
+    }
+    if (body.action === 'remove') {
+      mock.agents = mock.agents.filter((item) => item.name !== body.agent);
+      return route.fulfill({ json: { removed: body.agent } });
+    }
+    const agent = mock.agents.find((item) => item.name === (body.agent ?? ''))!;
     if (body.action === 'name') {
       Object.assign(agent, { custom: body.name === agent.program ? '' : body.name, initials: body.initials?.toUpperCase() || undefined });
       return route.fulfill({ json: { label: labelOf(agent), initials: agent.initials } });

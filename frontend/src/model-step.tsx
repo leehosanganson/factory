@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAnnounce } from './announcer';
-import { newAgent, setupAgent } from './route';
+import { agentHref, newAgent, setupAgent } from './route';
 import { HarnessSettings, sendSettings, useHarness, watchCheck, type AgentView, type Snapshot } from './harness-settings';
 
 export function checkReason(reason?: string) {
@@ -63,7 +63,11 @@ export function AgentStep({ csrf, onReady, embedded = false }: { csrf: string; o
   const { snapshot, problem, stale, setSnapshot } = useHarness(csrf, onReady);
   if (!snapshot) return problem || <div className="setup-model" aria-hidden="true"/>;
   const usable = snapshot.setups?.filter(item => !item.reason);
-  const agent = usable?.length === 1 && snapshot.agents?.find(item => item.name === usable[0].harness && availableSetups(snapshot, item).every(setup => !setup.reason));
+  const only = usable?.length === 1 ? usable[0] : undefined;
+  // An admin already made an agent of the only usable program. Its own page checks it again, so nobody makes a second one.
+  const made = only && snapshot.agents?.find(item => item.worker === only.worker && item.harness === only.harness);
+  if (made) return <>{stale}<a className="setup-primary" href={agentHref(made.name)}>Set up agent</a></>;
+  const agent = only && snapshot.agents?.find(item => item.name === only.harness && availableSetups(snapshot, item).every(setup => !setup.reason));
   if (agent) return <>{stale}<CheckAgent key={agent.name} agent={agent} csrf={csrf} onReady={onReady} first/></>;
   if (embedded && !snapshot.setups) return <HarnessSettings csrf={csrf} snapshot={snapshot} setSnapshot={setSnapshot}/>;
   return <a className="setup-primary" href={usable?.length || (snapshot.setups && !snapshot.agents?.length) ? newAgent : setupAgent}>Set up agent</a>;

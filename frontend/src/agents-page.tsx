@@ -18,6 +18,7 @@ import { threadLabel, updatedAgo, type Thread } from './thread-card';
 import { confirmLayer } from './layer';
 import { CheckAgent, availableSetups } from './model-step';
 import { NewAgent, programName, unavailable } from './new-agent';
+import { plural } from './request-review';
 import type { Schedule } from './schedule-card';
 
 type State = { word: string; tone?: 'working' | 'ready' | 'waiting' };
@@ -27,6 +28,10 @@ const currentTicket = (agent: AgentChoice, threads: Thread[]) => threads
   .filter(thread => requestStatus(thread).key === 'working' && threadAgentLabel([agent], thread) === agent.label)
   .sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0] as Thread | undefined;
 
+// hasUnnamed is a server whose older Worker reports its one agent without a name. The session does not list that agent.
+const hasUnnamed = (snapshot?: Snapshot) => !!snapshot?.agents?.some(agent => !agent.name);
+
+// describe gives everyone the same state words. Only an admin's snapshot knows the reason an agent is not ready.
 function describe(agent: AgentChoice, snapshot: Snapshot | undefined, working: boolean, failed: boolean) {
   const view = snapshot?.agents?.find(item => item.name === agent.name);
   const setups = snapshot && view ? availableSetups(snapshot, view) : [];
@@ -37,10 +42,13 @@ function describe(agent: AgentChoice, snapshot: Snapshot | undefined, working: b
   const state: State = failed ? { word: 'Status unavailable' }
     : working ? { word: 'Working', tone: 'working' }
     : (view?.ready ?? agent.ready) ? { word: 'Ready', tone: 'ready' }
-    : away ? { word: 'Away' }
-    : view?.settings.status === 'pending' ? { word: 'Checking', tone: 'working' }
-    : { word: view?.settings.status === 'failed' ? 'Check failed' : blocked && !view?.settings.model ? unavailable(blocked) : 'Not ready', tone: 'waiting' };
-  return { program, computer, state, view, blocked, away };
+    : { word: 'Not ready', tone: 'waiting' };
+  const reason = state.word !== 'Not ready' ? undefined
+    : away ? 'Away'
+    : view?.settings.status === 'pending' ? 'Checking'
+    : view?.settings.status === 'failed' ? 'Check failed'
+    : blocked && !view?.settings.model ? unavailable(blocked) : undefined;
+  return { program, computer, state, reason, view, blocked, away };
 }
 
 const StateWord = ({ state }: { state: State }) => <span className="agent-state" data-tone={state.tone}>{state.word}</span>;
@@ -64,7 +72,7 @@ export function AgentsGroup({ agents = [], threads, operator, csrf, failed }: Om
           <StateWord state={state}/><Icon name="next"/>
         </a></li>;
       })}
-    </ul> : <p className="empty">No agents yet.{snapshot && !snapshot.setups && <> <a href={agentHref('')}>Set up agent</a></>}</p>}
+    </ul> : <p className="empty">No agents yet.{snapshot && (!snapshot.setups || hasUnnamed(snapshot)) && <> <a href={agentHref('')}>Set up agent</a></>}</p>}
     <ConnectedAgents csrf={csrf}/>
   </section>;
 }
@@ -82,28 +90,30 @@ function WorkRow({ ticket }: { ticket: Thread }) {
   </section>;
 }
 
-function RemoveAgent({ agent, threads, schedules, csrf, retry }: Pick<Props, 'threads' | 'csrf' | 'retry'> & { agent: AgentChoice; schedules: Schedule[] }) {
+function RemoveAgent({ agent, working, threads, schedules, csrf, retry }: Pick<Props, 'threads' | 'csrf' | 'retry'> & { agent: AgentChoice; working: boolean; schedules: Schedule[] }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useAnnounce(error, 'assertive');
   async function remove() {
     const waiting = threads.filter(thread => requestStatus(thread).key === 'queued' && (thread.agent === agent.name || thread.assigned_agent === agent.name || thread.run_agent === agent.label));
-    // The schedule list has IDs and assignees. A task title is private to its definition.
     const assigned = schedules.filter(row => row.assignee?.kind === 'agent' && row.assignee.agent === agent.name);
-    const body = [waiting.length && 'Waiting tickets: ' + waiting.map(thread => threadLabel(thread)).join(', '),
-      assigned.length && 'Schedules: ' + assigned.map(row => row.id).join(', ')].filter(Boolean).join('. ');
+    const left = [waiting.length && plural(waiting.length, 'waiting ticket'), assigned.length && plural(assigned.length, 'schedule')].filter(Boolean).join(' and ');
+    const body = [working && agent.label + ' will finish its ticket.',
+      left && `${left} ${waiting.length + assigned.length === 1 ? 'needs' : 'need'} a new assignee.`].filter(Boolean).join(' ');
     if (!await confirmLayer({ title: 'Remove ' + agent.label + '?', body: body || 'This cannot be undone.', action: 'Remove', danger: true })) return;
     setBusy(true);
     try {
       await api('/v1/harness', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'remove', agent: agent.name }) }, csrf);
-      await retry();
-      if (location.hash === agentHref(agent.name)) location.hash = '#teammates';
     } catch (cause) {
       setError(cause instanceof TypeError ? 'Could not reach Factory. Try again.' : (cause as Error).message);
       setBusy(false);
+      return;
     }
+    // The agent is gone, also when the list cannot be read again now.
+    await retry().catch(() => undefined);
+    if (location.hash === agentHref(agent.name)) location.hash = '#teammates';
   }
-  return <div><button type="button" className="secondary agent-remove" aria-haspopup="dialog" disabled={busy} onClick={() => void remove()}>Remove agent</button>
+  return <div className="agent-remove-row"><button type="button" className="secondary agent-remove" aria-haspopup="dialog" disabled={busy} onClick={() => void remove()}>Remove agent</button>
     {error && <p className="error" data-message="error">{error}</p>}</div>;
 }
 
@@ -118,16 +128,16 @@ export function AgentPage({ id, agents = [], threads, schedules = [], operator, 
   const facts = agent && describe(agent, snapshot, !!ticket, failed);
   const message = failed ? loadFailure : '';
   useAnnounce(message, 'assertive');
-  useAnnounceChange(facts && agent && agent.label + ': ' + facts.state.word);
+  useAnnounceChange(facts && agent && agent.label + ': ' + [facts.state.word, facts.reason].filter(Boolean).join(', '));
   const issue = failed ? <ListError message={message} retry={() => void retry()}/> : problem || stale;
   const unnamed = operator && name === unnamedAgent;
-  const create = operator && (id === '+' || (unnamed && snapshot?.setups));
+  const create = operator && (id === '+' || (unnamed && snapshot?.setups && !hasUnnamed(snapshot)));
   if (create) return <Page id="agents" title="New agent" className="settings-page agents-page" back={back}>
     {issue}
-    {!snapshot ? !issue && <LoadingRows/> : snapshot.setups ? <NewAgent setups={snapshot.setups} csrf={csrf} refresh={retry}/> : <QuietEmpty>Update Factory to add agents.</QuietEmpty>}
+    {!snapshot ? !issue && <LoadingRows/> : snapshot.setups ? <NewAgent setups={snapshot.setups} agents={snapshot.agents} csrf={csrf} refresh={retry}/> : <QuietEmpty>Update Factory to add agents.</QuietEmpty>}
   </Page>;
-  const { view, state, program, computer, blocked, away } = facts ?? {};
-  const legacy = snapshot && !view?.worker && (view?.settings.model || blocked === 'needs_model' || blocked === 'update_worker' || (!snapshot.setups && (unnamed || view)));
+  const { view, state, reason, program, computer, blocked, away } = facts ?? {};
+  const legacy = snapshot && (unnamed || (!view?.worker && (view?.settings.model || blocked === 'needs_model' || blocked === 'update_worker' || (!snapshot.setups && view))));
   if (unnamed || (operator && subpage === 'model')) return <Page id="agents" title="Teammates" className="settings-page agents-page" back={agent ? <IconLink className="settings-back" icon="back" label={'Back to ' + agent.label} href={agentHref(name)}/> : back}>
     {issue}
     {!snapshot ? !issue && <LoadingRows/> : legacy && (agent || unnamed) ? <section aria-label="AI model">
@@ -138,11 +148,11 @@ export function AgentPage({ id, agents = [], threads, schedules = [], operator, 
   </Page>;
   return <Page id="agents" title="Teammates" label={agent?.label} className="settings-page agents-page agent-page" back={back}>
     {issue}
-    {!agent || !state ? <p className="empty">Factory does not know this agent.</p> : <>
+    {!agent || !state ? !failed && <p className="empty">Factory does not know this agent.</p> : <>
       <section>
         <div className="agent-head">
           <Face name={agent.label} agent captioned className="agent-mark"/>
-          <div><h2 id="agent-title" tabIndex={-1}>{agent.label}</h2><StateWord state={state}/></div>
+          <div><h2 id="agent-title" tabIndex={-1}>{agent.label}</h2><StateWord state={state}/>{reason && <span className="agent-reason">{reason}</span>}</div>
           {operator && <IconButton icon="edit" label="Edit agent" aria-haspopup="dialog" onClick={() => setEditing(true)}/>}
         </div>
         <ul className="agent-rows">
@@ -153,7 +163,7 @@ export function AgentPage({ id, agents = [], threads, schedules = [], operator, 
         {legacy && <a className="agent-settings-link" href={agentHref(name) + '/model'}>Model settings</a>}
       </section>
       {ticket && <WorkRow ticket={ticket}/>}
-      {snapshot?.setups && <RemoveAgent agent={agent} threads={threads} schedules={schedules} csrf={csrf} retry={retry}/>}
+      {snapshot?.setups && <RemoveAgent agent={agent} working={!!ticket} threads={threads} schedules={schedules} csrf={csrf} retry={retry}/>}
       {children}
       {editing && <AgentName agent={agent} agents={agents} csrf={csrf} changed={retry} onClose={() => setEditing(false)}/>}
     </>}
