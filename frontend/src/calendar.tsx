@@ -116,7 +116,7 @@ function Words({ item, time = timed(item) }: { item: Item; time?: string }) {
 // MonthView shows whole weeks. Everything stands in one list, so that a thing keeps its focus when it moves to another week.
 function MonthView({ day, today, items, handlers, add, more }: { day: string; today: string; items: Item[]; handlers: Handlers; add: (day: string) => void; more: (day: string) => void }) {
   const touch = useNarrowScreen(touchGrid);
-  const headHeight = touch ? 48 : 32, laneHeight = touch ? 46 : 26;
+  const headHeight = touch ? 36 : 32, laneHeight = 26;
   const days = useMemo(() => monthDays(day), [day]), weeks = days.length / 7;
   const grid = useRef<HTMLDivElement>(null);
   const [lanes, setLanes] = useState(3);

@@ -1,6 +1,6 @@
 import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { useAnnounce } from './announcer';
-import { compactNavigation } from './layout';
+import { compactNavigation, touchGrid } from './layout';
 import { freePath, placeCanvas, wirePath, type CanvasItem, type CanvasLayout, type Place, type Point, type Wire } from './canvas-layout';
 import { createMotion, useShown, type Motion } from './canvas-motion';
 import { placeKey, usePlaces, wholePoint, type CanvasHome, type Places } from './canvas-places';
@@ -173,6 +173,8 @@ const boxOf = (item: CanvasItem) => [JSON.stringify(item)];
 
 function Board({ id, cards: given, cache, put }: { id: string; cards: Card[]; cache: PreviewCache; put: ReturnType<typeof usePlaces> }) {
   const narrow = useNarrowScreen(compactNavigation);
+  // On a tablet a small cluster fills the width of the page, where a mouse screen shows it at its own size.
+  const tablet = useNarrowScreen(touchGrid);
   const frame = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [picked, setPicked] = useState<string>();
@@ -223,7 +225,7 @@ function Board({ id, cards: given, cache, put }: { id: string; cards: Card[]; ca
   };
   const { bounds } = layout;
   const room = { w: size.w - 2 * edge, h: size.h - edge - under };
-  const fits = around(bounds, Math.max(least, Math.min(1, room.w / bounds.w, room.h / bounds.h)));
+  const fits = around(bounds, Math.max(least, Math.min(tablet ? 1.5 : 1, room.w / bounds.w, room.h / bounds.h)));
   // Start on the first note on narrow screens, not the empty centre of a large cluster.
   const first = narrow && cards.find(card => card.kind === 'page');
   const initialArea = first ? layout.places.get(first.id)! : layout.start;
