@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -16,10 +17,10 @@ const (
 	maxAgentNameRunes = 40
 	maxInitialsRunes  = 2
 	// maxAgentNames bounds the stored names. It leaves room for agents whose Worker is away.
-	maxAgentNames = maxHarnessAgents + 8
+	maxAgentNames = maxHarnessAgents + maxCreatedAgents + 8
 )
 
-// agentName is what the admin calls one agent. An empty field means the default: the program's own name, and
+// agentName is what the admin calls one agent. An empty field means the default: agentDefaultLabelLocked, and
 // initials made from the name.
 type agentName struct {
 	Name     string `json:"name,omitempty"`
@@ -44,12 +45,31 @@ func cleanAgentName(typed agentName) (agentName, string) {
 
 func letterOrDigit(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
 
-// agentLabelLocked is the one name of an agent people see: the admin's, or else its program's.
+// agentLabelLocked is the one name of an agent people see: the admin's, or else its default.
 func (h *Handler) agentLabelLocked(name string) string {
 	if chosen := h.harness.names[name].Name; chosen != "" {
 		return chosen
 	}
-	return h.agentProgramLabelLocked(name)
+	return h.agentDefaultLabelLocked(name)
+}
+
+// agentDefaultLabelLocked is an agent's name before the admin gives it one: its program's name. When several agents run
+// one program, only the agent whose ID is the program's own keeps that name, and the others go by their IDs. An agent an
+// admin made always has a name; the end of its ID stands in when the stored one was lost.
+func (h *Handler) agentDefaultLabelLocked(name string) string {
+	label := h.agentProgramLabelLocked(name)
+	if agent := h.harness.agents[name]; agent != nil && agent.created.worker != "" {
+		return label + " " + name[max(0, len(name)-4):]
+	}
+	if name == "" || h.harness.agents[name] == nil || h.harness.agents[name].adapter == "" || slices.Contains(agentPreference, name) && HarnessAgentLabel(name) == label {
+		return label
+	}
+	for other, agent := range h.harness.agents {
+		if other != name && agent.created.worker == "" && agent.adapter != "" && HarnessAgentLabel(agent.adapter) == label {
+			return name
+		}
+	}
+	return label
 }
 
 func (h *Handler) agentProgramLabelLocked(name string) string {
@@ -70,7 +90,7 @@ func (h *Handler) agentNameTakenLocked(agent string, chosen agentName, people []
 	same := func(other string) bool { return chosen.Name != "" && strings.EqualFold(chosen.Name, other) }
 	own := h.agentProgramLabelLocked(agent)
 	for other := range h.harness.agents {
-		if other != agent && (same(other) || same(h.agentLabelLocked(other))) {
+		if other != agent && (same(other) || same(h.agentLabelLocked(other)) || same(h.agentDefaultLabelLocked(other))) {
 			return taken
 		}
 	}
@@ -86,9 +106,13 @@ func (h *Handler) agentNameTakenLocked(agent string, chosen agentName, people []
 		}
 	}
 	for _, label := range harnessAgentLabels {
-		if label != own && same(label) {
-			return "This is the name of another program."
+		if !same(label) {
+			continue
 		}
+		if label == own {
+			return "This is the name of the program."
+		}
+		return "This is the name of another program."
 	}
 	for _, word := range wordsForNoAgent {
 		if same(word) {
@@ -111,18 +135,19 @@ func (h *Handler) serveAgentName(w http.ResponseWriter, agent string, typed agen
 		writeError(w, 400, "invalid_request", problem)
 		return
 	}
-	// People have their own lock, so they are read before this one.
-	people := make([]string, 0, 8)
-	for _, person := range h.people() {
-		people = append(people, person.ID, person.Name, person.AccountName)
-	}
+	people := h.peopleNames()
 	h.harness.mu.Lock()
 	defer h.harness.mu.Unlock()
-	if _, known := h.harness.agents[agent]; !known || agent == "" {
+	entry := h.harness.agents[agent]
+	if entry == nil || agent == "" {
 		writeError(w, 400, "invalid_request", "Unknown agent.")
 		return
 	}
-	if strings.EqualFold(chosen.Name, h.agentProgramLabelLocked(agent)) {
+	if entry.created.worker != "" && chosen.Name == "" {
+		writeError(w, 400, "invalid_request", "Give the agent a name.")
+		return
+	}
+	if strings.EqualFold(chosen.Name, h.agentDefaultLabelLocked(agent)) {
 		chosen.Name = ""
 	}
 	if problem := h.agentNameTakenLocked(agent, chosen, people); problem != "" {
@@ -130,8 +155,28 @@ func (h *Handler) serveAgentName(w http.ResponseWriter, agent string, typed agen
 		return
 	}
 	previous := h.harness.names
-	next := make(map[string]agentName, len(previous)+1)
-	for name, value := range previous {
+	h.harness.names = h.namesWithLocked(agent, chosen)
+	if err := h.saveHarnessLocked(); err != nil {
+		h.harness.names = previous
+		writeError(w, 503, "unavailable", "The name could not be saved.")
+		return
+	}
+	writeJSON(w, 200, map[string]string{"label": h.agentLabelLocked(agent), "initials": chosen.Initials})
+}
+
+// peopleNames lists what the teammates are called. People have their own lock, so read them before the harness lock.
+func (h *Handler) peopleNames() []string {
+	names := make([]string, 0, 8)
+	for _, person := range h.people() {
+		names = append(names, person.ID, person.Name, person.AccountName)
+	}
+	return names
+}
+
+// namesWithLocked returns the names with one agent's changed.
+func (h *Handler) namesWithLocked(agent string, chosen agentName) map[string]agentName {
+	next := make(map[string]agentName, len(h.harness.names)+1)
+	for name, value := range h.harness.names {
 		next[name] = value
 	}
 	if chosen == (agentName{}) {
@@ -145,13 +190,7 @@ func (h *Handler) serveAgentName(w http.ResponseWriter, agent string, typed agen
 			delete(next, name)
 		}
 	}
-	h.harness.names = next
-	if err := h.saveHarnessLocked(); err != nil {
-		h.harness.names = previous
-		writeError(w, 503, "unavailable", "The name could not be saved.")
-		return
-	}
-	writeJSON(w, 200, map[string]string{"label": h.agentLabelLocked(agent), "initials": chosen.Initials})
+	return next
 }
 
 // readAgentNames reads the stored names. A name is only decoration, so an entry this version cannot use is left out

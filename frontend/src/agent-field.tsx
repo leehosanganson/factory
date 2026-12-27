@@ -4,11 +4,23 @@ import { AgentChip, type Thread } from './thread-card';
 
 // AgentChoice is one named agent the server lets a person pick. It has no keys or Worker identity, and it leaves out
 // the service, model or place it runs when the server does not know them.
-export type AgentChoice = { name: string; label: string; initials?: string; program?: string; ready: boolean; service_label?: string; model?: string; isolation?: 'sandbox' | 'process' };
+export type AgentChoice = { name: string; label: string; initials?: string; program?: string; default_label?: string; ready: boolean; service_label?: string; model?: string; isolation?: 'sandbox' | 'process' };
 
 export function agentLabel(agents: AgentChoice[] | undefined, name?: string) {
   if (!name || name === 'automatic') return 'Any agent';
   return agents?.find(agent => agent.name === name)?.label || name;
+}
+
+// agentAtStart finds the agent whose name or ID text starts with, and how much of text that takes. The longest name wins,
+// so "Claude Two" is never read as the agent "claude".
+export function agentAtStart(agents: AgentChoice[], text: string) {
+  const start = text.toLowerCase();
+  let found: { agent: AgentChoice; length: number } | undefined;
+  for (const agent of agents) for (const alias of [agent.label, agent.name]) {
+    if (!alias || alias.length <= (found?.length ?? 0) || !start.startsWith(alias.toLowerCase()) || !/^(\s|$)/.test(text.slice(alias.length))) continue;
+    found = { agent, length: alias.length };
+  }
+  return found;
 }
 
 export function threadAgentLabel(agents: AgentChoice[] | undefined, thread: Thread, name = thread.agent) {

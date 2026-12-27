@@ -578,12 +578,13 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	if claim.Harness.Revision != 0 || claim.Harness.Agent != "" {
 		// A key goes only to an agent that reported it can use the key's provider.
 		h.harness.mu.Lock()
-		apiKey := ""
+		apiKey, setup := "", ""
 		if agent := h.harness.agents[claim.Harness.Agent]; agent != nil {
 			apiKey = h.workerKeyLocked(request.WorkerID, agent, claim.Harness.Provider)
+			setup = agent.created.harness
 		}
 		h.harness.mu.Unlock()
-		harnessSettings = &WorkerHarnessReply{HarnessSettings: HarnessSettings{Revision: claim.Harness.Revision, Provider: claim.Harness.Provider, Model: claim.Harness.Model, Validation: claim.Harness.Validation}, APIKey: apiKey, Agent: claim.Harness.Agent}
+		harnessSettings = &WorkerHarnessReply{HarnessSettings: HarnessSettings{Revision: claim.Harness.Revision, Provider: claim.Harness.Provider, Model: claim.Harness.Model, Validation: claim.Harness.Validation}, APIKey: apiKey, Agent: claim.Harness.Agent, Harness: setup}
 	}
 	var githubProject *remoteGitHubProjectDTO
 	if project != nil {
@@ -901,7 +902,7 @@ func writeRemoteWorkerStoreError(w http.ResponseWriter, err error) {
 
 // validRemoteReadyAgents accepts a bounded list of distinct named agents.
 func validRemoteReadyAgents(names []string) bool {
-	if len(names) > maxHarnessAgents {
+	if len(names) > maxHarnessAgents+maxCreatedAgents {
 		return false
 	}
 	seen := make(map[string]bool, len(names))

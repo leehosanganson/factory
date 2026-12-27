@@ -6,17 +6,17 @@ import { Face } from './face';
 import { agentMarks } from './face-initials';
 import { Sheet } from './layer';
 
-// AgentName is where the admin names an agent. An empty name gives the agent its program's name back, and empty initials
+// AgentName is where the admin names an agent. An empty name gives the agent its default name back, and empty initials
 // the letters of its name.
 export function AgentName({ agent, agents, csrf, changed, onClose }: { agent: AgentChoice; agents: AgentChoice[]; csrf: string; changed: () => Promise<void>; onClose: () => void }) {
-  const program = agent.program || agent.name;
+  const usual = agent.default_label || agent.program || agent.name;
   const [name, setName] = useState(agent.label);
   const [initials, setInitials] = useState(agent.initials ?? '');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   useAnnounce(error, 'assertive');
-  const label = name.trim() || program;
+  const label = name.trim() || usual;
   // The letters stand beside those of the other agents, so the mark shown here is the one every page will show.
   const mark = (own: string) => agentMarks([...agents.filter(item => item.name !== agent.name), { label, initials: own }]).get(label);
   async function save() {
@@ -37,7 +37,7 @@ export function AgentName({ agent, agents, csrf, changed, onClose }: { agent: Ag
     <form noValidate autoComplete="off" onSubmit={event => { event.preventDefault(); void save(); }}>
       <div className="agent-name-fields">
         <Face name={label} initials={mark(initials.trim().toUpperCase())} agent captioned className="agent-mark"/>
-        <label>Name<input ref={field} type="text" value={name} maxLength={40} placeholder={program} aria-describedby={error ? 'agent-name-error' : undefined}
+        <label>Name<input ref={field} type="text" value={name} maxLength={40} placeholder={usual} aria-describedby={error ? 'agent-name-error' : undefined}
           onChange={event => { setName(event.target.value); setError(''); }}/></label>
         <label>Initials<input type="text" value={initials} maxLength={2} placeholder={mark('')} aria-describedby={error ? 'agent-name-error' : undefined}
           onChange={event => { setInitials(event.target.value); setError(''); }}/></label>

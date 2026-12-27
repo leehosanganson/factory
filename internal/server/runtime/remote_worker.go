@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -94,6 +95,9 @@ type remoteWorkerClient struct {
 	formerWorkerIDsRejected atomic.Bool
 	// isolationRejected records that the Controller rejected isolation in an agent report, so later reports omit it.
 	isolationRejected atomic.Bool
+	// createdAgentsRejected is when the Controller rejected created_agents, in Unix seconds. Later reports omit it for
+	// createdAgentsPause, and then ask again, because the Controller can be updated while the Worker runs.
+	createdAgentsRejected atomic.Int64
 	// folderMu guards folderPublished, results stored in projects for the next folder sync.
 	folderMu        sync.Mutex
 	folderPublished []folderPublished
@@ -709,7 +713,7 @@ func retryRemoteFinishAfterStop(ctx context.Context, client *remoteWorkerClient,
 // keyForNative returns the Controller's API key only for a provider the
 // native agent's adapter can use; any other key is dropped.
 func keyForNative(native nativeHarness, provider, apiKey string) string {
-	if !slices.Contains(native.apiKeyProviders(), provider) {
+	if !native.takesKey(provider) {
 		return ""
 	}
 	return apiKey
@@ -731,10 +735,11 @@ func (c *remoteWorkerClient) claimReadyAgents() *[]string {
 }
 
 // selectClaimedHarness returns the profile a claim names, or the job's
-// profile for a claim without a named agent.
+// profile for a claim without a named agent. An agent an admin made runs one of
+// the profiles under an ID of its own, so its claim names both.
 func selectClaimedHarness(config restserver.RemoteWorkerConfig, claim remoteWorkerClaim, project bool) (string, restserver.RemoteHarnessConfig, error) {
 	if claim.Harness != nil && claim.Harness.Agent != "" {
-		name := claim.Harness.Agent
+		name := cmp.Or(claim.Harness.Harness, claim.Harness.Agent)
 		profile, ok := config.HarnessProfiles[name]
 		if !ok || !isNativeAdapter(profile.Adapter) {
 			return "", restserver.RemoteHarnessConfig{}, errors.New("claimed agent is not configured on this Worker")
@@ -1218,10 +1223,14 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 			// Result commits in a projects folder are Factory's, not a person's.
 			attemptConfig.CommitName, attemptConfig.CommitEmail = folderCommitName, folderCommitEmail
 		}
-		// A Worker with one native agent keeps its state where it always was; with several, each agent gets its own directory.
+		// A Worker with one native agent keeps its state where it always was; with several, each agent gets its own
+		// directory. An agent an admin made always does, because others can run the same profile.
 		stateAgent := ""
 		if len(configuredNativeHarnesses(config)) > 1 {
 			stateAgent = profileName
+		}
+		if claim.Harness != nil && claim.Harness.Harness != "" {
+			stateAgent = claim.Harness.Agent
 		}
 		claim.liveNotesAdapter = harness.SupportsLiveNotes(profile.Adapter)
 		return runRemoteHarnessAttempt(parent, jobCtx, cancel, heartbeatDone, attemptConfig, client, claim, client.claimRunner(profile, claim), root, resultsBase, publisher, stateAgent)

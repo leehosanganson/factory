@@ -19,6 +19,7 @@ import (
 
 	"github.com/leehosanganson/factory/internal/harness"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
 // HarnessSettings contains no secrets, paths, commands, or provider endpoints.
@@ -57,16 +58,21 @@ var agentPreference = []string{"claude", "codex", "opencode", "gemini", "pi"}
 var agentNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 
 const (
-	maxHarnessModels      = 200
-	maxHarnessReportBytes = 64 << 10
-	maxHarnessAgents      = 16
+	maxHarnessModels = 200
+	// A Worker reports every setup with its own model list, so the limit grows with their number. The agents an admin
+	// made are reported without one.
+	maxHarnessReportBytes = maxHarnessAgents * 64 << 10
+	maxHarnessAgents      = restserver.MaxWorkerAgents
 	maxHarnessFileBytes   = 16 << 10
 	maxHarnessRequestBody = 4096
 )
 
-// agentHarness is one coding agent's saved choice and its Worker-reported state.
+// agentHarness is one agent's saved choice and its Worker-reported state.
 type agentHarness struct {
-	adapter      string
+	adapter string
+	// created is empty for an agent that is a harness setup's own: its name is the setup's, and every Worker that
+	// offers the setup can run it.
+	created      createdAgent
 	present      bool
 	settings     HarnessSettings
 	models       []HarnessModel
@@ -92,6 +98,7 @@ type agentHarness struct {
 type workerCheck struct {
 	models       []HarnessModel
 	keyProviders []string
+	needsModel   bool
 	// revision and base are the agent's choice and check that this belongs to. validation is the number this Worker is
 	// asked for; it differs from base when only this Worker checks again.
 	revision, base, validation uint64
@@ -103,7 +110,7 @@ type workerCheck struct {
 func (a *agentHarness) check(workerID string) *workerCheck {
 	c, s := a.checks[workerID], a.settings
 	if c != nil && (c.status == "" || c.revision != s.Revision || c.base != s.Validation) {
-		*c = workerCheck{models: c.models, keyProviders: c.keyProviders, revision: s.Revision, base: s.Validation, validation: s.Validation, status: "pending"}
+		*c = workerCheck{models: c.models, keyProviders: c.keyProviders, needsModel: c.needsModel, revision: s.Revision, base: s.Validation, validation: s.Validation, status: "pending"}
 	}
 	return c
 }
@@ -165,6 +172,8 @@ type harnessState struct {
 	// names holds what the admin calls each agent, by agent name. It is apart from agents, so that a name stays while
 	// its Worker is away.
 	names map[string]agentName
+	// removed holds the agents an admin removed, by agent name.
+	removed map[string]removedAgent
 	// legacy marks the "" entry as not yet matched to a named agent. The first
 	// Worker report decides whether it becomes that agent or is dropped.
 	legacy bool
@@ -198,6 +207,10 @@ type workerIsolation struct {
 	offer *workerOffer
 	// former are the IDs the Worker had before.
 	former []string
+	// setups are what the Worker offers, by name. createdAgents says that it can also run the agents an admin made of
+	// them, and run without a chosen model.
+	setups        map[string]harnessSetup
+	createdAgents bool
 }
 
 type workerOffer struct{ agents, projects []string }
@@ -233,6 +246,10 @@ type harnessAgentReport struct {
 	APIKeyProviders []string       `json:"api_key_providers,omitempty"`
 	// Isolation is where the agent runs; a Worker that predates the field leaves it out.
 	Isolation string `json:"isolation,omitempty"`
+	// Harness names the setup that an agent made by an admin runs. It is empty for a setup itself.
+	Harness string `json:"harness,omitempty"`
+	// NeedsModel says that the setup cannot run on its own model.
+	NeedsModel bool `json:"needs_model,omitempty"`
 }
 
 type harnessReport struct {
@@ -249,6 +266,8 @@ type harnessReport struct {
 	// APIKeyProviders lists the providers whose API key the Worker's coding
 	// agent can use when the operator saves one in the browser.
 	APIKeyProviders []string `json:"api_key_providers,omitempty"`
+	// CreatedAgents says that the Worker takes the agents an admin made, and agents without a chosen model.
+	CreatedAgents bool `json:"created_agents,omitempty"`
 }
 
 // agentReports returns the report's agents, mapping the single-agent shape to agent "".
@@ -272,6 +291,9 @@ type harnessAgentView struct {
 	APIKeyProviders []string        `json:"api_key_providers"`
 	// SignedIn says that a connected Worker has its own login for this agent, so it needs no API key here.
 	SignedIn bool `json:"signed_in"`
+	// Worker and Harness are the computer and setup of an agent that an admin made.
+	Worker  string `json:"worker,omitempty"`
+	Harness string `json:"harness,omitempty"`
 }
 
 // harnessFile is the persisted choice. Agents holds every agent; the flat
@@ -284,6 +306,8 @@ type harnessFile struct {
 	Confirmed bool                        `json:"confirmed"`
 	// Names is read apart, so that a bad name never makes the choices unreadable.
 	Names json.RawMessage `json:"names,omitempty"`
+	// Records holds the agents that Agents cannot: a Controller from before records refuses an agent without a model.
+	Records json.RawMessage `json:"agent_records,omitempty"`
 }
 
 type harnessFileAgent struct {
@@ -340,18 +364,19 @@ func validHarnessReport(report harnessReport) bool {
 	if len(report.Agents) == 0 {
 		return harnessResults[report.Result] && validHarnessFields(report.Reason, report.Models, report.APIKeyProviders)
 	}
-	if len(report.Agents) > maxHarnessAgents {
-		return false
-	}
+	setups := 0
 	seen := make(map[string]bool, len(report.Agents))
 	for _, agent := range report.Agents {
 		_, known := harnessAgentLabels[agent.Adapter]
-		if agent.Name == "" || !validAgentName(agent.Name) || seen[agent.Name] || !known || !harnessResults[agent.Result] || !validHarnessFields(agent.Reason, agent.Models, agent.APIKeyProviders) || !validReportedIsolation(agent.Isolation) {
+		if agent.Name == "" || !validAgentName(agent.Name) || seen[agent.Name] || !known || !harnessResults[agent.Result] || !validHarnessFields(agent.Reason, agent.Models, agent.APIKeyProviders) || !validReportedIsolation(agent.Isolation) || agent.Harness != "" && !agentNamePattern.MatchString(agent.Harness) {
 			return false
 		}
 		seen[agent.Name] = true
+		if agent.Harness == "" {
+			setups++
+		}
 	}
-	return true
+	return setups <= maxHarnessAgents && len(report.Agents)-setups <= maxCreatedAgents
 }
 
 // sortAgentNames orders agents by preference, then by name.
@@ -373,7 +398,7 @@ func sortAgentNames(names []string) {
 	})
 }
 
-// visibleAgentsLocked lists the agents the Worker reported; before any report, the loaded ones.
+// visibleAgentsLocked lists the agents the Workers reported and those an admin made; before any report, the loaded ones.
 func (h *Handler) visibleAgentsLocked() []string {
 	var names []string
 	for name, agent := range h.harness.agents {
@@ -381,8 +406,9 @@ func (h *Handler) visibleAgentsLocked() []string {
 			names = append(names, name)
 		}
 	}
-	if len(names) == 0 {
-		for name := range h.harness.agents {
+	reported := len(names) > 0
+	for name, agent := range h.harness.agents {
+		if !agent.present && (!reported || agent.created.worker != "") {
 			names = append(names, name)
 		}
 	}
@@ -404,6 +430,10 @@ func (h *Handler) loadHarnessSettings() error {
 	var file harnessFile
 	if len(data) > maxHarnessFileBytes || json.Unmarshal(data, &file) != nil {
 		return errors.New("invalid harness settings")
+	}
+	records, err := decodeAgentRecords(file.Records)
+	if err != nil {
+		return err
 	}
 	entries := file.Agents
 	if entries == nil {
@@ -428,7 +458,7 @@ func (h *Handler) loadHarnessSettings() error {
 			h.startRevalidationLocked(agent)
 		}
 	}
-	return nil
+	return h.loadAgentRecordsLocked(records)
 }
 
 // agentReadyLocked reports whether one agent may run work now.
@@ -496,42 +526,52 @@ type agentStatus struct {
 	Label         string
 	Initials      string
 	Program       string
+	DefaultLabel  string
 	Model         string
 	Isolation     string
 	Ready         bool
 	// Returning is true while an operator-confirmed agent is only being checked again.
 	Returning bool
+	// Removed is an agent that is known only for its label in history.
+	Removed bool
 }
 
-// agentStatuses maps each named agent the Controller knows to its current status.
+// agentStatuses maps each named agent the Controller knows, also a removed one, to its current status.
 func (h *Handler) agentStatuses() map[string]agentStatus {
 	h.harness.mu.Lock()
 	defer h.harness.mu.Unlock()
-	statuses := make(map[string]agentStatus, len(h.harness.agents))
+	statuses := make(map[string]agentStatus, len(h.harness.agents)+len(h.harness.removed))
+	for name, removed := range h.harness.removed {
+		statuses[name] = agentStatus{Label: removed.label, Program: agentProgram(removed.adapter), Removed: true}
+	}
 	for name, agent := range h.harness.agents {
 		if name == "" {
 			continue
 		}
 		statuses[name] = agentStatus{
-			Label: h.agentLabelLocked(name), Initials: h.harness.names[name].Initials, Program: agentProgram(agent.adapter), ServiceLabel: serviceLabel(agent.settings.Provider), Model: agent.settings.Model, Isolation: h.isolationLocked(name), Ready: h.agentReadyLocked(agent), Returning: agent.standsConfirmed(),
+			Label: h.agentLabelLocked(name), Initials: h.harness.names[name].Initials, Program: agentProgram(agent.adapter), DefaultLabel: h.agentDefaultLabelLocked(name), ServiceLabel: serviceLabel(agent.settings.Provider), Model: agent.settings.Model, Isolation: h.isolationLocked(name), Ready: h.agentReadyLocked(agent), Returning: agent.standsConfirmed(),
 			supportsReply: agent.present && harness.SupportsTextOnly(agent.adapter),
 		}
 	}
 	return statuses
 }
 
-// recordIsolationLocked keeps where one Worker runs its agents. It reports false when there are too many Workers.
-func (h *Handler) recordIsolationLocked(workerID string, reports []harnessAgentReport, now time.Time) bool {
-	agents := make(map[string]string, len(reports))
+// recordWorkerLocked keeps where one Worker runs its agents and which setups it offers. It reports false when there are
+// too many Workers.
+func (h *Handler) recordWorkerLocked(report harnessReport, reports []harnessAgentReport, now time.Time) bool {
+	agents, setups := make(map[string]string, len(reports)), map[string]harnessSetup{}
 	for _, r := range reports {
 		agents[r.Name] = r.Isolation
+		if r.Name != "" && r.Harness == "" {
+			setups[r.Name] = harnessSetup{adapter: r.Adapter, needsModel: r.NeedsModel}
+		}
 	}
-	return h.keepWorkerLocked(workerID, func(worker *workerIsolation) {
+	return h.keepWorkerLocked(report.WorkerID, func(worker *workerIsolation) {
 		if worker.silent(now) {
 			// It is back after a long time, so only its boot still says something: whether it restarted meanwhile.
 			*worker = workerIsolation{boot: worker.boot, readyUntil: worker.readyUntil}
 		}
-		worker.seen, worker.agents = now, agents
+		worker.seen, worker.agents, worker.setups, worker.createdAgents = now, agents, setups, report.CreatedAgents
 	})
 }
 
@@ -561,9 +601,13 @@ func (h *Handler) keepWorkerLocked(workerID string, change func(*workerIsolation
 // recordSandboxedLocked keeps what a Worker says about the sandbox, the projects folder, its ready agents and its former
 // IDs when it asks for a run. It reports false when there are too many Workers.
 func (h *Handler) recordSandboxedLocked(workerID string, sandboxed, folders bool, ready []string, former ...string) bool {
-	return h.keepWorkerLocked(workerID, func(worker *workerIsolation) {
+	kept := h.keepWorkerLocked(workerID, func(worker *workerIsolation) {
 		worker.seen, worker.sandboxed, worker.folders, worker.ready, worker.former = h.now(), sandboxed, folders, ready, former
 	})
+	if kept {
+		h.adoptCreatedAgentsLocked(workerID, former)
+	}
+	return kept
 }
 
 // signedInLocked reports whether a connected Worker has its own login for the agent. A Worker also names an agent ready
@@ -740,17 +784,23 @@ func (h *Handler) agentChoiceError(name string) string {
 		return ""
 	}
 	statuses := h.agentStatuses()
-	if len(statuses) == 0 {
-		return "This server can't choose an agent; leave it as Any agent."
-	}
-	if _, ok := statuses[name]; ok {
+	status, known := statuses[name]
+	if known && !status.Removed {
 		return ""
 	}
 	names := make([]string, 0, len(statuses))
-	for known := range statuses {
-		names = append(names, known)
+	for other, status := range statuses {
+		if !status.Removed {
+			names = append(names, other)
+		}
 	}
 	sortAgentNames(names)
+	if known {
+		return status.Label + " was removed. Choose another agent."
+	}
+	if len(names) == 0 {
+		return "This server can't choose an agent; leave it as Any agent."
+	}
 	return fmt.Sprintf("Unknown agent %q. Choose one of: %s.", name, strings.Join(names, ", "))
 }
 
@@ -780,24 +830,28 @@ type AgentChoice struct {
 	// Initials are the admin's; without them the browser makes some from the label.
 	Initials string `json:"initials,omitempty"`
 	// Program is the coding agent's own name, such as Claude Code.
-	Program   string `json:"program,omitempty"`
-	Ready     bool   `json:"ready"`
-	Model     string `json:"model,omitempty"`
-	Isolation string `json:"isolation,omitempty"`
+	Program string `json:"program,omitempty"`
+	// DefaultLabel is the label without the admin's name, which is not the program when several agents run it.
+	DefaultLabel string `json:"default_label,omitempty"`
+	Ready        bool   `json:"ready"`
+	Model        string `json:"model,omitempty"`
+	Isolation    string `json:"isolation,omitempty"`
 }
 
 // AgentChoices lists the named agents in default order for the request forms.
 func (h *Handler) AgentChoices() []AgentChoice {
 	statuses := h.agentStatuses()
 	names := make([]string, 0, len(statuses))
-	for name := range statuses {
-		names = append(names, name)
+	for name, status := range statuses {
+		if !status.Removed {
+			names = append(names, name)
+		}
 	}
 	sortAgentNames(names)
 	choices := make([]AgentChoice, 0, len(names))
 	for _, name := range names {
 		s := statuses[name]
-		choices = append(choices, AgentChoice{Name: name, ServiceLabel: s.ServiceLabel, Label: s.Label, Initials: s.Initials, Program: s.Program, Ready: s.Ready, Model: s.Model, Isolation: s.Isolation, supportsReply: s.supportsReply})
+		choices = append(choices, AgentChoice{Name: name, ServiceLabel: s.ServiceLabel, Label: s.Label, Initials: s.Initials, Program: s.Program, DefaultLabel: s.DefaultLabel, Ready: s.Ready, Model: s.Model, Isolation: s.Isolation, supportsReply: s.supportsReply})
 	}
 	return choices
 }
@@ -909,9 +963,10 @@ func (h *Handler) applyHarnessReport(report harnessReport) bool {
 	defer h.harness.mu.Unlock()
 	reports := report.agentReports()
 	now := h.now()
-	if !h.recordIsolationLocked(report.WorkerID, reports, now) {
+	if !h.recordWorkerLocked(report, reports, now) {
 		return false
 	}
+	reports = h.knownReportsLocked(report.WorkerID, reports)
 	h.adoptLegacyAgentLocked(reports)
 	h.recordOffersLocked(report.WorkerID, reports)
 	worker := h.harness.isolation[report.WorkerID]
@@ -957,7 +1012,7 @@ func (h *Handler) recordOffersLocked(workerID string, reports []harnessAgentRepo
 			}
 		}
 		c := agent.checks[workerID]
-		c.models, c.keyProviders = r.Models, r.APIKeyProviders
+		c.models, c.keyProviders, c.needsModel = r.Models, r.APIKeyProviders, r.NeedsModel
 	}
 	for name, agent := range h.harness.agents {
 		if !named[name] {
@@ -1036,7 +1091,7 @@ func (h *Handler) applyWorkerResultLocked(workerID string, bootChanged bool, age
 
 // resetAgentForBootLocked re-checks an agent after a new Worker boot, restoring a confirmation that was held.
 func (h *Handler) resetAgentForBootLocked(agent *agentHarness) {
-	wasConfirmed := agent.standsConfirmed()
+	wasConfirmed := agent.standsConfirmed() || agent.usedOncePassed()
 	agent.settings.Confirmed = false
 	agent.settings.Status = "unvalidated"
 	agent.settings.CheckedAt = nil
@@ -1130,6 +1185,7 @@ func (h *Handler) workerSettingsLocked(workerID, name string) (HarnessSettings, 
 }
 
 func (h *Handler) workerKeyLocked(workerID string, agent *agentHarness, provider string) string {
+	provider = keyProvider(agent, provider)
 	if c := agent.checks[workerID]; c == nil || !slices.Contains(c.keyProviders, provider) {
 		return ""
 	}
@@ -1157,8 +1213,23 @@ func (h *Handler) harnessControl(w http.ResponseWriter, r *http.Request) {
 	} else {
 		reply.Agents = make(map[string]WorkerAgentReply, len(report.Agents))
 		for _, r := range report.Agents {
-			settings, key := h.workerSettingsLocked(report.WorkerID, r.Name)
+			if r.Harness != "" {
+				continue // The agents an admin made follow below. One that is gone is left out, and the Worker drops it.
+			}
+			var settings HarnessSettings
+			var key string
+			if agent := h.harness.agents[r.Name]; agent == nil || agent.created.worker == "" {
+				settings, key = h.workerSettingsLocked(report.WorkerID, r.Name)
+			}
 			reply.Agents[r.Name] = WorkerAgentReply{HarnessSettings: settings, APIKey: key}
+		}
+		if report.CreatedAgents {
+			for name, agent := range h.harness.agents {
+				if agent.created.worker == report.WorkerID {
+					settings, key := h.workerSettingsLocked(report.WorkerID, name)
+					reply.Agents[name] = WorkerAgentReply{HarnessSettings: settings, APIKey: key, Harness: agent.created.harness}
+				}
+			}
 		}
 	}
 	h.harness.mu.Unlock()
@@ -1173,7 +1244,7 @@ func (h *Handler) saveHarnessLocked() error {
 	file := harnessFile{Agents: map[string]harnessFileAgent{}}
 	names := make([]string, 0, len(h.harness.agents))
 	for name, agent := range h.harness.agents {
-		if agent.settings.Revision == 0 {
+		if agent.settings.Revision == 0 || agent.ownModel() {
 			continue
 		}
 		names = append(names, name)
@@ -1187,6 +1258,11 @@ func (h *Handler) saveHarnessLocked() error {
 	var err error
 	if len(h.harness.names) > 0 {
 		if file.Names, err = json.Marshal(h.harness.names); err != nil {
+			return err
+		}
+	}
+	if records := h.agentRecordsLocked(); len(records) > 0 {
+		if file.Records, err = json.Marshal(records); err != nil {
 			return err
 		}
 	}
@@ -1243,6 +1319,15 @@ func (h *Handler) targetAgentLocked(name string, action string) (*agentHarness, 
 	return &agentHarness{}, ""
 }
 
+func (h *Handler) agentViewLocked(name string) harnessAgentView {
+	agent := h.harness.agents[name]
+	keyProviders := []string{}
+	if h.harness.keyStore != nil {
+		keyProviders = append(keyProviders, agent.keyProviders...)
+	}
+	return harnessAgentView{Name: name, Label: h.agentLabelLocked(name), Initials: h.harness.names[name].Initials, Program: agentProgram(agent.adapter), Adapter: agent.adapter, Ready: h.agentReadyLocked(agent), Settings: agent.settings, WorkerModels: append([]HarnessModel{}, agent.models...), APIKeyProviders: keyProviders, SignedIn: h.signedInLocked(name, agent), Worker: agent.created.worker, Harness: agent.created.harness}
+}
+
 func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 	if r.URL.RawQuery != "" || r.URL.ForceQuery {
 		writeError(w, 400, "invalid_request", "Query parameters are not supported.")
@@ -1252,13 +1337,9 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 		h.harness.mu.Lock()
 		views := []harnessAgentView{}
 		for _, name := range h.visibleAgentsLocked() {
-			agent := h.harness.agents[name]
-			keyProviders := []string{}
-			if h.harness.keyStore != nil {
-				keyProviders = append(keyProviders, agent.keyProviders...)
-			}
-			views = append(views, harnessAgentView{Name: name, Label: h.agentLabelLocked(name), Initials: h.harness.names[name].Initials, Program: agentProgram(agent.adapter), Adapter: agent.adapter, Ready: h.agentReadyLocked(agent), Settings: agent.settings, WorkerModels: append([]HarnessModel{}, agent.models...), APIKeyProviders: keyProviders, SignedIn: h.signedInLocked(name, agent)})
+			views = append(views, h.agentViewLocked(name))
 		}
+		setups := h.harnessSetupsLocked()
 		first := harnessAgentView{Settings: HarnessSettings{}, WorkerModels: []HarnessModel{}, APIKeyProviders: []string{}}
 		if len(views) > 0 {
 			first = views[0]
@@ -1283,7 +1364,7 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		h.harness.mu.Unlock()
 		sort.Slice(saved, func(i, j int) bool { return saved[i].Provider < saved[j].Provider })
-		writeJSON(w, 200, map[string]any{"settings": first.Settings, "worker_online": fresh, "helper_checked_at": helperCheckedAt, "helper_mode": helperMode, "execution_ready": h.CanExecute(), "worker_models": first.WorkerModels, "saved_keys": saved, "api_key_providers": first.APIKeyProviders, "agents": views})
+		writeJSON(w, 200, map[string]any{"settings": first.Settings, "worker_online": fresh, "helper_checked_at": helperCheckedAt, "helper_mode": helperMode, "execution_ready": h.CanExecute(), "worker_models": first.WorkerModels, "saved_keys": saved, "api_key_providers": first.APIKeyProviders, "agents": views, "setups": setups})
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -1305,15 +1386,25 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 		// APIKey replaces, and RemoveKey deletes, the saved key for Provider.
 		APIKey    string `json:"api_key,omitempty"`
 		RemoveKey bool   `json:"remove_key,omitempty"`
-		// Name and Initials belong to name; an empty one is the default.
+		// Name and Initials belong to name and create; an empty one is the default.
 		Name     string `json:"name,omitempty"`
 		Initials string `json:"initials,omitempty"`
+		// Worker and Harness belong to create: the computer, and the setup it offers.
+		Worker  string `json:"worker,omitempty"`
+		Harness string `json:"harness,omitempty"`
 	}
 	if !decodeRemoteWorkerJSON(w, r, &input, maxHarnessRequestBody) {
 		return
 	}
-	if input.Action == "name" {
+	switch input.Action {
+	case "name":
 		h.serveAgentName(w, input.Agent, agentName{Name: input.Name, Initials: input.Initials})
+		return
+	case "create":
+		h.serveCreateAgent(w, input.Worker, input.Harness, agentName{Name: input.Name, Initials: input.Initials})
+		return
+	case "remove":
+		h.serveRemoveAgent(w, input.Agent)
 		return
 	}
 	h.harness.mu.Lock()
@@ -1345,7 +1436,7 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 	commit := func(next HarnessSettings) error {
 		previous := *agent
 		agent.settings = next
-		agent.reconfirm, agent.useOncePassed, agent.workerLeft, agent.recheck = false, false, false, recheckPlan{}
+		agent.reconfirm, agent.useOncePassed, agent.workerLeft, agent.recheck = agent.usedOncePassed(), false, false, recheckPlan{}
 		if err := h.saveHarnessLocked(); err != nil {
 			*agent = previous
 			return err
@@ -1354,12 +1445,32 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	switch input.Action {
 	case "save":
-		if !ValidHarnessChoice(input.Provider) || !ValidHarnessChoice(input.Model) {
+		// Without a provider and model the agent runs on its harness's own.
+		ownModel := input.Provider == "" && input.Model == ""
+		if !ownModel && (!ValidHarnessChoice(input.Provider) || !ValidHarnessChoice(input.Model)) {
 			h.harness.mu.Unlock()
 			writeError(w, 400, "invalid_request", "Provider and model must be bounded IDs, not URLs or commands.")
 			return
 		}
+		if !ownModel && agent.created.worker != "" {
+			h.harness.mu.Unlock()
+			writeError(w, 400, "invalid_request", "This agent uses the model its program is set up with on its computer.")
+			return
+		}
+		saveFor := input.Provider
+		if ownModel {
+			if problem := h.ownModelProblemLocked(agent); problem != "" {
+				h.harness.mu.Unlock()
+				writeError(w, 409, "conflict", problem)
+				return
+			}
+			saveFor = harness.OwnProvider(agent.adapter)
+		}
 		switch {
+		case changeKey && saveFor == "":
+			h.harness.mu.Unlock()
+			writeError(w, 400, "invalid_request", "Without a chosen model this program uses only the keys on its computer.")
+			return
 		case changeKey && h.harness.keyStore == nil:
 			h.harness.mu.Unlock()
 			writeError(w, 400, "invalid_request", "This server cannot store API keys.")
@@ -1387,9 +1498,9 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 				keys[provider] = key
 			}
 			if input.RemoveKey {
-				delete(keys, input.Provider)
+				delete(keys, saveFor)
 			} else {
-				keys[input.Provider] = modelKey{value: input.APIKey, savedAt: h.now().UTC()}
+				keys[saveFor] = modelKey{value: input.APIKey, savedAt: h.now().UTC()}
 			}
 			if err := h.harness.keyStore.save(keys); err != nil {
 				h.harness.mu.Unlock()
@@ -1397,6 +1508,9 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			h.harness.keys = keys
+		}
+		if agent.usedOncePassed() {
+			h.startRevalidationLocked(agent)
 		}
 	case "validate":
 		if s.Revision == 0 {

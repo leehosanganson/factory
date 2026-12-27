@@ -147,14 +147,12 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 
 // Validate makes one tool-free, unsaved request. Like the other harnesses, a
 // failure leaves the Worker only as a fixed reason; Codex output is never kept.
+// Without a provider and model it checks the model Codex uses by itself.
 func (r Runner) Validate(ctx context.Context, provider string) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	if provider != Provider {
+	if provider != Provider && (provider != "" || r.Model != "") {
 		return harness.ValidationError{Reason: harness.ReasonUnknownProvider}
-	}
-	if r.Model == "" {
-		return errors.New("model required")
 	}
 	if err := r.checkModel(); err != nil {
 		return err
@@ -172,7 +170,10 @@ func (r Runner) Validate(ctx context.Context, provider string) error {
 	}
 	defer os.RemoveAll(dir)
 	last := filepath.Join(dir, "last-message")
-	args := []string{"exec", "--ephemeral", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox", "--disable", "shell_tool", "-o", last, "-m", r.Model}
+	args := []string{"exec", "--ephemeral", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox", "--disable", "shell_tool", "-o", last}
+	if r.Model != "" {
+		args = append(args, "-m", r.Model)
+	}
 	args = append(append(args, overrides...), "-")
 	output := &harness.BoundedCapture{Max: maxDiagnosticBytes}
 	cmd := r.Sandbox.Command(ctx, r.job(dir, dir), r.Executable, args...)

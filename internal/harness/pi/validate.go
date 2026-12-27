@@ -23,15 +23,21 @@ const (
 )
 
 // Validate makes one tool-free, ephemeral model request. Diagnostics never leave
-// the Worker; a failure is reported only as a fixed ValidationError reason.
+// the Worker; a failure is reported only as a fixed ValidationError reason. Without
+// a provider and model it checks the model Pi uses by itself, with the extensions
+// a run has too, because one of them can provide that model.
 func (r Runner) Validate(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	if r.Provider == "" || r.Model == "" {
-		return errors.New("provider and model required")
+	args := []string{"-p", "--no-session", "--no-tools", "--no-skills", "--no-mcp", "--no-prompt-templates"}
+	switch {
+	case r.Provider != "" && r.Model != "":
+		args = append(args, "--no-extensions", "--provider", r.Provider, "--model", r.Model, "--thinking", "off")
+	case r.Provider != "" || r.Model != "":
+		return errors.New("a provider and model belong together")
 	}
 	output := &harness.BoundedCapture{Max: maxDiagnosticBytes}
-	err := runPi(ctx, r.Sandbox, r.Executable, r.ExtraEnv, output, "-p", "--no-session", "--no-tools", "--no-extensions", "--no-skills", "--no-mcp", "--no-prompt-templates", "--provider", r.Provider, "--model", r.Model, "--thinking", "off", "Reply only OK.")
+	err := runPi(ctx, r.Sandbox, r.Executable, r.ExtraEnv, output, append(args, "Reply only OK.")...)
 	if err == nil {
 		return nil
 	}

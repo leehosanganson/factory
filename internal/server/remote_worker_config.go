@@ -174,6 +174,12 @@ type RemoteWorkerLimits struct {
 	HarnessOutputBytes int    `json:"harness_output_bytes"`
 }
 
+// MaxWorkerAgents is how many native agents one Worker can offer. The Controller refuses a longer report.
+const MaxWorkerAgents = 16
+
+// MaxCreatedAgents is how many agents admins can make of all Workers' harness setups together.
+const MaxCreatedAgents = 16
+
 var remoteWorkerProfileNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 
 // LoadRemoteWorkerConfig reads a strict standalone configuration. It does not
@@ -304,8 +310,12 @@ func (c RemoteWorkerConfig) Validate() error {
 	if generic > 0 && native > 0 {
 		return errors.New("generic harness profiles cannot be mixed with native agent profiles")
 	}
-	// families maps each adapter family to its profile; pi and a2a-pi run the same agent.
-	families := make(map[string]string)
+	if native > MaxWorkerAgents {
+		return fmt.Errorf("harness_profiles lists %d agents; a Worker runs at most %d", native, MaxWorkerAgents)
+	}
+	// Several agents may run one program, but an agent's name is also its state folder and its mention, and neither
+	// tells upper and lower case apart everywhere.
+	folded := make(map[string]string, len(c.HarnessProfiles))
 	for name, profile := range c.HarnessProfiles {
 		if !remoteWorkerProfileNamePattern.MatchString(name) || strings.TrimSpace(profile.Executable) == "" || strings.ContainsAny(profile.Executable, "{}") || strings.ContainsRune(profile.Executable, 0) {
 			return errors.New("harness profile name or executable is invalid")
@@ -322,11 +332,10 @@ func (c RemoteWorkerConfig) Validate() error {
 			if !filepath.IsAbs(profile.Executable) || len(profile.Args) != 0 {
 				return fmt.Errorf("%s requires an absolute executable and no args", profile.Adapter)
 			}
-			family := nativeAdapterFamily(profile.Adapter)
-			if other, taken := families[family]; taken {
-				return fmt.Errorf("harness profiles %q and %q both run the %s adapter family; configure one profile per agent", other, name, family)
+			if other, taken := folded[strings.ToLower(name)]; taken {
+				return fmt.Errorf("harness profiles %q and %q differ only in upper and lower case; give each agent its own name", min(name, other), max(name, other))
 			}
-			families[family] = name
+			folded[strings.ToLower(name)] = name
 		default:
 			return fmt.Errorf("harness profile %q: unknown adapter", name)
 		}
@@ -537,14 +546,6 @@ func nativeAdapter(adapter string) bool {
 		return true
 	}
 	return false
-}
-
-// nativeAdapterFamily groups the adapters that drive the same coding agent.
-func nativeAdapterFamily(adapter string) string {
-	if adapter == "a2a-pi" {
-		return "pi"
-	}
-	return adapter
 }
 
 // isPublishableAdapter lists the native adapters whose runs can be published to GitHub.
