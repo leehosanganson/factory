@@ -11,9 +11,10 @@ import (
 // replyPrompt writes what a mentioned agent is told, when a Worker takes its reply. The agent sees what the person who
 // mentioned it sees now: the full ticket text when the person may change the ticket, and the title when they only read
 // its discussion. The error is ErrNotFound when the person can no longer open the ticket or the project. project says that
-// the agent gets a copy of the project. The second result names the ticket when that copy may start from its earlier
+// the agent gets a copy of the project, and handIn that it can leave new
+// notes and tickets. The second result names the ticket when that copy may start from its earlier
 // work: not while a run is changing it, and not when the ticket is done.
-func (h *Handler) replyPrompt(ctx context.Context, request restjobs.Request, project bool) (string, string, error) {
+func (h *Handler) replyPrompt(ctx context.Context, request restjobs.Request, project, handIn bool) (string, string, error) {
 	person := h.backgroundViewer(request.Reply.RequestedBy, h.accessReader())
 	thread, err := person.OwnThread(request.Reply.ThreadID)
 	readsText := err == nil
@@ -30,7 +31,7 @@ func (h *Handler) replyPrompt(ctx context.Context, request restjobs.Request, pro
 	if err != nil {
 		return "", "", err
 	}
-	told := restjobs.ReplyContext{Agent: request.Reply.AgentName, Title: restjobs.SnapshotTitle(thread), Discussion: request.Task, Project: project}
+	told := restjobs.ReplyContext{Agent: request.Reply.AgentName, Title: restjobs.SnapshotTitle(thread), Discussion: request.Task, Project: project, HandIn: handIn}
 	if readsText {
 		told.Ticket = thread.Thread.Task
 		if len(thread.Jobs) > 0 {

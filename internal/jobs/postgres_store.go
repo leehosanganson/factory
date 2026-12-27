@@ -1610,9 +1610,10 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	}
 	if cancellationRequested && status != StatusCanceled && (publication == nil || status != StatusFailed || !publication.Uncertain) {
 		// Stop and send also accepts a result that won the race with the stop.
+		// So does a run whose hand-in began: its notes and tickets can be there already.
 		// Plain cancellation still requires the Worker to acknowledge it.
 		var redirect bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_thread_entries WHERE steer_job_id=$1 AND delivery='pending')`, a.JobID).Scan(&redirect); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_thread_entries WHERE steer_job_id=$1 AND delivery='pending') OR $2 AND EXISTS(SELECT 1 FROM factory_rest_hand_ins WHERE job_id=$1)`, a.JobID, status == StatusSucceeded).Scan(&redirect); err != nil {
 			return err
 		}
 		if !redirect {

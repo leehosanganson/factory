@@ -86,9 +86,7 @@ func (h *Handler) agentPage(w http.ResponseWriter, r *http.Request, name, pagePa
 		author.Name += ", for " + strings.Join(strings.Fields(strings.NewReplacer("@", " ", "<", " ", ">", " ").Replace(person)), " ")
 	}
 	if baseHash == "" {
-		credit := h.contribution(caller.ID, "")
-		credit.Agent, credit.Label, credit.Direct = author.ID, agent.Name, true
-		data, err := h.pages.Save(r.Context(), name, pagePath, content, "", projectsfolder.EncodeContributors([]projectsfolder.Contribution{credit}))
+		data, err := h.newAgentPage(r.Context(), name, pagePath, content, caller.ID, agent)
 		h.writePage(w, name, data, err)
 		return
 	}

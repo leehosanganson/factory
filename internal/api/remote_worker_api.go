@@ -28,7 +28,10 @@ const maxRemoteWorkerRequestBytes = 512 << 10
 const maxRemoteRunNotesBytes = restjobs.MaxRunNotes*(12*restjobs.MaxRunNoteTitleRunes+6*256+256) + 64*(restjobs.MaxRunNotesTotal-restjobs.MaxRunNotes)
 
 // JSON can use six bytes per byte of a reply, a preview or a check's output, plus the attempt and evidence metadata.
-const maxRemoteFinishRequestBytes = maxRemoteRunNotesBytes + 6*restjobs.MaxTaskReplyBytes + restjobs.MaxChangedFiles*(2*restjobs.MaxChangedFilePathBytes+256) + 6*restjobs.MaxChangesPreviewBytes + 6*restjobs.MaxVerificationChecks*restjobs.MaxVerificationOutputBytes + (4 << 10)
+const maxRemoteFinishRequestBytes = maxRemoteRunNotesBytes + 6*restjobs.MaxTaskReplyBytes + restjobs.MaxChangedFiles*(2*restjobs.MaxChangedFilePathBytes+256) + 6*restjobs.MaxChangesPreviewBytes + 6*restjobs.MaxVerificationChecks*restjobs.MaxVerificationOutputBytes + maxHandInRequestBytes + (4 << 10)
+
+// maxHandInRequestBytes is what the files of a hand-in and their names add to a finish.
+const maxHandInRequestBytes = 6*restjobs.MaxHandInBytes + restjobs.MaxHandInFiles*(6*restjobs.MaxHandInNameBytes+64)
 
 var remoteWorkerIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
 var remoteRepositoryAliasPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
@@ -86,6 +89,9 @@ type remoteClaimRequest struct {
 	// AgentBriefs is set by a Worker that tells the agent its responsibility and instructions. Only then does the claim
 	// carry them, so older Workers never see the field they reject.
 	AgentBriefs bool `json:"agent_briefs,omitempty"`
+	// HandIn is set by a Worker that gives the agent a folder for new notes and tickets and sends what it left. Only
+	// then does the claim allow it, so older Workers never see the field they reject.
+	HandIn bool `json:"hand_in,omitempty"`
 }
 
 // liveNotesStore is optional: a store without it keeps every steer note for the next claim.
@@ -126,8 +132,10 @@ type remoteClaimResponse struct {
 	ProjectNotes []remoteProjectNotesDTO `json:"project_notes,omitempty"`
 	// ProjectReply is set only for a reply whose agent gets its own copy of the project.
 	ProjectReply *remoteProjectReplyDTO `json:"project_reply,omitempty"`
-	Job          remoteJobDTO           `json:"job"`
-	Attempt      remoteAttemptDTO       `json:"attempt"`
+	// HandIn allows the run to leave new notes and tickets. takeHandIn decides about each of them.
+	HandIn  bool             `json:"hand_in,omitempty"`
+	Job     remoteJobDTO     `json:"job"`
+	Attempt remoteAttemptDTO `json:"attempt"`
 }
 
 // remoteProjectReplyDTO names the ticket whose earlier work the agent's copy may start from.
@@ -254,6 +262,8 @@ type remoteFinishRequest struct {
 	Publication *restjobs.RemotePublicationResult `json:"publication,omitempty"`
 	Status      restjobs.Status                   `json:"status"`
 	Evidence    *remoteEvidenceDTO                `json:"evidence"`
+	// HandIn is what a run that succeeded left for its project.
+	HandIn *restjobs.HandIn `json:"hand_in,omitempty"`
 }
 
 type remoteEvidenceDTO struct {
@@ -559,9 +569,11 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	}
 	task := claim.Job.Request.Task
 	var projectReply *remoteProjectReplyDTO
+	_, handIn := store.(handInStore)
+	handIn = handIn && request.HandIn && inProject && mayHandIn(claim.Job, request.ThreadSessions && claim.ThreadID != "")
 	if reply {
 		var earlier string
-		if task, earlier, err = h.replyPrompt(r.Context(), claim.Job.Request, inProject); errors.Is(err, restjobs.ErrNotFound) {
+		if task, earlier, err = h.replyPrompt(r.Context(), claim.Job.Request, inProject, handIn); errors.Is(err, restjobs.ErrNotFound) {
 			err = store.FinishRemoteAttempt(claim.Attempt, restjobs.StatusFailed, restjobs.VerificationEvidence{Failure: restjobs.FailureAccess, Checks: []restjobs.VerificationCheck{}, Limitations: []string{}})
 			if err == nil {
 				w.WriteHeader(http.StatusNoContent)
@@ -695,6 +707,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		ChecksPreset:     checksPreset,
 		ProjectNotes:     projectNotes,
 		ProjectReply:     projectReply,
+		HandIn:           handIn,
 		Job:              job,
 		Attempt:          remoteAttemptDTO{JobID: claim.Attempt.JobID, Generation: claim.Attempt.Generation, OwnerToken: claim.Attempt.OwnerToken, WorkerID: claim.Attempt.WorkerID, BootID: claim.Attempt.BootID},
 	})
@@ -907,6 +920,16 @@ func (h *Handler) remoteFinish(w http.ResponseWriter, r *http.Request, store Rem
 		evidence.Failure != "" && (evidence.Failure.Reason() == "" || request.Status != restjobs.StatusFailed) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
+	}
+	if request.HandIn != nil {
+		if request.Status != restjobs.StatusSucceeded || !validHandIn(*request.HandIn) {
+			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+			return
+		}
+		if err := h.takeHandIn(r.Context(), store, attempt, *request.HandIn, &evidence); err != nil {
+			writeRemoteWorkerStoreError(w, err)
+			return
+		}
 	}
 	var err error
 	if request.Publication != nil {

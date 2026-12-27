@@ -44,7 +44,7 @@ func checkReplyPromptAccess(t *testing.T, store replyPromptStore) {
 		t.Fatal(err)
 	}
 	prompt := func(person string) (string, error) {
-		text, _, err := h.replyPrompt(t.Context(), restjobs.Request{Repository: "widget", Task: "\nend", Reply: &restjobs.ReplyRef{ThreadID: ticket.Thread.ID, Agent: "pi", AgentName: "Pi", RequestedBy: person}}, false)
+		text, _, err := h.replyPrompt(t.Context(), restjobs.Request{Repository: "widget", Task: "\nend", Reply: &restjobs.ReplyRef{ThreadID: ticket.Thread.ID, Agent: "pi", AgentName: "Pi", RequestedBy: person}}, false, false)
 		return text, err
 	}
 	check := func(want string) {
@@ -71,11 +71,11 @@ func checkReplyPromptAccess(t *testing.T, store replyPromptStore) {
 	earlier := func(want string) {
 		t.Helper()
 		request := restjobs.Request{Repository: "widget", Reply: &restjobs.ReplyRef{ThreadID: ticket.Thread.ID, Agent: "pi", AgentName: "Pi", RequestedBy: "carol"}}
-		got, work, err := h.replyPrompt(t.Context(), request, true)
+		got, work, err := h.replyPrompt(t.Context(), request, true, false)
 		if err != nil || work != want || !strings.Contains(got, "your own copy of the project") || strings.Contains(got, "no tools") {
 			t.Fatalf("work of %q, want %q: %v\n%s", work, want, err, got)
 		}
-		if _, work, err := h.replyPrompt(t.Context(), request, false); err != nil || work != "" {
+		if _, work, err := h.replyPrompt(t.Context(), request, false, false); err != nil || work != "" {
 			t.Fatalf("a reply without the project names the work of %q: %v", work, err)
 		}
 	}

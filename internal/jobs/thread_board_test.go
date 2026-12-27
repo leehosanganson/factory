@@ -47,7 +47,7 @@ func rewindBoardMigration(t *testing.T, db *sql.DB, postgres bool) {
 	}
 	ledger, version := "factory_schema_migrations", 40
 	if postgres {
-		statements = append(statements, `DROP TABLE factory_note_version_files, factory_note_files, factory_note_versions, factory_notes, factory_notebook_homes`)
+		statements = append(statements, `DROP TABLE factory_rest_hand_ins`, `DROP TABLE factory_note_version_files, factory_note_files, factory_note_versions, factory_notes, factory_notebook_homes`)
 		ledger, version = "factory_rest_schema_migrations", 42 // PostgreSQL versions count the files
 		collect(`SELECT p.proname,'' FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname=current_schema() AND p.proname LIKE 'factory_board_%'`, `DROP FUNCTION %s%s CASCADE`)
 	} else {

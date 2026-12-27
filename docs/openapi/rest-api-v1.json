@@ -2537,7 +2537,8 @@
           "sandboxed": { "type": "boolean", "description": "This Worker says its agents run in the sandbox. A run of a limited project goes only to such a Worker. Factory trusts the report and has no proof of it. Omitted by older Workers, which counts as not sandboxed." },
           "project_notes": { "type": "boolean", "description": "This Worker gives the agent a copy of the notebooks that project_notes names. Without this flag the claim carries no project_notes, so an older Worker never receives a field it rejects." },
           "former_worker_ids": { "type": "array", "maxItems": 16, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" }, "description": "IDs this Worker had before, oldest first, without its worker_id. It still has the files of the tickets it worked on under them, so it may claim their next runs. An ID that another connected Worker has now is left out. Factory trusts the list, as it trusts worker_id." },
-          "agent_briefs": { "type": "boolean", "description": "This Worker tells the agent its name, responsibility and instructions. Without this flag the claim carries no brief, so an older Worker never receives a field it rejects." }
+          "agent_briefs": { "type": "boolean", "description": "This Worker tells the agent its name, responsibility and instructions. Without this flag the claim carries no brief, so an older Worker never receives a field it rejects." },
+          "hand_in": { "type": "boolean", "description": "This Worker can send the new notes and tickets that an agent leaves with the finish. Without this flag the claim carries no hand_in, so an older Worker never receives a field it rejects." }
         }
       },
       "RemoteWorkerClaimResponse": {
@@ -2553,6 +2554,7 @@
           "checks_preset": { "type": "string", "enum": [ "automatic", "website", "none" ], "description": "The project's check preset for this job. A missing value means automatic." },
           "project_notes": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": [ "alias", "title" ], "properties": { "alias": { "type": "string", "minLength": 1, "maxLength": 39, "pattern": "^[a-z0-9][a-z0-9-]{0,38}$" }, "title": { "type": "string" } } }, "description": "The other notebooks of the job's project on this Worker, for the agent to read. A notebook is named only when everyone who can open the job's folder can open it too, as decided at this claim. Missing when there is none, on text-only replies, and for a Worker that did not set project_notes. When the Controller cannot read the projects, the claim answers 503 and the Worker asks again with the same claim_id." },
           "project_reply": { "type": "object", "additionalProperties": false, "properties": { "thread_id": { "type": "string", "description": "The ticket whose earlier work the agent's copy may start from. Missing while a run of the ticket is waiting or going on, and when the ticket has no run or is done." } }, "description": "Set only on a reply whose agent gets its own copy of the project. The claim then names the project but has no publication and no checks_preset, and only text may come back." },
+          "hand_in": { "type": "boolean", "description": "The agent of this run may leave new notes and new tickets, and the finish may carry hand_in. Missing for other runs, for a Worker that does not claim with hand_in, and on a server without PostgreSQL." },
           "job": { "$ref": "#/components/schemas/RemoteWorkerJob" },
           "attempt": { "$ref": "#/components/schemas/RemoteWorkerAttempt" }
         }
@@ -2730,7 +2732,27 @@
           "boot_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" },
           "status": { "type": "string", "enum": [ "succeeded", "failed", "canceled" ] },
           "publication": { "$ref": "#/components/schemas/RemotePublicationResult" },
-          "evidence": { "$ref": "#/components/schemas/RemoteWorkerEvidence" }
+          "evidence": { "$ref": "#/components/schemas/RemoteWorkerEvidence" },
+          "hand_in": { "$ref": "#/components/schemas/RemoteWorkerHandIn" }
+        }
+      },
+      "RemoteWorkerHandIn": {
+        "type": "object", "additionalProperties": false, "required": [ "files" ],
+        "description": "What the agent left in its hand-in folder. Only with the status succeeded, and only when the claim carried hand_in. The Controller makes at most 5 notes and 10 tickets in the project of the run, with the rights that the person who asked has now, and adds a list of what it made and refused to the reply. A refused file does not fail the run. An exact retry makes nothing twice. When the project cannot be reached now, the answer is 503 and nothing is recorded, so the Worker sends the same request again.",
+        "properties": {
+          "files": {
+            "type": "array", "minItems": 1, "maxItems": 40,
+            "items": {
+              "type": "object", "additionalProperties": false, "required": [ "name" ],
+              "properties": {
+                "kind": { "type": "string", "enum": [ "note", "ticket" ], "description": "Missing only for a refused file that is in neither folder." },
+                "name": { "type": "string", "minLength": 1, "maxLength": 255 },
+                "text": { "type": "string", "description": "Markdown. The first line is the title. All texts together are at most 524288 bytes." },
+                "refused": { "type": "string", "enum": [ "link", "not_file", "misplaced", "too_many", "too_large", "not_text", "unreadable" ], "description": "Why the Worker did not read the file. It has no text then." }
+              }
+            }
+          },
+          "more": { "type": "integer", "minimum": 0, "maximum": 1048576, "description": "How many more files the folder held." }
         }
       },
       "RemoteProviderIntentRequest": {
