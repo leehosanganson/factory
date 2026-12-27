@@ -170,6 +170,8 @@ func runThreadWork(t *testing.T, store ThreadStore) {
 	run("review", "bakery", "anna", "bob", "codex", StatusSucceeded, "")
 	run("question", "bakery", "anna", "bob", "codex", StatusSucceeded, "Rye or wheat?")
 	run("failed", "bakery", "anna", "bob", "codex", StatusFailed, "")
+	run("stopped", "bakery", "anna", "bob", "codex", StatusCanceled, "")
+	run("only made, failed", "bakery", "bob", "", "claude", StatusFailed, "")
 	run("only made", "bakery", "bob", "", "claude", StatusSucceeded, "")
 	w.complete(run("done", "shop", "bob", "bob", "codex", StatusSucceeded, ""))
 	w.complete(run("done by another", "shop", "bob", "anna", "codex", StatusSucceeded, ""))
@@ -189,16 +191,16 @@ func runThreadWork(t *testing.T, store ThreadStore) {
 		return query
 	}
 	w.want("an admin reads bob", all(ThreadWorkQuery{Person: "bob"}),
-		[]string{"queued", "running"}, []string{"todo"}, []string{"only made", "question", "review"}, []string{"done"})
+		[]string{"queued", "running"}, []string{"todo"}, []string{"only made", "only made, failed", "stopped", "failed", "question", "review"}, []string{"done"})
 	w.want("bob reads himself", all(ThreadWorkQuery{Person: "bob", Reader: "bob"}),
-		[]string{"queued", "running"}, []string{"todo"}, []string{"only made", "question", "review"}, []string{"done"})
+		[]string{"queued", "running"}, []string{"todo"}, []string{"only made", "only made, failed", "stopped", "failed", "question", "review"}, []string{"done"})
 	// A review waits for the person it is assigned to, and a question for its maker too.
 	w.want("anna reads herself", all(ThreadWorkQuery{Person: "anna", Reader: "anna"}),
 		[]string{"queued for anna"}, nil, []string{"given on", "question"}, []string{"done by another"})
 	w.want("an admin reads codex", all(ThreadWorkQuery{Agent: "codex"}),
-		[]string{"queued", "running"}, nil, []string{"given on", "question", "review"}, []string{"done by another", "done"})
+		[]string{"queued", "running"}, nil, []string{"given on", "stopped", "failed", "question", "review"}, []string{"done by another", "done"})
 	w.want("an admin reads claude", all(ThreadWorkQuery{Agent: "claude"}),
-		[]string{"queued for anna"}, nil, []string{"given on", "only made"}, nil)
+		[]string{"queued for anna"}, nil, []string{"given on", "only made", "only made, failed"}, nil)
 
 	// Carl holds nothing. He is not told that an agent asked a question, nor who made a ticket.
 	carl := func(query ThreadWorkQuery, projects ...string) ThreadWorkQuery {
@@ -207,11 +209,11 @@ func runThreadWork(t *testing.T, store ThreadStore) {
 		return query
 	}
 	w.want("carl reads bob", carl(ThreadWorkQuery{Person: "bob"}, "bakery", "shop"),
-		[]string{"queued", "running", "question"}, []string{"todo"}, []string{"review"}, []string{"done"})
+		[]string{"queued", "running", "question"}, []string{"todo"}, []string{"stopped", "failed", "review"}, []string{"done"})
 	w.want("carl reads bob's bakery", carl(ThreadWorkQuery{Person: "bob"}, "bakery"),
-		[]string{"question"}, []string{"todo"}, []string{"review"}, nil)
+		[]string{"question"}, []string{"todo"}, []string{"stopped", "failed", "review"}, nil)
 	w.want("carl reads codex in the bakery", carl(ThreadWorkQuery{Agent: "codex"}, "bakery"),
-		[]string{"question"}, nil, []string{"review"}, nil)
+		[]string{"question"}, nil, []string{"stopped", "failed", "review"}, nil)
 	w.want("carl reads no project", carl(ThreadWorkQuery{Person: "bob"}), nil, nil, nil, nil)
 	closed := all(ThreadWorkQuery{Person: "bob", Reader: "bob"})
 	closed.Open = OpenProjects{Aliases: []string{"shop"}}

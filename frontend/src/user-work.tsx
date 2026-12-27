@@ -8,7 +8,7 @@ import { threadLabel, type Thread } from './thread-card';
 
 const groups = [
   ['working', 'Working on'], ['next', 'Up next'],
-  ['waiting', 'Waiting for approval or an answer'], ['finished', 'Finished lately'],
+  ['waiting', 'Needs a person'], ['finished', 'Finished lately'],
 ] as const;
 
 type Work = { user: { kind: 'person' | 'agent'; id: string; name: string; role?: string; me: boolean } } &

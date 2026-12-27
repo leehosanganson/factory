@@ -11,7 +11,7 @@ const agent = { kind: 'agent', id: 'claude', name: 'Builder', role: 'Features an
 const work = {
   working: group(ticket(61, 'Fit the date picker on phones', 'in_progress')),
   next: group(ticket(64, 'Show the week number in Calendar'), ticket(66, 'Sort goals by date')),
-  waiting: group(ticket(58, 'Faster search', 'done'), ticket(60, 'Set the greenhouse temperature', 'needs_answer')),
+  waiting: group(ticket(58, 'Faster search', 'done'), ticket(60, 'Set the greenhouse temperature', 'needs_answer'), { ...ticket(57, 'Import the seed list', 'done'), outcome: 'failed' }),
   finished: group({ ...ticket(52, 'Rename a project in place', 'done'), completed_at: '2026-12-22T12:00:00Z' }),
 };
 
@@ -26,12 +26,13 @@ for (const width of [390, 1440]) {
     const profile = page.getByRole('region', { name: user.name, exact: true });
     await expect(profile.getByRole('heading', { name: user.name })).toBeVisible();
     const rows = profile.locator('.agent-work');
-    await expect(rows).toHaveCount(6);
+    await expect(rows).toHaveCount(7);
     await expect(rows.first()).toContainText('A-61');
     await expect(rows.first()).toContainText('Garden');
     await expect(rows.filter({ hasText: 'greenhouse temperature' })).toContainText('Needs an answer');
+    await expect(rows.filter({ hasText: 'seed list' })).toContainText('Run failed');
     await expect(profile.getByText('Needs you')).toHaveCount(0);
-    await expect(profile.getByRole('heading', { level: 3 })).toHaveText(['Working on', 'Up next', 'Waiting for approval or an answer', 'Finished lately', ...(user === agent ? ['How to work'] : [])]);
+    await expect(profile.getByRole('heading', { level: 3 })).toHaveText(['Working on', 'Up next', 'Needs a person', 'Finished lately', ...(user === agent ? ['How to work'] : [])]);
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
       expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()).violations).toEqual([]);

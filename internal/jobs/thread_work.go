@@ -28,8 +28,8 @@ type ThreadWorkGroup struct {
 	More    bool
 }
 
-// ThreadWork is what one user works on, has next, waits with and finished. A Thread is in one group at most. A failed or
-// stopped one is in none.
+// ThreadWork is what one user works on, has next, waits with and finished. A Thread is in one group at most. One whose
+// latest run failed or was stopped waits too: a person decides what happens to it.
 type ThreadWork struct{ Working, Next, Waiting, Finished ThreadWorkGroup }
 
 // workGroup is one group: the display states it holds, and how the stores find and order its Threads.
@@ -67,8 +67,8 @@ var (
 		},
 	}
 	waitingThreads = workGroup{
-		states: []ThreadState{ThreadStateNeedsYou, ThreadStateReview},
-		where:  `t.completed_at IS NULL AND ` + threadLatestSQL(`latest.status`) + ` IN ('succeeded','running')`,
+		states: []ThreadState{ThreadStateNeedsYou, ThreadStateReview, ThreadStateFailed, ThreadStateStopped},
+		where:  `t.completed_at IS NULL AND ` + threadLatestSQL(`latest.status`) + ` IN ('succeeded','failed','canceled','running')`,
 		order:  `t.position DESC,t.id`, first: higherFirst,
 	}
 	finishedThreads = workGroup{
@@ -116,8 +116,8 @@ func (q ThreadWorkQuery) has(group workGroup, thread ThreadSummary) bool {
 	if q.Person == thread.Owner {
 		return true
 	}
-	// A question waits for everyone who holds the Thread, and a result for its owner, or for its maker without one.
-	return q.showsMaker() && q.Person == thread.Submitter && (state == ThreadStateNeedsYou || state == ThreadStateReview && thread.Owner == "")
+	// A question waits for everyone who holds the Thread, and the rest for its owner, or for its maker without one.
+	return q.showsMaker() && q.Person == thread.Submitter && (state == ThreadStateNeedsYou || slices.Contains(waitingThreads.states, state) && thread.Owner == "")
 }
 
 // list reads every group with read. Waiting comes before working: a run that is cut off in between moves the other way,

@@ -115,7 +115,7 @@
       "get": {
         "operationId": "getUserWork",
         "summary": "Read what a person or an agent works on",
-        "description": "Returns the tickets one person or agent works on, has next, waits with and finished, as far as the caller can open them. A ticket is in one group at most, and failed and stopped tickets are in none. A person's tickets are those assigned to them; an agent's are those assigned to it and those whose latest run is its own. Nothing says that there are tickets the caller cannot open.",
+        "description": "Returns the tickets one person or agent works on, has next, waits with and finished, as far as the caller can open them. A ticket is in one group at most. A person's tickets are those assigned to them; an agent's are those assigned to it and those whose latest run is its own. Nothing says that there are tickets the caller cannot open.",
         "security": [{ "bearerAuth": [] }],
         "responses": {
           "200": { "description": "The user and the four groups.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UserWork" } } } },
@@ -3734,7 +3734,7 @@
           },
           "working": { "allOf": [{ "$ref": "#/components/schemas/UserTickets" }], "description": "Work that is queued or going." },
           "next": { "allOf": [{ "$ref": "#/components/schemas/UserTickets" }], "description": "Assigned tickets in Todo: the earliest due date first, then those without one, in the order of the board." },
-          "waiting": { "allOf": [{ "$ref": "#/components/schemas/UserTickets" }], "description": "Tickets with a result to approve or a question to answer. For a person also the tickets they created that wait for them; only they and operators see those." },
+          "waiting": { "allOf": [{ "$ref": "#/components/schemas/UserTickets" }], "description": "Tickets that need a person: a result to approve, a question to answer, or a run that failed or was stopped. For a person also the tickets they created that wait for them; only they and operators see those." },
           "finished": { "allOf": [{ "$ref": "#/components/schemas/UserTickets" }], "description": "Tickets that are done, newest first. At most 5." }
         }
       },
