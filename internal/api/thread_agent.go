@@ -104,15 +104,15 @@ type threadAgentInput struct {
 
 type threadAgentResponse struct {
 	Thread dashboardThreadResponse `json:"thread"`
-	// Job is the first Job this assignment started, or null when it only set the agent.
+	// Job is the run this assignment started, or null when it only set the agent.
 	Job      *dashboardThreadJobResponse `json:"job"`
 	Replayed bool                        `json:"replayed"`
 }
 
 // assignThreadAgent sets a Thread's agent: a configured agent name, "automatic", or empty to
 // clear it. The submitter, the current owner, or an operator may set it; anyone else gets 404.
-// On a todo Thread, setting an agent starts the first Job, as the caller, with the ticket's task. On a Thread
-// with Jobs it only pins the agent that later follow-ups use, and clearing it never stops a Job.
+// On an idle open Thread, setting an agent starts work as the caller with the original task.
+// During work or a question this selects the next agent. Clearing it never stops a Job.
 func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, threadID string, caller restserver.Principal) {
 	threadStore, ok := h.threadWriter(w, h.viewer(r, caller))
 	if !ok {
@@ -170,7 +170,11 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 	}
 	if agent != "" {
 		current, err := h.viewer(r, caller).OwnThread(threadID)
-		if err == nil && current.Thread.CompletedAt == nil && !h.repositoryAllowed(restjobs.ThreadRepository(current)) {
+		if err != nil {
+			h.writeManagerError(w, err)
+			return
+		}
+		if current.Thread.CompletedAt == nil && !h.repositoryAllowed(restjobs.ThreadRepository(current)) {
 			writeError(w, http.StatusBadRequest, "invalid_request", "You cannot start an agent in this project.")
 			return
 		}

@@ -213,9 +213,11 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
         await expect(toast(page)).toHaveAttribute('data-toast', 'error');
         await expect(lane(page, 'todo').locator('[data-thread-id="t-refused"]')).toBeVisible();
       }
-      // A not-ready agent cannot be picked on a card.
+      // A known agent can take a ticket while it waits for its Worker.
+      state.refuse = undefined;
       await card(page, 't-refused').getByRole('button', { name: 'Assignee: No one' }).click();
-      await expect(page.getByRole('menuitemradio', { name: 'Claude Code (not ready)' })).toBeDisabled();
+      await page.getByRole('menuitemradio', { name: 'Claude Code (not ready)' }).click();
+      await expect.poll(() => state.agentPuts.at(-1)?.agent).toBe('claude');
     });
 
     test('a todo ticket page shows its text and assignee, and Complete finishes it', async ({ page }) => {

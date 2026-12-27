@@ -26,13 +26,13 @@ export function parseAssignee(value: string): { kind: 'none' } | { kind: 'person
 export type AssigneeOption = { role?: string; value: string; name: string; agent: boolean; disabled?: boolean };
 
 // assigneeOptions lists No one, then the people, then the agents. With two or more agents, or none known, Any agent
-// comes first among them. Not-ready agents are listed but turned off when notReadyOff is set.
-export function assigneeOptions(people: Person[], agents: AgentChoice[] | undefined, { withAgents = true, notReadyOff = false, keep = [] as AssigneeOption[] } = {}) {
+// comes first among them. A known agent can take a ticket even while offline.
+export function assigneeOptions(people: Person[], agents: AgentChoice[] | undefined, { withAgents = true, keep = [] as AssigneeOption[] } = {}) {
   const options: AssigneeOption[] = [{ value: '', name: 'No one', agent: false }];
   options.push(...people.map((person) => ({ value: personValue(person.id), name: person.name || person.id, agent: false })));
   if (withAgents) {
     if ((agents?.length ?? 0) !== 1) options.push({ value: agentValue(anyAgent), name: 'Any agent', agent: true });
-    options.push(...(agents ?? []).map((agent) => ({ value: agentValue(agent.name), role: agent.role, name: agent.ready ? agent.label : `${agent.label} (not ready)`, agent: true, disabled: notReadyOff && !agent.ready })));
+    options.push(...(agents ?? []).map((agent) => ({ value: agentValue(agent.name), role: agent.role, name: agent.ready ? agent.label : `${agent.label} (not ready)`, agent: true })));
   }
   // A current value that is no longer offered, such as a disabled owner, still shows so the trigger names it.
   for (const option of keep) if (option.value && !options.some((known) => known.value === option.value)) options.push(option);
@@ -200,7 +200,7 @@ async function send(url: string, csrf: string, init: RequestInit, refusal: (stat
   throw new Error(refusal(response.status, code));
 }
 
-// writeAgent sets a request's agent ('' clears it). On a todo request it starts the first run, which comes back as job.
+// writeAgent sets a request's agent ('' clears it). On an idle open request it starts a run, which comes back as job.
 export function writeAgent(threadID: string, agent: string, csrf: string): Promise<AgentAnswer> {
   return send(`/ui/api/v1/threads/${encodeURIComponent(threadID)}/agent`, csrf, {
     method: 'PUT', headers: { 'Idempotency-Key': crypto.randomUUID() }, body: JSON.stringify({ agent }),
@@ -354,7 +354,7 @@ export function ThreadAssigneePicker({ id, thread, assign, compact = false, runA
     ...(thread.assigned_agent ? [{ value: agentValue(thread.assigned_agent), name: assignedAgentLabel(assign.agents, thread)!, agent: true }] : []),
     ...(thread.owner ? [{ value: personValue(thread.owner), name: thread.owner_name || thread.owner, agent: false }] : []),
   ];
-  const options = assigneeOptions(assign.people, assign.agents, { notReadyOff: true, keep });
+  const options = assigneeOptions(assign.people, assign.agents, { keep });
   return <AssigneePicker id={id} compact={compact} runAgent={runAgent} value={threadAssignee(thread)} options={options} note={note ?? turnNote}
     onPick={(value) => void assignThread({ thread, value, options, csrf: assign.csrf, changed: (fields) => assign.changed(thread.id, fields) })}/>;
 }

@@ -21,7 +21,7 @@ type Ticket struct {
 	Sessions bool `json:"-"`
 }
 
-// AgentAssignment is the result of assigning an agent to a Thread. Job is the first Job
+// AgentAssignment is the result of assigning an agent to a Thread. Job is the run
 // the assignment started, or nil when it only pinned or cleared the agent.
 type AgentAssignment struct {
 	Thread   ThreadSnapshot
