@@ -104,11 +104,11 @@ test('a hint does not open when its button slides under a still mouse', async ({
 test.describe('touch controls', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
-  test('Refresh skips hover hints but keeps keyboard hints', async ({ page }) => {
+  test('Refresh shows no hint after a tap but keeps keyboard hints', async ({ page }) => {
     await board(page);
     const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
     await page.clock.install();
-    await refresh.hover();
+    await refresh.tap();
     await page.clock.runFor(500);
     await expect(refresh.locator('.icon-hint')).toBeHidden();
     await checkFocusHint(page, refresh, 'Refresh');
