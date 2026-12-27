@@ -20,17 +20,20 @@ const (
 	maxAgentNames = maxHarnessAgents + maxCreatedAgents + 8
 )
 
-// agentName is what the admin calls one agent. An empty field means the default: agentDefaultLabelLocked, and
-// initials made from the name.
+// agentName is what the admin calls one agent and wrote about it. An empty name means agentDefaultLabelLocked, and empty
+// initials are made from the name. Everyone reads the responsibility and the instructions, and the agent's runs get them.
 type agentName struct {
-	Name     string `json:"name,omitempty"`
-	Initials string `json:"initials,omitempty"`
+	Name         string `json:"name,omitempty"`
+	Initials     string `json:"initials,omitempty"`
+	Role         string `json:"role,omitempty"`
+	Instructions string `json:"instructions,omitempty"`
 }
 
 // wordsForNoAgent are the words the app shows where it means no certain agent.
 var wordsForNoAgent = []string{"Any agent", "Automatic", "Coding agent", "Factory"}
 
-// cleanAgentName trims a typed name and its initials, and reports why they cannot be used, or "".
+// cleanAgentName trims a typed name and its initials, and reports why they cannot be used, or "". It leaves the other
+// texts out; see agentTexts.
 func cleanAgentName(typed agentName) (agentName, string) {
 	name, initials := strings.TrimSpace(typed.Name), strings.ToUpper(strings.TrimSpace(typed.Initials))
 	// A name also stands in the history of notes, which has its own rules.
@@ -127,12 +130,20 @@ func (h *Handler) agentNameTakenLocked(agent string, chosen agentName, people []
 	return ""
 }
 
-// serveAgentName gives one agent a name and initials. It changes nothing else, so it takes no revision and never
-// disturbs the agent's model, confirmation or running check.
-func (h *Handler) serveAgentName(w http.ResponseWriter, agent string, typed agentName) {
+// serveAgentName gives one agent a name and initials, and its texts when change has them. It changes nothing else, so
+// it never disturbs the agent's model, confirmation or running check. The texts need the revision they were read with,
+// so that nobody overwrites what someone else just wrote. A name alone does not, as in browsers from before the texts.
+func (h *Handler) serveAgentName(w http.ResponseWriter, agent string, typed agentName, change agentTexts) {
 	chosen, problem := cleanAgentName(typed)
+	if problem == "" {
+		problem = change.clean()
+	}
 	if problem != "" {
 		writeError(w, 400, "invalid_request", problem)
+		return
+	}
+	if change.Revision == "" && (change.Role != nil || change.Instructions != nil) {
+		writeError(w, 400, "invalid_request", "Send the profile_revision of the agent with its responsibility or instructions.")
 		return
 	}
 	people := h.peopleNames()
@@ -155,13 +166,24 @@ func (h *Handler) serveAgentName(w http.ResponseWriter, agent string, typed agen
 		return
 	}
 	previous := h.harness.names
+	if change.Revision != "" && change.Revision != previous[agent].revision() {
+		writeError(w, 409, "conflict", "Someone else changed this agent. Reload before trying again.")
+		return
+	}
+	chosen.Role, chosen.Instructions = previous[agent].Role, previous[agent].Instructions
+	if change.Role != nil {
+		chosen.Role = *change.Role
+	}
+	if change.Instructions != nil {
+		chosen.Instructions = *change.Instructions
+	}
 	h.harness.names = h.namesWithLocked(agent, chosen)
 	if err := h.saveHarnessLocked(); err != nil {
 		h.harness.names = previous
-		writeError(w, 503, "unavailable", "The name could not be saved.")
+		writeError(w, 503, "unavailable", "The agent could not be saved.")
 		return
 	}
-	writeJSON(w, 200, map[string]string{"label": h.agentLabelLocked(agent), "initials": chosen.Initials})
+	writeJSON(w, 200, h.agentProfileLocked(agent))
 }
 
 // peopleNames lists what the teammates are called. People have their own lock, so read them before the harness lock.
@@ -212,7 +234,14 @@ func readAgentNames(data json.RawMessage) map[string]agentName {
 		var entry agentName
 		problem := "invalid entry"
 		if json.Unmarshal(stored[agent], &entry) == nil {
+			texts := agentTexts{Role: &entry.Role, Instructions: &entry.Instructions}
+			if texts.clean() != "" {
+				log.Printf("harness: a stored responsibility or instructions of an agent was left out because it cannot be used")
+				entry.Role, entry.Instructions = "", ""
+			}
+			role, instructions := entry.Role, entry.Instructions
 			entry, problem = cleanAgentName(entry)
+			entry.Role, entry.Instructions = role, instructions
 		}
 		name := strings.ToLower(entry.Name)
 		if problem != "" || agent == "" || !validAgentName(agent) || len(names) == maxAgentNames || usedNames[name] || usedInitials[entry.Initials] {

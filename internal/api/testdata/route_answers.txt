@@ -36,6 +36,7 @@
 /v1/digest/
 /v1/digest/extra
 /v1/digest%2Fextra
+/v1/agents
 /v1/people/
 /v1/people/extra
 /v1/people%2Fextra
@@ -75,18 +76,26 @@
 /v1/assets
 /v1/calendar
 
-  dashboard admin, dashboard submitter: any 404 not_found
-  operator token, submitter token, shared key, worker token, no sign-in: GET HEAD PUT PATCH DELETE OPTIONS 405 "POST" method_not_allowed; POST 401 unauthenticated
-/v1/webhooks/github/issues
-
-  dashboard admin: GET 200; HEAD POST PUT PATCH DELETE OPTIONS 404 not_found
-  dashboard submitter, submitter token: any 404 not_found
-  operator token, shared key: GET 200; HEAD POST PUT PATCH DELETE OPTIONS 405 "GET" method_not_allowed
+  dashboard admin, dashboard submitter, submitter token: any 404 not_found
+  operator token, shared key: GET 404 not_found; HEAD POST PUT PATCH DELETE OPTIONS 405 "GET" method_not_allowed
   worker token, no sign-in: any 401 unauthenticated
-/v1/operations
+/v1/agents/nobody
+/v1/threads/extra
+/v1/jobs/extra
+/v1/jobs/{job}/issue-provenance
+/v1/threads/jobs
+/v1/threads/entries
+/v1/assets/A-999999
+/v1/assets/none
 
   dashboard admin, dashboard submitter, operator token, submitter token, shared key: any 404 not_found
   worker token, no sign-in: any 401 unauthenticated
+/v1/agents/
+/v1/agents/nobody/extra
+/v1/agents/nobody%2Fextra
+/v1/compute/
+/v1/compute/nobody/extra
+/v1/compute/nobody%2Fextra
 /%761/operations
 /%761/worker-sessions
 /%761/harness
@@ -355,6 +364,29 @@
 /v1/assets/
 /v1/assets/{asset}/extra
 
+  dashboard admin: GET 200; HEAD POST PUT PATCH DELETE OPTIONS 404 not_found
+  dashboard submitter, submitter token: any 404 not_found
+  operator token, shared key: GET 200; HEAD POST PUT PATCH DELETE OPTIONS 405 "GET" method_not_allowed
+  worker token, no sign-in: any 401 unauthenticated
+/v1/compute
+/v1/operations
+
+  dashboard admin: GET 400 invalid_request; HEAD POST PUT PATCH DELETE OPTIONS 404 not_found
+  dashboard submitter, submitter token: any 404 not_found
+  operator token, shared key: GET 400 invalid_request; HEAD POST PUT PATCH DELETE OPTIONS 405 "GET" method_not_allowed
+  worker token, no sign-in: any 401 unauthenticated
+/v1/compute?limit=5
+
+  dashboard admin: GET HEAD POST PUT DELETE OPTIONS 404 not_found; PATCH 400 invalid_request
+  dashboard submitter, submitter token: any 404 not_found
+  operator token, shared key: GET HEAD POST PUT OPTIONS 405 "PATCH, DELETE" method_not_allowed; PATCH 400 invalid_request; DELETE 404 not_found
+  worker token, no sign-in: any 401 unauthenticated
+/v1/compute/nobody
+
+  dashboard admin, dashboard submitter: any 404 not_found
+  operator token, submitter token, shared key, worker token, no sign-in: GET HEAD PUT PATCH DELETE OPTIONS 405 "POST" method_not_allowed; POST 401 unauthenticated
+/v1/webhooks/github/issues
+
   dashboard admin, dashboard submitter: GET 200; HEAD POST PATCH OPTIONS 404 not_found; PUT 400 malformed_json; DELETE 503 durable_store_required
   operator token, submitter token, shared key: any 404 not_found
   worker token, no sign-in: any 401 unauthenticated
@@ -447,17 +479,6 @@
   worker token, no sign-in: any 401 unauthenticated
 /v1/threads
 /v1/threads?limit=5
-
-  dashboard admin, dashboard submitter, submitter token: any 404 not_found
-  operator token, shared key: GET 404 not_found; HEAD POST PUT PATCH DELETE OPTIONS 405 "GET" method_not_allowed
-  worker token, no sign-in: any 401 unauthenticated
-/v1/threads/extra
-/v1/jobs/extra
-/v1/jobs/{job}/issue-provenance
-/v1/threads/jobs
-/v1/threads/entries
-/v1/assets/A-999999
-/v1/assets/none
 
   dashboard admin, dashboard submitter, submitter token: GET HEAD PUT PATCH DELETE OPTIONS 404 not_found; POST 400 invalid_request
   operator token, shared key: GET HEAD PUT PATCH DELETE OPTIONS 405 "POST" method_not_allowed; POST 400 invalid_request

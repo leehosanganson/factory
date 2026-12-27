@@ -147,7 +147,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	dropNotes()
 	defer dropNotes()
 	notesDir, notesPrompt, notes := notesForAgent(ctx, config, claim, ws.OutputPath, sandboxed)
-	prompt = notesPrompt + prompt
+	prompt = briefPrompt(claim) + notesPrompt + prompt
 	harnessTask := harness.Task{
 		WorkDir: ws.WorktreePath, StateDir: stateDir, NotesDir: notesDir,
 		Prompt: prompt, ReplyLimit: min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes), Resume: resume,
@@ -518,4 +518,12 @@ func runHarnessTask(ctx context.Context, runner harness.Runner, task harness.Tas
 		return runner.Run(ctx, task)
 	}
 	return reply, err
+}
+
+// briefPrompt is what an admin wrote about the claim's agent. It goes before everything else the agent is told.
+func briefPrompt(claim remoteWorkerClaim) string {
+	if claim.Harness == nil {
+		return ""
+	}
+	return claim.Harness.Brief.Prompt()
 }

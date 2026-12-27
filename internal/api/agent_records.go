@@ -132,10 +132,10 @@ func (h *Handler) knownReportsLocked(workerID string, reports []harnessAgentRepo
 	return known
 }
 
-// adoptCreatedAgentsLocked gives the agents of a Worker's former IDs to its present one, while no Worker is connected
+// adoptFormerLocked gives the agents, the name and the pause of a Worker's former IDs to its present one, while no Worker is connected
 // under the former ID.
-func (h *Handler) adoptCreatedAgentsLocked(workerID string, former []string) {
-	changed := false
+func (h *Handler) adoptFormerLocked(workerID string, former []string) {
+	changed := h.adoptComputeLocked(workerID, former)
 	for _, agent := range h.harness.agents {
 		if old := agent.created.worker; old != "" && old != workerID && slices.Contains(former, old) && !h.workerThereLocked(old) {
 			agent.created.worker, changed = workerID, true
@@ -143,7 +143,7 @@ func (h *Handler) adoptCreatedAgentsLocked(workerID string, former []string) {
 	}
 	if changed {
 		if err := h.saveHarnessLocked(); err != nil {
-			log.Printf("harness: could not save the new computer of its agents: %v", err)
+			log.Printf("harness: could not save the new ID of a computer: %v", err)
 		}
 	}
 }
@@ -199,7 +199,7 @@ func (h *Handler) ownModelProblemLocked(agent *agentHarness) string {
 
 // serveCreateAgent makes an agent on one computer and has it checked. Making it is the wish to use it, so it takes work
 // as soon as the check passes.
-func (h *Handler) serveCreateAgent(w http.ResponseWriter, workerID, setupName string, typed agentName) {
+func (h *Handler) serveCreateAgent(w http.ResponseWriter, workerID, setupName string, typed agentName, texts agentTexts) {
 	if h.config.HarnessSettingsFile == "" {
 		writeError(w, 409, "conflict", "This server cannot save agents.")
 		return
@@ -208,9 +208,18 @@ func (h *Handler) serveCreateAgent(w http.ResponseWriter, workerID, setupName st
 	if problem == "" && chosen.Name == "" {
 		problem = "Give the agent a name."
 	}
+	if problem == "" {
+		problem = texts.clean()
+	}
 	if problem != "" {
 		writeError(w, 400, "invalid_request", problem)
 		return
+	}
+	if texts.Role != nil {
+		chosen.Role = *texts.Role
+	}
+	if texts.Instructions != nil {
+		chosen.Instructions = *texts.Instructions
 	}
 	people := h.peopleNames()
 	h.harness.mu.Lock()
