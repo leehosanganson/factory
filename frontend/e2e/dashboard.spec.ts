@@ -113,8 +113,8 @@ test('blocked submissions explain setup and preserve input', async ({ page }) =>
   await page.locator('.drafts-tray summary').click();
   await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
   await page.getByRole('link', { name: 'Set up agent' }).first().click();
-  await expect(page.getByRole('heading', { name: 'New agent' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Connect a computer' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Add agent' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Add compute' })).toBeVisible();
 });
 
 test('operator picks a Worker model, and one press saves, tests and uses it, also when the page is left', { tag: '@core' }, async ({ page }) => {
@@ -351,7 +351,7 @@ test('operator saves an API key that is never shown again, then removes it',{ ta
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await openAiModelSettings(page);
-  await expect(page.getByText("Factory's helper has no login or key for Anthropic. Paste a key in the API key box.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Add an API key for Anthropic.", { exact: true })).toBeVisible();
   const key = page.getByLabel('API key for Anthropic', { exact: true });
   await expect(key).toHaveAttribute('type', 'password');
   await expect(page.getByText("No key. Uses the server’s own sign-in, if any.", { exact: true })).toBeVisible();
@@ -437,7 +437,7 @@ test('a confirmed model that is not ready yet says what to check', { tag: '@core
   await page.getByRole('button', { name: 'Sign in' }).click();
   await openAiModelSettings(page);
   await expect(page.locator('.model-state')).toHaveText('Blocked');
-  await expect(page.getByText("Check that Factory's helper is running and signed in.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Check that the compute is online and signed in.", { exact: true })).toBeVisible();
 });
 
 test('operator returning from confirmed AI model settings sees readiness without reloading', { tag: '@core' }, async ({ page }) => {
@@ -485,18 +485,18 @@ test('operator sees a specific message for a failed Worker check', { tag: '@core
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await openAiModelSettings(page);
-  await expect(page.getByText("Factory's helper has no login or key for litellm. Sign in with claude for Claude Code, or add the key to Pi's models.json or auth.json, then restart the helper with make up.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Sign in on the compute and try again.", { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Use this model for new work', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Use this model', exact: true })).toBeEnabled();
 });
 
 for (const [reason, words] of [
-  ['authentication_rejected', "Anthropic did not accept the helper's login or key. Replace the key or sign the helper in again."],
+  ['authentication_rejected', "Anthropic rejected the login or key. Replace the key or sign in again."],
   ['model_unavailable', 'Anthropic does not offer sonnet. Pick another model.'],
-  ['provider_unreachable', "Factory's helper could not connect to Anthropic. Check its internet connection and the AI service address."],
-  ['timeout', 'Anthropic took too long to answer. Wait a few minutes.'],
-  ['unknown_provider', "Factory's helper does not know an AI service named Anthropic. Choose one from the list or correct the name."],
-  ['something_new', "The test failed for an unknown reason. Check the helper's lines in make logs."],
+  ['provider_unreachable', "Check the network connection and service address."],
+  ['timeout', 'The test timed out. Try again.'],
+  ['unknown_provider', "Unknown AI service. Choose another or check the name."],
+  ['something_new', "Test failed. Check the harness logs and try again."],
 ]) {
   test(`a failed model test says what happened and what to do: ${reason}`, async ({ page }) => {
     const fixture = await runtime();

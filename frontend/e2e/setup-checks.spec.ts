@@ -137,8 +137,8 @@ test('the main screens use plain words for Factory\'s helper', async ({ page }, 
   const runtime = await fixture(testInfo);
   await signIn(page, runtime);
   await openSettings(page, 'users');
-  await page.getByRole('button', { name: 'New agent' }).click();
-  await expect(page.getByText('No computer connected')).toBeVisible();
+  await page.getByRole('button', { name: 'Add agent' }).click();
+  await expect(page.getByText('No compute connected')).toBeVisible();
   await expect(page.locator('main')).not.toContainText('Worker');
   await page.getByRole("link", { name: "Schedules", exact: true }).click();
   await expect(page.getByRole('button', { name: 'New schedule', exact: true })).toBeVisible();

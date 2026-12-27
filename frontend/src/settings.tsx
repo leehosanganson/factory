@@ -20,6 +20,7 @@ const sections = {
   'code/folder': 'Projects folder',
   'code/github': 'GitHub',
   users: 'Users',
+  compute: 'Compute',
   checks: 'Project checks',
   issues: 'Issue intake',
   notifications: 'Notifications',
@@ -42,7 +43,7 @@ export const notificationSettings = '#settings/notifications';
 export const settingsTitle = (section: Section) => sections[section];
 
 const identities = {
-  'ai-model': 'agent', users: 'people', notifications: 'notifications',
+  compute: 'monitor', 'ai-model': 'agent', users: 'people', notifications: 'notifications',
   code: 'code', 'code/github': 'pullRequest', 'code/folder': 'folder', 'code/link': 'link',
   checks: 'checklist', issues: 'tag', activity: 'history',
 } as const;
@@ -183,7 +184,8 @@ export function SettingsOverview({ retry, session, source, alertsOn, browserStat
           {agent.status}
           {team.state === 'known' && (team.members > 0 || team.invites > 0) && <TeamFaces names={team.names} invites={team.invites}/>}
         </>}/>
-        <Row section="activity" status="Helper sessions and runs"/>
+        <Row section="compute" status="Agent harnesses"/>
+        <Row section="activity" status="Sessions and runs"/>
         <Row section="notifications" tone={alertsOn ? 'ok' : 'idle'} status={alertsOn ? '' : browserStatus === 'Off in this browser' ? 'Off' : browserStatus}/>
       </ul>
     </section>
