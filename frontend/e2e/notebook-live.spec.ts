@@ -900,6 +900,46 @@ test('a note just left is saved before the pages are listed and searched', async
   expect(listed.filter((text) => !text.includes('Marzipan'))).toEqual([]);
 });
 
+test('when a note just left cannot be saved, the pages still load and its text is there when it is opened again', async ({ page }) => {
+  const mock = new LiveMock(planText);
+  mock.savesSoon = false;
+  const editor = await openPlan(page, mock);
+  let refused = 0;
+  await page.route('**/live/save', (route) => {
+    refused++;
+    return route.fulfill({ status: 503, json: { error: { code: 'notebook_unavailable', message: 'The notebook could not be reached.' } } });
+  });
+  await placePageCursor(editor, 0);
+  await page.keyboard.type('Marzipan ');
+  await expect.poll(() => mock.text).toBe(title + 'Marzipan ' + planBody);
+  await page.getByRole('link', { name: 'Back to pages' }).click();
+  await page.getByRole('main').getByRole('link', { name: 'Renovation plan' }).click();
+  await expectPageValue(editor, 'Marzipan ' + planBody);
+  expect(refused).toBe(1);
+  expect(mock.disk).toBe(planText);
+});
+
+test('when saving a note just left gets no answer, the pages load after five seconds', async ({ page }) => {
+  await page.clock.install();
+  const mock = new LiveMock(planText);
+  mock.savesSoon = false;
+  mock.saving = new Promise(() => undefined);
+  const editor = await openPlan(page, mock);
+  await placePageCursor(editor, 0);
+  await page.keyboard.type('Marzipan ');
+  await expect.poll(() => mock.text).toBe(title + 'Marzipan ' + planBody);
+  const asked = page.waitForRequest((request) => request.url().endsWith('/live/save'));
+  await page.getByRole('link', { name: 'Back to pages' }).click();
+  await asked;
+  const plan = page.getByRole('main').getByRole('link', { name: 'Renovation plan' });
+  await page.clock.runFor(2000);
+  await expect(plan).toHaveCount(0);
+  await page.clock.runFor(3000);
+  await expect(plan).toBeVisible();
+  await plan.click();
+  await expectPageValue(editor, 'Marzipan ' + planBody);
+});
+
 test('an agent at work shows with its activity, and its suggestions arrive when it finishes', async ({ page }) => {
   const mock = new LiveMock(planText);
   mock.delegate('working', 'Reading the page');

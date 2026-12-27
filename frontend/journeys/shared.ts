@@ -164,10 +164,6 @@ export async function join({ page, invite: link, login }: Teammate) {
   await page.getByRole('button', { name: 'Join', exact: true }).click();
 }
 
-// untilStored looks again until a note that was just written is in the project. The server stores it about a second after the last
-// person leaves it, and the other pages show what was there when they were opened.
-export const untilStored = (look: () => Promise<void>) => expect(look).toPass({ timeout: 10_000 });
-
 // choose picks from a list that opens under its field.
 export async function choose(page: Page, field: Locator, option: string | RegExp) {
   await field.click();

@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, type Page } from '@playwright/test';
-import { awayFromMidnight, closeTicket, Given, openPage, openProject, Then, untilStored, When } from './shared.js';
+import { awayFromMidnight, closeTicket, Given, openPage, openProject, Then, When } from './shared.js';
 
 const pageText = (page: Page) => page.getByRole('textbox', { name: 'Page text', exact: true });
 
@@ -83,10 +83,7 @@ When('I add a link to the note {string}', ({ page }, title: string) => link(page
 When('I follow the link to {string}', ({ page }, title: string) => linkTo(page, title).click());
 Then('{string} is linked from {string}', async ({ page }, title: string, from: string) => {
   await expect(page.getByRole('heading', { name: title }).first()).toBeVisible();
-  await untilStored(async () => {
-    await page.reload();
-    await expect(page.getByRole('region', { name: 'Linked from' }).getByRole('link', { name: new RegExp(`^${from}`) })).toBeVisible({ timeout: 2000 });
-  });
+  await expect(page.getByRole('region', { name: 'Linked from' }).getByRole('link', { name: new RegExp(`^${from}`) })).toBeVisible();
 });
 
 When('I leave the note', ({ page }) => openPage(page, 'Board'));
@@ -97,14 +94,14 @@ When('I change the note {string} to {string}', async ({ page }, title: string, w
   await page.keyboard.press('Control+a');
   await page.keyboard.type(words);
 });
-// The history has the empty note, and one version for each time I left it for more than a second.
+// The history has the empty note, and one version for each time I changed it and left it.
 const versions = (page: Page) => page.getByRole('list', { name: 'Versions' }).getByRole('link');
-const historyHas = (page: Page, title: string, count: number) => untilStored(async () => {
+const historyHas = async (page: Page, title: string, count: number) => {
   await openPage(page, 'Board');
   await openNote(page, 'Garden', title);
   await page.getByRole('link', { name: 'History', exact: true }).click();
-  await expect(versions(page)).toHaveCount(count, { timeout: 2000 });
-});
+  await expect(versions(page)).toHaveCount(count);
+};
 Then('the history of {string} has {int} versions', ({ page }, title: string, count: number) => historyHas(page, title, count));
 When('I bring back the version before the last change of {string}', async ({ page }, title: string) => {
   await historyHas(page, title, 3);
@@ -140,11 +137,8 @@ Then('the note shows the picture {string}', async ({ page }, name: string) => {
   await expect.poll(() => picture.evaluate((shown: HTMLImageElement) => shown.naturalWidth > 0 && shown.src.startsWith('https:'))).toBe(true);
 });
 Then('{string} is in Assets', async ({ page }, name: string) => {
-  await untilStored(async () => {
-    await openPage(page, 'Board');
-    await openPage(page, 'Assets');
-    await expect(page.getByRole('list', { name: 'Assets' }).getByRole('link', { name, exact: true })).toBeVisible({ timeout: 2000 });
-  });
+  await openPage(page, 'Assets');
+  await expect(page.getByRole('list', { name: 'Assets' }).getByRole('link', { name, exact: true })).toBeVisible();
 });
 
 const openComment = (page: Page) => page.getByRole('group', { name: 'Comment', exact: true });
@@ -178,12 +172,8 @@ When('I mark the note as a decision', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Type: Decision', exact: true })).toBeVisible();
 });
 When('I look for decisions in Assets', async ({ page }) => {
-  await untilStored(async () => {
-    await openPage(page, 'Board');
-    await openPage(page, 'Assets');
-    await page.getByRole('group', { name: 'Kind', exact: true }).getByRole('button', { name: 'Decisions', exact: true }).click();
-    await expect(page.getByRole('list', { name: 'Assets' }).getByRole('listitem').first()).toBeVisible({ timeout: 2000 });
-  });
+  await openPage(page, 'Assets');
+  await page.getByRole('group', { name: 'Kind', exact: true }).getByRole('button', { name: 'Decisions', exact: true }).click();
 });
 
 let file: { name: string; text: string };
