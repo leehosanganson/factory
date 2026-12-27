@@ -607,15 +607,20 @@ var leakExamples = map[string][]leakCall{
 	},
 
 	// Every signed-in person.
-	"GET /v1/people":        {{}},
-	"GET /v1/browser-push":  {{}},
-	"POST /v1/browser-push": {{body: `{"action":"unsubscribe","endpoint":"https://push.example/{project}"}`}},
+	"GET /v1/people": {{}},
+	// An agent belongs to the whole server. Its name says nothing about a project.
+	"GET /v1/agents/{agent}": {{path: "/v1/agents/{project}"}},
+	"GET /v1/browser-push":   {{}},
+	"POST /v1/browser-push":  {{body: `{"action":"unsubscribe","endpoint":"https://push.example/{project}"}`}},
 
 	// Only an admin.
 	"GET /v1/operations":                    {{}, {path: "/v1/operations?project={project}"}},
 	"GET /v1/worker-sessions":               {{}, {path: "/v1/worker-sessions?limit=5"}},
 	"GET /v1/harness":                       {{}},
 	"POST /v1/harness":                      {{body: `{"agent":"codex","enabled":true}`}},
+	"GET /v1/compute":                       {{}},
+	"PATCH /v1/compute/{id}":                {{path: "/v1/compute/{project}", body: `{"paused":true}`}},
+	"DELETE /v1/compute/{id}":               {{path: "/v1/compute/{project}"}},
 	"GET /v1/phone-alerts":                  {{}},
 	"POST /v1/phone-alerts":                 {{body: `{"action":"test"}`}},
 	"GET /v1/projects/access":               {{}},

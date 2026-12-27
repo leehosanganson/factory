@@ -219,6 +219,32 @@ func postgresFilesWorker(notebook string) string {
 		ORDER BY run.status='succeeded' DESC, CASE WHEN run.status='succeeded' THEN -earlier.position ELSE earlier.position END LIMIT 1)`
 }
 
+// RunningByWorker counts the runs that go on now, by the Worker that has them.
+func (s *PostgresStore) RunningByWorker(ctx context.Context) (map[string]int, error) {
+	if err := s.checkOpen(); err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT o.worker_id,COUNT(*) FROM factory_jobs j JOIN factory_rest_worker_ownership o ON o.job_id=j.id
+		WHERE j.status='running' AND o.lease_until>clock_timestamp() GROUP BY o.worker_id`)
+	if err != nil {
+		return nil, errors.New("read PostgreSQL runs by Worker")
+	}
+	defer rows.Close()
+	running := map[string]int{}
+	for rows.Next() {
+		var worker string
+		var count int
+		if rows.Scan(&worker, &count) != nil {
+			return nil, errors.New("read PostgreSQL runs by Worker")
+		}
+		running[worker] = count
+	}
+	if rows.Err() != nil {
+		return nil, errors.New("read PostgreSQL runs by Worker")
+	}
+	return running, nil
+}
+
 // FilesWorker returns the ID of the only Worker that may claim a queued run, because it has the files the run goes on
 // from. That Worker can have another ID by now; see FolderEligibility. It is empty when any Worker may. The other stores
 // have no such run: they cannot have remote Workers.

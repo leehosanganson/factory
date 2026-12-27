@@ -631,6 +631,8 @@ type HarnessSelection struct {
 	Revision   uint64 `json:"revision"`
 	Provider   string `json:"provider"`
 	Model      string `json:"model"`
+	// Brief is kept with the claim, so a run keeps the one it started with.
+	Brief AgentBrief `json:"brief,omitzero"`
 }
 
 // AttemptClaim pairs a claimed job snapshot with its fencing identity.

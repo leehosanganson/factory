@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
 
 // SavedModelKey is all the browser learns about a stored API key.
@@ -28,6 +30,8 @@ type WorkerHarnessReply struct {
 	Agent string `json:"agent,omitempty"`
 	// Harness names the setup to run when the claim's agent is one an admin made.
 	Harness string `json:"harness,omitempty"`
+	// Brief is what the claim's agent is told about itself. It is sent only to Workers that claim with agent_briefs.
+	Brief restjobs.AgentBrief `json:"brief,omitzero"`
 	// Agents carries each reported agent's settings to a Worker that sends named agents.
 	Agents map[string]WorkerAgentReply `json:"agents,omitempty"`
 }
