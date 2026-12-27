@@ -69,7 +69,12 @@
 /v1/calendar/
 /v1/calendar/extra
 /v1/calendar%2Fextra
+
+  dashboard admin, dashboard submitter, submitter token: GET 400 invalid_request; HEAD POST PUT PATCH DELETE OPTIONS 404 not_found
+  operator token, shared key: GET 400 invalid_request; HEAD POST PUT PATCH DELETE OPTIONS 405 "GET" method_not_allowed
+  worker token, no sign-in: any 401 unauthenticated
 /v1/assets
+/v1/calendar
 
   dashboard admin, dashboard submitter, submitter token: any 404 not_found
   operator token, shared key: GET 404 not_found; HEAD POST PUT PATCH DELETE OPTIONS 405 "GET" method_not_allowed
@@ -873,11 +878,6 @@
   worker token, no sign-in: any 401 unauthenticated
 /v1/project-folders/{project}
 /v1/project-folders/{project}?limit=5
-
-  dashboard admin, dashboard submitter, submitter token: GET 400 invalid_request; HEAD POST PUT PATCH DELETE OPTIONS 404 not_found
-  operator token, shared key: GET 400 invalid_request; HEAD POST PUT PATCH DELETE OPTIONS 405 "GET" method_not_allowed
-  worker token, no sign-in: any 401 unauthenticated
-/v1/calendar
 
   dashboard admin, dashboard submitter, submitter token: GET HEAD PUT PATCH DELETE OPTIONS 404 not_found; POST 400 malformed_json
   operator token: GET HEAD PUT PATCH DELETE OPTIONS 405 "POST" method_not_allowed; POST 400 malformed_json

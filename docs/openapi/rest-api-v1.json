@@ -339,6 +339,27 @@
         }
       }
     },
+    "/v1/assets": {
+      "get": {
+        "operationId": "listAssets",
+        "summary": "List the assets of a project, or look up assets by ID",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator", "named submitter" ],
+        "description": "Send exactly one of project and ids. With project it lists the assets of the project that holds this folder, newest first, at most 1000. With ids it answers these assets in the order asked, and leaves out those that do not exist or that the caller may not open. A folder that does not exist or that the caller may not open answers 404. The dashboard shows schedules to an administrator only.",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          { "name": "project", "in": "query", "description": "The name of a folder.", "schema": { "type": "string", "minLength": 1 } },
+          { "name": "ids", "in": "query", "description": "Up to 100 asset IDs with commas between them, in either case.", "schema": { "type": "string", "pattern": "^[Aa]-[1-9][0-9]*(,[Aa]-[1-9][0-9]*){0,99}$" } }
+        ],
+        "responses": {
+          "200": { "description": "The assets.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AssetList" } } } },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "description": "Only GET is supported on this path." },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
     "/v1/assets/{id}": {
       "get": {
         "operationId": "getAsset",
@@ -3073,6 +3094,30 @@
           "project": { "type": "string", "description": "The folder that holds the asset." },
           "id": { "type": "string", "description": "The ID of a ticket or a schedule." },
           "file": { "type": "string", "description": "The file name of a page or a picture." }
+        }
+      },
+      "AssetList": {
+        "type": "object",
+        "required": [ "assets", "incomplete" ],
+        "additionalProperties": false,
+        "properties": {
+          "assets": { "type": "array", "maxItems": 1000, "items": { "$ref": "#/components/schemas/AssetRow" } },
+          "incomplete": { "type": "boolean", "description": "True when a notebook did not answer, an ID could not be read, or there are more assets than the list holds." }
+        }
+      },
+      "AssetRow": {
+        "type": "object",
+        "required": [ "asset_id", "kind", "title", "project" ],
+        "additionalProperties": false,
+        "properties": {
+          "asset_id": { "$ref": "#/components/schemas/AssetID" },
+          "kind": { "type": "string", "enum": [ "ticket", "page", "picture", "schedule", "code" ] },
+          "title": { "type": "string", "description": "The name of the asset today. A picture, and a page whose notebook does not answer, has its file name." },
+          "project": { "type": "string", "description": "The folder that holds the asset." },
+          "id": { "type": "string", "description": "The ID of a ticket or a schedule." },
+          "file": { "type": "string", "description": "The file name of a page or a picture." },
+          "type": { "type": "string", "description": "What a page is, such as note or decision. Left out when it is not known." },
+          "done": { "type": "boolean", "description": "Whether a ticket is done. Only on tickets." }
         }
       },
       "ThreadState": {

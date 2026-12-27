@@ -1,4 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useLinkedAssets } from './asset-data';
+import { AssetLinks, type AssetMap } from './asset-links';
 import { notebookCall, type PageInfo, type PageList } from './notebook-api';
 import { notebookPageHref } from './notebook-links';
 
@@ -43,14 +45,14 @@ export const PageLinkContext = createContext<PageLinkFacts | null>(null);
 export const LinkWords = createContext(false);
 
 // PageLinks makes the page links in rendered Markdown under it work, as links between this notebook's pages.
-export function PageLinks({ name, pages, children }: PageLinkFacts & { children: ReactNode }) {
+export function PageLinks({ name, pages, assets, children }: PageLinkFacts & { assets?: AssetMap; children: ReactNode }) {
   const facts = useMemo(() => ({ name, pages }), [name, pages]);
-  return <PageLinkContext value={facts}>{children}</PageLinkContext>;
+  return <PageLinkContext value={facts}>{assets ? <AssetLinks value={assets}>{children}</AssetLinks> : children}</PageLinkContext>;
 }
 
 // LoadedPageLinks is PageLinks for a screen that has no page list of its own. text is the Markdown it shows.
 export function LoadedPageLinks({ name, text, children }: { name: string; text: string; children: ReactNode }) {
-  return <PageLinks name={name} pages={usePages(name, text).pages}>{children}</PageLinks>;
+  return <PageLinks name={name} pages={usePages(name, text).pages} assets={useLinkedAssets(text)}>{children}</PageLinks>;
 }
 
 // PageAnchor is a link to a page, or its words and address where the text does not belong to a notebook.

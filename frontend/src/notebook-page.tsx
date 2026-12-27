@@ -44,7 +44,8 @@ import { sectionSpan } from './live/sections';
 import { agentAtStart, type AgentChoice } from './agent-field';
 import { EditorMenu } from './editor/menu';
 import { EditorMenuList } from './editor/menu-list';
-import { insertOptions, pageOptions } from './editor/insert';
+import { useAssetChoices, useLinkedAssets } from './asset-data';
+import { assetOptions, insertOptions, pageOptions } from './editor/insert';
 
 // One notebook page, rendered from Markdown and edited in a Markdown editor, with its unsaved-text guard.
 
@@ -255,7 +256,9 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   const [instructText, setInstructText] = useState('');
   // instructAgent is the agent the "/" menu named for the selected section, until that selection goes.
   const [instructAgent, setInstructAgent] = useState<AgentChoice | null>(null);
-  // menu is the list that opens at the cursor for "/" and "[[". Its rows follow the agents and pages as they load.
+  const [assetQuery, setAssetQuery] = useState<string>();
+  const choices = useAssetChoices(name, assetQuery);
+  const assets = useLinkedAssets(draft + '\n' + (latest?.content ?? ''));
   const [menu] = useState(() => new EditorMenu());
   const [pictureError, setPictureError] = useState('');
   // sending counts the pictures being added. Their upload stops when the page is left.
@@ -282,9 +285,10 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   }, [preview]);
   const { list: pageList, pages, load: loadPages } = usePages(name, draft, mode === 'live');
   useEffect(() => {
-    links.setPages(pages);
+    links.setPages(pages, assets);
     menu.refresh();
-  }, [links, menu, pages, editorGeneration, liveSession]);
+  }, [links, menu, pages, assets, editorGeneration, liveSession]);
+  useEffect(() => { menu.refresh(); }, [menu, choices]);
   const settle = useRef<{ timer?: number; pointer: boolean }>({ pointer: false });
   const csrfRef = useRef(csrf);
   csrfRef.current = csrf;
@@ -538,6 +542,13 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   const dropped = useRef(blockMoved);
   useEffect(() => { dropped.current = blockMoved; });
   const [grip] = useState(() => blockDrag((outcome) => dropped.current(outcome, 'Moved')));
+  menu.onAssetQuery = setAssetQuery;
+  menu.assets = (query, lineStart) => {
+    const agents = lineStart ? setup.agents ?? [] : [];
+    // A complete agent name at the start of a line belongs to the existing hand-off on Enter.
+    if (agentAtStart(agents, query) || /^\d{4}-/.test(query)) return [];
+    return assetOptions(choices, agents, query);
+  };
   menu.options = (kind, state) => (kind === 'insert' ? insertOptions(setup.agents ?? [], assignSection, cellAt(state, state.selection.main.head) !== null) : pageOptions((pageList ?? []).filter((page) => page.file !== file)));
   menu.onOpen = (kind) => { if (kind === 'page') loadPages(); };
 
@@ -941,7 +952,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
       {stale && <button type="button" className="secondary" onClick={() => void reload()}>Reload</button>}
       <div className="page-editor-panes" data-view={preview && !handing ? 'preview' : 'write'}>
         <div className="page-editor" ref={editorBox} data-instructing={instructShown || undefined} onPointerDownCapture={() => { settle.current.pointer = true; }}>
-          <p id="page-text-hint" className="sr-only">Select text to format it{liveSession ? ', or press Control+Shift+Enter (Command+Shift+Enter on a Mac) to tell an agent what to do with it, or Control+Alt+M (Command+Option+M on a Mac) to comment on it' : ''}. Add a date like @2026-12-18, or a date and time like @2026-12-18 14:30, to a line to see it on This week. Type / to insert a picture, heading, list or table, and [[ to link to a page. Control+Alt+O (Command+Option+O on a Mac) opens the page outline. Control+Enter opens the link at the cursor, and Alt with an arrow key moves its block.</p>
+          <p id="page-text-hint" className="sr-only">Select text to format it{liveSession ? ', or press Control+Shift+Enter (Command+Shift+Enter on a Mac) to tell an agent what to do with it, or Control+Alt+M (Command+Option+M on a Mac) to comment on it' : ''}. Add a date like @2026-12-18, or a date and time like @2026-12-18 14:30, to a line to see it on This week. Type @ to link an asset, / to insert a picture, heading, list or table, and [[ to link to a page. Control+Alt+O (Command+Option+O on a Mac) opens the page outline. Control+Enter opens the link at the cursor, and Alt with an arrow key moves its block.</p>
           <MarkdownEditor id="page-text" label="Page text" describedBy="page-text-hint" autoFocus={!matchMedia(phoneLayout).matches}
             key={liveSession ? `live-${editorGeneration}-${raw}-${prefix.length - headSize(draft)}` : undefined}
             live={liveSession ? () => openLiveEditor(liveSession) : undefined}
@@ -1056,7 +1067,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
         <section className="page-preview" aria-label="Preview">
           <article className="page-body" aria-label="Page" ref={bodyRef}>
             <PageBoundary>
-              <PageLinks name={name} pages={pages}><Markdown source={pageBody(previewSource)} shift={1} skipTitle={loaded.page.title} tableDownload={downloadTable} /></PageLinks>
+              <PageLinks name={name} pages={pages} assets={assets}><Markdown source={pageBody(previewSource)} shift={1} skipTitle={loaded.page.title} tableDownload={downloadTable} /></PageLinks>
             </PageBoundary>
           </article>
         </section>
@@ -1066,7 +1077,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
           <h2>Latest version</h2>
           <div className="page-body">
             <PageBoundary>
-              <PageLinks name={name} pages={pages}><Markdown source={pageBody(latest.content)} shift={1} /></PageLinks>
+              <PageLinks name={name} pages={pages} assets={assets}><Markdown source={pageBody(latest.content)} shift={1} /></PageLinks>
             </PageBoundary>
           </div>
         </section>

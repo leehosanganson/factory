@@ -583,6 +583,7 @@ var leakReaders = map[string]func(*testing.T){
 	"GET /v1/digest":         TestDigestOfLimitedProjects,
 	"GET /v1/notifications":  TestInboxOfLimitedProjects,
 	"GET /v1/project-groups": TestProjectGroupsOfLimitedFolders,
+	"GET /v1/assets":         TestAssetsOfLimitedProjects,
 	// A folder of a project has its cards there, so also a member finds none of the limited ones at these.
 	"GET /v1/project-folders/{alias}/canvas":    TestCanvasOfLimitedFolders,
 	"PUT /v1/project-folders/{alias}/canvas":    TestCanvasOfLimitedFolders,

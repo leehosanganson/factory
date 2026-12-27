@@ -1,6 +1,7 @@
 package restjobs
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -40,6 +41,10 @@ func mentionBoundary(rest string) bool {
 	return !unicode.IsLetter(r) && !unicode.IsNumber(r) && !unicode.IsMark(r) && !strings.ContainsRune("_-@", r)
 }
 
+// linkedAsset is a link to an asset, as the web app writes it. Its label is the asset's title, which can hold an "@name"
+// that the writer of the comment did not mean.
+var linkedAsset = regexp.MustCompile(`\[(?:[^\[\]\\\n]|\\[\[\]\\])*\]\(#asset/A-[1-9][0-9]*\)`)
+
 func resolveMentions(body string, choices []Mention) []Mention {
 	mentions := []Mention{}
 	aliases := make(map[string]Mention)
@@ -53,7 +58,7 @@ func resolveMentions(body string, choices []Mention) []Mention {
 			}
 		}
 	}
-	body = strings.ToLower(body)
+	body = strings.ToLower(linkedAsset.ReplaceAllString(body, " "))
 	for i, r := range body {
 		if r != '@' {
 			continue

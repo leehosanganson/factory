@@ -342,6 +342,8 @@ Factory's plain address opens the Board. An operator with no project sees the fi
 
 Every asset has one short ID, such as `A-142`: a ticket, a note, decision or research page, a picture, a schedule and the code of a project. One sequence numbers them all from 1, and two assets never share a number. A new title or type keeps the ID. A page or picture also keeps its ID when a result that you keep gives its file another name, and when you put that result back. Factory takes it for a new asset when the result also rewrote most of its text, or when somebody renames the file in the folder, outside Factory. The ID of a page or picture belongs to its file name, so a new one with the file name of a deleted one gets that ID again. Goals, calendar events and notebooks have no ID.
 
+In a note or ticket comment, type `@` to link to an asset in the same project. Factory saves the title and ID as Markdown, for example `[Order the soil](#asset/A-142)`. While the link loads, you see the saved words. If the asset is gone or you cannot open it, those words stay plain text. Otherwise you see its type mark and current title. An empty circle means an open ticket and a checked circle means done. Hover or focus to see the type, ID, title and ticket state. Press the link to open the asset.
+
 An open ticket (in its window and on its full page), page and schedule shows its type and ID at the top right, such as **Decision A-142**. Press the ID to copy it. When the browser refuses to copy, the ID is selected instead. When the server cannot number an asset at the moment, only the type shows. A picture opens as the plain picture and code opens its project, so neither has a place for its ID.
 
 The list on **Assets** shows the ID of each asset. Type an ID in **Ctrl+K** or in the search field on **Assets** to find its asset, in capitals or not; Assets marks the ID it found. Assets searches the lists it has read, so a page beyond the first 200 of a notebook is found with Ctrl+K only.
@@ -349,6 +351,8 @@ The list on **Assets** shows the ID of each asset. Type an ID in **Ctrl+K** or i
 The address `#asset/A-142` opens the asset and gives way to the asset's own address, so Back does not return to it. An ID that does not exist and one of an asset you cannot see both say **This asset is not available.** A schedule's own address is `#operations/<id>`. Only an operator can open it, as with the Schedules page.
 
 `GET /v1/assets/{id}` answers the `kind` (`ticket`, `page`, `picture`, `schedule` or `code`), the project and what opens it: `id` for a ticket or schedule, `file` for a page or picture. Lists and single answers of tickets, pages, pictures and schedules carry the ID as `asset_id`, and `GET /v1/project-groups` carries those of code in `code`. An ID is given the first time an answer names the asset. The database keeps the IDs; a server without one starts again at 1 after a restart. An answer without `asset_id` means that the server could not read or give the ID.
+
+`GET /v1/assets?project=<folder>` lists the assets of the project that holds the folder, at most 1000 and at most 500 of them tickets, each with its title. `GET /v1/assets?ids=A-142,A-31` answers up to 100 assets by ID. Both leave out what you cannot see. `incomplete` says that a notebook did not answer within four seconds, or that there are more assets.
 
 ## Weekly digest ("This week")
 

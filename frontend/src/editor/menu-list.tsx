@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
+import { AssetTitle } from '../asset-links';
 import { Icon, type IconName } from '../icons';
 import type { EditorMenu } from './menu';
 
@@ -6,7 +7,7 @@ const insertIcons: Record<string, IconName> = {
   h1: 'heading', h2: 'heading', h3: 'heading', bullet: 'bulletList', numbered: 'numberList', checklist: 'checklist',
   quote: 'bubble', code: 'code', table: 'workbench', divider: 'minus', date: 'calendar', picture: 'picture', page: 'link',
 };
-const labels = { insert: 'Insert', page: 'Pages' };
+const labels = { insert: 'Insert', page: 'Pages', asset: 'Assets' };
 const gap = 4;
 const tallest = 340;
 // The list's own padding and border, and the chevron's strip under a list that scrolls, as in styles/notebook-editor.css.
@@ -83,13 +84,13 @@ export function EditorMenuList({ menu, container }: { menu: EditorMenu; containe
   }, [active, place]);
   if (!shown) return null;
   return (
-    <div className="editor-menu" style={place ? { top: place.top, left: place.left } : { visibility: 'hidden' }} onMouseDown={(event) => event.preventDefault()}>
+    <div className="editor-menu" data-menu={shown.kind} style={place ? { top: place.top, left: place.left } : { visibility: 'hidden' }} onMouseDown={(event) => event.preventDefault()}>
       <ul ref={list} id="page-menu" role="listbox" tabIndex={0} aria-label={labels[shown.kind]} style={place ? { height: place.height } : undefined} onScroll={readEnd}>
         {shown.options.map((option, index) => (
           <li key={option.id} id={`page-menu-${index}`} role="option" aria-selected={index === shown.active}
             // A mouse that rests while the list moves under it does not choose.
             onPointerMove={(event) => { if (event.pointerType === 'mouse' && (event.movementX || event.movementY)) menu.point(index); }} onClick={() => menu.pick(option)}>
-            {shown.kind === 'page' ? <span title={option.label}>{option.label}</span> :
+            {option.asset ? <AssetTitle asset={option.asset}/> : shown.kind === 'page' ? <span title={option.label}>{option.label}</span> :
               <span className="insert-choice"><Icon name={insertIcons[option.id] ?? 'assign'} /><span>{option.label}</span></span>}
             {option.note && <span className="muted">{option.note}</span>}
           </li>

@@ -4,6 +4,7 @@ export function decodeRequestID(value: string) {
   try { return decodeURIComponent(value); } catch { return value; }
 }
 
+export const folderAddress = '#project/folder/';
 export const notebookAssets = '#everything?kind=notebook';
 export const createNotebook = notebookAssets + '&new=notebook';
 

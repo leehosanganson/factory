@@ -103,16 +103,28 @@ export function saveComposeFor(project: string, goal: string, details?: TicketDe
 }
 
 // The follow-up text is also kept in memory for this page, so it survives a remount even when storage is blocked.
+export type DraftLink = { at: number; title: string; asset_id: string };
 const unsentFollowups = new Map<string, string>();
+const linkedPrefix = 'factory.followup.v2:';
 
-export function loadFollowup(threadID: string): string {
-  return read(followupPrefix + threadID) ?? unsentFollowups.get(threadID) ?? '';
+export function loadFollowup(threadID: string): { text: string; links: DraftLink[] } {
+  const raw = unsentFollowups.get(threadID) ?? read(linkedPrefix + threadID);
+  if (raw) {
+    try {
+      const { text, links } = JSON.parse(raw);
+      if (typeof text === 'string' && Array.isArray(links)) return { text, links: links.filter(link =>
+        Number.isInteger(link?.at) && typeof link.title === 'string' && /^A-[1-9]\d*$/.test(link.asset_id) && text.startsWith('@' + link.title, link.at)) };
+    } catch { /* Ignore damaged storage. */ }
+  }
+  return { text: read(followupPrefix + threadID) || loadAnswer(threadID), links: [] };
 }
 
-export function saveFollowup(threadID: string, task: string) {
-  if (task) unsentFollowups.set(threadID, task);
+export function saveFollowup(threadID: string, text: string, links: DraftLink[]) {
+  const raw = text ? JSON.stringify({ text, links }) : '';
+  if (raw) unsentFollowups.set(threadID, raw);
   else unsentFollowups.delete(threadID);
-  write(followupPrefix + threadID, task);
+  write(linkedPrefix + threadID, raw);
+  write(followupPrefix + threadID, '');
 }
 
 // An unsent answer to an agent's question is kept per request the same way, so closing the review keeps it.
@@ -167,7 +179,7 @@ export function clearUnsentText() {
   clearQuickTickets();
   try {
     for (const key of Object.keys(window.sessionStorage)) {
-      if (key === draftsKey || key === trayKey || key === composeKey || key === composeForKey || key.startsWith(followupPrefix) || key.startsWith(answerPrefix) || key.startsWith(notesPrefix)) window.sessionStorage.removeItem(key);
+      if (key === draftsKey || key === trayKey || key === composeKey || key === composeForKey || key.startsWith(linkedPrefix) || key.startsWith(followupPrefix) || key.startsWith(answerPrefix) || key.startsWith(notesPrefix)) window.sessionStorage.removeItem(key);
     }
   } catch { /* Nothing readable was stored. */ }
 }
