@@ -94,6 +94,8 @@ func newAgentGitFixture(t *testing.T) agentGitFixture {
 	mustWrite(t, filepath.Join(files, "keep.txt"), outsideSecret+"\n", 0o600)
 	mustWrite(t, filepath.Join(repo, "file.txt"), outsideSecret+"\n", 0o600)
 	testGit(t, repo, "init", "-q")
+	// Git's tidying after a commit goes on in the background, so its lock file could be in the first snapshot only.
+	testGit(t, repo, "config", "maintenance.auto", "false")
 	testGit(t, repo, "add", "-A")
 	testGit(t, repo, "-c", "user.name=O", "-c", "user.email=o@example.invalid", "commit", "-qm", "outside")
 	testGit(t, repo, "config", "core.fsmonitor", program)
@@ -110,7 +112,7 @@ func (f agentGitFixture) assertUntouched(t *testing.T, kept ...string) {
 		t.Errorf("the Worker ran a program the agent named: %s", ran)
 	}
 	if after := folderSnapshot(t, f.outside); after != f.before {
-		t.Errorf("files outside the worktree changed")
+		t.Errorf("files outside the worktree changed\nbefore: %q\nafter: %q", f.before, after)
 	}
 	for i, text := range kept {
 		if strings.Contains(text, outsideSecret) {
