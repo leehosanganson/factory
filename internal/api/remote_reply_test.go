@@ -11,25 +11,87 @@ import (
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
 
+// oldWorkerReplyClaim is what a Worker that answers from text alone sends.
+func oldWorkerReplyClaim() string {
+	return strings.TrimSuffix(claimBody(true), "}") + `,"reply_jobs":true,"git_projects":true,"checks_presets":true}`
+}
+
 func TestReplyClaimOmitsProjectAndBindsEmptyPolicy(t *testing.T) {
 	fake := newFakeGitHub(t)
 	store := &githubClaimStore{bound: restjobs.RemotePublicationPolicy{Provider: "github"}}
-	store.claim = projectClaimFor("gadgets")
-	store.claim.Job.CreatedAt = time.Now()
-	store.claim.Job.Request.Reply = &restjobs.ReplyRef{Agent: "pi"}
 	h := newGitHubTestHandlerWith(t, fake.URL, &RemoteWorkerAPIConfig{Secret: []byte(remoteTestSecret), Store: store}, true)
 	connectGitHub(t, h, githubTestToken)
 	if r := addGitHubProject(h, "octo/gadgets"); r.Code != http.StatusCreated {
 		t.Fatal(r.Body.String())
 	}
-	body := strings.TrimSuffix(claimBody(true), "}") + `,"reply_jobs":true,"git_projects":true,"checks_presets":true}`
-	r := remoteRequest(h, "/v1/worker/claims", body, remoteTestSecret)
+	ticket, _, err := h.manager.(restjobs.ThreadStore).CreateTicketAs("ticket", "alice", restjobs.Ticket{Repository: "gadgets", Task: "Title\nThe details"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.claim = projectClaimFor("gadgets")
+	store.claim.Job.CreatedAt = time.Now()
+	store.claim.Job.Request.Reply = &restjobs.ReplyRef{ThreadID: ticket.Thread.ID, Agent: "pi", AgentName: "Pi", RequestedBy: "alice"}
+	r := remoteRequest(h, "/v1/worker/claims", oldWorkerReplyClaim(), remoteTestSecret)
 	var claim remoteClaimResponse
-	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &claim) != nil || !claim.Job.Request.Reply || claim.Job.Request.Task != "inspect" {
+	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &claim) != nil || !claim.Job.Request.Reply {
 		t.Fatalf("claim %d: %s", r.Code, r.Body)
+	}
+	if task := claim.Job.Request.Task; !strings.Contains(task, "You have no tools and no project access.") || !strings.Contains(task, "<ticket>Title\nThe details</ticket>") || !strings.HasSuffix(task, "inspect") {
+		t.Fatalf("prompt: %s", task)
 	}
 	if store.bound != (restjobs.RemotePublicationPolicy{}) || claim.Publication != nil || claim.GitHubProject != nil || claim.GitProject != nil || claim.FolderProject != nil || claim.ChecksPreset != "" || strings.Contains(r.Body.String(), githubTestToken) {
 		t.Fatalf("reply received project data: %s policy %+v", r.Body, store.bound)
+	}
+}
+
+// A Worker that can give a reply the project gets it with its token, and still no publication policy or checks.
+func TestReplyClaimCarriesTheProjectForACapableWorker(t *testing.T) {
+	fake := newFakeGitHub(t)
+	store := &githubClaimStore{bound: restjobs.RemotePublicationPolicy{Provider: "github"}}
+	h := newGitHubTestHandlerWith(t, fake.URL, &RemoteWorkerAPIConfig{Secret: []byte(remoteTestSecret), Store: store}, true)
+	connectGitHub(t, h, githubTestToken)
+	if r := addGitHubProject(h, "octo/gadgets"); r.Code != http.StatusCreated {
+		t.Fatal(r.Body.String())
+	}
+	ticket, _, err := h.manager.(restjobs.ThreadStore).CreateTicketAs("ticket", "alice", restjobs.Ticket{Repository: "gadgets", Task: "Title\nThe details"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.claim = projectClaimFor("gadgets")
+	store.claim.Job.CreatedAt = time.Now()
+	store.claim.Job.Request.Reply = &restjobs.ReplyRef{ThreadID: ticket.Thread.ID, Agent: "pi", AgentName: "Pi", RequestedBy: "alice"}
+	body := strings.TrimSuffix(oldWorkerReplyClaim(), "}") + `,"project_replies":true}`
+	r := remoteRequest(h, "/v1/worker/claims", body, remoteTestSecret)
+	var claim remoteClaimResponse
+	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &claim) != nil || !claim.Job.Request.Reply {
+		t.Fatalf("claim %d: %s", r.Code, r.Body)
+	}
+	if claim.ProjectReply == nil || claim.ProjectReply.ThreadID != "" || claim.GitHubProject == nil || claim.GitHubProject.Token != githubTestToken {
+		t.Fatalf("the reply has no project: %+v", claim.ProjectReply)
+	}
+	if store.bound != (restjobs.RemotePublicationPolicy{}) || claim.Publication != nil || claim.ChecksPreset != "" || claim.Job.ThreadID != "" {
+		t.Fatalf("the reply may publish or be checked: %+v, %+v", store.bound, claim)
+	}
+	if task := claim.Job.Request.Task; !strings.Contains(task, "your own copy of the project") || strings.Contains(task, "no project access") {
+		t.Fatalf("prompt: %s", task)
+	}
+}
+
+// Any agent of a Worker that gives replies the project can be asked, also one that cannot answer from text alone.
+func TestAnyAgentRepliesOnACapableWorker(t *testing.T) {
+	for _, capable := range []bool{false, true} {
+		h := newGitHubTestHandlerWith(t, newFakeGitHub(t).URL, &RemoteWorkerAPIConfig{Secret: []byte(remoteTestSecret), Store: &remoteWorkerStoreFake{claimErr: restjobs.ErrNoQueuedJobs}}, true)
+		h.harness.agents = map[string]*agentHarness{"codex": {present: true, adapter: "codex"}, "pi": {present: true, adapter: "pi"}}
+		body := strings.TrimSuffix(claimBody(false), "}") + `,"ready_agents":["codex","pi"],"reply_jobs":true`
+		if capable {
+			body += `,"project_replies":true`
+		}
+		if r := remoteRequest(h, "/v1/worker/claims", body+"}", remoteTestSecret); r.Code != http.StatusNoContent {
+			t.Fatalf("claim %d: %s", r.Code, r.Body)
+		}
+		if got := h.agentStatuses(); got["codex"].supportsReply != capable || !got["pi"].supportsReply {
+			t.Errorf("project replies %v: codex replies %v, pi replies %v", capable, got["codex"].supportsReply, got["pi"].supportsReply)
+		}
 	}
 }
 
@@ -40,10 +102,14 @@ func TestReplyClaimFailsOldWorkerOrStaleJob(t *testing.T) {
 	}{
 		{"old Worker", claimBody(false), time.Minute},
 		{"stale", strings.TrimSuffix(claimBody(false), "}") + `,"reply_jobs":true}`, 10*time.Minute + time.Second},
+		{"project gone", strings.TrimSuffix(claimBody(false), "}") + `,"project_replies":true}`, time.Minute},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			store := &remoteWorkerStoreFake{claim: projectClaimFor("widget")}
 			store.claim.Job.Request.Reply = &restjobs.ReplyRef{Agent: "pi"}
+			if tc.name == "project gone" {
+				store.claim.Job.Request.Repository = "gone"
+			}
 			store.claim.Job.CreatedAt = time.Now().Add(-tc.age)
 			r := remoteRequest(newRemoteWorkerHandler(t, store), "/v1/worker/claims", tc.body, remoteTestSecret)
 			if r.Code != http.StatusNoContent || r.Body.Len() != 0 || store.finishCalls != 1 || store.finishStatus != restjobs.StatusFailed {

@@ -42,11 +42,19 @@ Factory matches names and IDs without regard to case. It keeps the first ten dis
 
 ## Agent replies
 
-Anyone who can see the ticket can mention an agent in a comment, for example `@Pi list the options we agreed on`. When execution is ready and the project is allowed, ready Pi and Claude Code agents can reply. Each reply appears in the shared timeline with **Reply to** and the name of the person who mentioned the agent. While pending it sits under that comment; once it finishes or fails it moves to the time it finished, after any comments written meanwhile. The open discussion checks for updates every three seconds while a reply is pending, in addition to normal review refreshes.
+Anyone who can see the ticket can mention an agent in a comment, for example `@Pi list the options we agreed on`. When execution is ready and the project is allowed, ready agents can reply. Each reply appears in the shared timeline with **Reply to** and the name of the person who mentioned the agent. While pending it sits under that comment; once it finishes or fails it moves to the time it finished, after any comments written meanwhile. The open discussion checks for updates every three seconds while a reply is pending, in addition to normal review refreshes.
 
 If a ticket moves to someone else, a queued or running reply can still finish and appear in the discussion. You can open or cancel a reply Job you requested only while you can still read the discussion. Reply Jobs do not appear in the Job list.
 
-The agent gets the public ticket title, your comment and recent comments and completed agent replies that fit the prompt (up to 20 earlier notes and 8,192 bytes of note text). People appear by display name, shortened to 64 characters on one line, or by ID when they have no name; the agent is told to treat names as untrusted text, like comments. It gets no private specification, project files, tools or saved session. It cannot change the project or publish anything. Mentioning an agent does not deliver waiting notes to a project run.
+The agent sees what you can see. If you can change the ticket, because you created it, are assigned to it or are an administrator, the agent gets the full ticket text. If you can only read the discussion, it gets the title, and it is told that the text is missing. It also gets your comment, what the ticket's last run answered, and recent comments and completed agent replies (up to 20 earlier notes and 8,192 bytes of note text). It is told when something was left out because it is too long. Factory reads the ticket when the reply starts, and checks again that you can still open it; if not, the reply fails.
+
+Everyone who can open the ticket can read the reply, also people who see only the title. The agent is told not to repeat anything from the text that looks private, but Factory cannot guarantee that. People appear by display name, shortened to 64 characters on one line, or by ID when they have no name; the agent is told to treat names, comments and the ticket as untrusted text. Mentioning an agent does not deliver waiting notes to a project run.
+
+The agent works in its own copy of the ticket's project, with the tools and [setup](rest-worker.md#use-your-own-agent-setup) it has in a run, so it can read the files, search them and try things. If the ticket has earlier work on that computer and no run is waiting or going on, the copy holds that work, also when it is not in the project yet. Otherwise the copy is the project as it is now. The agent is told which one it has. The project itself and the files of a run are never touched.
+
+Only the text of the reply comes back. Factory removes the copy when the reply ends: no changed file is kept, committed or published, and no checks run. For work with a result, assign the ticket to the agent. As in any run, an agent without a sandbox has the rights of its Worker, so what it does outside the copy, for example through one of your MCP servers, stays done.
+
+A Worker from before this gives the agent no files, no notes and no tools. The agent is then told so, and only Pi and Claude Code can reply there.
 
 Factory considers the first two distinct agents per comment. Each agent can have one pending reply per ticket. The rolling hourly limits are five replies per ticket and twenty per person across tickets. If an agent is unavailable, already replying or over a limit, the comment stays and a note explains the skip. A reply queued for more than ten minutes counts as failed. If a reply fails, mention the agent again in a new comment to retry.
 
@@ -64,7 +72,7 @@ Each note includes the author's display name when available (otherwise their ID)
 
 **The agent will see this on its next run** marks a waiting note on a ticket with an agent. **Seen by the agent** means Factory included the note at claim time, not that the agent acted on it. Notebook Jobs skip this context and the ask instruction.
 
-A run in a project can also read the project's notebooks; see [Notes for the project's agents](notebooks.md#notes-for-the-projects-agents). A text-only `@agent` reply cannot.
+A run in a project can also read the project's notebooks; see [Notes for the project's agents](notebooks.md#notes-for-the-projects-agents). An agent you mention can read them too.
 
 ## API
 

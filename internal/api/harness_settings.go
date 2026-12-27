@@ -204,6 +204,8 @@ type workerIsolation struct {
 	sandboxed, folders bool
 	// ready are the agents the Worker said it can run when it last asked for a run.
 	ready []string
+	// projectReplies is what the Worker said then about giving a mentioned agent its own copy of the project.
+	projectReplies bool
 	// offer is what the Worker could run when it last asked. It is nil until it asks.
 	offer *workerOffer
 	// former are the IDs the Worker had before.
@@ -551,10 +553,21 @@ func (h *Handler) agentStatuses() map[string]agentStatus {
 		}
 		statuses[name] = agentStatus{
 			Label: h.agentLabelLocked(name), Initials: h.harness.names[name].Initials, Program: agentProgram(agent.adapter), DefaultLabel: h.agentDefaultLabelLocked(name), ServiceLabel: serviceLabel(agent.settings.Provider), Model: agent.settings.Model, Isolation: h.isolationLocked(name), Ready: h.agentReadyLocked(agent), Returning: agent.standsConfirmed(),
-			supportsReply: agent.present && harness.SupportsTextOnly(agent.adapter),
+			supportsReply: agent.present && (harness.SupportsTextOnly(agent.adapter) || h.repliesInProjectLocked(name)),
 		}
 	}
 	return statuses
+}
+
+// repliesInProjectLocked reports whether a connected Worker can run the agent in its own copy of a project to reply. Such
+// an agent does not have to answer from text alone.
+func (h *Handler) repliesInProjectLocked(name string) bool {
+	for _, worker := range h.harness.isolation {
+		if worker.projectReplies && !worker.silent(h.now()) && slices.Contains(worker.ready, name) {
+			return true
+		}
+	}
+	return false
 }
 
 // recordWorkerLocked keeps where one Worker runs its agents and which setups it offers. It reports false when there are
