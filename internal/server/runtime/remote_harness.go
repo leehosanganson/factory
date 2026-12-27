@@ -66,19 +66,18 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	var folder *projectsfolder.Folder
 	var start string
+	var startErr error
 	if claim.FolderProject != nil {
-		folder, err = openProjectsFolder(config.ProjectsFolder)
-		if err == nil {
-			start, err = folder.WorkspaceStart(ctx, claim.FolderProject.Alias, id, ws.SourceRevision.Commit, resume)
-		}
-		if err != nil {
-			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureSave)
+		// A run that only answers can still finish if the project goes away.
+		folder, startErr = openProjectsFolder(config.ProjectsFolder)
+		if startErr == nil {
+			start, startErr = folder.WorkspaceStart(ctx, claim.FolderProject.Alias, id, ws.SourceRevision.Commit, resume)
 		}
 	}
 	// A private copy starts at the project commit. Only a successful publication advances this ref.
 	const saved = "refs/factory/published"
 	since := "HEAD"
-	if thread && !notebook && (folder != nil || claim.Publication != nil && claim.Publication.Provider != "") {
+	if thread && !notebook && (claim.FolderProject != nil || claim.Publication != nil && claim.Publication.Provider != "") {
 		since = saved
 		if !resume || remoteChangesGit(ctx, ws.WorktreePath, nil, "show-ref", "--verify", "--quiet", saved).Run() != nil {
 			if err := remoteChangesGit(ctx, ws.WorktreePath, nil, "update-ref", "--no-deref", saved, "HEAD").Run(); err != nil {
@@ -350,10 +349,14 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		return commit, err
 	}
 	var published string
-	if err == nil && !unpublished && folder != nil && harnessSucceeded && len(evidence.Changes) > 0 {
+	if err == nil && !unpublished && claim.FolderProject != nil && harnessSucceeded && len(evidence.Changes) > 0 {
 		// The result is a branch in the project, never a zip. A failed store fails the job.
 		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task, Reply: reply.Text}
-		commit, commitErr := prepare(change)
+		var commit string
+		commitErr := startErr
+		if commitErr == nil {
+			commit, commitErr = prepare(change)
+		}
 		if commitErr == nil {
 			commitErr = folder.PublishFrom(ctx, claim.FolderProject.Alias, ws.WorktreePath, commit, job.ID[:8], start)
 		}
