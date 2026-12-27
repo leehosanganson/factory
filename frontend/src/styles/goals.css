@@ -25,7 +25,7 @@
 .check-row { display: flex; gap: 8px; align-items: center; }
 .thread-goal { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin: 0; }
 .thread-goal p { margin: 0; width: 100%; }
-@media (width < 941px) {
+@media (width < 720px) {
   .thread-goal .goal-actions, .thread-goal button,
   .thread-review p > button.secondary:only-child, .request-composer .assignee-trigger { width: 100%; }
   .request-composer .assignee-picker { justify-self: stretch; }
@@ -42,7 +42,7 @@
 .workbench .date-field input { height: var(--button-height); padding-block: 2px; }
 .date-field input::-webkit-calendar-picker-indicator { opacity: 0; cursor: pointer; }
 .workbench input[type="checkbox"]:where(:not([role="switch"], .cm-md-task-box)) { flex: none; width: 16px; height: 16px; min-height: 0; margin: 0; padding: 0; accent-color: var(--action); vertical-align: middle; }
-@media (width < 941px), (pointer: coarse) {
+@media (width < 720px), (pointer: coarse) {
   .workbench input[type="checkbox"]:where(:not([role="switch"], .cm-md-task-box)) { height: 44px; }
 }
 .notebook-page .hand-source input[type="checkbox"] { min-height: 44px; }
@@ -56,7 +56,7 @@
 .phone-fold > summary[hidden] { display: none; }
 .thread-meta-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); margin: 8px 0; }
 .meta-due { display: inline-flex; align-items: center; gap: 6px; }
-@media (min-width: 761px) { .phone-fold > summary { display: none; } }
+@media (min-width: 720px) { .phone-fold > summary { display: none; } }
 .workbench .ticket-due.is-overdue { color: var(--bad); font-weight: 500; }
 @media (max-width: 480px) {
   .goals-page button, .goals-page select, .goal-page button, .goal-page select, .goal-page input, .goal-page textarea,
@@ -65,7 +65,7 @@
   .goal-form > button, .thread-goal button { width: 100%; }
   .thread-owner-actions, .thread-owner-actions button { width: 100%; }
 }
-@media (max-width: 760px) {
+@media (width < 720px) {
   .request-templates-panel .actions button:not(.icon-action), .save-template > button, .repeat-schedule > button { width: 100%; }
 }
 
@@ -74,11 +74,11 @@
 .workbench .board-scope button { min-height: var(--button-height); margin: 0; padding: 0 14px; border: 0; border-radius: var(--radius); background: transparent; color: var(--ink-soft); font-weight: 500; }
 .workbench .board-scope button:hover { color: var(--ink); }
 .workbench .board-scope button[aria-pressed="true"] { background: var(--thumb); color: var(--accent); box-shadow: var(--thumb-shadow); }
-@media (width >= 941px) {
+@media (width >= 720px) {
   .workbench .board-scope { padding: 2px; gap: 2px; }
   .workbench .board-scope button { min-height: calc(var(--button-height) - 4px); }
 }
-@media (width < 941px) {
+@media (width < 720px) {
   .workbench .board-scope { flex-wrap: nowrap; gap: 0; padding: 0; border: 0; }
   .workbench .board-scope button { min-height: 44px; padding-inline: 9px; }
   /* The title holds utilities; ticket scope and turn share the second row. */

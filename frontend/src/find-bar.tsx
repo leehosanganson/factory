@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import { useAnnounce } from './announcer';
 import type { EditorFind } from './editor/find';
 import { IconButton } from './icons';
-import { phoneLayout } from './app-shell';
+import { phoneLayout } from './layout';
 
 // room is the space the page keeps for the bar, as in styles/notebook-editor.css.
 const room = 56;

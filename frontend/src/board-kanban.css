@@ -99,7 +99,7 @@ body .workbench .quick-add input:focus { border-color: var(--focus); outline: no
 .failed-tickets p { grid-column: 1 / -1; margin: 0; overflow-wrap: anywhere; }
 .failed-tickets button { grid-row: 3; margin: 0; }
 .failed-tickets .secondary { grid-column: 1; justify-self: start; }
-@media (width < 941px) {
+@media (width < 941px), (pointer: coarse) {
   .workbench .lane-heading .lane-add { min-width: 44px; width: 44px; min-height: 44px; }
   .workbench .ticket-marks > button, .workbench .failed-tickets button { min-height: 44px; min-width: 44px; }
   .workbench .quick-add input { min-height: 44px; font-size: 16px; }

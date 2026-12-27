@@ -4,7 +4,7 @@ import { useAnnounce } from './announcer';
 import { Icon } from './icons';
 import { Sheet, useLayer } from './layer';
 import { useNarrowScreen } from './phone-fold';
-import { phoneLayout } from './app-shell';
+import { phoneLayout } from './layout';
 import { PartlySaved, runAction } from './actions';
 import { Face } from './face';
 import { threadLabel, type Thread } from './thread-card';

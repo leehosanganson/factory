@@ -115,7 +115,7 @@ These eight request states are the only status words. `frontend/src/status.tsx` 
 ## 7. Process
 
 1. Write the screen's one job and list what the user must see to do it. Everything else is a candidate to cut, hide, or move.
-2. Sketch or screenshot at 390px and 1280px in light and dark before changing much code. For a visual direction change, show the user mockups first and let them choose.
+2. Design and check every screen on a phone, an iPad upright, an iPad sideways and a computer in light and dark. Include a short Safari window (1133×665), 44px touch targets and a turn with the keyboard open. For a visual direction change, show the user mockups first and let them choose.
 3. Build with existing tokens, components, and icons. Do not add a new pattern when one exists.
 4. Run the [checklist](references/checklist.md) on screenshots, count words on the first phone screen, and fix before review.
 5. Search `docs/`, this skill and nearby code comments for words that describe the old look or behaviour, and update them in the same pull request. Keep Playwright expectations in step with changed wording; prefer role- and label-based selectors so icon swaps do not break tests.

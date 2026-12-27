@@ -1,3 +1,4 @@
+import { smallScreen } from './layout';
 import { Icon, IconLink, type IconName } from './icons';
 import { MenuButton } from './layer';
 import { useEffect, useRef, useState } from 'react';
@@ -323,7 +324,7 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
   useEffect(() => {
     if (!askOpen) return;
     changesField.current?.focus();
-    if (standalone && window.matchMedia('(max-width: 640px)').matches) changesField.current?.form?.scrollIntoView({ block: 'nearest' });
+    if (standalone && window.matchMedia(smallScreen).matches) changesField.current?.form?.scrollIntoView({ block: 'nearest' });
   }, [askOpen, standalone]);
 
   useEffect(() => {
@@ -355,7 +356,7 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
     if (pending) {
       const confirm = sectionRef.current?.querySelector<HTMLElement>('[data-confirm]');
       confirm?.focus();
-      if (standalone && window.matchMedia('(max-width: 640px)').matches) confirm?.closest('.review-confirm')?.scrollIntoView({ block: 'nearest' });
+      if (standalone && window.matchMedia(smallScreen).matches) confirm?.closest('.review-confirm')?.scrollIntoView({ block: 'nearest' });
     } else if (cancelledFrom.current) sectionRef.current?.querySelector<HTMLElement>(`[data-action="${cancelledFrom.current}"]`)?.focus();
     cancelledFrom.current = '';
   }, [pending, standalone]);

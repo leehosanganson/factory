@@ -1,3 +1,4 @@
+import { narrowDiscussion } from './layout';
 import { requestStatus } from './status';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Face } from './face';
@@ -210,7 +211,7 @@ export function Discussion({ children, decision, thread, threadJobs, threadReadO
     const sheet = composer.current?.closest<HTMLElement>('.request-peek');
     if (!viewport || !sheet) return;
     const fit = () => {
-      if (window.innerWidth > 680) {
+      if (!window.matchMedia(narrowDiscussion).matches) {
         sheet.style.height = sheet.style.top = '';
         return;
       }

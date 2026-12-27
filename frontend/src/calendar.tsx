@@ -13,6 +13,7 @@ import { useFolderLabel } from './folder-names';
 import { Icon, IconButton } from './icons';
 import { Sheet, useLayer } from './layer';
 import { ListError, LoadingRows, Page, QuietEmpty } from './page';
+import { touchGrid } from './layout';
 import { useNarrowScreen } from './phone-fold';
 import { hueStyle } from './project-look';
 import { Select } from './select';
@@ -111,10 +112,11 @@ function Words({ item, time = timed(item) }: { item: Item; time?: string }) {
     {time && <span className="calendar-time">{time}</span>}<span className="calendar-name">{item.title}</span></>;
 }
 
-const headHeight = 32, laneHeight = 26;
 
 // MonthView shows whole weeks. Everything stands in one list, so that a thing keeps its focus when it moves to another week.
 function MonthView({ day, today, items, handlers, add, more }: { day: string; today: string; items: Item[]; handlers: Handlers; add: (day: string) => void; more: (day: string) => void }) {
+  const touch = useNarrowScreen(touchGrid);
+  const headHeight = touch ? 48 : 32, laneHeight = touch ? 46 : 26;
   const days = useMemo(() => monthDays(day), [day]), weeks = days.length / 7;
   const grid = useRef<HTMLDivElement>(null);
   const [lanes, setLanes] = useState(3);
@@ -123,7 +125,7 @@ function MonthView({ day, today, items, handlers, add, more }: { day: string; to
     const sizes = new ResizeObserver(measure);
     sizes.observe(grid.current!); measure();
     return () => sizes.disconnect();
-  }, [weeks, days]);
+  }, [weeks, days, headHeight, laneHeight]);
   const carried = handlers.moving?.item.key;
   const rows = useMemo(() => Array.from({ length: weeks }, (_, index) => {
     const parts = placeWeek(items, days[index * 7]), fitted = fitWeek(parts, lanes);
@@ -153,22 +155,23 @@ function MonthView({ day, today, items, handlers, add, more }: { day: string; to
 }
 const edges = (before: boolean, after: boolean): CSSProperties => ({ ...(before && { borderStartStartRadius: 0, borderEndStartRadius: 0 }), ...(after && { borderStartEndRadius: 0, borderEndEndRadius: 0 }) });
 
-const hourHeight = 48, stripLane = 30, stripInset = 8;
+const stripInset = 8;
 function useMinute() {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => { const timer = window.setInterval(() => setNow(new Date()), 60_000); return () => window.clearInterval(timer); }, []);
   return now;
 }
 
-function WeekView({ day, now, items, handlers, add, more }: { day: string; now: Date; items: Item[]; handlers: Handlers; add: (day: string, minutes?: number) => void; more: (day: string) => void }) {
+function WeekView({ day, now, items, handlers, add, more, hourHeight }: { hourHeight: number; day: string; now: Date; items: Item[]; handlers: Handlers; add: (day: string, minutes?: number) => void; more: (day: string) => void }) {
   const days = useMemo(() => weekDays(day), [day]), today = localDay(now);
   const whole = useMemo(() => placeWeek(items.filter(wholeDays), days[0]), [items, days]);
   const slots = useMemo(() => days.map((one) => placeDay(items.filter((item) => !wholeDays(item)), one)), [items, days]);
   const lines = Math.max(1, ...whole.map(({ lane }) => lane + 1));
+  const stripLane = useNarrowScreen(touchGrid) ? 46 : 30;
   const hours = useRef<HTMLDivElement>(null);
   // The day opens at its working hours; the hours before stay a short way up.
-  useLayoutEffect(() => { hours.current!.scrollTop = 7.5 * hourHeight; }, []);
-  return <div className="calendar-week">
+  useLayoutEffect(() => { hours.current!.scrollTop = 7.5 * hourHeight; }, [hourHeight]);
+  return <div className="calendar-week" style={{ '--hour-height': hourHeight + 'px' } as CSSProperties}>
     <div className="calendar-week-head">
       <span/>
       {days.map((one) => <button key={one} type="button" className="calendar-week-day" data-day={one} data-past={one < today || undefined} aria-label={`${longDay(one)}${one === today ? ', today' : ''}`} aria-current={one === today ? 'date' : undefined} onClick={() => more(one)}><span>{shortWeekday(one)}</span><b>{Number(one.slice(8))}</b></button>)}
@@ -235,6 +238,8 @@ const kinds = [['event', 'Events'], ['ticket', 'Tickets'], ['run', 'Schedules']]
 
 export function CalendarPage({ csrf, operator, repositories }: { csrf: string; operator: boolean; repositories: string[] }) {
   const phone = useNarrowScreen();
+  // Half an hour, the shortest block, needs 44px plus a gap on touch screens.
+  const hourHeight = useNarrowScreen(touchGrid) ? 92 : 48;
   const now = useMinute(), today = localDay(now);
   const [view, setView] = useState(savedView);
   const [day, setDay] = useState(() => lastDay || today);
@@ -425,7 +430,7 @@ export function CalendarPage({ csrf, operator, repositories }: { csrf: string; o
     </>}>
     <div className="calendar-surface" ref={surface} data-loading={!answer || undefined} data-moving={!!moving || undefined}>
       {shownView === 'month' && <MonthView day={day} today={today} items={items} handlers={handlers} add={add} more={setListed}/>}
-      {shownView === 'week' && <WeekView day={day} now={now} items={items} handlers={handlers} add={add} more={setListed}/>}
+      {shownView === 'week' && <WeekView hourHeight={hourHeight} day={day} now={now} items={items} handlers={handlers} add={add} more={setListed}/>}
       {shownView === 'list' && !answer && !failed && <LoadingRows/>}
       {shownView === 'list' && answer && <>
         {!agenda && <PocketMonth days={days} day={day} items={items} today={today} select={setDay}/>}

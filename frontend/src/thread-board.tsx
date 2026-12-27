@@ -14,7 +14,7 @@ import { compareDue, matchesDueFilter, type DueFilter } from './thread-due-date'
 import { useNarrowScreen } from './phone-fold';
 import { Icon, IconButton, IconLink, Tooltip, type IconName } from './icons';
 import { MenuButton, useLayer, useShortcut } from './layer';
-import { phoneLayout } from './app-shell';
+import { dockedReview, phoneLayout } from './layout';
 import { answerPending, requestStatus, StateMark, statuses, type StatusKey } from './status';
 import { announce, useAnnounce } from './announcer';
 import { boardLabels, comparePosition, comparePriority, movable, priorities, priorityName, sameLabel, savePlace, useTicketFields } from './ticket-fields';
@@ -195,7 +195,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   const [cardMenu, setCardMenu] = useState<{ id: string; view: CardMenuView } | null>(null);
   const quick = useQuickTickets();
   const quickButton = useRef<HTMLButtonElement>(null);
-  const wide = !useNarrowScreen('(width < 1200px)');
+  const wide = useNarrowScreen(dockedReview);
   const [dueFilter, setDueFilter] = useState<DueFilter>('any');
   const editReturn = useRef<string | null>(null);
   const moreButtons = useRef(new Map<string, HTMLElement>());

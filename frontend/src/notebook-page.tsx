@@ -3,7 +3,7 @@ import { confirmLayer, MenuButton } from './layer';
 import { moveFocus } from './card-popover';
 import { FolderNames } from './folder-names';
 import { ProjectPictureMark } from './project-pictures';
-import { phoneLayout } from './app-shell';
+import { phoneLayout, smallScreen } from './layout';
 import { Component, useContext, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
@@ -200,7 +200,7 @@ function repeatedHeading(text: string, title: string): string {
 export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string; file: string; setup: HandSetup }) {
   const { project, folder } = useContext(FolderNames)(name);
   const projectName = project?.name || folder;
-  const phone = useNarrowScreen('(max-width: 640px)');
+  const phone = useNarrowScreen(smallScreen);
   const [loaded, setLoaded] = useState<PageRead>();
   const [failed, setFailed] = useState('');
   const [mention, setMention] = useState<{ agent: string; remaining: string; line?: { text: string; place: ReturnType<LiveSession['follow']> } }>();

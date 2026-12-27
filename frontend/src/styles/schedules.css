@@ -171,7 +171,7 @@
   .workbench .schedule-more .schedule-runs li, .workbench .schedule-more .schedule-run-link { min-height: 44px; }
 }
 /* Without room for the columns the picture goes under the name, still starting in line with it. */
-@media (max-width: 940px) {
+@media (width < 720px) {
   .schedule-line, .saved-requests .schedule-line { grid-template-columns: 16px minmax(0, 1fr) auto auto; padding-block: 0 var(--space-3); }
   .schedule-name { min-height: 44px; }
   .schedule-mark { align-self: start; height: 44px; align-items: center; }
@@ -217,7 +217,7 @@
 .schedule-switch::after { width: 16px; height: 16px; background: var(--paper); translate: -8px; transition: translate var(--dur) var(--ease); }
 .schedule-switch[aria-checked=true]::before { background: var(--action); }
 .schedule-switch[aria-checked=true]::after { translate: 8px; background: var(--on-action); }
-@media (max-width: 940px) {
+@media (width < 720px) {
   .schedules-panel .schedule-line { grid-template-columns: 16px minmax(0, 1fr) 44px 44px; padding-block: var(--space-2); }
   .schedules-panel .schedule-switch { grid-area: 2 / 4; }
   .schedules-panel .schedule-glance { display: contents; }

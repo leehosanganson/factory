@@ -13,7 +13,7 @@ import { announce, useAnnounce } from './announcer';
 import { ListError, LoadingRows, Page, QuietEmpty } from './page';
 import { MenuButton } from './layer';
 import { useNarrowScreen } from './phone-fold';
-import { phoneLayout } from './app-shell';
+import { phoneLayout } from './layout';
 import { leftNoteSaved } from './live/leaving';
 
 // DigestItem is one request in the server's weekly digest. Title, project, pull_request, notebook and review_job_id appear only for the signed-in owner.

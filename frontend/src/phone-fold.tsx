@@ -1,11 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-
-// phoneQuery matches the stylesheet's phone layout, where the board and the request review stack in one column.
-const phoneQuery = '(max-width: 760px)';
+import { phoneLayout } from './layout';
 
 // useNarrowScreen is true while the window is phone width, and follows the window as it is resized or turned.
-export function useNarrowScreen(media = phoneQuery) {
+export function useNarrowScreen(media = phoneLayout) {
   const [narrow, setNarrow] = useState(() => window.matchMedia(media).matches);
   useEffect(() => {
     const query = window.matchMedia(media);

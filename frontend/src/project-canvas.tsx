@@ -1,6 +1,6 @@
 import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { useAnnounce } from './announcer';
-import { phoneLayout } from './app-shell';
+import { compactNavigation } from './layout';
 import { freePath, placeCanvas, wirePath, type CanvasItem, type CanvasLayout, type Place, type Point, type Wire } from './canvas-layout';
 import { createMotion, useShown, type Motion } from './canvas-motion';
 import { placeKey, usePlaces, wholePoint, type CanvasHome, type Places } from './canvas-places';
@@ -172,7 +172,7 @@ const lookOf = (card: Card) => [JSON.stringify(card), card.kind === 'page' && ca
 const boxOf = (item: CanvasItem) => [JSON.stringify(item)];
 
 function Board({ id, cards: given, cache, put }: { id: string; cards: Card[]; cache: PreviewCache; put: ReturnType<typeof usePlaces> }) {
-  const phone = useNarrowScreen(phoneLayout);
+  const narrow = useNarrowScreen(compactNavigation);
   const frame = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [picked, setPicked] = useState<string>();
@@ -183,7 +183,7 @@ function Board({ id, cards: given, cache, put }: { id: string; cards: Card[]; ca
   const places = movable ? put.places : nobody;
   const cards = useSteady(given, lookOf);
   const items = useSteady(useMemo(() => cards.map(({ id, at, w, h, links }) => ({ id, at, w, h, links })), [cards]), boxOf);
-  const layout = useMemo(() => placeCanvas(items, new Map(items.flatMap(({ id, at }) => places.has(at) ? [[id, places.get(at)!]] : [])), phone ? 0.7 : 1.7), [items, places, phone]);
+  const layout = useMemo(() => placeCanvas(items, new Map(items.flatMap(({ id, at }) => places.has(at) ? [[id, places.get(at)!]] : [])), narrow ? 0.7 : 1.7), [items, places, narrow]);
   const near = useMemo(() => {
     const map = new Map<string, string[]>();
     for (const { from, to } of layout.wires) for (const [a, b] of [[from, to], [to, from]]) map.set(a, [...(map.get(a) ?? []), b]);
@@ -225,9 +225,9 @@ function Board({ id, cards: given, cache, put }: { id: string; cards: Card[]; ca
   const room = { w: size.w - 2 * edge, h: size.h - edge - under };
   const fits = around(bounds, Math.max(least, Math.min(1, room.w / bounds.w, room.h / bounds.h)));
   // Start on the first note on narrow screens, not the empty centre of a large cluster.
-  const first = phone && cards.find(card => card.kind === 'page');
+  const first = narrow && cards.find(card => card.kind === 'page');
   const initialArea = first ? layout.places.get(first.id)! : layout.start;
-  const now = view ?? (fits.z >= (phone ? 0.5 : readable) ? fits : around(initialArea, phone ? 1 : 0.8));
+  const now = view ?? (fits.z >= (narrow ? 0.5 : readable) ? fits : around(initialArea, narrow ? 1 : 0.8));
   const latest = useRef(now);
   // A card that somebody else moved does not change what this person looks at.
   // But when it left them with empty space only, the canvas shows what it shows at first.

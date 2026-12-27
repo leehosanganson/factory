@@ -9,7 +9,7 @@ import { ListError, LoadingRows, Page } from './page';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { confirmLayer, MenuButton, useLayer } from './layer';
 import { useNarrowScreen } from './phone-fold';
-import { phoneLayout } from './app-shell';
+import { phoneLayout } from './layout';
 import type { FormEvent, ReactNode } from 'react';
 import { FolderName, FolderNames } from './folder-names';
 import { RepositoryField } from './repository-field';

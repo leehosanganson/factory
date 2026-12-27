@@ -8,7 +8,7 @@ html:has(.page-frame:not(.has-canvas)) { scroll-padding-top: calc(var(--page-hea
 }
 .page-frame:not(.has-canvas) > :is(.page-messages, .page-content) { margin-inline: var(--page-gutter); min-width: 0; }
 .page-frame[data-page="requests"] { --page-max: 100%; }
-@media (width < 941px) {
+@media (width < 720px) {
   .page-frame:not(.has-canvas) > .page-head { min-height: 53px; padding-block: 4px; }
 }
 .page-frame[data-page="notebook"] { --page-max: var(--reading-width); }
@@ -58,7 +58,7 @@ html:has(.page-frame:not(.has-canvas)) { scroll-padding-top: calc(var(--page-hea
 .workbench .filter-off .filter-button:not([aria-expanded="true"]) { border-color: transparent; background: transparent; }
 .workbench .filter-off .filter-button:not([aria-expanded="true"]):hover { background: var(--hover); }
 .workbench .filter-button[aria-expanded="true"] { background: var(--accent-tint); color: var(--accent); }
-@media (width < 941px) {
+@media (width < 720px) {
   /* A long title wraps to a second line rather than losing its end. */
   .page-head h1 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   .page-count { flex-basis: 100%; }
@@ -114,7 +114,7 @@ button.secondary:disabled { box-shadow: none; }
 .workbench .thread-review :is(summary, .goal-link) { min-height: 44px; }
 /* Stop and its pencil stay on one line on a phone too. */
 .stop-request > .actions:has(> .stop-trigger) { display: flex; align-items: center; gap: 8px; }
-@media (width < 941px) { .stop-request > .actions:has(> .stop-trigger) > button:not(.icon-action) { flex: 1; width: auto; } }
+@media (width < 720px) { .stop-request > .actions:has(> .stop-trigger) > button:not(.icon-action) { flex: 1; width: auto; } }
 .thread-review .goal-link { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-soft); text-decoration: none; }
 .thread-review .goal-link:hover { color: var(--accent); }
 .thread-review summary { cursor: pointer; padding-block: 10px; }
@@ -130,7 +130,7 @@ button.secondary:disabled { box-shadow: none; }
 .decision-block .check-next { font-size: var(--text); }
 .decision-actions:empty { display: none; }
 .thread-review .earlier-attempts, .thread-review .submitted-specification { border-top: 1px solid var(--line); }
-@media (max-width: 760px) {
+@media (width < 720px) {
   .decision-actions > :is(.approve-button, .start-again, a:not(.result-place, .icon-action)) { flex: 1 1 auto; justify-content: center; text-align: center; }
   .decision-actions > .start-again > button { width: 100%; }
 }
@@ -152,7 +152,7 @@ html:has(.request-peek) { overflow-anchor: none; }
 .draft-kept { margin: 4px 0 0; color: var(--ok); font-size: var(--text); font-weight: 500; }
 .draft-kept:has(button) { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); }
 .workbench .draft-kept button { width: auto; min-width: 0; min-height: 32px; margin: 0; padding: 0 var(--space-2); overflow-wrap: anywhere; text-align: left; }
-@media (width < 941px) { .workbench .draft-kept button { min-height: 44px; } }
+@media (width < 720px) { .workbench .draft-kept button { min-height: 44px; } }
 .peek-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; position: sticky; top: 0; z-index: 2; padding: 4px 12px 4px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .request-back { display: inline-flex; min-height: 44px; align-items: center; gap: 8px; color: var(--accent); font-size: var(--text); font-weight: 500; }
 .request-back { text-decoration: none; }
@@ -167,7 +167,7 @@ html:has(.request-peek) { overflow-anchor: none; }
   .workbench:has(.request-peek) { margin-right: var(--peek-width); }
   .workbench:has(.request-peek) .board-filters { right: calc(var(--peek-width) + var(--page-edge)); }
 }
-@media (width < 941px) {
+@media (width < 720px) {
   .request-peek { width: 100%; border: 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
   .peek-actions { padding: calc(4px + env(safe-area-inset-top)) 8px 4px 16px; }
 }
