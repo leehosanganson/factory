@@ -413,7 +413,7 @@ test('an agent that was made or removed is not reported as failed when the list 
   await openAgent(page, '#agents/+', info);
   await page.getByLabel('Name', { exact: true }).fill('Rowan');
   mock.sessionDown = true;
-  await page.getByRole('button', { name: 'Add agent' }).click();
+  await page.getByRole('button', { name: 'Add agent' }).dblclick();
   await expect(page).toHaveURL(/#agents\/agent-made$/);
   await expect(main(page)).toContainText('Factory could not load agents.');
   await expect(main(page)).not.toContainText('Factory does not know this agent.');

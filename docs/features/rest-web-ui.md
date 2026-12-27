@@ -466,7 +466,7 @@ The former extended-suite target and mock Compose smoke are removed, not hidden 
 
 | File | What people do |
 | --- | --- |
-| `first-day.feature` | Go from the first sign-in to a finished ticket, or connect an AI model |
+| `first-day.feature` | Go from the first sign-in to a finished ticket, connect a computer whose login is missing or expired, and make, rename and remove an agent |
 | `projects.feature` | Make a project, use it at once, come back to it, rename it, keep code beside its notes, and delete it |
 | `code.feature` | Add a folder of code, approve an agent's change and undo it, mend what a check found, and leave a note beside a line |
 | `tickets.feature` | Write a ticket for later, give it to an agent, send a result back, stop a run or start it again, ask in a comment, use a template or a draft, filter the Board |
