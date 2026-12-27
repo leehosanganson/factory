@@ -15,6 +15,10 @@ func publishRemoteChanges(ctx context.Context, publisher restprovider.Publisher,
 		return result, errors.New("remote publication is unavailable")
 	}
 	if err := recordIntent(ctx, commit); err != nil {
+		if ctx.Err() != nil {
+			// A stopped run says so, and the ticket shows the stop.
+			return result, ctx.Err()
+		}
 		return result, errors.New("remote publication intent was not acknowledged")
 	}
 	// A recorded intent requires explicit recovery even if cancellation prevents the call.
@@ -33,4 +37,18 @@ func publishRemoteChanges(ctx context.Context, publisher restprovider.Publisher,
 	result.Uncertain = false
 	result.Outcome = &restjobs.ProviderOutcome{Provider: outcome.Provider, Repository: outcome.Repository, Branch: outcome.Branch, Commit: outcome.Commit, Number: outcome.Number, URL: outcome.URL, State: outcome.State}
 	return result, nil
+}
+
+// countedPublisher counts a commit as sent before it can leave this computer, so a lost answer never leads to a second
+// pull request. When that cannot be saved, nothing is sent and Start again may send the commit.
+type countedPublisher struct {
+	restprovider.Publisher
+	count func(commit string) error
+}
+
+func (p countedPublisher) Publish(ctx context.Context, request restprovider.PublishRequest) (restprovider.Outcome, error) {
+	if err := p.count(request.Commit); err != nil {
+		return restprovider.Outcome{}, err
+	}
+	return p.Publisher.Publish(ctx, request)
 }

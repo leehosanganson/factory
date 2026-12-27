@@ -179,6 +179,20 @@ func TestRemotePublicationRequiresIntentAcknowledgement(t *testing.T) {
 	}
 }
 
+func TestRemotePublicationStoppedDuringIntentSaysSo(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	publisher := &remotePublisherFake{}
+	claim := remoteWorkerClaim{Publication: &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}, Job: remoteWorkerJob{ID: "00000000-0000-4000-8000-000000000002"}}
+	result, err := publishRemoteChanges(ctx, publisher, claim, "/worktree", strings.Repeat("a", 40), restprovider.Change{JobID: claim.Job.ID, Task: "add a widget"}, func(context.Context, string) error {
+		cancel()
+		return errors.New("request canceled")
+	})
+	if !errors.Is(err, context.Canceled) || publisher.calls != 0 || result.Uncertain || result.Outcome != nil {
+		t.Fatalf("stop during intent: %+v %v calls=%d", result, err, publisher.calls)
+	}
+}
+
 func TestRemotePublicationReportsMatchingConfirmedOutcome(t *testing.T) {
 	publisher := &remotePublisherFake{}
 	policy := restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}

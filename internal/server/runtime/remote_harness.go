@@ -399,27 +399,13 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 		commit, err = prepare(change)
 		if err == nil {
-			before, guarded := "", false
-			result, publishErr := publishRemoteChanges(ctx, publisher, claim, ws.WorktreePath, commit, change, func(intentCtx context.Context, commit string) error {
-				if since == saved {
-					// Count the commit as sent before it can leave this computer, so a lost answer never leads to a second pull request.
-					var err error
-					if before, err = remoteChangesOutput(remoteChangesGit(intentCtx, ws.WorktreePath, nil, "rev-parse", "--verify", saved)); err != nil {
-						return err
-					}
-					if err := advance(commit); err != nil {
-						return err
-					}
-					guarded = true
-				}
+			sender := publisher
+			if since == saved && publisher != nil {
+				sender = countedPublisher{publisher, advance}
+			}
+			result, publishErr := publishRemoteChanges(ctx, sender, claim, ws.WorktreePath, commit, change, func(intentCtx context.Context, commit string) error {
 				return client.recordPublicationIntent(intentCtx, claim.Attempt, commit)
 			})
-			if publishErr != nil && !result.Uncertain && guarded {
-				// Nothing was sent, so Start again may send this commit.
-				if err := advance(before); err != nil {
-					log.Printf("job %s: its unsent commit cannot be sent again without a new change: %v", job.ID, err)
-				}
-			}
 			publication, err = &result, publishErr
 		} else if awaitingAnswer != nil && errors.Is(err, restworker.ErrNoProviderChanges) {
 			// The agent asked before it changed anything, so there is nothing to publish yet.
