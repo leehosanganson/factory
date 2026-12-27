@@ -2,6 +2,7 @@
 // /ui/api/v1/folder/notebooks and the request routes under /ui/api, with the shapes they answer and the downloads.
 
 import { sameSession } from './actions';
+import { leftNoteSaved } from './live/leaving';
 import type { Maker } from './version-makers';
 
 export type NotebookSummary = { name: string; title: string };
@@ -27,6 +28,7 @@ export type PageSearch = { results: PageResult[]; truncated: boolean };
 // findPages reads a page search or the pages that link to a page. Both go stale fast, so unlike notebookCall it can be
 // stopped and never retries.
 export async function findPages<T>(path: string, signal: AbortSignal): Promise<T> {
+  await leftNoteSaved();
   const response = await fetch(base + path, { signal, cache: 'no-store' });
   const data = await response.json();
   if (!response.ok) throw new NotebookError(data.error?.code, data.error?.message);
@@ -74,6 +76,7 @@ export async function notebookCall<T>(path: string, method = 'GET', csrf = '', b
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (method !== 'GET') headers['X-CSRF-Token'] = csrf;
   const signedIn = sameSession();
+  if (method === 'GET') await leftNoteSaved();
   for (let attempt = 0; ; attempt++) {
     const response = await fetch(`${base}${path}`, {
       method,

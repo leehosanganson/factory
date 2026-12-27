@@ -799,6 +799,99 @@ func TestLivePageLastLeaveCheckpointsThenDrops(t *testing.T) {
 	}
 }
 
+// An open page stays in memory for a while after everyone leaves. A change made to its file in that time, such as a kept
+// result, is there when the page is opened again.
+func TestLivePageOpenedAgainShowsAChangeMadeAfterEveryoneLeft(t *testing.T) {
+	x := newLiveHarness(t, "one\n")
+	admin := x.open("admin")
+	stream := x.streamFor("admin", admin)
+	x.mustStep("admin", admin, 0, "a1", `[4,[0,"two",""]]`)
+	stream.cancel()
+	x.waitForStreams(0)
+	x.clock.Advance(liveSaveAfterLast)
+	if x.pages.disk() != "one\ntwo\n" {
+		t.Fatalf("disk %q", x.pages.disk())
+	}
+	x.pages.setDisk("one\ntwo\nfrom an agent\n")
+
+	again := x.open("admin")
+	if again.Text != "one\ntwo\nfrom an agent\n" || again.Rev != again.SavedRev {
+		t.Fatalf("reopened %+v", again)
+	}
+	if x.pages.saveCount() != 1 {
+		t.Fatalf("saves %v", x.pages.saves)
+	}
+}
+
+func TestLivePageOpenedAgainCombinesUnsavedTypingWithTheChange(t *testing.T) {
+	x := newLiveHarness(t, "one\ntwo\n")
+	admin := x.open("admin")
+	stream := x.streamFor("admin", admin)
+	x.mustStep("admin", admin, 0, "a1", `[0,[0,"my "],8]`)
+	stream.cancel()
+	x.waitForStreams(0)
+	x.pages.setDisk("one\ntwo\nthree\n")
+
+	want := "my one\ntwo\nthree\n"
+	if again := x.open("admin"); again.Text != want || again.Rev == again.SavedRev {
+		t.Fatalf("reopened %+v", again)
+	}
+	x.clock.Advance(liveSaveAfterLast)
+	if x.pages.disk() != want {
+		t.Fatalf("disk %q", x.pages.disk())
+	}
+}
+
+func TestLivePageOpensAgainWhenItsFileCannotBeRead(t *testing.T) {
+	x := newLiveHarness(t, "abc")
+	admin := x.open("admin")
+	x.mustStep("admin", admin, 0, "a1", `[3,[0,"d"]]`)
+	x.handler.pages = failingPages{}
+	if again := x.open("admin"); again.Text != "abcd" {
+		t.Fatalf("reopened %+v", again)
+	}
+}
+
+// failingPages is a page store that cannot be reached.
+type failingPages struct{ notebookPages }
+
+func (failingPages) Read(context.Context, string, string) (json.RawMessage, error) {
+	return nil, &notebookCallError{}
+}
+
+// A kept or restored result changes the notebook's files. The notes people have open show the new text at once, combined
+// with what they type.
+func TestLivePageShowsAKeptResultAtOnce(t *testing.T) {
+	for action, body := range map[string]string{"keep": "", "restore-before": "", "choose": `{"choice":"factory"}`} {
+		t.Run(action, func(t *testing.T) {
+			b := newKeepBench(t, newTestManager(t, managerConfig(4, 64, 8)))
+			pages := &recordingPages{fakePages: &fakePages{pages: map[string]string{"plan/pages/welcome.md": "one\ntwo\n"}}}
+			b.h.pages = pages
+			job := b.result("alice", "Plan")
+			if action == "restore-before" {
+				b.must(keepAdmin, job, "keep", "", http.StatusOK)
+			}
+			live, opened, err := b.h.live.open(t.Context(), pages, "plan", "pages/welcome.md", livepage.User{ID: "admin", Kind: livepage.KindPerson}, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b.h.liveStreamStarted(live, opened.You.ClientID)
+			var changes livepage.ChangeSet
+			if err := json.Unmarshal([]byte(`[0,[0,"my "],8]`), &changes); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := live.session.Step(livepage.StepsRequest{Epoch: opened.Epoch, ClientID: opened.You.ClientID, StepID: "a1", Changes: changes}); err != nil {
+				t.Fatal(err)
+			}
+			pages.setDisk("one\ntwo\nthree\n")
+			b.must(keepAdmin, job, action, body, http.StatusOK)
+			if text := live.session.State().Text; text != "my one\ntwo\nthree\n" {
+				t.Fatalf("open note shows %q", text)
+			}
+		})
+	}
+}
+
 func TestLivePageIsNotSavedWhenAStreamReconnects(t *testing.T) {
 	x := newLiveHarness(t, "abc")
 	admin := x.open("admin")
