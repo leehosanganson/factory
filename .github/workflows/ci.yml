@@ -132,10 +132,18 @@ jobs:
         run: make lint
 
   dashboard-browser-e2e:
-    name: Dashboard browser E2E
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     needs: [classify]
     if: always() && needs.classify.outputs.run_full != 'false'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Dashboard browser E2E
+            script: test:e2e
+          - name: User journeys
+            script: test:journeys
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -152,9 +160,10 @@ jobs:
         with:
           go-version: '1.26.12'
 
-      - name: Run dashboard browser E2E
+      - name: Run ${{ matrix.name }}
         env:
           PLAYWRIGHT_INSTALL_FLAGS: --with-deps
+          DASHBOARD_E2E_SCRIPT: ${{ matrix.script }}
         run: make test-dashboard-e2e
 
   container-image:

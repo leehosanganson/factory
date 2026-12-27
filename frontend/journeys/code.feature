@@ -1,0 +1,52 @@
+Feature: Work on code in a folder
+  Code stays in a folder on the person's own computer. An agent changes a copy, and the folder changes only when somebody
+  approves.
+
+  Scenario: Add a folder of code and put an agent's change in it
+    Given a computer with the folder "recipes" that Factory does not follow yet
+    And a Factory that is ready for work
+    And I am signed in
+    When I set up the folder "recipes" in the settings
+    And I open the project "recipes"
+    And I ask for "Write three ideas"
+    Then the agent answers "I wrote a note with three ideas."
+    And the folder "recipes" has no note "hello" yet
+    When I approve the result
+    Then the change is in "recipes"
+    And the note "hello" in the folder "recipes" says "build a fort"
+
+  Scenario: Take back a change that I approved
+    Given a computer with the code folder "shed"
+    And a Factory that is ready for work
+    And I am signed in
+    And an approved change in "shed"
+    When I press "Undo"
+    Then the change is a separate copy for "shed"
+    And the folder "shed" has no note "hello" any more
+
+  Scenario: Factory finds a broken link before I approve
+    Given a computer with the code folder "bakery"
+    And a Factory that is ready for work
+    And I am signed in
+    When I open the project "bakery"
+    And I ask for "Make a page for my bakery"
+    Then the agent answers "I made the page."
+    And the check says "1 failed"
+    When I send it back with "Mend the link."
+    Then the agent answers "I added the page with the prices."
+    And the check says "1 passed"
+    When I approve the result
+    Then the change is in "bakery"
+
+  Scenario: Say what to change beside a line of the result
+    Given a computer with the code folder "ideas"
+    And a Factory that is ready for work
+    And I am signed in
+    When I open the project "ideas"
+    And I ask for "Write three ideas"
+    Then the agent answers "I wrote a note with three ideas."
+    When I note "Only the first one, please." beside "Bake bread, build a fort, read together."
+    And I press "Send back with 1 note"
+    Then the agent answers "I kept one idea."
+    When I approve the result
+    Then the change is in "ideas"

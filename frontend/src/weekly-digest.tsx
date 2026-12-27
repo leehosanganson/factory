@@ -14,6 +14,7 @@ import { ListError, LoadingRows, Page, QuietEmpty } from './page';
 import { MenuButton } from './layer';
 import { useNarrowScreen } from './phone-fold';
 import { phoneLayout } from './app-shell';
+import { leftNoteSaved } from './live/leaving';
 
 // DigestItem is one request in the server's weekly digest. Title, project, pull_request, notebook and review_job_id appear only for the signed-in owner.
 // A hand-off to a notebook has notebook set instead of project, and review_job_id when its changes wait for the operator's review.
@@ -295,7 +296,9 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
   useEffect(() => {
     if (loading || !digest?.notebooks_skipped) return;
     const controller = new AbortController();
-    readDigest(new URLSearchParams({ tz: timeZone, week_start: digest.week_start }), controller.signal)
+    // The dated lines come from the saved notes, so a note just left is saved first.
+    leftNoteSaved()
+      .then(() => readDigest(new URLSearchParams({ tz: timeZone, week_start: digest.week_start }), controller.signal))
       .then((whole) => {
         lastDates.set(whole.week_start, (whole.reminders ?? []).map((note) => note.date));
         // After a retry the heading has the focus, and it goes away when nothing is coming up.

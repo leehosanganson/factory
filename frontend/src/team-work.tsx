@@ -6,6 +6,7 @@ import { Comma } from './details';
 import { Face } from './face';
 import { readNotebooksOnce, type PageList } from './notebook-api';
 import { notebookHref } from './notebook-links';
+import { leftNoteSaved } from './live/leaving';
 import { requestStatus, StatusChip } from './status';
 import { threadLabel, updatedAgo, type Thread } from './thread-card';
 
@@ -25,7 +26,9 @@ async function read<T>(path: string, signal: AbortSignal): Promise<T> {
 }
 
 // recentNotebooks returns the notebooks whose pages changed last. A notebook that has no pages or cannot be read is left out.
+// A note just left is saved first, so its change counts.
 async function recentNotebooks(signal: AbortSignal): Promise<ChangedNotebook[]> {
+  await leftNoteSaved();
   const notebooks = (await readNotebooksOnce(signal)).slice(0, notebooksAsked);
   const changed = await Promise.all(notebooks.map(async ({ name, title }) => {
     const pages = await read<PageList>(`/folder/notebooks/${encodeURIComponent(name)}/pages`, signal).then((list) => list.pages, () => []);

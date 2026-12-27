@@ -51,7 +51,7 @@ import { NewProject } from './project-edit';
 import { ProjectPage } from './project-page';
 import { startFolder, useProjects } from './project-directory';
 import { EverythingPage } from './everything';
-import { confirmLeave, hasUnsavedText } from './notebook-page';
+import { confirmLeave, hasUnsavedWork } from './notebook-page';
 import { refreshNotebookRepositories } from './notebook-api';
 import { ProjectUser, recentFolders } from './repository-field';
 import { MyName } from './turn';
@@ -126,14 +126,14 @@ function App() {
   // leaving is set while a navigation the person agreed to in the leave confirm goes ahead.
   const leaving = useRef(false);
   useEffect(() => {
-    // A navigation that would leave unsaved notebook text is undone unless the person agrees to leave.
+    // A navigation that would leave unsaved notebook text or a picture still being added is undone unless the person agrees to leave.
     const changed = () => {
       if (revertingHash.current) {
         revertingHash.current = false;
         return;
       }
       if (leaving.current) leaving.current = false;
-      else if (!lastHash.current.startsWith('#request/') && hasUnsavedText()) {
+      else if (!lastHash.current.startsWith('#request/') && hasUnsavedWork()) {
         const target = window.location.hash;
         revertingHash.current = true;
         window.location.hash = lastHash.current;

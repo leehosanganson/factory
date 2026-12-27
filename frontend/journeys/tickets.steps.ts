@@ -1,0 +1,228 @@
+import { expect, type Page } from '@playwright/test';
+import { addTicket, choose, Given, openPage, openProject, review, sheet, startTicket, Then, When } from './shared.js';
+
+When('I start a new ticket', ({ page }) => startTicket(page));
+Then('the new ticket is for {string}', ({ page }, project: string) => expect(sheet(page, 'New ticket').getByRole('button', { name: 'Project', exact: true })).toHaveText(project));
+async function ask(page: Page, task: string) {
+  await startTicket(page);
+  await sheet(page, 'New ticket').getByLabel('Ticket title', { exact: true }).fill(task);
+  await sheet(page, 'New ticket').getByRole('button', { name: 'Start', exact: true }).click();
+}
+When('I ask for {string}', ({ page }, task: string) => ask(page, task));
+Then('the ticket belongs to {string}', async ({ page }, project: string) => {
+  // Sending a ticket opens it.
+  const ticket = review(page);
+  await ticket.getByText('Details', { exact: true }).click();
+  await expect(ticket.getByText(`: ${project}`)).toBeVisible();
+});
+Then('the agent answers {string}', ({ page }, words: string) => expect(page.getByText(words).first()).toBeVisible({ timeout: 45_000 }));
+When('I keep the result', async ({ page }) => {
+  await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
+  await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
+});
+Then('the ticket is done', ({ page }) => expect(review(page).getByText('Done', { exact: true }).first()).toBeVisible());
+
+const lane = (page: Page, name: string) => page.getByRole('region', { name, exact: true }).getByRole('article');
+
+async function openTicket(page: Page, title: string) {
+  await openPage(page, 'Board');
+  await page.getByRole('button', { name: title, exact: true }).click();
+  await expect(review(page).getByRole('heading', { name: title })).toBeVisible();
+}
+
+async function comment(page: Page, words: string) {
+  const box = review(page).getByRole('textbox', { name: 'Add a comment', exact: true });
+  const [, name, rest] = /^@(Claude Code) (.*)$/.exec(words) ?? [];
+  if (name) {
+    await box.pressSequentially(`@${name.slice(0, 2)}`);
+    await expect(page.getByRole('option', { name: new RegExp(name) })).toBeVisible();
+    await page.keyboard.press('Enter');
+  }
+  await box.pressSequentially(rest ?? words);
+  await review(page).getByRole('button', { name: 'Comment', exact: true }).click();
+}
+
+const complete = (page: Page) => review(page).getByRole('button', { name: 'Complete', exact: true }).click();
+
+Given('the ticket {string}', ({ page }, title: string) => addTicket(page, title));
+Given('the ticket {string} is due today', ({ page }, title: string) => addTicket(page, title, { due: 'Today' }));
+When('I write the ticket {string} for tomorrow', ({ page }, title: string) => addTicket(page, title, { due: 'Tomorrow' }));
+When('I write the ticket {string} for {string}', ({ page }, title: string, assignee: string) => addTicket(page, title, { assignee }));
+
+Then('the Board shows {string} under {string}', async ({ page }, title: string, name: string) => {
+  await openPage(page, 'Board');
+  await expect(lane(page, name).filter({ hasText: title })).toBeVisible();
+});
+Then('the Board shows {string} under {string}, due tomorrow', async ({ page }, title: string, name: string) => {
+  await openPage(page, 'Board');
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const month = tomorrow.toLocaleString('en-US', { month: 'short' });
+  await expect(lane(page, name).filter({ hasText: title })).toContainText(new RegExp(`Due .*${month} ${tomorrow.getDate()}`));
+});
+When('I open the ticket {string}', ({ page }, title: string) => openTicket(page, title));
+When('I give it to {string}', async ({ page }, name: string) => {
+  await review(page).getByRole('button', { name: /^Assignee/ }).click();
+  await page.getByRole('menuitemradio', { name, exact: true }).click();
+});
+Then('the ticket is with {string}', ({ page }, name: string) => expect(review(page).getByRole('button', { name: `Assignee: ${name}`, exact: true })).toBeVisible());
+Then('the ticket says {string}', ({ page }, status: string) => expect(review(page).getByText(status, { exact: true }).first()).toBeVisible({ timeout: 45_000 }));
+When('I comment {string}', ({ page }, words: string) => comment(page, words));
+Then('I read the comment {string}', ({ page }, words: string) => expect(review(page).getByText(words)).toBeVisible());
+When('I send it back with {string}', async ({ page }, words: string) => {
+  await review(page).getByRole('textbox', { name: 'Add a comment', exact: true }).fill(words);
+  await review(page).getByRole('form', { name: 'Post to discussion' }).getByRole('button', { name: /^Send (back|changes)$/ }).click();
+});
+When('I complete the ticket {string}', async ({ page }, title: string) => {
+  await openTicket(page, title);
+  await complete(page);
+  await expect(review(page).getByText('Done', { exact: true }).first()).toBeVisible();
+});
+
+Then('the agent asks {string}', ({ page }, question: string) => expect(review(page).getByText(question).first()).toBeVisible());
+When('I answer {string}', async ({ page }, words: string) => {
+  await review(page).getByLabel('Your answer', { exact: true }).fill(words);
+  await review(page).getByRole('button', { name: 'Answer', exact: true }).click();
+});
+When('I approve the result', ({ page }) => review(page).getByRole('button', { name: 'Approve', exact: true }).click());
+
+const inInbox = (page: Page, words: string) => page.getByRole('main').getByRole('button', { name: new RegExp(words) }).first();
+
+When('I open the Inbox', ({ page }) => openPage(page, 'Inbox'));
+Then('{string} needs me', ({ page }, title: string) => expect(page.getByRole('region', { name: 'Needs you', exact: true }).getByRole('button', { name: title, exact: true })).toBeVisible({ timeout: 45_000 }));
+Then('I find {string} in the Inbox', async ({ page }, words: string) => {
+  await openPage(page, 'Inbox');
+  await expect(inInbox(page, words)).toBeVisible();
+});
+When('I open {string} from the Inbox', ({ page }, words: string) => inInbox(page, words).click());
+Then('{string} finds {string} in the Inbox', async ({ teammates }, name: string, words: string) => {
+  const { page } = teammates.get(name)!;
+  await openPage(page, 'Inbox');
+  await expect(inInbox(page, words)).toBeVisible();
+});
+When('{string} opens it, comments {string} and completes it', async ({ teammates }, name: string, words: string) => {
+  const { page } = teammates.get(name)!;
+  await inInbox(page, 'Assigned to you').click();
+  await comment(page, words);
+  await expect(review(page).getByText(words)).toBeVisible();
+  await complete(page);
+  await expect(review(page).getByText('Done', { exact: true }).first()).toBeVisible();
+});
+
+When('{string} asks for {string} in {string}', async ({ teammates }, name: string, task: string, project: string) => {
+  const { page } = teammates.get(name)!;
+  await openProject(page, project);
+  await ask(page, task);
+  await expect(review(page).getByText('Working', { exact: true }).first()).toBeVisible({ timeout: 45_000 });
+});
+When('{string} stops the agent and sends {string}', async ({ teammates }, name: string, words: string) => {
+  const ticket = review(teammates.get(name)!.page);
+  await ticket.getByRole('button', { name: 'Stop and send new instructions', exact: true }).click();
+  await ticket.getByLabel('New instructions', { exact: true }).fill(words);
+  await ticket.getByRole('button', { name: 'Stop and send', exact: true }).click();
+});
+Then('the agent answers {string} with {string}', ({ teammates }, name: string, words: string) => expect(review(teammates.get(name)!.page).getByText(words).first()).toBeVisible({ timeout: 45_000 }));
+// An admin stops work from the list of recent tickets; the ticket itself has a Stop button only for other members.
+When('I cancel {string} under the recent tickets', async ({ page }, title: string) => {
+  await openPage(page, 'Schedules');
+  await page.getByRole('heading', { name: /^Recent tickets/ }).click();
+  await page.getByRole('region', { name: /^Recent tickets/ }).getByRole('link', { name: new RegExp(title) }).click();
+  await page.getByRole('button', { name: 'Request cancellation', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Request cancellation', exact: true })).toBeHidden();
+  await page.keyboard.press('Escape');
+});
+
+const moreActions = async (page: Page, name: string) => {
+  await review(page).getByRole('button', { name: 'More actions', exact: true }).click();
+  await page.getByRole('button', { name, exact: true }).click();
+};
+
+When('I close the ticket for good', async ({ page }) => {
+  await moreActions(page, 'Close ticket');
+  await sheet(page, 'Close this ticket?').getByRole('button', { name: 'Close ticket', exact: true }).click();
+  await expect(sheet(page, 'Close this ticket?')).toBeHidden();
+});
+Then('the Board does not show {string} as open work', async ({ page }, title: string) => {
+  await openPage(page, 'Board');
+  for (const name of ['Todo', 'Working', 'Ready to review', 'Needs you', 'Stopped']) await expect(lane(page, name).filter({ hasText: title })).toHaveCount(0);
+});
+
+When('I note {string} beside {string}', async ({ page }, words: string, line: string) => {
+  await review(page).getByRole('button', { name: `Add a note to “${line}”`, exact: true }).click();
+  await review(page).getByLabel(`Note on “${line}”`, { exact: true }).fill(words);
+  await review(page).getByRole('button', { name: 'Done', exact: true }).click();
+});
+
+When('I save the ticket for reuse as {string}', async ({ page }, name: string) => {
+  await moreActions(page, 'Save for reuse');
+  const form = page.getByRole('form', { name: 'Save for reuse' });
+  await form.getByLabel('Template name', { exact: true }).fill(name);
+  await form.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(form).toBeHidden();
+});
+When('I use the template {string} in {string}', async ({ page }, name: string, project: string) => {
+  await openPage(page, 'Schedules');
+  await page.getByRole('region', { name: 'Templates' }).getByRole('button', { name: `Use ${name}`, exact: true }).click();
+  const form = sheet(page, 'New ticket');
+  await expect(form.getByRole('button', { name: 'Project', exact: true })).toHaveText(project);
+  await form.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(form).toBeHidden();
+});
+Then('the Board shows {int} tickets {string} under {string}', async ({ page }, count: number, title: string, name: string) => {
+  await openPage(page, 'Board');
+  await expect(lane(page, name).filter({ hasText: title })).toHaveCount(count);
+});
+
+When('I save the draft {string}', async ({ page }, title: string) => {
+  await startTicket(page);
+  await sheet(page, 'New ticket').getByLabel('Ticket title', { exact: true }).fill(title);
+  await sheet(page, 'New ticket').getByRole('button', { name: 'Save as draft', exact: true }).click();
+  await expect(sheet(page, 'New ticket')).toBeHidden();
+});
+When('I change the draft {string} to {string} and send it', async ({ page }, title: string, words: string) => {
+  await page.getByRole('heading', { name: 'Drafts', exact: true }).click();
+  const draft = page.getByRole('region', { name: 'Drafts', exact: true }).getByRole('article');
+  await expect(draft).toContainText(title);
+  await draft.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await draft.getByRole('textbox').fill(words);
+  await draft.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await draft.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(draft).toBeHidden();
+});
+
+Given('the ticket {string} in {string} with high priority and the label {string}', async ({ page }, title: string, project: string, label: string) => {
+  await openProject(page, project);
+  await addTicket(page, title, { priority: 'High', label });
+});
+async function filterBy(page: Page, field: string, option: string) {
+  const filters = page.getByRole('region', { name: 'Filter and sort' });
+  if (!await filters.isVisible()) await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await choose(page, filters.getByLabel(field, { exact: true }), option);
+}
+When('I filter the Board by high priority', async ({ page }) => {
+  await openPage(page, 'Board');
+  await filterBy(page, 'Priority', 'High');
+});
+When('I clear the filters and filter by the label {string}', async ({ page }, label: string) => {
+  await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+  await filterBy(page, 'Label', label);
+});
+Then('the Board shows {string} but not {string}', async ({ page }, shown: string, hidden: string) => {
+  await expect(lane(page, 'Todo').filter({ hasText: shown })).toBeVisible();
+  await expect(lane(page, 'Todo').filter({ hasText: hidden })).toHaveCount(0);
+});
+
+let messageServer = '';
+Given('I have a message server of my own', async ({ factory }) => { messageServer = await factory.startMessageServer(); });
+When('I send the alerts to my own message server', async ({ page }) => {
+  await openPage(page, 'Inbox');
+  await page.getByRole('link', { name: 'Notification settings', exact: true }).click();
+  await page.getByRole('region', { name: 'On your phone', exact: true }).getByRole('button', { name: 'Set up', exact: true }).click();
+  await page.getByRole('button', { name: 'My own ntfy server', exact: true }).click();
+  const form = page.getByRole('form', { name: 'Use my own ntfy server' });
+  await form.getByLabel('Server address', { exact: true }).fill(messageServer);
+  await form.getByRole('button', { name: 'Save and send a test', exact: true }).click();
+});
+Then('my phone gets a test alert', ({ factory }) => expect.poll(() => factory.messages.length).toBe(1));
+Then('my phone gets an alert about {string}', ({ factory }, title: string) => expect.poll(() => factory.messages.slice(1).join(), { timeout: 45_000 }).toContain(title));

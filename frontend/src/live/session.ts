@@ -6,7 +6,8 @@ import { collab, getSyncedVersion, receiveUpdates, sendableUpdates } from '@code
 import { Annotation, ChangeSet, EditorState, StateEffect, StateField, Text, Transaction, type ChangeSpec, type Extension } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import type { ChangeSetJSON, CommentMessage, CommentRequest, Cursor, Delegation, DelegationRequest, LiveEvent, PageComment, Participant, Snapshot, Step, Suggestion, SuggestionDecisionResponse, Target, User, WriteState } from './contract';
-import { cancelDelegation, delegationsPath, deleteCommentMessage, getDelegation, LiveError, openLive, openStream, postComment, postCommentAction, postDecision, postDelegation, postPresence, postSteps, retryDelay, type LiveStream } from './transport';
+import { cancelDelegation, delegationsPath, deleteCommentMessage, getDelegation, LiveError, openLive, openStream, postComment, postCommentAction, postDecision, postDelegation, postPresence, postSave, postSteps, retryDelay, type LiveStream } from './transport';
+import { readsWaitFor } from './leaving';
 import { headingAbove, headings, sectionAt, sectionStart, type Heading } from './sections';
 import { pageMarks, type PageMarks } from '../editor/marks';
 import { fitCaretNames, mapRange, suggestionLabel, touchesInside, trackedDecorations, trackedSpot, whoClass, type ShownComment, type ShownCursor, type ShownSuggestion, type SuggestionSpot } from './tracked';
@@ -267,6 +268,8 @@ export class LiveSession {
   private base: Text;
   private state: EditorState;
   private savedRev: number;
+  // wroteRev is the last revision this tab made.
+  private wroteRev = 0;
   private canEdit: boolean;
   private presenceInterval: number;
   private inFlight: InFlight | null = null;
@@ -406,8 +409,10 @@ export class LiveSession {
     this.connect();
   }
 
-  // close stops the stream and every timer. A step already sent still completes on the server.
+  // close stops the stream and every timer. A step already sent still completes on the server. The server saves a page a
+  // moment after everyone left it; what this tab wrote is saved now, so the next screen reads it.
   close() {
+    if (!this.closed && !this.resyncing && this.wroteRev > this.savedRev) readsWaitFor(postSave(this.path, this.csrf(), this.epoch, newStepID()));
     window.removeEventListener('pagehide', this.leaving);
     this.hideCursor(false);
     this.closed = true;
@@ -1285,6 +1290,7 @@ export class LiveSession {
         this.advance(changes, answer.rev);
         this.state = receiveUpdates(this.state, [{ changes, clientID: this.clientID }]).state;
         this.base = changes.apply(this.base);
+        this.wroteRev = answer.rev;
         this.finishInFlight();
         this.notifyPeople();
       } else {
@@ -1344,6 +1350,8 @@ export class LiveSession {
   private finishInFlight() {
     this.inFlight = null;
     this.endSlow();
+    // A cursor sent before this step was accepted stands before its text.
+    if (this.binding) this.moveCursor(this.binding.view, this.binding.offset);
     this.notify();
     this.trySend();
   }
@@ -1390,6 +1398,7 @@ export class LiveSession {
       this.advance(changes, step.rev, step.suggestion_id);
       // A step that keeps a suggestion carries the client of the person who kept it, but the server made it: it is
       // never this tab's own typing, so it is applied as a remote change.
+      if (step.client_id === this.clientID) this.wroteRev = step.rev;
       const mine = step.client_id === this.clientID && !step.suggestion_id;
       if (mine) own = true;
       updates.push({ changes, clientID: mine ? step.client_id : `server:${step.step_id}` });
@@ -1656,6 +1665,7 @@ export class LiveSession {
     this.clientID = snapshot.you.client_id;
     this.seq = snapshot.seq;
     this.savedRev = snapshot.saved_rev;
+    this.wroteRev = 0;
     this.canEdit = snapshot.you.can_edit;
     this.load(snapshot);
     this.resyncing = false;

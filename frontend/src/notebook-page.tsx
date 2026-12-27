@@ -48,6 +48,8 @@ import { insertOptions, pageOptions } from './editor/insert';
 // One notebook page, rendered from Markdown and edited in a Markdown editor, with its unsaved-text guard.
 
 const leaveWarning = 'Your unsaved text stays in this tab until you save or discard it.';
+const liveWarning = 'Your last changes are not saved yet. If you leave now, you can lose them.';
+const pictureWarning = 'The picture is still being added.';
 const discardWarning = 'The text you typed here is removed.';
 const staleMessage = 'This page changed while you were editing. Your text is kept below. Reload to see the newest version, then Save to replace it with your text.';
 
@@ -90,19 +92,20 @@ function clearDraft(key: string) {
   }
 }
 
-// The open page's unsaved-text check. The App asks before any hash change, so a link, the Back
-// button or Sign out cannot silently drop typed text.
-let unsavedCheck: (() => boolean) | null = null;
+// The open page's check of what leaving it would drop: the warning to show, or nothing. The App asks before any hash
+// change, so a link, the Back button or Sign out cannot silently drop typed text or a picture.
+let leaveCheck: (() => string) | null = null;
 
-// hasUnsavedText is true while the open page has typed text that is not saved.
-export function hasUnsavedText(): boolean {
-  return !!unsavedCheck?.();
+// hasUnsavedWork is true while the open page has typed text that is not saved, or a picture that is still being added.
+export function hasUnsavedWork(): boolean {
+  return !!leaveCheck?.();
 }
 
-// confirmLeave resolves true when a navigation may go ahead. With unsaved text it asks first.
+// confirmLeave resolves true when a navigation may go ahead. With unsaved work it asks first.
 export function confirmLeave(): Promise<boolean> {
-  if (!hasUnsavedText()) return Promise.resolve(true);
-  return confirmLayer({ title: 'Leave this page?', body: leaveWarning, action: 'Leave' });
+  const body = leaveCheck?.();
+  if (!body) return Promise.resolve(true);
+  return confirmLayer({ title: 'Leave this page?', body, action: 'Leave' });
 }
 
 // PageBoundary shows a plain message when a page cannot be drawn, so one bad page does not blank the dashboard.
@@ -254,6 +257,8 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   // menu is the list that opens at the cursor for "/" and "[[". Its rows follow the agents and pages as they load.
   const [menu] = useState(() => new EditorMenu());
   const [pictureError, setPictureError] = useState('');
+  // sending counts the pictures being added. Their upload stops when the page is left.
+  const [sending, setSending] = useState(0);
   const [links] = useState(() => new EditorLinks(name));
   const [find] = useState(() => new EditorFind());
   const [finding, setFinding] = useState<Finding | null>(null);
@@ -312,11 +317,16 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   const body = draft.slice(prefix.length);
   const readOnly = saving || handing || offer !== null || (!!liveStatus && !liveStatus.canEdit);
   // Hand-off text that has not been sent is unsaved text too, so the leave guard covers it.
-  // In a live page, a change the server has not accepted yet is unsaved too.
-  const unsaved = dirty || (handing && handText.trim() !== '') || (!!liveStatus && liveStatus.write !== 'confirmed');
+  const drafted = dirty || (handing && handText.trim() !== '');
+  // In a live page, a change the server has not accepted yet is unsaved too. No draft of it is stored, so leaving drops it.
+  const unsent = !!liveStatus && liveStatus.write !== 'confirmed';
+  const unsaved = drafted || unsent;
   const key = draftKey(name, file, baseHash);
   const dirtyRef = useRef(false);
   dirtyRef.current = unsaved;
+  const warning = [drafted && leaveWarning, unsent && liveWarning, sending > 0 && pictureWarning].filter(Boolean).join(' ');
+  const warningRef = useRef('');
+  warningRef.current = warning;
 
   // The carried notice is shown once, so a later visit does not repeat it.
   useEffect(() => {
@@ -380,10 +390,10 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
     return () => { active = false; };
   }, [mode, pagePath, name, file, revision]);
 
-  // The App checks this before any hash change, so a navigation with unsaved text asks first.
+  // The App checks this before any hash change, so a navigation with unsaved work asks first.
   useEffect(() => {
-    unsavedCheck = () => dirtyRef.current;
-    return () => { unsavedCheck = null; };
+    leaveCheck = () => warningRef.current;
+    return () => { leaveCheck = null; };
   }, []);
 
   // While the editor holds unsaved text, the text is kept for this tab and a reload or close asks first.
@@ -396,14 +406,14 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   }, [liveSession, loaded, baseHash, dirty, draft, key, offer]);
 
   useEffect(() => {
-    if (!unsaved) return;
+    if (!warning) return;
     const warnOnClose = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = '';
     };
     window.addEventListener('beforeunload', warnOnClose);
     return () => window.removeEventListener('beforeunload', warnOnClose);
-  }, [unsaved]);
+  }, [warning]);
 
   useEffect(() => {
     if (!preview || handing) {
@@ -933,7 +943,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
           <MarkdownEditor id="page-text" label="Page text" describedBy="page-text-hint" autoFocus={!matchMedia(phoneLayout).matches}
             key={liveSession ? `live-${editorGeneration}-${raw}-${prefix.length - headSize(draft)}` : undefined}
             live={liveSession ? () => openLiveEditor(liveSession) : undefined}
-            extensions={[menu.extension, links.extension, find.extension, editorPictures({ name, csrf, error: setPictureError }), grip, tableGrid]}
+            extensions={[menu.extension, links.extension, find.extension, editorPictures({ name, csrf, error: setPictureError, sending: (change) => setSending((count) => count + change) }), grip, tableGrid]}
             value={body} readOnly={readOnly}
             onView={(view) => { pageEditor.current = view; }}
             onSelectionChange={readSelection}
