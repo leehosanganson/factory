@@ -116,7 +116,7 @@ func (r *handInRun) give(ctx context.Context, position int, file restjobs.HandIn
 			return "", handInRefused("it has no title")
 		}
 		link, err := r.ticket(position, title, body, &a)
-		if err != nil || !assign || a.ThreadID == "" {
+		if err != nil || !assign {
 			return link, err
 		}
 		a.Link = link

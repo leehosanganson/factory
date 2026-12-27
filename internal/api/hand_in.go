@@ -262,7 +262,7 @@ func (r *handInRun) ticket(position int, title, body string, assignment *restjob
 	})
 	switch {
 	case errors.Is(err, restjobs.ErrIdempotencyConflict):
-		return shownLine(title, maxHandInTitle), nil // An earlier request made it, and the agent has another label now.
+		return "", handInRefused("the earlier ticket does not match this file")
 	case errors.Is(err, restjobs.ErrInvalidInput):
 		return "", handInRefused("a ticket cannot hold this text")
 	case err != nil:

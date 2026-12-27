@@ -3342,9 +3342,9 @@
         "required": [ "agent" ],
         "additionalProperties": false,
         "properties": {
+          "start": { "type": "boolean", "default": true, "description": "Only people may set this. Set false to restore an assignment without starting work." },
           "agent": { "type": "string", "maxLength": 64, "pattern": "^([A-Za-z0-9][A-Za-z0-9_-]*)?$", "description": "A configured agent name, automatic to let Factory choose, or an empty string to clear the agent. Required." }
         }
-          "start": { "type": "boolean", "default": true, "description": "Only people may set this. Set false to restore an assignment without starting work." },
       },
       "ThreadAgentResponse": {
         "type": "object",

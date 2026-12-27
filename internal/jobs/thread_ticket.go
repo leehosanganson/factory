@@ -69,10 +69,14 @@ func encodeTicket(ticket Ticket) (string, error) {
 }
 
 // sameTicket reports whether a stored idempotency record holds the same ticket input.
-func sameTicket(raw string, ticket Ticket) bool {
+func sameTicket(raw string, ticket Ticket, handIn bool) bool {
 	var stored ticketEnvelope
 	if json.Unmarshal([]byte(raw), &stored) != nil || stored.Ticket == nil {
 		return false
+	}
+	// A hand-in retries by run and file position. Its agent may have a new display name.
+	if handIn && stored.Ticket.Via != "" && ticket.Via != "" {
+		ticket.Via = stored.Ticket.Via
 	}
 	return stored.Ticket.Repository == ticket.Repository && stored.Ticket.Task == ticket.Task && stored.Ticket.Owner == ticket.Owner && stored.Ticket.Via == ticket.Via
 }
@@ -102,10 +106,6 @@ func ticketRequest(repository, task, agent string) Request {
 	return Request{Repository: repository, Task: task, Agent: agent}
 }
 
-// agentKeyRecord is a remembered agent assignment: the agent it set and the Job it started, if any.
-type agentKeyRecord struct {
-	agent string
-	jobID string
 // The idempotency record must distinguish a restore from an assignment that starts work.
 // A colon cannot occur in an agent name.
 func assignmentIdentity(agent string, start bool) string {
@@ -115,6 +115,10 @@ func assignmentIdentity(agent string, start bool) string {
 	return agent
 }
 
+// agentKeyRecord is a remembered agent assignment: the agent it set and the Job it started, if any.
+type agentKeyRecord struct {
+	agent string
+	jobID string
 }
 
 // retainedRecordsLocked counts the records the record cap bounds: retained Jobs and tickets with no Job.

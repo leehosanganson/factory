@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -27,7 +28,7 @@ func (s *SQLiteStore) CreateTicketAs(idempotencyKey, principalID string, ticket 
 	var threadID, raw string
 	err = tx.QueryRowContext(ctx, `SELECT thread_id,request_json FROM factory_thread_idempotency WHERE principal_id=? AND key=?`, principalID, key).Scan(&threadID, &raw)
 	if err == nil {
-		if !sameTicket(raw, ticket) {
+		if !sameTicket(raw, ticket, false) {
 			return ThreadSnapshot{}, false, ErrIdempotencyConflict
 		}
 		snapshot, err := s.threadSnapshotTx(ctx, tx, threadID, "")
@@ -244,7 +245,7 @@ func (s *PostgresStore) CreateTicketAs(idempotencyKey, principalID string, ticke
 	var existingSessions bool
 	err = tx.QueryRowContext(ctx, `SELECT i.thread_id,i.request_json,t.thread_sessions FROM factory_thread_idempotency i JOIN factory_threads t ON t.id=i.thread_id WHERE i.principal_id=$1 AND i.key=$2`, principalID, key).Scan(&threadID, &raw, &existingSessions)
 	if err == nil {
-		if !sameTicket(raw, ticket) || existingSessions != ticket.Sessions {
+		if !sameTicket(raw, ticket, strings.HasPrefix(key, "hand-in:")) || existingSessions != ticket.Sessions {
 			return ThreadSnapshot{}, false, ErrIdempotencyConflict
 		}
 		snapshot, err := s.threadSnapshotTx(ctx, tx, threadID, "")
