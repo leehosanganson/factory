@@ -83,6 +83,22 @@ test('a request that could not be read is read again by Refresh and by Try again
   await expect(listed(page, 'two').locator('h3')).toHaveText('Task of two');
 });
 
+test('a failed run list can be retried without losing the schedule', async ({ page }) => {
+  await openRows(page, [row('one')], { one: [{ occurrence_at: '2026-01-15T09:00:00Z', status: 'succeeded', job_id: 'run-1' }] });
+  const item = listed(page, 'one');
+  await expect(item.locator('.schedule-mark')).toHaveAccessibleName('Last run done');
+  await item.locator('.schedule-open').click();
+  let fail = true;
+  await page.route('**/ui/api/v1/schedules/one/runs?*', (route) => fail ? route.fulfill({ status: 500, json: {} }) : route.fallback());
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(item).toContainText('Factory could not load the runs.');
+  await expect(item.getByRole('link', { name: /^Open run from/ })).toBeVisible();
+  fail = false;
+  await item.getByRole('button', { name: 'Try again' }).click();
+  await expect(item.locator('.schedule-open')).toBeFocused();
+  await expect(item).not.toContainText('Factory could not load the runs.');
+});
+
 test('the switch pauses and resumes without opening the schedule', async ({ page }) => {
   await openRows(page, [row('one')]);
   const toggle = listed(page, 'one').getByRole('switch');
@@ -223,7 +239,7 @@ test('a closed row says when runs were skipped, one is waiting, or the last one 
   await expect(facts('paused').last()).toHaveText('last run failed');
   // The dates are inside.
   await listed(page, 'skipped').locator('.schedule-open').click();
-  await expect(listed(page, 'skipped').locator('.schedule-skipped')).toHaveText(/^Skipped between .+ and .+/);
+  await expect(listed(page, 'skipped').locator('.schedule-skipped')).toHaveText(/^Skipped .+ – .+/);
   await expect(listed(page, 'skipped').locator('.schedule-more')).not.toContainText('skipped 3 runs');
   await listed(page, 'waiting').locator('.schedule-open').click();
   await expect(listed(page, 'waiting').locator('.schedule-more')).toContainText('Waiting to start: the run due');
@@ -253,7 +269,8 @@ for (const width of [1280, 390]) {
     await expect(runs.nth(0).locator('.status')).toHaveText('Ready to review');
     await expect(runs.nth(1).getByRole('link', { name: /^Open run from / })).toHaveAttribute('href', '#job-run-0');
 
-    const link = listed(page, 'held').getByRole('link', { name: 'skipped 3 runs', exact: true });
+    await expect(listed(page, 'held').locator('.schedule-next')).toHaveText('Waiting on ticket');
+    const link = listed(page, 'held').getByRole('link', { name: 'Review open ticket', exact: true });
     const box = (await link.boundingBox())!;
     // The words answer a finger that lands just beside them, and never open the row instead.
     await page.mouse.click(box.x + box.width / 2, box.y - 6);
@@ -329,6 +346,12 @@ for (const width of [1280, 390]) {
     const link = listed(page, 'one').locator('.schedule-run-link').first();
     await page.mouse.move(0, 0);
     await expect(link).toHaveCSS('text-decoration-line', 'none');
+    const bounds = await link.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return { lines: range.getClientRects().length, fits: el.scrollWidth <= el.clientWidth };
+    });
+    expect(bounds).toEqual({ lines: 1, fits: true });
     await link.focus();
     await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Tab');
@@ -336,7 +359,7 @@ for (const width of [1280, 390]) {
   });
 }
 
-test('a phone row gives its title the whole width and draws when it runs under it', async ({ page }) => {
+test('a phone row aligns title, project and timing and keeps controls within reach', async ({ page }) => {
   await page.clock.setFixedTime(new Date(2026, 0, 15, 7));
   await page.setViewportSize({ width: 390, height: 844 });
   await openRows(page, [row('one', { task: 'Write the weekly summary' })], { one: [{ occurrence_at: '2026-01-15T09:00:00Z', status: 'failed', job_id: 'run-1' }] });
@@ -349,11 +372,12 @@ test('a phone row gives its title the whole width and draws when it runs under i
   expect(when.y).toBeGreaterThanOrEqual(heading.y + heading.height - 1);
   const toggle = await box('.schedule-switch');
   const face = await box('.schedule-glance .ticket-face');
-  expect(Math.abs(toggle.y + toggle.height / 2 - face.y - face.height / 2)).toBeLessThan(1);
-  expect(project.y).toBeGreaterThanOrEqual(when.y + when.height - 1);
+  expect(Math.abs(toggle.y + toggle.height / 2 - when.y - when.height / 2)).toBeLessThan(1);
   expect(Math.abs(project.x - when.x)).toBeLessThan(1);
-  expect(Math.abs(toggle.y + toggle.height / 2 - project.y - project.height / 2)).toBeLessThan(1);
-  expect(menu.x - (heading.x + heading.width)).toBeLessThan(12.5);
+  expect(Math.abs(heading.x - when.x)).toBeLessThan(1);
+  expect(face.x).toBeGreaterThanOrEqual(project.x + project.width);
+  expect(menu.x).toBeGreaterThanOrEqual(face.x + face.width);
+  expect(Math.min(menu.width, menu.height, toggle.width, toggle.height)).toBeGreaterThanOrEqual(44);
 });
 
 test('a compact desktop row fits the title and project without wrapping or clipping', async ({ page }) => {
@@ -581,8 +605,9 @@ test('a missing teammate leaves a warning and Run now links to the ticket', asyn
   await expect(page.locator('.action-toast')).toHaveText('Ticket created.');
   await expect(item).not.toContainText('gone');
   // The server refuses the removed teammate, so a change to the text alone does not send them again.
-  const edit = await openEdit(page, 'one');
-  await expect(edit.getByRole('button', { name: 'Assignee: Choose a teammate' })).toBeVisible();
+  await item.getByRole('button', { name: 'Assign', exact: true }).click();
+  const edit = page.getByRole('dialog', { name: 'Edit schedule' });
+  await expect(edit.getByRole('button', { name: 'Assignee: Choose a teammate' })).toBeFocused();
   await edit.locator('textarea').fill('Count stock twice');
   await edit.getByRole('button', { name: 'Save schedule' }).click();
   await expect(edit).toBeHidden();

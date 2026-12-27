@@ -126,8 +126,9 @@ export function NewScheduleSheet({ open, start, repositories, people, agents, cs
 
 // EditScheduleSheet changes one schedule. onSave rejects with the reason to show here.
 // newer is the version somebody saved while this sheet was open; the typed text stays, and saving replaces that version.
-export function EditScheduleSheet({ definition, newer, repositories, people, agents, onClose, onSave, returnFocus }: {
+export function EditScheduleSheet({ definition, assign, newer, repositories, people, agents, onClose, onSave, returnFocus }: {
   definition: ScheduleDefinition;
+  assign?: boolean;
   newer?: ScheduleDefinition;
   repositories?: string[];
   people: Person[];
@@ -166,7 +167,8 @@ export function EditScheduleSheet({ definition, newer, repositories, people, age
     }
   }
 
-  return <Sheet open onClose={onClose} className="request-composer schedule-sheet" labelledBy="edit-schedule-title" returnFocus={returnFocus}>
+  return <Sheet open onClose={onClose} className="request-composer schedule-sheet" labelledBy="edit-schedule-title" returnFocus={returnFocus}
+    initialFocus={assign ? () => document.getElementById(`edit-${definition.id}-assignee`) : undefined}>
     <h2 id="edit-schedule-title">Edit schedule</h2>
     <form className="schedule-form" aria-label={`Edit schedule ${definition.id}`} autoComplete="off" onSubmit={(event) => void save(event)}>
       <ScheduleFields people={people} agents={agents} picker={`edit-${definition.id}`} repositoryID={`edit-repository-${definition.id}`} taskID={`edit-task-${definition.id}`} repositories={repositories} initial={definition} run={(newer ?? definition).status === 'paused' ? 'Paused' : 'Next'} error={error} note={conflict && <p className="schedule-conflict" data-message="error">{conflict}</p>}>

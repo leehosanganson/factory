@@ -70,6 +70,7 @@ export function TasksAndSchedules({ session, people, schedules, scheduleRevision
   // The start is used once, so coming back to this page later does not open the sheet again.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => onStarted(), []);
+  useAnnounce(!schedules.rows && !schedules.error && 'Loading schedules.', 'polite', 1000);
   useAnnounce(schedules.error && schedulesFailure, 'assertive');
   // A schedule removed while its Edit sheet is open keeps its row until the sheet closes, so the typed text is not lost.
   const kept = schedules.rows?.filter((schedule) => schedule.status !== 'removed' || schedule.id === editing);
@@ -112,8 +113,10 @@ export function TasksAndSchedules({ session, people, schedules, scheduleRevision
       </details>}
     </section>
     <SavedRequests csrf={csrf} agents={session.agents} onUse={onUse} onRepeat={(template) => void repeat(template)}/>
-    {recovery.count === 0 && recent(true)}
-    <WorkerSessions csrf={csrf}/>
+    <div className="schedule-history">
+      {recovery.count === 0 && recent(true)}
+      <WorkerSessions csrf={csrf}/>
+    </div>
     <NewScheduleSheet key={sheetKey} open={composing} start={filled} people={people} agents={session.agents} repositories={session.repositories} csrf={csrf} onClose={() => setComposing(false)}
       onCreated={() => {
         setFilled(null);

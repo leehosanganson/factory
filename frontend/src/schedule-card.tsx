@@ -6,7 +6,7 @@ import { type ApiError, api } from './api';
 import { date, shortDate } from './dates';
 import { Icon, type IconName } from './icons';
 import { confirmLayer, MenuButton } from './layer';
-import { ListError } from './page';
+import { ListError, LoadingRows } from './page';
 import { shorten } from './recent-requests';
 import { FolderName, useFolderLabel } from './folder-names';
 import { EditScheduleSheet, type ScheduleDefinition, type ScheduleAssignee } from './schedule-sheet';
@@ -20,7 +20,8 @@ type ScheduleRun = { occurrence_at: string; status: string; state?: StatusKey; w
 
 // The mark in front of a row is its newest run. The words name the run, so they are never read as the schedule being
 // switched on.
-const lastRunWords: Partial<Record<StatusKey, string>> = { failed: 'Last run failed', needs_you: 'Last run needs you', review: 'Last run ready to review', working: 'Running now', done: 'Last run done', stopped: 'Last run stopped', queued: 'Run waiting' };
+const lastRunWords: Partial<Record<StatusKey, string>> = { todo: 'Last ticket in Todo', failed: 'Last run failed', needs_you: 'Last run needs you', review: 'Last run ready to review', working: 'Running now', done: 'Last run done', stopped: 'Last run stopped', queued: 'Run waiting' };
+const runsFailure = 'Factory could not load the runs.';
 const definitionFailure = 'Factory could not load this schedule.';
 const staleFailure = 'This schedule changed, and Factory could not load the newer schedule.';
 
@@ -49,10 +50,11 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
   onEditing: (open: boolean) => void;
 }) {
   const [runs, setRuns] = useState<ScheduleRun[]>();
+  const [runsAttempt, setRunsAttempt] = useState(0);
   const [runsFailed, setRunsFailed] = useState(false);
   const [definition, setDefinition] = useState<ScheduleDefinition | null>();
   const [open, setOpen] = useState(false);
-  const [edit, setEdit] = useState<{ definition: ScheduleDefinition; etag: string; newer?: ScheduleDefinition } | null>(null);
+  const [edit, setEdit] = useState<{ assign?: boolean; definition: ScheduleDefinition; etag: string; newer?: ScheduleDefinition } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const sheet = useRef<typeof edit>(null);
   const unread = useRef(false);
@@ -83,7 +85,7 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
       .then((page) => { if (active) { setRuns(page.runs || []); setRunsFailed(false); } })
       .catch(() => { if (active) setRunsFailed(true); });
     return () => { active = false; };
-  }, [path, revision, csrf]);
+  }, [path, revision, csrf, runsAttempt]);
 
   async function act(work: () => Promise<void>) {
     if (busy) return;
@@ -106,9 +108,9 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
     onEditing(!!next);
   }
 
-  const openEdit = () => act(async () => {
+  const openEdit = (assign = false) => act(async () => {
     const latest = await readLatest();
-    if (mounted.current) showEdit(latest);
+    if (mounted.current) showEdit({ ...latest, assign });
   });
 
   // saveEdit saves over the version the sheet knows. When a newer one is in the way nothing is saved: the sheet stays
@@ -144,8 +146,7 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
     if (!mounted.current) return;
     setOpen(true);
     onError('Ticket created.', 'success');
-    const page = await api<{ runs?: ScheduleRun[] }>(`${path}/runs?limit=5`, {}, csrf);
-    if (mounted.current) setRuns(page.runs || []);
+    setRunsAttempt((value) => value + 1);
   });
 
   const write = (method: 'PATCH' | 'DELETE', etag: string, body?: object) =>
@@ -188,8 +189,16 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
     setAttempt((value) => value + 1);
   }
 
+  function retryRuns() {
+    row.current?.querySelector<HTMLElement>('.schedule-open')?.focus();
+    setRunsFailed(false);
+    setRunsAttempt((value) => value + 1);
+  }
+
   // A name read earlier stays when a newer version could not be read; the open row says so.
   const failure = definition === null ? definitionFailure : stale && staleFailure;
+  useAnnounce(open && !runs && !runsFailed && 'Loading recent runs.', 'polite', 1000);
+  useAnnounce(open && runsFailed && runsFailure, 'assertive');
   useAnnounce(open && failure, 'assertive');
   const { cron, zone } = onReaderClock(schedule);
   const other = otherZone(zone);
@@ -199,14 +208,15 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
   const name = definition ? definition.task.trim().split('\n')[0].slice(0, 300) : definition === null ? 'Schedule' : 'Loading…';
   // A short request is its own title, which wraps when the row opens; a longer one is shown whole inside.
   const whole = !!definition && shorten(definition.task) === definition.task.trim();
-  const last = !removed && runs?.[0]?.job_id ? runStatus(runs[0]) : null;
+  const last = !removed && (runs?.[0]?.job_id || runs?.[0]?.state) ? runStatus(runs[0]) : null;
   const lastWords = last && lastRunWords[last.key];
   const mark: { icon: IconName; words: string; tone?: string } = removed ? { icon: 'trash', words: 'Removed' }
     // Factory paused it, so a person has to look at why.
     : paused && schedule.pause_reason ? { icon: 'warning', words: schedule.pause_reason, tone: 'warn' }
     : paused ? { icon: 'pause', words: 'Paused' }
     : last && lastWords ? { icon: last.icon, words: lastWords, tone: last.tone } : { icon: 'clock', words: 'Active' };
-  const next = schedule.status === 'active' ? nextWords(cron, zone, schedule.next_run_at) : '';
+  const blocked = schedule.status === 'active' && !!schedule.open_thread_id;
+  const next = !blocked && schedule.status === 'active' ? nextWords(cron, zone, schedule.next_run_at) : '';
   const skipped = schedule.skipped_occurrences;
   const pick = schedule.assignee ?? definition?.assignee;
   // A teammate who left has no name to show; the note beside the title asks for another one.
@@ -217,7 +227,8 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
   // What a picture cannot say, or what needs a person, stays in words beside the name.
   const notes = [creator, schedule.needs_assignee && !removed && { words: 'needs a new assignee', tone: 'warn' }, schedule.pending_occurrence_at && 'waiting to start',
     // While an open ticket is the reason, the words lead to it.
-    skipped && { words: `skipped ${skipped.count} run${skipped.count === 1 ? '' : 's'}`, tone: 'warn', href: schedule.open_thread_id && ticketLink(schedule.open_thread_id) },
+    skipped && { words: `skipped ${skipped.count} run${skipped.count === 1 ? '' : 's'}`, tone: 'warn' },
+    schedule.open_thread_id && !removed && { words: 'Review open ticket', tone: 'warn', href: ticketLink(schedule.open_thread_id) },
     // A paused schedule spends its mark on that, so a last run that needs a look is said here.
     paused && last && lastWords && (last.key === 'failed' ? { words: lastWords.toLowerCase(), tone: 'bad' } : ['needs_you', 'working'].includes(last.key) && lastWords.toLowerCase())].filter((fact): fact is Fact => !!fact);
   const timing = describeSchedule({ cron, zone });
@@ -231,16 +242,15 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
           <h3>
             <button type="button" className="schedule-open" data-whole={whole || undefined} aria-expanded={open} aria-controls={open ? more : undefined} onClick={() => setOpen(!open)}><span>{name}</span><Icon name="next"/></button>
           </h3>
-          {(!next || timing.startsWith('Every year,')) && <span className="schedule-plain">{timing}</span>}
+          <span className="schedule-project">{project && <FolderName label={project}/>}</span>
           {notes.length > 0 && <Facts facts={notes}/>}
         </div>
         <div className="schedule-glance">
-          <ScheduleWhen cron={cron} zone={zone} next={next} label={[timing, next].filter(Boolean).join(', ')}/>
-          <span className="schedule-project">{project && <FolderName label={project}/>}</span>
+          <ScheduleWhen cron={cron} zone={zone} next={next} waiting={blocked} timing={timing}/>
           {assigned ? <Face name={assigned} agent={pick?.kind === 'agent'}/> : automatic && <Face name="Any agent" agent/>}
         </div>
         {!removed && <button type="button" role="switch" className="schedule-switch" aria-checked={!paused}
-          aria-label={`Run on schedule: ${shorten(name)}`} title={paused ? 'Resume' : 'Pause'} disabled={busy}
+          aria-label={`Run on schedule: ${shorten(name)}`} title={paused ? 'Resume' : 'Pause'} aria-disabled={busy}
           onClick={() => void change(paused ? 'resume' : 'pause')}/>}
         <span className="schedule-id" title={schedule.id} hidden />
         {!removed && <MenuButton label={`More for ${shorten(name)}`} className="page-more" menuClassName="page-more-menu" disabled={busy}>
@@ -253,22 +263,24 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
       {open && <div className="schedule-more" id={more}>
         {paused && schedule.pause_reason && <p>{schedule.pause_reason}</p>}
         {/* In one column the face has no tooltip to name it. */}
-        {(assigned || automatic) && <p className="muted schedule-who">{assigned || 'Any agent'}</p>}
-        {schedule.needs_assignee && !removed && <p className="muted">New tickets have no assignee.</p>}
+        {(assigned || automatic) && <p className="schedule-who">Assigned to <strong>{assigned || 'Any agent'}</strong></p>}
+        {schedule.needs_assignee && !removed && <div className="schedule-unassigned"><span>New tickets have no assignee.</span><button type="button" className="secondary schedule-assign" aria-disabled={busy} onClick={() => void openEdit(true)}>Assign</button></div>}
         {/* The closed line says how many runs were skipped; these are their dates, right under it. */}
         {skipped && <p className="muted schedule-skipped" title={`${date(skipped.first_at)} to ${date(skipped.last_at)}`}>
-          {skipped.count === 1 ? `Skipped ${shortDate(skipped.first_at)}` : `Skipped between ${shortDate(skipped.first_at)} and ${shortDate(skipped.last_at)}`}
+          {skipped.count === 1 ? `Skipped ${shortDate(skipped.first_at)}` : `Skipped ${shortDate(skipped.first_at)} – ${shortDate(skipped.last_at)}`}
         </p>}
         {definition && !whole && <p className="schedule-task">{definition.task}</p>}
         {failure && <ListError message={failure} retry={retryDefinition}/>}
         {schedule.pending_occurrence_at && <p className="muted">Waiting to start: the run due <time dateTime={schedule.pending_occurrence_at} title={date(schedule.pending_occurrence_at)}>{shortDate(schedule.pending_occurrence_at)}</time></p>}
-        {!plainCron(cron) && <p className="muted">Set as cron: <code>{cron}</code>{other && ` (${other})`}</p>}
+        {!plainCron(cron) && <details className="schedule-cron"><summary>Cron</summary><code>{cron}</code>{other && ` (${other})`}</details>}
         <h4>Recent runs</h4>
-        {!runs ? <p className="muted">{runsFailed ? 'Factory could not load the runs. Try Refresh.' : 'Loading…'}</p>
+        {runsFailed && <ListError message={runsFailure} retry={retryRuns}/>}
+        {!runs ? !runsFailed && <LoadingRows/>
           : !runs.length ? <p className="muted">No runs yet.</p>
             : <ul className="schedule-runs">
               {runs.map((run) => run.job_id === undefined ? <li key={run.thread_id}>
-                <a className="schedule-run-link" href={ticketLink(run.thread_id)} title={date(run.occurrence_at)}>Open ticket from {shortDate(run.occurrence_at)}</a>
+                <a className="schedule-run-link" href={ticketLink(run.thread_id)} title={date(run.occurrence_at)} aria-label={`Open ticket from ${shortDate(run.occurrence_at)}`}>{shortDate(run.occurrence_at)}</a>
+                {run.state ? <StatusChip status={runStatus(run)} className="status"/> : <span className="muted">Ticket</span>}
               </li> : <li key={run.job_id}>
                 {run.thread_id ? <a className="schedule-run-link" href={ticketLink(run.thread_id)} title={date(run.occurrence_at)} aria-label={`Open ticket from ${shortDate(run.occurrence_at)}`} data-job-id={run.job_id}>{shortDate(run.occurrence_at)}</a>
                   : <a className="schedule-run-link" href={`#job-${encodeURIComponent(run.job_id)}`} title={date(run.occurrence_at)} aria-label={`Open run from ${shortDate(run.occurrence_at)}`} data-job-id={run.job_id}
@@ -281,8 +293,8 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
               </li>)}
             </ul>}
       </div>}
-      {edit && <EditScheduleSheet agents={agents} people={people} definition={edit.definition} newer={edit.newer} repositories={repositories} onClose={() => showEdit(null)} onSave={saveEdit}
-        returnFocus={() => row.current?.querySelector<HTMLElement>('.page-more > button') ?? listHeading()}/>}
+      {edit && <EditScheduleSheet assign={edit.assign} agents={agents} people={people} definition={edit.definition} newer={edit.newer} repositories={repositories} onClose={() => showEdit(null)} onSave={saveEdit}
+        returnFocus={() => row.current?.querySelector<HTMLElement>(edit.assign ? '.schedule-assign' : '.page-more > button') ?? listHeading()}/>}
     </article>
   );
 }
