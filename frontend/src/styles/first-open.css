@@ -39,7 +39,7 @@
 .password-box .password-show:focus-visible { outline-offset: -3px; }
 /* The bar has one mark for each character a new password needs, and fills as it is typed. */
 .password-length { display: grid; grid-template-columns: repeat(16, 1fr); gap: 2px; height: 4px; }
-.password-length i { border-radius: 2px; background: var(--control-line); transition: background-color var(--dur) var(--ease); }
+.password-length i { border-radius: 2px; background: var(--line); transition: background-color var(--dur) var(--ease); }
 .password-length i[data-filled] { background: var(--accent); }
 .password-length[data-state=enough] i { background: var(--ok); }
 .password-length[data-state=short] i[data-filled] { background: var(--bad); }

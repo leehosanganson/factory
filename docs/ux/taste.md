@@ -63,7 +63,7 @@ After the first pass the owner said: "it feels better but still have areas that 
 
 The owner said: "Agents and schedules look alright now but the color scheme is a bit off". Blue faces and solid day marks competed with titles and made it hard to tell a paused schedule from one that was on.
 
-What was compared: the Board, a ticket, a note, Teammates, an agent and Schedules on a computer and a phone, in light and dark. Today's Deep stood beside A (corrected blue), B (neutral greys with steel blue) and C (warm greys with petrol blue).
+What was compared: the Board, a ticket, a note, Users, an agent and Schedules on a computer and a phone, in light and dark. Today's Deep stood beside A (corrected blue), B (neutral greys with steel blue) and C (warm greys with petrol blue).
 
 Picked: **A**, in the owner's words: "Go with a". Keep the cool greys, lift the dark surfaces and give controls clearer edges. Keep faces and day marks neutral so the blue switch stands out.
 
