@@ -2921,7 +2921,7 @@
         "type": "string",
         "pattern": "^A-[1-9][0-9]*$",
         "example": "A-142",
-        "description": "The short ID of one ticket, page, picture, schedule or project's code. It stays the same when the asset's title or type changes, and no other asset gets it. Left out while the server cannot read its IDs."
+        "description": "The short ID of one ticket, page, picture, schedule or project's code. It stays the same when the asset's title or type changes, and two assets never share it. A page or picture whose file has the name of a deleted one gets the deleted one's ID. Left out while the server cannot read its IDs."
       },
       "Asset": {
         "type": "object",
