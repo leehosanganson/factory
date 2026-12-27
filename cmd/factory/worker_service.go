@@ -148,10 +148,10 @@ func (w workerService) run(args []string) error {
 		fmt.Fprintf(w.out, "To start after a restart without signing in, ask an administrator to run: loginctl enable-linger %d\n", w.uid)
 	}
 	if _, found := cfg.HarnessProfiles["claude"]; found && cfg.HostSandbox != nil {
-		fmt.Fprintln(w.out, "Claude Code cannot see your own sign-in in the sandbox. Save a key for it in Teammates > Agents.")
+		fmt.Fprintln(w.out, "Claude Code cannot see your own sign-in in the sandbox. Save a key for it in Factory under Users > Agents.")
 	}
 	if _, found := cfg.HarnessProfiles["codex"]; found {
-		fmt.Fprintln(w.out, "Codex never uses your own sign-in, with or without the sandbox. Save a key for it in Teammates > Agents.")
+		fmt.Fprintln(w.out, "Codex never uses your own sign-in, with or without the sandbox. Save a key for it in Factory under Users > Agents.")
 	}
 	fmt.Fprintf(w.out, "Connected. Agents: %s\nProjects: %s\nLog: %s\n", strings.Join(slices.Sorted(maps.Keys(cfg.HarnessProfiles)), ", "), cfg.ProjectsFolder, workerLog)
 	return nil

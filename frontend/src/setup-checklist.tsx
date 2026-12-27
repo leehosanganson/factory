@@ -84,9 +84,9 @@ function StepMark({ done = false }: { done?: boolean }) {
   return <span className={done ? 'setup-step-mark is-done' : 'setup-step-mark'} aria-hidden="true">{done && <Icon name="check"/>}</span>;
 }
 
-type Team = { state: 'checking' | 'hidden' | 'failed' } | { state: 'known'; teammates: number; names: string[]; invites: number };
+type Team = { state: 'checking' | 'hidden' | 'failed' } | { state: 'known'; members: number; names: string[]; invites: number };
 
-// useTeam counts and names the enabled teammates and the invites not used yet. A server without teammate accounts has no such
+// useTeam counts and names the enabled members and the invites not used yet. A server without user accounts has no such
 // route, so the step is left out, as are the account controls. It reads again when the window gets focus.
 export function useTeam(csrf: string): Team {
   const [team, setTeam] = useState<Team>({ state: 'checking' });
@@ -103,13 +103,13 @@ export function useTeam(csrf: string): Team {
       try {
         const response = await read('/ui/api/v1/teammates');
         if (response.status === 404) { setTeam({ state: 'hidden' }); return; }
-        if (!response.ok) throw new Error('teammates');
+        if (!response.ok) throw new Error('users');
         const body = await response.json() as { teammates?: { name?: string; enabled?: boolean }[] };
         const invitesResponse = await read('/ui/api/v1/invites');
         if (!invitesResponse.ok && invitesResponse.status !== 404) throw new Error('invites');
         const invites = invitesResponse.ok ? ((await invitesResponse.json()) as { invites?: unknown[] }).invites?.length ?? 0 : 0;
-        const active = (body.teammates ?? []).filter((teammate) => teammate.enabled);
-        setTeam({ state: 'known', teammates: active.length, names: active.map((teammate) => teammate.name ?? ''), invites });
+        const active = (body.teammates ?? []).filter((user) => user.enabled);
+        setTeam({ state: 'known', members: active.length, names: active.map((user) => user.name ?? ''), invites });
       } catch {
         if (!controller.signal.aborted) setTeam({ state: 'failed' });
       }
@@ -134,10 +134,10 @@ function githubStep(state?: GitHubReady): Pick<Step, 'state' | 'detail'> {
 }
 
 function teamStep(team: Team): Pick<Step, 'state' | 'detail'> {
-  if (team.state !== 'known') return team.state === 'failed' ? failedStep : { state: 'checking', detail: 'Checking teammates.' };
-  if (team.teammates) return { state: 'done', detail: `${team.teammates === 1 ? '1 teammate' : `${team.teammates} teammates`}` };
+  if (team.state !== 'known') return team.state === 'failed' ? failedStep : { state: 'checking', detail: 'Checking people.' };
+  if (team.members) return { state: 'done', detail: plural(team.members, 'member') };
   const waiting = team.invites ? ` ${team.invites === 1 ? '1 invite is' : `${team.invites} invites are`} not used yet.` : '';
-  return { state: 'todo', detail: `No teammates yet${waiting}` };
+  return { state: 'todo', detail: `No members yet${waiting}` };
 }
 
 // Open unfinished steps for #setup, but keep the Settings directory compact.
@@ -161,7 +161,7 @@ export function SetupChecklist({ csrf, team, agentFailed, executionReady, reposi
     },
     cr.gitlab ? { key: 'gitlab', name: 'GitLab', required: false, state: 'done', detail: gitLabSetup }
       : { key: 'github', name: 'GitHub', required: false, href: '#github', link: 'Go to GitHub settings', ...(githubFailed ? failedStep : githubStep(github)) },
-    ...(team.state === 'hidden' ? [] : [{ key: 'teammates', name: 'Teammates', required: false, href: '#teammates', link: 'Go to Teammates', ...teamStep(team) }]),
+    ...(team.state === 'hidden' ? [] : [{ key: 'users', name: 'Users', required: false, href: '#users', link: 'Go to Users', ...teamStep(team) }]),
     {
       key: 'alerts', name: 'Phone alerts', required: false, href: '#settings/notifications', link: 'Go to Notification settings',
       ...(phone.failed ? failedStep : phone.linked ? { state: 'done', detail: 'On' }

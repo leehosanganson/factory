@@ -61,7 +61,7 @@ const saidByMark = [agentNotVerdictLimitation, noProjectChecksLimitation, noWebP
 // useRunChecks gives a run's checks as two parts: the mark, which stands beside the decision and counts the results, or names the only check when it passed, and what goes below it.
 // Below, a check that did not pass is always in words. The mark opens the rest, because a phone has no tooltips.
 // While Approve asks about the same checks, only their results stay, so the page says the warning once.
-// words puts the run's limitations in plain words; without it, as for a teammate, only the results are shown.
+// words puts the run's limitations in plain words; without it, as for someone else's run, only the results are shown.
 export function useRunChecks(job?: Job, { words, asking = false }: { words?: Record<string, string>; asking?: boolean } = {}) {
   const [openFor, setOpenFor] = useState<string>();
   const panel = useId();

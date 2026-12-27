@@ -182,7 +182,7 @@ func (f Factory) addScheduleAssignee(ctx context.Context, body map[string]any, a
 		}
 		body["assignee"] = map[string]string{"kind": "person", "owner": owner}
 	case agent == "automatic":
-		return refuse("A schedule belongs to one teammate. Name the agent or the person.")
+		return refuse("A schedule belongs to one user. Name the agent or the person.")
 	case agent != "":
 		if err := f.checkAgent(agent); err != nil {
 			return err

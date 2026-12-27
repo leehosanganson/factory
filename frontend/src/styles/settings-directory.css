@@ -57,7 +57,7 @@
 .setting-mark { display: grid; }
 .settings-list .setting-mark > svg { color: inherit; }
 .setting-state[data-tone=ok] > .setting-mark { color: var(--ok); }
-.settings-list a[href="#teammates"] .setting-state { max-width: 100%; flex-wrap: wrap; overflow-wrap: anywhere; }
+.settings-list a[href="#users"] .setting-state { max-width: 100%; flex-wrap: wrap; overflow-wrap: anywhere; }
 .team-faces { display: flex; gap: var(--space-1); }
 .settings-list .team-faces > .ticket-face { font-size: var(--face-text); }
 .team-faces > .is-invited { border: 1.5px dashed var(--control-hover); background: var(--paper); color: var(--muted); }

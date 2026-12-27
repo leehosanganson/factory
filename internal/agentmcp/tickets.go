@@ -341,7 +341,7 @@ func (f Factory) comments(ctx context.Context, id string) (comments []commentVie
 
 type createTicket struct {
 	Folder   string   `json:"folder" desc:"The folder the ticket belongs to, by its name from list_projects."`
-	Text     string   `json:"text" desc:"What is to be done. The first line is the title. Write what an agent or a teammate needs to do it."`
+	Text     string   `json:"text" desc:"What is to be done. The first line is the title. Write what an agent or a person needs to do it."`
 	Assignee string   `json:"assignee,omitempty" desc:"The person it is for: an id or a name from list_people, or me."`
 	Agent    string   `json:"start_agent,omitempty" desc:"Start work now with this agent: a name from list_projects, or automatic. Leave it out to only write the ticket down."`
 	Priority string   `json:"priority,omitempty" enum:"urgent,high,medium,low" desc:"How urgent it is."`

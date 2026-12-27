@@ -48,7 +48,7 @@ function ScheduleFields({ picker, repositoryID, taskID, repositories, people, ag
   const [value, setValue] = useState(first);
   const options = assigneeOptions(people, agents, { keep: [
     { value: automatic, name: 'Any agent', agent: true },
-    { value, name: saved?.kind === 'agent' ? saved.agent : 'Choose a teammate', agent: saved?.kind === 'agent', disabled: true },
+    { value, name: saved?.kind === 'agent' ? saved.agent : 'Choose who', agent: saved?.kind === 'agent', disabled: true },
   ] }).filter((option) => option.value && (option.value !== automatic || first === automatic));
   return <>
     <label className="visually-hidden" htmlFor={taskID}>Ticket</label>
@@ -157,7 +157,7 @@ export function EditScheduleSheet({ definition, assign, newer, repositories, peo
     setError('');
     try {
       const { assignee, ...change } = values(event.currentTarget);
-      // An assignee nobody changed is left out, so a schedule whose teammate was removed can still be edited.
+      // An assignee nobody changed is left out, so a schedule whose assignee was removed can still be edited.
       const same = assigneeValue(assignee) === assigneeValue((newer ?? definition).assignee);
       await onSave(same ? change : { ...change, assignee });
     } catch (failure) {

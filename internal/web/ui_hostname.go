@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// uiHostnameEnv names the optional shared address teammates use for the UI.
+// uiHostnameEnv names the optional shared address other people use for the UI.
 // Compose always sets it: "localhost" means no shared address.
 const uiHostnameEnv = "FACTORY_UI_HOSTNAME"
 
@@ -43,7 +43,7 @@ func ValidateUIHostname(name string) error {
 	return nil
 }
 
-// sharedUIName returns the teammate address from the environment, or "" when
+// sharedUIName returns the shared address from the environment, or "" when
 // the UI is reached only as localhost. Callers validate it first.
 func sharedUIName() string {
 	name := os.Getenv(uiHostnameEnv)

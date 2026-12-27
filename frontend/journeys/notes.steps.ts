@@ -127,11 +127,11 @@ When('I tell the agent {string} about the whole note', async ({ page }, words: s
 });
 Then('the agent suggests a change', ({ page }) => expect(page.getByRole('region', { name: 'Suggestions' })).toContainText('1 suggestion from Claude Code', { timeout: 45_000 }));
 
-When('{string} opens the note {string} in {string}', ({ teammates }, name: string, note: string, project: string) => openNote(teammates.get(name)!.page, project, note));
+When('{string} opens the note {string} in {string}', ({ users }, name: string, note: string, project: string) => openNote(users.get(name)!.page, project, note));
 Then('I see that {string} is here', ({ page }, name: string) => expect(page.getByRole('button', { name: `Who is here: ${name}` })).toBeVisible());
 When('I add the line {string}', ({ page }, words: string) => addLine(page, words));
-When('{string} adds the line {string}', ({ teammates }, name: string, words: string) => addLine(teammates.get(name)!.page, words));
-Then('{string} reads {string} in the note', ({ teammates }, name: string, words: string) => noteSays(teammates.get(name)!.page, words));
+When('{string} adds the line {string}', ({ users }, name: string, words: string) => addLine(users.get(name)!.page, words));
+Then('{string} reads {string} in the note', ({ users }, name: string, words: string) => noteSays(users.get(name)!.page, words));
 
 When('I add the picture {string}', async ({ page }, name: string) => {
   await addLine(page, '/pic');
@@ -161,8 +161,8 @@ When('I comment {string} on the word {string}', async ({ page }, words: string, 
   await card.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(comments(page)).toBeVisible();
 });
-When('{string} answers my comment with {string}', async ({ teammates }, name: string, words: string) => {
-  const { page } = teammates.get(name)!;
+When('{string} answers my comment with {string}', async ({ users }, name: string, words: string) => {
+  const { page } = users.get(name)!;
   await page.getByRole('button', { name: /^Comment by / }).click();
   await openComment(page).getByRole('textbox', { name: 'Reply', exact: true }).fill(words);
   await openComment(page).getByRole('button', { name: 'Send', exact: true }).click();
@@ -173,7 +173,7 @@ Then('I read the answer {string} beside the note', async ({ page }, words: strin
   await expect(openComment(page)).toContainText(words);
 });
 When('I resolve the comment', ({ page }) => openComment(page).getByRole('button', { name: 'Resolve', exact: true }).click());
-Then('no comment is open for {string}', ({ teammates }, name: string) => expect(comments(teammates.get(name)!.page)).toHaveCount(0));
+Then('no comment is open for {string}', ({ users }, name: string) => expect(comments(users.get(name)!.page)).toHaveCount(0));
 
 When('I mark the note as a decision', async ({ page }) => {
   await page.getByRole('button', { name: 'Type: Note', exact: true }).click();

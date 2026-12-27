@@ -20,6 +20,7 @@ import { compareDue, DueDateInput, DueLine, dueWords } from './thread-due-date';
 import { Face } from './face';
 import type { Thread } from './thread-card';
 import type { Person } from './thread-owner';
+import { unknownPerson } from './version-makers';
 
 type GoalPeople = { people: Person[]; creator?: string };
 
@@ -80,7 +81,7 @@ function GoalProgress({ progress }: { progress: Progress }) {
 }
 
 function ownerName(id: string, name: string) {
-  return name && name !== id ? name : 'Teammate';
+  return name && name !== id ? name : unknownPerson;
 }
 
 function GoalFacts({ goal }: { goal: Goal }) {
@@ -344,7 +345,7 @@ export function GoalPage({ csrf, id, people, threads, agentOf }: {
             <h2 id="goal-requests-title">Tickets</h2>
             <ul className="goal-requests">
               {[...detail.requests].sort((a, b) => requestRank[requestStatus(a).key] - requestRank[requestStatus(b).key]).map((request) => {
-                const title = request.title || (request.mine ? 'Untitled ticket' : 'Teammate ticket');
+                const title = request.title || (request.mine ? 'Untitled ticket' : "Someone else's ticket");
                 const name = <span className="two-lines" title={title}>{title}</span>;
                 // An older server does not say which requests open, so only the reader's own are links there.
                 const thread = (request.can_open ?? request.mine) && threads.find(item => item.id === request.id);

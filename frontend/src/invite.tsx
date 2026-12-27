@@ -205,7 +205,7 @@ export function InvitePage() {
   // bdi keeps a name written right to left from rearranging the words around it.
   const team = <><span aria-hidden="true">Join </span><bdi>{state.team || 'Factory'}</bdi></>;
   const title = state.inviter ? <><span className="sr-only"><bdi>{state.inviter}</bdi> invited you to </span>{team}</> : <><span className="sr-only">You're invited to </span>{team}</>;
-  // The name teammates will see: a face that follows the typing, so the page shows what the name is for.
+  // The name others will see: a face that follows the typing, so the page shows what the name is for.
   const shownName = name.trim() || username.trim();
   const faces = <div className="invite-faces">
     {state.inviter && <>
@@ -225,7 +225,7 @@ export function InvitePage() {
       <label htmlFor="invite-name">Your name</label>
       <input id="invite-name" name="name" autoComplete="name" value={name} onChange={(event) => editName(event.target.value)} readOnly={busy} {...fieldProps('name')} ref={nameField}/>
       <FieldError id="invite-name-error">{errorAt('name')}</FieldError>
-      <span className="sr-only" id="invite-name-hint">{inviteName ? 'Your teammates see this name.' : 'Your teammates see this name. Leave it empty to use your username.'}</span>
+      <span className="sr-only" id="invite-name-hint">{inviteName ? 'Others see this name.' : 'Others see this name. Leave it empty to use your username.'}</span>
       <label htmlFor="invite-username">Username</label>
       <input id="invite-username" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={64} value={username} onChange={(event) => { setUsername(event.target.value); setOwnUsername(event.target.value !== ''); edited('username'); }} readOnly={busy} {...fieldProps('username')} ref={usernameField}/>
       <FieldError id="invite-username-error">{errorAt('username')}</FieldError>

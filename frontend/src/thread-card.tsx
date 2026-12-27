@@ -18,7 +18,7 @@ import { personTurn, TurnFace } from './turn';
 export type Priority = 'urgent' | 'high' | 'medium' | 'low';
 
 // priority, labels and position come from servers with a movable board; position orders a lane, highest first.
-// mine is false for a teammate's request in the project listing; those rows are read-only and carry the project alias.
+// mine is false for someone else's request in the project listing; those rows are read-only and carry the project alias.
 // question is the one-line preview of what the agent asked, sent only to the submitter while the request waits.
 // run_agent is the latest run's public label; assigned_agent is a saved choice.
 export type Thread = { id: string; title?: string; task?: string; state?: string; status: string; via?: string; via_for?: string; outcome?: 'failed' | 'stopped'; failure?: string; failure_reason?: string; question?: string; agent?: string; run_agent?: string; assigned_agent?: string; stopping?: boolean; can_stop?: boolean; queued?: boolean; waiting?: string; check?: string; check_count?: number; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; delivery?: 'folder' | 'download'; owner?: string; owner_name?: string; owner_mine?: boolean; start_date?: string; due_date?: string; priority?: Priority; labels?: string[]; position?: number };
@@ -61,7 +61,7 @@ export function threadLane(thread: Thread): BoardLane {
 
 // cardReason is the one short line on a card or an Inbox row that says why it is in its lane, from the list row alone: why a request
 // needs you, or why its run failed. The list carries the question only for the person who can answer it; without it the
-// question is named but not quoted. Only fixed, coded reasons can be shared with teammates.
+// question is named but not quoted. Only fixed, coded reasons can be shared with others.
 export function cardReason(thread: Thread) {
   const teammate = thread.mine === false;
   if (requestStatus(thread).key === 'failed' && (!teammate || thread.failure)) return thread.failure_reason?.trim() || undefined;
@@ -214,7 +214,7 @@ function Card({ thread, refresh, selected, registerTicket, onSelect, onCheck, as
     }
     onSelect(thread.id, action);
   }
-  return <article ref={card} aria-label={teammate ? "Teammate's ticket" : undefined}
+  return <article ref={card} aria-label={teammate ? "Someone else's ticket" : undefined}
     className={`ticket request-card${selected ? ' is-selected' : ''}${teammate ? ' is-teammate' : ''}${moving ? ' is-moving' : ''}${menuOpen ? ' is-menu' : ''}`} data-revealed={revealed} style={shift && { translate: `${shift.x}px ${shift.y}px` }}
     onPointerDown={event => {
       swiped.current = false;

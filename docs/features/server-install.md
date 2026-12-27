@@ -5,7 +5,7 @@ You already run containers? Use one of these. Each is a few steps and has its ow
 - **Docker Compose:** put two files in a folder, set your host name, run `docker compose up -d`. See [Run Factory with Docker Compose](docker-compose.md).
 - **Kubernetes:** copy one folder, fill in a few values, run `kubectl apply -k .`. See [Run Factory on Kubernetes](kubernetes.md).
 
-The rest of this page is for `factory install`, which manages a Docker server for you, with commands to share, upgrade, roll back, back up and restore. Use a dedicated Linux server or virtual machine with Docker Engine, the Compose plugin and a user who can run Docker. Use only trusted teammates and repositories. Each job's agent runs in its own container by default, but the Worker has the Docker socket. Anyone who controls the Worker can control the host.
+The rest of this page is for `factory install`, which manages a Docker server for you, with commands to share, upgrade, roll back, back up and restore. Use a dedicated Linux server or virtual machine with Docker Engine, the Compose plugin and a user who can run Docker. Use only repositories and people you trust. Each job's agent runs in its own container by default, but the Worker has the Docker socket. Anyone who controls the Worker can control the host.
 
 ## Install with the factory binary
 
@@ -19,11 +19,11 @@ factory install
 
 `dev` images that are already on the computer are used as they are, also ones you [built yourself](docker-compose.md#build-the-images). Docker may also need to download PostgreSQL. Factory uses `FACTORY_REGISTRY` (default `ghcr.io/leehosanganson`) and the same [image tag rules as the desktop launcher](desktop-launcher.md). The sandbox helper is for tests only.
 
-Open the printed address (normally `https://localhost:8443/ui`) on the server. Expect a local certificate warning. Read the private password file at the printed path and sign in as `admin`. You can delete that file after you have saved the password somewhere safe. Add an API key in **Teammates > Agents**. Claude Code is the default; use `factory install --harness codex` to switch. `factory install --sandbox off` runs agents directly in the Worker without a sandbox. Use `--sandbox on` to switch back.
+Open the printed address (normally `https://localhost:8443/ui`) on the server. Expect a local certificate warning. Read the private password file at the printed path and sign in as `admin`. You can delete that file after you have saved the password somewhere safe. Add an API key in **Users > Agents**. Claude Code is the default; use `factory install --harness codex` to switch. `factory install --sandbox off` runs agents directly in the Worker without a sandbox. Use `--sandbox on` to switch back.
 
 ## Share
 
-Point a private DNS name at the server, restrict the port to your trusted network, then run `factory install --share factory.home.arpa`. This listens on all interfaces by default. Send teammates the exported root certificate over a trusted channel, check its fingerprint and [trust the certificate](compose-local-control-plane.md#trust-the-certificate). Invite people in **Teammates > People**.
+Point a private DNS name at the server, restrict the port to your trusted network, then run `factory install --share factory.home.arpa`. This listens on all interfaces by default. Send people the exported root certificate over a trusted channel, check its fingerprint and [trust the certificate](compose-local-control-plane.md#trust-the-certificate). Invite people in **Users > People**.
 
 For public HTTPS, use Compose 2.24.4 or later, point a public domain at this server and open TCP ports 80 and 443. Run `factory install --share factory.example.com --public` with your domain. Factory waits up to two minutes for a trusted certificate. A public server stays public when renamed. `factory install --share off` returns it to this computer only. To go from public to your own network, turn sharing off first, then share again without `--public`.
 

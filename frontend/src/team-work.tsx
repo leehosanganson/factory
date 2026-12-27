@@ -46,7 +46,7 @@ async function othersRequests(signal: AbortSignal): Promise<Thread[]> {
   return (threads ?? []).filter((thread) => thread.mine === false && !thread.completed_at).slice(0, shown);
 }
 
-// TeamWork shows a teammate with no requests of their own what the team is doing. It reads once and shows both groups
+// TeamWork shows a member with no requests of their own what the team is doing. It reads once and shows both groups
 // together. A list that fails or is empty is left out without a message.
 export function TeamWork() {
   const [work, setWork] = useState<Work>({ notebooks: [], requests: [] });

@@ -7,7 +7,7 @@ import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
-// The agents a person connects to Factory with a key: the part of Teammates where they do it, and how the work of
+// The agents a person connects to Factory with a key: the part of Users where they do it, and how the work of
 // such an agent is signed. The account routes are mocked, except in the last test.
 type Agent = { id: string; name: string; created_at: string; last_used_at?: string };
 type Mock = { agents: Agent[]; creates: unknown[]; removes: unknown[]; refuseCreate?: { status: number; code: string; message: string }; failRemove?: boolean; failList?: boolean };
@@ -40,8 +40,8 @@ async function mockAgents(page: Page, agents: Agent[] = []): Promise<Mock> {
 }
 
 async function openAgents(page: Page) {
-  await page.evaluate(() => { window.location.hash = '#teammates'; });
-  await expect(page.getByRole('heading', { name: 'Teammates', level: 1, exact: true })).toBeVisible();
+  await page.evaluate(() => { window.location.hash = '#users'; });
+  await expect(page.getByRole('heading', { name: 'Users', level: 1, exact: true })).toBeVisible();
 }
 
 async function noProblems(page: Page) {
@@ -170,7 +170,7 @@ test('a sign-in with a shared token has no agents of its own', async ({ page }) 
   await openAgents(page);
   expect((await answer).status()).toBeGreaterThanOrEqual(400);
   await expect(section(page)).toHaveCount(0);
-  await expect(page.locator('[data-page="teammates"] .list-error')).toHaveCount(0);
+  await expect(page.locator('[data-page="users"] .list-error')).toHaveCount(0);
 });
 
 test('a real key works until its person disconnects the agent', async ({ page, request }) => {
@@ -181,7 +181,7 @@ test('a real key works until its person disconnects the agent', async ({ page, r
   await page.getByLabel('Password', { exact: true }).fill(operatorPassword!);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await openAccount(page);
-  await page.getByRole('dialog', { name: 'Account menu' }).getByRole('link', { name: 'Teammates', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Account menu' }).getByRole('link', { name: 'Users', exact: true }).click();
   await section(page).getByRole('button', { name: 'Connect', exact: true }).click();
   const words = await section(page).getByRole('group', { name: 'connect command' }).textContent();
   const [, address, bearer] = /(http\S+) --header "Authorization: (Bearer \S+)"/.exec(words!)!;

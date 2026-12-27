@@ -121,7 +121,7 @@ func (h *Handler) agentNameTakenLocked(agent string, chosen agentName, people []
 	}
 	for _, person := range people {
 		if same(person) {
-			return "A teammate has this name."
+			return "A person has this name."
 		}
 	}
 	return ""

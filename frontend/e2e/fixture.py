@@ -359,7 +359,7 @@ def main() -> int:
         setup_environment: dict[str, str] = {}
         operator_password = secrets.token_urlsafe(24)
         if os.environ.get("FACTORY_E2E_SETUP_DIR") == "1":
-            # Browser-created accounts: the operator account comes from an environment password file, and teammates can be added.
+            # Browser-created accounts: the operator account comes from an environment password file, and users can be added.
             setup_directory = root / "setup"
             setup_directory.mkdir(mode=0o700)
             admin_password_file = root / "admin-password"

@@ -65,12 +65,12 @@ test('a teammate turns on two-step sign-in, signs in with a code or a recovery c
   await signInWithPassword(page, url, 'operator', operatorPassword);
   await openAccount(page);
   await expect(signOut(page)).toBeVisible();
-  await visitSettings(page, 'teammates');
+  await visitSettings(page, 'users');
   await page.getByRole('button', { name: 'Invite', exact: true }).click();
   await page.getByText('Add with a starting password', { exact: true }).click();
   await teammateCard(page).getByLabel('Name', { exact: true }).fill('Sasha Okafor');
   await teammateCard(page).getByLabel('Username to sign in with', { exact: true }).fill('sasha');
-  await teammateCard(page).getByRole('button', { name: 'Add teammate', exact: true }).click();
+  await teammateCard(page).getByRole('button', { name: 'Add user', exact: true }).click();
   const starting = (await teammateCard(page).locator('.teammates-issued .teammates-password code').textContent()) ?? '';
   await openAccount(page);
   await signOut(page).click();
@@ -185,7 +185,7 @@ test('a teammate turns on two-step sign-in, signs in with a code or a recovery c
   await signInWithPassword(page, url, 'operator', operatorPassword);
   await openAccount(page);
   await expect(signOut(page)).toBeVisible();
-  await visitSettings(page, 'teammates');
+  await visitSettings(page, 'users');
   const row = teammateCard(page).locator('li', { hasText: 'Sasha Okafor' });
   await expect(row.getByText('Two-step sign-in on', { exact: true })).toBeVisible();
   await row.getByRole('button', { name: 'Actions for Sasha Okafor' }).click();

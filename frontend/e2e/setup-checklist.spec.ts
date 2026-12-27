@@ -101,11 +101,11 @@ test('with nothing set up, Requests names what is still needed and Settings show
   await expectStep(page, 'Agent', 'Not done', 'Needed to start tickets');
   await expectStep(page, 'Your projects', 'Not done', 'Practice only');
   await expectStep(page, 'GitHub', 'Not done', 'Zip downloads only');
-  await expectStep(page, 'Teammates', 'Not done', 'No teammates yet');
+  await expectStep(page, 'Users', 'Not done', 'No members yet');
   await expectStep(page, 'Phone alerts', 'Not done');
   await expect(step(page, 'Agent')).toContainText('Required');
   await expect(step(page, 'Your projects')).toContainText('Required');
-  for (const optional of ['GitHub', 'Teammates', 'Phone alerts']) await expect(step(page, optional)).toContainText('Optional');
+  for (const optional of ['GitHub', 'Users', 'Phone alerts']) await expect(step(page, optional)).toContainText('Optional');
 });
 
 test('with the required steps done, the checklist folds to one line that opens again, and Requests has no setup line', async ({ page }) => {
@@ -129,7 +129,7 @@ test('with the required steps done, the checklist folds to one line that opens a
   await expectStep(page, 'Agent', 'Done', 'Ready');
   await expectStep(page, 'Your projects', 'Done', '1 project');
   await expectStep(page, 'GitHub', 'Not done');
-  await expectStep(page, 'Teammates', 'Not done');
+  await expectStep(page, 'Users', 'Not done');
   await expectStep(page, 'Phone alerts', 'Not done');
 });
 
@@ -146,7 +146,7 @@ test('with every step done, the checklist reads 5 of 5 done and each step is mar
   await summary.click();
   await expectStep(page, 'Your projects', 'Done', '4 projects');
   await expectStep(page, 'GitHub', 'Done', 'Pull requests');
-  await expectStep(page, 'Teammates', 'Done', '2 teammates');
+  await expectStep(page, 'Users', 'Done', '2 members');
   await expectStep(page, 'Phone alerts', 'Done', 'On');
 });
 
@@ -185,7 +185,7 @@ test('each step link scrolls to its own control', async ({ page }) => {
     ['Set up: Agent', '#agents/-', () => page.getByRole('region', { name: 'AI model', exact: true })],
     ['Set up: Go to project settings', '#add-project', () => page.locator('#add-project')],
     ['Set up: Go to GitHub settings', '#github', () => page.getByRole('heading', { name: 'GitHub', exact: true })],
-    ['Set up: Go to Teammates', '#teammates', () => page.getByRole('heading', { name: 'Teammates', exact: true })],
+    ['Set up: Go to Users', '#users', () => page.getByRole('heading', { name: 'Users', exact: true })],
   ];
   for (const [link, hash, target] of targets) {
     await page.evaluate(() => { window.location.hash = '#setup'; });
@@ -219,7 +219,7 @@ for (const scheme of ['light', 'dark'] as const) {
 
     await summaryLine(page).getByRole('link', { name: 'See all setup steps' }).click();
     await expect(checklist(page)).toBeVisible();
-    await expect(step(page, 'Teammates')).toBeVisible();
+    await expect(step(page, 'Users')).toBeVisible();
     await noSidewaysScroll();
     await tapSized(checklist(page).locator('summary'));
     for (const link of await checklist(page).getByRole('link').all()) await tapSized(link);

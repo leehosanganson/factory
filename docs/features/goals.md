@@ -13,7 +13,7 @@ A goal is a named group of related requests in one project. It shows how many of
 
 The server counts each request once using its [ticket state](rest-server-operations.md#ticket-state). Only explicit completion or approval counts as `done`. Work ready for review and stopped work have their own counts (`review` and `stopped`). The `needs_attention` count includes failed runs and requests that need attention. Working and queued requests count as `in_progress`. A request waiting for a private answer also counts as in progress for everyone, so the counts cannot reveal a hidden question. An open ticket with no run counts as `todo` and uses the ticket text for its title.
 
-Pull requests are listed for requests that finished successfully. Teammates see each request's title; otherwise the title is blank. The goal page shows the same progress and pull requests to every viewer who can read the goal.
+Pull requests are listed for requests that finished successfully. Members see each request's title; otherwise the title is blank. The goal page shows the same progress and pull requests to every viewer who can read the goal.
 
 ## Endpoints
 
@@ -23,7 +23,7 @@ Pull requests are listed for requests that finished successfully. Teammates see 
 - `PUT /v1/goals/{id}` accepts any of `name`, `description`, `closed`, `owner` and `due_date`. An omitted field keeps its stored value, so people changing different fields do not undo each other. For the owner or date, an empty string or `null` clears it. `DELETE /v1/goals/{id}` removes the goal.
 - `PUT /v1/threads/{id}/goal` attaches a request with `{"goal_id": "<id>"}`, or detaches it with `{"goal_id": null}`. Omitting `goal_id` is rejected.
 
-The owner is one enabled submitter or operator, given by principal ID. The response includes `owner` (empty if unassigned), `owner_name` (a display name, “Teammate” if unknown, or empty if unassigned) and `due_date` (a calendar date in `YYYY-MM-DD` form or `null`). Neither field is set by default through the API. Removing someone leaves their assignment in place, but they cannot be picked again.
+The owner is one enabled submitter or operator, given by principal ID. The response includes `owner` (empty if unassigned), `owner_name` (a display name, “Someone” if unknown, or empty if unassigned) and `due_date` (a calendar date in `YYYY-MM-DD` form or `null`). Neither field is set by default through the API. Removing someone leaves their assignment in place, but they cannot be picked again.
 
 The browser dashboard uses the same routes under `/ui/api/v1`. Writes from the browser carry the session CSRF token.
 

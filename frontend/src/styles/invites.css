@@ -1,4 +1,4 @@
-/* Teammates: make an invite in one row, then the people, then open invites, all as rows of faces. */
+/* Users: make an invite in one row, then the people, then open invites, all as rows of faces. */
 .settings-page .teammates-settings form { margin: 0; }
 .settings-page .teammates-settings form label { display: block; margin: 0 0 6px; color: var(--ink); font-weight: 500; }
 .teammates-invite-form, .teammates-add-form { display: grid; grid-template-columns: minmax(0, 1fr) 9rem auto; align-items: end; gap: var(--space-3); max-width: 720px; }

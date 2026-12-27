@@ -33,7 +33,7 @@ type Options struct {
 	// EnvFile is the Compose .env file holding the database password and
 	// runtime location. It is read if present and created otherwise.
 	EnvFile string
-	// Share sets a teammate name, disables sharing ("off"), or leaves it unchanged (empty).
+	// Share sets a shared name, disables sharing ("off"), or leaves it unchanged (empty).
 	Share string
 	// PiDir optionally names a Pi agent directory; only auth.json and
 	// models.json are copied, and only when absent from the runtime.

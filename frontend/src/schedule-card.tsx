@@ -219,7 +219,7 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
   const next = !blocked && schedule.status === 'active' ? nextWords(cron, zone, schedule.next_run_at) : '';
   const skipped = schedule.skipped_occurrences;
   const pick = schedule.assignee ?? definition?.assignee;
-  // A teammate who left has no name to show; the note beside the title asks for another one.
+  // A person who left has no name to show; the note beside the title asks for another one.
   const assigned = pick?.kind === 'person' ? people.find((person) => person.id === pick.owner)?.name
     : pick?.kind === 'agent' ? agentLabel(agents, pick.agent) : '';
   const automatic = !!(pick || definition) && (pick?.kind ?? 'automatic') === 'automatic' && !schedule.needs_assignee;

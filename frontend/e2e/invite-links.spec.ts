@@ -26,7 +26,7 @@ async function signInOperator(page: Page) {
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await openAccount(page);
   await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
-  await visitSettings(page, 'teammates');
+  await visitSettings(page, 'users');
   await expect(teammateCard(page)).toBeVisible();
   await page.getByRole('button', { name: 'Invite', exact: true }).click();
 }
@@ -59,7 +59,7 @@ test('the invite page says who invited you and to which team, and a link that do
   const name = page.getByLabel('Your name', { exact: true });
   await name.fill('Priya Nair');
   await page.getByRole('button', { name: 'Save name', exact: true }).click();
-  await visitSettings(page, 'teammates');
+  await visitSettings(page, 'users');
   await page.getByText('Team settings', { exact: true }).click();
   const team = teammateCard(page).getByLabel('Team name (optional)', { exact: true });
   const save = teammateCard(page).getByRole('button', { name: 'Save team name', exact: true });
@@ -156,7 +156,7 @@ test('an admin sends an invite link once, and the invited person chooses their o
   await invited.context.close();
 
   await reopen(page);
-  await visitSettings(page, 'teammates');
+  await visitSettings(page, 'users');
   const morgan = teammateCard(page).locator('li', { hasText: 'Morgan Diaz' });
   await expect(morgan.getByRole('button', { name: 'Actions for Morgan Diaz' })).toBeVisible();
   await expect(morgan).not.toContainText(/Removed|Must choose a password/);
@@ -175,7 +175,7 @@ test('on a phone the invited person sees the name on the invite and can change i
   const invited = await openInvite(browser, link, { width: 390, height: 844 });
   const name = invited.page.getByLabel('Your name', { exact: true });
   await expect(name).toHaveValue('Morgan D');
-  await expect(name).toHaveAccessibleDescription('Your teammates see this name.');
+  await expect(name).toHaveAccessibleDescription('Others see this name.');
   // Joining fits one phone screen, down to the button.
   await expect(invited.page.getByRole('button', { name: 'Join', exact: true })).toBeInViewport({ ratio: 1 });
   // The name is the first field in the form.
@@ -208,7 +208,7 @@ test('on a phone the invited person sees the name on the invite and can change i
   await invited.context.close();
 
   await reopen(page);
-  await visitSettings(page, 'teammates');
+  await visitSettings(page, 'users');
   await expect(teammateCard(page).locator('li', { hasText: 'Morgan Diaz-Reyes' }).getByRole('button', { name: /Actions for/ })).toBeVisible();
 });
 
@@ -218,14 +218,14 @@ test('an invite without a name lets the person leave the name empty and uses the
   const invited = await openInvite(browser, link);
   const name = invited.page.getByLabel('Your name', { exact: true });
   await expect(name).toHaveValue('');
-  await expect(name).toHaveAccessibleDescription('Your teammates see this name. Leave it empty to use your username.');
+  await expect(name).toHaveAccessibleDescription('Others see this name. Leave it empty to use your username.');
   await invited.page.getByLabel('Username', { exact: true }).fill('riley-no-name');
   await invited.page.getByLabel('Password', { exact: true }).fill('riley picks a long phrase');
   await invited.page.getByRole('button', { name: 'Join', exact: true }).click();
   await expect(invited.page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
   await invited.context.close();
   await reopen(page);
-  await visitSettings(page, 'teammates');
+  await visitSettings(page, 'users');
   await expect(teammateCard(page).locator('li', { hasText: 'riley-no-name' }).getByRole('button', { name: /Actions for/ })).toBeVisible();
 });
 
@@ -260,7 +260,7 @@ test('the admin lets members invite: a member invites someone who joins, and tur
   await page.getByText('Team settings', { exact: true }).click();
   await expect(allow).not.toBeChecked();
   const member = await join(await createInvite(page, 'Tom Becker'), 'Tom Becker', 'tom-b');
-  const inviteLink = member.page.getByRole('link', { name: 'Teammates', exact: true });
+  const inviteLink = member.page.getByRole('link', { name: 'Users', exact: true });
   await openAccount(member.page);
   await expect(member.page.getByRole('link', { name: 'Account settings', exact: true })).toBeVisible();
   await inviteLink.click();
@@ -283,14 +283,14 @@ test('the admin lets members invite: a member invites someone who joins, and tur
   await invited.context.close();
   const ana = await join(link, 'Ana Silva', 'ana-s');
   await openAccount(ana.page);
-  await ana.page.getByRole('link', { name: 'Teammates', exact: true }).click();
+  await ana.page.getByRole('link', { name: 'Users', exact: true }).click();
   await expect(ana.page.getByRole('button', { name: 'Invite', exact: true })).toBeVisible();
 
   await member.page.getByRole('button', { name: 'Done, I have sent it', exact: true }).click();
   await createInvite(member.page, 'Max Berg');
   const next = (await linkPanel(member.page).locator('code').textContent())!;
   await reopen(page);
-  await visitSettings(page, 'teammates');
+  await visitSettings(page, 'users');
   await expect(teammateCard(page).locator('.teammates-list li', { hasText: 'Ana Silva' })).toContainText('Invited by Tom Becker');
   await expect(pendingInvites(page).locator('li', { hasText: 'Max Berg' })).toContainText(/From TB\s*Tom Becker/);
 

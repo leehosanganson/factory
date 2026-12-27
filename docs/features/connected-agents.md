@@ -6,7 +6,7 @@ This is about agents that help you *manage* Factory. The agents that do the work
 
 ## Connect Claude Code
 
-1. In Factory, open **Your account**, then **Teammates**.
+1. In Factory, open **Your account**, then **Users**.
 2. Under **Your own agents**, keep the name **Claude** or type another, and select **Connect**.
 3. Copy the command and run it in a terminal on the computer where Claude Code runs. Add `--scope user` after `mcp add` to use it in all your folders.
 4. Ask Claude something, such as "What is waiting for me in Factory?". The page then says that it is connected.

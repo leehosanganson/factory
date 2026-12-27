@@ -6,7 +6,7 @@ import { expect, test } from './fixture.js';
 import { todoRow } from './tickets-mock.js';
 import type { Locator, Page } from '@playwright/test';
 
-// Teammates and agent details: one list for everyone, and a page for each agent where the admin names it and sets what it runs on.
+// Users and agent details: one list for everyone, and a page for each agent where the admin names it and sets what it runs on.
 const sizes = [{ width: 1280, height: 900 }, { width: 390, height: 844 }];
 const main = (page: Page) => page.locator('[data-page="agents"]');
 const list = (page: Page) => page.getByRole('list', { name: 'Agents', exact: true });
@@ -41,8 +41,8 @@ async function openAgents(page: Page) {
   const more = page.locator('.phone-bar').getByRole('button', { name: 'More', exact: true });
   if (await more.isVisible()) await more.click();
   await page.getByRole('button', { name: 'Your account', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Account menu' }).getByRole('link', { name: 'Teammates', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Teammates', level: 1, exact: true })).toBeFocused();
+  await page.getByRole('dialog', { name: 'Account menu' }).getByRole('link', { name: 'Users', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Users', level: 1, exact: true })).toBeFocused();
   await expect(page.getByRole('dialog', { name: 'Account menu' })).toHaveCount(0);
 }
 
@@ -56,7 +56,7 @@ for (const size of sizes) {
       await openAgents(page);
       await expect(row(page, 'Toast')).toHaveText('TOToastClaude CodeWorking');
       await expect(row(page, 'Codex')).toHaveText('CXCodexCodexNot ready');
-      await expect(page.locator('[data-page="teammates"]').getByRole('textbox')).toHaveCount(0);
+      await expect(page.locator('[data-page="users"]').getByRole('textbox')).toHaveCount(0);
       await noProblems(page);
 
       await row(page, 'Toast').getByRole('link').click();
@@ -74,7 +74,7 @@ for (const size of sizes) {
       await main(page).getByRole('region', { name: 'Current ticket' }).getByRole('link', { name: /Update weekend opening hours/ }).click();
       await expect(page).toHaveURL(/#request\/hours$/);
       await page.goBack();
-      await main(page).getByRole('link', { name: 'Back to Teammates' }).click();
+      await main(page).getByRole('link', { name: 'Back to Users' }).click();
       await row(page, 'Codex').getByRole('link').click();
       await expect(title(page)).toHaveText('Codex');
       await expect(main(page).getByRole('region', { name: 'Current ticket' })).toHaveCount(0);
@@ -87,7 +87,7 @@ for (const size of sizes) {
     const mock = await mockAgents(page, [claude(), codex()], { rows: [todoRow('bread', 'Bake bread')] });
     await openAgent(page, '#agents/claude', info);
     const edit = main(page).getByRole('button', { name: 'Edit agent', exact: true });
-    if (size.width < 640) for (const small of [edit, main(page).getByRole('link', { name: 'Back to Teammates' })]) {
+    if (size.width < 640) for (const small of [edit, main(page).getByRole('link', { name: 'Back to Users' })]) {
       const box = (await small.boundingBox())!;
       expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
     }
@@ -212,7 +212,7 @@ for (const address of ['#settings/ai-model', '#ai-model', '#harness']) {
     mock.agents = [claude(), codex()];
     await page.goto(new URL(page.url()).origin + '/' + address);
     await page.reload();
-    await expect(page).toHaveURL(/#teammates$/);
+    await expect(page).toHaveURL(/#users$/);
     await expect(list(page).getByRole('listitem')).toHaveCount(2);
     mock.agents = [];
     await page.goto(new URL(page.url()).origin + '/' + address);
@@ -270,10 +270,10 @@ test('the account menu opens the list from the keyboard, and a row opens its age
   await signInAs(page, info);
   await page.getByRole('button', { name: 'Your account', exact: true }).focus();
   await page.keyboard.press('Enter');
-  const link = page.getByRole('dialog', { name: 'Account menu' }).getByRole('link', { name: 'Teammates', exact: true });
+  const link = page.getByRole('dialog', { name: 'Account menu' }).getByRole('link', { name: 'Users', exact: true });
   await expect(link).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('heading', { name: 'Teammates', level: 1, exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Users', level: 1, exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Your account', exact: true }).click();
   await expect(link).toHaveAttribute('aria-current', 'page');
   await page.keyboard.press('Escape');
@@ -294,7 +294,7 @@ test('only connected, supported programs can be picked, including from the keybo
     { worker: 'desktop', harness: 'pi', program: 'Pi' },
     { worker: 'desktop', harness: 'gemini', program: 'Gemini CLI', reason: 'needs_model' },
   ];
-  await openAgent(page, '#teammates', info);
+  await openAgent(page, '#users', info);
   await page.getByRole('button', { name: 'New agent' }).click();
   await expect(page.getByRole('radio', { name: 'Codex office Update Factory there' })).toBeDisabled();
   await expect(page.getByRole('radio', { name: 'Gemini CLI desktop Pick another program' })).toBeDisabled();
@@ -369,7 +369,7 @@ for (const scenario of ['unnamed', 'saved model', 'needs_model', 'update_worker'
   });
 }
 
-test('setup, a blocked draft and Teammates lead to the model of an agent without a name', async ({ page }, info) => {
+test('setup, a blocked draft and Users lead to the model of an agent without a name', async ({ page }, info) => {
   const mock = await mockAgents(page, [claude({ name: '', settings: nothingChosen() })]);
   mock.setups = [];
   await signInAs(page, info);
@@ -449,7 +449,7 @@ test('an agent that was made or removed is not reported as failed when the list 
   mock.sessionDown = true;
   await main(page).getByRole('button', { name: 'Remove agent' }).click();
   await page.getByRole('dialog', { name: 'Remove Rowan?' }).getByRole('button', { name: 'Remove', exact: true }).click();
-  await expect(page).toHaveURL(/#teammates$/);
+  await expect(page).toHaveURL(/#users$/);
   expect(mock.writes.map(({ action }) => action)).toEqual(['create', 'remove']);
 });
 
@@ -505,7 +505,7 @@ test('an older server still has its settings but cannot create or remove', async
   await openAgent(page, '#agents/codex', info);
   await expect(main(page).getByRole('link', { name: 'Model settings' })).toBeVisible();
   await expect(main(page).getByRole('button', { name: 'Remove agent' })).toHaveCount(0);
-  await main(page).getByRole('link', { name: 'Back to Teammates' }).click();
+  await main(page).getByRole('link', { name: 'Back to Users' }).click();
   await page.getByRole('button', { name: 'New agent' }).click();
   await expect(main(page)).toContainText('Update Factory');
 });

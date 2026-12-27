@@ -10,7 +10,8 @@ import { providerNames } from './sign-in-providers';
 import { newAgent } from './route';
 import { NameForm } from './account-name';
 
-type Teammate = { username: string; name: string; principal_id: string; enabled: boolean; must_change_password: boolean; two_step?: boolean; sign_in_providers?: string[]; invited_by?: string };
+// User is a person's account. The server's calls and fields still say teammate.
+type User = { username: string; name: string; principal_id: string; enabled: boolean; must_change_password: boolean; two_step?: boolean; sign_in_providers?: string[]; invited_by?: string };
 type Issued = { name: string; username: string; password: string; kind: 'added' | 'reset' };
 // Only the admin gets created_by_name, the maker's shown name, and from_member.
 type Invite = { id: string; name: string; created_by: string; created_by_name?: string; from_member?: boolean; created_at: string; expires_at: string };
@@ -29,11 +30,11 @@ const loopbackHosts = ['localhost', '127.0.0.1', '[::1]', '::1'];
 // Server codes the page turns into sentences; any other code keeps the server's own plain message.
 const friendly: Record<string, string> = {
   username_taken: 'That username is already used on this server. Choose another.',
-  account_limit: 'This server has reached its limit of 100 accounts, including removed teammates.',
+  account_limit: 'This server has reached its limit of 100 accounts, including removed users.',
   invalid_username: 'Use letters, numbers, dashes or underscores for the username, starting with a letter or number, up to 64 characters.',
-  invalid_name: "Enter the teammate's name, up to 80 characters.",
-  removed: 'This teammate was removed, so their password cannot be reset. Add them again with a new username.',
-  not_found: 'That teammate is no longer on the list. Reload the page to see the current list.',
+  invalid_name: 'Enter a name, up to 80 characters.',
+  removed: 'This user was removed, so their password cannot be reset. Add them again with a new username.',
+  not_found: 'That user is no longer on the list. Reload the page to see the current list.',
   unavailable: 'Factory could not save the account change. Reload and try again.',
 };
 
@@ -64,10 +65,10 @@ const openLinks = (count: number) => count === 1 ? '1 open invite link' : `${cou
 
 type Props = { csrf: string; self?: string; member: boolean; canInvite?: boolean; signInOff?: boolean; people: Person[]; agentsFailed: boolean; retryAgents: () => Promise<void>; children: ReactNode };
 
-export function TeammatesPage({ csrf, self, member, canInvite, signInOff, people, agentsFailed, retryAgents, children }: Props) {
+export function UsersPage({ csrf, self, member, canInvite, signInOff, people, agentsFailed, retryAgents, children }: Props) {
   const readOnly = signInOff || (member && !canInvite);
   const [adding, setAdding] = useState(false);
-  const [teammates, setTeammates] = useState<Teammate[]>();
+  const [users, setUsers] = useState<User[]>();
   // teamName is undefined until read.
   const [teamName, setTeamName] = useState<string>();
   const [hidden, setHidden] = useState(false);
@@ -108,7 +109,7 @@ export function TeammatesPage({ csrf, self, member, canInvite, signInOff, people
     element.focus();
   });
 
-  const subject = member ? 'your invites' : 'teammates';
+  const subject = member ? 'your invites' : 'people';
   const loadFailure = `Factory could not load ${subject}. Check your connection.`;
   useEffect(() => {
     if (readOnly) return;
@@ -119,7 +120,7 @@ export function TeammatesPage({ csrf, self, member, canInvite, signInOff, people
           const response = await fetch(path, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
           return { status: response.status, ok: response.ok, value: await response.json().catch(() => ({})) };
         };
-        // A server without teammate accounts has no such route, so show only the public names.
+        // A server without user accounts has no such route, so show only the public names.
         const team = member ? undefined : await read(base);
         if (controller.signal.aborted) return;
         if (team?.status === 404) { setHidden(true); return; }
@@ -128,7 +129,7 @@ export function TeammatesPage({ csrf, self, member, canInvite, signInOff, people
         if (controller.signal.aborted) return;
         if (member && inviteValue.error?.code === 'forbidden') { setRefused(true); return; }
         if (!inviteResponse.ok && (member || inviteResponse.status !== 404)) throw new RequestFailure(inviteResponse.status, inviteValue.error?.code || '', loadFailure);
-        setTeammates(team?.value.teammates || []);
+        setUsers(team?.value.teammates || []);
         if (team) setTeamName(team.value.team_name || '');
         setMembersCanInvite(team?.value.members_can_invite === true);
         setInvites(inviteResponse.ok ? inviteValue.invites || [] : null);
@@ -179,12 +180,12 @@ export function TeammatesPage({ csrf, self, member, canInvite, signInOff, people
     if (working.current) return;
     const trimmedName = name.trim();
     const trimmedUsername = username.trim();
-    if (!trimmedName) { setFormError("Enter the teammate's name."); focusNow('name'); return; }
-    if (trimmedName.length > 80) { setFormError("Use 80 characters or fewer for the teammate's name."); focusNow('name'); return; }
+    if (!trimmedName) { setFormError('Enter a name.'); focusNow('name'); return; }
+    if (trimmedName.length > 80) { setFormError('Use 80 characters or fewer for the name.'); focusNow('name'); return; }
     if (!usernamePattern.test(trimmedUsername)) { setFormError(friendly.invalid_username); focusNow('username'); return; }
     setFormError('');
     await run('add', async () => {
-      const result = await call<{ teammate: Teammate; starting_password: string }>(csrf, '', 'POST', { name: trimmedName, username: trimmedUsername });
+      const result = await call<{ teammate: User; starting_password: string }>(csrf, '', 'POST', { name: trimmedName, username: trimmedUsername });
       focusAfterRender('issued');
       setLink(null);
       setIssued({ name: result.teammate.name, username: result.teammate.username, password: result.starting_password, kind: 'added' });
@@ -194,26 +195,26 @@ export function TeammatesPage({ csrf, self, member, canInvite, signInOff, people
     });
   };
 
-  const reset = (teammate: Teammate) => run(`reset:${teammate.username}`, async () => {
-    const result = await call<{ teammate: Teammate; starting_password: string }>(csrf, '/reset', 'POST', { username: teammate.username });
+  const reset = (user: User) => run(`reset:${user.username}`, async () => {
+    const result = await call<{ teammate: User; starting_password: string }>(csrf, '/reset', 'POST', { username: user.username });
     focusAfterRender('issued');
     setLink(null);
     setIssued({ name: result.teammate.name, username: result.teammate.username, password: result.starting_password, kind: 'reset' });
     setCopied(false);
   });
 
-  const remove = (teammate: Teammate) => run(`remove:${teammate.username}`, async () => {
-    await call(csrf, '/remove', 'POST', { username: teammate.username });
+  const remove = (user: User) => run(`remove:${user.username}`, async () => {
+    await call(csrf, '/remove', 'POST', { username: user.username });
     setConfirming('');
     focusAfterRender('notice');
-    setNotice(<><bdi>{teammate.name}</bdi> was removed. Their tickets keep their name.</>);
+    setNotice(<><bdi>{user.name}</bdi> was removed. Their tickets keep their name.</>);
   });
 
-  const resetTwoStep = (teammate: Teammate) => run(`two-step:${teammate.username}`, async () => {
-    await call(csrf, '/two-step/reset', 'POST', { username: teammate.username });
+  const resetTwoStep = (user: User) => run(`two-step:${user.username}`, async () => {
+    await call(csrf, '/two-step/reset', 'POST', { username: user.username });
     setConfirming('');
     focusAfterRender('notice');
-    setNotice(<>Two-step sign-in is off for <bdi>{teammate.name}</bdi>. They can sign in with their password and turn it on again.</>);
+    setNotice(<>Two-step sign-in is off for <bdi>{user.name}</bdi>. They can sign in with their password and turn it on again.</>);
   });
 
   const invite = async (event: FormEvent<HTMLFormElement>) => {
@@ -232,7 +233,7 @@ export function TeammatesPage({ csrf, self, member, canInvite, signInOff, people
     });
   };
 
-  const openLinksOf = (teammate: Teammate) => (invites ?? []).filter((pending) => pending.from_member && pending.created_by === teammate.username).length;
+  const openLinksOf = (user: User) => (invites ?? []).filter((pending) => pending.from_member && pending.created_by === user.username).length;
 
   const revoke = (pending: Invite) => run(`revoke:${pending.id}`, async () => {
     await call(csrf, '/revoke', 'POST', { id: pending.id }, invitesBase);
@@ -272,8 +273,8 @@ export function TeammatesPage({ csrf, self, member, canInvite, signInOff, people
   // A notice gets focus when it appears, so it is read without an announcement.
   const failure = agentsFailed ? `Factory could not load ${loadError ? subject + ' and ' : ''}agents. Check your connection.` : loadError;
   useAnnounce(failure, 'assertive');
-  const loading = member ? 'Loading your invites' : 'Loading teammates';
-  useAnnounce(!readOnly && !teammates && !loadError && !hidden && !refused && loading, 'polite', 1000);
+  const loading = member ? 'Loading your invites' : 'Loading people';
+  useAnnounce(!readOnly && !users && !loadError && !hidden && !refused && loading, 'polite', 1000);
   useAnnounce(actionError, 'assertive');
   useAnnounce(inviteError, 'assertive');
   useAnnounce(formError, 'assertive');
@@ -302,7 +303,7 @@ export function TeammatesPage({ csrf, self, member, canInvite, signInOff, people
 
   const makersShown = !member && (invites ?? []).some((pending) => pending.created_by_name);
 
-  const manage = !readOnly && !hidden && !refused && !!teammates;
+  const manage = !readOnly && !hidden && !refused && !!users;
   const inviteButton = manage && <button type="button" className={member ? 'page-create' : 'quiet'} aria-expanded={adding} aria-disabled={!!busy} onClick={() => {
     if (busy) return;
     if (!adding) focusAfterRender(invites === null ? 'name' : 'invite-name');
@@ -339,13 +340,13 @@ export function TeammatesPage({ csrf, self, member, canInvite, signInOff, people
     </div>}
 
     {!member && <details className="starting-password" open={invites === null}>
-      <summary>{invites === null ? 'Add a teammate' : 'Add with a starting password'}</summary>
+      <summary>{invites === null ? 'Add a user' : 'Add with a starting password'}</summary>
       <form className="teammates-add-form" onSubmit={add} noValidate>
         <div><label htmlFor="teammate-name">Name</label>
           <input id="teammate-name" ref={at('name')} value={name} onChange={(event) => setName(event.target.value)} autoComplete="off" maxLength={200} readOnly={busy !== ''}/></div>
         <div><label htmlFor="teammate-username">Username to sign in with</label>
           <input id="teammate-username" ref={at('username')} value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="off" spellCheck={false} maxLength={200} readOnly={busy !== ''}/></div>
-        <button type="submit" className={invites === null ? undefined : 'secondary'} aria-disabled={busy !== ''}>{busy === 'add' ? 'Adding...' : 'Add teammate'}</button>
+        <button type="submit" className={invites === null ? undefined : 'secondary'} aria-disabled={busy !== ''}>{busy === 'add' ? 'Adding...' : 'Add user'}</button>
         {formError && <p className="github-field-error" data-message="error">{formError}</p>}
       </form>
       {answer('add')}
@@ -355,74 +356,74 @@ export function TeammatesPage({ csrf, self, member, canInvite, signInOff, people
   const accounts = manage && <>
     {issuedPanel('added')}
 
-    {!member && teammates && <ul className="teammates-list" aria-label="People">
+    {!member && users && <ul className="teammates-list" aria-label="People">
       {self && <li>
         <Face className="team-avatar" name={self} captioned/>
         <div className="teammate-identity"><strong><bdi>{self}</bdi></strong></div>
         <span className="teammate-role">Admin</span>
       </li>}
-      {teammates.map((teammate) => {
-        const removing = confirming === `remove:${teammate.username}`;
-        const resettingTwoStep = confirming === `two-step:${teammate.username}`;
-        const inProgress = busy.endsWith(`:${teammate.username}`);
+      {users.map((user) => {
+        const removing = confirming === `remove:${user.username}`;
+        const resettingTwoStep = confirming === `two-step:${user.username}`;
+        const inProgress = busy.endsWith(`:${user.username}`);
         const facts: ReactNode[] = [];
-        if (teammate.username !== teammate.name) facts.push(teammate.username);
-        if (teammate.enabled) for (const provider of teammate.sign_in_providers ?? []) facts.push(<span className="teammate-provider" data-provider={provider}>{providerNames[provider] ?? provider}</span>);
-        if (teammate.invited_by) facts.push(<>Invited by <bdi>{teammate.invited_by}</bdi></>);
-        return <li key={teammate.username} data-removed={!teammate.enabled || undefined}>
-          <Face className="team-avatar" name={teammate.name} captioned/>
+        if (user.username !== user.name) facts.push(user.username);
+        if (user.enabled) for (const provider of user.sign_in_providers ?? []) facts.push(<span className="teammate-provider" data-provider={provider}>{providerNames[provider] ?? provider}</span>);
+        if (user.invited_by) facts.push(<>Invited by <bdi>{user.invited_by}</bdi></>);
+        return <li key={user.username} data-removed={!user.enabled || undefined}>
+          <Face className="team-avatar" name={user.name} captioned/>
           <div className="teammate-identity">
-            <span className="teammate-name"><strong><bdi>{teammate.name}</bdi></strong>{teammate.enabled && teammate.two_step && <span className="teammate-two-step" title="Two-step sign-in on"><Icon name="shield"/><span className="sr-only">Two-step sign-in on</span></span>}</span>
+            <span className="teammate-name"><strong><bdi>{user.name}</bdi></strong>{user.enabled && user.two_step && <span className="teammate-two-step" title="Two-step sign-in on"><Icon name="shield"/><span className="sr-only">Two-step sign-in on</span></span>}</span>
             {facts.length > 0 && <span className="teammate-facts">{facts.map((fact, index) => <span key={index}>{fact}</span>)}</span>}
           </div>
-          {!teammate.enabled ? <span className="teammate-role">Removed</span>
-            : teammate.must_change_password ? <span className="teammate-role is-waiting">Must choose a password</span>
+          {!user.enabled ? <span className="teammate-role">Removed</span>
+            : user.must_change_password ? <span className="teammate-role is-waiting">Must choose a password</span>
             : <span className="teammate-role">Member</span>}
-          {teammate.enabled && !removing && !resettingTwoStep && <>
-            <IconButton icon="more" label={`Actions for ${teammate.name}`} title={`Actions for ${teammate.name}`} popoverTarget={`actions-${teammate.username}`} ref={at(`actions:${teammate.username}`)}/>
-            <div className="team-actions" popover="auto" id={`actions-${teammate.username}`}>
-            <button type="button" className="secondary" popoverTarget={`actions-${teammate.username}`} popoverTargetAction="hide" aria-disabled={busy !== ''} onClick={() => { if (busy === '') void reset(teammate); }}>{inProgress && busy.startsWith('reset:') ? 'Resetting...' : 'Reset password'}</button>
-            {teammate.two_step && <button type="button" className="secondary" aria-disabled={busy !== ''} onClick={() => {
+          {user.enabled && !removing && !resettingTwoStep && <>
+            <IconButton icon="more" label={`Actions for ${user.name}`} title={`Actions for ${user.name}`} popoverTarget={`actions-${user.username}`} ref={at(`actions:${user.username}`)}/>
+            <div className="team-actions" popover="auto" id={`actions-${user.username}`}>
+            <button type="button" className="secondary" popoverTarget={`actions-${user.username}`} popoverTargetAction="hide" aria-disabled={busy !== ''} onClick={() => { if (busy === '') void reset(user); }}>{inProgress && busy.startsWith('reset:') ? 'Resetting...' : 'Reset password'}</button>
+            {user.two_step && <button type="button" className="secondary" aria-disabled={busy !== ''} onClick={() => {
               if (busy !== '') return;
-              setConfirming(`two-step:${teammate.username}`);
+              setConfirming(`two-step:${user.username}`);
               setActionError('');
               setNotice('');
               focusAfterRender('confirm');
             }}>Reset two-step sign-in</button>}
-            <button type="button" className="github-danger" aria-label={`Remove ${teammate.name}`} aria-disabled={busy !== ''} onClick={() => {
+            <button type="button" className="github-danger" aria-label={`Remove ${user.name}`} aria-disabled={busy !== ''} onClick={() => {
               if (busy !== '') return;
-              setConfirming(`remove:${teammate.username}`);
+              setConfirming(`remove:${user.username}`);
               setActionError('');
               setNotice('');
               focusAfterRender('confirm');
             }}>Remove</button>
             </div>
           </>}
-          {teammate.enabled && resettingTwoStep && <div className="teammates-confirm" role="group" aria-label={`Reset two-step sign-in for ${teammate.name}`}>
-            <p>Reset two-step sign-in for <bdi>{teammate.name}</bdi>? Do this only when you are sure it is them, for example if they lost their phone. They will be signed out, their password alone will sign them in, and their recovery codes stop working.</p>
+          {user.enabled && resettingTwoStep && <div className="teammates-confirm" role="group" aria-label={`Reset two-step sign-in for ${user.name}`}>
+            <p>Reset two-step sign-in for <bdi>{user.name}</bdi>? Do this only when you are sure it is them, for example if they lost their phone. They will be signed out, their password alone will sign them in, and their recovery codes stop working.</p>
             {actionError && <p className="github-field-error" data-message="error">{actionError}</p>}
             <div className="actions">
-              <button type="button" className="danger" ref={at('confirm')} aria-disabled={busy !== ''} onClick={() => { if (busy === '') void resetTwoStep(teammate); }}>{inProgress && busy.startsWith('two-step:') ? 'Resetting...' : 'Reset two-step sign-in'}</button>
+              <button type="button" className="danger" ref={at('confirm')} aria-disabled={busy !== ''} onClick={() => { if (busy === '') void resetTwoStep(user); }}>{inProgress && busy.startsWith('two-step:') ? 'Resetting...' : 'Reset two-step sign-in'}</button>
               <button type="button" className="secondary" aria-disabled={busy !== ''} onClick={() => {
                 if (busy !== '') return;
                 setConfirming('');
                 setActionError('');
-                focusAfterRender(`actions:${teammate.username}`);
+                focusAfterRender(`actions:${user.username}`);
               }}>Cancel</button>
             </div>
           </div>}
-          {teammate.enabled && removing && <div className="teammates-confirm" role="group" aria-label={`Remove ${teammate.name}`}>
-            <p>Remove <bdi>{teammate.name}</bdi>? They will be signed out and cannot sign in again. Their past tickets keep their name.{openLinksOf(teammate) > 0 && ` ${openLinks(openLinksOf(teammate))} they made will stop working.`}</p>
+          {user.enabled && removing && <div className="teammates-confirm" role="group" aria-label={`Remove ${user.name}`}>
+            <p>Remove <bdi>{user.name}</bdi>? They will be signed out and cannot sign in again. Their past tickets keep their name.{openLinksOf(user) > 0 && ` ${openLinks(openLinksOf(user))} they made will stop working.`}</p>
             <div className="actions">
-              <button type="button" className="danger" ref={at('confirm')} aria-disabled={busy !== ''} onClick={() => { if (busy === '') void remove(teammate); }}>{inProgress && busy.startsWith('remove:') ? 'Removing...' : <>Remove <bdi>{teammate.name}</bdi></>}</button>
+              <button type="button" className="danger" ref={at('confirm')} aria-disabled={busy !== ''} onClick={() => { if (busy === '') void remove(user); }}>{inProgress && busy.startsWith('remove:') ? 'Removing...' : <>Remove <bdi>{user.name}</bdi></>}</button>
               <button type="button" className="secondary" aria-disabled={busy !== ''} onClick={() => {
                 if (busy !== '') return;
                 setConfirming('');
-                focusAfterRender(`actions:${teammate.username}`);
-              }}>Keep teammate</button>
+                focusAfterRender(`actions:${user.username}`);
+              }}>Keep user</button>
             </div>
           </div>}
-          {issued?.kind === 'reset' && issued.username === teammate.username && issuedPanel('reset')}
+          {issued?.kind === 'reset' && issued.username === user.username && issuedPanel('reset')}
         </li>;
       })}
     </ul>}
@@ -470,7 +471,7 @@ export function TeammatesPage({ csrf, self, member, canInvite, signInOff, people
     {teamName !== undefined && <NameForm name={teamName} csrf={csrf} saved={setTeamName} id="team-name" label={<label htmlFor="team-name">Team name (optional)</label>} path={`${base}/team-name`} action="Save team name" done="Team name saved." failure="The team name was not saved. Try again."/>}
   </>;
 
-  return <Page id="teammates" title="Teammates" className="settings-page agents-page teammates-page" tools={member ? inviteButton : <button className="page-create" onClick={() => { location.hash = newAgent; }}>New agent</button>}
+  return <Page id="users" title="Users" className="settings-page agents-page teammates-page" tools={member ? inviteButton : <button className="page-create" onClick={() => { location.hash = newAgent; }}>New agent</button>}
     back={<IconLink className="settings-back" icon="back" label={member ? 'Back to the Board' : 'Back to Settings'} href={member ? '#workbench' : '#settings'}/>}>
     {failure && <ListError message={failure} retry={() => { if (loadError) reload(); if (agentsFailed) void retryAgents(); }}/>}
     <section className="teammates-settings" aria-labelledby="people-heading">
@@ -482,7 +483,7 @@ export function TeammatesPage({ csrf, self, member, canInvite, signInOff, people
         </li>)}
       </ul> : <p className="muted">{signInOff ? 'Sign-in is off.' : 'No people listed.'}</p>)}
       {refused && <p data-message="note" tabIndex={-1} ref={at('refused')}>The admin turned off invites from members. Any open links you made no longer work.</p>}
-      {!readOnly && !hidden && !refused && !teammates && !loadError && <p data-message="note">{loading}...</p>}
+      {!readOnly && !hidden && !refused && !users && !loadError && <p data-message="note">{loading}...</p>}
       {forms}
       {accounts}
       {settings && <details className="team-options">

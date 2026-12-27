@@ -92,7 +92,7 @@ function PasswordForm({ csrf, starting = false, known = false, submitLabel, onCh
   </form>;
 }
 
-// ChoosePasswordPage is the only screen a teammate sees until they choose their own password.
+// ChoosePasswordPage is the only screen a person with a starting password sees until they choose their own password.
 export function ChoosePasswordPage({ csrf, known, onChanged, onSignOut }: { csrf: string; known: boolean; onChanged: () => void; onSignOut: () => void }) {
   return <EntryPage titleID="choose-password-title" title="Choose your password" mark="key" foot={<button type="button" className="link-button" onClick={onSignOut}>Sign out</button>}>
     <p className="entry-lead">Someone else has seen your starting password.</p>

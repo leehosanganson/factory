@@ -54,7 +54,7 @@ const waitsForOthers = (thread: Thread) => { const turn = personTurn(thread); re
 // The lane and the note about hidden requests say "you" only when everything they count waits for you.
 const needsWord = (rows: Thread[]) => rows.some(waitsForOthers) ? 'Needs attention' : statuses.needs_you.word;
 
-// A teammate never sees the owner's question, so skip those rows in the jump count.
+// Others never see the owner's question, so skip those rows in the jump count.
 const ownQuestion = (thread: Thread) => thread.mine !== false && answerPending(thread);
 const attentionRank = (thread: Thread) => ownQuestion(thread) ? 0 : 1;
 type Group = { id: BoardLane; word: string; icon: IconName; tone: string };
@@ -93,7 +93,7 @@ function useBoardNews(threads: Thread[]) {
     for (const thread of threads) {
       const status = now.get(thread.id)!;
       const was = before.get(thread.id);
-      // Only the owner hears that a request needs them; a teammate cannot answer it.
+      // Only the owner hears that a request needs them; others cannot answer it.
       if (!was || was === status || !news[status] || (status === 'needs_you' && thread.mine === false)) continue;
       announce(`${threadLabel(thread)} ${news[status]}`);
     }
