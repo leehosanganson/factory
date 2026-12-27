@@ -9,6 +9,7 @@ import (
 	"github.com/leehosanganson/factory/internal/harness/codex"
 	"github.com/leehosanganson/factory/internal/harness/gemini"
 	"github.com/leehosanganson/factory/internal/harness/opencode"
+	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
 func TestCodexIsADispatchedNativeHarness(t *testing.T) {
@@ -79,5 +80,15 @@ func TestGeminiIsADispatchedNativeHarness(t *testing.T) {
 	runner, ok := h.runner(restapi.HarnessSettings{Provider: gemini.Provider, Model: gemini.Models[0]}, "saved-key").(gemini.Runner)
 	if !ok || runner.Model != gemini.Models[0] || runner.APIKey != "saved-key" || runner.BaseURL != "http://model:8080" || runner.SystemSettings != gemini.SystemSettingsPath || runner.Executable != h.executable {
 		t.Fatalf("runner() = %#v", runner)
+	}
+}
+
+func TestAClaimedAgentIDCannotBeAPath(t *testing.T) {
+	config := restserver.RemoteWorkerConfig{HarnessProfiles: map[string]restserver.RemoteHarnessConfig{"claude": {Adapter: "claude"}}}
+	for id, valid := range map[string]bool{"agent-0123456789ab": true, "../claude": false, "a/b": false, "..": false, "/tmp/x": false} {
+		claim := remoteWorkerClaim{Harness: &restapi.WorkerHarnessReply{Agent: id, Harness: "claude"}}
+		if _, _, err := selectClaimedHarness(config, claim, true); (err == nil) != valid {
+			t.Errorf("agent %q: %v", id, err)
+		}
 	}
 }

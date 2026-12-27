@@ -739,6 +739,10 @@ func (c *remoteWorkerClient) claimReadyAgents() *[]string {
 // the profiles under an ID of its own, so its claim names both.
 func selectClaimedHarness(config restserver.RemoteWorkerConfig, claim remoteWorkerClaim, project bool) (string, restserver.RemoteHarnessConfig, error) {
 	if claim.Harness != nil && claim.Harness.Agent != "" {
+		// The ID names the agent's own folder on this computer, so it must not be a path.
+		if !restjobs.ValidAgentName(claim.Harness.Agent) {
+			return "", restserver.RemoteHarnessConfig{}, errors.New("claimed agent has an invalid ID")
+		}
 		name := cmp.Or(claim.Harness.Harness, claim.Harness.Agent)
 		profile, ok := config.HarnessProfiles[name]
 		if !ok || !isNativeAdapter(profile.Adapter) {

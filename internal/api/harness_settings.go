@@ -63,7 +63,8 @@ const (
 	// made are reported without one.
 	maxHarnessReportBytes = maxHarnessAgents * 64 << 10
 	maxHarnessAgents      = restserver.MaxWorkerAgents
-	maxHarnessFileBytes   = 16 << 10
+	// maxHarnessFileBytes leaves room for every created and removed agent with the longest name and Worker ID.
+	maxHarnessFileBytes   = 64 << 10
 	maxHarnessRequestBody = 4096
 )
 

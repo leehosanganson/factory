@@ -3,6 +3,7 @@ package restapi
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -335,5 +336,36 @@ func TestAMadeAgentThatFailedIsUsedOnceItPasses(t *testing.T) {
 	w.wantOffered(id)
 	if fmt.Sprint(f.h.harness.agents[id].created) != "{worker-a claude}" {
 		t.Fatal("the agent lost its computer")
+	}
+}
+
+func TestTheLongestAgentsStillFitInTheSettingsFile(t *testing.T) {
+	f := newHarnessFixture(t, filepath.Join(t.TempDir(), "harness.json"))
+	setups := map[string]string{}
+	for i := range maxHarnessAgents {
+		setups[fmt.Sprintf("%s%02d", strings.Repeat("s", 62), i)] = "passed"
+	}
+	worker := strings.Repeat("w", 128)
+	w := f.join(worker, "boot", setups)
+	w.makes, w.adapter = true, "claude"
+	w.report()
+	named := 0
+	name := func() string {
+		named++
+		return strings.Repeat("\U00020000", maxAgentNameRunes-2) + fmt.Sprintf("%02d", named)
+	}
+	setup := slices.Min(slices.Collect(maps.Keys(setups)))
+	for range maxRemovedAgents {
+		f.admin(200, "remove", map[string]any{"agent": f.create(name(), worker, setup)})
+	}
+	for own := range setups {
+		mustNameAgent(t, f.h, own, name(), "")
+	}
+	for range maxCreatedAgents {
+		f.create(name(), worker, setup)
+	}
+	want := maxHarnessAgents + maxCreatedAgents
+	if f = f.restart(w); len(f.h.harness.names) != want {
+		t.Fatalf("%d names after a restart, want %d", len(f.h.harness.names), want)
 	}
 }
