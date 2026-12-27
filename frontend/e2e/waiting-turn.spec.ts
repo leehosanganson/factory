@@ -80,12 +80,16 @@ test('my face keeps the normal neutral background and stands clear of the agent 
     const mine = turn(page, 'review-me').locator('.ticket-face');
     const theirs = turn(page, 'review-bob').locator('.ticket-face');
     const fill = (face: typeof mine) => face.evaluate((element) => getComputedStyle(element).backgroundColor);
-    expect(await fill(mine)).toBe(await fill(theirs));
-    const agent = (await card(page, 'review-me').locator('.agent-face').boundingBox())!;
-    const box = (await mine.boundingBox())!;
-    // It overlaps no more than the empty edge of the agent's tile.
-    expect(box.x).toBeGreaterThanOrEqual(agent.x + agent.width - 4);
-    expect(box.x).toBeLessThanOrEqual(agent.x + agent.width + 4);
+    // The board draws its cards again for Everyone and for a phone, and a card that was just replaced has no colour or place.
+    await expect(async () => {
+      expect(await fill(mine)).toMatch(/^rgb/);
+      expect(await fill(mine)).toBe(await fill(theirs));
+      const agent = (await card(page, 'review-me').locator('.agent-face').boundingBox())!;
+      const box = (await mine.boundingBox())!;
+      // It overlaps no more than the empty edge of the agent's tile.
+      expect(box.x).toBeGreaterThanOrEqual(agent.x + agent.width - 4);
+      expect(box.x).toBeLessThanOrEqual(agent.x + agent.width + 4);
+    }).toPass({ timeout: 5000 });
   }
 });
 
