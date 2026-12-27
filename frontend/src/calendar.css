@@ -1,7 +1,7 @@
 .page-frame[data-page="calendar"] { --page-max: 100%; }
 .calendar-page .page-content { padding: 0; }
 .calendar-steps { display: inline-flex; align-items: center; gap: 4px; }
-@media (width < 941px) {
+@media (--phone) {
   .workbench .calendar-steps > button.secondary { border: 0; background: transparent; box-shadow: none; }
 }
 .calendar-steps > button:not(.icon-action) { height: var(--button-height); min-height: 0; }
@@ -73,7 +73,7 @@
 .calendar-hours:focus-visible { outline-offset: -2px; }
 .calendar-hour-names { position: relative; }
 .calendar-hour-names span { position: absolute; right: 12px; transform: translateY(-50%); }
-.calendar-column { position: relative; border-left: 1px solid var(--line); background-image: linear-gradient(to bottom, var(--line) 1px, transparent 1px); background-size: 100% 48px; background-position: 0 -1px; }
+.calendar-column { position: relative; border-left: 1px solid var(--line); background-image: linear-gradient(to bottom, var(--line) 1px, transparent 1px); background-size: 100% var(--hour-height); background-position: 0 -1px; }
 .calendar-block { position: absolute; z-index: 1; flex-direction: column; align-items: flex-start; gap: 0; overflow: hidden; padding-block: 0; line-height: 16px; justify-content: center; }
 .calendar-block .calendar-name { max-width: 100%; }
 .calendar-block[data-tall] { justify-content: flex-start; padding-top: 4px; }
@@ -119,7 +119,7 @@
 @media (min-width: 641px) {
   .request-composer:is(.event-sheet, .calendar-day-sheet) { width: min(520px, 94vw); }
 }
-@media (width < 941px) {
+@media (--phone) {
   .request-composer.event-sheet:has(form) { padding-bottom: 0; scroll-padding-bottom: 76px; }
   .event-sheet .composer-actions { position: sticky; bottom: 0; background: var(--panel); padding-block: 12px max(16px, env(safe-area-inset-bottom)); }
   .request-composer.event-sheet .event-all-day { min-height: 44px; }

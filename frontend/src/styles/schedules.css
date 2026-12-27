@@ -171,7 +171,7 @@
   .workbench .schedule-more .schedule-runs li, .workbench .schedule-more .schedule-run-link { min-height: 44px; }
 }
 /* Without room for the columns the picture goes under the name, still starting in line with it. */
-@media (max-width: 940px) {
+@media (--phone) {
   .schedule-line, .saved-requests .schedule-line { grid-template-columns: 16px minmax(0, 1fr) auto auto; padding-block: 0 var(--space-3); }
   .schedule-name { min-height: 44px; }
   .schedule-mark { align-self: start; height: 44px; align-items: center; }
@@ -193,7 +193,7 @@
 }
 
 /* The task owns the flexible column. Keep timing and controls in the same place across rows. */
-.schedules-panel { --schedule-columns: 16px minmax(0, 1fr) 306px var(--face-size) 44px var(--icon-size); }
+.schedules-panel { --schedule-columns: 16px minmax(0, 1fr) 306px var(--face-slot, var(--face-size)) 44px var(--icon-size); }
 .schedules-panel .schedule-line { padding-block: var(--space-2); }
 .schedules-panel .schedule-open { font: var(--type-item); }
 .schedules-panel .schedule-name { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 0; }
@@ -208,7 +208,7 @@
 .schedules-panel .schedule-mark { align-self: start; height: auto; padding-top: 2px; }
 @media (width < 1180px) {
   .schedule-when { grid-template-columns: 124px minmax(0, 1fr); }
-  .schedules-panel { --schedule-gap: var(--space-2); --schedule-columns: 16px minmax(0, 1fr) 258px var(--face-size) 44px var(--icon-size); }
+  .schedules-panel { --schedule-gap: var(--space-2); --schedule-columns: 16px minmax(0, 1fr) 258px var(--face-slot, var(--face-size)) 44px var(--icon-size); }
   .schedules-panel .day-marks { grid-template-columns: repeat(7, 16px); }
 }
 .schedules-panel .schedule-switch { grid-column: -3; display: grid; place-items: center; width: 44px; height: var(--button-height); padding: 0; border: none; background: transparent; box-shadow: none; }
@@ -217,7 +217,7 @@
 .schedule-switch::after { width: 16px; height: 16px; background: var(--paper); translate: -8px; transition: translate var(--dur) var(--ease); }
 .schedule-switch[aria-checked=true]::before { background: var(--action); }
 .schedule-switch[aria-checked=true]::after { translate: 8px; background: var(--on-action); }
-@media (max-width: 940px) {
+@media (--phone) {
   .schedules-panel .schedule-line { grid-template-columns: 16px minmax(0, 1fr) 44px 44px; padding-block: var(--space-2); }
   .schedules-panel .schedule-switch { grid-area: 2 / 4; }
   .schedules-panel .schedule-glance { display: contents; }

@@ -15,9 +15,9 @@ const work = {
   finished: group({ ...ticket(52, 'Rename a project in place', 'done'), completed_at: '2026-12-22T12:00:00Z' }),
 };
 
-for (const width of [390, 1440]) {
+for (const [width, height] of [[390, 900], [820, 1180], [1180, 820], [1440, 900]] as const) {
   for (const user of [person, agent]) test(`${user.kind} work at ${width}`, async ({ page }, info) => {
-    await page.setViewportSize({ width, height: 900 });
+    await page.setViewportSize({ width, height });
     await mockAgents(page, [claude({ custom: agent.name, role: agent.role, profile_revision: '1', instructions: 'Check phone layouts first.' })]);
     await page.route(`**/users/${user.kind}/${user.id}/work`, route => route.fulfill({ json: { user, ...work } }));
     await openAgent(page, '#users', info, user === person ? 'submitter' : 'operator');

@@ -1,6 +1,6 @@
 import { Children, isValidElement, useContext, useEffect, useImperativeHandle, useRef, useState, type ComponentPropsWithRef, type KeyboardEvent } from 'react';
 import { useAnnounce } from './announcer';
-import { phoneLayout } from './app-shell';
+import { phoneLayout } from './layout';
 import { Icon } from './icons';
 import { Sheet, useLayer, useOutsidePointer } from './layer';
 import { useNarrowScreen } from './phone-fold';

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
-import { phoneLayout } from './app-shell';
+import { phoneLayout } from './layout';
 import { Sheet, useLayer } from './layer';
 import { useNarrowScreen } from './phone-fold';
 

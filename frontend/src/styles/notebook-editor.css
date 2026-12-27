@@ -42,7 +42,7 @@
 .writing-page .live-suggest-actions { padding: var(--space-1); background: var(--sunk); border-radius: var(--radius-md); }
 .writing-page .live-suggest-actions .secondary { background: var(--panel); border-color: transparent; box-shadow: var(--shadow-card); }
 .writing-page .live-suggest-actions .secondary:hover { background: var(--hover); }
-@media (width < 941px) {
+@media (width < 941px), (any-pointer: coarse) {
   .writing-page .note-project { min-height: 44px; }
   .writing-page .cm-md-li:has(.cm-md-task-box) { padding-block: 8px; }
 }
@@ -196,8 +196,8 @@
 .markdown-editor input.cm-md-task-box:checked { border-color: var(--accent); background: var(--accent); }
 .markdown-editor input.cm-md-task-box:checked::before { content: ""; position: absolute; left: 7px; top: 3px; width: 6px; height: 11px; border: solid var(--on-accent); border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .markdown-editor input.cm-md-task-box:disabled { cursor: default; opacity: .6; }
-@media (max-width: 760px) {
-  /* On a phone the checkbox takes taps across 44 px around it. */
+@media (max-width: 760px), (any-pointer: coarse) {
+  /* On touch screens the checkbox takes taps across 44 px around it. */
   .markdown-editor input.cm-md-task-box::after { content: ""; position: absolute; inset: -11px; }
 }
 /* The editor draws its own cursor and selection: a 2 px cursor in the accent ink. */

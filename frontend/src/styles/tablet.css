@@ -1,0 +1,89 @@
+/* Quick navigation keeps its drawer but moves off the bottom edge. */
+.phone-bar .rail-search { display: none; }
+@media screen and (--wide) and (width < 941px) {
+  .workbench:has(.phone-bar) {
+    --phone-bar-height: env(safe-area-inset-bottom);
+    --sidebar-width: calc(64px + env(safe-area-inset-left));
+    margin-inline: var(--sidebar-width) env(safe-area-inset-right);
+  }
+  .phone-bar {
+    inset: 0 auto 0 0; width: var(--sidebar-width); flex-direction: column;
+    padding: max(12px, env(safe-area-inset-top)) 9px max(12px, env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));
+    border: 0; border-right: 1px solid var(--line); background: var(--sunk); overflow-y: auto;
+  }
+  .phone-bar :is(button, a) { flex: none; }
+  .phone-bar .rail-search { display: grid; }
+  .phone-bar .phone-icon .count-badge { left: 12px; right: auto; top: -8px; bottom: auto; min-width: 18px; padding: 0 4px; font-size: var(--meta); line-height: 18px; }
+  .workbench .selection-action { left: var(--sidebar-width); }
+  .workbench .ticket-lanes:is([data-count="4"], [data-count="5"]),
+  .ticket-lanes > .done-lane .ticket-stack { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .workbench .notice-row .notice-title { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); row-gap: 0; }
+  .workbench .notice-row .notice-ask { grid-area: 2 / 1; }
+  .workbench .notice-row .notice-project { grid-area: 1 / 2 / span 2; }
+  .project-desk:not([data-first]):has(aside:not(:empty)):has(.project-folders:not(:empty)) { gap: var(--space-4); }
+}
+
+@media screen and (width >= 941px) and (any-pointer: coarse) {
+  .workbench { --shell-gap: calc(max(7px, env(safe-area-inset-top)) + max(7px, env(safe-area-inset-bottom))); --sidebar-width: calc(clamp(168px, 15vw, 208px) + env(safe-area-inset-left)); margin-right: max(7px, env(safe-area-inset-right)); margin-block: max(7px, env(safe-area-inset-top)) max(7px, env(safe-area-inset-bottom)); }
+  .sidebar { padding: max(6px, env(safe-area-inset-top)) 8px max(6px, env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left)); gap: 2px; }
+  .sidebar .new-request { margin-bottom: 4px; }
+  .sidebar .project-nav { margin-top: 4px; }
+  .sidebar .project-nav-list { gap: 0; }
+  .workbench main:has(> .calendar-page) { margin-bottom: 0; }
+  .workbench .calendar-month, .workbench .calendar-week { height: calc(100dvh - var(--page-head-height, 61px) - var(--shell-gap) - var(--space-3)); }
+}
+
+/* On short screens the project list scrolls between the navigation and the account. */
+@media screen and (width >= 941px) and (height < 760px) and (any-pointer: coarse) {
+  .sidebar { --button-height: 40px; }
+  .sidebar .new-request { margin-bottom: 0; }
+}
+
+/* Sideways the lanes scroll on their own, leaving more room for Done below. */
+@media screen and (--wide) and (width < 1220px) and (height < 760px) and (any-pointer: coarse) {
+  .workbench .ticket-lanes > .ticket-lane:not(.done-lane) .ticket-stack {
+    max-height: calc(100dvh - 285px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; padding-bottom: 8px;
+    mask-image: linear-gradient(transparent, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent); animation: list-fade linear; animation-timeline: scroll(self block);
+  }
+}
+
+@media screen and (--wide) and (any-pointer: coarse) {
+  :root { --button-height: 44px; --icon-size: 44px; --row-height: 48px; --page-edge: 16px; --face-slot: 44px; }
+  .workbench :is(button, summary, [role="option"], .icon-action), .sidebar .account-panel :is(a, .quiet, summary) { min-height: 44px; min-width: 44px; }
+  :is(input, textarea, select):not([type="checkbox"], [type="radio"]) { font-size: 16px; }
+  .issue-intake-switch::before { content: ''; position: absolute; inset: -10px 0; }
+  .command-keys, .command-menu kbd, .ticket-compose kbd { display: none; }
+  dialog:is(.ticket-compose, .command-menu)[open] {
+    bottom: var(--keyboard-inset, 0px);
+    max-height: calc(100dvh - var(--keyboard-inset, 0px) - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+  .workbench .board-scope button, .workbench .done-lane .rows-toggle, .workbench .thread-review details > summary { min-height: 44px; }
+  .workbench .assignee-link, .project-section-head a, .folder-caption a, .project-links a, .project-open {
+    display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px;
+  }
+  .ticket-label .assignee-link, .ticket-label .assignee-picker.is-compact .assignee-trigger { justify-content: center; margin: -8px -9px; }
+  .discussion-byline a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; margin-block: -10px; }
+  .workbench .draft-chips :is(button.draft-chip, .select-trigger, .assignee-trigger) { padding-inline: 8px; }
+  .workbench .notice-row { grid-template-columns: var(--list-mark) minmax(0, 1fr) calc(2 * var(--face-size) + 4px) 4em 5.5em; }
+  .workbench .notice-row .notice-answer { grid-column: 5; width: 100%; }
+  .project-paper .markdown :is(td, th) { white-space: normal; overflow-wrap: anywhere; }
+  .project-desk:has(aside:not(:empty)) .project-folders { --card-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
+  .calendar-weeks { min-height: calc(var(--weeks) * 88px); }
+  .calendar-bar, .calendar-bar[data-tall] { min-height: 44px; }
+  .workbench .calendar-week .calendar-block { min-width: 0; }
+  /* MonthView reserves 44px for the date and +N, a 2px gap, then 30px per title. */
+  .workbench .calendar-month .calendar-bar { height: 28px; min-height: 28px; flex-wrap: nowrap; }
+  .calendar-month .calendar-cell > .calendar-date { top: 0; left: 0; width: 44px; height: 44px; padding: 0; border-radius: 0; background: none; isolation: isolate; }
+  .calendar-month .calendar-date::before { content: ''; position: absolute; z-index: -1; left: 8px; top: 8px; width: 28px; height: 28px; border-radius: 50%; }
+  .calendar-month .calendar-date[aria-current]::before { background: var(--action); }
+  .calendar-month .calendar-date[aria-current] { background: none; }
+  .workbench .calendar-month .calendar-more { left: auto; right: 0; max-width: calc(100% - 44px); overflow: hidden; }
+  .workbench .digest-panel .digest-group { grid-template-columns: minmax(0, max(22%, 13rem)) minmax(0, 1fr); }
+  .goal-list .goal-card { align-items: start; }
+  .goal-status { grid-template-rows: var(--button-height) auto; }
+  .schedules-panel .schedule-mark { height: 44px; padding-top: 0; }
+  .command-menu #commands { padding-bottom: 8px; scroll-padding-block: 28px; mask-image: linear-gradient(transparent, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent); animation: list-fade linear; animation-timeline: scroll(self block); }
+}
+@property --fade-top { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --fade-bottom { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@keyframes list-fade { 0% { --fade-top: 0px; --fade-bottom: 28px; } 8% { --fade-top: 28px; } 92% { --fade-bottom: 28px; } 100% { --fade-top: 28px; --fade-bottom: 0px; } }

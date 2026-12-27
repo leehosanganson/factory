@@ -7,6 +7,7 @@ import { findPages, NotebookError, type PageResult, type PageSearch } from './no
 import { pageHref } from './notebook-links';
 import { InstallApp } from './install-app';
 import { Sheet, modalOpen, useLayer, useOutsidePointer, useShortcut } from './layer';
+import { compactNavigation } from './layout';
 import { useNarrowScreen } from './phone-fold';
 import { Icon, IconButton, Tooltip, type IconName } from './icons';
 import type { ProjectLink } from './project-directory';
@@ -39,10 +40,8 @@ const pageIcons: Record<string, IconName> = {
   everything: 'everything', workbench: 'workbench', inbox: 'inbox', goals: 'goal', calendar: 'calendar', operations: 'clock', harness: 'settings',
 };
 
-// barPages are the pages a phone keeps in reach of a thumb.
+// The tablet rail and phone bar share these shortcuts and the full menu drawer.
 const barPages = ['inbox', 'workbench', 'everything'];
-
-export const phoneLayout = '(width < 941px)';
 
 // Every project, in a list that scrolls by itself so that the pages above and the account below stay in place.
 // shown is false in a phone's closed menu, where nothing can scroll into sight yet.
@@ -284,7 +283,7 @@ export function AppShell({ role, pages, projects, activeProject, unread, current
     </Sheet>}
   </>;
   useProjectPalette(projects.map(({ mark }) => mark.id));
-  const phone = useNarrowScreen(phoneLayout);
+  const phone = useNarrowScreen(compactNavigation);
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (!phone) setOpen(false);
@@ -321,6 +320,7 @@ export function AppShell({ role, pages, projects, activeProject, unread, current
   if (!phone) return <>{sidebar}{null}{panels}</>;
   return <>
     <nav className="phone-bar" aria-label="Quick navigation">
+      <IconButton className="rail-search" icon="search" label="Search Factory" onClick={() => setPanel('commands')}/>
       {pages.filter(([key]) => barPages.includes(key)).map(([key, label, hash]) => <Fragment key={key}>
         {key === 'everything' && <button id="new-request" aria-haspopup="dialog" aria-label="New ticket" onClick={onNewRequest}><Icon name="plus" /><Tooltip label="New ticket" /></button>}
         <a href={`#${hash}`} aria-label={label} aria-current={current === key ? 'page' : undefined} aria-description={key === 'inbox' && unread ? `${unread} unread` : undefined}>

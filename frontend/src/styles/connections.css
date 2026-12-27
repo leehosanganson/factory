@@ -37,7 +37,7 @@
 .workbench :is(.github-settings, .teammates-settings) .github-danger { min-height: 44px; padding: 10px 14px; background: var(--panel); color: var(--bad); border: 1px solid var(--bad-line); font-weight: 500; }
 .workbench :is(.github-settings, .teammates-settings) .github-danger:hover { background: var(--bad-tint); color: var(--bad-strong); }
 .thread-job > .interrupted-note { grid-column: 1 / -1; margin: 8px 0 0; }
-@media (pointer: coarse) {
+@media (any-pointer: coarse) {
   .start-again button { min-height: 44px; }
 }
 .start-again .error { margin: 8px 0 0; }

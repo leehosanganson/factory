@@ -1,3 +1,4 @@
+import { smallScreen } from '../layout';
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { Icon } from '../icons';
 import { useLayer } from '../layer';
@@ -16,7 +17,6 @@ const maxInstructionBytes = 4 << 10;
 const maxQuoteBytes = 16 << 10;
 // The counter shows once the instruction is this close to its limit.
 const counterFrom = maxInstructionBytes - 512;
-const phoneQuery = '(max-width: 640px)';
 const gap = 6;
 
 const bytesOf = (text: string) => new TextEncoder().encode(text).length;
@@ -257,7 +257,7 @@ export function InstructField({ session, file, agents, at, agent = null, text, o
     const field = ref.current;
     if (!field) return;
     const measure = () => {
-      if (window.matchMedia(phoneQuery).matches) {
+      if (window.matchMedia(smallScreen).matches) {
         session.makeInstructGap(0, null);
         setPlace('dock');
         return;

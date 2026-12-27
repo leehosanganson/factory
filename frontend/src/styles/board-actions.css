@@ -10,15 +10,15 @@
    dark mode keeps its soft fill, which already stands out. */
 .workbench .answer-jump { --jump-fill: var(--warn-tint); display: flex; align-items: center; margin: 0; padding: 0 var(--space-3); gap: var(--space-1); min-height: 44px; border: 0; background: var(--jump-fill); box-shadow: inset 0 0 0 1px light-dark(var(--waiting-line), transparent); color: var(--warn); white-space: nowrap; }
 .workbench .answer-jump:hover { background: var(--jump-fill); color: var(--ink); }
-@media (width < 941px) { .workbench .answer-jump { min-width: 44px; padding-inline: var(--space-2); justify-content: center; } }
+@media (--phone) { .workbench .answer-jump { min-width: 44px; padding-inline: var(--space-2); justify-content: center; } }
 /* A phone shows the short words Needs you before the count; a computer says the whole sentence after it. */
 .workbench .answer-jump .jump-short { display: none; }
-@media (width < 941px) { .workbench .answer-jump .jump-short { display: inline; } }
+@media (--phone) { .workbench .answer-jump .jump-short { display: inline; } }
 .card-tools { visibility: hidden; position: absolute; top: 0; right: 0; z-index: 2; display: flex; flex-wrap: wrap; max-width: 100%; background: var(--panel); border-radius: var(--radius-lg); box-shadow: var(--shadow); }
 .workbench .card-tools .icon-action { background: transparent; color: var(--ink-soft); justify-content: center; }
 .workbench .card-tools .icon-action:is(:hover, :focus-visible) { background: var(--accent-tint); color: var(--accent); }
 .request-card:is([data-revealed="true"], :focus-within) .card-tools { visibility: visible; }
-@media (width >= 941px) {
+@media (--wide) and (pointer: fine) {
   .request-card:not(.is-selected):hover .card-tools { visibility: visible; }
   /* A lane card has one tool, More, in the corner its title always leaves free, so it covers nothing and moves nothing. */
   .request-card .card-tools { top: 2px; right: 2px; background: transparent; box-shadow: none; }
@@ -48,13 +48,15 @@
 /* On a ticket the menu stands beside the title, in line with Close above it. The keyboard still reaches it after the decision. */
 .thread-result { position: relative; }
 .thread-result .close-options { position: absolute; z-index: 1; top: calc(12px - var(--icon-size) / 2); right: -4px; width: var(--icon-size); }
-@media (width < 941px) { .thread-result .close-options { right: -8px; } }
+@media (--phone) { .thread-result .close-options { right: -8px; } }
 .thread-result .close-options > .icon-action { width: var(--icon-size); }
 .thread-result:has(.close-options) > h2 { padding-right: var(--icon-size); }
 .decision-actions:has(> .close-options:only-child), .workbench .current-attempt:has(> .decision-block:only-child > .decision-actions:only-child > .close-options:only-child) { display: contents; }
-@media (width < 941px) {
+@media (--phone) {
   .peek-handle { position: absolute; left: 50%; transform: translateX(-50%); width: 100px; height: 44px; display: grid; place-items: center; touch-action: none; cursor: ns-resize; }
   .peek-handle::before { content: ''; width: 44px; height: 4px; border-radius: var(--radius); background: var(--line-strong); }
+}
+@media (--phone), (pointer: coarse) {
   /* A swipe or keyboard focus opens the tools as the card's own last line, so they never cover what the card says. */
   .workbench .request-card:not(.draft-ticket) { display: flex; flex-direction: column; align-items: stretch; }
   .request-card .card-tools { position: static; order: 1; justify-content: flex-end; margin: var(--space-1) 0 -5px; background: transparent; box-shadow: none; }
@@ -63,6 +65,8 @@
   /* A tapped card shows no tools, but Tab still goes to them, and then they show. */
   .request-card:not([data-revealed="true"], :has(:focus-visible)):focus-within .card-tools { display: flex; position: absolute; right: 0; bottom: 0; opacity: 0; pointer-events: none; }
   .workbench .card-tools .icon-action { width: 44px; min-width: 44px; min-height: 44px; }
+}
+@media (--phone) {
   /* The mark has its own row, then Approve takes the room its small neighbours leave. */
   .decision-actions > .check-mark { flex: 1 0 100%; }
   .workbench .decision-actions > .approve-button { flex: 1 1 8rem; }
@@ -73,7 +77,7 @@
 /* A stopped row's Restart is a small text button in the card's tools: it shows with them on a computer and always on a phone. */
 .workbench .card-tools .row-restart { min-height: 32px; padding: 0 var(--space-2); background: transparent; color: var(--accent); font-size: var(--text); }
 .workbench .card-tools .row-restart:is(:hover, :focus-visible) { background: var(--accent-tint); }
-@media (width < 941px) {
+@media (--phone), (pointer: coarse) {
   .workbench .ticket-rows .request-card:has(.row-restart):not([data-revealed="true"], :has(:focus-visible)) { padding-right: 96px; }
   .request-card .card-tools .row-restart { visibility: visible; min-height: 44px; }
   /* Until a swipe or the keyboard opens the tools, Restart stands alone at the row's end: the other tools take no room, and a tap that focuses the card never hides or moves it. */
@@ -148,7 +152,7 @@ textarea::-webkit-resizer { background: transparent; }
 /* With no one assigned a card says Assign in words, which start under the title as a face does. */
 .assignee-picker.is-compact.is-empty .assignee-trigger { border-radius: var(--radius); }
 .assignee-picker.is-compact .assignee-trigger:hover { background: var(--hover); }
-@media (width < 941px) {
+@media (--phone) {
   .workbench .close-options > button, .workbench .page-more > button { min-width: 44px; min-height: 44px; }
   .page-actions:has(.page-more) { flex-wrap: nowrap; }
   .assignee-sheet::before, .request-composer::before { content: ''; display: block; margin: -6px auto 12px; width: 44px; height: 4px; border-radius: var(--radius); background: var(--control-line); }
@@ -162,7 +166,7 @@ textarea::-webkit-resizer { background: transparent; }
   .account-panel, .install-app-pop, .icon-hint:popover-open, .board-filters, .page-more-menu, .assignee-menu, .close-options-menu, .draft-options, .command-menu[open], .action-toast, .download-options, .live-suggest-pop { animation: surface-in var(--menu) var(--ease); }
   .request-peek, .menu-drawer[open] { animation: slide-in var(--open) var(--ease); }
   .menu-drawer { --slide-x: -100%; }
-  @media (width < 941px) {
+  @media (--phone) {
     /* A fractional transform can shrink measured 44px targets during the slide, so sheets slide by position: their
        size never changes and the layout keeps whole pixels. */
     .request-peek { height: 100%; animation: peek-in var(--rise) var(--ease); }
@@ -170,7 +174,7 @@ textarea::-webkit-resizer { background: transparent; }
   }
 }
 @keyframes surface-in { from { opacity: 0; scale: var(--enter-scale, 1); } }
-@media (width >= 941px) { :root { --enter-scale: .98; } }
+@media (--wide) { :root { --enter-scale: .98; } }
 @keyframes slide-in { from { translate: var(--slide-x, 100%) 0; } }
 @keyframes peek-in { from { top: 100%; } }
 @keyframes sheet-in { from { bottom: -100dvh; } }

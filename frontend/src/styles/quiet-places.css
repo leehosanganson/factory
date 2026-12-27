@@ -23,14 +23,14 @@
 .workbench .notice-title:hover { background: transparent; }
 .notice-row[data-unread] .notice-title { color: var(--ink); font-weight: 500; }
 .workbench .notice-answer { grid-column: 4; grid-row: 1; justify-self: end; color: var(--accent); }
-@media (hover: hover) and (pointer: fine) and (width >= 941px) {
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) and (--wide) {
   .notice-row:not(:hover, :focus-within) .notice-answer { opacity: 0; }
   .notice-row:is(:hover, :focus-within) time { opacity: 0; pointer-events: none; }
 }
 
 .notice-faces { grid-column: 3; display: grid; grid-template-columns: repeat(2, var(--face-size)); gap: 4px; --turn-gap: var(--paper); }
 .notice-faces .turn-face { grid-column: 2; }
-@media (width >= 941px) {
+@media (--wide) {
   .notice-row > * { grid-row: 1; }
 }
 .notice-row time { grid-column: 4; color: var(--muted); font-size: .875rem; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
@@ -45,7 +45,7 @@
 .book-contents > div > :last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* A notebook's pages: the title, and when it last changed. */
-@media (width >= 941px) { :is([data-page="notebook"], .old-version) > .page-head, [data-page="notebook"] :is(.actions, .new-page) { --button-height: 30px; --icon-size: 30px; } }
+@media (--wide) and (pointer: fine) and (not (any-pointer: coarse)) { :is([data-page="notebook"], .old-version) > .page-head, [data-page="notebook"] :is(.actions, .new-page) { --button-height: 30px; --icon-size: 30px; } }
 .page-list, .skipped-list { font-size: .875rem; }
 .page-list li, .skipped-list li { position: relative; display: flex; align-items: center; gap: var(--space-3); min-width: 0; min-height: 44px; border-bottom: 1px solid var(--line); }
 .page-list .page-link { flex: 1; min-width: 0; padding: var(--space-1) 0; }
@@ -113,7 +113,7 @@
 .composer-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
 .composer-row > .select-picker { flex: 1 1 180px; min-width: 0; }
 
-@media (width < 941px) {
+@media (--phone) {
   .workbench .notice-answer, .inbox-week { min-height: 44px; }
   .notice-row > * { grid-row: 1; }
   .notice-unread { left: -9px; }
@@ -135,7 +135,7 @@
 .notice-project { text-align: right; }
 .notice-row { border-color: var(--divider); transition: background-color var(--menu) var(--ease); }
 .notice-row:is(:hover, :focus-within) { background: var(--sunk); border-radius: var(--radius); }
-@media (width >= 941px) {
+@media (--wide) {
   .notice-row { min-height: 40px; }
   .notice-row[data-question] .notice-title { grid-template-columns: minmax(0, 7fr) minmax(0, 2fr); row-gap: 1px; padding-block: 6px; }
   .notice-row[data-question] .notice-ask { grid-area: 2 / 1; }
@@ -146,7 +146,7 @@
 .notice-stack .notice-row time { font: var(--type-small); font-variant-numeric: tabular-nums; }
 .inbox-clear { display: grid; justify-items: center; padding-block: var(--rest-space); }
 .inbox-clear .quiet-empty { padding: 16px; }
-@media (width < 941px) {
+@media (--phone) {
   .notice-row { grid-template-columns: var(--list-mark) minmax(0, 1fr) auto; }
   .workbench .notice-title { grid-template-columns: minmax(0, 1fr); gap: 1px; }
   .notice-project { text-align: left; }
@@ -160,7 +160,7 @@
   .workbench .notice-row[data-question] .notice-answer { grid-area: 1 / 4 / 3; min-width: 44px; padding-inline: 4px; border: 0; background: transparent; box-shadow: none; }
   .workbench .notice-row[data-question] .notice-answer:is(:hover, :focus-visible) { background: var(--accent-tint); }
 }
-@media (width >= 941px) and (hover: none) {
+@media (--wide) and (hover: none) {
   .notice-row { grid-template-columns: var(--list-mark) minmax(0, 1fr) calc(2 * var(--face-size) + 4px) auto auto; }
   .workbench .notice-answer { grid-column: 5; }
 }
@@ -168,7 +168,7 @@
 .tab-alerts { display: flex; flex-wrap: wrap; gap: 0 20px; border: none; margin: 12px 0 0; padding: 0; }
 .tab-alerts legend { color: var(--muted); font: var(--type-small); }
 .tab-alerts label { display: inline-flex; align-items: center; gap: 8px; min-height: var(--button-height); cursor: pointer; }
-@media (width < 941px) {
+@media (--phone) {
   /* The three choices stay on one line on a phone 360px wide. */
   .tab-alerts { column-gap: 8px; }
   .tab-alerts label { gap: 6px; }

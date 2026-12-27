@@ -99,6 +99,14 @@ export function Icon({ name, className }: { name: keyof typeof icons; className?
 export type IconName = keyof typeof icons;
 type Action = { icon: IconName; label: string };
 
+// A finger has no pointer to rest on a control, so a tap never opens a tooltip, not even when focus comes back to the control
+// after a dialog closes. Only the keyboard shows one on focus.
+let touching = false;
+if (typeof window !== 'undefined') {
+  window.addEventListener('pointerdown', (event) => { touching = event.pointerType !== 'mouse'; }, true);
+  window.addEventListener('keydown', () => { touching = false; }, true);
+}
+
 export function Tooltip({ label, detail }: { label: string; detail?: string }) {
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -117,7 +125,7 @@ export function Tooltip({ label, detail }: { label: string; detail?: string }) {
       if (event.key === 'Escape') hide();
     }
     function show() {
-      if (!tip.isConnected || control.matches('[aria-expanded="true"]')) return;
+      if (touching || !tip.isConnected || control.matches('[aria-expanded="true"]')) return;
       tip.showPopover();
       const box = control.getBoundingClientRect();
       const center = box.left + (box.width - tip.offsetWidth) / 2;
@@ -129,9 +137,11 @@ export function Tooltip({ label, detail }: { label: string; detail?: string }) {
     }
     // Waits for a real move: a control that slides under a still mouse is not being pointed at.
     function hover(event: PointerEvent) {
+      if (event.pointerType !== 'mouse') return;
+      touching = false;
       if (moved) return;
       moved = true;
-      if (event.pointerType === 'mouse' && matchMedia('(hover: hover) and (pointer: fine)').matches) timer = window.setTimeout(show, 400);
+      timer = window.setTimeout(show, 400);
     }
     function leave() {
       moved = false;

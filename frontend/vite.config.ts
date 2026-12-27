@@ -3,6 +3,7 @@ import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
+import { phoneLayout, wideLayout } from './src/layout';
 import { devOptions } from './dev-server.mjs';
 
 // A CSS syntax error is only a warning to the minifier, but it silently moves every
@@ -29,6 +30,18 @@ const emptyOutDir = {
 export default defineConfig(({ command }) => ({
   customLogger: logger,
   plugins: [emptyOutDir],
+  css: {
+    postcss: {
+      plugins: [{
+        postcssPlugin: 'factory-layout',
+        AtRule: {
+          media(rule) {
+            rule.params = rule.params.replaceAll('(--phone)', phoneLayout).replaceAll('(--wide)', wideLayout);
+          },
+        },
+      }],
+    },
+  },
   base: command === 'serve' ? '/' : '/ui/assets/',
   ...(command === 'serve' ? { server: devOptions() } : {}),
   build: {

@@ -109,14 +109,14 @@
 .project-finished .project-row + .project-row { border-top: 1px solid var(--line); }
 .project-desk[data-first] .project-empty { display: none; }
 .project-page .project-people { min-height: var(--button-height); }
-@media (width >= 941px) {
+@media (--wide) {
   .project-desk:has(aside:not(:empty)) .project-folders { --card-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); }
   .project-types:has(> section:only-child[data-single="true"]) { grid-template-columns: minmax(0, 1fr); }
   .project-types > section[data-single="true"] .project-pages { grid-template-columns: minmax(0, 1fr); }
   .project-desk:not([data-first]):has(aside:not(:empty)):has(.project-folders:not(:empty)) { grid-template-columns: minmax(0, 1.35fr) minmax(18rem, 1fr); gap: var(--space-8); }
   .project-sources .folder-caption { gap: 6px; }
 }
-@media (width < 941px) {
+@media (--phone) {
   .project-page:not(.has-canvas) .page-head > .page-actions, .project-page.has-canvas .page-actions { grid-column: 3; grid-row: 1; margin: 0; }
   .project-page .page-title { grid-column: 2; }
   .project-page:not(.has-canvas) .page-head h1 { display: block; overflow: visible; }

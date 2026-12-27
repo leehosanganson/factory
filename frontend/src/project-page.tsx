@@ -1,7 +1,7 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useAnnounce } from './announcer';
 import { api } from './api';
-import { phoneLayout } from './app-shell';
+import { phoneLayout } from './layout';
 import { addDays, localDay } from './calendar-days';
 import { useClockWords } from './card-clock';
 import { AgentNames, Face } from './face';

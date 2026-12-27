@@ -1,3 +1,4 @@
+import { dockedReview } from './layout';
 import { changeRequest, ChangeRequestContext } from './change-request';
 import { IconLink } from './icons';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -875,7 +876,7 @@ function App() {
     heading.closest('.request-peek')?.scrollTo(0, 0);
     if (threadFocus.action) focusCardAction(heading, threadFocus.action);
     // Narrowing the board can move the selected lane to a second row.
-    if (window.matchMedia('(min-width: 1200px)').matches) {
+    if (window.matchMedia(dockedReview).matches) {
       document.querySelector('.ticket.is-selected')?.scrollIntoView({ block: 'nearest' });
     }
   }, [threadFocus, renderedThreadID, route]);

@@ -1,4 +1,4 @@
-/* Up to five lanes side by side: Todo, Needs you, Ready to review, Working and Done. Between 941px and 1219px Done takes the row below. Failed sits above them, Stopped below. */
+/* Up to five lanes side by side: Todo, Needs you, Ready to review, Working and Done. Between 720px and 1219px Done takes the row below. Failed sits above them, Stopped below. */
 .workbench .ticket-lanes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; gap: var(--space-3); }
 .workbench .ticket-lanes[data-count="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .workbench .ticket-lanes[data-count="5"] { grid-template-columns: repeat(5, minmax(0, 1fr)); }
@@ -24,7 +24,7 @@
 .workbench .ticket-rows .ticket-stack > :first-child, .workbench .ticket-rows .ticket-stack > :first-child .request-card { border-start-start-radius: var(--radius-md); border-start-end-radius: var(--radius-md); }
 .workbench .ticket-rows .ticket-stack > :last-child, .workbench .ticket-rows .ticket-stack > :last-child .request-card { border-bottom: 0; border-end-start-radius: var(--radius-md); border-end-end-radius: var(--radius-md); }
 .workbench .ticket-lane { position: relative; min-width: 0; padding-bottom: 12px; overflow-wrap: anywhere; }
-@media (width >= 941px) {
+@media (--wide) {
   .workbench .ticket-lanes > .ticket-lane { padding: 0 6px 6px; border-radius: var(--radius-lg); background: var(--lane); }
   /* An empty lane is only its heading, not a tall empty tray. */
   .workbench .ticket-lanes > .ticket-lane:not(:has(.ticket, form, .work-drop)) { background: none; }
@@ -63,7 +63,7 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .drafts-tray summary > svg:last-child { margin-left: auto; transition: transform .15s; }
 .drafts-tray[open] summary > svg:last-child { transform: rotate(90deg); }
 .drafts-tray .ticket-stack { grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); overflow-wrap: anywhere; }
-@media (width < 941px) { .drafts-tray summary { min-height: 44px; } }
+@media (--phone) { .drafts-tray summary { min-height: 44px; } }
 @media (max-width: 640px) {
   .request-composer { width: 100%; max-width: none; margin: auto 0 0; border: 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; padding: 20px 16px max(20px, env(safe-area-inset-bottom)); }
   .composer-actions button { padding-inline: 12px; }
@@ -147,7 +147,7 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .select-picker.above > .select-list { top: auto; bottom: calc(100% + 4px); }
 .select-picker > .select-list .assignee-option { cursor: pointer; min-height: 36px; }
 .workbench .select-trigger[aria-expanded="true"] { background: var(--panel); border-color: var(--accent); }
-@media (width < 941px) {
+@media (--phone) {
   .workbench .select-picker .select-trigger { min-height: 44px; font-size: 16px; }
 }
 .assignee-group { display: grid; gap: 1px; }
@@ -171,7 +171,7 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .request-composer .assignee-trigger { min-height: var(--button-height); padding-inline: 8px 12px; border-color: var(--control-line); }
 .request-context .assignee-trigger { min-height: var(--icon-size); }
 .ticket-task { white-space: pre-wrap; }
-@media (width < 941px) {
+@media (--phone) {
   .assignee-trigger, .assignee-picker.is-compact .assignee-trigger { min-height: 44px; min-width: 44px; justify-content: center; }
   .assignee-picker.is-compact .assignee-trigger { margin-inline: -9px; }
 }
@@ -188,7 +188,7 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .workbench .work-drop { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; min-height: 48px; border: 2px dashed var(--accent); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--accent-tint) 80%, transparent); color: var(--accent); }
 .workbench .work-drop > svg { width: 24px; height: 24px; pointer-events: none; }
 .workbench .work-drop.is-over { background: var(--accent-tint-strong); }
-@media (max-width: 760px) {
+@media (--phone) {
   .workbench main { margin-block: 24px; padding-inline: 12px; }
   .workbench .thread-review { padding: 16px; }
 }
@@ -204,7 +204,7 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .workbench .ticket-lanes .ticket-label, .workbench .ticket-lanes .ticket-when { font: var(--type-small); }
 .workbench .ticket-lanes .ticket-label { margin-top: 0; }
 .workbench .ticket-lanes .ticket-label .ticket-due { font: var(--type-small); }
-@media (width >= 941px) { .ticket-lanes .ticket-progress .assignee-picker.is-compact:last-child { margin-right: -4px; } }
+@media (--wide) { .ticket-lanes .ticket-progress .assignee-picker.is-compact:last-child { margin-right: -4px; } }
 .workbench .ticket-lanes .ticket .ticket-reason { font: var(--type-small); color: var(--muted); }
 .workbench .ticket-lanes [data-lane="attention"] .ticket .ticket-reason { margin: 0 0 6px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .ticket-lanes .ticket-progress { gap: 5px; }
@@ -214,7 +214,7 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .ticket-label[data-drop~="project"] .ticket-project, .workbench .ticket-label[data-drop~="mark"] > .card-place { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .workbench .ticket-label > .card-place { flex: none; display: flex; gap: 5px; align-items: center; margin-right: auto; }
 .card-place .project-stamp.project-picture { width: 16px; height: 16px; }
-@media (width >= 941px) and (width < 1220px) {
+@media (--wide) and (width < 1220px) {
   .workbench .ticket-lanes { gap: 8px; }
   /* Four active lanes keep their labels; the finished work fills the row below. */
   .workbench .ticket-lanes[data-count="5"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -232,7 +232,7 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .ticket-lane .ticket:has(.assignee-menu) { z-index: 5; }
 .workbench .ticket-lanes .lane-heading { min-height: 44px; padding-block: 0; }
 .workbench .ticket-lanes .ticket-stack { margin-top: 0; gap: 6px; }
-@media (width < 941px) {
+@media (--phone) {
   .workbench .ticket-lanes > .ticket-lane { padding: 0 var(--space-2) var(--space-2); background: var(--lane); border-radius: var(--radius-lg); }
   .workbench .ticket-lanes .lane-heading { padding-inline: var(--space-1); }
   .workbench .ticket-lanes .ticket-stack { gap: var(--space-2); }
@@ -241,7 +241,7 @@ body:has(.request-composer[open]) { overflow: hidden; }
 /* A range stands together under one calendar, with the same small space on both sides of its dash. */
 .ticket-label .ticket-start { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
 .workbench .ticket-label:not([data-drop~="start"]) .ticket-start + .ticket-due { margin-left: 0; }
-@media (width >= 941px) { .workbench .ticket-lanes .ticket-label:not([data-drop~="start"]) .ticket-start + .ticket-due { margin-left: -2px; } }
+@media (--wide) { .workbench .ticket-lanes .ticket-label:not([data-drop~="start"]) .ticket-start + .ticket-due { margin-left: -2px; } }
 .ticket-label:not([data-drop~="start"]) .ticket-start + .ticket-due > svg,
 .ticket-label:not([data-drop~="start"]) .ticket-start + .ticket-due .due-weekday,
 .ticket-label[data-drop~="start"] .ticket-start { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -250,7 +250,7 @@ body:has(.request-composer[open]) { overflow: hidden; }
 /* Only mark Everyone if the existing team preview actually found unfinished requests. */
 [data-page="requests"]:has(#team-work-requests) .board-scope button:last-child { position: relative; }
 [data-page="requests"]:has(#team-work-requests) .board-scope button:last-child::after { content: ''; position: absolute; top: 2px; right: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
-@media (width < 941px) {
+@media (--phone) {
   [data-page="requests"] .page-head:has(.board-tools.is-line) { row-gap: var(--space-1); }
 }
 
@@ -271,7 +271,7 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .workbench .card-reply { position: relative; display: flex; align-items: center; margin-top: 10px; gap: 4px; }
 .workbench .card-reply input { flex: 1; min-width: 0; margin: 0; padding-inline: 8px; }
 .workbench .card-reply .icon-action { color: var(--accent); flex: none; }
-@media (width < 941px) {
+@media (--phone) {
   .workbench [data-page="requests"] .board-waits > .icon-action, .workbench .board-waits .filter-off .filter-button { border: 0; background: transparent; box-shadow: none; }
   .workbench .board-tools .answer-jump { border-radius: var(--radius-pill); font: var(--type-small); }
   .workbench .board-tools .waiting-toggle[aria-pressed="false"] { box-shadow: none; }

@@ -71,6 +71,8 @@ Two dark mode corrections after the pick keep the existing contrast limits. We l
 
 ## Rules that follow
 
+- **Four layouts.** Design and check every screen on a phone, an iPad upright, an iPad sideways and a computer, in light and dark. Allow for Safari’s bars, the keyboard and safe areas. Use 44px touch targets and make actions available without hover.
+
 - **Page layout.** Every main page uses `Page` from `frontend/src/page.tsx`: one bar with the title, count and tools, then the content. `--page-max` sets the width: `--page-width` (960px) for lists, `--reading-width` (720px) for a note, `100%` for a board or calendar. Do not set a page's own margins. An empty or failed page rests at one height, `--rest-space`.
 - **Main action.** One button at the right of the bar, in words that start with a verb or "New" ("New goal", "New schedule", "Add"), with blue text on a light blue tint and a thin blue edge. **New ticket** stands in the left bar. The solid blue fill is for the one deciding button in a sheet, a form or a ticket.
 - **One accent.** A deep blue for the primary button, links, selection, focus and text an agent inserted: `#304cae` text and `#3956c4` fill in light, `#a5bfff` text and `#516dd8` fill in dark. Everything else is a grey with a little of the same blue. Status keeps its meaning colours: amber for needs you, blue for working and ready (violet, `--review`, where a lane or group heading must tell ready from working), green for passed or done, red for failed.
