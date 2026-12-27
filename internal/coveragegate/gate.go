@@ -9,7 +9,7 @@ import (
 )
 
 // Baselines are statement counts from package-local coverage profiles at
-// origin/main d8f51792084408045cffbb52fba20e073d3c08d2.
+// origin/main 92d0fd1fe2d774b26056c69e6cf648f82e7d831c.
 var baselines = map[string]Counts{
 	"internal/jobs":           {Covered: 3465, Total: 7692},
 	"internal/api":            {Covered: 1381, Total: 1708},
