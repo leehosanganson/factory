@@ -94,7 +94,7 @@ func (w *workTickets) add(name, project, by, owner string) string {
 // start queues a run of the agent on the ticket. end does the oldest queued run.
 func (w *workTickets) start(id, agent string) {
 	w.t.Helper()
-	if _, err := w.store.AssignThreadAgentAs(id, "start-"+id, "root", true, agent); err != nil {
+	if _, err := w.store.AssignThreadAgentAs(id, "start-"+id, "root", true, agent, true); err != nil {
 		w.t.Fatal(err)
 	}
 }
@@ -176,7 +176,7 @@ func runThreadWork(t *testing.T, store ThreadStore) {
 	w.complete(run("done", "shop", "bob", "bob", "codex", StatusSucceeded, ""))
 	w.complete(run("done by another", "shop", "bob", "anna", "codex", StatusSucceeded, ""))
 	moved := run("given on", "shop", "anna", "anna", "codex", StatusSucceeded, "")
-	if _, err := store.AssignThreadAgentAs(moved, "", "root", true, "claude"); err != nil {
+	if _, err := store.AssignThreadAgentAs(moved, "", "root", true, "claude", true); err != nil {
 		t.Fatal(err)
 	}
 	w.start(w.add("running", "shop", "anna", "bob"), "codex")

@@ -63,21 +63,21 @@ func runThreadTicketStore(t *testing.T, store ThreadStore) {
 		t.Fatalf("project read: %v", err)
 	}
 
-	if _, err := store.AssignThreadAgentAs(id, "", "mallory", false, "codex"); !errors.Is(err, ErrNotFound) {
+	if _, err := store.AssignThreadAgentAs(id, "", "mallory", false, "codex", true); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("stranger assign error=%v, want ErrNotFound", err)
 	}
-	if _, err := store.AssignThreadAgentAs("missing", "", "alice", true, "codex"); !errors.Is(err, ErrNotFound) {
+	if _, err := store.AssignThreadAgentAs("missing", "", "alice", true, "codex", true); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing Thread error=%v, want ErrNotFound", err)
 	}
-	if _, err := store.AssignThreadAgentAs(id, "", "alice", false, "not a name"); !errors.Is(err, ErrInvalidInput) {
+	if _, err := store.AssignThreadAgentAs(id, "", "alice", false, "not a name", true); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("invalid agent error=%v, want ErrInvalidInput", err)
 	}
-	cleared, err := store.AssignThreadAgentAs(id, "", "alice", false, "")
+	cleared, err := store.AssignThreadAgentAs(id, "", "alice", false, "", true)
 	if err != nil || cleared.Job != nil || cleared.Thread.Thread.Status != ThreadStatusTodo {
 		t.Fatalf("clearing on a todo Thread=(%+v,%v), want no Job", cleared, err)
 	}
 
-	assigned, err := store.AssignThreadAgentAs(id, "assign-1", "bob", false, "codex")
+	assigned, err := store.AssignThreadAgentAs(id, "assign-1", "bob", false, "codex", true)
 	if err != nil || assigned.Replayed || assigned.Job == nil {
 		t.Fatalf("owner assigns an agent=(%+v,%v), want one started Job", assigned, err)
 	}
@@ -88,19 +88,19 @@ func runThreadTicketStore(t *testing.T, store ThreadStore) {
 	if assigned.Thread.Thread.Agent != "codex" || len(assigned.Thread.Jobs) != 1 || assigned.Thread.Thread.Status != ThreadStatusInProgress {
 		t.Fatalf("assigned Thread=%+v", assigned.Thread.Thread)
 	}
-	replay, err := store.AssignThreadAgentAs(id, "assign-1", "bob", false, "codex")
+	replay, err := store.AssignThreadAgentAs(id, "assign-1", "bob", false, "codex", true)
 	if err != nil || !replay.Replayed || replay.Job == nil || replay.Job.ID != job.ID || len(replay.Thread.Jobs) != 1 {
 		t.Fatalf("replay=(%+v,%v), want the same Job replayed", replay, err)
 	}
-	if _, err := store.AssignThreadAgentAs(id, "assign-1", "bob", false, "claude"); !errors.Is(err, ErrIdempotencyConflict) {
+	if _, err := store.AssignThreadAgentAs(id, "assign-1", "bob", false, "claude", true); !errors.Is(err, ErrIdempotencyConflict) {
 		t.Fatalf("key reuse error=%v, want ErrIdempotencyConflict", err)
 	}
 
-	pinned, err := store.AssignThreadAgentAs(id, "", "ops", true, "claude")
+	pinned, err := store.AssignThreadAgentAs(id, "", "ops", true, "claude", true)
 	if err != nil || pinned.Job != nil || pinned.Thread.Thread.Agent != "claude" || len(pinned.Thread.Jobs) != 1 {
 		t.Fatalf("operator pins on a Thread with Jobs=(%+v,%v), want the agent only", pinned, err)
 	}
-	unpinned, err := store.AssignThreadAgentAs(id, "", "alice", false, "")
+	unpinned, err := store.AssignThreadAgentAs(id, "", "alice", false, "", true)
 	if err != nil || unpinned.Job != nil || unpinned.Thread.Thread.Agent != "" || len(unpinned.Thread.Jobs) != 1 || unpinned.Thread.Jobs[0].Status != StatusQueued || unpinned.Thread.Jobs[0].CancellationRequested {
 		t.Fatalf("clearing=(%+v,%v), want the Job untouched", unpinned, err)
 	}
@@ -118,7 +118,7 @@ func runThreadTicketStore(t *testing.T, store ThreadStore) {
 	if err != nil || completed.Thread.CompletedAt == nil || completed.Thread.Status != ThreadStatusTodo {
 		t.Fatalf("completing a todo Thread=(%+v,%v)", completed.Thread, err)
 	}
-	if _, err := store.AssignThreadAgentAs(second.Thread.ID, "", "alice", false, "codex"); !errors.Is(err, ErrThreadClosed) {
+	if _, err := store.AssignThreadAgentAs(second.Thread.ID, "", "alice", false, "codex", true); !errors.Is(err, ErrThreadClosed) {
 		t.Fatalf("assigning on a completed Thread error=%v, want ErrThreadClosed", err)
 	}
 
@@ -126,7 +126,7 @@ func runThreadTicketStore(t *testing.T, store ThreadStore) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	automatic, err := store.AssignThreadAgentAs(third.Thread.ID, "", "alice", false, AgentAutomatic)
+	automatic, err := store.AssignThreadAgentAs(third.Thread.ID, "", "alice", false, AgentAutomatic, true)
 	if err != nil || automatic.Job == nil || automatic.Job.Request.Agent != "" || automatic.Thread.Thread.Agent != AgentAutomatic {
 		t.Fatalf("automatic=(%+v,%v), want a Job with no named agent", automatic, err)
 	}
@@ -162,7 +162,7 @@ func runConcurrentTicketAssign(t *testing.T, store ThreadStore) {
 			if i%2 == 0 {
 				key = "race-" + string(rune('a'+i))
 			}
-			results[i], errs[i] = store.AssignThreadAgentAs(ticket.Thread.ID, key, "alice", false, "codex")
+			results[i], errs[i] = store.AssignThreadAgentAs(ticket.Thread.ID, key, "alice", false, "codex", true)
 		}(i)
 	}
 	wg.Wait()
@@ -245,7 +245,7 @@ func TestThreadTicketSQLiteSurvivesRestart(t *testing.T) {
 	if _, replayed, err := reopened.CreateTicketAs("ticket-restart", "alice", Ticket{Repository: "widget", Task: "Survive a restart", Owner: "bob"}); err != nil || !replayed {
 		t.Fatalf("replay after restart=(%v,%v)", replayed, err)
 	}
-	assigned, err := reopened.AssignThreadAgentAs(ticket.Thread.ID, "after-restart", "alice", false, "codex")
+	assigned, err := reopened.AssignThreadAgentAs(ticket.Thread.ID, "after-restart", "alice", false, "codex", true)
 	if err != nil || assigned.Job == nil {
 		t.Fatalf("assign after restart=(%+v,%v)", assigned, err)
 	}

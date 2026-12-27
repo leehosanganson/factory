@@ -99,7 +99,8 @@ func (h *Handler) createTicket(w http.ResponseWriter, r *http.Request, store thr
 
 // threadAgentInput requires the agent key; an empty string clears the agent.
 type threadAgentInput struct {
-	Agent *string `json:"agent"`
+	Agent *string         `json:"agent"`
+	Start json.RawMessage `json:"start"`
 }
 
 type threadAgentResponse struct {
@@ -109,9 +110,25 @@ type threadAgentResponse struct {
 	Replayed bool                        `json:"replayed"`
 }
 
+// An assignment can wait for an offline Worker's last reported project.
+func (h *Handler) assignmentAllowed(alias string) bool {
+	if h.repositoryAllowed(alias) {
+		return true
+	}
+	if h.folders != nil && !h.folderTaken()(alias) {
+		projects, _ := h.folders.known(h.folderWorkers())
+		for _, project := range projects {
+			if project.Name == alias {
+				return project.State == "ready"
+			}
+		}
+	}
+	return false
+}
+
 // assignThreadAgent sets a Thread's agent: a configured agent name, "automatic", or empty to
 // clear it. The submitter, the current owner, or an operator may set it; anyone else gets 404.
-// On an idle open Thread, setting an agent starts work as the caller with the original task.
+// Unless start is false, on an idle open Thread setting an agent starts work as the caller with the original task.
 // During work or a question this selects the next agent. Clearing it never stops a Job.
 func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, threadID string, caller restserver.Principal) {
 	threadStore, ok := h.threadWriter(w, h.viewer(r, caller))
@@ -157,6 +174,17 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
+	start := true
+	if input.Start != nil {
+		if _, byAgent := actingAgent(r); byAgent {
+			writeAgentRefusal(w, "Only a person can choose whether to start work.")
+			return
+		}
+		if string(input.Start) == "null" || json.Unmarshal(input.Start, &start) != nil {
+			writeError(w, http.StatusBadRequest, "invalid_request", "Start must be true or false.")
+			return
+		}
+	}
 	agent := *input.Agent
 	if agent != "" && agent != restjobs.AgentAutomatic {
 		if !restjobs.ValidAgentName(agent) {
@@ -174,12 +202,12 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 			h.writeManagerError(w, err)
 			return
 		}
-		if current.Thread.CompletedAt == nil && !h.repositoryAllowed(restjobs.ThreadRepository(current)) {
+		if current.Thread.CompletedAt == nil && !h.assignmentAllowed(restjobs.ThreadRepository(current)) {
 			writeError(w, http.StatusBadRequest, "invalid_request", "You cannot start an agent in this project.")
 			return
 		}
 	}
-	result, err := threadStore.AssignThreadAgentAs(threadID, key, caller.ID, caller.Role == "operator", agent)
+	result, err := threadStore.AssignThreadAgentAs(threadID, key, caller.ID, caller.Role == "operator", agent, start)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return

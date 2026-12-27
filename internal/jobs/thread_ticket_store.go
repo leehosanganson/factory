@@ -66,7 +66,7 @@ func (s *SQLiteStore) CreateTicketAs(idempotencyKey, principalID string, ticket 
 	return snapshot, false, nil
 }
 
-func (s *SQLiteStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string) (AgentAssignment, error) {
+func (s *SQLiteStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool) (AgentAssignment, error) {
 	key, actorID, err := normalizeAgentAssignment(idempotencyKey, actorID, agent)
 	if err != nil {
 		return AgentAssignment{}, err
@@ -99,7 +99,7 @@ func (s *SQLiteStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, op
 		var storedJob sql.NullString
 		err := tx.QueryRowContext(ctx, `SELECT agent,job_id FROM factory_thread_agent_idempotency WHERE principal_id=? AND thread_id=? AND key=?`, actorID, id, key).Scan(&storedAgent, &storedJob)
 		if err == nil {
-			return s.replayAgentAssignment(ctx, tx, id, storedAgent, storedJob.String, agent, "")
+			return s.replayAgentAssignment(ctx, tx, id, storedAgent, storedJob.String, assignmentIdentity(agent, start), "")
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return AgentAssignment{}, errors.New("read SQLite Thread agent idempotency record")
@@ -113,7 +113,7 @@ func (s *SQLiteStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, op
 		return AgentAssignment{}, err
 	}
 	jobID := ""
-	if request, ok := assignmentRequest(current, agent); ok {
+	if request, ok := assignmentRequest(current, agent); ok && start {
 		if jobID, err = s.admitMemberTx(ctx, tx, id, actorID, request, len(current.Jobs)+1); err != nil {
 			return AgentAssignment{}, err
 		}
@@ -122,7 +122,7 @@ func (s *SQLiteStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, op
 		return AgentAssignment{}, errors.New("persist SQLite Thread agent")
 	}
 	if key != "" {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_agent_idempotency(principal_id,thread_id,key,agent,job_id) VALUES(?,?,?,?,?)`, actorID, id, key, agent, nullableText(jobID)); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_agent_idempotency(principal_id,thread_id,key,agent,job_id) VALUES(?,?,?,?,?)`, actorID, id, key, assignmentIdentity(agent, start), nullableText(jobID)); err != nil {
 			return AgentAssignment{}, errors.New("persist SQLite Thread agent idempotency key")
 		}
 	}
@@ -283,7 +283,7 @@ func (s *PostgresStore) CreateTicketAs(idempotencyKey, principalID string, ticke
 	return snapshot, false, nil
 }
 
-func (s *PostgresStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string) (AgentAssignment, error) {
+func (s *PostgresStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool) (AgentAssignment, error) {
 	key, actorID, err := normalizeAgentAssignment(idempotencyKey, actorID, agent)
 	if err != nil {
 		return AgentAssignment{}, err
@@ -320,7 +320,7 @@ func (s *PostgresStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, 
 		var storedJob sql.NullString
 		err := tx.QueryRowContext(ctx, `SELECT agent,job_id FROM factory_thread_agent_idempotency WHERE principal_id=$1 AND thread_id=$2 AND key=$3`, actorID, id, key).Scan(&storedAgent, &storedJob)
 		if err == nil {
-			if storedAgent != agent {
+			if storedAgent != assignmentIdentity(agent, start) {
 				return AgentAssignment{}, ErrIdempotencyConflict
 			}
 			snapshot, err := s.threadSnapshotTx(ctx, tx, id, "")
@@ -346,7 +346,7 @@ func (s *PostgresStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, 
 		return AgentAssignment{}, err
 	}
 	jobID := ""
-	if request, ok := assignmentRequest(current, agent); ok {
+	if request, ok := assignmentRequest(current, agent); ok && start {
 		if jobID, err = s.admitMemberTx(ctx, tx, id, actorID, request, len(current.Jobs)+1); err != nil {
 			return AgentAssignment{}, err
 		}
@@ -355,7 +355,7 @@ func (s *PostgresStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, 
 		return AgentAssignment{}, errors.New("persist PostgreSQL Thread agent")
 	}
 	if key != "" {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_agent_idempotency(principal_id,thread_id,key,agent,job_id) VALUES($1,$2,$3,$4,$5)`, actorID, id, key, agent, nullableText(jobID)); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_agent_idempotency(principal_id,thread_id,key,agent,job_id) VALUES($1,$2,$3,$4,$5)`, actorID, id, key, assignmentIdentity(agent, start), nullableText(jobID)); err != nil {
 			return AgentAssignment{}, errors.New("persist PostgreSQL Thread agent idempotency key")
 		}
 	}

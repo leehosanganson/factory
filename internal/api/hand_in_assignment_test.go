@@ -128,7 +128,7 @@ func TestPostgresHandInAssignLoop(t *testing.T) {
 			t.Fatalf("wrong follow-up at step %d", i)
 		}
 	}
-	result, err := test.store.AssignThreadAgentAs(thread, "restart", "alice", false, "pi")
+	result, err := test.store.AssignThreadAgentAs(thread, "restart", "alice", false, "pi", true)
 	if err != nil || result.Job == nil {
 		t.Fatal(err)
 	}
@@ -194,7 +194,7 @@ func TestPostgresHandInAssignRefused(t *testing.T) {
 		case "finished":
 			_, err = test.store.CompleteThreadAs(id, who, false)
 		case "busy":
-			_, err = test.store.AssignThreadAgentAs(id, "busy", who, false, "pi")
+			_, err = test.store.AssignThreadAgentAs(id, "busy", who, false, "pi", true)
 		}
 		if err != nil {
 			t.Fatal(err)

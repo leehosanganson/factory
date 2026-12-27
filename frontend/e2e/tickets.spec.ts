@@ -274,6 +274,7 @@ test.describe('a person pick is all or nothing', () => {
     await expect(toast(page).locator('[data-outcome]')).toHaveText('Alice Ray was not set as assignee. Nothing changed.');
     await expect(toast(page)).toHaveAttribute('data-toast', 'error');
     expect(state.agentPuts.map(({ agent }) => agent)).toEqual(['', 'codex']);
+    expect(state.agentPuts.at(-1)?.start).toBe(false);
     expect(state.ownerPuts.map(({ owner }) => owner)).toEqual(['alice']);
     await expect(pinnedCard(page).getByRole('button', { name: 'Assignee: Codex, reviewer Bob Lee', exact: true })).toBeVisible();
   });
@@ -299,6 +300,7 @@ test.describe('a person pick is all or nothing', () => {
     await expect(pinnedCard(page).getByRole('button', { name: 'Assignee: Codex, reviewer Bob Lee', exact: true })).toBeVisible();
     expect(state.ownerPuts.map(({ owner }) => owner)).toEqual(['alice', 'bob']);
     expect(state.agentPuts.map(({ agent }) => agent)).toEqual(['', 'codex']);
+    expect(state.agentPuts.at(-1)?.start).toBe(false);
   });
 
   test('an Undo that fails partway takes back its own first step and says nothing changed', async ({ page }) => {
@@ -419,8 +421,10 @@ test.describe('the Assignee picker with the keyboard', () => {
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');
     await expect(menu.getByRole('menuitemradio', { name: 'Bob Lee' })).toBeFocused();
-    // Home and End wrap to the ends; the not-ready agent is skipped.
+    // The last agent can take work even while offline.
     await page.keyboard.press('End');
+    await expect(menu.getByRole('menuitemradio', { name: 'Claude Code (not ready)' })).toBeFocused();
+    await page.keyboard.press('ArrowUp');
     await expect(menu.getByRole('menuitemradio', { name: 'Codex' })).toBeFocused();
     await page.keyboard.press('ArrowUp');
     await page.keyboard.press('ArrowUp');

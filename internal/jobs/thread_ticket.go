@@ -106,6 +106,15 @@ func ticketRequest(repository, task, agent string) Request {
 type agentKeyRecord struct {
 	agent string
 	jobID string
+// The idempotency record must distinguish a restore from an assignment that starts work.
+// A colon cannot occur in an agent name.
+func assignmentIdentity(agent string, start bool) string {
+	if !start {
+		return "restore:" + agent
+	}
+	return agent
+}
+
 }
 
 // retainedRecordsLocked counts the records the record cap bounds: retained Jobs and tickets with no Job.
@@ -179,7 +188,7 @@ func assignmentRequest(snapshot ThreadSnapshot, agent string) (Request, bool) {
 	return ticketRequest(ThreadRepository(snapshot), task, agent), true
 }
 
-func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string) (AgentAssignment, error) {
+func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool) (AgentAssignment, error) {
 	key, actorID, err := normalizeAgentAssignment(idempotencyKey, actorID, agent)
 	if err != nil {
 		return AgentAssignment{}, err
@@ -196,7 +205,7 @@ func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, o
 	identity := threadJobIdentity{principalID: actorID, threadID: id, key: key}
 	if key != "" {
 		if record, ok := m.threadAgentKeys[identity]; ok {
-			if record.agent != agent {
+			if record.agent != assignmentIdentity(agent, start) {
 				return AgentAssignment{}, ErrIdempotencyConflict
 			}
 			result := AgentAssignment{Thread: m.threadSnapshotLocked(thread), Replayed: true}
@@ -211,7 +220,7 @@ func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, o
 		return AgentAssignment{}, ErrThreadClosed
 	}
 	var started *Snapshot
-	if request, ok := assignmentRequest(m.threadSnapshotLocked(thread), agent); ok {
+	if request, ok := assignmentRequest(m.threadSnapshotLocked(thread), agent); ok && start {
 		job, err := m.admitMemberLocked(thread, actorID, request)
 		if err != nil {
 			return AgentAssignment{}, err
@@ -223,7 +232,7 @@ func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, o
 	}
 	thread.agent = agent
 	if key != "" {
-		record := agentKeyRecord{agent: agent}
+		record := agentKeyRecord{agent: assignmentIdentity(agent, start)}
 		if started != nil {
 			record.jobID = started.ID
 		}
