@@ -185,6 +185,12 @@ func onlyResult(ctx context.Context, dir, tip string, kind resultKind) (bool, er
 	return !slices.ContainsFunc(nulSplit(changed), func(path string) bool { return !slices.Contains(own, path) }), nil
 }
 
+// onlyUndo reports whether the undo at HEAD puts back exactly what stood before the step it undid.
+func onlyUndo(ctx context.Context, dir string) bool {
+	_, err := git(ctx, dir, "diff", "--quiet", "HEAD~2", "HEAD", "--")
+	return err == nil
+}
+
 // commitParents returns a commit's parent IDs.
 func commitParents(ctx context.Context, dir, rev string) ([]string, error) {
 	out, err := git(ctx, dir, "rev-list", "--parents", "--max-count=1", rev, "--")
@@ -328,7 +334,8 @@ func (f *Folder) ApplyHere(ctx context.Context, name, shortID, confirmed string)
 }
 
 func applyStep(ctx context.Context, dir, tip, shortID string, kind resultKind) error {
-	if kind == resultUndone {
+	// A person can amend the undo too. Then the change is picked again below, and their work stays.
+	if kind == resultUndone && onlyUndo(ctx, dir) {
 		return runStep(ctx, dir, "revert", nil, "--quiet", "--no-edit", "HEAD")
 	}
 	if _, err := git(ctx, dir, "merge-base", "--is-ancestor", tip, "HEAD"); err == nil {
