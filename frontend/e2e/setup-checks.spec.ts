@@ -245,6 +245,8 @@ for (const width of [1280, 390]) {
       await expect(page.getByRole('complementary', { name: 'Workspace navigation', includeHidden: true })).toHaveCount(1);
       await review.screenshot({ path: `${dir}/request-review-${width}-${scheme}.png` });
 
+      await page.keyboard.press('Escape');
+      await expect(review).toBeHidden();
       await visitPage(page, 'Schedules');
       await page.getByRole('button', { name: 'New schedule', exact: true }).click();
       const form = page.getByRole('dialog', { name: 'New schedule', exact: true });

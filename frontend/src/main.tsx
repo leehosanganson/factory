@@ -67,12 +67,12 @@ import { FolderNames, FolderProjectsContext } from './folder-names';
 import { LimitedProjectsContext } from './project-lock';
 import { type ApiError, passwordChangeRequiredEvent, api, idempotency } from './api';
 import { limitationWords } from './limitation-words';
-import type { History } from './operations';
+import { type History, WorkerSessions } from './operations';
 import { shorten } from './recent-requests';
 import { agentAddress, agentFromHash, type Route, replaceNotebookLinks, decodeRequestID, pageOf, routeFromHash } from './route';
 import type { Schedule } from './schedule-card';
 import type { ScheduleStart } from './schedule-sheet';
-import { type Loaded, TasksAndSchedules } from './tasks-and-schedules';
+import { type Loaded, RecentPanel, RunSheet, TasksAndSchedules } from './tasks-and-schedules';
 import { chooseTheme, ThemeSwitch } from './theme';
 import { type ThreadPage, type ThreadPagination, type ThreadRead, type ThreadReadMode, newestThreadRead, mergeThreadReads, type SavedFields, patchThread, withSaved } from './thread-reads';
 import './style.css';
@@ -456,10 +456,9 @@ function App() {
     stream.current = null;
     setDetail(null);
   }
-  // A run's details belong to Schedules, so going back to another page closes them.
   useEffect(() => {
-    if (route !== 'operations') closeDetail();
-  }, [route]);
+    if (route !== 'operations' && hash !== '#settings/activity') closeDetail();
+  }, [route, hash]);
 
   useEffect(() => {
     void fetch('/ui/session', { credentials: 'same-origin', cache: 'no-store' }).then((response) => response.json()).then((value: Session) => {
@@ -1084,6 +1083,7 @@ function App() {
     window.location.hash = 'workbench';
   }
   const setupMessage = setupNotice && <p className="notice success" data-message="note">{setupNotice}</p>;
+  const runSheet = <RunSheet csrf={session.csrf || ''} detail={detail} jobs={jobs} onCloseDetail={closeDetail} refreshJobs={refreshJobs}/>;
   const frame = (content: ReactNode, pageLayout = true) => (
     <ChangeRequestContext.Provider value={cr}>
     <AgentMarks.Provider value={marks}><AgentNames.Provider value={agentNames}>
@@ -1281,6 +1281,12 @@ function App() {
     return frame(<Page id="settings" key={csrf} className={'settings-page' + (notificationsSection ? ' notifications-page' : '')}
       label={notificationsSection ? 'Notifications' : undefined} title={section ? settingsTitle(section) : 'Settings'} back={section && back}>
       {!section && <SettingsOverview key={settingsAttempt} retry={retrySettings} session={session} source={projectSource} alertsOn={alerts.enabled} browserStatus={alerts.browserStatus} showSetup={hash === '#setup'} />}
+      {section === 'activity' && <>
+        {notice && <div className="notice error" data-message="error">{notice}</div>}
+        <WorkerSessions csrf={csrf}/>
+        <RecentPanel jobs={jobs} folded onOpen={inspect} retry={refreshJobs}/>
+        {runSheet}
+      </>}
       {section === 'code' && <CodeOverview retry={retrySettings} session={session} source={projectSource} changed={refreshReadiness}/>}
       {section === 'code/link' && <GitLinkSettings csrf={csrf} onProjectsChanged={refreshReadiness} />}
       {section === 'code/folder' && <FolderSettings csrf={csrf} onProjectsChanged={refreshReadiness} />}
@@ -1291,13 +1297,13 @@ function App() {
     </Page>);
   }
   return frame(
-    <TasksAndSchedules session={session} people={people} schedules={schedules} scheduleRevision={scheduleRevision} jobs={jobs} detail={detail}
+    <TasksAndSchedules session={session} people={people} schedules={schedules} scheduleRevision={scheduleRevision} jobs={jobs} runSheet={runSheet}
       start={scheduleStart} onStarted={() => setScheduleStart(null)}
       messages={<>
         {readiness}
         {notice && <div className="notice error" data-message="error">{notice}</div>}
       </>}
-      onInspect={(id) => void inspect(id)} onCloseDetail={closeDetail}
+      onInspect={inspect}
       onRefresh={() => {
         void refreshJobs();
         void refreshSchedules();

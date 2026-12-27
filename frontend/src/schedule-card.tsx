@@ -4,7 +4,7 @@ import { Face } from './face';
 import { useAnnounce } from './announcer';
 import { type ApiError, api } from './api';
 import { date, shortDate } from './dates';
-import { Icon, type IconName } from './icons';
+import { Icon, type IconName, Tooltip } from './icons';
 import { confirmLayer, MenuButton } from './layer';
 import { ListError, LoadingRows } from './page';
 import { shorten } from './recent-requests';
@@ -212,7 +212,7 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
   const lastWords = last && lastRunWords[last.key];
   const mark: { icon: IconName; words: string; tone?: string } = removed ? { icon: 'trash', words: 'Removed' }
     // Factory paused it, so a person has to look at why.
-    : paused && schedule.pause_reason ? { icon: 'warning', words: schedule.pause_reason, tone: 'warn' }
+    : paused && schedule.pause_reason ? { icon: 'warning', words: `Paused: ${schedule.pause_reason}`, tone: 'warn' }
     : paused ? { icon: 'pause', words: 'Paused' }
     : last && lastWords ? { icon: last.icon, words: lastWords, tone: last.tone } : { icon: 'clock', words: 'Active' };
   const blocked = schedule.status === 'active' && !!schedule.open_thread_id;
@@ -225,19 +225,19 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
   const automatic = !!(pick || definition) && (pick?.kind ?? 'automatic') === 'automatic' && !schedule.needs_assignee;
   const project = definition && folderLabel(definition.repository);
   // What a picture cannot say, or what needs a person, stays in words beside the name.
-  const notes = [creator, schedule.needs_assignee && !removed && { words: 'needs a new assignee', tone: 'warn' }, schedule.pending_occurrence_at && 'waiting to start',
-    // While an open ticket is the reason, the words lead to it.
-    skipped && { words: `skipped ${skipped.count} run${skipped.count === 1 ? '' : 's'}`, tone: 'warn' },
-    schedule.open_thread_id && !removed && { words: 'Review open ticket', tone: 'warn', href: ticketLink(schedule.open_thread_id) },
-    // A paused schedule spends its mark on that, so a last run that needs a look is said here.
-    paused && last && lastWords && (last.key === 'failed' ? { words: lastWords.toLowerCase(), tone: 'bad' } : ['needs_you', 'working'].includes(last.key) && lastWords.toLowerCase())].filter((fact): fact is Fact => !!fact);
+  const failedTicket = last?.key === 'failed' && runs?.[0]?.thread_id;
+  const notes = [creator, schedule.needs_assignee && !removed && { words: 'Needs a new assignee', tone: 'warn' }, schedule.pending_occurrence_at && 'Waiting to start',
+    skipped && { words: `Skipped ${skipped.count} run${skipped.count === 1 ? '' : 's'}`, tone: 'warn' },
+    schedule.open_thread_id && schedule.open_thread_id !== failedTicket && !removed && { words: 'Review open ticket', tone: 'warn', href: ticketLink(schedule.open_thread_id) },
+    last?.key === 'failed' && lastWords && { words: lastWords, tone: 'bad', href: failedTicket ? ticketLink(failedTicket) : undefined },
+    paused && last && ['needs_you', 'working'].includes(last.key) && lastWords].filter((fact): fact is Fact => !!fact);
   const timing = describeSchedule({ cron, zone });
   const more = `schedule-more-${schedule.id}`;
   return (
     <article className="schedule-row" data-paused={paused || undefined} ref={row}>
       {/* The line opens the row. Its pictures stand above the title's click area so they can show their tooltips. */}
       <div className="schedule-line" onClick={(event) => { if ((event.target as Element).closest('[role="img"]')) setOpen(!open); }}>
-        <span className="schedule-mark" role="img" aria-label={mark.words} title={mark.words} data-tone={mark.tone}><Icon name={mark.icon}/></span>
+        <span className="schedule-mark" role="img" aria-label={mark.words} data-tone={mark.tone}><Icon name={mark.icon}/><Tooltip label={mark.words}/></span>
         <div className="schedule-name">
           <h3>
             <button type="button" className="schedule-open" data-whole={whole || undefined} aria-expanded={open} aria-controls={open ? more : undefined} onClick={() => setOpen(!open)}><span>{name}</span><Icon name="next"/></button>

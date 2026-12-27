@@ -433,6 +433,7 @@ test.describe('in UTC', () => {
   test('New schedule keeps what was typed when it is closed or the server refuses it', async ({ page }) => {
     await openSchedules(page, []);
     await expect(page.getByText('Nothing repeats yet.', { exact: false })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Schedules', exact: true }).getByRole('button', { name: 'New schedule' })).toBeVisible();
     const sheet = await newSchedule(page);
     await expect(page.locator('#schedule-task')).toBeFocused();
     await page.locator('#schedule-task').fill('Check the links.');
