@@ -66,7 +66,7 @@ export function AgentsGroup({ agents = [], threads, operator, csrf, failed }: Om
     <ConnectedAgents csrf={csrf}>{(own, personal, count) => <>
       <div className="people-head agent-heading"><h2 id="agents-heading">Agents</h2>
         {(operator || own) && <IconButton label="Add agent" icon="plus" onClick={() => { location.hash = newAgent; }}/>}
-        {operator && <a href={computeLink}>Compute</a>}
+        {operator && rows && <a href={computeLink}>Compute</a>}
       </div>
       {!failed && (problem || stale)}
       {agents.length || count ? <ul className="agents-list" aria-labelledby="agents-heading">
@@ -164,7 +164,7 @@ export function AgentPage({ id, agents = [], threads, schedules = [], operator, 
   const { view, state, reason, program, hosts, blocked, away } = facts ?? {};
   const model = view?.settings.model || agent?.model || 'Harness default';
   const legacy = snapshot && (unnamed || (!view?.worker && (view?.settings.model || blocked === 'needs_model' || blocked === 'update_worker' || (!snapshot.setups && view))));
-  if (unnamed || (operator && subpage === 'model')) return <Page id="agents" title={agent ? agent.label + ' · Model' : 'Model'} className="settings-page agents-page agent-page" back={agent ? <IconLink className="settings-back" icon="back" label={'Back to ' + agent.label} href={agentHref(name)}/> : back}>
+  if (unnamed || (operator && subpage === 'model' && !view?.worker)) return <Page id="agents" title={agent ? agent.label + ' · Model' : 'Model'} className="settings-page agents-page agent-page" back={agent ? <IconLink className="settings-back" icon="back" label={'Back to ' + agent.label} href={agentHref(name)}/> : back}>
     {issue}
     {!snapshot ? !issue && <LoadingRows/> : (view || unnamed) && (agent || unnamed) ? <section aria-label="AI model">
       <h2 className="visually-hidden" id="agent-title" tabIndex={-1}>{agent?.label || 'Coding agent'}</h2>
@@ -189,8 +189,11 @@ export function AgentPage({ id, agents = [], threads, schedules = [], operator, 
         {profile?.instructions && <div className="agent-instructions"><h3>How to work</h3><div>{profile.instructions}</div></div>}
         <ul className="agent-rows">
           {program && <li><div className="agent-row"><strong>Agent harness</strong><span>{program}</span></div></li>}
-          {!!hosts?.length && <li><div className="agent-row"><strong>Compute</strong><span>{hosts.map(host => <a key={host} href={computeHref(host)}>{rows?.find(row => row.id === host)?.name || host}</a>)}</span></div></li>}
-          <li><div className="agent-row"><strong>Model</strong><span>{view ? <a href={agentHref(name) + '/model'}>{model}</a> : model}</span></div></li>
+          {!!hosts?.length && <li><div className="agent-row"><strong>Compute</strong><span>{hosts.map(host => {
+            const compute = rows?.find(row => row.id === host);
+            return compute ? <a key={host} href={computeHref(host)}>{compute.name || host}</a> : <span key={host}>{host}</span>;
+          })}</span></div></li>}
+          <li><div className="agent-row"><strong>Model</strong><span>{view && !view.worker ? <a href={agentHref(name) + '/model'}>{model}</a> : model}</span></div></li>
         </ul>
         {view && !view.ready && !away && !legacy && !blocked && view.settings.status !== 'pending' && <CheckAgent agent={view} csrf={csrf} onReady={retry}/>}
 

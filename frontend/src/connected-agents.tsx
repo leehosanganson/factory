@@ -149,11 +149,7 @@ export function ConnectedAgents({ csrf, children, adding = false }: { csrf: stri
       <label>Name<input id="connected-agent-new" ref={field} value={name} readOnly={!!busy} maxLength={40} placeholder="Release bot" autoComplete="off" onChange={event => {
         setName(event.target.value); saveSettingsDraft('personal', { name: event.target.value }); setError('');
       }} aria-invalid={!!error} aria-describedby={error ? 'connected-agent-error' : undefined}/></label>
-      <ul className="agent-rows">
-        <li className="agent-row"><strong>Access</strong><span>Only you</span></li>
-        <li className="agent-row"><strong>Acts as</strong><span>You</span></li>
-        <li className="agent-row"><strong>Ticket assignment</strong><span>Unavailable</span></li>
-      </ul>
+      <p className="muted">This agent acts as you. Only connect one you trust.</p>
       <div className="confirm-layer-actions"><button type="button" className="secondary" onClick={() => { saveSettingsDraft('personal'); location.hash = '#users'; }}>Cancel</button>
         <button type="submit" disabled={!!busy || !name.trim()}>{busy === 'connect' ? 'Connecting…' : 'Get command'}</button></div>
       {error && <p className="entry-field-error" id="connected-agent-error" data-message="error">{error}</p>}

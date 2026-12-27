@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { useCompute } from './compute';
 import { Face } from './face';
 import type { Snapshot } from './harness-settings';
 import { practiceProject } from './first-request';
@@ -151,6 +152,7 @@ type Props = { retry: () => void; session: Session; source?: ProjectSource; aler
 export function SettingsOverview({ retry, session, source, alertsOn, browserStatus, showSetup }: Props) {
   const { csrf = '', repositories = [], folder_projects: folders = [], execution_ready: ready } = session;
   const team = useTeam(csrf);
+  const { rows: compute, failed: computeFailed } = useCompute(true);
   const harness = useStatus<Snapshot>('/ui/api/v1/harness');
   const intake = useStatus<{ sources?: { enabled: boolean }[] }>('/ui/api/v1/intake');
   const intakeFailed = intake === null && source && source.github !== 'unavailable';
@@ -184,7 +186,7 @@ export function SettingsOverview({ retry, session, source, alertsOn, browserStat
           {agent.status}
           {team.state === 'known' && (team.members > 0 || team.invites > 0) && <TeamFaces names={team.names} invites={team.invites}/>}
         </>}/>
-        <Row section="compute" status="Agent harnesses"/>
+        {(compute || computeFailed) && <Row section="compute" status={compute ? compute.filter(row => row.online).length + ' online' : 'Status unavailable'}/>}
         <Row section="activity" status="Sessions and runs"/>
         <Row section="notifications" tone={alertsOn ? 'ok' : 'idle'} status={alertsOn ? '' : browserStatus === 'Off in this browser' ? 'Off' : browserStatus}/>
       </ul>

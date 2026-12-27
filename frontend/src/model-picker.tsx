@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { announce, useAnnounce } from './announcer';
 import { saveSettingsDraft, settingsDraft } from './draft-storage';
 import { checkFailure, savedDate, sendSettings, serviceLabel, watchCheck, type AgentView, type Snapshot } from './harness-settings';
-import { Icon } from './icons';
+import { confirmLayer } from './layer';
 import { availableSetups } from './model-step';
 
 type Pair = { provider: string; model: string };
@@ -94,23 +94,32 @@ export function ModelPicker({ agent, snapshot, csrf, refresh }: { agent: AgentVi
     setManual(next);
     saveSettingsDraft(draft, next);
   }
-  const info = <>
+  const warning = saved && shared.length ? 'Removing or replacing this key also affects ' + shared.join(', ') + '.' : '';
+  async function removeKey() {
+    if (await confirmLayer({ title: 'Remove saved key?', body: warning || 'This cannot be undone.', action: 'Remove', danger: true })) choose(selected, 'remove');
+  }
+  const showKey = offered && (saved ? replace : needsKey);
+  const info = (error || failure || (offered && saved) || showKey) && <div className="model-key">
     {(error || failure) && <p className="error" data-message="error">{error || failure}</p>}
-    {offered && (saved || needsKey || replace) && <div className="model-key">
-      {saved && <div>Key saved {savedDate(new Date(saved.saved_at))} <button type="button" className="secondary" disabled={busy} onClick={() => setReplace(true)}>Replace key</button>{' '}
-        <button type="button" className="secondary" disabled={busy} onClick={() => choose(selected, 'remove')}>Remove saved key</button></div>}
-      {!!shared.length && <p className="muted">Removing or replacing this key also affects {shared.join(', ')}.</p>}
-      {(replace || needsKey) && <form onSubmit={event => { event.preventDefault(); choose(selected, 'replace'); }}>
-        <label>API key for {serviceLabel(provider)}<input type="password" autoComplete="off" value={key} readOnly={busy} onChange={event => setKey(event.target.value)}/></label>
-        <button disabled={!key || busy}>Save and test</button>
-      </form>}
+    {offered && saved && !replace && <div className="saved-key">
+      <span className="muted">Key saved {savedDate(new Date(saved.saved_at))}</span>
+      <button type="button" className="secondary" disabled={busy} onClick={() => setReplace(true)}>Replace key</button>
+      <button type="button" className="secondary" disabled={busy} onClick={() => void removeKey()}>Remove saved key</button>
     </div>}
-  </>;
+    {showKey && <>
+      {warning && <p className="muted">{warning}</p>}
+      <form onSubmit={event => { event.preventDefault(); choose(selected, 'replace'); }}>
+        <label>API key for {serviceLabel(provider)}<input type="password" autoFocus={replace} autoComplete="off" value={key} readOnly={busy} onChange={event => setKey(event.target.value)}/></label>
+        {replace && <button type="button" className="secondary" disabled={busy} onClick={() => { setKey(''); setReplace(false); }}>Cancel</button>}
+        <button disabled={!key || busy}>Save and test</button>
+      </form>
+    </>}
+  </div>;
   function row(pair: Pair) {
     const picked = same(pair, selected);
     return <li key={pair.model}>
       <button type="button" className="model-choice" aria-pressed={picked} disabled={!online} onClick={() => choose(pair)}>
-        {picked && <Icon name="check"/>}<span>{pair.model || 'Harness default'}</span>
+        <span>{pair.model || 'Harness default'}</span>
         {picked && <small className="model-state" data-state={state}>{state}</small>}
       </button>
       {picked && info}
