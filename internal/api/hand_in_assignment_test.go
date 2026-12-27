@@ -51,6 +51,40 @@ func TestPostgresHandInAssignPrompt(t *testing.T) {
 	}
 }
 
+func TestPostgresHandInAssignRename(t *testing.T) {
+	test := newHandInTest(t)
+	claim, thread := test.run()
+	files := []restjobs.HandInFile{give("", "bob", "Review"), give("", "Product", "Plan"), handedIn()[0]}
+	test.notes.lose = 1
+	if code, _ := test.finish(claim, "succeeded", files...); code != 503 || len(test.tickets(thread)) != 2 {
+		t.Fatal(code)
+	}
+	test.restart()
+	test.h.harness.names["pi"] = agentName{Name: "Planner"}
+	answer := test.finished(claim, files...)
+	if len(test.tickets(thread)) != 2 || !strings.Contains(answer, "), bob") || !strings.Contains(answer, "not assigned") {
+		t.Fatal(answer)
+	}
+}
+
+func TestFirstClaimAfterCancel(t *testing.T) {
+	test := newHandInTest(t)
+	thread, _, err := test.store.CreateTicketAs("new", "alice", restjobs.Ticket{Repository: "widget", Task: "Work", Sessions: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := thread.Thread.ID
+	first := assignAgent(t, test.h, id, "pi", namedPrincipalToken("alice"), "one", 200)
+	if _, err := test.store.Cancel(first.Job.ID); err != nil {
+		t.Fatal(err)
+	}
+	assignAgent(t, test.h, id, "pi", namedPrincipalToken("alice"), "two", 200)
+	claim, _ := test.claim(handInWorker)
+	if claim.Job.ThreadID != id || claim.Job.ThreadPosition != 1 {
+		t.Fatal("Worker did not get a fresh session")
+	}
+}
+
 func TestPostgresHandInAssignNew(t *testing.T) {
 	test := newHandInTest(t)
 	claim, thread := test.run()
@@ -85,6 +119,34 @@ func TestPostgresHandInAssignNew(t *testing.T) {
 			t.Fatal(s.Thread.Task)
 		}
 	}
+}
+
+func TestPostgresHandInAssignBranches(t *testing.T) {
+	test := newHandInTest(t)
+	claim, _ := test.run()
+	for step := 1; step <= 4; step++ {
+		test.finished(claim, give("", "Product", fmt.Sprintf("Step %d", step)))
+		claim, _ = test.claimAs(fmt.Sprintf("step-%d", step), handInWorker)
+	}
+	test.finished(claim, give("", "Product", "One"), give("", "Product", "Two"), give("", "Product", "Three"))
+	first, _ := test.claimAs("first", handInWorker)
+	second, _ := test.claimAs("second", handInWorker)
+	// The fixture permits two running jobs. The third must wait for a slot.
+	r := remoteRequest(test.h, "/v1/worker/claims", `{"claim_id":"full","worker_id":"http-worker","boot_id":"http-boot","repositories":["widget"],"ready_agents":["pi"],"thread_sessions":true}`, remoteTestSecret)
+	if r.Code != http.StatusNoContent {
+		t.Fatal(r.Code)
+	}
+	finish := func(c postgresHTTPWorkerClaim) {
+		test.finished(c, give(test.h.ticketAssetID(c.Job.ThreadID), "Product", "Continue"))
+		entries, err := test.store.ThreadComments(t.Context(), c.Job.ThreadID)
+		if err != nil || len(entries) != 2 || !strings.Contains(entries[1].Body, "waits for a person") {
+			t.Fatal(entries, err)
+		}
+	}
+	finish(first)
+	third, _ := test.claimAs("third", handInWorker)
+	finish(second)
+	finish(third)
 }
 
 func TestPostgresHandInAssignLoop(t *testing.T) {

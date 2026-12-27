@@ -2627,7 +2627,7 @@
             }
           },
           "thread_id": { "type": "string", "format": "uuid", "description": "Present for Thread members." },
-          "thread_position": { "type": "integer", "minimum": 1, "description": "One-based position within the Thread." }
+          "thread_position": { "type": "integer", "minimum": 1, "description": "One-based position within the Thread. Sent as 1 to start a fresh copy when no earlier run was claimed." }
         }
       },
       "RemoteWorkerJobRequest": {

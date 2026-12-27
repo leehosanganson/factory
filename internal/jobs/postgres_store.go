@@ -716,7 +716,11 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 }
 
 func loadClaimThread(ctx context.Context, tx *sql.Tx, claim *AttemptClaim) error {
-	err := tx.QueryRowContext(ctx, `SELECT thread_id,position FROM factory_thread_jobs WHERE job_id=$1`, claim.Job.ID).Scan(&claim.ThreadID, &claim.ThreadPosition)
+	// A canceled queue entry has a position, but no Worker ever made its private copy.
+	err := tx.QueryRowContext(ctx, `SELECT j.thread_id, CASE WHEN EXISTS (
+        SELECT 1 FROM factory_thread_jobs earlier JOIN factory_rest_attempt_history a ON a.job_id=earlier.job_id
+        WHERE earlier.thread_id=j.thread_id AND earlier.position<j.position
+    ) THEN j.position ELSE 1 END FROM factory_thread_jobs j WHERE j.job_id=$1`, claim.Job.ID).Scan(&claim.ThreadID, &claim.ThreadPosition)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return postgresClaimContextError(ctx, "read PostgreSQL remote claim Thread membership")
 	}
