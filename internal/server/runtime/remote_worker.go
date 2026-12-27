@@ -698,6 +698,30 @@ func (c *remoteWorkerClient) recordPublicationIntent(ctx context.Context, attemp
 	}
 }
 
+// Retry once within the job deadline. Reuse the exact archive if only the upload failed.
+func (c *remoteWorkerClient) saveDownload(ctx context.Context, attempt remoteWorkerAttempt, worktree, title string) bool {
+	var content []byte
+	for range 2 {
+		if ctx.Err() != nil {
+			return false
+		}
+		if content == nil {
+			var err error
+			content, err = remoteDownloadZip(ctx, worktree, title)
+			if err != nil {
+				continue
+			}
+			if content == nil {
+				return false
+			} // Empty or too large; repeating cannot help.
+		}
+		if c.recordDownload(ctx, attempt, content) == nil {
+			return true
+		}
+	}
+	return false
+}
+
 // recordDownload sends the zip of the attempt's change to the Controller.
 func (c *remoteWorkerClient) recordDownload(ctx context.Context, attempt remoteWorkerAttempt, content []byte) error {
 	payload := struct {
@@ -748,7 +772,7 @@ func (c *remoteWorkerClient) finish(ctx context.Context, attempt remoteWorkerAtt
 		outcome.Evidence.Isolation = ""
 		status, err = c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
 	}
-	if newer := []string{restjobs.LimitationSandboxUnavailable, restjobs.LimitationStoppedWorkNotKept, restjobs.LimitationWorkNotKept, restjobs.LimitationNotePausedWorkNotKept}; err != nil && status == http.StatusBadRequest && slices.ContainsFunc(outcome.Evidence.Limitations, func(limitation string) bool { return slices.Contains(newer, limitation) }) {
+	if newer := []string{restjobs.LimitationSandboxUnavailable, restjobs.LimitationStoppedWorkNotKept, restjobs.LimitationWorkNotKept, restjobs.LimitationDownload, restjobs.LimitationNotePausedWorkNotKept}; err != nil && status == http.StatusBadRequest && slices.ContainsFunc(outcome.Evidence.Limitations, func(limitation string) bool { return slices.Contains(newer, limitation) }) {
 		// A Controller from before these limitations rejects them. Retry once
 		// without them: the job still ends the same, only the reason is lost.
 		outcome.Evidence.Limitations = slices.DeleteFunc(slices.Clone(outcome.Evidence.Limitations), func(limitation string) bool {

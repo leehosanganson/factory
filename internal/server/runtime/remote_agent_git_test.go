@@ -206,8 +206,9 @@ exec '`+real+`' "$@"
 
 // agentGitController answers the Worker and keeps what it was sent.
 type agentGitController struct {
-	finished           remoteWorkerFinish
-	finishBody, zipped string
+	rejectDownloads, downloads int
+	finished                   remoteWorkerFinish
+	finishBody, zipped         string
 }
 
 func (c *agentGitController) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -225,6 +226,11 @@ func (c *agentGitController) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.Unmarshal(body, &c.finished)
 		c.finishBody = string(body)
 	case "download":
+		c.downloads++
+		if c.downloads <= c.rejectDownloads {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 		var download struct{ Zip []byte }
 		_ = json.Unmarshal(body, &download)
 		c.zipped = unzipText(download.Zip)
@@ -290,6 +296,34 @@ func runScriptAttempt(t *testing.T, controller *agentGitController, run int, age
 		t.Fatal(err)
 	}
 	return jobID
+}
+
+func TestTicketCannotListItsChanges(t *testing.T) {
+	for _, script := range []string{"echo draft > draft; chmod 000 draft", "echo draft > 'bad\nname'"} {
+		root, results := resolvedTempDir(t), resolvedTempDir(t)
+		initE2ERepository(t, root)
+		controller := &agentGitController{}
+		runScriptAttempt(t, controller, 0, scriptAgent{script: script}, []string{"true"}, root, results, nil)
+		if controller.finished.Status != restjobs.StatusFailed || controller.finished.Evidence.Failure.Reason() != "Factory could not save the result." {
+			t.Errorf("status %s failure %s", controller.finished.Status, controller.finished.Evidence.Failure)
+		}
+		runScriptAttempt(t, controller, 1, scriptAgent{script: "if test -f draft; then chmod 600 draft; else mv 'bad\nname' draft; fi; grep draft draft"}, []string{"true"}, root, results, nil)
+		if controller.finished.Status != restjobs.StatusSucceeded || !strings.Contains(controller.zipped, "draft") {
+			t.Fatal("retry lost draft")
+		}
+	}
+}
+
+func TestTicketRetriesMissingDownload(t *testing.T) {
+	for _, reject := range []int{1, 2} {
+		root := resolvedTempDir(t)
+		initE2ERepository(t, root)
+		controller := &agentGitController{rejectDownloads: reject}
+		runScriptAttempt(t, controller, 0, scriptAgent{script: "echo draft > draft"}, []string{"true"}, root, resolvedTempDir(t), nil)
+		if controller.downloads != 2 || controller.finished.Status != restjobs.StatusSucceeded || containsLimitation(controller.finished.Evidence.Limitations, "Factory could not save the download.") != (reject == 2) {
+			t.Errorf("downloads=%d limitations=%v", controller.downloads, controller.finished.Evidence.Limitations)
+		}
+	}
 }
 
 // A failed run keeps its workspace as it is, so the next run must not start with a repository the agent left there.

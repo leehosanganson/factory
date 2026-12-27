@@ -284,28 +284,23 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		gitErr := restworker.RemoveNestedRepositories(ctx, ws.WorktreePath)
 		if gitErr == nil && listChanges {
 			evidence.Changes, evidence.ChangesTruncated, gitErr = remoteChangedFiles(ctx, ws.WorktreePath)
-			if !errors.Is(gitErr, restworker.ErrRepositoryInChange) {
-				// A change list that cannot be computed never fails the Job.
-				gitErr = nil
+			if gitErr != nil && err == nil {
+				evidence.Failure = restjobs.FailureSave
 			}
 		}
 		if gitErr != nil {
-			log.Printf("job %s: its worktree is not safe to read with Git: %v", job.ID, gitErr)
-			if err == nil {
+			log.Printf("job %s: cannot list changes: %v", job.ID, gitErr)
+			if err == nil && evidence.Failure == "" {
 				evidence.Failure = restjobs.FailureWorkspace
 			}
 			err = errors.Join(err, gitErr)
 		}
 	}
 	// Without GitHub there is no pull request, so the owner gets the change as
-	// a download instead. A failed upload leaves the Job's outcome unchanged.
+	// a download instead. An upload can succeed even when its receipt is lost.
 	if harnessSucceeded && len(evidence.Changes) > 0 && claim.FolderProject == nil && (claim.Publication == nil || claim.Publication.Provider == "") {
-		if content, zipErr := remoteDownloadZip(ctx, ws.WorktreePath, job.Request.Task); zipErr != nil {
-			log.Printf("change download not prepared for job %s", job.ID)
-		} else if content != nil {
-			if uploadErr := client.recordDownload(ctx, claim.Attempt, content); uploadErr != nil {
-				log.Printf("change download not sent for job %s", job.ID)
-			}
+		if !client.saveDownload(ctx, claim.Attempt, ws.WorktreePath, job.Request.Task) {
+			evidence.Limitations = append(evidence.Limitations, restjobs.LimitationDownload)
 		}
 	}
 	if err != nil {
@@ -339,7 +334,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 		err = commitErr
 		if err != nil {
-			evidence.Failure = restjobs.FailurePublish
+			evidence.Failure = restjobs.FailureSave
 		}
 	}
 	var publication *restjobs.RemotePublicationResult
