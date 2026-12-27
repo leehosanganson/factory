@@ -1,0 +1,43 @@
+Feature: Plan the work ahead
+  Dates, goals and work that repeats are in the same place as the work itself.
+
+  Background:
+    Given a Factory that is ready for work
+    And I am signed in
+    And the project "Garden"
+
+  Scenario: Put an event and a deadline on the calendar
+    Given the ticket "Buy paint" is due today
+    When I open the Calendar
+    And I add the event "Garden fair" for today
+    Then the Calendar shows "Garden fair" and "Buy paint" today
+
+  Scenario: Reach a goal ticket by ticket
+    When I set the goal "A garden in May" for "Garden"
+    And I write the ticket "Buy seeds" for the goal "A garden in May"
+    Then the goal "A garden in May" is at "0 of 1 done"
+    When I complete the ticket "Buy seeds"
+    Then the goal "A garden in May" is at "1 of 1 done"
+
+  Scenario: Give a teammate the same work every weekday
+    Given "Sam" is on the team
+    When I schedule "Water the plants" in "Garden" for "Sam" every weekday at 9:00
+    Then the schedule of "Water the plants" says "Every weekday at 9:00 AM"
+    When I run "Water the plants" now
+    Then "Sam" finds "Assigned to you: Water the plants" in the Inbox
+
+  Scenario: Cancel one day of an event that comes back every week
+    When I add the event "Market" for every week
+    Then the Calendar shows "Market" next week
+    When I delete "Market" of next week only
+    Then the Calendar does not show "Market" next week
+    But the Calendar shows "Market" the week after
+
+  Scenario: Look back on the week and see what comes
+    Given the note "Seeds to buy" that says "Order the seeds" for today
+    When I ask for "Write three ideas"
+    Then the agent answers "I wrote a note with three ideas."
+    When I keep the result
+    Then the ticket is done
+    And the summary of this week has "Write three ideas" under "Finished"
+    And the summary of this week has "Order the seeds" under "Coming up"

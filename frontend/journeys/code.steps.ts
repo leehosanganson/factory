@@ -1,0 +1,28 @@
+import { expect, type Page } from '@playwright/test';
+import { Given, openProject, openSettings, review, sheet, startTicket, Then, When } from './shared.js';
+
+Given('a computer with the folder {string} that Factory does not follow yet', ({ factory }, name: string) => factory.addPlainFolder(name));
+When('I set up the folder {string} in the settings', async ({ page }, name: string) => {
+  await openSettings(page, 'Code');
+  await page.getByRole('link', { name: /^Folder on your server/ }).click();
+  await page.getByRole('button', { name: `Set up ${name} to track changes`, exact: true }).click();
+  await expect(page.getByRole('heading', { name: `Check ${name} before its first ticket` })).toBeVisible();
+});
+
+const approve = (page: Page) => review(page).getByRole('button', { name: 'Approve', exact: true }).click();
+const isIn = (page: Page, project: string) => expect(review(page).getByRole('img', { name: `The changes are now in “${project}”.` })).toBeVisible();
+
+Then('the change is in {string}', ({ page }, project: string) => isIn(page, project));
+Then('the change is a separate copy for {string}', ({ page }, project: string) => expect(review(page).getByRole('img', { name: new RegExp(`(separate copy for|kept apart from) “${project}”`) })).toBeVisible());
+Given('an approved change in {string}', async ({ page }, project: string) => {
+  await openProject(page, project);
+  await startTicket(page);
+  await sheet(page, 'New ticket').getByLabel('Ticket title', { exact: true }).fill('Write three ideas');
+  await sheet(page, 'New ticket').getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(review(page).getByRole('button', { name: 'Approve', exact: true })).toBeVisible({ timeout: 45_000 });
+  await approve(page);
+  await isIn(page, project);
+});
+Then('the note {string} in the folder {string} says {string}', ({ factory }, note: string, folder: string, words: string) => expect(factory.fileOnComputer(folder, `${note}.md`)).toContain(words));
+Then(/^the folder "([^"]*)" has no note "([^"]*)" (?:yet|any more)$/, ({ factory }, folder: string, note: string) => expect.poll(() => factory.fileOnComputer(folder, `${note}.md`)).toBe(''));
+Then('the check says {string}', ({ page }, words: string) => expect(review(page).getByRole('button', { name: new RegExp(words) })).toBeVisible());

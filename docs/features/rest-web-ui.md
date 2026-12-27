@@ -448,10 +448,39 @@ Build both images locally with `make container-build` when Docker is available.
 
 ## Browser test tiers
 
-`make test-dashboard-e2e` runs the retained Playwright suite: owner admission and retained outcomes, access/session boundaries, safe retry, operator inspection, and schedules. This is the single default browser suite in pull-request CI. It uses the real local server fixture, not a live model provider. Each Playwright worker gets its own fixture server, so specs that change server state do not meet each other; the suite runs half the machine's cores as workers locally and 4 in CI, and `FACTORY_E2E_WORKERS` changes that (use it instead of `--workers`, which would leave workers without a server). In CI a failed test is retried once, and a test that passes only on that retry is reported as flaky and fails the run. `make e2e-spec SPEC=e2e/theme.spec.ts` runs specs in the same Playwright Docker image as `make e2e`, so no local browser is needed; `GREP` picks tests by title and `PLAYWRIGHT_ARGS` adds options such as `--repeat-each=20`.
+`make test-dashboard-e2e` runs the retained Playwright suite: owner admission and retained outcomes, access/session boundaries, safe retry, operator inspection, and schedules. This runs the browser suite, which pull-request CI runs beside the [user journeys](#user-journeys). It uses the real local server fixture, not a live model provider. Each Playwright worker gets its own fixture server, so specs that change server state do not meet each other; the suite runs half the machine's cores as workers locally and 4 in CI, and `FACTORY_E2E_WORKERS` changes that (use it instead of `--workers`, which would leave workers without a server). In CI a failed test is retried once, and a test that passes only on that retry is reported as flaky and fails the run. `make e2e-spec SPEC=e2e/theme.spec.ts` runs specs in the same Playwright Docker image as `make e2e`, so no local browser is needed; `GREP` picks tests by title and `PLAYWRIGHT_ARGS` adds options such as `--repeat-each=20`.
 
 The former extended-suite target and mock Compose smoke are removed, not hidden behind a second test tier. Duplicate appearance, search, and development-reload cases are removed; core ownership, retry, responsive selection, and recovery checks remain. Password-mode coverage still requires its dedicated fixture. The separate deployed setup check is documented in the [Compose guide](compose-local-control-plane.md). Passing fixture journeys does not prove live Pi, provider delivery, or deployment.
 
 ### User journeys
 
-`frontend/journeys/*.feature` tells in plain language ([Gherkin](https://cucumber.io/docs/gherkin/): Given, When, Then) what a person does with Factory: the first day, a new project, a teammate who joins. They run as the last part of `make test-dashboard-e2e`, and alone with `make test-dashboard-e2e DASHBOARD_E2E_SCRIPT=test:journeys`. Each scenario starts its own server, Worker and PostgreSQL database and drives a real browser; the agent is a small script in place of a model. A scenario marked `@phone` also runs at phone size. `frontend/journeys/steps.ts` holds the steps. The run needs PostgreSQL's `initdb` and `postgres` programs, which it finds on the path or in `/usr/lib/postgresql`; `FACTORY_JOURNEYS_POSTGRES_BIN` names another folder.
+`frontend/journeys/*.feature` tells in plain language ([Gherkin](https://cucumber.io/docs/gherkin/): Given, When, Then) what a person does with Factory. There is one file for each part of it:
+
+| File | What people do |
+| --- | --- |
+| `first-day.feature` | Go from the first sign-in to a finished ticket, or connect an AI model |
+| `projects.feature` | Make a project, use it at once, come back to it, rename it, keep code beside its notes, and delete it |
+| `code.feature` | Add a folder of code, approve an agent's change and undo it, mend what a check found, and leave a note beside a line |
+| `tickets.feature` | Write a ticket for later, give it to an agent, send a result back, stop a run or start it again, ask in a comment, use a template or a draft, filter the Board |
+| `inbox.feature` | Answer an agent's question, give a ticket to a teammate, and get alerts from a message server of your own |
+| `notes.feature` | Format and link notes, go back to an earlier version, decide on an agent's suggestion, write and comment together, add a picture, record a decision, download a note, write without a connection, combine two changes |
+| `finding.feature` | Search, look through Assets, and use the canvas |
+| `planning.feature` | Use the calendar, a repeating event, a goal, a schedule for a teammate, and the week's digest |
+| `team.feature` | Join by a link, let members invite people, reset a teammate's sign-in, remove a teammate, name an agent and see what it does, and connect an agent of your own |
+| `account.feature` | Change a password or the shown name, turn on two-step sign-in, and use a recovery code |
+
+Not written yet:
+
+- **Choose who can open a project**: agents in such a project need the Docker sandbox, which this run does not start.
+- **Give an agent work on a schedule**: the result of such a run opens only as a job page, where nobody can approve it, so the journey has no end yet.
+- **Connect GitHub or GitLab, add a public Git link, take in issues, open a pull request, and sign in with Google or GitHub**: each needs a service outside this computer.
+- **Get alerts in the browser, or through Slack, Discord or ntfy.sh**: they go through outside services too.
+- **Install Factory as an app**: the browser's own window asks for it, and a test cannot press its buttons.
+
+A scenario is one goal of a person, from the start to a result they can see, in the words on the screen. It names no code, selector or address. When a change alters what a person does, change the journey in the same pull request.
+
+Run the journeys with `make test-dashboard-e2e DASHBOARD_E2E_SCRIPT=test:journeys`. Pull request CI runs them as **User journeys**, beside the other browser tests. Each scenario starts its own server, Worker and PostgreSQL database and drives a real browser, so no scenario depends on another, and two run side by side. The agent is a small script in place of a model; `frontend/journeys/factory.ts` holds it and says what it answers to. A scenario marked `@phone` also runs at phone size.
+
+`frontend/journeys/steps.ts` holds the steps that every area uses, the `*.steps.ts` files those of one or two areas, and `shared.ts` what they share. Most steps find things by their role and visible name, so a new layout alone rarely breaks them. A few look for a class or an element where the page gives no name, such as a code to copy or a teammate's cursor.
+
+The run needs PostgreSQL's `initdb` and `postgres` programs, which it finds on the path or in `/usr/lib/postgresql`; `FACTORY_JOURNEYS_POSTGRES_BIN` names another folder.

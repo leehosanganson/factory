@@ -1,7 +1,7 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { request } from 'node:http';
+import { createServer as createPlainServer, request, type Server as PlainServer } from 'node:http';
 import { createServer as createSecureServer, type Server } from 'node:https';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -10,16 +10,60 @@ import { join, resolve } from 'node:path';
 const binary = resolve(import.meta.dirname, '../../bin/factory');
 export const owner = { username: 'owner', password: 'a-long-test-password' };
 
-// Stands in for Claude Code: it answers the model test, and writes a note for any request.
+// Stands in for Claude Code. It answers the model test, and otherwise does the few things the journeys ask for.
+// It works in a folder of notes (pages/) and in any other folder.
 const agent = `#!/bin/sh
 case " $* " in *' json '*)
   if [ "\${ANTHROPIC_API_KEY:-$CLAUDE_CODE_OAUTH_TOKEN}" = good-login ]; then echo '{"is_error":false}'; exit; fi
   echo '{"is_error":true,"api_error_status":401}'; exit 1 ;;
 esac
-cat > /dev/null
+prompt=$(cat)
+asked() { printf '%s' "$prompt" | grep -qi "$1"; }
+write() { if [ -d pages ]; then cd pages; fi; printf '%s\\n' "$2" > "$1.md"; }
 sleep 1
-printf '# Hello\\n\\nBake bread, build a fort, read together.\\n' > pages/hello.md
-echo 'I wrote a note with three ideas.'
+if asked 'Triggering comment'; then
+  echo 'The shop by the station.'
+elif [ -d .factory-combine ]; then
+  sed -i 's/basil and mint/basil, chives and mint/' "$(grep -l Tomatoes pages/*.md)"
+  echo 'I put both changes together.'
+elif asked '^Add chives'; then
+  sed -i 's/Tomatoes and basil/Tomatoes, basil and chives/' "$(grep -l Tomatoes pages/*.md)"
+  echo 'I added chives.'
+elif asked '^Print the menu' && [ ! -e "$0.failed" ]; then
+  touch "$0.failed"
+  echo 'The printer did not answer.' >&2
+  exit 1
+elif asked '^Print the menu'; then
+  write menu '# Menu
+
+Soup and bread.'
+  echo 'The menu is printed.'
+elif asked '^Paint the shed'; then
+  echo "$(printf '%s' "$prompt" | sed -n 's/.*\\(FACTORY-ASK-[0-9a-f]*:\\).*/\\1/p') Which colour do you want?"
+elif asked '^Blue'; then
+  write shed '# Shed
+
+The shed is blue.'
+  echo 'I painted the shed blue.'
+elif asked '^Count the stars'; then
+  exec sleep 40
+elif asked '^Make a page'; then
+  printf '%s\\n' '<h1>Bakery</h1><a href="prices.html">Prices</a>' > index.html
+  echo 'I made the page.'
+elif asked '^Mend the link'; then
+  printf '%s\\n' '<h1>Prices</h1><p>Bread: 3</p>' > prices.html
+  echo 'I added the page with the prices.'
+elif asked '^Make it shorter' || asked 'Only the first one'; then
+  write hello '# Hello
+
+Bake bread.'
+  echo 'I kept one idea.'
+else
+  write hello '# Hello
+
+Bake bread, build a fort, read together.'
+  echo 'I wrote a note with three ideas.'
+fi
 `;
 
 function postgresBinary(name: string): string {
@@ -56,6 +100,8 @@ export class Factory {
   url = '';
   private controller = '';
   private https?: Server;
+  private reachable = true;
+  private chat?: PlainServer;
   private readonly root = mkdtempSync(join(tmpdir(), 'factory-journey-'));
   private readonly running: ChildProcess[] = [];
 
@@ -118,6 +164,7 @@ export class Factory {
     const made = spawnSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '1', '-subj', '/CN=localhost'], { encoding: 'utf8' });
     if (made.status !== 0) throw new Error(made.stderr);
     this.https = createSecureServer({ key: readFileSync(key), cert: readFileSync(cert) }, (incoming, outgoing) => {
+      if (!this.reachable) { outgoing.destroy(); return; }
       const passed = request({ host: '127.0.0.1', port, path: incoming.url, method: incoming.method, headers: incoming.headers }, (answer) => {
         outgoing.writeHead(answer.statusCode ?? 502, answer.headers);
         answer.pipe(outgoing);
@@ -132,6 +179,12 @@ export class Factory {
     }));
   }
 
+  // The browser reaches Factory, or it does not.
+  connect(reachable: boolean) {
+    this.reachable = reachable;
+    if (!reachable) this.https?.closeAllConnections();
+  }
+
   private repository(name: string) {
     const path = this.folder(name);
     const git = (...args: string[]) => {
@@ -141,6 +194,36 @@ export class Factory {
     git('init', '-q', '-b', 'main');
     git('commit', '-q', '--allow-empty', '-m', 'Start');
     return path;
+  }
+
+  // A folder of code that its owner keeps in the projects folder of the computer.
+  addCodeFolder(name: string) { this.repository(join('projects', name)); }
+
+  // A folder like any other on that computer: Factory does not keep track of its changes yet.
+  addPlainFolder(name: string) {
+    this.folder(join('projects', name));
+    this.file(join('projects', name, 'readme.md'), 'My own folder.\n');
+  }
+
+  // What a file in a folder of the computer says, or nothing when it is not there.
+  fileOnComputer(folder: string, name: string) {
+    const path = join(this.root, 'projects', folder, name);
+    return existsSync(path) ? readFileSync(path, 'utf8') : '';
+  }
+
+  // A message server of their own that a person's phone listens to. It keeps what it was sent.
+  readonly messages: string[] = [];
+  startMessageServer(): Promise<string> {
+    this.chat = createPlainServer((incoming, outgoing) => {
+      // The title comes apart from the message, written so that it can hold any letter.
+      let words = `${String(incoming.headers.title ?? '').replace(/=\?UTF-8\?b\?(.*?)\?=/gi, (_, part: string) => Buffer.from(part, 'base64').toString())} `;
+      incoming.on('data', (part: Buffer) => { words += part.toString(); });
+      incoming.on('end', () => { this.messages.push(words); outgoing.end('{}'); });
+    });
+    return new Promise((done) => this.chat?.listen(0, '127.0.0.1', () => {
+      const address = this.chat?.address();
+      done(`http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`);
+    }));
   }
 
   // A Worker's login is the one its owner set up on that computer. Factory never sees it.
@@ -159,6 +242,7 @@ export class Factory {
   async stop() {
     this.https?.closeAllConnections();
     this.https?.close();
+    this.chat?.close();
     for (const child of this.running.reverse()) {
       if (child.exitCode !== null) continue;
       const ended = new Promise((done) => child.once('exit', done));
