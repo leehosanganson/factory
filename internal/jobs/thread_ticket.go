@@ -198,7 +198,10 @@ func repeatsAssignment(snapshot ThreadSnapshot, key, agent string) bool {
 	if key != "" || len(snapshot.Jobs) == 0 || snapshot.Thread.Agent != agent {
 		return false
 	}
-	return agent == AgentAutomatic || snapshot.Jobs[len(snapshot.Jobs)-1].Request.Agent == agent
+	if agent == AgentAutomatic {
+		agent = "" // A Job without a named agent lets the Controller pick.
+	}
+	return snapshot.Jobs[len(snapshot.Jobs)-1].Request.Agent == agent
 }
 
 func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool) (AgentAssignment, error) {

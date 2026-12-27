@@ -158,6 +158,26 @@ func runThreadTicketStore(t *testing.T, store ThreadStore) {
 		}
 	}
 
+	mixed, _, err := store.CreateTicketAs("ticket-mixed", "alice", Ticket{Repository: "widget", Task: "Mixed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.AssignThreadAgentAs(mixed.Thread.ID, "", "alice", false, AgentAutomatic, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Cancel(lastJobID(t, store, mixed.Thread.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := store.AdmitThreadJobAs(mixed.Thread.ID, "mixed-named", "alice", Request{Repository: "widget", Task: "more", Agent: "codex"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Cancel(lastJobID(t, store, mixed.Thread.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if back, err := store.AssignThreadAgentAs(mixed.Thread.ID, "", "alice", false, AgentAutomatic, true); err != nil || back.Job == nil {
+		t.Fatalf("automatic after a named run=(%+v,%v), want it to start", back, err)
+	}
+
 	fourth, _, err := store.CreateTicketAs("ticket-four", "alice", Ticket{Repository: "widget", Task: "Started by a follow-up"})
 	if err != nil {
 		t.Fatal(err)
