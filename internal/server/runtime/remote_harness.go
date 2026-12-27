@@ -352,6 +352,11 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 		return commit, err
 	}
+	advance := func(commit string) error {
+		saveCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer stop()
+		return remoteChangesGit(saveCtx, ws.WorktreePath, nil, "update-ref", "--no-deref", saved, commit).Run()
+	}
 	var published string
 	if err == nil && !unpublished && claim.FolderProject != nil && harnessSucceeded && len(evidence.Changes) > 0 {
 		// The result is a branch in the project, never a zip. A failed store fails the job.
@@ -394,11 +399,28 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 		commit, err = prepare(change)
 		if err == nil {
+			before, guarded := "", false
 			result, publishErr := publishRemoteChanges(ctx, publisher, claim, ws.WorktreePath, commit, change, func(intentCtx context.Context, commit string) error {
+				if since == saved {
+					// Count the commit as sent before it can leave this computer, so a lost answer never leads to a second pull request.
+					var err error
+					if before, err = remoteChangesOutput(remoteChangesGit(intentCtx, ws.WorktreePath, nil, "rev-parse", "--verify", saved)); err != nil {
+						return err
+					}
+					if err := advance(commit); err != nil {
+						return err
+					}
+					guarded = true
+				}
 				return client.recordPublicationIntent(intentCtx, claim.Attempt, commit)
 			})
+			if publishErr != nil && !result.Uncertain && guarded {
+				// Nothing was sent, so Start again may send this commit.
+				if err := advance(before); err != nil {
+					log.Printf("job %s: its unsent commit cannot be sent again without a new change: %v", job.ID, err)
+				}
+			}
 			publication, err = &result, publishErr
-			published = commit
 		} else if awaitingAnswer != nil && errors.Is(err, restworker.ErrNoProviderChanges) {
 			// The agent asked before it changed anything, so there is nothing to publish yet.
 			err = nil
@@ -410,17 +432,6 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			evidence.Failure = restjobs.FailureNoChanges
 		} else if err != nil {
 			evidence.Failure = restjobs.FailurePublish
-		}
-	}
-	advance := func() error {
-		saveCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer stop()
-		return remoteChangesGit(saveCtx, ws.WorktreePath, nil, "update-ref", "--no-deref", saved, published).Run()
-	}
-	if since == saved && publication != nil && (err == nil || publication.Uncertain) {
-		if saveErr := advance(); saveErr != nil {
-			err = errors.Join(err, saveErr)
-			evidence.Failure = restjobs.FailureSave
 		}
 	}
 	if err != nil && ctx.Err() == context.DeadlineExceeded {
@@ -435,7 +446,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	finishErr := finishRemoteExecutionWithPublication(parent, cancel, heartbeat, config, client, claim, evidence, err, publication, left)
 	// A stopped Worker can return nil without sending finish. Keep that folder result for the next run.
 	if finishErr == nil && parent.Err() == nil && err == nil && since == saved && claim.FolderProject != nil && published != "" {
-		return advance()
+		return advance(published)
 	}
 	return finishErr
 }

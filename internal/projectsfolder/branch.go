@@ -64,7 +64,7 @@ func branchName(ctx context.Context, dir, oid string) (string, error) {
 		return "", ErrUnsupportedLayout
 	}
 	n, err := strconv.Atoi(size)
-	if err != nil || n < 1 || n > 255 {
+	if err != nil || n < 1 || n > 1024 {
 		return "", nil
 	}
 	name, err := gitRaw(ctx, dir, "cat-file", "blob", oid)

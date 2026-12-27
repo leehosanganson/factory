@@ -132,7 +132,7 @@ func TestApplyAsksWhenAnotherBranchIsOpen(t *testing.T) {
 }
 
 func TestApplyAsksWithoutAValidStart(t *testing.T) {
-	for _, record := range []string{"", "not a branch\nprivate content", strings.Repeat("x", 256)} {
+	for _, record := range []string{"", "not a branch\nprivate content", strings.Repeat("x", 1025)} {
 		root := t.TempDir()
 		dir := newProject(t, root, "site")
 		folder := openFolder(t, root, plentyLimits())
@@ -182,7 +182,11 @@ func TestUndoOldResultNeedsTheChange(t *testing.T) {
 		t.Fatal("undid an unrelated commit")
 	}
 	testGit(t, dir, "switch", "-q", "main")
-	testGit(t, dir, "merge", "--no-ff", "--no-edit", commit)
+	testGit(t, dir, "merge", "--no-ff", "--no-commit", commit)
+	// The person's own edit beside the agent's makes the merged file differ from the agent's.
+	writeFile(t, filepath.Join(dir, "result.txt"), "both edits")
+	testGit(t, dir, "add", "result.txt")
+	testGit(t, dir, "commit", "-q", "--no-edit")
 	if err := folder.Undo(ctx, "site", "ab12cd34"); err != nil {
 		t.Fatal(err)
 	}

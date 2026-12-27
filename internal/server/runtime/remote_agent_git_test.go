@@ -341,6 +341,19 @@ func TestStartAgainRetriesGitHubCommit(t *testing.T) {
 	}
 }
 
+// Without a saved note that the commit was sent, a lost answer could lead to a second pull request.
+func TestPublicationWaitsForItsSavedNote(t *testing.T) {
+	root, results := resolvedTempDir(t), resolvedTempDir(t)
+	initE2ERepository(t, root)
+	controller := &agentGitController{}
+	publisher := &remotePublisherFake{}
+	lock := `echo kept > draft; f="$(git rev-parse --git-path refs/factory/published).lock"; mkdir -p "$(dirname "$f")"; echo held > "$f"`
+	runScriptAttempt(t, controller, 0, scriptAgent{script: lock}, []string{"true"}, root, results, publisher)
+	if controller.finished.Status != restjobs.StatusFailed || controller.finished.Evidence.Failure != restjobs.FailurePublish || publisher.calls != 0 {
+		t.Fatalf("status %s failure %s calls %d", controller.finished.Status, controller.finished.Evidence.Failure, publisher.calls)
+	}
+}
+
 func TestTicketCannotListItsChanges(t *testing.T) {
 	for _, script := range []string{"echo draft > draft; chmod 000 draft", "echo draft > 'bad\nname'"} {
 		root, results := resolvedTempDir(t), resolvedTempDir(t)

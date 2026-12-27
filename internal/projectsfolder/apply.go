@@ -342,9 +342,6 @@ func (f *Folder) Undo(ctx context.Context, name, shortID string) error {
 		if start, err := privateRef(ctx, dir, "refs/factory/from/"+shortID); err != nil || start != "" {
 			return ErrNotLatest
 		}
-		if present, err := resultPresent(ctx, dir, tip); err != nil || !present {
-			return ErrNotLatest
-		}
 	} else {
 		where, err := branchName(ctx, dir, applied)
 		if err != nil {
@@ -357,6 +354,12 @@ func (f *Folder) Undo(ctx context.Context, name, shortID string) error {
 	kind, err := resultState(ctx, dir, tip)
 	if err != nil {
 		return err
+	}
+	// A merge proves itself. The other kinds go by a commit message, so an old result must also have its files here.
+	if applied == "" && kind != resultMerged {
+		if present, err := resultPresent(ctx, dir, tip); err != nil || !present {
+			return ErrNotLatest
+		}
 	}
 	switch kind {
 	case resultMerged:
