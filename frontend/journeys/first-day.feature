@@ -20,10 +20,10 @@ Feature: The first day with Factory
     Given a new Factory with a computer that is not signed in
     When I sign in
     And I press "Use Claude Code"
-    Then I read "Sign in on the computer."
+    Then I read "Sign in on the compute."
     And the next step is "Agent"
     When I press "Use an API key"
-    Then I read "API key for Anthropic"
+    Then I can enter an API key for "Anthropic"
 
   @phone
   Scenario: Make, rename and remove an agent on a connected computer
@@ -42,5 +42,5 @@ Feature: The first day with Factory
     Given a new Factory with a computer whose login has expired
     When I sign in
     And I press "Use Claude Code"
-    Then I read "Sign in again on the computer."
+    Then I read "Sign in again on the compute."
     And the next step is "Agent"

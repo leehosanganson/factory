@@ -117,7 +117,7 @@ test('blocked submissions explain setup and preserve input', async ({ page }) =>
   await expect(page.getByRole('link', { name: 'Add compute' })).toBeVisible();
 });
 
-test('operator picks a Worker model, and one press saves, tests and uses it, also when the page is left', { tag: '@core' }, async ({ page }) => {
+test('operator picks a harness model, and one press saves, tests and uses it, also when the page is left', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   const workerModels = [{ provider: 'local', model: 'safe-model' }, { provider: 'litellm', model: 'chatgpt/gpt-6-astra' }];
   let settings: { revision: number; validation: number; provider: string; model: string; status: string; confirmed: boolean; checked_at?: string } = { revision: 0, validation: 0, provider: '', model: '', status: '', confirmed: false };
@@ -153,7 +153,7 @@ test('operator picks a Worker model, and one press saves, tests and uses it, als
   expect(actions).toEqual(['save', 'validate']);
 });
 
-test('AI model settings picks the AI service and model from the Worker list', { tag: '@core' }, async ({ page }) => {
+test('AI model settings picks the AI service and model from the harness list', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   const settings = { revision: 1, validation: 0, provider: 'litellm', model: 'chatgpt/gpt-6-astra', status: '', confirmed: false };
   const workerModels = [{ provider: 'local', model: 'safe-model' }, { provider: 'litellm', model: 'chatgpt/gpt-6-astra' }];
@@ -222,7 +222,7 @@ test('a misspelled AI service name offers the listed service it most likely mean
   await expect(page.getByText(/Did you mean/)).toHaveCount(0);
 });
 
-test('a saved AI service the Worker does not report keeps every model in the Model list', { tag: '@core' }, async ({ page }) => {
+test('a saved AI service the harness does not report keeps every model in the Model list', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   const settings = { revision: 1, validation: 1, provider: 'openia', model: 'gpt-4o', status: 'failed', confirmed: false, failure_reason: 'unknown_provider' };
   const workerModels = [{ provider: 'local', model: 'safe-model' }, { provider: 'litellm', model: 'chatgpt/gpt-6-astra' }];
@@ -475,7 +475,7 @@ test('operator returning from confirmed AI model settings sees readiness without
   await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
 });
 
-test('operator sees a specific message for a failed Worker check', { tag: '@core' }, async ({ page }) => {
+test('operator sees a specific message for a failed harness check', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   const settings = { revision: 1, validation: 1, provider: 'litellm', model: 'chatgpt/gpt-6-astra', status: 'failed', confirmed: false, failure_reason: 'credentials_unavailable' };
   await page.route('**/ui/api/v1/harness', async (route) => {
@@ -526,7 +526,7 @@ test('a failed test of the model in use says that it is paused too', async ({ pa
   await page.getByRole('button', { name: 'Sign in' }).click();
   await openAiModelSettings(page);
   await page.getByRole('button', { name: 'Test again', exact: true }).click();
-  await expect(page.locator('.settings-page p.error')).toHaveText('Anthropic took too long to answer. Wait a few minutes.');
+  await expect(page.locator('.settings-page p.error')).toHaveText('The test timed out. Try again.');
   await expect(page.getByText('The model that was in use is paused too. New tasks wait until a model passes.', { exact: true })).toBeVisible();
 });
 
@@ -608,7 +608,7 @@ test('operator can create, edit, pause and remove a schedule', { tag: '@core' },
   expect(requests.filter((request) => ['PATCH', 'DELETE'].includes(request.method)).map((request) => request.ifMatch)).toEqual(['"1"', '"2"', '"3"', '"4"']);
 });
 
-test('operator sees the recovery count and can refresh it without inferring Worker health', async ({ page }) => {
+test('operator sees the recovery count and can refresh it without inferring compute health', async ({ page }) => {
   const fixture = await runtime();
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);

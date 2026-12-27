@@ -50,18 +50,18 @@ for (const size of sizes) {
   for (const role of ['submitter', 'operator'] as const) {
     test(`${role} opens an agent from the list at ${size.width}`, async ({ page }, info) => {
       await page.setViewportSize(size);
-      await mockAgents(page, [claude({ custom: 'Toast', initials: 'TO' }), codex({ settings: nothingChosen(), isolation: 'process' })],
-        { rows: [working('hours', 'Update weekend opening hours', 'Toast'), todoRow('later', 'Bake bread')] });
+      await mockAgents(page, [claude({ custom: 'Toolsmith', initials: 'TO' }), codex({ settings: nothingChosen(), isolation: 'process' })],
+        { rows: [working('hours', 'Update weekend opening hours', 'Toolsmith'), todoRow('later', 'Bake bread')] });
       await signInAs(page, info, role);
       await openAgents(page);
-      await expect(row(page, 'Toast')).toHaveText('TOToastClaude CodeWorking');
+      await expect(row(page, 'Toolsmith')).toHaveText('TOToolsmithClaude CodeWorking');
       await expect(row(page, 'Codex')).toHaveText('CXCodexCodexNot ready');
       await expect(page.locator('[data-page="users"]').getByRole('textbox')).toHaveCount(0);
       await noProblems(page);
 
-      await row(page, 'Toast').getByRole('link').click();
+      await row(page, 'Toolsmith').getByRole('link').click();
       await expect(page).toHaveURL(/#agents\/claude$/);
-      await expect(title(page)).toHaveText('Toast');
+      await expect(title(page)).toHaveText('Toolsmith');
       await expect(title(page)).toBeFocused();
       await expect(mark(page)).toHaveText('TO');
       await expect(main(page).locator('.agent-head .agent-state')).toHaveText('Working');
@@ -98,8 +98,8 @@ for (const size of sizes) {
     const preview = dialog.locator('[data-face]');
     await expect(name).toBeFocused();
     await expect(name).toHaveValue('Claude Code');
-    await name.fill('Toast');
-    await expect(preview).toHaveText('TT');
+    await name.fill('Toolsmith');
+    await expect(preview).toHaveText('TH');
     await initials.fill('to');
     await expect(preview).toHaveText('TO');
     await noProblems(page);
@@ -109,13 +109,13 @@ for (const size of sizes) {
     mock.refuse = { action: 'name', status: 409, code: 'name_taken', message: 'Another agent has this name.' };
     await page.keyboard.press('Enter');
     await expect(dialog.locator('[data-message="error"]')).toHaveText('Another agent has this name.');
-    await expect(name).toHaveValue('Toast');
+    await expect(name).toHaveValue('Toolsmith');
     mock.refuse = undefined;
     await dialog.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(dialog).toHaveCount(0);
-    expect(mock.writes.at(-1)).toEqual({ action: 'name', agent: 'claude', name: 'Toast', initials: 'to' });
+    expect(mock.writes.at(-1)).toEqual({ action: 'name', agent: 'claude', name: 'Toolsmith', initials: 'to' });
     await expect(edit).toBeFocused();
-    await expect(title(page)).toHaveText('Toast');
+    await expect(title(page)).toHaveText('Toolsmith');
     await expect(mark(page)).toHaveText('TO');
     // The program keeps its own row, and nobody needed the test to run again.
     await expect(fact(page, 'Agent harness')).toHaveText('Claude Code');
@@ -124,7 +124,7 @@ for (const size of sizes) {
     // The picker on the Board knows the agent by its name and letters.
     await page.evaluate(() => { window.location.hash = '#workbench'; });
     await page.locator('[data-thread-id="bread"]').locator('xpath=ancestor::article[1]').getByRole('button', { name: 'Assignee: No one' }).click();
-    const option = page.getByRole('menu', { name: 'Assignee' }).getByRole('menuitemradio', { name: /^Toast/ });
+    const option = page.getByRole('menu', { name: 'Assignee' }).getByRole('menuitemradio', { name: /^Toolsmith/ });
     await expect(option.locator('[data-face]')).toHaveText('TO');
     await page.keyboard.press('Escape');
 
@@ -140,13 +140,13 @@ for (const size of sizes) {
 
   test(`the admin changes a saved model separately at ${size.width}`, async ({ page }, info) => {
     await page.setViewportSize(size);
-    const mock = await mockAgents(page, [claude(), codex({ models: [{ provider: 'anthropic', model: 'haiku' }], keyProviders: ['anthropic'], custom: 'Rye' })]);
+    const mock = await mockAgents(page, [claude(), codex({ models: [{ provider: 'anthropic', model: 'haiku' }], keyProviders: ['anthropic'], custom: 'Reviewer' })]);
     await openAgent(page, '#agents/claude', info);
     await expect(model(page)).toHaveCount(0);
     await main(page).locator('a[href$="/model"]').click();
     await expect(model(page).locator('.model-state')).toHaveText('In use');
     // Both agents use the one saved key, so the form names the other before it is replaced or removed.
-    await expect(model(page).getByText('Removing or replacing this key also affects Rye.')).toBeVisible();
+    await expect(model(page).getByText('Removing or replacing this key also affects Reviewer.')).toBeVisible();
     await noProblems(page);
     await chooseOption(model(page).getByLabel('Model', { exact: true }), { label: 'opus' });
     await expect(model(page).locator('.model-state')).toHaveText('Unsaved');
@@ -172,7 +172,7 @@ for (const size of sizes) {
   });
 }
 
-test('the page says when another window changed the settings, and when the Worker is offline', async ({ page }, info) => {
+test('the page says when another window changed the settings, and when the compute is offline', async ({ page }, info) => {
   const mock = await mockAgents(page, [claude()]);
   await openAgent(page, '#agents/claude', info);
   await main(page).locator('a[href$="/model"]').click();
@@ -185,7 +185,7 @@ test('the page says when another window changed the settings, and when the Worke
   await expect(model(page).getByText("Check that the compute is online and signed in.")).toBeVisible();
 });
 
-test('an agent whose Worker is away keeps its page and its name can change', async ({ page }, info) => {
+test('an agent whose compute is away keeps its page and its name can change', async ({ page }, info) => {
   await mockAgents(page, [claude(), codex({ away: true })]);
   await openAgent(page, '#agents/codex', info);
   await expect(fact(page, 'Agent harness')).toHaveText('Codex');
@@ -195,7 +195,7 @@ test('an agent whose Worker is away keeps its page and its name can change', asy
 });
 
 test('two agents with the same letters keep marks that differ', async ({ page }, info) => {
-  await mockAgents(page, [claude({ custom: 'Cocoa' }), codex({ custom: 'Cola' }), codex({ name: 'pi', program: 'Pi', custom: 'Crumb', initials: 'CO' })]);
+  await mockAgents(page, [claude({ custom: 'Coder' }), codex({ custom: 'Composer' }), codex({ name: 'pi', harness: 'Pi', custom: 'Coach', initials: 'CO' })]);
   await signInAs(page, info);
   await openAgents(page);
   const marks = await list(page).locator('[data-face]').allTextContents();
@@ -236,16 +236,16 @@ test('a member who opens an address of the AI model settings stays off them', as
 
 test('a ticket that keeps only the agent\'s ID shows its name and letters in Assets and in search', async ({ page }, info) => {
   const rows = [todoRow('bread', 'Bake bread', { assigned_agent: 'claude' })];
-  await mockAgents(page, [claude({ custom: 'Toast', initials: 'TO' }), codex()], { rows });
+  await mockAgents(page, [claude({ custom: 'Toolsmith', initials: 'TO' }), codex()], { rows });
   await page.route('**/ui/api/v1/threads?**', (route) => route.fulfill({ json: { threads: rows, has_more: false } }));
   await signInAs(page, info);
   await page.evaluate(() => { window.location.hash = '#everything'; });
-  await expect(page.locator('.every-face').getByRole('img', { name: 'Toast', exact: true })).toHaveText('TO');
+  await expect(page.locator('.every-face').getByRole('img', { name: 'Toolsmith', exact: true })).toHaveText('TO');
   await page.keyboard.press('Control+k');
   await page.keyboard.type('Bake bread');
   const found = page.getByRole('option', { name: /Bake bread/ });
   await expect(found.locator('[data-face]')).toHaveText('TO');
-  await expect(found.locator('[data-face]')).toHaveAttribute('title', 'Toast');
+  await expect(found.locator('[data-face]')).toHaveAttribute('title', 'Toolsmith');
 });
 
 test('the list says when there are no agents', async ({ page }, info) => {
@@ -260,8 +260,8 @@ test('an open teammate page follows the admin\'s changes', async ({ page }, info
   await signInAs(page, info, 'submitter');
   await openAgents(page);
   await expect(row(page, 'Codex')).toContainText('CodexNot ready');
-  mock.agents = [codex({ custom: 'Rye', settings: { ...codex().settings, model: 'gpt-5.3' } })];
-  await expect(row(page, 'Rye')).toContainText('CodexReady', { timeout: 15_000 });
+  mock.agents = [codex({ custom: 'Reviewer', settings: { ...codex().settings, model: 'gpt-5.3' } })];
+  await expect(row(page, 'Reviewer')).toContainText('CodexReady', { timeout: 15_000 });
   await expect(list(page).getByRole('listitem')).toHaveCount(1);
 });
 
@@ -285,7 +285,7 @@ test('the account menu opens the list from the keyboard, and a row opens its age
   await expect(page).toHaveURL(/#agents\/codex$/);
 });
 
-test('only connected, supported programs can be picked, including from the keyboard', async ({ page }, info) => {
+test('only connected, supported harnesses can be picked, including from the keyboard', async ({ page }, info) => {
   await page.setViewportSize(sizes[1]);
   const mock = await mockAgents(page, []);
   mock.setups = [
@@ -334,7 +334,8 @@ test('removing a checked agent counts its schedules and waiting tickets before a
   agent.settings.failure_reason = 'credentials_unavailable';
   await expect(main(page)).toContainText('Sign in on the compute.');
   await expect(main(page)).not.toContainText(/API key|AI service/);
-  await expect(main(page).getByRole('link', { name: 'Harness default' })).toHaveAttribute('href', '#agents/claude/model');
+  await expect(main(page).getByText('Harness default')).toBeVisible();
+  await expect(main(page).locator('a[href$="/model"]')).toHaveCount(0);
   await main(page).getByRole('button', { name: 'Remove agent' }).click();
   const dialog = page.getByRole('dialog', { name: 'Remove Writer?' });
   await expect(dialog.locator('p')).toHaveText('1 waiting ticket and 2 schedules need a new assignee.');
@@ -404,6 +405,7 @@ async function openDraftSetup(page: Page) {
 for (const reason of ['credentials_unavailable', 'authentication_rejected', 'timeout']) {
   test(`a failed check offers the key form only when the login is at fault: ${reason}`, async ({ page }, info) => {
     const mock = await mockAgents(page, [claude({ keyProviders: ['anthropic'], settings: { ...nothingChosen(), revision: 1, status: 'failed', failure_reason: reason } })]);
+    mock.savedKeys = [];
     mock.setups = [{ worker: 'office', harness: 'claude', program: 'Claude Code' }];
     await signInAs(page, info);
     const link = page.getByRole('link', { name: 'Use an API key' });
@@ -429,7 +431,7 @@ for (const reason of ['credentials_unavailable', 'authentication_rejected', 'tim
   });
 }
 
-test('setup leads to the agent already made of the only usable program', async ({ page }, info) => {
+test('setup leads to the agent already made of the only usable harness', async ({ page }, info) => {
   const failed = { ...nothingChosen(), revision: 1, status: 'failed', failure_reason: 'credentials_unavailable' };
   const mock = await mockAgents(page, [claude({ settings: nothingChosen() }), claude({ name: 'agent-1', custom: 'Writer', keyProviders: ['anthropic'], worker: 'office', harness: 'claude', settings: failed })]);
   mock.setups = [{ worker: 'office', harness: 'claude', program: 'Claude Code' }, { worker: 'office', harness: 'gemini', program: 'Gemini CLI', reason: 'needs_model' }];
@@ -464,7 +466,7 @@ test('an agent that was made or removed is not reported as failed when the list 
   expect(mock.writes.map(({ action }) => action)).toEqual(['create', 'remove']);
 });
 
-test('a chosen program that goes away stays chosen with the typed name, and works again when it is back', async ({ page }, info) => {
+test('a chosen harness that goes away stays chosen with the typed name, and works again when it is back', async ({ page }, info) => {
   const mock = await mockAgents(page, []);
   const pi = { worker: 'desktop', harness: 'pi', program: 'Pi' }, office = { worker: 'office', harness: 'claude', program: 'Claude Code' };
   mock.setups = [pi, office];
@@ -485,7 +487,7 @@ test('a chosen program that goes away stays chosen with the typed name, and work
   await expect(page.locator('#new-compute')).toHaveText('desktop');
 });
 
-test('a program that needs a model leads to the model of the agent that its computer offers', async ({ page }, info) => {
+test('a harness that needs a model leads to the model of the agent that its compute offers', async ({ page }, info) => {
   const mock = await mockAgents(page, [claude({ settings: nothingChosen() })]);
   mock.setups = [{ worker: 'office', harness: 'claude', program: 'Claude Code', reason: 'needs_model' }];
   await openAgent(page, '#agents/+', info);

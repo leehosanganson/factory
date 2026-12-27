@@ -26,6 +26,7 @@ When('I press {string}', ({ page }, name: string) => page.getByRole('button', { 
 When('I open the Board', ({ page }) => openPage(page, 'Board'));
 Then('I see the Board', ({ page }) => expect(board(page)).toBeVisible());
 Then('I read {string}', ({ page }, words: string) => expect(page.getByRole('main').getByText(words)).toBeVisible());
+Then('I can enter an API key for {string}', ({ page }, service: string) => expect(page.getByLabel('API key for ' + service, { exact: true })).toBeEditable());
 Then('the next step is {string}', ({ page }, step: string) => expect(page.getByRole('region', { name: 'Get started' }).locator('[aria-current="step"]')).toContainText(step));
 
 When('I open Users', async ({ page }) => {

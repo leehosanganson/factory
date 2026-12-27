@@ -67,10 +67,13 @@ for (const [size, height] of [[desktop, 30], [phone, 44]] as const) test(`every 
       const box = node.getBoundingClientRect();
       const button = node.querySelector('button')!.getBoundingClientRect();
       const head = node.closest('.settings-page')!.querySelector('.page-head')!.getBoundingClientRect();
-      return { left: Math.round(box.left), gap: Math.round(box.top - head.bottom), button: Math.round(button.height) };
+      // Detail pages use the reading width; errors align with their own content column.
+      const content = node.closest('.settings-page')!.querySelector('.page-content')!.getBoundingClientRect();
+      return { left: Math.round(box.left - content.left), gap: Math.round(box.top - head.bottom), button: Math.round(button.height) };
     });
   }
-  const first = places.settings as { button: number };
+  const first = places.settings as { button: number; left: number };
+  expect(first.left).toBe(0);
   expect(first.button).toBe(height);
   expect(places).toEqual(Object.fromEntries(settingsPages.map(({ name }) => [name, first])));
 });
