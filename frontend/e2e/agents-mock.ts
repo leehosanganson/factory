@@ -47,6 +47,14 @@ export async function mockAgents(page: Page, agents: MockAgent[], options: { row
       })) } });
     });
   }
+  await page.route('**/ui/api/v1/users/agent/*/work', route => {
+    const agent = mock.agents.find(item => route.request().url().endsWith('/' + item.name + '/work'));
+    if (!agent) return route.fulfill({ status: 404, json: { error: { code: 'user_not_found' } } });
+    const tickets = (options.rows ?? []).filter(row => row.status === 'in_progress' && row.agent === labelOf(agent));
+    const empty = { tickets: [], more: false };
+    return route.fulfill({ json: { user: { kind: 'agent', id: agent.name, name: labelOf(agent), role: agent.role, me: false },
+      working: { tickets, more: false }, next: empty, waiting: empty, finished: empty } });
+  });
   const profile = (agent: MockAgent) => ({ name: agent.name, label: labelOf(agent), role: agent.role, instructions: agent.instructions, profile_revision: agent.profile_revision, initials: agent.initials });
   await page.route('**/ui/api/v1/agents/*', route => {
     const agent = mock.agents.find(item => route.request().url().endsWith('/' + item.name));

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { agentLabel, type AgentChoice } from './agent-field';
+import { userHref } from './route';
 import { Face } from './face';
 import { useAnnounce } from './announcer';
 import { type ApiError, api } from './api';
@@ -252,7 +253,9 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
         </div>
         <div className="schedule-glance">
           <ScheduleWhen cron={cron} zone={zone} next={next} waiting={blocked} timing={timing}/>
-          {assigned ? <Face name={assigned} agent={pick?.kind === 'agent'}/> : automatic && <Face name="Any agent" agent/>}
+          {assigned && pick && pick.kind !== 'automatic' ? <a className="assignee-link" href={userHref(pick.kind, pick.kind === 'person' ? pick.owner : pick.agent)} aria-label={assigned}>
+            <Face name={assigned} agent={pick.kind === 'agent'} captioned/>
+          </a> : automatic && <Face name="Any agent" agent/>}
         </div>
         {!removed && <button type="button" role="switch" className="schedule-switch" aria-checked={!paused}
           aria-label={`Run on schedule: ${shorten(name)}`} title={paused ? 'Resume' : 'Pause'} aria-disabled={busy}

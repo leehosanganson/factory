@@ -1,21 +1,19 @@
-import { useContext, useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { threadAgentLabel, type AgentChoice } from './agent-field';
 import { computeHref, computeLink, useCompute } from './compute';
 import { AgentName, readProfile, type Profile } from './agent-name';
 import './agents-page.css';
 import { useAnnounce, useAnnounceChange } from './announcer';
-import { useClockWords } from './card-clock';
+import { gone, useUserWork } from './user-work';
 import { ConnectedAgents } from './connected-agents';
 import { Face } from './face';
-import { FolderNames } from './folder-names';
 import { AgentHarnessSettings, useHarness, type Snapshot } from './harness-settings';
 import { Icon, IconButton, IconLink } from './icons';
 import { ListError, LoadingRows, Page, QuietEmpty } from './page';
-import { ProjectPictureMark } from './project-pictures';
 import { agentHref, newAgent, unnamedAgent } from './route';
 import { requestStatus, StateMark } from './status';
 import { api } from './api';
-import { threadLabel, updatedAgo, type Thread } from './thread-card';
+import type { Thread } from './thread-card';
 import { confirmLayer } from './layer';
 import { CheckAgent, availableSetups } from './model-step';
 import { ModelPicker } from './model-picker';
@@ -86,20 +84,6 @@ export function AgentsGroup({ agents = [], threads, operator, csrf, failed }: Om
   </section>;
 }
 
-// WorkRow is the ticket an agent works on now, under its project's picture.
-function WorkRow({ ticket }: { ticket: Thread }) {
-  const number = /^(?:ticket-)?(\d+)$/.exec(ticket.id)?.[1];
-  const project = useContext(FolderNames)(ticket.project ?? '').project;
-  const ago = useClockWords(() => updatedAgo(new Date(ticket.updated_at)));
-  return <section aria-labelledby="agent-ticket-title">
-    <h3 id="agent-ticket-title">Current ticket</h3>
-    <a className="agent-work" href={`#request/${encodeURIComponent(ticket.id)}`}>
-      {project && <ProjectPictureMark mark={project} size={20}/>}
-      {number && <small>#{number}</small>}<span>{threadLabel(ticket)}</span><small>{ago}</small><Icon name="next"/>
-    </a>
-  </section>;
-}
-
 function RemoveAgent({ agent, working, threads, schedules, csrf, retry }: Pick<Props, 'threads' | 'csrf' | 'retry'> & { agent: AgentChoice; working: boolean; schedules: Schedule[] }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -129,6 +113,19 @@ function RemoveAgent({ agent, working, threads, schedules, csrf, retry }: Pick<P
 
 const back = <IconLink className="settings-back" icon="back" label="Back to Users" href="#users"/>;
 
+export function PersonPage({ id, threads }: { id: string; threads: Thread[] }) {
+  const { work, content } = useUserWork('person', id, threads);
+  return <Page id="users" title="Users" label={work?.user.name} className="settings-page agents-page agent-page" back={back}>
+    <section>
+      {work && <div className="agent-head">
+        <Face name={work.user.name} captioned className="agent-mark person-mark"/>
+        <div><h2>{work.user.name}</h2></div>
+      </div>}
+      {content}
+    </section>
+  </Page>;
+}
+
 export function AgentPage({ id, agents = [], threads, schedules = [], operator, csrf, failed, retry, children }: Props & { id: string; schedules?: Schedule[]; children?: ReactNode }) {
   const [editing, setEditing] = useState(false);
   const { snapshot, setSnapshot, problem, stale, refresh } = useHarness(csrf, retry, operator);
@@ -151,7 +148,9 @@ export function AgentPage({ id, agents = [], threads, schedules = [], operator, 
     return () => controller.abort();
   }, [known, name, revision, subpage, attempt]);
   const ticket = agent && currentTicket(agent, threads);
-  const facts = agent && describe(agent, snapshot, !!ticket, failed);
+  const { work, content, missing } = useUserWork('agent', known && !subpage ? name : '', threads);
+  const working = work ? work.working.tickets.some(row => requestStatus(row).key === 'working') : !!ticket;
+  const facts = agent && describe(agent, snapshot, working, failed);
   const message = failed ? loadFailure : '';
   useAnnounce(message, 'assertive');
   useAnnounceChange(facts && agent && agent.label + ': ' + [facts.state.word, facts.reason].filter(Boolean).join(', '));
@@ -176,17 +175,18 @@ export function AgentPage({ id, agents = [], threads, schedules = [], operator, 
   </Page>;
   return <Page id="agents" title="Agents" label={agent?.label} className="settings-page agents-page agent-page" back={back}>
     {issue}
-    {profileFailed && <ListError message="Could not load this profile." retry={() => reload(attempt + 1)}/>}
-    {!agent || !state ? !failed && <p className="empty">Factory does not know this agent.</p> : <>
+    {!missing && profileFailed && <ListError message="Could not load this profile." retry={() => reload(attempt + 1)}/>}
+    {missing ? content : !agent || !state ? !failed && <p className="empty">{gone}</p> : <>
       <section>
         <div className="agent-head">
           <Face name={agent.label} agent captioned className="agent-mark"/>
           <div><h2 id="agent-title" tabIndex={-1}>{profile?.label || agent.label}</h2>
-            <span className="agent-role">{profile ? profile.role : agent.role}</span></div>
+            <span className="agent-role">{profile ? profile.role : work?.user.role ?? agent.role}</span></div>
           <StateWord state={state}/>
           {operator && <IconButton icon="edit" label="Edit agent" disabled={!snapshot || (!!revision && !profile)} aria-haspopup="dialog" onClick={() => setEditing(true)}/>}
         </div>
         {reason && <p className="muted">{reason}</p>}
+        {content}
         {profile?.instructions && <div className="agent-instructions"><h3>How to work</h3><div>{profile.instructions}</div></div>}
         <ul className="agent-rows">
           {program && <li><div className="agent-row"><strong>Agent harness</strong><span>{program}</span></div></li>}
@@ -198,8 +198,7 @@ export function AgentPage({ id, agents = [], threads, schedules = [], operator, 
         </ul>
         {view && !view.ready && !away && !legacy && !blocked && view.settings.status !== 'pending' && <CheckAgent agent={view} csrf={csrf} onReady={retry}/>}
       </section>
-      {ticket && <WorkRow ticket={ticket}/>}
-      {snapshot?.setups && <RemoveAgent agent={agent} working={!!ticket} threads={threads} schedules={schedules} csrf={csrf} retry={retry}/>}
+      {snapshot?.setups && <RemoveAgent agent={agent} working={working} threads={threads} schedules={schedules} csrf={csrf} retry={retry}/>}
       {children}
       {editing && <AgentName agent={agent} agents={agents} profile={profile ?? agent} csrf={csrf} changed={saved => { setProfile(saved); void retry().catch(() => undefined); }} onClose={() => setEditing(false)}/>}
     </>}

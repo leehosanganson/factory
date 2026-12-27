@@ -59,6 +59,12 @@ async function stubHarness(page: Page) {
       await route.fulfill({ response, json: { ...body, execution_ready: false, agents: snapshot.agents.map(({ name, label, ready }) => ({ name, label, ready })) } });
     });
   }
+  // The real server does not know these agents, so it has no tickets of theirs.
+  await page.route('**/ui/api/v1/users/agent/*/work', (route) => {
+    const id = route.request().url().split('/').at(-2);
+    const none = { tickets: [], more: false };
+    return route.fulfill({ json: { user: { kind: 'agent', id, name: snapshot.agents.find((item) => item.name === id)?.label, me: false }, working: none, next: none, waiting: none, finished: none } });
+  });
   // The GET is the snapshot above; a POST is answered with the agent's settings unchanged, since this spec does not test saving.
   await page.route(harnessPath, (route) => {
     if (route.request().method() === 'GET') return route.fulfill({ json: snapshot });

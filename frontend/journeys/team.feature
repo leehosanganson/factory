@@ -12,6 +12,15 @@ Feature: People and agents in one team
     Then "sam" sees the Board
     And "sam" can open the project "Garden"
 
+  Scenario: Find a teammate's next ticket from a comment
+    Given "Sam" is on the team
+    And the ticket "Buy paint"
+    When I open the ticket "Buy paint"
+    And I give it to "Sam"
+    And I comment "@Sam please choose a colour."
+    And I follow the mention of "Sam"
+    Then I see "Buy paint" next for "Sam"
+
   Scenario: Remove a user who leaves
     Given "Sam" is on the team
     When I remove "Sam" from the team

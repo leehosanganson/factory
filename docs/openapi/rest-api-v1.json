@@ -107,6 +107,26 @@
         }
       }
     },
+    "/v1/users/{kind}/{id}/work": {
+      "parameters": [
+        { "name": "kind", "in": "path", "required": true, "description": "person or agent, as in the saved mention of a comment.", "schema": { "type": "string", "enum": ["person", "agent"] } },
+        { "name": "id", "in": "path", "required": true, "description": "ID of the person or agent, as in the saved mention of a comment.", "schema": { "type": "string" } }
+      ],
+      "get": {
+        "operationId": "getUserWork",
+        "summary": "Read what a person or an agent works on",
+        "description": "Returns the tickets one person or agent works on, has next, waits with and finished, as far as the caller can open them. A ticket is in one group at most. A person's tickets are those assigned to them; an agent's are those assigned to it and those whose latest run is its own. Nothing says that there are tickets the caller cannot open.",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": { "description": "The user and the four groups.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UserWork" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "The person or agent is unknown, removed or disabled (user_not_found).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "405": { "description": "Only GET is supported on this path." },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "description": "The projects cannot be read (projects_unavailable), or this server keeps no tickets (thread_unavailable).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+        }
+      }
+    },
     "/v1/events": {
       "post": {
         "operationId": "createEvent",
@@ -3695,6 +3715,35 @@
           "tickets": { "type": "array", "maxItems": 500, "items": { "type": "object" }, "description": "The tickets the caller can read whose start date to due date touches the range; one date alone counts as that day. Each is a row as GET /v1/threads gives it on the dashboard, and always names its project." },
           "runs": { "type": "array", "items": { "$ref": "#/components/schemas/CalendarRuns" } },
           "truncated": { "type": "boolean", "description": "True when events or tickets were left out because there were too many." }
+        }
+      },
+      "UserWork": {
+        "type": "object",
+        "required": ["user", "working", "next", "waiting", "finished"],
+        "properties": {
+          "user": {
+            "type": "object",
+            "required": ["kind", "id", "name", "me"],
+            "properties": {
+              "kind": { "type": "string", "enum": ["person", "agent"] },
+              "id": { "type": "string" },
+              "name": { "type": "string", "description": "The name shown now, which may differ from the one in an old mention." },
+              "role": { "type": "string", "description": "What an agent is responsible for. Left out when it has none, and for people." },
+              "me": { "type": "boolean", "description": "True when the caller reads their own work." }
+            }
+          },
+          "working": { "allOf": [{ "$ref": "#/components/schemas/UserTickets" }], "description": "Work that is queued or going." },
+          "next": { "allOf": [{ "$ref": "#/components/schemas/UserTickets" }], "description": "Assigned tickets in Todo: the earliest due date first, then those without one, in the order of the board." },
+          "waiting": { "allOf": [{ "$ref": "#/components/schemas/UserTickets" }], "description": "Tickets that need a person: a result to approve, a question to answer, or a run that failed or was stopped. For a person also the tickets they created that wait for them; only they and operators see those." },
+          "finished": { "allOf": [{ "$ref": "#/components/schemas/UserTickets" }], "description": "Tickets that are done, newest first. At most 5." }
+        }
+      },
+      "UserTickets": {
+        "type": "object",
+        "required": ["tickets", "more"],
+        "properties": {
+          "tickets": { "type": "array", "maxItems": 20, "items": { "type": "object" }, "description": "Each is a row as GET /v1/threads gives it on the dashboard, and always names its project." },
+          "more": { "type": "boolean", "description": "True when the caller can open others in this group." }
         }
       },
       "GoalInput": {

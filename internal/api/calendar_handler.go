@@ -293,7 +293,7 @@ func (h *Handler) getCalendar(w http.ResponseWriter, r *http.Request, caller res
 		return
 	}
 	response := calendarResponse{
-		Events: make([]occurrenceResponse, 0, len(occurrences)), Tickets: h.calendarTickets(threads, person),
+		Events: make([]occurrenceResponse, 0, len(occurrences)), Tickets: h.ticketRows(threads, person),
 		Runs: comingRuns(schedules, window, h.now()), Truncated: moreEvents || moreThreads,
 	}
 	views := map[string]eventResponse{}
@@ -314,8 +314,8 @@ func (h *Handler) getCalendar(w http.ResponseWriter, r *http.Request, caller res
 	writeJSON(w, http.StatusOK, response)
 }
 
-// calendarTickets are the rows of the board, each with its project. A teammate reads the tickets of others as in the listing of a project.
-func (h *Handler) calendarTickets(threads []restjobs.ThreadSummary, person viewer) []any {
+// ticketRows are the rows of the board, each with its project. A teammate reads the tickets of others as in the listing of a project.
+func (h *Handler) ticketRows(threads []restjobs.ThreadSummary, person viewer) []any {
 	rows := make([]any, 0, len(threads))
 	projected := h.projectDashboardThreadSummaries(threads, person.caller.ID)
 	for i, thread := range threads {
@@ -324,7 +324,7 @@ func (h *Handler) calendarTickets(threads []restjobs.ThreadSummary, person viewe
 			continue
 		}
 		row := projected[i]
-		// The calendar filters by project, and an administrator can open the projects of the tickets of others.
+		// An administrator can open the projects of the tickets of others.
 		row.Project = thread.Repository
 		rows = append(rows, row)
 	}

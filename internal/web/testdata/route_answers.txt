@@ -260,6 +260,9 @@
 /v1/events//occurrences/2027-01-08
 /v1/assets/
 /v1/assets/{asset}/extra
+/v1/users/person/alice
+/v1/users/person/alice/work/
+/v1/users/person/work
 /v1/webhooks/github/issues
 /v1/goals/
 /v1/goals/{goal}/
@@ -372,6 +375,7 @@
 /v1/project-groups/{project}?limit=5
 /v1/project-folders/{project}?limit=5
 /v1/events?project=widget
+/v1/users/person/alice/work?limit=5
 /v1/schedules/{schedule}?limit=5
 /v1/schedules?limit=5
 
@@ -796,6 +800,13 @@
   submitter: GET HEAD POST PATCH OPTIONS 404 refused; PUT DELETE 404 not_found
   no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
 /v1/events/{event}/occurrences/2027-01-08
+
+  admin: GET 404 user_not_found; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  submitter: GET 404 user_not_found; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/users/person/alice/work
+/v1/users/agent/nobody/work
+/v1/users/team/alice/work
 
   admin: GET POST 503 durable_store_required; HEAD PUT PATCH DELETE OPTIONS 404 refused
   submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused

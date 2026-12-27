@@ -8,6 +8,12 @@ import type { FormEvent, ReactNode } from 'react';
 import { useAnnounce } from './announcer';
 import { providerNames } from './sign-in-providers';
 import { NameForm } from './account-name';
+import { userHref } from './route';
+
+function personName(name: string, id?: string) {
+  const text = <strong><bdi>{name}</bdi></strong>;
+  return id ? <a className="person-link" href={userHref('person', id)}>{text}</a> : text;
+}
 
 // User is a person's account. The server's calls and fields still say teammate.
 type User = { username: string; name: string; principal_id: string; enabled: boolean; must_change_password: boolean; two_step?: boolean; sign_in_providers?: string[]; invited_by?: string };
@@ -62,9 +68,9 @@ function when(value: string) {
 
 const openLinks = (count: number) => count === 1 ? '1 open invite link' : `${count} open invite links`;
 
-type Props = { csrf: string; self?: string; member: boolean; canInvite?: boolean; signInOff?: boolean; people: Person[]; agentsFailed: boolean; retryAgents: () => Promise<void>; children: ReactNode };
+type Props = { csrf: string; self?: string; selfID?: string; member: boolean; canInvite?: boolean; signInOff?: boolean; people: Person[]; agentsFailed: boolean; retryAgents: () => Promise<void>; children: ReactNode };
 
-export function UsersPage({ csrf, self, member, canInvite, signInOff, people, agentsFailed, retryAgents, children }: Props) {
+export function UsersPage({ csrf, self, selfID, member, canInvite, signInOff, people, agentsFailed, retryAgents, children }: Props) {
   const readOnly = signInOff || (member && !canInvite);
   const [adding, setAdding] = useState(false);
   const [users, setUsers] = useState<User[]>();
@@ -358,12 +364,13 @@ export function UsersPage({ csrf, self, member, canInvite, signInOff, people, ag
     {!member && users && <ul className="teammates-list" aria-label="People">
       {self && <li>
         <Face className="team-avatar" name={self} captioned/>
-        <div className="teammate-identity"><strong><bdi>{self}</bdi></strong></div>
+        <div className="teammate-identity">{personName(self, selfID)}</div>
         <span className="teammate-role">Admin</span>
       </li>}
       {users.map((user) => {
         const removing = confirming === `remove:${user.username}`;
         const resettingTwoStep = confirming === `two-step:${user.username}`;
+        const showingPassword = issued?.kind === 'reset' && issued.username === user.username;
         const inProgress = busy.endsWith(`:${user.username}`);
         const facts: ReactNode[] = [];
         if (user.username !== user.name) facts.push(user.username);
@@ -372,7 +379,7 @@ export function UsersPage({ csrf, self, member, canInvite, signInOff, people, ag
         return <li key={user.username} data-removed={!user.enabled || undefined}>
           <Face className="team-avatar" name={user.name} captioned/>
           <div className="teammate-identity">
-            <span className="teammate-name"><strong><bdi>{user.name}</bdi></strong>{user.enabled && user.two_step && <span className="teammate-two-step" title="Two-step sign-in on"><Icon name="shield"/><span className="sr-only">Two-step sign-in on</span></span>}</span>
+            <span className="teammate-name">{personName(user.name, user.enabled && !removing && !resettingTwoStep && !showingPassword ? user.principal_id : undefined)}{user.enabled && user.two_step && <span className="teammate-two-step" title="Two-step sign-in on"><Icon name="shield"/><span className="sr-only">Two-step sign-in on</span></span>}</span>
             {facts.length > 0 && <span className="teammate-facts">{facts.map((fact, index) => <span key={index}>{fact}</span>)}</span>}
           </div>
           {!user.enabled ? <span className="teammate-role">Removed</span>
@@ -422,7 +429,7 @@ export function UsersPage({ csrf, self, member, canInvite, signInOff, people, ag
               }}>Keep user</button>
             </div>
           </div>}
-          {issued?.kind === 'reset' && issued.username === user.username && issuedPanel('reset')}
+          {showingPassword && issuedPanel('reset')}
         </li>;
       })}
     </ul>}
@@ -478,7 +485,7 @@ export function UsersPage({ csrf, self, member, canInvite, signInOff, people, ag
       {(member || hidden || signInOff) && (people.length ? <ul className="teammates-list" aria-label="People">
         {people.map(person => <li key={person.id}>
           <Face className="team-avatar" name={person.name} captioned/>
-          <strong><bdi>{person.name}</bdi></strong>
+          {personName(person.name, person.id)}
         </li>)}
       </ul> : <p className="muted">{signInOff ? 'Sign-in is off.' : 'No people listed.'}</p>)}
       {refused && <p data-message="note" tabIndex={-1} ref={at('refused')}>The admin turned off invites from members. Any open links you made no longer work.</p>}

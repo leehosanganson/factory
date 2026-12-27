@@ -8,13 +8,28 @@ import { safeHref } from '../markdown';
 import { isMissing, type PageTitles } from '../page-links';
 import { linkedPage } from '../page-names';
 import { notebookPageHref } from '../notebook-links';
-import { activeLines } from './syntax';
+import { userHref } from '../route';
+import { mentionMatcher, type Mention } from '../user-mentions';
+import { activeLines, isVerbatim } from './syntax';
 
 // Links in the page editor. Off the cursor line a link shows as its words and a click opens it; on the cursor line a
 // click places the cursor, and Ctrl or Cmd with a click or Enter opens it. A link to a page that is not in the
 // notebook looks different.
 
 const refreshLinks = StateEffect.define<null>();
+
+class UserLink extends WidgetType {
+  constructor(readonly href: string, readonly text: string) { super(); }
+  eq(other: UserLink) { return this.href === other.href && this.text === other.text; }
+  toDOM() {
+    const anchor = document.createElement('a');
+    anchor.className = 'mention';
+    anchor.href = this.href;
+    anchor.textContent = this.text;
+    anchor.onmousedown = event => event.preventDefault();
+    return anchor;
+  }
+}
 
 class Chip extends WidgetType {
   private root?: Root;
@@ -51,6 +66,7 @@ function linksIn(state: EditorState, from: number, to: number): Link[] {
 
 // EditorLinks draws and opens the links of one notebook page's editor.
 export class EditorLinks {
+  private mentions = mentionMatcher([]);
   private assets: AssetMap = new Map();
   private pages: PageTitles | null = null;
   private view: EditorView | null = null;
@@ -91,18 +107,28 @@ export class EditorLinks {
   }
 
   // setPages marks links to pages that are not in the list.
-  setPages(pages: PageTitles | null, assets: AssetMap) {
+  setPages(pages: PageTitles | null, assets: AssetMap, users: Mention[]) {
+    this.mentions = mentionMatcher(users);
     this.assets = assets;
     this.pages = pages;
     this.view?.dispatch({ effects: refreshLinks.of(null) });
   }
 
-  // openAtCursor opens the link the cursor is in, and is false when there is none.
+  // openAtCursor opens the link or the mentioned user the cursor is in, and is false when there is none.
   openAtCursor(view: EditorView): boolean {
     const { head } = view.state.selection.main;
     const link = linksIn(view.state, head, head).find((found) => found.from <= head && head <= found.to);
-    if (link) this.open(link);
-    return !!link;
+    if (link) {
+      this.open(link);
+      return true;
+    }
+    const line = view.state.doc.lineAt(head);
+    for (const { start, end, item } of this.mentions(line.text)) {
+      if (head < line.from + start || head > line.from + end || isVerbatim(view.state, line.from + start)) continue;
+      window.location.hash = userHref(item.kind, item.id);
+      return true;
+    }
+    return false;
   }
 
   // pressed is the link a click opens: one off the cursor line, or any with Ctrl or Cmd held.
@@ -129,6 +155,17 @@ export class EditorLinks {
     const active = activeLines(view);
     const ranges: Range<Decoration>[] = [];
     for (const { from, to } of view.visibleRanges) {
+      const { state } = view;
+      for (const { start, end, item } of this.mentions(state.sliceDoc(from, to))) {
+        const a = from + start, b = from + end;
+        if (active.has(state.doc.lineAt(a).number)) continue;
+        const tree = syntaxTree(state);
+        let node: ReturnType<typeof tree.resolveInner> | null = tree.resolveInner(a, 1);
+        while (node && node.name !== 'Link' && node.name !== 'Image') node = node.parent;
+        if (node || isVerbatim(state, a)) continue;
+        const widget = new UserLink(userHref(item.kind, item.id), state.sliceDoc(a, b));
+        ranges.push(Decoration.replace({ widget }).range(a, b));
+      }
       for (const link of linksIn(view.state, from, to)) {
         const idle = !active.has(view.state.doc.lineAt(link.from).number);
         const id = assetAddress.exec(link.address)?.[1];

@@ -20,7 +20,7 @@ export const statuses = {
 } as const;
 
 export type StatusKey = keyof typeof statuses;
-export type Status = (typeof statuses)[StatusKey] & { key: StatusKey };
+export type Status = Omit<(typeof statuses)[StatusKey], 'word'> & { key: StatusKey; word: string };
 
 // statusEntry is one row of the table with its key.
 export const statusEntry = (key: StatusKey): Status => ({ key, ...statuses[key] });

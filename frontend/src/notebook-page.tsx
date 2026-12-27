@@ -285,9 +285,12 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   }, [preview]);
   const { list: pageList, pages, load: loadPages } = usePages(name, draft, mode === 'live');
   useEffect(() => {
-    links.setPages(pages, assets);
+    links.setPages(pages, assets, [
+      ...(setup.people ?? []).map(person => ({ ...person, kind: 'person' as const })),
+      ...(setup.agents ?? []).map(agent => ({ kind: 'agent' as const, id: agent.name, name: agent.label })),
+    ]);
     menu.refresh();
-  }, [links, menu, pages, assets, editorGeneration, liveSession]);
+  }, [links, menu, pages, assets, editorGeneration, liveSession, setup.people, setup.agents]);
   useEffect(() => { menu.refresh(); }, [menu, choices]);
   const settle = useRef<{ timer?: number; pointer: boolean }>({ pointer: false });
   const csrfRef = useRef(csrf);

@@ -72,6 +72,21 @@ A Thread can have a `due_date` and a `start_date`, each a calendar day (`YYYY-MM
 
 `GET /v1/calendar` reads the events, dated tickets and coming schedule runs of a range of days, and `/v1/events` keeps the events. [Calendar](calendar.md) describes both.
 
+### Work of a person or an agent
+
+`GET /v1/users/{kind}/{id}/work` shows what one person or agent works on. `kind` is `person` or `agent`, and `id` is the one in the saved mention of a comment. The answer has the `user`, with the name shown now, an agent's responsibility as `role`, and `me` when it is you.
+
+It has four groups, and a ticket is in one of them at most.
+
+- `working`: a run is queued or going.
+- `next`: assigned and in Todo. The earliest due date comes first, then the tickets without one, in the order of the board.
+- `waiting`: a person must act. A result waits for approval, the agent asked a question, or the latest run failed or was stopped.
+- `finished`: done, newest first.
+
+A person's tickets are those assigned to them. `waiting` also has tickets they created that wait for them: questions, and results and failed or stopped runs when nobody is assigned. Only they and operators see those there. An agent's tickets are those assigned to it, and those whose latest run is its own.
+
+A group has at most 20 tickets, and `finished` at most 5; `more` says that there are others you may open. Each ticket is a row as in the list of tickets, with the same rules about who sees what, so a teammate reads a pending question as `working`. Tickets you may not open are left out without a sign. An unknown, removed or disabled person or agent is 404 `user_not_found`. A connected agent cannot use this route.
+
 ### Board fields and order
 
 A Thread carries three board fields, in lists and in details, for everyone who can read it. `priority` is `urgent`, `high`, `medium` or `low`, and `labels` is a list of short words; both are omitted while unset. `position` is always there, and a higher one sorts first. A Thread nobody moved has its creation time in microseconds, so an untouched board is newest first, and a new Thread always starts on top. Threads that existed before these fields keep the order they were listed in.

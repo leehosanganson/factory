@@ -100,7 +100,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await page.getByRole('button', { name: 'Everyone', exact: true }).click();
       const teammate = card(page, teammateRow.id);
       await expect(teammate).toHaveAccessibleName("Someone else's ticket");
-      await expect(teammate.getByRole('img', { name: 'Carol Chen, waiting for them', exact: true })).toBeVisible();
+      await expect(teammate.getByRole('link', { name: 'Carol Chen, waiting for them', exact: true })).toHaveAttribute('href', '#users/carol');
       await expect(teammate.getByText(/Submitted by|Submitter/)).toHaveCount(0);
       if (name === 'desktop') await shoot(page, 'board-owner-labels-desktop.png');
       if (name === 'phone') await shoot(page, 'board-owner-labels-phone.png');
@@ -299,7 +299,7 @@ for (const [theme, scheme] of [['light', 'light'], ['dark', 'dark']] as const) {
       await signIn(page);
       await page.getByRole('button', { name: 'Everyone', exact: true }).click();
       await expect(card(page, bobRow.id).getByRole('button', { name: 'Assignee: Bob Lee, waiting for them', exact: true })).toBeVisible();
-      await expect(card(page, teammateRow.id).getByRole('img', { name: 'Carol Chen, waiting for them', exact: true })).toBeVisible();
+      await expect(card(page, teammateRow.id).getByRole('link', { name: 'Carol Chen, waiting for them', exact: true })).toBeVisible();
       await shoot(page, `board-owner-labels-${theme}.png`);
     });
   });

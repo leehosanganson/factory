@@ -363,6 +363,9 @@
 /v1/events//occurrences/2027-01-08
 /v1/assets/
 /v1/assets/{asset}/extra
+/v1/users/person/alice
+/v1/users/person/alice/work/
+/v1/users/person/work
 
   dashboard admin: GET 200; HEAD POST PUT PATCH DELETE OPTIONS 404 not_found
   dashboard submitter, submitter token: any 404 not_found
@@ -897,6 +900,14 @@
   shared key: GET HEAD POST PATCH OPTIONS 405 "PUT, DELETE" method_not_allowed; PUT DELETE 404 not_found
   worker token, no sign-in: any 401 unauthenticated
 /v1/events/{event}/occurrences/2027-01-08?revision=1
+
+  dashboard admin, dashboard submitter, submitter token: GET 404 user_not_found (This person or agent is not in Factory.); HEAD POST PUT PATCH DELETE OPTIONS 404 not_found
+  operator token, shared key: GET 404 user_not_found (This person or agent is not in Factory.); HEAD POST PUT PATCH DELETE OPTIONS 405 "GET" method_not_allowed
+  worker token, no sign-in: any 401 unauthenticated
+/v1/users/person/alice/work
+/v1/users/agent/nobody/work
+/v1/users/team/alice/work
+/v1/users/person/alice/work?limit=5
 
 == SQLite store
 

@@ -16,7 +16,7 @@ import (
 // read of the gate. alice holds everything here; only her role makes CanOpen refuse her.
 func TestAPersonWhoMayOpenNoProjectReadsNothing(t *testing.T) {
 	handler, manager := ticketHandler(t)
-	thread, _, err := manager.AdmitThreadAs("one", "alice", restjobs.Request{Repository: "widget", Task: "Paint"})
+	thread, _, err := manager.AdmitThreadAs("one", "alice", restjobs.Request{Repository: "widget", Task: "Paint", Agent: "codex"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,6 +57,9 @@ func TestAPersonWhoMayOpenNoProjectReadsNothing(t *testing.T) {
 		found["OwnThreads"] = len(own.Threads) > 0
 		held, _ := person.HeldThreads(ctx, 0, 0, 10)
 		found["HeldThreads"] = len(held.Threads) > 0
+		work, err := person.Work(ctx, "", "codex", 10, 10)
+		read("Work", err)
+		found["Work"] = len(work.Working.Threads) > 0
 		project, _ := person.ProjectThreads(ctx, 0, 0, 10)
 		found["ProjectThreads"] = len(project.Threads) > 0
 		found["SeesThreads"] = person.SeesThreads()(restjobs.ThreadReaders{Submitter: "alice", Repository: "widget"})

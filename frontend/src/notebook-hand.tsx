@@ -141,7 +141,7 @@ export function selectionTask(input: { instruction: string; highlight: Highlight
 }
 
 // HandSetup says whether a hand-off can be sent now. blocked is true while agent setup is not finished; refresh re-reads it.
-export type HandSetup = { agents?: AgentChoice[]; role?: 'operator' | 'submitter'; blocked: boolean; refresh: () => void };
+export type HandSetup = { people?: { id: string; name: string }[]; agents?: AgentChoice[]; role?: 'operator' | 'submitter'; blocked: boolean; refresh: () => void };
 
 export function handService(agents?: AgentChoice[], selected?: string) {
   if (selected && agents && agents.length > 1) return agents.find(agent => agent.name === selected)?.service_label || undefined;

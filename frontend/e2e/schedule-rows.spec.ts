@@ -532,7 +532,8 @@ test('the schedule form chooses a person or an agent', async ({ page }) => {
   await schedulePeople(page);
   const state = await openRows(page, [row('one', { assignee: { kind: 'person', owner: 'mia' } })]);
   const item = listed(page, 'one');
-  const face = item.locator('.schedule-glance').getByRole('img').last();
+  const face = item.locator('.schedule-glance').getByRole('link');
+  await expect(face).toHaveAttribute('href', '#users/mia');
   await expect(face).toHaveAccessibleName('Mia Chen');
   const edit = await openEdit(page, 'one');
   await edit.getByRole('button', { name: 'Assignee: Mia Chen' }).click();
@@ -540,6 +541,7 @@ test('the schedule form chooses a person or an agent', async ({ page }) => {
   await page.getByRole('menuitemradio', { name: 'Claude' }).click();
   await edit.getByRole('button', { name: 'Save schedule' }).click();
   await expect(face).toHaveAccessibleName('Claude');
+  await expect(face).toHaveAttribute('href', '#agents/claude');
   expect(state.saves[0].body.assignee).toEqual({ kind: 'agent', agent: 'claude' });
   await page.getByRole('button', { name: 'New schedule', exact: true }).click();
   await page.locator('#schedule-task').fill('Count stock');

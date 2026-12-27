@@ -35,7 +35,7 @@ async function discussion(page: Page, replyState?: () => string, teammate = fals
   await page.getByLabel('Access token').fill(runtime.submitterToken);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await page.locator('[data-thread-id="mentions"]').click();
-  await expect(page.getByRole('list', { name: 'Discussion' })).toContainText('Thanks');
+  await expect(page.getByRole('list', { name: 'Discussion' })).toContainText(/Thanks|Show \d+ earlier/);
   return page.getByRole('textbox', { name: 'Add a comment' });
 }
 
@@ -191,6 +191,29 @@ test('teammates can comment but cannot steer', async ({ page }) => {
   await expect(input).toBeEditable();
   await expect(page.getByRole('radiogroup', { name: 'When the agent reads it' })).toHaveCount(0);
   await expect(page.getByText('The agent reads this later')).toHaveCount(0);
+});
+
+test('follow a saved mention and return to the same comment, then open its author', async ({ page }) => {
+  await page.route('**/users/person/*/work', route => {
+    const empty = { tickets: [], more: false };
+    const id = route.request().url().split('/').at(-2);
+    return route.fulfill({ json: { user: { kind: 'person', id, name: id === 'mira' ? 'Mira Chen' : 'Alex', me: false }, working: empty, next: empty, waiting: empty, finished: empty } });
+  });
+  await page.setViewportSize({ width: 390, height: 630 });
+  await discussion(page, undefined, false, { notes: () => Array.from({ length: 10 }, (_, i) => noteEntry('n' + i, 'More news', {})) });
+  const list = page.getByRole('list', { name: 'Discussion' });
+  await list.getByRole('button', { name: /earlier/ }).click();
+  const mention = list.getByRole('link', { name: 'Person @Mira Chen' });
+  await expect(list.getByRole('link', { name: 'Agent @Codex' })).toHaveAttribute('href', '#agents/codex');
+  await mention.focus();
+  const top = await mention.evaluate(el => el.getBoundingClientRect().top);
+  await mention.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Mira Chen' })).toBeVisible();
+  await page.goBack();
+  await expect(mention).toBeFocused();
+  await expect.poll(() => mention.evaluate(el => el.getBoundingClientRect().top)).toBeCloseTo(top, 0);
+  await list.getByRole('link', { name: 'Alex', exact: true }).locator('.comment-avatar').click();
+  await expect(page.getByRole('heading', { name: 'Alex' })).toBeVisible();
 });
 
 test('mention list supports keyboard selection and leaves unknown text escaped', async ({ page }) => {

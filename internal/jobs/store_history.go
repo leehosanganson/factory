@@ -221,16 +221,9 @@ func threadListQuery(project projectSQL, filter threadFilter, before, snapshotSe
 		scopes = append(scopes, holdsThreadSQL("t", "$"+fmt.Sprint(len(args))))
 	}
 	if filter.projects != nil && (filter.dates == nil || filter.holder != "") {
-		if len(filter.projects) == 0 {
-			scopes = append(scopes, `1=0`)
-		} else {
-			marks := make([]string, 0, len(filter.projects))
-			for alias := range filter.projects {
-				args = append(args, alias)
-				marks = append(marks, "$"+fmt.Sprint(len(args)))
-			}
-			scopes = append(scopes, `COALESCE(`+project.runProject("j")+`,NULLIF(t.repository,'')) IN (`+strings.Join(marks, ",")+`)`)
-		}
+		var scope string
+		scope, args = project.threadIn(filter.projects, args)
+		scopes = append(scopes, scope)
 	}
 	if len(scopes) > 0 {
 		join := ` AND `

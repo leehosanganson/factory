@@ -1,11 +1,12 @@
-import { memo, useEffect, useRef, useState, type ComponentProps, type Ref } from 'react';
+import { memo, useContext, useEffect, useRef, useState, type ComponentProps, type Ref } from 'react';
+import { userHref } from './route';
 import { useChangeRequest } from './change-request';
 import { Icon, IconButton, IconLink, type IconName } from './icons';
 import { DueLine, dueDayWords, dueWords } from './thread-due-date';
 import { answerPending, requestStatus, StatusChip, type StatusKey } from './status';
 import { UndoChip, useCardTakeBack } from './actions';
 import { ThreadAssigneePicker, assignedAgentLabel, reviewerNote, type ThreadAssign } from './assignee-picker';
-import { Face } from './face';
+import { AgentNames, Face } from './face';
 import { CardLabels, CardPriority } from './ticket-marks';
 import { ProjectPictureMark } from './project-pictures';
 import { useCardFit } from './card-fit';
@@ -90,12 +91,16 @@ function AgoWords({ text }: { text: string }) {
 }
 
 // note adds to the chip's name and tooltip, such as who reviews the agent's work.
-export function AgentChip({ name, avatarOnly = false, note }: { name: string; avatarOnly?: boolean; note?: string }) {
+export function AgentChip({ name, id, link = false, avatarOnly = false, note }: { name: string; id?: string; link?: boolean; avatarOnly?: boolean; note?: string }) {
+  const names = useContext(AgentNames);
+  // Read-only tickets carry a public label instead of the agent ID.
+  const target = link && (id || [...names].find(([, label]) => label === name)?.[0]);
   const named = note ? `${name}, ${note}` : name;
-  return <span className="ticket-agent" role="img" aria-label={named} title={named}>
+  const chip = <span className="ticket-agent" role="img" aria-label={named} title={named}>
     <Face name={name} agent captioned/>
     {!avatarOnly && <span className="agent-name">{name}</span>}
   </span>;
+  return target && target !== 'automatic' ? <a className="assignee-link" href={userHref('agent', target)}>{chip}</a> : chip;
 }
 
 // CardTool is one action on a card: a button in its tools, or an item in its More menu.
@@ -254,10 +259,10 @@ function Card({ thread, refresh, selected, registerTicket, onSelect, onCheck, as
       <span className="ticket-progress" data-live={live} data-turn={ownerTurn?.tone} data-mine={ownerTurn?.mine || undefined}>
         {status.key !== laneStatus && <StatusChip status={status} className="ticket-state" title={!teammate && thread.failure_reason || undefined}/>}
         {check && <span className="ticket-check" data-check={check.tone} role="img" aria-label={check.words} title={check.words}><Icon name={check.icon}/></span>}
-        {!canAssign && runAgent && <AgentChip name={runAgent}/>}
+        {!canAssign && runAgent && <AgentChip link name={runAgent} id={teammate ? undefined : thread.agent}/>}
         {canAssign ? <ThreadAssigneePicker id={`assignee-${thread.id}`} compact thread={thread} assign={assign} runAgent={runAgent} turnNote={turnNote}/>
-          : thread.assigned_agent ? <AgentChip name={assignedAgentLabel(assign?.agents, thread) ?? thread.assigned_agent} avatarOnly note={reviewerNote(thread)}/>
-            : owner && <span className="ticket-owner" role="img" title={ownerWords} aria-label={ownerWords}><Face name={owner} captioned/></span>}
+          : thread.assigned_agent ? <AgentChip link id={teammate ? undefined : thread.assigned_agent} name={assignedAgentLabel(assign?.agents, thread) ?? thread.assigned_agent} avatarOnly note={reviewerNote(thread)}/>
+            : owner && <a className="ticket-owner assignee-link" href={userHref('person', thread.owner!)} title={ownerWords} aria-label={ownerWords}><Face name={owner} captioned/></a>}
         {turn && !ownerTurn && <TurnFace turn={turn}/>}
         {!teammate && thread.delivery && <span role="img" className="ticket-delivery" aria-label={thread.delivery === 'folder' ? 'Changes saved on your Factory server' : 'Ready to download'}><Icon name={thread.delivery === 'folder' ? 'folder' : 'download'}/></span>}
       </span>

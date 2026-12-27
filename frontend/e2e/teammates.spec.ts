@@ -36,7 +36,8 @@ for (const width of [1280, 390]) for (const role of ['operator', 'submitter'] as
       if (width === 390) expect((await invite.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     } else {
       await expect(directory.locator('.teammates-settings')).not.toContainText(/login-|GitHub|Two-step|Admin|Member/);
-      await expect(directory.locator('.teammates-settings :is(button, input, a, summary)')).toHaveCount(0);
+      await expect(directory.locator('.teammates-settings :is(button, input, a:not([href^="#users/"]), summary)')).toHaveCount(0);
+      await expect(list.getByRole('link')).toHaveText(names);
       await expect(invite).toHaveCount(0);
       expect(reads).toEqual([]);
     }

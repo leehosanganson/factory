@@ -32,7 +32,7 @@
 .personal-row > .muted { grid-column: 4 / 6; text-align: right; }
 .personal-row .connected-agent-confirm { grid-column: 3 / -1; justify-self: end; }
 .agents-list a > svg { justify-self: center; }
-.agents-list a > svg, .agent-work > svg, .agent-row > svg { flex: none; width: 16px; height: 16px; color: var(--muted); }
+.agents-list a > svg, .agent-row > svg { flex: none; width: 16px; height: 16px; color: var(--muted); }
 
 .agent-head { display: flex; align-items: center; gap: var(--space-4); margin-bottom: var(--space-6); }
 .agent-head > div { flex: 1; min-width: 0; }
@@ -40,10 +40,26 @@
 .agent-head > .agent-mark, .agent-name-form .agent-mark { width: 56px; height: 56px; border-radius: 15px; font-size: 1.25rem; }
 .agents-page p a { color: var(--accent); }
 .agents-page h3 { margin: 0 0 var(--space-2); }
-.agent-work { display: flex; align-items: center; gap: var(--space-3); min-height: var(--row-height); padding: 6px calc((var(--icon-size) - 16px) / 2) 6px 12px; border-radius: var(--radius); background: var(--sunk); color: var(--ink); text-decoration: none; }
+.agent-head > .agent-mark.person-mark { --face-size: 56px; border-radius: 50%; }
+.teammates-list > li { position: relative; }
+.teammates-list .person-link { color: inherit; text-decoration: none; }
+.person-link::after { content: ''; position: absolute; inset: 0 var(--icon-size) 0 0; }
+.teammates-list li:has(.person-link:hover) { background: var(--hover); }
+.user-work { display: grid; gap: var(--space-6); margin-bottom: var(--space-8); }
+.user-work h3 { margin: 0 0 var(--space-1); font: 600 .875rem/1.5 var(--font-ui); }
+.agent-work { display: grid; align-items: center; grid-template-columns: 5em minmax(0, 1fr) 20% 8em; gap: var(--space-2); min-height: var(--row-height); padding-block: 6px; color: var(--ink); text-decoration: none; font: var(--type-item); }
+.agent-work + .agent-work { border-top: 1px solid var(--line); }
 .agent-work:hover { background: var(--hover); }
-.agent-work > span:not(.project-tile) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.agent-work > small { flex: none; color: var(--muted); font: var(--type-small); }
+.agent-work > small, .agent-work > time { color: var(--muted); font: var(--type-small); font-variant-numeric: tabular-nums; }
+.agent-work > :not(:last-child) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-work > :last-child { justify-self: end; white-space: nowrap; }
+.user-work .agent-work .status-chip { padding: 0; background: transparent; font: var(--type-small); }
+@media (width <= 640px) {
+  .agent-head > .agent-mark.person-mark { --face-size: 44px; }
+  .agent-work { grid-template-columns: auto minmax(0, 1fr) auto; row-gap: 2px; min-height: 44px; padding-block: 8px; }
+  .agent-work > span:nth-child(2) { grid-column: 1 / -1; grid-row: 1; }
+  .agent-work > small:first-child { max-width: 7em; }
+}
 
 .workbench .agent-row { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: max(42px, var(--row-height)); margin: 0; padding: 6px 0; border: 0; border-radius: 0; background: transparent; color: var(--ink); box-shadow: none; font: var(--type-body); text-align: left; }
 .agent-row > strong { min-width: 0; }
