@@ -181,6 +181,43 @@ test.describe('while waiting for the server', () => {
     await expect(link).toHaveCount(0);
   });
 
+  test('testing a service and a failed save keep the join rule and group', async ({ page }) => {
+    const settings = {
+      services: [{ id: 'google', name: 'Google', on: false }, { id: 'github', name: 'GitHub', on: true }, { id: 'oidc', name: 'Harbour', on: true }],
+      oidc: { issuer: 'https://id.example.com/factory/', client_id: 'factory-web', state: 'unreachable' },
+      join: 'invited', group: '',
+    };
+    let attempts = 0;
+    await page.route('**/ui/api/v1/teammates/sign-in', route => {
+      if (route.request().method() === 'GET') return route.fulfill({ json: settings });
+      expect(route.request().method()).toBe('PUT');
+      expect(route.request().postDataJSON()).toEqual({ join: 'everyone', group: 'Design' });
+      if (!attempts++) return route.fulfill({ status: 503, json: { error: { message: 'Could not save.' } } });
+      return route.fulfill({ json: { ...settings, ...route.request().postDataJSON() } });
+    });
+    await page.route('**/ui/api/v1/teammates/sign-in/test', route => {
+      expect(route.request().method()).toBe('POST');
+      return route.fulfill({ json: { ...settings, oidc: { ...settings.oidc, state: 'invalid' } } });
+    });
+    await page.getByRole('button', { name: 'Team settings' }).click();
+    const region = page.getByRole('region', { name: 'Sign-in services' });
+    for (const words of ['Google · Off', 'GitHub · On', 'Harbour', 'Cannot be reached', settings.oidc.issuer, settings.oidc.client_id]) await expect(region).toContainText(words);
+    const join = region.getByLabel('Who may join');
+    await join.press('Enter');
+    await page.getByRole('option', { name: 'Everyone the service lets in' }).click();
+    const group = region.getByLabel('Group (optional)');
+    await group.fill('Design');
+    await region.getByRole('button', { name: 'Test again' }).click();
+    await expect(region).toContainText('Wrong settings');
+    const save = region.getByRole('button', { name: 'Save', exact: true });
+    await save.click();
+    await expect(region).toContainText('Could not save.');
+    await expect(group).toHaveValue('Design');
+    await expect(join).toContainText('Everyone the service lets in');
+    await save.click();
+    await expect(region.getByRole('button', { name: 'Saved' })).toBeDisabled();
+  });
+
   for (const setting of ['team-name', 'member-invites']) test(`a late ${setting} save error stays visible`, async ({ page }) => {
     let finish!: () => void;
     const saving = new Promise<void>(resolve => { finish = resolve; });
@@ -212,6 +249,7 @@ for (const [width, height] of [[390, 844], [768, 1024], [1024, 768], [1440, 900]
     await page.route('**/ui/api/v1/invites', route => route.fulfill({ json: { invites: [{ id: 'open', name: 'Sam Ortiz', created_by: 'owner', expires_at: new Date(Date.now() + 86400000).toISOString() }] } }));
     await page.route('**/ui/api/v1/teammates**', route => {
       const req = route.request();
+      if (req.url().endsWith('/sign-in')) return route.fulfill({ json: { services: [{ id: 'oidc', name: 'Team', on: false }], oidc: { state: 'off' }, join: 'invited', group: '' } });
       if (req.method() === 'GET') return route.fulfill({ json: { teammates: team, team_name: 'Harbour Lab', members_can_invite: false } });
       const body = req.postDataJSON();
       const action = req.url().split('/').pop();
@@ -242,6 +280,8 @@ for (const [width, height] of [[390, 844], [768, 1024], [1024, 768], [1440, 900]
     await snapshot('people');
     await button('Team settings').click();
     await expect(page.getByLabel('Team name (optional)')).toHaveValue('Harbour Lab');
+    await expect(page.getByRole('link', { name: 'Setup guide' })).toHaveAttribute('href', /#team-sign-in-with-authentik$/);
+    await expect(page.getByLabel('Who may join')).toHaveCount(0);
     await snapshot('settings');
     await button('Close team settings').click();
     await expect(button('Team settings')).toBeFocused();

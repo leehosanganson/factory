@@ -3,11 +3,11 @@ import type { FormEvent } from 'react';
 import { useAnnounce } from './announcer';
 import { unreachable } from './entry-page';
 
-// Sign-in with Google or GitHub for accounts that already exist. The provider
-// sends the browser back to the server, which answers with an address whose
-// fragment names the outcome; the page reads it once and removes it.
-
-export const providerNames: Record<string, string> = { google: 'Google', github: 'GitHub' };
+const providerIDs = ['oidc', 'google', 'github'];
+export function providerName(id: string, oidcName?: string) {
+  if (id === 'oidc') return oidcName || 'Team sign-in';
+  return id === 'google' ? 'Google' : id === 'github' ? 'GitHub' : id;
+}
 export const unlinkedMessage = "This account isn't linked to Factory. Sign in with your password and link it from Account, or ask for an invite.";
 const tooMany = 'Too many sign-in attempts from this network. Try again in a few minutes.';
 const takenMessage = "That sign-in can't be linked to this account. Use a different one.";
@@ -56,6 +56,10 @@ export const inviteOutcomeMessages: Record<string, string> = {
   locked: tooMany,
 };
 
+export function providerError(reply: Reply, id: string, oidcName?: string) {
+  return id === 'oidc' && reply.code === 'unavailable' ? `${providerName(id, oidcName)} is unavailable. Try again.` : reply.message;
+}
+
 type Reply = { ok: boolean; status: number; code: string; message: string; value: Record<string, unknown> };
 
 // send posts JSON and returns the reply in one shape. A refused sign-in can
@@ -87,25 +91,31 @@ export async function startProviderSignIn(provider: string, body: { purpose: 'si
   return reply;
 }
 
-// ProviderButtons offers one equal button for each provider the server has set
+// ProviderButtons offers one button for each provider the server has set
 // up. The "or" sits between the buttons and the password they replace: above
 // them, or below when first. onBack runs when Back returns from the provider to this page as it
 // was left, so the button stops saying it is opening the provider.
-export function ProviderButtons({ providers, pending, first = false, onChoose, onBack }: { providers: string[]; pending: string; first?: boolean; onChoose: (provider: string) => void; onBack: () => void }) {
+export function ProviderButtons({ oidcName, providers, pending, first = false, onChoose, onBack }: { oidcName?: string; providers: string[]; pending: string; first?: boolean; onChoose: (provider: string) => void; onBack: () => void }) {
   useEffect(() => {
     const shown = (event: PageTransitionEvent) => { if (event.persisted) onBack(); };
     window.addEventListener('pageshow', shown);
     return () => window.removeEventListener('pageshow', shown);
   }, [onBack]);
-  const known = providers.filter((name) => providerNames[name]);
+  const known = providerIDs.filter(id => providers.includes(id));
   if (known.length === 0) return null;
   const divider = <p className="sign-in-providers-divider"><span>or</span></p>;
   return <div className="sign-in-providers">
     {!first && divider}
     <div className="sign-in-provider-row">
-      {known.map((name) => <button key={name} type="button" className="secondary sign-in-provider" aria-busy={pending === name || undefined} data-provider={name} aria-label={pending === name ? undefined : `Continue with ${providerNames[name]}`} aria-disabled={pending !== ''} onClick={() => { if (pending === '') onChoose(name); }}>
-        {pending === name ? `Opening ${providerNames[name]}…` : providerNames[name]}
-      </button>)}
+      {known.map(id => {
+        const name = providerName(id, oidcName);
+        const label = `Continue with ${name}`;
+        return <button key={id} type="button" className="secondary sign-in-provider" data-provider={id}
+          aria-busy={pending === id || undefined} aria-label={pending === id ? undefined : label}
+          aria-disabled={pending !== ''} onClick={() => { if (!pending) onChoose(id); }}>
+          {pending === id ? `Opening ${name}…` : id === 'oidc' ? label : name}
+        </button>;
+      })}
     </div>
     {first && divider}
   </div>;
@@ -129,7 +139,7 @@ function linkedSince(value: string) {
 
 // LinkedSignIns lists the providers set up on this server, and links or unlinks
 // one after the person confirms their password.
-export function LinkedSignIns({ csrf }: { csrf: string }) {
+export function LinkedSignIns({ csrf, oidcName }: { csrf: string; oidcName?: string }) {
   const [state, setState] = useState<State>({ step: 'loading' });
   const [attempt, setAttempt] = useState(0);
   // open is the provider being linked or unlinked, with which of the two.
@@ -153,7 +163,7 @@ export function LinkedSignIns({ csrf }: { csrf: string }) {
         if (response.status === 404) { setState({ step: 'hidden' }); return; }
         const value = await response.json();
         if (!response.ok) throw new Error();
-        const providers = (value.providers as string[]).filter((name) => providerNames[name]);
+        const providers = providerIDs.filter(id => value.providers.includes(id));
         setState(providers.length === 0 ? { step: 'hidden' } : { step: 'ready', providers, linked: value.linked ?? [], password: value.password !== false });
       } catch {
         if (!controller.signal.aborted) setState({ step: 'failed' });
@@ -188,10 +198,10 @@ export function LinkedSignIns({ csrf }: { csrf: string }) {
     setBusy(false);
     if (!reply.ok) {
       if (reply.code === 'wrong_password') { setPassword(''); setError({ field: 'password', message: 'That password is not right.' }); passwordField.current?.focus(); return; }
-      setError({ field: 'form', message: reply.message });
+      setError({ field: 'form', message: providerError(reply, open.provider, oidcName) });
       return;
     }
-    const name = providerNames[open.provider];
+    const name = providerName(open.provider, oidcName);
     close();
     setNotice(`${name} is unlinked. It no longer signs you in to Factory.`);
     setAttempt((n) => n + 1);
@@ -210,14 +220,13 @@ export function LinkedSignIns({ csrf }: { csrf: string }) {
     <div className="actions"><button type="button" className="secondary" onClick={() => { setState({ step: 'loading' }); setAttempt((n) => n + 1); }}>Try again</button></div>
   </>;
   else body = <>
-    <p>Link your Google or GitHub account to sign in with it instead of your Factory password. Two-step sign-in, when it's on, still asks for your code.</p>
     {landing && <p className={landing.ok ? 'notice success' : 'github-field-error'} data-message={landing.ok ? 'note' : 'error'}>{landing.message}</p>}
     {notice && <p className="notice success" data-message="note">{notice}</p>}
     {!state.password && <p className="muted sign-in-providers-note">Your account has no Factory password, so linking and unlinking are turned off. Ask your Factory admin to reset your password if you want to change them.</p>}
     <ul className="linked-sign-ins">
       {state.providers.map((provider) => {
         const linked = state.linked.find((item) => item.provider === provider);
-        const name = providerNames[provider];
+        const name = providerName(provider, oidcName);
         const since = linked ? linkedSince(linked.linked_at) : '';
         const editing = open?.provider === provider;
         return <li key={provider} data-provider={provider}>
@@ -250,7 +259,7 @@ export function LinkedSignIns({ csrf }: { csrf: string }) {
   </>;
 
   return <section className="account-section github-settings linked-sign-ins-settings" aria-labelledby="linked-sign-ins-title">
-    <h2 id="linked-sign-ins-title">Sign in with Google or GitHub</h2>
+    <h2 id="linked-sign-ins-title">Linked sign-ins</h2>
     {body}
   </section>;
 }

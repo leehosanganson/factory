@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent, RefObject } from 'react';
-import { ProviderButtons, inviteLanding, inviteOutcomeMessages, startProviderSignIn } from './sign-in-providers';
+import { ProviderButtons, inviteLanding, inviteOutcomeMessages, providerError, startProviderSignIn } from './sign-in-providers';
 import { useAnnounce } from './announcer';
 import { Face } from './face';
 import { Icon } from './icons';
@@ -22,7 +22,7 @@ const friendly: Record<string, string> = {
 type Field = 'name' | 'username' | 'password';
 type FieldProblem = { field: Field; message: string } | null;
 
-type State = { step: 'checking' } | { step: 'ready'; inviter: string; team: string; inviteName: string; expiresAt: string; providers: string[] } | { step: 'invalid' } | { step: 'blocked'; message: string };
+type State = { step: 'checking' } | { step: 'ready'; inviter: string; team: string; inviteName: string; expiresAt: string; providers: string[]; oidcName?: string } | { step: 'invalid' } | { step: 'blocked'; message: string };
 
 async function post(path: string, body: unknown) {
   const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', cache: 'no-store', body: JSON.stringify(body) });
@@ -36,11 +36,11 @@ function expiryWords(value: string) {
   return date.toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
-// Read once when the page loads: a Google or GitHub accept comes back here only when it did not work.
+// Read once when the page loads: a provider accept comes back here only when it did not work.
 const landing = inviteLanding();
 
 // InvitePage lets a person with an invite link choose the name others see, their
-// own username and password, or a linked Google or GitHub account, then signs them in.
+// own username and password, or a linked sign-in, then signs them in.
 export function InvitePage() {
   const token = landing.token;
   const [state, setState] = useState<State>(() => token ? { step: 'checking' } : { step: 'invalid' });
@@ -71,9 +71,14 @@ export function InvitePage() {
         const { response, value, code } = await post('/ui/api/v1/invites/check', { token });
         if (!live) return;
         if (response.ok) {
+          // Invite checks list IDs only. A failed name lookup must not block joining by password.
+          const oidcName = value.sign_in_providers?.includes('oidc')
+            ? await fetch('/ui/session', { cache: 'no-store' }).then(response => response.json()).then(session => session.sign_in_names?.oidc).catch(() => undefined)
+            : undefined;
+          if (!live) return;
           setName(value.name || '');
           setUsername(suggestUsername(value.name || ''));
-          setState({ step: 'ready', inviter: value.inviter || '', team: value.team || '', inviteName: value.name || '', expiresAt: value.expires_at || '', providers: value.sign_in_providers ?? [] });
+          setState({ step: 'ready', inviter: value.inviter || '', team: value.team || '', inviteName: value.name || '', expiresAt: value.expires_at || '', oidcName, providers: value.sign_in_providers ?? [] });
         } else if (response.status === 429) setState({ step: 'blocked', message: value.error?.message || tooManyTries });
         else if (code === 'invite_invalid' || response.status === 404) setState({ step: 'invalid' });
         else setState({ step: 'blocked', message: value.error?.message || unreachable });
@@ -177,7 +182,7 @@ export function InvitePage() {
     if (!refused) return;
     setProviderPending('');
     if (refused.code === 'invite_invalid') { setState({ step: 'invalid' }); return; }
-    const message = friendly[refused.code] || refused.message;
+    const message = friendly[refused.code] || providerError(refused, provider, state.step === 'ready' ? state.oidcName : undefined);
     if (refused.code === 'invalid_name' || refused.code === 'name_taken') fail('name', message);
     else if (refused.code === 'invalid_username' || refused.code === 'username_taken') fail('username', message);
     else setError(message);
@@ -230,7 +235,7 @@ export function InvitePage() {
       <input id="invite-username" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={64} value={username} onChange={(event) => { setUsername(event.target.value); setOwnUsername(event.target.value !== ''); edited('username'); }} readOnly={busy} {...fieldProps('username')} ref={usernameField}/>
       <FieldError id="invite-username-error">{errorAt('username')}</FieldError>
       <span className="sr-only" id="invite-username-hint">You sign in with this.</span>
-      <ProviderButtons first providers={state.providers} pending={busy ? 'password' : providerPending} onChoose={(provider) => void providerAccept(provider)} onBack={clearProviderPending}/>
+      <ProviderButtons oidcName={state.oidcName} first providers={state.providers} pending={busy ? 'password' : providerPending} onChoose={(provider) => void providerAccept(provider)} onBack={clearProviderPending}/>
       <PasswordField id="invite-password" name="password" label="Password" choosing value={password} onChange={(value) => { setPassword(value); edited('password'); }} error={errorAt('password')} readOnly={busy} inputRef={passwordField}/>
       {error && <p className="error" data-message="error">{error}</p>}
       <button type="submit" className="invite-submit" aria-busy={busy || undefined} aria-disabled={busy || providerPending !== ''}>{busy ? 'Joining…' : 'Join'}</button>

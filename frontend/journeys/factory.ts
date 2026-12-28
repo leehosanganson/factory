@@ -1,5 +1,5 @@
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as createPlainServer, request, type Server as PlainServer } from 'node:http';
 import { createServer as createSecureServer, type Server } from 'node:https';
@@ -117,6 +117,7 @@ export class Factory {
   private https?: Server;
   private reachable = true;
   private chat?: PlainServer;
+  private identity?: PlainServer;
   private readonly root = mkdtempSync(join(tmpdir(), 'factory-journey-'));
   private readonly running: ChildProcess[] = [];
 
@@ -164,8 +165,48 @@ export class Factory {
     this.provider = { backend: 'gitlab', base_url: 'https://127.0.0.1:' + port, ca_file: cert, token_file: this.file('provider-token', randomBytes(32).toString('hex')), base_branch: 'main', repositories: { local: 'journeys/code' } };
   }
 
-  async start(refuse = false) {
-    if (refuse) await this.refusePushes();
+  // A local OpenID service with one signed-in member of Design.
+  private async teamService() {
+    const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+    const port = await freePort();
+    const issuer = 'http://127.0.0.1:' + port;
+    const grants = new Map<string, string>();
+    this.identity = createPlainServer(async (req, res) => {
+      const { pathname, searchParams } = new URL(req.url!, issuer);
+      res.setHeader('Content-Type', 'application/json');
+      if (pathname === '/.well-known/openid-configuration') {
+        res.end(JSON.stringify({ issuer, authorization_endpoint: issuer + '/authorize', token_endpoint: issuer + '/token', jwks_uri: issuer + '/keys' }));
+      } else if (pathname === '/keys') {
+        res.end(JSON.stringify({ keys: [publicKey.export({ format: 'jwk' })] }));
+      } else if (pathname === '/authorize') {
+        const code = randomBytes(16).toString('hex');
+        grants.set(code, searchParams.get('nonce')!);
+        const callback = new URL(searchParams.get('redirect_uri')!);
+        callback.searchParams.set('code', code);
+        callback.searchParams.set('state', searchParams.get('state')!);
+        res.writeHead(302, { Location: callback.href }).end();
+      } else if (pathname === '/token') {
+        let body = '';
+        for await (const chunk of req) body += chunk;
+        const code = new URLSearchParams(body).get('code')!;
+        const nonce = grants.get(code);
+        if (!nonce) { res.writeHead(400).end(); return; }
+        grants.delete(code);
+        const iat = Math.floor(Date.now() / 1000);
+        const claims = { iss: issuer, aud: 'factory-web', sub: 'member', name: 'Nina Park', groups: ['Design'], nonce, iat, exp: iat + 300 };
+        const data = encode({ alg: 'RS256' }) + '.' + encode(claims);
+        const signature = sign('sha256', Buffer.from(data), privateKey).toString('base64url');
+        res.end(JSON.stringify({ access_token: 'fixture', id_token: data + '.' + signature }));
+      } else res.writeHead(404).end();
+    });
+    await new Promise<void>(done => this.identity?.listen(port, '127.0.0.1', done));
+    return { oidc: { name: 'Harbour', issuer, client_id: 'factory-web', client_secret_file: this.file('client-secret', randomBytes(32).toString('hex')) } };
+  }
+
+  async start(tags: string[]) {
+    if (tags.includes('@refused')) await this.refusePushes();
+    const signIn = tags.includes('@oidc') ? await this.teamService() : undefined;
     const database = this.folder('database');
     const socket = this.folder('socket');
     const made = spawnSync(postgresBinary('initdb'), ['-D', database, '-U', 'factory', '-A', 'trust', '-E', 'UTF8', '--no-sync'], { encoding: 'utf8' });
@@ -184,7 +225,7 @@ export class Factory {
       persistence: { backend: 'postgres', dsn: `postgres://factory@localhost/postgres?host=${socket}` },
       workers_enabled: false,
       remote_worker_api: { enabled: true, secret_file: this.file('worker-secret', randomBytes(32).toString('hex')) },
-      web_ui: { enabled: true, operator_id: 'local-operator', setup_directory: this.folder('setup'), model_key_secret_file: this.file('model-key-secret', randomBytes(32).toString('hex')) },
+      web_ui: { enabled: true, sign_in_providers: signIn, operator_id: 'local-operator', setup_directory: this.folder('setup'), model_key_secret_file: this.file('model-key-secret', randomBytes(32).toString('hex')) },
     }));
     this.run('server', binary, ['server', '--config', config], { FACTORY_ADMIN_USERNAME: owner.username, FACTORY_ADMIN_PASSWORD_FILE: this.file('admin-password', owner.password) });
     await until('Factory did not start.', async () => (await fetch(`http://127.0.0.1:${port}/readyz`)).ok, () => this.log('server') + this.log('postgres'));
@@ -294,6 +335,7 @@ export class Factory {
     this.https?.close();
     this.gitlab?.close();
     this.chat?.close();
+    this.identity?.close();
     for (const child of this.running.reverse()) {
       if (child.exitCode !== null) continue;
       const ended = new Promise((done) => child.once('exit', done));

@@ -40,7 +40,7 @@ import { UsersPage } from './users-settings';
 import { CodeOverview, SettingsOverview, settingsTitle, settingsSection, notificationSettings } from './settings';
 import { GetStarted, SetupReminder } from './setup-checklist';
 import { SignInCode, TwoStepSettings } from './two-step';
-import { LinkedSignIns, signInOutcome, startProviderSignIn } from './sign-in-providers';
+import { LinkedSignIns, providerError, signInOutcome, startProviderSignIn } from './sign-in-providers';
 import { AccountName } from './account-name';
 import { ChoosePasswordPage, PasswordSettings } from './choose-password';
 import { InvitePage } from './invite';
@@ -194,7 +194,7 @@ function App() {
   const [username, setUsername] = useState('');
   const loginGeneration = useRef(0);
   const [loginPending, setLoginPending] = useState(false);
-  // A Google or GitHub sign-in comes back to the page with its outcome, which can be the second step still to do.
+  // A provider sign-in comes back to the page with its outcome, which can be the second step still to do.
   const [loginError, setLoginError] = useState(() => signInOutcome().message);
   // The notice is filled in after the first render, into a live region already on the page, so screen readers announce it.
   const [signInNotice, setSignInNotice] = useState('');
@@ -590,7 +590,7 @@ function App() {
     setProviderPending(provider); setLoginError(''); setLoginHint(''); setSignInNotice('');
     const refused = await startProviderSignIn(provider, { purpose: 'sign-in' });
     if (!refused || !mounted.current) return;
-    setProviderPending(''); setLoginError(refused.message);
+    setProviderPending(''); setLoginError(providerError(refused, provider, session.sign_in_names?.oidc));
   }
   // A password change keeps this session, so the page reads the full session again instead of signing in.
   async function finishPasswordChange() {
@@ -611,7 +611,7 @@ function App() {
     try { await fetch('/ui/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': session.csrf || '' }, cache: 'no-store' }); }
     finally {
       stream.current?.close(); stream.current = null; activeSelection.current = ''; selectionGeneration.current++; activeThreadID.current = ''; threadMutationGeneration.current++; loginGeneration.current++; jobRefreshGeneration.current++; scheduleRefreshGeneration.current++;
-      clearUnsentText(); forgetDatedLines(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login, sign_in_providers: session.sign_in_providers }); setDetail(null); setNotifications(undefined); setOpened([]); setInboxError(''); setLastSeen(0); setThread(null); setThreadReads([]); projectRead.current++; projectBusy.current = false; projectOwed.current = false; setBoardScope('mine'); setProjectThreads([]); setProjectStatus(''); setProjectError(''); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules({}); setJobs({}); setNotice(''); setSetupNotice(''); setFirstRequestID('');
+      clearUnsentText(); forgetDatedLines(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login, sign_in_providers: session.sign_in_providers, sign_in_names: session.sign_in_names }); setDetail(null); setNotifications(undefined); setOpened([]); setInboxError(''); setLastSeen(0); setThread(null); setThreadReads([]); projectRead.current++; projectBusy.current = false; projectOwed.current = false; setBoardScope('mine'); setProjectThreads([]); setProjectStatus(''); setProjectError(''); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules({}); setJobs({}); setNotice(''); setSetupNotice(''); setFirstRequestID('');
       threadSelection.current = null;
       appendAttempt.current = null;
     }
@@ -1063,7 +1063,7 @@ function App() {
   /> : <SignInPage
     passwordLogin={session.password_login === true} username={username} onUsername={setUsername} secret={token} onSecret={setToken}
     pending={loginPending} error={loginError} notice={signInNotice} hint={loginHint} onSubmit={login}
-    providers={session.sign_in_providers ?? []} providerPending={providerPending} onProvider={(provider) => void providerSignIn(provider)} onProviderBack={clearProviderPending}
+    oidcName={session.sign_in_names?.oidc} providers={session.sign_in_providers ?? []} providerPending={providerPending} onProvider={(provider) => void providerSignIn(provider)} onProviderBack={clearProviderPending}
   />;
 
   const submitterBlocked = route === 'operations' || (route === 'harness' && settingsSection(hash) !== 'notifications');
@@ -1172,13 +1172,13 @@ function App() {
   if (current === 'account') return frame(<Page id="account" title="Account">
     {session.account_name && !session.sign_in_off && <AccountName name={session.account_name} csrf={session.csrf || ''} saved={name => setSession(previous => ({ ...previous, account_name: name }))}/>}
     {session.password_change && <PasswordSettings csrf={session.csrf || ''} change={session.password_change} operator={session.role === 'operator'}/>}
-    <TwoStepSettings key={`two-step-${session.csrf}`} csrf={session.csrf || ''} /><LinkedSignIns key={`sign-ins-${session.csrf}`} csrf={session.csrf || ''} /></Page>);
+    <TwoStepSettings key={`two-step-${session.csrf}`} csrf={session.csrf || ''} /><LinkedSignIns oidcName={session.sign_in_names?.oidc} key={`sign-ins-${session.csrf}`} csrf={session.csrf || ''} /></Page>);
   if (current === 'agents' || current === 'users') {
     if (hash.startsWith('#users/')) return frame(<PersonPage key={hash} id={decodeRequestID(hash.slice('#users/'.length))} threads={teamThreads}/>);
     const known = { agents: session.agents, threads: teamThreads, operator: session.role === 'operator', csrf: session.csrf || '', failed: sessionFailed, retry: refreshReadiness };
     const id = agentFromHash(hash);
     return frame(id ? <AgentPage schedules={schedules.rows} key={id} id={id} {...known}>{firstRequest && <div className="narrow">{firstRequest}</div>}</AgentPage> :
-      <UsersPage key={session.csrf} csrf={known.csrf} self={session.account_name} selfID={session.principal_id} member={!known.operator} canInvite={session.can_invite} signInOff={session.sign_in_off}
+      <UsersPage oidcName={session.sign_in_names?.oidc} key={session.csrf} csrf={known.csrf} self={session.account_name} selfID={session.principal_id} member={!known.operator} canInvite={session.can_invite} signInOff={session.sign_in_off}
         people={people} agentsFailed={sessionFailed} retryAgents={refreshReadiness}>
         <AgentsGroup {...known}/>
       </UsersPage>);

@@ -6,8 +6,8 @@ import { Face } from './face';
 import { useEffect, useRef, useState } from 'react';
 import { Icon, IconButton, IconLink } from './icons';
 import type { FormEvent, ReactNode } from 'react';
-import { useAnnounce } from './announcer';
-import { providerNames } from './sign-in-providers';
+import { announce, useAnnounce } from './announcer';
+import { providerName } from './sign-in-providers';
 import { NameForm } from './account-name';
 import { userHref } from './route';
 
@@ -72,9 +72,101 @@ function when(value: string) {
 
 const openLinks = (count: number) => count === 1 ? '1 open invite link' : `${count} open invite links`;
 
-type Props = { csrf: string; self?: string; selfID?: string; member: boolean; canInvite?: boolean; signInOff?: boolean; people: Person[]; agentsFailed: boolean; retryAgents: () => Promise<void>; children: ReactNode };
+type SignInSettings = {
+  services: { id: string; name: string; on: boolean }[];
+  oidc: { issuer: string; client_id: string; state: 'ok' | 'unreachable' | 'invalid' | 'off' };
+  join: string;
+  group: string;
+};
+const serviceStatus = { ok: 'Connected', unreachable: 'Cannot be reached', invalid: 'Wrong settings', off: 'Off' };
+const signInGuide = 'https://github.com/leehosanganson/factory/blob/main/docs/features/rest-web-ui.md#team-sign-in-with-authentik';
 
-export function UsersPage({ csrf, self, selfID, member, canInvite, signInOff, people, agentsFailed, retryAgents, children }: Props) {
+function TeamSignIn({ csrf, expanded }: { csrf: string; expanded: boolean }) {
+  const [settings, setSettings] = useState<SignInSettings>();
+  const [attempt, setAttempt] = useState(0);
+  const [join, setJoin] = useState('invited');
+  const [group, setGroup] = useState('');
+  const [pending, setPending] = useState<'test' | 'save'>();
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    if (!expanded || settings) return;
+    let live = true;
+    setError('');
+    void call<SignInSettings>(csrf, '/sign-in').then(value => {
+      if (!live) return;
+      if (!Array.isArray(value.services) || !value.oidc) throw new Error();
+      setSettings(value);
+      setJoin(value.join);
+      setGroup(value.group);
+    }).catch(() => { if (live) setError('Could not load sign-in settings.'); });
+    return () => { live = false; };
+  }, [csrf, expanded, settings, attempt]);
+
+  async function update(action: 'test' | 'save') {
+    if (pending || !settings) return;
+    setPending(action);
+    setError('');
+    setSaved(false);
+    try {
+      if (action === 'test') {
+        const result = await call<SignInSettings>(csrf, '/sign-in/test', 'POST');
+        setSettings({ ...settings, oidc: result.oidc });
+        announce(serviceStatus[result.oidc.state], result.oidc.state === 'ok' ? 'polite' : 'assertive');
+      } else {
+        const result = await call<SignInSettings>(csrf, '/sign-in', 'PUT', { join, group: group.trim() });
+        setSettings(result);
+        setJoin(result.join);
+        setGroup(result.group);
+        setSaved(true);
+        announce('Sign-in settings saved.', 'polite');
+      }
+    } catch (cause) {
+      setError(action === 'test' ? 'Could not test the service. Try again.' : (cause instanceof RequestFailure && cause.message) || 'Sign-in settings were not saved. Try again.');
+    } finally {
+      setPending(undefined);
+    }
+  }
+
+  useAnnounce(error, 'assertive');
+  useAnnounce(expanded && !settings && !error && 'Loading sign-in settings', 'polite', 1000);
+  const failure = error && <p className="github-field-error" data-message="error">{error}</p>;
+  if (!expanded) return settings ? failure || null : null;
+  if (!settings) return error ? <>{failure}<button type="button" className="secondary" onClick={() => setAttempt(n => n + 1)}>Try again</button></> : null;
+  const { services, oidc } = settings;
+  const team = services.find(service => service.id === 'oidc' && service.on);
+  const dirty = join !== settings.join || group !== settings.group;
+  return <section className="team-sign-in" aria-labelledby="team-sign-in-title">
+    <h3 id="team-sign-in-title">Sign-in services</h3>
+    <div className="service-list">{services.filter(service => service.id !== 'oidc').map(service => <span key={service.id}>{service.name} · {service.on ? 'On' : 'Off'}</span>)}</div>
+    {!team ? <p>Team sign-in is off. <a href={signInGuide} target="_blank" rel="noreferrer">Setup guide</a></p> : <>
+      <div className="service-heading"><strong><bdi>{team.name}</bdi> · OIDC</strong>
+        <span data-state={oidc.state}><Icon name={oidc.state === 'ok' ? 'checkCircle' : 'warning'}/>{serviceStatus[oidc.state]}</span>
+      </div>
+      <dl className="teammates-sign-in"><dt>Issuer address</dt><dd>{oidc.issuer}</dd><dt>Client ID</dt><dd>{oidc.client_id}</dd></dl>
+      <form onSubmit={event => { event.preventDefault(); if (dirty) void update('save'); }}>
+        <div><label htmlFor="team-join">Who may join</label>
+          <Select id="team-join" listboxLabel="Who may join" value={join} disabled={!!pending} onChange={event => { setJoin(event.target.value); setSaved(false); }}>
+            <option value="invited">Invited people</option>
+            <option value="everyone">Everyone the service lets in</option>
+          </Select>
+        </div>
+        <div><label htmlFor="team-group">Group (optional)</label>
+          <input id="team-group" autoComplete="off" value={group} readOnly={!!pending} onChange={event => { setGroup(event.target.value); setSaved(false); }}/>
+        </div>
+        {failure}
+        <div className="actions">
+          <button type="button" className="secondary" aria-disabled={!!pending} aria-busy={pending === 'test' || undefined} onClick={() => void update('test')}>{pending === 'test' ? 'Testing…' : 'Test again'}</button>
+          <button type="submit" aria-disabled={!dirty || !!pending} aria-busy={pending === 'save' || undefined}>{pending === 'save' ? 'Saving…' : saved ? 'Saved' : 'Save'}</button>
+        </div>
+      </form>
+    </>}
+  </section>;
+}
+
+type Props = { csrf: string; oidcName?: string; self?: string; selfID?: string; member: boolean; canInvite?: boolean; signInOff?: boolean; people: Person[]; agentsFailed: boolean; retryAgents: () => Promise<void>; children: ReactNode };
+
+export function UsersPage({ csrf, oidcName, self, selfID, member, canInvite, signInOff, people, agentsFailed, retryAgents, children }: Props) {
   const readOnly = signInOff || (member && !canInvite);
   const [panel, setPanel] = useState<'add' | { username: string }>();
   const [byUsername, setByUsername] = useState(false);
@@ -416,7 +508,7 @@ export function UsersPage({ csrf, self, selfID, member, canInvite, signInOff, pe
 
   const methods = (user: User) => <span className="person-methods">
     {user.has_password && <span>Password</span>}
-    {user.sign_in_providers?.map(provider => <span key={provider} className="teammate-provider" data-provider={provider}>{providerNames[provider] ?? provider}</span>)}
+    {user.sign_in_providers?.map(provider => <span key={provider} className="teammate-provider" data-provider={provider}>{providerName(provider, oidcName)}</span>)}
   </span>;
 
   const person = panel && panel !== 'add' ? users?.find(user => user.username === panel.username && !user.removed) : undefined;
@@ -586,6 +678,7 @@ export function UsersPage({ csrf, self, selfID, member, canInvite, signInOff, pe
           <IconButton icon="close" label="Close team settings" onClick={() => { setShowSettings(false); focusAfterRender('settings'); }}/>
         </div>}
         {settings}
+        <TeamSignIn csrf={csrf} expanded={showSettings}/>
       </div>}
       {dialog}
       {(member || hidden || signInOff) && (people.length ? <ul className="teammates-list" aria-label="People">

@@ -6,8 +6,8 @@ import { createHmac } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
-// Google and GitHub sign-in need browser-created accounts (FACTORY_E2E_SETUP_DIR=1) and the fixture's fake
-// provider (FACTORY_E2E_SIGN_IN_PROVIDERS=1), which stands in for Google and GitHub on this computer. It runs on its
+// Provider sign-ins need browser-created accounts (FACTORY_E2E_SETUP_DIR=1) and the fixture's fake
+// provider (FACTORY_E2E_SIGN_IN_PROVIDERS=1), which stands in for Google, GitHub and Harbour on this computer. It runs on its
 // own fixture: its refused sign-ins count toward the same per-client limit as the other setup-directory tests.
 test.skip(process.env.FACTORY_E2E_SETUP_DIR !== '1' || process.env.FACTORY_E2E_SIGN_IN_PROVIDERS !== '1', 'Dedicated sign-in provider fixture');
 
@@ -31,12 +31,12 @@ function authenticatorCode(secret: string, step: number) {
 
 const unlinked = "This account isn't linked to Factory. Sign in with your password and link it from Account, or ask for an invite.";
 const signOut = (page: Page) => page.getByRole('button', { name: 'Sign out', exact: true });
-const linkedCard = (page: Page) => page.getByRole('region', { name: 'Sign in with Google or GitHub', exact: true });
+const linkedCard = (page: Page) => page.getByRole('region', { name: 'Linked sign-ins', exact: true });
 const twoStepCard = (page: Page) => page.getByRole('region', { name: 'Two-step sign-in', exact: true });
 const teammateCard = (page: Page) => page.getByRole('region', { name: 'People', exact: true });
 
-// chooseAtProvider plays the person at the fake Google or GitHub page, which a real provider would show.
-async function chooseAtProvider(page: Page, provider: 'Google' | 'GitHub', account: string) {
+// chooseAtProvider plays the person at the fake service page, which a real provider would show.
+async function chooseAtProvider(page: Page, provider: 'Google' | 'GitHub' | 'Harbour', account: string) {
   await expect(page.getByRole('heading', { name: `Fake ${provider}: choose an account`, exact: true })).toBeVisible();
   await page.getByRole('button', { name: account, exact: true }).click();
 }
@@ -55,7 +55,7 @@ async function freshPage(browser: Browser) {
   return { context, page: await context.newPage() };
 }
 
-test('an admin links Google, signs in with it and still gives the two-step code, and a teammate joins through GitHub', async ({ page, browser }) => {
+test('an admin links Harbour and Google, signs in with both and still gives the two-step code, and a teammate joins through GitHub', async ({ page, browser }) => {
   const { url, operatorPassword } = await runtime();
   if (!operatorPassword) throw new Error('operator password is missing from the setup fixture');
 
@@ -71,10 +71,16 @@ test('an admin links Google, signs in with it and still gives the two-step code,
   await expect(page).toHaveURL(`${url}/ui/`);
   await expect(signOut(page)).toHaveCount(0);
 
+  await expect(page.locator('.sign-in-provider-row button')).toHaveText(['Continue with Harbour', 'Google', 'GitHub']);
   // Linking from Account asks for the password first, then goes to the provider.
   await signInWithPassword(page, url, operatorPassword);
   await openAccount(page);
   await page.getByRole('link', { name: 'Account settings', exact: true }).click();
+  await linkedCard(page).getByRole('button', { name: 'Link Harbour' }).click();
+  await linkedCard(page).getByLabel('Password', { exact: true }).fill(operatorPassword);
+  await linkedCard(page).getByRole('button', { name: 'Continue to Harbour' }).click();
+  await chooseAtProvider(page, 'Harbour', 'owner@example.org');
+  await expect(linkedCard(page).getByRole('button', { name: 'Unlink Harbour' })).toBeVisible();
   const google = linkedCard(page).getByRole('listitem').filter({ hasText: 'Google' });
   await expect(google).toContainText('Not linked');
   await linkedCard(page).getByRole('button', { name: 'Link Google', exact: true }).click();
@@ -100,8 +106,23 @@ test('an admin links Google, signs in with it and still gives the two-step code,
   await openAccount(page);
   await expect(signOut(page)).toBeVisible();
 
+  await openAccount(page);
+  await signOut(page).click();
+  await expect(page.getByRole('button', { name: 'Continue with Harbour' })).toBeVisible();
+  await page.getByRole('button', { name: 'Continue with Harbour' }).click();
+  await chooseAtProvider(page, 'Harbour', 'owner@example.org');
+  await openAccount(page);
+  await expect(signOut(page)).toBeVisible();
+
   // A teammate accepts an invite through GitHub: they choose a username, and the account is created linked to GitHub.
   await visitSettings(page, 'users');
+  await page.getByRole('button', { name: 'Team settings', exact: true }).click();
+  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+  const checked = page.waitForResponse('**/teammates/sign-in/test');
+  await page.getByRole('button', { name: 'Test again' }).click();
+  expect((await checked).ok()).toBe(true);
+  await expect(page.getByRole('button', { name: 'Test again' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Close team settings' }).click();
   await page.getByRole('button', { name: 'Invite', exact: true }).click();
   await teammateCard(page).getByLabel('Their name (optional)', { exact: true }).fill('Noor Haddad');
   await teammateCard(page).getByRole('button', { name: 'Create invite link', exact: true }).click();
@@ -110,6 +131,7 @@ test('an admin links Google, signs in with it and still gives the two-step code,
   await page.getByRole('button', { name: 'Done, I have sent it', exact: true }).click();
   const invited = await freshPage(browser);
   await invited.page.goto(link);
+  await expect(invited.page.getByRole('button', { name: 'Continue with Harbour' })).toBeVisible();
   await expect(invited.page.getByRole('heading', { name: /invited you to Factory$|^You're invited to Factory$/ })).toBeVisible();
   await expect(invited.page.getByLabel('Username', { exact: true })).toHaveValue('noor-haddad');
   await invited.page.getByLabel('Username', { exact: true }).fill('');
