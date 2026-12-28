@@ -103,7 +103,7 @@ export function GoalPlan({ goal, plan, proposals, agents, csrf, changed }: {
   const [open, setOpen] = useState<string[]>([]);
   const [refused, setRefused] = useState<Record<string, string>>({});
   const [pending, setPending] = useState<'accept' | 'dismiss' | ''>('');
-  const [sending, setSending] = useState(false);
+  const [sending, setSending] = useState('');
   const heading = useRef<HTMLHeadingElement>(null);
   const sendBack = useRef<HTMLButtonElement>(null);
   const retry = useRetryKey();
@@ -175,10 +175,10 @@ export function GoalPlan({ goal, plan, proposals, agents, csrf, changed }: {
         </li>;
       })}
     </ul>}
-    {sending ? <SendBack goal={goal.id} csrf={csrf} close={() => { setSending(false); requestAnimationFrame(() => (sendBack.current ?? heading.current)?.focus()); }} changed={changed}/>
+    {sending ? <SendBack planID={sending} goal={goal.id} csrf={csrf} close={() => { setSending(''); requestAnimationFrame(() => (sendBack.current ?? heading.current)?.focus()); }} changed={changed}/>
       : decides && (proposals.length > 0 || canSendBack || status?.key === 'needs_you') && <div className="goal-decision">
         {plan && status?.key === 'needs_you' && <a className="secondary" href={`#request/${encodeURIComponent(plan.thread_id)}`}>Answer</a>}
-        {canSendBack && <button ref={sendBack} type="button" className="secondary" disabled={!!pending} onClick={() => setSending(true)}>Send back</button>}
+        {plan && canSendBack && <button ref={sendBack} type="button" className="secondary" disabled={!!pending} onClick={() => setSending(plan.thread_id)}>Send back</button>}
         {proposals.length > 0 && <>
           <button type="button" aria-busy={pending === 'accept' || undefined} disabled={!chosen.length || !!pending} aria-describedby={chosen.length ? undefined : 'goal-accept-reason'} onClick={() => void accept()}>
             {pending === 'accept' ? 'Adding…' : !chosen.length ? 'Add tickets' : chosen.length === 1 ? 'Add 1 ticket' : `Add ${chosen.length} tickets`}
@@ -189,7 +189,7 @@ export function GoalPlan({ goal, plan, proposals, agents, csrf, changed }: {
   </section>;
 }
 
-function SendBack({ goal, csrf, close, changed }: { goal: string; csrf: string; close: () => void; changed: () => Promise<unknown> }) {
+function SendBack({ goal, planID, csrf, close, changed }: { goal: string; planID: string; csrf: string; close: () => void; changed: () => Promise<unknown> }) {
   const retry = useRetryKey();
   const [comment, setComment] = useState('');
   const [pending, setPending] = useState(false);
@@ -200,7 +200,7 @@ function SendBack({ goal, csrf, close, changed }: { goal: string; csrf: string; 
     if (pending || !comment.trim()) return;
     setPending(true);
     setError('');
-    const result = await runAction({ label: 'Sent back.', inlineFailure: true, run: () => write(goal, 'plan/send-back', csrf, { comment: comment.trim() }, retry.keyFor(comment.trim())) });
+    const result = await runAction({ label: 'Sent back.', inlineFailure: true, run: () => write(goal, 'plan/send-back', csrf, { plan_id: planID, comment: comment.trim() }, retry.keyFor(comment.trim())) });
     if (result.ok) {
       await changed();
       close();
@@ -211,7 +211,7 @@ function SendBack({ goal, csrf, close, changed }: { goal: string; csrf: string; 
   }
   return <form className="goal-send-back" aria-label="Send back" onSubmit={(event) => void send(event)} onKeyDown={(event) => { if (event.key === 'Escape' && !pending) { event.stopPropagation(); close(); } }}>
     <label htmlFor="goal-comment">What should change?</label>
-    <textarea id="goal-comment" autoFocus required rows={3} maxLength={4000} value={comment} onChange={(event) => setComment(event.target.value)}/>
+    <textarea id="goal-comment" readOnly={pending} autoFocus required rows={3} maxLength={4000} value={comment} onChange={(event) => setComment(event.target.value)}/>
     {error && <p className="error" data-message="error">{error}</p>}
     <div className="goal-decision">
       <button type="button" className="secondary" disabled={pending} onClick={close}>Cancel</button>

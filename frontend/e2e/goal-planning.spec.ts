@@ -260,7 +260,9 @@ test('a dismissed proposal leaves, and Undo brings it back', async ({ page }) =>
 
 test('a plan goes back with a comment, which stays when it is not sent', async ({ page }) => {
   const item = new Goal({ plan, proposals: three.slice(0, 2) });
-  item.answers['plan/send-back'] = (route) => route.abort();
+  let reject!: () => void;
+  const delayed = new Promise<void>((resolve) => { reject = resolve; });
+  item.answers['plan/send-back'] = async (route) => { await delayed; await route.abort(); };
   await start(page, [item], goal.name);
   const open = planning(page).getByRole('button', { name: 'Send back' });
   await open.click();
@@ -275,7 +277,11 @@ test('a plan goes back with a comment, which stays when it is not sent', async (
   await comment.fill('Fewer interviews.');
   await shot(page, 'send-back');
   await form.getByRole('button', { name: 'Send back' }).click();
+  await expect(comment).toHaveJSProperty('readOnly', true);
+  await expect(comment).toBeEnabled();
+  reject();
   await expect(form.getByText('Factory could not save this change. Try again.')).toBeVisible();
+  await expect(comment).toBeEditable();
   await expect(comment).toHaveValue('Fewer interviews.');
   await form.getByRole('button', { name: 'Send back' }).click();
   await expect(form).toHaveCount(0);
@@ -285,7 +291,7 @@ test('a plan goes back with a comment, which stays when it is not sent', async (
   await expect(open).toHaveCount(0);
   expect(item.calls[0].key).toBeTruthy();
   expect(item.calls[1].key).toBe(item.calls[0].key);
-  expect(item.calls.at(-1)).toMatchObject({ action: 'plan/send-back', body: { comment: 'Fewer interviews.' } });
+  expect(item.calls.at(-1)).toMatchObject({ action: 'plan/send-back', body: { plan_id: plan.thread_id, comment: 'Fewer interviews.' } });
 });
 
 test('an editor who does not hold the plan decides on proposals but cannot send it back', async ({ page }) => {
