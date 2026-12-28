@@ -18,7 +18,7 @@ const issuedPanel = (page: Page) => page.getByRole('region', { name: /starting p
 
 async function signIn(page: Page, url: string, username: string, password: string) {
   await page.goto(url);
-  await page.getByLabel('Username', { exact: true }).fill(username);
+  await page.getByLabel('Email or username', { exact: true }).fill(username);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 }
@@ -52,10 +52,11 @@ async function openTeammates(page: Page) {
 }
 
 async function addTeammate(page: Page, name: string, username: string) {
-  await page.getByText('Add with a starting password', { exact: true }).click();
-  await teammateCard(page).getByLabel('Name', { exact: true }).fill(name);
-  await teammateCard(page).getByLabel('Username to sign in with', { exact: true }).fill(username);
-  await teammateCard(page).getByRole('button', { name: 'Add person', exact: true }).click();
+  await page.getByRole('button', { name: 'Add person', exact: true }).click();
+  await page.getByRole('button', { name: 'Use username' }).click();
+  await page.getByRole('dialog').getByLabel('Name', { exact: true }).fill(name);
+  await page.getByRole('dialog').getByLabel('Username to sign in with', { exact: true }).fill(username);
+  await page.getByRole('dialog').getByRole('button', { name: 'Add person', exact: true }).click();
   await expect(issuedPanel(page)).toBeVisible();
   await expect(issuedPanel(page)).toBeFocused();
   // The list reloads after the add, so the new teammate is listed with no page reload.
@@ -89,7 +90,7 @@ test('an operator adds a teammate, passes the starting password on once, and the
 
   await expect(teammateCard(page).locator('li', { hasText: 'Riley Chen' }).getByText('Must choose a password')).toBeVisible();
   await issuedPanel(page).getByRole('button', { name: 'Done, I have passed it on', exact: true }).click();
-  await expect(teammateCard(page).getByLabel('Name', { exact: true })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Add person', exact: true })).toBeFocused();
   await expect(issuedPanel(page)).toHaveCount(0);
   await expect(page.getByText(starting)).toHaveCount(0);
   await reopen(page);
@@ -135,12 +136,11 @@ test('an operator resets a password, and removing a teammate ends their access',
 
   const menu = teammateCard(page).getByRole('button', { name: 'Actions for Sam Ortiz' });
   await menu.press('Enter');
-  await page.keyboard.press('Tab');
-  await expect(teammateCard(page).getByRole('button', { name: 'Reset password' })).toBeFocused();
+  await expect(page.getByLabel('Email', { exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(menu).toBeFocused();
   await menu.click();
-  await teammateCard(page).locator('li', { hasText: 'Sam Ortiz' }).getByRole('button', { name: 'Reset password', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Reset password', exact: true }).click();
   await expect(issuedPanel(page).getByRole('heading', { name: 'New starting password for Sam Ortiz' })).toBeVisible();
   await expect(issuedPanel(page)).toBeFocused();
   const reset = (await issuedPanel(page).locator('.teammates-password code').textContent()) ?? '';
@@ -148,16 +148,18 @@ test('an operator resets a password, and removing a teammate ends their access',
   await issuedPanel(page).getByRole('button', { name: 'Done, I have passed it on', exact: true }).click();
 
   await menu.click();
-  await teammateCard(page).locator('li', { hasText: 'Sam Ortiz' }).getByRole('button', { name: 'Remove Sam Ortiz', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove Sam Ortiz', exact: true }).click();
   const confirm = teammateCard(page).getByRole('group', { name: 'Remove Sam Ortiz', exact: true });
   await expect(confirm.getByText('Their past tickets keep their name.')).toBeVisible();
   await confirm.getByRole('button', { name: 'Keep user', exact: true }).click();
   await expect(confirm).toHaveCount(0);
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Remove Sam Ortiz', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
   await expect(menu).toBeFocused();
   await expect(teammateCard(page).locator('li', { hasText: 'Sam Ortiz' }).getByText('Must choose a password')).toBeVisible();
 
   await menu.click();
-  await teammateCard(page).locator('li', { hasText: 'Sam Ortiz' }).getByRole('button', { name: 'Remove Sam Ortiz', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove Sam Ortiz', exact: true }).click();
   await expect(teammateCard(page).getByRole('button', { name: 'Remove Sam Ortiz', exact: true })).toBeFocused();
   await teammateCard(page).getByRole('button', { name: 'Remove Sam Ortiz', exact: true }).click();
   await expect(teammateCard(page).getByText('Sam Ortiz was removed. Their tickets keep their name.')).toBeVisible();

@@ -7,9 +7,9 @@ test('configured password login preserves roles and sign-out login mode', async 
   test.skip(process.env.FACTORY_E2E_PASSWORD_LOGIN !== '1', 'Dedicated password fixture');
   const runtime = JSON.parse(await readFile(dashboardRuntimeFile(test.info()), 'utf8'));
   await page.goto(runtime.url);
-  await expect(page.getByLabel('Username', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Email or username', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Access token', { exact: true })).toHaveCount(0);
-  await page.getByLabel('Username', { exact: true }).fill('owner');
+  await page.getByLabel('Email or username', { exact: true }).fill('owner');
   await page.getByLabel('Password', { exact: true }).fill('wrong password');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.locator('[data-message="error"]')).toContainText('Username or password was not accepted.');
@@ -29,9 +29,9 @@ test('configured password login preserves roles and sign-out login mode', async 
   await expect(password.getByRole('button')).toHaveCount(0);
   await openAccount(page);
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
-  await expect(page.getByLabel('Username', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Email or username', { exact: true })).toBeVisible();
   await reopen(page);
-  await page.getByLabel('Username', { exact: true }).fill('operator');
+  await page.getByLabel('Email or username', { exact: true }).fill('operator');
   await page.getByLabel('Password', { exact: true }).fill(runtime.token);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.getByRole('link', { name: 'Schedules', exact: true }).click();

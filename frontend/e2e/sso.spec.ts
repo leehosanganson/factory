@@ -43,7 +43,7 @@ async function chooseAtProvider(page: Page, provider: 'Google' | 'GitHub', accou
 
 async function signInWithPassword(page: Page, url: string, password: string) {
   await page.goto(url);
-  await page.getByLabel('Username', { exact: true }).fill('operator');
+  await page.getByLabel('Email or username', { exact: true }).fill('operator');
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await openAccount(page);

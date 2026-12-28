@@ -6,7 +6,7 @@
 .agent-state[data-tone=ready] { color: var(--ok); }
 .agent-state[data-tone=waiting] { color: var(--warn); }
 
-.workbench .teammates-page .people-head button.quiet { padding-inline: 0; }
+.workbench .teammates-page .people-head button.quiet { padding-inline: var(--space-2); }
 .teammates-page .team-options { margin-top: var(--space-4); }
 .teammates-page, .compute-list { --team-row: 56px; --face-size: 36px; }
 .teammates-page .page-content { gap: var(--section-space); }
@@ -14,11 +14,6 @@
 .agents-list .agent-state { justify-self: end; }
 .workbench .teammates-page .page-content > section > h2:first-child, .workbench .people-head h2 { font-size: .875rem; font-weight: 600; margin: 0 0 var(--space-2); }
 .teammates-page :is(.teammate-role, .teammate-facts, .agent-program) { font: var(--type-small); }
-.teammates-page :is(.team-options, .starting-password) > summary {
-  display: grid; grid-template-columns: var(--face-size) auto; align-items: center; gap: var(--space-3); width: fit-content;
-  min-height: var(--button-height); padding-block: var(--space-1); color: var(--muted); font: var(--type-small);
-}
-.teammates-page .teammates-settings details > summary::before { margin: 0; justify-self: center; }
 .agents-list, .agent-rows { margin: 0; padding: 0; list-style: none; }
 .workbench .agent-rows > li + li, .teammates-list > li + li, .agents-list > li + li { box-shadow: inset 0 1px var(--line); }
 .people-head.agent-heading { justify-content: flex-start; gap: var(--space-2); }
