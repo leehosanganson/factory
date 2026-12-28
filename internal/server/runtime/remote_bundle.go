@@ -13,8 +13,9 @@ type copyInfo struct {
 	TooLarge     bool
 }
 
-// Filter the scratch index, not the workspace. A secret deleted by a later commit
-// is still in a bundle, so inspect every parent diff, not just the final tree.
+// Filter the scratch index, not the workspace. The bundle gets one new commit with
+// the final files: earlier commits can hold a deleted secret, or the work of a run
+// that the person who downloads the copy may not open.
 func filterDownload(ctx context.Context, worktree string, env []string, base string, info *copyInfo) error {
 	git := func(args ...string) (string, error) {
 		b, err := remoteChangesGit(ctx, worktree, env, args...).Output()
@@ -24,44 +25,28 @@ func filterDownload(ctx context.Context, worktree string, env []string, base str
 	if err != nil {
 		return err
 	}
-	excluded := map[string]bool{}
 	for name := range strings.SplitSeq(paths, "\x00") {
 		if name == "" || !projectsfolder.IsSecretPath(name) {
 			continue
 		}
-		excluded[name] = true
+		info.LeftOut++
 		if _, err = git("--literal-pathspecs", "restore", "--staged", "--source="+base, "--", name); err != nil {
 			return err
 		}
 	}
-	info.LeftOut = len(excluded)
-	if info.Commit != "" {
-		history, err := git("log", "--format=", "--full-history", "--root", "-m", "--no-renames", "--name-only", "-z", info.Commit, "^"+base)
-		if err != nil {
-			return err
-		}
-		for name := range strings.SplitSeq(history, "\x00") {
-			if name != "" && projectsfolder.IsSecretPath(name) {
-				excluded[name] = true
-			}
-		}
-		info.LeftOut = len(excluded)
-	} else if !info.Unfinished || paths == "" {
+	if info.Commit == "" && (!info.Unfinished || paths == "") {
 		return nil
 	}
-	commit := info.Commit
-	if info.Unfinished || info.LeftOut > 0 {
-		tree, err := git("write-tree")
-		if err != nil {
-			return err
-		}
-		commit, err = git("-c", "user.name=Factory", "-c", "user.email=factory@localhost", "commit-tree", strings.TrimSpace(tree), "-p", base, "-m", "Private work copy")
-		if err != nil {
-			return err
-		}
-		if info.Unfinished {
-			info.Commit = strings.TrimSpace(commit)
-		}
+	tree, err := git("write-tree")
+	if err != nil {
+		return err
+	}
+	commit, err := git("-c", "user.name=Factory", "-c", "user.email=factory@localhost", "commit-tree", strings.TrimSpace(tree), "-p", base, "-m", "Private work copy")
+	if err != nil {
+		return err
+	}
+	if info.Unfinished {
+		info.Commit = strings.TrimSpace(commit)
 	}
 	_, err = git("update-ref", "refs/heads/factory-change", strings.TrimSpace(commit))
 	return err

@@ -94,7 +94,7 @@ func buildDownload(ctx context.Context, worktree, title string, info *copyInfo) 
 	if info.Commit != "" {
 		readme = append(readme, []byte("\nBase: "+base+"\nGit: git fetch change.bundle factory-change\n")...)
 		if info.LeftOut > 0 {
-			readme = append(readme, []byte("Filtered copy, not the original commit.\n")...)
+			readme = append(readme, []byte("Some files are not in this copy.\n")...)
 		}
 		bundle, err := zw.CreateHeader(downloadHeader("change.bundle"))
 		if err != nil {

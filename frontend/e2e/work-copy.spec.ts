@@ -38,7 +38,7 @@ for (const [name, delivery, words, action] of [
   } else await expect(download).toHaveAttribute('href', '/ui/api/v1/jobs/run-1/download');
   if (!delivery) {
     await expect(ticket.getByText('Unfinished', { exact: true })).toBeVisible();
-    await expect(ticket.getByText('1 left out')).toBeVisible();
+    await expect(ticket.getByText('1 file not in download')).toBeVisible();
     await expect(ticket.getByText('2 files')).toHaveCount(1);
     const restart = ticket.getByRole('button', { name: 'Start again' });
     expect((await restart.boundingBox())?.y).toBe((await download.boundingBox())?.y);

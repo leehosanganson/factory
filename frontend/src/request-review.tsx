@@ -932,7 +932,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
       <div className="decision-actions" ref={row}>
         {(!copy || delivery) && checks.mark}
         {copy && <FileTotal key={'files-' + job.id} job={job}/>}
-        {!!job?.download_left_out && <span className="copy-line muted"><Icon name="lock"/>{job.download_left_out} left out</span>}
+        {!!job?.download_left_out && <span className="copy-line muted"><Icon name="lock"/>{job.download_left_out === 1 ? '1 file' : `${job.download_left_out} files`} not in download</span>}
         {job?.download_too_large && <span className="muted">Too large to copy</span>}
         {earlierChange && <ResultLinks job={earlierChange} secondary lands={!!approval.button} />}
         {saved?.status === 'succeeded' && !isNotebookJob(saved) && <FolderAction key={'folder-' + saved.id} job={saved} review={review} />}

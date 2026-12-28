@@ -217,6 +217,14 @@ func TestPrivateBundle(t *testing.T) {
 			git("add", ".")
 			git("commit", "-qm", "secret")
 		}
+		if err := os.WriteFile(filepath.Join(root, "old"), []byte("from an earlier run"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		git("add", ".")
+		git("commit", "-qm", "work of an earlier run")
+		if err := os.Remove(filepath.Join(root, "old")); err != nil {
+			t.Fatal(err)
+		}
 		if err := os.WriteFile(filepath.Join(root, "new"), []byte("ok"), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -248,9 +256,12 @@ func TestPrivateBundle(t *testing.T) {
 			return string(out)
 		}
 		run("fetch", "change.bundle", "factory-change")
+		if run("rev-list", "--count", "FETCH_HEAD", "^"+base) != "1\n" || strings.Contains(run("log", "-p", "FETCH_HEAD", "^"+base), "earlier run") {
+			t.Fatal("earlier commits copied")
+		}
 		if secret {
-			if strings.Contains(run("log", "--name-only", "FETCH_HEAD", "^"+base), ".env") || strings.TrimSpace(run("rev-parse", "FETCH_HEAD")) == commit {
-				t.Fatal("secret history copied")
+			if strings.Contains(run("log", "--name-only", "FETCH_HEAD", "^"+base), ".env") {
+				t.Fatal("secret copied")
 			}
 		} else if run("rev-parse", "FETCH_HEAD^{tree}") != tree {
 			t.Fatal("tree changed")
