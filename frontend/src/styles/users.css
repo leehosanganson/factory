@@ -58,6 +58,18 @@
 .teammates-settings .people-head, .people-tools, .person-heading, .person-footer { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); }
 .people-tools { margin-left: auto; gap: 0; }
 .team-options { margin-bottom: var(--space-6); }
+.team-sign-in { max-width: 480px; margin-top: var(--space-6); padding-top: var(--space-4); border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.workbench .team-sign-in h3 { margin: 0; font: var(--type-body); font-weight: 600; }
+.service-list, .service-heading { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.service-list { margin-block: var(--space-2) var(--space-4); color: var(--muted); }
+.service-heading { justify-content: space-between; }
+.service-heading span { display: inline-flex; gap: var(--space-1); align-items: center; color: var(--bad); font: var(--type-small); }
+.service-heading [data-state=ok] { color: var(--ok); }
+.team-sign-in .teammates-sign-in { margin-bottom: var(--space-4); }
+.team-sign-in form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+.team-sign-in :is(input, .select-picker > button) { width: 100%; min-height: 44px; }
+.settings-page .team-sign-in .actions { margin: var(--space-1) 0 0; justify-content: space-between; flex-direction: row; }
+.settings-page .team-sign-in .actions button { width: auto; }
 .person-heading { flex-wrap: nowrap; margin-bottom: var(--space-3); }
 .person-heading > :last-child { margin-left: auto; }
 .person-heading > div, .person-footer code { min-width: 0; overflow-wrap: anywhere; }

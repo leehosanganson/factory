@@ -89,8 +89,10 @@ class Proxy(http.server.BaseHTTPRequestHandler):
             or self.command == "POST" and path in ("/ui/login/code", "/ui/api/v1/account/two-step/start", "/ui/api/v1/account/two-step/enable", "/ui/api/v1/account/two-step/disable", "/ui/api/v1/account/two-step/recovery-codes") and not parsed.query
             or self.command == "GET" and path in ("/ui/invite", "/ui/api/v1/invites") and not parsed.query
             or self.command == "POST" and path in ("/ui/api/v1/invites", "/ui/api/v1/invites/revoke", "/ui/api/v1/invites/check", "/ui/api/v1/invites/accept") and not parsed.query
-            or self.command == "POST" and re.fullmatch(r"/ui/sign-in/(google|github)/start", path) and not parsed.query
-            or self.command == "GET" and re.fullmatch(r"/ui/sign-in/(google|github)/callback", path) and re.fullmatch(r"[A-Za-z0-9_.%=&+-]*", parsed.query)
+            or self.command == "POST" and re.fullmatch(r"/ui/sign-in/(google|github|oidc)/start", path) and not parsed.query
+            or self.command == "GET" and re.fullmatch(r"/ui/sign-in/(google|github|oidc)/callback", path) and re.fullmatch(r"[A-Za-z0-9_.%=&+-]*", parsed.query)
+            or self.command in ("GET", "PUT") and path == "/ui/api/v1/teammates/sign-in" and not parsed.query
+            or self.command == "POST" and path == "/ui/api/v1/teammates/sign-in/test" and not parsed.query
             or self.command == "GET" and path == "/ui/api/v1/account/sign-in" and not parsed.query
             or self.command in ("GET", "POST") and path == "/ui/api/v1/account/agents" and not parsed.query
             or self.command == "POST" and path in ("/ui/api/v1/account/agents/remove", "/ui/api/mcp") and not parsed.query
@@ -143,7 +145,7 @@ def b64url(data: bytes) -> str:
 
 
 class FakeSignInProvider(http.server.BaseHTTPRequestHandler):
-    """A stand-in for Google and GitHub sign-in, used only by the provider sign-in browser tests.
+    """A stand-in for Google, GitHub and team sign-in, used only by the provider sign-in browser tests.
 
     Its pages let the test choose who signs in; its token endpoint checks the PKCE verifier, and
     Google's ID token is signed with a disposable RSA key through the openssl command.
@@ -157,6 +159,7 @@ class FakeSignInProvider(http.server.BaseHTTPRequestHandler):
     # Who can sign in at each provider: (subject or numeric ID, email or login).
     people = {
         "google": [("google-operator", "operator@example.com"), ("google-newcomer", "newcomer@example.com")],
+        "oidc": [("team-owner", "owner@example.org"), ("team-member", "member@example.org")],
         "github": [("9001", "octo-operator"), ("9002", "octo-newcomer")],
     }
     pending: dict[str, dict[str, str]] = {}
@@ -187,16 +190,19 @@ class FakeSignInProvider(http.server.BaseHTTPRequestHandler):
         if provider not in self.clients:
             self.reply(404, b"", "text/plain")
             return
-        if action == "authorize":
+        if provider == "oidc" and action == ".well-known/openid-configuration":
+            issuer = self.origin + "/oidc"
+            self.reply_json(200, {"issuer": issuer, "authorization_endpoint": issuer + "/authorize", "token_endpoint": issuer + "/token", "jwks_uri": issuer + "/keys"})
+        elif action == "authorize":
             query = {key: values[0] for key, values in parse_qs(parsed.query).items()}
             client_id, _ = self.clients[provider]
-            if query.get("client_id") != client_id or query.get("response_type") != "code" or query.get("code_challenge_method") != "S256" or not query.get("state") or not query.get("code_challenge") or not query.get("redirect_uri", "").startswith("https://") or provider == "google" and not query.get("nonce"):
+            if query.get("client_id") != client_id or query.get("response_type") != "code" or query.get("code_challenge_method") != "S256" or not query.get("state") or not query.get("code_challenge") or not query.get("redirect_uri", "").startswith("https://") or provider != "github" and not query.get("nonce"):
                 self.reply(400, b"bad authorization request", "text/plain")
                 return
             request = secrets.token_urlsafe(16)
             with self.lock:
                 self.pending[request] = query
-            name = "Google" if provider == "google" else "GitHub"
+            name = {"google": "Google", "github": "GitHub", "oidc": "Authentik"}[provider]
             choices = "".join(
                 f'<button name="who" value="{index}">{html.escape(label)}</button>' for index, (_, label) in enumerate(self.people[provider])
             )
@@ -206,7 +212,7 @@ class FakeSignInProvider(http.server.BaseHTTPRequestHandler):
                 f'<form method="post" action="/{provider}/approve"><input type="hidden" name="request" value="{request}">{choices}</form></main></body></html>'
             )
             self.reply(200, page.encode(), "text/html; charset=utf-8")
-        elif action == "keys" and provider == "google":
+        elif action == "keys" and provider != "github":
             self.reply_json(200, {"keys": [{"kty": "RSA", "kid": "fixture-key", "alg": "RS256", "use": "sig", "n": b64url(self.modulus), "e": "AQAB"}]})
         elif action == "user" and provider == "github":
             with self.lock:
@@ -241,7 +247,12 @@ class FakeSignInProvider(http.server.BaseHTTPRequestHandler):
             with self.lock:
                 grant = self.grants.pop(form.get("code", ""), None)
             verifier = hashlib.sha256(form.get("code_verifier", "").encode()).digest()
-            if form.get("client_id") != client_id or form.get("client_secret") != client_secret or grant is None or grant["provider"] != provider or form.get("redirect_uri") != grant["redirect_uri"] or b64url(verifier) != grant["challenge"]:
+            if provider == "oidc":
+                expected = base64.b64encode(f"{client_id}:{client_secret}".encode()).decode()
+                authenticated = self.headers.get("Authorization") == "Basic " + expected
+            else:
+                authenticated = form.get("client_id") == client_id and form.get("client_secret") == client_secret
+            if not authenticated or grant is None or grant["provider"] != provider or form.get("redirect_uri") != grant["redirect_uri"] or b64url(verifier) != grant["challenge"]:
                 self.reply_json(400, {"error": "invalid_grant"})
                 return
             if provider == "github":
@@ -252,7 +263,7 @@ class FakeSignInProvider(http.server.BaseHTTPRequestHandler):
                 return
             now = int(time.time())
             header = b64url(json.dumps({"alg": "RS256", "kid": "fixture-key", "typ": "JWT"}).encode())
-            claims = b64url(json.dumps({"iss": f"{self.origin}/google", "aud": client_id, "azp": client_id, "sub": grant["subject"], "email": grant["label"], "email_verified": True, "nonce": grant["nonce"], "iat": now, "exp": now + 600}).encode())
+            claims = b64url(json.dumps({"iss": f"{self.origin}/{provider}", "aud": client_id, "azp": client_id, "sub": grant["subject"], "email": grant["label"], "email_verified": True, "nonce": grant["nonce"], "iat": now, "exp": now + 600}).encode())
             signed = f"{header}.{claims}"
             signature = subprocess.run(["openssl", "dgst", "-sha256", "-sign", str(self.key_file)], input=signed.encode(), capture_output=True, check=True).stdout
             self.reply_json(200, {"access_token": secrets.token_urlsafe(24), "id_token": f"{signed}.{b64url(signature)}", "token_type": "Bearer"})
@@ -375,11 +386,11 @@ def main() -> int:
             setup_environment = {"FACTORY_ADMIN_USERNAME": "operator", "FACTORY_ADMIN_PASSWORD_FILE": str(admin_password_file)}
         fake_provider: ProxyServer | None = None
         if os.environ.get("FACTORY_E2E_SIGN_IN_PROVIDERS") == "1":
-            # Google and GitHub sign-in, pointed at a fake provider on this computer; it needs the setup-directory fixture.
+            # Google, GitHub and team sign-in, pointed at a fake provider on this computer; it needs the setup-directory fixture.
             if os.environ.get("FACTORY_E2E_SETUP_DIR") != "1":
                 raise SystemExit("FACTORY_E2E_SIGN_IN_PROVIDERS=1 needs FACTORY_E2E_SETUP_DIR=1")
             providers = {}
-            for name in ("google", "github"):
+            for name in ("google", "github", "oidc"):
                 client_secret = secrets.token_urlsafe(24)
                 secret_file = root / f"{name}-client-secret"
                 secret_file.write_text(client_secret + "\n")
@@ -398,6 +409,7 @@ def main() -> int:
                 raise RuntimeError("the fake sign-in provider took a port the test server needs; run again")
             fake_provider.daemon_threads = True
             FakeSignInProvider.origin = f"http://127.0.0.1:{fake_provider.server_address[1]}"
+            providers["oidc"].update(name="Authentik", issuer=FakeSignInProvider.origin + "/oidc")
             threading.Thread(target=fake_provider.serve_forever, daemon=True).start()
             setup_environment["FACTORY_SIGN_IN_TEST_ORIGIN"] = FakeSignInProvider.origin
         config_path = root / "server.json"

@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -52,9 +53,10 @@ func accountSignIn(account restserver.Account) completedSignIn {
 type session struct {
 	completedSignIn
 	// local means this process holds the session, not the durable store.
-	local bool
-	hash  string
-	csrf  string
+	service string
+	local   bool
+	hash    string
+	csrf    string
 }
 
 var (
@@ -65,11 +67,21 @@ var (
 	errSessionsUnavailable = errors.New("sign-in state is unavailable, try again")
 )
 
+func (h *Handler) teamFingerprint() string {
+	p := h.signInProvider(teamProvider)
+	if p == nil || p.team == nil {
+		return ""
+	}
+	return sessionHash(p.team.config.Issuer + "\x00" + p.team.config.ClientID)
+}
+
 // KeepSessions stores sign-ins in store, so they survive a restart. Without it they live in process memory.
 func (h *Handler) KeepSessions(store restjobs.DashboardSessionStore) error {
-	for _, name := range []string{"google", "github"} {
+	for _, name := range []string{"google", "github", teamProvider} {
 		allowed := ""
-		if h.signInProvider(name) != nil {
+		if name == teamProvider {
+			allowed = h.teamFingerprint()
+		} else if h.signInProvider(name) != nil {
 			allowed = "enabled"
 		}
 		if err := store.SetDashboardLink(context.Background(), name, "", allowed); err != nil {
@@ -130,12 +142,22 @@ func (h *Handler) startSession(w http.ResponseWriter, r *http.Request, signedIn 
 		return session{}, errSignInRefused
 	}
 	current := session{completedSignIn: signedIn, hash: sessionHash(token), csrf: sessionCSRF(token)}
+	// Store the service binding with the sign-in kind, independent of
+	// password and two-step changes that rotate the account credential.
+	kind := string(signedIn.kind)
+	if signedIn.provider == teamProvider {
+		current.service = h.teamFingerprint()
+		if current.service == "" {
+			return session{}, errSignInRefused
+		}
+		kind += ":" + current.service
+	}
 	store := h.sessions
 	if signedIn.kind == signInOff {
 		store = h.localSessions
 	}
 	now := h.now()
-	err = store.CreateDashboardSession(r.Context(), restjobs.DashboardSession{TokenHash: current.hash, Provider: signedIn.provider, Link: signedIn.link, Kind: string(signedIn.kind), PrincipalID: signedIn.principal.ID, Role: signedIn.principal.Role, Username: signedIn.username, Credential: signedIn.credential, ExpiresAt: now.Add(sessionTTL)}, now, maxLiveSessions)
+	err = store.CreateDashboardSession(r.Context(), restjobs.DashboardSession{TokenHash: current.hash, Provider: signedIn.provider, Link: signedIn.link, Kind: kind, PrincipalID: signedIn.principal.ID, Role: signedIn.principal.Role, Username: signedIn.username, Credential: signedIn.credential, ExpiresAt: now.Add(sessionTTL)}, now, maxLiveSessions)
 	if errors.Is(err, restjobs.ErrDashboardSessionsFull) {
 		return session{}, errors.New("session capacity full")
 	}
@@ -168,8 +190,10 @@ func (h *Handler) sessionFor(ctx context.Context, token string) (session, error)
 	if err != nil {
 		return session{}, errSessionsUnavailable
 	}
+	kind, service, _ := strings.Cut(stored.Kind, ":")
 	current := session{
-		completedSignIn: completedSignIn{kind: signInKind(stored.Kind), provider: stored.Provider, principal: restserver.Principal{ID: stored.PrincipalID, Role: stored.Role}, username: stored.Username, credential: stored.Credential},
+		service:         service,
+		completedSignIn: completedSignIn{kind: signInKind(kind), provider: stored.Provider, principal: restserver.Principal{ID: stored.PrincipalID, Role: stored.Role}, username: stored.Username, credential: stored.Credential},
 		local:           local,
 		hash:            hash,
 		csrf:            sessionCSRF(token),
@@ -192,6 +216,9 @@ func (h *Handler) stillSignedIn(token string, signedIn session) bool {
 	case signInAccount:
 		if h.accounts == nil || !h.accounts.CredentialCurrent(signedIn.username, signedIn.credential) {
 			return false
+		}
+		if signedIn.provider == teamProvider {
+			return signedIn.service != "" && signedIn.service == h.teamFingerprint()
 		}
 		return signedIn.provider == "" || h.signInProvider(signedIn.provider) != nil
 	case signInPassword:
@@ -291,9 +318,10 @@ func (m *memorySessions) purgeLocked(now time.Time) {
 func (m *memorySessions) SetDashboardLink(_ context.Context, provider, username, link string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	previous := m.links[[2]string{provider, username}]
 	m.links[[2]string{provider, username}] = link
 	for hash, s := range m.live {
-		if s.Provider == provider && (username == s.Username || username == "" && link == "") {
+		if s.Provider == provider && (username == s.Username || username == "" && (link == "" || previous != link)) {
 			delete(m.live, hash)
 		}
 	}
@@ -307,7 +335,7 @@ func (m *memorySessions) CreateDashboardSession(_ context.Context, session restj
 	if session.Provider != "" {
 		provider, configured := m.links[[2]string{session.Provider, ""}]
 		link, changed := m.links[[2]string{session.Provider, session.Username}]
-		if session.Link == "" || configured && provider == "" || changed && link != session.Link {
+		if session.Link == "" || configured && provider == "" || !session.MatchesProvider(provider) || changed && link != session.Link {
 			return errSignInRefused
 		}
 	}
@@ -338,7 +366,7 @@ func (m *memorySessions) DashboardSession(_ context.Context, hash string, now ti
 	defer m.mu.Unlock()
 	m.purgeLocked(now)
 	current, ok := m.live[hash]
-	if !ok {
+	if !ok || !current.MatchesProvider(m.links[[2]string{current.Provider, ""}]) {
 		return restjobs.DashboardSession{}, restjobs.ErrNotFound
 	}
 	return current, nil

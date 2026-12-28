@@ -74,8 +74,10 @@ func New(api *restapi.Handler, operatorID string, passwords ...*restserver.Passw
 func NewWithSetup(api *restapi.Handler, operatorID string, accounts *restserver.AccountStore, front *LocalFront, providers ...*SignInProvider) *Handler {
 	h := New(api, operatorID)
 	h.accounts, h.front, h.providers = accounts, front, providers
+	h.localSessions.links[[2]string{teamProvider, ""}] = h.teamFingerprint()
 	h.bindIdentityChanges()
 	if accounts != nil {
+		accounts.BindSignInService(h.teamFingerprint())
 		accounts.OnAgentNames(h.agentLabels)
 	}
 	return h
@@ -128,7 +130,7 @@ func (h *Handler) sessionReply(current session) (map[string]any, error) {
 		reply["starting_password_known"] = true
 	}
 	if h.accounts != nil {
-		reply["sign_in_providers"] = h.signInProviderNames()
+		h.addSignInProviders(reply)
 		if email := h.accounts.Email(current.username); email != "" {
 			reply["email"] = email
 		}
@@ -276,7 +278,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		} else {
 			reply = map[string]any{"authenticated": false, "password_login": h.passwordLoginEnabled(), "execution_ready": h.api.AcceptsWork()}
 			if h.accounts != nil {
-				reply["sign_in_providers"] = h.signInProviderNames()
+				h.addSignInProviders(reply)
 			}
 			writeJSON(w, http.StatusOK, reply)
 		}

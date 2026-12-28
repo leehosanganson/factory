@@ -109,7 +109,7 @@ func TestSwitchOffSurvivesRestartWithoutSessionSweep(t *testing.T) {
 		t.Fatalf("reset of a turned off account: %v", err)
 	}
 	s = OpenAccountStore(path, "admin", nil)
-	if _, ok := s.SignInWithIdentity("google", danaGoogle.Subject); ok {
+	if _, ok := s.SignInIdentity(danaGoogle); ok {
 		t.Fatal("disabled identity signed in or linked by email")
 	}
 	if _, err := s.SetTeammateEnabled("dana", true); err != nil {
@@ -118,7 +118,7 @@ func TestSwitchOffSurvivesRestartWithoutSessionSweep(t *testing.T) {
 	if s.CredentialCurrent("dana", a.Credential()) {
 		t.Fatal("old session works again")
 	}
-	if signed, ok := s.SignInWithIdentity("google", danaGoogle.Subject); !ok || signed.Username != "dana" {
+	if signed, ok := s.SignInIdentity(danaGoogle); !ok || signed.Username != "dana" {
 		t.Fatal("identity not restored")
 	}
 	if _, _, err := s.RemoveTeammate("dana"); err != nil {

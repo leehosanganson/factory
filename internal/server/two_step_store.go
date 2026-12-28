@@ -312,6 +312,9 @@ func (s *AccountStore) CompleteSignIn(account Account, code string) (signedIn Ac
 	if index < 0 || !s.accounts[index].Enabled || s.accounts[index].TwoStep == nil || s.accounts[index].credential() != account.credential {
 		return Account{}, false, errSecondStepExpired
 	}
+	if !s.groupAllowedLocked(Identity{Provider: account.Provider, Groups: account.pendingGroups}) {
+		return Account{}, false, errSecondStepExpired
+	}
 	updated, recovery, ok := s.checkCodeLocked(s.accounts[index], code, true)
 	if !ok {
 		return Account{}, false, errWrongCode

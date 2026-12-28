@@ -5,8 +5,11 @@ go 1.26.12
 require (
 	github.com/a2aproject/a2a-go/v2 v2.9.0
 	github.com/betterleaks/betterleaks/v2 v2.0.3
+	github.com/coreos/go-oidc/v3 v3.22.0
+	github.com/go-jose/go-jose/v4 v4.1.8
 	github.com/jackc/pgx/v5 v5.13.0
 	golang.org/x/mod v0.42.0
+	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/text v0.43.0
 	modernc.org/sqlite v1.64.0

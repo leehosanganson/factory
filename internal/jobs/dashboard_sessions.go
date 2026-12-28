@@ -35,10 +35,15 @@ type DashboardSession struct {
 	ExpiresAt  time.Time
 }
 
+// MatchesProvider checks the service binding encoded in team session kinds.
+func (s DashboardSession) MatchesProvider(fingerprint string) bool {
+	return s.Provider != "oidc" || fingerprint != "" && s.Kind == "account:"+fingerprint
+}
+
 // DashboardSessionStore keeps sign-ins across a restart. Only the durable stores implement it.
 type DashboardSessionStore interface {
 	// SetDashboardLink changes the allowed link and ends sessions from the old one.
-	// An empty username sets provider availability; an empty link denies sign-in.
+	// An empty username sets the provider fingerprint; an empty link denies sign-in.
 	SetDashboardLink(ctx context.Context, provider, username, link string) error
 	// CreateDashboardSession drops expired sessions and the principal's oldest at its cap, or returns
 	// ErrDashboardSessionsFull when limit sessions are already live.
@@ -64,9 +69,11 @@ func createDashboardSessionTx(ctx context.Context, tx *sql.Tx, session Dashboard
 	}
 	if session.Provider != "" {
 		var blocked bool
+		var provider string
 		err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM factory_dashboard_links WHERE provider=$1 AND
-			((username='' AND link='') OR (username=$2 AND link<>$3)))`, session.Provider, session.Username, session.Link).Scan(&blocked)
-		if err != nil || blocked || session.Link == "" {
+   ((username='' AND link='') OR (username=$2 AND link<>$3))),
+   COALESCE((SELECT link FROM factory_dashboard_links WHERE provider=$1 AND username=''), '')`, session.Provider, session.Username, session.Link).Scan(&blocked, &provider)
+		if err != nil || blocked || session.Link == "" || !session.MatchesProvider(provider) {
 			return errDashboardSessionsUnavailable
 		}
 	}
@@ -98,13 +105,19 @@ func readDashboardSession(ctx context.Context, db *sql.DB, tokenHash string, now
 	defer cancel()
 	session := DashboardSession{TokenHash: tokenHash}
 	var expires int64
-	err := db.QueryRowContext(ctx, `SELECT kind,principal_id,role,username,credential,expires_at_ms,provider,created_order FROM factory_dashboard_sessions WHERE token_hash=$1 AND expires_at_ms>$2`, tokenHash, now.UnixMilli()).
-		Scan(&session.Kind, &session.PrincipalID, &session.Role, &session.Username, &session.Credential, &expires, &session.Provider, &session.CreatedOrder)
+	var provider string
+	err := db.QueryRowContext(ctx, `SELECT kind,principal_id,role,username,credential,expires_at_ms,provider,created_order,
+ COALESCE((SELECT link FROM factory_dashboard_links WHERE provider=s.provider AND username=''), '')
+ FROM factory_dashboard_sessions s WHERE token_hash=$1 AND expires_at_ms>$2`, tokenHash, now.UnixMilli()).
+		Scan(&session.Kind, &session.PrincipalID, &session.Role, &session.Username, &session.Credential, &expires, &session.Provider, &session.CreatedOrder, &provider)
 	if errors.Is(err, sql.ErrNoRows) {
 		return DashboardSession{}, ErrNotFound
 	}
 	if err != nil {
 		return DashboardSession{}, errDashboardSessionsUnavailable
+	}
+	if !session.MatchesProvider(provider) {
+		return DashboardSession{}, ErrNotFound
 	}
 	session.ExpiresAt = time.UnixMilli(expires).UTC()
 	return session, nil
@@ -142,10 +155,10 @@ func setDashboardLink(ctx context.Context, db *sql.DB, provider, username, link 
 			return errDashboardSessionsUnavailable
 		}
 	}
-	if username != "" || link == "" {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM factory_dashboard_sessions WHERE provider=$1 AND ($2='' OR username=$2)`, provider, username); err != nil {
-			return errDashboardSessionsUnavailable
-		}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM factory_dashboard_sessions WHERE provider=$1 AND
+ (username=$2 OR ($2='' AND ($3='' OR NOT EXISTS
+ (SELECT 1 FROM factory_dashboard_links WHERE provider=$1 AND username='' AND link=$3))))`, provider, username, link); err != nil {
+		return errDashboardSessionsUnavailable
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_dashboard_links(provider,username,link) VALUES($1,$2,$3)
 		ON CONFLICT(provider,username) DO UPDATE SET link=excluded.link`, provider, username, link); err != nil {

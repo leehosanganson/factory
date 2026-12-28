@@ -14,7 +14,7 @@ export const passwordAdvice = 'Check both, then try again. If you forgot your pa
 
 // SignInPage is the first screen for someone who already has an account: an email or username and a password, or an access token
 // on a server without password accounts.
-export function SignInPage({ passwordLogin, username, onUsername, secret, onSecret, pending, error, notice, hint, onSubmit, providers, providerPending, onProvider, onProviderBack }: {
+export function SignInPage({ passwordLogin, username, onUsername, secret, onSecret, pending, error, notice, hint, onSubmit, oidcName, providers, providerPending, onProvider, onProviderBack }: {
   passwordLogin: boolean;
   username: string;
   onUsername: (value: string) => void;
@@ -25,6 +25,7 @@ export function SignInPage({ passwordLogin, username, onUsername, secret, onSecr
   notice: string;
   hint: string;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  oidcName?: string;
   providers: string[];
   providerPending: string;
   onProvider: (provider: string) => void;
@@ -53,8 +54,8 @@ export function SignInPage({ passwordLogin, username, onUsername, secret, onSecr
         <p className="error" data-message="error">{error}</p>
         {error === passwordRefused && <p className="entry-hint">{passwordAdvice}</p>}
       </div>
-      <button type="submit" aria-busy={pending || undefined} aria-disabled={pending}>{pending ? 'Signing in…' : 'Sign in'}</button>
+      <button type="submit" aria-busy={pending || undefined} aria-disabled={pending || providerPending !== ''}>{pending ? 'Signing in…' : 'Sign in'}</button>
     </form>
-    <ProviderButtons providers={providers} pending={providerPending} onChoose={onProvider} onBack={onProviderBack}/>
+    <ProviderButtons oidcName={oidcName} providers={providers} pending={pending ? 'password' : providerPending} onChoose={onProvider} onBack={onProviderBack}/>
   </EntryPage>;
 }

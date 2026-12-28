@@ -56,6 +56,17 @@ When('I name the agent {string}', async ({ page, factory }, name: string) => {
   await page.goto(back);
 });
 
+When('I let everyone in the {string} group join through the team service', async ({ page }, group: string) => {
+  await page.getByRole('button', { name: 'Team settings', exact: true }).click();
+  const services = page.getByRole('region', { name: 'Sign-in services' });
+  await expect(services).toContainText('Connected');
+  await services.getByLabel('Who may join').click();
+  await page.getByRole('option', { name: 'Everyone the service lets in' }).click();
+  await services.getByLabel('Group (optional)').fill(group);
+  await services.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(services.getByRole('button', { name: 'Saved' })).toBeVisible();
+});
+
 When('I sign out', ({ page }) => signOut(page));
 When('I sign in with my password', ({ page }) => signIn(page, owner));
 When('I sign in with the password {string}', ({ page }, password: string) => signIn(page, { ...owner, password }));

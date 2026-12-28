@@ -8,7 +8,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/coreos/go-oidc/v3/oidc"
 	restserver "github.com/leehosanganson/factory/internal/server"
+	"golang.org/x/oauth2"
 )
 
 const (
@@ -42,13 +44,15 @@ const (
 // for one signed-in session whose password was just checked, or one invite and
 // the name and username chosen for it.
 type signInFlow struct {
-	provider    *SignInProvider
-	purpose     flowPurpose
-	state       string
-	verifier    string
-	nonce       string
-	redirectURI string
-	expires     time.Time
+	provider        *SignInProvider
+	oauth           oauth2.Config
+	idTokenVerifier *oidc.IDTokenVerifier
+	purpose         flowPurpose
+	state           string
+	verifier        string
+	nonce           string
+	redirectURI     string
+	expires         time.Time
 	// A link names the session and the credential its password check saw.
 	username   string
 	credential string
@@ -79,6 +83,13 @@ func (h *Handler) signInProviderNames() []string {
 		names = append(names, provider.Name)
 	}
 	return names
+}
+
+func (h *Handler) addSignInProviders(reply map[string]any) {
+	reply["sign_in_providers"] = h.signInProviderNames()
+	if p := h.signInProvider(teamProvider); p != nil {
+		reply["sign_in_names"] = map[string]string{teamProvider: p.team.config.Name}
+	}
 }
 
 // serveProviderSignIn handles /ui/sign-in/<provider>/start, which begins a
@@ -189,6 +200,19 @@ func (h *Handler) replyWithFlow(w http.ResponseWriter, r *http.Request, flow *si
 	now := h.now()
 	flow.state, flow.verifier, flow.nonce = state, verifier, nonce
 	flow.redirectURI = "https://" + r.Host + signInFlowPrefix + flow.provider.Name + "/callback"
+	var address string
+	if team := flow.provider.team; team != nil {
+		policy, err := h.accounts.SignInPolicy()
+		if err == nil {
+			address = team.authorize(r.Context(), flow, policy.Group)
+		}
+		if address == "" {
+			writeAccountError(w, http.StatusServiceUnavailable, "unavailable", "Team sign-in is unavailable.")
+			return
+		}
+	} else {
+		address = flow.provider.authorizeURL(flow)
+	}
 	flow.expires = now.Add(signInFlowTTL)
 	h.mu.Lock()
 	for key, waiting := range h.flows {
@@ -205,7 +229,7 @@ func (h *Handler) replyWithFlow(w http.ResponseWriter, r *http.Request, flow *si
 	// SameSite=Lax, not Strict: the provider sends the browser back with a
 	// top-level GET from its own site, and a Strict cookie would not come with it.
 	http.SetCookie(w, &http.Cookie{Name: signInFlowCookieName, Value: id, Path: signInFlowPrefix, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode, Expires: flow.expires, MaxAge: int(signInFlowTTL.Seconds())})
-	writeJSON(w, http.StatusOK, map[string]string{"url": flow.provider.authorizeURL(flow)})
+	writeJSON(w, http.StatusOK, map[string]string{"url": address})
 }
 
 // makeRoomForFlowLocked keeps the flow table bounded without ever refusing a
@@ -301,10 +325,14 @@ func (h *Handler) providerCallback(w http.ResponseWriter, r *http.Request, provi
 }
 
 func (h *Handler) finishSignIn(w http.ResponseWriter, r *http.Request, flow *signInFlow, identity restserver.Identity, client string) {
-	account, ok := h.accounts.SignInWithIdentity(identity.Provider, identity.Subject)
+	account, ok := h.accounts.SignInIdentity(identity)
 	if !ok {
 		h.providerFailed(client, flow.provider, "the identity is not linked to an enabled account")
-		finishFlow(w, r, flow, "unlinked")
+		if identity.Provider == teamProvider {
+			finishFlow(w, r, flow, "refused")
+		} else {
+			finishFlow(w, r, flow, "unlinked")
+		}
 		return
 	}
 	if account.NeedsSecondStep() {
@@ -354,6 +382,9 @@ func (h *Handler) finishInvite(w http.ResponseWriter, r *http.Request, flow *sig
 	account, err := h.accounts.AcceptInviteWithIdentity(flow.inviteToken, flow.inviteName, flow.inviteUsername, identity)
 	switch {
 	case err == nil:
+	case isAccountError(err, "team_refused"):
+		finishFlow(w, r, flow, "refused")
+		return
 	case isAccountError(err, "invite_invalid"):
 		finishFlow(w, r, flow, "invalid")
 		return
@@ -434,9 +465,14 @@ func (h *Handler) serveAccountSignIn(w http.ResponseWriter, r *http.Request, cur
 	}
 	switch {
 	case r.URL.Path == accountSignInPath && r.Method == http.MethodGet:
-		linked := []map[string]string{}
+		linked := []map[string]any{}
+		team := h.signInProvider(teamProvider)
 		for _, identity := range h.accounts.LinkedIdentities(current.username) {
-			linked = append(linked, map[string]string{"provider": identity.Provider, "label": identity.Label, "linked_at": identity.LinkedAt})
+			item := map[string]any{"provider": identity.Provider, "label": identity.Label, "linked_at": identity.LinkedAt}
+			if identity.Provider == teamProvider && (team == nil || identity.Issuer != team.team.config.Issuer) {
+				item["inactive"] = true
+			}
+			linked = append(linked, item)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"providers": h.signInProviderNames(), "linked": linked, "password": h.accounts.HasPassword(current.username)})
 	case r.URL.Path == accountLinkPath && r.Method == http.MethodPost:
@@ -472,8 +508,8 @@ func (h *Handler) linkProvider(w http.ResponseWriter, r *http.Request, current s
 	if !allowed {
 		return
 	}
-	defer release()
 	credential, err := h.accounts.ConfirmPassword(current.username, input.Password)
+	release()
 	if err != nil {
 		if isAccountError(err, "wrong_password") {
 			h.signInFailed(client, user)

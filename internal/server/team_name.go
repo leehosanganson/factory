@@ -33,8 +33,10 @@ func (s *AccountStore) SetTeamName(name string) (string, error) {
 	if name == s.teamName {
 		return name, nil
 	}
+	previous := s.teamName
 	s.teamName = name
 	if err := s.commitLocked(s.accounts, s.invites); err != nil {
+		s.teamName = previous
 		return "", err
 	}
 	return name, nil

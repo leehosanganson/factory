@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -24,18 +25,18 @@ func linkIdentity(t *testing.T, store *AccountStore, username, password string, 
 
 func TestLinkedIdentitySignsInToItsAccount(t *testing.T) {
 	store, path, _ := twoStepStore(t)
-	if _, ok := store.SignInWithIdentity("google", danaGoogle.Subject); ok {
+	if _, ok := store.SignInIdentity(danaGoogle); ok {
 		t.Fatal("an unlinked identity signed in")
 	}
 	linkIdentity(t, store, "dana", danaPassword, danaGoogle)
-	account, ok := OpenAccountStore(path, "admin", nil).SignInWithIdentity("google", danaGoogle.Subject)
+	account, ok := OpenAccountStore(path, "admin", nil).SignInIdentity(danaGoogle)
 	if !ok || account.Username != "dana" || account.Principal != (Principal{ID: "tm-dana", Role: "submitter"}) || account.NeedsSecondStep() {
 		t.Fatalf("account = %+v, %v", account, ok)
 	}
 	if !store.CredentialCurrent("dana", account.Credential()) {
 		t.Fatal("the identity sign-in does not carry the account's credential")
 	}
-	if _, ok := store.SignInWithIdentity("github", danaGoogle.Subject); ok {
+	if _, ok := store.SignInIdentity(Identity{Provider: "github", Subject: danaGoogle.Subject}); ok {
 		t.Fatal("a subject signed in through another provider")
 	}
 	linked := store.LinkedIdentities("dana")
@@ -62,7 +63,7 @@ func TestLinkingNeedsTheCurrentPasswordAndAnUnchangedAccount(t *testing.T) {
 	if err := store.LinkIdentity("dana", credential, danaGoogle); accountCode(err) != "changed_elsewhere" {
 		t.Fatalf("link after a password change: %v", err)
 	}
-	if _, ok := store.SignInWithIdentity("google", danaGoogle.Subject); ok {
+	if _, ok := store.SignInIdentity(danaGoogle); ok {
 		t.Fatal("a refused link still signs in")
 	}
 }
@@ -89,7 +90,7 @@ func TestAnIdentityLinksToOneAccountAndOnePerProvider(t *testing.T) {
 	if err := store.LinkIdentity("dana", dana, Identity{Provider: "github", Subject: "12345", Label: "dana-gh"}); err != nil {
 		t.Fatalf("a GitHub account next to a Google one: %v", err)
 	}
-	if account, ok := store.SignInWithIdentity("google", danaGoogle.Subject); !ok || account.Username != "dana" {
+	if account, ok := store.SignInIdentity(danaGoogle); !ok || account.Username != "dana" {
 		t.Fatal("a refused link moved the identity")
 	}
 }
@@ -106,7 +107,7 @@ func TestUnlinkNeedsThePassword(t *testing.T) {
 	if err := store.UnlinkIdentity("dana", danaPassword, "google"); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := OpenAccountStore(path, "admin", nil).SignInWithIdentity("google", danaGoogle.Subject); ok {
+	if _, ok := OpenAccountStore(path, "admin", nil).SignInIdentity(danaGoogle); ok {
 		t.Fatal("an unlinked identity still signs in")
 	}
 	data, _ := os.ReadFile(path)
@@ -127,14 +128,14 @@ func TestIdentitySignInKeepsTwoStepAndRefusesRemovedTeammates(t *testing.T) {
 	store, _, now := twoStepStore(t)
 	linkIdentity(t, store, "dana", danaPassword, danaGoogle)
 	enableTwoStep(t, store, "dana", danaPassword, *now)
-	account, ok := store.SignInWithIdentity("google", danaGoogle.Subject)
+	account, ok := store.SignInIdentity(danaGoogle)
 	if !ok || !account.NeedsSecondStep() {
 		t.Fatalf("two-step account signed in with the identity alone: %+v", account)
 	}
 	if _, _, err := store.RemoveTeammate("dana"); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := store.SignInWithIdentity("google", danaGoogle.Subject); ok {
+	if _, ok := store.SignInIdentity(danaGoogle); ok {
 		t.Fatal("a removed teammate signed in with a linked identity")
 	}
 	if _, _, err := store.CompleteSignIn(account, "000000"); accountCode(err) != "sign_in_expired" {
@@ -165,7 +166,7 @@ func TestInviteWithIdentityCreatesALinkedAccountWithoutAPassword(t *testing.T) {
 		t.Fatalf("second accept: %v", err)
 	}
 	reopened := OpenAccountStore(path, "admin", nil)
-	if signedIn, ok := reopened.SignInWithIdentity("google", danaGoogle.Subject); !ok || signedIn.Username != "dana" {
+	if signedIn, ok := reopened.SignInIdentity(danaGoogle); !ok || signedIn.Username != "dana" {
 		t.Fatal("the invite did not link the identity")
 	}
 	// No password works, not even an empty one, and password-confirmed changes say why.
@@ -202,6 +203,18 @@ func TestInviteWithATakenIdentityKeepsTheInvite(t *testing.T) {
 	}
 	if len(store.PendingInvites("owner", true)) != 1 || len(store.Teammates()) != 0 {
 		t.Fatal("a refused invite accept changed the accounts")
+	}
+}
+
+func TestInviteWithAnInvalidTeamIdentityIsRefusedNeutrally(t *testing.T) {
+	store, _ := newAccountStore(t, nil)
+	_, token := createInvite(t, store, "Dana Lee", 7)
+	identity := Identity{Provider: "oidc", Issuer: "https://team.example", Subject: "1", Label: strings.Repeat("a", maxIdentityLabelBytes+1)}
+	if _, err := store.AcceptInviteWithIdentity(token, nil, "dana", identity); accountCode(err) != "team_refused" {
+		t.Fatalf("invite with an oversized email label: %v", err)
+	}
+	if len(store.PendingInvites("owner", true)) != 1 {
+		t.Fatal("a refused invite accept used up the invite")
 	}
 }
 

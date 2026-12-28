@@ -78,6 +78,9 @@ func redactServerSecrets(config restserver.Config) func(string) string {
 	add(providerToken(config.Provider))
 	files := []string{config.APIKeyFile, config.WebUI.ModelKeySecretFile}
 	if providers := config.WebUI.SignInProviders; providers != nil {
+		if providers.OIDC != nil && providers.OIDC.Valid(config.WebUI.SetupDirectory) {
+			files = append(files, providers.OIDC.ClientSecretFile)
+		}
 		for _, provider := range []*restserver.SignInProviderConfig{providers.Google, providers.GitHub} {
 			if provider != nil {
 				files = append(files, provider.ClientSecretFile)

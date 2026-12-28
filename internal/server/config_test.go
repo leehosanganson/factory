@@ -846,6 +846,10 @@ func TestSignInProvidersAreStrictAndNeedTheSetupDirectory(t *testing.T) {
 	if providers == nil || providers.Google == nil || providers.Google.ClientID != "123.apps.googleusercontent.com" || providers.Google.ClientSecretFile != "/run/google-secret" || providers.GitHub == nil || providers.GitHub.ClientID != "Iv1.abc" {
 		t.Fatalf("sign-in providers = %+v", providers)
 	}
+	_, err = LoadConfig(writeConfig(t, `{`+base+`,"web_ui":{`+setup+`,"sign_in_providers":{"oidc":{"name":"Team","issuer":"https://team.example/","client_id":"factory","client_secret_file":"/run/team"}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
 	only, err := LoadConfig(writeConfig(t, `{`+base+`,"web_ui":{`+setup+`,"sign_in_providers":{"github":{"client_id":"Iv1.abc","client_secret_file":"/run/github-secret"}}}}`))
 	if err != nil || only.WebUI.SignInProviders.Google != nil || only.WebUI.SignInProviders.GitHub == nil {
 		t.Fatalf("GitHub alone: %+v %v", only.WebUI.SignInProviders, err)
@@ -856,6 +860,7 @@ func TestSignInProvidersAreStrictAndNeedTheSetupDirectory(t *testing.T) {
 	}
 	google := `"google":{"client_id":"123.apps.googleusercontent.com","client_secret_file":"/run/google-secret"}`
 	for name, webUI := range map[string]string{
+		"long issuer":               `{` + setup + `,"sign_in_providers":{"oidc":{"name":"Team","issuer":"https://` + strings.Repeat("a", 505) + `","client_id":"factory","client_secret_file":"/run/team"}}}`,
 		"unknown provider":          `{` + setup + `,"sign_in_providers":{"gitlab":{"client_id":"x","client_secret_file":"/run/x"}}}`,
 		"unknown provider field":    `{` + setup + `,"sign_in_providers":{"google":{"client_id":"x","client_secret_file":"/run/x","client_secret":"plain"}}}`,
 		"missing client id":         `{` + setup + `,"sign_in_providers":{"google":{"client_secret_file":"/run/x"}}}`,

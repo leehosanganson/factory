@@ -77,8 +77,10 @@ type fakeProviders struct {
 	header func(map[string]string)
 	forge  func(signed string) []byte
 	// encoding encodes the ID token's parts; Google uses unpadded base64url.
-	encoding      *base64.Encoding
-	tokenRequests int
+	encoding        *base64.Encoding
+	tokenRequests   int
+	discoveryStatus int
+	discoveryIssuer string
 	// googleUser and githubUser are who signs in at the next authorization.
 	googleUser string
 	githubUser int64
@@ -119,13 +121,26 @@ func (f *fakeProviders) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	switch r.URL.Path {
+	case "/google/.well-known/openid-configuration":
+		if f.discoveryStatus != 0 {
+			w.WriteHeader(f.discoveryStatus)
+			return
+		}
+		issuer := f.discoveryIssuer
+		if issuer == "" {
+			issuer = f.server.URL + "/google"
+		}
+		writeJSON(w, 200, map[string]string{"issuer": issuer, "authorization_endpoint": f.server.URL + "/oidc/authorize", "token_endpoint": f.server.URL + "/oidc/token", "jwks_uri": f.server.URL + "/google/keys"})
 	case "/google/keys":
 		f.keyFetches++
 		key := f.publishedKey()
 		writeJSON(w, http.StatusOK, map[string]any{"keys": []map[string]string{{"kty": "RSA", "kid": f.kid, "alg": "RS256", "use": "sig", "n": base64.RawURLEncoding.EncodeToString(key.N.Bytes()), "e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes())}}})
-	case "/google/token", "/github/token":
+	case "/google/token", "/github/token", "/oidc/token":
 		f.tokenRequests++
 		provider, clientID, secret := "google", googleClientID, googleClientSecret
+		if r.URL.Path == "/oidc/token" {
+			provider = "oidc"
+		}
 		if r.URL.Path == "/github/token" {
 			provider, clientID, secret = "github", githubClientID, githubClientSecret
 		}
@@ -208,6 +223,9 @@ func (f *fakeProviders) authorize(t *testing.T, address string) string {
 	}
 	if !strings.HasPrefix(address, f.server.URL+"/") || query.Get("client_id") != clientID || query.Get("response_type") != "code" || query.Get("code_challenge_method") != "S256" || query.Get("code_challenge") == "" || query.Get("state") == "" {
 		t.Fatalf("authorization address = %s", address)
+	}
+	if provider == "oidc" && (query.Get("nonce") == "" || !strings.Contains(query.Get("scope"), "openid")) {
+		t.Fatal("missing nonce or scope")
 	}
 	if provider == "google" && (query.Get("nonce") == "" || query.Get("scope") != "openid email") {
 		t.Fatalf("Google authorization without a nonce or the openid scope: %s", address)

@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useAnnounce } from './announcer';
 import { unreachable } from './entry-page';
+import { ProviderLogo } from './provider-logo';
 
-// Sign-in with Google or GitHub for accounts that already exist. The provider
-// sends the browser back to the server, which answers with an address whose
-// fragment names the outcome; the page reads it once and removes it.
-
-export const providerNames: Record<string, string> = { google: 'Google', github: 'GitHub' };
+const providerIDs = ['github', 'google', 'oidc'];
+export function providerName(id: string, oidcName?: string) {
+  if (id === 'oidc') return oidcName || 'Team sign-in';
+  return id === 'google' ? 'Google' : id === 'github' ? 'GitHub' : id;
+}
 export const unlinkedMessage = "This account isn't linked to Factory. Sign in with your password and link it from Account, or ask for an invite.";
 const tooMany = 'Too many sign-in attempts from this network. Try again in a few minutes.';
 const takenMessage = "That sign-in can't be linked to this account. Use a different one.";
@@ -24,14 +25,16 @@ function takeOutcome(prefix: string, outcomes: string[], next: string) {
 }
 
 // Read once when the page loads, before the app picks its page from the fragment.
-const signInLanding = window.location.pathname.startsWith('/ui/invite') ? '' : takeOutcome('#sign-in=', ['code', 'unlinked', 'failed', 'locked'], '/ui/');
+const signInLanding = window.location.pathname.startsWith('/ui/invite') ? '' : takeOutcome('#sign-in=', ['code', 'unlinked', 'refused', 'failed', 'locked'], '/ui/');
 let accountLanding = window.location.pathname.startsWith('/ui/invite') ? '' : takeOutcome('#account=', ['linked', 'taken', 'exists', 'failed', 'locked'], '/ui/#account');
 
 // signInOutcome is how the last provider sign-in ended: 'code' when it still needs
 // the two-step code; a notice when the provider's account is not linked, which
 // is advice rather than an error; and otherwise an error message, or ''.
-export function signInOutcome(): { secondStep: boolean; notice: string; message: string } {
+export function signInOutcome(oidcName?: string): { secondStep: boolean; notice: string; message: string } {
+  const team = providerName('oidc', oidcName);
   const messages: Record<string, string> = {
+    refused: `Couldn't sign you in with ${team}. If you have a password, sign in with it and link ${team} under Account. Otherwise ask your admin.`,
     failed: "That sign-in didn't finish, so you're not signed in. Try again, or use your password.",
     locked: tooMany,
   };
@@ -45,16 +48,21 @@ export function inviteLanding(): { token: string; outcome: string } {
   if (!rest.startsWith('sign-in=')) return { token, outcome: '' };
   window.history.replaceState(window.history.state, '', `/ui/invite#${token}`);
   const outcome = rest.slice('sign-in='.length);
-  return { token, outcome: ['taken', 'name', 'username', 'failed', 'locked'].includes(outcome) ? outcome : '' };
+  return { token, outcome: ['refused', 'taken', 'name', 'username', 'failed', 'locked'].includes(outcome) ? outcome : '' };
 }
 
 export const inviteOutcomeMessages: Record<string, string> = {
+  refused: 'Team sign-in was refused. Ask your admin.',
   taken: "That sign-in is already linked to a Factory account, so it can't be used here. Use a different one, or choose a password.",
   name: 'Someone here took the name you chose while you were signing in. Add a last name or choose another.',
   username: 'That username was taken while you were signing in. Choose another.',
   failed: "That sign-in didn't finish, so your account wasn't created. Try again, or choose a password.",
   locked: tooMany,
 };
+
+export function providerError(reply: Reply, id: string, oidcName?: string) {
+  return id === 'oidc' && reply.code === 'unavailable' ? `${providerName(id, oidcName)} is unavailable. Try again.` : reply.message;
+}
 
 type Reply = { ok: boolean; status: number; code: string; message: string; value: Record<string, unknown> };
 
@@ -87,32 +95,43 @@ export async function startProviderSignIn(provider: string, body: { purpose: 'si
   return reply;
 }
 
-// ProviderButtons offers one equal button for each provider the server has set
-// up. The "or" sits between the buttons and the password they replace: above
-// them, or below when first. onBack runs when Back returns from the provider to this page as it
-// was left, so the button stops saying it is opening the provider.
-export function ProviderButtons({ providers, pending, first = false, onChoose, onBack }: { providers: string[]; pending: string; first?: boolean; onChoose: (provider: string) => void; onBack: () => void }) {
+// useBackFromProvider runs onBack when Back returns from the provider to this page as it
+// was left, so its buttons stop saying they are opening the provider and work again.
+function useBackFromProvider(onBack: () => void) {
   useEffect(() => {
     const shown = (event: PageTransitionEvent) => { if (event.persisted) onBack(); };
     window.addEventListener('pageshow', shown);
     return () => window.removeEventListener('pageshow', shown);
   }, [onBack]);
-  const known = providers.filter((name) => providerNames[name]);
+}
+
+// ProviderButtons offers one button for each provider the server has set
+// up. The "or" sits between the buttons and the password they replace: above
+// them, or below when first.
+export function ProviderButtons({ oidcName, providers, pending, first = false, onChoose, onBack }: { oidcName?: string; providers: string[]; pending: string; first?: boolean; onChoose: (provider: string) => void; onBack: () => void }) {
+  useBackFromProvider(onBack);
+  const known = providerIDs.filter(id => providers.includes(id));
   if (known.length === 0) return null;
   const divider = <p className="sign-in-providers-divider"><span>or</span></p>;
   return <div className="sign-in-providers">
     {!first && divider}
     <div className="sign-in-provider-row">
-      {known.map((name) => <button key={name} type="button" className="secondary sign-in-provider" aria-busy={pending === name || undefined} data-provider={name} aria-label={pending === name ? undefined : `Continue with ${providerNames[name]}`} aria-disabled={pending !== ''} onClick={() => { if (pending === '') onChoose(name); }}>
-        {pending === name ? `Opening ${providerNames[name]}…` : providerNames[name]}
-      </button>)}
+      {known.map(id => {
+        const name = providerName(id, oidcName);
+        return <button key={id} type="button" className="secondary sign-in-provider" data-provider={id}
+          aria-busy={pending === id || undefined}
+          aria-disabled={pending !== ''} onClick={() => { if (!pending) onChoose(id); }}>
+          <ProviderLogo provider={id} name={name}/>
+          <span>{pending === id ? `Opening ${name}…` : `Continue with ${name}`}</span>
+        </button>;
+      })}
     </div>
     {first && divider}
   </div>;
 }
 
-type Linked = { provider: string; label: string; linked_at: string };
-type State = { step: 'loading' } | { step: 'hidden' } | { step: 'failed' } | { step: 'ready'; providers: string[]; linked: Linked[]; password: boolean };
+type Linked = { provider: string; label: string; linked_at: string; inactive?: boolean };
+type State = { step: 'loading' } | { step: 'hidden' } | { step: 'failed' } | { step: 'ready'; configured: string[]; linked: Linked[]; password: boolean };
 
 const accountOutcomes: Record<string, { message: string; ok: boolean }> = {
   linked: { message: 'Linked. You can now sign in with it from the sign-in page.', ok: true },
@@ -127,9 +146,9 @@ function linkedSince(value: string) {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
-// LinkedSignIns lists the providers set up on this server, and links or unlinks
-// one after the person confirms their password.
-export function LinkedSignIns({ csrf }: { csrf: string }) {
+// LinkedSignIns lists the providers set up on this server and any linked before
+// that no longer are, and links or unlinks one after the person confirms their password.
+export function LinkedSignIns({ csrf, oidcName }: { csrf: string; oidcName?: string }) {
   const [state, setState] = useState<State>({ step: 'loading' });
   const [attempt, setAttempt] = useState(0);
   // open is the provider being linked or unlinked, with which of the two.
@@ -153,14 +172,15 @@ export function LinkedSignIns({ csrf }: { csrf: string }) {
         if (response.status === 404) { setState({ step: 'hidden' }); return; }
         const value = await response.json();
         if (!response.ok) throw new Error();
-        const providers = (value.providers as string[]).filter((name) => providerNames[name]);
-        setState(providers.length === 0 ? { step: 'hidden' } : { step: 'ready', providers, linked: value.linked ?? [], password: value.password !== false });
+        setState({ step: 'ready', configured: value.providers, linked: value.linked ?? [], password: value.password !== false });
       } catch {
         if (!controller.signal.aborted) setState({ step: 'failed' });
       }
     })();
     return () => controller.abort();
   }, [attempt]);
+
+  useBackFromProvider(useCallback(() => { inFlight.current = false; setBusy(false); }, []));
 
   useEffect(() => { if (open) passwordField.current?.focus(); }, [open]);
 
@@ -188,12 +208,12 @@ export function LinkedSignIns({ csrf }: { csrf: string }) {
     setBusy(false);
     if (!reply.ok) {
       if (reply.code === 'wrong_password') { setPassword(''); setError({ field: 'password', message: 'That password is not right.' }); passwordField.current?.focus(); return; }
-      setError({ field: 'form', message: reply.message });
+      setError({ field: 'form', message: providerError(reply, open.provider, oidcName) });
       return;
     }
-    const name = providerNames[open.provider];
+    const name = state.step === 'ready' && state.linked.some(item => item.provider === open.provider && item.inactive) ? 'Previous service' : providerName(open.provider, oidcName);
     close();
-    setNotice(`${name} is unlinked. It no longer signs you in to Factory.`);
+    setNotice(`${name} is unlinked. It no longer signs you in to this account.`);
     setAttempt((n) => n + 1);
   }
 
@@ -202,7 +222,9 @@ export function LinkedSignIns({ csrf }: { csrf: string }) {
   useAnnounce(landing?.message, landing?.ok ? 'polite' : 'assertive');
   useAnnounce(notice);
   useAnnounce(error?.message, 'assertive');
-  if (state.step === 'hidden') return null;
+  const shown = state.step === 'ready' ? providerIDs.filter(id => state.configured.includes(id) || state.linked.some(item => item.provider === id)) : [];
+  // After the last old link is gone the section stays to say so.
+  if (state.step === 'hidden' || (state.step === 'ready' && shown.length === 0 && !notice)) return null;
   let body;
   if (state.step === 'loading') body = <p data-message="note">Loading…</p>;
   else if (state.step === 'failed') body = <>
@@ -210,21 +232,20 @@ export function LinkedSignIns({ csrf }: { csrf: string }) {
     <div className="actions"><button type="button" className="secondary" onClick={() => { setState({ step: 'loading' }); setAttempt((n) => n + 1); }}>Try again</button></div>
   </>;
   else body = <>
-    <p>Link your Google or GitHub account to sign in with it instead of your Factory password. Two-step sign-in, when it's on, still asks for your code.</p>
     {landing && <p className={landing.ok ? 'notice success' : 'github-field-error'} data-message={landing.ok ? 'note' : 'error'}>{landing.message}</p>}
     {notice && <p className="notice success" data-message="note">{notice}</p>}
-    {!state.password && <p className="muted sign-in-providers-note">Your account has no Factory password, so linking and unlinking are turned off. Ask your Factory admin to reset your password if you want to change them.</p>}
-    <ul className="linked-sign-ins">
-      {state.providers.map((provider) => {
+    {!state.password && shown.length > 0 && <p className="muted sign-in-providers-note">Your account has no Factory password, so linking and unlinking are turned off. Ask your Factory admin to reset your password if you want to change them.</p>}
+    {shown.length > 0 && <ul className="linked-sign-ins">
+      {shown.map((provider) => {
         const linked = state.linked.find((item) => item.provider === provider);
-        const name = providerNames[provider];
+        const name = linked?.inactive ? 'Previous service' : providerName(provider, oidcName);
         const since = linked ? linkedSince(linked.linked_at) : '';
         const editing = open?.provider === provider;
         return <li key={provider} data-provider={provider}>
           <div className="linked-sign-in-row">
             <div className="linked-sign-in-identity">
-              <strong>{name}</strong>
-              {linked
+              <strong><ProviderLogo provider={provider} name={name}/>{name}</strong>
+              {linked && (linked.inactive || !state.configured.includes(provider)) ? <span className="muted">No longer in use</span> : linked
                 ? <span className="muted">Linked{linked.label ? <> as <span className="linked-sign-in-name"><span className="linked-sign-in-label" title={linked.label}>{linked.label}</span>{since && ','}</span></> : since && ','}{since && ` since ${since}`}</span>
                 : <span className="muted">Not linked</span>}
             </div>
@@ -234,7 +255,7 @@ export function LinkedSignIns({ csrf }: { csrf: string }) {
             <h3 className="github-subheading" id={`link-${provider}-title`}>{open.action === 'link' ? `Link ${name}` : `Unlink ${name}`}</h3>
             <p className="muted">{open.action === 'link'
               ? `Confirm your password. Factory then opens ${name}, where you choose the account to link.`
-              : `Confirm your password. Afterwards, ${name} no longer signs you in; your password still does.`}</p>
+              : `Confirm your password. Afterwards, ${name} no longer signs you in to this account.`}</p>
             <label htmlFor={`link-${provider}-password`}>Password</label>
             <input id={`link-${provider}-password`} type="password" autoComplete="current-password" ref={passwordField} value={password} maxLength={1024} readOnly={busy} onChange={(event) => { setPassword(event.target.value); if (error?.field === 'password') setError(null); }} aria-invalid={error?.field === 'password' ? true : undefined} aria-describedby={error?.field === 'password' ? `link-${provider}-password-error` : undefined}/>
             {error?.field === 'password' && <p className="two-step-field-error" id={`link-${provider}-password-error`} data-message="error">{error.message}</p>}
@@ -246,11 +267,11 @@ export function LinkedSignIns({ csrf }: { csrf: string }) {
           </form>}
         </li>;
       })}
-    </ul>
+    </ul>}
   </>;
 
   return <section className="account-section github-settings linked-sign-ins-settings" aria-labelledby="linked-sign-ins-title">
-    <h2 id="linked-sign-ins-title">Sign in with Google or GitHub</h2>
+    <h2 id="linked-sign-ins-title">Linked sign-ins</h2>
     {body}
   </section>;
 }

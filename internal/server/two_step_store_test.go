@@ -141,6 +141,33 @@ func TestSignInCodeWorksOnceAndRecoveryCodesAreSingleUse(t *testing.T) {
 	}
 }
 
+func TestTeamSecondStepRechecksCurrentGroup(t *testing.T) {
+	store, _, now := twoStepStore(t)
+	_, codes := enableTwoStep(t, store, "dana", danaPassword, *now)
+	account := authenticate(t, store, "dana", danaPassword)
+	id := Identity{Provider: "oidc", Issuer: "https://team.example", Subject: "1", Groups: []string{"staff", "members"}}
+	if err := store.LinkIdentity("dana", account.Credential(), id); err != nil {
+		t.Fatal(err)
+	}
+	pending, ok := store.SignInIdentity(id)
+	if !ok || !pending.NeedsSecondStep() {
+		t.Fatal("expected second step")
+	}
+	id.Groups[1] = "admins"
+	if err := setPolicy(store, "invited", "admins"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store.CompleteSignIn(pending, codes[0]); accountCode(err) != "sign_in_expired" {
+		t.Fatal("new group requirement did not block sign-in")
+	}
+	if err := setPolicy(store, "invited", "members"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store.CompleteSignIn(pending, codes[0]); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSignInIsRefusedWhenTheAccountChangedAfterThePassword(t *testing.T) {
 	store, _, now := twoStepStore(t)
 	secret, _ := enableTwoStep(t, store, "dana", danaPassword, *now)

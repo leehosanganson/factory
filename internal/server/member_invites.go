@@ -28,6 +28,7 @@ func (s *AccountStore) SetMembersCanInvite(on bool) (int, error) {
 	invites, cancelled := s.withoutUnusedLocked(func(invite storedInvite) bool { return !s.operatorLocked(invite.CreatedBy) })
 	s.membersCanInvite = on
 	if err := s.commitLocked(s.accounts, invites); err != nil {
+		s.membersCanInvite = !on
 		return 0, err
 	}
 	return cancelled, nil

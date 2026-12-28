@@ -129,7 +129,7 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 			}
 		}
 	}
-	signInProviders, signInNote, err := loadSignInProviders(config.WebUI.SignInProviders)
+	signInProviders, signInNote, err := loadSignInProviders(config.WebUI.SignInProviders, config.WebUI.SetupDirectory)
 	if err != nil {
 		return err
 	}
