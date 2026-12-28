@@ -31,16 +31,13 @@ func (c *Cmd) Start() error {
 			return err
 		}
 	}
-	c.Env = withoutBuildVCS(c.Env)
+	c.Env = withoutBuildVCS(c.Environ())
 	return c.startSandbox()
 }
 
 // withoutBuildVCS adds -buildvcs=false to GOFLAGS, keeping other flags. The sandbox hides .git, so "go build" would stop
-// with "error obtaining VCS status". A nil env means the Worker's own, which the command would inherit.
+// with "error obtaining VCS status".
 func withoutBuildVCS(env []string) []string {
-	if env == nil {
-		env = os.Environ()
-	}
 	out := make([]string, 0, len(env)+1)
 	flags := ""
 	for _, kv := range env {

@@ -336,8 +336,6 @@ Use this when agents run directly on your own Linux machine, without a container
 
 If the sandbox cannot start, the Worker stops with `host sandbox is not ready:` and the reason. It never runs an agent without it. On Ubuntu 24.04 and later, AppArmor stops `bwrap` until you allow it. Allow `bwrap` alone rather than turning the protection off for every program: save this as `/etc/apparmor.d/bwrap`, and run `sudo apparmor_parser -r /etc/apparmor.d/bwrap`.
 
-The sandbox hides the `.git` entry of the work folder, so Go cannot read version control data. Every program in the sandbox, agent or check, therefore gets `-buildvcs=false` added to `GOFLAGS` (other flags in `GOFLAGS` stay), and `go build` works.
-
 ```text
 abi <abi/4.0>,
 include <tunables/global>
@@ -345,6 +343,8 @@ profile bwrap /usr/bin/bwrap flags=(unconfined) {
   userns,
 }
 ```
+
+The sandbox hides the `.git` entry of the work folder, so Go cannot read version control data. Every program in the sandbox, agent or check, therefore gets `-buildvcs=false` added to `GOFLAGS` (other flags in `GOFLAGS` stay), and `go build` works.
 
 If an agent needs a tool that is somewhere else, such as `/opt`, or a check needs the files beside its program, name the folder: `"host_sandbox": {"enabled": true, "read_only": ["/opt/tools"]}`. The Worker refuses `/`, your home folder, a folder that does not exist, and a folder that holds your home folder or one of the Worker's own files.
 
