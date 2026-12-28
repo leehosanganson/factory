@@ -283,6 +283,7 @@ func TestThePullRequestIsAnAssetWhereItIsShown(t *testing.T) {
 	holder := func(w http.ResponseWriter, r *http.Request) { f.handler.ServeAsDashboardSubmitter(w, r, bob) }
 	teammate := func(w http.ResponseWriter, r *http.Request) { f.handler.ServeAsDashboardSubmitter(w, r, mallory) }
 	token := func(w http.ResponseWriter, r *http.Request) { f.handler.serveHTTP(w, r, &alice) }
+	ownerToken := func(w http.ResponseWriter, r *http.Request) { f.handler.serveHTTP(w, r, &bob) }
 	want := func(name string, got []threadLine, state string) {
 		t.Helper()
 		if len(got) != 1 || got[0].Kind != "pull_request" || got[0].Number != 21 || got[0].URL != teammateLink || got[0].State != state || got[0].Title == nil || *got[0].Removable {
@@ -295,6 +296,7 @@ func TestThePullRequestIsAnAssetWhereItIsShown(t *testing.T) {
 	// A teammate sees the link without its review, and a token has no review either.
 	want("a teammate", lines(teammate), "")
 	want("a token", lines(token), "")
+	want("a token of the owner", lines(ownerToken), "")
 
 	if response := f.merge(t, alice, true); response.Code != http.StatusOK {
 		t.Fatalf("merge = %d %s", response.Code, response.Body)

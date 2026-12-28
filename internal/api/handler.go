@@ -958,15 +958,16 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 	}
 	title := restjobs.SnapshotTitle(snapshot)
 	snapshot.Thread.State = restjobs.DeriveThreadState(restjobs.SummarizeThread(snapshot))
+	shown := snapshot
 	if caller.Role != "operator" {
-		snapshot = outcomesOnly(snapshot, caller.ID)
+		shown = outcomesOnly(snapshot, caller.ID)
 	}
-	assets, err := h.threadAssets(r.Context(), person, snapshot, anySlice(snapshot.Jobs))
+	assets, err := h.threadAssets(r.Context(), person, snapshot, anySlice(shown.Jobs))
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, threadDetailResponse{ThreadSnapshot: snapshot, AssetID: h.ticketAssetID(id), Title: title, Goal: goal, Assets: assets})
+	writeJSON(w, http.StatusOK, threadDetailResponse{ThreadSnapshot: shown, AssetID: h.ticketAssetID(id), Title: title, Goal: goal, Assets: assets})
 }
 
 func (h *Handler) createJob(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {

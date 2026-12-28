@@ -74,7 +74,7 @@ The detail of a Thread lists what belongs to it as `assets`, the last added firs
 
 `PUT /v1/threads/{id}/assets/{asset_id}` with an empty body puts an asset on the Thread and answers its line. `DELETE` takes it off, answers 204 and keeps the asset itself. Both may be repeated. The submitter, the current owner, or an operator may use them, also on a completed Thread. A missing Thread or asset, one you may not open, and a Thread you may not change all give the same 404. A malformed ID and the ID of the Thread itself are 400.
 
-The list also has the current pull request of the Thread (`kind` is `pull_request`), or without one the download of its newest result (`download`). They come from the runs, so they have no asset ID and nobody can take them off. You see them only where you also see the pull request or the download of that run. While a newer run works, the pull request is not in the list. Its `state` is left out when GitHub was not asked.
+The list also has the current pull request of the Thread (`kind` is `pull_request`), or without one the download of its newest result (`download`). They come from the runs, so they have no asset ID and nobody can take them off. You see them only where you also see the pull request or the download of that run. While a newer run works or a question waits for an answer, the pull request is not in the list. Its `state` is left out when GitHub was not asked.
 
 ### Calendar and events
 
