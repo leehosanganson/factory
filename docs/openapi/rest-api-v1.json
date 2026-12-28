@@ -11,6 +11,15 @@
       "get": { "summary": "List members. Each record includes email (empty if absent), has_password, enabled, must_change_password, two_step and sign_in_providers. Invites are listed separately." },
       "post": { "summary": "Send name and either username or email. Returns 201 with teammate (including the assigned username) and starting_password once. Invalid email: 400 email_invalid. Duplicate: 409 email_taken." }
     },
+    "/ui/api/v1/teammates/sign-in": {
+      "get": { "summary": "Returns services (id, name, on), oidc (issuer, client_id, state: ok, invalid, unreachable or off, checked_at), join and group. Never returns a client secret or its file." },
+      "put": { "summary": "Set join (invited or everyone) and group (exact group name or empty). Both are required. Returns the updated settings or 400 for invalid input." }
+    },
+    "/ui/api/v1/teammates/sign-in/test": {
+      "post": { "summary": "Refresh team service discovery and public keys. Returns the same settings as GET teammates/sign-in." }
+    },
+    "/ui/sign-in/oidc/start": { "post": { "summary": "Same-origin request with purpose sign-in or invite. An invite also needs token and username and accepts name. Returns the authorization URL as url or 503 when unavailable. No session required." } },
+    "/ui/sign-in/oidc/callback": { "get": { "summary": "Checks the one-use flow cookie and state, exchanges the code and checks the ID token. Redirects to the dashboard or invite page." } },
     "/ui/api/v1/teammates/email": {
       "post": { "summary": "Send username and email. An empty string clears the address. Returns 200 with teammate, 400 email_invalid or 409 email_taken." }
     },
@@ -18,7 +27,7 @@
       "post": { "summary": "Send username and a boolean enabled. Returns 200 with teammate. Off ends sessions and blocks sign-in and agent keys. The admin and removed members cannot be switched (409)." }
     },
     "/ui/login": { "post": { "summary": "The username form field also accepts a case-insensitive sign-in email. A successful account reply includes the person's email if set." } },
-    "/ui/session": { "get": { "summary": "A signed-in account receives its own email if set." } }
+    "/ui/session": { "get": { "summary": "In setup mode sign_in_providers lists configured IDs and sign_in_names maps oidc to the team service name when configured. A signed-in account receives its own email if set." } }
   },
   "paths": {
     "/v1/webhooks/github/issues": {
