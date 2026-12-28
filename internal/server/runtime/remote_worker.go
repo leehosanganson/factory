@@ -53,9 +53,8 @@ const remoteWorkerHTTPTimeout = 15 * time.Second
 // counts. The rest leaves time to stop the agent before the lease ends.
 const remoteWorkerHeartbeatGrace = time.Minute - remoteWorkerHTTPTimeout - 5*time.Second
 
-// remoteWorkerResponseLimit holds the longest claim, of which up to 32 KiB are an agent's instructions. The past tickets
-// have a part of their own, so they never take the place of the task.
-const remoteWorkerResponseLimit = 544<<10 + restjobs.MaxPastTicketsBytes
+// Leave room for private hand-in instructions and past tickets without shortening the task.
+const remoteWorkerResponseLimit = 800<<10 + restjobs.MaxPastTicketsBytes
 
 type remoteWorkerClient struct {
 	// harnessMu guards harnessRuns, which the control loop and claims share.
@@ -169,6 +168,7 @@ type remoteWorkerAttempt struct {
 	BootID     string `json:"boot_id"`
 }
 type remoteWorkerClaim struct {
+	AgentPrompt   string                            `json:"agent_prompt,omitempty"`
 	Harness       *restapi.WorkerHarnessReply       `json:"harness,omitempty"`
 	Publication   *restjobs.RemotePublicationPolicy `json:"publication,omitempty"`
 	GitHubProject *remoteWorkerGitHubProject        `json:"github_project,omitempty"`
@@ -330,6 +330,9 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 		return 0, errors.New("build remote Worker request")
 	}
 	req.Header.Set("Authorization", "Bearer "+c.secret)
+	if path == "/v1/worker/claims" {
+		req.Header.Set("Factory-Agent-Prompt", "1")
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

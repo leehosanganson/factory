@@ -240,7 +240,7 @@ func (f *handInFolder) prompt(notebook bool) string {
 		"- The first line of the file is the title. Everything after it is the text.\n" +
 		"- To mark a note as a decision or as research, put three lines above its title: `---`, then `type: decision` or `type: research`, then `---`.\n" +
 		"- Use plain files: no links and no folders of your own. A run can make 5 notes and 10 tickets.\n" +
-		"- Factory makes them when you have finished well, and lists them with links below your answer, so do not say yourself that they exist already. A ticket waits in Todo until a person starts it. You cannot change or remove a note or ticket this way.\n"
+		"- Factory makes them when you have finished well, and lists them with links below your answer, so do not say yourself that they exist already. A ticket without an assignment waits in Todo. You cannot edit or remove a note or ticket this way.\n"
 	if notebook {
 		text += "- The pages in your current folder are something else: a person approves your changes to them. When you are asked to write or change a note, do that in your current folder, as always. Use " + f.seen + "/notes only for a note that must be there at once, without approval.\n"
 	}

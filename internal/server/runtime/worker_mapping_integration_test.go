@@ -20,7 +20,8 @@ import (
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
-func TestPostgresWorkerMappingAuthenticationIsLiveAcrossHandlers(t *testing.T) {
+func postgresWorkerStores(t *testing.T) func() *restjobs.PostgresStore {
+	t.Helper()
 	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
 	if dsn == "" {
 		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
@@ -71,6 +72,11 @@ func TestPostgresWorkerMappingAuthenticationIsLiveAcrossHandlers(t *testing.T) {
 		t.Cleanup(func() { _ = store.CloseStore() })
 		return store
 	}
+	return newStore
+}
+
+func TestPostgresWorkerMappingAuthenticationIsLiveAcrossHandlers(t *testing.T) {
+	newStore := postgresWorkerStores(t)
 	firstStore, secondStore := newStore(), newStore()
 	clientDER := []byte("shared-worker-certificate-der")
 	certificateTime := time.Now()

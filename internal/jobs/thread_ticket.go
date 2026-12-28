@@ -21,7 +21,7 @@ type Ticket struct {
 	Sessions bool `json:"-"`
 }
 
-// AgentAssignment is the result of assigning an agent to a Thread. Job is the first Job
+// AgentAssignment is the result of assigning an agent to a Thread. Job is the run
 // the assignment started, or nil when it only pinned or cleared the agent.
 type AgentAssignment struct {
 	Thread   ThreadSnapshot
@@ -69,10 +69,14 @@ func encodeTicket(ticket Ticket) (string, error) {
 }
 
 // sameTicket reports whether a stored idempotency record holds the same ticket input.
-func sameTicket(raw string, ticket Ticket) bool {
+func sameTicket(raw string, ticket Ticket, handIn bool) bool {
 	var stored ticketEnvelope
 	if json.Unmarshal([]byte(raw), &stored) != nil || stored.Ticket == nil {
 		return false
+	}
+	// A hand-in retries by run and file position. Its agent may have a new display name.
+	if handIn && stored.Ticket.Via != "" && ticket.Via != "" {
+		ticket.Via = stored.Ticket.Via
 	}
 	return stored.Ticket.Repository == ticket.Repository && stored.Ticket.Task == ticket.Task && stored.Ticket.Owner == ticket.Owner && stored.Ticket.Via == ticket.Via
 }
@@ -93,13 +97,22 @@ func normalizeAgentAssignment(key, actorID, agent string) (string, string, error
 	return key, actorID, nil
 }
 
-// ticketRequest is the first Job a ticket runs once agent is assigned. AgentAutomatic
+// ticketRequest is the Job a ticket runs when an agent is assigned. AgentAutomatic
 // lets the Controller pick, as an empty request agent does.
 func ticketRequest(repository, task, agent string) Request {
 	if agent == AgentAutomatic {
 		agent = ""
 	}
 	return Request{Repository: repository, Task: task, Agent: agent}
+}
+
+// The idempotency record must distinguish a restore from an assignment that starts work.
+// A colon cannot occur in an agent name.
+func assignmentIdentity(agent string, start bool) string {
+	if !start {
+		return "restore:" + agent
+	}
+	return agent
 }
 
 // agentKeyRecord is a remembered agent assignment: the agent it set and the Job it started, if any.
@@ -163,13 +176,35 @@ func (m *LocalManager) CreateTicketAs(idempotencyKey, principalID string, ticket
 	return m.threadSnapshotLocked(thread), false, nil
 }
 
-// AssignThreadAgentAs sets a Thread's agent. The actor rules are those of the owner label:
-// the submitter, the current owner, or an operator; anyone else, or a missing Thread, gets
-// ErrNotFound. On a Thread with no Job, a non-empty agent atomically admits the first Job,
-// submitted by the actor, with the ticket's task. On a Thread with Jobs it only
-// pins the agent, and an empty agent never cancels a Job. A non-empty key replays the same
-// agent with the same answer and conflicts with another.
-func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string) (AgentAssignment, error) {
+// Assignment starts idle work. During a run or a question it only selects the agent for the next run.
+func assignmentRequest(snapshot ThreadSnapshot, agent string) (Request, bool) {
+	if agent == "" || snapshot.Thread.CompletedAt != nil {
+		return Request{}, false
+	}
+	status := DeriveThreadStatus(snapshot.Jobs, nil)
+	if status != ThreadStatusTodo && status != ThreadStatusDone {
+		return Request{}, false
+	}
+	task := snapshot.Thread.Task
+	if len(snapshot.Jobs) > 0 {
+		task = snapshot.Jobs[0].Request.Task
+	}
+	return ticketRequest(ThreadRepository(snapshot), task, agent), true
+}
+
+// repeatsAssignment reports whether a request without a key names the agent that the ticket already has and that already
+// ran. It can be a retry after a lost answer, so it must not start the work again.
+func repeatsAssignment(snapshot ThreadSnapshot, key, agent string) bool {
+	if key != "" || len(snapshot.Jobs) == 0 || snapshot.Thread.Agent != agent {
+		return false
+	}
+	if agent == AgentAutomatic {
+		agent = "" // A Job without a named agent lets the Controller pick.
+	}
+	return snapshot.Jobs[len(snapshot.Jobs)-1].Request.Agent == agent
+}
+
+func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool) (AgentAssignment, error) {
 	key, actorID, err := normalizeAgentAssignment(idempotencyKey, actorID, agent)
 	if err != nil {
 		return AgentAssignment{}, err
@@ -186,7 +221,7 @@ func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, o
 	identity := threadJobIdentity{principalID: actorID, threadID: id, key: key}
 	if key != "" {
 		if record, ok := m.threadAgentKeys[identity]; ok {
-			if record.agent != agent {
+			if record.agent != assignmentIdentity(agent, start) {
 				return AgentAssignment{}, ErrIdempotencyConflict
 			}
 			result := AgentAssignment{Thread: m.threadSnapshotLocked(thread), Replayed: true}
@@ -201,8 +236,9 @@ func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, o
 		return AgentAssignment{}, ErrThreadClosed
 	}
 	var started *Snapshot
-	if agent != "" && len(thread.jobIDs) == 0 {
-		job, err := m.admitMemberLocked(thread, actorID, ticketRequest(thread.repository, thread.task, agent))
+	current := m.threadSnapshotLocked(thread)
+	if request, ok := assignmentRequest(current, agent); ok && start && !repeatsAssignment(current, key, agent) {
+		job, err := m.admitMemberLocked(thread, actorID, request)
 		if err != nil {
 			return AgentAssignment{}, err
 		}
@@ -213,7 +249,7 @@ func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, o
 	}
 	thread.agent = agent
 	if key != "" {
-		record := agentKeyRecord{agent: agent}
+		record := agentKeyRecord{agent: assignmentIdentity(agent, start)}
 		if started != nil {
 			record.jobID = started.ID
 		}

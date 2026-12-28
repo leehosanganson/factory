@@ -125,7 +125,7 @@ func checkReassignedJobs(t *testing.T, s interface {
 			t.Fatal(err)
 		}
 		id := ticket.Thread.ID
-		first, err := s.AssignThreadAgentAs(id, "first", "admin", true, restjobs.AgentAutomatic)
+		first, err := s.AssignThreadAgentAs(id, "first", "admin", true, restjobs.AgentAutomatic, true)
 		if err != nil {
 			t.Fatal(err)
 		}

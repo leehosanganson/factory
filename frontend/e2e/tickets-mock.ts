@@ -35,7 +35,7 @@ export type Ticketing = {
   rows: Row[];
   // created, agentPuts, ownerPuts, cancels and completes record each write as it arrived.
   created: Record<string, unknown>[];
-  agentPuts: { id: string; agent: string; key: string | undefined }[];
+  agentPuts: { id: string; agent: string; start?: boolean; key: string | undefined }[];
   ownerPuts: { id: string; owner: string }[];
   cancels: string[];
   completes: string[];
@@ -100,8 +100,8 @@ export async function mockTickets(page: Page, rows: Row[]): Promise<Ticketing> {
   });
   await page.route('**/ui/api/v1/threads/*/agent', async (route) => {
     const id = idOf(route);
-    const { agent } = route.request().postDataJSON() as { agent: string };
-    state.agentPuts.push({ id, agent, key: route.request().headers()['idempotency-key'] });
+    const { agent, start } = route.request().postDataJSON() as { agent: string; start?: boolean };
+    state.agentPuts.push({ id, agent, start, key: route.request().headers()['idempotency-key'] });
     if (await refused(route, state.refuse?.('agent', agent))) return;
     const row = find(id)!;
     row.assigned_agent = agent || undefined;

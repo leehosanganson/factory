@@ -716,7 +716,11 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 }
 
 func loadClaimThread(ctx context.Context, tx *sql.Tx, claim *AttemptClaim) error {
-	err := tx.QueryRowContext(ctx, `SELECT thread_id,position FROM factory_thread_jobs WHERE job_id=$1`, claim.Job.ID).Scan(&claim.ThreadID, &claim.ThreadPosition)
+	// A canceled queue entry has a position, but no Worker ever made its private copy.
+	err := tx.QueryRowContext(ctx, `SELECT j.thread_id, CASE WHEN EXISTS (
+        SELECT 1 FROM factory_thread_jobs earlier JOIN factory_rest_attempt_history a ON a.job_id=earlier.job_id
+        WHERE earlier.thread_id=j.thread_id AND earlier.position<j.position
+    ) THEN j.position ELSE 1 END FROM factory_thread_jobs j WHERE j.job_id=$1`, claim.Job.ID).Scan(&claim.ThreadID, &claim.ThreadPosition)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return postgresClaimContextError(ctx, "read PostgreSQL remote claim Thread membership")
 	}
@@ -1547,10 +1551,18 @@ func (s *PostgresStore) recordEvidence(id string, a *AttemptHandle, e Verificati
 // evidence with the terminal job and attempt-history transition. Exact retries
 // succeed after commit; conflicting or stale retries are rejected.
 func (s *PostgresStore) FinishRemoteAttempt(a AttemptHandle, status Status, evidence VerificationEvidence) error {
-	return s.finishRemoteAttempt(a, status, evidence, nil)
+	return s.finishRemoteAttempt(a, status, evidence, nil, nil)
 }
 
-func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evidence VerificationEvidence, publication *RemotePublicationResult) error {
+func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evidence VerificationEvidence, publication *RemotePublicationResult, plan *HandInPlan) error {
+	if publication != nil {
+		if publication.Outcome != nil && (validateProviderOutcome(*publication.Outcome) != nil || status != StatusSucceeded || publication.Uncertain) {
+			return ErrInvalidInput
+		}
+		if publication.Uncertain && status != StatusFailed {
+			return ErrInvalidInput
+		}
+	}
 	if !validAttemptHandle(a) || !status.Terminal() || validateVerificationEvidence(evidence) != nil {
 		return ErrInvalidInput
 	}
@@ -1641,6 +1653,11 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 			return err
 		}
 	}
+	if plan != nil && len(plan.Assignments) > 0 {
+		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, postgresStoreMigrationLock+1); err != nil {
+			return err
+		}
+	}
 	threadID, priorStatus, err := postgresThreadDoneTransition(ctx, tx, a.JobID)
 	if err != nil {
 		return err
@@ -1703,6 +1720,20 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE factory_rest_worker_ownership SET lease_until=clock_timestamp() WHERE job_id=$1 AND generation=$2 AND owner_token=$3`, a.JobID, a.Generation, a.OwnerToken); err != nil {
 		return errors.New("release PostgreSQL remote worker ownership")
+	}
+	// Keep the original Worker evidence for retry comparison. Only the answer people read includes the list.
+	if plan != nil {
+		if err := s.assignHandInTx(ctx, tx, a.JobID, plan); err != nil {
+			return err
+		}
+		plan.AddList(&evidence, plan.Results)
+		encoded, err = json.Marshal(evidence)
+		if err != nil || validateVerificationEvidence(evidence) != nil {
+			return ErrInvalidInput
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE factory_job_verification_evidence SET evidence_json=$2 WHERE job_id=$1`, a.JobID, string(encoded)); err != nil {
+			return err
+		}
 	}
 	if err := s.recordPostgresDoneTransition(ctx, tx, a.JobID, threadID, priorStatus); err != nil {
 		return err
