@@ -47,7 +47,7 @@ These budgets are Factory's own. Exceed one only with a reason in the PR.
 
 - Use the set in `frontend/src/icons.tsx` (`Icon`, `IconButton`, `IconLink`). New glyphs go there in the same 24-unit viewBox, rounded (about 3 to 4 units on an outer box, 1.5 to 2 on a small part, no sharp angle).
 - The owner on 2026-12-21: "icons with words either means the icon is not clear enough or the words is unneccessary". A control shows an icon or words, never both. `frontend/e2e/icon-or-words.spec.ts` checks this and lists each exception with its reason.
-- Icon only: close, back, more, refresh, filter, copy, Download beside Approve, expand, edit, and delete of one item that can be undone. `IconButton` takes the `label` for the tooltip and `aria-label`.
+- Icon only: close, back, more, refresh, filter, copy, Download beside other actions, expand, edit, and delete of one item that can be undone. `IconButton` takes the `label` for the tooltip and `aria-label`.
 - Words only: the decision, actions that cannot be undone, Cancel, Send back, menus, setup, security and sign-in, dialog bodies.
 - Every status has an icon, from `frontend/src/status.tsx` (the eight states, their icons and tones). A board card shows a chip only when its state differs from its lane. Check results are one small icon whose accessible name says "All 4 checks passed", "A check failed" or "Not checked"; the review sheet lists them.
 - Cards are compact: a title of one or two lines, then one row of chips and avatars. No sentence on a card.
