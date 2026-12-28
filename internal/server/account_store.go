@@ -41,10 +41,10 @@ var teammateFieldNames = map[string]bool{"role": true, "display_name": true, "en
 // operator's fields; version 2 adds the optional teammate fields, invites, team name
 // and sign-in settings. The store always writes version 2, and leaves out what is empty or off.
 type accountFile struct {
-	Version          int           `json:"version"`
-	TeamName         *string       `json:"team_name,omitempty"`
-	OIDCJoin         string        `json:"oidc_join,omitempty"`
-	OIDCGroup        string        `json:"oidc_group,omitempty"`
+	Version   int     `json:"version"`
+	TeamName  *string `json:"team_name,omitempty"`
+	OIDCJoin  string  `json:"oidc_join,omitempty"`
+	OIDCGroup string  `json:"oidc_group,omitempty"`
 	// Settings that are off are left out, so an older Factory can still read the file.
 	MembersCanInvite bool          `json:"members_can_invite,omitempty"`
 	Accounts         []accountJSON `json:"accounts"`
