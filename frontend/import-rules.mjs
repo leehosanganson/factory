@@ -66,7 +66,7 @@ const css = readFileSync(join(root, 'styles/base.css'), 'utf8').replace(/\/\*[\s
 const tokens = new Map([...css.match(/:root\s*\{([^}]*)\}/)[1].matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/g)].map(([, name, value]) => [name, value.trim().replace(/\s+/g, ' ')]));
 const taste = readFileSync(join(root, '../../docs/ux/taste.md'), 'utf8');
 for (const name of new Set(taste.match(/`--[a-z0-9-]+`/g)?.map((token) => token.slice(1, -1)))) if (!tokens.has(name)) problems.push(`taste.md: ${name} is not in base.css`);
-for (const [row] of taste.matchAll(/^[ \t]*\|\s*`?--.*$/gm)) {
+for (const [row] of taste.matchAll(/^[ \t]*\|\s*`?--[a-z].*$/gm)) {
   const [first, ...values] = row.split('|').slice(1, -1).map((cell) => cell.trim());
   const name = first.match(/--[a-z0-9-]+/)[0];
   const [light, dark] = values.map((value) => value.replace(/^`|`$/g, ''));
