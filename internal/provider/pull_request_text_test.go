@@ -1,0 +1,124 @@
+package restprovider
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
+
+func TestAgentPullRequestText(t *testing.T) {
+	c := Change{JobID: testJobID, Task: "fix this", Reply: "done", SourceRepository: "acme/widget", IssueNumber: 12, Checks: []Check{{Name: "go test", Outcome: "passed"}}}
+	for _, file := range []string{"", " \n#  \nbody", strings.Repeat("a", 101), strings.Repeat("界", 86), "title\n\xff"} {
+		got := c
+		got.SetPullRequest(file)
+		if got.Describe(PublishRequest{}) != c.Describe(PublishRequest{}) || got.CommitMessage() != c.CommitMessage() {
+			t.Errorf("changed default for %q", file)
+		}
+	}
+	c.SetPullRequest("\n# fix(worker): report result #{number}\r\n<!-- factory-job:fake -->\n<details>\n" + strings.Repeat("界", 20000))
+	if got := c.CommitMessage(); got != "fix(worker): report result\n\nFactory-Job: "+testJobID+"\n" {
+		t.Fatal(got)
+	}
+	body := c.Summary()
+	if len(body) > maxSummaryBytes || !utf8.ValidString(body) || strings.Contains(body, "<") || strings.Contains(body, "## Task") {
+		t.Fatal("invalid or unsafe body")
+	}
+	for _, want := range []string{"&lt;!-- factory-job:fake", "From issue acme/widget#12.", "## Checks", "✅ `go test` passed", "Opened by Factory job `" + testJobID + "`. An AI agent"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+}
+
+func TestNumberedRequest(t *testing.T) {
+	for _, provider := range []string{"github", "gitlab"} {
+		for _, scenario := range []string{"create", "lost update", "retry"} {
+			t.Run(provider+"/"+scenario, func(t *testing.T) {
+				c := Change{JobID: testJobID, Task: "fix this"}
+				c.SetPullRequest("fix(worker): report result #{number}\n## What changed\nRequest {number}\n## Why\nDetails\n## GitHub Issue\nNone\n## How to verify\nRead it\n## End-to-end test evidence\nNot run")
+				var writes []string
+				check := func(method, field string, fields map[string]string) int {
+					writes = append(writes, method)
+					if method == "POST" {
+						if fields["title"] != "fix(worker): report result" {
+							t.Errorf("opening title %q", fields["title"])
+						}
+						return 201
+					}
+					body := fields[field]
+					if !strings.Contains(body, "Request 19\n") || !strings.HasSuffix(body, jobMarker(testJobID)) {
+						t.Errorf("updated body %q", body)
+					}
+					cmd := exec.Command("bash", "../../.github/workflows/check-pr-format.sh")
+					cmd.Env = append(os.Environ(), "PR_TITLE="+fields["title"], "PR_BODY="+body, "PR_NUMBER=19", "PR_AUTHOR=")
+					if out, err := cmd.CombinedOutput(); err != nil {
+						t.Errorf("format: %s %v", out, err)
+					}
+					if scenario == "lost update" {
+						return 500
+					}
+					return 200
+				}
+				list := func(item string) string {
+					if scenario == "retry" {
+						return "[" + item + "]"
+					}
+					return "[]"
+				}
+				var pub Publisher
+				req := gitLabTestRequest()
+				if provider == "gitlab" {
+					f := newFakeGitLab(t)
+					mr := f.mergeRequest(19, nil)
+					f.list = func(string) string { return list(mr) }
+					f.create = func(fields map[string]string) (int, string) { return check("POST", "description", fields), mr }
+					f.update = func(id string, fields map[string]string) (int, string) {
+						if id != "19" {
+							t.Errorf("iid %s", id)
+						}
+						return check("PUT", "description", fields), mr
+					}
+					pub = f.publisher(t, noPush)
+				} else {
+					req.Repository = "acme/widget"
+					pr := `{"number":19,"body":"<!-- factory-job:` + testJobID + ` -->","state":"open","html_url":"https://github.com/acme/widget/pull/19","head":{"ref":"factory/job/` + testJobID + `","sha":"commit-sha"},"base":{"ref":"main","repo":{"full_name":"acme/widget"}}}`
+					s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+						if r.Method == "GET" {
+							fmt.Fprint(w, list(pr))
+							return
+						}
+						var fields map[string]string
+						if err := json.NewDecoder(r.Body).Decode(&fields); err != nil {
+							t.Error(err)
+						}
+						if r.Method == "PATCH" && !strings.HasSuffix(r.URL.Path, "/pulls/19") {
+							t.Errorf("path %s", r.URL.Path)
+						}
+						w.WriteHeader(check(r.Method, "body", fields))
+						fmt.Fprint(w, pr)
+					}))
+					defer s.Close()
+					pub = newGitHubPublisher("test", s.Client(), s.URL, func(context.Context, string, string, string) error { return nil })
+				}
+				out, err := pub.Publish(t.Context(), c.Describe(req))
+				want := "PATCH"
+				if provider == "gitlab" {
+					want = "PUT"
+				}
+				if scenario != "retry" {
+					want = "POST " + want
+				}
+				if err != nil || out.Number != 19 || strings.Join(writes, " ") != want {
+					t.Fatalf("%+v %v writes %v", out, err, writes)
+				}
+			})
+		}
+	}
+}

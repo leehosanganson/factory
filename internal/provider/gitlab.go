@@ -105,18 +105,18 @@ func (g *GitLabPublisher) Publish(ctx context.Context, request PublishRequest) (
 		}
 		return Outcome{}, fmt.Errorf("%w: push job branch", ErrUncertain)
 	}
-	// The branch may now exist on GitLab, so every later failure is uncertain.
+	// Until the request is confirmed, a failure after the push is uncertain.
 	existing, found, err := g.findJobMergeRequest(ctx, request)
 	if err != nil {
 		return Outcome{}, fmt.Errorf("%w: find GitLab merge request", ErrUncertain)
 	}
-	var result gitLabMergeRequest
-	if found {
+	result := existing
+	if found && request.numbered == nil {
 		payload, _ := json.Marshal(map[string]string{"title": request.Title})
 		if err := g.doJSON(ctx, http.MethodPut, g.projectEndpoint(request.Repository, "merge_requests", fmt.Sprint(existing.IID)), payload, &result); err != nil {
 			return Outcome{}, fmt.Errorf("%w: update GitLab merge request", ErrUncertain)
 		}
-	} else {
+	} else if !found {
 		payload, _ := json.Marshal(map[string]string{
 			"source_branch": branch,
 			"target_branch": request.BaseBranch,
@@ -129,6 +129,10 @@ func (g *GitLabPublisher) Publish(ctx context.Context, request PublishRequest) (
 	}
 	if !g.validMergeRequest(result, request) || (found && result.IID != existing.IID) {
 		return Outcome{}, fmt.Errorf("%w: GitLab merge request identity mismatch", ErrUncertain)
+	}
+	if request.numbered != nil {
+		var updated gitLabMergeRequest
+		_ = g.doJSON(ctx, http.MethodPut, g.projectEndpoint(request.Repository, "merge_requests", fmt.Sprint(result.IID)), request.numberedUpdate(result.IID, "description"), &updated)
 	}
 	return g.outcomeFor(result, request), nil
 }

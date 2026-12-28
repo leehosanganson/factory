@@ -40,8 +40,9 @@ type Change struct {
 	NoChecksReason string
 	// SourceRepository and IssueNumber name the GitHub issue the poller admitted the job from, if any. The pull request
 	// names that issue, so GitHub links the pull request on the issue's timeline. It does not close the issue.
-	SourceRepository string
-	IssueNumber      int
+	SourceRepository      string
+	IssueNumber           int
+	agentTitle, agentBody string
 }
 
 // issueReference is the issue as GitHub links it across repositories, such as acme/widget#12, or an empty
@@ -53,8 +54,45 @@ func (c Change) issueReference() string {
 	return fmt.Sprintf("%s#%d", c.SourceRepository, c.IssueNumber)
 }
 
-// Title turns the task's first line into a short pull request title.
+const numberSlot = "{number}"
+
+// SetPullRequest uses the agent's Markdown only if it supplies a usable title.
+func (c *Change) SetPullRequest(file string) {
+	c.agentTitle, c.agentBody = "", ""
+	if !utf8.ValidString(file) || strings.ContainsRune(file, 0) {
+		return
+	}
+	line, body, _ := strings.Cut(strings.TrimLeftFunc(file, unicode.IsSpace), "\n")
+	title := strings.TrimSpace(strings.TrimPrefix(line, "# "))
+	if openingTitle(title) == "" || len(title) > maxTitleBytes || utf8.RuneCountInString(title) > maxTitleRunes || strings.IndexFunc(title, unicode.IsControl) >= 0 {
+		return
+	}
+	c.agentTitle, c.agentBody = title, strings.TrimSpace(body)
+}
+
+func openingTitle(title string) string {
+	if !strings.Contains(title, numberSlot) {
+		return title
+	}
+	title = strings.ReplaceAll(title, "#"+numberSlot, "")
+	title = strings.ReplaceAll(title, numberSlot, "")
+	return strings.TrimSpace(strings.TrimSuffix(strings.Join(strings.Fields(title), " "), " #"))
+}
+
+// Describe attaches the opening text and keeps placeholders local to the agent's part.
+func (c Change) Describe(request PublishRequest) PublishRequest {
+	request.Title, request.Summary = c.Title(), c.Summary()
+	if strings.Contains(c.agentTitle, numberSlot) || strings.Contains(c.agentBody, numberSlot) {
+		request.numbered = &c
+	}
+	return request
+}
+
+// Title defaults to the first non-empty line of the task.
 func (c Change) Title() string {
+	if c.agentTitle != "" {
+		return openingTitle(c.agentTitle)
+	}
 	line := ""
 	for _, candidate := range strings.Split(c.Task, "\n") {
 		if line = strings.Join(strings.Fields(candidate), " "); line != "" {
@@ -92,17 +130,19 @@ func (c Change) CommitMessage() string {
 // Summary is the pull request body, before the provider's job marker.
 func (c Change) Summary() string {
 	var body strings.Builder
-	if reply := strings.TrimSpace(c.Reply); reply != "" {
-		body.WriteString("## Summary\n\n" + clip(neutralize(reply), maxReplyBytes) + "\n\n")
-	}
-	body.WriteString("## Task\n\n")
-	for _, line := range strings.Split(clip(neutralize(strings.TrimSpace(c.Task)), maxTaskBytes), "\n") {
-		body.WriteString(strings.TrimRight("> "+line, " ") + "\n")
+	if c.agentTitle == "" {
+		if reply := strings.TrimSpace(c.Reply); reply != "" {
+			body.WriteString("## Summary\n\n" + clip(neutralize(reply), maxReplyBytes) + "\n\n")
+		}
+		body.WriteString("## Task\n\n")
+		for _, line := range strings.Split(clip(neutralize(strings.TrimSpace(c.Task)), maxTaskBytes), "\n") {
+			body.WriteString(strings.TrimRight("> "+line, " ") + "\n")
+		}
 	}
 	if issue := c.issueReference(); issue != "" {
 		body.WriteString("\nFrom issue " + issue + ".\n")
 	}
-	if len(c.Files) > 0 {
+	if c.agentTitle == "" && len(c.Files) > 0 {
 		body.WriteString("\n## What changed\n\n" + changedSentence(c.Files, c.FilesTruncated) + "\n")
 	}
 	body.WriteString("\n## Checks\n\n")
@@ -117,6 +157,14 @@ func (c Change) Summary() string {
 		fmt.Fprintf(&body, "- %s `%s` %s\n", checkMark(check.Outcome), oneLine(neutralize(strings.ReplaceAll(check.Name, "`", "'")), 120), checkWords(check.Outcome))
 	}
 	body.WriteString("\n---\n\nOpened by Factory job `" + c.JobID + "`. An AI agent wrote this change. Review it before you merge.")
+	if c.agentTitle != "" {
+		// Raw HTML such as an open <details> can hide everything that follows it.
+		description := strings.ReplaceAll(neutralize(c.agentBody), "<", "&lt;")
+		footer := "\n" + body.String()
+		if room := maxSummaryBytes - len(footer); room >= len(cutNote) {
+			return clip(description, room) + footer
+		}
+	}
 	return clip(body.String(), maxSummaryBytes)
 }
 
@@ -185,14 +233,15 @@ func oneLine(text string, limit int) string {
 	return string(runes[:limit-1]) + "…"
 }
 
+const cutNote = "\n\n…(cut for length)"
+
 func clip(text string, limit int) string {
 	if len(text) <= limit {
 		return text
 	}
-	const note = "\n\n…(cut for length)"
-	text = text[:limit-len(note)]
+	text = text[:limit-len(cutNote)]
 	for !utf8.ValidString(text) {
 		text = text[:len(text)-1]
 	}
-	return text + note
+	return text + cutNote
 }

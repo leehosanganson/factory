@@ -118,9 +118,10 @@ func (g *GitHubPublisher) Publish(ctx context.Context, request PublishRequest) (
 	if err != nil {
 		return Outcome{}, fmt.Errorf("%w: encode GitHub pull request", ErrUncertain)
 	}
-	if outcome, found, err := g.findJobPR(ctx, endpoint, request); err != nil {
+	outcome, found, err := g.findJobPR(ctx, endpoint, request)
+	if err != nil {
 		return Outcome{}, fmt.Errorf("%w: find GitHub pull request", ErrUncertain)
-	} else if found {
+	} else if found && request.numbered == nil {
 		updatePayload, err := json.Marshal(map[string]string{"title": request.Title})
 		if err != nil {
 			return Outcome{}, fmt.Errorf("%w: encode GitHub pull request update", ErrUncertain)
@@ -138,14 +139,21 @@ func (g *GitHubPublisher) Publish(ctx context.Context, request PublishRequest) (
 		}
 		return outcomeFor(updated, request, branch), nil
 	}
-	var created PullRequest
-	if err := g.doJSON(ctx, http.MethodPost, endpoint, payload, &created); err != nil {
-		return Outcome{}, fmt.Errorf("%w: create GitHub pull request", ErrUncertain)
+	if !found {
+		var created PullRequest
+		if err := g.doJSON(ctx, http.MethodPost, endpoint, payload, &created); err != nil {
+			return Outcome{}, fmt.Errorf("%w: create GitHub pull request", ErrUncertain)
+		}
+		if !validPullRequest(created, request, branch) {
+			return Outcome{}, fmt.Errorf("%w: GitHub pull request response identity mismatch", ErrUncertain)
+		}
+		outcome = outcomeFor(created, request, branch)
 	}
-	if !validPullRequest(created, request, branch) {
-		return Outcome{}, fmt.Errorf("%w: GitHub pull request response identity mismatch", ErrUncertain)
+	if request.numbered != nil {
+		var updated PullRequest
+		_ = g.doJSON(ctx, http.MethodPatch, endpoint+"/"+fmt.Sprint(outcome.Number), request.numberedUpdate(outcome.Number, "body"), &updated)
 	}
-	return outcomeFor(created, request, branch), nil
+	return outcome, nil
 }
 
 func (g *GitHubPublisher) findJobPR(ctx context.Context, endpoint string, request PublishRequest) (Outcome, bool, error) {

@@ -2,7 +2,9 @@ package restprovider
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"path/filepath"
 	"regexp"
@@ -26,7 +28,18 @@ type PublishRequest struct {
 	Commit     string
 	Title      string
 	Summary    string
+	numbered   *Change
 	BaseBranch string
+}
+
+// numberedUpdate is best effort: the provider already confirmed the request's identity.
+func (r PublishRequest) numberedUpdate(number int, field string) []byte {
+	c := *r.numbered
+	n := fmt.Sprint(number)
+	title := strings.ReplaceAll(c.agentTitle, numberSlot, n)
+	c.agentBody = strings.ReplaceAll(c.agentBody, numberSlot, n)
+	payload, _ := json.Marshal(map[string]string{"title": title, field: c.Summary() + "\n\n" + jobMarker(r.JobID)})
+	return payload
 }
 
 type Outcome struct {
