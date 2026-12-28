@@ -240,7 +240,8 @@ func TestPrivateBundle(t *testing.T) {
 			t.Fatal(err)
 		}
 		run := func(args ...string) string {
-			out, err := exec.Command("git", append([]string{"-C", clone}, args...)...).CombinedOutput()
+			// Without this, Git may still tidy up in the background when the test removes the folder.
+			out, err := exec.Command("git", append([]string{"-C", clone, "-c", "maintenance.auto=false"}, args...)...).CombinedOutput()
 			if err != nil {
 				t.Fatal(err, string(out))
 			}

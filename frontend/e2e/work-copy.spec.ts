@@ -8,7 +8,7 @@ const away = { ...refused, can_retry: false, computer: { name: 'mac-mini', onlin
 const again = { ...refused, tries: 2 };
 const shots = process.env.WORK_COPY_SHOTS;
 
-async function open(page: Page, delivery?: typeof refused, operator = false, large = false) {
+async function open(page: Page, delivery?: typeof refused & { queued?: boolean }, operator = false, large = false) {
   return openReview(page, { operator,
     thread: { mine: true, title: 'Add opening hours to the footer', delivery, outcome: 'failed', failure_reason: 'Time limit reached' },
     jobs: [result({ status: 'failed', delivery, download: !large, download_too_large: large, download_left_out: delivery ? undefined : 1,
