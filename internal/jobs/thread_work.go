@@ -111,7 +111,8 @@ func (q ThreadWorkQuery) has(group workGroup, thread ThreadSummary) bool {
 		return false
 	}
 	if q.Agent != "" {
-		return q.Agent == thread.Agent || q.Agent == thread.LatestAgent
+		// A person works on a started ticket, also when it names an agent for later.
+		return thread.StartedAt == nil && (q.Agent == thread.Agent || q.Agent == thread.LatestAgent)
 	}
 	if q.Person == thread.Owner {
 		return true
@@ -215,7 +216,7 @@ func (s workSQL) query(q ThreadWorkQuery, group workGroup, limit, offset int) (s
 		if s.ran != "" && slices.Contains(group.states, ThreadStateDone) {
 			query += ` AND ` + s.ran
 		}
-		query += ` AND (t.agent=$1 OR ` + s.agent + `=$1)`
+		query += ` AND t.started_at IS NULL AND (t.agent=$1 OR ` + s.agent + `=$1)`
 	case q.showsMaker() && slices.Contains(group.states, ThreadStateNeedsYou):
 		query += ` AND ` + holdsThreadSQL("t", "$1")
 	default:

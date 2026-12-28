@@ -59,6 +59,18 @@ func runPersonWorking(t *testing.T, store ThreadStore) {
 		t.Fatalf("reopened: %+v %v", reopened.Thread, err)
 	}
 
+	// The ticket names an agent for later, but a person works on it.
+	later := w.add("cake", "bakery", "alice", "")
+	if _, err := store.AssignThreadAgentAs(later, "", "alice", false, "claude", false); err != nil {
+		t.Fatal(err)
+	}
+	agent := ThreadWorkQuery{Agent: "claude", Open: everyProject, Limit: 20, FinishedLimit: 5}
+	w.want("agent waits", agent, nil, []string{"cake"}, nil, nil)
+	start(later, "alice", true)
+	w.want("person works", agent, nil, nil, nil, nil)
+	start(later, "alice", false)
+	w.want("agent waits again", agent, nil, []string{"cake"}, nil, nil)
+
 	t.Run("Sources", func(t *testing.T) {
 		goal, err := store.(GoalStore).CreateGoal("alice", GoalInput{Repository: "shop", Name: "Launch"})
 		if err != nil {
