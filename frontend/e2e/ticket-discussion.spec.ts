@@ -77,6 +77,8 @@ test('signing out drops an unsent comment for the next person', async ({ page },
   await page.locator('[data-thread-id="spring"]').click();
   await page.getByPlaceholder('Add a comment').fill('Private words');
   await page.reload();
+  await expect(page.getByPlaceholder('Add a comment')).toHaveValue('Private words');
+  await page.keyboard.press('Escape');
   await openAccount(page);
   await page.getByRole('button', { name: 'Sign out' }).click();
   await signIn(page, info);
