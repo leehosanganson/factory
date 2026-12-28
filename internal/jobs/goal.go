@@ -76,6 +76,7 @@ type GoalStore interface {
 	DeleteGoal(id, actor string, operator bool) error
 	ListGoalThreadIDs(goalID string) ([]string, error)
 	OpenPlan(goalID string) (string, error)
+	PlanningGoal(thread string) (string, error)
 	ThreadGoalID(threadID string) (string, error)
 	// SetThreadGoal attaches a Thread to a Goal, or detaches it when goalID is
 	// empty. repository is the Thread's project; an attached Goal must be open

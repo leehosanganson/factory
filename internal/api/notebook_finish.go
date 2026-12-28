@@ -50,6 +50,28 @@ func (h *Handler) finishKept(ctx context.Context, person viewer, kept restjobs.S
 	})
 }
 
+// Check before restoring pages. The store checks again under lock when reopening.
+func (h *Handler) checkRestore(ctx context.Context, person viewer, kept restjobs.Snapshot) error {
+	goals, ok := h.manager.(restjobs.GoalStore)
+	if !ok {
+		return nil
+	}
+	return h.moveKeptTicket(ctx, person, kept, func(_ context.Context, _ threadWriter, thread restjobs.ThreadSnapshot, _ string) error {
+		if thread.Thread.KeptJobID != kept.ID {
+			return nil
+		}
+		goal, err := goals.PlanningGoal(thread.Thread.ID)
+		if err != nil || goal == "" {
+			return err
+		}
+		open, err := goals.OpenPlan(goal)
+		if open != "" && open != thread.Thread.ID {
+			return restjobs.ErrPlanRunning
+		}
+		return err
+	})
+}
+
 // reopenKept opens the ticket again after the pages went back, only when that Keep finished it.
 func (h *Handler) reopenKept(ctx context.Context, person viewer, kept restjobs.Snapshot) error {
 	return h.moveKeptTicket(ctx, person, kept, func(_ context.Context, tickets threadWriter, thread restjobs.ThreadSnapshot, _ string) error {

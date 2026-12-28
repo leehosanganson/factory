@@ -145,10 +145,25 @@ func (s *PostgresStore) linkGoalTicket(ctx context.Context, tx *sql.Tx, id, acto
 	return err
 }
 
+func (m *LocalManager) PlanningGoal(thread string) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.isPlanLocked(thread) {
+		return m.threads[thread].ticket.PlanGoal, nil
+	}
+	return "", nil
+}
+
+const planningGoalSQL = `SELECT plan_goal FROM factory_threads WHERE id=$1 AND plan_goal IS NOT NULL`
+
+func (s *SQLiteStore) PlanningGoal(thread string) (string, error) {
+	return readPlan(s.db.QueryRow(planningGoalSQL, thread))
+}
+
 // PlanningGoal deliberately ignores current membership. A late hand-in must never
 // become an ordinary ticket just because the goal was deleted or detached.
 func (s *PostgresStore) PlanningGoal(thread string) (string, error) {
-	return readPlan(s.db.QueryRow(`SELECT plan_goal FROM factory_threads WHERE id=$1 AND plan_goal IS NOT NULL`, thread))
+	return readPlan(s.db.QueryRow(planningGoalSQL, thread))
 }
 
 type GoalProposal struct {

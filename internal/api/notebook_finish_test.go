@@ -267,6 +267,36 @@ func testKeepFinishesTicket(t *testing.T, open func(*testing.T) approvalStore) {
 			b.expect(review, "")
 		})
 	}
+	scenario("restore cannot reopen a second plan", func(t *testing.T, b *keepBench) {
+		goal, err := b.store.(restjobs.GoalStore).CreateGoal("alice", restjobs.GoalInput{Repository: "plan", Name: "Week"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan := restjobs.Ticket{Task: "Plan the week", Repository: "plan", PlanGoal: goal.ID}
+		first, _, err := b.store.CreateTicketAs("original", "alice", plan)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.ticket = first.Thread.ID
+		job := b.result("alice", "Write it")
+		b.must(alice, job, "keep", "", 200)
+		other, _, err := b.store.CreateTicketAs("replacement", "alice", plan)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := b.store.ReopenKeptThreadAs(b.ticket, "alice", false, job); !errors.Is(err, restjobs.ErrPlanRunning) {
+			t.Fatalf("reopen: %v", err)
+		}
+		if w := b.press(alice, job, "restore-before", ""); w.Code != 409 || !strings.Contains(w.Body.String(), "plan_running") {
+			t.Fatal(w.Code, w.Body)
+		}
+		b.expect(done, "alice")
+		if _, err := b.store.CompleteThreadAs(other.Thread.ID, "alice", false); err != nil {
+			t.Fatal(err)
+		}
+		b.must(alice, job, "restore-before", "", 200)
+		b.expect(review, "")
+	})
 	scenario("discard and keep mine leave the ticket", func(t *testing.T, b *keepBench) {
 		b.must(alice, b.result("alice", "One"), "choose", `{"choice":"mine"}`, 200)
 		b.expect(review, "")

@@ -247,10 +247,6 @@ func (h *Handler) startPlan(w http.ResponseWriter, r *http.Request, v viewer, g 
 	}
 	key := r.Header.Get("Idempotency-Key")
 	created, _, err := writer.CreateTicketAs(key, v.caller.ID, t)
-	if errors.Is(err, restjobs.ErrPlanRunning) {
-		writeError(w, 409, "plan_running", "A plan is already open.")
-		return
-	}
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
