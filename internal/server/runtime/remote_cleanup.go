@@ -146,9 +146,8 @@ func (c *remoteWorkerClient) removeTicket(ctx context.Context, config restserver
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	return restworkspace.RemoveTicket(threads, id, func(ws restworkspace.Workspace) bool {
-		if !ticketWorkSent(ctx, config, ws, ticket) {
-			return false
-		}
+		return ticketWorkSent(ctx, config, ws, ticket)
+	}, func() bool {
 		// The ticket can have been opened again since the first answer.
 		now, finished, err := c.finishedTicket(ctx, id)
 		return err == nil && finished && now.equal(ticket) && ctx.Err() == nil
@@ -203,14 +202,23 @@ func ticketWorkSent(ctx context.Context, config restserver.RemoteWorkerConfig, w
 		unsent, err := cmd.Output()
 		return err == nil && len(unsent)+doubts.Len() == 0
 	}
-	// Factory sent one commit in place of these, because a secret was in their history but not in their result.
+	// Factory sent one commit in place of these, because a secret was in their history but not in their result. An agent
+	// can write such a record too, so it counts only when both commits hold the same files.
+	sameFiles := func(sent, replaced string) bool {
+		want, err := git(nil, "rev-parse", "--verify", sent+"^{tree}")
+		if err != nil {
+			return false
+		}
+		tree, err := git(nil, "rev-parse", "--verify", replaced+"^{tree}")
+		return err == nil && tree == want
+	}
 	joins, err := git(nil, "for-each-ref", "--format=%(refname:lstrip=3) %(objectname)", restworker.JoinedRefs)
 	if err != nil {
 		return false
 	}
 	pending := strings.Fields(joins)
 	for i := 0; i+1 < len(pending); i += 2 {
-		if allSent(pending[i]) {
+		if commitIDPattern.MatchString(pending[i]) && allSent(pending[i]) && sameFiles(pending[i], pending[i+1]) {
 			known = append(known, pending[i+1])
 			pending = slices.Delete(pending, i, i+2)
 			i = -2 // Its history can have an earlier one.

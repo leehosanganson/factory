@@ -7,21 +7,33 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
+	"runtime"
+	"strconv"
 	"strings"
 )
 
 const (
 	// removedSuffix marks a ticket whose copy was removed on purpose. A later run may then start a new copy. A missing
-	// copy without the mark stays an error, because its work may have been lost. The mark holds the device and inode of
-	// the removed folder, so that a restart deletes only that folder.
+	// copy without the mark stays an error, because its work may have been lost. Until everything is deleted, the mark
+	// holds the device and inode of the folder, so that a restart deletes only that folder. After that it holds
+	// removedMark, because the disk can give the same inode to another folder.
 	removedSuffix = ".removed"
+	removedMark   = "removed\n"
 	// removingPrefix names a copy whose removal has started. No run looks for this name.
 	removingPrefix = ".removing-"
 )
 
-// RemoveTicket removes the private copy of a ticket. It asks sent, last of all, whether everything in the copy has been
-// sent, and keeps the copy on any doubt. The caller holds the ticket's lock.
-func RemoveTicket(threads, id string, sent func(Workspace) bool) error {
+var (
+	removingMarkPattern = regexp.MustCompile(`^[0-9]+ [0-9]+\n$`)
+	mountInfoPath       = "/proc/self/mountinfo" // Tests replace it.
+)
+
+// RemoveTicket removes the private copy of a ticket. It keeps the copy unless sent says that everything in it has been
+// sent, and finished, asked after that, that the ticket is still finished. The caller holds the ticket's lock. That lock
+// does not stop a process from outside Factory: sent is asked again after the rename, but what such a process writes
+// into the folder after that is lost.
+func RemoveTicket(threads, id string, sent func(Workspace) bool, finished func() bool) error {
 	if !validJobID(id) {
 		return errors.New("invalid ticket ID")
 	}
@@ -53,27 +65,16 @@ func RemoveTicket(threads, id string, sent func(Workspace) bool) error {
 			return errors.New("workspace holds a stopped push")
 		}
 	}
-	// Links are deleted, not followed. Another disk mounted inside the copy is not ours to empty. A repository inside the
-	// worktree can hold work that the copy's own Git data does not show.
-	err = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if strings.EqualFold(entry.Name(), ".git") && path != filepath.Join(worktree, ".git") && strings.HasPrefix(path, worktree+string(filepath.Separator)) {
+	// An agent can have closed a folder. Open it, or neither the walk below nor Git sees what is in it.
+	if err := openFolders(dir, dev, 0o500); err != nil {
+		return err
+	}
+	// A repository inside the worktree can hold work that the copy's own Git data does not show.
+	err = filepath.WalkDir(worktree, func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && strings.EqualFold(entry.Name(), ".git") && path != filepath.Join(worktree, ".git") {
 			return errors.New("workspace has a repository inside")
 		}
-		if !entry.IsDir() {
-			return nil
-		}
-		if device, _, err := directoryIdentity(path); err != nil || device != dev {
-			return errors.New("workspace is not on one disk")
-		}
-		// An agent can have closed a folder. Open it, or neither this walk nor Git sees what is in it.
-		info, err := entry.Info()
-		if err != nil || info.Mode().Perm()&0o500 == 0o500 {
-			return err
-		}
-		return os.Chmod(path, info.Mode().Perm()|0o500)
+		return err
 	})
 	if err != nil {
 		return err
@@ -87,35 +88,151 @@ func RemoveTicket(threads, id string, sent func(Workspace) bool) error {
 		return err
 	}
 	defer root.Close()
-	if revision.Commit == "" || !sent(Workspace{JobID: id, WorktreePath: worktree, SourceRevision: revision}) {
+	ws := Workspace{JobID: id, WorktreePath: worktree, SourceRevision: revision}
+	if revision.Commit == "" || !sent(ws) || !finished() {
 		return errors.New("workspace has unsent work, or that is unclear")
 	}
-	if !identityMatches(dir, dev, ino) {
-		return errors.New("workspace was replaced")
-	}
-	if _, err := root.Lstat(removingPrefix + id); !errors.Is(err, fs.ErrNotExist) {
+	removing := removingPrefix + id
+	if _, err := root.Lstat(removing); !errors.Is(err, fs.ErrNotExist) {
 		return errors.New("an earlier removal is not finished")
 	}
-	if err := root.Remove(id + removedSuffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	mark, err := root.OpenFile(id+removedSuffix, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	_, err = mark.WriteString(removalMark(dev, ino))
-	if err = errors.Join(err, mark.Sync(), mark.Close(), syncDirectory(threads)); err != nil {
+	if err := writeMark(root, threads, id, removingMark(dev, ino)); err != nil {
 		return err
 	}
 	// After the rename the copy is gone as a whole. A crash leaves only a folder for FinishRemovals.
-	if err := root.Rename(id, removingPrefix+id); err != nil {
+	if err := root.Rename(id, removing); err != nil {
 		_ = root.Remove(id + removedSuffix)
 		return err
 	}
-	return deleteTree(root, removingPrefix+id)
+	ws.WorktreePath = filepath.Join(threads, removing, "worktree")
+	if !identityMatches(filepath.Join(threads, removing), dev, ino) || !sent(ws) {
+		err := errors.New("workspace changed during the removal")
+		if _, taken := root.Lstat(id); errors.Is(taken, fs.ErrNotExist) {
+			err = errors.Join(err, root.Rename(removing, id))
+		}
+		// Without the mark nothing deletes the folder, whatever its name is now.
+		return errors.Join(err, root.Remove(id+removedSuffix))
+	}
+	if err := deleteTree(root, threads, removing, dev); err != nil {
+		return err
+	}
+	return writeMark(root, threads, id, removedMark)
 }
 
-func removalMark(dev, ino uint64) string { return fmt.Sprintf("%d %d\n", dev, ino) }
+func removingMark(dev, ino uint64) string { return fmt.Sprintf("%d %d\n", dev, ino) }
+
+// writeMark replaces the mark as a whole, because a ticket with half a mark could never run again.
+func writeMark(root *os.Root, threads, id, content string) error {
+	temporary := id + removedSuffix + ".new"
+	if err := root.Remove(temporary); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	file, err := root.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = file.WriteString(content)
+	if err = errors.Join(err, file.Sync(), file.Close()); err != nil {
+		return err
+	}
+	if err := root.Rename(temporary, id+removedSuffix); err != nil {
+		return err
+	}
+	return syncDirectory(threads)
+}
+
+func readMark(threads, id string) (string, error) {
+	path := filepath.Join(threads, id+removedSuffix)
+	if err := verifyProtectedFile(path); err != nil {
+		return "", err
+	}
+	mark, err := readProtectedFile(path)
+	if err != nil {
+		return "", err
+	}
+	if string(mark) != removedMark && !removingMarkPattern.Match(mark) {
+		return "", errors.New("not a removal mark")
+	}
+	return string(mark), nil
+}
+
+// verifyNoMounts refuses a folder with a mount in it: what is mounted there belongs to someone else. A bind mount can be
+// on the same disk, so on Linux the device alone does not show it. Elsewhere openFolders compares devices.
+func verifyNoMounts(dir string) error {
+	if runtime.GOOS != "linux" {
+		return nil
+	}
+	table, err := os.ReadFile(mountInfoPath)
+	if err != nil {
+		return err
+	}
+	for line := range strings.SplitSeq(strings.TrimSuffix(string(table), "\n"), "\n") {
+		fields := strings.Split(line, " ")
+		if len(fields) < 5 {
+			return errors.New("cannot read the list of mounts")
+		}
+		// The kernel writes a space, tab, line break and backslash as an octal escape.
+		point, err := strconv.Unquote(`"` + strings.ReplaceAll(fields[4], `"`, `\"`) + `"`)
+		if err != nil {
+			return errors.New("cannot read the list of mounts")
+		}
+		if point == dir || strings.HasPrefix(point, dir+string(filepath.Separator)) {
+			return errors.New("workspace has a mount inside")
+		}
+	}
+	return nil
+}
+
+// openFolders gives the owner the wanted permissions on every folder in dir. It refuses a mount before it changes
+// anything; only what is behind a closed folder shows after that folder is open. It follows no links and changes
+// nothing outside dir.
+func openFolders(dir string, dev uint64, want fs.FileMode) error {
+	if err := verifyNoMounts(dir); err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	for closed := []string{dir}; len(closed) > 0; closed = closed[1:] {
+		from := closed[0]
+		if err := openFolder(root, dir, from, want); err != nil {
+			return err
+		}
+		err := filepath.WalkDir(from, func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || !entry.IsDir() {
+				return err
+			}
+			if device, _, err := directoryIdentity(path); err != nil || device != dev {
+				return errors.New("workspace is not on one disk")
+			}
+			info, err := entry.Info()
+			if err != nil || path == from || info.Mode().Perm()&want == want {
+				return err
+			}
+			closed = append(closed, path)
+			return fs.SkipDir
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// openFolder changes the folder through root, because a link can have taken its place since it was found.
+func openFolder(root *os.Root, dir, path string, want fs.FileMode) error {
+	name, err := filepath.Rel(dir, path)
+	if err != nil {
+		return err
+	}
+	info, err := root.Lstat(name)
+	if err != nil || info.Mode().Perm()&want == want {
+		return err
+	}
+	return root.Chmod(name, info.Mode().Perm()|want)
+}
 
 // verifyStandaloneGitData refuses a copy whose Git data another checkout uses, lies partly elsewhere, or holds the
 // commits of a submodule.
@@ -148,15 +265,28 @@ func FinishRemovals(threads string) error {
 		if !ok || !validJobID(id) {
 			continue
 		}
-		mark, markErr := readProtectedFile(filepath.Join(threads, id+removedSuffix))
+		mark, markErr := readMark(threads, id)
 		dev, ino, dirErr := directoryIdentity(filepath.Join(threads, entry.Name()))
-		if markErr != nil || dirErr != nil || string(mark) != removalMark(dev, ino) {
+		if markErr != nil || dirErr != nil || mark != removingMark(dev, ino) {
 			err = errors.Join(err, fmt.Errorf("%s is not the folder in its mark, so it stays", entry.Name()))
 			continue
 		}
-		if failed := deleteTree(root, entry.Name()); failed != nil {
-			err = errors.Join(err, failed)
-		} else if _, missing := root.Lstat(id); missing == nil {
+		err = errors.Join(err, deleteTree(root, threads, entry.Name(), dev))
+	}
+	// A mark whose folder is gone must not match a later folder. This also covers a stop right after the deletion.
+	for _, entry := range entries {
+		id, ok := strings.CutSuffix(entry.Name(), removedSuffix)
+		if !ok || !validJobID(id) {
+			continue
+		}
+		if mark, markErr := readMark(threads, id); markErr != nil || mark == removedMark {
+			continue
+		}
+		if _, left := root.Lstat(removingPrefix + id); !errors.Is(left, fs.ErrNotExist) {
+			continue
+		}
+		err = errors.Join(err, writeMark(root, threads, id, removedMark))
+		if _, missing := root.Lstat(id); missing == nil {
 			ForgetRemoval(threads, id)
 		}
 	}
@@ -164,23 +294,19 @@ func FinishRemovals(threads string) error {
 }
 
 // deleteTree follows no links. An agent can have left folders that nobody may write to, so it opens them first.
-func deleteTree(root *os.Root, name string) error {
-	_ = fs.WalkDir(root.FS(), name, func(path string, entry fs.DirEntry, err error) error {
-		if err == nil && entry.IsDir() {
-			_ = root.Chmod(path, 0o700)
-		}
-		return nil
-	})
+func deleteTree(root *os.Root, threads, name string, dev uint64) error {
+	if err := openFolders(filepath.Join(threads, name), dev, 0o700); err != nil {
+		return err
+	}
 	return root.RemoveAll(name)
 }
 
 // TicketRemoved reports whether RemoveTicket removed the ticket's copy, so that the next run starts a new one.
 func TicketRemoved(threads, id string) bool {
-	mark, err := os.Lstat(filepath.Join(threads, id+removedSuffix))
-	if err != nil || !mark.Mode().IsRegular() {
+	if _, err := readMark(threads, id); err != nil {
 		return false
 	}
-	_, err = os.Lstat(filepath.Join(threads, id))
+	_, err := os.Lstat(filepath.Join(threads, id))
 	return errors.Is(err, os.ErrNotExist)
 }
 

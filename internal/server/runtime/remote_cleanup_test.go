@@ -183,6 +183,12 @@ func TestCleanupKeepsUnsentWork(t *testing.T) {
 			testGit(t, f.worktree, commit...)
 			testGit(t, f.worktree, "reset", "-q", "--hard", f.sent[0])
 		},
+		"a commit that a false record calls joined": func(t *testing.T, f *cleanupFixture) {
+			mustWrite(t, filepath.Join(f.worktree, "two"), "two", 0o600)
+			testGit(t, f.worktree, "add", "-A")
+			testGit(t, f.worktree, commit...)
+			testGit(t, f.worktree, "update-ref", "refs/factory/joined/"+f.sent[0], "HEAD")
+		},
 		"an older stash": func(t *testing.T, f *cleanupFixture) {
 			mustWrite(t, filepath.Join(f.worktree, "one"), "changed", 0o600)
 			testGit(t, f.worktree, "-c", "user.name=a", "-c", "user.email=a@example.invalid", "stash", "-q")
@@ -314,6 +320,28 @@ func TestCleanupClosedIgnoredFolder(t *testing.T) {
 		}
 	}
 	f.sweep(t, false, "nothing but ignored files")
+}
+
+// A process from outside Factory can write while the Worker waits for the second answer.
+func TestCleanupKeepsALateFile(t *testing.T) {
+	f := newCleanupFixture(t)
+	f.run(t, 0, "true", nil)
+	f.onAsk = func(n int) {
+		if n == 2 {
+			mustWrite(t, filepath.Join(f.worktree, "draft"), "draft", 0o600)
+		}
+	}
+	f.sweep(t, true, "a late file")
+	if _, err := os.Stat(filepath.Join(f.worktree, "draft")); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := os.ReadDir(f.threads); err != nil || len(left) != 1 {
+		t.Fatalf("left behind: %v %v", left, err)
+	}
+	if err := os.Remove(filepath.Join(f.worktree, "draft")); err != nil {
+		t.Fatal(err)
+	}
+	f.sweep(t, false, "nothing of its own")
 }
 
 // Another Worker did the ticket's last work. The Controller's commits are not in this copy.
