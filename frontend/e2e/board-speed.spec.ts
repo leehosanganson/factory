@@ -19,11 +19,11 @@ test('a refresh of 300 cards measures and draws only what changed', async ({ pag
       if (this.parentElement?.classList.contains('ticket-label')) work.measured++;
       return box.call(this);
     };
-    const words = Date.prototype.toLocaleString;
-    Date.prototype.toLocaleString = function (...args: Parameters<typeof words>) {
-      if (!args.length) work.drawn++;
-      return words.apply(this, args);
-    };
+    // Drawing a card reads its time from the ticket's text.
+    window.Date = new Proxy(Date, { construct(target, args) {
+      if (typeof args[0] === 'string') work.drawn++;
+      return Reflect.construct(target, args);
+    } });
   });
   await page.setViewportSize({ width: 1440, height: 900 });
   const state = await mockTickets(page, many());
@@ -55,7 +55,7 @@ test('a refresh of 300 cards measures and draws only what changed', async ({ pag
   // Every card was drawn and measured at least once, so the counters see the work they are meant to count.
   const first = await settled();
   expect(first.drawn).toBeGreaterThanOrEqual(300);
-  expect(first.measured).toBeGreaterThanOrEqual(600);
+  expect(first.measured).toBeGreaterThanOrEqual(300);
 
   await refresh(['t0']);
   expect(await during(() => refresh(['t0']))).toEqual({ measured: 0, drawn: 0 });

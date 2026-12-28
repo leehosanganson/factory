@@ -233,6 +233,7 @@ test('a card draws its due day, and an empty assignee, instead of spelling them 
 
 test('on a computer the five open lanes share one height, and on a phone an empty lane is left out', async ({ page }) => {
   await openBoard(page, rows().slice(0, 2));
+  await expect(page.locator('.ticket-lanes > .ticket-lane')).toHaveCount(5);
   const heights = await page.locator('.ticket-lanes > .ticket-lane').evaluateAll((lanes) => lanes.map((lane) => Math.round(lane.getBoundingClientRect().height)));
   expect(heights).toHaveLength(5);
   expect(new Set(heights).size).toBe(1);
