@@ -135,6 +135,8 @@ type dashboardThreadDetailResponse struct {
 	Thread dashboardThreadResponse `json:"thread"`
 	Jobs   []any                   `json:"jobs"`
 	Goal   *goalRef                `json:"goal,omitempty"`
+	// Assets are the lines of threadAssets.
+	Assets []any `json:"assets,omitempty"`
 }
 
 type ownerRun struct {

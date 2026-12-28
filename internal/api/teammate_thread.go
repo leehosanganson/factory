@@ -52,6 +52,7 @@ type teammateThreadDetailResponse struct {
 	Jobs     []teammateThreadJobResponse `json:"jobs"`
 	ReadOnly bool                        `json:"read_only"`
 	Goal     *goalRef                    `json:"goal,omitempty"`
+	Assets   []any                       `json:"assets,omitempty"`
 }
 
 func (h *Handler) projectTeammateThreadRow(thread restjobs.ThreadSummary, callerID, assetID string) teammateThreadRow {

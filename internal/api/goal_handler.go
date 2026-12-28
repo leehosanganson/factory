@@ -197,6 +197,7 @@ type threadDetailResponse struct {
 	AssetID string   `json:"asset_id,omitempty"`
 	Title   string   `json:"title,omitempty"`
 	Goal    *goalRef `json:"goal,omitempty"`
+	Assets  []any    `json:"assets,omitempty"`
 }
 
 // goalRequests loads the requests in a Goal, oldest first.

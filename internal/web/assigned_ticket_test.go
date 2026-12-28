@@ -171,6 +171,8 @@ func assignedTicketRoutes(id, other string) []struct{ method, path, body string 
 		{http.MethodPut, path + "/due-date", `{"due_date":"2027-01-31"}`},
 		{http.MethodPut, path + "/priority", `{"priority":"high"}`},
 		{http.MethodPut, path + "/labels", `{"labels":["Design"]}`},
+		{http.MethodPut, path + "/assets/A-1", ""},
+		{http.MethodDelete, path + "/assets/A-1", ""},
 		{http.MethodPut, path + "/position", `{"above":"` + other + `"}`},
 		{http.MethodPut, path + "/goal", `{"goal_id":null}`},
 		{http.MethodPut, path + "/agent", `{"agent":""}`},
@@ -217,8 +219,12 @@ func TestAssignedTicketIsTheAssigneesOwn(t *testing.T) {
 		if strings.HasSuffix(route.path, "/complete") {
 			continue
 		}
-		if w := f.call(t, "bob", route.method, route.path, route.body); w.Code != http.StatusOK {
-			t.Errorf("bob %s %s = %d %s, want 200", route.method, route.path, w.Code, w.Body)
+		want := http.StatusOK
+		if route.method == http.MethodDelete {
+			want = http.StatusNoContent
+		}
+		if w := f.call(t, "bob", route.method, route.path, route.body); w.Code != want {
+			t.Errorf("bob %s %s = %d %s, want %d", route.method, route.path, w.Code, w.Body, want)
 		}
 	}
 	// The assignment opens one ticket, not the creator's others.
