@@ -220,9 +220,9 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          tests=$(cd frontend && node e2e/changed-tests.mjs "$BASE_SHA" | tr '\n' ' ')
-          echo "$tests"
-          echo "tests=${tests% }" >> "$GITHUB_OUTPUT"
+          tests=$(cd frontend && node e2e/changed-tests.mjs "$BASE_SHA")
+          echo "${tests:-No changed browser tests.}"
+          echo "tests=${tests//$'\n'/ }" >> "$GITHUB_OUTPUT"
 
       - name: Set up Go
         if: steps.changed.outputs.tests != ''
