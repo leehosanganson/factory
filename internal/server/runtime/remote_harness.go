@@ -1,7 +1,6 @@
 package runtime
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"log"
@@ -41,6 +40,9 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureUnknown)
 		}
 		id = job.ThreadID
+		lock := ticketLock(id)
+		lock.RLock()
+		defer lock.RUnlock()
 		if followup {
 			id = job.ID
 		}
@@ -52,6 +54,10 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	var ws restworkspace.Workspace
 	resume := thread && job.ThreadPosition > 1 && !followup
+	// This Worker removed the copy after the ticket was finished. Its work was sent, so start from the project of today.
+	copies := filepath.Join(resultsBase, aliasDirectory(job.Request.Repository), directory)
+	removed := resume && restworkspace.TicketRemoved(copies, id)
+	resume = resume && !removed
 	var folder *projectsfolder.Folder
 	var before *projectsfolder.ProjectHead
 	var start string
@@ -67,6 +73,9 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		ws, err = manager.RetainedWorkspace(id)
 	} else {
 		ws, err = manager.CreateContext(ctx, id)
+		if err == nil && removed {
+			restworkspace.ForgetRemoval(copies, id)
+		}
 	}
 	if err == nil && resume {
 		removeHeldDescriptions(ws.WorktreePath)
@@ -406,7 +415,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		commit, err = prepare(change)
 		if err == nil {
 			var report secretscan.Result
-			commit, report = restworker.CheckPublication(ctx, ws.WorktreePath, cmp.Or(claim.Published, ws.SourceRevision.Commit), commit, change, true)
+			commit, report = restworker.CheckPublication(ctx, ws.WorktreePath, sentBase(ctx, ws, claim.Published), commit, change, true)
 			if !report.Clean() {
 				blocked = true
 				publication, err = client.holdChanges(ctx, claim, ws.WorktreePath, commit, change, report)

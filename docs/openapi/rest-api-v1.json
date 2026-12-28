@@ -1564,6 +1564,23 @@
         }
       }
     },
+    "/v1/worker/cleanup": {
+      "post": {
+        "operationId": "workerCleanup", "summary": "Ask whether the ticket of a working copy is finished",
+        "description": "A Worker asks this about each working copy it still holds, before it removes the copy. The answer changes nothing on the Controller.",
+        "security": [ { "remoteWorkerBearer": [] } ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkerCleanupRequest" } } } },
+        "responses": {
+          "200": { "description": "The ticket is finished and nothing of it waits to be sent or checked.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkerCleanupResponse" } } } },
+          "204": { "description": "Keep the copy. The ticket is open, unknown, or has work that is running, held, refused or unclear." },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "405": { "description": "POST only." },
+          "415": { "$ref": "#/components/responses/UnsupportedMediaType" },
+          "503": { "description": "The ticket cannot be read now. Keep the copy.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+        }
+      }
+    },
     "/v1/worker/delivery": {
       "post": {
         "operationId": "workerDelivery", "summary": "Take one delivery or report its result",
@@ -2832,6 +2849,18 @@
           "reply": { "type": "boolean", "description": "Run only the supplied thread prompt without tools, project access, retained state or publication." },
           "web_research": { "type": "boolean", "description": "Fetch web pages before starting this notebook agent. Sent only to a Worker that offers web_research." },
           "sources": { "type": "array", "maxItems": 10, "items": { "type": "string" }, "description": "File names in the notebook's sources/ folder that a notebook hand-off gives the agent. Sent only to a Worker that claimed with notebook_sources." }
+        }
+      },
+      "WorkerCleanupRequest": {
+        "type": "object", "additionalProperties": false, "required": ["id"],
+        "properties": { "id": { "type": "string", "format": "uuid", "description": "The ticket or the job that names the copy." } }
+      },
+      "WorkerCleanupResponse": {
+        "type": "object", "required": ["thread_id", "repository", "sent_commits", "completed_at"],
+        "properties": {
+          "thread_id": { "type": "string", "format": "uuid" }, "repository": { "type": "string", "description": "Project alias." },
+          "sent_commits": { "type": "array", "items": { "type": "string" }, "description": "Commits whose arrival was confirmed. The Worker keeps a copy that has any other work." },
+          "completed_at": { "type": "string", "format": "date-time" }
         }
       },
       "WorkerDeliveryRequest": {

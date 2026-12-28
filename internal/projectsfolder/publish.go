@@ -57,3 +57,16 @@ func (f *Folder) PublishFrom(ctx context.Context, name, sourceRepo, commit, shor
 	}
 	return nil
 }
+
+// HoldsCommit reports whether a branch or tag of the project already contains commit. It only reads, and any doubt is a
+// no.
+func (f *Folder) HoldsCommit(ctx context.Context, name, commit string) bool {
+	unlock := f.lockProject(name)
+	defer unlock()
+	dir, err := f.versionedProject(name)
+	if err != nil || !objectIDPattern.MatchString(commit) {
+		return false
+	}
+	ref, err := git(ctx, dir, "for-each-ref", "--count=1", "--format=%(refname)", "--contains", commit, "refs/heads", "refs/tags")
+	return err == nil && ref != ""
+}

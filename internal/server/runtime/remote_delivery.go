@@ -1,7 +1,6 @@
 package runtime
 
 import (
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -39,6 +38,9 @@ func (c *remoteWorkerClient) takeDelivery(parent context.Context, config restser
 	if !remoteWorkerTokenPattern.MatchString(d.OwnerToken) || !remoteWorkerJobIDPattern.MatchString(d.JobID) || !remoteWorkerJobIDPattern.MatchString(reply.Thread) {
 		return
 	}
+	lock := ticketLock(reply.Thread)
+	lock.RLock()
+	defer lock.RUnlock()
 	publisher := c.publisher
 	root := config.Repositories[reply.Alias]
 	if reply.Token != "" {
@@ -82,7 +84,7 @@ func (c *remoteWorkerClient) takeDelivery(parent context.Context, config restser
 		var change restprovider.Change
 		change, ready = restoreDescription(&d, held)
 		if ready && !d.Allowed {
-			_, r := restworker.CheckPublication(ctx, worktree, cmp.Or(d.Published, ws.SourceRevision.Commit), d.Commit, change, false)
+			_, r := restworker.CheckPublication(ctx, worktree, sentBase(ctx, ws, d.Published), d.Commit, change, false)
 			if !r.Clean() {
 				report = &r
 			}

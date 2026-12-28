@@ -4,6 +4,7 @@
   "shared_secret_file": "/run/factory-secrets/remote-worker-secret",
   "worker_id": "local-worker",
   "max_concurrent_jobs": 1,
+  "workspace_retention": "24h",
   "require_pi_credentials": true,
   "repositories": {
     "local": "/var/lib/factory/checkouts/local"
