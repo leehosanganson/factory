@@ -47,6 +47,8 @@ The **Pull request format** check tests this title and these section headings (a
 
 Run `make check` before opening a pull request. It runs the quick checks of CI: Go formatting, the borders below, `make vet`, `make lint` and `make frontend-check`. Tests are apart: `make test`.
 
+The full suites are heavy, so CI runs them. On your own computer, run the tests of the parts you changed. Then open the pull request as a draft: CI checks drafts too, and keeps the report of a failed browser test on the run's page. Mark the pull request ready when the checks pass.
+
 `make lint` runs [staticcheck](https://staticcheck.dev/) at the version pinned by `STATICCHECK_VERSION` in the Makefile, with no module dependency. [`staticcheck.conf`](staticcheck.conf) lists the checks turned off for this repository and why; turn a check off there with a one-line reason rather than scattering `//lint:ignore` comments, and keep `//lint:ignore <check> <reason>` for a single deliberate exception, such as a test that passes a nil context on purpose. CI runs the same target in **Linux build, test, and vet**, which **CI result** requires.
 
 ## Borders between the parts

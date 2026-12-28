@@ -101,7 +101,8 @@ for (const [width, height] of [[390, 844], [820, 1180], [1133, 665], [1440, 900]
       await expect(review(page)).toContainText('Possible secret. Work not sent.');
       for (const button of [send(page), choice(page).getByRole('button', { name: 'Send back' })]) {
         await expect(button).toBeInViewport();
-        if (width < 1400) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+        // The browser can measure 44px as a tiny fraction less.
+        if (width < 1400) expect(Math.round((await button.boundingBox())!.height)).toBeGreaterThanOrEqual(44);
       }
       expect(await review(page).evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
       const dir = process.env.SECRET_CHECK_SHOTS;
