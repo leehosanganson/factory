@@ -15,6 +15,22 @@ Before opening a pull request, update your branch from its target branch (usuall
 
 Include relevant tests for changes in behavior. When a change affects behavior, update the documentation for the affected feature slice, and the code comments that describe it, as part of the same pull request. Keep documentation partitioned by feature: add or update the focused page under [`docs/features/`](docs/features/) and update its [index](docs/features/README.md) when adding a page. Keep current behavior distinct from roadmap or other planned behavior.
 
+Before you write the code of a visible change, write down its awkward cases, what should happen in each, and the test that proves it. Put this table in the pull request under **How to verify**. Go through this list and keep the cases that apply:
+
+- nothing there yet
+- everything at once: every mark, label and long name on one item, and many items
+- very long words, addresses and file names
+- a failure, and a second try after it
+- a long history, with the thing that needs a decision far back in it
+- someone who may only read
+- no connection, or an answer that comes late
+- two people changing the same thing
+- phone and iPad, upright and sideways
+
+Take the review pictures with these cases too, not only with a tidy example.
+
+The check **Changed browser tests, five times** runs each browser test that a pull request adds or changes five times on a slowed page. Repair a test that fails there, or the code it found. To repeat it: `FACTORY_E2E_SLOWDOWN=4 npm run test:e2e:main -- --repeat-each=5 --retries=0 $(node e2e/changed-tests.mjs origin/main)` in `frontend/`, after `make build`. When the same check fails twice for the same reason, repair the cause before other work.
+
 The [user journeys](frontend/journeys) tell in plain language what people do with Factory, and run as tests. When a change alters what a person does, or adds something new that a person can do, change its journey in the same pull request.
 
 For a screen or feature change, check the [README](README.md) words, pictures and films too. Update the examples in [frontend/media](frontend/media/) if needed. Run `npm run media --prefix frontend` from the repository root. It builds Factory and makes both themes and the share picture in [docs/media](docs/media/). Inspect every result, including the films. Fix the script, not the images.
