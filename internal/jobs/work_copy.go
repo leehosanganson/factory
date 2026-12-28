@@ -32,7 +32,7 @@ func (s sqlFiles) ExpireCopies(ctx context.Context, cutoff time.Time) error {
 		stamp = cutoff.UTC().Format(time.RFC3339Nano)
 	}
 	_, err := s.db.ExecContext(ctx, `UPDATE factory_files SET state='deleted',changed_us=0 WHERE state='ready' AND job_id IN (
- SELECT c.job_id FROM factory_work_copies c JOIN factory_thread_jobs j ON j.job_id=c.job_id JOIN factory_threads t ON t.id=j.thread_id
+ SELECT c.job_id FROM factory_work_copies c JOIN (SELECT job_id,thread_id FROM factory_thread_jobs UNION ALL SELECT job_id,thread_id FROM factory_agent_replies) j ON j.job_id=c.job_id JOIN factory_threads t ON t.id=j.thread_id
  WHERE c.base_commit<>'' AND t.completed_at<=$1)`, stamp)
 	return err
 }
