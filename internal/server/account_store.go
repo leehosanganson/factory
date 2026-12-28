@@ -94,6 +94,7 @@ type storedAccount struct {
 type Teammate struct {
 	Email              string
 	HasPassword        bool
+	Removed            bool
 	Username           string
 	PrincipalID        string
 	Name               string
@@ -380,12 +381,12 @@ func (s *AccountStore) RemoveTeammate(username string) (Teammate, int, error) {
 	if err != nil {
 		return Teammate{}, 0, err
 	}
-	if !s.accounts[index].Enabled && s.accounts[index].SessionRevision == "" {
+	if s.accounts[index].removed() {
 		return s.accounts[index].view(), 0, nil
 	}
 	next := slices.Clone(s.accounts)
 	next[index].Enabled = false
-	next[index].SessionRevision = ""
+	next[index].SessionRevision, next[index].Email = "", ""
 	invites, cancelled := s.withoutUnusedLocked(func(invite storedInvite) bool { return invite.CreatedBy == username })
 	if err := s.commitLocked(next, invites); err != nil {
 		return Teammate{}, 0, err
@@ -615,12 +616,15 @@ func (a storedAccount) credential() string {
 	return hex.EncodeToString(sum[:])
 }
 
+// removed tells an account that is gone for good from one that is only turned off.
+func (a storedAccount) removed() bool { return !a.Enabled && a.SessionRevision == "" }
+
 func (a storedAccount) view() Teammate {
 	providers := []string{}
 	for _, identity := range a.Identities {
 		providers = append(providers, identity.Provider)
 	}
-	return Teammate{Email: a.Email, HasPassword: !a.NoPassword, Username: a.Username, PrincipalID: a.PrincipalID, Name: a.DisplayName, Enabled: a.Enabled, MustChangePassword: a.MustChange, CreatedAt: a.CreatedAt, InvitedBy: a.InvitedBy, TwoStep: a.TwoStep != nil, SignInProviders: providers}
+	return Teammate{Removed: a.removed(), Email: a.Email, HasPassword: !a.NoPassword, Username: a.Username, PrincipalID: a.PrincipalID, Name: a.DisplayName, Enabled: a.Enabled, MustChangePassword: a.MustChange, CreatedAt: a.CreatedAt, InvitedBy: a.InvitedBy, TwoStep: a.TwoStep != nil, SignInProviders: providers}
 }
 
 func (a storedAccount) json() accountJSON {

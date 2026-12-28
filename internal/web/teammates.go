@@ -153,6 +153,7 @@ func (h *Handler) saveOwnName(w http.ResponseWriter, r *http.Request, current se
 type teammateView struct {
 	Email              string `json:"email"`
 	HasPassword        bool   `json:"has_password"`
+	Removed            bool   `json:"removed"`
 	Username           string `json:"username"`
 	Name               string `json:"name"`
 	PrincipalID        string `json:"principal_id"`
@@ -167,7 +168,7 @@ type teammateView struct {
 }
 
 func viewTeammate(teammate restserver.Teammate) teammateView {
-	return teammateView{Email: teammate.Email, HasPassword: teammate.HasPassword, Username: teammate.Username, Name: teammate.Name, PrincipalID: teammate.PrincipalID, Enabled: teammate.Enabled, MustChangePassword: teammate.MustChangePassword, CreatedAt: teammate.CreatedAt, TwoStep: teammate.TwoStep, SignInProviders: teammate.SignInProviders}
+	return teammateView{Removed: teammate.Removed, Email: teammate.Email, HasPassword: teammate.HasPassword, Username: teammate.Username, Name: teammate.Name, PrincipalID: teammate.PrincipalID, Enabled: teammate.Enabled, MustChangePassword: teammate.MustChangePassword, CreatedAt: teammate.CreatedAt, TwoStep: teammate.TwoStep, SignInProviders: teammate.SignInProviders}
 }
 
 func (h *Handler) listTeammates(w http.ResponseWriter) {

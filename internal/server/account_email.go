@@ -15,7 +15,7 @@ var errInvalidEmail = &AccountError{Code: "email_invalid", Message: "Enter a val
 // Usernames cannot contain @, so the two sign-in names can never overlap.
 func validEmail(email string) bool {
 	local, domain, _ := strings.Cut(email, "@")
-	return len(email) <= maxEmailBytes && local != "" && domain != "" && !strings.Contains(domain, "@") && utf8.ValidString(email) && strings.IndexFunc(email, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) < 0
+	return len(email) <= maxEmailBytes && local != "" && domain != "" && !strings.Contains(domain, "@") && !slices.Contains(strings.Split(domain, "."), "") && utf8.ValidString(email) && strings.IndexFunc(email, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) < 0
 }
 
 func checkEmail(accounts []storedAccount, email, username string) error {
@@ -77,6 +77,9 @@ func (s *AccountStore) SetEmail(username, email string) (Teammate, error) {
 	if i < 0 {
 		return Teammate{}, &AccountError{Code: "not_found", Message: "No user has that username."}
 	}
+	if s.accounts[i].removed() {
+		return Teammate{}, errTeammateRemoved
+	}
 	if err := checkEmail(s.accounts, email, username); err != nil {
 		return Teammate{}, err
 	}
@@ -98,7 +101,7 @@ func (s *AccountStore) SetTeammateEnabled(username string, enabled bool) (Teamma
 		return Teammate{}, err
 	}
 	a := s.accounts[i]
-	if !a.Enabled && a.SessionRevision == "" {
+	if a.removed() {
 		return Teammate{}, errTeammateRemoved
 	}
 	if a.Enabled == enabled {

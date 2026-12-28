@@ -106,3 +106,41 @@ func TestEmailSharesUsernameSignInLimit(t *testing.T) {
 		}
 	}
 }
+
+func TestRemovedMemberDiffersFromOneWhoIsOff(t *testing.T) {
+	h, _ := teammateHandler(t)
+	owner := mustSignIn(t, h, "owner", teammateOperatorPassword)
+	post := func(path, body string, want int) teammateView {
+		t.Helper()
+		w := owner.send(t, h, http.MethodPost, teammatesPath+path, body)
+		var reply struct{ Teammate teammateView }
+		if w.Code != want || want < 300 && json.Unmarshal(w.Body.Bytes(), &reply) != nil {
+			t.Fatalf("%s: got %d want %d", path, w.Code, want)
+		}
+		return reply.Teammate
+	}
+	off := post("", `{"name":"Off","email":"off@example.org"}`, 201).Username
+	gone := post("", `{"name":"Gone","email":"gone@example.org"}`, 201).Username
+	post("/enabled", `{"username":"`+off+`","enabled":false}`, 200)
+	if w := owner.send(t, h, http.MethodPost, teammatesPath+"/remove", `{"username":"`+gone+`"}`); w.Code != 200 {
+		t.Fatalf("remove: %d", w.Code)
+	}
+	var list struct{ Teammates []teammateView }
+	if err := json.Unmarshal(owner.send(t, h, http.MethodGet, teammatesPath, "").Body.Bytes(), &list); err != nil || len(list.Teammates) != 2 {
+		t.Fatalf("list: %v %d", err, len(list.Teammates))
+	}
+	for _, person := range list.Teammates {
+		removed, email := person.Username == gone, "off@example.org"
+		if removed {
+			email = ""
+		}
+		if person.Enabled || person.Removed != removed || person.Email != email {
+			t.Errorf("%s: %+v", person.Name, person)
+		}
+	}
+	// The address of somebody who left is free again, and their old record cannot take it back.
+	post("", `{"name":"Gone again","email":"gone@example.org"}`, 201)
+	if w := owner.send(t, h, http.MethodPost, teammatesPath+"/email", `{"username":"`+gone+`","email":"new@example.org"}`); w.Code != 409 || errorCode(t, w) != "removed" {
+		t.Fatalf("address on a removed account: %d", w.Code)
+	}
+}

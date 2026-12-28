@@ -41,7 +41,7 @@ func TestEmailFileCompatibility(t *testing.T) {
 		}
 	}
 	checkOld(true)
-	for _, bad := range []string{"a", "a@", "@b", "a@b@c", "a@b ", "a\u00a0@b", "a@\x00b", strings.Repeat("é", 126) + "@bc"} {
+	for _, bad := range []string{"a", "a@", "@b", "a@b@c", "a@b ", "a\u00a0@b", "a@\x00b", "a@.", "a@b.", "a@.b", "a@b..c", strings.Repeat("é", 126) + "@bc"} {
 		if _, err := s.SetEmail("dana", bad); accountCode(err) != "email_invalid" {
 			t.Errorf("invalid address accepted: %v", err)
 		}
