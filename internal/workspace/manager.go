@@ -1229,6 +1229,10 @@ func directoryIdentity(path string) (uint64, uint64, error) {
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return 0, 0, errors.New("cannot verify directory identity")
 	}
+	return identityOf(info)
+}
+
+func identityOf(info os.FileInfo) (uint64, uint64, error) {
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	if !ok || stat.Ino == 0 {
 		return 0, 0, errors.New("filesystem does not expose directory identity")

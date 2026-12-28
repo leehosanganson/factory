@@ -764,6 +764,7 @@
   dashboard admin, dashboard submitter: any 404 not_found
   operator token, submitter token, shared key, no sign-in: any 401 unauthenticated
   worker token: GET HEAD PUT PATCH DELETE OPTIONS 405 "POST" method_not_allowed; POST 400 invalid_request
+/v1/worker/cleanup
 /v1/worker/delivery
 /v1/worker/claims
 /v1/worker/harness
@@ -778,6 +779,7 @@
 
   dashboard admin, dashboard submitter, worker token: any 404 not_found
   operator token, submitter token, shared key, no sign-in: any 401 unauthenticated
+/v1/worker/cleanup/
 /v1/worker/delivery/
 /v1/worker/claims/
 /v1/worker/claims/extra

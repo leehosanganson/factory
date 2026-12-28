@@ -649,6 +649,7 @@ var leakExamples = map[string][]leakCall{
 
 	// Only a Worker.
 	"POST /v1/worker/probe":                                 {{}},
+	"POST /v1/worker/cleanup":                               {{body: `{"id":"{thread}"}`}, {body: `{"id":"{job}"}`}},
 	"POST /v1/worker/delivery":                              {{body: `{"worker_id":"mine","boot_id":"mine"}`}},
 	"POST /v1/worker/claims":                                {{body: `{"claim_id":"mine","worker_id":"mine","boot_id":"mine","repositories":["{project}"],"sandboxed":true}`}},
 	"POST /v1/worker/harness":                               {{body: `{"worker_id":"mine","boot_id":"mine"}`}},
