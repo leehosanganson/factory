@@ -80,7 +80,6 @@
   .workbench .board-filters { left: var(--page-edge); width: auto; }
   .workbench .ticket-lane { padding-bottom: 0; }
   .workbench .ticket-lanes { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .workbench .ticket-lanes:is([data-count="2"], [data-count="4"]) { grid-template-columns: minmax(0, 1fr); }
   .workbench .ticket-lane:not(.ticket-lanes > *) .ticket-stack { margin-top: 6px; gap: 8px; }
   .workbench .ticket-rows .request-card { grid-template-columns: minmax(0, 1fr); }
   .workbench .ticket-lane .ticket { position: relative; padding-block: 9px; }

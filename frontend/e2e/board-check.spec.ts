@@ -74,7 +74,7 @@ test('the card sends the check follow-up without opening the request, then moves
   const ownCard = card(page, ownID);
   await expect(lane(page, 'finished').locator(`[data-thread-id="${ownID}"]`)).toBeVisible();
   await expect(ownCard.locator('.ticket-state')).toHaveCount(0);
-  await expect(ownCard.getByRole('img', { name: 'Not checked', exact: true })).toBeVisible();
+  await expect(ownCard.locator('.ticket-check')).toHaveCount(0);
   await noCheck(page, passedID);
 
   const peek = page.getByRole('dialog', { name: 'Ticket review' });
@@ -126,31 +126,26 @@ test('a teammate card that was not checked has no check button', async ({ page }
   await signIn(page, testInfo);
   await page.getByRole('button', { name: 'Everyone', exact: true }).click();
   await expect(page.getByRole('region', { name: "Everyone's tickets", exact: true })).toBeVisible();
-  await expect(card(page, teammateID).getByRole('img', { name: 'Not checked', exact: true })).toBeVisible();
+  await expect(card(page, teammateID).locator('.ticket-check')).toHaveCount(0);
   await expect(card(page, teammateID).locator('.card-tools')).toHaveCount(0);
   await openTools(page, ownID);
   await expect(check(page)).toBeVisible();
 });
 
-test('a finished card whose checks all passed says how many passed in the calm tone, with no check button', async ({ page }, testInfo) => {
-  await mockBoard(page, () => [passed, passedOne, plain, own]);
+test('only a failed check needs a mark, also beside a due date', async ({ page }, testInfo) => {
+  await mockBoard(page, () => [passed, passedOne, plain, own, { ...failed, due_date: '2030-02-13' }]);
   await signIn(page, testInfo);
 
-  // The check result is one small icon named for screen readers; the lane, not a chip on the card, says Ready to review.
-  await expect(card(page, passedID).locator('.ticket-state')).toHaveCount(0);
-  const passedCheck = card(page, passedID).getByRole('img', { name: 'All 2 checks passed', exact: true });
-  await expect(passedCheck).toHaveAttribute('data-check', 'passed');
+  await expect(page.locator('.ticket-check')).toHaveCount(1);
+  await expect(card(page, failedID).locator('.ticket-check')).toBeVisible();
+  await expect(card(page, failedID).locator('.ticket-due')).toBeVisible();
   await noCheck(page, passedID);
-  await expect(card(page, passedOne.id).getByRole('img', { name: '1 check passed', exact: true })).toBeVisible();
   await noCheck(page, passedOne.id);
-  await expect(card(page, plain.id).locator('.ticket-state')).toHaveCount(0);
-  await expect(card(page, plain.id).locator('.ticket-check')).toHaveCount(0);
-  await expect(card(page, ownID).getByRole('img', { name: 'Not checked', exact: true })).toHaveAttribute('data-check', 'unchecked');
   await openTools(page, ownID);
   await expect(check(page)).toBeVisible();
 
   await page.setViewportSize({ width: 360, height: 740 });
-  await expect(passedCheck).toBeVisible();
+  await expect(page.locator('.ticket-check')).toHaveCount(1);
   // The open menu finds its new place a moment after the window shrinks.
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });

@@ -1,6 +1,6 @@
 /* The board's movable cards, their priority and label marks, the card menu and quick add. */
 
-/* One details row at every width. Only the project name shrinks; card-fit.ts names in data-drop the ones that do not fit. */
+/* One details row at every width. card-fit.ts names in data-drop the ones that do not fit. */
 .workbench .request-card .ticket-label { min-width: 0; white-space: nowrap; }
 .workbench .ticket-label > * { flex: none; }
 /* What is left out stays in the page for a screen reader. */
@@ -47,7 +47,7 @@
 @media (prefers-reduced-motion: no-preference) {
   .is-moving-card .request-card:not(.card-ghost) { transition: translate 120ms var(--ease); }
 }
-.ticket-lane[data-drop="assign"] { outline: 2px solid var(--accent); outline-offset: 0; border-radius: var(--radius-lg); }
+.ticket-lane[data-drop="assign"] { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius-lg); }
 
 /* The card menu, the priority menu and the label picker share one popover, or a bottom sheet on a phone. */
 .card-popover { position: fixed; inset: auto; margin: 0; padding: 0; width: max-content; min-width: 200px; max-width: min(300px, 92vw); max-height: min(400px, 70vh); overflow-y: auto; }

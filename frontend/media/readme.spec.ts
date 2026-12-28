@@ -17,10 +17,10 @@ mkdirSync(out, { recursive: true });
 mkdirSync(work, { recursive: true });
 
 type Thread = (typeof sample.tickets)[number];
-type Open = { address: string; heading: string };
+type Open = { address: string; heading: string; leaveOut?: string[] };
 
-async function openApp(page: Page, { address, heading }: Open) {
-  const state = { threads: structuredClone(sample.tickets) as Thread[], jobs: structuredClone(sample.jobs), entries: structuredClone(sample.entries) };
+async function openApp(page: Page, { address, heading, leaveOut = [] }: Open) {
+  const state = { threads: structuredClone(sample.tickets.filter(({ id }) => !leaveOut.includes(id))) as Thread[], jobs: structuredClone(sample.jobs), entries: structuredClone(sample.entries) };
   await page.clock.setFixedTime(new Date(sample.now));
   const json = (path: string | RegExp, body: () => unknown, method = 'GET') =>
     page.route(typeof path === 'string' ? '**/ui/api/v1/' + path : path, (route) => (route.request().method() === method ? route.fulfill({ json: body() }) : route.fallback()));
@@ -101,11 +101,15 @@ for (const [name, open, { phone, height = 800, prepare } = {}] of stills) for (c
 });
 
 test('share', async ({ browser }) => {
-  const page = await browser.newPage({ colorScheme: 'light', viewport: { width: 1280, height: 440 }, deviceScaleFactor: 2, timezoneId: 'UTC', ignoreHTTPSErrors: true });
-  const { tagline } = await openApp(page, { address: '#workbench', heading: 'Board' });
+  const page = await browser.newPage({ colorScheme: 'light', viewport: { width: 1440, height: 900 }, deviceScaleFactor: 3, timezoneId: 'UTC', ignoreHTTPSErrors: true });
+  const { tagline } = await openApp(page, { address: '#workbench', heading: 'Board', leaveOut: ['nearby'] });
   await expect(page.getByText('Order clay', { exact: true })).toBeVisible();
   await settle(page);
-  const board = await page.screenshot({ animations: 'disabled' });
+  // A chat shows this picture small, so it holds three whole lanes instead of the whole screen.
+  const first = (await page.locator('[data-lane="attention"]').boundingBox())!;
+  const last = (await page.locator('[data-lane="work"]').boundingBox())!;
+  const clip = { x: first.x, y: first.y, width: last.x + last.width - first.x, height: first.height };
+  const board = await page.screenshot({ animations: 'disabled', clip });
   const png = await page.evaluate(async ({ tagline, screen }) => {
     const canvas = document.createElement('canvas');
     canvas.width = 1280;
@@ -122,22 +126,17 @@ test('share', async ({ browser }) => {
     const logo = new Image();
     logo.src = '/ui/assets/icon-192.png';
     await logo.decode();
-    ctx.drawImage(logo, 64, 52, 96, 96);
+    ctx.drawImage(logo, 64, 32, 96, 96);
     ctx.fillStyle = color('--ink');
     ctx.font = '700 76px Inter';
-    ctx.fillText('Factory', 184, 127);
+    ctx.fillText('Factory', 184, 107);
     ctx.fillStyle = color('--accent');
     ctx.font = '550 46px Inter';
     ctx.textAlign = 'right';
-    ctx.fillText(tagline, 1216, 120);
+    ctx.fillText(tagline, 1216, 100);
     const bytes = Uint8Array.from(atob(screen), (c) => c.charCodeAt(0));
     const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
-    ctx.roundRect(64, 200, 1152, 396, 16);
-    ctx.strokeStyle = color('--line');
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    ctx.clip();
-    ctx.drawImage(image, 64, 200, 1152, 396);
+    ctx.drawImage(image, 64, 160, 1152, 1152 * image.height / image.width);
     return canvas.toDataURL().split(',')[1];
   }, { tagline, screen: board.toString('base64') });
   const bytes = Buffer.from(png, 'base64');

@@ -48,6 +48,39 @@ test('phone cards keep the start, deadline and turn legible', async ({ page }) =
   for (const face of [span.locator('.ticket-face'), live.locator('.agent-face')]) await expect(face).toHaveCSS('font-size', '12px');
 });
 
+test('lanes keep their width and scroll sideways, and the page does not', async ({ page }) => {
+  await openBoard(page, [...rows(), todoRow('hand', 'Check the chairs', { status: 'done', agent: 'Codex' }), todoRow('old', 'Buy paint', { completed_at: ago(3) })]);
+  for (const width of [820, 1180, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    const lanes = page.locator('.ticket-lanes');
+    await expect.poll(() => lanes.evaluate((track) => Math.min(...Array.from(track.children, (lane) => Math.round(lane.getBoundingClientRect().width))))).toBeGreaterThanOrEqual(264);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    const done = page.locator('[data-lane="done"]');
+    await lanes.evaluate((track) => { track.scrollLeft = track.scrollWidth; });
+    const end = (await done.boundingBox())!;
+    expect(end.x + end.width, String(width)).toBeLessThanOrEqual(width);
+    for (const item of await lanes.locator('.ticket').all()) expect(await item.locator('.ticket-face').count()).toBeLessThanOrEqual(1);
+  }
+});
+
+test('a card with everything on it keeps one row, and its tooltip names what was left out', async ({ page }) => {
+  await openBoard(page, [todoRow('full', 'Plan the summer menu', { status: 'done', project: 'web-app', agent: 'Codex', assigned_agent: 'codex', priority: 'urgent', labels: ['Design', 'Writing'], start_date: day(20), due_date: day(40), check: 'check_failed' }), todoRow('other', 'Order clay', { project: 'pottery' })]);
+  await page.setViewportSize({ width: 820, height: 900 });
+  const full = card(page, 'full');
+  const row = full.locator('.ticket-label');
+  await expect(full.getByRole('img', { name: 'A check failed' })).toBeVisible();
+  await expect(full.locator('.ticket-face')).toHaveCount(1);
+  await expect(row).toHaveAttribute('data-drop', /labels/);
+  await expect(full.locator('.ticket-open')).toHaveAttribute('title', /Labels: Design, Writing/);
+  // The project's name is whole or gone, never cut.
+  expect(await full.locator('.ticket-project').evaluate((name) => name.clientWidth <= 1 || name.scrollWidth <= name.clientWidth)).toBe(true);
+  const outside = await row.evaluate((element) => {
+    const bounds = element.getBoundingClientRect();
+    return Array.from(element.children).filter((item) => { const at = item.getBoundingClientRect(); return at.width && (at.left < bounds.left - 1 || at.right > bounds.right + 1 || at.height > 40); }).map((item) => item.className);
+  });
+  expect(outside).toEqual([]);
+});
+
 test('on a small computer every lane keeps its icon and its heading on one line', async ({ page }) => {
   await openBoard(page, Array.from({ length: 12 }, (_, i) => todoRow(`review-${i}`, `Check page ${i}`, { status: 'done', agent: 'Codex', assigned_agent: 'codex' })));
   await page.setViewportSize({ width: 1000, height: 700 });
@@ -60,7 +93,7 @@ test('on a small computer every lane keeps its icon and its heading on one line'
   expect(count.x + count.width).toBeLessThanOrEqual(lane.x + lane.width);
 });
 
-test('narrow lanes keep project names and use the same short date with or without an owner', async ({ page }) => {
+test('narrow lanes keep project names and show the date with or without an owner', async ({ page }) => {
   const due_date = '2031-03-03';
   await openBoard(page, [
     todoRow('one', 'Add a gluten-free menu', { project: 'Kitchen', owner: 'bob', owner_name: 'Bob Lee', due_date }),
@@ -72,7 +105,7 @@ test('narrow lanes keep project names and use the same short date with or withou
     const item = card(page, id);
     await expect(item.locator('.ticket-project')).not.toHaveCSS('width', '1px');
     await expect(item.locator('.ticket-due')).toHaveText('Due Mon 3 Mar');
-    await expect(item.locator('.due-weekday')).toHaveCSS('width', '1px');
+    await expect(item.locator('.due-weekday')).not.toHaveCSS('width', '1px');
     expect((await item.locator('.ticket-due').boundingBox())!.width).toBeGreaterThan(30);
   }
 });
@@ -110,18 +143,14 @@ test('what a narrow card leaves out is in its tip, and the title is not read twi
     rows()[1], { ...rows()[2], id: 'review', status: 'done', check: 'unchecked' },
   ]);
   await page.setViewportSize({ width: 1024, height: 768 });
-  // The four-column board can now show the start date. Keep exercising the narrower fallback too.
   await expect(card(page, 'span').locator('.ticket-start')).not.toHaveCSS('width', '1px');
-  await page.locator('.ticket-lanes').evaluate(lanes => { lanes.style.gridTemplateColumns = 'repeat(4, 151px)'; });
   const open = card(page, 'span').locator('.ticket-open');
-  await expect(open).toHaveAttribute('title', /Labels: Launch, Design · From Thu 27 Feb/);
+  await expect(open).toHaveAttribute('title', /Labels: Launch, Design/);
   await expect(open).not.toHaveAttribute('title', /Launch the new shop/);
   await expect(open.locator('> span')).toHaveAttribute('title', /^Launch the new shop · /);
-  expect((await card(page, 'span').locator('.ticket-start').boundingBox())!.width).toBe(1);
-  // The word Overdue always stays; the day it leaves out is in the tip.
   const late = card(page, 'late');
-  expect((await late.locator('.due-day').boundingBox())!.width).toBe(1);
-  await expect(late.locator('.ticket-open')).toHaveAttribute('title', /From Tue 17 Mar · Overdue · Sun 22 Mar/);
+  await expect(late.locator('.due-day')).not.toHaveCSS('width', '1px');
+  await expect(late.locator('.ticket-open')).toHaveAttribute('title', /From Tue 17 Mar/);
 });
 
 test('Everyone has no dot when the team has no unfinished request', async ({ page }) => {
@@ -166,14 +195,10 @@ for (const phone of [false, true]) {
   });
 }
 
-test('a card draws its due day or its age, and an empty assignee, instead of spelling them out', async ({ page }) => {
+test('a card draws its due day, and an empty assignee, instead of spelling them out', async ({ page }) => {
   await openBoard(page);
   const seen = (id: string, part: string) => card(page, id).locator(part).evaluate((element) => [...element.querySelectorAll('*'), element].flatMap((node) => [...node.childNodes].filter((child) => child.nodeType === 3 && child.parentElement!.getBoundingClientRect().width > 1).map((child) => child.textContent)).join('').trim());
-  expect(await seen('ask', '.ticket-when')).toBe('5h');
-  await expect(card(page, 'ask').locator('.ticket-when')).toHaveText('5h ago');
-  // Two times side by side read as one, so a card with a due day keeps its age for the tooltip and screen readers.
-  expect((await card(page, 'free').locator('.ticket-when').boundingBox())!.width).toBeLessThanOrEqual(1);
-  await expect(card(page, 'free').locator('.ticket-open')).toHaveAttribute('title', /Updated 2d ago/);
+  await expect(page.locator('.ticket-lanes .ticket-when')).toHaveCount(0);
   await expect(card(page, 'free').locator('.ticket-due > svg')).toBeVisible();
   expect(await seen('free', '.ticket-due')).not.toContain('Due');
   await expect(card(page, 'free').locator('.ticket-due')).toContainText('Due');

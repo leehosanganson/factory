@@ -50,7 +50,7 @@ for (const online of [true, false]) test(`held work on the Board and in Inbox, o
   await page.evaluate(() => { location.hash = '#board'; });
   const card = page.locator('.request-card', { hasText: title });
   await expect(card.getByText('Possible secret')).toBeVisible();
-  await expect(card.locator('.turn-face')).toHaveCount(online ? 1 : 0);
+  await expect(card.locator('[title$="waiting for you"]')).toHaveCount(online ? 1 : 0);
   await page.evaluate(() => { location.hash = '#inbox-title'; });
   await expect(page.getByRole('region', { name: online ? 'Needs you' : 'Earlier' })).toContainText('Possible secret');
 });

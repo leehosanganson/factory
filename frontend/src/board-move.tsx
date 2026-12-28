@@ -120,13 +120,18 @@ export function useBoardMove(enabled: boolean, options: Options) {
       }
       show({ id, from, over, index, shifts });
     };
+    const track = card.closest('.ticket-board')?.querySelector('.ticket-lanes');
     const follow = () => {
       if (!ghost) return;
       const up = point.y < edge ? -1 : point.y > window.innerHeight - edge ? 1 : 0;
-      if (up) {
-        window.scrollBy(0, up * 10);
-        locate();
+      if (up) window.scrollBy(0, up * 10);
+      let sideways = 0;
+      if (track && track.scrollWidth > track.clientWidth) {
+        const bounds = track.getBoundingClientRect();
+        sideways = point.x < bounds.left + edge ? -1 : point.x > bounds.right - edge ? 1 : 0;
+        if (sideways) track.scrollBy(sideways * 10, 0);
       }
+      if (up || sideways) locate();
       frame = requestAnimationFrame(follow);
     };
     const begin = () => {

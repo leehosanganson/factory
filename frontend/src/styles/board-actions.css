@@ -86,10 +86,8 @@
 .lane-heading[data-tone="review"] svg { color: var(--review); }
 .lane-heading[data-tone="ok"] svg { color: var(--ok); }
 .lane-heading[data-tone="bad"] svg { color: var(--bad); }
-/* A finished request's check result is one small icon beside its status, not a second chip. */
-.ticket-check { display: inline-flex; align-items: center; color: var(--muted); }
-.ticket-check[data-check="passed"] { color: var(--ok); }
-.ticket-check[data-check="failed"] { color: var(--bad); }
+/* A failed check is one small icon, not a second chip. */
+.ticket-check { display: inline-flex; align-items: center; color: var(--bad); }
 .action-toast {
   --enter-scale: 1;
   position: fixed; z-index: 30; bottom: calc(var(--phone-bar-height, env(safe-area-inset-bottom)) + 16px);
@@ -144,7 +142,6 @@ textarea::-webkit-resizer { background: transparent; }
 }
 @media (min-width: 1200px) {
   .workbench:has(.request-peek) [data-page="requests"] .page-subtitle { display: none; }
-  .workbench:has(.request-peek) .ticket-lanes[data-count] { grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); }
 }
 @media (prefers-reduced-motion: no-preference) {
   .account-panel, .install-app-pop, .icon-hint:popover-open, .board-filters, .page-more-menu, .assignee-menu, .close-options-menu, .draft-options, .command-menu[open], .action-toast, .download-options, .live-suggest-pop { animation: surface-in var(--menu) var(--ease); }

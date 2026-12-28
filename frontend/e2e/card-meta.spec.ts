@@ -28,16 +28,14 @@ for (const width of [1440, 1100, 900]) {
       // The board may still move between two measurements, so measure again until it rests.
       await expect(async () => {
         const line = await middle(meta);
-        for (const part of ['.ticket-progress', '.ticket-due', '.ticket-when']) {
+        for (const part of ['.ticket-progress', '.ticket-due']) {
           const item = meta.locator(part);
           if (await item.count() && await item.isVisible()) expect(Math.abs(await middle(item) - line)).toBeLessThan(4);
         }
       }).toPass({ timeout: 5000 });
       await expect(name).toHaveText(project);
-      if (await name.evaluate(el => el.scrollWidth > el.clientWidth)) {
-        await expect(name).toHaveCSS('text-overflow', 'ellipsis');
-        await expect(article.locator('.ticket-open')).toHaveAttribute('title', new RegExp(`Project: ${project}`));
-      }
+      await expect(article.locator('.card-place')).toHaveAccessibleName(project);
+      await expect(article.locator('.ticket-when')).toHaveCount(0);
     }
     // A plain card and a dated card always keep what matters most: the project, and the due date.
     await expect(card(page, 'plain').locator('.ticket-project')).toBeVisible();
@@ -51,7 +49,7 @@ for (const width of [390, 820, 1024, 1180, 1280, 1366, 1440]) {
     const review = { status: 'done', assigned_agent: 'codex', project: 'web-app' };
     await mockTickets(page, [
       todoRow('checked', 'Add class prices', { ...review, check: 'passed', check_count: 3 }),
-      todoRow('unchecked', 'Draft the newsletter', { ...review, project: 'long-newsletter-project-name' }),
+      todoRow('unchecked', 'Draft the newsletter', { ...review, project: 'long-newsletter-project-name-that-cannot-fit-on-one-line' }),
       todoRow('ask', 'Choose a colour', { status: 'needs_answer', project: 'web-app' }),
     ]);
     await signIn(page, info);
@@ -61,7 +59,12 @@ for (const width of [390, 820, 1024, 1180, 1280, 1366, 1440]) {
     const unchecked = card(page, 'unchecked');
     const edge = async (item: Locator) => item.evaluate(el => Math.round(el.getBoundingClientRect().right));
     const face = (item: Locator) => item.locator('.ticket-face[data-face]').last();
-    await expect(checked.locator('.ticket-check')).toBeVisible();
+    await expect(checked.locator('.ticket-check')).toHaveCount(0);
+    await expect(checked.locator('.ticket-face')).toHaveCount(1);
+    const mark = unchecked.getByRole('img', { name: 'long-newsletter-project-name-that-cannot-fit-on-one-line' });
+    await expect(mark).toHaveAttribute('title', 'long-newsletter-project-name-that-cannot-fit-on-one-line');
+    await expect(mark.locator('.project-stamp')).toBeVisible();
+    await expect(mark.locator('.ticket-project')).toHaveCSS('width', '1px');
     await expect(face(checked)).toBeVisible();
     const right = await edge(face(checked));
     expect(await edge(face(unchecked))).toBe(right);
@@ -70,7 +73,8 @@ for (const width of [390, 820, 1024, 1180, 1280, 1366, 1440]) {
       await item.hover();
       await expect(cards.getByRole('button', { name: /^(Approve|Answer)(:|$)/, includeHidden: true })).toHaveCount(0);
     }
-    expect(await edge(face(checked))).toBe(right);
+    // Pointing at a card can move the lanes sideways.
+    expect(await edge(face(checked))).toBe(await edge(checked.locator('.ticket-label')));
   });
 }
 
