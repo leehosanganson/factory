@@ -202,9 +202,9 @@ func (h *Handler) replyWithFlow(w http.ResponseWriter, r *http.Request, flow *si
 	flow.redirectURI = "https://" + r.Host + signInFlowPrefix + flow.provider.Name + "/callback"
 	var address string
 	if team := flow.provider.team; team != nil {
-		_, group, err := h.accounts.SignInPolicy()
+		policy, err := h.accounts.SignInPolicy()
 		if err == nil {
-			address = team.authorize(r.Context(), flow, group)
+			address = team.authorize(r.Context(), flow, policy.Group)
 		}
 		if address == "" {
 			writeAccountError(w, http.StatusServiceUnavailable, "unavailable", "Team sign-in is unavailable.")
@@ -328,7 +328,11 @@ func (h *Handler) finishSignIn(w http.ResponseWriter, r *http.Request, flow *sig
 	account, ok := h.accounts.SignInIdentity(identity)
 	if !ok {
 		h.providerFailed(client, flow.provider, "the identity is not linked to an enabled account")
-		finishFlow(w, r, flow, "unlinked")
+		if identity.Provider == teamProvider {
+			finishFlow(w, r, flow, "refused")
+		} else {
+			finishFlow(w, r, flow, "unlinked")
+		}
 		return
 	}
 	if account.NeedsSecondStep() {
@@ -378,6 +382,9 @@ func (h *Handler) finishInvite(w http.ResponseWriter, r *http.Request, flow *sig
 	account, err := h.accounts.AcceptInviteWithIdentity(flow.inviteToken, flow.inviteName, flow.inviteUsername, identity)
 	switch {
 	case err == nil:
+	case isAccountError(err, "team_refused"):
+		finishFlow(w, r, flow, "refused")
+		return
 	case isAccountError(err, "invite_invalid"):
 		finishFlow(w, r, flow, "invalid")
 		return
@@ -458,9 +465,14 @@ func (h *Handler) serveAccountSignIn(w http.ResponseWriter, r *http.Request, cur
 	}
 	switch {
 	case r.URL.Path == accountSignInPath && r.Method == http.MethodGet:
-		linked := []map[string]string{}
+		linked := []map[string]any{}
+		team := h.signInProvider(teamProvider)
 		for _, identity := range h.accounts.LinkedIdentities(current.username) {
-			linked = append(linked, map[string]string{"provider": identity.Provider, "label": identity.Label, "linked_at": identity.LinkedAt})
+			item := map[string]any{"provider": identity.Provider, "label": identity.Label, "linked_at": identity.LinkedAt}
+			if identity.Provider == teamProvider && (team == nil || identity.Issuer != team.team.config.Issuer) {
+				item["inactive"] = true
+			}
+			linked = append(linked, item)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"providers": h.signInProviderNames(), "linked": linked, "password": h.accounts.HasPassword(current.username)})
 	case r.URL.Path == accountLinkPath && r.Method == http.MethodPost:

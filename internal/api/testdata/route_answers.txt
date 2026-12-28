@@ -72,6 +72,9 @@
 /v1/teammates
 /v1/teammates/email
 /v1/teammates/enabled
+/v1/teammates/sign-in
+/v1/teammates/sign-in/test
+/v1/account/sign-in
 
   dashboard admin, dashboard submitter, submitter token: GET 400 invalid_request; HEAD POST PUT PATCH DELETE OPTIONS 404 not_found
   operator token, shared key: GET 400 invalid_request; HEAD POST PUT PATCH DELETE OPTIONS 405 "GET" method_not_allowed

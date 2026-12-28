@@ -54,6 +54,9 @@
 /v1/teammates
 /v1/teammates/email
 /v1/teammates/enabled
+/v1/teammates/sign-in
+/v1/teammates/sign-in/test
+/v1/account/sign-in
 /v1/jobs/{job}/issue-provenance
 /v1/agents/
 /v1/agents/nobody/extra

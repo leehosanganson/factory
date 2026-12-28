@@ -42,6 +42,7 @@ type Identity struct {
 
 // LinkedIdentity is an identity as its account's owner sees it.
 type LinkedIdentity struct {
+	Issuer   string
 	Provider string
 	Label    string
 	LinkedAt string
@@ -164,7 +165,7 @@ func (s *AccountStore) signInIdentity(identity Identity, hash func(string) ([]by
 	}
 	provider := identity.Provider
 	index := s.identityIndexLocked(identity)
-	if index < 0 && provider == "oidc" && s.oidcJoin == "everyone" {
+	if index < 0 && provider == "oidc" && s.joinLocked() == "everyone" {
 		username := "member-" + rand.Text()[:12]
 		if !s.canJoinOIDCLocked(identity, username) {
 			return Account{}, false
@@ -207,7 +208,7 @@ func (s *AccountStore) LinkedIdentities(username string) []LinkedIdentity {
 	}
 	if index := s.indexLocked(username); index >= 0 {
 		for _, identity := range s.accounts[index].Identities {
-			linked = append(linked, LinkedIdentity{Provider: identity.Provider, Label: identity.Label, LinkedAt: identity.LinkedAt})
+			linked = append(linked, LinkedIdentity{Issuer: identity.Issuer, Provider: identity.Provider, Label: identity.Label, LinkedAt: identity.LinkedAt})
 		}
 	}
 	return linked
@@ -287,7 +288,11 @@ func (s *AccountStore) AcceptInviteWithIdentity(token string, name *string, user
 	if err := s.inviteeNameFreeLocked(s.invites[index], chosen, username, agents); err != nil {
 		return Account{}, err
 	}
-	if !s.groupAllowedLocked(identity) || s.identityIndexLocked(identity) >= 0 || identity.Provider == "oidc" && checkEmail(s.accounts, identity.Label, username) != nil {
+	taken := s.identityIndexLocked(identity) >= 0
+	if identity.Provider == "oidc" && (!s.groupAllowedLocked(identity) || taken || checkEmail(s.accounts, identity.Label, username) != nil) {
+		return Account{}, &AccountError{Code: "team_refused", Message: "Team sign-in was refused. Ask your admin."}
+	}
+	if taken {
 		return Account{}, errIdentityTaken
 	}
 	now := s.clock().UTC().Truncate(time.Second)

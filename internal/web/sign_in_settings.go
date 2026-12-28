@@ -3,13 +3,18 @@ package restweb
 import (
 	"net/http"
 	"time"
+
+	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
 func (h *Handler) teamSignInSettings(w http.ResponseWriter, r *http.Request) {
+	var policy restserver.SignInPolicy
+	var err error
 	if r.Method == http.MethodPut {
 		var input struct {
-			Join  string  `json:"join"`
-			Group *string `json:"group"`
+			Revision string  `json:"revision"`
+			Join     string  `json:"join"`
+			Group    *string `json:"group"`
 		}
 		if !decodeAccountBody(w, r, &input) {
 			return
@@ -18,12 +23,10 @@ func (h *Handler) teamSignInSettings(w http.ResponseWriter, r *http.Request) {
 			writeAccountError(w, 400, "invalid_policy", "Set a group or leave it empty.")
 			return
 		}
-		if err := h.accounts.SetSignInPolicy(input.Join, *input.Group); err != nil {
-			writeAccountFailure(w, err)
-			return
-		}
+		policy, err = h.accounts.SetSignInPolicy(input.Join, *input.Group, input.Revision)
+	} else {
+		policy, err = h.accounts.SignInPolicy()
 	}
-	join, group, err := h.accounts.SignInPolicy()
 	if err != nil {
 		writeAccountFailure(w, err)
 		return
@@ -41,5 +44,5 @@ func (h *Handler) teamSignInSettings(w http.ResponseWriter, r *http.Request) {
 		_, state, checked := p.team.discover(r.Context(), r.URL.Path == testSignInPath)
 		status = map[string]string{"issuer": c.Issuer, "client_id": c.ClientID, "state": state, "checked_at": checked.Format(time.RFC3339)}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"services": services, "oidc": status, "join": join, "group": group})
+	writeJSON(w, http.StatusOK, map[string]any{"services": services, "oidc": status, "join": policy.Join, "group": policy.Group, "revision": policy.Revision})
 }

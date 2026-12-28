@@ -154,13 +154,13 @@ func TestTeamSecondStepRechecksCurrentGroup(t *testing.T) {
 		t.Fatal("expected second step")
 	}
 	id.Groups[1] = "admins"
-	if err := store.SetSignInPolicy("invited", "admins"); err != nil {
+	if err := setPolicy(store, "invited", "admins"); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := store.CompleteSignIn(pending, codes[0]); accountCode(err) != "sign_in_expired" {
 		t.Fatal("new group requirement did not block sign-in")
 	}
-	if err := store.SetSignInPolicy("invited", "members"); err != nil {
+	if err := setPolicy(store, "invited", "members"); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := store.CompleteSignIn(pending, codes[0]); err != nil {

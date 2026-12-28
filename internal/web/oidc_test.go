@@ -2,6 +2,7 @@ package restweb
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"os"
@@ -16,6 +17,38 @@ import (
 )
 
 const policyPath = "/ui/api/v1/teammates/sign-in"
+
+func savePolicy(h *Handler, join, group string) error {
+	p, err := h.accounts.SignInPolicy()
+	if err != nil {
+		return err
+	}
+	_, err = h.accounts.SetSignInPolicy(join, group, p.Revision)
+	return err
+}
+
+func policyBody(t *testing.T, h *Handler, owner webSession, group string) string {
+	t.Helper()
+	var p struct{ Revision string }
+	if json.Unmarshal(owner.send(t, h, "GET", policyPath, "").Body.Bytes(), &p) != nil || p.Revision == "" {
+		t.Fatal("missing policy revision")
+	}
+	return `{"join":"everyone","group":"` + group + `","revision":"` + p.Revision + `"}`
+}
+
+func TestPreviousIssuerUnlink(t *testing.T) {
+	h, _, owner := teamHandler(t)
+	a, _ := h.accounts.Authenticate("owner", teammateOperatorPassword)
+	if err := h.accounts.LinkIdentity("owner", a.Credential(), restserver.Identity{Provider: "oidc", Issuer: "https://previous.example", Subject: "1"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(owner.send(t, h, "GET", accountSignInPath, "").Body.String(), `"inactive":true`) {
+		t.Fatal("old identity appears current")
+	}
+	if w := owner.send(t, h, "POST", accountUnlinkPath, `{"provider":"oidc","password":"`+teammateOperatorPassword+`"}`); w.Code >= 300 || len(h.accounts.LinkedIdentities("owner")) != 0 {
+		t.Fatal("cannot unlink old identity")
+	}
+}
 
 func teamHandler(t *testing.T) (*Handler, *fakeProviders, webSession) {
 	t.Helper()
@@ -41,7 +74,7 @@ func TestOIDCSessionServiceChange(t *testing.T) {
 		}
 	}
 	restart(config)
-	if err := h.accounts.SetSignInPolicy("everyone", ""); err != nil {
+	if err := savePolicy(h, "everyone", ""); err != nil {
 		t.Fatal(err)
 	}
 	owner := newBrowser("192.0.2.4")
@@ -63,6 +96,9 @@ func TestOIDCSessionServiceChange(t *testing.T) {
 			changed.ClientID += "-other"
 		}
 		restart(changed)
+		if p, err := h.accounts.SignInPolicy(); err != nil || p.Join != "invited" {
+			t.Errorf("join stayed open after %s change", field)
+		}
 		if role, _ := b.signedInAs(h); role != "" {
 			t.Errorf("session survived %s change", field)
 		}
@@ -102,8 +138,15 @@ func TestOIDCSettingsAndRecovery(t *testing.T) {
 			t.Fatal("accepted invalid policy")
 		}
 	}
-	if w := owner.send(t, h, "PUT", policyPath, `{"join":"everyone","group":"staff"}`); w.Code != 200 || !strings.Contains(w.Body.String(), `"group":"staff"`) {
+	stale := policyBody(t, h, owner, "")
+	if w := owner.send(t, h, "PUT", policyPath, policyBody(t, h, owner, "staff")); w.Code != 200 || !strings.Contains(w.Body.String(), `"group":"staff"`) {
 		t.Fatal("policy not saved")
+	}
+	if w := owner.send(t, h, "PUT", policyPath, stale); w.Code != 409 || !strings.Contains(w.Body.String(), "policy_changed") {
+		t.Fatal("stale update accepted")
+	}
+	if p, err := h.accounts.SignInPolicy(); err != nil || p.Group != "staff" {
+		t.Fatal("lost first update")
 	}
 }
 
@@ -235,7 +278,7 @@ func TestOIDCServiceUnavailable(t *testing.T) {
 
 func TestOIDCMultipleAudiences(t *testing.T) {
 	h, f, _ := teamHandler(t)
-	if err := h.accounts.SetSignInPolicy("everyone", ""); err != nil {
+	if err := savePolicy(h, "everyone", ""); err != nil {
 		t.Fatal(err)
 	}
 	for _, azp := range []string{"", "other", googleClientID} {
@@ -261,7 +304,7 @@ func TestOIDCExactClaimNames(t *testing.T) {
 	for _, field := range []string{"iss", "sub", "aud", "exp", "iat", "nbf", "nonce", "email", "name", "groups", "azp"} {
 		t.Run(field, func(t *testing.T) {
 			h, f, _ := teamHandler(t)
-			if err := h.accounts.SetSignInPolicy("everyone", "staff"); err != nil {
+			if err := savePolicy(h, "everyone", "staff"); err != nil {
 				t.Fatal(err)
 			}
 			f.claims = func(c map[string]any) {
@@ -280,7 +323,7 @@ func TestOIDCExactClaimNames(t *testing.T) {
 
 func TestOIDCChecks(t *testing.T) {
 	h, f, owner := teamHandler(t)
-	if owner.send(t, h, "PUT", policyPath, `{"join":"everyone","group":"staff"}`).Code != 200 {
+	if owner.send(t, h, "PUT", policyPath, policyBody(t, h, owner, "staff")).Code != 200 {
 		t.Fatal("policy")
 	}
 	for field, value := range map[string]any{"iss": f.server.URL, "aud": "other", "nonce": "wrong", "exp": time.Now().Add(-time.Hour).Unix(), "sub": ""} {
@@ -296,11 +339,11 @@ func TestOIDCChecks(t *testing.T) {
 			t.Fatalf("landed on %s, want %s", got, want)
 		}
 	}
-	login("/ui/#sign-in=unlinked")
+	login("/ui/#sign-in=refused")
 	f.claims = func(c map[string]any) { c["groups"] = []string{"staff"} }
 	login("/ui/")
 	f.claims = func(c map[string]any) { c["groups"] = []string{"former"} }
-	login("/ui/#sign-in=unlinked")
+	login("/ui/#sign-in=refused")
 	f.claims = func(c map[string]any) {
 		c["groups"] = []string{"staff"}
 		c["email"] = "renamed@example.com"
@@ -319,10 +362,10 @@ func TestOIDCChecks(t *testing.T) {
 func TestOIDCJoinOnce(t *testing.T) {
 	h, f, owner := teamHandler(t)
 	login := func() string { return newBrowser("192.0.2.8").providerSignIn(t, h, f, "oidc") }
-	if login() != "/ui/#sign-in=unlinked" {
+	if login() != "/ui/#sign-in=refused" {
 		t.Fatal("joined without invite")
 	}
-	if owner.send(t, h, "PUT", policyPath, `{"join":"everyone","group":""}`).Code != 200 {
+	if owner.send(t, h, "PUT", policyPath, policyBody(t, h, owner, "")).Code != 200 {
 		t.Fatal("policy")
 	}
 	var wg sync.WaitGroup
@@ -338,17 +381,17 @@ func TestOIDCJoinOnce(t *testing.T) {
 	if len(members) != 1 || members[0].HasPassword {
 		t.Fatal("expected one passwordless member")
 	}
-	if _, err := h.accounts.SetTeammateEnabled(members[0].Username, false); err != nil || login() != "/ui/#sign-in=unlinked" {
+	if _, err := h.accounts.SetTeammateEnabled(members[0].Username, false); err != nil || login() != "/ui/#sign-in=refused" {
 		t.Fatal("disabled person signed in")
 	}
-	if _, _, err := h.accounts.RemoveTeammate(members[0].Username); err != nil || login() != "/ui/#sign-in=unlinked" {
+	if _, _, err := h.accounts.RemoveTeammate(members[0].Username); err != nil || login() != "/ui/#sign-in=refused" {
 		t.Fatal("removed person signed in")
 	}
 	if _, _, err := h.accounts.AddTeammateByEmail("Existing", "other@example.com"); err != nil {
 		t.Fatal(err)
 	}
 	f.googleUser = "other"
-	if login() != "/ui/#sign-in=unlinked" || len(h.accounts.Teammates()) != 2 {
+	if login() != "/ui/#sign-in=refused" || len(h.accounts.Teammates()) != 2 {
 		t.Fatal("joined with an existing email")
 	}
 }
@@ -368,6 +411,13 @@ func TestOIDCInviteAndFlowBinding(t *testing.T) {
 	if b.returnFrom(t, restarted, begin()) != "/ui/#sign-in=failed" || f.tokenRequests != 0 {
 		t.Fatal("flow survived restart")
 	}
+	if err := savePolicy(h, "invited", "staff"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(b.returnFrom(t, h, begin()), "&sign-in=refused") {
+		t.Fatal("expected neutral refusal outside group")
+	}
+	f.claims = func(c map[string]any) { c["groups"] = []string{"staff"} }
 	if b.returnFrom(t, h, begin()) != "/ui/" {
 		t.Fatal("could not accept invite")
 	}

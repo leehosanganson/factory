@@ -1,7 +1,8 @@
 package restserver
 
 import (
-	"cmp"
+	"crypto/sha256"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -11,31 +12,59 @@ func validSignInPolicy(join, group string) bool {
 	return (join == "invited" || join == "everyone") && group == strings.TrimSpace(group) && len(group) <= 255 && printable(group)
 }
 
-func (s *AccountStore) SignInPolicy() (join, group string, err error) {
+func (s *AccountStore) BindSignInService(fingerprint string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.ensureLoadedLocked() != nil {
-		return "", "", errAccountsUnavailable
-	}
-	return cmp.Or(s.oidcJoin, "invited"), s.oidcGroup, nil
+	s.activeService = fingerprint
 }
 
-func (s *AccountStore) SetSignInPolicy(join, group string) error {
-	if !validSignInPolicy(join, group) {
-		return &AccountError{Code: "invalid_policy", Message: "Check the join rule and group."}
+func (s *AccountStore) joinLocked() string {
+	// Keep enforcing the group even when the saved service is unknown or has changed.
+	if s.activeService == "" || s.oidcService != s.activeService {
+		return "invited"
+	}
+	return s.oidcJoin
+}
+
+type SignInPolicy struct{ Join, Group, Revision string }
+
+func (s *AccountStore) policyLocked() SignInPolicy {
+	join := s.joinLocked()
+	revision := sha256.Sum256([]byte(s.activeService + "\x00" + join + "\x00" + s.oidcGroup))
+	return SignInPolicy{join, s.oidcGroup, fmt.Sprintf("%x", revision)}
+}
+
+func (s *AccountStore) SignInPolicy() (SignInPolicy, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ensureLoadedLocked() != nil {
+		return SignInPolicy{}, errAccountsUnavailable
+	}
+	return s.policyLocked(), nil
+}
+
+func (s *AccountStore) SetSignInPolicy(join, group, revision string) (SignInPolicy, error) {
+	if !validSignInPolicy(join, group) || revision == "" {
+		return SignInPolicy{}, &AccountError{Code: "invalid_policy", Message: "Check the join rule and group."}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ensureLoadedLocked() != nil {
-		return errAccountsUnavailable
+		return SignInPolicy{}, errAccountsUnavailable
 	}
-	oldJoin, oldGroup := s.oidcJoin, s.oidcGroup
-	s.oidcJoin, s.oidcGroup = join, group
+	if revision != s.policyLocked().Revision {
+		return SignInPolicy{}, &AccountError{Code: "policy_changed", Message: "Someone else changed these settings."}
+	}
+	if s.activeService == "" {
+		return SignInPolicy{}, &AccountError{Code: "invalid_policy", Message: "Team sign-in is off."}
+	}
+	oldJoin, oldGroup, oldService := s.oidcJoin, s.oidcGroup, s.oidcService
+	s.oidcJoin, s.oidcGroup, s.oidcService = join, group, s.activeService
 	if err := s.commitLocked(s.accounts, s.invites); err != nil {
-		s.oidcJoin, s.oidcGroup = oldJoin, oldGroup
-		return err
+		s.oidcJoin, s.oidcGroup, s.oidcService = oldJoin, oldGroup, oldService
+		return SignInPolicy{}, err
 	}
-	return nil
+	return s.policyLocked(), nil
 }
 
 func (s *AccountStore) groupAllowedLocked(id Identity) bool {
@@ -43,7 +72,7 @@ func (s *AccountStore) groupAllowedLocked(id Identity) bool {
 }
 
 func (s *AccountStore) canJoinOIDCLocked(id Identity, username string) bool {
-	return s.oidcJoin == "everyone" && s.usernameFreeLocked(username) == nil && checkEmail(s.accounts, id.Label, username) == nil
+	return s.joinLocked() == "everyone" && s.usernameFreeLocked(username) == nil && checkEmail(s.accounts, id.Label, username) == nil
 }
 
 func (s *AccountStore) joinOIDCLocked(id Identity, agents []string, username string, salt, hash []byte) bool {

@@ -77,6 +77,7 @@ func NewWithSetup(api *restapi.Handler, operatorID string, accounts *restserver.
 	h.localSessions.links[[2]string{teamProvider, ""}] = h.teamFingerprint()
 	h.bindIdentityChanges()
 	if accounts != nil {
+		accounts.BindSignInService(h.teamFingerprint())
 		accounts.OnAgentNames(h.agentLabels)
 	}
 	return h

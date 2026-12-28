@@ -185,14 +185,19 @@ test.describe('while waiting for the server', () => {
     const settings = {
       services: [{ id: 'google', name: 'Google', on: false }, { id: 'github', name: 'GitHub', on: true }, { id: 'oidc', name: 'Harbour', on: true }],
       oidc: { issuer: 'https://id.example.com/factory/', client_id: 'factory-web', state: 'unreachable' },
-      join: 'invited', group: '',
+      join: 'invited', group: '', revision: 'first',
     };
     let attempts = 0;
     await page.route('**/ui/api/v1/teammates/sign-in', route => {
       if (route.request().method() === 'GET') return route.fulfill({ json: settings });
       expect(route.request().method()).toBe('PUT');
-      expect(route.request().postDataJSON()).toEqual({ join: 'everyone', group: 'Design' });
+      expect(route.request().postDataJSON()).toEqual({ join: attempts < 2 ? 'everyone' : 'invited', group: 'Design', revision: settings.revision });
       if (!attempts++) return route.fulfill({ status: 503, json: { error: { message: 'Could not save.' } } });
+      if (attempts === 2) {
+        settings.group = 'Finance';
+        settings.revision = 'second';
+        return route.fulfill({ status: 409, json: { error: { code: 'policy_changed' } } });
+      }
       return route.fulfill({ json: { ...settings, ...route.request().postDataJSON() } });
     });
     await page.route('**/ui/api/v1/teammates/sign-in/test', route => {
@@ -214,6 +219,21 @@ test.describe('while waiting for the server', () => {
     await expect(region).toContainText('Could not save.');
     await expect(group).toHaveValue('Design');
     await expect(join).toContainText('Everyone the service lets in');
+    await save.click();
+    await expect(region).toContainText('Someone else changed these settings.');
+    const reopen = async () => {
+      await page.getByRole('button', { name: 'Close team settings' }).click();
+      await page.getByRole('button', { name: 'Team settings', exact: true }).click();
+    };
+    await reopen();
+    await expect(group).toHaveValue('Design');
+    await expect(join).toContainText('Everyone the service lets in');
+    await region.getByRole('button', { name: 'Load current settings' }).click();
+    await expect(group).toHaveValue('Finance');
+    settings.group = 'Support';
+    await reopen();
+    await expect(group).toHaveValue('Support');
+    await group.fill('Design');
     await save.click();
     await expect(region.getByRole('button', { name: 'Saved' })).toBeDisabled();
   });

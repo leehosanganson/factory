@@ -72,6 +72,9 @@ test('an admin links Harbour and Google, signs in with both and still gives the 
   await expect(signOut(page)).toHaveCount(0);
 
   await expect(page.locator('.sign-in-provider-row button')).toHaveText(['Continue with Harbour', 'Google', 'GitHub']);
+  await page.getByRole('button', { name: 'Continue with Harbour' }).click();
+  await chooseAtProvider(page, 'Harbour', 'owner@example.org');
+  await expect(page.getByText('Team sign-in was refused. Ask your admin.', { exact: true })).toBeVisible();
   // Linking from Account asks for the password first, then goes to the provider.
   await signInWithPassword(page, url, operatorPassword);
   await openAccount(page);
@@ -134,6 +137,9 @@ test('an admin links Harbour and Google, signs in with both and still gives the 
   await expect(invited.page.getByRole('button', { name: 'Continue with Harbour' })).toBeVisible();
   await expect(invited.page.getByRole('heading', { name: /invited you to Factory$|^You're invited to Factory$/ })).toBeVisible();
   await expect(invited.page.getByLabel('Username', { exact: true })).toHaveValue('noor-haddad');
+  await invited.page.getByRole('button', { name: 'Continue with Harbour' }).click();
+  await chooseAtProvider(invited.page, 'Harbour', 'owner@example.org');
+  await expect(invited.page.getByText('Team sign-in was refused. Ask your admin.', { exact: true })).toBeVisible();
   await invited.page.getByLabel('Username', { exact: true }).fill('');
   await invited.page.getByRole('button', { name: 'Continue with GitHub', exact: true }).click();
   await expect(invited.page.locator('#invite-username-error')).toHaveText(/Use letters, numbers/);
@@ -187,4 +193,18 @@ test('an admin links Harbour and Google, signs in with both and still gives the 
   await twoStepCard(page).getByLabel('6-digit code or recovery code', { exact: true }).fill(recovery[0]);
   await twoStepCard(page).getByRole('button', { name: 'Turn off two-step sign-in', exact: true }).click();
   await expect(twoStepCard(page).locator('[data-message="note"]')).toHaveText('Two-step sign-in is off. Your other signed-in browsers were signed out.');
+  await page.route('**/ui/api/v1/account/sign-in', async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    for (const item of data.linked) if (item.provider === 'oidc') item.inactive = true;
+    await route.fulfill({ response, json: data });
+  });
+  await page.reload();
+  const previous = linkedCard(page).locator('[data-provider="oidc"]');
+  await expect(previous).toContainText('No longer in use');
+  await expect(previous).not.toContainText('Harbour');
+  await previous.getByRole('button', { name: /Unlink/ }).click();
+  await previous.getByLabel('Password', { exact: true }).fill(operatorPassword);
+  await previous.getByRole('button', { name: /Unlink/ }).click();
+  await expect(linkedCard(page)).toContainText('It no longer signs you in to this account.');
 });

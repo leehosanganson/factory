@@ -77,6 +77,7 @@ type SignInSettings = {
   oidc: { issuer: string; client_id: string; state: 'ok' | 'unreachable' | 'invalid' | 'off' };
   join: string;
   group: string;
+  revision: string;
 };
 const serviceStatus = { ok: 'Connected', unreachable: 'Cannot be reached', invalid: 'Wrong settings', off: 'Off' };
 const signInGuide = 'https://github.com/leehosanganson/factory/blob/main/docs/features/rest-web-ui.md#team-sign-in-with-authentik';
@@ -86,10 +87,17 @@ function TeamSignIn({ csrf, expanded }: { csrf: string; expanded: boolean }) {
   const [attempt, setAttempt] = useState(0);
   const [join, setJoin] = useState('invited');
   const [group, setGroup] = useState('');
-  const [pending, setPending] = useState<'test' | 'save'>();
+  const [pending, setPending] = useState<'test' | 'save' | 'load'>();
+  const [conflict, setConflict] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
+  const dirty = settings && (join !== settings.join || group !== settings.group);
   useEffect(() => {
+    if (!expanded && !dirty && !pending) {
+      setSettings(undefined);
+      setSaved(false);
+      setConflict(false);
+    }
     if (!expanded || settings) return;
     let live = true;
     setError('');
@@ -101,9 +109,9 @@ function TeamSignIn({ csrf, expanded }: { csrf: string; expanded: boolean }) {
       setGroup(value.group);
     }).catch(() => { if (live) setError('Could not load sign-in settings.'); });
     return () => { live = false; };
-  }, [csrf, expanded, settings, attempt]);
+  }, [csrf, expanded, settings, attempt, dirty, pending]);
 
-  async function update(action: 'test' | 'save') {
+  async function update(action: 'test' | 'save' | 'load') {
     if (pending || !settings) return;
     setPending(action);
     setError('');
@@ -114,15 +122,22 @@ function TeamSignIn({ csrf, expanded }: { csrf: string; expanded: boolean }) {
         setSettings({ ...settings, oidc: result.oidc });
         announce(serviceStatus[result.oidc.state], result.oidc.state === 'ok' ? 'polite' : 'assertive');
       } else {
-        const result = await call<SignInSettings>(csrf, '/sign-in', 'PUT', { join, group: group.trim() });
+        const result = action === 'load'
+          ? await call<SignInSettings>(csrf, '/sign-in')
+          : await call<SignInSettings>(csrf, '/sign-in', 'PUT', { join, group: group.trim(), revision: settings.revision });
+        setConflict(false);
         setSettings(result);
         setJoin(result.join);
         setGroup(result.group);
-        setSaved(true);
-        announce('Sign-in settings saved.', 'polite');
+        setSaved(action === 'save');
+        announce(action === 'save' ? 'Sign-in settings saved.' : 'Current settings loaded.', 'polite');
       }
     } catch (cause) {
-      setError(action === 'test' ? 'Could not test the service. Try again.' : (cause instanceof RequestFailure && cause.message) || 'Sign-in settings were not saved. Try again.');
+      if (cause instanceof RequestFailure && cause.code === 'policy_changed') {
+        setConflict(true);
+        setError('Someone else changed these settings.');
+      } else if (action === 'load') setError('Could not load sign-in settings.');
+      else setError(action === 'test' ? 'Could not test the service. Try again.' : (cause instanceof RequestFailure && cause.message) || 'Sign-in settings were not saved. Try again.');
     } finally {
       setPending(undefined);
     }
@@ -135,7 +150,6 @@ function TeamSignIn({ csrf, expanded }: { csrf: string; expanded: boolean }) {
   if (!settings) return error ? <>{failure}<button type="button" className="secondary" onClick={() => setAttempt(n => n + 1)}>Try again</button></> : null;
   const { services, oidc } = settings;
   const team = services.find(service => service.id === 'oidc' && service.on);
-  const dirty = join !== settings.join || group !== settings.group;
   return <section className="team-sign-in" aria-labelledby="team-sign-in-title">
     <h3 id="team-sign-in-title">Sign-in services</h3>
     <div className="service-list">{services.filter(service => service.id !== 'oidc').map(service => <span key={service.id}>{service.name} · {service.on ? 'On' : 'Off'}</span>)}</div>
@@ -156,6 +170,7 @@ function TeamSignIn({ csrf, expanded }: { csrf: string; expanded: boolean }) {
         </div>
         {failure}
         <div className="actions">
+          {conflict && <button type="button" className="secondary" aria-disabled={!!pending} aria-busy={pending === 'load' || undefined} onClick={() => void update('load')}>Load current settings</button>}
           <button type="button" className="secondary" aria-disabled={!!pending} aria-busy={pending === 'test' || undefined} onClick={() => void update('test')}>{pending === 'test' ? 'Testing…' : 'Test again'}</button>
           <button type="submit" aria-disabled={!dirty || !!pending} aria-busy={pending === 'save' || undefined}>{pending === 'save' ? 'Saving…' : saved ? 'Saved' : 'Save'}</button>
         </div>

@@ -10,6 +10,7 @@ export function providerName(id: string, oidcName?: string) {
 }
 export const unlinkedMessage = "This account isn't linked to Factory. Sign in with your password and link it from Account, or ask for an invite.";
 const tooMany = 'Too many sign-in attempts from this network. Try again in a few minutes.';
+const teamRefused = 'Team sign-in was refused. Ask your admin.';
 const takenMessage = "That sign-in can't be linked to this account. Use a different one.";
 const base = '/ui/api/v1/account/sign-in';
 
@@ -24,7 +25,7 @@ function takeOutcome(prefix: string, outcomes: string[], next: string) {
 }
 
 // Read once when the page loads, before the app picks its page from the fragment.
-const signInLanding = window.location.pathname.startsWith('/ui/invite') ? '' : takeOutcome('#sign-in=', ['code', 'unlinked', 'failed', 'locked'], '/ui/');
+const signInLanding = window.location.pathname.startsWith('/ui/invite') ? '' : takeOutcome('#sign-in=', ['code', 'unlinked', 'refused', 'failed', 'locked'], '/ui/');
 let accountLanding = window.location.pathname.startsWith('/ui/invite') ? '' : takeOutcome('#account=', ['linked', 'taken', 'exists', 'failed', 'locked'], '/ui/#account');
 
 // signInOutcome is how the last provider sign-in ended: 'code' when it still needs
@@ -32,6 +33,7 @@ let accountLanding = window.location.pathname.startsWith('/ui/invite') ? '' : ta
 // is advice rather than an error; and otherwise an error message, or ''.
 export function signInOutcome(): { secondStep: boolean; notice: string; message: string } {
   const messages: Record<string, string> = {
+    refused: teamRefused,
     failed: "That sign-in didn't finish, so you're not signed in. Try again, or use your password.",
     locked: tooMany,
   };
@@ -45,10 +47,11 @@ export function inviteLanding(): { token: string; outcome: string } {
   if (!rest.startsWith('sign-in=')) return { token, outcome: '' };
   window.history.replaceState(window.history.state, '', `/ui/invite#${token}`);
   const outcome = rest.slice('sign-in='.length);
-  return { token, outcome: ['taken', 'name', 'username', 'failed', 'locked'].includes(outcome) ? outcome : '' };
+  return { token, outcome: ['refused', 'taken', 'name', 'username', 'failed', 'locked'].includes(outcome) ? outcome : '' };
 }
 
 export const inviteOutcomeMessages: Record<string, string> = {
+  refused: teamRefused,
   taken: "That sign-in is already linked to a Factory account, so it can't be used here. Use a different one, or choose a password.",
   name: 'Someone here took the name you chose while you were signing in. Add a last name or choose another.',
   username: 'That username was taken while you were signing in. Choose another.',
@@ -121,7 +124,7 @@ export function ProviderButtons({ oidcName, providers, pending, first = false, o
   </div>;
 }
 
-type Linked = { provider: string; label: string; linked_at: string };
+type Linked = { provider: string; label: string; linked_at: string; inactive?: boolean };
 type State = { step: 'loading' } | { step: 'hidden' } | { step: 'failed' } | { step: 'ready'; providers: string[]; linked: Linked[]; password: boolean };
 
 const accountOutcomes: Record<string, { message: string; ok: boolean }> = {
@@ -201,9 +204,9 @@ export function LinkedSignIns({ csrf, oidcName }: { csrf: string; oidcName?: str
       setError({ field: 'form', message: providerError(reply, open.provider, oidcName) });
       return;
     }
-    const name = providerName(open.provider, oidcName);
+    const name = state.step === 'ready' && state.linked.some(item => item.provider === open.provider && item.inactive) ? 'Previous service' : providerName(open.provider, oidcName);
     close();
-    setNotice(`${name} is unlinked. It no longer signs you in to Factory.`);
+    setNotice(`${name} is unlinked. It no longer signs you in to this account.`);
     setAttempt((n) => n + 1);
   }
 
@@ -226,14 +229,14 @@ export function LinkedSignIns({ csrf, oidcName }: { csrf: string; oidcName?: str
     <ul className="linked-sign-ins">
       {state.providers.map((provider) => {
         const linked = state.linked.find((item) => item.provider === provider);
-        const name = providerName(provider, oidcName);
+        const name = linked?.inactive ? 'Previous service' : providerName(provider, oidcName);
         const since = linked ? linkedSince(linked.linked_at) : '';
         const editing = open?.provider === provider;
         return <li key={provider} data-provider={provider}>
           <div className="linked-sign-in-row">
             <div className="linked-sign-in-identity">
               <strong>{name}</strong>
-              {linked
+              {linked?.inactive ? <span className="muted">No longer in use</span> : linked
                 ? <span className="muted">Linked{linked.label ? <> as <span className="linked-sign-in-name"><span className="linked-sign-in-label" title={linked.label}>{linked.label}</span>{since && ','}</span></> : since && ','}{since && ` since ${since}`}</span>
                 : <span className="muted">Not linked</span>}
             </div>
@@ -243,7 +246,7 @@ export function LinkedSignIns({ csrf, oidcName }: { csrf: string; oidcName?: str
             <h3 className="github-subheading" id={`link-${provider}-title`}>{open.action === 'link' ? `Link ${name}` : `Unlink ${name}`}</h3>
             <p className="muted">{open.action === 'link'
               ? `Confirm your password. Factory then opens ${name}, where you choose the account to link.`
-              : `Confirm your password. Afterwards, ${name} no longer signs you in; your password still does.`}</p>
+              : `Confirm your password. Afterwards, ${name} no longer signs you in to this account.`}</p>
             <label htmlFor={`link-${provider}-password`}>Password</label>
             <input id={`link-${provider}-password`} type="password" autoComplete="current-password" ref={passwordField} value={password} maxLength={1024} readOnly={busy} onChange={(event) => { setPassword(event.target.value); if (error?.field === 'password') setError(null); }} aria-invalid={error?.field === 'password' ? true : undefined} aria-describedby={error?.field === 'password' ? `link-${provider}-password-error` : undefined}/>
             {error?.field === 'password' && <p className="two-step-field-error" id={`link-${provider}-password-error`} data-message="error">{error.message}</p>}
