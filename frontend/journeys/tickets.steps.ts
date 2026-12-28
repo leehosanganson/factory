@@ -18,6 +18,23 @@ Then('the ticket belongs to {string}', async ({ page }, project: string) => {
   await expect(ticket.getByText(`: ${project}`)).toBeVisible();
 });
 Then('the agent answers {string}', ({ page }, words: string) => expect(page.getByText(words).first()).toBeVisible({ timeout: 45_000 }));
+When('I add {string} to what we made here', async ({ page }, title: string) => {
+  const ticket = review(page);
+  await ticket.getByRole('button', { name: 'Add asset', exact: true }).click();
+  await ticket.getByRole('searchbox', { name: 'Find asset' }).fill(title);
+  await ticket.getByRole('option').filter({ hasText: title }).click();
+});
+Then('I see {string} under Made here', async ({ page }, title: string) => {
+  const made = review(page).getByRole('region', { name: 'Made here' });
+  await expect(made.getByRole('link').filter({ hasText: title })).toBeVisible();
+  await expect(made.getByRole('button', { name: 'Remove ' + title + ' from ticket' })).toBeEnabled();
+});
+When('I take {string} off this ticket', async ({ page }, title: string) => {
+  await review(page).getByRole('button', { name: 'Remove ' + title + ' from ticket' }).click();
+});
+When('I undo the removal', async ({ page }) => {
+  await review(page).getByRole('button', { name: 'Undo', exact: true }).click();
+});
 When('I keep the result', async ({ page }) => {
   await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
   await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
