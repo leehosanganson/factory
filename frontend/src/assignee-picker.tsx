@@ -355,7 +355,7 @@ export function assignedAgentLabel(agents: AgentChoice[] | undefined, thread: Pi
 
 // ThreadAssign is what a request's Assignee picker needs: who can be picked, and where a saved pick goes.
 export type ThreadAssign = { people: Person[]; agents?: AgentChoice[]; csrf: string; changed: (id: string, fields: Partial<Thread>) => void;
-  work?: (thread: Thread, working: boolean, fallback?: () => void) => Promise<void>;
+  work?: (thread: Thread, working: boolean) => Promise<void>;
   pending?: ReadonlySet<string>;
   self?: string;
   movingToWork?: () => boolean;
@@ -386,9 +386,8 @@ export function ThreadAssigneePicker({ id, thread, assign, compact = false, runA
   return <AssigneePicker id={id} compact={compact} runAgent={runAgent} value={threadAssignee(thread)} options={options} note={turnNote ?? note}
     onOpen={() => { moving.current = !!assign.movingToWork?.(); }}
     onPick={(value) => {
-      const save = () => void assignThread({ thread, value, options, csrf: assign.csrf, changed: (fields) => assign.changed(thread.id, fields) });
-      if (moving.current && !thread.owner && assign.self && value === personValue(assign.self) && assign.work) void assign.work(thread, true, save);
-      else save();
+      if (moving.current && !thread.owner && assign.self && value === personValue(assign.self) && assign.work) void assign.work(thread, true);
+      else void assignThread({ thread, value, options, csrf: assign.csrf, changed: (fields) => assign.changed(thread.id, fields) });
     }}/>;
 }
 

@@ -79,7 +79,7 @@ export function slotAt(cards: HTMLElement[], x: number, y: number) {
 const isSideways = (cards: HTMLElement[]) => cards.length > 1 && cards[0].offsetTop === cards[1].offsetTop;
 
 // useBoardMove moves cards with the mouse (drag), the keyboard (Shift with the arrow keys on a card) and touch (a long
-// press on the title opens the menu; the details row is a drag handle).
+// press opens the card's menu, which has the same moves, so swipes and scrolling keep working).
 export function useBoardMove(enabled: boolean, options: Options) {
   const [drag, setDrag] = useState<Drag | null>(null);
   const latest = useRef(options);
@@ -90,7 +90,7 @@ export function useBoardMove(enabled: boolean, options: Options) {
   useEffect(() => () => stop.current?.(), []);
   const touched = useRef(false);
 
-  function dragDown(event: ReactPointerEvent, card: HTMLElement, id: string) {
+  function mouseDown(event: ReactPointerEvent, card: HTMLElement, id: string) {
     const from = laneOf(card);
     if (!from) return;
     const start = { x: event.clientX, y: event.clientY };
@@ -220,7 +220,7 @@ export function useBoardMove(enabled: boolean, options: Options) {
       const id = card && idOf(card);
       touched.current = event.pointerType !== 'mouse';
       if (!id || event.button !== 0 || !event.isPrimary || target.closest(inCard)) return;
-      if (event.pointerType === 'mouse' || target.closest('.ticket-label')) dragDown(event, card, id);
+      if (event.pointerType === 'mouse') mouseDown(event, card, id);
       else {
         stop.current?.();
         stop.current = longPress(event, () => latest.current.onMenu(id));
@@ -270,7 +270,8 @@ export function longPress(event: ReactPointerEvent, open: () => void) {
 }
 
 // swallowClick drops the click a drag or long press ends with, so it does not open the card. down says the button or
-// finger is still pressed, so that click comes only after it lifts.
+// finger is still pressed, so that click comes only after it lifts. A lifted finger also sends a mouse press, which would
+// move focus to the card and close the menu that just opened.
 export function swallowClick(down: boolean) {
   const drop = (event: Event) => {
     // Opening the Assignee list after a drop clicks its button from code.
@@ -278,8 +279,9 @@ export function swallowClick(down: boolean) {
     event.preventDefault();
     event.stopPropagation();
   };
-  window.addEventListener('click', drop, true);
-  const stop = () => window.removeEventListener('click', drop, true);
+  const events = ['mousedown', 'click'];
+  for (const name of events) window.addEventListener(name, drop, true);
+  const stop = () => { for (const name of events) window.removeEventListener(name, drop, true); };
   const done = () => {
     window.setTimeout(stop, 50);
     // A new press is a new click, however soon it comes.

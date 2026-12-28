@@ -618,7 +618,7 @@ function App() {
     try { await fetch('/ui/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': session.csrf || '' }, cache: 'no-store' }); }
     finally {
       stream.current?.close(); stream.current = null; activeSelection.current = ''; selectionGeneration.current++; activeThreadID.current = ''; threadMutationGeneration.current++; loginGeneration.current++; jobRefreshGeneration.current++; scheduleRefreshGeneration.current++;
-      moving.current.clear(); setMoves(new Map()); setLegacy(false);
+      moving.current.clear(); setMoves(new Map());
       clearUnsentText(); forgetDatedLines(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login, sign_in_providers: session.sign_in_providers, sign_in_names: session.sign_in_names }); setDetail(null); setNotifications(undefined); setOpened([]); setInboxError(''); setLastSeen(0); setThread(null); setThreadReads([]); projectRead.current++; projectBusy.current = false; projectOwed.current = false; setBoardScope('mine'); setProjectThreads([]); setProjectStatus(''); setProjectError(''); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules({}); setJobs({}); setNotice(''); setSetupNotice(''); setFirstRequestID('');
       threadSelection.current = null;
       appendAttempt.current = null;
@@ -806,7 +806,6 @@ function App() {
   // or new run wins even while the PUT is still in flight.
   const moving = useRef(new Map<string, { before: Thread; fields: Partial<Thread> }>());
   const [moves, setMoves] = useState(new Map(moving.current));
-  const [legacy, setLegacy] = useState(false);
   function unchanged(row: Thread, before: Thread) {
     return row.id === before.id && row.owner === before.owner && row.updated_at === before.updated_at &&
       requestStatus(row).key === requestStatus(before).key;
@@ -815,7 +814,7 @@ function App() {
     const move = moves.get(row.id);
     return move && unchanged(row, move.before) ? patchThread(row, move.fields) : row;
   }
-  async function work(before: Thread, working: boolean, fallback?: () => void) {
+  async function work(before: Thread, working: boolean) {
     const { id } = before;
     if (moving.current.has(id)) return;
     const generation = loginGeneration.current;
@@ -841,13 +840,9 @@ function App() {
     } catch (cause) {
       if (generation !== loginGeneration.current) return;
       const error = cause as ApiError;
-      if (error.status === 404) {
-        setLegacy(true);
-        if (fallback) requestAnimationFrame(fallback);
-      } else {
-        notify(error.code === 'owned_by_other' ? 'Someone else owns this ticket.' : error.status === 409 ? 'This ticket has changed.' : 'The card was not moved. Check your connection.', 'error');
-        if (error.status === 409) void ticketChanged(id);
-      }
+      const changed = error.status === 409 || error.status === 404;
+      notify(error.code === 'owned_by_other' ? 'Someone else owns this ticket.' : changed ? 'This ticket has changed.' : 'The card was not moved. Check your connection.', 'error');
+      if (changed) void ticketChanged(id);
     } finally {
       if (moving.current.get(id)?.before === before) {
         moving.current.delete(id);
@@ -862,7 +857,7 @@ function App() {
     if (fields.status === undefined && !('owner' in fields && threads.some(row => row.id === id && personWorking(row)))) return;
     void ticketChanged(id);
   }
-  const assign = { self: session.principal_id, work: legacy ? undefined : work, pending: new Set(moves.keys()), people, agents: session.agents, csrf: session.csrf || '', changed: applyAssignee, saved: applySaved, refused: readBoardAgain, labels: boardLabels([...threads, ...projectThreads]) };
+  const assign = { self: session.principal_id, work: work, pending: new Set(moves.keys()), people, agents: session.agents, csrf: session.csrf || '', changed: applyAssignee, saved: applySaved, refused: readBoardAgain, labels: boardLabels([...threads, ...projectThreads]) };
   function applyFields(id: string, fields: Partial<Thread>) {
     setThread((current) => current && current.id === id ? patchThread(current, fields) : current);
     setThreadReads((rows) => rows.map((row) => row.thread.id === id ? { ...row, thread: patchThread(row.thread, fields) } : row));

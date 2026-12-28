@@ -140,20 +140,19 @@ test('slow start is immediate, a second press does nothing and a later reassignm
   expect(writes).toEqual([true]);
 });
 
-for (const failure of ['offline', 'owned_by_other', 'not_plain', 'legacy']) test(`rollback: ${failure}`, async ({ page }, info) => {
+for (const failure of ['offline', 'owned_by_other', 'not_plain', 'not_found']) test(`rollback: ${failure}`, async ({ page }, info) => {
   const gate = delayedReply();
   const { writes } = await open(page, info, ticket(), [], async route => {
     await gate.promise;
     if (failure === 'offline') return route.abort('failed');
-    await route.fulfill({ status: failure === 'legacy' ? 404 : 409, json: { error: { code: failure, message: 'Refused.' } } });
+    await route.fulfill({ status: failure === 'not_found' ? 404 : 409, json: { error: { code: failure, message: 'Refused.' } } });
   });
   await title(page).press('Shift+ArrowRight');
   await inLane(page, 'work');
   await title(page).press('Shift+ArrowLeft');
   gate.resolve();
   await inLane(page, 'todo');
-  if (failure === 'legacy') await expect(page.locator('#assignee-herbs')).toHaveAttribute('aria-expanded', 'true');
-  else await expect(page.locator('.action-toast')).toContainText(failure === 'offline' ? 'connection' : failure === 'owned_by_other' ? 'Someone else' : 'changed');
+  await expect(page.locator('.action-toast')).toContainText(failure === 'offline' ? 'connection' : failure === 'owned_by_other' ? 'Someone else' : 'changed');
   expect(writes).toEqual([true]);
 });
 
@@ -169,21 +168,29 @@ for (const [width, height] of [[390, 844], [820, 1180], [1180, 820], [1440, 900]
     crowded[2].title = 'Order the summer signs';
     const { writes } = await open(page, info, ticket({ ...me, task: 'Water the herbs\nCheck the soil in the window boxes first.', due_date: '2026-12-01' }), crowded);
     const shot = async (name: string) => { if (shots) await page.screenshot({ path: `${shots}/${name}-${width}-${colorScheme}.png` }); };
-    const client = await page.context().newCDPSession(page);
     const from = (await card(page, 'herbs').locator('.ticket-label').boundingBox())!;
     const x = from.x + from.width / 2, y = from.y + from.height / 2;
-    const finger = (type: 'touchStart' | 'touchMove' | 'touchEnd', x = 0, y = 0) => client.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
-    if (touch) { await finger('touchStart', x, y); await finger('touchMove', x, y + 20); }
-    else { await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x, y + 20); }
-    await expect(page.locator('.card-ghost')).toBeVisible();
-    await lane(page, 'work').evaluate(el => el.scrollIntoView({ inline: 'center', block: 'nearest' }));
-    const to = (await lane(page, 'work').boundingBox())!;
-    const target = Math.min(to.x + to.width / 2, width - 85);
-    if (touch) await finger('touchMove', target, to.y + 60);
-    else await page.mouse.move(target, to.y + 60);
-    await expect(lane(page, 'work')).toHaveAttribute('data-drop', 'assign');
-    await shot('drag');
-    if (touch) await finger('touchEnd'); else await page.mouse.up();
+    if (touch) {
+      const client = await page.context().newCDPSession(page);
+      await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      const move = page.getByRole('menuitem', { name: 'Move to Working' });
+      await expect(move).toBeVisible();
+      await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      // The menu stays open once the finger has lifted.
+      await expect(card(page, 'herbs').locator('.ticket-open')).not.toBeFocused();
+      await shot('menu');
+      await move.click();
+    } else {
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x, y + 20);
+      await expect(page.locator('.card-ghost')).toBeVisible();
+      const to = (await lane(page, 'work').boundingBox())!;
+      await page.mouse.move(Math.min(to.x + to.width / 2, width - 85), to.y + 60);
+      await expect(lane(page, 'work')).toHaveAttribute('data-drop', 'assign');
+      await shot('drag');
+      await page.mouse.up();
+    }
     await inLane(page, 'work');
     await said(page, 'Moved to Working');
     await expect(card(page, 'started').locator('.ticket-due.is-overdue')).toBeVisible();

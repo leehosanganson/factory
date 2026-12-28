@@ -411,10 +411,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   const openingForWork = useRef(false);
   function assignCard(id: string) {
     const thread = rowOf(id);
-    if (thread?.owner_mine && assign?.work) return void assign.work(thread, true, () => openPicker(id));
-    openPicker(id);
-  }
-  function openPicker(id: string) {
+    if (thread?.owner_mine && assign?.work) return void assign.work(thread, true);
     const trigger = document.getElementById(`assignee-${id}`);
     trigger?.focus();
     openingForWork.current = true;
@@ -483,7 +480,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   const assignAgents = assign?.agents;
   const assignCSRF = assign?.csrf;
   const self = assign?.self;
-  const work = useLatestCallback((thread: Thread, working: boolean, fallback?: () => void) => assign?.work?.(thread, working, fallback) ?? Promise.resolve());
+  const work = useLatestCallback((thread: Thread, working: boolean) => assign?.work?.(thread, working) ?? Promise.resolve());
   const canWork = !!assign?.work;
   const cardAssign = useMemo<ThreadAssign | undefined>(() => canAssign ? { people: assignPeople ?? [], agents: assignAgents, csrf: assignCSRF ?? '', changed: assigned, self, work: canWork ? work : undefined, movingToWork: () => openingForWork.current } : undefined, [canAssign, assignPeople, assignAgents, assignCSRF, assigned, self, work, canWork]);
   // Each lane or row group names its status, so its cards leave out that chip.

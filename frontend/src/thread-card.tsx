@@ -208,7 +208,7 @@ function Card({ thread, row, selected, registerTicket, onSelect, onCheck, asking
     onPointerUp={event => {
       const from = start.current;
       start.current = null;
-      if (!from || from.id !== event.pointerId || document.documentElement.classList.contains('is-moving-card')) return;
+      if (!from || from.id !== event.pointerId) return;
       const dx = event.clientX - from.x;
       if (Math.abs(dx) < 60 || Math.abs(dx) <= Math.abs(event.clientY - from.y)) return;
       swiped.current = true;
@@ -229,7 +229,7 @@ function Card({ thread, row, selected, registerTicket, onSelect, onCheck, asking
     </div>}
     {live && !reason && thread.step && <LiveStep step={thread.step}/>}
     {reason && <p className="ticket-reason" title={reason}>{quoted && <span className="visually-hidden">Question for you: </span>}{reason}</p>}
-    <div className="ticket-label" onClick={event => { if (!(event.target as Element).closest('button, a')) select(); }}>
+    <div className="ticket-label">
       {project && <div className="card-place" role="img" aria-label={project} title={project}><ProjectPictureMark mark={{ id: projectID ?? project, name: project, picture: picture ?? '' }}/><span className="ticket-project">{project}</span></div>}
       <span className="ticket-progress" data-live={live} data-turn={ownerTurn?.tone} data-mine={ownerTurn?.mine || undefined}>
         {status.key !== laneStatus && <StatusChip status={status} className="ticket-state" title={!teammate && thread.failure_reason || undefined}/>}
