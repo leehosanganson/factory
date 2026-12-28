@@ -319,6 +319,19 @@ export function GoalPage({ csrf, id, people, agents, threads, agentOf, onNewTick
     // refresh is a new function each render; only a change of the planning ticket matters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [plannerState]);
+  // Older planning tickets may be outside the loaded board page.
+  useEffect(() => {
+    if (plannerState || !['working', 'queued'].includes(detail?.plan?.state ?? '')) return;
+    let stopped = false;
+    let timer = window.setTimeout(check, 15000);
+    async function check() {
+      if (!document.hidden) await refresh();
+      if (!stopped) timer = window.setTimeout(check, 15000);
+    }
+    return () => { stopped = true; window.clearTimeout(timer); };
+    // Restart with each new goal snapshot, not on unrelated board renders.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detail, plannerState]);
   async function remove() {
     try {
       await goalCall<void>(`/goals/${encodeURIComponent(id)}`, 'DELETE', csrf);
@@ -327,13 +340,16 @@ export function GoalPage({ csrf, id, people, agents, threads, agentOf, onNewTick
       setNotice((failure as Error).message);
     }
   }
+  function applyGoal(goal: Goal) {
+    setDetail((current) => current && { ...current, goal });
+  }
   async function update(fields: Partial<Pick<Goal, 'closed' | 'owner' | 'due_date'>>) {
     if (!detail) return;
     setNotice('');
     setPending(true);
     try {
       const { goal } = await goalCall<{ goal: Goal }>(`/goals/${encodeURIComponent(id)}`, 'PUT', csrf, fields);
-      setDetail({ ...detail, goal });
+      applyGoal(goal);
       announce('Goal updated.');
     } catch (failure) {
       setNotice((failure as Error).message);
@@ -382,7 +398,7 @@ export function GoalPage({ csrf, id, people, agents, threads, agentOf, onNewTick
           </GoalAssignment> : <GoalFacts goal={detail.goal}/>)}
           {!editing && detail.goal.description && <p className="goal-description">{detail.goal.description}</p>}
           {editing && detail.goal.can_edit && <section className="goal-owner" aria-label="Edit goal">
-            <GoalEditor csrf={csrf} goal={detail.goal} saved={() => { setEditing(false); editButton.current?.focus(); void load(); }} fail={setNotice}/>
+            <GoalEditor csrf={csrf} goal={detail.goal} saved={(goal) => { applyGoal(goal); setEditing(false); editButton.current?.focus(); }} fail={setNotice}/>
           </section>}
           <GoalPlan goal={detail.goal} plan={detail.plan ?? null} proposals={detail.proposals ?? []} agents={agents} csrf={csrf} changed={refresh}/>
           <section aria-labelledby="goal-requests-title">
@@ -429,7 +445,7 @@ export function GoalPage({ csrf, id, people, agents, threads, agentOf, onNewTick
   );
 }
 
-function GoalEditor({ csrf, goal, saved, fail }: { csrf: string; goal: Goal; saved: () => void; fail: (message: string) => void }) {
+function GoalEditor({ csrf, goal, saved, fail }: { csrf: string; goal: Goal; saved: (goal: Goal) => void; fail: (message: string) => void }) {
   const [name, setName] = useState(goal.name);
   const [description, setDescription] = useState(goal.description);
   const [pending, setPending] = useState(false);
@@ -438,8 +454,8 @@ function GoalEditor({ csrf, goal, saved, fail }: { csrf: string; goal: Goal; sav
     if (pending) return;
     setPending(true);
     try {
-      await goalCall<{ goal: Goal }>(`/goals/${encodeURIComponent(goal.id)}`, 'PUT', csrf, { ...(name !== goal.name && { name }), ...(description !== goal.description && { description }) });
-      saved();
+      const value = await goalCall<{ goal: Goal }>(`/goals/${encodeURIComponent(goal.id)}`, 'PUT', csrf, { ...(name !== goal.name && { name }), ...(description !== goal.description && { description }) });
+      saved(value.goal);
     } catch (failure) {
       fail((failure as Error).message);
     } finally {

@@ -314,6 +314,43 @@ test('a planner that failed can be sent back, and one with a question is answere
   await shot(page, 'planner-asks');
 });
 
+test('a working plan outside the board page catches up without a board event', async ({ page }) => {
+  await page.clock.install();
+  const item = new Goal({ plan: { ...plan, state: 'working' } });
+  await start(page, [item], goal.name);
+  await expect(planning(page).locator('.status')).toHaveText('Working');
+  item.plan = plan;
+  item.proposals = structuredClone(three);
+  await page.clock.fastForward(16000);
+  await expect(planning(page).getByRole('checkbox')).toHaveCount(3);
+});
+
+test('a slow due date change keeps proposals that just arrived', async ({ page }) => {
+  const item = new Goal({ plan: { ...plan, state: 'working' } });
+  const events = await mockEvents(page);
+  const threads: Row[] = [];
+  await page.route('**/ui/api/v1/threads?*', (route) => route.fulfill({ json: { has_more: false, threads } }));
+  let answer!: () => void;
+  const delayed = new Promise<void>((resolve) => { answer = resolve; });
+  item.answers[''] = async (route) => {
+    await delayed;
+    await route.fulfill({ json: { goal: { ...goal, due_date: null } } });
+  };
+  await start(page, [item], goal.name);
+  const clear = page.getByRole('button', { name: 'Clear due date' });
+  await clear.click();
+  await expect(clear).toBeDisabled();
+  item.plan = plan;
+  item.proposals = structuredClone(three);
+  threads.push({ ...ticket('plan-1', 'Plan: Send the May issue', 'review'), status: 'done' });
+  await events.send(['plan-1']);
+  await expect(planning(page).getByRole('checkbox')).toHaveCount(3);
+  answer();
+  await expect(clear).toHaveCount(0);
+  await expect(planning(page).getByRole('checkbox')).toHaveCount(3);
+  await expect(planning(page).getByRole('button', { name: 'Send back' })).toBeVisible();
+});
+
 test('the first board snapshot of the planner can already have proposals', async ({ page }) => {
   const item = new Goal({ plan: { ...plan, state: 'working' } });
   const events = await mockEvents(page);
