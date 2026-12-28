@@ -2,6 +2,7 @@ package restweb
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -109,6 +110,36 @@ func TestOIDCSettingsAndRecovery(t *testing.T) {
 type oidcTransport func(*http.Request) (*http.Response, error)
 
 func (f oidcTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestOIDCSigningKeys(t *testing.T) {
+	h, _, _ := teamHandler(t)
+	s := h.providers[0].team
+	for _, tc := range []struct {
+		change func(string) string
+		want   string
+	}{
+		{func(string) string { return `{"keys":[{"kty":"RSA"}]}` }, "invalid"},
+		{func(body string) string { return strings.Replace(body, "sig", "enc", 1) }, "invalid"},
+		{func(body string) string { return strings.Replace(body, "RS256", "HS256", 1) }, "invalid"},
+		{func(body string) string { return strings.Replace(body, "[", `[{"kty":"unknown"},`, 1) }, "ok"},
+	} {
+		s.client.Transport = oidcTransport(func(r *http.Request) (*http.Response, error) {
+			resp, err := teamTransport{}.RoundTrip(r)
+			if err == nil && strings.HasSuffix(r.URL.Path, "/keys") {
+				body, err := io.ReadAll(resp.Body)
+				resp.Body.Close()
+				if err != nil {
+					return nil, err
+				}
+				resp.Body = io.NopCloser(strings.NewReader(tc.change(string(body))))
+			}
+			return resp, err
+		})
+		if _, state, _ := s.discover(t.Context(), true); state != tc.want {
+			t.Errorf("got %s, want %s", state, tc.want)
+		}
+	}
+}
 
 func TestOIDCDiscoveryCancellation(t *testing.T) {
 	h, _, _ := teamHandler(t)

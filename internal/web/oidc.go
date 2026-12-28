@@ -2,17 +2,22 @@ package restweb
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/rsa"
 	"encoding/json"
 	"errors"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/go-jose/go-jose/v4"
 	restserver "github.com/leehosanganson/factory/internal/server"
 	"golang.org/x/oauth2"
 )
@@ -120,7 +125,8 @@ func (s *teamService) check(ctx context.Context) (*oidc.Provider, string) {
 		return nil, "invalid"
 	}
 	var metadata struct {
-		Keys string `json:"jwks_uri"`
+		Keys       string   `json:"jwks_uri"`
+		Algorithms []string `json:"id_token_signing_alg_values_supported"`
 	}
 	ep := provider.Endpoint()
 	if provider.Claims(&metadata) != nil || !serviceURL(ep.AuthURL) || !serviceURL(ep.TokenURL) || !serviceURL(metadata.Keys) {
@@ -136,15 +142,50 @@ func (s *teamService) check(ctx context.Context) (*oidc.Provider, string) {
 	}
 	defer resp.Body.Close()
 	var set struct {
-		Keys []struct {
-			Type string `json:"kty"`
-		} `json:"keys"`
+		Keys []json.RawMessage `json:"keys"`
 	}
 	body, err := io.ReadAll(resp.Body)
-	if resp.StatusCode != 200 || err != nil || json.Unmarshal(body, &set) != nil || len(set.Keys) == 0 || set.Keys[0].Type == "" {
+	if resp.StatusCode != 200 || err != nil || json.Unmarshal(body, &set) != nil {
 		return nil, "invalid"
 	}
-	return provider, "ok"
+	if len(metadata.Algorithms) == 0 {
+		metadata.Algorithms = []string{oidc.RS256}
+	}
+	for _, raw := range set.Keys {
+		var key jose.JSONWebKey
+		if json.Unmarshal(raw, &key) == nil && key.Valid() && key.IsPublic() && (key.Use == "" || key.Use == "sig") && supportsSigning(key, metadata.Algorithms) {
+			return provider, "ok"
+		}
+	}
+	return nil, "invalid"
+}
+
+func supportsSigning(key jose.JSONWebKey, algorithms []string) bool {
+	if key.Algorithm != "" {
+		if !slices.Contains(algorithms, key.Algorithm) {
+			return false
+		}
+		algorithms = []string{key.Algorithm}
+	}
+	for _, alg := range algorithms {
+		switch k := key.Key.(type) {
+		case *rsa.PublicKey:
+			switch alg {
+			case oidc.RS256, oidc.RS384, oidc.RS512, oidc.PS256, oidc.PS384, oidc.PS512:
+				return k.N.BitLen() >= 1024 && k.E >= 3
+			}
+		case *ecdsa.PublicKey:
+			bits := k.Curve.Params().BitSize
+			if alg == oidc.ES256 && bits == 256 || alg == oidc.ES384 && bits == 384 || alg == oidc.ES512 && bits == 521 {
+				return true
+			}
+		case ed25519.PublicKey:
+			if alg == oidc.EdDSA {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (s *teamService) authorize(ctx context.Context, flow *signInFlow, group string) string {
