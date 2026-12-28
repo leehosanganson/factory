@@ -505,12 +505,14 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 			result.Err = errExecutionFailed
 			return result
 		}
-		// Once Publish is called, cancellation cannot prove that the provider
-		// did not apply the write, even if the response is lost or interrupted.
+		// Only an explicit push refusal rules out a write after dispatch.
 		result.ProviderWriteMayHaveDispatched = true
 		published, err := e.provider.Publish(jobCtx, restprovider.PublishRequest{JobID: job.ID, Repository: repository, Worktree: workspace.WorktreePath, Branch: branch, Commit: commit, Title: change.Title(), Summary: change.Summary(), BaseBranch: e.server.Provider.BaseBranch})
 		if err != nil {
-			if errors.Is(err, restprovider.ErrUncertain) && e.markProviderAttemptUncertain != nil {
+			if errors.Is(err, restprovider.ErrPushRefused) {
+				failure = restjobs.FailurePushRefused
+				result.ProviderWriteMayHaveDispatched = false
+			} else if errors.Is(err, restprovider.ErrUncertain) && e.markProviderAttemptUncertain != nil {
 				_ = e.markProviderAttemptUncertain(attempt)
 			}
 			result.Err = errExecutionFailed

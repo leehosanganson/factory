@@ -28,6 +28,9 @@ func publishRemoteChanges(ctx context.Context, publisher restprovider.Publisher,
 	}
 	// The publisher may push before its PR request fails. Never retry this call.
 	outcome, err := publisher.Publish(ctx, restprovider.PublishRequest{JobID: claim.Job.ID, Repository: policy.Repository, BaseBranch: policy.BaseBranch, Worktree: worktree, Branch: restprovider.JobBranch(claim.Job.ID), Commit: commit, Title: change.Title(), Summary: change.Summary()})
+	if errors.Is(err, restprovider.ErrPushRefused) {
+		return restjobs.RemotePublicationResult{}, restprovider.ErrPushRefused
+	}
 	if err != nil {
 		return result, errors.New("remote publication failed after possible write")
 	}
@@ -59,5 +62,12 @@ func (p countedPublisher) Publish(ctx context.Context, request restprovider.Publ
 		// Stopped before the provider was called, so nothing was sent.
 		return restprovider.Outcome{}, errors.Join(err, p.count(before))
 	}
-	return p.Publisher.Publish(ctx, request)
+	outcome, err := p.Publisher.Publish(ctx, request)
+	if errors.Is(err, restprovider.ErrPushRefused) {
+		// A refusal is also proof that the commit can be sent on Start again.
+		if restoreErr := p.count(before); restoreErr != nil {
+			return restprovider.Outcome{}, restoreErr
+		}
+	}
+	return outcome, err
 }

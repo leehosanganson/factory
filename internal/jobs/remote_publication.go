@@ -35,11 +35,11 @@ func (s *PostgresStore) FinishRemotePublicationAttempt(a AttemptHandle, status S
 	return s.finishRemoteAttempt(a, status, evidence, &result)
 }
 
-func recordRemotePublicationResult(ctx context.Context, tx *sql.Tx, a AttemptHandle, status Status, result RemotePublicationResult) error {
+func recordRemotePublicationResult(ctx context.Context, tx *sql.Tx, a AttemptHandle, status Status, result RemotePublicationResult, refused bool) error {
 	var raw string
 	err := tx.QueryRowContext(ctx, `SELECT attempt_json FROM factory_job_provider_attempts WHERE job_id=$1`, a.JobID).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
-		if result.Outcome != nil || result.Uncertain {
+		if result.Outcome != nil || result.Uncertain || refused {
 			return ErrInvalidInput
 		}
 		return nil
@@ -67,6 +67,13 @@ func recordRemotePublicationResult(ctx context.Context, tx *sql.Tx, a AttemptHan
 		data, _ := json.Marshal(p)
 		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_job_provider_outcomes(job_id,provider_json,updated_at) VALUES($1,$2,clock_timestamp())`, a.JobID, string(data)); err != nil {
 			return errors.New("record remote provider outcome")
+		}
+		return nil
+	}
+	if refused {
+		// The intent is still the audit record. There is no write to mark uncertain.
+		if intent.Uncertain {
+			return ErrInvalidTransition
 		}
 		return nil
 	}

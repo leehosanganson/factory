@@ -1762,6 +1762,23 @@ func TestFactoryExecutorSuccessDoesNotDependOnAttemptCleanupMarker(t *testing.T)
 	}
 }
 
+func TestFactoryExecutorRefusedPush(t *testing.T) {
+	executor, _, _ := newExecutorFixture(t, "10s", restJobOutputLimit, &executorTestAgent{createFileDuringStage: "implement"})
+	executor.server.Provider.Repositories = map[string]string{"trusted": "acme/widget"}
+	executor.provider = testJobPublisher(func(context.Context, restprovider.PublishRequest) (restprovider.Outcome, error) {
+		return restprovider.Outcome{}, restprovider.ErrPushRefused
+	})
+	var evidence restjobs.VerificationEvidence
+	executor.recordVerificationEvidence = func(_ restjobs.AttemptHandle, value restjobs.VerificationEvidence) error {
+		evidence = value
+		return nil
+	}
+	result := executor.Execute(t.Context(), executorJob("add a greeting"), executorAttempt())
+	if result.Err == nil || result.ProviderWriteMayHaveDispatched || evidence.Failure != "push_refused" {
+		t.Fatalf("refused push: failure %s, possible write %t", evidence.Failure, result.ProviderWriteMayHaveDispatched)
+	}
+}
+
 func TestFactoryExecutorFailsWithoutProviderChanges(t *testing.T) {
 	executor, _, _ := newExecutorFixture(t, "10s", restJobOutputLimit, &executorTestAgent{})
 	var evidence restjobs.VerificationEvidence

@@ -2830,7 +2830,7 @@
       },
       "RemotePublicationResult": {
         "type": "object", "additionalProperties": false,
-        "description": "Outcome must match saved intent and is allowed only with succeeded. Uncertain is allowed only with failed, including pending cancellation. Both cannot be supplied together.",
+        "description": "Outcome must match saved intent and is allowed only with succeeded. Uncertain is allowed only with failed. A refused push requires saved intent, an empty publication object and evidence.failure set to push_refused. Both failures are accepted during pending cancellation. Outcome and uncertain cannot be supplied together.",
         "properties": {
           "outcome": { "$ref": "#/components/schemas/ProviderOutcome" },
           "uncertain": { "type": "boolean" }
@@ -2839,7 +2839,7 @@
       "RemoteWorkerEvidence": {
         "type": "object", "additionalProperties": false, "required": [ "checks", "limitations" ],
         "properties": {
-          "failure": { "type": "string", "enum": [ "no_changes", "timeout", "checks", "start", "service", "publish", "save", "workspace", "worker_lost", "sandbox", "access", "unknown" ], "description": "Optional fixed category for failed runs only. access means the run was never started, because the person it was for can no longer open its project. Never a diagnostic message." },
+          "failure": { "type": "string", "enum": [ "no_changes", "timeout", "checks", "start", "service", "publish", "push_refused", "save", "workspace", "worker_lost", "sandbox", "access", "unknown" ], "description": "Optional fixed category for failed runs only. push_refused means Git confirmed that the provider refused the push without updating the branch. access means the run was never started, because the person it was for can no longer open its project. Never a diagnostic message." },
           "reply": { "type": "string", "maxLength": 8192, "x-maxBytes": 8192, "description": "Private harness reply for a successful or failed Thread Job. Not included in public Job snapshots." },
           "reply_truncated": { "type": "boolean" },
           "awaiting_answer": { "type": "object", "description": "Question the agent asked the owner in a successful Thread Job. A follow-up sent as the answer clears it. Shown only in the owner projection.", "required": [ "question" ], "properties": { "question": { "type": "string", "minLength": 1, "maxLength": 500 } } },
