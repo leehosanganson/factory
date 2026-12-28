@@ -82,7 +82,7 @@ func runHistoryContract(t *testing.T, open func(*testing.T, Config) historyStore
 			if err != nil {
 				t.Fatal(err)
 			}
-			result, err := s.AssignThreadAgentAs(ticket.Thread.ID, "assign", "alice", false, "codex")
+			result, err := s.AssignThreadAgentAs(ticket.Thread.ID, "assign", "alice", false, "codex", true)
 			if err == nil && len(result.Thread.Jobs) != 1 {
 				t.Fatal("assignment started no Job")
 			}

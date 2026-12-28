@@ -288,7 +288,7 @@ type ThreadStore interface {
 	SetThreadLabelsAs(id, actorID string, operator bool, labels []string) (ThreadSnapshot, error)
 	MoveThreadAs(id, actorID string, operator bool, above, below string) (ThreadSnapshot, error)
 	CreateTicketAs(idempotencyKey, principalID string, ticket Ticket) (ThreadSnapshot, bool, error)
-	AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string) (AgentAssignment, error)
+	AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool) (AgentAssignment, error)
 }
 
 // threadFilter narrows a Thread listing or lookup. A non-empty holder keeps

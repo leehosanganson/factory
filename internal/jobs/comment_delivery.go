@@ -20,12 +20,24 @@ type TicketComments struct {
 }
 
 type PromptComment struct {
+	Via    string    `json:"-"`
 	Author string    `json:"author"`
 	Role   string    `json:"role"`
 	At     time.Time `json:"at"`
 	Body   string    `json:"body"`
 	// Uncertain marks a steer note that an earlier run of this Job may already have received.
 	Uncertain bool `json:"uncertain,omitempty"`
+}
+
+// Named credits the agent without giving it the authority of the person it worked for.
+func (note PromptComment) Named(person string) PromptComment {
+	note.Author = person
+	if note.Via != "" {
+		note.Author = note.Via + " (agent, for " + person + ")"
+		note.Role = "agent"
+		note.Via = ""
+	}
+	return note
 }
 
 const uncertainNoteSentence = " Some notes below carry delivery=\"may-have-been-seen\": an earlier run may already have received them. Do not act on them twice."
@@ -77,6 +89,7 @@ func (c *TicketComments) Prompt(task string) string {
 }
 
 func (note PromptComment) writeTo(out *strings.Builder) {
+	note = note.Named(note.Author)
 	body := strings.ReplaceAll(note.Body, "FACTORY-ASK-", " ")
 	delivery := ""
 	if note.Uncertain {
@@ -107,8 +120,11 @@ func (m *LocalManager) claimSnapshotLocked(job *job) Snapshot {
 		case thread.owner:
 			role = "owner"
 		}
+		if e.Via != "" {
+			role = "agent"
+		}
 		pending = append(pending, e)
-		comments.Notes = append(comments.Notes, PromptComment{Author: e.Author, Role: role, At: e.CreatedAt, Body: e.Body, Uncertain: e.liveState == liveUncertain})
+		comments.Notes = append(comments.Notes, PromptComment{Via: e.Via, Author: e.Author, Role: role, At: e.CreatedAt, Body: e.Body, Uncertain: e.liveState == liveUncertain})
 	}
 	if len(pending) == 0 {
 		return snap
@@ -170,7 +186,7 @@ func (p *projectAdmin) claimComments(ctx context.Context, tx *sql.Tx, job *Snaps
 			return err
 		}
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT seq,author,delivery_role,created_at,body,COALESCE(live_state,'')='uncertain',COUNT(*) OVER () FROM factory_thread_entries
+	rows, err := tx.QueryContext(ctx, `SELECT seq,author,via,delivery_role,created_at,body,COALESCE(live_state,'')='uncertain',COUNT(*) OVER () FROM factory_thread_entries
         WHERE thread_id=$1 AND (omitted_job_id=$2 OR delivered_job_id=$2) ORDER BY seq DESC LIMIT $3`, thread, job.ID, maxPromptComments)
 	if err != nil {
 		return err
@@ -183,8 +199,11 @@ func (p *projectAdmin) claimComments(ctx context.Context, tx *sql.Tx, job *Snaps
 		var note PromptComment
 		var seq int64
 		var at string
-		if err := rows.Scan(&seq, &note.Author, &note.Role, &at, &note.Body, &note.Uncertain, &total); err != nil {
+		if err := rows.Scan(&seq, &note.Author, &note.Via, &note.Role, &at, &note.Body, &note.Uncertain, &total); err != nil {
 			return err
+		}
+		if note.Via != "" {
+			note.Role = "agent"
 		}
 		note.At, err = time.Parse(time.RFC3339Nano, at)
 		if err != nil {
