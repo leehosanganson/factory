@@ -38,7 +38,7 @@ func (h *Handler) lockResult(w http.ResponseWriter, r *http.Request, result stri
 }
 
 // finishKept finishes the ticket of a result whose pages the person kept, when nothing else on it waits. The pages
-// stay kept when it cannot: a person who may not finish the ticket changes only the pages. An error means that trying
+// stay kept when it cannot: a person who may not finish the ticket leaves it open. An error means that trying
 // again may finish it.
 func (h *Handler) finishKept(ctx context.Context, person viewer, kept restjobs.Snapshot) error {
 	return h.moveKeptTicket(ctx, person, kept, func(ctx context.Context, tickets threadWriter, thread restjobs.ThreadSnapshot, run string) error {

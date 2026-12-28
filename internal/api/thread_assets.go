@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
@@ -253,8 +254,9 @@ func (h *Handler) removeThreadAsset(w http.ResponseWriter, r *http.Request, thre
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// linkMade puts what an agent's run made on the ticket of that run. by names the agent and the run. A ticket that is
-// gone needs nothing.
+// linkMade puts what an agent's run made on the ticket of that run. It asks for no right to that ticket: a ticket records
+// what its runs made, whoever started them. Each reader still sees only the assets they may open. by names the agent and
+// the run, and refs differ. A ticket that is gone needs nothing.
 func (h *Handler) linkMade(ctx context.Context, threadID string, by restjobs.ThreadAsset, refs ...restjobs.AssetRef) error {
 	threads, ok := h.manager.(restjobs.ThreadStore)
 	ids, numbered := h.manager.(restjobs.AssetIDStore)
@@ -278,22 +280,28 @@ func (h *Handler) linkMade(ctx context.Context, threadID string, by restjobs.Thr
 	return nil
 }
 
-// linkKept puts the pages that a kept result added on the ticket of its run. data is the Worker's answer. A Worker built
-// before this names no added pages, and the changes of the run do not tell a new page from an edited one. The pages are
-// kept already, so a failure is only logged; pressing Keep again tries again.
+// linkKept puts the pages that a kept result added on the ticket of its run, with no right to the ticket asked, as in
+// linkMade. A page counts when the changes recorded for the run list it and data, the Worker's answer, names it as added:
+// the changes do not tell a new page from an edited one, and the answer may name any page. A Worker built before this
+// names none. The pages are kept already, so a failure is only logged; pressing Keep again tries again.
 func (h *Handler) linkKept(ctx context.Context, result restjobs.Snapshot, data json.RawMessage) {
 	var answer struct {
 		Added []string `json:"added"`
 	}
 	store, ok := h.manager.(restjobs.ThreadStore)
-	if !ok || json.Unmarshal(data, &answer) != nil || len(answer.Added) == 0 {
+	if !ok || result.Verification == nil || json.Unmarshal(data, &answer) != nil {
 		return
 	}
 	var refs []restjobs.AssetRef
-	for _, file := range answer.Added {
-		if projectsfolder.ValidPagePath("pages/" + file) {
-			refs = append(refs, restjobs.AssetRef{Kind: restjobs.AssetPage, Ref: result.Request.Repository + "/" + file})
+	for _, change := range result.Verification.Changes {
+		file := strings.TrimPrefix(change.Path, "pages/")
+		ref := restjobs.AssetRef{Kind: restjobs.AssetPage, Ref: result.Request.Repository + "/" + file}
+		if projectsfolder.ValidPagePath(change.Path) && slices.Contains(answer.Added, file) && !slices.Contains(refs, ref) {
+			refs = append(refs, ref)
 		}
+	}
+	if len(refs) == 0 {
+		return
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishKeptTimeout)
 	defer cancel()

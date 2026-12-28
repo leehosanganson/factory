@@ -3,6 +3,7 @@ package restapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -63,6 +64,7 @@ func testKeptPagesOnTheTicket(t *testing.T, open func(*testing.T) approvalStore)
 		b := newKeepBench(t, store)
 		links := &lostLinks{approvalStore: store, AssetIDStore: store.(restjobs.AssetIDStore)}
 		b.h.manager, b.renamed = links, added
+		b.changes = []restjobs.ChangedFile{{Path: "pages/New name.md"}, {Path: "pages/Trip.md", Added: 1}, {Path: "pages/map.png", Binary: true}, {Path: "pages/plan.md", Added: 1}}
 		return b, links
 	}
 	// expect checks that the ticket has the page or, for no job, nothing.
@@ -111,6 +113,62 @@ func testKeptPagesOnTheTicket(t *testing.T, open func(*testing.T) approvalStore)
 		b.renamed = "" // A Worker built before this, or a result that only edits.
 		b.must(alice, b.result("alice", "Three"), "keep", "", http.StatusOK)
 		expect(t, b, "")
+	})
+	t.Run("names the run did not change", func(t *testing.T) {
+		b, links := start(t)
+		// The notebook has these pages, or could have them, but only one is in the changes of the run.
+		var names []string
+		for i := range 5000 {
+			names = append(names, fmt.Sprintf(`"Other %d.md"`, i))
+		}
+		b.renamed = `{"added":["Private.md","Trip.md","Trip.md",` + strings.Join(names, ",") + `]}`
+		job := b.result("alice", "Plan")
+		b.must(alice, job, "keep", "", http.StatusOK)
+		expect(t, b, job)
+		// The next new number says how many the Keep gave out: only one.
+		number, _ := assetNumber(b.h.pageAssetID("plan", "Trip.md"))
+		private := restjobs.AssetRef{Kind: restjobs.AssetPage, Ref: "plan/Private.md"}
+		if numbers, err := links.AssetNumbers(t.Context(), []restjobs.AssetRef{private}); err != nil || numbers[private] != number+1 {
+			t.Fatalf("the next number is %d after %d: %v", numbers[private], number, err)
+		}
+	})
+	t.Run("a hand choice with a new key", func(t *testing.T) {
+		b, links := start(t)
+		job := b.result("alice", "Plan")
+		links.lost = 1
+		b.must(alice, job, "choose", `{"choice":"both"}`, http.StatusOK)
+		// Another choice has another key. The Worker refuses it and names no pages.
+		b.must(alice, job, "choose", `{"choice":"factory"}`, http.StatusConflict)
+		expect(t, b, "")
+		b.must(alice, job, "keep", "", http.StatusConflict)
+		expect(t, b, job)
+	})
+	t.Run("a hand choice sent again after the pages went back", func(t *testing.T) {
+		b, _ := start(t)
+		shown := func() int {
+			t.Helper()
+			thread, err := b.store.GetThread(b.ticket)
+			if err != nil {
+				t.Fatal(err)
+			}
+			lines, err := b.h.threadAssets(t.Context(), b.h.viewerOf(alice), thread, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return len(lines)
+		}
+		job := b.result("alice", "Plan")
+		b.listed = `{"pages":[{"file":"Trip.md","title":"Trip"}]}`
+		b.must(alice, job, "choose", `{"choice":"both"}`, http.StatusOK)
+		if shown() != 1 {
+			t.Fatal("the kept page is not on the ticket")
+		}
+		b.must(alice, job, "restore-before", "", http.StatusOK)
+		b.listed = `{"pages":[]}`
+		b.must(alice, job, "choose", `{"choice":"both"}`, http.StatusOK)
+		if shown() != 0 {
+			t.Fatal("the ticket shows a page that is gone")
+		}
 	})
 	t.Run("only the ticket of the run", func(t *testing.T) {
 		b, _ := start(t)
@@ -219,6 +277,39 @@ func TestPostgresHandInOfAMentionIsOnTheTicket(t *testing.T) {
 	claim, thread, _ := test.mention("admin")
 	test.finished(claim, handedIn()...)
 	test.wantLinks(claim, thread, restjobs.AssetPage, restjobs.AssetTicket)
+}
+
+// Bob may comment on the ticket and not change it. The ticket still records what his mention made, for those who may open
+// it.
+func TestPostgresHandInOfACommenterIsOnTheTicket(t *testing.T) {
+	test := newHandInTest(t)
+	other, _, err := test.store.CreateTicketAs("other", "bob", restjobs.Ticket{Repository: "widget", Task: "Other"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := test.store.SetProjectAccess(t.Context(), restjobs.ProjectAccessChange{Alias: "plan", Limited: true, Members: []string{"bob"}, KnownAliases: []string{"widget", "plan"}, ChangedBy: "admin"}); err != nil {
+		t.Fatal(err)
+	}
+	claim, thread, _ := test.mention("bob")
+	bob := test.h.viewerOf(restserver.Principal{ID: "bob", Role: "submitter"})
+	if _, err := bob.OwnThread(thread); !errors.Is(err, restjobs.ErrNotFound) {
+		t.Fatalf("bob may change the ticket: %v", err)
+	}
+	test.finished(claim, handedIn()[0])
+	test.wantLinks(claim, thread, restjobs.AssetPage)
+	test.wantLinks(claim, other.Thread.ID)
+
+	test.notes.listed = `{"pages":[{"file":"Build the [smallest] version.md","title":"Build"}]}`
+	snapshot, err := test.store.GetThread(thread)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for person, want := range map[string]int{"bob": 1, "alice": 0} {
+		reader := test.h.viewerOf(restserver.Principal{ID: person, Role: "submitter"})
+		if lines, err := test.h.threadAssets(t.Context(), reader, snapshot, nil); err != nil || len(lines) != want {
+			t.Errorf("%s sees %+v, want %d: %v", person, lines, want, err)
+		}
+	}
 }
 
 // The store fails between making an asset and putting it on the ticket. The Worker sends the finish again.
