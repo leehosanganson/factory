@@ -12,6 +12,7 @@
     "dev": "vite",
     "media": "make -C .. build && FACTORY_E2E_WORKERS=1 playwright test -c playwright.media.config.ts",
     "lint": "eslint --max-warnings 0 .",
+    "test:unit": "tsc -p unit/tsconfig.json && node --test \"unit/*.test.ts\"",
     "test:dev": "node --test dev-server.test.mjs",
     "test:e2e": "npm run test:e2e:main && npm run test:e2e:accounts",
     "test:e2e:main": "tsc -p e2e/tsconfig.json --noEmit && playwright test",

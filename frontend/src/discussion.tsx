@@ -15,39 +15,9 @@ import { announce, useAnnounce } from './announcer';
 import { Icon, type IconName } from './icons';
 import { canSendBack, clearSentNotes, messageWithNotes, NotesToSend, useLineNotes } from './line-notes';
 import { noteTyping, TicketTyping } from './ticket-presence';
+import { discussionRows, earlierRows, filterRows, filters, rowKey, type Entry, type Filter } from './discussion-rows';
 import './discussion.css';
 
-const filters = ['All', 'Comments', 'Results'] as const;
-type Filter = typeof filters[number];
-function rowKey(row: Entry | Job) {
-  return ('kind' in row ? 'entry:' : 'job:') + row.id;
-}
-function category(row: Entry | Job) {
-  if (!('kind' in row) || row.kind === 'result' || row.kind === 'question') return 'Results';
-  return row.kind === 'status' ? 'Events' : 'Comments';
-}
-
-type Entry = {
-  id: string;
-  kind: 'request' | 'question' | 'result' | 'agent_reply' | 'comment' | 'steer_note' | 'status';
-  job_id?: string;
-  stop?: boolean;
-  delivery?: 'none' | 'pending' | 'next_run' | 'delivered' | 'omitted';
-  live_state?: 'waiting' | 'live' | 'uncertain';
-  author: string;
-  author_name?: string;
-  // via is the connected agent that wrote this for the author.
-  via?: string;
-  author_kind: 'agent' | 'person';
-  body: string;
-  mentions?: Mention[];
-  reply_state?: 'pending' | 'done' | 'failed';
-  reply_to?: string;
-  requested_by?: string;
-  requested_by_name?: string;
-  skipped_replies?: { agent: string; reason: string }[];
-  created_at: string;
-};
 export type EntryPage = { steerable_job_id?: string; steerable_now?: boolean; mention_choices?: Mention[]; entries: Entry[]; has_more: boolean; next_cursor: string };
 export type DiscussionProps = {
   readEntries: (id: string, cursor: string, signal: AbortSignal) => Promise<EntryPage>;
@@ -293,24 +263,8 @@ export function Discussion({ todo, actionable, run, agent, details, answering, d
   </div>;
   // The first run of a ticket a connected agent filed starts with the agent's words, whoever started the run.
   const filed = (entry: Entry) => !!thread.via && entry.kind === 'request' && entry.job_id === threadJobs[0]?.id;
-  // The server stamps a run's reply and question together. Keep its place even if only the job has arrived.
-  const timeline: (Entry | Job)[] = [];
   const jobs = new Map(threadJobs.map(job => [job.id, job]));
-  const placed = new Set<Job>();
-  for (const entry of rows) {
-    if (entry === request) continue;
-    const job = entry.job_id && jobs.get(entry.job_id);
-    if (job && (entry.kind === 'result' || entry.kind === 'question')) {
-      if (!placed.has(job) && !(answering && job === latest)) timeline.push(job);
-      placed.add(job);
-    } else timeline.push(entry);
-  }
-  for (const job of threadJobs) {
-    if (placed.has(job) || (answering && job === latest)) continue;
-    if (!threadReadOnly && job !== latest && !job.reply && !job.awaiting_answer && job !== actionable) continue;
-    const next = timeline.findIndex(row => Date.parse('kind' in row ? row.created_at : row.updated_at) > Date.parse(job.updated_at));
-    timeline.splice(next < 0 ? timeline.length : next, 0, job);
-  }
+  const { rows: timeline, placed } = discussionRows({ entries: rows, runs: threadJobs, request, answering, readOnly: threadReadOnly, actionable });
   function runRow(job: Job) {
     const content = run?.(job);
     const classes = threadReadOnly ? ' thread-job teammate-job' : content ? ' thread-job current-attempt' : '';
@@ -319,9 +273,7 @@ export function Discussion({ todo, actionable, run, agent, details, answering, d
       {content}
     </li>;
   }
-  const messages = timeline.filter(row => category(row) !== 'Events');
-  const mixed = messages.some(row => category(row) === 'Comments') && messages.some(row => category(row) === 'Results');
-  const filter = mixed ? selected : 'All';
+  const { messages, mixed, filter, history } = filterRows(timeline, selected);
   useEffect(() => {
     if (entries && selected !== filter) {
       setBoundary(undefined);
@@ -329,16 +281,7 @@ export function Discussion({ todo, actionable, run, agent, details, answering, d
       announce('All');
     }
   }, [entries, selected, filter]);
-  const history = filter === 'All' ? timeline : messages.filter(row => category(row) === filter);
-  // Fold in chronological order, before turning the list around.
-  const fourth = history.filter(row => 'kind' in row ? row.kind !== 'status' : placed.has(row) || !threadReadOnly && (row.reply || row.awaiting_answer)).at(-4);
-  // A run that still holds its actions, such as Approve or Stop, stays open too.
-  const acting = actionable ? history.indexOf(actionable) : -1;
-  const recent = fourth ? history.indexOf(fourth) : 0;
-  // While reading, new arrivals can extend the list but cannot push a row behind the fold.
-  const keptStart = boundary ? history.findIndex(row => rowKey(row) === boundary) : -1;
-  const earlier = Math.min(recent, acting < 0 ? recent : acting, keptStart < 0 ? recent : keptStart);
-  const fold = earlier >= 3;
+  const earlier = earlierRows(history, { placed, readOnly: threadReadOnly, actionable, boundary });
   function messageRow(entry: Entry, content?: React.ReactNode) {
     const person = entry.author_name || entry.author;
     const time = <EntryTime created={entry.created_at} />;
@@ -370,10 +313,10 @@ export function Discussion({ todo, actionable, run, agent, details, answering, d
       {content}
     </li>;
   }
-  const start = fold && !expanded ? earlier : 0;
+  const start = expanded ? 0 : earlier;
   const firstKey = !expanded && history[start] ? rowKey(history[start]) : undefined;
   const visible = history.slice(start).map(entry => 'kind' in entry ? messageRow(entry) : runRow(entry));
-  if (fold) visible.unshift(<li key="fold" className="discussion-history">
+  if (earlier > 0) visible.unshift(<li key="fold" className="discussion-history">
     <button type="button" className="quiet" aria-expanded={expanded} onClick={() => { setBoundary(undefined); setExpanded(!expanded); }}>
       {expanded ? 'Show recent' : `Show ${earlier} earlier`}
     </button>
@@ -430,7 +373,7 @@ export function Discussion({ todo, actionable, run, agent, details, answering, d
     </ol>}
     {threadReadOnly && <p className="teammate-callout" role="note"><strong>Read only.</strong> You can comment, but only the submitter can send work back.</p>}
     {composerBlock}
-    {messages.length >= 2 && <div className="discussion-tools" onMouseDown={event => {
+    {messages >= 2 && <div className="discussion-tools" onMouseDown={event => {
       if (composer.current?.contains(document.activeElement)) event.preventDefault();
     }}>
       {mixed && <div className="segments" role="group" aria-label="Filter discussion">
