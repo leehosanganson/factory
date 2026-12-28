@@ -2143,7 +2143,7 @@ func runtimeFixture(t *testing.T) (restserver.Config, string) {
 
 func waitForStatus(t *testing.T, url string, status int) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(serverWait)
 	for time.Now().Before(deadline) {
 		response, err := runtimeTestClient.Get(url)
 		if err == nil {
