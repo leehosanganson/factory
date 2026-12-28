@@ -3966,10 +3966,10 @@
       },
       "GoalPlan": {
         "type": ["object", "null"],
-        "required": ["thread_id", "assignee_kind", "assignee", "assignee_name", "state"],
+        "required": ["thread_id", "assignee_kind", "assignee", "assignee_name", "state", "can_send_back"],
         "properties": {
           "thread_id": { "type": "string" }, "assignee_kind": { "enum": ["person", "agent"] },
-          "assignee": { "type": "string" }, "assignee_name": { "type": "string" }, "state": { "$ref": "#/components/schemas/ThreadState" }
+          "assignee": { "type": "string" }, "assignee_name": { "type": "string" }, "state": { "$ref": "#/components/schemas/ThreadState" }, "can_send_back": { "type": "boolean" }
         }
       },
       "GoalProposal": { "type": "object", "required": ["id", "title", "body", "by", "by_name", "suggested_assignee", "suggested_name", "created_at"], "properties": { "id": { "type": "string" }, "title": { "type": "string" }, "body": { "type": "string" }, "by": { "type": "string" }, "by_name": { "type": "string" }, "suggested_assignee": { "type": "string" }, "suggested_name": { "type": "string" }, "created_at": { "format": "date-time", "type": "string" } } },

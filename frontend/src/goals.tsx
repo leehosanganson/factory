@@ -120,8 +120,10 @@ function GoalFolder({ alias }: { alias: string }) {
   return label.project ? <FolderName label={label}/> : <span className="two-lines" title={label.text}>{label.text}</span>;
 }
 
+const goalsPath = (project: string) => `/goals${project ? `?project=${encodeURIComponent(project)}` : ''}`;
+
 // GoalsPage lists the Goals the person can read, optionally for one project.
-export function GoalsPage({ csrf, repositories, people, creator }: GoalPeople & { csrf: string; repositories?: string[] }) {
+export function GoalsPage({ csrf, repositories, people, creator, threads }: GoalPeople & { csrf: string; repositories?: string[]; threads: Thread[] }) {
   const folderName = useContext(FolderNames);
   const [project, setProject] = useState('');
   const [goals, setGoals] = useState<GoalListItem[]>();
@@ -134,12 +136,25 @@ export function GoalsPage({ csrf, repositories, people, creator }: GoalPeople & 
     let active = true;
     setGoals(undefined);
     setPending(true);
-    goalCall<{ goals: GoalListItem[] }>(`/goals${project ? `?project=${encodeURIComponent(project)}` : ''}`)
+    goalCall<{ goals: GoalListItem[] }>(goalsPath(project))
       .then((value) => { if (active) { setGoals(value.goals); setFailed(false); } })
       .catch(() => { if (active) setFailed(true); })
       .finally(() => { if (active) setPending(false); });
     return () => { active = false; };
   }, [project, attempt]);
+  // A change on any ticket can move a goal, so the list is read again behind what is shown.
+  const ticketStates = threads.map((thread) => `${thread.id} ${requestStatus(thread).key} ${thread.updated_at}`).join('\n');
+  const listed = !!goals;
+  const lastStates = useRef(ticketStates);
+  useEffect(() => {
+    if (!listed || lastStates.current === ticketStates) return;
+    lastStates.current = ticketStates;
+    let active = true;
+    goalCall<{ goals: GoalListItem[] }>(goalsPath(project))
+      .then((value) => { if (active) setGoals(value.goals); })
+      .catch(() => { /* What is shown stays; the next change reads it again. */ });
+    return () => { active = false; };
+  }, [ticketStates, listed, project]);
   const shown = goals?.filter((goal) => showClosed || !goal.closed)
     .sort((a, b) => Number(a.closed) - Number(b.closed)
       || (!a.closed ? compareDue(a.due_date ?? undefined, b.due_date ?? undefined) : 0)

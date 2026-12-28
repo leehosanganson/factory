@@ -25,8 +25,14 @@ type goalPlan struct {
 	Assignee string               `json:"assignee"`
 	Name     string               `json:"assignee_name"`
 	State    restjobs.ThreadState `json:"state"`
+	SendBack bool                 `json:"can_send_back"`
 }
 
+func canSendBackPlan(s restjobs.ThreadSnapshot, caller string) bool {
+	return restjobs.HoldsThread(caller, s.Thread.Submitter, s.Thread.Owner) && len(s.Jobs) > 0 && s.Thread.Agent != ""
+}
+
+// canPlan reports whether an agent can plan here now. As with any ticket, the project may still have to reach the Worker.
 func (h *Handler) canPlan(v viewer, alias, agent string) bool {
 	if _, ok := v.proposalStore(); !ok || !h.assignmentAllowed(alias) {
 		return false
@@ -34,11 +40,8 @@ func (h *Handler) canPlan(v viewer, alias, agent string) bool {
 	statuses := h.agentStatuses()
 	h.harness.mu.Lock()
 	defer h.harness.mu.Unlock()
-	for id, worker := range h.harness.isolation {
-		if !worker.handIn || worker.silent(h.now()) || h.harness.compute[id].paused || worker.offer == nil || !slices.Contains(worker.offer.projects, alias) {
-			continue
-		}
-		if slices.ContainsFunc(worker.offer.agents, func(name string) bool { return (agent == "" || name == agent) && statuses[name].Ready }) {
+	for _, worker := range h.harness.isolation {
+		if worker.handIn && !worker.silent(h.now()) && slices.ContainsFunc(worker.ready, func(name string) bool { return (agent == "" || name == agent) && statuses[name].Ready }) {
 			return true
 		}
 	}
@@ -62,7 +65,7 @@ func (h *Handler) planning(r *http.Request, v viewer, goal string) (*goalPlan, [
 			return nil, nil, err
 		}
 		row := goalRequestView(s, v.caller, v.teammate)
-		plan = &goalPlan{ThreadID: id, State: row.State, Kind: "person", Assignee: s.Thread.Owner}
+		plan = &goalPlan{ThreadID: id, State: row.State, Kind: "person", Assignee: s.Thread.Owner, SendBack: canSendBackPlan(s, v.caller.ID)}
 		if s.Thread.Agent != "" {
 			plan.Kind, plan.Assignee, plan.Name = "agent", s.Thread.Agent, agentLabel(s.Thread.Agent, h.agentStatuses())
 		} else if plan.Assignee != "" {
@@ -138,7 +141,7 @@ func (h *Handler) planAction(w http.ResponseWriter, r *http.Request, caller rest
 			h.writeManagerError(w, err)
 			return
 		}
-		if !restjobs.HoldsThread(caller.ID, s.Thread.Submitter, s.Thread.Owner) || len(s.Jobs) == 0 || s.Thread.Agent == "" {
+		if !canSendBackPlan(s, caller.ID) {
 			writeError(w, 409, "cannot_start", "Cannot send back this plan.")
 			return
 		}

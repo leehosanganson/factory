@@ -10,14 +10,14 @@ const created = '2026-12-10T09:00:00Z';
 const agents = [{ name: 'research', label: 'Research agent', ready: true }, { name: 'editor', label: 'Editor agent', ready: false }];
 const people = [{ id: 'e2e-submitter', name: 'Alice' }, { id: 'sam', name: 'Sam Patel' }];
 
-type Plan = { thread_id: string; assignee_kind: string; assignee: string; assignee_name: string; state: string };
+type Plan = { thread_id: string; assignee_kind: string; assignee: string; assignee_name: string; state: string; can_send_back: boolean };
 type Proposal = { id: string; title: string; body: string; by: string; by_name: string; suggested_assignee: string; suggested_name: string; created_at: string };
 type Progress = { total: number; done: number; in_progress: number; needs_attention: number; todo?: number; review?: number; stopped?: number };
 type Row = { id: string; title: string; status: string; state: string; mine: boolean; can_open: boolean; created_at: string; updated_at: string };
 type Call = { action: string; body: Record<string, unknown>; key?: string };
 
 const goal = { id: 'goal_may', project: 'fixture', name: 'Send the May issue', description: 'Get the spring guide to subscribers by Tuesday.', closed: false, can_edit: true, can_delete: true, owner: 'e2e-submitter', owner_name: 'Alice', due_date: '2031-05-12' as string | null, created_at: created, updated_at: created };
-const plan: Plan = { thread_id: 'plan-1', assignee_kind: 'agent', assignee: 'research', assignee_name: 'Research agent', state: 'review' };
+const plan: Plan = { thread_id: 'plan-1', assignee_kind: 'agent', assignee: 'research', assignee_name: 'Research agent', state: 'review', can_send_back: true };
 const proposal = (n: number, title: string, body = '', suggested = ''): Proposal => ({
   id: `p${n}`, title, body, by: 'research', by_name: 'Research agent', suggested_assignee: suggested && 'sam', suggested_name: suggested, created_at: created,
 });
@@ -59,7 +59,7 @@ class Goal {
     const ids = (body.ids ?? []) as string[];
     if (action === 'plan') {
       const agent = body.assignee_kind === 'agent';
-      this.plan = { ...plan, assignee_kind: String(body.assignee_kind), assignee: String(body.assignee), assignee_name: agent ? 'Research agent' : 'Sam Patel', state: agent ? 'working' : 'todo' };
+      this.plan = { ...plan, assignee_kind: String(body.assignee_kind), assignee: String(body.assignee), assignee_name: agent ? 'Research agent' : 'Sam Patel', state: agent ? 'working' : 'todo', can_send_back: agent };
       return route.fulfill({ json: { thread_id: this.plan.thread_id } });
     }
     if (action === 'proposals/accept') {
@@ -284,6 +284,12 @@ test('a plan goes back with a comment, which stays when it is not sent', async (
   await expect(planning(page).getByRole('checkbox')).toHaveCount(2);
   await expect(open).toHaveCount(0);
   expect(item.calls.at(-1)).toMatchObject({ action: 'plan/send-back', body: { comment: 'Fewer interviews.' } });
+});
+
+test('an editor who does not hold the plan decides on proposals but cannot send it back', async ({ page }) => {
+  await start(page, [new Goal({ plan: { ...plan, can_send_back: false }, proposals: three })], goal.name);
+  await expect(planning(page).getByRole('button', { name: 'Add tickets' })).toBeVisible();
+  await expect(planning(page).getByRole('button', { name: 'Send back' })).toHaveCount(0);
 });
 
 test('a planner that failed can be sent back, and one with a question is answered on its ticket', async ({ page }) => {

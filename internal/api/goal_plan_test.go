@@ -87,7 +87,8 @@ func (test *handInTest) startPlan() (string, postgresHTTPWorkerClaim, string) {
 	return path, claim, id
 }
 
-func TestPostgresGoalPlanNeedsWorkerForProject(t *testing.T) {
+// A project made a moment ago has not reached the Worker yet, so its plan waits like any other ticket.
+func TestPostgresGoalPlanWaitsForProjectToReachWorker(t *testing.T) {
 	test := newHandInTest(t)
 	goal := createGoalForTest(t, test.h, namedPrincipalToken("alice"), `{"project":"widget","name":"Menu"}`)
 	test.h.config.RepositoryAliases["other"] = struct{}{}
@@ -95,7 +96,7 @@ func TestPostgresGoalPlanNeedsWorkerForProject(t *testing.T) {
 	if r.Code != 204 {
 		t.Fatal(r.Code)
 	}
-	planPost(t, test.h, "/v1/goals/"+goal.ID+"/plan", agentPlan, "agent", 409)
+	planPost(t, test.h, "/v1/goals/"+goal.ID+"/plan", agentPlan, "agent", 200)
 }
 
 func TestPostgresGoalPlan(t *testing.T) {
@@ -131,6 +132,9 @@ func TestPostgresGoalPlan(t *testing.T) {
 		t.Fatal("not dismissed")
 	}
 	planPost(t, test.h, path+"/proposals/restore", body, "", 200)
+	if !strings.Contains(get("alice", path), `"can_send_back":true`) || !strings.Contains(get("admin", path), `"can_send_back":false`) {
+		t.Fatal("wrong people can send the plan back")
+	}
 	planPost(t, test.h, path+"/plan/send-back", `{"comment":"More"}`, "", 200)
 	next, _ := test.claimAs("again", handInWorker)
 	test.finished(next, ticket("more.md", "More work"))

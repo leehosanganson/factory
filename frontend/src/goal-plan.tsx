@@ -12,7 +12,7 @@ import type { Person } from './thread-owner';
 
 // A plan is one ticket that asks a person or an agent for the tickets of a goal. What an agent hands in there is a
 // proposal: it starts nothing and becomes a ticket only when someone adds it.
-export type Plan = { thread_id: string; assignee_kind: 'person' | 'agent'; assignee: string; assignee_name: string; state: string };
+export type Plan = { thread_id: string; assignee_kind: 'person' | 'agent'; assignee: string; assignee_name: string; state: string; can_send_back: boolean };
 export type Proposal = { id: string; title: string; body: string; by: string; by_name: string; suggested_assignee: string; suggested_name: string; created_at: string };
 type Accepted = { tickets: { proposal_id: string; thread_id: string }[]; failed: { proposal_id: string; code: string }[] };
 
@@ -109,7 +109,7 @@ export function GoalPlan({ goal, plan, proposals, agents, csrf, changed }: {
   const retry = useRetryKey();
   const chosen = proposals.filter(({ id }) => picked.includes(id)).map(({ id }) => id);
   const status = plan && requestStatus({ state: plan.state, status: plan.state });
-  const canSendBack = decides && plan?.assignee_kind === 'agent' && !!status && ['review', 'failed', 'stopped'].includes(status.key);
+  const canSendBack = decides && !!plan?.can_send_back && !!status && ['review', 'failed', 'stopped'].includes(status.key);
   const toggle = (list: string[], id: string) => list.includes(id) ? list.filter((known) => known !== id) : [...list, id];
 
   async function accept() {
