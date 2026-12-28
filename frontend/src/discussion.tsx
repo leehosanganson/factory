@@ -24,6 +24,9 @@ export type DiscussionProps = {
   sendComment: (text: string, key: string, steerJob?: string, stop?: boolean) => Promise<boolean>;
 };
 
+// rowTop measures from the top of the ticket's sheet, which may still slide in, or of the window on the full page.
+const rowTop = (row: Element) => row.getBoundingClientRect().top - (row.closest('.request-peek')?.getBoundingClientRect().top ?? 0);
+
 // ViaByline names a connected agent and the person it acted for.
 export function ViaByline({ agent, person }: { agent: string; person?: string }) {
   return <><Face className="comment-avatar agent" name={agent} agent captioned/>{agent}{person && `, for ${person}`}</>;
@@ -116,7 +119,7 @@ export function Discussion({ todo, actionable, run, agent, details, answering, d
     if (row) {
       const link = row.querySelectorAll('a')[saved.index];
       if (link?.hash === saved.hash) link.focus({ preventScroll: true });
-      (row.closest('.request-peek') ?? window).scrollBy(0, row.getBoundingClientRect().top - saved.top);
+      (row.closest('.request-peek') ?? window).scrollBy(0, rowTop(row) - saved.top);
     }
     window.history.replaceState({ ...window.history.state, discussion: undefined }, '');
   }, [entries, thread.id]);
@@ -329,7 +332,7 @@ export function Discussion({ todo, actionable, run, agent, details, answering, d
     const row = link.closest<HTMLElement>('[data-row]');
     if (!row) return;
     const index = Array.from(row.querySelectorAll('a')).indexOf(link);
-    const top = row.getBoundingClientRect().top;
+    const top = rowTop(row);
     const discussion = { id: thread.id, expanded, oldest, filter, boundary: firstKey, row: row.dataset.row, index, top, hash: link.hash };
     window.history.replaceState({ ...window.history.state, discussion }, '');
   }}/>;

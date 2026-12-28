@@ -28,7 +28,8 @@ export class DiscussionList extends Component<Props> {
 
   private remember = () => {
     const list = this.list.current!;
-    const top = this.sheet?.querySelector('.peek-actions')?.getBoundingClientRect().bottom ?? 0;
+    // The sheet's own header covers the top of the list, but on a phone it scrolls away with it.
+    const top = this.sheet ? Math.max(this.sheet.getBoundingClientRect().top, this.sheet.querySelector('.peek-actions')?.getBoundingClientRect().bottom ?? 0) : 0;
     const rect = list.getBoundingClientRect();
     const reading = this.props.ready && rect.top < top && rect.bottom > top;
     const row = reading && Array.from(list.children).find(child => child.getBoundingClientRect().bottom > top);

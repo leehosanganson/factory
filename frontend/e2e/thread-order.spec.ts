@@ -156,8 +156,8 @@ for (const touch of [false, true]) test.describe(touch ? 'touch' : 'mouse', () =
   });
 });
 
-for (const native of [false, true]) test(`growth above the reader preserves the row, native anchoring ${native}`, async ({ page }) => {
-  await page.setViewportSize({ width: 820, height: 540 });
+for (const width of [390, 820]) for (const native of [false, true]) test(`growth above the reader preserves the row at ${width}, native anchoring ${native}`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 540 });
   const entries = await crowded(page);
   if (!native) await list(page).evaluate(el => el.closest<HTMLElement>('.request-peek')!.style.overflowAnchor = 'none');
   await button(page, 'Show 9 earlier').click();
@@ -175,8 +175,9 @@ for (const native of [false, true]) test(`growth above the reader preserves the 
   expect((await text.boundingBox())!.y).toBeCloseTo(before, 0);
 });
 
-test('a refresh cannot fold the comment being read', async ({ page }) => {
-  await page.setViewportSize({ width: 820, height: 540 });
+for (const width of [390, 820]) test(`a refresh cannot fold the comment being read at ${width}`, async ({ page }) => {
+  // Low enough that the comment can reach the top on both layouts.
+  await page.setViewportSize({ width, height: 380 });
   const entries = await crowded(page);
   await button(page, 'Comments').click();
   await settled(page);
@@ -244,7 +245,10 @@ test('filters count their own messages, hide events and reset when a kind disapp
   await ordered(page, ['I changed the greeting', 'The name was missing']);
 });
 
-test('Back restores the selected view, link and scroll position', async ({ page }) => {
+// On a phone the sheet slides in, so its rows are still moving when Back restores the place.
+for (const width of [390, 1280]) test(`Back restores the selected view, link and scroll position at ${width}`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 720 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.route('**/users/person/bob/work', route => {
     const empty = { tickets: [], more: false };
     return route.fulfill({ json: { user: { kind: 'person', id: 'bob', name: 'Bob Lee' }, working: empty, next: empty, waiting: empty, finished: empty } });
@@ -266,6 +270,7 @@ test('Back restores the selected view, link and scroll position', async ({ page 
   await expect(button(page, 'Show recent')).toBeVisible();
   await expect(button(page, 'Comments')).toHaveAttribute('aria-pressed', 'true');
   await expect(button(page, newestLabel)).toBeVisible();
+  await expect.poll(() => list(page).evaluate(el => el.closest('.request-peek')!.getAnimations().length)).toBe(0);
   await settled(page);
   expect((await link.boundingBox())!.y).toBeCloseTo(before, 0);
 });
