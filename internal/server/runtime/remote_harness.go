@@ -80,7 +80,8 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	// A private copy starts at the project commit. A possible provider write also counts: only explicit recovery may retry it.
 	const saved = "refs/factory/published"
-	since := "HEAD"
+	// Ordinary downloads include all ticket changes, even drafts already committed for recovery.
+	since := ws.SourceRevision.Commit
 	if thread && !notebook && (claim.FolderProject != nil || claim.Publication != nil && claim.Publication.Provider != "") {
 		since = saved
 		if !resume || remoteChangesGit(ctx, ws.WorktreePath, nil, "show-ref", "--verify", "--quiet", saved).Run() != nil {
@@ -323,8 +324,8 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	// Without GitHub there is no pull request, so the owner gets the change as
 	// a download instead. An upload can succeed even when its receipt is lost.
-	if harnessSucceeded && len(evidence.Changes) > 0 && claim.FolderProject == nil && (claim.Publication == nil || claim.Publication.Provider == "") {
-		if !client.saveDownload(ctx, claim.Attempt, ws.WorktreePath, job.Request.Task) {
+	if (err == nil || !client.delivery.Load()) && harnessSucceeded && len(evidence.Changes) > 0 && claim.FolderProject == nil && (claim.Publication == nil || claim.Publication.Provider == "") {
+		if !client.saveDownload(ctx, claim.Attempt, ws.WorktreePath, job.Request.Task, copyInfo{Base: since}) {
 			evidence.Limitations = append(evidence.Limitations, restjobs.LimitationDownload)
 		}
 	}
@@ -381,9 +382,9 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			evidence.Failure = restjobs.FailureSave
 		}
 	}
+	var commit string
 	var publication *restjobs.RemotePublicationResult
 	if err == nil && !unpublished && claim.Publication != nil && claim.Publication.Provider != "" {
-		var commit string
 		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task, Reply: reply.Text, NoChecksReason: noChecksReason(plan.limitation), Files: evidence.Changes, FilesTruncated: evidence.ChangesTruncated}
 		change.SetPullRequest(pullRequest)
 		if source := job.Request.IssueProvenance; source != nil && source.Tracker == "github" && claim.Publication.Provider == restjobs.ProviderGitHub {
@@ -407,7 +408,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 				}}
 			}
 			result, publishErr := publishRemoteChanges(ctx, sender, claim, ws.WorktreePath, commit, change, func(intentCtx context.Context, commit string) error {
-				return client.recordPublicationIntent(intentCtx, claim.Attempt, commit)
+				return client.recordPublicationIntent(intentCtx, claim.Attempt, commit, change)
 			})
 			publication, err = &result, publishErr
 		} else if awaitingAnswer != nil && errors.Is(err, restworker.ErrNoProviderChanges) {
@@ -427,6 +428,15 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	if err != nil && ctx.Err() == context.DeadlineExceeded && evidence.Failure != restjobs.FailurePushRefused {
 		evidence.Failure = restjobs.FailureTimeout
+	}
+	if err != nil && client.delivery.Load() && claim.FolderProject == nil && ws.SourceRevision.Commit != "" {
+		// The publication ref may name a push that never arrived.
+		copyCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		info := copyInfo{Base: ws.SourceRevision.Commit, Commit: commit, Unfinished: commit == ""}
+		if !client.saveDownload(copyCtx, claim.Attempt, ws.WorktreePath, job.Request.Task, info) {
+			evidence.Limitations = append(evidence.Limitations, restjobs.LimitationDownload)
+		}
+		stop()
 	}
 	if thread {
 		evidence.Reply, evidence.ReplyTruncated = reply.Text, reply.Truncated

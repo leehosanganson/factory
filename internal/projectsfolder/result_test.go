@@ -157,7 +157,7 @@ func TestIsSecretPath(t *testing.T) {
 		"docs/environment.md": false,
 	}
 	for name, want := range cases {
-		if got := isSecretPath(name); got != want {
+		if got := IsSecretPath(name); got != want {
 			t.Errorf("isSecretPath(%q) = %v, want %v", name, got, want)
 		}
 	}

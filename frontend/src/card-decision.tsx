@@ -11,7 +11,7 @@ import { isNotebookJob } from './run-checks';
 import { requestStatus } from './status';
 import type { Thread } from './thread-card';
 
-type Props = { thread: Thread; csrf: string; refresh: () => void };
+type Props = { thread: Thread; csrf: string; refresh: () => Promise<boolean> };
 
 export function CardApproval({ thread, csrf, refresh }: Props) {
   const [busy, setBusy] = useState(false);
@@ -38,7 +38,7 @@ export function CardApproval({ thread, csrf, refresh }: Props) {
       if (!yes || !current()) return;
       await runAction({ label: result => result.applying ? 'Approval sent' : 'Approved.',
         run: () => api<{ applying?: boolean }>(`${path}/merge`, { method: 'POST', headers: { 'If-Match': `"${latest.id}"`, ...(job.folder_result?.other_branch && { 'Factory-Open-Branch': encodeURIComponent(job.folder_result.other_branch.open) }) } }, csrf) });
-      if (current()) refresh();
+      if (current()) void refresh();
     } catch {
       if (current()) await confirmLayer({ title: 'Could not read the result', body: 'Refresh the board and try again.', action: 'OK' });
     } finally { setBusy(false); }
@@ -62,7 +62,7 @@ export function CardReply({ thread, csrf, refresh, close }: Props & { close: () 
         method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ body }),
       }, csrf) });
     setBusy(false);
-    if (result.ok && current()) { close(); refresh(); }
+    if (result.ok && current()) { close(); void refresh(); }
   }
   return <form className="card-reply" onSubmit={event => { event.preventDefault(); void send(); }}
     onKeyDown={event => { if (!busy && event.key === 'Escape') { event.stopPropagation(); close(); } }}>

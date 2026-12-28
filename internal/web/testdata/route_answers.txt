@@ -266,6 +266,10 @@
 /v1/users/person/alice
 /v1/users/person/alice/work/
 /v1/users/person/work
+/v1/jobs/{job}/publish/
+/v1/jobs//publish
+/v1/jobs/{job}/publication-check/
+/v1/jobs//publication-check
 /v1/webhooks/github/issues
 /v1/goals/
 /v1/goals/{goal}/
@@ -275,6 +279,7 @@
 /v1/jobs/{job}/reconcile
 /v1/jobs/{job}/disposition/failed
 /v1/jobs/{job}/disposition/
+/v1/worker/delivery
 /v1/worker/claims
 /v1/worker/harness
 /v1/worker/folder/sync
@@ -285,6 +290,7 @@
 /v1/worker/attempts/{job}/finish
 /v1/worker/attempts/{job}/live-notes/take
 /v1/worker/attempts/{job}/live-notes/close
+/v1/worker/delivery/
 /v1/worker/claims/
 /v1/worker/claims/extra
 /v1/worker/
@@ -524,6 +530,8 @@
 /v1/threads/{thread}/comments
 /v1/threads/{thread}/complete
 /v1/jobs/{job}/cancel
+/v1/jobs/{job}/publish
+/v1/jobs/{job}/publication-check
 /v1/threads/{thread}/merge
 /v1/folder/notebooks/{project}/pages/plan.md/history/v1/restore
 /v1/folder/notebooks/{project}/delegations/d-1/cancel

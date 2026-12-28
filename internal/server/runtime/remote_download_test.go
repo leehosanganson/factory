@@ -204,6 +204,78 @@ func TestRemoteDownloadZipAppliesOnBaseCommit(t *testing.T) {
 	}
 }
 
+func TestPrivateBundle(t *testing.T) {
+	for _, test := range []struct{ secret, deleted bool }{{}, {secret: true}, {secret: true, deleted: true}} {
+		secret := test.secret
+		root, git := newDownloadTestRepo(t)
+		base := strings.TrimSpace(git("rev-parse", "HEAD"))
+		clone := filepath.Join(t.TempDir(), "clone")
+		git("clone", "-q", "--no-local", root, clone)
+		if secret {
+			if err := os.WriteFile(filepath.Join(root, ".env"), []byte("excluded"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			git("add", ".")
+			git("commit", "-qm", "secret")
+		}
+		if err := os.WriteFile(filepath.Join(root, "old"), []byte("from an earlier run"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		git("add", ".")
+		git("commit", "-qm", "work of an earlier run")
+		if err := os.Remove(filepath.Join(root, "old")); err != nil {
+			t.Fatal(err)
+		}
+		// The copy still counts a secret that a later commit deleted.
+		if test.deleted {
+			if err := os.Remove(filepath.Join(root, ".env")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(root, "new"), []byte("ok"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		git("add", ".")
+		git("commit", "-qm", "work")
+		commit := strings.TrimSpace(git("rev-parse", "HEAD"))
+		tree := git("rev-parse", "HEAD^{tree}")
+		meta := copyInfo{Base: base, Commit: commit}
+		data, err := buildDownload(t.Context(), root, "change", &meta)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.RemoveAll(root); err != nil {
+			t.Fatal(err)
+		}
+		files := readDownloadZip(t, data)
+		if files["files/new"] != "ok" || strings.Contains(files["changes.patch"], "excluded") || files["files/.env"] != "" || secret != (meta.LeftOut == 1) {
+			t.Fatal("wrong filtered copy", meta)
+		}
+		if err = os.WriteFile(filepath.Join(clone, "change.bundle"), []byte(files["change.bundle"]), 0600); err != nil {
+			t.Fatal(err)
+		}
+		run := func(args ...string) string {
+			// Without this, Git may still tidy up in the background when the test removes the folder.
+			out, err := exec.Command("git", append([]string{"-C", clone, "-c", "maintenance.auto=false"}, args...)...).CombinedOutput()
+			if err != nil {
+				t.Fatal(err, string(out))
+			}
+			return string(out)
+		}
+		run("fetch", "change.bundle", "factory-change")
+		if run("rev-list", "--count", "FETCH_HEAD", "^"+base) != "1\n" || strings.Contains(run("log", "-p", "FETCH_HEAD", "^"+base), "earlier run") {
+			t.Fatal("earlier commits copied")
+		}
+		if secret {
+			if strings.Contains(run("log", "--name-only", "FETCH_HEAD", "^"+base), ".env") {
+				t.Fatal("secret copied")
+			}
+		} else if run("rev-parse", "FETCH_HEAD^{tree}") != tree {
+			t.Fatal("tree changed")
+		}
+	}
+}
+
 func TestRemoteDownloadZipWithoutChangesReturnsNil(t *testing.T) {
 	root, _ := newDownloadTestRepo(t)
 	data, err := remoteDownloadZip(context.Background(), root, "Nothing")
@@ -221,8 +293,9 @@ func TestRemoteDownloadZipOversizedChangeReturnsNil(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "big.bin"), big, 0600); err != nil {
 		t.Fatal(err)
 	}
-	data, err := remoteDownloadZip(context.Background(), root, "Too big")
-	if err != nil || data != nil {
+	var info copyInfo
+	data, err := buildDownload(context.Background(), root, "Too big", &info)
+	if err != nil || data != nil || !info.TooLarge {
 		t.Fatalf("zip=%d bytes err=%v, want nil, nil", len(data), err)
 	}
 }

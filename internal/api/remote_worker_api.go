@@ -402,6 +402,11 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		testing := h.testsNewChoiceLocked(request.WorkerID)
 		h.keepWorkerLocked(request.WorkerID, func(worker *workerIsolation) {
 			worker.projectReplies, worker.briefs = request.ProjectReplies, request.AgentBriefs
+			worker.deliveryBoot = ""
+			if r.Header.Get("Factory-Delivery") == "1" {
+				worker.deliveryBoot = request.BootID
+				w.Header().Set("Factory-Delivery", "1")
+			}
 			if testing && worker.boot == request.BootID {
 				worker.agreed = h.now()
 			}
@@ -808,9 +813,10 @@ func validRemoteWorkerRepositories(repositories []string) bool {
 func (h *Handler) remoteProviderIntent(w http.ResponseWriter, r *http.Request, store RemoteWorkerStore, jobID string) {
 	var request struct {
 		remoteAttemptRequest
-		Commit string `json:"commit"`
+		Commit      string          `json:"commit"`
+		Description json.RawMessage `json:"description,omitempty"`
 	}
-	if !decodeRemoteWorkerJSON(w, r, &request, min(h.config.MaxRequestBodyBytes, maxRemoteWorkerRequestBytes)) {
+	if !decodeRemoteWorkerJSON(w, r, &request, maxRemoteWorkerRequestBytes) {
 		return
 	}
 	attempt, ok := remoteAttemptHandle(jobID, request.remoteAttemptRequest)
@@ -825,7 +831,13 @@ func (h *Handler) remoteProviderIntent(w http.ResponseWriter, r *http.Request, s
 		writeError(w, http.StatusServiceUnavailable, "service_unavailable", "Worker operation is unavailable.")
 		return
 	}
-	if err := publisherStore.RecordRemotePublicationCommit(attempt, request.Commit); err != nil {
+	var err error
+	if s, ok := store.(*restjobs.PostgresStore); ok && len(request.Description) > 0 {
+		err = s.RecordDeliveryIntent(attempt, request.Commit, request.Description)
+	} else {
+		err = publisherStore.RecordRemotePublicationCommit(attempt, request.Commit)
+	}
+	if err != nil {
 		writeRemoteWorkerStoreError(w, err)
 		return
 	}
