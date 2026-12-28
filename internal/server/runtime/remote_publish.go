@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restprovider "github.com/leehosanganson/factory/internal/provider"
@@ -41,6 +42,18 @@ func (c *remoteWorkerClient) holdChanges(ctx context.Context, claim remoteWorker
 		return nil, errors.New("cannot retain publication")
 	}
 	return &restjobs.RemotePublicationResult{Held: &restjobs.HeldPublication{Commit: commit, Digest: digest, Result: report}}, errors.New(restjobs.FailureSecret.Reason())
+}
+
+// A newer run of the ticket replaces every earlier hold, which can then no
+// longer be sent.
+func removeHeldDescriptions(worktree string) {
+	dir := filepath.Dir(worktree)
+	files, _ := os.ReadDir(dir)
+	for _, file := range files {
+		if strings.HasPrefix(file.Name(), "held-") || strings.HasPrefix(file.Name(), ".held-") {
+			_ = os.Remove(filepath.Join(dir, file.Name()))
+		}
+	}
 }
 
 func publishRemoteChanges(ctx context.Context, publisher restprovider.Publisher, claim remoteWorkerClaim, worktree, commit string, change restprovider.Change, recordIntent func(context.Context, string) error) (restjobs.RemotePublicationResult, error) {

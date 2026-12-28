@@ -69,6 +69,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		ws, err = manager.CreateContext(ctx, id)
 	}
 	if err == nil && resume {
+		removeHeldDescriptions(ws.WorktreePath)
 		// A run that failed, or an older Factory, can have left a repository.
 		if err = restworker.RemoveNestedRepositories(ctx, ws.WorktreePath); err != nil {
 			log.Printf("job %s: its worktree is not safe to read with Git: %v", job.ID, err)

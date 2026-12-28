@@ -294,7 +294,7 @@ func changedPaths(changes []restjobs.ChangedFile) string {
 func runScriptAttempt(t *testing.T, controller *agentGitController, run int, agent scriptAgent, check []string, root, results string, publisher restprovider.Publisher) string {
 	t.Helper()
 	const threadID = "00000000-0000-4000-8000-000000000010"
-	jobID := []string{threadID, "00000000-0000-4000-8000-000000000011"}[run]
+	jobID := []string{threadID, "00000000-0000-4000-8000-000000000011", "00000000-0000-4000-8000-000000000012"}[run]
 	client := &remoteWorkerClient{baseURL: "http://controller.test", client: &http.Client{Transport: handlerTransport{controller}}, secret: "made-up-secret", workerID: "worker", bootID: "boot", host: agent.host}
 	config := restserver.RemoteWorkerConfig{CommitName: "Human", CommitEmail: "human@example.invalid", VerificationChecks: [][]string{check}, Limits: restserver.RemoteWorkerLimits{JobTimeout: "60s", HarnessOutputBytes: 4096}}
 	claim := remoteWorkerClaim{Job: remoteWorkerJob{ID: jobID, ThreadID: threadID, ThreadPosition: run + 1}, Attempt: remoteWorkerAttempt{JobID: jobID, Generation: 1, OwnerToken: strings.Repeat("aa", 32), WorkerID: "worker", BootID: "boot"}}
@@ -400,7 +400,19 @@ func TestAllowOnlyHeldCommit(t *testing.T) {
 	policy := restserver.ProviderConfig{Backend: "github", Repositories: map[string]string{"widget": "acme/widget"}, BaseBranch: "main"}
 	d := restjobs.DeliveryTask{OwnerToken: strings.Repeat("a", 64), JobID: id, Commit: held.Commit, Policy: policy.RemotePublicationPolicy("widget"), Allowed: true}
 	d.Text, _ = json.Marshal(map[string]string{"digest": held.Digest})
-	var ack struct{ Outcome *restjobs.ProviderOutcome }
+	path := filepath.Join(results, aliasDirectory("widget"), "threads", id, "held-"+held.Digest)
+	stat, err := os.Stat(path)
+	if err != nil || stat.Mode().Perm() != 0600 {
+		t.Fatal("description not private")
+	}
+	original, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ack struct {
+		Outcome *restjobs.ProviderOutcome
+		Absent  bool
+	}
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if ack.Outcome != nil {
 			t.Fatal("duplicate acknowledgement")
@@ -411,7 +423,7 @@ func TestAllowOnlyHeldCommit(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&ack); err != nil {
 			t.Fatal("invalid request")
 		}
-		if ack.Outcome == nil {
+		if ack.Outcome == nil && !ack.Absent {
 			_ = json.NewEncoder(w).Encode(map[string]any{"task": d, "alias": "widget", "thread_id": id})
 		} else {
 			w.WriteHeader(http.StatusNoContent)
@@ -419,14 +431,41 @@ func TestAllowOnlyHeldCommit(t *testing.T) {
 	})
 	client := &remoteWorkerClient{secret: folderTestSecret, baseURL: "http://controller.test", client: &http.Client{Transport: handlerTransport{h}}, publisher: barePublisher{}, publicationConfig: policy}
 	client.secretCheck.Store(true)
-	client.takeDelivery(t.Context(), restserver.RemoteWorkerConfig{Repositories: map[string]string{"widget": root}})
+	config := restserver.RemoteWorkerConfig{Repositories: map[string]string{"widget": root}}
+	for _, damage := range []string{"missing", "corrupt"} {
+		if damage == "missing" {
+			err = os.Remove(path)
+		} else {
+			err = os.WriteFile(path, []byte("damaged"), 0600)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		client.takeDelivery(t.Context(), config)
+		if !ack.Absent || ack.Outcome != nil {
+			t.Errorf("%s description: did not report absence", damage)
+		}
+		ack.Absent = false
+	}
+	if err = os.WriteFile(path, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	client.takeDelivery(t.Context(), config)
 	if ack.Outcome == nil || ack.Outcome.Commit != held.Commit || folderTestGit(t, bare, "rev-parse", restprovider.JobBranch(id)) != held.Commit {
 		t.Fatal("approval did not send the held commit")
 	}
+	if _, err = os.Stat(path); !os.IsNotExist(err) {
+		t.Error("kept delivered description")
+	}
 	c.published = held.Commit
-	runScriptAttempt(t, c, 1, scriptAgent{script: "echo " + token + " > another"}, []string{"true"}, root, results, barePublisher{})
+	runScriptAttempt(t, c, 1, scriptAgent{script: "echo again " + token + " > another"}, []string{"true"}, root, results, barePublisher{})
 	if p := c.finished.Publication; p == nil || p.Held == nil || p.Held.Total != 1 || p.Held.Findings[0].Path != "another" {
 		t.Fatal("approval did not stop at the previously sent commit")
+	}
+	previous := filepath.Join(filepath.Dir(path), "held-"+c.finished.Publication.Held.Digest)
+	runScriptAttempt(t, c, 2, scriptAgent{script: "rm draft another; echo clean > replacement"}, []string{"true"}, root, results, barePublisher{})
+	if _, err = os.Stat(previous); !os.IsNotExist(err) {
+		t.Error("kept superseded description")
 	}
 }
 

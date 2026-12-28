@@ -25,6 +25,7 @@ type Piece struct {
 	Path  string
 	First int
 	Text  string
+	Old   string // text the reader already has: its findings do not count again
 }
 type Finding struct {
 	Kind string `json:"kind"`
@@ -113,11 +114,21 @@ func check(ctx context.Context, pieces []Piece) Result {
 	}
 	remaining := MaxTotal
 	for _, p := range pieces {
-		remaining -= len(p.Text)
-		if remaining < 0 || len(p.Text) > MaxFile || ctx.Err() != nil {
+		remaining -= len(p.Text) + len(p.Old)
+		if remaining < 0 || len(p.Text) > MaxFile || len(p.Old) > MaxFile || ctx.Err() != nil {
 			return r
 		}
+		old := map[[2]string]int{}
+		if p.Old != "" {
+			for _, m := range s.ScanString(p.Old) {
+				old[[2]string{m.RuleID, m.Match.Value}]++
+			}
+		}
 		for _, m := range s.ScanString(p.Text) {
+			if key := [2]string{m.RuleID, m.Match.Value}; old[key] > 0 {
+				old[key]--
+				continue
+			}
 			r.Total++
 			if len(r.Findings) == maxFindings {
 				continue

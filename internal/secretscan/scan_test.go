@@ -15,7 +15,7 @@ func TestScan(t *testing.T) {
 	log.SetOutput(&logs)
 	defer log.SetOutput(old)
 	token := strings.Join([]string{"ghp_", "h1KsYv9BcM6GHu3jPe5TzRk2nQ7VxAb4Ww89"}, "")
-	p := Piece{"vendor/\x1bfile", 7, "keep\n" + token + " // gitleaks:allow"}
+	p := Piece{Path: "vendor/\x1bfile", First: 7, Text: "keep\n" + token + " // gitleaks:allow"}
 	pieces := make([]Piece, 24)
 	for i := range pieces {
 		pieces[i] = p

@@ -27,7 +27,11 @@ func filterDownload(ctx context.Context, worktree string, env []string, base str
 	}
 	ctx, cancel := context.WithTimeout(ctx, secretscan.Timeout)
 	defer cancel()
-	paths, err := git("diff", "--cached", "--no-renames", "--name-status", "-z", base)
+	paths, err := git("diff", "--cached", "--raw", "--no-renames", "--no-abbrev", "--no-ext-diff", "--no-textconv", "-z", base)
+	if err != nil {
+		return err
+	}
+	existing, err := git("ls-tree", "-r", "-z", "--full-tree", base)
 	if err != nil {
 		return err
 	}
@@ -35,21 +39,32 @@ func filterDownload(ctx context.Context, worktree string, env []string, base str
 	excluded := map[string]bool{}
 	remaining := secretscan.MaxTotal
 	for paths != "" {
-		status, tail, _ := strings.Cut(paths, "\x00")
+		header, tail, _ := strings.Cut(paths, "\x00")
 		name, tail, ok := strings.Cut(tail, "\x00")
-		if !ok || name == "" {
+		fields := strings.Fields(header)
+		if !ok || name == "" || len(fields) != 5 {
 			return errors.New("invalid download path")
 		}
+		old, current, status := fields[2], fields[3], fields[4]
 		paths = tail
 		if !projectsfolder.IsSecretPath(name) {
-			pieces := []secretscan.Piece{{Path: "File name", Text: name}}
-			// Deletions have no index blob. Check both sides, since a patch
-			// includes removed lines and context from the base as well.
-			for _, rev := range []string{base + ":", ":"} {
-				if (status == "A" && rev != ":") || (status == "D" && rev == ":") {
-					continue
-				}
-				size, err := git("cat-file", "-s", rev+name)
+			// The patch may repeat text that the project already has. Only a
+			// finding that the change adds keeps a file out.
+			if status == "D" {
+				continue
+			}
+			blobs := []string{current, old}
+			var pieces []secretscan.Piece
+			if status == "A" {
+				blobs = blobs[:1]
+				pieces = append(pieces, secretscan.Piece{Path: "File name", Text: name})
+			}
+			if strings.Contains(existing, " blob "+current+"\t") {
+				blobs = nil // moved, copied or only a new mode
+			}
+			var texts [2]string
+			for i, id := range blobs {
+				size, err := git("cat-file", "-s", id)
 				if err != nil {
 					return err
 				}
@@ -62,13 +77,12 @@ func filterDownload(ctx context.Context, worktree string, env []string, base str
 					return errDownloadTooLarge
 				}
 				remaining -= n
-				data, err := git("cat-file", "blob", rev+name)
-				if err != nil {
+				if texts[i], err = git("cat-file", "blob", id); err != nil {
 					return err
 				}
-				if !secretscan.BinaryImage(data) {
-					pieces = append(pieces, secretscan.Piece{Path: "File", Text: data})
-				}
+			}
+			if !secretscan.BinaryImage(texts[0]) {
+				pieces = append(pieces, secretscan.Piece{Path: "File", Text: texts[0], Old: texts[1]})
 			}
 			if secretscan.Scan(ctx, pieces).Clean() {
 				continue

@@ -73,6 +73,12 @@ func TestDeliveryWorker(t *testing.T) {
 	if _, absent := runDelivery(t.Context(), p, d, "worktree"); !absent || p.calls != 0 {
 		t.Fatal("check wrote or missed absence")
 	}
+	d.Text = json.RawMessage(`{"digest":"missing"}`)
+	p.last = restprovider.PublishRequest{}
+	if _, absent := runDelivery(t.Context(), p, d, "worktree"); !absent || p.calls != 0 || p.last.Commit != d.Commit || p.last.JobID != d.JobID || p.last.Title == "" {
+		t.Error("did not check by identity without a description")
+	}
+	d.Text, _ = json.Marshal(c)
 	d.Check = false
 	runDelivery(t.Context(), p, d, "worktree")
 	if p.calls != 1 || p.last.Commit != d.Commit || !strings.Contains(p.last.Summary, "My explanation") || p.last.Title != "My change" {

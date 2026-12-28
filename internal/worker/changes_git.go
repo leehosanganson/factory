@@ -57,9 +57,10 @@ func RemoteChangesEnv(scratch, worktree, commonDir string) []string {
 }
 
 // RemoteChangesGit builds a git command in worktree. A nil env is the minimal
-// environment used for commands that only read refs and config.
+// environment used for commands that only read refs and config. The agent can
+// write a commit-graph file with false parents, so Git never reads one here.
 func RemoteChangesGit(ctx context.Context, worktree string, env []string, args ...string) *exec.Cmd {
-	gitArgs := append([]string{"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"}, args...)
+	gitArgs := append([]string{"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "core.commitGraph=false"}, args...)
 	cmd := exec.CommandContext(ctx, "git", gitArgs...)
 	cmd.Dir = worktree
 	if env == nil {

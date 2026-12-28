@@ -38,7 +38,8 @@ func pushIsolatedCommit(ctx context.Context, worktree, commit, branch, remote st
 	}
 	args := append([]string{"--git-dir=."}, options...)
 	refspec := commit + ":refs/heads/" + branch
-	args = append(args, "push", "--porcelain", "--no-follow-tags", remote, refspec)
+	// These caches in the job's store could name objects outside the commit.
+	args = append(args, "-c", "core.commitGraph=false", "-c", "pack.useBitmaps=false", "push", "--porcelain", "--no-follow-tags", remote, refspec)
 	cmd, err := privateGitCommand(ctx, dir, append(env, "LC_ALL=C"), args...)
 	if err != nil {
 		return err

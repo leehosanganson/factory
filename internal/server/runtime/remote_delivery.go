@@ -62,6 +62,9 @@ func (c *remoteWorkerClient) takeDelivery(parent context.Context, config restser
 	ctx, cancel := context.WithTimeout(parent, time.Minute)
 	defer cancel()
 	var report *secretscan.Result
+	var out *restjobs.ProviderOutcome
+	absent := true
+	held, ready := heldDescription(d, worktree), d.Check
 	if !d.Check {
 		m, err := restworkspace.New(restworkspace.Config{RepositoryRoot: root, ResultsRoot: filepath.Join(base, aliasDirectory(reply.Alias), "threads")})
 		if err != nil {
@@ -76,14 +79,10 @@ func (c *remoteWorkerClient) takeDelivery(parent context.Context, config restser
 		if err != nil || head != d.Commit {
 			return
 		}
-		if !restoreDescription(&d, worktree) {
-			return
-		}
-		if !d.Allowed {
-			var change restprovider.Change
-			if json.Unmarshal(d.Text, &change) != nil || change.JobID != d.JobID {
-				return
-			}
+		var change restprovider.Change
+		// Without its description the work cannot be sent. Say that nothing was.
+		change, ready = restoreDescription(&d, held)
+		if ready && !d.Allowed {
 			_, r := restworker.CheckPublication(ctx, worktree, cmp.Or(d.Published, ws.SourceRevision.Commit), d.Commit, change, false)
 			if !r.Clean() {
 				report = &r
@@ -96,9 +95,7 @@ func (c *remoteWorkerClient) takeDelivery(parent context.Context, config restser
 			return remoteChangesOutput(remoteChangesGit(ctx, worktree, nil, "rev-parse", "--verify", ref))
 		}}
 	}
-	var out *restjobs.ProviderOutcome
-	absent := true
-	if report == nil {
+	if ready && report == nil {
 		out, absent = runDelivery(ctx, publisher, d, worktree)
 	}
 	result := map[string]any{"worker_id": c.workerID, "boot_id": c.bootID, "owner_token": d.OwnerToken, "job_id": d.JobID, "version": d.Version, "absent": absent}
@@ -111,6 +108,10 @@ func (c *remoteWorkerClient) takeDelivery(parent context.Context, config restser
 	// Retry only the acknowledgement. Never repeat a provider write after losing its answer.
 	for parent.Err() == nil {
 		_, err = c.do(parent, http.MethodPost, path, result, nil)
+		if err == nil && out != nil && held != "" {
+			// Factory has recorded the delivery, so no recovery needs this again.
+			_ = os.Remove(held)
+		}
 		var retry remoteWorkerRetryableError
 		if !errors.As(err, &retry) || !waitRemoteWorkerRetry(parent) {
 			return
@@ -118,33 +119,33 @@ func (c *remoteWorkerClient) takeDelivery(parent context.Context, config restser
 	}
 }
 
-func restoreDescription(d *restjobs.DeliveryTask, worktree string) bool {
+// heldDescription is the file that keeps the description on this computer, or
+// empty when the description came with the task.
+func heldDescription(d restjobs.DeliveryTask, worktree string) string {
 	var local struct {
 		Digest string `json:"digest"`
 	}
-	if json.Unmarshal(d.Text, &local) != nil {
-		return false
+	if json.Unmarshal(d.Text, &local) != nil || len(local.Digest) != 64 || strings.Trim(local.Digest, "0123456789abcdef") != "" {
+		return ""
 	}
-	if local.Digest == "" {
-		return true
+	return filepath.Join(filepath.Dir(worktree), "held-"+local.Digest)
+}
+
+func restoreDescription(d *restjobs.DeliveryTask, held string) (change restprovider.Change, ok bool) {
+	if held != "" {
+		text, err := os.ReadFile(held)
+		if err != nil || "held-"+fmt.Sprintf("%x", sha256.Sum256(text)) != filepath.Base(held) {
+			return change, false
+		}
+		d.Text = text
 	}
-	if len(local.Digest) != 64 || strings.Trim(local.Digest, "0123456789abcdef") != "" {
-		return false
-	}
-	text, err := os.ReadFile(filepath.Join(filepath.Dir(worktree), "held-"+local.Digest))
-	if err != nil || fmt.Sprintf("%x", sha256.Sum256(text)) != local.Digest {
-		return false
-	}
-	d.Text = text
-	return true
+	return change, json.Unmarshal(d.Text, &change) == nil && change.JobID == d.JobID
 }
 
 func runDelivery(ctx context.Context, p restprovider.Publisher, d restjobs.DeliveryTask, worktree string) (*restjobs.ProviderOutcome, bool) {
-	if d.Check && !restoreDescription(&d, worktree) {
-		return nil, false
-	}
-	var change restprovider.Change
-	if json.Unmarshal(d.Text, &change) != nil || change.JobID != d.JobID {
+	// A check only reads, and finds the work by its job and commit.
+	change := restprovider.Change{JobID: d.JobID}
+	if !d.Check && (json.Unmarshal(d.Text, &change) != nil || change.JobID != d.JobID) {
 		return nil, false
 	}
 	request := change.Describe(restprovider.PublishRequest{JobID: d.JobID, Worktree: worktree, Branch: restprovider.JobBranch(d.JobID), Commit: d.Commit, Repository: d.Policy.Repository, BaseBranch: d.Policy.BaseBranch})

@@ -10,6 +10,163 @@ import (
 	"github.com/leehosanganson/factory/internal/secretscan"
 )
 
+func TestPublicationObjects(t *testing.T) {
+	dir := nestedWorktree(t)
+	git := func(args ...string) string { return nestedGit(t, dir, args...) }
+	base := git("rev-parse", "HEAD")
+	git("commit", "--allow-empty", "-qm", "other")
+	other := git("rev-parse", "HEAD")
+	git("switch", "--detach", "-q", base)
+	token := strings.Join([]string{"ghp_", "h1KsYv9BcM6GHu3jPe5TzRk2nQ7VxAb4Ww89"}, "")
+	git("commit", "--allow-empty", "-qm", token)
+	git("commit", "--allow-empty", "-qm", "tip")
+	tip := git("rev-parse", "HEAD")
+	object := func(id string) string { return filepath.Join(dir, ".git", "objects", id[:2], id[2:]) }
+	read := func(id string) string {
+		b, err := os.ReadFile(object(id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	original := read(tip)
+	replace := func(data string) {
+		if err := os.Remove(object(tip)); err != nil {
+			t.Fatal(err)
+		}
+		nestedWrite(t, object(tip), data)
+	}
+	replace(read(other))
+	change := restprovider.Change{JobID: executorJobID}
+	if _, r := CheckPublication(t.Context(), dir, base, tip, change, false); r.Checked {
+		t.Error("trusted a commit under the wrong object name")
+	}
+	// Cache the wrong parent, then put the real object back.
+	git("branch", "draft", tip)
+	git("commit-graph", "write", "--reachable")
+	replace(original)
+	if _, r := CheckPublication(t.Context(), dir, base, tip, change, false); !r.Checked || r.Total != 1 {
+		t.Error("missed real parent behind commit graph")
+	}
+}
+
+func TestForgedObjects(t *testing.T) {
+	token := strings.Join([]string{"ghp_", "h1KsYv9BcM6GHu3jPe5TzRk2nQ7VxAb4Ww89"}, "")
+	// Each case puts the content of one object under the name of another.
+	for _, forged := range []string{"new file", "old file", "old folder", "older commit"} {
+		t.Run(forged, func(t *testing.T) {
+			dir := nestedWorktree(t)
+			git := func(args ...string) string { return nestedGit(t, dir, args...) }
+			object := func(id string) string { return filepath.Join(dir, ".git", "objects", id[:2], id[2:]) }
+			save := func(text string) string {
+				nestedWrite(t, filepath.Join(dir, "folder", "file"), text)
+				git("add", "-A")
+				git("commit", "-qm", "work")
+				return git("rev-parse", "HEAD")
+			}
+			older := save("clean")
+			base := save("clean too")
+			// The real base is on the remote, so only the forged copy says that it holds the secret.
+			tip := save(token)
+			name, content := tip+":folder/file", older+":folder/file"
+			switch forged {
+			case "old file":
+				name, content = base+":folder/file", tip+":folder/file"
+			case "old folder":
+				name, content = base+":folder", tip+":folder"
+			case "older commit":
+				// It claims that the secret was already sent.
+				name = older
+				content = tip
+				tip = git("commit-tree", base+"^{tree}", "-p", base, "-p", tip, "-m", "merge")
+			}
+			change := restprovider.Change{JobID: executorJobID}
+			if _, r := CheckPublication(t.Context(), dir, base, tip, change, false); !r.Checked || r.Total != 1 {
+				t.Fatal("missed the secret in a sound store")
+			}
+			data, err := os.ReadFile(object(git("rev-parse", content)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := object(git("rev-parse", name))
+			if err = os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			nestedWrite(t, path, string(data))
+			if _, r := CheckPublication(t.Context(), dir, base, tip, change, false); r.Clean() {
+				t.Error("trusted a forged object")
+			}
+		})
+	}
+}
+
+func TestMergeOlderPublishedCommit(t *testing.T) {
+	dir := nestedWorktree(t)
+	git := func(args ...string) string { return nestedGit(t, dir, args...) }
+	older := git("rev-parse", "HEAD")
+	for range 3 {
+		git("commit", "--allow-empty", "-qm", "published")
+	}
+	base := git("rev-parse", "HEAD")
+	git("switch", "-q", "--detach", older)
+	git("commit", "--allow-empty", "-qm", "side")
+	git("merge", "-q", "--no-ff", "-m", "merge", base)
+	if _, r := CheckPublication(t.Context(), dir, base, git("rev-parse", "HEAD"), restprovider.Change{JobID: executorJobID}, false); !r.Clean() {
+		t.Error("held work that starts at an older published commit")
+	}
+}
+
+func TestPublishedBlobs(t *testing.T) {
+	dir := nestedWorktree(t)
+	git := func(args ...string) string { return nestedGit(t, dir, args...) }
+	token := strings.Join([]string{"ghp_", "h1KsYv9BcM6GHu3jPe5TzRk2nQ7VxAb4Ww89"}, "")
+	nestedWrite(t, filepath.Join(dir, "original"), token)
+	git("add", "original")
+	git("commit", "-qm", "existing")
+	base := git("rev-parse", "HEAD")
+	git("mv", "original", "renamed")
+	git("commit", "-qm", "move")
+	check := func(base string) {
+		t.Helper()
+		if _, r := CheckPublication(t.Context(), dir, base, git("rev-parse", "HEAD"), restprovider.Change{JobID: executorJobID}, false); !r.Clean() {
+			t.Error("held identical published content")
+		}
+	}
+	check(base)
+	git("rm", "renamed")
+	git("commit", "-qm", "remove")
+	base = git("rev-parse", "HEAD")
+	nestedWrite(t, filepath.Join(dir, "copy"), token)
+	git("add", "copy")
+	git("commit", "-qm", "copy")
+	check(base)
+}
+
+func TestCommitHeaders(t *testing.T) {
+	dir := nestedWorktree(t)
+	git := func(args ...string) string { return nestedGit(t, dir, args...) }
+	base := git("rev-parse", "HEAD")
+	token := strings.Join([]string{"ghp_", "h1KsYv9BcM6GHu3jPe5TzRk2nQ7VxAb4Ww89"}, "")
+	for _, field := range []string{"GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"} {
+		t.Run(field, func(t *testing.T) {
+			t.Setenv(field, token)
+			tip := git("commit-tree", "HEAD^{tree}", "-p", base, "-m", "ordinary")
+			_, r := CheckPublication(t.Context(), dir, base, tip, restprovider.Change{JobID: executorJobID}, false)
+			if !r.Checked || r.Total != 1 || r.Findings[0].Path != "Commit headers" {
+				t.Error("missed secret in commit identity")
+			}
+		})
+	}
+	line := " " + "U1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgJKxoVq9" + "\n"
+	raw := "tree " + git("rev-parse", "HEAD^{tree}") + "\nparent " + base + "\nauthor Zoë O'Neil <12345+zoe-token@users.noreply.example.org> 1767000000 +0100\ncommitter Factory <factory@localhost> 1767000000 +0000\ngpgsig -----BEGIN SSH SIGNATURE-----\n" + strings.Repeat(line, 4) + " -----END SSH SIGNATURE-----\n\nordinary\n"
+	path := filepath.Join(t.TempDir(), "commit")
+	nestedWrite(t, path, raw)
+	signed := git("hash-object", "-t", "commit", "-w", path)
+	if _, r := CheckPublication(t.Context(), dir, base, signed, restprovider.Change{JobID: executorJobID}, false); !r.Clean() {
+		t.Error("held an ordinary signed commit")
+	}
+}
+
 func TestPublicationInputs(t *testing.T) {
 	dir := t.TempDir()
 	git := func(args ...string) string { return nestedGit(t, dir, args...) }
@@ -81,7 +238,7 @@ func TestPublicationInputs(t *testing.T) {
 		t.Fatal("did not replace message safely")
 	}
 	git("switch", "-qc", "other")
-	write("side", token)
+	write("side", "side "+token)
 	side := commit("draft on side branch")
 	write("side", "clean")
 	commit("clean on side branch")
