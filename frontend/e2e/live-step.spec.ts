@@ -75,8 +75,8 @@ for (const width of [390, 820, 1180, 1440]) for (const colorScheme of ['light', 
       await events.send([work.id]);
       await expect(line).toHaveText('Working with a helper for 65 min');
       expect({ height: await height(), order: await order() }).toEqual(before);
-      await expect(line).toHaveCSS('white-space', 'nowrap');
-      await expect(line).toHaveCSS('text-overflow', 'ellipsis');
+      const time = line.getByText('for 65 min');
+      expect(await time.evaluate(el => el.getBoundingClientRect().right <= el.closest('.ticket')!.getBoundingClientRect().right)).toBe(true);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     });
 

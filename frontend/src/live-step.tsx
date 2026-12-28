@@ -15,13 +15,13 @@ const words = new Map([
 ]);
 
 export function LiveStep({ step }: { step: AgentStep }) {
-  const line = useClockWords(() => {
-    const label = words.get(step.code);
-    if (!label) return '';
+  const late = useClockWords(() => {
     const minutes = Math.floor((Date.now() - Date.parse(step.at)) / 60_000);
-    return minutes >= 5 ? `${step.code === 'thinking' ? 'Quiet' : label} for ${minutes} min` : label;
+    return minutes >= 5 ? ` for ${minutes} min` : '';
   });
-  return line ? <p className="live-step">{line}</p> : null;
+  const label = words.get(step.code);
+  if (!label) return null;
+  return <p className="live-step"><span>{late && step.code === 'thinking' ? 'Quiet' : label}</span>{late && <span>{late}</span>}</p>;
 }
 
 export function RunSteps({ steps }: { steps: AgentStep[] }) {
