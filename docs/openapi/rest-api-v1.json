@@ -12,14 +12,14 @@
       "post": { "summary": "Send name and either username or email. Returns 201 with teammate (including the assigned username) and starting_password once. Invalid email: 400 email_invalid. Duplicate: 409 email_taken." }
     },
     "/ui/api/v1/teammates/sign-in": {
-      "get": { "summary": "Returns services (id, name, on), oidc (issuer, client_id, state: ok, invalid, unreachable or off, checked_at), join and group. Never returns a client secret or its file." },
-      "put": { "summary": "Set join (invited or everyone) and group (exact group name or empty). Both are required. Returns the updated settings or 400 for invalid input." }
+      "get": { "summary": "Returns services (id, name, on), oidc (issuer, client_id, state: ok, invalid, unreachable or off, checked_at), join and group. The ok state requires a usable public signing key. Never returns a client secret or its file." },
+      "put": { "summary": "Set join (invited or everyone) and group (exact group name or empty). Both are required. Returns the updated settings, 400 for invalid input or 409 accounts_too_large if the accounts file would exceed 1 MiB." }
     },
     "/ui/api/v1/teammates/sign-in/test": {
-      "post": { "summary": "Refresh team service discovery and public keys. Returns the same settings as GET teammates/sign-in." }
+      "post": { "summary": "Refresh team service discovery and public keys or share a check already in progress. Returns the same settings as GET teammates/sign-in." }
     },
     "/ui/sign-in/oidc/start": { "post": { "summary": "Same-origin request with purpose sign-in or invite. An invite also needs token and username and accepts name. Returns the authorization URL as url or 503 when unavailable. No session required." } },
-    "/ui/sign-in/oidc/callback": { "get": { "summary": "Checks the one-use flow cookie and state, exchanges the code and checks the ID token. Redirects to the dashboard or invite page." } },
+    "/ui/sign-in/oidc/callback": { "get": { "summary": "Checks the one-use flow cookie and state, exchanges the code and checks the ID token. Multiple audiences require azp matching the client ID. Redirects to the dashboard or invite page." } },
     "/ui/api/v1/teammates/email": {
       "post": { "summary": "Send username and email. An empty string clears the address. Returns 200 with teammate, 400 email_invalid or 409 email_taken." }
     },
