@@ -1,5 +1,5 @@
 .ticket-asset-lists, .ticket-search, .ticket-undo { margin-top: var(--space-4); }
-.workbench .thread-result .ticket-asset-lists h3 { display: block; margin: 0; }
+.workbench .thread-result section.ticket-asset-lists h3 { display: block; max-width: none; margin: 0; }
 .workbench .ticket-asset-lists .rows-toggle { min-height: var(--button-height); padding: 0; font: var(--type-item); color: var(--muted); }
 .ticket-asset-lists .rows-toggle > svg { margin-right: calc((var(--button-height) - 16px) / 2); }
 .ticket-asset-lists ul { margin: 0; list-style: none; padding: 0; }
