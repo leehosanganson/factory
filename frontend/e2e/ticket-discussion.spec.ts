@@ -3,6 +3,7 @@ import { mockTickets, signIn, todoRow } from './tickets-mock.js';
 import { openProjects } from './projects-mock.js';
 import { signInAs } from './agents-mock.js';
 import { mockAISetup } from './ai-setup-mocks.js';
+import { openAccount } from './controls.js';
 
 test('waiting tickets do not move the first setup steps on a phone', async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -44,6 +45,43 @@ test('an unsent comment survives a reload', async ({ page }, info) => {
   await expect(comment).toBeEnabled();
   await page.reload();
   await expect(field).toHaveValue('Not sent yet');
+});
+
+test('an unsent comment stays on its own ticket and is gone once sent or cleared', async ({ page }, info) => {
+  const other = todoRow('summer', 'Check colours');
+  await mockTickets(page, [ticket, other]);
+  await page.route('**/threads/spring/comments', route => route.fulfill({ json: {} }));
+  await signIn(page, info);
+  const field = page.getByPlaceholder('Add a comment');
+  await page.locator('[data-thread-id="spring"]').click();
+  await field.fill('Only for spring');
+  await page.reload();
+  await expect(field).toHaveValue('Only for spring');
+  await page.goto(page.url().replace('spring', 'summer'));
+  await expect(field).toHaveValue('');
+  await page.goto(page.url().replace('summer', 'spring'));
+  await expect(field).toHaveValue('Only for spring');
+  await field.fill('');
+  await page.reload();
+  await expect(field).toHaveValue('');
+  await field.fill('Send me');
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await expect(field).toHaveValue('');
+  await page.reload();
+  await expect(field).toHaveValue('');
+});
+
+test('signing out drops an unsent comment for the next person', async ({ page }, info) => {
+  await mockTickets(page, [ticket]);
+  await signIn(page, info);
+  await page.locator('[data-thread-id="spring"]').click();
+  await page.getByPlaceholder('Add a comment').fill('Private words');
+  await page.reload();
+  await openAccount(page);
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await signIn(page, info);
+  await page.locator('[data-thread-id="spring"]').click();
+  await expect(page.getByPlaceholder('Add a comment')).toHaveValue('');
 });
 
 test('the ticket leaves room below Board and above Complete', async ({ page }, info) => {
