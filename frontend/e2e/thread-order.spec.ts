@@ -129,6 +129,8 @@ test('stop instructions survive a filter, but not Keep going or sending', async 
   await button(page, 'Stop and send').click();
   await expect.poll(() => mock.bodies).toEqual(['Change direction']);
   await expect(edit).toHaveCount(0);
+  // A reload before the server confirms would keep the words, and the field open.
+  await expect(review(page).getByText('Stopping…')).toHaveCount(0);
   mock.jobs = original;
   await page.reload();
   await edit.click();

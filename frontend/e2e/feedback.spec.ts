@@ -93,7 +93,7 @@ test('Inbox counts grouped comments once and opens the request discussion', asyn
   await expect(page.getByText('Check the introduction')).toBeVisible();
   // Comment faces show the same two letters as the faces on cards, and the letters fit the circle.
   const faces = page.locator('.comment-avatar');
-  await expect(faces).toHaveText(['AE', 'MC']);
+  await expect(faces).toHaveText(['MC', 'AE']);
   for (const face of await faces.all()) expect(await face.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
 });
 
