@@ -22,6 +22,7 @@ async function shot(page: Page, name: string) {
 
 for (const [name, delivery, words, action] of [
   ['refused', refused, 'GitHub refused it', 'Try again'], ['sending', sending, 'Sending to GitHub', ''],
+  ['waiting', { ...sending, computer: away.computer }, 'Waiting for mac-mini', ''],
   ['again', again, 'GitHub refused it twice', 'Try again'], ['uncertain', uncertain, 'May be on GitHub already', 'Check GitHub'],
   ['offline', away, 'mac-mini is offline', ''], ['unfinished', undefined, 'Time limit reached', 'Start again'],
   ['large', refused, 'GitHub refused it', 'Try again'],
@@ -57,6 +58,20 @@ for (const [name, delivery, words, action] of [
   if (name === 'offline') await expect(card.getByRole('link', { name: /Download/ })).toHaveAttribute('href', '/ui/api/v1/jobs/run-1/download');
   if (delivery && action) await expect(card.getByRole('button', { name: action })).toBeVisible();
   await shot(page, `${name}-board`);
+});
+
+test('a pending check waits for an answer', async ({ page }) => {
+  const mock = await open(page, uncertain);
+  await page.route('**/jobs/run-1/publication-check', route => {
+    const delivery = { ...sending, checking: true };
+    mock.thread.delivery = mock.jobs[0].delivery = delivery;
+    return route.fulfill({ status: 202, json: { delivery } });
+  });
+  await review(page).getByRole('button', { name: 'Check GitHub' }).click();
+  await expect(review(page).getByText('Checking GitHub')).toBeVisible();
+  await expect(page.getByText('No answer from GitHub.')).toHaveCount(0);
+  mock.thread.delivery = mock.jobs[0].delivery = { ...uncertain, at: '2026-12-21T14:06:00Z' };
+  await expect(page.getByText('No answer from GitHub.', { exact: true }).filter({ visible: true }).first()).toBeVisible({ timeout: 15000 });
 });
 
 test('a check with no answer does not enable a send', async ({ page }) => {

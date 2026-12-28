@@ -16,6 +16,7 @@ type deliveryView struct {
 	At       time.Time `json:"at"`
 	CanRetry bool      `json:"can_retry"`
 	CanCheck bool      `json:"can_check"`
+	Checking bool      `json:"checking,omitempty"`
 	Computer struct {
 		Name   string     `json:"name,omitempty"`
 		Online bool       `json:"online"`
@@ -60,7 +61,8 @@ func (h *Handler) deliveryView(id string, d restjobs.Delivery, admin bool) *deli
 	}
 	v.CanRetry = v.Computer.Online && d.State == "refused"
 	v.CanCheck = v.Computer.Online && d.State == "uncertain"
-	if d.State == "send" || d.State == "check" || d.State == "checking" {
+	v.Checking = d.State == "check" || d.State == "checking"
+	if d.State == "send" || v.Checking {
 		v.State = "sending"
 	}
 

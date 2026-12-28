@@ -9,7 +9,7 @@ import './work-copy.css';
 export type Delivery = {
   state: 'refused' | 'sending' | 'uncertain'; provider: 'github' | 'gitlab';
   reason: 'permission' | 'sign_in' | 'branch_rule' | 'missing' | 'behind' | 'other';
-  tries: number; at: string; job_id: string; can_retry: boolean; can_check: boolean;
+  tries: number; at: string; job_id: string; can_retry: boolean; can_check: boolean; checking?: boolean;
   computer?: { name?: string; online: boolean; last_seen?: string };
 };
 
@@ -18,7 +18,10 @@ export const offline = (delivery: Pick<DeliveryFields, 'computer'>) => delivery.
 
 export function deliveryWords(delivery: Delivery) {
   const host = providerName(delivery);
-  if (delivery.state === 'sending') return `Sending to ${host}`;
+  if (delivery.state === 'sending') {
+    if (offline(delivery)) return `Waiting for ${delivery.computer?.name || 'computer'}`;
+    return delivery.checking ? `Checking ${host}` : `Sending to ${host}`;
+  }
   if (delivery.state === 'uncertain') return `May be on ${host} already`;
   if (offline(delivery)) return `${delivery.computer?.name || 'Computer'} is offline`;
   const count = delivery.tries;
@@ -87,6 +90,12 @@ export function DeliveryAction({ delivery, csrf, refresh, card }: { delivery: De
   const busy = useSyncExternalStore(subscribe, () => pressed.get(jobID));
   const lastPress = useRef(0);
   const check = canCheck(delivery);
+  const pending = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (pending.current !== jobID || delivery.state === 'sending' || busy) return;
+    pending.current = undefined;
+    if (delivery.state === 'uncertain') notify(`No answer from ${providerName(delivery)}.`);
+  }, [jobID, delivery, busy]);
   if (!canActOn(delivery)) return null;
   async function press(button: HTMLButtonElement) {
     if (pressed.has(jobID) || Date.now() - lastPress.current < 500) return;
@@ -96,6 +105,7 @@ export function DeliveryAction({ delivery, csrf, refresh, card }: { delivery: De
     setPressed(jobID, action);
     try {
       const result = await api<{ delivery?: Delivery }>(`/v1/jobs/${encodeURIComponent(jobID)}/${action}`, { method: 'POST' }, csrf);
+      if (current() && check && result.delivery?.state === 'sending') pending.current = jobID;
       if (current() && check && result.delivery?.state === 'uncertain') notify(`No answer from ${providerName(delivery)}.`);
     } catch (error) {
       if (current()) notify(failure(error as ApiError, delivery));
