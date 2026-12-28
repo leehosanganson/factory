@@ -94,7 +94,7 @@ func (w *workTickets) add(name, project, by, owner string) string {
 // start queues a run of the agent on the ticket. end does the oldest queued run.
 func (w *workTickets) start(id, agent string) {
 	w.t.Helper()
-	if _, err := w.store.AssignThreadAgentAs(id, "start-"+id, "root", true, agent); err != nil {
+	if _, err := w.store.AssignThreadAgentAs(id, "start-"+id, "root", true, agent, true); err != nil {
 		w.t.Fatal(err)
 	}
 }
@@ -176,7 +176,7 @@ func runThreadWork(t *testing.T, store ThreadStore) {
 	w.complete(run("done", "shop", "bob", "bob", "codex", StatusSucceeded, ""))
 	w.complete(run("done by another", "shop", "bob", "anna", "codex", StatusSucceeded, ""))
 	moved := run("given on", "shop", "anna", "anna", "codex", StatusSucceeded, "")
-	if _, err := store.AssignThreadAgentAs(moved, "", "root", true, "claude"); err != nil {
+	if _, err := store.AssignThreadAgentAs(moved, "", "root", true, "claude", true); err != nil {
 		t.Fatal(err)
 	}
 	w.start(w.add("running", "shop", "anna", "bob"), "codex")
@@ -196,11 +196,11 @@ func runThreadWork(t *testing.T, store ThreadStore) {
 		[]string{"queued", "running"}, []string{"todo"}, []string{"only made", "only made, failed", "stopped", "failed", "question", "review"}, []string{"done"})
 	// A review waits for the person it is assigned to, and a question for its maker too.
 	w.want("anna reads herself", all(ThreadWorkQuery{Person: "anna", Reader: "anna"}),
-		[]string{"queued for anna"}, nil, []string{"given on", "question"}, []string{"done by another"})
+		[]string{"queued for anna", "given on"}, nil, []string{"question"}, []string{"done by another"})
 	w.want("an admin reads codex", all(ThreadWorkQuery{Agent: "codex"}),
-		[]string{"queued", "running"}, nil, []string{"given on", "stopped", "failed", "question", "review"}, []string{"done by another", "done"})
+		[]string{"queued", "running"}, nil, []string{"stopped", "failed", "question", "review"}, []string{"done by another", "done"})
 	w.want("an admin reads claude", all(ThreadWorkQuery{Agent: "claude"}),
-		[]string{"queued for anna"}, nil, []string{"given on", "only made", "only made, failed"}, nil)
+		[]string{"queued for anna", "given on"}, nil, []string{"only made", "only made, failed"}, nil)
 
 	// Carl holds nothing. He is not told that an agent asked a question, nor who made a ticket.
 	carl := func(query ThreadWorkQuery, projects ...string) ThreadWorkQuery {

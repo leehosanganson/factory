@@ -51,6 +51,9 @@
 /v1/project-folders
 /v1/calendar/
 /v1/calendar/extra
+/v1/teammates
+/v1/teammates/email
+/v1/teammates/enabled
 /v1/jobs/{job}/issue-provenance
 /v1/agents/
 /v1/agents/nobody/extra

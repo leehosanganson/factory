@@ -297,6 +297,29 @@ func TestRemoteWorkerCanceledResultDoesNotRetryWhenCancellationIsNotRequested(t 
 	}
 }
 
+func TestRefusedPushFinishesOnOlderController(t *testing.T) {
+	result := remoteWorkerFinish{Status: restjobs.StatusFailed, Publication: &restjobs.RemotePublicationResult{}, Evidence: remoteWorkerEvidence{Failure: "push_refused"}}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var value remoteWorkerFinish
+		if err := json.NewDecoder(r.Body).Decode(&value); err != nil {
+			t.Error(err)
+		}
+		if value.Evidence.Failure == "push_refused" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if value.Status != restjobs.StatusFailed || value.Evidence.Failure != restjobs.FailurePublish || value.Publication == nil || !value.Publication.Uncertain {
+			t.Error("expected legacy uncertain finish")
+		}
+		_, _ = w.Write([]byte(`{"status":"finished"}`))
+	}))
+	defer server.Close()
+	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "secret"}
+	if err := client.finish(t.Context(), remoteWorkerAttempt{JobID: sandboxTestJob}, &result); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestFailedReplyFinishesOnOlderController(t *testing.T) {
 	attempt := remoteWorkerAttempt{JobID: sandboxTestJob, Generation: 1, OwnerToken: strings.Repeat("a", 64), WorkerID: "worker-a", BootID: "boot-a"}
 	result := remoteWorkerFinish{Status: restjobs.StatusFailed, Evidence: remoteWorkerEvidence{Failure: restjobs.FailureNoChanges, Reply: "Already fixed", ReplyTruncated: true, Isolation: "process"}}
