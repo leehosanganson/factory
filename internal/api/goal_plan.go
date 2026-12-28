@@ -16,7 +16,8 @@ type proposalStore interface {
 	Propose(context.Context, string, string, restjobs.GoalProposal) error
 	GoalProposals(context.Context, string, string) ([]restjobs.GoalProposal, error)
 	CheckGoalAccept(context.Context, string, string, string, []string) error
-	DismissProposals(context.Context, string, string, string, []string, bool) error
+	ProposalPlans(context.Context, string, []string) ([]string, error)
+	DismissProposals(context.Context, string, []string, string, []string, bool) error
 }
 
 type goalPlan struct {
@@ -170,21 +171,18 @@ func (h *Handler) planAction(w http.ResponseWriter, r *http.Request, caller rest
 		h.acceptProposals(w, r, v, goal, store, input.IDs)
 		return
 	}
-	goals, err := v.goals()
+	plans, err := store.ProposalPlans(r.Context(), id, input.IDs)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
 	}
-	thread, err := goals.OpenPlan(id)
-	if err != nil {
-		h.writeManagerError(w, err)
-		return
+	for _, plan := range plans {
+		if _, _, err = v.Thread(plan); err != nil {
+			h.writeManagerError(w, err)
+			return
+		}
 	}
-	if _, _, err = v.Thread(thread); err != nil {
-		h.writeManagerError(w, err)
-		return
-	}
-	if err = store.DismissProposals(r.Context(), id, thread, caller.ID, input.IDs, action == "proposals/dismiss"); err != nil {
+	if err = store.DismissProposals(r.Context(), id, plans, caller.ID, input.IDs, action == "proposals/dismiss"); err != nil {
 		h.writeManagerError(w, err)
 		return
 	}

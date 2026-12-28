@@ -181,6 +181,27 @@ func TestPostgresGoalPlan(t *testing.T) {
 	}
 }
 
+func TestPostgresGoalPlanCompletedProposals(t *testing.T) {
+	test := newHandInTest(t)
+	path, claim, id := test.startPlan()
+	test.finished(claim, ticket("idea.md", "Publish"))
+	if _, err := test.store.CompleteThreadAs(id, "alice", false); err != nil {
+		t.Fatal(err)
+	}
+	body := fmt.Sprintf(`{"ids":["%s:0"]}`, claim.Job.ID)
+	dismiss := path + "/proposals/dismiss"
+	if r := keyedRequest(test.h, "POST", dismiss, body, namedPrincipalToken("bob"), ""); r.Code != 404 {
+		t.Fatal(r.Code, r.Body)
+	}
+	planPost(t, test.h, dismiss, body, "", 200)
+	planPost(t, test.h, dismiss, body, "", 404)
+	planPost(t, test.h, path+"/plan", agentPlan, "replacement", 200)
+	planPost(t, test.h, path+"/proposals/restore", body, "", 200)
+	if r := principalRequest(test.h, "GET", path, "", namedPrincipalToken("alice")); !strings.Contains(r.Body.String(), "Publish") {
+		t.Fatal(r.Body)
+	}
+}
+
 func TestPostgresGoalPlanLostAccess(t *testing.T) {
 	for _, change := range []string{"close", "delete", "revoke"} {
 		t.Run(change, func(t *testing.T) {

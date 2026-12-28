@@ -231,7 +231,31 @@ func (s *PostgresStore) CheckGoalAccept(ctx context.Context, goal, actor, key st
 	return err
 }
 
-func (s *PostgresStore) DismissProposals(ctx context.Context, goal, plan, actor string, ids []string, dismiss bool) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE factory_goal_proposals SET dismissed_by=CASE WHEN $1 THEN $2::text END,dismissed_at=CASE WHEN $1 THEN clock_timestamp() END WHERE goal_id=$3 AND plan_id=$4 AND id=ANY($5) AND accepted_thread IS NULL AND (dismissed_at IS NULL)=$1`, dismiss, actor, goal, plan, ids)
+func (s *PostgresStore) ProposalPlans(ctx context.Context, goal string, ids []string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT plan_id FROM factory_goal_proposals WHERE goal_id=$1 AND id=ANY($2) AND accepted_thread IS NULL`, goal, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var plans []string
+	for rows.Next() {
+		var plan string
+		if err := rows.Scan(&plan); err != nil {
+			return nil, err
+		}
+		plans = append(plans, plan)
+	}
+	return plans, rows.Err()
+}
+
+func (s *PostgresStore) DismissProposals(ctx context.Context, goal string, plans []string, actor string, ids []string, dismiss bool) error {
+	result, err := s.db.ExecContext(ctx, `UPDATE factory_goal_proposals SET dismissed_by=CASE WHEN $1 THEN $2::text END,dismissed_at=CASE WHEN $1 THEN clock_timestamp() END WHERE goal_id=$3 AND plan_id=ANY($4) AND id=ANY($5) AND accepted_thread IS NULL AND (dismissed_at IS NULL)=$1`, dismiss, actor, goal, plans, ids)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err == nil && n == 0 {
+		return ErrNotFound
+	}
 	return err
 }

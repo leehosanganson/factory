@@ -31,7 +31,7 @@ Pull requests are listed for requests that finished successfully. Members see ea
 - `POST /v1/goals/{id}/plan` takes `assignee_kind` (person or agent) and `assignee` (ID). Supply an `Idempotency-Key`. An open plan, closed goal or unavailable agent returns 409.
 - `POST /v1/goals/{id}/plan/send-back` takes a `comment`. The planning ticket's submitter or assigned person can use it like [Send back](ticket-comments.md#sending-a-comment). New suggestions join the pending ones. The goal's `plan` has `can_send_back`, which is true for the people who can use it once an agent has worked on the plan.
 - `POST /v1/goals/{id}/proposals/accept` takes an array of proposal IDs in `ids` and an `Idempotency-Key` header. Check both `tickets` and `failed`. If the goal fills up, the remaining proposals stay pending.
-- `POST /v1/goals/{id}/proposals/dismiss` and `POST /v1/goals/{id}/proposals/restore` take the same `ids` field. Dismissal records who dismissed the proposal and when.
+- `POST /v1/goals/{id}/proposals/dismiss` and `POST /v1/goals/{id}/proposals/restore` take the same `ids` field. Both check access to the original planning ticket, even after completion, and return 404 if nothing changed. Dismissal records who dismissed the proposal and when.
 - `PUT /v1/goals/{id}` accepts any of `name`, `description`, `closed`, `owner` and `due_date`. An omitted field keeps its stored value, so people changing different fields do not undo each other. For the owner or date, an empty string or `null` clears it. `DELETE /v1/goals/{id}` removes the goal.
 - `PUT /v1/threads/{id}/goal` attaches a request with `{"goal_id": "<id>"}`, or detaches it with `{"goal_id": null}`. Omitting `goal_id` is rejected.
 
