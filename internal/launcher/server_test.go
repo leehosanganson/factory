@@ -349,6 +349,10 @@ func TestServerOwnerAndImages(t *testing.T) {
 	if err := os.WriteFile(file, []byte(password+"\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
+	// WriteFile applies the umask; set the mode explicitly so the test does not depend on it.
+	if err := os.Chmod(file, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("FACTORY_ADMIN_USERNAME", "alice")
 	t.Setenv("FACTORY_ADMIN_PASSWORD_FILE", file)
 	if err := Server(t.Context(), "install", "dev", InstallFlags{}, &s.out); err == nil {
