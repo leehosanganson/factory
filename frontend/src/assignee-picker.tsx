@@ -1,4 +1,3 @@
-import { requestStatus } from './status';
 import { createContext, useContext, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useAnnounce } from './announcer';
 import { Icon } from './icons';
@@ -26,13 +25,13 @@ export function parseAssignee(value: string): { kind: 'none' } | { kind: 'person
 export type AssigneeOption = { role?: string; value: string; name: string; agent: boolean; disabled?: boolean };
 
 // assigneeOptions lists No one, then the people, then the agents. With two or more agents, or none known, Any agent
-// comes first among them. Not-ready agents are listed but turned off when notReadyOff is set.
-export function assigneeOptions(people: Person[], agents: AgentChoice[] | undefined, { withAgents = true, notReadyOff = false, keep = [] as AssigneeOption[] } = {}) {
+// comes first among them. A known agent can take a ticket even while offline.
+export function assigneeOptions(people: Person[], agents: AgentChoice[] | undefined, { withAgents = true, keep = [] as AssigneeOption[] } = {}) {
   const options: AssigneeOption[] = [{ value: '', name: 'No one', agent: false }];
   options.push(...people.map((person) => ({ value: personValue(person.id), name: person.name || person.id, agent: false })));
   if (withAgents) {
     if ((agents?.length ?? 0) !== 1) options.push({ value: agentValue(anyAgent), name: 'Any agent', agent: true });
-    options.push(...(agents ?? []).map((agent) => ({ value: agentValue(agent.name), role: agent.role, name: agent.ready ? agent.label : `${agent.label} (not ready)`, agent: true, disabled: notReadyOff && !agent.ready })));
+    options.push(...(agents ?? []).map((agent) => ({ value: agentValue(agent.name), role: agent.role, name: agent.ready ? agent.label : `${agent.label} (not ready)`, agent: true })));
   }
   // A current value that is no longer offered, such as a disabled owner, still shows so the trigger names it.
   for (const option of keep) if (option.value && !options.some((known) => known.value === option.value)) options.push(option);
@@ -200,10 +199,10 @@ async function send(url: string, csrf: string, init: RequestInit, refusal: (stat
   throw new Error(refusal(response.status, code));
 }
 
-// writeAgent sets a request's agent ('' clears it). On a todo request it starts the first run, which comes back as job.
-export function writeAgent(threadID: string, agent: string, csrf: string): Promise<AgentAnswer> {
+// writeAgent sets a request's agent ('' clears it). By default on an idle open request it starts a run, which comes back as job.
+export function writeAgent(threadID: string, agent: string, csrf: string, start = true): Promise<AgentAnswer> {
   return send(`/ui/api/v1/threads/${encodeURIComponent(threadID)}/agent`, csrf, {
-    method: 'PUT', headers: { 'Idempotency-Key': crypto.randomUUID() }, body: JSON.stringify({ agent }),
+    method: 'PUT', headers: { 'Idempotency-Key': crypto.randomUUID() }, body: JSON.stringify(start ? { agent } : { agent, start }),
   }, agentRefusal);
 }
 
@@ -240,7 +239,7 @@ export function assignThread({ thread, value, options, csrf, changed }: {
       // Taking back an assignment that started work stops that work; otherwise the earlier agent is set again.
       undo: async (answer) => {
         if (answer.job) return stopJob(answer.job.id, csrf);
-        const back = await writeAgent(thread.id, previousAgent, csrf) ?? {};
+        const back = await writeAgent(thread.id, previousAgent, csrf, false) ?? {};
         changed({ ...back.thread, assigned_agent: previousAgent });
       },
       undoButton: (answer) => answer.job ? { text: 'Stop' } : undefined,
@@ -251,8 +250,6 @@ export function assignThread({ thread, value, options, csrf, changed }: {
   }
   const owner = choice.kind === 'person' ? choice.id : '';
   const ownerChanges = owner !== previousOwner;
-  // The earlier agent comes back only on a request that already ran; on a todo request it would start work.
-  const agentReturns = !!previousAgent && requestStatus(thread).key !== 'todo';
   return runAction({
     label: owner ? `Assigned to ${name}.` : 'Assignee cleared.',
     run: async () => {
@@ -267,8 +264,7 @@ export function assignThread({ thread, value, options, csrf, changed }: {
         if (!previousAgent) throw error;
         const lost = owner ? `${name} was not set as assignee` : 'the owner was not cleared';
         try {
-          if (!agentReturns) throw error;
-          await writeAgent(thread.id, previousAgent, csrf);
+          await writeAgent(thread.id, previousAgent, csrf, false);
           changed({ assigned_agent: previousAgent });
         } catch {
           throw new PartlySaved(`${agentName} was removed, but ${lost}.`);
@@ -278,9 +274,9 @@ export function assignThread({ thread, value, options, csrf, changed }: {
     },
     undo: async () => {
       if (ownerChanges) changed(await writeOwner(thread.id, previousOwner, csrf));
-      if (!agentReturns) return;
+      if (!previousAgent) return;
       try {
-        await writeAgent(thread.id, previousAgent, csrf);
+        await writeAgent(thread.id, previousAgent, csrf, false);
         changed({ assigned_agent: previousAgent });
       } catch (error) {
         if (!ownerChanges) throw error;
@@ -354,7 +350,7 @@ export function ThreadAssigneePicker({ id, thread, assign, compact = false, runA
     ...(thread.assigned_agent ? [{ value: agentValue(thread.assigned_agent), name: assignedAgentLabel(assign.agents, thread)!, agent: true }] : []),
     ...(thread.owner ? [{ value: personValue(thread.owner), name: thread.owner_name || thread.owner, agent: false }] : []),
   ];
-  const options = assigneeOptions(assign.people, assign.agents, { notReadyOff: true, keep });
+  const options = assigneeOptions(assign.people, assign.agents, { keep });
   return <AssigneePicker id={id} compact={compact} runAgent={runAgent} value={threadAssignee(thread)} options={options} note={note ?? turnNote}
     onPick={(value) => void assignThread({ thread, value, options, csrf: assign.csrf, changed: (fields) => assign.changed(thread.id, fields) })}/>;
 }

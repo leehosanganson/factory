@@ -563,7 +563,7 @@ type threadWriter interface {
 	AdmitSessionThreadAs(idempotencyKey, principalID string, request restjobs.Request) (restjobs.ThreadSnapshot, bool, error)
 	AdmitThreadAs(idempotencyKey, principalID string, request restjobs.Request) (restjobs.ThreadSnapshot, bool, error)
 	AdmitThreadJobAs(threadID, idempotencyKey, principalID string, request restjobs.Request) (restjobs.ThreadSnapshot, restjobs.Snapshot, bool, error)
-	AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string) (restjobs.AgentAssignment, error)
+	AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool) (restjobs.AgentAssignment, error)
 	AssignThreadDatesAs(id, actorID string, operator bool, dueDate string, startDate *string) (restjobs.ThreadSnapshot, error)
 	AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string) (restjobs.ThreadSnapshot, error)
 	CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (restjobs.ThreadSnapshot, error)
@@ -653,11 +653,11 @@ func (t threadChanges) AdmitThreadJobAs(threadID, idempotencyKey, principalID st
 	return t.store.AdmitThreadJobAs(threadID, idempotencyKey, principalID, request)
 }
 
-func (t threadChanges) AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string) (restjobs.AgentAssignment, error) {
+func (t threadChanges) AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool) (restjobs.AgentAssignment, error) {
 	if err := t.check(id); err != nil {
 		return restjobs.AgentAssignment{}, err
 	}
-	return t.store.AssignThreadAgentAs(id, idempotencyKey, actorID, operator, agent)
+	return t.store.AssignThreadAgentAs(id, idempotencyKey, actorID, operator, agent, start)
 }
 
 // change makes one change to a ticket the person may open.

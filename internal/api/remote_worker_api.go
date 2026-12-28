@@ -120,6 +120,7 @@ type remoteAttemptRequest struct {
 }
 
 type remoteClaimResponse struct {
+	AgentPrompt   string                            `json:"agent_prompt,omitempty"`
 	Harness       *WorkerHarnessReply               `json:"harness,omitempty"`
 	Publication   *restjobs.RemotePublicationPolicy `json:"publication,omitempty"`
 	GitHubProject *remoteGitHubProjectDTO           `json:"github_project,omitempty"`
@@ -594,6 +595,14 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			projectReply = &remoteProjectReplyDTO{ThreadID: earlier}
 		}
 	}
+	var agentPrompt string
+	if handIn && r.Header.Get("Factory-Agent-Prompt") == "1" {
+		thread := claim.ThreadID
+		if reply {
+			thread = claim.Job.Request.Reply.ThreadID
+		}
+		agentPrompt = h.handInPrompt(claim.Job.Request.Repository, thread)
+	}
 	job := remoteJobDTO{ID: claim.Job.ID, Request: remoteRequestDTO{Repository: claim.Job.Request.Repository, Task: task, Reply: reply}}
 	if !reply {
 		job.Request.Issue = claim.Job.Request.Issue
@@ -605,7 +614,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		job.Comments = claim.Job.Comments
 		if job.Comments != nil {
 			for i, note := range job.Comments.Notes {
-				job.Comments.Notes[i].Author = h.PersonName(note.Author)
+				job.Comments.Notes[i] = note.Named(h.PersonName(note.Author))
 			}
 		}
 
@@ -723,6 +732,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		PastTickets:      pastTickets,
 		ProjectReply:     projectReply,
 		HandIn:           handIn,
+		AgentPrompt:      agentPrompt,
 		Job:              job,
 		Attempt:          remoteAttemptDTO{JobID: claim.Attempt.JobID, Generation: claim.Attempt.Generation, OwnerToken: claim.Attempt.OwnerToken, WorkerID: claim.Attempt.WorkerID, BootID: claim.Attempt.BootID},
 	})
@@ -953,18 +963,20 @@ func (h *Handler) remoteFinish(w http.ResponseWriter, r *http.Request, store Rem
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
+	var err error
 	if request.HandIn != nil {
-		if request.Status != restjobs.StatusSucceeded || !validHandIn(*request.HandIn) {
+		records, ok := store.(handInStore)
+		if !ok || request.Status != restjobs.StatusSucceeded || !validHandIn(*request.HandIn) {
 			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 			return
 		}
-		if err := h.takeHandIn(r.Context(), store, attempt, *request.HandIn, &evidence); err != nil {
+		var plan restjobs.HandInPlan
+		if err := h.takeHandIn(r.Context(), records, attempt, *request.HandIn, &plan); err != nil {
 			writeRemoteWorkerStoreError(w, err)
 			return
 		}
-	}
-	var err error
-	if request.Publication != nil {
+		err = records.FinishHandInAttempt(attempt, evidence, request.Publication, plan)
+	} else if request.Publication != nil {
 		publicationStore, ok := store.(interface {
 			FinishRemotePublicationAttempt(restjobs.AttemptHandle, restjobs.Status, restjobs.VerificationEvidence, restjobs.RemotePublicationResult) error
 		})

@@ -181,7 +181,7 @@ func runOpenScheduleRuns(t *testing.T, store interface {
 		run("secret", "")
 	}
 	mixed := run("widget", "")
-	_, err = store.AssignThreadAgentAs(mixed.ThreadID, "start", "alice", false, "codex")
+	_, err = store.AssignThreadAgentAs(mixed.ThreadID, "start", "alice", false, "codex", true)
 	check(err)
 	_, _, _, err = store.AdmitThreadJobAs(mixed.ThreadID, "follow", "alice", Request{Repository: "secret", Task: "follow"})
 	check(err)

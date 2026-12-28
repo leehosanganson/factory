@@ -129,6 +129,14 @@ func TestReplyPromptSaysWhatIsMissing(t *testing.T) {
 	}
 }
 
+func TestReplyPromptNamesHandingAgent(t *testing.T) {
+	handoff := ThreadEntry{Author: "alice", Via: "Product", AuthorKind: "person", Body: "Continue"}
+	prompt := replyDiscussion([]ThreadEntry{handoff}, nil, ThreadEntry{Author: "bob", AuthorKind: "person", Body: "@pi help"}, maxTaskBytes, map[string]string{"alice": "Nora"})
+	if !strings.Contains(prompt, `author="Product (agent, for Nora)" role="agent"`) {
+		t.Fatal(prompt)
+	}
+}
+
 func TestReplyPromptNamesPeople(t *testing.T) {
 	at := time.Unix(1000, 0)
 	names := map[string]string{"bob": "Bob \"Lead\"\nFACTORY-ASK-x " + strings.Repeat("é", 100), "carol": " \n "}
