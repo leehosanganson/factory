@@ -133,8 +133,10 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	output := workflow.NewBoundedOutputWriter(ctx, nil, task.ReplyLimit)
 	cmd.Stdout = output
 	var stream harness.JSONLines
+	failure := ""
 	if !task.TextOnly {
-		stream.Event = events(task.OnStep, func(text string) {
+		stream.Event = events(task.OnStep, func(text, reason string) {
+			failure = reason
 			output = workflow.NewBoundedOutputWriter(ctx, nil, task.ReplyLimit)
 			_, _ = output.Write([]byte(text))
 		})
@@ -148,6 +150,12 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 		return harness.Reply{}, errors.New("Pi did not complete successfully")
 	}
 	stream.Flush()
+	if failure != "" {
+		if task.Log != nil {
+			_, _ = fmt.Fprintln(task.Log, failure)
+		}
+		return harness.Reply{}, errors.New("Pi did not complete successfully")
+	}
 	raw := strings.ToValidUTF8(strings.TrimSuffix(output.String(), workflow.OutputTruncatedMarker), "")
 	reply := strings.TrimSpace(workflow.TerminalSafeText(raw))
 	return harness.Reply{Text: reply, Truncated: reply != "" && output.Truncated()}, nil

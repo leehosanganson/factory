@@ -2,8 +2,9 @@ package pi
 
 import (
 	"encoding/json"
-	"github.com/leehosanganson/factory/internal/harness"
 	"strings"
+
+	"github.com/leehosanganson/factory/internal/harness"
 )
 
 var toolSteps = map[string]string{
@@ -28,15 +29,17 @@ var toolSteps = map[string]string{
 	"subagent_supervisor": harness.StepHelping,
 }
 
-func events(onStep func(string), reply func(string)) func([]byte) {
+// events gives the text of each answer to reply. In JSON mode Pi ends with status 0 even when the model failed or its
+// answer was cut short, so the reason comes with the text. A retry ends with a new answer, so the last one counts.
+func events(onStep func(string), reply func(text, failure string)) func([]byte) {
 	active := 0
 	return func(line []byte) {
 		var event struct {
 			Type, ToolName string
 			Args           struct{ Command string }
 			Message        struct {
-				Role    string
-				Content []struct{ Type, Text string }
+				Role, StopReason, ErrorMessage string
+				Content                        []struct{ Type, Text string }
 			}
 		}
 		if json.Unmarshal(line, &event) != nil {
@@ -50,7 +53,16 @@ func events(onStep func(string), reply func(string)) func([]byte) {
 					text.WriteByte('\n')
 				}
 			}
-			reply(text.String())
+			failure := ""
+			switch reason := event.Message.StopReason; reason {
+			case "error", "aborted":
+				if failure = event.Message.ErrorMessage; failure == "" {
+					failure = "Request " + reason
+				}
+			case "length":
+				failure = "Response was truncated: the model reached its output token limit."
+			}
+			reply(text.String(), failure)
 		}
 		if onStep == nil {
 			return

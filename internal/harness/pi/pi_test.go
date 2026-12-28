@@ -34,6 +34,31 @@ func TestRunReturnsBoundedReplyWithoutStderr(t *testing.T) {
 	}
 }
 
+// In JSON mode Pi ends with status 0 after a failed or shortened answer.
+func TestRunReportsAFailedAnswer(t *testing.T) {
+	const failed = `{"type":"message_end","message":{"role":"assistant","stopReason":"error","errorMessage":"usage limit reached","content":[{"type":"text","text":"half"}]}}`
+	const done = `{"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"done"}]}}`
+	for name, tc := range map[string]struct{ output, reply, log string }{
+		"failed":    {failed, "", "usage limit reached\n"},
+		"aborted":   {`{"type":"message_end","message":{"role":"assistant","stopReason":"aborted","content":[]}}`, "", "Request aborted\n"},
+		"shortened": {`{"type":"message_end","message":{"role":"assistant","stopReason":"length","content":[{"type":"text","text":"half"}]}}`, "", "Response was truncated: the model reached its output token limit.\n"},
+		"retried":   {failed + "\n" + done, "done", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			exe := filepath.Join(root, "pi")
+			if err := os.WriteFile(exe, []byte("#!/bin/sh\ncat <<'END'\n"+tc.output+"\nEND\n"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			var log strings.Builder
+			reply, err := (Runner{Executable: exe}).Run(context.Background(), harness.Task{WorkDir: root, StateDir: root, ReplyLimit: 64, Log: &log})
+			if (err != nil) != (tc.log != "") || reply.Text != tc.reply || log.String() != tc.log {
+				t.Fatalf("reply=%+v err=%v log=%q", reply, err, log.String())
+			}
+		})
+	}
+}
+
 func TestRunCancellationCleansUpToolProcesses(t *testing.T) {
 	for _, mode := range []string{"separate-group", "slow-separate-group", "stubborn-group-member"} {
 		t.Run(mode, func(t *testing.T) {
