@@ -769,7 +769,7 @@ function App() {
       const last = result.jobs?.at(-1);
       const read = withSaved(savedFields.current, {
         outcome: last?.status === 'failed' ? 'failed' : last?.status === 'canceled' ? 'stopped' : undefined,
-        stopping: last?.stopping, queued: last?.status === 'queued', ...result.thread, assets: result.assets,
+        stopping: last?.stopping, queued: last?.status === 'queued', ...result.thread, assets: result.assets ?? [],
       }, order);
       setUnavailable('');
       setThread(read);
@@ -822,8 +822,9 @@ function App() {
 
   // assetsChanged reads the open ticket again. The server alone knows the order, the limit and what this person may
   // still open. A read that started before the change cannot replace this one.
+  // It answers true when the new list is shown.
   async function assetsChanged(id: string) {
-    if (activeThreadID.current === id) await inspectThread(id, undefined, true);
+    return activeThreadID.current === id && inspectThread(id, undefined, true);
   }
 
   function selectThread(id: string, action?: CardAction) {

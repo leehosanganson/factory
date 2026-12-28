@@ -104,6 +104,28 @@ test('after an add the list is the one the server has, also when the asset may n
   await expect(review(page).getByText('Release plan')).toHaveCount(0);
 });
 
+test('a saved change stays when the ticket cannot be read again, until it can', async ({ page }) => {
+  const events = await mockEvents(page);
+  const mock = await openReview(page, { thread: todo, jobs: [], assets: [note] });
+  let broken = true;
+  let refused = 0;
+  await page.route(`**/ui/api/v1/threads/${requestID}`, route => {
+    if (!broken) return route.fallback();
+    refused++;
+    return route.fulfill({ status: 500 });
+  });
+  await page.route(path, route => route.fulfill({ status: 204 }));
+  await made(page).getByRole('button', { name: /Remove/ }).click();
+  await expect.poll(() => refused).toBeGreaterThan(0);
+  await expect(add(page)).toHaveAttribute('aria-disabled', 'false');
+  await expect(made(page)).toHaveCount(0);
+  await expect(review(page).getByRole('button', { name: 'Undo', exact: true })).toBeVisible();
+  broken = false;
+  mock.assets = [brief];
+  await events.send([requestID]);
+  await expect(made(page).getByRole('link')).toHaveText([/Brief/]);
+});
+
 test('focus stays on the ticket when Undo goes away', async ({ page }) => {
   const mock = await openReview(page, { thread: todo, jobs: [], assets: [note] });
   await page.route(path, route => {
