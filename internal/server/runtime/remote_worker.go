@@ -61,6 +61,7 @@ type remoteWorkerClient struct {
 	harnessMu   sync.Mutex
 	harnessRuns map[string]*harnessAgentRun
 	baseURL     string
+	delivery    atomic.Bool
 	workerID    string
 	bootID      string
 	// checksPresetsRejected records that the Controller rejected checks_presets, so later claims omit it.
@@ -332,6 +333,7 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 	req.Header.Set("Authorization", "Bearer "+c.secret)
 	if path == "/v1/worker/claims" {
 		req.Header.Set("Factory-Agent-Prompt", "1")
+		req.Header.Set("Factory-Delivery", "1")
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -341,6 +343,9 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 		return 0, remoteWorkerRetryableError{err: errors.New("remote Worker transport failed")}
 	}
 	defer res.Body.Close()
+	if path == "/v1/worker/claims" && res.StatusCode < 300 {
+		c.delivery.Store(res.Header.Get("Factory-Delivery") == "1")
+	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, remoteWorkerResponseLimit+1))
 	if err != nil || len(data) > remoteWorkerResponseLimit {
 		return res.StatusCode, remoteWorkerRetryableError{err: errors.New("remote Worker response transport failed")}
@@ -673,11 +678,19 @@ func (c *remoteWorkerClient) heartbeat(ctx context.Context, attempt remoteWorker
 	}
 	return *result.CancellationRequested, nil
 }
-func (c *remoteWorkerClient) recordPublicationIntent(ctx context.Context, attempt remoteWorkerAttempt, commit string) error {
+func (c *remoteWorkerClient) recordPublicationIntent(ctx context.Context, attempt remoteWorkerAttempt, commit string, change ...restprovider.Change) error {
+	var text json.RawMessage
+	if c.delivery.Load() && len(change) > 0 {
+		text, _ = json.Marshal(change[0])
+		if len(text) > 480<<10 {
+			text = nil
+		}
+	}
 	payload := struct {
 		remoteWorkerAttemptRequest
-		Commit string `json:"commit"`
-	}{remoteWorkerAttemptRequest{attempt.Generation, attempt.OwnerToken, attempt.WorkerID, attempt.BootID}, commit}
+		Commit      string          `json:"commit"`
+		Description json.RawMessage `json:"description,omitempty"`
+	}{remoteWorkerAttemptRequest{attempt.Generation, attempt.OwnerToken, attempt.WorkerID, attempt.BootID}, commit, text}
 	for {
 		requestCtx, cancel := context.WithTimeout(ctx, remoteWorkerHTTPTimeout)
 		var response struct {
@@ -702,7 +715,7 @@ func (c *remoteWorkerClient) recordPublicationIntent(ctx context.Context, attemp
 }
 
 // Retry once within the job deadline. Reuse the exact archive if only the upload failed.
-func (c *remoteWorkerClient) saveDownload(ctx context.Context, attempt remoteWorkerAttempt, worktree, title string) bool {
+func (c *remoteWorkerClient) saveDownload(ctx context.Context, attempt remoteWorkerAttempt, worktree, title string, info copyInfo) bool {
 	var content []byte
 	for range 2 {
 		if ctx.Err() != nil {
@@ -710,27 +723,38 @@ func (c *remoteWorkerClient) saveDownload(ctx context.Context, attempt remoteWor
 		}
 		if content == nil {
 			var err error
-			content, err = remoteDownloadZip(ctx, worktree, title)
+			attemptInfo := info
+			content, err = buildDownload(ctx, worktree, title, &attemptInfo)
 			if err != nil {
 				continue
 			}
-			if content == nil {
+			info = attemptInfo
+			if content == nil && !info.TooLarge && info.LeftOut == 0 {
 				return false
-			} // Empty or too large; repeating cannot help.
+			}
 		}
-		if c.recordDownload(ctx, attempt, content) == nil {
-			return true
+		if c.recordDownload(ctx, attempt, content, info) == nil {
+			return content != nil
 		}
 	}
 	return false
 }
 
 // recordDownload sends the zip of the attempt's change to the Controller.
-func (c *remoteWorkerClient) recordDownload(ctx context.Context, attempt remoteWorkerAttempt, content []byte) error {
+func (c *remoteWorkerClient) recordDownload(ctx context.Context, attempt remoteWorkerAttempt, content []byte, info copyInfo) error {
 	payload := struct {
 		remoteWorkerAttemptRequest
-		Zip []byte `json:"zip"`
-	}{remoteWorkerAttemptRequest{attempt.Generation, attempt.OwnerToken, attempt.WorkerID, attempt.BootID}, content}
+		Zip  []byte             `json:"zip,omitempty"`
+		Copy *restjobs.WorkCopy `json:"copy,omitempty"`
+	}{remoteWorkerAttemptRequest{attempt.Generation, attempt.OwnerToken, attempt.WorkerID, attempt.BootID}, content, nil}
+	if c.delivery.Load() {
+		payload.Copy = &restjobs.WorkCopy{LeftOut: info.LeftOut, TooLarge: info.TooLarge}
+		if info.Commit != "" {
+			payload.Copy.Base, payload.Copy.Commit = info.Base, info.Commit
+		}
+	} else if content == nil {
+		return errDownloadTooLarge
+	}
 	// A zip of up to 8 MiB can take longer than an ordinary Worker call.
 	requestCtx, cancel := context.WithTimeout(ctx, 4*remoteWorkerHTTPTimeout)
 	defer cancel()
@@ -1113,6 +1137,10 @@ func runRemoteWorkerLoop(ctx context.Context, config restserver.RemoteWorkerConf
 
 func runRemoteWorkerSlot(ctx, claimsCtx context.Context, config restserver.RemoteWorkerConfig, client *remoteWorkerClient) error {
 	for claimsCtx.Err() == nil {
+		// Give one pending delivery a turn between ordinary jobs, even under load.
+		if client.delivery.Load() {
+			client.takeDelivery(ctx, config)
+		}
 		claimID, err := newRemoteClaimID(rand.Reader)
 		if err != nil {
 			return err
@@ -1138,6 +1166,7 @@ func runRemoteWorkerSlot(ctx, claimsCtx context.Context, config restserver.Remot
 			return nil
 		}
 		if claim == nil {
+
 			if !waitRemoteWorkerPoll(claimsCtx) {
 				return nil
 			}

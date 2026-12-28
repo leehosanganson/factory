@@ -114,14 +114,16 @@ func validDownloadZip(content []byte) bool {
 func (h *Handler) remoteDownload(w http.ResponseWriter, r *http.Request, store RemoteWorkerStore, jobID string) {
 	var request struct {
 		remoteAttemptRequest
-		Zip []byte `json:"zip"`
+		Zip  []byte             `json:"zip"`
+		Copy *restjobs.WorkCopy `json:"copy,omitempty"`
 	}
 	// Base64 makes the zip a third larger.
 	if !decodeRemoteWorkerJSON(w, r, &request, maxJobDownloadBytes/3*4+64<<10) {
 		return
 	}
 	attempt, ok := remoteAttemptHandle(jobID, request.remoteAttemptRequest)
-	if !ok || !validDownloadZip(request.Zip) {
+	noFile := request.Copy != nil && len(request.Zip) == 0 && (request.Copy.TooLarge || request.Copy.LeftOut > 0)
+	if !ok || (!noFile && !validDownloadZip(request.Zip)) || request.Copy != nil && request.Copy.TooLarge && !noFile {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
@@ -131,6 +133,18 @@ func (h *Handler) remoteDownload(w http.ResponseWriter, r *http.Request, store R
 	}
 	if _, err := store.HeartbeatRemoteAttempt(attempt); err != nil {
 		writeRemoteWorkerStoreError(w, err)
+		return
+	}
+	if request.Copy != nil {
+		if s, ok := store.(*restjobs.PostgresStore); ok {
+			if err := s.RecordCopy(r.Context(), jobID, *request.Copy); err != nil {
+				writeRemoteWorkerStoreError(w, err)
+				return
+			}
+		}
+	}
+	if noFile {
+		writeJSON(w, 200, map[string]string{"status": "recorded"})
 		return
 	}
 	if err := h.downloads.save(r.Context(), jobID, request.Zip); err != nil {

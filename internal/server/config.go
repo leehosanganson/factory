@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -61,6 +62,7 @@ var principalIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
 
 // Config contains server-only settings. It is independent of the CLI config.
 type Config struct {
+	WorkCopyDays       int                     `json:"work_copy_days,omitempty"`
 	Mode               string                  `json:"mode"`
 	Execution          *ExecutionConfig        `json:"execution,omitempty"`
 	ListenAddress      string                  `json:"listen_address"`
@@ -260,6 +262,7 @@ func DefaultConfig() Config {
 		Mode:           "local_process",
 		Execution:      &ExecutionConfig{Mode: "local"},
 		ListenAddress:  defaultListenAddress,
+		WorkCopyDays:   7,
 		Persistence:    PersistenceConfig{Backend: PersistenceBackendMemory},
 		WorkersEnabled: boolPointer(true),
 		Limits: Limits{
@@ -349,6 +352,16 @@ func loadConfig(path string, requireAuth bool) (Config, error) {
 			return Config{}, fmt.Errorf("parse REST server config: field %s has invalid type", typeError.Field)
 		}
 		return Config{}, fmt.Errorf("parse REST server config: invalid JSON schema")
+	}
+	if config.WorkCopyDays < 1 || config.WorkCopyDays > 365 {
+		return Config{}, errors.New("work_copy_days must be an integer from 1 to 365")
+	}
+	if val, ok := os.LookupEnv("FACTORY_WORK_COPY_DAYS"); ok {
+		days, err := strconv.Atoi(val)
+		if err != nil || days < 1 || days > 365 {
+			return Config{}, errors.New("FACTORY_WORK_COPY_DAYS must be an integer from 1 to 365")
+		}
+		config.WorkCopyDays = days
 	}
 	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
 		return Config{}, errors.New("parse REST server config: expected one JSON value")
@@ -924,7 +937,7 @@ func configFieldAllowed(parent, key string) bool {
 	var fields map[string]struct{}
 	switch parent {
 	case "":
-		fields = map[string]struct{}{"mode": {}, "execution": {}, "listen_address": {}, "repositories": {}, "harness": {}, "verification_checks": {}, "auto_checks": {}, "parallel_subtasks": {}, "api_key_file": {}, "principals": {}, "file_store": {}, "persistence": {}, "provider": {}, "web_ui": {}, "worker_listener": {}, "worker_controller": {}, "remote_worker_api": {}, "github_webhook": {}, "workers_enabled": {}, "worker_id": {}, "limits": {}, "web_research": {}}
+		fields = map[string]struct{}{"mode": {}, "execution": {}, "listen_address": {}, "repositories": {}, "harness": {}, "verification_checks": {}, "auto_checks": {}, "parallel_subtasks": {}, "api_key_file": {}, "principals": {}, "file_store": {}, "persistence": {}, "provider": {}, "web_ui": {}, "worker_listener": {}, "worker_controller": {}, "remote_worker_api": {}, "github_webhook": {}, "work_copy_days": {}, "workers_enabled": {}, "worker_id": {}, "limits": {}, "web_research": {}}
 	case "execution":
 		fields = map[string]struct{}{"mode": {}}
 	case "harness":

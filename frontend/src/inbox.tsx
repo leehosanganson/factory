@@ -62,7 +62,7 @@ export function InboxList({ rows, asked, unread, threads, agentOf, error, retry,
   const byID = new Map(threads.map(thread => [thread.id, thread]));
   for (const item of rows ?? []) {
     const thread = byID.get(item.thread_id);
-    const needs = thread ? thread.mine !== false && ['needs_you', 'review'].includes(requestStatus(thread).key) : asked(item.thread_id);
+    const needs = thread ? thread.delivery && typeof thread.delivery === 'object' ? !!personTurn(thread) : thread.mine !== false && ['needs_you', 'review'].includes(requestStatus(thread).key) : asked(item.thread_id);
     groups[needs || item.status === 'assigned' && unread(item) ? 'Needs you' : 'Earlier'].push(item);
   }
   return (

@@ -33,7 +33,7 @@ type PublishRequest struct {
 }
 
 func (r PublishRequest) needsNumber() bool {
-	return r.agentText != nil && (strings.Contains(r.agentText.agentTitle, numberSlot) || strings.Contains(r.agentText.agentBody, numberSlot))
+	return r.agentText != nil && (strings.Contains(r.agentText.AgentTitle, numberSlot) || strings.Contains(r.agentText.AgentBody, numberSlot))
 }
 
 // A retry without agent text keeps any edits a person made to the description.
@@ -44,8 +44,8 @@ func (r PublishRequest) updateText(number int, field string) []byte {
 	}
 	c := *r.agentText
 	n := fmt.Sprint(number)
-	title := strings.ReplaceAll(c.agentTitle, numberSlot, n)
-	c.agentBody = strings.ReplaceAll(c.agentBody, numberSlot, n)
+	title := strings.ReplaceAll(c.AgentTitle, numberSlot, n)
+	c.AgentBody = strings.ReplaceAll(c.AgentBody, numberSlot, n)
 	payload, _ := json.Marshal(map[string]string{"title": title, field: c.Summary() + "\n\n" + jobMarker(r.JobID)})
 	return payload
 }
@@ -68,6 +68,9 @@ type Publisher interface {
 type Reconciler interface {
 	Reconcile(context.Context, PublishRequest) (Outcome, error)
 }
+
+// ErrPublicationAbsent means a complete read found no matching request.
+var ErrPublicationAbsent = errors.New("provider reconciliation is unresolved")
 
 func ValidRepository(value string) bool {
 	return repositoryPattern.MatchString(value) && !strings.Contains(value, "..")

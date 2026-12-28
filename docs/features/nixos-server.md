@@ -87,6 +87,8 @@ If the Worker stops with `remote Worker Controller rejected request`, check its 
 
 ## Services and secrets
 
+The Controller removes private copies of work 7 days after the ticket closes. Reopening it resets the clock. Set `work_copy_days` in the server JSON or set `FACTORY_WORK_COPY_DAYS` in the Controller systemd service environment and restart it. The environment takes precedence. Use an integer from 1 to 365. Ordinary downloads and project branches are not removed.
+
 The Controller listens on `127.0.0.1:997`. Caddy forwards browser requests there and the Worker connects directly. The Controller trusts forwarded client addresses only from `127.0.0.2`. A local nftables rule reserves that route for `factory-ui`, even with the host firewall off. Only the dashboard routes are public, and the Worker routes if you turn on [remote Workers](#run-the-worker-on-another-machine). Check `journalctl -u factory-controller -u factory-ui -u factory-worker-local -b` for startup errors. Without a local Worker, leave `factory-worker-local` out of every command on this page.
 
 PostgreSQL uses its local socket and checks the system user, with no database password. Keep NixOS's default peer authentication. If PostgreSQL setup fails at first start, fix the cause and run `sudo systemctl start postgresql-setup factory-controller factory-worker-local`. To use your own database instead, set `services.factory-server.databaseURLFile` to a private file with the [PostgreSQL URL](rest-server-config.md). The module then leaves PostgreSQL to you.

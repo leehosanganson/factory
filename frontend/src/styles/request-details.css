@@ -168,6 +168,7 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
 .workbench .peek-actions { gap: 4px; padding: 16px 24px 8px 36px; border: 0; background: var(--paper); z-index: 5; }
 .ticket-header { display: flex; align-items: center; min-width: 0; flex: 1; gap: 8px; }
 .ticket-header > .asset-tag { margin-left: auto; }
+.ticket-header > .asset-tag ~ .close-options { margin-left: 0; }
 /* Two lines at most beside the ID on a phone. */
 .ticket-header > .ticket-project > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .workbench :is(.ticket-header, .thread-result) > .ticket-project {

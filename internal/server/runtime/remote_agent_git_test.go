@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/leehosanganson/factory/internal/harness"
 	"github.com/leehosanganson/factory/internal/hostsandbox"
@@ -206,6 +207,8 @@ exec '`+real+`' "$@"
 
 // agentGitController answers the Worker and keeps what it was sent.
 type agentGitController struct {
+	delivery, shortDeadline    bool
+	zip                        []byte
 	rejectIntent               bool
 	rejectDownloads, downloads int
 	finished                   remoteWorkerFinish
@@ -238,6 +241,7 @@ func (c *agentGitController) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		var download struct{ Zip []byte }
 		_ = json.Unmarshal(body, &download)
+		c.zip = download.Zip
 		c.zipped = unzipText(download.Zip)
 		_, _ = w.Write([]byte(`{"status":"recorded"}`))
 		return
@@ -297,10 +301,71 @@ func runScriptAttempt(t *testing.T, controller *agentGitController, run int, age
 	}
 	heartbeat := make(chan remoteHeartbeatResult, 1)
 	heartbeat <- remoteHeartbeatResult{}
-	if err := runRemoteHarnessAttempt(t.Context(), t.Context(), func() {}, heartbeat, config, client, claim, agent, root, results, publisher, ""); err != nil {
+	client.delivery.Store(controller.delivery)
+	ctx := t.Context()
+	if controller.shortDeadline {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+	}
+	if err := runRemoteHarnessAttempt(t.Context(), ctx, func() {}, heartbeat, config, client, claim, agent, root, results, publisher, ""); err != nil {
 		t.Fatal(err)
 	}
 	return jobID
+}
+
+func TestCopyAfterLostPush(t *testing.T) {
+	root, results := resolvedTempDir(t), resolvedTempDir(t)
+	initE2ERepository(t, root)
+	c := &agentGitController{delivery: true}
+	p := &remotePublisherFake{err: os.ErrPermission}
+	runScriptAttempt(t, c, 0, scriptAgent{script: "echo one > draft"}, []string{"true"}, root, results, p)
+	c.zip = nil
+	runScriptAttempt(t, c, 1, scriptAgent{script: "echo two > later; exit 1"}, []string{"true"}, root, results, p)
+	bundle := readDownloadZip(t, c.zip)["change.bundle"]
+	fresh := resolvedTempDir(t)
+	testGit(t, fresh, "clone", "--no-local", root, ".")
+	mustWrite(t, filepath.Join(fresh, "change.bundle"), bundle, 0600)
+	testGit(t, fresh, "fetch", "change.bundle", "factory-change")
+	testGit(t, fresh, "show", "FETCH_HEAD:draft")
+	testGit(t, fresh, "show", "FETCH_HEAD:later")
+}
+func TestUnfinishedCopyStaysOutOfPublishedHistory(t *testing.T) {
+	root, results := resolvedTempDir(t), resolvedTempDir(t)
+	initE2ERepository(t, root)
+	bare := localPush(t, root)
+	c := &agentGitController{delivery: true}
+	runScriptAttempt(t, c, 0, scriptAgent{script: "echo private-text > draft.txt; exit 1"}, []string{"true"}, root, results, barePublisher{})
+	if c.finished.Status != restjobs.StatusFailed || readDownloadZip(t, c.zip)["files/draft.txt"] != "private-text\n" {
+		t.Fatal("missing private draft")
+	}
+	id := runScriptAttempt(t, c, 1, scriptAgent{script: "rm draft.txt && echo ready > final.txt"}, []string{"true"}, root, results, barePublisher{})
+	history := folderTestGit(t, bare, "log", "-p", restprovider.JobBranch(id))
+	if c.finished.Status != restjobs.StatusSucceeded || !strings.Contains(history, "+ready") || strings.Contains(history, "private-text") {
+		t.Fatal("expected only the finished change in published history")
+	}
+}
+
+func TestDownloadAfterFailedDraft(t *testing.T) {
+	root, results := resolvedTempDir(t), resolvedTempDir(t)
+	initE2ERepository(t, root)
+	c := &agentGitController{delivery: true}
+	runScriptAttempt(t, c, 0, scriptAgent{script: "echo one > draft.txt; exit 1"}, []string{"true"}, root, results, nil)
+	c.zip = nil
+	runScriptAttempt(t, c, 1, scriptAgent{script: "true"}, []string{"true"}, root, results, nil)
+	if c.finished.Status != restjobs.StatusSucceeded || changedPaths(c.finished.Evidence.Changes) != "draft.txt" || !strings.Contains(unzipText(c.zip), "draft.txt") {
+		t.Fatal("ordinary download lost the draft")
+	}
+}
+func TestShortDeadlinePublishesWithoutCopy(t *testing.T) {
+	root, results := resolvedTempDir(t), resolvedTempDir(t)
+	initE2ERepository(t, root)
+	c := &agentGitController{delivery: true, shortDeadline: true}
+	p := &remotePublisherFake{}
+	runScriptAttempt(t, c, 0, scriptAgent{script: "echo one > draft"}, []string{"true"}, root, results, p)
+	if c.downloads != 0 || p.calls != 1 || c.finished.Status != restjobs.StatusSucceeded {
+		t.Fatal("copy took priority over publication")
+	}
 }
 
 func TestStartAgainAfterUncertainPublication(t *testing.T) {

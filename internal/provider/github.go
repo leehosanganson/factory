@@ -77,7 +77,7 @@ func (g *GitHubPublisher) Reconcile(ctx context.Context, request PublishRequest)
 		return Outcome{}, errors.New("provider reconciliation is unavailable")
 	}
 	if !found {
-		return Outcome{}, errors.New("provider reconciliation is unresolved")
+		return Outcome{}, ErrPublicationAbsent
 	}
 	return outcome, nil
 }
@@ -153,6 +153,9 @@ func (g *GitHubPublisher) findJobPR(ctx context.Context, endpoint string, reques
 		}
 		for index := range existing {
 			pr := &existing[index]
+			if pr.Number <= 0 || pr.Head.Ref == "" || pr.Head.SHA == "" || pr.Base.Ref == "" || pr.Base.Repo.FullName == "" || pr.State == "" || pr.URL == "" {
+				return Outcome{}, false, errors.New("incomplete GitHub pull request identity")
+			}
 			if pr.Head.Ref != JobBranch(request.JobID) {
 				continue
 			}

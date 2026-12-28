@@ -43,7 +43,7 @@ type Change struct {
 	// names that issue, so GitHub links the pull request on the issue's timeline. It does not close the issue.
 	SourceRepository      string
 	IssueNumber           int
-	agentTitle, agentBody string
+	AgentTitle, AgentBody string
 }
 
 // issueReference is the issue as GitHub links it across repositories, such as acme/widget#12, or an empty
@@ -61,7 +61,7 @@ var skipChecks = regexp.MustCompile(`(?i)\[(skip[ -]ci|ci[ -]skip|no ci|skip act
 
 // SetPullRequest uses the agent's Markdown only if it supplies a usable title.
 func (c *Change) SetPullRequest(file string) {
-	c.agentTitle, c.agentBody = "", ""
+	c.AgentTitle, c.AgentBody = "", ""
 	if !utf8.ValidString(file) || strings.ContainsRune(file, 0) {
 		return
 	}
@@ -75,7 +75,7 @@ func (c *Change) SetPullRequest(file string) {
 	if opening == "" || skipChecks.MatchString(opening) || strings.Contains(opening, "<!-- factory-job:") {
 		return
 	}
-	c.agentTitle, c.agentBody = title, strings.TrimSpace(body)
+	c.AgentTitle, c.AgentBody = title, strings.TrimSpace(body)
 }
 
 func openingTitle(title string) string {
@@ -90,7 +90,7 @@ func openingTitle(title string) string {
 // Describe attaches the opening text and keeps placeholders local to the agent's part.
 func (c Change) Describe(request PublishRequest) PublishRequest {
 	request.Title, request.Summary = c.Title(), c.Summary()
-	if c.agentTitle != "" {
+	if c.AgentTitle != "" {
 		request.agentText = &c
 	}
 	return request
@@ -98,8 +98,8 @@ func (c Change) Describe(request PublishRequest) PublishRequest {
 
 // Title defaults to the first non-empty line of the task.
 func (c Change) Title() string {
-	if c.agentTitle != "" {
-		return openingTitle(c.agentTitle)
+	if c.AgentTitle != "" {
+		return openingTitle(c.AgentTitle)
 	}
 	line := ""
 	for _, candidate := range strings.Split(c.Task, "\n") {
@@ -138,7 +138,7 @@ func (c Change) CommitMessage() string {
 // Summary is the pull request body, before the provider's job marker.
 func (c Change) Summary() string {
 	var body strings.Builder
-	if c.agentTitle == "" {
+	if c.AgentTitle == "" {
 		if reply := strings.TrimSpace(c.Reply); reply != "" {
 			body.WriteString("## Summary\n\n" + clip(neutralize(reply), maxReplyBytes) + "\n\n")
 		}
@@ -150,7 +150,7 @@ func (c Change) Summary() string {
 	if issue := c.issueReference(); issue != "" {
 		body.WriteString("\nFrom issue " + issue + ".\n")
 	}
-	if c.agentTitle == "" && len(c.Files) > 0 {
+	if c.AgentTitle == "" && len(c.Files) > 0 {
 		body.WriteString("\n## What changed\n\n" + changedSentence(c.Files, c.FilesTruncated) + "\n")
 	}
 	body.WriteString("\n## Checks\n\n")
@@ -165,12 +165,12 @@ func (c Change) Summary() string {
 		fmt.Fprintf(&body, "- %s `%s` %s\n", checkMark(check.Outcome), oneLine(neutralize(strings.ReplaceAll(check.Name, "`", "'")), 120), checkWords(check.Outcome))
 	}
 	notice := "Opened by Factory job `" + c.JobID + "`. An AI agent wrote this change. Review it before you merge."
-	if c.agentTitle == "" {
+	if c.AgentTitle == "" {
 		return clip(body.String()+"\n---\n\n"+notice, maxSummaryBytes)
 	}
 	// Even a cut code block can hide everything after it.
 	body.WriteString("\n" + notice + "\n\n---\n\n")
-	body.WriteString(strings.ReplaceAll(c.agentBody, "<!-- factory-job:", "&lt;!-- factory-job:"))
+	body.WriteString(strings.ReplaceAll(c.AgentBody, "<!-- factory-job:", "&lt;!-- factory-job:"))
 	return clip(strings.TrimSpace(body.String()), maxSummaryBytes)
 }
 

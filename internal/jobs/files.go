@@ -150,18 +150,23 @@ func (s sqlFiles) PublishFile(ctx context.Context, key string) error {
 	}
 	return tx.Commit()
 }
-func (s sqlFiles) ReadyFiles(ctx context.Context, ids []string) (map[string]JobFile, error) {
-	files := make(map[string]JobFile)
-	if len(ids) == 0 {
-		return files, nil
-	}
+func jobIDParams(ids []string) (string, []any) {
 	params := make([]string, len(ids))
 	args := make([]any, len(ids))
 	for i, id := range ids {
 		params[i] = fmt.Sprintf("$%d", i+1)
 		args[i] = id
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT object_key,job_id,name,media_type,size_bytes,sha256,created_us,changed_us FROM factory_files WHERE state='ready' AND kind='job_download' AND job_id IN (`+strings.Join(params, ",")+")", args...)
+	return strings.Join(params, ","), args
+}
+
+func (s sqlFiles) ReadyFiles(ctx context.Context, ids []string) (map[string]JobFile, error) {
+	files := make(map[string]JobFile)
+	if len(ids) == 0 {
+		return files, nil
+	}
+	params, args := jobIDParams(ids)
+	rows, err := s.db.QueryContext(ctx, `SELECT object_key,job_id,name,media_type,size_bytes,sha256,created_us,changed_us FROM factory_files WHERE state='ready' AND kind='job_download' AND job_id IN (`+params+")", args...)
 	if err != nil {
 		return nil, err
 	}

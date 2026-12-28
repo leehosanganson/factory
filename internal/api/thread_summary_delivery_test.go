@@ -55,7 +55,7 @@ func TestThreadListingDeliveryFollowsTheRequestPage(t *testing.T) {
 	}
 	for _, tc := range cases {
 		rows := handler.projectDashboardThreadSummaries([]restjobs.ThreadSummary{tc.thread}, "alice")
-		if len(rows) != 1 || rows[0].Delivery != tc.want {
+		if len(rows) != 1 || rows[0].Delivery != tc.want && !(rows[0].Delivery == nil && tc.want == "") {
 			t.Errorf("%s: delivery = %+v, want %q", tc.name, rows, tc.want)
 		}
 		for _, viewer := range []string{"", "bob"} {

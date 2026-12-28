@@ -146,7 +146,7 @@ func (g *GitLabPublisher) Reconcile(ctx context.Context, request PublishRequest)
 		return Outcome{}, errors.New("provider reconciliation is unavailable")
 	}
 	if !found {
-		return Outcome{}, errors.New("provider reconciliation is unresolved")
+		return Outcome{}, ErrPublicationAbsent
 	}
 	return g.outcomeFor(match, request), nil
 }
