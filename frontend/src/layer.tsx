@@ -248,13 +248,25 @@ export function Sheet({ open, onClose, className, label, labelledBy, describedBy
   children: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const shouldBeOpen = useRef(open);
+  useLayoutEffect(() => {
+    shouldBeOpen.current = open;
+  });
   useLayer(dialog, open, { close: onClose, modal: true, initialFocus, returnFocus, kept });
   return <dialog id={id} ref={dialog} className={className} aria-modal="true" aria-label={label} aria-labelledby={labelledBy} aria-describedby={describedBy}
     onCancel={(event) => {
       event.preventDefault();
       onClose();
     }}
-    onClose={() => { if (open) onClose(); }}
+    onClose={() => {
+      if (!open) return;
+      onClose();
+      // The Back button of a phone can close a dialog without asking. When onClose kept it, show it again,
+      // because the page behind it is still inert.
+      requestAnimationFrame(() => {
+        if (shouldBeOpen.current && dialog.current?.isConnected && !dialog.current.open) dialog.current.showModal();
+      });
+    }}
     onClick={(event) => {
       if (event.target !== event.currentTarget) return;
       const box = event.currentTarget.getBoundingClientRect();

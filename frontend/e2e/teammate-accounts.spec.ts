@@ -153,6 +153,8 @@ test('an operator resets a password, and removing a teammate ends their access',
   await expect(confirm.getByText('Their past tickets keep their name.')).toBeVisible();
   await confirm.getByRole('button', { name: 'Keep user', exact: true }).click();
   await expect(confirm).toHaveCount(0);
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Remove Sam Ortiz', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
   await expect(menu).toBeFocused();
   await expect(teammateCard(page).locator('li', { hasText: 'Sam Ortiz' }).getByText('Must choose a password')).toBeVisible();
 

@@ -265,6 +265,8 @@ for (const [width, height] of [[390, 844], [768, 1024], [1024, 768], [1440, 900]
     await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
     await page.keyboard.press('Escape');
     await page.mouse.click(2, 2);
+    // The Back button of a phone can close a dialog without asking.
+    await dialog.evaluate((node: HTMLDialogElement) => node.close());
     await expect(password).toBeVisible();
     await button('Copy password').click();
     await expect(dialog).toContainText('Select the password and copy it by hand.');
