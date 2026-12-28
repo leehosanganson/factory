@@ -231,7 +231,7 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
 .workbench .thread-result .document-result { --page-edge: 0px; background: transparent; border: 0; padding: var(--space-1) 0; }
 .workbench .thread-result .document-result[data-notes] { padding-right: var(--space-6); }
 .workbench .thread-result .document-block > .line-note-add { left: auto; right: calc(-1 * var(--space-6)); }
-.workbench .thread-result .document-result > .markdown { font: var(--type-read); }
+.workbench .thread-result .document-result > .markdown { font: var(--type-body); line-height: 1.6; }
 .workbench .thread-result .markdown :is(h1,h2,h3,h4) { font: var(--type-section); }
 .workbench .thread-result .page-picture img { max-height: 65vh; }
 .workbench .request-peek .request-details { margin-top: 12px; border: 0; }
