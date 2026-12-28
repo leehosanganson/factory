@@ -7,6 +7,8 @@ async function ask(page: Page, task: string) {
   await startTicket(page);
   await sheet(page, 'New ticket').getByLabel('Ticket title', { exact: true }).fill(task);
   await sheet(page, 'New ticket').getByRole('button', { name: 'Start', exact: true }).click();
+  // Sending opens the ticket. A step that came before it would find the ticket over its page.
+  await expect(review(page)).toBeVisible();
 }
 When('I ask for {string}', ({ page }, task: string) => ask(page, task));
 Then('the ticket belongs to {string}', async ({ page }, project: string) => {

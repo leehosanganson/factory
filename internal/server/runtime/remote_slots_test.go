@@ -57,7 +57,7 @@ IFS= read -r task
 printf '%s\n' "$$" > "$PI_CODING_AGENT_DIR/$task.tmp"
 mv "$PI_CODING_AGENT_DIR/$task.tmp" "$PI_CODING_AGENT_DIR/$task.pid"
 while [ ! -f "$PI_CODING_AGENT_DIR/$task.release" ]; do sleep .02; done
-printf 'reply for %s\n' "$task"
+printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"reply for %s"}]}}\n' "$task"
 `), 0o700); err != nil {
 		t.Fatal(err)
 	}

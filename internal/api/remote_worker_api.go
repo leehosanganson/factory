@@ -42,6 +42,7 @@ const maxRemoteWorkerRepositories = 16
 type RemoteWorkerStore interface {
 	ClaimRemoteAttempt(context.Context, string, string, string, []string, bool) (restjobs.AttemptClaim, error)
 	HeartbeatRemoteAttempt(restjobs.AttemptHandle) (bool, error)
+	RecordStepForAttempt(restjobs.AttemptHandle, restjobs.Step) error
 	FinishRemoteAttempt(restjobs.AttemptHandle, restjobs.Status, restjobs.VerificationEvidence) error
 }
 
@@ -406,6 +407,9 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			worker.handIn = request.HandIn && request.ThreadSessions
 			worker.deliveryBoot = ""
 			worker.secretCheck = false
+			if r.Header.Get("Factory-Steps") == "1" {
+				w.Header().Set("Factory-Steps", "1")
+			}
 			if r.Header.Get("Factory-Delivery") == "1" {
 				worker.deliveryBoot = request.BootID
 				w.Header().Set("Factory-Delivery", "1")
@@ -876,6 +880,10 @@ func (h *Handler) remoteProviderIntent(w http.ResponseWriter, r *http.Request, s
 func (h *Handler) remoteHeartbeat(w http.ResponseWriter, r *http.Request, store RemoteWorkerStore, jobID string) {
 	var request struct {
 		remoteAttemptRequest
+		Step *struct {
+			Code  string `json:"code"`
+			AgeMS *int64 `json:"age_ms"`
+		} `json:"step,omitempty"`
 		ExecutionReady *bool `json:"execution_ready,omitempty"`
 	}
 	if !decodeRemoteWorkerJSON(w, r, &request, min(h.config.MaxRequestBodyBytes, maxRemoteWorkerRequestBytes)) {
@@ -886,10 +894,22 @@ func (h *Handler) remoteHeartbeat(w http.ResponseWriter, r *http.Request, store 
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
+	var step restjobs.Step
+	if report := request.Step; report != nil {
+		step = restjobs.Step{Code: report.Code, At: h.now().UTC()}
+		if !step.Valid() || report.AgeMS == nil || *report.AgeMS < 0 || *report.AgeMS > int64((1<<63-1)/time.Millisecond) {
+			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+			return
+		}
+		step.At = step.At.Add(-time.Duration(*report.AgeMS) * time.Millisecond)
+	}
 	cancellationRequested, err := store.HeartbeatRemoteAttempt(attempt)
 	if err != nil {
 		writeRemoteWorkerStoreError(w, err)
 		return
+	}
+	if request.Step != nil {
+		_ = store.RecordStepForAttempt(attempt, step)
 	}
 	h.recordBusy(attempt.WorkerID)
 	if request.ExecutionReady != nil {

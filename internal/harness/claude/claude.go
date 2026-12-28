@@ -102,7 +102,8 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 		task.StateDir = task.WorkDir
 		args = append(args, plain...)
 	} else {
-		args = append(args, "--permission-mode", "bypassPermissions")
+		args[2] = "stream-json"
+		args = append(args, "--verbose", "--permission-mode", "bypassPermissions")
 		args = append(args, ownerSetup...)
 	}
 	if r.Model != "" {
@@ -162,6 +163,14 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	cmd.WaitDelay = 2 * time.Second
 	output := workflow.NewBoundedOutputWriter(ctx, nil, task.ReplyLimit)
 	cmd.Stdout = output
+	var stream harness.JSONLines
+	if !task.TextOnly {
+		stream.Event = events(task.OnStep, func(text string) {
+			output = workflow.NewBoundedOutputWriter(ctx, nil, task.ReplyLimit)
+			_, _ = output.Write([]byte(text))
+		})
+		cmd.Stdout = &stream
+	}
 	cmd.Stderr = task.Log
 	if err := harness.RunStarted(cmd, task.Started); err != nil {
 		if ctx.Err() != nil {
@@ -169,6 +178,7 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 		}
 		return harness.Reply{}, errors.New("Claude Code did not complete successfully")
 	}
+	stream.Flush()
 	raw := strings.ToValidUTF8(strings.TrimSuffix(output.String(), workflow.OutputTruncatedMarker), "")
 	reply := strings.TrimSpace(workflow.TerminalSafeText(raw))
 	return harness.Reply{Text: reply, Truncated: reply != "" && output.Truncated()}, nil

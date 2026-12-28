@@ -36,8 +36,8 @@ func TestRunInsideHostSandboxCannotReadOutsideSecret(t *testing.T) {
 	exe := filepath.Join(root, "pi")
 	if err := os.WriteFile(exe, []byte(`#!/bin/sh
 IFS= read -r prompt
-printf 'reply:%s\n' "$prompt"
-if cat "$SECRET_PATH" 2>/dev/null; then echo LEAK; fi
+if cat "$SECRET_PATH" >/dev/null 2>&1; then prompt=LEAK; fi
+printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"reply:%s"}]}}\n' "$prompt"
 echo edited > "$PWD/result.txt"
 `), 0o700); err != nil {
 		t.Fatal(err)
@@ -81,10 +81,12 @@ func TestPiLoginIsReadableButNotWritableInsideTheSandbox(t *testing.T) {
 	exe := filepath.Join(root, "pi")
 	if err := os.WriteFile(exe, []byte(`#!/bin/sh
 IFS= read -r prompt
+printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"'
 for file in auth models settings; do
 	cat "$PI_FOLDER/$file.json" 2>/dev/null
-	if [ -e "$PI_FOLDER/$file.json" ] && echo TAMPER > "$PI_FOLDER/$file.json" 2>/dev/null; then echo WRITABLE; fi
+	if [ -e "$PI_FOLDER/$file.json" ] && echo TAMPER > "$PI_FOLDER/$file.json" 2>/dev/null; then printf WRITABLE; fi
 done
+echo '"}]}}'
 `), 0o700); err != nil {
 		t.Fatal(err)
 	}

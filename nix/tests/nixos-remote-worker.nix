@@ -22,7 +22,7 @@ let
       if cat "$file" > /dev/null; then echo "$file"; fi
     done > readable.txt
     if ${pkgs.util-linux}/bin/dmesg > /dev/null; then echo kernel-log >> readable.txt; fi
-    echo 'Created task.txt.'
+    echo '{"type":"result","subtype":"success","result":"Created task.txt."}'
   '';
 in
 pkgs.testers.runNixOSTest {

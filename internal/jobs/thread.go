@@ -104,6 +104,7 @@ type ThreadSummary struct {
 	// Latest Job inputs for dashboard cards only. Never copy diagnostic text into listings.
 	LatestStatus Status `json:"-"`
 	LatestAgent  string `json:"-"`
+	Step         *Step  `json:"-"`
 	LatestJob    string `json:"-"`
 	// LatestRepository is the project of the latest Job, which can differ from Repository.
 	LatestRepository string `json:"-"`
@@ -492,6 +493,9 @@ func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 	if len(snapshot.Jobs) > 0 {
 		latest := snapshot.Jobs[len(snapshot.Jobs)-1]
 		summary.LatestJob = latest.ID
+		if latest.Status == StatusRunning && len(latest.Steps) > 0 {
+			summary.Step = &latest.Steps[len(latest.Steps)-1]
+		}
 		summary.LatestRepository = latest.Request.Repository
 		summary.LatestStatus = latest.Status
 		summary.LatestSubmitter = latest.Submitter

@@ -86,7 +86,7 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	} else {
 		// Pi loads the extensions, skills and MCP servers in the agent folder of the Worker's owner. --no-approve leaves
 		// out a project's own (.pi and .agents/skills), which could run anything as the Worker.
-		args = append(args, "--session-dir", task.StateDir, "--no-approve")
+		args = append(args, "--mode", "json", "--session-dir", task.StateDir, "--no-approve")
 		if task.Resume {
 			matches, err := filepath.Glob(filepath.Join(task.StateDir, "*_thread.jsonl"))
 			if err != nil || len(matches) != 1 {
@@ -132,10 +132,27 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	cmd.WaitDelay = 2 * time.Second
 	output := workflow.NewBoundedOutputWriter(ctx, nil, task.ReplyLimit)
 	cmd.Stdout = output
+	var stream harness.JSONLines
+	failure := ""
+	if !task.TextOnly {
+		stream.Event = events(task.OnStep, func(text, reason string) {
+			failure = reason
+			output = workflow.NewBoundedOutputWriter(ctx, nil, task.ReplyLimit)
+			_, _ = output.Write([]byte(text))
+		})
+		cmd.Stdout = &stream
+	}
 	cmd.Stderr = task.Log
 	if err := harness.RunStarted(cmd, task.Started); err != nil {
 		if ctx.Err() != nil {
 			return harness.Reply{}, ctx.Err()
+		}
+		return harness.Reply{}, errors.New("Pi did not complete successfully")
+	}
+	stream.Flush()
+	if failure != "" {
+		if task.Log != nil {
+			_, _ = fmt.Fprintln(task.Log, failure)
 		}
 		return harness.Reply{}, errors.New("Pi did not complete successfully")
 	}

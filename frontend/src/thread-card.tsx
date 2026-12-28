@@ -10,6 +10,7 @@ import { AgentNames, Face } from './face';
 import { CardLabels, CardPriority } from './ticket-marks';
 import { ProjectPictureMark } from './project-pictures';
 import { useCardFit } from './card-fit';
+import { LiveStep, type AgentStep } from './live-step';
 import { useClockWords } from './card-clock';
 import { plainInline } from './markdown';
 import { deliveryWords, type Delivery } from './work-copy';
@@ -22,7 +23,7 @@ export type Priority = 'urgent' | 'high' | 'medium' | 'low';
 // mine is false for someone else's request in the project listing; those rows are read-only and carry the project alias.
 // question is the one-line preview of what the agent asked, sent only to the submitter while the request waits.
 // run_agent is the latest run's public label; assigned_agent is a saved choice.
-export type Thread = { id: string; asset_id?: string; title?: string; task?: string; state?: string; status: string; via?: string; via_for?: string; outcome?: 'failed' | 'stopped'; failure?: string; failure_reason?: string; question?: string; agent?: string; run_agent?: string; assigned_agent?: string; stopping?: boolean; can_stop?: boolean; queued?: boolean; waiting?: string; check?: string; check_count?: number; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; delivery?: 'folder' | 'download' | Delivery; owner?: string; owner_name?: string; owner_mine?: boolean; start_date?: string; due_date?: string; priority?: Priority; labels?: string[]; position?: number };
+export type Thread = { id: string; step?: AgentStep; asset_id?: string; title?: string; task?: string; state?: string; status: string; via?: string; via_for?: string; outcome?: 'failed' | 'stopped'; failure?: string; failure_reason?: string; question?: string; agent?: string; run_agent?: string; assigned_agent?: string; stopping?: boolean; can_stop?: boolean; queued?: boolean; waiting?: string; check?: string; check_count?: number; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; delivery?: 'folder' | 'download' | Delivery; owner?: string; owner_name?: string; owner_mine?: boolean; start_date?: string; due_date?: string; priority?: Priority; labels?: string[]; position?: number };
 
 // threadLabel is the card text: the owner-visible title, a ticket's task, or the day the request was made when neither is visible.
 export function threadLabel(thread: Pick<Thread, 'title' | 'task' | 'created_at'>) {
@@ -248,6 +249,7 @@ function Card({ thread, row, selected, registerTicket, onSelect, onCheck, asking
       {(menuTools || canMark) && <IconButton icon="more" title="More" label={menuTools && asking === thread.id ? 'Sending…' : 'More'} aria-haspopup="menu" aria-expanded={menuOpen} aria-disabled={menuTools && asking === thread.id ? true : undefined}
         onClick={() => { if (menuTools && asking === thread.id) return; setRevealed(false); onMenu(thread.id); }}/>}
     </div>}
+    {live && !reason && thread.step && <LiveStep step={thread.step}/>}
     {reason && <p className="ticket-reason" title={reason}>{quoted && <span className="visually-hidden">Question for you: </span>}{reason}</p>}
     <div className="ticket-label">
       {project && <div className="card-place">{projectID && <ProjectPictureMark mark={{ id: projectID, name: project, picture: picture ?? '' }}/>}<span className="ticket-project">{project}</span></div>}

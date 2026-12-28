@@ -91,6 +91,7 @@ func runThreadChanges(t *testing.T, watched, writer ThreadStore, settle time.Dur
 		t.Fatalf("a new watch reported %v from before it was ready", seen)
 	}
 	var jobID string
+	var attempt AttemptHandle
 	check := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -137,18 +138,22 @@ func runThreadChanges(t *testing.T, watched, writer ThreadStore, settle time.Dur
 			return err
 		}},
 		{"started run", func() error {
-			claimed, err := writer.ClaimNext()
-			if err == nil && claimed.ID != jobID {
-				t.Fatalf("claimed %s, want %s", claimed.ID, jobID)
+			claimed, err := writer.(Store).ClaimNextAttempt()
+			attempt = claimed.Attempt
+			if err == nil && claimed.Job.ID != jobID {
+				t.Fatalf("claimed %s, want %s", claimed.Job.ID, jobID)
 			}
 			return err
+		}},
+		{"agent step", func() error {
+			return writer.(Store).RecordStepForAttempt(attempt, Step{Code: "reading", At: time.Now().UTC()})
 		}},
 		{"cancellation request", func() error { _, err := writer.Cancel(jobID); return err }},
 		{"stop instruction", func() error {
 			_, err := writer.(EntryStore).AddComment(t.Context(), Comment{ThreadID: before, Author: "alice", Key: "redirect", Body: "instead", SteerJobID: jobID, Stop: true, CanStart: true})
 			return err
 		}},
-		{"finished run and queued follow-up", func() error { return writer.Finish(jobID, StatusCanceled) }},
+		{"finished run and queued follow-up", func() error { return writer.(Store).FinishAttempt(attempt, StatusCanceled) }},
 		{"completion", func() error { _, err := writer.CompleteThreadAs(before, "alice", false); return err }},
 	} {
 		check(step.run())

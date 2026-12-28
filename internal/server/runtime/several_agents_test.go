@@ -27,7 +27,7 @@ if [ -n "$CLAUDE_CONFIG_DIR" ] && [ "${said%% *}" = start ]; then
 fi
 touch "$0.started" 2>/dev/null
 sleep 0.4
-echo "$said"
+printf '{"type":"result","result":"%s"}\n' "$said"
 `, 0o700)
 	w.config.HarnessProfiles = map[string]restserver.RemoteHarnessConfig{}
 	for _, name := range []string{"claude", "reviewer", "writer"} {

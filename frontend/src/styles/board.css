@@ -195,6 +195,11 @@ body:has(.request-composer[open]) { overflow: hidden; }
 /* The face sets the size of the row; its larger touch target hangs over the edges. */
 .ticket-lanes .ticket-progress .assignee-picker.is-compact { width: var(--face-size); height: var(--face-size); align-items: center; justify-content: center; }
 .ticket-lanes .ticket-progress .assignee-picker.is-compact .assignee-trigger { flex: none; justify-content: center; margin-inline: 0; }
+/* On a narrow card the words are cut, never the time. */
+.live-step { display: flex; margin: 0; white-space: pre; color: var(--muted); font: var(--type-small); font-variant-numeric: tabular-nums; }
+.live-step > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.live-step > :last-child:not(:first-child) { flex: none; }
+.workbench .ticket .live-step { grid-column: 1 / -1; margin-bottom: var(--space-2); }
 .workbench .ticket-lanes .ticket .ticket-reason { font: var(--type-small); color: var(--muted); }
 .workbench .ticket-lanes [data-lane="attention"] .ticket .ticket-reason { margin: 0 0 6px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .ticket-lanes .ticket-progress { gap: 5px; }

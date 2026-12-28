@@ -30,6 +30,10 @@
 .result-place-name { min-width: 0; overflow-wrap: anywhere; }
 .folder-result { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-width: 0; font-size: var(--text); }
 .folder-result[data-state="applied"] .result-place > svg:first-child { color: var(--ok); }
+.workbench .thread-review .earlier-steps > summary { min-height: 44px; font: var(--type-small); color: var(--muted); -webkit-tap-highlight-color: transparent; }
+.workbench .thread-review .earlier-steps > summary:hover { color: var(--accent); }
+.earlier-steps ol { margin: 0; padding: 0; font: var(--type-small); color: var(--muted); }
+.earlier-steps li { display: flex; justify-content: space-between; gap: var(--space-2); padding-block: var(--space-1); font-variant-numeric: tabular-nums; }
 /* The step the Worker recorded last, as one bar for each step. */
 .step-line { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text); color: var(--ink-soft); }
 .step-track { display: inline-flex; gap: 3px; }
@@ -218,6 +222,7 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
 .workbench .ticket-facts .mark-priority[data-priority=high] { color: var(--warn); }
 .workbench .thread-result > :is(.thread-due, .thread-goal) { margin: 0 0 24px; padding: 12px; background: var(--well); border-radius: var(--radius-md); }
 .workbench .thread-result .current-attempt { padding: 0; border: none; gap: 12px; }
+.current-attempt > .agent-byline:first-child { margin-top: var(--space-3); }
 .current-attempt .agent-byline { display: flex; align-items: center; justify-content: space-between; font: var(--type-item); }
 .agent-byline time { font: var(--type-small); color: var(--muted); }
 .current-attempt .step-track { flex: 1; max-width: 200px; gap: 4px; }

@@ -670,6 +670,7 @@ type Snapshot struct {
 	Provider              *ProviderOutcome      `json:"provider,omitempty"`
 	Verification          *VerificationEvidence `json:"verification,omitempty"`
 	Worker                *WorkerSummary        `json:"worker,omitempty"`
+	Steps                 []Step                `json:"-"`
 	Progress              *ProgressSummary      `json:"progress,omitempty"`
 	// ClaimedAgent is the agent the latest claim ran the Job on. It is set only
 	// from remote claim records and is never part of the public JSON form.
@@ -798,6 +799,7 @@ type Store interface {
 	WaitClaimAttempt(ctx context.Context) (AttemptClaim, error)
 	HeartbeatAttempt(AttemptHandle) error
 	AddEventForAttempt(AttemptHandle, string, string) error
+	RecordStepForAttempt(AttemptHandle, Step) error
 	RecordProgressForAttempt(AttemptHandle, ProgressSummary) error
 	RecordProviderAttemptForAttempt(AttemptHandle, ProviderAttempt) error
 	MarkProviderAttemptUncertainForAttempt(AttemptHandle) error
@@ -2431,6 +2433,7 @@ func cloneSnapshot(snapshot Snapshot) Snapshot {
 		snapshot.Verification = &copy
 	}
 	snapshot.Worker = cloneWorker(snapshot.Worker)
+	snapshot.Steps = slices.Clone(snapshot.Steps)
 	snapshot.Progress = cloneProgress(snapshot.Progress)
 	return snapshot
 }

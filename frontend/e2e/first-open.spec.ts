@@ -316,8 +316,11 @@ test('linking works again after Back from the service', async ({ page }) => {
   await expect.poll(() => started).toBe(1);
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
   await expect(card.getByRole('button', { name: 'Link GitHub', exact: true })).toHaveAttribute('aria-disabled', 'false');
+  // A test that ends while the page is leaving cannot remove its routes.
+  const left = page.waitForResponse('**/stand-in-service');
   await card.getByRole('button', { name: 'Continue to Google', exact: true }).click();
   await expect.poll(() => started).toBe(2);
+  await left;
 });
 
 test('a refused sign-in is explained between the password and the button, and the password is ready to retype', async ({ page }) => {
