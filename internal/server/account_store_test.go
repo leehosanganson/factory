@@ -500,6 +500,12 @@ func TestFailedWriteChangesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if _, err := store.SetEmail("dana", "a@b"); accountCode(err) != "unavailable" {
+		t.Fatal("email write not refused")
+	}
+	if _, err := store.SetTeammateEnabled("dana", false); accountCode(err) != "unavailable" {
+		t.Fatal("disable not refused")
+	}
 	if _, _, err := store.AddTeammate("Eve", "eve"); accountCode(err) != "unavailable" {
 		t.Fatalf("add in read-only directory: %v", err)
 	}

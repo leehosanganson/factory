@@ -12,18 +12,20 @@ import (
 )
 
 const (
-	teammatesPath      = "/ui/api/v1/teammates"
-	teammateResetPath  = "/ui/api/v1/teammates/reset"
-	teammateRemovePath = "/ui/api/v1/teammates/remove"
-	teamNamePath       = "/ui/api/v1/teammates/team-name"
-	memberInvitesPath  = "/ui/api/v1/teammates/member-invites"
-	accountNamePath    = "/ui/api/v1/account/name"
-	changePasswordPath = "/ui/api/v1/account/password"
+	teammatesPath       = "/ui/api/v1/teammates"
+	teammateEmailPath   = teammatesPath + "/email"
+	teammateEnabledPath = teammatesPath + "/enabled"
+	teammateResetPath   = "/ui/api/v1/teammates/reset"
+	teammateRemovePath  = "/ui/api/v1/teammates/remove"
+	teamNamePath        = "/ui/api/v1/teammates/team-name"
+	memberInvitesPath   = "/ui/api/v1/teammates/member-invites"
+	accountNamePath     = "/ui/api/v1/account/name"
+	changePasswordPath  = "/ui/api/v1/account/password"
 )
 
 func isAccountPath(path string) bool {
 	switch path {
-	case accountNamePath, teammatesPath, teamNamePath, memberInvitesPath, teammateResetPath, teammateRemovePath, teammateTwoStepResetPath, changePasswordPath, invitesPath, inviteRevokePath:
+	case accountNamePath, teammatesPath, teammateEmailPath, teammateEnabledPath, teamNamePath, memberInvitesPath, teammateResetPath, teammateRemovePath, teammateTwoStepResetPath, changePasswordPath, invitesPath, inviteRevokePath:
 		return true
 	}
 	return isTwoStepPath(path) || isAccountSignInPath(path)
@@ -61,6 +63,10 @@ func (h *Handler) serveAccounts(w http.ResponseWriter, r *http.Request) {
 		h.listTeammates(w)
 	case r.URL.Path == teammatesPath && r.Method == http.MethodPost && operator:
 		h.addTeammate(w, r)
+	case r.URL.Path == teammateEmailPath && r.Method == http.MethodPost && operator:
+		h.saveEmail(w, r)
+	case r.URL.Path == teammateEnabledPath && r.Method == http.MethodPost && operator:
+		h.saveEnabled(w, r)
 	case r.URL.Path == teamNamePath && r.Method == http.MethodPost && operator:
 		h.saveTeamName(w, r)
 	case r.URL.Path == memberInvitesPath && r.Method == http.MethodPost && operator:
@@ -145,6 +151,9 @@ func (h *Handler) saveOwnName(w http.ResponseWriter, r *http.Request, current se
 }
 
 type teammateView struct {
+	Email              string `json:"email"`
+	HasPassword        bool   `json:"has_password"`
+	Removed            bool   `json:"removed"`
 	Username           string `json:"username"`
 	Name               string `json:"name"`
 	PrincipalID        string `json:"principal_id"`
@@ -159,7 +168,7 @@ type teammateView struct {
 }
 
 func viewTeammate(teammate restserver.Teammate) teammateView {
-	return teammateView{Username: teammate.Username, Name: teammate.Name, PrincipalID: teammate.PrincipalID, Enabled: teammate.Enabled, MustChangePassword: teammate.MustChangePassword, CreatedAt: teammate.CreatedAt, TwoStep: teammate.TwoStep, SignInProviders: teammate.SignInProviders}
+	return teammateView{Removed: teammate.Removed, Email: teammate.Email, HasPassword: teammate.HasPassword, Username: teammate.Username, Name: teammate.Name, PrincipalID: teammate.PrincipalID, Enabled: teammate.Enabled, MustChangePassword: teammate.MustChangePassword, CreatedAt: teammate.CreatedAt, TwoStep: teammate.TwoStep, SignInProviders: teammate.SignInProviders}
 }
 
 func (h *Handler) listTeammates(w http.ResponseWriter) {
@@ -221,18 +230,73 @@ func (h *Handler) saveMemberInvites(w http.ResponseWriter, r *http.Request, curr
 
 func (h *Handler) addTeammate(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		Name     string `json:"name"`
-		Username string `json:"username"`
+		Name     string  `json:"name"`
+		Email    *string `json:"email"`
+		Username string  `json:"username"`
 	}
 	if !decodeAccountBody(w, r, &input) {
 		return
 	}
-	teammate, password, err := h.accounts.AddTeammate(input.Name, input.Username)
+	var teammate restserver.Teammate
+	var password string
+	var err error
+	switch {
+	case input.Email == nil:
+		teammate, password, err = h.accounts.AddTeammate(input.Name, input.Username)
+	case input.Username == "":
+		teammate, password, err = h.accounts.AddTeammateByEmail(input.Name, *input.Email)
+	default:
+		writeAccountError(w, http.StatusBadRequest, "invalid_request", "Use an email address or a username.")
+		return
+	}
 	if err != nil {
 		writeAccountFailure(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"teammate": viewTeammate(teammate), "starting_password": password})
+}
+
+func (h *Handler) saveEmail(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Username string  `json:"username"`
+		Email    *string `json:"email"`
+	}
+	if !decodeAccountBody(w, r, &input) {
+		return
+	}
+	if input.Username == "" || input.Email == nil {
+		writeAccountError(w, http.StatusBadRequest, "invalid_request", "The request is not valid for this action.")
+		return
+	}
+	teammate, err := h.accounts.SetEmail(input.Username, *input.Email)
+	if err != nil {
+		writeAccountFailure(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"teammate": viewTeammate(teammate)})
+}
+
+func (h *Handler) saveEnabled(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Username string `json:"username"`
+		Enabled  *bool  `json:"enabled"`
+	}
+	if !decodeAccountBody(w, r, &input) {
+		return
+	}
+	if input.Username == "" || input.Enabled == nil {
+		writeAccountError(w, http.StatusBadRequest, "invalid_request", "The request is not valid for this action.")
+		return
+	}
+	teammate, err := h.accounts.SetTeammateEnabled(input.Username, *input.Enabled)
+	if err != nil {
+		writeAccountFailure(w, err)
+		return
+	}
+	if !teammate.Enabled {
+		h.endSessions(r, input.Username)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"teammate": viewTeammate(teammate)})
 }
 
 func (h *Handler) resetTeammate(w http.ResponseWriter, r *http.Request) {
@@ -266,11 +330,11 @@ func (h *Handler) removeTeammate(w http.ResponseWriter, r *http.Request, current
 		return
 	}
 	teammate, cancelled, err := h.accounts.RemoveTeammate(input.Username)
-	h.endSessions(r, input.Username)
 	if err != nil {
 		writeAccountFailure(w, err)
 		return
 	}
+	h.endSessions(r, input.Username)
 	h.tidyAgentKeys(r.Context(), input.Username)
 	if cancelled > 0 {
 		h.logf("%d open invites cancelled with their maker's removal: account %s, by %s", cancelled, h.accountDigest(input.Username), h.accountDigest(current.username))
@@ -303,7 +367,7 @@ func writeAccountFailure(w http.ResponseWriter, err error) {
 	}
 	status := http.StatusConflict
 	switch accountErr.Code {
-	case "invalid_name", "invalid_username", "invalid_password", "same_password", "invalid_expiry", "invalid_team_name":
+	case "email_invalid", "invalid_name", "invalid_username", "invalid_password", "same_password", "invalid_expiry", "invalid_team_name":
 		status = http.StatusBadRequest
 	case "wrong_password", "wrong_code", "forbidden":
 		status = http.StatusForbidden
