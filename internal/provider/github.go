@@ -132,10 +132,13 @@ func (g *GitHubPublisher) Publish(ctx context.Context, request PublishRequest) (
 		}
 		outcome = outcomeFor(created, request, branch)
 	}
-	// The request is confirmed. A failed edit cannot undo that publication.
+	// The request is confirmed. A failed edit cannot undo that publication, but an answer that shows another state can.
 	if found || request.needsNumber() {
 		var updated PullRequest
-		_ = g.doJSON(ctx, http.MethodPatch, endpoint+"/"+fmt.Sprint(outcome.Number), request.updateText(outcome.Number, "body"), &updated)
+		err := g.doJSON(ctx, http.MethodPatch, endpoint+"/"+fmt.Sprint(outcome.Number), request.updateText(outcome.Number, "body"), &updated)
+		if err == nil && (updated.Number != outcome.Number || !validPullRequest(updated, request, branch)) {
+			return Outcome{}, fmt.Errorf("%w: GitHub pull request update identity mismatch", ErrUncertain)
+		}
 	}
 	return outcome, nil
 }

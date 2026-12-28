@@ -3,6 +3,7 @@ package restprovider
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -71,7 +72,7 @@ func TestRetryKeepsConfirmedRequestWhenUnnumberedDescriptionEditFails(t *testing
 
 func TestNumberedRequest(t *testing.T) {
 	for _, provider := range []string{"github", "gitlab"} {
-		for _, scenario := range []string{"create", "lost update", "retry"} {
+		for _, scenario := range []string{"create", "lost update", "retry", "closed meanwhile"} {
 			t.Run(provider+"/"+scenario, func(t *testing.T) {
 				c := Change{JobID: testJobID, Task: "fix this"}
 				c.SetPullRequest("fix(worker): report result #{number}\n## What changed\nRequest {number}\n## Why\nDetails\n## GitHub Issue\nNone\n## How to verify\nRead it\n## End-to-end test evidence\nNot run")
@@ -104,6 +105,12 @@ func TestNumberedRequest(t *testing.T) {
 					}
 					return "[]"
 				}
+				edited := func(item string) string {
+					if scenario == "closed meanwhile" {
+						return strings.NewReplacer(`"state":"opened"`, `"state":"closed"`, `"state":"open"`, `"state":"closed"`).Replace(item)
+					}
+					return item
+				}
 				var pub Publisher
 				req := gitLabTestRequest()
 				if provider == "gitlab" {
@@ -115,7 +122,7 @@ func TestNumberedRequest(t *testing.T) {
 						if id != "19" {
 							t.Errorf("iid %s", id)
 						}
-						return check("PUT", "description", fields), mr
+						return check("PUT", "description", fields), edited(mr)
 					}
 					pub = f.publisher(t, noPush)
 				} else {
@@ -140,6 +147,10 @@ func TestNumberedRequest(t *testing.T) {
 							t.Errorf("path %s", r.URL.Path)
 						}
 						w.WriteHeader(check(r.Method, "body", fields))
+						if r.Method == "PATCH" {
+							fmt.Fprint(w, edited(pr))
+							return
+						}
 						fmt.Fprint(w, pr)
 					}))
 					defer s.Close()
@@ -152,6 +163,12 @@ func TestNumberedRequest(t *testing.T) {
 				}
 				if scenario != "retry" {
 					want = "POST " + want
+				}
+				if scenario == "closed meanwhile" {
+					if !errors.Is(err, ErrUncertain) || strings.Join(writes, " ") != want {
+						t.Fatalf("closed request: %+v %v writes %v", out, err, writes)
+					}
+					return
 				}
 				if err != nil || out.Number != 19 || strings.Join(writes, " ") != want {
 					t.Fatalf("%+v %v writes %v", out, err, writes)
