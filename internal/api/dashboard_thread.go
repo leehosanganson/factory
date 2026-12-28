@@ -327,6 +327,9 @@ func (h *Handler) projectDashboardThreadSummaries(threads []restjobs.ThreadSumma
 			}
 		}
 		if d := deliveries[thread.LatestJob]; d != nil {
+			if !restjobs.ReadsThreadJob(callerID, thread.Submitter, thread.Owner, thread.LatestSubmitter) {
+				d.Result = nil
+			}
 			row.Delivery = d
 		}
 		result = append(result, row)
@@ -450,6 +453,9 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 		case holds:
 			outcome := projectTeammateThreadJob(job, false)
 			outcome.Interrupted = h.interrupted(job)
+			if delivery != nil {
+				delivery.Result = nil
+			}
 			outcome.Delivery = delivery
 			outcome.CanAccept = canAccept
 			outcome.FolderResult = folder

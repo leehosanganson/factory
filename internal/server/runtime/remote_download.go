@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	"github.com/leehosanganson/factory/internal/secretscan"
 )
 
 // maxDownloadBytes caps the finished download zip. A larger change gets no download.
@@ -55,6 +56,9 @@ func buildDownload(ctx context.Context, worktree, title string, info *copyInfo) 
 		base = info.Base
 	}
 	if err := filterDownload(ctx, worktree, env, base, info); err != nil {
+		if errors.Is(err, errDownloadTooLarge) {
+			return nil, nil
+		}
 		return nil, err
 	}
 	entries, err := remoteDownloadEntries(ctx, worktree, env, base)
@@ -89,6 +93,9 @@ func buildDownload(ctx context.Context, worktree, title string, info *copyInfo) 
 			return nil, nil
 		}
 		return nil, errors.New("build download")
+	}
+	if !secretscan.Scan(ctx, []secretscan.Piece{{Path: "Title", Text: title}}).Clean() {
+		title = "Factory work"
 	}
 	readme := []byte(remoteDownloadReadme(title, deleted, notIncluded))
 	if info.Commit != "" {

@@ -467,7 +467,14 @@ func (h *Handler) deliveries(ctx context.Context, ids []string, admin bool) map[
 }
 
 // The caller has already passed TicketOf and the ticket holder check.
-func (h *Handler) queueDelivery(ctx context.Context, id string, check bool) error {
+func (h *Handler) queueDelivery(ctx context.Context, id string, check bool, commit, actor string) error {
+	if commit != "" {
+		store, ok := h.config.RemoteWorkerAPI.Store.(*restjobs.PostgresStore)
+		if !ok {
+			return restjobs.ErrInvalidTransition
+		}
+		return store.AllowDelivery(ctx, id, commit, actor)
+	}
 	return h.manager.(deliveryStore).QueueDelivery(ctx, id, check)
 }
 

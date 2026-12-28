@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/leehosanganson/factory/internal/secretscan"
 )
 
 func initialDelivery(t *testing.T) (*PostgresStore, AttemptClaim, string) {
@@ -135,6 +137,72 @@ func TestClosedDelivery(t *testing.T) {
 	}
 	if s.QueueDelivery(t.Context(), a.Job.ID, false) == nil {
 		t.Fatal("queued on completed ticket")
+	}
+}
+
+func TestRetryChecksSecrets(t *testing.T) {
+	for _, approve := range []bool{false, true} {
+		s, a, thread := initialDelivery(t)
+		ctx := t.Context()
+		id := a.Job.ID
+		worker := a.Attempt.WorkerID
+		if err := s.FinishRemotePublicationAttempt(a.Attempt, StatusFailed, VerificationEvidence{Failure: FailurePushRefused}, RemotePublicationResult{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.QueueDelivery(ctx, id, false); err != nil {
+			t.Fatal(err)
+		}
+		task, err := s.TakeDelivery(ctx, worker, "boot")
+		if err != nil || task == nil || task.Allowed {
+			t.Fatal("unchecked retry")
+		}
+		report := secretscan.Result{Findings: []secretscan.Finding{{Kind: "Secret", Path: "main.go", Line: 5}}, Total: 1, Checked: true}
+		if err := s.ResolveCheckedDelivery(ctx, id, worker, "boot", task.OwnerToken, task.Version, nil, true, &report); err != nil {
+			t.Fatal(err)
+		}
+		if s.QueueDelivery(ctx, id, false) == nil {
+			t.Fatal("ordinary retry allowed")
+		}
+		if approve {
+			if err := s.AllowDelivery(ctx, id, task.Commit, "alice"); err != nil {
+				t.Fatal(err)
+			}
+			send, err := s.TakeDelivery(ctx, worker, "boot")
+			if err != nil || send == nil || !send.Allowed {
+				t.Fatal("missing approval")
+			}
+			out := ProviderOutcome{Provider: "github", Repository: "acme/widget", Number: 7, URL: "https://github.com/acme/widget/pull/7", State: "open", Commit: send.Commit, Branch: "factory/job/" + id}
+			if err = s.ResolveDelivery(ctx, id, worker, "boot", send.OwnerToken, send.Version, &out, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, job, _, err := s.AdmitThreadJobAs(thread, "again", "alice", Request{Repository: "widget", Task: "again"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !approve {
+			// Bob holds the ticket now, but may not read Alice's earlier run.
+			if _, err := s.db.Exec("UPDATE factory_threads SET owner='bob' WHERE id=$1", thread); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.db.Exec("UPDATE factory_jobs SET submitter='bob' WHERE id=$1", job.ID); err != nil {
+				t.Fatal(err)
+			}
+			_, hint, err := s.PublicationContext(ctx, job.ID, task.Policy)
+			if err != nil || strings.Contains(hint, "main.go") || !strings.Contains(hint, "environment") {
+				t.Fatal("gave the locations to someone who may not read them", err)
+			}
+			if _, err := s.db.Exec("UPDATE factory_jobs SET submitter='alice' WHERE id=$1", job.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		base, hint, err := s.PublicationContext(ctx, job.ID, task.Policy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if approve && (base != task.Commit || hint != "") || !approve && (base != "" || !strings.Contains(hint, "main.go") || !strings.Contains(hint, "line 5") || !strings.Contains(hint, "environment")) {
+			t.Fatal("wrong next run context")
+		}
 	}
 }
 

@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log"
@@ -15,6 +16,7 @@ import (
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 	restprovider "github.com/leehosanganson/factory/internal/provider"
 	"github.com/leehosanganson/factory/internal/sandbox"
+	"github.com/leehosanganson/factory/internal/secretscan"
 	restserver "github.com/leehosanganson/factory/internal/server"
 	restworker "github.com/leehosanganson/factory/internal/worker"
 	"github.com/leehosanganson/factory/internal/workflow"
@@ -67,6 +69,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		ws, err = manager.CreateContext(ctx, id)
 	}
 	if err == nil && resume {
+		removeHeldDescriptions(ws.WorktreePath)
 		// A run that failed, or an older Factory, can have left a repository.
 		if err = restworker.RemoveNestedRepositories(ctx, ws.WorktreePath); err != nil {
 			log.Printf("job %s: its worktree is not safe to read with Git: %v", job.ID, err)
@@ -384,6 +387,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	var commit string
 	var publication *restjobs.RemotePublicationResult
+	var blocked bool
 	if err == nil && !unpublished && claim.Publication != nil && claim.Publication.Provider != "" {
 		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task, Reply: reply.Text, NoChecksReason: noChecksReason(plan.limitation), Files: evidence.Changes, FilesTruncated: evidence.ChangesTruncated}
 		change.SetPullRequest(pullRequest)
@@ -400,6 +404,19 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			change.Checks = append(change.Checks, restprovider.Check{Name: name, Outcome: check.Outcome})
 		}
 		commit, err = prepare(change)
+		if err == nil {
+			var report secretscan.Result
+			commit, report = restworker.CheckPublication(ctx, ws.WorktreePath, cmp.Or(claim.Published, ws.SourceRevision.Commit), commit, change, true)
+			if !report.Clean() {
+				blocked = true
+				publication, err = client.holdChanges(ctx, claim, ws.WorktreePath, commit, change, report)
+				evidence.Changes, evidence.ChangesTruncated = nil, false
+				evidence.Notes, evidence.NotesLeftOut = nil, nil
+				for i, c := range evidence.Checks {
+					evidence.Checks[i] = restjobs.VerificationCheck{Name: c.Name, Outcome: c.Outcome}
+				}
+			}
+		}
 		if err == nil {
 			sender := publisher
 			if since == saved && publisher != nil {
@@ -420,13 +437,15 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 		if errors.Is(err, restworker.ErrNoProviderChanges) {
 			evidence.Failure = restjobs.FailureNoChanges
+		} else if blocked && publication != nil && publication.Held != nil {
+			evidence.Failure = restjobs.FailureSecret
 		} else if errors.Is(err, restprovider.ErrPushRefused) {
 			evidence.Failure = restjobs.FailurePushRefused
 		} else if err != nil {
 			evidence.Failure = restjobs.FailurePublish
 		}
 	}
-	if err != nil && ctx.Err() == context.DeadlineExceeded && evidence.Failure != restjobs.FailurePushRefused {
+	if err != nil && ctx.Err() == context.DeadlineExceeded && evidence.Failure != restjobs.FailurePushRefused && !blocked {
 		evidence.Failure = restjobs.FailureTimeout
 	}
 	if err != nil && client.delivery.Load() && claim.FolderProject == nil && ws.SourceRevision.Commit != "" {
@@ -438,7 +457,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 		stop()
 	}
-	if thread {
+	if thread && !blocked {
 		evidence.Reply, evidence.ReplyTruncated = reply.Text, reply.Truncated
 	}
 	if err == nil {

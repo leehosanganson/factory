@@ -1580,14 +1580,14 @@
     "/v1/worker/claims": {
       "post": {
         "operationId": "claimWorkerJob",
-        "parameters": [ { "name": "Factory-Delivery", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Offer delivery and work copies. Use only if echoed." }, { "name": "Factory-Agent-Prompt", "in": "header", "schema": { "type": "string", "enum": [ "1" ] }, "description": "The Worker can add agent_prompt to the agent's prompt without changing the task." } ],
+        "parameters": [ { "name": "Factory-Secret-Check", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Offer secret holds with delivery. Use only if echoed." }, { "name": "Factory-Delivery", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Offer delivery and work copies. Use only if echoed." }, { "name": "Factory-Agent-Prompt", "in": "header", "schema": { "type": "string", "enum": [ "1" ] }, "description": "The Worker can add agent_prompt to the agent's prompt without changing the task." } ],
         "summary": "Claim a queued job for a remote Worker",
         "description": "Optional Worker-only endpoint, enabled by remote_worker_api on a PostgreSQL-backed Controller. It is authenticated with the separately configured shared-secret Worker bearer credential, not the human/operator API credential or worker-session credential. Claim ID retries from the same worker and boot return the same active claim and owner token only when the allowed repository set is exactly unchanged; reuse with a changed set, worker, or boot conflicts. Returns 204 when no queued job or worker capacity is available. The returned owner_token is a worker-only fencing value: it is present only in this authenticated claim response and is required for that attempt's heartbeat and finish. It is not exposed in public job snapshots. The HTTP API server does not terminate TLS; use HTTPS except for loopback-only development. Standalone Workers reject non-loopback HTTP unless the local config explicitly sets allow_insecure_http=true; redirects are not followed.",
         "security": [ { "remoteWorkerBearer": [] } ],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RemoteWorkerClaimRequest" } } } },
         "responses": {
-          "200": { "description": "A job and its fenced attempt were assigned.", "headers": { "Factory-Delivery": { "description": "Echoed when the Controller supports delivery and copy metadata.", "schema": { "type": "string", "enum": ["1"] } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RemoteWorkerClaimResponse" } } } },
-          "204": { "description": "No queued job or worker capacity is available.", "headers": { "Factory-Delivery": { "description": "Echoed when the Controller supports delivery and copy metadata.", "schema": { "type": "string", "enum": ["1"] } } } },
+          "200": { "description": "A job and its fenced attempt were assigned.", "headers": { "Factory-Secret-Check": { "schema": { "type": "string", "enum": ["1"] } }, "Factory-Delivery": { "description": "Echoed when the Controller supports delivery and copy metadata.", "schema": { "type": "string", "enum": ["1"] } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RemoteWorkerClaimResponse" } } } },
+          "204": { "description": "No queued job or worker capacity is available.", "headers": { "Factory-Secret-Check": { "schema": { "type": "string", "enum": ["1"] } }, "Factory-Delivery": { "description": "Echoed when the Controller supports delivery and copy metadata.", "schema": { "type": "string", "enum": ["1"] } } } },
           "400": { "$ref": "#/components/responses/InvalidRequest" },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "409": { "description": "The claim ID conflicts with a claim made by another worker, boot, or repository capability set.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
@@ -2280,7 +2280,8 @@
     },
     "/v1/jobs/{id}/publish": {
       "post": {
-        "operationId": "publishJob", "summary": "Send a refused commit again",
+        "operationId": "publishJob", "summary": "Retry a refused push or approve the exact held commit",
+        "requestBody": { "required": false, "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "required": ["allow_secrets", "commit"], "properties": { "allow_secrets": { "type": "boolean", "enum": [true] }, "commit": { "type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$" } } } } } },
         "security": [ { "bearerAuth": [] } ],
         "parameters": [ { "$ref": "#/components/parameters/JobId" } ],
         "responses": {
@@ -2289,7 +2290,7 @@
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "405": { "description": "POST only." },
-          "409": { "description": "delivery_uncertain, computer_offline or delivery_done." }
+          "409": { "description": "secret_held, delivery_uncertain, computer_offline or delivery_done." }
         }
       }
     },
@@ -2756,6 +2757,7 @@
         "properties": {
           "harness": { "$ref": "#/components/schemas/HarnessSettings" },
           "publication": { "$ref": "#/components/schemas/RemotePublicationPolicy" },
+          "published": { "type": "string", "description": "Last confirmed commit for this ticket and destination." },
           "github_project": { "$ref": "#/components/schemas/RemoteWorkerGitHubProject" },
           "git_project": { "$ref": "#/components/schemas/RemoteWorkerGitLinkProject" },
           "folder_project": { "type": "object", "additionalProperties": false, "required": [ "alias" ], "properties": { "alias": { "type": "string", "minLength": 1, "maxLength": 39, "pattern": "^[a-z0-9][a-z0-9-]{0,38}$", "description": "Name of the project folder under the Worker's projects folder." } }, "description": "A project in the Worker's projects folder. The job works in that folder and its result is stored there as a branch." },
@@ -2765,7 +2767,7 @@
           "project_notes": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": [ "alias", "title" ], "properties": { "alias": { "type": "string", "minLength": 1, "maxLength": 39, "pattern": "^[a-z0-9][a-z0-9-]{0,38}$" }, "title": { "type": "string" } } }, "description": "The other notebooks of the job's project on this Worker, for the agent to read. A notebook is named only when everyone who can open the job's folder can open it too, as decided at this claim. Missing when there is none, on text-only replies, and for a Worker that did not set project_notes. When the Controller cannot read the projects, the claim answers 503 and the Worker asks again with the same claim_id." },
           "past_tickets": { "type": "array", "maxItems": 50, "items": { "type": "object", "additionalProperties": false, "required": [ "id", "title", "finished" ], "properties": { "id": { "type": "string", "pattern": "^A-[1-9][0-9]{0,17}$" }, "title": { "type": "string" }, "finished": { "type": "string", "format": "date-time" }, "request": { "type": "string", "description": "What was asked, up to 4 KiB. Missing when the person the job is for sees only the title and the answer of this ticket." }, "answer": { "type": "string", "description": "The answer of the ticket's last run that succeeded, up to 4 KiB. Missing when there is none." } } }, "description": "The finished tickets of the job's project for the agent to read, the newest first and at most 256 KiB together. They are of the job's folder and of folders that everyone who can open the job's folder can open too, as decided at this claim. Missing when there is none, on text-only replies, for a Worker that did not set past_tickets, and on a server without PostgreSQL. When the Controller cannot read them, the claim answers 503 and the Worker asks again with the same claim_id." },
           "project_reply": { "type": "object", "additionalProperties": false, "properties": { "thread_id": { "type": "string", "description": "The ticket whose earlier work the agent's copy may start from. Missing while a run of the ticket is waiting or going on, and when the ticket has no run or is done." } }, "description": "Set only on a reply whose agent gets its own copy of the project. The claim then names the project but has no publication and no checks_preset, and only text may come back." },
-          "agent_prompt": { "type": "string", "description": "Private hand-in instructions, names and roles. Only sent with hand_in when the Worker sends Factory-Agent-Prompt: 1. Never include in search queries or publication text." },
+          "agent_prompt": { "type": "string", "description": "Private hand-in instructions, names and roles or guidance after a secret hold. Never include in search queries or publication text." },
           "hand_in": { "type": "boolean", "description": "The agent of this run may leave new notes and new tickets, and the finish may carry hand_in. Missing for other runs, for a Worker that does not claim with hand_in, and on a server without PostgreSQL." },
           "job": { "$ref": "#/components/schemas/RemoteWorkerJob" },
           "attempt": { "$ref": "#/components/schemas/RemoteWorkerAttempt" }
@@ -2841,7 +2843,8 @@
           "job_id": { "type": "string", "format": "uuid" }, "version": { "type": "integer", "format": "int64" },
           "owner_token": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
           "outcome": { "$ref": "#/components/schemas/ProviderOutcome" },
-          "absent": { "type": "boolean", "description": "True only after a complete negative check or a refused push. Never combine with an outcome." }
+          "secret_check": { "$ref": "#/components/schemas/SecretCheck" },
+          "absent": { "type": "boolean", "description": "True only after a complete negative check, a secret hold or a refused push. Never combine with an outcome." }
         }
       },
       "WorkerDeliveryResponse": {
@@ -2859,7 +2862,8 @@
           "owner_token": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "Secret for this answer only." },
           "check": { "type": "boolean", "description": "True requires a read-only lookup, never a push." },
           "commit": { "type": "string" }, "policy": { "$ref": "#/components/schemas/RemotePublicationPolicy" },
-          "text": { "type": "object", "description": "Original provider-intent description, unchanged.", "additionalProperties": true }
+          "allowed": { "type": "boolean", "description": "Skip the secret check only for this exact commit." }, "published": { "type": "string" },
+          "text": { "type": "object", "description": "Original description or digest of the locally retained description.", "additionalProperties": true }
         }
       },
       "WorkerDownloadRequest": {
@@ -3072,18 +3076,30 @@
           "base_branch": { "type": "string", "maxLength": 128 }
         }
       },
+      "SecretFinding": {
+        "type": "object", "additionalProperties": false, "required": ["kind", "path", "line"],
+        "properties": { "kind": { "enum": ["GitHub token", "Private key", "Password", "Secret"] }, "path": { "type": "string", "maxLength": 240 }, "line": { "type": "integer", "minimum": 1 } }
+      },
+      "SecretCheck": {
+        "type": "object", "required": ["findings", "findings_total", "checked"],
+        "properties": {
+          "findings": { "type": "array", "maxItems": 20, "items": { "$ref": "#/components/schemas/SecretFinding" } },
+          "findings_total": { "type": "integer", "minimum": 0 }, "checked": { "type": "boolean" }
+        }
+      },
       "RemotePublicationResult": {
         "type": "object", "additionalProperties": false,
         "description": "Outcome must match saved intent and is allowed only with succeeded. Uncertain is allowed only with failed. A refused push requires saved intent, an empty publication object and evidence.failure set to push_refused. Both failures are accepted during pending cancellation. Outcome and uncertain cannot be supplied together.",
         "properties": {
           "outcome": { "$ref": "#/components/schemas/ProviderOutcome" },
+          "held": { "description": "Failure secret only. No provider intent or write.", "allOf": [ { "$ref": "#/components/schemas/SecretCheck" }, { "type": "object", "required": ["commit", "digest"], "properties": { "commit": { "type": "string" }, "digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" } } } ] },
           "uncertain": { "type": "boolean" }
         }
       },
       "RemoteWorkerEvidence": {
         "type": "object", "additionalProperties": false, "required": [ "checks", "limitations" ],
         "properties": {
-          "failure": { "type": "string", "enum": [ "no_changes", "timeout", "checks", "start", "service", "publish", "push_refused", "save", "workspace", "worker_lost", "sandbox", "access", "unknown" ], "description": "Optional fixed category for failed runs only. push_refused means Git confirmed that the provider refused the push without updating the branch. access means the run was never started, because the person it was for can no longer open its project. Never a diagnostic message." },
+          "failure": { "type": "string", "enum": [ "no_changes", "timeout", "checks", "start", "service", "publish", "push_refused", "secret", "save", "workspace", "worker_lost", "sandbox", "access", "unknown" ], "description": "Optional fixed category for failed runs only. push_refused means Git confirmed that the provider refused the push without updating the branch. access means the run was never started, because the person it was for can no longer open its project. Never a diagnostic message." },
           "reply": { "type": "string", "maxLength": 8192, "x-maxBytes": 8192, "description": "Private harness reply for a successful or failed Thread Job. Not included in public Job snapshots." },
           "reply_truncated": { "type": "boolean" },
           "awaiting_answer": { "type": "object", "description": "Question the agent asked the owner in a successful Thread Job. A follow-up sent as the answer clears it. Shown only in the owner projection.", "required": [ "question" ], "properties": { "question": { "type": "string", "minLength": 1, "maxLength": 500 } } },
@@ -3418,9 +3434,12 @@
         "properties": {
           "queued": { "type": "boolean", "description": "True until a Worker takes the send or check. Starting work or completing the ticket cancels it without counting a try." },
           "checking": { "type": "boolean", "description": "True for a queued or running read-only check. State is sending until it finishes." },
-          "state": { "type": "string", "enum": ["refused", "sending", "uncertain"] }, "job_id": { "type": "string" },
+          "state": { "type": "string", "enum": ["refused", "sending", "uncertain", "held"] }, "job_id": { "type": "string" },
           "provider": { "enum": ["github", "gitlab"] }, "reason": { "type": "string" },
           "tries": { "type": "integer" }, "at": { "type": "string", "format": "date-time" },
+          "findings": { "type": "array", "maxItems": 20, "items": { "$ref": "#/components/schemas/SecretFinding" } },
+          "findings_total": { "type": "integer", "minimum": 0 }, "checked": { "type": "boolean" },
+          "commit": { "type": "string" }, "can_allow": { "type": "boolean" },
           "can_retry": { "type": "boolean" }, "can_check": { "type": "boolean" },
           "computer": { "type": "object", "properties": { "name": { "type": "string" }, "online": { "type": "boolean" }, "last_seen": { "type": "string", "format": "date-time" } } }
         }

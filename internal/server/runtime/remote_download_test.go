@@ -63,6 +63,53 @@ func readDownloadZip(t *testing.T, data []byte) map[string]string {
 	return files
 }
 
+func TestDownloadKeepsExistingExample(t *testing.T) {
+	root, git := newDownloadTestRepo(t)
+	token := strings.Join([]string{"ghp_", "h1KsYv9BcM6GHu3jPe5TzRk2nQ7VxAb4Ww89"}, "")
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, "keep.txt"), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(token + "\nold\n")
+	git("commit", "-qam", "example")
+	write(token + "\nupdated\n")
+	var info copyInfo
+	data, err := buildDownload(t.Context(), root, "update", &info)
+	if err != nil || info.LeftOut != 0 || readDownloadZip(t, data)["files/keep.txt"] != token+"\nupdated\n" {
+		t.Error("omitted a safe edit to an existing example")
+	}
+	write(token + "\nupdated\n" + token)
+	if _, err = buildDownload(t.Context(), root, "update", &info); err != nil || info.LeftOut != 1 {
+		t.Error("included a new finding")
+	}
+	other := strings.Join([]string{"ghp_", "Zq3Lm8Rt5Xw2Nc7Vb4Kj9Hg6Fd1Sa0PoYuIe"}, "")
+	info = copyInfo{}
+	write(other + "\nold\n")
+	if _, err = buildDownload(t.Context(), root, "update", &info); err != nil || info.LeftOut != 1 {
+		t.Error("included a replaced finding")
+	}
+	write(token + "\nold\n")
+	git("mv", "keep.txt", "moved.txt")
+	info = copyInfo{}
+	data, err = buildDownload(t.Context(), root, "update", &info)
+	if err != nil || info.LeftOut != 0 || readDownloadZip(t, data)["files/moved.txt"] != token+"\nold\n" {
+		t.Error("omitted a moved example")
+	}
+	git("rm", "-qf", "moved.txt")
+	info = copyInfo{}
+	if data, err = buildDownload(t.Context(), root, "update", &info); err != nil || info.LeftOut != 0 || data == nil {
+		t.Error("omitted a removed example")
+	}
+	write(strings.Repeat("x", 100))
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if data, err = buildDownload(ctx, root, "update", &info); err == nil && data != nil {
+		t.Error("made a copy without a finished check")
+	}
+}
+
 func TestRemoteDownloadZipPacksEveryChangeKind(t *testing.T) {
 	root, run := newDownloadTestRepo(t)
 	if err := os.WriteFile(filepath.Join(root, "keep.txt"), []byte("one\ntwo\nthree\nfour\n"), 0600); err != nil {

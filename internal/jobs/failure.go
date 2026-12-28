@@ -13,6 +13,7 @@ const (
 	FailureService     Failure = "service"
 	FailureSave        Failure = "save"
 	FailurePublish     Failure = "publish"
+	FailureSecret      Failure = "secret"
 	FailurePushRefused Failure = "push_refused"
 	FailureWorkspace   Failure = "workspace"
 	FailureWorker      Failure = "worker_lost"
@@ -29,6 +30,7 @@ var failureReasons = map[Failure]string{
 	FailureService:     "The AI service refused the request or ran out of quota.",
 	FailureSave:        "Factory could not save the result.",
 	FailurePublish:     "Factory could not confirm that the changes were published.",
+	FailureSecret:      "Factory found a possible secret and did not send the work.",
 	FailurePushRefused: "The provider refused the push.",
 	FailureWorkspace:   "Factory could not open the project folder or repository. The log of Factory's helper may say why.",
 	FailureWorker:      "Factory lost contact with its helper, the program that runs the agents.",

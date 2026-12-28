@@ -168,6 +168,38 @@ func TestGitHubPushRecordedCommit(t *testing.T) {
 	}
 }
 
+// A commit-graph file from the agent can add a parent that the commit does not have.
+func TestGitHubPushIgnoresCommitGraph(t *testing.T) {
+	worktree, base := gitLabPushWorktree(t)
+	commit := func(args ...string) string {
+		t.Helper()
+		args = append([]string{"-c", "user.name=Factory", "-c", "user.email=factory@localhost", "commit-tree", base + "^{tree}"}, args...)
+		return strings.TrimSpace(string(gitOutputForTest(t, worktree, args...)))
+	}
+	hidden := commit("-p", base, "-m", "not for the remote")
+	sent := commit("-p", base, "-m", "work")
+	merge := commit("-p", base, "-p", hidden, "-m", "merge")
+	runGit(t, worktree, "update-ref", "refs/heads/work", sent)
+	object := func(id string) string { return filepath.Join(worktree, ".git", "objects", id[:2], id[2:]) }
+	if err := os.Rename(object(sent), object(sent)+"-real"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(object(merge), object(sent)); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, worktree, "commit-graph", "write", "--reachable")
+	if err := os.Rename(object(sent)+"-real", object(sent)); err != nil {
+		t.Fatal(err)
+	}
+	bare, _ := localGitHubPush(t, "")
+	if err := pushGitHubForTest(worktree, sent); err != nil {
+		t.Fatal(err)
+	}
+	if remoteBranch(t, bare) != sent || exec.Command("git", "-C", bare, "cat-file", "-e", hidden).Run() == nil {
+		t.Fatal("sent a commit that the pushed commit does not name")
+	}
+}
+
 func TestGitHubPushRejectsAnnotatedTag(t *testing.T) {
 	worktree, _ := gitLabPushWorktree(t)
 	runGit(t, worktree, "-c", "user.name=Factory", "-c", "user.email=factory@localhost", "tag", "-a", "release", "-m", "release")
