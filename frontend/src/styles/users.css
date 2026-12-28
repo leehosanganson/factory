@@ -53,11 +53,25 @@
   select { min-height: 44px; }
 }
 
-.team-actions { width: 13rem; padding: var(--space-1); font: var(--type-body); }
-.team-actions:popover-open { display: grid; }
-.workbench .teammates-settings .team-actions > button { min-height: max(32px, var(--row-height)); padding: 0 var(--space-3); border: 0; background: transparent; color: var(--ink); font-weight: 500; text-align: left; justify-content: flex-start; }
-.workbench .teammates-settings .team-actions > button:is(:hover, :focus-visible) { background: var(--hover); }
-.workbench .teammates-settings .team-actions > .github-danger { color: var(--bad); }
-.workbench .teammates-settings .team-actions > .github-danger:is(:hover, :focus-visible) { background: var(--bad-tint); }
 .workbench .teammates-invite-form input { min-height: var(--button-height); height: var(--button-height); }
-@media (max-width: 640px) { .workbench .teammates-settings .team-actions > button { min-height: 44px; } }
+.teammates-settings { --button-height: 44px; --icon-size: var(--button-height); }
+.teammates-settings .people-head, .people-tools, .person-heading, .person-footer { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); }
+.people-tools { margin-left: auto; }
+.team-options { max-width: 32rem; margin: 0 auto var(--space-6); }
+.person-heading { flex-wrap: nowrap; margin-bottom: var(--space-3); }
+.person-heading > :last-child { margin-left: auto; }
+.person-heading > div, .person-footer code { min-width: 0; overflow-wrap: anywhere; }
+.person-footer { justify-content: space-between; margin-top: var(--space-3); }
+.person-footer code { color: var(--muted); }
+.person-actions { display: grid; gap: var(--space-1); margin-top: var(--space-4); border-top: 1px solid var(--line); padding-top: var(--space-2); }
+.person-sheet .teammates-issued { border: 0; margin: 0; padding: 0; }
+.person-list > li { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr) var(--icon-size); }
+.person-address, .person-methods { font: var(--type-small); color: var(--muted); overflow-wrap: anywhere; }
+.person-methods > span + span::before { content: ' · '; }
+.person-list .teammate-role { grid-column: 4; }
+@media (max-width: 900px) {
+  .person-list > li { grid-template-columns: auto minmax(0, 1fr) var(--icon-size); }
+  .person-list > li > .team-avatar { grid-row: 1 / span 3; }
+  .person-list > li > :is(.teammate-identity, .person-address, .teammate-role, .person-methods) { grid-column: 2; grid-row: auto; }
+  .teammates-list.person-list > li > .icon-action { grid-column: 3; grid-row: 1 / span 3; }
+}
