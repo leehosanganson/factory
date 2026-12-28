@@ -256,8 +256,8 @@ export function UsersPage({ csrf, self, selfID, member, canInvite, signInOff, pe
     closePanel();
   });
 
-  const toggle = (user: User) => run('enabled', async () => {
-    const result = await call<{ teammate: User }>(csrf, '/enabled', 'POST', { username: user.username, enabled: !user.enabled });
+  const setEnabled = (user: User, enabled: boolean) => run('enabled', async () => {
+    const result = await call<{ teammate: User }>(csrf, '/enabled', 'POST', { username: user.username, enabled });
     updatePerson(result.teammate);
     closePanel();
   });
@@ -466,7 +466,7 @@ export function UsersPage({ csrf, self, selfID, member, canInvite, signInOff, pe
         <div className="actions">
           <button type="button" className="danger" ref={at('confirm')} aria-busy={!!busy} aria-disabled={!!busy} onClick={() => {
             if (confirming === 'remove') void remove(person);
-            else if (confirming === 'off') void toggle(person);
+            else if (confirming === 'off') void setEnabled(person, false);
             else void resetTwoStep(person);
           }}>{confirming === 'remove' ? <>Remove <bdi>{person.name}</bdi></> : confirming === 'off' ? 'Turn off' : 'Reset two-step sign-in'}</button>
           <button type="button" className="secondary" disabled={!!busy} onClick={closePanel}>{confirming === 'remove' ? 'Keep user' : 'Cancel'}</button>
@@ -482,7 +482,7 @@ export function UsersPage({ csrf, self, selfID, member, canInvite, signInOff, pe
         <div className="person-actions">
           {person.enabled && <button type="button" className="quiet" disabled={!!busy} onClick={() => void reset(person)}>Reset password</button>}
           {person.enabled && person.two_step && <button type="button" className="quiet" disabled={!!busy} onClick={() => ask('two-step')}>Reset two-step sign-in</button>}
-          <button type="button" className="quiet" disabled={!!busy} onClick={() => person.enabled ? ask('off') : void toggle(person)}>{person.enabled ? 'Turn off' : 'Turn on'}</button>
+          <button type="button" className="quiet" disabled={!!busy} onClick={() => person.enabled ? ask('off') : void setEnabled(person, true)}>{person.enabled ? 'Turn off' : 'Turn on'}</button>
           <button type="button" className="danger-text" disabled={!!busy} aria-label={`Remove ${person.name}`} onClick={() => ask('remove')}>Remove</button>
         </div>
       </>}

@@ -143,6 +143,32 @@ test.describe('while waiting for the server', () => {
     await expect(actions).toHaveCount(0);
   });
 
+  test('Turn off never turns a person back on', async ({ page }) => {
+    const actions = page.getByRole('button', { name: 'Actions for Riley Chen' });
+    let refresh!: () => void;
+    const waiting = new Promise<void>(resolve => { refresh = resolve; });
+    await page.route('**/ui/api/v1/teammates', async route => {
+      await waiting;
+      await route.fulfill({ json: { teammates: [{ ...teammates[0], enabled: false, has_password: false }, ...teammates.slice(1)] } });
+    });
+    await page.route('**/ui/api/v1/teammates/*', route => route.fulfill({ json: { teammate: teammates[0] } }));
+    await actions.click();
+    await page.getByRole('textbox', { name: 'Email' }).fill('new@example.com');
+    await page.getByRole('button', { name: 'Save email' }).click();
+    await expect(page.getByRole('dialog')).toBeHidden();
+    await actions.click();
+    const turnOff = page.getByRole('button', { name: 'Turn off', exact: true });
+    await turnOff.click();
+    // Another admin turned the account off while the question is open.
+    const refreshed = page.waitForResponse('**/ui/api/v1/teammates');
+    refresh();
+    await refreshed;
+    await expect(page.locator('.person-heading')).not.toContainText('Password');
+    const request = page.waitForRequest('**/ui/api/v1/teammates/enabled');
+    await turnOff.click();
+    expect((await request).postDataJSON()).toMatchObject({ enabled: false });
+  });
+
   test('a closed invite link stays hidden', async ({ page }) => {
     await page.route('**/ui/api/v1/invites', route => route.fulfill({ json: { invite: { name: '', expires_at: new Date().toISOString() }, token: 'example' } }), { times: 1 });
     const invite = page.getByRole('button', { name: 'Invite', exact: true });
