@@ -694,16 +694,15 @@ func (h *Handler) settleResult(w http.ResponseWriter, r *http.Request, kind stri
 			return
 		}
 	}
+	var planConflict bool
 	data, err := h.backend.callNotebook(r.Context(), kind, result.Request.Repository, args)
 	if err == nil {
 		h.moveAssetIDs(result.Request.Repository, data)
 	}
 	if err == nil || refusedAs(err, done) {
 		if kind == "restore_before" {
-			if moveErr := h.reopenKept(r.Context(), person, result); errors.Is(moveErr, restjobs.ErrPlanRunning) {
-				h.writeManagerError(w, moveErr)
-				return
-			}
+			// A new plan may have started during the Worker call. The pages are already restored.
+			planConflict = errors.Is(h.reopenKept(r.Context(), person, result), restjobs.ErrPlanRunning)
 		} else {
 			_ = h.finishKept(r.Context(), person, result)
 		}
@@ -715,6 +714,14 @@ func (h *Handler) settleResult(w http.ResponseWriter, r *http.Request, kind stri
 	switch {
 	case errors.As(err, &refusal):
 		refusal.respond(w)
+	case planConflict:
+		var answer map[string]any
+		if json.Unmarshal(data, &answer) != nil || answer == nil {
+			answer = map[string]any{"done": true}
+		}
+		answer["ticket_reopened"] = false
+		answer["message"] = "Pages restored. The ticket stayed closed because another plan is open."
+		writeJSON(w, http.StatusOK, answer)
 	case err == nil:
 		writeNotebookAnswer(w, data)
 	}

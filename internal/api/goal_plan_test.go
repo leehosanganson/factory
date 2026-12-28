@@ -1,6 +1,7 @@
 package restapi
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -20,6 +21,81 @@ func planPost(t *testing.T, h http.Handler, path, body, key string, want int) st
 		t.Fatalf("%s: %d %s", path, res.Code, res.Body)
 	}
 	return res.Body.String()
+}
+
+// Memory has no persistent project restrictions. Give it the same restricted follow-up as SQL.
+type planAccessMemory struct{ *restjobs.LocalManager }
+
+func (planAccessMemory) ProjectAccess(context.Context) (restjobs.ProjectAccessState, error) {
+	return restjobs.ProjectAccessState{Projects: map[string]restjobs.ProjectAccess{"widget": {}, "private": {Limited: true, Members: []string{"alice"}}}}, nil
+}
+
+func TestGoalPlanAccess(t *testing.T) {
+	t.Run("memory", func(t *testing.T) {
+		testGoalPlanAccess(t, planAccessMemory{newTestManager(t, managerConfig(8, 16, 8))})
+	})
+	t.Run("sqlite", func(t *testing.T) {
+		s, _ := newSQLiteWebhookHandler(t, 2048, 1024)
+		defer s.CloseStore()
+		testGoalPlanAccess(t, s)
+	})
+}
+
+func TestPostgresGoalPlanAccess(t *testing.T) {
+	s, _ := newPostgresRemoteWorkerHTTPFixture(t)
+	testGoalPlanAccess(t, s)
+}
+
+func testGoalPlanAccess(t *testing.T, store approvalStore) {
+	h := newPrincipalTestHandlerWithPeople(t, store, ownerTestPeople, restserver.PrincipalConfig{ID: "alice", Role: "submitter", Enabled: true}, restserver.PrincipalConfig{ID: "bob", Role: "submitter", Enabled: true})
+	goal := createGoalForTest(t, h, namedPrincipalToken("alice"), `{"project":"widget","name":"Menu"}`)
+	goals := store.(restjobs.GoalStore)
+	for _, task := range []string{"Shared\nDetails", "Owner only", "Restricted\nDetails"} {
+		s, _, err := store.CreateTicketAs(strings.Fields(task)[0], "alice", restjobs.Ticket{Repository: "widget", Task: task})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := goals.SetThreadGoal("alice", s.Thread.ID, goal.ID, "widget", false); err != nil {
+			t.Fatal(err)
+		}
+		if strings.HasPrefix(task, "Restricted") {
+			addPrivateFollowup(t, store, s.Thread.ID, task)
+		}
+	}
+	path := "/v1/goals/" + goal.ID
+	planPost(t, h, path+"/plan", `{"assignee_kind":"person","assignee":"bob"}`, "person", 200)
+	id, err := goals.OpenPlan(goal.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := store.GetThread(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task := plan.Thread.Task; !strings.Contains(task, "- Shared") || strings.Contains(task, "Owner only") || strings.Contains(task, "Restricted") {
+		t.Errorf("plan task: %q", task)
+	}
+	addPrivateFollowup(t, store, id, "Plan")
+	if _, memory := store.(planAccessMemory); !memory {
+		if _, err := store.SetProjectAccess(t.Context(), restjobs.ProjectAccessChange{Alias: "private", Limited: true, Members: []string{"alice"}, ChangedBy: "admin"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for url, want := range map[string]string{path: `"plan":null`, "/v1/goals": `"plan_state":"none"`} {
+		r := principalRequest(h, "GET", url, "", namedPrincipalToken("bob"))
+		if r.Code != 200 || !strings.Contains(r.Body.String(), want) || !strings.Contains(r.Body.String(), goal.ID) || strings.Contains(r.Body.String(), id) {
+			t.Errorf("%s: %d %s", url, r.Code, r.Body)
+		}
+	}
+}
+
+func addPrivateFollowup(t *testing.T, store restjobs.ThreadStore, id, task string) {
+	t.Helper()
+	for _, project := range []string{"widget", "private"} {
+		if _, _, _, err := store.AdmitThreadJobAs(id, project, "alice", restjobs.Request{Repository: project, Task: task}); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func TestGoalPlanPerson(t *testing.T) {

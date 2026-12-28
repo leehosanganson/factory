@@ -226,6 +226,18 @@ func (b *keepBench) workingOn(person restserver.Principal) workingResponse {
 	return body
 }
 
+type planDuringRestore struct {
+	notebookBackend
+	start func()
+}
+
+func (b planDuringRestore) callNotebook(ctx context.Context, kind, name string, args any) (json.RawMessage, error) {
+	if kind == "restore_before" {
+		b.start()
+	}
+	return b.notebookBackend.callNotebook(ctx, kind, name, args)
+}
+
 // lostFinish is a store that cannot finish a ticket once.
 type lostFinish struct {
 	approvalStore
@@ -296,6 +308,34 @@ func testKeepFinishesTicket(t *testing.T, open func(*testing.T) approvalStore) {
 		}
 		b.must(alice, job, "restore-before", "", 200)
 		b.expect(review, "")
+	})
+	scenario("plan starts during restore", func(t *testing.T, b *keepBench) {
+		goals := b.store.(restjobs.GoalStore)
+		goal, err := goals.CreateGoal("alice", restjobs.GoalInput{Repository: "plan", Name: "Week"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		start := func(key string) string {
+			ticket, _, err := b.store.CreateTicketAs(key, "alice", restjobs.Ticket{Task: "Plan the week", Repository: "plan", PlanGoal: goal.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return ticket.Thread.ID
+		}
+		b.ticket = start("original")
+		job := b.result("alice", "Write it")
+		b.must(alice, job, "keep", "", 200)
+		var replacement string
+		b.h.backend = planDuringRestore{b.h.backend, func() { replacement = start("replacement") }}
+		b.restored = `{"done":true,"renamed":[]}`
+		w := b.press(alice, job, "restore-before", "")
+		if w.Code != 200 || !strings.Contains(w.Body.String(), `"done":true`) || !strings.Contains(w.Body.String(), `"ticket_reopened":false`) || !strings.Contains(w.Body.String(), `"renamed":[]`) {
+			t.Fatal(w.Code, w.Body)
+		}
+		b.expect(done, "alice")
+		if open, err := goals.OpenPlan(goal.ID); err != nil || open != replacement || open == "" {
+			t.Fatal(open, err)
+		}
 	})
 	scenario("discard and keep mine leave the ticket", func(t *testing.T, b *keepBench) {
 		b.must(alice, b.result("alice", "One"), "choose", `{"choice":"mine"}`, 200)

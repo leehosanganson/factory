@@ -11,7 +11,9 @@ A goal is a named group of related requests in one project. It shows how many of
 
 ## Planning together
 
-A goal editor can ask a person or an agent to plan an open goal. Factory creates a ticket called **Plan: <goal name>** with the description, due date and open ticket titles. Only one planning ticket can be open at a time. If another plan is open, restoring a notebook result that would reopen an earlier plan returns `409 plan_running`. It does not count toward progress or the limit of 200 requests.
+A goal editor can ask a person or an agent to plan an open goal. Factory creates a ticket called **Plan: <goal name>** with the description, due date and public titles of open tickets. Factory omits titles that would reveal the whole task and tickets with work in another project. Only one planning ticket can be open at a time. It does not count toward progress or the limit of 200 requests. People who cannot open the planning ticket still see the goal, without that plan.
+
+If another plan is already open, restoring a notebook result that would reopen an earlier plan returns `409 plan_running` without changing the pages. If a new plan starts while the Worker restores the pages, the response is `200` with `ticket_reopened: false` and a message. The pages are restored but the earlier ticket stays closed.
 
 Factory creates the planning ticket and queues the agent together. If the queue is full, no ticket remains and you can choose another planner. Tickets it hands in are **proposals**, not work orders. A suggested assignee starts nothing. Notes are saved as usual. The discussion gives the number of suggestions and explains refusals without naming the tickets. Only people who can open the planning ticket see its proposals on the goal. An editor who can see a proposal can accept it, dismiss it or restore it. Acceptance creates one unassigned Todo for the editor and credits the agent. Another click, even by another editor, returns the same ticket.
 

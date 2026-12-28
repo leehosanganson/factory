@@ -62,15 +62,17 @@ func (h *Handler) planning(r *http.Request, v viewer, goal string) (*goalPlan, [
 	var plan *goalPlan
 	if id != "" {
 		s, err := v.Discussion(id)
-		if err != nil {
+		if err != nil && !errors.Is(err, restjobs.ErrNotFound) {
 			return nil, nil, err
 		}
-		row := goalRequestView(s, v.caller, v.teammate)
-		plan = &goalPlan{ThreadID: id, State: row.State, Kind: "person", Assignee: s.Thread.Owner, SendBack: canSendBackPlan(s, v.caller.ID)}
-		if s.Thread.Agent != "" {
-			plan.Kind, plan.Assignee, plan.Name = "agent", s.Thread.Agent, agentLabel(s.Thread.Agent, h.agentStatuses())
-		} else if plan.Assignee != "" {
-			plan.Name = h.PersonName(plan.Assignee)
+		if err == nil {
+			row := goalRequestView(s, v.caller, v.teammate)
+			plan = &goalPlan{ThreadID: id, State: row.State, Kind: "person", Assignee: s.Thread.Owner, SendBack: canSendBackPlan(s, v.caller.ID)}
+			if s.Thread.Agent != "" {
+				plan.Kind, plan.Assignee, plan.Name = "agent", s.Thread.Agent, agentLabel(s.Thread.Agent, h.agentStatuses())
+			} else if plan.Assignee != "" {
+				plan.Name = h.PersonName(plan.Assignee)
+			}
 		}
 	}
 	if store, ok := v.proposalStore(); ok {
@@ -234,10 +236,13 @@ func (h *Handler) startPlan(w http.ResponseWriter, r *http.Request, v viewer, g 
 		lines = append(lines, "Due: "+g.DueDate)
 	}
 	for _, s := range snapshots {
-		if s.Thread.CompletedAt == nil {
-			if title := goalRequestTitle(s, v.caller, v.teammate); title != "" {
-				lines = append(lines, "- "+title)
-			}
+		// The plan outlives the editor's access and can be read by anyone in this project.
+		if s.Thread.CompletedAt != nil || restjobs.ThreadRepository(s) != g.Repository ||
+			slices.ContainsFunc(s.Jobs, func(job restjobs.Snapshot) bool { return job.Request.Repository != g.Repository }) {
+			continue
+		}
+		if title := restjobs.SnapshotPublicTitle(s); title != "" {
+			lines = append(lines, "- "+title)
 		}
 	}
 	t.Task = strings.Join(lines, "\n")
