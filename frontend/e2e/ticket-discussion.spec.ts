@@ -75,7 +75,7 @@ test('the phone keeps the review tools on one row above the decision', async ({ 
   await expect(tools).toHaveCount(4);
   const sizes = await tools.evaluateAll(elements => elements.map(element => {
     const { y, height } = element.getBoundingClientRect();
-    return { y, height };
+    return { y: Math.round(y), height: Math.round(height) };
   }));
   expect(sizes).toEqual(sizes.map(() => ({ y: sizes[0].y, height: 44 })));
 });

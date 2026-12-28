@@ -158,7 +158,7 @@ textarea::-webkit-resizer { background: transparent; }
 /* Sheet hierarchy */
 .thread-result > .request-context { margin: var(--space-2) 0; gap: var(--space-2); }
 .request-context .assignee-field { max-width: 100%; }
-.thread-result > .request-details { margin-top: 0; border-top: 1px solid var(--line); }
+.thread-result > .request-details { margin-top: var(--space-3); }
 .thread-result > .request-details > summary { width: 100%; color: var(--ink); }
 .request-details > :is(.thread-goal, .thread-due, .job-meta) { margin-block: var(--space-4); }
 .request-details[open] { padding-bottom: var(--space-3); }
