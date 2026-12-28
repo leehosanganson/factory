@@ -4,7 +4,7 @@
 .criteria-heading { min-height: var(--button-height); }
 .workbench .thread-result .criteria-heading h3, .draft-criteria label { font: var(--type-item); color: var(--muted); margin: 0; }
 .criteria-heading .icon-action { margin-left: auto; }
-.criteria-heading small, .criteria-open, .criteria-jump { font: var(--type-small); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.criteria-heading small, .criteria-open, .workbench .criteria-jump { font: var(--type-small); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .criteria-open, .criteria-jump:not([hidden]) { display: inline-flex; align-items: center; gap: var(--space-1); }
 .criteria-open { margin-right: auto; }
 .ticket-label .criteria-open { margin-right: 0; }
@@ -25,7 +25,7 @@
 .criterion-by .ticket-face { pointer-events: none; }
 .workbench .criterion-input textarea { min-width: 0; min-height: var(--button-height); flex: 1; width: 100%; field-sizing: content; max-height: 30vh; padding: var(--space-1) var(--space-2); }
 .draft-criteria { display: grid; }
-.workbench .ticket-compose #draft-criteria { field-sizing: content; resize: none; max-height: 22dvh; min-height: 44px; border: 0; padding: var(--space-1) 0 var(--space-3); font: var(--type-body); background: transparent; box-shadow: none; }
+.workbench .ticket-compose #draft-criteria { field-sizing: content; resize: none; max-height: 22dvh; min-height: 44px; border: 0; padding: var(--space-1) 0 var(--space-3); font: var(--type-body); line-height: 1.6; background: transparent; box-shadow: none; }
 .workbench .ticket-compose #draft-criteria:focus-visible { outline: none; border-radius: 0; box-shadow: inset 0 -1px var(--focus); }
 .workbench .draft-form .edit-criteria { min-height: 64px; }
 @media (hover: hover) and (pointer: fine) {

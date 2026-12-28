@@ -58,10 +58,11 @@ export function useCriteria(id: string, rows: Criterion[], editable: boolean, cs
     }
   }, [draft]);
   // Moving a line takes the focus from it, so it gets the focus back in its new place.
-  const moved = useRef<string>(undefined);
+  const moved = useRef<{ id: string; from: number }>(undefined);
   useLayoutEffect(() => {
-    if (!moved.current || document.activeElement !== document.body) return;
-    list.current?.querySelector<HTMLElement>(`[data-line="${CSS.escape(moved.current)}"] .criterion-text`)?.focus({ preventScroll: true });
+    if (!moved.current || rows[moved.current.from]?.id === moved.current.id) return;
+    if (document.activeElement === document.body) list.current?.querySelector<HTMLElement>(`[data-line="${CSS.escape(moved.current.id)}"] .criterion-text`)?.focus({ preventScroll: true });
+    moved.current = undefined;
   }, [rows]);
   const hasRows = rows.length > 0;
   useEffect(() => {
@@ -113,7 +114,7 @@ export function useCriteria(id: string, rows: Criterion[], editable: boolean, cs
   }
 
   async function send(action: Write) {
-    const before = new Set(shown.current.map(line => line.id));
+    const before = new Set([...shown.current.map(line => line.id), ...written.current.keys()]);
     if ('text' in action && unsure.current?.text === action.text) {
       const known = unsure.current.before;
       setBusy(true);
@@ -144,6 +145,7 @@ export function useCriteria(id: string, rows: Criterion[], editable: boolean, cs
         announce('Criterion removed. Undo available.');
       } else {
         written.current.set(line.id, line);
+        if (!row) unsure.current = undefined;
         void changed(id, { line, place: 'place' in action ? action.place : undefined });
         if (!('patch' in action && 'checked' in action.patch)) announce('place' in action && row ? 'Criterion moved.' : 'Criterion saved.');
       }
@@ -198,8 +200,8 @@ export function useCriteria(id: string, rows: Criterion[], editable: boolean, cs
     setMoving(undefined);
     const place = position(rows, from, to);
     if (!place || busy) return;
-    moved.current = rows[from].id;
-    void write({ row: rows[from], place }).then(() => requestAnimationFrame(() => { moved.current = undefined; }));
+    moved.current = { id: rows[from].id, from };
+    void write({ row: rows[from], place }).then(done => { if (!done) moved.current = undefined; });
   }
   function begin(row?: Criterion) {
     if (busy || draft) return;

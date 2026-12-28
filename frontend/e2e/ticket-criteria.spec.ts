@@ -26,9 +26,11 @@ test('keyboard: add, paste, move, edit, remove and undo', async ({ page }) => {
   const mock = await openReview(page, todo);
   await expect(list(page)).toHaveCount(0);
   let seq = 0;
+  let undone: Record<string, string> = {};
   await page.route(path, route => {
     expect(route.request().method()).toBe('POST');
-    const { text } = route.request().postDataJSON();
+    undone = route.request().postDataJSON();
+    const { text } = undone;
     const added = line(text, String(++seq));
     mock.criteria = [...mock.criteria ?? [], added];
     return route.fulfill({ status: 201, json: added });
@@ -75,6 +77,7 @@ test('keyboard: add, paste, move, edit, remove and undo', async ({ page }) => {
   await expect(left(page)).toHaveText('Success criteria 0 of 2');
   await review(page).getByRole('button', { name: 'Undo' }).press('Enter');
   await expect(list(page).getByRole('checkbox', { name: 'Good morning' })).toBeVisible();
+  expect(undone).toEqual({ text: 'Good morning', above: '3' });
 });
 
 test('two people edit, then the line disappears without taking the draft or focus', async ({ page }) => {
@@ -162,6 +165,26 @@ test('two quick checks both count, also twice on one line', async ({ page }) => 
   await expect(review(page).locator('.discussion-error')).toHaveCount(0);
 });
 
+test('a check that meets a newer line shows that line, and signing out clears unsaved words', async ({ page }) => {
+  const mock = await openReview(page, { ...todo, criteria: [line('Hello')] });
+  await page.route(path + '/first', route => {
+    const current = { ...line('Other words'), revision: 2 };
+    mock.criteria = [current];
+    return route.fulfill({ status: 409, json: { current, error: { code: 'revision_conflict', message: 'Changed.' } } });
+  });
+  await list(page).getByRole('checkbox').click();
+  await expect(review(page).getByText(/Changed elsewhere: Other words/)).toBeVisible();
+  await expect(list(page).getByRole('checkbox', { name: 'Other words' })).not.toBeChecked();
+  await list(page).getByRole('button', { name: 'Add criterion' }).click();
+  await editor(page).fill('Private words');
+  const kept = () => page.evaluate(() => JSON.stringify(sessionStorage));
+  await expect.poll(kept).toContain('Private words');
+  await page.evaluate(() => { location.hash = '#board'; });
+  await page.getByRole('button', { name: 'Your account' }).click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect.poll(kept).not.toContain('Private words');
+});
+
 test('trying again after a lost answer does not add the line twice', async ({ page }) => {
   const mock = await openReview(page, { ...todo, criteria: [line('Hello')] });
   let posts = 0;
@@ -226,6 +249,8 @@ test('a saved draft shows its criteria and lets you change them', async ({ page 
   const tray = page.locator('.drafts-tray');
   if (!await tray.evaluate((node: HTMLDetailsElement) => node.open)) await tray.locator('summary').click();
   await expect(tray.getByText('2 success criteria')).toBeVisible();
+  const saved = () => page.evaluate(() => JSON.parse(sessionStorage.getItem('factory.drafts.v1')!)[0]);
+  const first = (await saved()).requestKey;
   await tray.getByRole('button', { name: 'More' }).click();
   await page.getByRole('button', { name: 'Edit', exact: true }).or(page.getByRole('menuitem', { name: 'Edit', exact: true })).click();
   const field = tray.getByLabel('Success criteria', { exact: true });
@@ -233,6 +258,9 @@ test('a saved draft shows its criteria and lets you change them', async ({ page 
   await field.fill('One\nTwo\nThree');
   await tray.getByRole('button', { name: 'Save changes' }).click();
   await expect(tray.getByText('3 success criteria')).toBeVisible();
+  const changed = await saved();
+  expect(changed.requestKey).not.toBe(first);
+  expect(changed.request.criteria).toHaveLength(3);
 });
 
 test('live changes preserve the comment draft and reading position', async ({ page }) => {
@@ -355,6 +383,7 @@ for (const [width, height] of sizes) test.describe(`${width}`, () => {
     const field = form.getByLabel('Success criteria', { exact: true });
     const words = criteria.map(row => row.text).join('\n');
     await field.fill(words);
+    if (shots) await field.blur();
     if (shots) await page.screenshot({ path: `${shots}/new-${width}-${colorScheme}.png` });
     await form.getByRole('button', { name: 'Cancel' }).click();
     await create.click();
