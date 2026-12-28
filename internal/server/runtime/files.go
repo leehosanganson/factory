@@ -9,7 +9,7 @@ import (
 	"github.com/leehosanganson/factory/internal/jobs"
 )
 
-func cleanFiles(ctx context.Context, done chan<- struct{}, files restjobs.FileRegistry, objects filestore.Store, logger *log.Logger) {
+func cleanFiles(ctx context.Context, done chan<- struct{}, files restjobs.FileRegistry, objects filestore.Store, logger *log.Logger, days int) {
 	defer close(done)
 	if objects == nil || files == nil {
 		return
@@ -17,7 +17,15 @@ func cleanFiles(ctx context.Context, done chan<- struct{}, files restjobs.FileRe
 	ticker := time.NewTicker(24 * time.Hour)
 	defer ticker.Stop()
 	for {
-		if err := removeExpiredFiles(ctx, files, objects, time.Now()); err != nil && ctx.Err() == nil {
+		now := time.Now()
+		if registry, ok := files.(interface {
+			ExpireCopies(context.Context, time.Time) error
+		}); ok && days > 0 {
+			if err := registry.ExpireCopies(ctx, now.Add(-time.Duration(days)*24*time.Hour)); err != nil && ctx.Err() == nil {
+				logger.Print("warning: work copy cleanup failed; will retry tomorrow")
+			}
+		}
+		if err := removeExpiredFiles(ctx, files, objects, now); err != nil && ctx.Err() == nil {
 			logger.Print("warning: file store cleanup failed; will retry tomorrow")
 		}
 		select {

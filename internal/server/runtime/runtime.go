@@ -710,7 +710,7 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 	go apiHandler.RunIssueIntake(scheduleCtx, intakeDone, logger)
 	filesDone := make(chan struct{})
 	files, _ := store.(restjobs.FileRegistry)
-	go cleanFiles(scheduleCtx, filesDone, files, objects, logger)
+	go cleanFiles(scheduleCtx, filesDone, files, objects, logger, config.WorkCopyDays)
 	if workerServer != nil {
 		go func() { serveDone <- workerServer.Serve(workerListener) }()
 	}
