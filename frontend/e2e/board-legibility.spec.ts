@@ -5,7 +5,7 @@ import { card, mockTickets, signIn, todoRow } from './tickets-mock.js';
 
 // The Requests board stays legible where earlier visual reviews found it faint or cramped: the Needs you jump reads as
 // an amber chip with a clear edge in light mode, a phone's active filter shows its words rather than a stub, and at
-// about 1000px a Needs you card keeps its details on one line with the project whole or left out. Thread routes are mocked
+// about 1000px a Needs you card keeps its details on one line with room for a short project name. Thread routes are mocked
 // (tickets-mock.ts); the sign-in is the real runtime.
 
 const head = (page: Page) => page.locator('[data-page="requests"] .page-head');
@@ -92,7 +92,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       }
     });
 
-    test('at 1000px Needs you cards keep their details on one line and show a project whole or not at all', async ({ page }, testInfo) => {
+    test('at 1000px Needs you cards keep their details on one line and shorten long project names', async ({ page }, testInfo) => {
       await page.setViewportSize({ width: 1000, height: 900 });
       const at = new Date(Date.now() - 50 * 3600_000).toISOString();
       const times = { created_at: at, updated_at: at };
@@ -109,9 +109,11 @@ for (const colorScheme of ['light', 'dark'] as const) {
         const meta = card(page, id).locator('.ticket-label');
         await expect(meta.locator('.agent-face')).toBeVisible();
         const name = card(page, id).locator('.card-place .ticket-project');
-        // A project left out stays in the page for a screen reader, one pixel wide.
-        if ((await name.boundingBox())!.width > 1) expect(await shown(name)).toBe(project.length);
-        else await expect(card(page, id).locator('.ticket-open')).toHaveAttribute('title', new RegExp(`Project: ${project}`));
+        await expect(name).toHaveText(project);
+        if (await name.evaluate(el => el.scrollWidth > el.clientWidth)) {
+          await expect(name).toHaveCSS('text-overflow', 'ellipsis');
+          await expect(card(page, id).locator('.ticket-open')).toHaveAttribute('title', new RegExp(`Project: ${project}`));
+        }
         // The time sits on the same line, inside the card; the whole 2d ago stays for screen readers and in its title.
         const when = meta.locator('.ticket-when');
         expect(Math.abs(await middle(when) - await middle(meta.locator('.ticket-progress')))).toBeLessThanOrEqual(2);

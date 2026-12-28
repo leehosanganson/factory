@@ -50,7 +50,7 @@ These budgets are Factory's own. Exceed one only with a reason in the PR.
 - Icon only: close, back, more, refresh, filter, copy, Download beside other actions, expand, edit, and delete of one item that can be undone. `IconButton` takes the `label` for the tooltip and `aria-label`.
 - Words only: the decision, actions that cannot be undone, Cancel, Send back, menus, setup, security and sign-in, dialog bodies.
 - Every status has an icon, from `frontend/src/status.tsx` (the eight states, their icons and tones). A board card shows a chip only when its state differs from its lane. Check results are one small icon whose accessible name says "All 4 checks passed", "A check failed" or "Not checked"; the review sheet lists them.
-- Cards are compact: a title of one or two lines, then one row of chips and avatars. No sentence on a card.
+- A board card opens the ticket. Keep decision buttons inside the ticket, even on hover. Give the title at most two lines, then show the reason or question if there is one. Below, keep one row: project mark and name left, check, time or due date and face right. Shorten the name with an ellipsis before leaving only the mark. Keep faces aligned when tools appear.
 - Review screens show the product (checks and links beside the decision, then pages and previews); without a link, plain file names. Code review is the host's.
 
 ## 4. Colour and space

@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { notify, sameSession } from './actions';
 import { api, type ApiError } from './api';
-import type { Job } from './request-review';
 import type { DeliveryFields } from './status';
 import { confirmLayer } from './layer';
 import { Icon } from './icons';
@@ -67,8 +66,8 @@ const canCheck = (delivery: DeliveryFields) => delivery.state === 'uncertain' &&
 export const canActOn = (delivery: DeliveryFields) => canRetry(delivery) || canCheck(delivery) ||
   (delivery.state === 'held' && !!delivery.can_allow && !!delivery.commit && !offline(delivery));
 
-// pressed holds each Job whose send or check has not been followed by a fresh read yet. The Board card and the open
-// ticket share it, so neither can send while the other waits.
+// pressed holds each Job whose send or check has not been followed by a fresh read yet, also after the ticket was
+// closed and opened again.
 const pressed = new Map<string, 'publish' | 'publication-check'>();
 const listeners = new Set<() => void>();
 function subscribe(listener: () => void) {
@@ -91,23 +90,8 @@ function failure(error: ApiError, delivery: Delivery) {
   }
 }
 
-// The Board summary does not grant download access. Only an offline card needs the private copy here.
-export function OfflineDownload({ threadID, jobID }: { threadID: string; jobID: string }) {
-  const [available, setAvailable] = useState(false);
-  useEffect(() => {
-    const controller = new AbortController();
-    void api<{ jobs?: Job[]; read_only?: boolean }>(`/v1/threads/${encodeURIComponent(threadID)}`, { signal: controller.signal })
-      .then(detail => {
-        const job = detail.jobs?.at(-1);
-        if (!detail.read_only && job?.id === jobID && job.download && !job.download_too_large) setAvailable(true);
-      }).catch(() => { /* The ticket remains available. */ });
-    return () => controller.abort();
-  }, [threadID, jobID]);
-  return available && <a className="copy-card-action secondary" href={`/ui/api/v1/jobs/${encodeURIComponent(jobID)}/download`} download>Download</a>;
-}
-
 // refresh answers true once the ticket or the Board shows what the server says now.
-export function DeliveryAction({ delivery, csrf, refresh, card }: { delivery: Delivery; csrf: string; refresh: () => Promise<boolean>; card?: boolean }) {
+export function DeliveryAction({ delivery, csrf, refresh }: { delivery: Delivery; csrf: string; refresh: () => Promise<boolean> }) {
   const jobID = delivery.job_id;
   const busy = useSyncExternalStore(subscribe, () => pressed.get(jobID));
   const lastPress = useRef(0);
@@ -119,7 +103,7 @@ export function DeliveryAction({ delivery, csrf, refresh, card }: { delivery: De
     if (delivery.state === 'uncertain') notify(`No answer from ${providerName(delivery)}.`);
   }, [jobID, delivery, busy]);
   const held = delivery.state === 'held';
-  if (!canActOn(delivery) || (held && card)) return null;
+  if (!canActOn(delivery)) return null;
   async function press(button: HTMLButtonElement) {
     if (pressed.has(jobID) || Date.now() - lastPress.current < 500) return;
     const current = sameSession();
@@ -143,13 +127,13 @@ export function DeliveryAction({ delivery, csrf, refresh, card }: { delivery: De
       if (current()) notify(failure(error as ApiError, delivery));
     }
     if (current() && document.activeElement === button) {
-      const target = card ? button.closest('.ticket')?.querySelector('.ticket-open') : button.closest('.thread-result')?.querySelector('h2');
+      const target = button.closest('.thread-result')?.querySelector('h2');
       if (target instanceof HTMLElement) target.focus({ preventScroll: true });
     }
     while (current() && !await refresh()) await new Promise((resolve) => setTimeout(resolve, readAgainAfter));
     setPressed(jobID);
   }
-  return <button type="button" className={card ? 'copy-card-action secondary' : held ? 'quiet' : undefined} aria-disabled={!!busy} aria-busy={!!busy} onClick={event => void press(event.currentTarget)}>
+  return <button type="button" className={held ? 'quiet' : undefined} aria-disabled={!!busy} aria-busy={!!busy} onClick={event => void press(event.currentTarget)}>
     {busy === 'publish' ? 'Sending…' : busy ? 'Checking…' : held ? 'Send anyway' : check ? `Check ${providerName(delivery)}` : 'Try again'}
   </button>;
 }

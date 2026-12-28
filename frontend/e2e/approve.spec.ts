@@ -89,7 +89,9 @@ test.describe('Approve on the review sheet', () => {
     const { submitterToken } = await fixture();
     await mockRequest(page, { can_merge: true });
     await signIn(page, submitterToken);
-    await openRequest(page);
+    const card = page.locator('.ticket-lane .request-card');
+    await expect(card).toHaveAccessibleName('Ready to review');
+    await card.getByRole('button', { name: 'Fix the footer' }).press('Enter');
     const approve = approveButton(page);
     await expect(approve).toHaveText('Approve');
     const link = sheet(page).locator('.decision-actions').getByRole('link', { name: 'Review on GitHub (#3)' });

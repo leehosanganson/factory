@@ -114,9 +114,7 @@ test.describe('on a phone', () => {
     await signIn(page);
     const request = card(page, 'ask-thread');
     const due = request.locator('.card-tools').getByRole('button', { name: 'Set due date', exact: true });
-    // Answer is on the card itself, so the tray does not repeat it.
-    const answer = request.getByRole('button', { name: /^Answer/ });
-    await expect(answer).toHaveCount(1);
+
     await expect(request).toHaveCSS('touch-action', 'pan-y');
     await expect(due).toBeHidden();
     await swipe(request, -90);
@@ -124,8 +122,8 @@ test.describe('on a phone', () => {
     await expect(review(page)).toHaveCount(0);
     await page.getByRole('heading', { name: 'Needs you' }).click();
     await expect(due).toBeHidden();
-    await answer.click();
-    await expect(review(page).getByLabel('Your answer')).toBeFocused();
+    await request.locator('.thread-select').click();
+    await expect(review(page).getByLabel('Your answer')).toBeVisible();
     await swipe(review(page).locator('.peek-handle'), 0, 100);
     await expect(review(page)).toHaveCount(0);
     await swipe(request, 90);
@@ -262,7 +260,7 @@ test.describe('on a 360px phone', () => {
 
     await card(page, 'ask-thread').locator('.thread-select').focus();
     expect(await laneOf(page)).toBe('attention');
-    for (const name of ['Set due date', /^Assignee:/, /^Answer: /]) {
+    for (const name of ['Set due date', /^Assignee:/]) {
       await page.keyboard.press('Tab');
       await expect(card(page, 'ask-thread').getByRole('button', { name })).toBeFocused();
     }

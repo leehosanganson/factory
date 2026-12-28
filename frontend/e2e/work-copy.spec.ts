@@ -56,8 +56,8 @@ for (const [name, delivery, words, action] of [
   await page.evaluate(() => { location.hash = '#board'; });
   const card = page.locator('.request-card').filter({ hasText: 'Add opening hours' });
   await expect(card.getByText(words, { exact: true })).toBeVisible();
-  if (name === 'offline') await expect(card.getByRole('link', { name: /Download/ })).toHaveAttribute('href', '/ui/api/v1/jobs/run-1/download');
-  if (delivery && action) await expect(card.getByRole('button', { name: action })).toBeVisible();
+  await expect(card.getByRole('link', { name: /Download/ })).toHaveCount(0);
+  await expect(card.getByRole('button', { name: /^(Try again|Check GitHub|Start again)$/ })).toHaveCount(0);
   await shot(page, `${name}-board`);
 });
 
@@ -105,7 +105,7 @@ test('a double press sends the same change once, without running the agent', asy
   expect(mock.bodies).toEqual([]);
 });
 
-test('checking from the board finds the pull request without sending', async ({ page }) => {
+test('checking in the ticket finds the pull request without sending', async ({ page }) => {
   const mock = await open(page, uncertain);
   await page.route('**/jobs/run-1/publication-check', route => {
     expect(route.request().method()).toBe('POST');
@@ -114,8 +114,9 @@ test('checking from the board finds the pull request without sending', async ({ 
     mock.thread.pull_request = mock.jobs[0].pull_request;
     return route.fulfill({ status: 202, json: {} });
   });
+  await review(page).getByRole('button', { name: 'Check GitHub' }).click();
+  await expect(review(page).getByRole('link', { name: /GitHub.*#3/ })).toBeVisible();
   await page.evaluate(() => { location.hash = '#board'; });
-  await page.locator('.request-card').getByRole('button', { name: 'Check GitHub' }).click({ timeout: 3500 });
   await expect(page.locator('[data-lane="finished"]')).toContainText('Add opening hours');
   await shot(page, 'sent-board');
   await page.getByRole('button', { name: 'Add opening hours to the footer' }).click();
@@ -123,16 +124,15 @@ test('checking from the board finds the pull request without sending', async ({ 
   await shot(page, 'sent');
 });
 
-for (const board of [false, true]) test('slow refresh on the ' + (board ? 'Board' : 'ticket') + ' blocks another send', async ({ page }) => {
+test('slow refresh on the ticket blocks another send', async ({ page }) => {
   const mock = await open(page, refused);
-  if (board) await page.evaluate(() => { location.hash = '#board'; });
-  const view = board ? page.locator('.request-card') : review(page);
+  const view = review(page);
   const retry = view.getByRole('button', { name: 'Try again' });
   await expect(retry).toBeVisible();
   let sends = 0;
   let release!: () => void;
   const slow = new Promise<void>(resolve => { release = resolve; });
-  const read = board ? '**/threads?limit=50' : '**/threads/' + requestID;
+  const read = '**/threads/' + requestID;
   await page.route(read, async route => {
     await slow;
     await route.fallback();
@@ -140,8 +140,7 @@ for (const board of [false, true]) test('slow refresh on the ' + (board ? 'Board
   await page.route('**/jobs/run-1/publish', route => {
     sends++;
     mock.thread.delivery = mock.jobs[0].delivery = uncertain;
-    return board ? route.fulfill({ status: 202, json: { delivery: uncertain } })
-      : route.fulfill({ status: 409, json: { error: { code: 'delivery_uncertain' } } });
+    return route.fulfill({ status: 409, json: { error: { code: 'delivery_uncertain' } } });
   });
   const refreshing = page.waitForRequest(read);
   await retry.click();
@@ -153,7 +152,7 @@ for (const board of [false, true]) test('slow refresh on the ' + (board ? 'Board
   expect(sends).toBe(1);
 });
 
-test('a send stays off until a read works, on the card and in the ticket', async ({ page }) => {
+test('a send stays off until a read works, in the ticket', async ({ page }) => {
   await open(page, refused);
   await page.route('**/jobs/run-1/publish', route => route.abort());
   let failing = false;
@@ -167,7 +166,6 @@ test('a send stays off until a read works, on the card and in the ticket', async
   await review(page).getByRole('button', { name: 'Try again' }).click();
   await expect.poll(() => failed).toBeGreaterThan(0);
   await expect(review(page).getByRole('button', { name: 'Sending…' })).toBeDisabled();
-  await expect(page.locator('.request-card').getByRole('button', { name: 'Sending…' })).toBeDisabled();
   failing = false;
   await expect(review(page).getByRole('button', { name: 'Try again' })).toBeEnabled({ timeout: 10_000 });
 });
@@ -255,19 +253,15 @@ test('the first delivery line clears the ticket divider', async ({ page }) => {
   expect(line.y - divider.y - divider.height).toBeGreaterThanOrEqual(12);
 });
 
-for (const [width, group] of [[1440, 'lane'], [390, 'lane'], [1440, 'row'], [390, 'row']] as const) test(`the Board action stands at the right of a ${group} at ${width}`, async ({ page }) => {
+for (const width of [1440, 390]) test(`the Board list row leaves recovery to the ticket at ${width}`, async ({ page }) => {
   await page.setViewportSize({ width, height: 900 });
   const mock = await open(page, refused);
   // On a computer Done is rows only while a ticket is open.
-  if (group === 'row') mock.thread.completed_at = refused.at;
-  if (group === 'lane' || width === 390) await page.evaluate(() => { location.hash = '#board'; });
-  const card = page.locator(group === 'row' ? '.ticket-rows .request-card' : '.ticket-lane .request-card');
-  const button = card.getByRole('button', { name: 'Try again' });
-  await expect(button).toBeVisible({ timeout: 10_000 });
-  const box = (await card.boundingBox())!;
-  const action = (await button.boundingBox())!;
-  expect(box.x + box.width - action.x - action.width).toBeLessThanOrEqual(16);
-  expect(action.width).toBeLessThan(box.width / 2);
+  mock.thread.completed_at = refused.at;
+  if (width === 390) await page.evaluate(() => { location.hash = '#board'; });
+  const card = page.locator('.ticket-rows .request-card');
+  await expect(card).toBeVisible({ timeout: 10_000 });
+  await expect(card.getByRole('button', { name: 'Try again' })).toHaveCount(0);
 });
 
 for (const lost of [false, true]) test(`refresh after ${lost ? 'lost answer' : 'conflict'}`, async ({ page }) => {
