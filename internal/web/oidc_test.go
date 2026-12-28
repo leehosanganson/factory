@@ -162,8 +162,8 @@ func TestOIDCSigningKeys(t *testing.T) {
 		want   string
 	}{
 		{func(string) string { return `{"keys":[{"kty":"RSA"}]}` }, "invalid"},
-		{func(body string) string { return strings.Replace(body, "sig", "enc", 1) }, "invalid"},
-		{func(body string) string { return strings.Replace(body, "RS256", "HS256", 1) }, "invalid"},
+		{func(body string) string { return strings.Replace(body, `"use":"sig"`, `"use":"enc"`, 1) }, "invalid"},
+		{func(body string) string { return strings.Replace(body, `"alg":"RS256"`, `"alg":"HS256"`, 1) }, "invalid"},
 		{func(body string) string { return strings.Replace(body, "[", `[{"kty":"unknown"},`, 1) }, "ok"},
 	} {
 		s.client.Transport = oidcTransport(func(r *http.Request) (*http.Response, error) {
