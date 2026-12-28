@@ -260,7 +260,7 @@ test('a dismissed proposal leaves, and Undo brings it back', async ({ page }) =>
 
 test('a plan goes back with a comment, which stays when it is not sent', async ({ page }) => {
   const item = new Goal({ plan, proposals: three.slice(0, 2) });
-  item.answers['plan/send-back'] = refuse(500, '');
+  item.answers['plan/send-back'] = (route) => route.abort();
   await start(page, [item], goal.name);
   const open = planning(page).getByRole('button', { name: 'Send back' });
   await open.click();
@@ -283,6 +283,8 @@ test('a plan goes back with a comment, which stays when it is not sent', async (
   // Pending proposals stay while the planner works again.
   await expect(planning(page).getByRole('checkbox')).toHaveCount(2);
   await expect(open).toHaveCount(0);
+  expect(item.calls[0].key).toBeTruthy();
+  expect(item.calls[1].key).toBe(item.calls[0].key);
   expect(item.calls.at(-1)).toMatchObject({ action: 'plan/send-back', body: { comment: 'Fewer interviews.' } });
 });
 

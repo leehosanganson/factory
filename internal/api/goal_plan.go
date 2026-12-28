@@ -110,7 +110,7 @@ func (h *Handler) planAction(w http.ResponseWriter, r *http.Request, caller rest
 		h.writeManagerError(w, restjobs.ErrGoalClosed)
 		return
 	}
-	if action == "plan" || action == "proposals/accept" {
+	if action == "plan" || action == "plan/send-back" || action == "proposals/accept" {
 		keys := r.Header.Values("Idempotency-Key")
 		if len(keys) != 1 || strings.TrimSpace(keys[0]) == "" || len(keys[0]) > 256 {
 			writeError(w, 400, "invalid_request", "A single Idempotency-Key is required.")
@@ -145,14 +145,6 @@ func (h *Handler) planAction(w http.ResponseWriter, r *http.Request, caller rest
 		if !canSendBackPlan(s, caller.ID) {
 			writeError(w, 409, "cannot_start", "Cannot send back this plan.")
 			return
-		}
-		if len(r.Header.Values("Idempotency-Key")) == 0 {
-			key, err := randomHex()
-			if err != nil {
-				h.writeManagerError(w, err)
-				return
-			}
-			r.Header.Set("Idempotency-Key", key)
 		}
 		h.discussion(w, r, thread, "plan", caller)
 		return

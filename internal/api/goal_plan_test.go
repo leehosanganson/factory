@@ -176,9 +176,14 @@ func TestPostgresGoalPlan(t *testing.T) {
 	if !strings.Contains(get("alice", path), `"can_send_back":true`) || !strings.Contains(get("admin", path), `"can_send_back":false`) {
 		t.Fatal("wrong people can send the plan back")
 	}
-	planPost(t, test.h, path+"/plan/send-back", `{"comment":"More"}`, "", 200)
+	planPost(t, test.h, path+"/plan/send-back", `{"comment":"More"}`, "", 400)
+	planPost(t, test.h, path+"/plan/send-back", `{"comment":"More"}`, "more", 200)
 	next, _ := test.claimAs("again", handInWorker)
 	test.finished(next, ticket("more.md", "More work"))
+	planPost(t, test.h, path+"/plan/send-back", `{"comment":"More"}`, "more", 200)
+	if s, err := test.store.GetThread(id); err != nil || len(s.Jobs) != 2 {
+		t.Fatal("retry started another job", err)
+	}
 	if !strings.Contains(get("alice", "/v1/goals"), `"proposals":2`) {
 		t.Fatal(get("alice", path))
 	}
@@ -250,7 +255,7 @@ func TestPostgresGoalPlanLostAccess(t *testing.T) {
 			if json.Unmarshal(response.Body.Bytes(), &detail) != nil || len(detail.Proposals) != 1 {
 				t.Fatal(response.Body)
 			}
-			planPost(t, test.h, path+"/plan/send-back", `{"comment":"Another idea"}`, "", 200)
+			planPost(t, test.h, path+"/plan/send-back", `{"comment":"Another idea"}`, "another", 200)
 			claim, _ = test.claimAs("second", handInWorker)
 			switch change {
 			case "close":

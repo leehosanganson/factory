@@ -479,11 +479,11 @@
 /v1/goals/{goal}/proposals/accept
 /v1/threads/{thread}/comments
 /v1/threads/{thread}/jobs
+/v1/goals/{goal}/plan/send-back
 
   dashboard admin, dashboard submitter, submitter token: any 404 not_found
   operator token, shared key: GET HEAD PUT PATCH DELETE OPTIONS 405 "POST" method_not_allowed; POST 404 not_found
   worker token, no sign-in: any 401 unauthenticated
-/v1/goals/{goal}/plan/send-back
 /v1/goals/{goal}/proposals/dismiss
 /v1/goals/{goal}/proposals/restore
 

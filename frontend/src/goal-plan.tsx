@@ -190,6 +190,7 @@ export function GoalPlan({ goal, plan, proposals, agents, csrf, changed }: {
 }
 
 function SendBack({ goal, csrf, close, changed }: { goal: string; csrf: string; close: () => void; changed: () => Promise<unknown> }) {
+  const retry = useRetryKey();
   const [comment, setComment] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -199,7 +200,7 @@ function SendBack({ goal, csrf, close, changed }: { goal: string; csrf: string; 
     if (pending || !comment.trim()) return;
     setPending(true);
     setError('');
-    const result = await runAction({ label: 'Sent back.', inlineFailure: true, run: () => write(goal, 'plan/send-back', csrf, { comment: comment.trim() }) });
+    const result = await runAction({ label: 'Sent back.', inlineFailure: true, run: () => write(goal, 'plan/send-back', csrf, { comment: comment.trim() }, retry.keyFor(comment.trim())) });
     if (result.ok) {
       await changed();
       close();
