@@ -69,13 +69,15 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			before, startErr = folder.ProjectHead(ctx, claim.FolderProject.Alias)
 		}
 	}
-	if resume {
+	switch {
+	case resume:
 		ws, err = manager.RetainedWorkspace(id)
-	} else {
-		ws, err = manager.CreateContext(ctx, id)
-		if err == nil && removed {
+	case removed:
+		if ws, err = manager.CreateAgain(ctx, id); err == nil {
 			restworkspace.ForgetRemoval(copies, id)
 		}
+	default:
+		ws, err = manager.CreateContext(ctx, id)
 	}
 	if err == nil && resume {
 		removeHeldDescriptions(ws.WorktreePath)

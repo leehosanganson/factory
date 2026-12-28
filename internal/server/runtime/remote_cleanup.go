@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -10,10 +11,12 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	restserver "github.com/leehosanganson/factory/internal/server"
+	restworker "github.com/leehosanganson/factory/internal/worker"
 	restworkspace "github.com/leehosanganson/factory/internal/workspace"
 )
 
@@ -44,8 +47,10 @@ func (c *remoteWorkerClient) cleanTickets(ctx context.Context, config restserver
 	}
 }
 
-// finishedTicket is the Controller's word that a ticket is finished. Sent lists the commits that surely arrived.
+// finishedTicket is the Controller's word that a ticket is finished. ID is the copy that was asked about. Sent lists the
+// commits that surely arrived.
 type finishedTicket struct {
+	ID          string    `json:"id"`
 	Thread      string    `json:"thread_id"`
 	Repository  string    `json:"repository"`
 	Sent        []string  `json:"sent_commits"`
@@ -69,7 +74,9 @@ func (c *remoteWorkerClient) finishedTicket(ctx context.Context, id string) (fin
 	if code == http.StatusNoContent {
 		return finishedTicket{}, false, nil
 	}
-	if code != http.StatusOK || !remoteWorkerJobIDPattern.MatchString(reply.Thread) || reply.Repository == "" || reply.Sent == nil || reply.CompletedAt.IsZero() {
+	// The ticket's ID chooses the lock and the commits are the proof, so one wrong field makes the whole answer worthless.
+	if code != http.StatusOK || reply.ID != id || !remoteWorkerJobIDPattern.MatchString(reply.Thread) || reply.Repository == "" || reply.Sent == nil || reply.CompletedAt.IsZero() ||
+		slices.ContainsFunc(reply.Sent, func(commit string) bool { return !commitIDPattern.MatchString(commit) }) {
 		return finishedTicket{}, false, errors.New("malformed cleanup answer")
 	}
 	return reply, true, nil
@@ -91,7 +98,7 @@ func (c *remoteWorkerClient) sweepTickets(ctx context.Context, config restserver
 	var kept []string
 	defer func() {
 		if len(kept) > 0 {
-			log.Printf("ticket cleanup: kept the files of finished tickets %v: not sent, or unclear", kept)
+			log.Printf("ticket cleanup: kept the files of finished tickets: %q", kept) // Quoted: an agent can have named a folder.
 		}
 	}()
 	for _, project := range projects {
@@ -103,7 +110,7 @@ func (c *remoteWorkerClient) sweepTickets(ctx context.Context, config restserver
 			continue
 		}
 		if err := restworkspace.FinishRemovals(threads); err != nil {
-			log.Print("ticket cleanup: could not finish an earlier removal")
+			log.Printf("ticket cleanup: could not finish an earlier removal: %q", err)
 		}
 		copies, err := os.ReadDir(threads)
 		if err != nil {
@@ -122,7 +129,7 @@ func (c *remoteWorkerClient) sweepTickets(ctx context.Context, config restserver
 				continue
 			}
 			if err := c.removeTicket(ctx, config, threads, id, ticket); err != nil {
-				kept = append(kept, id)
+				kept = append(kept, id+": "+err.Error())
 			}
 		}
 	}
@@ -148,9 +155,10 @@ func (c *remoteWorkerClient) removeTicket(ctx context.Context, config restserver
 	})
 }
 
-// ticketWorkSent reports whether everything in the copy exists elsewhere: every commit of every branch was sent, or is
-// in the person's own project, and no file differs from the last commit. Files that Git ignores are not work, as when
-// sending. The copy's own published mark is no proof: it moves before a push is confirmed.
+// ticketWorkSent reports whether everything in the copy exists elsewhere: every commit that a branch, a stash or the
+// reflog still reaches was sent, or is in the person's own project, and no file differs from the last commit. Files that
+// Git ignores are not work, as when sending. The copy's own published mark is no proof: it moves before a push is
+// confirmed. A submodule can hold work of its own, so a copy with one stays.
 func ticketWorkSent(ctx context.Context, config restserver.RemoteWorkerConfig, ws restworkspace.Workspace, ticket finishedTicket) bool {
 	git := func(env []string, args ...string) (string, error) {
 		return remoteChangesOutput(remoteChangesGit(ctx, ws.WorktreePath, env, args...))
@@ -165,6 +173,14 @@ func ticketWorkSent(ctx context.Context, config restserver.RemoteWorkerConfig, w
 			return false
 		}
 	}
+	for _, list := range [][]string{{"ls-tree", "-r", "-z", head}, {"ls-files", "--stage", "-z"}} {
+		entries, err := git(nil, list...)
+		if err != nil || strings.HasPrefix(entries, "160000 ") || strings.Contains(entries, "\x00160000 ") {
+			return false
+		}
+	}
+	// A sent commit that is missing here, such as one of another Worker, proves nothing. Only what this copy still has
+	// counts, and without a sent commit that is nothing beyond its start.
 	known := []string{ws.SourceRevision.Commit}
 	for _, commit := range ticket.Sent {
 		if copyHasCommit(ctx, ws.WorktreePath, commit) {
@@ -172,12 +188,35 @@ func ticketWorkSent(ctx context.Context, config restserver.RemoteWorkerConfig, w
 		}
 	}
 	if config.ProjectsFolder != "" {
-		if folder, err := openProjectsFolder(config.ProjectsFolder); err == nil && folder.HoldsCommit(ctx, ticket.Repository, head) {
+		folder, err := openProjectsFolder(config.ProjectsFolder)
+		if err != nil || folder.BorrowsObjects(ticket.Repository) {
+			return false
+		}
+		if folder.HoldsCommit(ctx, ticket.Repository, head) {
 			known = append(known, head)
 		}
 	}
-	unsent, err := git(nil, append([]string{"rev-list", "--max-count=1", "HEAD", "--all", "--not"}, known...)...)
-	return err == nil && unsent == ""
+	allSent := func(from ...string) bool {
+		cmd := remoteChangesGit(ctx, ws.WorktreePath, nil, slices.Concat([]string{"rev-list", "--max-count=1"}, from, []string{"--not"}, known)...)
+		var doubts bytes.Buffer // Git only warns about a reflog entry that it cannot read.
+		cmd.Stderr = &doubts
+		unsent, err := cmd.Output()
+		return err == nil && len(unsent)+doubts.Len() == 0
+	}
+	// Factory sent one commit in place of these, because a secret was in their history but not in their result.
+	joins, err := git(nil, "for-each-ref", "--format=%(refname:lstrip=3) %(objectname)", restworker.JoinedRefs)
+	if err != nil {
+		return false
+	}
+	pending := strings.Fields(joins)
+	for i := 0; i+1 < len(pending); i += 2 {
+		if allSent(pending[i]) {
+			known = append(known, pending[i+1])
+			pending = slices.Delete(pending, i, i+2)
+			i = -2 // Its history can have an earlier one.
+		}
+	}
+	return allSent("HEAD", "--all", "--reflog")
 }
 
 func copyHasCommit(ctx context.Context, worktree, commit string) bool {

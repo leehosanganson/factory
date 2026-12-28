@@ -73,12 +73,13 @@ func TestRemoteCleanup(t *testing.T) {
 		s := finished()
 		code, body := ask(s, id)
 		var answer struct {
+			ID          string    `json:"id"`
 			Thread      string    `json:"thread_id"`
 			Repository  string    `json:"repository"`
 			Sent        []string  `json:"sent_commits"`
 			CompletedAt time.Time `json:"completed_at"`
 		}
-		if err := json.Unmarshal([]byte(body), &answer); err != nil || code != 200 || answer.Thread != ticket || answer.Repository != "widget" || !slices.Equal(answer.Sent, []string{commit}) || !answer.CompletedAt.Equal(completed) {
+		if err := json.Unmarshal([]byte(body), &answer); err != nil || code != 200 || answer.ID != id || answer.Thread != ticket || answer.Repository != "widget" || !slices.Equal(answer.Sent, []string{commit}) || !answer.CompletedAt.Equal(completed) {
 			t.Fatalf("finished ticket by %s: %d %s", id, code, body)
 		}
 		if !slices.Equal(s.asked, []string{ticket, second}) {

@@ -417,11 +417,11 @@ environment.etc = {
 
 When a ticket is merged or completed, the Worker removes its working copy, with the branch in it and the agent's session. It looks at start and then once an hour, and waits until the ticket has been finished for `workspace_retention`, 24 hours by default. It asks the Controller about every copy that it still holds, so this also covers tickets that finished while the Worker was off or before an update. Run containers are already removed after each run, and leftovers when the Worker starts.
 
-Work that was not sent stays, also when you complete the ticket by hand. The Worker removes a copy only when the Controller says that the ticket is finished and that nothing waits to be sent or checked, every commit in the copy was sent, and no file differs from the last commit. Files that Git ignores do not count, because they are never sent. A result that you can only download, and unfinished changes of a failed run, were not sent, so they stay. The Worker logs the IDs of finished tickets whose files it keeps. Without a clear answer, for example from an older Controller, everything stays.
+Work that was not sent stays, also when you complete the ticket by hand. The Worker removes a copy only when the Controller says that the ticket is finished and that nothing waits to be sent or checked, every commit in the copy was sent, also one that only a stash or Git's reflog still has, and no file differs from the last commit. Files that Git ignores do not count, because they are never sent. A result that you can only download, and unfinished changes of a failed run, were not sent, so they stay. A copy with a submodule, a repository inside, a linked worktree or shared Git data stays too. The Worker logs the finished tickets whose files it keeps, with the reason. Without a clear answer, for example from an older Controller, everything stays.
 
-In the projects folder the Worker removes only its own copy, and only when a branch or tag in your project has the result. It never changes your project or its branches.
+In the projects folder the Worker removes only its own copy, and only when a branch or tag in your project has the result and your project does not borrow Git data from elsewhere. It never changes your project or its branches.
 
-You can open a finished ticket again. While the copy is there, the next run goes on with it. After that, the next run starts from the project as it is then.
+You can open a finished ticket again. While the copy is there, the next run goes on with it. After that, the next run starts from the project as it is then. Work in a pull request that is not merged stays in that pull request and is not part of the next run, so merge it first if the next run needs it.
 
 ### Private copies
 

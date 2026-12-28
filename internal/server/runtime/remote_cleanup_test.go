@@ -4,11 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -62,7 +65,7 @@ func newCleanupFixture(t *testing.T) *cleanupFixture {
 			_, _ = io.WriteString(w, f.body)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"thread_id": cleanupTicketID, "repository": "widget", "sent_commits": f.sent, "completed_at": completed})
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": cleanupTicketID, "thread_id": cleanupTicketID, "repository": "widget", "sent_commits": f.sent, "completed_at": completed})
 	})}}}
 	return f
 }
@@ -174,6 +177,72 @@ func TestCleanupKeepsUnsentWork(t *testing.T) {
 			mustWrite(t, filepath.Join(f.worktree, "one"), "changed", 0o600)
 			testGit(t, f.worktree, "-c", "user.name=a", "-c", "user.email=a@example.invalid", "stash", "-q")
 		},
+		"a commit that only the reflog has": func(t *testing.T, f *cleanupFixture) {
+			mustWrite(t, filepath.Join(f.worktree, "two"), "two", 0o600)
+			testGit(t, f.worktree, "add", "-A")
+			testGit(t, f.worktree, commit...)
+			testGit(t, f.worktree, "reset", "-q", "--hard", f.sent[0])
+		},
+		"an older stash": func(t *testing.T, f *cleanupFixture) {
+			mustWrite(t, filepath.Join(f.worktree, "one"), "changed", 0o600)
+			testGit(t, f.worktree, "-c", "user.name=a", "-c", "user.email=a@example.invalid", "stash", "-q")
+			testGit(t, f.worktree, "update-ref", "refs/stash", f.sent[0])
+		},
+		"a reflog that Git cannot read": func(t *testing.T, f *cleanupFixture) {
+			log, err := os.OpenFile(filepath.Join(f.worktree, ".git", "logs", "HEAD"), os.O_APPEND|os.O_WRONLY, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer log.Close()
+			if _, err := io.WriteString(log, f.sent[0]+" "+strings.Repeat("b", len(f.sent[0]))+" a <a@example.invalid> 1700000000 +0000\tcommit: lost\n"); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"a linked worktree outside": func(t *testing.T, f *cleanupFixture) {
+			testGit(t, f.worktree, "worktree", "add", "-q", "--detach", filepath.Join(resolvedTempDir(t), "outside"))
+		},
+		"a shared Git folder": func(t *testing.T, f *cleanupFixture) {
+			mustWrite(t, filepath.Join(f.worktree, ".git", "commondir"), ".\n", 0o600)
+		},
+		"borrowed objects": func(t *testing.T, f *cleanupFixture) {
+			mustWrite(t, filepath.Join(f.worktree, ".git", "objects", "info", "alternates"), filepath.Join(f.project, ".git", "objects")+"\n", 0o600)
+		},
+		"a sent submodule": func(t *testing.T, f *cleanupFixture) {
+			testGit(t, f.worktree, "update-index", "--add", "--cacheinfo", "160000,"+f.sent[0]+",sub")
+			testGit(t, f.worktree, commit...)
+			if err := os.Mkdir(filepath.Join(f.worktree, "sub"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			f.sent = append(f.sent, folderTestGit(t, f.worktree, "rev-parse", "HEAD"))
+		},
+		"a submodule in the index": func(t *testing.T, f *cleanupFixture) {
+			testGit(t, f.worktree, "config", "diff.ignoreSubmodules", "all")
+			testGit(t, f.worktree, "update-index", "--add", "--cacheinfo", "160000,"+f.sent[0]+",sub")
+		},
+		"the commits of an earlier submodule": func(t *testing.T, f *cleanupFixture) {
+			testGit(t, f.worktree, "init", "-q", "--bare", ".git/modules/sub")
+		},
+		"a repository in an ignored folder": func(t *testing.T, f *cleanupFixture) {
+			mustWrite(t, filepath.Join(f.worktree, ".git", "info", "exclude"), "cache/\n", 0o600)
+			testGit(t, f.worktree, "init", "-q", "cache/inner")
+			mustWrite(t, filepath.Join(f.worktree, "cache", "inner", "two"), "two", 0o600)
+		},
+		"a file in a closed folder": func(t *testing.T, f *cleanupFixture) {
+			closed := filepath.Join(f.worktree, "closed")
+			mustWrite(t, filepath.Join(closed, "two"), "two", 0o600)
+			// The sweep opens the folder, so its mode is the one thing that changes.
+			if err := os.Chmod(closed, 0o300); err != nil {
+				t.Fatal(err)
+			}
+			f.sweep(t, true, "a closed folder")
+			if files, err := os.ReadDir(closed); err != nil || len(files) != 1 {
+				t.Fatalf("the closed folder: %v %v", files, err)
+			}
+		},
+		"a sent commit of another copy": func(t *testing.T, f *cleanupFixture) {
+			// Without the commit in the copy, the copy's own commit is not proved.
+			f.sent = []string{strings.Repeat("a", 40)}
+		},
 		"a staged file": func(t *testing.T, f *cleanupFixture) {
 			mustWrite(t, filepath.Join(f.worktree, "two"), "two", 0o600)
 			testGit(t, f.worktree, "add", "two")
@@ -214,6 +283,39 @@ func TestCleanupKeepsUnsentWork(t *testing.T) {
 	}
 }
 
+// Factory replaces commits whose history has a secret that the result has not. That is an ordinary finished ticket.
+func TestCleanupAfterFactoryJoinedCommits(t *testing.T) {
+	f := newCleanupFixture(t)
+	bare := localPush(t, f.project)
+	commit := "git add -A; git -c user.name=a -c user.email=a@example.invalid commit -qm work; "
+	leak := "echo ghp_" + strings.Repeat("aB3dE6gH9", 4) + " > key; " + commit + "rm key; "
+	c := f.run(t, 0, leak+"echo one > one; "+commit, &remotePublisherFake{err: os.ErrPermission})
+	first := folderTestGit(t, f.worktree, "rev-parse", "HEAD")
+	if refs := folderTestGit(t, f.worktree, "for-each-ref", "refs/factory/joined"); !strings.Contains(refs, first) {
+		t.Fatalf("Factory did not join the commits: %q %s", refs, c.finishBody)
+	}
+	f.sweep(t, true, "joined, but not sent")
+	// The second join replaces the first one too.
+	f.send(t, 1, leak+"echo two > two; "+commit)
+	if log := folderTestGit(t, bare, "log", "--format=%H", restprovider.JobBranch("00000000-0000-4000-8000-000000000011")); strings.Contains(log, first) {
+		t.Fatalf("the second run did not join the commits: %s", log)
+	}
+	f.sweep(t, false, "joined and sent")
+}
+
+func TestCleanupClosedIgnoredFolder(t *testing.T) {
+	f := newCleanupFixture(t)
+	f.run(t, 0, "true", nil)
+	mustWrite(t, filepath.Join(f.worktree, ".git", "info", "exclude"), "cache/\n", 0o600)
+	mustWrite(t, filepath.Join(f.worktree, "cache", "deep", "x"), "x", 0o600)
+	for _, dir := range []string{"cache/deep", "cache"} {
+		if err := os.Chmod(filepath.Join(f.worktree, dir), 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.sweep(t, false, "nothing but ignored files")
+}
+
 // Another Worker did the ticket's last work. The Controller's commits are not in this copy.
 func TestCleanupTwoWorkers(t *testing.T) {
 	f := newCleanupFixture(t)
@@ -244,11 +346,14 @@ func TestCleanupKeepsWithoutAClearAnswer(t *testing.T) {
 	f.status = http.StatusOK
 	for _, body := range []string{
 		`{}`, `[]`, `not JSON`,
-		`{"thread_id":"` + cleanupTicketID + `","repository":"widget","sent_commits":[]}`,
-		`{"thread_id":"` + cleanupTicketID + `","repository":"widget","completed_at":"2020-01-01T00:00:00Z"}`,
-		`{"thread_id":"` + cleanupTicketID + `","repository":"other","sent_commits":[],"completed_at":"2020-01-01T00:00:00Z"}`,
-		`{"thread_id":"../x","repository":"widget","sent_commits":[],"completed_at":"2020-01-01T00:00:00Z"}`,
-		`{"thread_id":"` + cleanupTicketID + `","repository":"widget","sent_commits":[],"completed_at":"2020-01-01T00:00:00Z","new":1}`,
+		`{"id":"` + cleanupTicketID + `","thread_id":"` + cleanupTicketID + `","repository":"widget","sent_commits":[]}`,
+		`{"id":"` + cleanupTicketID + `","thread_id":"` + cleanupTicketID + `","repository":"widget","completed_at":"2020-01-01T00:00:00Z"}`,
+		`{"id":"` + cleanupTicketID + `","thread_id":"` + cleanupTicketID + `","repository":"other","sent_commits":[],"completed_at":"2020-01-01T00:00:00Z"}`,
+		`{"id":"` + cleanupTicketID + `","thread_id":"../x","repository":"widget","sent_commits":[],"completed_at":"2020-01-01T00:00:00Z"}`,
+		`{"id":"` + cleanupTicketID + `","thread_id":"` + cleanupTicketID + `","repository":"widget","sent_commits":[],"completed_at":"2020-01-01T00:00:00Z","new":1}`,
+		`{"thread_id":"` + cleanupTicketID + `","repository":"widget","sent_commits":[],"completed_at":"2020-01-01T00:00:00Z"}`,
+		`{"id":"00000000-0000-4000-8000-0000000000aa","thread_id":"` + cleanupTicketID + `","repository":"widget","sent_commits":[],"completed_at":"2020-01-01T00:00:00Z"}`,
+		`{"id":"` + cleanupTicketID + `","thread_id":"` + cleanupTicketID + `","repository":"widget","sent_commits":["` + strings.Repeat("a", 40) + `","invalid"],"completed_at":"2020-01-01T00:00:00Z"}`,
 	} {
 		f.body = body
 		f.sweep(t, true, body)
@@ -336,6 +441,27 @@ func TestRunDuringRemovalStartsFresh(t *testing.T) {
 	f.send(t, 2, "test -f two && echo three > three")
 }
 
+// A new copy that could not be finished leaves the ticket as it was, so a later run tries again.
+func TestReopenedTicketRunsAfterAFailedCopy(t *testing.T) {
+	f := newCleanupFixture(t)
+	f.run(t, 0, "true", nil)
+	f.sweep(t, false, "finished")
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin, path := t.TempDir(), os.Getenv("PATH")
+	mustWrite(t, filepath.Join(bin, "git"), "#!/bin/sh\ncase \" $* \" in *' fetch '*) exit 1 ;; esac\nexec '"+real+"' \"$@\"\n", 0o700)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+path)
+	if c := f.run(t, 1, "true", nil); c.finished.Status != "failed" {
+		t.Fatalf("ran without a copy: %s", c.finishBody)
+	}
+	t.Setenv("PATH", path)
+	if c := f.run(t, 2, "true", nil); c.finished.Status != "succeeded" {
+		t.Fatalf("the ticket cannot run any more: %s", c.finishBody)
+	}
+}
+
 // A copy that is missing for another reason may have held work, so the run fails as before.
 func TestMissingCopyWithoutRemovalStillFails(t *testing.T) {
 	f := newCleanupFixture(t)
@@ -348,14 +474,72 @@ func TestMissingCopyWithoutRemovalStillFails(t *testing.T) {
 	}
 }
 
+// interruptedRemoval leaves what RemoveTicket leaves when the Worker stops halfway.
+func interruptedRemoval(t *testing.T, threads, id string) string {
+	t.Helper()
+	half := filepath.Join(threads, ".removing-"+id)
+	mustWrite(t, filepath.Join(half, "worktree", "one"), "one", 0o600)
+	info, err := os.Lstat(half)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stat := info.Sys().(*syscall.Stat_t)
+	mustWrite(t, filepath.Join(threads, id+".removed"), fmt.Sprintf("%d %d\n", stat.Dev, stat.Ino), 0o600)
+	return half
+}
+
+// Only the folder in the mark is an interrupted removal. The name proves nothing.
+func TestCleanupKeepsUnknownFoldersWithTheRemovalName(t *testing.T) {
+	const other = "00000000-0000-4000-8000-0000000000ff"
+	for name, change := range map[string]func(t *testing.T, half, mark string){
+		"no mark":       func(t *testing.T, _, mark string) { _ = os.Remove(mark) },
+		"an empty mark": func(t *testing.T, _, mark string) { mustWrite(t, mark, "", 0o600) },
+		"another folder": func(t *testing.T, half, _ string) {
+			if err := os.Rename(half, half+"-moved"); err != nil {
+				t.Fatal(err)
+			}
+			mustWrite(t, filepath.Join(half, "mine"), "mine", 0o600)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newCleanupFixture(t)
+			f.run(t, 0, "true", nil)
+			half := interruptedRemoval(t, f.threads, other)
+			change(t, half, filepath.Join(f.threads, other+".removed"))
+			before := folderSnapshot(t, half)
+			f.sweep(t, false, "the finished ticket")
+			if folderSnapshot(t, half) != before {
+				t.Fatal("changed a folder that is not in a mark")
+			}
+		})
+	}
+}
+
+// The ticket runs again before the Worker finished its interrupted removal.
+func TestReopenedTicketBeforeTheRemovalIsFinished(t *testing.T) {
+	f := newCleanupFixture(t)
+	f.run(t, 0, "true", nil)
+	if err := os.RemoveAll(f.dir); err != nil {
+		t.Fatal(err)
+	}
+	half := interruptedRemoval(t, f.threads, cleanupTicketID)
+	if c := f.run(t, 1, "echo draft > draft; exit 1", nil); c.finished.Status != "failed" {
+		t.Fatalf("unexpected result: %s", c.finishBody)
+	}
+	f.sweep(t, true, "unsent work of the new copy")
+	if _, err := os.Lstat(half); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the old copy stayed: %v", err)
+	}
+	if _, err := os.Lstat(f.dir + ".removed"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the mark stayed: %v", err)
+	}
+}
+
 func TestCleanupAfterBeingOffline(t *testing.T) {
 	f := newCleanupFixture(t)
 	f.run(t, 0, "true", nil)
 	// An earlier removal was interrupted.
-	half := filepath.Join(f.threads, ".removing-00000000-0000-4000-8000-0000000000ff")
-	if err := os.MkdirAll(filepath.Join(half, "worktree"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	half := interruptedRemoval(t, f.threads, "00000000-0000-4000-8000-0000000000ff")
 	ctx, stop := context.WithTimeout(t.Context(), 20*time.Second)
 	defer stop()
 	done := make(chan struct{})
@@ -410,7 +594,7 @@ func TestCleanupFolderProject(t *testing.T) {
 	f := newCleanupFixture(t)
 	root, project := folderTestRoot(t)
 	f.project, f.config.ProjectsFolder = project, root
-	f.body = `{"thread_id":"` + cleanupTicketID + `","repository":"site","sent_commits":[],"completed_at":"2020-01-01T00:00:00Z"}`
+	f.body = `{"id":"` + cleanupTicketID + `","thread_id":"` + cleanupTicketID + `","repository":"site","sent_commits":[],"completed_at":"2020-01-01T00:00:00Z"}`
 	f.run(t, 0, "true", nil)
 	site := filepath.Join(f.base, aliasDirectory("site"), "threads")
 	if err := os.Rename(filepath.Dir(f.threads), filepath.Dir(site)); err != nil {
@@ -434,6 +618,12 @@ func TestCleanupFolderProject(t *testing.T) {
 	f.sweep(t, true, "the person deleted the branch")
 	folderTestGit(t, project, "branch", branch, commit)
 	mustWrite(t, filepath.Join(project, "mine"), "mine", 0o600)
+	alternates := filepath.Join(project, ".git", "objects", "info", "alternates")
+	mustWrite(t, alternates, filepath.Join(f.worktree, ".git", "objects")+"\n", 0o600)
+	f.sweep(t, true, "the project borrows from the copy")
+	if err := os.Remove(alternates); err != nil {
+		t.Fatal(err)
+	}
 	before := folderSnapshot(t, project)
 	f.sweep(t, false, "in the project")
 	if folderSnapshot(t, project) != before {
@@ -446,7 +636,7 @@ func TestCleanupCopyNamedByJob(t *testing.T) {
 	f := newCleanupFixture(t)
 	f.run(t, 0, "true", nil)
 	const ticket = "00000000-0000-4000-8000-0000000000ee"
-	f.body = `{"thread_id":"` + ticket + `","repository":"widget","sent_commits":[],"completed_at":"2020-01-01T00:00:00Z"}`
+	f.body = `{"id":"` + cleanupTicketID + `","thread_id":"` + ticket + `","repository":"widget","sent_commits":[],"completed_at":"2020-01-01T00:00:00Z"}`
 	lock := ticketLock(ticket)
 	lock.RLock()
 	f.sweep(t, true, "the ticket runs")

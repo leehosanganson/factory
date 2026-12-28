@@ -2856,10 +2856,11 @@
         "properties": { "id": { "type": "string", "format": "uuid", "description": "The ticket or the job that names the copy." } }
       },
       "WorkerCleanupResponse": {
-        "type": "object", "required": ["thread_id", "repository", "sent_commits", "completed_at"],
+        "type": "object", "required": ["id", "thread_id", "repository", "sent_commits", "completed_at"],
         "properties": {
+          "id": { "type": "string", "format": "uuid", "description": "The ID that was asked about." },
           "thread_id": { "type": "string", "format": "uuid" }, "repository": { "type": "string", "description": "Project alias." },
-          "sent_commits": { "type": "array", "items": { "type": "string" }, "description": "Commits whose arrival was confirmed. The Worker keeps a copy that has any other work." },
+          "sent_commits": { "type": "array", "items": { "type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$" }, "description": "Commits whose arrival was confirmed. The Worker keeps a copy that has any other work." },
           "completed_at": { "type": "string", "format": "date-time" }
         }
       },

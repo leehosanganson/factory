@@ -2,6 +2,8 @@ package projectsfolder
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 )
@@ -56,6 +58,22 @@ func (f *Folder) PublishFrom(ctx context.Context, name, sourceRepo, commit, shor
 		return ErrUnsupportedLayout
 	}
 	return nil
+}
+
+// BorrowsObjects reports whether the project's Git data may lie partly outside the project, such as in a job's copy. Any
+// doubt is a yes.
+func (f *Folder) BorrowsObjects(name string) bool {
+	if !ValidName(name) {
+		return false
+	}
+	gitDir := filepath.Join(f.root, name, ".git")
+	for _, file := range []string{"commondir", "objects/info/alternates", "objects/info/http-alternates"} {
+		if _, err := os.Lstat(filepath.Join(gitDir, file)); !errors.Is(err, fs.ErrNotExist) {
+			return true
+		}
+	}
+	objects, err := os.Lstat(filepath.Join(gitDir, "objects"))
+	return err == nil && !objects.IsDir()
 }
 
 // HoldsCommit reports whether a branch or tag of the project already contains commit. It only reads, and any doubt is a

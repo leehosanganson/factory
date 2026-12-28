@@ -81,9 +81,10 @@ func remoteCleanup(h *Handler, c routeCall) {
 		return
 	}
 	writeJSON(c.w, http.StatusOK, struct {
+		ID          string    `json:"id"`
 		Thread      string    `json:"thread_id"`
 		Repository  string    `json:"repository"`
 		Sent        []string  `json:"sent_commits"`
 		CompletedAt time.Time `json:"completed_at"`
-	}{ticket.Thread.ID, ticket.Jobs[0].Request.Repository, sent, *ticket.Thread.CompletedAt})
+	}{req.ID, ticket.Thread.ID, ticket.Jobs[0].Request.Repository, sent, *ticket.Thread.CompletedAt})
 }
