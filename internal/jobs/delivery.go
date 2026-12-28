@@ -75,11 +75,24 @@ const latestDelivery = `NOT EXISTS (SELECT 1 FROM factory_thread_jobs a JOIN fac
 // Once dispatched, a lost answer becomes uncertain, never queued again. The Worker bounds each call to one minute.
 const deliveryState = `CASE WHEN d.state IN ('checking','sending') AND d.changed_at < now()-interval '2 minutes' THEN 'uncertain' ELSE d.state END`
 
-func (s *PostgresStore) Delivery(ctx context.Context, id string) (Delivery, error) {
-	var d Delivery
-	err := s.db.QueryRowContext(ctx, `SELECT worker_id,policy_json::json->>'provider',`+deliveryState+`,tries,changed_at FROM factory_deliveries d JOIN factory_rest_remote_publication_policy p USING(job_id,generation) WHERE job_id=$1 AND d.state<>'initial' AND `+latestDelivery, id).Scan(&d.Worker, &d.Provider, &d.State, &d.Tries, &d.At)
-	return d, err
+func (s *PostgresStore) Deliveries(ctx context.Context, ids []string) (map[string]Delivery, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT job_id,worker_id,policy_json::json->>'provider',`+deliveryState+`,tries,changed_at FROM factory_deliveries d JOIN factory_rest_remote_publication_policy p USING(job_id,generation) WHERE job_id=ANY($1) AND d.state<>'initial' AND `+latestDelivery, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := make(map[string]Delivery)
+	for rows.Next() {
+		var id string
+		var d Delivery
+		if err := rows.Scan(&id, &d.Worker, &d.Provider, &d.State, &d.Tries, &d.At); err != nil {
+			return nil, err
+		}
+		result[id] = d
+	}
+	return result, rows.Err()
 }
+
 func (s *PostgresStore) QueueDelivery(ctx context.Context, id string, check bool) error {
 	from, to := "refused", "send"
 	if check {

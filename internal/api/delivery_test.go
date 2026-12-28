@@ -1,6 +1,7 @@
 package restapi
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
@@ -9,6 +10,44 @@ import (
 	"strings"
 	"testing"
 )
+
+type metadataReads struct {
+	restjobs.Manager
+	board, ticket int
+}
+
+func (m *metadataReads) Deliveries(_ context.Context, ids []string) (map[string]restjobs.Delivery, error) {
+	m.board++
+	return map[string]restjobs.Delivery{ids[0]: {State: "refused"}}, nil
+}
+func (m *metadataReads) WorkCopies(_ context.Context, ids []string) (map[string]restjobs.WorkCopy, error) {
+	m.ticket++
+	return map[string]restjobs.WorkCopy{ids[0]: {LeftOut: 1}}, nil
+}
+func (m *metadataReads) QueueDelivery(context.Context, string, bool) error { return nil }
+func TestBatchDeliveryMetadata(t *testing.T) {
+	m := newTestManager(t, managerConfig(4, 8, 8))
+	h := newPrincipalTestHandler(t, m, restserver.PrincipalConfig{ID: "alice", Role: "submitter", Enabled: true})
+	reads := &metadataReads{Manager: m}
+	h.manager = reads
+	h.config.RemoteWorkerAPI = &RemoteWorkerAPIConfig{}
+	var threads []restjobs.ThreadSummary
+	var snapshot restjobs.ThreadSnapshot
+	snapshot.Thread.Submitter = "alice"
+	for i := range 100 {
+		id := fmt.Sprint(i)
+		threads = append(threads, restjobs.ThreadSummary{ID: id, LatestJob: id, LatestStatus: restjobs.StatusFailed, Submitter: "alice"})
+		snapshot.Jobs = append(snapshot.Jobs, restjobs.Snapshot{ID: id, Submitter: "alice", Status: restjobs.StatusFailed})
+	}
+	rows := h.projectDashboardThreadSummaries(threads, "alice")
+	if reads.board != 1 || rows[0].Delivery == nil || rows[1].Delivery != nil {
+		t.Fatalf("board reads %d", reads.board)
+	}
+	jobs := h.projectThreadJobs(t.Context(), snapshot, restserver.Principal{ID: "alice"})
+	if reads.ticket != 1 || jobs[0].(submitterThreadJobResponse).DownloadLeftOut != 1 {
+		t.Fatalf("ticket reads %d", reads.ticket)
+	}
+}
 
 func TestPostgresDeliveryHTTP(t *testing.T) {
 	s, h := newPostgresRemoteWorkerHTTPFixture(t)

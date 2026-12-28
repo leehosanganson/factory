@@ -24,19 +24,29 @@ type deliveryView struct {
 }
 
 type deliveryStore interface {
-	Delivery(context.Context, string) (restjobs.Delivery, error)
+	Deliveries(context.Context, []string) (map[string]restjobs.Delivery, error)
 	QueueDelivery(context.Context, string, bool) error
 }
 
 func (h *Handler) delivery(ctx context.Context, id string, admin bool) *deliveryView {
+	return h.deliveries(ctx, []string{id}, admin)[id]
+}
+func (h *Handler) deliveries(ctx context.Context, ids []string, admin bool) map[string]*deliveryView {
 	store, ok := h.manager.(deliveryStore)
-	if !ok || h.config.RemoteWorkerAPI == nil {
+	if !ok || h.config.RemoteWorkerAPI == nil || len(ids) == 0 {
 		return nil
 	}
-	d, err := store.Delivery(ctx, id)
+	data, err := store.Deliveries(ctx, ids)
 	if err != nil {
 		return nil
 	}
+	views := make(map[string]*deliveryView, len(data))
+	for id, d := range data {
+		views[id] = h.deliveryView(id, d, admin)
+	}
+	return views
+}
+func (h *Handler) deliveryView(id string, d restjobs.Delivery, admin bool) *deliveryView {
 	v := &deliveryView{JobID: id, State: d.State, Provider: d.Provider, Reason: "other", At: d.At, Tries: d.Tries}
 	h.harness.mu.Lock()
 	defer h.harness.mu.Unlock()

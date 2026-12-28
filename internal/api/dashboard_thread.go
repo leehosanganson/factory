@@ -294,12 +294,16 @@ func canStopLatest(thread restjobs.ThreadSummary, callerID string) bool {
 // projectDashboardThreadSummaries projects a listing for callerID. A Thread the caller does not hold keeps the
 // redacted card projection. Every row names its owner.
 func (h *Handler) projectDashboardThreadSummaries(threads []restjobs.ThreadSummary, callerID string) []dashboardThreadResponse {
-	var ids []string
+	var ids, failed []string
 	for _, thread := range threads {
+		if restjobs.HoldsThread(callerID, thread.Submitter, thread.Owner) && thread.LatestStatus == restjobs.StatusFailed && thread.CompletedAt == nil {
+			failed = append(failed, thread.LatestJob)
+		}
 		if job := thread.Result; job != nil && thread.Submitter == callerID && job.Status.Terminal() {
 			ids = append(ids, job.ID)
 		}
 	}
+	deliveries := h.deliveries(context.Background(), failed, callerID == h.config.DashboardOperatorID)
 	downloads := h.downloads.available(context.Background(), ids)
 	assets := h.ticketAssetIDs(threads)
 	result := make([]dashboardThreadResponse, 0, len(threads))
@@ -322,10 +326,8 @@ func (h *Handler) projectDashboardThreadSummaries(threads []restjobs.ThreadSumma
 				row.Delivery = dest
 			}
 		}
-		if holds && thread.LatestStatus == restjobs.StatusFailed && thread.CompletedAt == nil {
-			if d := h.delivery(context.Background(), thread.LatestJob, callerID == h.config.DashboardOperatorID); d != nil {
-				row.Delivery = d
-			}
+		if d := deliveries[thread.LatestJob]; d != nil {
+			row.Delivery = d
 		}
 		result = append(result, row)
 	}
@@ -405,6 +407,12 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 		}
 	}
 	downloads := h.downloads.available(ctx, ids)
+	var copies map[string]restjobs.WorkCopy
+	if s, ok := h.manager.(interface {
+		WorkCopies(context.Context, []string) (map[string]restjobs.WorkCopy, error)
+	}); ok && len(ids) > 0 {
+		copies, _ = s.WorkCopies(ctx, ids)
+	}
 	jobs := make([]any, 0, len(snapshot.Jobs))
 	statuses := h.agentStatuses()
 	holds := restjobs.HoldsThread(caller.ID, snapshot.Thread.Submitter, snapshot.Thread.Owner)
@@ -439,14 +447,9 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 				full.Verification = operatorTerminalVerification(job)
 			}
 			full.Interrupted, full.Download = h.interrupted(job), downloads[job.ID]
-			if s, ok := h.manager.(interface {
-				WorkCopy(context.Context, string) (restjobs.WorkCopy, error)
-			}); ok && job.Status.Terminal() {
-				if info, err := s.WorkCopy(ctx, job.ID); err == nil {
-					full.DownloadLeftOut = info.LeftOut
-					full.DownloadTooLarge = info.TooLarge
-				}
-			}
+			info := copies[job.ID]
+			full.DownloadLeftOut = info.LeftOut
+			full.DownloadTooLarge = info.TooLarge
 			full.Delivery = delivery
 			projected, pullRequest = full, full.PullRequest
 		case holds:
