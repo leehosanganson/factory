@@ -475,3 +475,22 @@ func TestHideGitEntryKeepsMainCheckoutOut(t *testing.T) {
 		t.Fatalf("folder .git argv = %v, want an empty tmpfs", argv)
 	}
 }
+
+func TestSandboxTurnsOffBuildVCSStamping(t *testing.T) {
+	fx := newFixture(t)
+	sb := openSandbox(t, Config{Home: fx.home})
+	for name, tc := range map[string]struct {
+		env  []string
+		want string
+	}{
+		"no GOFLAGS":        {[]string{"PATH=" + os.Getenv("PATH")}, "-buildvcs=false"},
+		"keeps other flags": {[]string{"PATH=" + os.Getenv("PATH"), "GOFLAGS=-mod=mod"}, "-mod=mod -buildvcs=false"},
+	} {
+		var out strings.Builder
+		cmd := sb.Command(context.Background(), fx.job(), fx.sh, "-c", `printf %s "$GOFLAGS"`)
+		cmd.Dir, cmd.Env, cmd.Stdout = fx.wt, tc.env, &out
+		if err := cmd.Run(); err != nil || out.String() != tc.want {
+			t.Fatalf("%s: GOFLAGS = %q, %v; want %q", name, out.String(), err, tc.want)
+		}
+	}
+}

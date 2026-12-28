@@ -149,6 +149,10 @@ func TestCheckLocalPrerequisitesChecksGitLabTokenAndCAFile(t *testing.T) {
 	if err := os.WriteFile(insecureToken, []byte("glpat-token"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// WriteFile applies the umask; set the mode explicitly so the test does not depend on it.
+	if err := os.Chmod(insecureToken, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	badCA := filepath.Join(root, "private-gitlab-ca.pem")
 	if err := os.WriteFile(badCA, []byte("not a certificate"), 0o600); err != nil {
 		t.Fatal(err)

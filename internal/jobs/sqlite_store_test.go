@@ -1755,6 +1755,10 @@ func TestSQLiteStoreOpenRejectsNonPrivateDirectoryAndFile(t *testing.T) {
 	if err := os.WriteFile(path, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// WriteFile applies the umask; set the mode explicitly so the test does not depend on it.
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := OpenSQLiteStore(path, testConfig()); err == nil {
 		t.Fatal("broad database file accepted")
 	}

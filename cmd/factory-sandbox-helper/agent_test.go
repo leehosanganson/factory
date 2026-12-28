@@ -123,8 +123,16 @@ func agentEnv(t *testing.T) {
 	t.Setenv("GEMINI_API_KEY", gatewayToken)
 	// Gemini's runner needs root-owned system settings, as the image ships;
 	// the fake agent does not read them.
+	// /etc/passwd is a symlink on some hosts (NixOS), and the helper refuses symlinks.
+	passwd, err := filepath.EvalSymlinks("/etc/passwd")
+	if err != nil {
+		t.Skipf("no /etc/passwd to stand in for the system settings: %v", err)
+	}
+	if info, err := os.Stat(passwd); err != nil || info.Sys().(*syscall.Stat_t).Uid != 0 {
+		t.Skip("no root-owned file to stand in for the Gemini system settings on this computer")
+	}
 	settings := geminiSystemSettings
-	geminiSystemSettings = "/etc/passwd"
+	geminiSystemSettings = passwd
 	t.Cleanup(func() { geminiSystemSettings = settings })
 }
 

@@ -395,6 +395,10 @@ func TestLoadConfigReadsPostgresDSNFromPrivateFile(t *testing.T) {
 	if err := os.WriteFile(world, []byte(dsn), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// WriteFile applies the umask; set the mode explicitly so the test does not depend on it.
+	if err := os.Chmod(world, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	invalid := filepath.Join(t.TempDir(), "invalid-dsn")
 	if err := os.WriteFile(invalid, []byte("mysql://user:dsn-file-secret@db/factory"), 0o600); err != nil {
 		t.Fatal(err)

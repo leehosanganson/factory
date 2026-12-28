@@ -22,7 +22,7 @@ import (
 )
 
 // remoteCheckTimeout bounds one check. It is a variable so tests can shorten it.
-var remoteCheckTimeout = 2 * time.Minute
+var remoteCheckTimeout = 15 * time.Minute
 
 // remoteCheckBudgetPercent bounds all checks together as a share of the job
 // time remaining when the checks start.

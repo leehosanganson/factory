@@ -27,7 +27,7 @@ func TestSandboxedRunNeverReadsOrCopiesTheWorkersLogin(t *testing.T) {
 	// Not in /tmp: the sandbox has its own /tmp, which would hide the folder by itself.
 	worker, err := os.MkdirTemp("/var/tmp", "factory-claude-login-")
 	if err != nil {
-		t.Fatal(err)
+		t.Skipf("no /var/tmp folder for the fixture: %v", err)
 	}
 	t.Cleanup(func() { os.RemoveAll(worker) })
 	t.Setenv("CLAUDE_CONFIG_DIR", worker)
