@@ -119,6 +119,9 @@ func (s *SQLiteStore) listThreads(ctx context.Context, filter threadFilter, befo
 		page.Threads = append(page.Threads, threadSummary(snapshot))
 		page.NextSequence = item.position
 	}
+	if err := listCriteriaSummaries(ctx, tx, page.Threads); err != nil {
+		return ThreadPage{}, err
+	}
 	if !page.HasMore {
 		page.NextSequence = 0
 	}

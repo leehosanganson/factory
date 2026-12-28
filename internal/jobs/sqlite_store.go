@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -520,11 +521,11 @@ func (s *SQLiteStore) AdmitThreadAs(idempotencyKey, principalID string, request 
 	var threadID, raw string
 	err = tx.QueryRowContext(ctx, `SELECT thread_id,request_json FROM factory_thread_idempotency WHERE principal_id=? AND key=?`, principalID, key).Scan(&threadID, &raw)
 	if err == nil {
-		var existing Request
+		var existing threadAdmission
 		if json.Unmarshal([]byte(raw), &existing) != nil {
 			return ThreadSnapshot{}, false, errors.New("SQLite Thread record is invalid")
 		}
-		if !sameRequest(existing, normalized) {
+		if !sameRequest(existing.Request, normalized) || !slices.Equal(existing.Criteria, normalized.InitialCriteria) {
 			return ThreadSnapshot{}, false, ErrIdempotencyConflict
 		}
 		snapshot, err := s.threadSnapshotTx(ctx, tx, threadID, "")
@@ -571,7 +572,14 @@ func (s *SQLiteStore) AdmitThreadAs(idempotencyKey, principalID string, request 
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_jobs(thread_id,job_id,position,created_at) VALUES(?,?,1,?)`, threadID, jobID, stamp); err != nil {
 		return ThreadSnapshot{}, false, errors.New("persist initial SQLite Thread membership")
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_idempotency(principal_id,key,thread_id,request_json) VALUES(?,?,?,?)`, principalID, key, threadID, string(requestJSON)); err != nil {
+	if err := insertCriteria(ctx, tx, threadID, principalID, "", normalized.InitialCriteria); err != nil {
+		return ThreadSnapshot{}, false, err
+	}
+	admissionJSON, err := json.Marshal(threadAdmission{normalized, normalized.InitialCriteria})
+	if err != nil {
+		return ThreadSnapshot{}, false, ErrInvalidInput
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_idempotency(principal_id,key,thread_id,request_json) VALUES(?,?,?,?)`, principalID, key, threadID, string(admissionJSON)); err != nil {
 		return ThreadSnapshot{}, false, errors.New("persist SQLite Thread idempotency key")
 	}
 	if err := insertEvent(ctx, tx, jobID, "queued", "Job admitted", now, s.config.MaxEventsPerJob); err != nil {

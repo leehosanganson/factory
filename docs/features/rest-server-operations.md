@@ -68,6 +68,18 @@ A Thread can have a `due_date` and a `start_date`, each a calendar day (`YYYY-MM
 
 `PUT /v1/threads/{id}/due-date` takes `{"due_date": "2026-12-30", "start_date": "2026-12-28"}`. `due_date` is required, and null or an empty string clears it. `start_date` may be left out, and then the start date stays; null or an empty string clears it. Both are saved in one write. A start after the due date is 400 `invalid_request`, also when only an earlier due date is given and the start is already set. The submitter, the current owner, or an operator may set the dates; anyone else gets 404. The answer has the Thread's `id` and its dates.
 
+### Success criteria on a ticket
+
+Use `criteria` to say what must be true for the work to be good. For example, add `"criteria":["The page opens on a phone","The printout fits on one sheet"]` to `POST /v1/threads`, with or without a first run. A ticket can have up to 30 lines. Each must be one line of 1 to 500 characters after trimming spaces. A bad line gives 400 and creates nothing. A retry with the same key and input does not add the lines again.
+
+Anyone who can open the ticket sees `criteria` in order and `criteria_summary` with `open` and `total` counts in `GET /v1/threads/{id}`. The ticket list shows only the counts. With no criteria, both fields are absent. The submitter, current owner or an operator can change the list, even after completion. Their connected agents can too. A missing ticket and one you may not change both give 404.
+
+`POST /v1/threads/{id}/criteria` with `{"text":"The page opens on a phone"}` adds a line at the end and returns it with 201. To choose its place, add `above` or `below` with the ID of another line on the same ticket. Use `PUT /v1/threads/{id}/criteria/{cid}/position` with just `above` or `below` to move it. `DELETE /v1/threads/{id}/criteria/{cid}` removes it and returns 204.
+
+Use `PUT /v1/threads/{id}/criteria/{cid}` to change `text`, `checked` or both. Send the line's quoted revision, for example `If-Match: "1"`. A missing header gives 428. A stale revision gives 409 with `error.code` set to `revision_conflict` and the line in `current`. Both PUT routes return the saved line with 200. A checked line shows who checked it in `checked_by` (`id`, `name`, `kind`) and when in `checked_at`. Repeating a value keeps the revision and credit. Changing the words of a checked line clears its check.
+
+Checking a line never completes or approves the work. Open lines do not stop completion. If any remain, the answer to `POST /v1/threads/{id}/complete` includes their count as `open_criteria`.
+
 ### Assets of a ticket
 
 The detail of a Thread lists what belongs to it as `assets`, the last added first and at most 100. A line has the fields of the [assets list](rest-web-ui.md#asset-ids), and `by`, `at` and `removable`. An asset you may not open, or one that is gone, is left out without a sign. With nothing to show there is no `assets`.

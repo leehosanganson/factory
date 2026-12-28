@@ -395,6 +395,14 @@ func (v viewer) threads() (restjobs.ThreadStore, error) {
 	return store, nil
 }
 
+func (v viewer) threadCriteria(ctx context.Context, thread restjobs.ThreadSnapshot) ([]restjobs.Criterion, error) {
+	store, err := v.threads()
+	if err != nil {
+		return nil, err
+	}
+	return store.ThreadCriteria(ctx, thread.Thread.ID)
+}
+
 // threadAssets reads the links of a ticket the person has open. Which of the assets they may open is not decided here.
 func (v viewer) threadAssets(ctx context.Context, thread restjobs.ThreadSnapshot) ([]restjobs.ThreadAsset, error) {
 	store, err := v.threads()
@@ -629,6 +637,7 @@ func (v viewer) seesThreadsIn(projects []string) func(restjobs.ThreadReaders) bo
 // threadWriter is the ticket store without its reads. Each change names the person, and the store itself refuses
 // one who does not hold the ticket. threadChanges first refuses one who may not open it.
 type threadWriter interface {
+	ChangeCriterionAs(id, actor string, operator bool, change restjobs.CriterionChange) (restjobs.Criterion, error)
 	AddThreadAssetAs(id, actorID string, operator bool, asset restjobs.ThreadAsset) (restjobs.ThreadAsset, error)
 	AdmitSessionThreadAs(idempotencyKey, principalID string, request restjobs.Request) (restjobs.ThreadSnapshot, bool, error)
 	AdmitThreadAs(idempotencyKey, principalID string, request restjobs.Request) (restjobs.ThreadSnapshot, bool, error)
@@ -737,6 +746,13 @@ func (t threadChanges) change(id string, change func() (restjobs.ThreadSnapshot,
 		return restjobs.ThreadSnapshot{}, err
 	}
 	return change()
+}
+
+func (t threadChanges) ChangeCriterionAs(id, actor string, operator bool, change restjobs.CriterionChange) (restjobs.Criterion, error) {
+	if err := t.check(id); err != nil {
+		return restjobs.Criterion{}, err
+	}
+	return t.store.ChangeCriterionAs(id, actor, operator, change)
 }
 
 func (t threadChanges) AddThreadAssetAs(id, actorID string, operator bool, asset restjobs.ThreadAsset) (restjobs.ThreadAsset, error) {

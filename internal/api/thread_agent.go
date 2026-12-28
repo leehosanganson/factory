@@ -47,11 +47,11 @@ func (h *Handler) ticketFields(w http.ResponseWriter, r *http.Request, person vi
 		}
 	}
 	if _, ok := fields["sources"]; ok {
-		writeError(w, http.StatusBadRequest, "invalid_request", "A Thread created with start false takes only repository, task and owner.")
+		writeError(w, http.StatusBadRequest, "invalid_request", "A Thread created with start false takes only repository, task, criteria and owner.")
 		return nil, false
 	}
 	if _, ok := fields["web_research"]; ok {
-		writeError(w, http.StatusBadRequest, "invalid_request", "A Thread created with start false takes only repository, task and owner.")
+		writeError(w, http.StatusBadRequest, "invalid_request", "A Thread created with start false takes only repository, task, criteria and owner.")
 		return nil, false
 	}
 	input := &ticketInput{}

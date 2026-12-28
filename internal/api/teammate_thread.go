@@ -48,6 +48,7 @@ type teammateThreadJobResponse struct {
 
 // teammateThreadDetailResponse is a Thread a teammate can read. ReadOnly is always true.
 type teammateThreadDetailResponse struct {
+	criteriaFields
 	Thread   teammateThreadRow           `json:"thread"`
 	Jobs     []teammateThreadJobResponse `json:"jobs"`
 	ReadOnly bool                        `json:"read_only"`

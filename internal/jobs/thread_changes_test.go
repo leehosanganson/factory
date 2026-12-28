@@ -91,6 +91,7 @@ func runThreadChanges(t *testing.T, watched, writer ThreadStore, settle time.Dur
 		t.Fatalf("a new watch reported %v from before it was ready", seen)
 	}
 	var jobID string
+	var criterion Criterion
 	var attempt AttemptHandle
 	check := func(err error) {
 		t.Helper()
@@ -131,6 +132,21 @@ func runThreadChanges(t *testing.T, watched, writer ThreadStore, settle time.Dur
 				return err
 			}
 			return goals.SetThreadGoal("alice", before, goal.ID, "widget", false)
+		}},
+		{"criterion", func() error {
+			text := "Ready"
+			var err error
+			criterion, err = writer.ChangeCriterionAs(before, "alice", false, CriterionChange{Text: &text})
+			return err
+		}},
+		{"checked", func() error {
+			yes := true
+			_, err := writer.ChangeCriterionAs(before, "alice", false, CriterionChange{ID: criterion.ID, Revision: 1, Checked: &yes})
+			return err
+		}},
+		{"deleted criterion", func() error {
+			_, err := writer.ChangeCriterionAs(before, "alice", false, CriterionChange{ID: criterion.ID, Delete: true})
+			return err
 		}},
 		{"asset", func() error {
 			_, err := writer.AddThreadAssetAs(before, "alice", false, ThreadAsset{Number: 7, AddedByKind: "person"})

@@ -67,6 +67,9 @@ func (s *SQLiteStore) completeThread(id, principalID string, operator bool, jobI
 	if len(snapshot.Jobs) > 0 {
 		latest = snapshot.Jobs[len(snapshot.Jobs)-1].ID
 	}
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM factory_thread_criteria WHERE thread_id=$1 AND NOT checked`, id).Scan(&snapshot.OpenCriteria); err != nil {
+		return ThreadSnapshot{}, errCriteria
+	}
 	if jobID != "" && jobID != latest {
 		return ThreadSnapshot{}, ErrNotFound
 	}
@@ -129,6 +132,9 @@ func (s *PostgresStore) completeThread(id, principalID string, operator bool, jo
 	latest := NoRun
 	if len(snapshot.Jobs) > 0 {
 		latest = snapshot.Jobs[len(snapshot.Jobs)-1].ID
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM factory_thread_criteria WHERE thread_id=$1 AND NOT checked`, id).Scan(&snapshot.OpenCriteria); err != nil {
+		return ThreadSnapshot{}, errCriteria
 	}
 	if jobID != "" && jobID != latest {
 		return ThreadSnapshot{}, ErrNotFound

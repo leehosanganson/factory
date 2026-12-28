@@ -118,6 +118,9 @@ func (s *PostgresStore) listThreads(ctx context.Context, filter threadFilter, be
 		page.Threads = append(page.Threads, threadSummary(snapshot))
 		page.NextSequence = item.position
 	}
+	if err := listCriteriaSummaries(ctx, tx, page.Threads); err != nil {
+		return ThreadPage{}, err
+	}
 	if !page.HasMore {
 		page.NextSequence = 0
 	}

@@ -858,6 +858,84 @@
         }
       }
     },
+    "/v1/threads/{id}/criteria": {
+      "parameters": [ { "$ref": "#/components/parameters/ThreadId" } ],
+      "post": {
+        "operationId": "addThreadCriterion",
+        "summary": "Add a success criterion",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
+        "description": "The submitter, current owner or operator can change criteria even after completion. At most 30 lines. Without a neighbor the line goes last.",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AddCriterion" } } } },
+        "responses": {
+          "201": { "description": "The saved line.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadCriterion" } } } },
+          "400": { "description": "Invalid request." },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "Missing ticket or line, or no right to change the ticket." },
+          "405": { "description": "Method not allowed." },
+          "415": { "description": "Use application/json." },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/v1/threads/{id}/criteria/{cid}": {
+      "parameters": [ { "$ref": "#/components/parameters/ThreadId" }, { "name": "cid", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } } ],
+      "put": {
+        "operationId": "updateThreadCriterion",
+        "summary": "Edit or check a success criterion",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
+        "description": "The submitter, current owner or operator can change criteria even after completion. A change to checked text clears its check. Repeating a value keeps the revision and checker. Checking never approves or completes work.",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [ { "in": "header", "name": "If-Match", "required": true, "description": "Quoted revision of this line.", "schema": { "type": "string" } } ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UpdateCriterion" } } } },
+        "responses": {
+          "200": { "description": "The saved line.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadCriterion" } } } },
+          "400": { "description": "Invalid request." },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "Missing ticket or line, or no right to change the ticket." },
+          "405": { "description": "Method not allowed." },
+          "409": { "description": "revision_conflict with the current line.", "content": { "application/json": { "schema": { "type": "object", "required": [ "error", "current" ], "properties": { "error": { "type": "object", "properties": { "code": { "enum": [ "revision_conflict" ] }, "message": { "type": "string" } } }, "current": { "$ref": "#/components/schemas/ThreadCriterion" } } } } } },
+          "415": { "description": "Use application/json." },
+          "428": { "description": "If-Match is required." },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "delete": {
+        "operationId": "deleteThreadCriterion",
+        "summary": "Remove one success criterion",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
+        "description": "The submitter, current owner or operator can change criteria even after completion. Send no body.",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "204": { "description": "Removed." },
+          "400": { "description": "Invalid request." },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "Missing ticket or line, or no right to change the ticket." },
+          "405": { "description": "Method not allowed." },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/v1/threads/{id}/criteria/{cid}/position": {
+      "parameters": [ { "$ref": "#/components/parameters/ThreadId" }, { "name": "cid", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } } ],
+      "put": {
+        "operationId": "moveThreadCriterion",
+        "summary": "Move a success criterion",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
+        "description": "The submitter, current owner or operator can change criteria even after completion. Choose one neighbor on the same ticket.",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MoveCriterion" } } } },
+        "responses": {
+          "200": { "description": "The saved line.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadCriterion" } } } },
+          "400": { "description": "Invalid request." },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "Missing ticket or line, or no right to change the ticket." },
+          "405": { "description": "Method not allowed." },
+          "415": { "description": "Use application/json." },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
     "/v1/threads/{id}/assets/{asset_id}": {
       "parameters": [
         { "$ref": "#/components/parameters/ThreadId" },
@@ -3230,7 +3308,8 @@
           "repository": { "type": "string", "minLength": 1, "maxLength": 256, "description": "Operator-configured repository alias; not a URL or filesystem path." },
           "task": { "type": "string", "minLength": 1, "maxLength": 262144, "description": "UTF-8 task text, at most 256 KiB by byte length; operator configuration may impose a smaller limit." },
           "agent": { "$ref": "#/components/schemas/AgentName" },
-          "start": { "type": "boolean", "default": true, "description": "False creates a todo ticket with no Job: the response job is null. A ticket takes only repository, task and owner; a non-empty agent, sources or web_research is refused with 400 invalid_request. Assign an agent with PUT /v1/threads/{id}/agent to start it." },
+          "criteria": { "type": "array", "maxItems": 30, "items": { "$ref": "#/components/schemas/CriterionText" } },
+          "start": { "type": "boolean", "default": true, "description": "False creates a todo ticket with no Job: the response job is null. A ticket takes only repository, task, criteria and owner; a non-empty agent, sources or web_research is refused with 400 invalid_request. Assign an agent with PUT /v1/threads/{id}/agent to start it." },
           "owner": { "type": "string", "description": "Only with start false: an enabled submitter or operator to own the ticket (invalid_owner otherwise), or an empty string for none." },
           "web_research": { "type": "boolean", "description": "Optional for the first hand-off on a ready Projects-folder notebook only. Ask the Worker to search with up to 1024 bytes of the task text. Refused if no Worker offers it. See NotebookSourceListing.web_research for dashboard availability. Defaults to false." },
           "sources": { "type": "array", "maxItems": 10, "uniqueItems": true, "items": { "type": "string", "minLength": 5, "maxLength": 79, "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,74}\\.([Pp][Dd][Ff]|[Tt][Xx][Tt]|[Mm][Dd]|[Cc][Ss][Vv])$" }, "description": "Optional, for a ready notebook in the projects folder only: file names in the notebook's sources/ folder that the agent is given to read and cite. Names that look like secrets are refused. The Worker checks each file again before the agent starts, and a missing or unusable file fails the job." }
@@ -3500,6 +3579,38 @@
           "done": { "type": "boolean", "description": "Whether a ticket is done. Only on tickets." }
         }
       },
+      "CriterionText": { "type": "string", "minLength": 1, "maxLength": 500, "description": "One line, measured after trimming surrounding spaces." },
+      "AddCriterion": {
+        "type": "object", "required": [ "text" ], "additionalProperties": false, "maxProperties": 2,
+        "properties": {
+          "text": { "$ref": "#/components/schemas/CriterionText" },
+          "above": { "type": "string", "format": "uuid" },
+          "below": { "type": "string", "format": "uuid" }
+        }
+      },
+      "MoveCriterion": {
+        "type": "object", "additionalProperties": false, "minProperties": 1, "maxProperties": 1,
+        "properties": { "above": { "type": "string", "format": "uuid" }, "below": { "type": "string", "format": "uuid" } }
+      },
+      "UpdateCriterion": {
+        "type": "object", "additionalProperties": false, "minProperties": 1,
+        "properties": { "text": { "$ref": "#/components/schemas/CriterionText" }, "checked": { "type": "boolean" } }
+      },
+      "CriteriaSummary": {
+        "type": "object", "required": [ "open", "total" ],
+        "properties": { "open": { "type": "integer", "minimum": 0, "maximum": 30 }, "total": { "type": "integer", "minimum": 1, "maximum": 30 } }
+      },
+      "ThreadCriterion": {
+        "type": "object", "required": [ "id", "text", "checked", "revision" ],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "text": { "$ref": "#/components/schemas/CriterionText" },
+          "checked": { "type": "boolean" },
+          "checked_by": { "type": "object", "required": [ "id", "name", "kind" ], "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "kind": { "type": "string", "enum": [ "person", "agent" ] } } },
+          "checked_at": { "type": "string", "format": "date-time" },
+          "revision": { "type": "integer", "format": "int64", "minimum": 1 }
+        }
+      },
       "ThreadAsset": {
         "type": "object",
         "description": "An asset that a person or a run put on a request.",
@@ -3584,6 +3695,7 @@
         "additionalProperties": false,
         "properties": {
           "id": { "type": "string" },
+          "criteria_summary": { "$ref": "#/components/schemas/CriteriaSummary" },
           "step": { "description": "Dashboard only. The latest running job’s current step, visible with the title.", "allOf": [ { "$ref": "#/components/schemas/AgentStep" } ] },
           "delivery": { "oneOf": [ { "enum": ["folder", "download"] }, { "$ref": "#/components/schemas/Delivery" } ] },
           "asset_id": { "$ref": "#/components/schemas/AssetID" },
@@ -3608,6 +3720,9 @@
         "properties": {
           "thread": { "$ref": "#/components/schemas/Thread" },
           "jobs": { "type": "array", "minItems": 1, "items": { "$ref": "#/components/schemas/JobSnapshot" } },
+          "criteria": { "type": "array", "minItems": 1, "maxItems": 30, "items": { "$ref": "#/components/schemas/ThreadCriterion" } },
+          "criteria_summary": { "$ref": "#/components/schemas/CriteriaSummary" },
+          "open_criteria": { "type": "integer", "minimum": 1, "maximum": 30, "description": "Completion only, when some criteria remain open." },
           "assets": {
             "type": "array",
             "maxItems": 100,

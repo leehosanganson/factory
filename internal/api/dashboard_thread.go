@@ -15,7 +15,8 @@ import (
 // dashboardThreadResponse is the Thread projection for dashboard callers. Everyone who may open the Thread
 // sees its title. "Holders" below are its submitter and the person it is assigned to; see restjobs.HoldsThread.
 type dashboardThreadResponse struct {
-	Step *restjobs.Step `json:"step,omitempty"`
+	OpenCriteria int            `json:"open_criteria,omitempty"`
+	Step         *restjobs.Step `json:"step,omitempty"`
 	// AssetID is the lasting ID every asset has, such as A-142. It is left out when the server cannot number it now.
 	AssetID   string                `json:"asset_id,omitempty"`
 	State     restjobs.ThreadState  `json:"state"`
@@ -132,6 +133,7 @@ type dashboardThreadCreateResponse struct {
 
 // dashboardThreadDetailResponse carries one projection per Job; see projectThreadJobs.
 type dashboardThreadDetailResponse struct {
+	criteriaFields
 	Thread dashboardThreadResponse `json:"thread"`
 	Jobs   []any                   `json:"jobs"`
 	Goal   *goalRef                `json:"goal,omitempty"`
