@@ -37,6 +37,24 @@ func TestAgentPullRequestText(t *testing.T) {
 	}
 }
 
+func TestRetryUpdatesUnnumberedDescription(t *testing.T) {
+	f := newFakeGitLab(t)
+	mr := f.mergeRequest(19, nil)
+	f.list = func(string) string { return "[" + mr + "]" }
+	f.update = func(id string, fields map[string]string) (int, string) {
+		if fields["title"] != "fix(worker): verify" || !strings.HasPrefix(fields["description"], "New text\n\n## Checks") || !strings.HasSuffix(fields["description"], jobMarker(testJobID)) {
+			t.Errorf("retry sent %v", fields)
+		}
+		return 200, mr
+	}
+	c := Change{JobID: testJobID}
+	c.SetPullRequest("fix(worker): verify\nNew text")
+	got, err := f.publisher(t, noPush).Publish(t.Context(), c.Describe(gitLabTestRequest()))
+	if err != nil || got.Number != 19 || len(f.seen()) != 2 {
+		t.Fatalf("retry: %+v %v", got, err)
+	}
+}
+
 func TestNumberedRequest(t *testing.T) {
 	for _, provider := range []string{"github", "gitlab"} {
 		for _, scenario := range []string{"create", "lost update", "retry"} {

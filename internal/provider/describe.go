@@ -82,8 +82,8 @@ func openingTitle(title string) string {
 // Describe attaches the opening text and keeps placeholders local to the agent's part.
 func (c Change) Describe(request PublishRequest) PublishRequest {
 	request.Title, request.Summary = c.Title(), c.Summary()
-	if strings.Contains(c.agentTitle, numberSlot) || strings.Contains(c.agentBody, numberSlot) {
-		request.numbered = &c
+	if c.agentTitle != "" {
+		request.agentText = &c
 	}
 	return request
 }

@@ -28,13 +28,21 @@ type PublishRequest struct {
 	Commit     string
 	Title      string
 	Summary    string
-	numbered   *Change
+	agentText  *Change
 	BaseBranch string
 }
 
-// numberedUpdate is best effort: the provider already confirmed the request's identity.
-func (r PublishRequest) numberedUpdate(number int, field string) []byte {
-	c := *r.numbered
+func (r PublishRequest) needsNumber() bool {
+	return r.agentText != nil && (strings.Contains(r.agentText.agentTitle, numberSlot) || strings.Contains(r.agentText.agentBody, numberSlot))
+}
+
+// A retry without agent text keeps any edits a person made to the description.
+func (r PublishRequest) updateText(number int, field string) []byte {
+	if r.agentText == nil {
+		payload, _ := json.Marshal(map[string]string{"title": r.Title})
+		return payload
+	}
+	c := *r.agentText
 	n := fmt.Sprint(number)
 	title := strings.ReplaceAll(c.agentTitle, numberSlot, n)
 	c.agentBody = strings.ReplaceAll(c.agentBody, numberSlot, n)
