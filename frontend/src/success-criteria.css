@@ -1,0 +1,43 @@
+.success-criteria { margin-top: var(--space-4); scroll-margin-top: 64px; }
+.criteria-heading, .success-criteria li { display: flex; align-items: center; gap: var(--space-2); }
+.success-criteria li { align-items: flex-start; }
+.criteria-heading { min-height: var(--button-height); }
+.workbench .thread-result .criteria-heading h3, .draft-criteria label { font: var(--type-item); color: var(--muted); margin: 0; }
+.criteria-heading .icon-action { margin-left: auto; }
+.criteria-heading small, .criteria-open, .workbench .criteria-jump { font: var(--type-small); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.criteria-open, .criteria-jump:not([hidden]) { display: inline-flex; align-items: center; gap: var(--space-1); }
+.criteria-open { margin-right: auto; }
+.ticket-label .criteria-open { margin-right: 0; }
+.criteria-jump:not([hidden]) { flex: none; min-height: var(--button-height); }
+.workbench :is(.peek-actions, .request-top):has(.criteria-jump) { position: sticky; top: 0; background: var(--paper); z-index: 5; }
+.success-criteria ul { list-style: none; margin: 0; padding: 0; position: relative; }
+.success-criteria li { min-height: var(--row-height); padding-block: calc((var(--row-height) - var(--button-height)) / 2); }
+/* The face stands in the column of the makers in Made here. */
+.success-criteria li > .icon-action:last-child { margin-left: calc(-1 * var(--space-2)); }
+.success-criteria li[data-before] { box-shadow: inset 0 2px var(--accent); }
+.success-criteria li[data-after] { box-shadow: inset 0 -2px var(--accent); }
+.workbench .success-criteria label { display: flex; align-items: center; margin: 0; min-height: var(--button-height); }
+.workbench .success-criteria input[type=checkbox] { width: 16px; height: 16px; margin: 0; accent-color: var(--action); }
+.workbench .success-criteria .criterion-text { display: block; flex: 1; min-width: 0; font: var(--type-item); line-height: 1.5; text-align: left; padding: calc((var(--button-height) - 1lh) / 2) 0; min-height: var(--button-height); white-space: normal; overflow-wrap: anywhere; color: var(--ink); }
+.workbench .success-criteria button.criterion-text { user-select: none; -webkit-touch-callout: none; }
+.workbench .success-criteria [data-checked=true] .criterion-text { color: var(--muted); }
+.criterion-by { --face-size: 20px; display: flex; align-items: center; justify-content: center; width: 24px; height: var(--button-height); }
+.criterion-by .ticket-face { pointer-events: none; }
+.workbench .criterion-input textarea { min-width: 0; min-height: var(--button-height); flex: 1; width: 100%; field-sizing: content; max-height: 30vh; padding: var(--space-1) var(--space-2); }
+.draft-criteria { display: grid; }
+.workbench .ticket-compose #draft-criteria { field-sizing: content; resize: none; max-height: 22dvh; min-height: 44px; border: 0; padding: var(--space-1) 0 var(--space-3); font: var(--type-body); line-height: 1.6; background: transparent; box-shadow: none; }
+.workbench .ticket-compose #draft-criteria:focus-visible { outline: none; border-radius: 0; box-shadow: inset 0 -1px var(--focus); }
+.workbench .draft-form .edit-criteria { min-height: 64px; }
+@media (hover: hover) and (pointer: fine) {
+  .success-criteria li[data-line]:not(:hover, :focus-within) .icon-action { opacity: 0; }
+}
+@media (pointer: coarse), (max-width: 680px) {
+  .workbench .success-criteria label { justify-content: center; min-width: 44px; margin-inline: -14px; position: relative; z-index: 1; }
+}
+@media (max-width: 640px) {
+  .workbench .ticket-compose #draft-criteria { font-size: 16px; }
+}
+@media (max-width: 680px) {
+  .workbench .thread-result .ticket-choice:has(.criteria-open) button { flex: 1 1 0; }
+  .ticket-header:has(.criteria-jump:not([hidden])) .asset-tag { display: none; }
+}

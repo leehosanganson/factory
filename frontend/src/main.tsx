@@ -10,6 +10,7 @@ import { leavePresence } from './ticket-presence';
 import { ConfirmHost, confirmLayer } from './layer';
 import { Announcer, useAnnounce, announce } from './announcer';
 import { forgetActions, leavePage, leaveToast, notify, runAction, ToastSlot, UndoShortcut } from './actions';
+import { applyCriterion, type CriterionChange, type Criterion } from './ticket-criteria';
 import type { TicketAsset } from './ticket-assets';
 import { ThreadBoard, type ThreadRequest } from './thread-board';
 import { ListError, LoadingRows, Page, PageNotices } from './page';
@@ -761,7 +762,7 @@ function App() {
     const current = () => generation === threadMutationGeneration.current && activeThreadID.current === id && mounted.current
       && order >= threadDetailForeground.current && order >= threadDetailApplied.current;
     try {
-      const result = await api<{ thread: Thread; assets?: TicketAsset[]; jobs?: Job[]; read_only?: boolean; goal?: GoalRef | null }>(`/v1/threads/${encodeURIComponent(id)}`, {}, session.csrf);
+      const result = await api<{ thread: Thread; criteria?: Criterion[]; assets?: TicketAsset[]; jobs?: Job[]; read_only?: boolean; goal?: GoalRef | null }>(`/v1/threads/${encodeURIComponent(id)}`, {}, session.csrf);
       if (!current()) return false;
       if (result.thread.id !== id) throw new Error('Ticket details did not match the requested ticket.');
       threadDetailApplied.current = order;
@@ -769,7 +770,7 @@ function App() {
       const last = result.jobs?.at(-1);
       const read = withSaved(savedFields.current, {
         outcome: last?.status === 'failed' ? 'failed' : last?.status === 'canceled' ? 'stopped' : undefined,
-        stopping: last?.stopping, queued: last?.status === 'queued', ...result.thread, assets: result.assets ?? [],
+        stopping: last?.stopping, queued: last?.status === 'queued', ...result.thread, criteria: result.criteria ?? [], assets: result.assets ?? [],
       }, order);
       setUnavailable('');
       setThread(read);
@@ -820,11 +821,15 @@ function App() {
     applyFields(id, fields);
   }
 
-  // assetsChanged reads the open ticket again. The server alone knows the order, the limit and what this person may
+  // detailChanged reads the open ticket again. The server alone knows the order, the limit and what this person may
   // still open. A read that started before the change cannot replace this one.
   // It answers true when the new list is shown.
-  async function assetsChanged(id: string) {
-    return activeThreadID.current === id && inspectThread(id, undefined, true);
+  async function detailChanged(id: string, change?: CriterionChange) {
+    if (activeThreadID.current !== id) return false;
+    // Even if this read fails, a late poll must not replace the write.
+    threadDetailForeground.current = threadReadOrder.current + 1;
+    if (change) setThread(current => current?.id === id ? { ...current, criteria: applyCriterion(current.criteria ?? [], change) } : current);
+    return inspectThread(id, undefined, true);
   }
 
   function selectThread(id: string, action?: CardAction) {
@@ -1202,7 +1207,7 @@ function App() {
     <section className="thread-review" aria-label={fullPage ? "Ticket review" : undefined}>
       {notice && <div className="notice error" data-message="error">{notice}</div>}
       {thread?.id === requestID ? <RequestReview
-        key={thread.id} thread={thread} assetsChanged={assetsChanged} threadJobs={threadJobs} threadReadOnly={threadReadOnly}
+        key={thread.id} thread={thread} detailChanged={detailChanged} threadJobs={threadJobs} threadReadOnly={threadReadOnly}
         threadHeading={threadHeading} session={session} firstRequestID={firstRequestID}
         threadGoal={threadGoal} setThreadGoal={setThreadGoal} projectSource={projectSource}
         limitationWords={limitationWords} threadPending={threadPending} assign={assign} applyDates={applyFields}

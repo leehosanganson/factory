@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useAnnounce } from './announcer';
 import { leaveToast } from './actions';
 import { useKeyboardInset } from './phone-fold';
+import { criteriaError, criterionLines } from './ticket-criteria';
 import { DraftFields } from './draft-fields';
 import { Select } from './select';
 import { Hint } from './hint';
@@ -30,7 +31,7 @@ export function assignmentBlock({ repositories, agents, queueBlocked }: Availabi
 }
 
 // TicketRequest is a ticket no agent works on yet: its project, its text and, when a person was picked, its owner.
-export type TicketRequest = { repository: string; task: string; owner?: string; details?: TicketDetails };
+export type TicketRequest = { criteria?: string[]; repository: string; task: string; owner?: string; details?: TicketDetails };
 
 // The composer starts with an agent picked, as one would usually do the work: Any agent, or the only one there is.
 const startingAgent = (agents?: AgentChoice[]) => agentValue(agents?.length === 1 ? agents[0].name : anyAgent);
@@ -51,6 +52,11 @@ export function RequestComposer({ repositories, agents, people, labels, queueBlo
   const [title, setTitle] = useState(() => loadCompose().split('\n', 1)[0]);
   const [body, setBody] = useState(() => loadCompose().split('\n').slice(1).join('\n'));
   const [details, setDetails] = useState<TicketDetails>(() => loadComposeFor().details ?? {});
+  const [criteriaText, setCriteriaText] = useState(() => loadComposeFor().criteria ?? '');
+  const [showCriteria, setShowCriteria] = useState(!!criteriaText);
+  const criteria = criterionLines(criteriaText);
+  const invalid = criteriaError(criteria);
+  useAnnounce(invalid, 'assertive');
   const task = body ? title + '\n' + body : title;
   function write(nextTitle: string, nextBody: string) {
     setTitle(nextTitle);
@@ -65,7 +71,7 @@ export function RequestComposer({ repositories, agents, people, labels, queueBlo
   }
   const [project, setProject] = useState(() => loadComposeFor().project);
   const [goal, setGoal] = useState(() => loadComposeFor().goal);
-  useEffect(() => saveComposeFor(project, goal, details), [project, goal, details]);
+  useEffect(() => saveComposeFor(project, goal, details, criteriaText), [project, goal, details, criteriaText]);
   const [assignee, setAssignee] = useState(() => startingAgent(agents));
   // offer is the project or goal whose page this was opened from, while a draft for another one stays as it is.
   const [offer, setOffer] = useState<{ project: string; goal?: GoalRef } | null>(null);
@@ -107,6 +113,8 @@ export function RequestComposer({ repositories, agents, people, labels, queueBlo
   function finish(form: HTMLFormElement) {
     if (label(repository).project) remember(repository);
     write('', '');
+    setCriteriaText('');
+    setShowCriteria(false);
     setDetails({});
     // The person may have left this page while the answer came, so no effect clears these.
     saveComposeFor('', '');
@@ -127,9 +135,10 @@ export function RequestComposer({ repositories, agents, people, labels, queueBlo
       field.current?.reportValidity();
       return;
     }
-    if (!repository.trim() || (primary && reason)) return;
+    if (invalid || !repository.trim() || (primary && reason)) return;
+    const fields = { details, repository: repository.trim(), task, ...(criteria.length ? { criteria } : {}) };
     if (primary && !starting) {
-      const ticket: TicketRequest = { details, repository: repository.trim(), task, ...(choice.kind === 'person' ? { owner: choice.id } : {}) };
+      const ticket: TicketRequest = { ...fields, ...(choice.kind === 'person' ? { owner: choice.id } : {}) };
       // A retried ticket keeps its key, so a lost answer cannot add it twice.
       const fingerprint = JSON.stringify([ticket, goal]);
       if (ticketAttempt.current?.fingerprint !== fingerprint) ticketAttempt.current = { fingerprint, key: crypto.randomUUID() };
@@ -146,7 +155,7 @@ export function RequestComposer({ repositories, agents, people, labels, queueBlo
       }
       return;
     }
-    const request = { details, repository: repository.trim(), task, ...(agent ? { agent } : {}) };
+    const request = { ...fields, ...(agent ? { agent } : {}) };
     onCreate({ key: crypto.randomUUID(), requestKey: crypto.randomUUID(), request, goalID: goal || undefined }, primary);
     finish(form);
   }
@@ -166,6 +175,8 @@ export function RequestComposer({ repositories, agents, people, labels, queueBlo
         if (start.project) setProject(start.project);
         setGoal('');
         fill(start.task);
+        setCriteriaText('');
+        setShowCriteria(false);
         setDetails({});
         setAssignee(agents?.some((item) => item.name === start.agent) ? agentValue(start.agent) : startingAgent(agents));
       }
@@ -193,6 +204,12 @@ export function RequestComposer({ repositories, agents, people, labels, queueBlo
           if (rest.length) currentTarget.form?.querySelector<HTMLTextAreaElement>('#draft-body')?.focus();
         }}/>
         <textarea id="draft-body" aria-label="Description" rows={3} maxLength={Math.max(0, 262143 - title.length)} value={body} placeholder="Description" onChange={event => write(title, event.currentTarget.value)}/>
+        {showCriteria && <div className="draft-criteria">
+          <label htmlFor="draft-criteria">Success criteria</label>
+          <textarea id="draft-criteria" placeholder="One per line" rows={2} value={criteriaText} onChange={event => setCriteriaText(event.target.value)}
+            aria-invalid={!!invalid} aria-describedby={invalid ? 'criteria-error' : undefined}/>
+          {invalid && <p id="criteria-error" className="draft-error" data-message="error">{invalid}</p>}
+        </div>}
         <div className="draft-chips">
           <div className="composer-project" data-state={!projectMissing ? 'set' : task.trim() ? 'needed' : 'empty'}>
             <RepositoryField id="draft-repository" label="Project" hideLabel repositories={repositories} value={repository} onChange={(value) => { setProject(value); setGoal(''); setOffer(null); }}/>
@@ -201,6 +218,10 @@ export function RequestComposer({ repositories, agents, people, labels, queueBlo
           <Select id="draft-state" triggerLabel="State" listboxLabel="State" value={starting ? 'start' : 'todo'} onChange={event => setAssignee(event.currentTarget.value === 'todo' ? '' : startingAgent(agents))}>
             <option value="todo">Todo</option><option value="start">Start now</option>
           </Select>
+          {!showCriteria && <IconButton icon="checklist" label="Add success criteria" onClick={() => {
+            setShowCriteria(true);
+            requestAnimationFrame(() => document.getElementById('draft-criteria')?.focus());
+          }}/>}
           <DraftFields details={details} labels={labels} change={setDetails}/>
           <GoalSelect id="draft-goal" repository={repository} value={goal} current={startGoal?.id === goal ? startGoal : undefined} onChange={setGoal} hideWhenEmpty hideLabel/>
         </div>
@@ -213,13 +234,13 @@ export function RequestComposer({ repositories, agents, people, labels, queueBlo
         {reason && <p className={projectMissing ? 'sr-only' : 'muted disabled-reason'} id="assign-reason">{reason}</p>}
         {ticketError && <p className="draft-error" data-message="error">{ticketError}</p>}
         <div className="composer-actions request-send" data-starting={starting || undefined}>
-          <button type="submit" className="secondary">Save as draft</button>
+          <button type="submit" className="secondary" disabled={!!invalid}>Save as draft</button>
           <StartFromTemplate id="draft-template" project={repository} onPick={template => {
             fill(template.task);
             if (agents?.some(agent => agent.name === template.agent)) setAssignee(agentValue(template.agent));
           }}/>
           <kbd aria-hidden="true">Ctrl ↵</kbd>
-          <button type="submit" id="assign-request" aria-keyshortcuts="Control+Enter Meta+Enter" aria-describedby={reason ? 'assign-reason draft-assignee' : 'draft-assignee'} disabled={!!reason}>
+          <button type="submit" id="assign-request" aria-keyshortcuts="Control+Enter Meta+Enter" aria-describedby={reason ? 'assign-reason draft-assignee' : 'draft-assignee'} disabled={!!reason || !!invalid}>
             {starting ? 'Start' : adding ? 'Adding…' : 'Add ticket'}
           </button>
         </div>
