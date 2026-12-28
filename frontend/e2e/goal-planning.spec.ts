@@ -306,6 +306,40 @@ test('a planner that failed can be sent back, and one with a question is answere
   await shot(page, 'planner-asks');
 });
 
+test('the first board snapshot of the planner can already have proposals', async ({ page }) => {
+  const item = new Goal({ plan: { ...plan, state: 'working' } });
+  const events = await mockEvents(page);
+  const threads: Row[] = [];
+  await page.route('**/ui/api/v1/threads?*', (route) => route.fulfill({ json: { has_more: false, threads } }));
+  await start(page, [item], goal.name);
+  await expect(planning(page).locator('.status')).toHaveText('Working');
+  item.plan = plan;
+  item.proposals = structuredClone(three);
+  threads.push({ ...ticket('plan-1', 'Plan: Send the May issue', 'review'), status: 'done' });
+  await events.send(['plan-1']);
+  await expect(planning(page).getByRole('checkbox')).toHaveCount(3);
+});
+
+test('Send back keeps its comment when another run starts', async ({ page }) => {
+  const item = new Goal({ plan });
+  const events = await mockEvents(page);
+  let row = { ...ticket('plan-1', 'Plan: Send the May issue', 'review'), job_ids: [] as string[] };
+  await page.route('**/ui/api/v1/threads?*', (route) => route.fulfill({ json: { has_more: false, threads: [row] } }));
+  await start(page, [item], goal.name);
+  await planning(page).getByRole('button', { name: 'Send back' }).click();
+  const comment = page.getByLabel('What should change?');
+  await comment.fill('More local stories.');
+  item.plan = { ...plan, state: 'working' };
+  row = { ...row, state: 'working', updated_at: '2026-12-10T09:05:00Z' };
+  await events.send(['plan-1']);
+  await expect(planning(page).locator('.status')).toHaveText('Working');
+  await expect(comment).toHaveValue('More local stories.');
+  item.answers['plan/send-back'] = refuse(409, 'cannot_start');
+  await planning(page).getByRole('button', { name: 'Send back' }).click();
+  await expect(planning(page).getByText('Server words.')).toBeVisible();
+  await expect(comment).toHaveValue('More local stories.');
+});
+
 test('proposals appear and are read out when the planner finishes', async ({ page }) => {
   const item = new Goal({ plan: { ...plan, state: 'working' } });
   const events = await mockEvents(page);

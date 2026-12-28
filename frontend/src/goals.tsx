@@ -310,14 +310,12 @@ export function GoalPage({ csrf, id, people, agents, threads, agentOf, onNewTick
     } catch { /* What is shown stays; the next change reads it again. */ }
   }
   const planner = detail?.plan && threads.find((thread) => thread.id === detail.plan?.thread_id);
-  const plannerState = planner ? `${requestStatus(planner).key} ${planner.updated_at}` : '';
-  const lastPlannerState = useRef('');
+  const plannerState = planner ? `${planner.id} ${requestStatus(planner).key} ${planner.updated_at}` : '';
   // A read that was running for the goal before this one is dropped.
-  useEffect(() => { reading.current++; lastPlannerState.current = ''; }, [id]);
+  useEffect(() => { reading.current++; }, [id]);
   useEffect(() => {
-    const before = lastPlannerState.current;
-    lastPlannerState.current = plannerState;
-    if (before && plannerState && before !== plannerState) void refresh();
+    // The first board snapshot can already be newer than the goal.
+    if (plannerState) void refresh();
     // refresh is a new function each render; only a change of the planning ticket matters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [plannerState]);

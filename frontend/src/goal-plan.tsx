@@ -148,14 +148,14 @@ export function GoalPlan({ goal, plan, proposals, agents, csrf, changed }: {
     setPending('');
   }
 
-  if (!plan && !proposals.length) return null;
-  const planner = plan ? plan.assignee_name || 'No one' : proposals[0].by_name;
+  if (!plan && !proposals.length && !sending) return null;
+  const planner = plan ? plan.assignee_name || 'No one' : proposals[0]?.by_name ?? '';
   const byAgent = plan ? plan.assignee_kind === 'agent' : true;
   const name = <>{planner !== 'No one' && <Face name={planner} agent={byAgent} captioned/>}<span>{planner}</span></>;
   return <section className="goal-plan" aria-labelledby="goal-plan-title">
     <div className="goal-section-head">
       <h2 id="goal-plan-title" ref={heading} tabIndex={-1}>{proposals.length ? 'Proposed tickets' : 'Plan'}</h2>
-      {plan ? <a className="goal-planner" href={`#request/${encodeURIComponent(plan.thread_id)}`} aria-label={`Planner: ${planner}`}>{name}</a> : <span className="goal-planner">{name}</span>}
+      {plan ? <a className="goal-planner" href={`#request/${encodeURIComponent(plan.thread_id)}`} aria-label={`Planner: ${planner}`}>{name}</a> : planner && <span className="goal-planner">{name}</span>}
       {status && !(proposals.length && status.key === 'review') && <StatusChip status={status} className="status"/>}
     </div>
     {proposals.length > 0 && <ul className="goal-proposals">
@@ -175,7 +175,7 @@ export function GoalPlan({ goal, plan, proposals, agents, csrf, changed }: {
         </li>;
       })}
     </ul>}
-    {sending && canSendBack ? <SendBack goal={goal.id} csrf={csrf} close={() => { setSending(false); requestAnimationFrame(() => (sendBack.current ?? heading.current)?.focus()); }} changed={changed}/>
+    {sending ? <SendBack goal={goal.id} csrf={csrf} close={() => { setSending(false); requestAnimationFrame(() => (sendBack.current ?? heading.current)?.focus()); }} changed={changed}/>
       : decides && (proposals.length > 0 || canSendBack || status?.key === 'needs_you') && <div className="goal-decision">
         {plan && status?.key === 'needs_you' && <a className="secondary" href={`#request/${encodeURIComponent(plan.thread_id)}`}>Answer</a>}
         {canSendBack && <button ref={sendBack} type="button" className="secondary" disabled={!!pending} onClick={() => setSending(true)}>Send back</button>}
