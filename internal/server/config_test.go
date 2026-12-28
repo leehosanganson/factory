@@ -9,6 +9,29 @@ import (
 	"time"
 )
 
+func TestWorkCopyDays(t *testing.T) {
+	const raw = `{"mode":"local_process","repositories":{"widget":"/srv/widget"},"harness":{"executable":"pi","args":["-p","{system_prompt}","{task}"]},"api_key_file":"/run/secrets/api-key"`
+	for _, tc := range []struct {
+		extra string
+		want  int
+	}{{"", 7}, {`,"work_copy_days":1`, 1}, {`,"work_copy_days":0`, 0}, {`,"work_copy_days":366`, 0}} {
+		c, err := LoadConfig(writeConfig(t, raw+tc.extra+"}"))
+		if (err != nil) != (tc.want == 0) || c.WorkCopyDays != tc.want {
+			t.Fatal(tc, err)
+		}
+	}
+	for _, val := range []string{"365", "-1", "bad", "366", ""} {
+		t.Setenv("FACTORY_WORK_COPY_DAYS", val)
+		c, err := LoadConfig(writeConfig(t, raw+"}"))
+		if val == "365" {
+			if err != nil || c.WorkCopyDays != 365 {
+				t.Fatal(err)
+			}
+		} else if err == nil || !strings.Contains(err.Error(), "FACTORY_WORK_COPY_DAYS") {
+			t.Fatal(val, err)
+		}
+	}
+}
 func TestLoadConfigAppliesConservativeDefaults(t *testing.T) {
 	path := writeConfig(t, `{"mode":"local_process","repositories":{"widget":"/srv/widget"},"harness":{"executable":"pi","args":["-p","{system_prompt}","{task}"]},"api_key_file":"/run/secrets/api-key"}`)
 	config, err := LoadConfig(path)

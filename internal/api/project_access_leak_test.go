@@ -649,6 +649,7 @@ var leakExamples = map[string][]leakCall{
 
 	// Only a Worker.
 	"POST /v1/worker/probe":                                 {{}},
+	"POST /v1/worker/delivery":                              {{body: `{"worker_id":"mine","boot_id":"mine"}`}},
 	"POST /v1/worker/claims":                                {{body: `{"claim_id":"mine","worker_id":"mine","boot_id":"mine","repositories":["{project}"],"sandboxed":true}`}},
 	"POST /v1/worker/harness":                               {{body: `{"worker_id":"mine","boot_id":"mine"}`}},
 	"POST " + folderSyncPath:                                {{body: `{"worker_id":"mine","boot_id":"mine","projects":[{"name":"{notebook}","state":"ready"}]}`}},
@@ -868,6 +869,8 @@ var leakExamples = map[string][]leakCall{
 	"GET /v1/jobs/{id}":                        {{path: "/v1/jobs/{job}"}},
 	"GET /v1/jobs/{id}/download":               {{path: "/v1/jobs/{job}/download"}},
 	"GET /v1/jobs/{id}/files":                  {{path: "/v1/jobs/{job}/files"}, {path: "/v1/jobs/{job}/files?path=" + leakMarker + ".txt"}, {path: "/v1/jobs/{job}/files?path=none.txt"}},
+	"POST /v1/jobs/{id}/publish":               {{path: "/v1/jobs/{job}/publish"}},
+	"POST /v1/jobs/{id}/publication-check":     {{path: "/v1/jobs/{job}/publication-check"}},
 	"POST /v1/jobs/{id}/cancel":                {{path: "/v1/jobs/{job}/cancel"}},
 	"GET /v1/jobs/{id}/history":                {{path: "/v1/jobs/{job}/history"}},
 	"GET /v1/jobs/{id}/events":                 {{path: "/v1/jobs/{job}/events"}, {path: "/v1/jobs/{job}/events?after=1"}},

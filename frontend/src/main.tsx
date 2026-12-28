@@ -367,18 +367,19 @@ function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session.csrf, setNotice]);
 
-  const refreshThreads = useCallback(async (mode: ThreadReadMode = 'reset') => {
+  // refreshThreads, loadProjectThreads and inspectThread answer true when what they read is on the page.
+  const refreshThreads = useCallback(async (mode: ThreadReadMode = 'reset'): Promise<boolean> => {
     const owner = session.role === 'submitter';
     const pagination = threadPaginationRef.current;
     const older = mode === 'older';
     const quiet = mode === 'quiet';
     const previous = threadListRead.current;
-    if (!mounted.current || (previous && mode !== 'reset' && !(older && previous.mode === 'quiet'))) return;
+    if (!mounted.current || (previous && mode !== 'reset' && !(older && previous.mode === 'quiet'))) return false;
     const query = new URLSearchParams({ limit: '50' });
     if (older) {
-      if (!pagination.page.has_more || pagination.expired) return;
+      if (!pagination.page.has_more || pagination.expired) return false;
       if (owner) {
-        if (!pagination.page.next_cursor) return;
+        if (!pagination.page.next_cursor) return false;
         query.set('cursor', pagination.page.next_cursor);
       } else {
         query.set('before_sequence', String(pagination.page.next_sequence));
@@ -403,15 +404,16 @@ function App() {
     try {
       const { threads: summaries, ...page } = await api<ThreadPage>(`/v1/threads?${query}`, { signal: controller.signal }, session.csrf);
       controller.signal.throwIfAborted();
-      if (!current()) return;
+      if (!current()) return false;
       // Keep the continuation tied to the original snapshot once history is open.
       const keepHistory = quiet && (pagination.extended || pagination.expired);
       const incoming = (summaries ?? []).map((thread) => ({ thread: withSaved(savedFields.current, thread, order), order }));
       setThreadReads((rows) => mergeThreadReads(rows, incoming, keepHistory ? 'quiet' : older ? 'older' : 'reset'));
       setThreadPageError('');
       if (!keepHistory) updatePagination({ page, extended: older });
+      return true;
     } catch (error) {
-      if (!current() || quiet) return;
+      if (!current() || quiet) return false;
       if (!controller.signal.aborted && owner && older && (error as ApiError).code === 'invalid_request') {
         updatePagination({ ...pagination, expired: true });
       } else {
@@ -425,6 +427,7 @@ function App() {
         if (!quiet) setThreadLoading('');
       }
     }
+    return false;
   }, [session.csrf, session.role]);
 
   // refreshSchedules gives the rows it read even when a later refresh is the one that shows, and null when it could not
@@ -668,8 +671,8 @@ function App() {
   }
   // loadProjectThreads reads every request others may see in the projects this submitter may read.
   // quiet reads the newest page after a change by someone else: it shows no status and keeps older rows already loaded.
-  async function loadProjectThreads(older = false, quiet = false) {
-    if (quiet && projectBusy.current) { projectOwed.current = true; return; }
+  async function loadProjectThreads(older = false, quiet = false): Promise<boolean> {
+    if (quiet && projectBusy.current) { projectOwed.current = true; return false; }
     const read = ++projectRead.current;
     const order = ++threadReadOrder.current;
     if (!quiet) {
@@ -680,13 +683,13 @@ function App() {
     try {
       const cursor = older && projectCursor ? `&cursor=${encodeURIComponent(projectCursor)}` : '';
       const page = await api<{ threads: Thread[]; has_more: boolean; next_cursor?: string }>(`/v1/threads?scope=project${cursor}`, {}, session.csrf);
-      if (read !== projectRead.current || !mounted.current) return;
+      if (read !== projectRead.current || !mounted.current) return false;
       setProjectError('');
       const incoming = (page.threads ?? []).map((row) => withSaved(savedFields.current, row, order));
       if (quiet) {
         if (projectThreads.length > incoming.length && page.has_more) {
           setProjectThreads((rows) => [...incoming, ...rows.filter((row) => !incoming.some((known) => known.id === row.id))]);
-          return;
+          return true;
         }
       }
       setProjectThreads((rows) => older ? [...rows, ...incoming.filter((row) => !rows.some((known) => known.id === row.id))] : incoming);
@@ -694,9 +697,11 @@ function App() {
       setProjectHasMore(page.has_more);
       projectBusy.current = false;
       setProjectStatus('');
+      return true;
     } catch (error) {
       if (read === projectRead.current && !quiet) { projectBusy.current = false; setProjectStatus(''); setProjectError((error as Error).message); }
     }
+    return false;
   }
   useEffect(() => {
     if (projectStatus || !projectOwed.current) return;
@@ -742,7 +747,7 @@ function App() {
     if (scope === 'project') void loadProjectThreads(false);
   }
 
-  async function inspectThread(id: string, selection?: { id: string }, quiet = false) {
+  async function inspectThread(id: string, selection?: { id: string }, quiet = false): Promise<boolean> {
     const generation = threadMutationGeneration.current;
     const order = ++threadReadOrder.current;
     if (!quiet) threadDetailForeground.current = order;
@@ -751,7 +756,7 @@ function App() {
       && order >= threadDetailForeground.current && order >= threadDetailApplied.current;
     try {
       const result = await api<{ thread: Thread; jobs?: Job[]; read_only?: boolean; goal?: GoalRef | null }>(`/v1/threads/${encodeURIComponent(id)}`, {}, session.csrf);
-      if (!current()) return;
+      if (!current()) return false;
       if (result.thread.id !== id) throw new Error('Ticket details did not match the requested ticket.');
       threadDetailApplied.current = order;
       // Older detail responses only carry some of the fallback fields on the last run.
@@ -769,27 +774,32 @@ function App() {
       setThreadReads((rows) => rows.map((row) => row.thread.id === id ? newestThreadRead(row, incoming) : row));
       const pending = threadSelection.current;
       if (pending?.id === id) setThreadFocus(pending);
+      return true;
     } catch (error) {
-      if (quiet) return;
+      if (quiet) return false;
       if (mounted.current && selection && threadSelection.current === selection && (current() || session.role === 'operator')) threadSelection.current = null;
       if (current()) {
         if (selection && thread?.id !== id) setUnavailable(id);
         else setNotice((error as Error).message);
       }
     }
+    return false;
   }
-  // ticketChanged reads the open request and the board again after a change that moved the ticket.
-  function ticketChanged(id: string) {
-    if (activeThreadID.current === id) { threadMutationGeneration.current++; void inspectThread(id); }
-    void refreshThreads('quiet');
-    if (boardScope === 'project') void loadProjectThreads(false);
+  // ticketChanged reads the open request and the board again after a change that moved the ticket. It answers true when
+  // every read worked.
+  async function ticketChanged(id: string) {
+    const reads: Promise<boolean>[] = [];
+    if (activeThreadID.current === id) { threadMutationGeneration.current++; reads.push(inspectThread(id)); }
+    reads.push(refreshThreads('quiet'));
+    if (boardScope === 'project') reads.push(loadProjectThreads(false));
+    return (await Promise.all(reads)).every(Boolean);
   }
   // applyAssignee shows a saved assignee on the open request and on its board cards. An agent that started work moves
   // the request out of Todo, so the list and the open request are read again.
   function applyAssignee(id: string, fields: Partial<Thread>) {
     applyFields(id, fields);
     if (fields.status === undefined) return;
-    ticketChanged(id);
+    void ticketChanged(id);
   }
   const assign = { people, agents: session.agents, csrf: session.csrf || '', changed: applyAssignee, saved: applySaved, refused: readBoardAgain, labels: boardLabels([...threads, ...projectThreads]) };
   function applyFields(id: string, fields: Partial<Thread>) {
@@ -928,7 +938,7 @@ function App() {
     }
     boardFollowupAttempt.current = null;
     if (!mounted.current) return;
-    ticketChanged(id);
+    void ticketChanged(id);
   }
   // Start again, Check and Stop and send are explicit Job actions, not comments.
   async function sendFollowup(input: { repository: string; task: string; agent?: string }, notice?: string): Promise<boolean> {
@@ -1062,10 +1072,11 @@ function App() {
   // A submitter opens Notifications from the Inbox and has no Settings link, so the Inbox stays marked as the current page.
   const navPage: Route = current === 'goal' ? 'goals' : current === 'notebook' || current === 'asset' ? 'everything' : current === 'digest' ? 'inbox'
     : current === 'harness' && session.role === 'submitter' ? 'inbox' : current;
-  function refreshBoard() {
-    void refreshThreads();
-    if (boardScope === 'project') void loadProjectThreads(false, true);
-    if (thread) void inspectThread(thread.id);
+  async function refreshBoard() {
+    const reads = [refreshThreads()];
+    if (boardScope === 'project') reads.push(loadProjectThreads(false, true));
+    if (thread && activeThreadID.current === thread.id) reads.push(inspectThread(thread.id));
+    return (await Promise.all(reads)).every(Boolean);
   }
   // This week opens from Inbox or the command menu.
   const operator = session.role !== 'submitter';

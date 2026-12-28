@@ -111,7 +111,7 @@ func (s *PostgresStore) RecordRemotePublicationCommit(a AttemptHandle, commit st
 	if !validAttemptHandle(a) || !validCommitID(commit) {
 		return ErrInvalidInput
 	}
-	return s.recordProviderIntent(a.JobID, &a, ProviderAttempt{Generation: a.Generation, Branch: "factory/job/" + a.JobID, Commit: commit}, true)
+	return s.recordProviderIntent(a.JobID, &a, ProviderAttempt{Generation: a.Generation, Branch: "factory/job/" + a.JobID, Commit: commit}, true, nil)
 }
 
 // BindRemotePublicationPolicy returns the original policy on claim retries,

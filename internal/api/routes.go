@@ -192,6 +192,8 @@ var routes = append([]route{
 	// Only the person who asked for the change can download it or preview its files.
 	{path: "/v1/jobs/{id}/download", methods: "GET", callers: signedIn, access: accessJob, handle: func(h *Handler, c routeCall) { h.serveJobDownload(c.w, c.r, c.params["id"], c.caller) }},
 	{path: "/v1/jobs/{id}/files", methods: "GET", callers: signedIn, access: accessJob, handle: func(h *Handler, c routeCall) { h.serveJobFile(c.w, c.r, c.params["id"], c.caller) }},
+	{path: "/v1/jobs/{id}/publish", methods: "POST", callers: signedIn, access: accessJob, handle: deliveryRoute(false)},
+	{path: "/v1/jobs/{id}/publication-check", methods: "POST", callers: signedIn, access: accessJob, handle: deliveryRoute(true)},
 	{path: "/v1/jobs/{id}/cancel", methods: "POST", agents: "POST", callers: signedIn, access: accessJob, handle: func(h *Handler, c routeCall) { h.cancelJob(c.w, c.r, c.params["id"], c.caller) }},
 	{path: "/v1/jobs/{id}/history", methods: "GET", callers: dashboardAdmin | tokens, access: accessJob, handle: func(h *Handler, c routeCall) { h.getHistory(c.w, c.r, c.params["id"], c.caller) }},
 	{path: "/v1/jobs/{id}/events", methods: "GET", callers: dashboardAdmin | tokens, access: accessJob, handle: func(h *Handler, c routeCall) { h.streamEvents(c.w, c.r, c.params["id"], c.caller) }},
@@ -226,6 +228,7 @@ var routes = append([]route{
 	{path: "/v1/folder/actions/{id...}", methods: "GET", callers: dashboardAdmin, access: accessAdmin, handle: folderRoute},
 
 	{path: "/v1/worker/probe", methods: "POST", callers: workerToken, access: accessWorker, handle: func(_ *Handler, c routeCall) { c.w.WriteHeader(http.StatusNoContent) }},
+	{path: "/v1/worker/delivery", methods: "POST", callers: workerToken, access: accessWorker, handle: remoteDelivery},
 	{path: "/v1/worker/claims", methods: "POST", callers: workerToken, access: accessWorker, handle: func(h *Handler, c routeCall) { h.remoteClaim(c.w, c.r, h.config.RemoteWorkerAPI.Store) }},
 	{path: "/v1/worker/harness", methods: "POST", callers: workerToken, access: accessWorker, handle: func(h *Handler, c routeCall) { h.harnessControl(c.w, c.r) }},
 	{path: folderSyncPath, methods: "POST", callers: workerToken, access: accessWorker, handle: func(h *Handler, c routeCall) { h.remoteFolderSync(c.w, c.r) }},

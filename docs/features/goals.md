@@ -64,4 +64,4 @@ Limits and errors:
 
 ## Storage
 
-Goals are durable in the SQLite and PostgreSQL stores, added by migration `0029_goals.sql` and `0030_goals.sql` respectively. Migrations `0046_goal_owner.sql` (SQLite) and `0047_goal_owner.sql` (PostgreSQL) leave existing goals without an owner or due date. Planning tickets use SQLite migration `0060_goal_plans.sql`. PostgreSQL migration `0068_goal_plans.sql` adds planning tickets and proposals. The memory store keeps goals only for the life of the process.
+Goals are durable in the SQLite and PostgreSQL stores, added by migration `0029_goals.sql` and `0030_goals.sql` respectively. Migrations `0046_goal_owner.sql` (SQLite) and `0047_goal_owner.sql` (PostgreSQL) leave existing goals without an owner or due date. Planning tickets use SQLite migration `0061_goal_plans.sql`. PostgreSQL migration `0068_goal_plans.sql` adds planning tickets and proposals. The memory store keeps goals only for the life of the process.

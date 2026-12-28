@@ -60,6 +60,8 @@ With a wrong `FACTORY_PROXY_ADDRESS` you can still sign in, but Factory sees eve
 
 ## Your files and secrets
 
+The Controller removes private copies of work 7 days after the ticket closes. Reopening it resets the clock. Set `work_copy_days` in the server JSON or set `FACTORY_WORK_COPY_DAYS` in the Controller service environment and restart it. The environment takes precedence. Use an integer from 1 to 365. Ordinary downloads and project branches are not removed.
+
 `data` holds everything Factory keeps, readable only by its user and root. `projects` is yours: put a Git repository in it and you can pick it for a request. Set `FACTORY_DATA_DIR` and `FACTORY_PROJECTS_DIR` to keep them elsewhere. Portainer needs full paths there. Both belong to user 1000 unless you set `FACTORY_UID` and `FACTORY_GID`. With 0, all of Factory except the agents runs as root, as it does when root runs `make up`, so choose a normal user.
 
 Factory makes every secret on the first start and never replaces one. To bring your own, write each in a file with one line and set its path before the first start:

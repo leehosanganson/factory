@@ -36,7 +36,8 @@ import { DocumentPreview, useFileLines } from './document-result';
 import { documentParts, isRemovedDocument } from './document-parts';
 import { canSendBack, useLineNotes, type NoteScope } from './line-notes';
 import { confirmLayer, MenuButton } from './layer';
-import { announce, useAnnounce } from './announcer';
+import { DeliveryAction, DeliveryLine, deliveryWords, offline, providerName, type Delivery } from './work-copy';
+import { announce, useAnnounce, useAnnounceChange } from './announcer';
 import { AssetTag } from './asset-tag';
 
 // A Job the server marks interrupted is still recorded as running, but a restart cut it off and Factory does not run it again by itself.
@@ -99,7 +100,10 @@ export type Job = RunDetails & {
   notes_total?: number;
   // can_merge is true when this viewer may approve, which merges the pull request. A missing value means no.
   pull_request?: { url: string; number: number; review?: PullRequestReview; can_merge?: boolean };
+  delivery?: Delivery;
   download?: boolean;
+  download_left_out?: number;
+  download_too_large?: boolean;
   folder_result?: FolderResult;
   can_accept?: boolean;
   stopping?: boolean;
@@ -371,7 +375,7 @@ function leadPage(job?: Job) {
   return job.changes?.find(file => /^index\.html?$/i.test(file.path) && htmlPreviewable(file)) ?? job.changes?.find(htmlPreviewable);
 }
 
-function ChangedFiles({ job, notes, teammate, previewed }: { job: Job; notes?: NoteScope; teammate?: boolean; previewed?: ChangedFile }) {
+function ChangedFiles({ job, notes, teammate, previewed, copyShown }: { job: Job; copyShown?: boolean; notes?: NoteScope; teammate?: boolean; previewed?: ChangedFile }) {
   const unfinished = isUnfinishedJob(job);
   const names = showNames(job);
   const website = job.download && job.verification?.checks?.some((check) => check.name === 'website');
@@ -381,11 +385,11 @@ function ChangedFiles({ job, notes, teammate, previewed }: { job: Job; notes?: N
     if (job.download && htmlPreviewable(file)) return <li key={file.path}><HtmlPreview jobID={job.id} file={file} /></li>;
     return names && <li key={file.path}><code>{file.path}</code></li>;
   }).filter(Boolean);
-  if (!files?.length && !website && !(unfinished && (pullLink(job) || job.download))) return null;
+  if (!files?.length && !website && !(unfinished && (pullLink(job) || (job.download && !copyShown)))) return null;
   const list = (
     <>
       <h3 className="visually-hidden">What changed</h3>
-      {unfinished && <div className="result-links"><ResultLinks job={job} secondary teammate={teammate} /></div>}
+      {unfinished && !copyShown && <div className="result-links"><ResultLinks job={job} secondary teammate={teammate} /></div>}
       {!!files?.length && <ul className="changed-files">{files}</ul>}
       {names && job.changes_truncated && <p className="muted">More files not shown</p>}
       {website && <WebsiteSteps />}
@@ -438,8 +442,8 @@ type ReviewProps = DiscussionProps & {
   assign: ThreadAssign;
   applyDates: (id: string, fields: DateFields) => void;
   setThreadGoal: (goal: GoalRef | null) => void;
-  inspectThread: (id: string) => Promise<void>;
-  ticketChanged: (id: string) => void;
+  inspectThread: (id: string) => Promise<unknown>;
+  ticketChanged: (id: string) => Promise<boolean>;
   repeatOnSchedule: (repo: string, task: string) => void;
   cancel: (id: string) => Promise<void>;
   readStatus: (id: string) => Promise<string>;
@@ -461,7 +465,9 @@ function approvalJob(thread: Thread, jobs: Job[]) {
   const { key } = requestStatus(thread);
   const waiting = jobs.find((job) => job.folder_result?.can_approve || job.pull_request?.can_merge);
   const job = waiting ?? jobs.at(-1);
-  const ready = key === 'review' || (!!waiting && (key === 'failed' || key === 'stopped'));
+  // Undelivered work names the ticket Needs you, so ask for it by itself.
+  const undelivered = key === 'needs_you' && typeof thread.delivery === 'object';
+  const ready = key === 'review' || (!!waiting && (key === 'failed' || key === 'stopped' || undelivered));
   return ready && !answerPending(thread) && canApprove(job) ? job : undefined;
 }
 
@@ -650,6 +656,9 @@ function TeammateJobs({ jobs, status, decidedAbove }: { jobs: Job[]; status: Sta
 
 export function RequestReview(props: ReviewProps) {
   const folderLabel = useFolderLabel();
+  const delivery = props.threadJobs.at(-1)?.delivery;
+  if (delivery) props = { ...props, thread: { ...props.thread, delivery } };
+  useAnnounceChange(delivery && deliveryWords(delivery));
   const { thread, threadJobs, threadReadOnly, session, threadGoal, threadHeading, assign, applyDates } = props;
   // The checks and Approve below ask whether every document can be read here.
   useShownWhole();
@@ -725,7 +734,8 @@ export function RequestReview(props: ReviewProps) {
       {latest && <GivenNotes notes={latest.notes} total={latest.notes_total} key={latest.id}/>}
       <Discussion {...props} decision={!!approval} noteJobs={threadReadOnly ? undefined : [latest, approval].filter((job) => !!job)}>
         {threadReadOnly && !thread.owner_mine && status.key === 'review' && latest?.status === 'succeeded' && !isNotebookJob(latest) && <p className="muted">The person who sent it, the owner or an admin can approve.</p>}
-        {threadReadOnly && thread.failure && thread.failure_reason && <p className="outcome-sentence">{thread.failure_reason}</p>}
+        {threadReadOnly && delivery && <DeliveryLine delivery={delivery}/>}
+        {threadReadOnly && !delivery && thread.failure && thread.failure_reason && <p className="outcome-sentence">{thread.failure_reason}</p>}
         {threadReadOnly ? <TeammateJobs jobs={threadJobs} status={status} decidedAbove={thread.owner_mine ? approval?.id : undefined} /> : todo ? <TodoTicket review={props}/> : (
           <article className="thread-job current-attempt" data-status={latest?.status}>
             {(working || (ran && agent && !showingAgent && !ran.reply)) && <div className="agent-byline" data-live={working || undefined}>
@@ -843,10 +853,14 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
   const pendingAnswer = answerPending(thread);
   const stoppedHere = job && (isUnfinishedJob(job) || job.interrupted);
   // Without a pull request to review, a run without changes asks for details instead of repeating the same task.
-  const canStartAgain = !!stoppedHere && (thread.failure !== 'no_changes' || !!waiting?.pull_request) && open && !pendingAnswer && !!threadRepository && !!job.specification?.task;
+  const delivery = job?.delivery;
+  const copy = job && (delivery || (stoppedHere && !job.folder_result && !job.pull_request && (job.download || job.download_too_large)));
+  const canStartAgain = !!job && (delivery ? delivery.state === 'refused' || !!delivery.queued : !!stoppedHere) && (thread.failure !== 'no_changes' || !!waiting?.pull_request) && open && !pendingAnswer && !!threadRepository && !!job.specification?.task;
+  const approvable = !!waiting;
+  const restart = !delivery && canStartAgain && <StartAgain key={job.id} busy={threadPending} secondary={approvable}
+    start={() => sendFollowup({ repository: threadRepository, task: job.specification!.task })}/>;
   const step = key === 'working' && job?.status === 'running' && !job.interrupted && (job.recorded_progress ?? job.progress);
   const firstQueued = thread.id === firstRequestID && key === 'queued' && job?.status === 'queued';
-  const approvable = !!waiting;
   // The run on the page: the one Approve is about, or else the latest.
   const decided = waiting ?? (pendingAnswer ? undefined : job);
   const notes = useLineNotes(thread.id);
@@ -874,6 +888,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
   // A choice in the menu puts focus back on its button first, so the form opens after that and takes it.
   const show = (name: 'save' | 'checks') => () => { requestAnimationFrame(() => setPanel(name)); };
   const more = [
+    delivery && canStartAgain && <button key="restart" type="button" disabled={threadPending} onClick={() => void sendFollowup({ repository: threadRepository, task: job.specification!.task })}>Start again</button>,
     finished && <button key="save" type="button" onClick={show('save')}>Save for reuse</button>,
     finished && operator && !isNotebookJob(finished) && (
       <button key="repeat" type="button" onClick={() => repeatOnSchedule(finished.specification!.repository, (threadJobs[0].specification ?? finished.specification!).task)}>Repeat on a schedule</button>
@@ -881,7 +896,8 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
     operator && decided && offersChecksChoice(decided) && <button key="checks" type="button" onClick={show('checks')}>Tell Factory how to check this project</button>,
     operator && decided && needsCheckSetup(decided) && <CheckSetupLink key="setup" />,
     offer && <a key="github" href="#github">{offer}</a>,
-    canClose && (
+    open && delivery?.queued && <button key="complete" type="button" disabled={threadPending} onClick={() => void completeThread()}>Complete</button>,
+    canClose && !delivery?.queued && delivery?.state !== 'sending' && (
       <button key="close" type="button" disabled={threadPending} onClick={() => {
         void confirmLayer({ title: 'Close this ticket?', body: closeHelp, action: 'Close ticket' })
           .then((ok) => { if (ok) void completeThread(); });
@@ -904,29 +920,33 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
           refresh={() => inspectThread(thread.id)}
         />
       )}
-      {reasonFirst && said}
-      {nextStep && <p className="check-next">{nextStep}</p>}
+      {delivery && <DeliveryLine delivery={delivery}/>}
+      {copy && !delivery && <div className="copy-line"><Icon name="clock" className="state-failed"/><span>{thread.failure_reason || job.failure_reason || (key === 'stopped' ? 'Stopped' : 'Run failed')}</span><span className="muted">Unfinished</span></div>}
+      {!copy && reasonFirst && said}
+      {!copy && nextStep && <p className="check-next">{nextStep}</p>}
       {earlierChange && approval.shown && <EarlierChangeNote job={earlierChange} />}
       {preview && waiting && <HtmlPreview key={'preview-' + waiting.id} jobID={waiting.id} file={preview} />}
       {earlierChange && <ChangedFiles job={earlierChange} notes={noteScope(review, earlierChange)} />}
       {!review.answering && job && <Attempt key={job.id} job={job} review={review} index={threadJobs.length - 1} />}
       {approvable && approval.question}
       <div className="decision-actions" ref={row}>
-        {checks.mark}
+        {(!copy || delivery) && checks.mark}
+        {copy && <FileTotal key={'files-' + job.id} job={job}/>}
+        {!!job?.download_left_out && <span className="copy-line muted"><Icon name="lock"/>{job.download_left_out === 1 ? '1 file' : `${job.download_left_out} files`} not in download</span>}
+        {job?.download_too_large && <span className="muted">Too large to copy</span>}
         {earlierChange && <ResultLinks job={earlierChange} secondary lands={!!approval.button} />}
         {saved?.status === 'succeeded' && !isNotebookJob(saved) && <FolderAction key={'folder-' + saved.id} job={saved} review={review} />}
         {job && job.status !== 'succeeded' && <FolderAction key={'ended-' + job.id} job={job} review={review} />}
-        {canStartAgain && (
-          <StartAgain
-            key={job.id}
-            busy={threadPending}
-            secondary={approvable}
-            start={() => sendFollowup({ repository: threadRepository, task: job.specification!.task })}
-          />
-        )}
-        {job?.status === 'succeeded' && !isNotebookJob(job) && <ResultLinks job={job} secondary={pendingAnswer || approvable || !open} lands={approvable && !earlierChange && !!approval.button} />}
+        {copy && <div className="copy-actions">
+          {job.download && !job.download_too_large && <a className={delivery && offline(delivery) ? 'download-link' : 'download-link secondary'} href={`/ui/api/v1/jobs/${encodeURIComponent(job.id)}/download`} download aria-label="Download the changed files (.zip)">Download</a>}
+          {delivery && operator && delivery.state === 'refused' && delivery.tries > 1 && !offline(delivery) && <a className="secondary" href={delivery.provider === 'github' ? '#github' : '#setup'}>{providerName(delivery)} settings</a>}
+          {delivery && <DeliveryAction delivery={delivery} csrf={session.csrf || ''} refresh={() => review.ticketChanged(thread.id)}/>}
+          {restart}
+        </div>}
+        {!copy && restart}
+        {!delivery && job?.status === 'succeeded' && !isNotebookJob(job) && <ResultLinks job={job} secondary={pendingAnswer || approvable || !open} lands={approvable && !earlierChange && !!approval.button} />}
         {check}
-        {!reasonFirst && said}
+        {!copy && !reasonFirst && said}
         {!!more.length && <MoreMenu>{more}</MoreMenu>}
       </div>
       {(approvable || saved?.folder_result?.approval_error) && approval.error}
@@ -1025,10 +1045,10 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
       {!earlier && !decided && approval && job.verification && !isNotebookJob(job) && <strong className="latest-label">Latest run</strong>}
       {!decided && !isNotebookJob(job) && <RunLine job={earlier ? job : { ...job, pull_request: undefined, download: false }} words={review.limitationWords} />}
       {showNotebookReview && job.specification && (
-        <NotebookReview name={job.specification.repository} jobID={job.id} csrf={session.csrf || ''} level={3} threadID={thread.id} onUpdate={() => ticketChanged(thread.id)}
+        <NotebookReview name={job.specification.repository} jobID={job.id} csrf={session.csrf || ''} level={3} threadID={thread.id} onUpdate={() => void ticketChanged(thread.id)}
           keptAction={['review', 'failed', 'stopped'].includes(requestStatus(thread).key) && <button type="button" disabled={threadPending} onClick={() => void completeThread()}>Complete</button>} />
       )}
-      {!isNotebookJob(job) && <ChangedFiles job={job} previewed={!earlier && decided ? leadPage(approval) : undefined} notes={earlier ? undefined : noteScope(review, job)} />}
+      {!isNotebookJob(job) && <ChangedFiles job={job} copyShown={!earlier && !job.folder_result && !job.pull_request} previewed={!earlier && decided ? leadPage(approval) : undefined} notes={earlier ? undefined : noteScope(review, job)} />}
     </>
   );
 }

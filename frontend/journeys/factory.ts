@@ -1,4 +1,4 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as createPlainServer, request, type Server as PlainServer } from 'node:http';
@@ -47,6 +47,9 @@ elif [ -d .factory-combine ]; then
 elif asked '^Add chives'; then
   sed -i 's/Tomatoes and basil/Tomatoes, basil and chives/' "$(grep -l Tomatoes pages/*.md)"
   echo 'I added chives.'
+elif asked '^Draft the menu and stop'; then
+  echo 'Soup' > menu.txt
+  exit 1
 elif asked '^Print the menu' && [ ! -e "$0.failed" ]; then
   touch "$0.failed"
   echo 'The printer did not answer.' >&2
@@ -149,7 +152,26 @@ export class Factory {
     return child;
   }
 
-  async start() {
+  private gitlab?: Server;
+  private provider?: Record<string, unknown>;
+
+  // Only the provider is a stand-in. Git makes a real HTTPS push and receives a refusal.
+  private async refusePushes() {
+    const key = join(this.root, 'provider.key');
+    const cert = join(this.root, 'provider.crt');
+    const made = spawnSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '1', '-subj', '/CN=localhost', '-addext', 'subjectAltName=IP:127.0.0.1'], { encoding: 'utf8' });
+    if (made.status !== 0) throw new Error(made.stderr);
+    this.gitlab = createSecureServer({ key: readFileSync(key), cert: readFileSync(cert) }, (req, res) => {
+      if (req.url === '/api/v4/user') res.end('{"username":"journey"}');
+      else res.writeHead(403).end();
+    });
+    const port = await freePort();
+    await new Promise<void>((done) => this.gitlab?.listen(port, '127.0.0.1', done));
+    this.provider = { backend: 'gitlab', base_url: 'https://127.0.0.1:' + port, ca_file: cert, token_file: this.file('provider-token', randomBytes(32).toString('hex')), base_branch: 'main', repositories: { local: 'journeys/code' } };
+  }
+
+  async start(refuse = false) {
+    if (refuse) await this.refusePushes();
     const database = this.folder('database');
     const socket = this.folder('socket');
     const made = spawnSync(postgresBinary('initdb'), ['-D', database, '-U', 'factory', '-A', 'trust', '-E', 'UTF8', '--no-sync'], { encoding: 'utf8' });
@@ -161,7 +183,7 @@ export class Factory {
     this.controller = `http://127.0.0.1:${port}`;
     const config = this.file('server.json', JSON.stringify({
       mode: 'local_process', execution: { mode: 'local' }, listen_address: `127.0.0.1:${port}`,
-      repositories: { local: repository },
+      repositories: { local: repository }, provider: this.provider,
       harness: { executable: '/bin/false', args: ['{system_prompt}', '{task}'] },
       api_key_file: this.file('api-key', randomBytes(32).toString('hex')),
       principals: [{ id: 'local-operator', role: 'operator', enabled: true, token_file: this.file('verifier.json', JSON.stringify({ version: 1, principals: [{ id: 'local-operator', token_sha256: createHash('sha256').update(token).digest('hex') }] })) }],
@@ -248,6 +270,7 @@ export class Factory {
   startWorker(login?: string) {
     const config = this.file('worker.json', JSON.stringify({
       controller_base_url: this.controller, shared_secret_file: join(this.root, 'worker-secret'), worker_id: 'computer',
+      ...(this.provider && { provider: this.provider, commit_name: 'Journeys', commit_email: 'journeys@example.invalid' }),
       require_harness_credentials: true, repositories: { local: this.repository('worker-local') }, projects_folder: this.folder('projects'),
       harness_profiles: { claude: { adapter: 'claude', executable: this.file('claude', agent, 0o700), repositories: ['local'] } },
       limits: { job_timeout: '1m', harness_output_bytes: 65536 },
@@ -255,11 +278,27 @@ export class Factory {
     this.run('worker', binary, ['worker', 'remote', '--config', config], login ? { CLAUDE_CODE_OAUTH_TOKEN: login } : {});
   }
 
+  loseWorkspaces() {
+    const threads = join(this.root, 'worker-state', 'factory', 'rest-server', createHash('sha256').update('local').digest('hex'), 'threads');
+    const trees = readdirSync(threads).map((ticket) => execFileSync('git', ['-C', join(threads, ticket, 'worktree'), 'rev-parse', 'HEAD^{tree}'], { encoding: 'utf8' }).trim());
+    rmSync(threads, { recursive: true });
+    return trees;
+  }
+
+  restoreBundle(zip: string) {
+    const clone = join(this.root, 'restored');
+    execFileSync('git', ['clone', '-q', '--no-local', join(this.root, 'worker-local'), clone]);
+    execFileSync('unzip', ['-q', zip, 'change.bundle', '-d', clone]);
+    execFileSync('git', ['-C', clone, 'fetch', '-q', 'change.bundle', 'factory-change']);
+    return execFileSync('git', ['-C', clone, 'rev-parse', 'FETCH_HEAD^{tree}'], { encoding: 'utf8' }).trim();
+  }
+
   logs() { return [this.log('server'), this.log('worker')].join('\n'); }
 
   async stop() {
     this.https?.closeAllConnections();
     this.https?.close();
+    this.gitlab?.close();
     this.chat?.close();
     for (const child of this.running.reverse()) {
       if (child.exitCode !== null) continue;

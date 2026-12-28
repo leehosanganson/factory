@@ -27,7 +27,7 @@ func latestVersion(t *testing.T, names func() ([]string, error)) int {
 // rows as an older version did and migrate them again.
 func rewindBoardMigration(t *testing.T, db *sql.DB, postgres bool) {
 	t.Helper()
-	statements := []string{`DROP TABLE factory_asset_ids`, `DROP TABLE factory_files`, `ALTER TABLE factory_schedules DROP COLUMN time_zone`, `DROP TABLE factory_events`, `DROP TABLE factory_canvas_places`, `DROP TABLE factory_agent_keys`, `ALTER TABLE factory_threads DROP COLUMN via`, `ALTER TABLE factory_thread_entries DROP COLUMN via`, `DROP TABLE factory_project_group_folders`, `DROP TABLE factory_project_groups`, `ALTER TABLE factory_threads DROP COLUMN kept_job_id`, `ALTER TABLE factory_schedules DROP COLUMN pause_reason`, `DROP TABLE factory_project_members`, `DROP TABLE factory_project_access`, `ALTER TABLE factory_goals DROP COLUMN owner`, `ALTER TABLE factory_goals DROP COLUMN due_date`, `DROP TABLE factory_dashboard_links`, `DROP TABLE factory_dashboard_sessions`, `DROP INDEX factory_threads_list_sequence_idx`, `DROP TABLE factory_live_page_comments`}
+	statements := []string{`DROP TABLE factory_work_copies`, `DROP TABLE factory_asset_ids`, `DROP TABLE factory_files`, `ALTER TABLE factory_schedules DROP COLUMN time_zone`, `DROP TABLE factory_events`, `DROP TABLE factory_canvas_places`, `DROP TABLE factory_agent_keys`, `ALTER TABLE factory_threads DROP COLUMN via`, `ALTER TABLE factory_thread_entries DROP COLUMN via`, `DROP TABLE factory_project_group_folders`, `DROP TABLE factory_project_groups`, `ALTER TABLE factory_threads DROP COLUMN kept_job_id`, `ALTER TABLE factory_schedules DROP COLUMN pause_reason`, `DROP TABLE factory_project_members`, `DROP TABLE factory_project_access`, `ALTER TABLE factory_goals DROP COLUMN owner`, `ALTER TABLE factory_goals DROP COLUMN due_date`, `DROP TABLE factory_dashboard_links`, `DROP TABLE factory_dashboard_sessions`, `DROP INDEX factory_threads_list_sequence_idx`, `DROP TABLE factory_live_page_comments`}
 	statements = append(statements, `DROP INDEX factory_plans`, `ALTER TABLE factory_threads DROP COLUMN plan_goal`)
 	collect := func(query, format string) {
 		rows, err := db.Query(query)
@@ -49,7 +49,7 @@ func rewindBoardMigration(t *testing.T, db *sql.DB, postgres bool) {
 	ledger, version := "factory_schema_migrations", 40
 	if postgres {
 		statements = append(statements, `DROP TABLE factory_goal_proposals, factory_goal_accept_keys`)
-		statements = append(statements, `ALTER TABLE factory_jobs DROP COLUMN assignment_steps`, `DROP INDEX factory_threads_finished_idx`, `DROP INDEX factory_jobs_agent_idx`, `DROP INDEX factory_rest_remote_claims_agent_idx`, `DROP TABLE factory_rest_hand_ins`, `DROP TABLE factory_note_version_files, factory_note_files, factory_note_versions, factory_notes, factory_notebook_homes`)
+		statements = append(statements, `DROP TABLE factory_deliveries`, `ALTER TABLE factory_jobs DROP COLUMN assignment_steps`, `DROP INDEX factory_threads_finished_idx`, `DROP INDEX factory_jobs_agent_idx`, `DROP INDEX factory_rest_remote_claims_agent_idx`, `DROP TABLE factory_rest_hand_ins`, `DROP TABLE factory_note_version_files, factory_note_files, factory_note_versions, factory_notes, factory_notebook_homes`)
 		ledger, version = "factory_rest_schema_migrations", 42 // PostgreSQL versions count the files
 		collect(`SELECT p.proname,'' FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname=current_schema() AND p.proname LIKE 'factory_board_%'`, `DROP FUNCTION %s%s CASCADE`)
 	} else {

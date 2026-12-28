@@ -40,18 +40,28 @@ type remoteDownloadEntry struct {
 // filters, hooks, and textconv drivers never run and the real index, worktree,
 // and object store are unchanged.
 func remoteDownloadZip(ctx context.Context, worktree string, title string) ([]byte, error) {
+	return buildDownload(ctx, worktree, title, &copyInfo{})
+}
+
+func buildDownload(ctx context.Context, worktree, title string, info *copyInfo) ([]byte, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	base, env, cleanup, err := remoteDownloadIndex(ctx, worktree)
+	base, env, cleanup, err := downloadIndex(ctx, worktree, info.Commit)
 	if err != nil {
 		return nil, err
 	}
 	defer cleanup()
+	if info.Base != "" {
+		base = info.Base
+	}
+	if err := filterDownload(ctx, worktree, env, base, info); err != nil {
+		return nil, err
+	}
 	entries, err := remoteDownloadEntries(ctx, worktree, env, base)
 	if err != nil {
 		return nil, err
 	}
-	if len(entries) == 0 {
+	if len(entries) == 0 && info.Commit == "" {
 		return nil, nil
 	}
 	var deleted, notIncluded []string
@@ -75,11 +85,27 @@ func remoteDownloadZip(ctx context.Context, worktree string, title string) ([]by
 	zw := zip.NewWriter(out)
 	failed := func(err error) ([]byte, error) {
 		if out.exceeded {
+			info.TooLarge = true
 			return nil, nil
 		}
 		return nil, errors.New("build download")
 	}
 	readme := []byte(remoteDownloadReadme(title, deleted, notIncluded))
+	if info.Commit != "" {
+		readme = append(readme, []byte("\nBase: "+base+"\nGit: git fetch change.bundle factory-change\n")...)
+		if info.LeftOut > 0 {
+			readme = append(readme, []byte("Some files are not in this copy.\n")...)
+		}
+		bundle, err := zw.CreateHeader(downloadHeader("change.bundle"))
+		if err != nil {
+			return failed(err)
+		}
+		cmd := remoteChangesGit(ctx, worktree, env, "bundle", "create", "-", "refs/heads/factory-change", "^"+base)
+		cmd.Stdout = bundle
+		if err = cmd.Run(); err != nil {
+			return failed(err)
+		}
+	}
 	if err := writeDownloadFile(zw, "READ-ME.txt", readme); err != nil {
 		return failed(err)
 	}
@@ -153,6 +179,9 @@ func writeDownloadFile(zw *zip.Writer, name string, content []byte) error {
 // (read-tree of HEAD, then add -A), the same way remoteChangedFiles does. It returns
 // the base commit, the git environment, and a cleanup for the scratch directory.
 func remoteDownloadIndex(ctx context.Context, worktree string) (string, []string, func(), error) {
+	return downloadIndex(ctx, worktree, "")
+}
+func downloadIndex(ctx context.Context, worktree, commit string) (string, []string, func(), error) {
 	noop := func() {}
 	base, err := remoteChangesOutput(remoteChangesGit(ctx, worktree, nil, "rev-parse", "--verify", "HEAD^{commit}"))
 	if err != nil {
@@ -182,7 +211,11 @@ func remoteDownloadIndex(ctx context.Context, worktree string) (string, []string
 		return "", nil, noop, errors.New("build download")
 	}
 	env := remoteChangesEnv(scratch, worktree, commonDir)
-	for _, args := range [][]string{{"read-tree", base}, {"add", "-A"}} {
+	commands := [][]string{{"read-tree", base}, {"add", "-A"}}
+	if commit != "" {
+		commands = [][]string{{"read-tree", commit}}
+	}
+	for _, args := range commands {
 		if _, err := remoteChangesOutput(remoteChangesGit(ctx, worktree, env, args...)); err != nil {
 			cleanup()
 			return "", nil, noop, errors.New("build download")

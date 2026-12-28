@@ -430,6 +430,47 @@ func (v viewer) OwnThread(id string) (restjobs.ThreadSnapshot, error) {
 	return v.openedThread(store.GetThreadForPrincipal(id, v.caller.ID))
 }
 
+// visibleCopies takes only terminal runs the caller sees in full.
+func (h *Handler) visibleCopies(ctx context.Context, ids []string) map[string]restjobs.WorkCopy {
+	var copies map[string]restjobs.WorkCopy
+	if s, ok := h.manager.(interface {
+		WorkCopies(context.Context, []string) (map[string]restjobs.WorkCopy, error)
+	}); ok && len(ids) > 0 {
+		copies, _ = s.WorkCopies(ctx, ids)
+	}
+	return copies
+}
+
+// Only request delivery for the latest run of an open ticket the caller holds.
+type deliveryStore interface {
+	Deliveries(context.Context, []string) (map[string]restjobs.Delivery, error)
+	QueueDelivery(context.Context, string, bool) error
+}
+
+func (h *Handler) delivery(ctx context.Context, id string, admin bool) *deliveryView {
+	return h.deliveries(ctx, []string{id}, admin)[id]
+}
+func (h *Handler) deliveries(ctx context.Context, ids []string, admin bool) map[string]*deliveryView {
+	store, ok := h.manager.(deliveryStore)
+	if !ok || h.config.RemoteWorkerAPI == nil || len(ids) == 0 {
+		return nil
+	}
+	data, err := store.Deliveries(ctx, ids)
+	if err != nil {
+		return nil
+	}
+	views := make(map[string]*deliveryView, len(data))
+	for id, d := range data {
+		views[id] = h.deliveryView(id, d, admin)
+	}
+	return views
+}
+
+// The caller has already passed TicketOf and the ticket holder check.
+func (h *Handler) queueDelivery(ctx context.Context, id string, check bool) error {
+	return h.manager.(deliveryStore).QueueDelivery(ctx, id, check)
+}
+
 // TicketOf reads the ticket of a run as OwnThread does, with the changes the person may make to it.
 func (v viewer) TicketOf(ctx context.Context, jobID string) (restjobs.ThreadSnapshot, threadWriter, error) {
 	store, err := v.threads()

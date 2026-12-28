@@ -13,9 +13,9 @@ var secretNames = []string{".env", ".env.*", "*.pem", "id_*", ".npmrc"}
 // secretDirs are directory names whose contents are treated as secrets.
 var secretDirs = []string{".aws"}
 
-// isSecretPath reports whether a tracked path (slash-separated, relative to the
+// IsSecretPath reports whether a tracked path (slash-separated, relative to the
 // project) looks like a secret.
-func isSecretPath(name string) bool {
+func IsSecretPath(name string) bool {
 	parts := strings.Split(name, "/")
 	base := parts[len(parts)-1]
 	for _, pattern := range secretNames {
@@ -47,7 +47,7 @@ func (f *Folder) TrackedSecrets(ctx context.Context, name string) ([]string, err
 	}
 	var found []string
 	for _, entry := range strings.Split(out, "\x00") {
-		if entry != "" && isSecretPath(entry) {
+		if entry != "" && IsSecretPath(entry) {
 			found = append(found, entry)
 		}
 	}

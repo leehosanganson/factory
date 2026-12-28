@@ -113,13 +113,15 @@ func TestGitHubPublisherReconcileRejectsDuplicateMatchesAndMalformedBodies(t *te
 	}{
 		{name: "duplicate", body: `[{"number":19,"state":"open","body":"<!-- factory-job:` + testJobID + ` -->","html_url":"https://github.com/acme/widget/pull/19","head":{"ref":"factory/job/` + testJobID + `","sha":"commit-sha"},"base":{"ref":"main","repo":{"full_name":"acme/widget"}}},{"number":20,"state":"open","body":"<!-- factory-job:` + testJobID + ` -->","html_url":"https://github.com/acme/widget/pull/20","head":{"ref":"factory/job/` + testJobID + `","sha":"commit-sha"},"base":{"ref":"main","repo":{"full_name":"acme/widget"}}}]`},
 		{name: "malformed", body: `[{`},
+		{name: "missing identity", body: `[{}]`},
+		{name: "null", body: `null`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(tc.body)) }))
 			defer server.Close()
 			publisher := newGitHubPublisher("secret", server.Client(), server.URL, func(context.Context, string, string, string) error { return nil })
 			_, err := publisher.Reconcile(context.Background(), PublishRequest{JobID: testJobID, Repository: "acme/widget", Worktree: "/private/worktree", Branch: JobBranch(testJobID), Commit: "commit-sha", Title: "task", BaseBranch: "main"})
-			if err == nil {
+			if err == nil || errors.Is(err, ErrPublicationAbsent) {
 				t.Fatal("ambiguous or malformed provider response was accepted")
 			}
 		})

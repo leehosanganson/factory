@@ -418,12 +418,13 @@ for (const [status, label] of [['failed', 'failed'], ['canceled', 'stopped']] as
     expect((await disclosure.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
     await expect(job.locator('.unfinished-changes')).not.toHaveAttribute('open', '');
     const download = job.getByRole('link', { name: 'Download the changed files (.zip)', exact: true });
-    await expect(job.locator('.download-link')).toBeHidden();
+    await expect(download).toBeVisible();
+    await expect(job.getByText('Unfinished', { exact: true })).toBeVisible();
     await expect(job.locator('.html-preview-row')).toBeHidden();
     await expect(caution).toBeHidden();
     await disclosure.click();
     await expect(caution).toBeVisible();
-    expect(await top(download)).toBeLessThan(await top(job.getByRole('button', { name: 'Start again', exact: true })));
+    await expect(job.getByRole('button', { name: 'Start again', exact: true })).toBeVisible();
     await expect(job.locator('.unfinished-changes')).toHaveAttribute('open', '');
     await expect(job.locator('.html-preview-row')).toContainText('footer.html');
     await expect(download).toBeVisible();

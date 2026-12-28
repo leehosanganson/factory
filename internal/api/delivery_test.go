@@ -1,0 +1,151 @@
+package restapi
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	restserver "github.com/leehosanganson/factory/internal/server"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+type metadataReads struct {
+	restjobs.Manager
+	board, ticket int
+}
+
+func (m *metadataReads) Deliveries(_ context.Context, ids []string) (map[string]restjobs.Delivery, error) {
+	m.board++
+	return map[string]restjobs.Delivery{ids[0]: {State: "refused"}}, nil
+}
+func (m *metadataReads) WorkCopies(_ context.Context, ids []string) (map[string]restjobs.WorkCopy, error) {
+	m.ticket++
+	return map[string]restjobs.WorkCopy{ids[0]: {LeftOut: 1}}, nil
+}
+func (m *metadataReads) QueueDelivery(context.Context, string, bool) error { return nil }
+func TestBatchDeliveryMetadata(t *testing.T) {
+	m := newTestManager(t, managerConfig(4, 8, 8))
+	h := newPrincipalTestHandler(t, m, restserver.PrincipalConfig{ID: "alice", Role: "submitter", Enabled: true})
+	reads := &metadataReads{Manager: m}
+	h.manager = reads
+	h.config.RemoteWorkerAPI = &RemoteWorkerAPIConfig{}
+	var threads []restjobs.ThreadSummary
+	var snapshot restjobs.ThreadSnapshot
+	snapshot.Thread.Submitter = "alice"
+	for i := range 100 {
+		id := fmt.Sprint(i)
+		threads = append(threads, restjobs.ThreadSummary{ID: id, LatestJob: id, LatestStatus: restjobs.StatusFailed, Submitter: "alice"})
+		snapshot.Jobs = append(snapshot.Jobs, restjobs.Snapshot{ID: id, Submitter: "alice", Status: restjobs.StatusFailed})
+	}
+	rows := h.projectDashboardThreadSummaries(threads, "alice")
+	if reads.board != 1 || rows[0].Delivery == nil || rows[1].Delivery != nil {
+		t.Fatalf("board reads %d", reads.board)
+	}
+	jobs := h.projectThreadJobs(t.Context(), snapshot, restserver.Principal{ID: "alice"})
+	if reads.ticket != 1 || jobs[0].(submitterThreadJobResponse).DownloadLeftOut != 1 {
+		t.Fatalf("ticket reads %d", reads.ticket)
+	}
+}
+
+func TestPostgresDeliveryHTTP(t *testing.T) {
+	s, h := newPostgresRemoteWorkerHTTPFixture(t)
+	h.config.RemoteWorkerAPI.PublicationPolicies = map[string]restjobs.RemotePublicationPolicy{"widget": {Provider: "github", Repository: "acme/widget", BaseBranch: "main"}}
+	ticket, _, err := s.AdmitThreadAs("delivery-ticket", "alice", restjobs.Request{Repository: "widget", Task: "change"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := claimPostgresHTTPWorkerJob(t, h, "delivery-first")
+	id := a.Job.ID
+	prefix := "/v1/worker/attempts/" + id + "/"
+	attempt := fmt.Sprintf(`"generation":%d,"owner_token":%q,"worker_id":"http-worker","boot_id":"http-boot"`, a.Attempt.Generation, a.Attempt.OwnerToken)
+	commit := strings.Repeat("a", 40)
+	worker := func(path, body string, code int) string {
+		t.Helper()
+		w := remoteRequest(h, path, body, remoteTestSecret)
+		if w.Code != code {
+			t.Fatal(path, w.Code)
+		}
+		return w.Body.String()
+	}
+	worker(prefix+"provider-intent", fmt.Sprintf(`{%s,"commit":%q,"description":{"JobID":%q}}`, attempt, commit, id), 200)
+	worker(prefix+"finish", fmt.Sprintf(`{%s,"status":"failed","evidence":{"failure":"push_refused","checks":[],"limitations":[]},"publication":{}}`, attempt), 200)
+	who := "alice"
+	person := func(method, path string, code int, want string) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		h.ServeAsDashboardSubmitter(w, httptest.NewRequest(method, path, nil), restserver.Principal{ID: who, Role: "submitter"})
+		if w.Code != code || !strings.Contains(w.Body.String(), want) {
+			t.Fatalf("%s %d %s", path, w.Code, w.Body.String())
+		}
+	}
+	path := "/v1/jobs/" + id + "/publish"
+	person("POST", path, 409, "computer_offline")
+	req := httptest.NewRequest("POST", "/v1/worker/claims", strings.NewReader(`{"claim_id":"next-id","worker_id":"http-worker","boot_id":"new-boot","repositories":["widget"]}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Factory-Delivery", "1")
+	req.Header.Set("Authorization", "Bearer "+remoteTestSecret)
+	h.ServeHTTP(httptest.NewRecorder(), req)
+	person("GET", "/v1/threads/"+ticket.Thread.ID, 200, `"can_retry":true`)
+	person("GET", "/v1/threads", 200, `"can_retry":true`)
+	if _, err := s.AssignThreadOwnerAs(ticket.Thread.ID, "alice", false, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	who = "bob"
+	person("GET", "/v1/threads/"+ticket.Thread.ID, 200, `"can_retry":true`)
+	who = "alice"
+	person("POST", path, 202, "sending")
+	person("GET", "/v1/threads/"+ticket.Thread.ID, 200, `"queued":true`)
+	person("POST", path, 409, "delivery_uncertain")
+	const poll = "/v1/worker/delivery"
+	worker(poll, `{"worker_id":"http-worker","boot_id":"wrong-boot"}`, 204)
+	machine := h.harness.compute["http-worker"]
+	machine.paused = true
+	if h.harness.compute == nil {
+		h.harness.compute = make(map[string]computeRecord)
+	}
+	h.harness.compute["http-worker"] = machine
+	const take = `{"worker_id":"http-worker","boot_id":"new-boot"}`
+	worker(poll, take, 204)
+	person("GET", "/v1/threads/"+ticket.Thread.ID, 200, `"online":false`)
+	machine.paused = false
+	h.harness.compute["http-worker"] = machine
+	var result struct{ Task restjobs.DeliveryTask }
+	if json.Unmarshal([]byte(worker(poll, take, 200)), &result) != nil || result.Task.Commit != commit {
+		t.Fatal("missing delivery")
+	}
+	person("POST", "/v1/threads/"+ticket.Thread.ID+"/complete", 409, "delivery_busy")
+	ack := func(token string, code int) {
+		worker(poll, fmt.Sprintf(`{"worker_id":"http-worker","boot_id":"new-boot","owner_token":%q,"job_id":%q,"version":%d}`, token, id, result.Task.Version), code)
+	}
+	ack(strings.Repeat("f", 64), 409)
+	ack(result.Task.OwnerToken, 204)
+	person("POST", "/v1/jobs/"+id+"/publication-check", 202, `"state":"sending"`)
+	if json.Unmarshal([]byte(worker(poll, take, 200)), &result) != nil || !result.Task.Check {
+		t.Fatal("missing check")
+	}
+	person("GET", "/v1/threads/"+ticket.Thread.ID, 200, `"state":"sending"`)
+	worker(poll, fmt.Sprintf(`{"worker_id":"http-worker","boot_id":"new-boot","owner_token":%q,"job_id":%q,"version":%d,"outcome":{"provider":"github","repository":"acme/widget","branch":"factory/job/%s","commit":%q,"state":"open","url":"https://github.com/acme/widget/pull/7","number":7}}`, result.Task.OwnerToken, id, result.Task.Version, id, commit), 204)
+	person("GET", "/v1/threads/"+ticket.Thread.ID, 200, `"number":7`)
+	person("POST", path, 409, "delivery_done")
+}
+
+func TestDeliveryAccess(t *testing.T) {
+	m := newTestManager(t, managerConfig(4, 8, 8))
+	h := newPrincipalTestHandler(t, m, restserver.PrincipalConfig{ID: "admin", Role: "operator", Enabled: true}, restserver.PrincipalConfig{ID: "alice", Role: "submitter", Enabled: true}, restserver.PrincipalConfig{ID: "bob", Role: "submitter", Enabled: true})
+	s, _, err := m.AdmitThreadAs("retry-alice", "alice", restjobs.Request{Repository: "widget", Task: "change"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"publish", "publication-check"} {
+		for _, who := range []string{"bob", "alice"} {
+			w := httptest.NewRecorder()
+			r := httptest.NewRequest("POST", "/v1/jobs/"+s.Jobs[0].ID+"/"+path, nil)
+			h.ServeAsDashboardSubmitter(w, r, restserver.Principal{ID: who, Role: "submitter"})
+			if who == "bob" && w.Code != 404 || who == "alice" && (w.Code != 409 || !strings.Contains(w.Body.String(), "delivery_done")) {
+				t.Fatalf("%s %s %d %s", path, who, w.Code, w.Body.String())
+			}
+		}
+	}
+}
