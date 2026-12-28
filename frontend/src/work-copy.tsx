@@ -117,7 +117,7 @@ export function DeliveryAction({ delivery, csrf, refresh, card }: { delivery: De
     while (current() && !await refresh()) await new Promise((resolve) => setTimeout(resolve, readAgainAfter));
     setPressed(jobID);
   }
-  return <button type="button" className={card ? 'copy-card-action secondary' : undefined} aria-disabled={!!busy} onClick={event => void press(event.currentTarget)}>
+  return <button type="button" className={card ? 'copy-card-action secondary' : undefined} aria-disabled={!!busy} aria-busy={!!busy} onClick={event => void press(event.currentTarget)}>
     {busy === 'publish' ? 'Sending…' : busy ? 'Checking…' : check ? `Check ${providerName(delivery)}` : 'Try again'}
   </button>;
 }

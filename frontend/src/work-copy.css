@@ -6,10 +6,7 @@
 .copy-line .state-failed { color: var(--bad); }
 .copy-line time, .copy-line .muted, .copy-line.muted { font: var(--type-small); }
 .copy-actions { flex: 1 0 100%; justify-content: flex-end; }
-.copy-actions a { display: inline-flex; align-items: center; justify-content: center; padding: 4px 10px; border-radius: var(--radius); text-decoration: none; font-weight: 500; }
-.workbench .copy-actions a.secondary { background: var(--panel); color: var(--ink); border: 1px solid var(--control-line); }
-.workbench .copy-actions a.secondary:hover { background: var(--hover); }
-.workbench .ticket .copy-card-action { display: flex; align-items: center; justify-content: center; width: fit-content; padding: 4px 10px; border-radius: var(--radius); text-decoration: none; grid-column: 1 / -1; position: relative; z-index: 1; margin: var(--space-2) 0 0 auto; font: var(--type-small); }
+.workbench .ticket .copy-card-action { display: flex; align-items: center; justify-content: center; width: fit-content; grid-column: 1 / -1; position: relative; z-index: 1; margin: var(--space-2) 0 0 auto; }
 @media (any-pointer: coarse), (max-width: 940px) {
   .workbench .copy-actions :is(a, button), .workbench .ticket .copy-card-action { min-height: 44px; min-width: 44px; }
 }
