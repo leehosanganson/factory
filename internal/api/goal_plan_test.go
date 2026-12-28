@@ -102,6 +102,21 @@ func TestPostgresGoalPlanWaitsForProjectToReachWorker(t *testing.T) {
 	planPost(t, test.h, "/v1/goals/"+goal.ID+"/plan", agentPlan, "agent", 200)
 }
 
+func TestPostgresGoalPlanRequiresHandIn(t *testing.T) {
+	test := newHandInTest(t)
+	path, claim, _ := test.startPlan()
+	test.finished(claim, ticket("idea.md", "Publish"))
+	planPost(t, test.h, path+"/plan/send-back", `{"comment":"More"}`, "again", 200)
+	r := remoteRequest(test.h, "/v1/worker/claims", `{"claim_id":"older","worker_id":"http-worker","boot_id":"http-boot","repositories":["widget"],"ready_agents":["pi"],"thread_sessions":true}`, remoteTestSecret)
+	if r.Code != 204 {
+		t.Fatalf("worker without hand-in: %d", r.Code)
+	}
+	_, body := test.claimAs("capable", handInWorker)
+	if !strings.Contains(body, `"hand_in":true`) {
+		t.Fatal("missing hand-in")
+	}
+}
+
 func TestPostgresGoalPlanQueueFull(t *testing.T) {
 	test := newHandInTest(t)
 	goal := createGoalForTest(t, test.h, namedPrincipalToken("alice"), `{"project":"widget","name":"Launch"}`)

@@ -450,6 +450,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		}
 	}
 	folders.Sandboxed = request.Sandboxed
+	folders.HandIn = request.HandIn && request.ThreadSessions
 	h.harness.mu.Lock()
 	// A Worker that is connected under one of these IDs now has the files itself.
 	folders.FormerWorkerIDs = slices.DeleteFunc(slices.Clone(request.FormerWorkerIDs), h.workerThereLocked)
