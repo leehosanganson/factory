@@ -3,11 +3,8 @@ import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { threadLabel, updatedAgo, type Thread } from './thread-card';
 import { dueDayWords, dueWords } from './thread-due-date';
 
-// A card's details stay on one line at every width. When they do not fit, whole items are left out, the least useful
-// first, and named in the card's tooltip; the sheet shows them all. board-kanban.css and board.css hide what data-drop names. A lane card with a date
-// never shows the updated time, because two times side by side read as one; everywhere else it goes nearly last, so cards
-// side by side all show it. Last, a status pill gives up its fill and padding, and then the due date goes.
-const steps = (dueFirst: boolean) => ['weekday', 'project', 'label', 'labels', 'start', 'mark', ...(dueFirst ? [] : ['time']), 'day', 'pill', 'due'];
+// Lane cards shrink the project name first. A date replaces the age, never both side by side.
+const steps = ['weekday', 'project', 'label', 'labels', 'start', 'mark', 'time', 'day', 'pill', 'due'];
 
 function droppedWords(dropped: string[], thread: Thread, project?: string) {
   const has = (step: string) => dropped.includes(step);
@@ -25,8 +22,13 @@ function droppedWords(dropped: string[], thread: Thread, project?: string) {
 
 // fits is measured from the items themselves, so an open Assignee list hanging from the row does not count.
 function fits(row: HTMLElement) {
-  const edge = row.getBoundingClientRect().right + 0.5;
-  return Array.from(row.children).every((item) => item.getBoundingClientRect().right <= edge);
+  const bounds = row.getBoundingClientRect();
+  const project = row.querySelector<HTMLElement>('.ticket-project');
+  if (project && !row.matches('[data-drop~="project"]') && project.clientWidth < Math.min(24, project.scrollWidth)) return false;
+  return Array.from(row.children).every((item) => {
+    const box = item.getBoundingClientRect();
+    return !box.width || (box.left >= bounds.left - 0.5 && box.right <= bounds.right + 0.5);
+  });
 }
 
 // useCardFit fits the details row when what it shows changed, and again when the card's width or the page's fonts change.
@@ -45,7 +47,7 @@ export function useCardFit(card: RefObject<HTMLElement | null>, thread: Thread) 
       if (dueFirst && row.clientWidth < 216) dropped.push('weekday');
       const fixed = dropped.length;
       row.dataset.drop = dropped.join(' ');
-      for (const step of steps(dueFirst)) {
+      for (const step of steps) {
         if (fits(row)) break;
         if (dropped.includes(step)) continue;
         dropped.push(step);
@@ -60,7 +62,9 @@ export function useCardFit(card: RefObject<HTMLElement | null>, thread: Thread) 
       }
       row.dataset.drop = dropped.join(' ');
       // The whole title is a tip on the words only: on the button, a screen reader would read the title twice.
-      const words = droppedWords(dropped, thread, row.querySelector('.ticket-project')?.textContent ?? undefined);
+      const project = row.querySelector<HTMLElement>('.ticket-project');
+      if (project && project.scrollWidth > project.clientWidth && !dropped.includes('project')) dropped.push('project');
+      const words = droppedWords(dropped, thread, project?.textContent ?? undefined);
       button.title = words;
       button.querySelector('span')!.title = [threadLabel(thread), words].filter(Boolean).join(' · ');
     };

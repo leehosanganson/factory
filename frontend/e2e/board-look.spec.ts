@@ -154,23 +154,13 @@ async function saveDraft(page: Page, words: string) {
 }
 
 for (const phone of [false, true]) {
-  test(`a card that asks shows the question, then an Answer button at the end of its details on a ${phone ? 'phone' : 'computer'}`, async ({ page }) => {
+  test(`a card shows the question above the details and opens the ticket on a ${phone ? 'phone' : 'computer'}`, async ({ page }) => {
     await openBoard(page, rows(), phone);
-    const answer = card(page, 'ask').getByRole('button', { name: 'Answer: Pick a colour', exact: true });
-    await expect(answer).toBeVisible();
-    await expect(answer).toHaveText('Answer');
-    expect(await answer.evaluate(button => button.scrollWidth <= button.clientWidth)).toBe(true);
-    const [asked, details, button, whole] = [(await card(page, 'ask').locator('.ticket-reason').boundingBox())!, (await card(page, 'ask').locator('.ticket-label').boundingBox())!, (await answer.boundingBox())!, (await card(page, 'ask').boundingBox())!];
+    const request = card(page, 'ask');
+    const asked = (await request.locator('.ticket-reason').boundingBox())!;
+    const details = (await request.locator('.ticket-label').boundingBox())!;
     expect(asked.y + asked.height).toBeLessThanOrEqual(details.y);
-    expect(Math.abs(button.y + button.height / 2 - details.y - details.height / 2)).toBeLessThanOrEqual(2);
-    expect(button.x + button.width).toBeLessThanOrEqual(whole.x + whole.width);
-    expect(button.width).toBeGreaterThan(button.height);
-    expect(button.height).toBeGreaterThanOrEqual(28);
-    if (phone) expect(button.height).toBeGreaterThanOrEqual(44);
-    await answer.click();
-    await expect(card(page, 'ask').getByLabel('Your answer')).toBeFocused();
-    await page.keyboard.press('Escape');
-    await expect(answer).toBeFocused();
+    expect((await request.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await card(page, 'ask').locator('.ticket-open').click();
     await expect(page.getByRole('dialog', { name: 'Ticket review', exact: true })).toBeVisible();
   });

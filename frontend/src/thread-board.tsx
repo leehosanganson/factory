@@ -483,8 +483,8 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   const assignCSRF = assign?.csrf;
   const cardAssign = useMemo<ThreadAssign | undefined>(() => canAssign ? { people: assignPeople ?? [], agents: assignAgents, csrf: assignCSRF ?? '', changed: assigned } : undefined, [canAssign, assignPeople, assignAgents, assignCSRF, assigned]);
   // Each lane or row group names its status, so its cards leave out that chip.
-  const cards = (rows: Thread[], group: BoardLane) => rows.map((thread) => <ThreadCard key={thread.id} thread={thread} selected={selectedID === thread.id}
-    registerTicket={registerTicket} refresh={refresh} onSelect={selectCard} onCheck={onAskCheck && checkCard} asking={asking}
+  const cards = (rows: Thread[], group: BoardLane, row = false) => rows.map((thread) => <ThreadCard key={thread.id} thread={thread} selected={selectedID === thread.id}
+    registerTicket={registerTicket} row={row} refresh={refresh} onSelect={selectCard} onCheck={onAskCheck && checkCard} asking={asking}
     onRestart={onRestart && restartCard} restarting={restarting} error={cardErrors[thread.id]}
     {...cardProject(thread.project)} submitter={!!onScope} agentLabel={threadAgentLabel(agents, thread)} assign={cardAssign} laneStatus={laneStatus[group]}
     onMenu={openMenu} menuTools={!phone && (fullBoard || group !== 'done') && group !== 'stopped'} canMark={editable(thread)} menuOpen={menuThread?.id === thread.id}
@@ -536,7 +536,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
           <StateMark state={laneStatus[group.id]}/><span id={`lane-${group.id}`}>{group.word}</span><span className="lane-count">{rows.length}</span><Icon name="next"/>
         </button>
       </h2>
-      {open && <div className="ticket-stack" id={`rows-${group.id}`}>{cards(rows, group.id)}</div>}
+      {open && <div className="ticket-stack" id={`rows-${group.id}`}>{cards(rows, group.id, !column)}</div>}
     </section>;
   };
   const failedRows = laneRows('failed');

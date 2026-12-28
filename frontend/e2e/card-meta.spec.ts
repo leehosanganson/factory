@@ -1,8 +1,6 @@
 import { expect, test, type Locator } from './fixture.js';
 import { mockTickets, signIn, todoRow, card } from './tickets-mock.js';
 
-// A card's details stay on one line at every width. When a due date or the Queued chip leaves no room, whole items are
-// left out and named in the card's tooltip: a project name shows whole or not at all, never cut.
 const rows = [
   { ...todoRow('due', 'Write release notes for 2.4', { project: 'docs-site', owner: 'bob', owner_name: 'Bob Lee' }), due_date: '2026-12-24' },
   { ...todoRow('queued', 'Speed up the search index rebuild', { status: 'in_progress', project: 'billing-api', agent: 'pi', assigned_agent: 'pi' }), queued: true },
@@ -17,7 +15,7 @@ const middle = async (item: Locator) => {
 };
 
 for (const width of [1440, 1100, 900]) {
-  test(`card details stay on one line and never cut the project at ${width}px`, async ({ page }, info) => {
+  test(`card details stay on one line and keep the full project available at ${width}px`, async ({ page }, info) => {
     // The dated card is due today. Past that day it would say more and need more room.
     await page.clock.setFixedTime(new Date('2026-12-24T10:00:00Z'));
     await page.setViewportSize({ width, height: 900 });
@@ -35,13 +33,43 @@ for (const width of [1440, 1100, 900]) {
           if (await item.count() && await item.isVisible()) expect(Math.abs(await middle(item) - line)).toBeLessThan(4);
         }
       }).toPass({ timeout: 5000 });
-      if ((await name.boundingBox())!.width > 1) {
-        await expect(name).toHaveText(project);
-        expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-      } else await expect(article.locator('.ticket-open')).toHaveAttribute('title', new RegExp(`Project: ${project}`));
+      await expect(name).toHaveText(project);
+      if (await name.evaluate(el => el.scrollWidth > el.clientWidth)) {
+        await expect(name).toHaveCSS('text-overflow', 'ellipsis');
+        await expect(article.locator('.ticket-open')).toHaveAttribute('title', new RegExp(`Project: ${project}`));
+      }
     }
     // A plain card and a dated card always keep what matters most: the project, and the due date.
     await expect(card(page, 'plain').locator('.ticket-project')).toBeVisible();
     await expect(card(page, 'due').locator('.ticket-due')).toBeVisible();
+  });
+}
+
+for (const width of [390, 820, 1024, 1180, 1280, 1366, 1440]) {
+  test(`cards leave decisions inside the ticket and align faces at ${width}px`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    const review = { status: 'done', assigned_agent: 'codex', project: 'web-app' };
+    await mockTickets(page, [
+      todoRow('checked', 'Add class prices', { ...review, check: 'passed', check_count: 3 }),
+      todoRow('unchecked', 'Draft the newsletter', { ...review, project: 'long-newsletter-project-name' }),
+      todoRow('ask', 'Choose a colour', { status: 'needs_answer', project: 'web-app' }),
+    ]);
+    await signIn(page, info);
+    const cards = page.locator('.ticket-lane .request-card');
+    await expect(cards).toHaveCount(3);
+    const checked = card(page, 'checked');
+    const unchecked = card(page, 'unchecked');
+    const edge = async (item: Locator) => item.evaluate(el => Math.round(el.getBoundingClientRect().right));
+    const face = (item: Locator) => item.locator('.ticket-face[data-face]').last();
+    await expect(checked.locator('.ticket-check')).toBeVisible();
+    await expect(face(checked)).toBeVisible();
+    const right = await edge(face(checked));
+    expect(await edge(face(unchecked))).toBe(right);
+    expect(await edge(checked.locator('.ticket-label'))).toBe(right);
+    for (const item of [checked, unchecked, card(page, 'ask')]) {
+      await item.hover();
+      await expect(cards.getByRole('button', { name: /^(Approve|Answer)(:|$)/, includeHidden: true })).toHaveCount(0);
+    }
+    expect(await edge(face(checked))).toBe(right);
   });
 }
