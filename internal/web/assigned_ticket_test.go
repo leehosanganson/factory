@@ -219,8 +219,12 @@ func TestAssignedTicketIsTheAssigneesOwn(t *testing.T) {
 		if strings.HasSuffix(route.path, "/complete") {
 			continue
 		}
-		if w := f.call(t, "bob", route.method, route.path, route.body); w.Code != http.StatusOK {
-			t.Errorf("bob %s %s = %d %s, want 200", route.method, route.path, w.Code, w.Body)
+		want := http.StatusOK
+		if route.method == http.MethodDelete {
+			want = http.StatusNoContent
+		}
+		if w := f.call(t, "bob", route.method, route.path, route.body); w.Code != want {
+			t.Errorf("bob %s %s = %d %s, want %d", route.method, route.path, w.Code, w.Body, want)
 		}
 	}
 	// The assignment opens one ticket, not the creator's others.
