@@ -194,11 +194,13 @@ test('the board shows five lanes side by side, Failed above and Stopped below', 
   const failed = await box(page, '[data-lane="failed"]');
   const row = await box(page, '.ticket-lanes');
   expect(failed.y + failed.height).toBeLessThanOrEqual(row.y);
-  expect(failed.width).toBeGreaterThanOrEqual(row.width - 1);
+  // The lanes scroll to the pane's edge; the first one starts where the wide lanes do.
+  expect(Math.abs(failed.x - (await lanes.first().boundingBox())!.x)).toBeLessThanOrEqual(1);
+  expect(failed.width).toBeGreaterThanOrEqual(row.width - 25);
   await expect(page.getByRole('region', { name: 'Run failed', exact: true }).locator('[data-thread-id="failed"]')).toBeVisible();
   const stopped = page.getByRole('region', { name: 'Stopped', exact: true });
   expect((await stopped.boundingBox())!.y).toBeGreaterThanOrEqual(row.y + row.height);
-  expect((await stopped.boundingBox())!.width).toBeGreaterThanOrEqual(row.width - 1);
+  expect((await stopped.boundingBox())!.width).toBeGreaterThanOrEqual(row.width - 25);
   await expect(lanes.locator('.lane-count')).toHaveText(['0', '1', '1', '1', '1']);
 });
 

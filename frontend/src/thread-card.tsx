@@ -1,4 +1,5 @@
 import { memo, useContext, useEffect, useRef, useState, type ComponentProps, type Ref } from 'react';
+import { wideLayout } from './layout';
 import { userHref } from './route';
 import { useChangeRequest } from './change-request';
 import { Icon, IconButton, IconLink, type IconName } from './icons';
@@ -31,16 +32,6 @@ export function threadLabel(thread: Pick<Thread, 'title' | 'task' | 'created_at'
 }
 
 const passedCheck = 'passed';
-function checkMark(thread: Thread, key: StatusKey) {
-  if ((key !== 'review' && key !== 'done') || !thread.check) return null;
-  if (thread.check === passedCheck) {
-    const count = thread.check_count;
-    return { icon: 'checkCircle', tone: 'passed', words: !count ? 'Checks passed' : count === 1 ? '1 check passed' : `All ${count} checks passed` } as const;
-  }
-  if (thread.check === 'check_failed') return { icon: 'failed', tone: 'failed', words: 'A check failed' } as const;
-  if (thread.check === 'not_checked') return { icon: 'clock', tone: 'unchecked', words: 'Not checked' } as const;
-  return null;
-}
 // A change saved in the projects folder is not checked again: a run that only tests it saves no new change, so the request
 // would lose the one that Approve applies.
 const canAskCheck = (thread: Thread) => thread.delivery !== 'folder' && requestStatus(thread).key === 'review' && thread.mine !== false && !!thread.check && thread.check !== passedCheck;
@@ -159,7 +150,7 @@ function Card({ thread, row, selected, registerTicket, onSelect, onCheck, asking
   const owner = thread.owner && (thread.owner_name || thread.owner);
   const ownerLabel = owner + (thread.owner_mine ? ' (you)' : '');
   const updated = new Date(thread.updated_at);
-  const ago = useClockWords(() => updatedAgo(updated));
+  const ago = useClockWords(() => row ? updatedAgo(updated) : '');
   // The due line words itself from today's date, so the card draws again when those words change.
   const status = requestStatus(thread);
   useClockWords(() => dueWords(thread.due_date, status.key === 'done')?.text ?? '');
@@ -171,15 +162,15 @@ function Card({ thread, row, selected, registerTicket, onSelect, onCheck, asking
   const sameMonth = !!startDate && thread.start_date?.slice(0, 7) === thread.due_date?.slice(0, 7) && !!due && !due.text.endsWith('today') && /^\d/.test(startDate);
   const live = status.key === 'working';
   const running = live || status.key === 'queued';
-  const check = checkMark(thread, status.key);
+  const failedCheck = (status.key === 'review' || status.key === 'done') && thread.check === 'check_failed';
   const answer = answerPending(thread);
   // The submitter, the owner or an operator may pick the assignee of an open request; everyone else sees it.
   const canAssign = !!assign && (!teammate || !!thread.owner_mine) && status.key !== 'done';
-  const runAgent = !thread.assigned_agent && (!thread.owner || running) ? agentLabel : undefined;
-  // The assignee's face carries the turn when it is that person's; otherwise their face follows the agent's.
+  const runAgent = !thread.assigned_agent && !thread.owner ? agentLabel : undefined;
+  // A ring belongs only to the person who must act. An agent's tooltip names that person instead.
   const turn = personTurn(thread);
   const ownerTurn = turn?.owner && !thread.assigned_agent && !runAgent ? turn : undefined;
-  const turnNote = ownerTurn && `waiting for ${ownerTurn.mine ? 'you' : 'them'}`;
+  const turnNote = turn && `waiting for ${turn.mine ? 'you' : ownerTurn ? 'them' : turn.name ?? 'whoever sent it'}`;
   const ownerWords = turnNote ? `${ownerLabel}, ${turnNote}` : ownerLabel;
   // The Failed and Needs you lanes already name the status, so the card says why in one short line; the request page has it all.
   const reason = cardReason(thread);
@@ -214,13 +205,14 @@ function Card({ thread, row, selected, registerTicket, onSelect, onCheck, asking
     }
     onSelect(thread.id, action);
   }
-  const checks = check && <span className="ticket-check" data-check={check.tone} role="img" aria-label={check.words} title={check.words}><Icon name={check.icon}/></span>;
+  const checks = failedCheck && <span className="ticket-check" role="img" aria-label="A check failed" title="A check failed"><Icon name="failed"/></span>;
   const delivery = !teammate && typeof thread.delivery === 'string' && <span role="img" className="ticket-delivery" aria-label={thread.delivery === 'folder' ? 'Changes saved on your Factory server' : 'Ready to download'}><Icon name={thread.delivery === 'folder' ? 'folder' : 'download'}/></span>;
   return <article ref={card} aria-label={teammate ? "Someone else's ticket" : row ? undefined : status.word}
     className={`ticket request-card${selected ? ' is-selected' : ''}${teammate ? ' is-teammate' : ''}${moving ? ' is-moving' : ''}${menuOpen ? ' is-menu' : ''}`} data-revealed={revealed} style={shift && { translate: `${shift.x}px ${shift.y}px` }}
     onPointerDown={event => {
       swiped.current = false;
       // A mouse gets the tray on hover, so only touch and pen swipe.
+      if (event.currentTarget.closest('.ticket-lanes') && matchMedia(wideLayout).matches) return;
       if (event.pointerType === 'mouse' || event.button !== 0 || (event.target as Element).closest('.card-tools, .undo-chip, .assignee-picker')) return;
       start.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
       const button = event.currentTarget.querySelector('button')!;
@@ -252,15 +244,15 @@ function Card({ thread, row, selected, registerTicket, onSelect, onCheck, asking
     {live && !reason && thread.step && <LiveStep step={thread.step}/>}
     {reason && <p className="ticket-reason" title={reason}>{quoted && <span className="visually-hidden">Question for you: </span>}{reason}</p>}
     <div className="ticket-label">
-      {project && <div className="card-place">{projectID && <ProjectPictureMark mark={{ id: projectID, name: project, picture: picture ?? '' }}/>}<span className="ticket-project">{project}</span></div>}
+      {project && <div className="card-place" role="img" aria-label={project} title={project}><ProjectPictureMark mark={{ id: projectID ?? project, name: project, picture: picture ?? '' }}/><span className="ticket-project">{project}</span></div>}
       <span className="ticket-progress" data-live={live} data-turn={ownerTurn?.tone} data-mine={ownerTurn?.mine || undefined}>
         {status.key !== laneStatus && <StatusChip status={status} className="ticket-state" title={!teammate && thread.failure_reason || undefined}/>}
         {row && checks}
-        {!canAssign && runAgent && <AgentChip link name={runAgent} id={teammate ? undefined : thread.agent}/>}
         {canAssign ? <ThreadAssigneePicker id={`assignee-${thread.id}`} compact thread={thread} assign={assign} runAgent={runAgent} turnNote={turnNote}/>
-          : thread.assigned_agent ? <AgentChip link id={teammate ? undefined : thread.assigned_agent} name={assignedAgentLabel(assign?.agents, thread) ?? thread.assigned_agent} avatarOnly note={reviewerNote(thread)}/>
-            : owner && <a className="ticket-owner assignee-link" href={userHref('person', thread.owner!)} title={ownerWords} aria-label={ownerWords}><Face name={owner} captioned/></a>}
-        {turn && !ownerTurn && <TurnFace turn={turn}/>}
+          : runAgent ? <AgentChip link name={runAgent} id={teammate ? undefined : thread.agent} avatarOnly note={turnNote}/>
+          : thread.assigned_agent ? <AgentChip link id={teammate ? undefined : thread.assigned_agent} name={assignedAgentLabel(assign?.agents, thread) ?? thread.assigned_agent} avatarOnly note={turnNote ?? reviewerNote(thread)}/>
+            : owner ? <a className="ticket-owner assignee-link" href={userHref('person', thread.owner!)} title={ownerWords} aria-label={ownerWords}><Face name={owner} captioned/></a>
+            : turn && <TurnFace turn={turn}/>}
         {row && delivery}
       </span>
       <CardPriority value={thread.priority}/>
@@ -276,7 +268,7 @@ function Card({ thread, row, selected, registerTicket, onSelect, onCheck, asking
       {/* After its toast ends, the latest owner or due date change on this card can still be undone here. */}
       <UndoChip target={`thread:${thread.id}`} allowStop={running}/>
       {/* The row never wraps: card-fit.ts leaves out whole items that do not fit. */}
-      <time className="ticket-when" dateTime={thread.updated_at} title={`${ago}, ${updated.toLocaleString()}`}><AgoWords text={ago}/></time>
+      {row && <time className="ticket-when" dateTime={thread.updated_at} title={`${ago}, ${updated.toLocaleString()}`}><AgoWords text={ago}/></time>}
     </div>
     {error && <p className="draft-error" data-message="error">{error}</p>}
   </article>;

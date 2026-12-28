@@ -3,8 +3,8 @@ import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { threadLabel, updatedAgo, type Thread } from './thread-card';
 import { dueDayWords, dueWords } from './thread-due-date';
 
-// Lane cards shrink the project name first. A date replaces the age, never both side by side.
-const steps = ['weekday', 'project', 'label', 'labels', 'start', 'mark', 'time', 'day', 'pill', 'due'];
+// Leave out whole items, never part of the project name.
+const steps = ['weekday', 'project', 'label', 'labels', 'start', 'warning', 'mark', 'time', 'day', 'pill', 'due'];
 
 function droppedWords(dropped: string[], thread: Thread, project?: string) {
   const has = (step: string) => dropped.includes(step);
@@ -23,8 +23,6 @@ function droppedWords(dropped: string[], thread: Thread, project?: string) {
 // fits is measured from the items themselves, so an open Assignee list hanging from the row does not count.
 function fits(row: HTMLElement) {
   const bounds = row.getBoundingClientRect();
-  const project = row.querySelector<HTMLElement>('.ticket-project');
-  if (project && !row.matches('[data-drop~="project"]') && project.clientWidth < Math.min(24, project.scrollWidth)) return false;
   return Array.from(row.children).every((item) => {
     const box = item.getBoundingClientRect();
     return !box.width || (box.left >= bounds.left - 0.5 && box.right <= bounds.right + 0.5);
@@ -41,11 +39,9 @@ export function useCardFit(card: RefObject<HTMLElement | null>, thread: Thread) 
       const button = card.current?.querySelector<HTMLElement>('.ticket-open');
       if (!row || !button || !row.clientWidth) return;
       fitted.current = threadLabel(thread) + row.innerHTML;
-      const dueFirst = !!(thread.start_date || thread.due_date) && !row.closest('.ticket-rows');
-      // A narrow lane uses the same short date even when one card has room for the weekday.
-      const dropped: string[] = dueFirst ? ['time'] : [];
-      if (dueFirst && row.clientWidth < 216) dropped.push('weekday');
-      const fixed = dropped.length;
+      // A lane's card has no age, so its only date is the due date: it needs neither a calendar nor the weekday.
+      const always = card.current!.closest('.ticket-lanes') ? ['weekday', 'calendar'] : [];
+      const dropped: string[] = [...always];
       row.dataset.drop = dropped.join(' ');
       for (const step of steps) {
         if (fits(row)) break;
@@ -53,9 +49,9 @@ export function useCardFit(card: RefObject<HTMLElement | null>, thread: Thread) 
         dropped.push(step);
         row.dataset.drop = dropped.join(' ');
       }
-      // Leaving out a wide item can make room again for one dropped before it, but never for what was left out from the start.
-      for (const step of dropped.slice(fixed).reverse()) {
-        if ((step === 'project' && dropped.includes('mark')) || (step === 'start' && dropped.includes('due') && thread.due_date)) continue;
+      // Leaving out a wide item can make room again for one dropped before it.
+      for (const step of dropped.slice().reverse()) {
+        if (always.includes(step) || (step === 'project' && dropped.includes('mark')) || (step === 'start' && dropped.includes('due') && thread.due_date)) continue;
         const rest = dropped.filter((other) => other !== step);
         row.dataset.drop = rest.join(' ');
         if (fits(row)) dropped.splice(dropped.indexOf(step), 1);
@@ -63,7 +59,6 @@ export function useCardFit(card: RefObject<HTMLElement | null>, thread: Thread) 
       row.dataset.drop = dropped.join(' ');
       // The whole title is a tip on the words only: on the button, a screen reader would read the title twice.
       const project = row.querySelector<HTMLElement>('.ticket-project');
-      if (project && project.scrollWidth > project.clientWidth && !dropped.includes('project')) dropped.push('project');
       const words = droppedWords(dropped, thread, project?.textContent ?? undefined);
       button.title = words;
       button.querySelector('span')!.title = [threadLabel(thread), words].filter(Boolean).join(' · ');
