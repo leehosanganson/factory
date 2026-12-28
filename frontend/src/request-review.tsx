@@ -358,7 +358,7 @@ function ResultLinks({ job, secondary = false, teammate = false, lands = false }
         <IconLink icon="download" label="Download the changed files (.zip)" className="download-link secondary"
           href={`/ui/api/v1/jobs/${encodeURIComponent(job.id)}/download`} download />
       ) : (
-        <a className="secondary download-link" href={`/ui/api/v1/jobs/${encodeURIComponent(job.id)}/download`} download aria-label="Download the changed files (.zip)">
+        <a className="main download-link" href={`/ui/api/v1/jobs/${encodeURIComponent(job.id)}/download`} download aria-label="Download the changed files (.zip)">
           Download
         </a>
       ))}
