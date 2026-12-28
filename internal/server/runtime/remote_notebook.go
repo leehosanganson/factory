@@ -512,7 +512,7 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 		if args.Choice == projectsfolder.ChooseMine {
 			return json.Marshal(settledAnswer{Done: true})
 		}
-		return json.Marshal(settledAnswer{Done: true, Renamed: keptRenames(ctx, folder, call.Notebook, args.ShortID)})
+		return json.Marshal(keptAnswer(ctx, folder, call.Notebook, args.ShortID))
 	case "keep", "keep_supported", "discard", "restore_before":
 		var args struct {
 			ShortID    string `json:"short_id"`
@@ -532,14 +532,18 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 		default:
 			err = folder.RestoreBeforeResult(ctx, call.Notebook, args.ShortID, names.Credits)
 		}
+		if errors.Is(err, projectsfolder.ErrResultKept) && call.Kind != "discard" {
+			return nil, &keptBeforeError{keptAnswer(ctx, folder, call.Notebook, args.ShortID).Added}
+		}
 		if err != nil {
 			return nil, err
 		}
 		answer := settledAnswer{Done: true}
 		if call.Kind != "discard" {
-			answer.Renamed = keptRenames(ctx, folder, call.Notebook, args.ShortID)
+			answer = keptAnswer(ctx, folder, call.Notebook, args.ShortID)
 		}
-		if call.Kind == "restore_before" { // The files have their earlier names again.
+		if call.Kind == "restore_before" { // The files have their earlier names again, and the added pages are gone.
+			answer.Added = nil
 			for i, file := range answer.Renamed {
 				answer.Renamed[i] = projectsfolder.Rename{From: file.To, To: file.From}
 			}
@@ -549,30 +553,41 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 	return nil, errNotebookKindUnknown
 }
 
-// settledAnswer answers a call that settled a result. The API moves the asset IDs of the renamed files.
+// settledAnswer answers a call that settled a result. The API moves the asset IDs of the renamed files, and puts the
+// added pages on the ticket of the run.
 type settledAnswer struct {
 	Done    bool                    `json:"done"`
 	Renamed []projectsfolder.Rename `json:"renamed,omitempty"`
+	Added   []string                `json:"added,omitempty"`
 }
 
-// keptRenames is best effort: the pages are settled already, so a failure must not refuse the call.
-func keptRenames(ctx context.Context, folder *projectsfolder.Folder, notebook, shortID string) []projectsfolder.Rename {
-	renamed, err := folder.KeptRenames(ctx, notebook, shortID)
+// keptAnswer is best effort: the pages are settled already, so a failure must not refuse the call.
+func keptAnswer(ctx context.Context, folder *projectsfolder.Folder, notebook, shortID string) settledAnswer {
+	renamed, added, err := folder.KeptFiles(ctx, notebook, shortID)
 	if err != nil {
-		log.Printf("notebook: the renamed files of a kept result are not known: %v", err)
+		log.Printf("notebook: the renamed and added files of a kept result are not known: %v", err)
 	}
-	return renamed
+	return settledAnswer{Done: true, Renamed: renamed, Added: added}
 }
+
+// keptBeforeError refuses to keep a result again and names the pages it added, because the first answer may be lost.
+type keptBeforeError struct{ added []string }
+
+func (e *keptBeforeError) Error() string { return projectsfolder.ErrResultKept.Error() }
+func (e *keptBeforeError) Unwrap() error { return projectsfolder.ErrResultKept }
 
 // notebookFailureData carries the details a refusal needs to show: the clashing pages and the
-// commits a later combine step uses, or the pages that changed since a Keep. It is nil for
-// other failures.
+// commits a later combine step uses, the pages that changed since a Keep, or the pages that an
+// earlier Keep added. It is nil for other failures.
 func notebookFailureData(err error) json.RawMessage {
 	var clash *projectsfolder.ClashError
 	var changed *projectsfolder.ChangedSinceKeepError
+	var kept *keptBeforeError
 	var data []byte
 	var encodeErr error
 	switch {
+	case errors.As(err, &kept):
+		data, encodeErr = json.Marshal(map[string][]string{"added": kept.added})
 	case errors.As(err, &clash):
 		data, encodeErr = json.Marshal(clash)
 	case errors.As(err, &changed):

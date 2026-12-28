@@ -74,6 +74,10 @@ The detail of a Thread lists what belongs to it as `assets`, the last added firs
 
 `PUT /v1/threads/{id}/assets/{asset_id}` with an empty body puts an asset on the Thread and answers its line. `DELETE` takes it off, answers 204 and keeps the asset itself. Both may be repeated. A deleted page can still be taken off by someone who may open its project. The submitter, the current owner, or an operator may use them, also on a completed Thread. A missing Thread or asset, one you may not open, and a Thread you may not change all give the same 404. A malformed ID and the ID of the Thread itself are 400.
 
+Some assets come by themselves. The notes and tickets that a run [hands in](rest-worker.md#new-notes-and-tickets) go on the Thread of that run, and so do the pages that a kept notebook result adds. Pages that the result only edits or renames do not. A connected agent can name the Thread when it makes a page or a ticket. `by` is then the agent. What a person took off stays off, also when a request is sent again.
+
+If an asset cannot be put on the Thread, the asset and the result stay. A hand-in tries again with the Worker's next finish, for up to two minutes, and then ends without it. After a Keep, sending the same Keep again puts the pages there. An older Worker does not name the new pages, so none are added.
+
 The list also has the current pull request of the Thread (`kind` is `pull_request`), or without one the download of its newest result (`download`). They come from the runs, so they have no asset ID and nobody can take them off. You see them only where you also see the pull request or the download of that run. While a newer run works or a question waits for an answer, the pull request is not in the list. Its `state` is left out when GitHub was not asked.
 
 ### Calendar and events

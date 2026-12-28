@@ -695,6 +695,7 @@ func (h *Handler) settleResult(w http.ResponseWriter, r *http.Request, kind stri
 		}
 	}
 	var planConflict bool
+	var refusal *notebookCallError
 	data, err := h.backend.callNotebook(r.Context(), kind, result.Request.Repository, args)
 	if err == nil {
 		h.moveAssetIDs(result.Request.Repository, data)
@@ -704,13 +705,16 @@ func (h *Handler) settleResult(w http.ResponseWriter, r *http.Request, kind stri
 			// A new plan may have started during the Worker call. The pages are already restored.
 			planConflict = errors.Is(h.reopenKept(r.Context(), person, result), restjobs.ErrPlanRunning)
 		} else {
+			if errors.As(err, &refusal) {
+				data = refusal.data // The Worker names the added pages also when it kept them before.
+			}
+			h.linkKept(r.Context(), result, data)
 			_ = h.finishKept(r.Context(), person, result)
 		}
 	}
 	if err == nil {
 		h.live.refreshNotebook(r.Context(), h.pages, result.Request.Repository)
 	}
-	var refusal *notebookCallError
 	switch {
 	case errors.As(err, &refusal):
 		refusal.respond(w)
@@ -1157,7 +1161,7 @@ func (p workerPages) callNotebook(ctx context.Context, kind, notebook string, ar
 			})
 		}
 		result := op.result
-		return nil, refuse(code, func(w http.ResponseWriter) { writeNotebookFailure(w, result) })
+		return nil, &notebookCallError{code: code, data: result.data, respond: func(w http.ResponseWriter) { writeNotebookFailure(w, result) }}
 	}
 	data := op.result.data
 	if len(data) == 0 {

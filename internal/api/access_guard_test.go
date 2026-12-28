@@ -61,6 +61,9 @@ var rawReadsAllowed = map[string]string{
 
 	"assets.go moveAssetIDs": "IDs of files that a kept result renamed, after the check of its two callers in serveNotebook",
 
+	"thread_assets.go linkMade": "what a run made, on the ticket of that run, after the check in make or serveNotebook",
+	"thread_assets.go linkKept": "the ticket of a kept result, after the check in serveNotebook",
+
 	"agent_access.go agentPage": "a connected agent's change to a page, after the check in serveNotebook",
 	"hand_in.go handInRun":      "a Worker finishes a run",
 	"hand_in.go ticket":         "a new ticket, after the check in make",

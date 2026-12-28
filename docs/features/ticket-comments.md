@@ -76,6 +76,7 @@ An agent that works on a ticket, or that you mention in a comment, can write new
 - **After five starts in a row by agents**, the next ticket still gets its agent but waits for a person. The discussion says so and the person who asked gets a notice. A run started by a person, including by a comment or **Start again**, starts the count over.
 - **A note goes to the project's notes**, where the **New note** button would put it. The agent can mark it as a [decision or research](notebooks.md#page-types). A project without notes that you can write in takes no note.
 - **They show the agent's name**, a ticket under its title and a note in its **History**. They are made for the person who started the run or wrote the comment, with the rights that person has when the agent is done. Without access to the project any more, nothing is made.
+- **They also show on the ticket** under **Made here**, for people who can open them. A suggestion on a planning ticket does not. When you take one off, it stays off.
 - **At most 5 notes and 10 tickets for each run**, and 512 KiB together. A file that is over a limit, is a link or has no title is not made. The answer lists it under **Not made** with the reason, and the rest of the run counts as usual.
 - **A run that fails or is stopped makes nothing.** On a GitHub project, a run that changes no file but leaves a note or ticket counts as done, without a pull request.
 - **Runs of a schedule** follow the same rules, for the person the schedule belongs to.

@@ -20,7 +20,7 @@ const (
 type ThreadAsset struct {
 	Number int64
 	Origin string
-	// AddedBy is a person, or the agent of a run. AddedByKind is "person" or "agent".
+	// AddedBy is a person, the agent of a run, or the key of a connected agent. AddedByKind is "person" or "agent".
 	AddedBy, AddedByKind, AddedByName string
 	JobID                             string
 	AddedAt                           time.Time

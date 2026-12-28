@@ -2,11 +2,15 @@ package restapi
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"log"
 	"net/http"
 	"slices"
 	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	"github.com/leehosanganson/factory/internal/projectsfolder"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
@@ -112,7 +116,7 @@ func (h *Handler) assetAdder(asset restjobs.ThreadAsset) *assetAdder {
 	switch {
 	case by.Kind == "person":
 		by.Name = h.PersonName(by.ID)
-	case asset.Origin == restjobs.ThreadAssetPerson:
+	case asset.Origin != restjobs.ThreadAssetRun:
 		by.ID = ""
 	}
 	if by.Name == "" {
@@ -247,4 +251,89 @@ func (h *Handler) removeThreadAsset(w http.ResponseWriter, r *http.Request, thre
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// linkMade puts what an agent's run made on the ticket of that run. by names the agent and the run. A ticket that is
+// gone needs nothing.
+func (h *Handler) linkMade(ctx context.Context, threadID string, by restjobs.ThreadAsset, refs ...restjobs.AssetRef) error {
+	threads, ok := h.manager.(restjobs.ThreadStore)
+	ids, numbered := h.manager.(restjobs.AssetIDStore)
+	if !ok || !numbered || threadID == "" || len(refs) == 0 {
+		return nil
+	}
+	numbers, err := ids.AssetNumbers(ctx, refs)
+	if err != nil {
+		return err
+	}
+	by.Origin, by.AddedByKind = restjobs.ThreadAssetRun, "agent"
+	for _, ref := range refs {
+		by.Number = numbers[ref]
+		if err := threads.LinkThreadAsset(ctx, threadID, by); err != nil {
+			if errors.Is(err, restjobs.ErrNotFound) {
+				return nil
+			}
+			return err
+		}
+	}
+	return nil
+}
+
+// linkKept puts the pages that a kept result added on the ticket of its run. data is the Worker's answer. A Worker built
+// before this names no added pages, and the changes of the run do not tell a new page from an edited one. The pages are
+// kept already, so a failure is only logged; pressing Keep again tries again.
+func (h *Handler) linkKept(ctx context.Context, result restjobs.Snapshot, data json.RawMessage) {
+	var answer struct {
+		Added []string `json:"added"`
+	}
+	store, ok := h.manager.(restjobs.ThreadStore)
+	if !ok || json.Unmarshal(data, &answer) != nil || len(answer.Added) == 0 {
+		return
+	}
+	var refs []restjobs.AssetRef
+	for _, file := range answer.Added {
+		if projectsfolder.ValidPagePath("pages/" + file) {
+			refs = append(refs, restjobs.AssetRef{Kind: restjobs.AssetPage, Ref: result.Request.Repository + "/" + file})
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishKeptTimeout)
+	defer cancel()
+	threadID, err := store.JobThreadID(ctx, ticketRun(result))
+	if err == nil {
+		name := agentCreditName(agentLabel(result.ClaimedAgent, h.agentStatuses()))
+		err = h.linkMade(ctx, threadID, restjobs.ThreadAsset{AddedBy: result.ClaimedAgent, AddedByName: name, JobID: result.ID}, refs...)
+	}
+	if err != nil && !errors.Is(err, restjobs.ErrNotFound) {
+		log.Printf("notebook: the new pages of a kept result are not on its ticket: %v", err)
+	}
+}
+
+// AgentTicket finds the ticket with this asset ID for a connected agent that wants to put a new asset on it. The rights
+// are those of addThreadAsset. Anything that is not such a ticket is restjobs.ErrNotFound, so the answer tells nothing
+// about it. link puts an asset on the ticket.
+func (h *Handler) AgentTicket(ctx context.Context, principal restserver.Principal, agent ActingAgent, id string) (link func(ctx context.Context, assetID string) error, err error) {
+	number, ok := assetNumber(id)
+	if !ok {
+		return nil, restjobs.ErrNotFound
+	}
+	person := h.viewerOf(principal)
+	ticket, err := person.Asset(ctx, number)
+	if err != nil {
+		return nil, err
+	}
+	if ticket.Kind != restjobs.AssetTicket {
+		return nil, restjobs.ErrNotFound
+	}
+	if _, err := person.OwnThread(ticket.ID); err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context, assetID string) error {
+		made, ok := assetNumber(assetID)
+		if !ok {
+			return restjobs.ErrInvalidInput
+		}
+		// The rights may have changed while the asset was made.
+		return h.viewerOf(principal).linkOwnThread(ctx, ticket.ID, restjobs.ThreadAsset{
+			Number: made, Origin: restjobs.ThreadAssetTool, AddedBy: agent.ID, AddedByKind: "agent", AddedByName: agent.Name,
+		})
+	}, nil
 }

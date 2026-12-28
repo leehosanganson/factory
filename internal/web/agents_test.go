@@ -268,6 +268,72 @@ func testConnectedAgent(t *testing.T, database sessionDatabase) {
 	wantKeyWorks(t, c, danaKey, true, "after another key was removed")
 }
 
+func TestSQLiteAgentMakesATicketForATicket(t *testing.T) {
+	onDurableStores(t, "SQLite", testAgentMakesATicketForATicket)
+}
+func TestPostgresAgentMakesATicketForATicket(t *testing.T) {
+	onDurableStores(t, "Postgres", testAgentMakesATicketForATicket)
+}
+
+func testAgentMakesATicketForATicket(t *testing.T, database sessionDatabase) {
+	c := agentController(t, database)
+	owner := mustSignIn(t, c, "owner", teammateOperatorPassword)
+	dana := c.teammate(t, owner, "dana")
+	_, ownerKey := c.connect(t, owner, "Claude")
+	_, danaKey := c.connect(t, dana, "Helper")
+	store := c.store.(restjobs.ThreadStore)
+	number := func(id string) int64 {
+		t.Helper()
+		ref := restjobs.AssetRef{Kind: restjobs.AssetTicket, Ref: id}
+		numbers, err := c.store.(restjobs.AssetIDStore).AssetNumbers(t.Context(), []restjobs.AssetRef{ref})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return numbers[ref]
+	}
+	create := func(key, text, ticket string) (string, string, bool) {
+		t.Helper()
+		answer, failed := useTool(t, c, key, "create_ticket", `{"folder":"widget","text":"`+text+`"`+ticket+`}`)
+		var made struct {
+			ID string `json:"id"`
+		}
+		_ = json.Unmarshal([]byte(answer), &made)
+		return made.ID, answer, failed
+	}
+	count := func() int {
+		t.Helper()
+		page, err := store.ListThreads(t.Context(), 0, 0, 50)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(page.Threads)
+	}
+	first, answer, failed := create(ownerKey, "Paint the shop", "")
+	if failed {
+		t.Fatal(answer)
+	}
+	about := fmt.Sprintf(`,"ticket":"A-%d"`, number(first))
+
+	// Dana reads the ticket and may not change it. Her agent gets the same answer as for one that is not there.
+	before := count()
+	_, unknown, _ := create(danaKey, "Buy paint", `,"ticket":"A-999999"`)
+	if _, answer, failed = create(danaKey, "Buy paint", about); !failed || answer != unknown || !strings.Contains(answer, "Not found.") || count() != before {
+		t.Fatalf("another person's ticket: %v %s, unknown: %s, %d tickets", failed, answer, unknown, count())
+	}
+	second, answer, failed := create(ownerKey, "Buy paint", about)
+	if failed || strings.Contains(answer, "not_saved") {
+		t.Fatal(answer)
+	}
+	assets, err := store.ThreadAssets(t.Context(), first)
+	if err != nil || len(assets) != 1 || assets[0].Number != number(second) || assets[0].Origin != restjobs.ThreadAssetTool || assets[0].AddedByKind != "agent" || assets[0].AddedByName != "Claude" || assets[0].JobID != "" {
+		t.Fatalf("assets = %+v, %v", assets, err)
+	}
+	w := owner.send(t, c, http.MethodGet, "/ui/api/v1/threads/"+first, "")
+	if !strings.Contains(w.Body.String(), `"by":{"name":"Claude","kind":"agent"}`) {
+		t.Errorf("the ticket: %d %s", w.Code, w.Body)
+	}
+}
+
 func projectID(t *testing.T, h http.Handler, key string) string {
 	t.Helper()
 	text, _ := useTool(t, h, key, "list_projects", `{}`)

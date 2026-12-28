@@ -55,7 +55,7 @@ type keepBench struct {
 	// slow is a result the Worker does not answer about, and mute stops its list of what waits.
 	slow string
 	mute bool
-	// renamed is what the Worker says of the files when it keeps a result, and restored when it puts them back.
+	// renamed is what the Worker says of the files when it keeps a result, or kept it before, and restored when it puts them back.
 	renamed, restored string
 }
 
@@ -113,6 +113,9 @@ func (b *keepBench) answer(call notebookOpDeliver) (notebookResultDTO, bool) {
 	case "keep", "keep_supported", "choose":
 		if state != "waiting" {
 			refuse("result_" + state)
+			if state == "kept" && b.renamed != "" {
+				result.Data = json.RawMessage(b.renamed)
+			}
 		} else if args.Choice == "mine" {
 			b.settled[args.ShortID] = "handled"
 		} else {
