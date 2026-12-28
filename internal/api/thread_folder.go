@@ -2,6 +2,7 @@ package restapi
 
 import (
 	"net/http"
+	"net/url"
 	"slices"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
@@ -137,12 +138,22 @@ func (h *Handler) approveFolder(w http.ResponseWriter, r *http.Request, s restjo
 		writeError(w, 409, "already_applied", "This change cannot be applied again. Check the project.")
 		return
 	}
+	confirmed, decodeErr := url.PathUnescape(r.Header.Get("Factory-Open-Branch"))
+	if confirmed != "" || decodeErr != nil {
+		last := f.latestApprovalLocked(job.ID)
+		if decodeErr != nil || last == nil || last.Mismatch == nil || last.Mismatch.Open != confirmed || last.approval.latestID != a.latestID {
+			f.mu.Unlock()
+			writeError(w, 409, "branch_changed", "Check the open branch and approve again.")
+			return
+		}
+	}
 	action, ok := f.queueLocked("apply", name, job.ID[:8])
 	if !ok {
 		f.mu.Unlock()
 		writeError(w, 409, "folder_busy", "Factory is busy with other changes. Try again in a moment.")
 		return
 	}
+	action.ConfirmedBranch = confirmed
 	action.approval = a
 	action.Status = "preparing"
 	f.mu.Unlock()
@@ -179,19 +190,30 @@ func (h *Handler) threadFolderResult(s restjobs.ThreadSnapshot) (string, *Folder
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.expireLocked(f.now())
-	for i := len(f.actions) - 1; i >= 0; i-- {
-		action := f.actions[i]
-		if action.approval == nil || action.approval.jobID != job.ID {
-			continue
-		}
+	if action := f.latestApprovalLocked(job.ID); action != nil {
 		switch action.Status {
 		case "failed":
+			if action.approval.latestID != s.Jobs[len(s.Jobs)-1].ID {
+				break
+			}
 			result.ApprovalError = action.Message
+			if action.Mismatch != nil {
+				result.ApprovalError, result.OtherBranch = "", action.Mismatch
+			}
 		case "done":
 		default:
 			result.Applying = true
 		}
-		break
 	}
 	return job.ID, result
+}
+
+func (f *folderRegistry) latestApprovalLocked(jobID string) *folderAction {
+	for i := len(f.actions) - 1; i >= 0; i-- {
+		action := f.actions[i]
+		if action.approval != nil && action.approval.jobID == jobID {
+			return action
+		}
+	}
+	return nil
 }

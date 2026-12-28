@@ -4,6 +4,7 @@ import { checkResult } from './check-results';
 import { chosenNoChecksLimitation } from './project-checks';
 import type { Job } from './request-review';
 import { onlyDocuments } from './run-checks';
+import { otherBranchWords } from './folder-result';
 
 const changesSomething = (job: Job) => !!(job.pull_request || job.folder_result || job.changes?.length || job.download);
 
@@ -16,6 +17,7 @@ export function approvalDoubts(job: Job | undefined, notes: number): string[] {
     // An admin who does not hold the request is not sent its checks.
     if (!job.verification) doubts.push('Factory cannot show you whether this work was checked.');
     else if (!checks.length && !job.verification.limitations?.includes(chosenNoChecksLimitation) && !onlyDocuments(job)) doubts.push('No tests or checks ran on this work.');
+    if (job.folder_result?.other_branch) doubts.push(otherBranchWords(job.folder_result.other_branch));
     if (problems.length) doubts.push(`Not every check passed: ${problems.map(checkResult).join(', ')}.`);
   }
   if (notes) doubts.push(notes === 1 ? 'Your note was not sent. Approving leaves it unsent.' : `Your ${notes} notes were not sent. Approving leaves them unsent.`);
@@ -29,6 +31,7 @@ export function approvalEffect(job: Job | undefined, changeLabel: (number: numbe
     const base = job.pull_request.review?.base;
     return `If you approve, ${label[0].toLowerCase() + label.slice(1)} is merged${base ? ` into ${base}` : ''}.`;
   }
+  if (job?.folder_result?.other_branch) return `If you approve, the change is added to ${job.folder_result.other_branch.open}. Factory does not switch branches.`;
   if (job?.folder_result?.can_approve) return 'If you approve, the change is applied to the project.';
   return 'If you approve, this is marked as done. Your files stay as they are.';
 }

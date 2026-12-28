@@ -206,8 +206,10 @@ exec '`+real+`' "$@"
 
 // agentGitController answers the Worker and keeps what it was sent.
 type agentGitController struct {
-	finished           remoteWorkerFinish
-	finishBody, zipped string
+	rejectIntent               bool
+	rejectDownloads, downloads int
+	finished                   remoteWorkerFinish
+	finishBody, zipped         string
 }
 
 func (c *agentGitController) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -218,6 +220,10 @@ func (c *agentGitController) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"cancellation_requested":false}`))
 		return
 	case "provider-intent":
+		if c.rejectIntent {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
 		_, _ = w.Write([]byte(`{"status":"recorded"}`))
 		return
 	case "finish":
@@ -225,6 +231,11 @@ func (c *agentGitController) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.Unmarshal(body, &c.finished)
 		c.finishBody = string(body)
 	case "download":
+		c.downloads++
+		if c.downloads <= c.rejectDownloads {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 		var download struct{ Zip []byte }
 		_ = json.Unmarshal(body, &download)
 		c.zipped = unzipText(download.Zip)
@@ -290,6 +301,89 @@ func runScriptAttempt(t *testing.T, controller *agentGitController, run int, age
 		t.Fatal(err)
 	}
 	return jobID
+}
+
+func TestStartAgainAfterUncertainPublication(t *testing.T) {
+	for _, script := range []string{"true", "echo more > more"} {
+		root, results := resolvedTempDir(t), resolvedTempDir(t)
+		initE2ERepository(t, root)
+		controller := &agentGitController{}
+		publisher := &remotePublisherFake{err: os.ErrPermission}
+		runScriptAttempt(t, controller, 0, scriptAgent{script: "echo kept > draft"}, []string{"true"}, root, results, publisher)
+		if controller.finished.Publication == nil || !controller.finished.Publication.Uncertain || publisher.calls != 1 {
+			t.Fatal("expected uncertain publication")
+		}
+		publisher.err = nil
+		runScriptAttempt(t, controller, 1, scriptAgent{script: script}, []string{"true"}, root, results, publisher)
+		if script == "true" {
+			if publisher.calls != 1 || controller.finished.Evidence.Failure != restjobs.FailureNoChanges {
+				t.Error("retried uncertain publication")
+			}
+		} else if publisher.calls != 2 || controller.finished.Status != restjobs.StatusSucceeded || changedPaths(controller.finished.Evidence.Changes) != "more" {
+			t.Error("expected only new edits")
+		}
+	}
+}
+
+func TestStartAgainRetriesGitHubCommit(t *testing.T) {
+	root, results := resolvedTempDir(t), resolvedTempDir(t)
+	initE2ERepository(t, root)
+	controller := &agentGitController{rejectIntent: true}
+	publisher := &remotePublisherFake{}
+	runScriptAttempt(t, controller, 0, scriptAgent{script: "echo kept > draft"}, []string{"true"}, root, results, publisher)
+	if controller.finished.Status != restjobs.StatusFailed || publisher.calls != 0 {
+		t.Fatal("expected intent failure")
+	}
+	controller.rejectIntent = false
+	runScriptAttempt(t, controller, 1, scriptAgent{script: "true"}, []string{"true"}, root, results, publisher)
+	if controller.finished.Status != restjobs.StatusSucceeded || publisher.calls != 1 || changedPaths(controller.finished.Evidence.Changes) != "draft" {
+		t.Fatalf("retry: %s calls %d", controller.finished.Status, publisher.calls)
+	}
+}
+
+// Without a saved note that the commit is sent, nothing is sent, and Start again sends it once.
+func TestPublicationWaitsForItsSavedNote(t *testing.T) {
+	root, results := resolvedTempDir(t), resolvedTempDir(t)
+	initE2ERepository(t, root)
+	controller := &agentGitController{}
+	publisher := &remotePublisherFake{}
+	lock := `f="$(git rev-parse --git-path refs/factory/published).lock"; `
+	runScriptAttempt(t, controller, 0, scriptAgent{script: `echo kept > draft; ` + lock + `mkdir -p "$(dirname "$f")"; echo held > "$f"`}, []string{"true"}, root, results, publisher)
+	if controller.finished.Status != restjobs.StatusFailed || controller.finished.Evidence.Failure != restjobs.FailurePublish || publisher.calls != 0 {
+		t.Fatalf("status %s failure %s calls %d", controller.finished.Status, controller.finished.Evidence.Failure, publisher.calls)
+	}
+	runScriptAttempt(t, controller, 1, scriptAgent{script: lock + `rm "$f"`}, []string{"true"}, root, results, publisher)
+	if controller.finished.Status != restjobs.StatusSucceeded || publisher.calls != 1 || changedPaths(controller.finished.Evidence.Changes) != "draft" {
+		t.Fatalf("retry: status %s calls %d", controller.finished.Status, publisher.calls)
+	}
+}
+
+func TestTicketCannotListItsChanges(t *testing.T) {
+	for _, script := range []string{"echo draft > draft; chmod 000 draft", "echo draft > 'bad\nname'"} {
+		root, results := resolvedTempDir(t), resolvedTempDir(t)
+		initE2ERepository(t, root)
+		controller := &agentGitController{}
+		runScriptAttempt(t, controller, 0, scriptAgent{script: script}, []string{"true"}, root, results, nil)
+		if controller.finished.Status != restjobs.StatusFailed || controller.finished.Evidence.Failure.Reason() != "Factory could not save the result." {
+			t.Errorf("status %s failure %s", controller.finished.Status, controller.finished.Evidence.Failure)
+		}
+		runScriptAttempt(t, controller, 1, scriptAgent{script: "if test -f draft; then chmod 600 draft; else mv 'bad\nname' draft; fi; grep draft draft"}, []string{"true"}, root, results, nil)
+		if controller.finished.Status != restjobs.StatusSucceeded || !strings.Contains(controller.zipped, "draft") {
+			t.Fatal("retry lost draft")
+		}
+	}
+}
+
+func TestTicketRetriesMissingDownload(t *testing.T) {
+	for _, reject := range []int{1, 2} {
+		root := resolvedTempDir(t)
+		initE2ERepository(t, root)
+		controller := &agentGitController{rejectDownloads: reject}
+		runScriptAttempt(t, controller, 0, scriptAgent{script: "echo draft > draft"}, []string{"true"}, root, resolvedTempDir(t), nil)
+		if controller.downloads != 2 || controller.finished.Status != restjobs.StatusSucceeded || containsLimitation(controller.finished.Evidence.Limitations, "Factory could not save the download.") != (reject == 2) {
+			t.Errorf("downloads=%d limitations=%v", controller.downloads, controller.finished.Evidence.Limitations)
+		}
+	}
 }
 
 // A failed run keeps its workspace as it is, so the next run must not start with a repository the agent left there.

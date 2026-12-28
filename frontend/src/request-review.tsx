@@ -26,7 +26,7 @@ import { personTurn, TurnFace } from './turn';
 import { Discussion, type DiscussionProps } from './discussion';
 import { threadAgentLabel, type AgentChoice } from './agent-field';
 import { StopRequest } from './stop-request';
-import { FolderResultLine, type FolderResult } from './folder-result';
+import { FolderResultLine, otherBranchWords, type FolderResult } from './folder-result';
 import type { ProjectSource } from './project-source';
 import type { CheckEvidence } from './check-results';
 import { checkState, isNotebookJob, isUnfinishedJob, documentsResult, useRunChecks } from './run-checks';
@@ -491,7 +491,7 @@ function useApprove(approve: () => Promise<ApproveOutcome>, job?: Job, latestID 
   const doubts = approvalDoubts(job, notes);
   // The question is about one result. When that changes, or nothing is left to ask, it closes.
   const [askedFor, setAskedFor] = useState('');
-  const result = (job?.id ?? '') + ' ' + latestID;
+  const result = [job?.id, latestID, folder?.other_branch?.open].join(' ');
   const asking = askedFor === result && doubts.length > 0 && !folder?.applying;
   if (askedFor && !asking) setAskedFor('');
   const approveButton = useRef<HTMLButtonElement>(null);
@@ -527,8 +527,9 @@ function useApprove(approve: () => Promise<ApproveOutcome>, job?: Job, latestID 
       {folder?.applying || (busy && folder) ? 'Applying…' : busy ? (job?.can_accept || job && documentsResult(job) ? 'Approving…' : 'Merging…') : 'Approve'}
     </button>
   );
-  const message = refusal?.message || folder?.approval_error;
-  useAnnounce(folder?.approval_error, 'assertive');
+  const otherBranch = folder?.other_branch && !folder.applying ? otherBranchWords(folder.other_branch) : undefined;
+  const message = refusal?.message || folder?.approval_error || otherBranch;
+  useAnnounce(folder?.approval_error || otherBranch, 'assertive');
   const error = message && <p className="approve-error" data-message="error">{message}</p>;
   return { button, error, question, shown };
 }

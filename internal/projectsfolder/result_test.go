@@ -13,7 +13,7 @@ func TestApplyUndoApplyBringsResultBack(t *testing.T) {
 	folder := openFolder(t, root, plentyLimits())
 	ctx := context.Background()
 	job, commit := jobRepo(t, dir, "result.txt")
-	if err := folder.Publish(ctx, "site", job, commit, "ab12cd34"); err != nil {
+	if err := folder.PublishFrom(ctx, "site", job, commit, "ab12cd34", mainBranch(t, dir)); err != nil {
 		t.Fatal(err)
 	}
 	present := filepath.Join(dir, "result.txt")
@@ -67,7 +67,7 @@ func TestApplyRefusedWhenMergeWouldOverwriteIgnoredFile(t *testing.T) {
 	folder := openFolder(t, root, plentyLimits())
 	ctx := context.Background()
 	job, commit := jobRepo(t, dir, "out.txt")
-	if err := folder.Publish(ctx, "site", job, commit, "ab12cd34"); err != nil {
+	if err := folder.PublishFrom(ctx, "site", job, commit, "ab12cd34", mainBranch(t, dir)); err != nil {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(dir, "out.txt"), "my ignored notes\n")
@@ -94,7 +94,7 @@ func TestApplyAgainRefusedWhenItWouldOverwriteIgnoredFile(t *testing.T) {
 		folder := openFolder(t, root, plentyLimits())
 		ctx := context.Background()
 		job, commit := jobRepo(t, dir, "out.txt")
-		if err := folder.Publish(ctx, "site", job, commit, "ab12cd34"); err != nil {
+		if err := folder.PublishFrom(ctx, "site", job, commit, "ab12cd34", mainBranch(t, dir)); err != nil {
 			t.Fatal(err)
 		}
 		if err := folder.Apply(ctx, "site", "ab12cd34"); err != nil {
@@ -175,7 +175,7 @@ func TestApplyBringsEarlierChangesOfAFollowUp(t *testing.T) {
 	testGit(t, job, "commit", "--quiet", "--amend", "--no-edit")
 	testGit(t, job, "rm", "--quiet", "taken-back.txt")
 	testGit(t, job, "commit", "--quiet", "-m", "Take one file back")
-	if err := folder.Publish(context.Background(), "site", job, testGit(t, job, "rev-parse", "HEAD"), "ab12cd34"); err != nil {
+	if err := folder.PublishFrom(context.Background(), "site", job, testGit(t, job, "rev-parse", "HEAD"), "ab12cd34", mainBranch(t, dir)); err != nil {
 		t.Fatal(err)
 	}
 	if err := folder.Apply(context.Background(), "site", "ab12cd34"); err != nil {
@@ -203,7 +203,7 @@ func TestApplyAfterUndoBringsBackEveryChangeOfAFollowUp(t *testing.T) {
 		testGit(t, job, "commit", "--quiet", "--amend", "--no-edit")
 		testGit(t, job, "rm", "--quiet", "taken-back.txt")
 		testGit(t, job, "commit", "--quiet", "-m", "Take one file back")
-		if err := folder.Publish(ctx, "site", job, testGit(t, job, "rev-parse", "HEAD"), "ab12cd34"); err != nil {
+		if err := folder.PublishFrom(ctx, "site", job, testGit(t, job, "rev-parse", "HEAD"), "ab12cd34", mainBranch(t, dir)); err != nil {
 			t.Fatal(err)
 		}
 		kept := filepath.Join(dir, "kept.txt")
@@ -243,7 +243,7 @@ func TestApplyJudgesAnAppliedResultByItsContent(t *testing.T) {
 	writeFile(t, filepath.Join(job, "two.txt"), "two\n")
 	testGit(t, job, "add", "--all")
 	testGit(t, job, "commit", "--quiet", "-m", "Second run")
-	if err := folder.Publish(ctx, "site", job, testGit(t, job, "rev-parse", "HEAD"), "ab12cd34"); err != nil {
+	if err := folder.PublishFrom(ctx, "site", job, testGit(t, job, "rev-parse", "HEAD"), "ab12cd34", mainBranch(t, dir)); err != nil {
 		t.Fatal(err)
 	}
 	if err := folder.Apply(ctx, "site", "ab12cd34"); err != nil {

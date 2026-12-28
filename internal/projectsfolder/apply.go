@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 // resultKind says how Factory's commits in HEAD relate to a saved result.
@@ -151,6 +152,45 @@ func resultPresent(ctx context.Context, dir, tip string) (bool, error) {
 	return !slices.ContainsFunc(nulSplit(brings), func(path string) bool { return slices.Contains(missing, path) }), nil
 }
 
+// onlyResult reports whether the commit at HEAD holds the result and nothing else. Factory must not take a commit for its
+// own step when a person's work is in it: undoing it would remove that work.
+func onlyResult(ctx context.Context, dir, tip string, kind resultKind) (bool, error) {
+	if kind == resultMerged {
+		want, err := git(ctx, dir, "merge-tree", "--write-tree", "HEAD^1", tip)
+		if err != nil {
+			return false, ErrUnsupportedLayout
+		}
+		have, err := git(ctx, dir, "rev-parse", "--verify", "HEAD^{tree}")
+		if err != nil {
+			return false, ErrUnsupportedLayout
+		}
+		return strings.TrimSpace(want) == strings.TrimSpace(have), nil
+	}
+	if present, err := resultPresent(ctx, dir, tip); err != nil || !present {
+		return false, err
+	}
+	base, err := applyBase(ctx, dir, tip)
+	if err != nil {
+		return false, err
+	}
+	brings, err := gitRaw(ctx, dir, "diff", "-z", "--name-only", "--no-renames", base, tip, "--")
+	if err != nil {
+		return false, ErrUnsupportedLayout
+	}
+	changed, err := gitRaw(ctx, dir, "diff", "-z", "--name-only", "--no-renames", "HEAD^1", "HEAD", "--")
+	if err != nil {
+		return false, ErrUnsupportedLayout
+	}
+	own := nulSplit(brings)
+	return !slices.ContainsFunc(nulSplit(changed), func(path string) bool { return !slices.Contains(own, path) }), nil
+}
+
+// onlyUndo reports whether the undo at HEAD puts back exactly what stood before the step it undid.
+func onlyUndo(ctx context.Context, dir string) bool {
+	_, err := git(ctx, dir, "diff", "--quiet", "HEAD~2", "HEAD", "--")
+	return err == nil
+}
+
 // commitParents returns a commit's parent IDs.
 func commitParents(ctx context.Context, dir, rev string) ([]string, error) {
 	out, err := git(ctx, dir, "rev-list", "--parents", "--max-count=1", rev, "--")
@@ -191,7 +231,15 @@ func nulSplit(out string) []string {
 // Normally it is a merge with --no-ff. When the result's merge is already in
 // history but its changes were undone, Apply reverts the undo (or cherry-picks
 // that merge if HEAD is not Factory's undo). A conflicting step is aborted.
+//
+// If the starting branch is unknown or another branch is open, Apply refuses with a
+// *BranchMismatch and changes nothing. Factory never switches branches; ApplyHere adds the result to the open one.
 func (f *Folder) Apply(ctx context.Context, name, shortID string) error {
+	return f.ApplyHere(ctx, name, shortID, "")
+}
+
+// ApplyHere accepts a different branch only if the person confirmed that exact name.
+func (f *Folder) ApplyHere(ctx context.Context, name, shortID, confirmed string) error {
 	unlock := f.lockProject(name)
 	defer unlock()
 	if err := f.checkUnsafe(ctx, name); err != nil {
@@ -211,8 +259,24 @@ func (f *Folder) Apply(ctx context.Context, name, shortID string) error {
 	if tip == "" {
 		return ErrNoResult
 	}
-	if _, err := git(ctx, dir, "symbolic-ref", "--quiet", "HEAD"); err != nil {
+	open, err := openBranch(ctx, dir)
+	if err != nil || open == "" {
 		return ErrDetached
+	}
+	start, err := privateRef(ctx, dir, "refs/factory/from/"+shortID)
+	if err != nil {
+		return ErrUnsupportedLayout
+	}
+	expected, err := branchName(ctx, dir, start)
+	if err != nil {
+		return err
+	}
+	target := expected
+	if confirmed != "" {
+		target = confirmed
+	}
+	if target != open {
+		return &BranchMismatch{Open: open, Expected: expected}
 	}
 	if err := requireClean(ctx, dir); err != nil {
 		return err
@@ -221,17 +285,57 @@ func (f *Folder) Apply(ctx context.Context, name, shortID string) error {
 	if err != nil {
 		return err
 	}
-	if present {
-		return ErrAlreadyApplied
-	}
-	if err := refuseOverwrites(ctx, dir, tip); err != nil {
-		return err
+	ref := "refs/factory/applied/" + shortID
+	old, err := privateRef(ctx, dir, ref)
+	if err != nil {
+		return ErrUnsupportedLayout
 	}
 	kind, err := resultState(ctx, dir, tip)
 	if err != nil {
 		return err
 	}
-	if kind == resultUndone {
+	// Repair missing proof only for a Factory step at HEAD. A copy on another branch must not move Undo.
+	if present && (old != "" || kind == resultNone || kind == resultUndone) {
+		return ErrAlreadyApplied
+	}
+	if present {
+		if only, err := onlyResult(ctx, dir, tip, kind); err != nil || !only {
+			return ErrAlreadyApplied
+		}
+	}
+	if !present {
+		if err := refuseOverwrites(ctx, dir, tip); err != nil {
+			return err
+		}
+	}
+	oid, err := branchObject(ctx, dir, open)
+	if err != nil {
+		return ErrUnsupportedLayout
+	}
+	if _, err := git(ctx, dir, "update-ref", "--no-deref", ref, oid); err != nil {
+		return ErrUnsupportedLayout
+	}
+	if present {
+		return ErrAlreadyApplied
+	}
+	err = applyStep(ctx, dir, tip, shortID, kind)
+	if err != nil {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		args := []string{"update-ref", "--no-deref", ref, old}
+		if old == "" {
+			args = []string{"update-ref", "--no-deref", "-d", ref}
+		}
+		if _, restoreErr := git(cleanup, dir, args...); restoreErr != nil {
+			return ErrUnsupportedLayout
+		}
+	}
+	return err
+}
+
+func applyStep(ctx context.Context, dir, tip, shortID string, kind resultKind) error {
+	// A person can amend the undo too. Then the change is picked again below, and their work stays.
+	if kind == resultUndone && onlyUndo(ctx, dir) {
 		return runStep(ctx, dir, "revert", nil, "--quiet", "--no-edit", "HEAD")
 	}
 	if _, err := git(ctx, dir, "merge-base", "--is-ancestor", tip, "HEAD"); err == nil {
@@ -251,7 +355,7 @@ func (f *Folder) Apply(ctx context.Context, name, shortID string) error {
 
 // Undo reverts the result. Right after a merge it reverts the merge with -m 1.
 // Right after a re-apply, a cherry-pick, or a revert, it reverts that commit.
-// Anything else is refused, and later commits are never rewritten.
+// Anything else is refused, and later commits are never rewritten. A result applied to one branch is not undone on another.
 func (f *Folder) Undo(ctx context.Context, name, shortID string) error {
 	unlock := f.lockProject(name)
 	defer unlock()
@@ -275,9 +379,32 @@ func (f *Folder) Undo(ctx context.Context, name, shortID string) error {
 	if err := requireClean(ctx, dir); err != nil {
 		return err
 	}
+	applied, err := privateRef(ctx, dir, "refs/factory/applied/"+shortID)
+	if err != nil {
+		return ErrNotLatest
+	}
+	if applied == "" {
+		if start, err := privateRef(ctx, dir, "refs/factory/from/"+shortID); err != nil || start != "" {
+			return ErrNotLatest
+		}
+	} else {
+		where, err := branchName(ctx, dir, applied)
+		if err != nil {
+			return ErrNotLatest
+		}
+		if open, err := openBranch(ctx, dir); err != nil || where == "" || where != open {
+			return ErrNotLatest
+		}
+	}
 	kind, err := resultState(ctx, dir, tip)
 	if err != nil {
 		return err
+	}
+	// The record names the branch, not the commit, and a person can amend the commit.
+	if kind != resultNone && kind != resultUndone {
+		if ok, err := onlyResult(ctx, dir, tip, kind); err != nil || !ok {
+			return ErrNotLatest
+		}
 	}
 	switch kind {
 	case resultMerged:

@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -149,18 +150,23 @@ func TestFolderActionsSetUpApplyAndUndo(t *testing.T) {
 	_, project := folderTestRoot(t)
 	projectRoot := filepath.Dir(project)
 	job, commit := folderTestJobClone(t, project, "result.txt")
-	if err := publishFolderResult(ctx, projectRoot, "site", job, commit, folderTestJobID); err != nil {
+	folder, err := openProjectsFolder(projectRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := folder.Publish(ctx, "site", job, commit, folderTestJobID[:8]); err != nil {
 		t.Fatalf("publish: %v", err)
 	}
 	short := folderTestJobID[:8]
-	if _, err := runFolderAction(ctx, projectRoot, folderActionDelivery{ID: "b", Kind: "apply", Name: "site", ShortID: short}); err != nil {
+	open := folderTestGit(t, project, "branch", "--show-current")
+	if _, err := runFolderAction(ctx, projectRoot, folderActionDelivery{ID: "b", Kind: "apply", Name: "site", ShortID: short, ConfirmedBranch: open}); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(project, "result.txt")); err != nil {
 		t.Fatal("apply did not bring the result into the checkout")
 	}
 	applied := folderTestGit(t, project, "rev-parse", "HEAD")
-	if message, err := runFolderAction(ctx, projectRoot, folderActionDelivery{ID: "c", Kind: "apply", Name: "site", ShortID: short}); err != nil || message != "These changes are already in site." {
+	if message, err := runFolderAction(ctx, projectRoot, folderActionDelivery{ID: "c", Kind: "apply", Name: "site", ShortID: short, ConfirmedBranch: open}); err != nil || message != "These changes are already in site." {
 		t.Fatalf("second apply: %q %v", message, err)
 	}
 	if folderTestGit(t, project, "rev-parse", "HEAD") != applied {
@@ -289,5 +295,148 @@ func TestFolderActionWithoutTheFolderSaysWhoToAsk(t *testing.T) {
 	_, err := runFolderAction(context.Background(), filepath.Join(t.TempDir(), "missing"), folderActionDelivery{Kind: "apply", Name: "site", ShortID: "11111111"})
 	if want := "Factory cannot reach this project now. Ask an admin to check that Factory's helper is running."; err == nil || err.Error() != want {
 		t.Fatalf("error = %v, want %q", err, want)
+	}
+}
+
+func TestFolderStartAgainAfterStopBeforeFinish(t *testing.T) {
+	root, project := folderTestRoot(t)
+	results := resolvedTempDir(t)
+	controller := &folderTestController{}
+	client := &remoteWorkerClient{baseURL: "http://controller.test", client: &http.Client{Transport: handlerTransport{controller}}, folderProjects: true}
+	claim := remoteWorkerClaim{FolderProject: &remoteWorkerFolderProject{Alias: "site"}, Job: remoteWorkerJob{ID: folderTestJobID, ThreadID: notebookTestThreadID, ThreadPosition: 1}, Attempt: remoteWorkerAttempt{JobID: folderTestJobID}}
+	claim.Job.Request.Repository, claim.Job.Request.Task = "site", "save draft"
+	config := restserver.RemoteWorkerConfig{ProjectsFolder: root, CommitName: folderCommitName, CommitEmail: folderCommitEmail, Limits: restserver.RemoteWorkerLimits{JobTimeout: "10s", HarnessOutputBytes: 1024}}
+	heartbeat := make(chan remoteHeartbeatResult, 1)
+	heartbeat <- remoteHeartbeatResult{}
+	// Stop the Worker when it stops the heartbeat, just before sending finish.
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	if err := runRemoteHarnessAttempt(ctx, ctx, stop, heartbeat, config, client, claim, folderEditRunner{writeEdit("draft", "kept")}, project, results, nil, ""); err != nil || controller.finished.Status != "" {
+		t.Fatalf("stop: %v %s", err, controller.finished.Status)
+	}
+	first := folderTestGit(t, project, "rev-parse", "factory/"+folderTestJobID[:8])
+	const next = "0000000b-0000-4000-8000-000000000013"
+	second := runFolderTestJob(t, root, "site", next, notebookTestThreadID, 2, restserver.RemoteWorkerConfig{}, "", folderEditRunner{}, results)
+	if second.Status != restjobs.StatusSucceeded || changedPaths(second.Evidence.Changes) != "draft" || folderTestGit(t, project, "rev-parse", "factory/"+next[:8]) != first {
+		t.Fatalf("retry: %s %v", second.Status, second.Evidence.Changes)
+	}
+	action := folderActionDelivery{Kind: "apply", Name: "site", ShortID: next[:8]}
+	if _, err := runFolderAction(t.Context(), root, action); err != nil {
+		t.Fatal(err)
+	}
+	head := folderTestGit(t, project, "rev-parse", "HEAD")
+	if folderTestGit(t, project, "show", "HEAD:draft") != "kept" {
+		t.Fatal("missing draft")
+	}
+	action.ShortID = folderTestJobID[:8]
+	if _, err := runFolderAction(t.Context(), root, action); err != nil || folderTestGit(t, project, "rev-parse", "HEAD") != head {
+		t.Fatalf("duplicate approval: %v", err)
+	}
+}
+
+func TestFolderStartAgainPublishesKeptCommitOnOriginalBranch(t *testing.T) {
+	for _, blocked := range []string{"refs/factory/from", "refs/heads/factory"} {
+		root, project := folderTestRoot(t)
+		results := resolvedTempDir(t)
+		start := folderTestGit(t, project, "branch", "--show-current")
+		lock := filepath.Join(project, ".git", blocked, folderTestJobID[:8]+".lock")
+		if err := os.MkdirAll(filepath.Dir(lock), 0700); err != nil {
+			t.Fatal(err)
+		}
+		mustWrite(t, lock, "busy", 0600)
+		first := runFolderTestJob(t, root, "site", folderTestJobID, notebookTestThreadID, 1, restserver.RemoteWorkerConfig{}, "", folderEditRunner{writeEdit("draft", "kept")}, results)
+		if first.Status != restjobs.StatusFailed || first.Evidence.Failure != restjobs.FailureSave || folderTestGit(t, project, "branch", "--list", "factory/"+folderTestJobID[:8]) != "" {
+			t.Errorf("%s: %v %v", blocked, first.Status, first.Evidence.Failure)
+		}
+		if err := os.Remove(lock); err != nil {
+			t.Fatal(err)
+		}
+		folderTestGit(t, project, "switch", "-qc", "other")
+		const next = "0000000b-0000-4000-8000-000000000013"
+		second := runFolderTestJob(t, root, "site", next, notebookTestThreadID, 2, restserver.RemoteWorkerConfig{}, "", folderEditRunner{}, results)
+		if second.Status != restjobs.StatusSucceeded || changedPaths(second.Evidence.Changes) != "draft" {
+			t.Errorf("retry: %s %v", second.Status, second.Evidence.Changes)
+			continue
+		}
+		if got := folderTestGit(t, project, "show", "factory/"+next[:8]+":draft"); got != "kept" {
+			t.Fatal(got)
+		}
+		_, err := runFolderAction(t.Context(), root, folderActionDelivery{Kind: "apply", Name: "site", ShortID: next[:8]})
+		var mismatch *projectsfolder.BranchMismatch
+		if !errors.As(err, &mismatch) || mismatch.Expected != start {
+			t.Fatalf("follow-up forgot start: %v", err)
+		}
+	}
+}
+
+func TestFolderApplyOnAnotherBranchNeedsConfirmation(t *testing.T) {
+	ctx := context.Background()
+	_, project := folderTestRoot(t)
+	projectRoot := filepath.Dir(project)
+	start := folderTestGit(t, project, "symbolic-ref", "--short", "HEAD")
+	folder, err := openProjectsFolder(projectRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := folder.ProjectHead(ctx, "site")
+	if err != nil {
+		t.Fatal(err)
+	}
+	origin, err := folder.WorkspaceStart(ctx, "site", folderTestJobID, folderTestGit(t, project, "rev-parse", "HEAD"), before)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, commit := folderTestJobClone(t, project, "result.txt")
+	if err := folder.PublishFrom(ctx, "site", job, commit, folderTestJobID[:8], origin); err != nil {
+		t.Fatal(err)
+	}
+	folderTestGit(t, project, "checkout", "-q", "-b", "other")
+	apply := folderActionDelivery{ID: "a", Kind: "apply", Name: "site", ShortID: folderTestJobID[:8]}
+	_, err = runFolderAction(ctx, projectRoot, apply)
+	var mismatch *projectsfolder.BranchMismatch
+	if !errors.As(err, &mismatch) || mismatch.Open != "other" || mismatch.Expected != start {
+		t.Fatalf("apply on another branch: %v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(project, "result.txt")); !os.IsNotExist(statErr) {
+		t.Fatal("a refused apply changed the project")
+	}
+	apply.ConfirmedBranch = "other"
+	if _, err := runFolderAction(ctx, projectRoot, apply); err != nil {
+		t.Fatalf("apply anyway: %v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(project, "result.txt")); statErr != nil {
+		t.Fatal("apply anyway did not bring the result")
+	}
+}
+
+func TestFolderSyncFallbackKeepsRefusal(t *testing.T) {
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		var req folderSyncRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+		}
+		if req.Results[0].OK || !strings.Contains(req.Results[0].Message, "other") {
+			t.Error("missing refusal")
+		}
+		if calls == 1 {
+			if !req.BranchChecks || req.Results[0].Mismatch == nil {
+				t.Error("missing branch fields")
+			}
+			w.WriteHeader(400)
+			return
+		}
+		if req.BranchChecks || req.Results[0].Mismatch != nil {
+			t.Error("old controller cannot read branch fields")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte("{}"))
+	}))
+	defer server.Close()
+	c := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test"}
+	mismatch := &projectsfolder.BranchMismatch{Open: "other", Expected: "main"}
+	if _, err := c.folderSync(t.Context(), folderSyncRequest{Results: []folderResult{{Message: mismatch.Error(), Mismatch: mismatch}}}); err != nil {
+		t.Fatal(err)
 	}
 }
