@@ -594,7 +594,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   ].filter(Boolean);
   const filterWords = activeFilters.join(' · ');
   const filterToggle = { ref: filterButton, 'aria-expanded': filtersOpen, 'aria-controls': 'board-filters', onClick: () => setFiltersOpen(!filtersOpen) };
-  const scopeSwitch = onScope && <div className="board-scope" role="group" aria-label="Which tickets to show">
+  const scopeSwitch = onScope && <div className="segments board-scope" role="group" aria-label="Which tickets to show">
     <button type="button" aria-pressed={scope === 'mine'} onClick={() => onScope('mine')}>Mine</button>
     <button type="button" aria-pressed={scope === 'project'} onClick={() => onScope('project')}>Everyone</button>
   </div>;

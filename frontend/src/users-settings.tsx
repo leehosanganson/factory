@@ -396,7 +396,7 @@ export function UsersPage({ csrf, self, selfID, member, canInvite, signInOff, pe
               setNotice('');
               focusAfterRender('confirm');
             }}>Reset two-step sign-in</button>}
-            <button type="button" className="github-danger" aria-label={`Remove ${user.name}`} aria-disabled={busy !== ''} onClick={() => {
+            <button type="button" className="danger-text github-danger" aria-label={`Remove ${user.name}`} aria-disabled={busy !== ''} onClick={() => {
               if (busy !== '') return;
               setConfirming(`remove:${user.username}`);
               setActionError('');
@@ -445,7 +445,7 @@ export function UsersPage({ csrf, self, selfID, member, canInvite, signInOff, pe
             <span className="teammate-facts">{until(pending.expires_at)}</span>
           </div>
           {makersShown && pending.created_by_name && <span className="teammates-maker"><span className="sr-only">From </span><Face className="maker-avatar" name={pending.created_by_name} captioned/><bdi>{pending.created_by_name}</bdi></span>}
-          <button type="button" className="github-danger" aria-disabled={busy !== ''} aria-label={`Revoke invite${pending.name ? ` for ${pending.name}` : ''}`} onClick={() => { if (busy === '') void revoke(pending); }}>{busy === `revoke:${pending.id}` ? 'Revoking...' : 'Revoke'}</button>
+          <button type="button" className="danger-text github-danger" aria-disabled={busy !== ''} aria-label={`Revoke invite${pending.name ? ` for ${pending.name}` : ''}`} onClick={() => { if (busy === '') void revoke(pending); }}>{busy === `revoke:${pending.id}` ? 'Revoking...' : 'Revoke'}</button>
         </li>)}
       </ul>
     </>}

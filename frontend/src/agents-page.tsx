@@ -107,7 +107,7 @@ function RemoveAgent({ agent, working, threads, schedules, csrf, retry }: Pick<P
     await retry().catch(() => undefined);
     if (location.hash === agentHref(agent.name)) location.hash = '#users';
   }
-  return <div className="agent-remove-row"><button type="button" className="secondary agent-remove" aria-haspopup="dialog" disabled={busy} onClick={() => void remove()}>Remove agent</button>
+  return <div className="agent-remove-row"><button type="button" className="danger-text agent-remove" aria-haspopup="dialog" disabled={busy} onClick={() => void remove()}>Remove agent</button>
     {error && <p className="error" data-message="error">{error}</p>}</div>;
 }
 

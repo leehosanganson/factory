@@ -233,7 +233,7 @@ export function InvitePage() {
       <ProviderButtons first providers={state.providers} pending={busy ? 'password' : providerPending} onChoose={(provider) => void providerAccept(provider)} onBack={clearProviderPending}/>
       <PasswordField id="invite-password" name="password" label="Password" choosing value={password} onChange={(value) => { setPassword(value); edited('password'); }} error={errorAt('password')} readOnly={busy} inputRef={passwordField}/>
       {error && <p className="error" data-message="error">{error}</p>}
-      <button type="submit" className="invite-submit" aria-disabled={busy || providerPending !== ''}>{busy ? 'Joining…' : 'Join'}</button>
+      <button type="submit" className="invite-submit" aria-busy={busy || undefined} aria-disabled={busy || providerPending !== ''}>{busy ? 'Joining…' : 'Join'}</button>
     </form>
   </EntryPage>;
 }

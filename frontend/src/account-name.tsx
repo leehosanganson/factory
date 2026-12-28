@@ -48,7 +48,7 @@ export function NameForm({ name, csrf, saved, id, className, label, path, action
   return <form className={`${className ? `${className} ` : ''}account-name`} onSubmit={event => { event.preventDefault(); void save(); }}>
     {label}
     <div className="account-name-row"><input id={id} value={value} onChange={event => setValue(event.target.value)} disabled={busy} aria-invalid={!!error} aria-describedby={error ? `${id}-error` : undefined}/>
-      <button type="submit" disabled={busy || value.trim() === name}>{busy ? 'Saving…' : action}</button></div>
+      <button type="submit" aria-busy={busy || undefined} disabled={busy || value.trim() === name}>{busy ? 'Saving…' : action}</button></div>
     {error && <p id={`${id}-error`} className="entry-field-error" data-message="error">{error}</p>}
   </form>;
 }

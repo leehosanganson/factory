@@ -102,15 +102,13 @@
 .settings-page .notify { gap: 0; }
 .settings-page .notify-row button { flex: none; }
 .settings-page .setup-step-name { flex: none; }
-.settings-page .intake-row button { background: transparent; color: var(--accent); border-color: transparent; }
-.settings-page .intake-row button:hover { background: var(--hover); }
 .settings-page .notify-choice, .settings-page .intake-row { border-bottom: 1px solid var(--line); }
 .settings-page .setup-step.is-todo.is-required .setup-step-link { font-weight: 600; }
 .settings-page .settings-list, .project-directory { font-size: var(--text); }
 
 /* Who may open a project: a group mark, or a lock and overlapping faces, in a column of its own at the end of the row. */
 .project-people-cell { display: flex; justify-content: end; flex: none; width: 156px; margin-right: -6px; }
-:is(.settings-page, .project-page) .project-people { display: flex; align-items: center; justify-content: end; flex: none; gap: 6px; min-height: 30px; margin: 0; padding: 0 6px; border: 0; border-radius: var(--radius); background: transparent; color: var(--muted); box-shadow: none; }
+:is(.settings-page, .project-page) .project-people { display: flex; align-items: center; justify-content: end; flex: none; gap: 6px; min-height: var(--button-height); margin: 0; padding: 0 6px; border: 0; border-radius: var(--radius); background: transparent; color: var(--muted); box-shadow: none; }
 :is(.settings-page, .project-page) .project-people:is(:hover, [aria-expanded="true"]) { background: var(--hover); color: var(--ink); }
 .project-page .project-people-cell { width: auto; margin-right: 0; }
 .face-stack { display: flex; }
@@ -129,11 +127,10 @@
 @media (min-width: 641px) {
   .settings-page .setup-step-detail, .settings-page .github-repositories:not(.teammates-list) li > :is(strong, .folder-state, .muted:not(.project-url)), .project-directory li > strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .settings-page .github-repositories:not(.teammates-list) li:not(:has(.project-url)) > .muted { flex-shrink: 0; max-width: 40%; }
-  .settings-page .github-repositories button, .settings-page .intake-row button, .settings-page .issue-intake-toggle, .settings-page .setup-step-link, .settings-page .notify-row button { min-height: 30px; --icon-size: 30px; --button-height: 30px; }
+  .settings-page .issue-intake-toggle, .settings-page .setup-step-link { min-height: var(--button-height); }
   .settings-page .project-url { max-width: 45%; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 }
 @media (max-width: 640px) {
-  .settings-page .harness-form button { min-height: 44px; }
   .settings-page .project-checks-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-1) var(--space-2); padding-block: 4px; }
   .settings-page .project-checks-current { grid-column: 1; }
   .settings-page .project-checks-choice-wrap { grid-area: 1 / 2 / 3; }
@@ -170,7 +167,6 @@
 /* Every load error has the same place and the same button: small with a mouse, 44px on a phone. */
 .settings-page .list-error { margin: 0; }
 .settings-page :is(.panel, .notify) > .list-error { margin-bottom: var(--space-3); }
-@media (min-width: 941px) { .settings-page .list-error button { min-height: 30px; padding-block: 0; } }
 /* The rows of every list of settings are parted by one line. Lists of projects start where their heading starts. */
 .settings-page :is(.notify > .notify-choice, .project-directory > li, .github-repositories:not(.teammates-list) > li, .project-checks-list > li, .setup-step) { padding-inline: 0; min-height: 44px; border-block: 0; }
 .settings-page :is(.notify > .notify-choice, .setup-step) { padding-inline: var(--space-3); }

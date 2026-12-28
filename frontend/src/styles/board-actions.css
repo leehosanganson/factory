@@ -15,8 +15,6 @@
 .workbench .answer-jump .jump-short { display: none; }
 @media (--phone) { .workbench .answer-jump .jump-short { display: inline; } }
 .card-tools { visibility: hidden; position: absolute; top: 0; right: 0; z-index: 2; display: flex; flex-wrap: wrap; max-width: 100%; background: var(--panel); border-radius: var(--radius-lg); box-shadow: var(--shadow); }
-.workbench .card-tools .icon-action { background: transparent; color: var(--ink-soft); justify-content: center; }
-.workbench .card-tools .icon-action:is(:hover, :focus-visible) { background: var(--accent-tint); color: var(--accent); }
 .request-card:is([data-revealed="true"], :focus-within) .card-tools { visibility: visible; }
 @media (--wide) and (pointer: fine) {
   .request-card:not(.is-selected):hover .card-tools { visibility: visible; }
@@ -35,8 +33,6 @@
   .workbench .ticket-rows .ticket-label:not(:has(> .ticket-due)) > .ticket-when { margin-left: calc(7.5em + var(--space-4)); }
   /* While a card's Assignee list is open, the list is the only tool shown. */
   .request-card:has(.assignee-trigger[aria-expanded="true"]) .card-tools { visibility: hidden; }
-  .workbench .card-tools .icon-action { width: 32px; min-width: 32px; min-height: 32px; }
-  .ticket .assignee-picker.is-compact .assignee-trigger { min-width: 32px; min-height: 32px; justify-content: center; }
 }
 .peek-handle { display: none; }
 .thread-review .task-reply > .markdown { grid-template-columns: minmax(0, 1fr); }
@@ -64,7 +60,6 @@
   .request-card:not([data-revealed="true"], :has(:focus-visible)) .card-tools { display: none; }
   /* A tapped card shows no tools, but Tab still goes to them, and then they show. */
   .request-card:not([data-revealed="true"], :has(:focus-visible)):focus-within .card-tools { display: flex; position: absolute; right: 0; bottom: 0; opacity: 0; pointer-events: none; }
-  .workbench .card-tools .icon-action { width: 44px; min-width: 44px; min-height: 44px; }
 }
 @media (--phone) {
   /* The mark has its own row, then Approve takes the room its small neighbours leave. */
@@ -131,10 +126,7 @@
 .review-state > .undo-chip { margin-block: 0; margin-inline-start: -4px; }
 /* The card draws its title's focus ring around the whole card, so the action bar inside the card never covers it. */
 .workbench .request-card > .ticket-open:focus-visible { outline: none; }
-.workbench .request-card:has(> .ticket-open:focus-visible),
-body :is(button, a, summary, select, [role="button"], input[type="radio"]):focus-visible,
-body :is(input:not([type="radio"]), textarea):focus,
-body .theme-options label:has(:focus-visible) {
+.workbench .request-card:has(> .ticket-open:focus-visible) {
   outline: 2px solid var(--focus); outline-offset: 1px; box-shadow: 0 0 0 4px var(--focus-soft);
 }
 summary { list-style: none; cursor: pointer; }
@@ -155,7 +147,6 @@ textarea::-webkit-resizer { background: transparent; }
 .assignee-picker.is-compact.is-empty .assignee-trigger { border-radius: var(--radius); }
 .assignee-picker.is-compact .assignee-trigger:hover { background: var(--hover); }
 @media (--phone) {
-  .workbench .close-options > button, .workbench .page-more > button { min-width: 44px; min-height: 44px; }
   .page-actions:has(.page-more) { flex-wrap: nowrap; }
   .assignee-sheet::before, .request-composer::before { content: ''; display: block; margin: -6px auto 12px; width: 44px; height: 4px; border-radius: var(--radius); background: var(--control-line); }
 }
@@ -164,7 +155,6 @@ textarea::-webkit-resizer { background: transparent; }
   .workbench:has(.request-peek) .ticket-lanes[data-count] { grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); }
 }
 @media (prefers-reduced-motion: no-preference) {
-  button:enabled:active { scale: .97; }
   .account-panel, .install-app-pop, .icon-hint:popover-open, .board-filters, .page-more-menu, .assignee-menu, .close-options-menu, .draft-options, .command-menu[open], .action-toast, .download-options, .live-suggest-pop { animation: surface-in var(--menu) var(--ease); }
   .request-peek, .menu-drawer[open] { animation: slide-in var(--open) var(--ease); }
   .menu-drawer { --slide-x: -100%; }

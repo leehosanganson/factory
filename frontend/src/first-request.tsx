@@ -35,7 +35,7 @@ export function FirstRequestOffer({ step = false, onSend }: { step?: boolean; on
         <p id="practice-security">Never include passwords or API keys.</p>
         {error && <p className="error" data-message="error">{error}</p>}
       </div>
-      <button type="submit" aria-disabled={pending}>{pending ? 'Sending…' : 'Send a first ticket'}</button>
+      <button type="submit" aria-busy={pending || undefined} aria-disabled={pending}>{pending ? 'Sending…' : 'Send a first ticket'}</button>
     </form>
   </section>;
 }

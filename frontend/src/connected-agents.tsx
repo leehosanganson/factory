@@ -124,7 +124,7 @@ export function ConnectedAgents({ csrf, children, adding = false }: { csrf: stri
         <span className="connected-agent-name"><strong><bdi>{agent.name}</bdi></strong><small className="agent-role">Only you</small></span>
         <span className="agent-program">Runs as you</span><LastUsed at={agent.last_used_at}/>
         {removing === agent.id ? <span className="connected-agent-confirm" role="group" aria-label={`Disconnect ${agent.name}`}>
-          <button type="button" className="danger" ref={confirm} aria-disabled={!!busy} onClick={() => void disconnect(agent)}>{busy === agent.id ? 'Disconnecting…' : 'Disconnect'}</button>
+          <button type="button" className="danger" ref={confirm} aria-busy={busy === agent.id || undefined} aria-disabled={!!busy} onClick={() => void disconnect(agent)}>{busy === agent.id ? 'Disconnecting…' : 'Disconnect'}</button>
           <button type="button" className="secondary" aria-disabled={!!busy} onClick={() => { if (!busy) { setRemoving(''); setListError(''); } }}>Keep</button>
         </span> : <IconButton icon="trash" label={`Disconnect ${agent.name}`} title={`Disconnect ${agent.name}`} onClick={() => { setListError(''); setRemoving(agent.id); }}/>}
       </li>)}
@@ -150,7 +150,7 @@ export function ConnectedAgents({ csrf, children, adding = false }: { csrf: stri
       }} aria-invalid={!!error} aria-describedby={error ? 'connected-agent-error' : undefined}/></label>
       <p className="muted">This agent acts as you. Only connect one you trust.</p>
       <div className="confirm-layer-actions"><button type="button" className="secondary" onClick={() => { saveSettingsDraft('personal'); location.hash = '#users'; }}>Cancel</button>
-        <button type="submit" disabled={!!busy || !name.trim()}>{busy === 'connect' ? 'Connecting…' : 'Get command'}</button></div>
+        <button type="submit" aria-busy={busy === 'connect' || undefined} disabled={!!busy || !name.trim()}>{busy === 'connect' ? 'Connecting…' : 'Get command'}</button></div>
       {error && <p className="entry-field-error" id="connected-agent-error" data-message="error">{error}</p>}
     </form>;
   return <>{problem}{children(!!agents, adding ? form : rows, agents?.length ?? 0)}

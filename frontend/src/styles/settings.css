@@ -38,11 +38,8 @@
 .github-settings .github-help small { display: block; margin: 8px 0 0; }
 .github-settings .github-other-ways { margin-top: 12px; }
 /* Applies to every settings card, not only GitHub: the 44px floor is the touch-target rule for this page. */
-.github-settings button { min-height: 44px; }
 .github-settings .github-other-ways .actions { margin-top: 8px; }
 .github-settings .issue-intake-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; }
-.github-settings a.github-token-button.secondary { background: var(--sunk); color: var(--ink-soft); border: 1px solid var(--control-line); }
-.github-settings a.github-token-button.secondary:hover { background: var(--hover); }
 @media (max-width: 480px) {
   .github-settings .issue-intake-actions > button { width: 100%; }
 }
@@ -63,12 +60,9 @@
 .notify-choice .phone-alerts { margin-top: 8px; max-width: none; }
 .notify-choice .phone-alerts-form { max-width: none; margin-top: 8px; padding: 12px 14px; }
 .notify-choice a { color: var(--ink); text-decoration: underline; white-space: nowrap; }
-.notify button { min-height: 44px; }
-.notebook-page, .notify, .github-settings { --icon-size: 44px; --button-height: 44px; }
 .notify-choice .notify-app-row { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .notify code { white-space: nowrap; padding: 1px 6px; border-radius: var(--radius-sm); background: var(--sunk); }
 .phone-alerts .phone-alerts-links { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
-.phone-alerts .phone-alerts-links button { min-height: 44px; }
 .notify-address { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
 .notify-address code { flex: 1 1 260px; min-width: 0; padding: 9px 12px; border-radius: var(--radius-sm); background: var(--sunk); white-space: nowrap; overflow-x: auto; }
 .notify-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }

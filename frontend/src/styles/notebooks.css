@@ -22,7 +22,6 @@
 .notebook-page select { min-height: 44px; }
 .page-textarea { min-height: 360px; font-family: var(--font-ui); font-size: 16px; line-height: 1.6; }
 .page-format { display: flex; flex-wrap: wrap; gap: 8px; }
-.page-format .icon-action { width: 44px; min-width: 44px; max-width: none; min-height: 44px; }
 .page-editor-panes { display: grid; gap: var(--space-4); min-width: 0; }
 .page-editor-panes > .page-preview { min-width: 0; overflow-wrap: anywhere; }
 @media screen {
@@ -71,8 +70,6 @@
 .version-facts > span::before { content: '·' / ''; position: absolute; left: 0; width: var(--space-4); text-align: center; }
 .version-status:empty { display: none; }
 .version-status:focus, .old-version article:focus { outline: none; }
-.workbench .old-version .board-scope button { min-height: var(--button-height); }
-.workbench .old-version .board-scope button:not([aria-pressed="true"]):hover { background: transparent; }
 .old-version .page-actions:empty { display: none; }
 /* The view switch and Restore do not fit beside the title on a phone, so they make one line under the subtitle, with
    Restore at its right end. A Restore alone starts the line, under the text. */
@@ -97,7 +94,6 @@
 .workbench .unchanged-fold::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
 .workbench .unchanged-fold:hover { background: transparent; text-decoration: underline; text-underline-offset: .2em; }
 .hand-quick { display: flex; flex-wrap: wrap; gap: 0 6px; align-items: center; font-size: .875rem; }
-.hand-quick button { min-height: 44px; }
 .hand-quick p { margin: 0; }
 .restore-confirm, .hand-off, .hand-status { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); min-width: 0; }
 .restore-confirm h2, .hand-off h2, .hand-status h2 { margin: 0; font-size: .875rem; }
@@ -150,9 +146,6 @@
 .notebook-page:has(> .selection-action) { padding-bottom: 96px; }
 .selection-action { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 12px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--line);  }
 .selection-action .selection-words { flex: 1 1 100%; margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 14px; text-align: center; }
-.selection-action button { min-height: 44px; }
-.hand-off .quiet { color: var(--accent); text-decoration: underline; border: 0; padding: 11px 8px; }
-.hand-off .quiet:hover { background: transparent; color: var(--accent-strong); }
 .hand-status { margin: 16px 0 38px; gap: 12px; }
 .hand-status p { margin: 0; }
 .hand-status-link { color: var(--accent); font-weight: 500; }
@@ -242,11 +235,9 @@
 .review-choices > p { margin: 0; }
 .review-choice-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .review-choice { display: grid; gap: 8px; min-width: 0; }
-.review-choice button { width: 100%; min-height: 44px; }
+.review-choice button { width: 100%; }
 .review-choice p { margin: 0; overflow-wrap: anywhere; }
 .review-choice-discard { padding-top: 16px; border-top: 1px solid var(--line); }
-.review-choice-list .quiet { color: var(--ink); background: transparent; border-color: transparent; text-decoration: underline; text-underline-offset: 3px; }
-.review-choice-list .quiet:hover { color: var(--ink); background: var(--sunk); }
 .review-combined { display: grid; gap: 4px; min-width: 0; padding: 10px 12px; border-radius: var(--radius); background: var(--info); }
 .review-combined p { margin: 0; overflow-wrap: anywhere; }
 .review-combining { display: grid; gap: 8px; min-width: 0; }
@@ -261,7 +252,6 @@
 .review-confirm p { margin: 0; overflow-wrap: anywhere; }
 .review-confirm .review-links { margin-top: 4px; }
 .review-actions { margin: var(--space-2) 0 0; }
-.review-actions button, .review-confirm button { min-height: var(--button-height); }
 @media (width >= 941px) { .notebook-page .review-actions > button:not(.icon-action) { padding-inline: 20px; } }
 /* The way back stands beside the heading. */
 .review-screen .review { margin-top: 0; }
@@ -312,10 +302,6 @@
 .request-templates-panel > summary { font-weight: 500; }
 .workbench p + .actions { margin-top: 14px; }
 
-.workbench .danger { background: light-dark(var(--bad), var(--bad-tint)); color: light-dark(var(--on-accent), var(--bad-strong)); box-shadow: inset 0 0 0 1px light-dark(transparent, var(--bad-line)); }
-.workbench .danger:hover { background: var(--danger-hover); }
-
-
 /* Phone action rows: each action fills the row, so the 390px screens look the same. */
 @media (max-width: 760px) {
   .hand-off button:not(.icon-action) { width: 100%; justify-content: center; }
@@ -335,7 +321,6 @@
 .draft-setup { margin: 0 0 16px; }
 .draft-setup-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--sunk); }
 .draft-setup-bar p { margin: 0; }
-.draft-setup-bar button { min-height: 44px; }
 .draft-setup-card { margin-top: 12px; padding: 16px; }
 .draft-setup-card h3 { margin: 0 0 4px; }
 .draft-setup-card .harness-form { margin: 12px 0; }

@@ -53,7 +53,7 @@ export function SignInPage({ passwordLogin, username, onUsername, secret, onSecr
         <p className="error" data-message="error">{error}</p>
         {error === passwordRefused && <p className="entry-hint">{passwordAdvice}</p>}
       </div>
-      <button type="submit" aria-disabled={pending}>{pending ? 'Signing in…' : 'Sign in'}</button>
+      <button type="submit" aria-busy={pending || undefined} aria-disabled={pending}>{pending ? 'Signing in…' : 'Sign in'}</button>
     </form>
     <ProviderButtons providers={providers} pending={providerPending} onChoose={onProvider} onBack={onProviderBack}/>
   </EntryPage>;

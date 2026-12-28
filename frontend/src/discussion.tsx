@@ -335,7 +335,7 @@ export function Discussion({ children, decision, thread, threadJobs, threadReadO
       ? <button type="submit" className="answer-button" aria-label={answering ? action : 'Send changes'} title={action} disabled={!ready}><Icon name="send"/></button>
       : <button type="submit" className="secondary" disabled={!ready}>{going.length ? `${action} with ${going.length} ${going.length === 1 ? 'note' : 'notes'}` : action}</button>}
     {running && canReadNow && <div className="read-choice">
-      <div role="radiogroup" aria-label="When the agent reads it" aria-describedby="read-choice-note" title={readNote} className="read-choice-options">
+      <div role="radiogroup" aria-label="When the agent reads it" aria-describedby="read-choice-note" title={readNote} className="segments read-choice-options">
         {([['now', 'Interrupt'], ['next', 'Later']] as const).map(([value, label]) => (
           <label key={value}>
             <input type="radio" name="read-choice" value={value} checked={readNow === value} disabled={threadPending}

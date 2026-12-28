@@ -304,7 +304,7 @@ export function OldVersion({ csrf, name, file, version }: { csrf: string; name: 
         {info && <Makers who={info.who} makers={info.makers}/>}
       </span>}
       tools={shown && <>
-        {earlier && changes && <div className="board-scope" role="group" aria-label="Version view">
+        {earlier && changes && <div className="segments board-scope" role="group" aria-label="Version view">
           <button type="button" aria-pressed={!whole} onClick={() => setWhole(false)}>Changes</button>
           <button type="button" aria-pressed={whole} onClick={() => setWhole(true)}>Whole page</button>
         </div>}
@@ -325,7 +325,7 @@ export function OldVersion({ csrf, name, file, version }: { csrf: string; name: 
           <h2>Restore this version?</h2>
           <p>The page will show this old version. The newer text stays in the page's History, so you can get it back.</p>
           <div className="actions">
-            <button type="button" onClick={() => void restore()} disabled={restoring}>{restoring ? 'Restoring…' : 'Restore'}</button>
+            <button type="button" onClick={() => void restore()} aria-busy={restoring || undefined} disabled={restoring}>{restoring ? 'Restoring…' : 'Restore'}</button>
             <button type="button" className="secondary" autoFocus onClick={() => { setCancelled(true); setConfirming(false); }} disabled={restoring}>Cancel</button>
           </div>
         </section>

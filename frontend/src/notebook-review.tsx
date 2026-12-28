@@ -705,7 +705,7 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
               <textarea id={`${headingID}-changes`} ref={changesField} className="page-textarea" rows={4} value={changes} disabled={sendingChanges} aria-invalid={changesError ? true : undefined} onChange={(event) => setChanges(event.target.value)} />
               {changesError && <p data-message="error" className="notebook-error">{changesError}</p>}
               <div className="actions">
-                <button type="submit" disabled={sendingChanges || changes.trim() === ''}>{sendingChanges ? 'Sending…' : 'Send'}</button>
+                <button type="submit" aria-busy={sendingChanges || undefined} disabled={sendingChanges || changes.trim() === ''}>{sendingChanges ? 'Sending…' : 'Send'}</button>
                 <button type="button" className="secondary" onClick={cancelChanges} disabled={sendingChanges}>Cancel</button>
               </div>
             </form>

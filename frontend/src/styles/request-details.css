@@ -77,8 +77,6 @@
 .alerts-control { max-width: 720px; font-size: var(--text); }
 .alerts-control p { margin: 6px 0 0; }
 .alerts-links { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 4px; }
-.alerts-control .quiet { padding: 6px 0; color: var(--accent); text-decoration: underline; }
-.alerts-control .quiet:hover { background: transparent; color: var(--accent-strong); }
 .alerts-panel { margin-top: 20px; max-width: 640px; padding: 14px 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
 .alerts-panel .alerts-title { display: block; font-size: var(--text); }
 .alerts-panel p { margin: 4px 0 0; }
@@ -88,8 +86,6 @@
 .phone-alerts { margin-top: 6px; max-width: 720px; font-size: var(--text); }
 .phone-alerts p { margin: 6px 0 0; }
 .phone-alerts-links { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 4px; }
-.phone-alerts .quiet { padding: 6px 0; color: var(--accent); text-decoration: underline; }
-.phone-alerts .quiet:hover { background: transparent; color: var(--accent-strong); }
 .phone-alerts-form { display: grid; gap: 10px; max-width: 640px; margin-top: 10px; padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
 .phone-alerts-form a { color: var(--accent); font-weight: 500; }
 .phone-alerts-privacy { padding: 10px 12px; border-radius: var(--radius); background: var(--warn-tint); }
@@ -145,10 +141,6 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 /* At the top, so a page that fills the screen does not scroll by their one pixel. */
 [data-announcer] { top: 0; }
-.workbench .thread-review :is(.pr-link:not(.result-place), .download-link) { display: inline-flex; align-items: center; min-height: var(--button-height); padding: 4px 10px; border-radius: var(--radius); background: var(--action); color: var(--on-action); font-weight: 500; text-decoration: none; }
-.workbench .thread-review :is(.pr-link:not(.result-place), .download-link):hover { background: var(--action-strong); }
-.workbench .thread-review :is(.pr-link, .download-link).secondary { background: var(--panel); color: var(--ink-soft); border: 1px solid var(--control-line); }
-.workbench .thread-review :is(.pr-link, .download-link).secondary:hover { background: var(--hover); }
 .result-destination { margin: 0; font-size: var(--text); }
 .given-notes summary { width: fit-content; color: var(--ink-soft); }
 /* The hidden words of a row stay inside the list that scrolls. */
@@ -274,8 +266,6 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
 .workbench .thread-result .ticket-facts .ticket-marks > .mark-chip { font: var(--type-small); background: transparent; }
 .workbench .thread-result .ticket-facts button.mark-chip:hover { background: var(--hover); }
 .thread-result .ticket-properties .mark-chip + [data-mark=labels]:not([aria-expanded=true]) { color: var(--muted); }
-.workbench .thread-review .ticket-choice .secondary { border: 1px solid var(--control-line); }
-.workbench .thread-review .ticket-choice .secondary:hover { background: var(--hover); }
 .workbench .ticket-facts .state-done { color: var(--ok); }
 .thread-result .agent-byline > .ticket-agent { color: var(--ink); }
 .assignee-menu[data-search] .assignee-group-name { padding-block: 8px; }

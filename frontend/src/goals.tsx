@@ -224,7 +224,7 @@ export function GoalForm({ csrf, repositories, cancel, people, creator }: GoalPe
       </div>
       {error && <p className="notice error" data-message="error">{error}</p>}
       <div className="goal-actions">
-        <button type="submit" disabled={pending || !project} aria-describedby={!pending && !project ? 'goal-create-reason' : undefined}>{pending ? 'Creating…' : 'Create goal'}</button>
+        <button type="submit" aria-busy={pending || undefined} disabled={pending || !project} aria-describedby={!pending && !project ? 'goal-create-reason' : undefined}>{pending ? 'Creating…' : 'Create goal'}</button>
         {!pending && !project && <p className="muted disabled-reason" id="goal-create-reason">Choose a project to create a goal.</p>}
         {cancel && <button type="button" className="secondary" onClick={cancel}>Cancel</button>}
       </div>
@@ -404,7 +404,7 @@ function GoalEditor({ csrf, goal, saved, fail }: { csrf: string; goal: Goal; sav
       <input id="edit-goal-name" autoFocus name="name" maxLength={80} required autoComplete="off" value={name} onChange={(event) => setName(event.target.value)}/>
       <label htmlFor="edit-goal-description">What does done look like? (optional)</label>
       <textarea id="edit-goal-description" name="description" rows={3} maxLength={1000} value={description} onChange={(event) => setDescription(event.target.value)}/>
-      <button type="submit" disabled={pending}>{pending ? 'Saving…' : 'Save goal'}</button>
+      <button type="submit" aria-busy={pending || undefined} disabled={pending}>{pending ? 'Saving…' : 'Save goal'}</button>
     </form>
   );
 }
@@ -494,7 +494,7 @@ export function ThreadGoalControl({ threadID, repository, goal, csrf, changed }:
     <form className="thread-goal" onSubmit={save} aria-label="Ticket goal">
       <GoalSelect id="thread-goal-select" label="Change goal" csrf={csrf} repository={repository} value={choice} current={goal} onChange={setChoice} disabled={pending}/>
       <div className="goal-actions">
-        <button type="submit" className="secondary" disabled={pending || unchanged} aria-describedby={unchanged && !pending ? 'thread-goal-save-reason' : undefined}>{pending ? 'Saving…' : 'Save goal'}</button>
+        <button type="submit" className="secondary" aria-busy={pending || undefined} disabled={pending || unchanged} aria-describedby={unchanged && !pending ? 'thread-goal-save-reason' : undefined}>{pending ? 'Saving…' : 'Save goal'}</button>
         {unchanged && !pending && <span className="muted disabled-reason" id="thread-goal-save-reason">Pick a different goal to turn on Save.</span>}
       </div>
       {notice && <p className="muted" data-message="note">{notice}</p>}

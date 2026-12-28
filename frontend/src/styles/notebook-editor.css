@@ -40,8 +40,6 @@
 .note-meta .live-roster { color: var(--ink-soft); }
 .writing-page .live-suggest-bar { border-bottom: 0; }
 .writing-page .live-suggest-actions { padding: var(--space-1); background: var(--sunk); border-radius: var(--radius-md); }
-.writing-page .live-suggest-actions .secondary { background: var(--panel); border-color: transparent; box-shadow: var(--shadow-card); }
-.writing-page .live-suggest-actions .secondary:hover { background: var(--hover); }
 @media (width < 941px), (any-pointer: coarse) {
   .writing-page .note-project { min-height: 44px; }
   .writing-page .cm-md-li:has(.cm-md-task-box) { padding-block: 8px; }
@@ -131,7 +129,6 @@
 .cm-table:hover .cm-table-tools > span, .cm-table:focus-within .cm-table-tools > span, .cm-focused .cm-table:has(.cm-table-active) .cm-table-tools > span { visibility: visible; }
 @media (max-width: 700px) {
   .cm-table-head:has(.cm-table-tools) { padding-top: 48px; }
-  .cm-table-tools button.icon-action { width: 44px; height: 44px; }
   .cm-table-cell { min-height: 44px; padding-block: var(--space-2); }
 }
 .markdown-editor .cm-widgetBuffer { display: inline; width: 0; height: 1em; vertical-align: baseline; }
@@ -267,7 +264,6 @@
 .live-status[data-tone="ok"] { color: var(--ok); }
 .live-status[data-tone="warn"] { color: var(--warn); }
 .live-status[data-tone="error"] { color: var(--bad); }
-.live-gate .actions button { min-height: 44px; }
 .live-gate .actions .live-discard { color: var(--bad); border-color: var(--bad-line); }
 .live-gate .actions .live-discard:hover { background: var(--bad-tint); color: var(--bad-strong); }
 .live-waiting-review { display: grid; gap: var(--space-2); margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--line); }
@@ -356,8 +352,6 @@
 .live-instruct .live-instruct-row textarea:focus { outline: none; box-shadow: none; }
 .live-instruct-row textarea::placeholder { color: var(--muted); }
 .live-instruct-chip { display: inline-flex; flex: none; align-self: flex-start; align-items: center; max-width: 45%; margin-top: 4px; padding: 2px 6px; overflow: hidden; border-radius: var(--radius); background: var(--accent-tint); color: var(--accent); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-.live-instruct .live-instruct-send { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; min-height: 0; margin-bottom: 1px; padding: 0; border: 0; border-radius: var(--radius); background: transparent; color: var(--accent); }
-.live-instruct .live-instruct-send:hover { background: var(--hover); }
 .live-instruct-send svg { width: 16px; height: 16px; }
 .live-instruct-agents { margin: 0; padding: var(--space-1); list-style: none; }
 .live-instruct-agents li { padding: 6px var(--space-2); border-radius: var(--radius-lg); cursor: pointer; }
@@ -378,7 +372,6 @@
 .live-suggest-bar .notebook-error { flex: 1 0 100%; margin: 0; }
 .live-suggest-count { display: flex; align-items: center; gap: var(--space-2); min-width: 0; margin: 0; font-weight: 500; }
 .live-suggest-actions, .live-suggest-pop-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.live-suggest-bar button, .live-suggest-pop button { display: inline-flex; align-items: center; justify-content: center; min-height: 32px; padding: 0 var(--space-3); border-radius: var(--radius); font-size: var(--text); font-weight: 500; }
 .live-suggest-bar .live-ghost { border: 0; background: transparent; color: var(--ink-soft); }
 .live-suggest-bar .live-ghost:hover { background: var(--hover); color: var(--ink); }
 .writing-page .page-editor { position: relative; }
@@ -428,13 +421,11 @@
 .markdown-editor .live-caret[data-spot="below"] .live-caret-name { bottom: auto; top: calc(100% + 1px); }
 @keyframes live-caret-name { 0%, 90% { opacity: 1; visibility: visible; } 100% { opacity: 0; visibility: hidden; } }
 @media (width < 941px) {
-  .live-suggest-bar button, .live-suggest-pop button { min-height: 44px; min-width: 44px; }
   .workbench .live-roster, .live-agents button { min-height: 44px; }
   .workbench .live-roster { margin-left: 0; }
   .live-instruct-row { min-height: 44px; }
   .live-instruct-row textarea { min-height: 44px; padding: 10px 0; font-size: 16px; line-height: 22px; }
   .live-instruct-chip { margin-top: 9px; }
-  .live-instruct .live-instruct-send { width: 44px; height: 44px; margin-bottom: -1px; }
   .live-agents .live-agent-icon, .live-suggest-bar .live-agent-icon { width: 44px; min-height: 44px; }
 }
 @media (max-width: 640px) {
@@ -459,8 +450,6 @@
 .live-comment-head { display: flex; align-items: center; gap: var(--space-1); }
 .live-comment-quote { overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
 .live-comment-head .live-comment-quote { flex: 1; min-width: 0; padding-left: var(--space-2); border-left: 2px solid var(--line-strong); }
-.live-comment-card .icon-action { flex: none; width: 28px; min-width: 0; height: 28px; min-height: 0; margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; color: var(--ink-soft); }
-.live-comment-card .icon-action:hover { background: var(--hover); color: var(--ink); }
 .live-comment-messages { display: grid; gap: var(--space-3); max-height: min(50dvh, 400px); margin: 0; padding: 0; overflow-y: auto; list-style: none; }
 .live-comment-message { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 2px var(--space-2); }
 .live-comment-by { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); min-width: 0; }
@@ -469,9 +458,6 @@
 .live-comment-resolved { display: flex; align-items: center; gap: var(--space-1); color: var(--ink-soft); }
 .live-comment-resolved svg, .live-comment-done svg { width: 16px; height: 16px; color: var(--ok); }
 .live-comment-field { display: grid; gap: var(--space-1); }
-.live-comment-card .live-instruct-send { flex: none; width: 28px; min-width: 0; height: 28px; min-height: 0; margin: 0 0 1px; padding: 0; border: 0; background: transparent; color: var(--accent); }
-.live-comment-card .live-instruct-send:hover { background: var(--hover); }
-.workbench .live-comment-card .live-instruct-send:disabled:not(.icon-action, .shell-icon, .assignee-option, .undo-chip) { background: transparent; box-shadow: none; color: var(--muted); }
 .live-comment-card .live-instruct-row textarea:focus { outline: none; box-shadow: none; }
 .live-comment-card .notebook-error { margin: 0; }
 .workbench .live-comment-count { color: var(--ink-soft); font-size: var(--text); font-weight: 500; font-variant-numeric: tabular-nums; }
@@ -481,10 +467,6 @@
 .live-comment-list .live-comment-quote { padding-left: var(--space-2); border-left: 2px solid var(--control-line); }
 .history-row { --face-text: .875rem; }
 .live-comment-list .live-comment-quote, .live-comment-first { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (width < 941px) {
-  .live-comment-card .icon-action, .live-comment-card .live-instruct-send { width: 44px; height: 44px; }
-  .live-comment-card .live-instruct-send { margin-bottom: -1px; }
-}
 @media (max-width: 640px) {
   .live-comment-card.is-sheet { width: auto; }
   /* The tools stand clear of the docked field, one line high, and leave while a comment is open. */

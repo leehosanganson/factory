@@ -174,7 +174,7 @@ function InstructInput({ id, label, placeholder, agents, initialAgent = null, te
           onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
           onKeyDown={onKeyDown}
           onBlur={() => setClosed(mention?.from ?? -1)} />
-        <button type="button" className="live-instruct-send" aria-label="Send to the agent" title="Send (Enter)" disabled={busy || tooLong}
+        <button type="button" className="icon-action live-instruct-send" aria-busy={busy || undefined} aria-label="Send to the agent" title="Send (Enter)" disabled={busy || tooLong}
           onMouseDown={(event) => event.preventDefault()} onClick={() => void submit()}><Icon name={busy ? 'progress' : 'send'} /></button>
       </div>
       {open && <ul id={listId} role="listbox" className="live-instruct-agents" aria-label="Agents">

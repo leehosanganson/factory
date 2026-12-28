@@ -14,7 +14,6 @@
 .github-picture-card > i + i { width: 60%; }
 .github-settings .github-new-token { align-items: center; gap: var(--space-2) var(--space-3); margin-top: var(--space-4); font-size: .875rem; }
 .github-kept { margin-left: auto; font-size: .875rem; }
-@media (min-width: 941px) { .github-settings:has(.github-paste) { --button-height: 30px; } }
 .github-paste { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); }
 .github-form .github-paste > * { min-height: 0; height: var(--button-height); margin: 0; padding-block: 0; }
 .github-by-hand { max-width: 34rem; font-size: .875rem; }
@@ -32,10 +31,6 @@
 .github-confirm { display: grid; gap: 8px; max-width: 560px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
 .github-confirm p { margin: 0; }
 :is(.github-settings, .teammates-settings) .actions { display: flex; flex-wrap: wrap; gap: 8px; }
-:is(.github-settings, .teammates-settings) .danger { background: var(--bad); color: var(--on-accent); border: 0; }
-:is(.github-settings, .teammates-settings) .danger:hover { background: var(--bad-strong); }
-.workbench :is(.github-settings, .teammates-settings) .github-danger { min-height: 44px; padding: 10px 14px; background: var(--panel); color: var(--bad); border: 1px solid var(--bad-line); font-weight: 500; }
-.workbench :is(.github-settings, .teammates-settings) .github-danger:hover { background: var(--bad-tint); color: var(--bad-strong); }
 .thread-job > .interrupted-note { grid-column: 1 / -1; margin: 8px 0 0; }
 @media (any-pointer: coarse) {
   .start-again button { min-height: 44px; }

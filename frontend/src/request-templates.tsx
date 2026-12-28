@@ -119,7 +119,7 @@ export function SaveAsTemplate({ csrf, project, task, agent, agents, admin, onCl
     <p className="muted" id="save-template-help">Everyone on {folderLabel(project).text} can use it.</p>
     {error && <p className="error" data-message="error">{error}</p>}
     <div className="actions">
-      <button type="submit" disabled={busy || !name.trim()} aria-describedby={!busy && !name.trim() ? 'save-template-reason' : undefined}>{busy ? 'Saving…' : 'Save'}</button>
+      <button type="submit" aria-busy={busy || undefined} disabled={busy || !name.trim()} aria-describedby={!busy && !name.trim() ? 'save-template-reason' : undefined}>{busy ? 'Saving…' : 'Save'}</button>
       {!busy && !name.trim() && <span className="visually-hidden" id="save-template-reason">Enter a name to save it.</span>}
       <button type="button" className="secondary" disabled={busy} onClick={onClose}>Cancel</button>
     </div>
@@ -216,7 +216,7 @@ export function RequestTemplatesPanel({ csrf, repositories, agents }: { csrf: st
                 <textarea id={`template-task-${template.id}`} rows={4} maxLength={262144} required value={task} onChange={(event) => setTask(event.target.value)}/>
               </>}
               <div className="actions">
-                <button type="submit" disabled={busy || !name.trim() || (editing.mode === 'edit' && !task.trim())} aria-describedby={!busy && (!name.trim() || (editing.mode === 'edit' && !task.trim())) ? `template-save-reason-${template.id}` : undefined}>{busy ? 'Saving…' : 'Save changes'}</button>
+                <button type="submit" aria-busy={busy || undefined} disabled={busy || !name.trim() || (editing.mode === 'edit' && !task.trim())} aria-describedby={!busy && (!name.trim() || (editing.mode === 'edit' && !task.trim())) ? `template-save-reason-${template.id}` : undefined}>{busy ? 'Saving…' : 'Save changes'}</button>
                 {!busy && (!name.trim() || (editing.mode === 'edit' && !task.trim())) && <p className="muted disabled-reason" id={`template-save-reason-${template.id}`}>{!name.trim() ? 'Enter a name to save it.' : 'Enter a ticket to save it.'}</p>}
                 <button type="button" className="secondary" disabled={busy} onClick={() => setEditing(null)}>Cancel</button>
               </div>
@@ -349,7 +349,7 @@ function EditSavedRequest({ csrf, agents, template, onClose }: { csrf: string; a
       {error && <p className="error" data-message="error">{error}</p>}
       <div className="composer-actions">
         <button type="button" className="secondary" disabled={busy} onClick={onClose}>Cancel</button>
-        <button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</button>
+        <button type="submit" aria-busy={busy || undefined} disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</button>
       </div>
     </form>
   </Sheet>;

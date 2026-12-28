@@ -75,7 +75,7 @@ function CommentField({ label, text, onText, send, stopped = '' }: { label: stri
         <textarea ref={input} id={fieldID} rows={1} aria-label={label} placeholder={label} value={text} readOnly={busy} autoComplete="off"
           aria-invalid={error || tooLong ? true : undefined} aria-describedby={described}
           onChange={(event) => { onText(event.target.value); if (error) setError(''); }} onKeyDown={onKeyDown}/>
-        <button type="button" className="live-instruct-send" aria-label="Send" title="Send (Enter)" disabled={busy || !body || tooLong || !!stopped}
+        <button type="button" className="icon-action live-instruct-send" aria-busy={busy || undefined} aria-label="Send" title="Send (Enter)" disabled={busy || !body || tooLong || !!stopped}
           onMouseDown={(event) => event.preventDefault()} onClick={() => void submit()}><Icon name={busy ? 'progress' : 'send'}/></button>
       </div>
       {length >= counterFrom && <p id={`${fieldID}-count`} className="live-instruct-count" data-over={tooLong || undefined}>{length.toLocaleString('en-US')} / {maxCommentLength.toLocaleString('en-US')}</p>}

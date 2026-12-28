@@ -149,7 +149,7 @@ function Detail({ item, csrf, changed, forgotten }: { item: Compute; csrf: strin
       <strong>Forget {name}?</strong><p>Its name and pause setting will be lost.</p>
       <button autoFocus className="secondary" disabled={busy} onClick={() => { restoreFocus.current = 'forget'; setForget(false); setError(''); }}>Cancel</button>{' '}
       <button className="danger" disabled={busy} onClick={() => void change()}>Forget</button>
-    </div> : <div><button ref={forgetButton} className="secondary agent-remove" disabled={busy} onClick={() => setForget(true)}>Forget compute</button></div>)}
+    </div> : <div><button ref={forgetButton} className="danger-text agent-remove" disabled={busy} onClick={() => setForget(true)}>Forget compute</button></div>)}
     {error && <p className="error" data-message="error">{error}</p>}
   </>;
 }

@@ -1,0 +1,44 @@
+/* A plain button makes the decision. Links that act as buttons share its shape. */
+button, .main, .secondary, .page-create, .icon-action, .segments label {
+  --face: var(--action);
+  --over: color-mix(in srgb, var(--face) 89%, black);
+  --down: color-mix(in srgb, var(--face) 77%, black);
+  appearance: none; min-height: var(--button-height); min-width: var(--button-height); padding: 0 var(--space-3);
+  border: 0; border-radius: var(--radius); background: var(--face); color: var(--on-action);
+  font: inherit; font-size: var(--text); font-weight: 600; text-decoration: none; cursor: pointer;
+  transition: background-color 110ms var(--ease);
+}
+a:is(.main, .secondary, .page-create) { display: inline-flex; align-items: center; justify-content: center; }
+.secondary, .assignee-trigger, button.draft-chip {
+  --face: var(--button-face); --over: var(--button-over); --down: var(--button-down);
+  color: var(--ink); font-weight: 500;
+}
+.quiet, .icon-action, .page-create, .segments > :is(button, label), :is(.is-compact, .is-quiet) > .assignee-trigger {
+  --face: transparent; --over: var(--hover); --down: var(--button-down);
+  color: var(--ink-soft); font-weight: 500;
+}
+.icon-action { position: relative; display: inline-grid; place-items: center; vertical-align: middle; flex: none; width: var(--button-height); padding: 0; }
+.icon-action > svg { width: 16px; height: 16px; }
+.icon-action:is(:hover, :focus-visible) { z-index: 3; }
+.page-create { color: var(--accent); font-weight: 600; white-space: nowrap; }
+.danger-text, .danger-icon { --face: transparent; --over: var(--bad-tint); --down: color-mix(in srgb, var(--bad) 20%, var(--panel)); color: var(--bad); }
+.danger { --face: var(--bad); color: var(--on-accent); }
+
+.segments { display: inline-flex; }
+.segments > :is(button, label) { position: relative; padding-inline: 10px; }
+.segments label { display: grid; place-items: center; }
+.segments input { position: absolute; inset: 0; margin: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.segments > :is([aria-pressed=true], label:has(:checked)) { color: var(--accent); font-weight: 600; }
+.segments > :is([aria-pressed=true], label:has(:checked))::before {
+  content: ''; position: absolute; inset: auto 9px 0; height: 2px; border-radius: 2px; background: currentColor;
+}
+
+:where(button, .main, .secondary, .page-create, .icon-action, .segments label):hover,
+:where(.secondary, .icon-action, .assignee-trigger)[aria-expanded=true] { background: var(--over); }
+:where(button, .main, .secondary, .page-create, .icon-action, .segments label):active { background: var(--down); transition-duration: 40ms; }
+button:is(:disabled, [aria-disabled=true]) { opacity: 1; background: var(--button-off); color: var(--muted); cursor: not-allowed; }
+button[aria-busy=true] { background: var(--accent-tint); color: var(--accent); cursor: wait; box-shadow: inset 0 -2px var(--accent); }
+body :is(button, a, summary, select, [role="button"], input[type="radio"]):focus-visible,
+body :is(input:not([type="radio"]), textarea):focus, body .segments label:has(:focus-visible) {
+  outline: 2px solid var(--focus); outline-offset: 1px; box-shadow: 0 0 0 4px var(--focus-soft);
+}
