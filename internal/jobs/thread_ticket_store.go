@@ -54,6 +54,9 @@ func (s *SQLiteStore) CreateTicketAs(idempotencyKey, principalID string, ticket 
 	if err := s.insertTicket(ctx, tx, threadID, principalID, ticket); err != nil {
 		return ThreadSnapshot{}, false, err
 	}
+	if err := insertCriteria(ctx, tx, threadID, principalID, ticket.Via, ticket.Criteria); err != nil {
+		return ThreadSnapshot{}, false, err
+	}
 	if err := s.linkGoalTicket(ctx, tx, threadID, principalID, ticket); err != nil {
 		return ThreadSnapshot{}, false, err
 	}
@@ -272,6 +275,9 @@ func (s *PostgresStore) CreateTicketAs(idempotencyKey, principalID string, ticke
 		return ThreadSnapshot{}, false, err
 	}
 	if err := s.insertTicket(ctx, tx, threadID, principalID, ticket); err != nil {
+		return ThreadSnapshot{}, false, err
+	}
+	if err := insertCriteria(ctx, tx, threadID, principalID, ticket.Via, ticket.Criteria); err != nil {
 		return ThreadSnapshot{}, false, err
 	}
 	if err := s.linkGoalTicket(ctx, tx, threadID, principalID, ticket); err != nil {

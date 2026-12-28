@@ -12,9 +12,10 @@ import (
 // threadBoardFields are the board fields every Thread projection carries. Priority and labels are omitted
 // while unset. Position is always there; higher sorts first.
 type threadBoardFields struct {
-	Priority string   `json:"priority,omitempty"`
-	Labels   []string `json:"labels,omitempty"`
-	Position int64    `json:"position"`
+	CriteriaSummary *restjobs.CriteriaSummary `json:"criteria_summary,omitempty"`
+	Priority        string                    `json:"priority,omitempty"`
+	Labels          []string                  `json:"labels,omitempty"`
+	Position        int64                     `json:"position"`
 }
 
 func boardFields(thread restjobs.Thread) threadBoardFields {
@@ -22,7 +23,7 @@ func boardFields(thread restjobs.Thread) threadBoardFields {
 }
 
 func summaryBoardFields(thread restjobs.ThreadSummary) threadBoardFields {
-	return threadBoardFields{Priority: thread.Priority, Labels: thread.Labels, Position: thread.Position}
+	return threadBoardFields{CriteriaSummary: thread.CriteriaSummary, Priority: thread.Priority, Labels: thread.Labels, Position: thread.Position}
 }
 
 type threadBoardResponse struct {

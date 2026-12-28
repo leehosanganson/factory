@@ -327,5 +327,7 @@ func (h *Handler) completedThreadView(r *http.Request, snapshot restjobs.ThreadS
 		snapshot.Thread.State = restjobs.DeriveThreadState(restjobs.SummarizeThread(snapshot))
 		return snapshot
 	}
-	return h.projectDashboardThread(snapshot, caller.ID)
+	view := h.projectDashboardThread(snapshot, caller.ID)
+	view.OpenCriteria = snapshot.OpenCriteria
+	return view
 }

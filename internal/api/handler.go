@@ -828,7 +828,7 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 		return
 	}
 	for name := range fields {
-		if name != "repository" && name != "task" && name != "agent" && name != "sources" && name != "web_research" && name != "start" && name != "owner" {
+		if name != "repository" && name != "task" && name != "agent" && name != "sources" && name != "web_research" && name != "start" && name != "owner" && name != "criteria" {
 			writeError(w, http.StatusBadRequest, "unknown_field", "Request contains an unsupported field.")
 			return
 		}
@@ -842,7 +842,15 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 		writeAgentRefusal(w, "Create the ticket with start false, then give it an agent.")
 		return
 	}
-	if ticket != nil {
+	var criteria []string
+	if raw, exists := fields["criteria"]; exists {
+		if string(raw) == "null" || json.Unmarshal(raw, &criteria) != nil {
+			h.writeManagerError(w, restjobs.ErrInvalidInput)
+			return
+		}
+		delete(fields, "criteria")
+	}
+	if ticket != nil || criteria != nil || fields["start"] != nil {
 		delete(fields, "start")
 		delete(fields, "owner")
 		if body, err = json.Marshal(fields); err != nil {
@@ -895,9 +903,10 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 	}
 	sessions := h.config.RemoteWorkerAPI != nil && (folder || isDashboardSubmitter(r) || h.config.RequireWorkerReadiness)
 	if ticket != nil {
-		h.createTicket(w, r, threadStore, keyValues[0], caller, restjobs.Ticket{Repository: request.Repository, Task: request.Task, Owner: ticket.owner, Via: agent.Name, Sessions: sessions})
+		h.createTicket(w, r, threadStore, keyValues[0], caller, restjobs.Ticket{Repository: request.Repository, Task: request.Task, Criteria: criteria, Owner: ticket.owner, Via: agent.Name, Sessions: sessions})
 		return
 	}
+	request.InitialCriteria = criteria
 	admit := threadStore.AdmitThreadAs
 	if sessions {
 		admit = threadStore.AdmitSessionThreadAs
@@ -935,9 +944,16 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 		h.writeManagerError(w, err)
 		return
 	}
+	lines, err := person.threadCriteria(r.Context(), snapshot)
+	if err != nil {
+		h.writeManagerError(w, err)
+		return
+	}
+	criteria := h.criteriaFields(lines)
 	goal := threadGoalRef(person, snapshot.Thread.ID)
 	if teammateView {
 		response := h.projectTeammateThreadDetail(snapshot, caller.ID)
+		response.criteriaFields = criteria
 		response.Goal = goal
 		if response.Assets, err = h.threadAssets(r.Context(), person, snapshot, anySlice(response.Jobs)); err != nil {
 			h.writeManagerError(w, err)
@@ -953,7 +969,7 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 			h.writeManagerError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, dashboardThreadDetailResponse{Thread: h.projectDashboardThread(snapshot, caller.ID), Jobs: jobs, Goal: goal, Assets: assets})
+		writeJSON(w, http.StatusOK, dashboardThreadDetailResponse{criteriaFields: criteria, Thread: h.projectDashboardThread(snapshot, caller.ID), Jobs: jobs, Goal: goal, Assets: assets})
 		return
 	}
 	title := restjobs.SnapshotTitle(snapshot)
@@ -967,7 +983,7 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 		h.writeManagerError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, threadDetailResponse{ThreadSnapshot: shown, AssetID: h.ticketAssetID(id), Title: title, Goal: goal, Assets: assets})
+	writeJSON(w, http.StatusOK, threadDetailResponse{criteriaFields: criteria, ThreadSnapshot: shown, AssetID: h.ticketAssetID(id), Title: title, Goal: goal, Assets: assets})
 }
 
 func (h *Handler) createJob(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {

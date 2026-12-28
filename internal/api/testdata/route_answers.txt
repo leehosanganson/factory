@@ -165,6 +165,11 @@
 /v1/threads/{thread}/position/
 /v1/threads/{thread}/position/extra
 /v1/threads//position
+/v1/threads/{thread}/criteria/
+/v1/threads/{thread}/criteria//position
+/v1/threads/{thread}/criteria/line/extra
+/v1/threads/{thread}/criteria/line/position/extra
+/v1/threads//criteria
 /v1/threads/{thread}/assets
 /v1/threads/{thread}/assets/
 /v1/threads/{thread}/assets/{asset}/extra
@@ -543,6 +548,17 @@
 /v1/threads/{thread}/priority
 /v1/threads/{thread}/labels
 /v1/threads/{thread}/position
+/v1/threads/{thread}/criteria/line/position
+
+  dashboard admin, dashboard submitter, submitter token: GET HEAD PUT PATCH DELETE OPTIONS 404 not_found; POST 400 malformed_json
+  operator token, shared key: GET HEAD PUT PATCH DELETE OPTIONS 405 "POST" method_not_allowed; POST 400 malformed_json
+  worker token, no sign-in: any 401 unauthenticated
+/v1/threads/{thread}/criteria
+
+  dashboard admin, dashboard submitter, submitter token: GET HEAD POST PATCH DELETE OPTIONS 404 not_found; PUT 428 precondition_required
+  operator token, shared key: GET HEAD POST PATCH OPTIONS 405 "PUT, DELETE" method_not_allowed; PUT 428 precondition_required; DELETE 404 not_found
+  worker token, no sign-in: any 401 unauthenticated
+/v1/threads/{thread}/criteria/line
 
   dashboard admin, dashboard submitter, submitter token: GET HEAD POST PATCH OPTIONS 404 not_found; PUT DELETE 400 invalid_request
   operator token, shared key: GET HEAD POST PATCH OPTIONS 405 "PUT, DELETE" method_not_allowed; PUT DELETE 400 invalid_request

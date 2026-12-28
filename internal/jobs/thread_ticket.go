@@ -3,6 +3,7 @@ package restjobs
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"time"
 )
@@ -10,8 +11,9 @@ import (
 // Ticket creates a Todo without a run, except when PlanAgent starts an agent in the same transaction.
 // Its first Job runs Task in Repository once an agent is assigned.
 type Ticket struct {
-	Repository string `json:"repository"`
-	Task       string `json:"task"`
+	Criteria   []string `json:"criteria,omitempty"`
+	Repository string   `json:"repository"`
+	Task       string   `json:"task"`
 	// Owner is the person responsible; empty leaves the ticket unassigned.
 	Owner string `json:"owner,omitempty"`
 	// Via names the connected agent that filed the ticket for its submitter; see Thread.Via.
@@ -55,6 +57,10 @@ func normalizeTicket(key, principalID string, ticket Ticket, maxTaskBytes int) (
 		return "", "", Ticket{}, err
 	}
 	normalized := ticket
+	normalized.Criteria, err = normalizeCriteria(ticket.Criteria)
+	if err != nil {
+		return "", "", Ticket{}, err
+	}
 	normalized.Repository, normalized.Task = request.Repository, request.Task
 	if ticket.Via != "" && !ValidAgentKeyName(ticket.Via) {
 		return "", "", Ticket{}, ErrInvalidInput
@@ -93,7 +99,7 @@ func sameTicketInput(old, ticket Ticket) bool {
 	if ticket.PlanGoal != "" {
 		old.Task = ticket.Task
 	} // A retry can follow an edit to the goal.
-	return old == ticket
+	return reflect.DeepEqual(old, ticket)
 }
 
 // normalizeAgentAssignment checks an assignment's actor, optional idempotency key and agent.
@@ -193,7 +199,11 @@ func (m *LocalManager) CreateTicketAs(idempotencyKey, principalID string, ticket
 	now := time.Now().UTC()
 	m.nextSequence++
 	input := ticket
-	thread := &threadRecord{id: threadID, submitter: principalID, createdAt: now, task: ticket.Task, repository: ticket.Repository, via: ticket.Via, sequence: m.nextSequence, ticket: &input, position: m.newThreadPositionLocked(now)}
+	lines, err := initialCriteria(input.Criteria, principalID, ticket.Via)
+	if err != nil {
+		return ThreadSnapshot{}, false, err
+	}
+	thread := &threadRecord{criteria: lines, id: threadID, submitter: principalID, createdAt: now, task: ticket.Task, repository: ticket.Repository, via: ticket.Via, sequence: m.nextSequence, ticket: &input, position: m.newThreadPositionLocked(now)}
 	if ticket.Owner != "" {
 		thread.owner, thread.ownerBy, thread.ownerAt = ticket.Owner, principalID, &now
 		m.notifyAssignedLocked(threadID, principalID, ticket.Owner, now)

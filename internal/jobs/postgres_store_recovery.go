@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 )
 
@@ -111,11 +112,11 @@ func (s *PostgresStore) admitThreadAs(idempotencyKey, principalID string, reques
 	var existingThreadSessions bool
 	err = tx.QueryRowContext(ctx, `SELECT i.thread_id,i.request_json,t.thread_sessions FROM factory_thread_idempotency i JOIN factory_threads t ON t.id=i.thread_id WHERE i.principal_id=$1 AND i.key=$2`, principalID, key).Scan(&threadID, &raw, &existingThreadSessions)
 	if err == nil {
-		var existing Request
+		var existing threadAdmission
 		if json.Unmarshal([]byte(raw), &existing) != nil {
 			return ThreadSnapshot{}, false, errors.New("PostgreSQL Thread record is invalid")
 		}
-		if !sameRequest(existing, normalized) || existingThreadSessions != threadSessions {
+		if !sameRequest(existing.Request, normalized) || !slices.Equal(existing.Criteria, normalized.InitialCriteria) || existingThreadSessions != threadSessions {
 			return ThreadSnapshot{}, false, ErrIdempotencyConflict
 		}
 		snapshot, err := s.threadSnapshotTx(ctx, tx, threadID, "")
@@ -160,7 +161,14 @@ func (s *PostgresStore) admitThreadAs(idempotencyKey, principalID string, reques
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_jobs(thread_id,job_id,position) VALUES($1,$2,1)`, threadID, jobID); err != nil {
 		return ThreadSnapshot{}, false, errors.New("persist initial PostgreSQL Thread membership")
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_idempotency(principal_id,key,thread_id,request_json) VALUES($1,$2,$3,$4)`, principalID, key, threadID, string(requestJSON)); err != nil {
+	if err := insertCriteria(ctx, tx, threadID, principalID, "", normalized.InitialCriteria); err != nil {
+		return ThreadSnapshot{}, false, err
+	}
+	admissionJSON, err := json.Marshal(threadAdmission{normalized, normalized.InitialCriteria})
+	if err != nil {
+		return ThreadSnapshot{}, false, ErrInvalidInput
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_idempotency(principal_id,key,thread_id,request_json) VALUES($1,$2,$3,$4)`, principalID, key, threadID, string(admissionJSON)); err != nil {
 		return ThreadSnapshot{}, false, errors.New("persist PostgreSQL Thread idempotency key")
 	}
 	if err := insertPostgresEvent(ctx, tx, jobID, "queued", "Job admitted", s.config.MaxEventsPerJob); err != nil {
