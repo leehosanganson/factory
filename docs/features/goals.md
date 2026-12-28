@@ -9,6 +9,14 @@ A goal is a named group of related requests in one project. It shows how many of
 - The owner of a request, or an operator, can attach it to a goal or detach it. The goal must be open and in the same project as the request.
 - Deleting a goal detaches its requests; the requests themselves remain.
 
+## Planning together
+
+A goal editor can ask a person or an agent to plan an open goal. Factory creates a ticket called **Plan: <goal name>** with the description, due date and open ticket titles. Only one planning ticket can be open at a time. It does not count toward progress or the limit of 200 requests.
+
+An assigned agent starts as usual. Tickets it hands in are **proposals**, not work orders. A suggested assignee starts nothing. Notes are saved as usual. Only people who can open the planning ticket see its proposals. An editor who can see a proposal can accept it, dismiss it or restore it. Acceptance creates one unassigned Todo for the editor and credits the agent. Another click, even by another editor, returns the same ticket.
+
+People can plan on every store. Agent planning needs PostgreSQL and a connected Worker that can hand in tickets. The goal detail reports this as `can_plan_with_agents`. It also shows the open `plan` or null and visible pending `proposals`. The list shows `plan_state` (none, working or review) and the number of visible proposals.
+
 ## Progress and pull requests
 
 The server counts each request once using its [ticket state](rest-server-operations.md#ticket-state). Only explicit completion or approval counts as `done`. Work ready for review and stopped work have their own counts (`review` and `stopped`). The `needs_attention` count includes failed runs and requests that need attention. Working and queued requests count as `in_progress`. A request waiting for a private answer also counts as in progress for everyone, so the counts cannot reveal a hidden question. An open ticket with no run counts as `todo` and uses the ticket text for its title.
@@ -20,6 +28,10 @@ Pull requests are listed for requests that finished successfully. Members see ea
 - `GET /v1/goals`, optionally with one `project` query value; without it, every readable goal is listed.
 - `POST /v1/goals` creates a goal from `project`, `name`, and optional `description`, `owner` and `due_date` fields.
 - `GET /v1/goals/{id}` returns the goal, its progress, its requests, and its pull requests.
+- `POST /v1/goals/{id}/plan` takes `assignee_kind` (person or agent) and `assignee` (ID). Supply an `Idempotency-Key`. An open plan, closed goal or unavailable agent returns 409.
+- `POST /v1/goals/{id}/plan/send-back` takes a `comment`. The planning ticket's submitter or assigned person can use it like [Send back](ticket-comments.md#sending-a-comment). New suggestions join the pending ones.
+- `POST /v1/goals/{id}/proposals/accept` takes an array of proposal IDs in `ids` and an `Idempotency-Key` header. Check both `tickets` and `failed`. If the goal fills up, the remaining proposals stay pending.
+- `POST /v1/goals/{id}/proposals/dismiss` and `POST /v1/goals/{id}/proposals/restore` take the same `ids` field. Dismissal records who dismissed the proposal and when.
 - `PUT /v1/goals/{id}` accepts any of `name`, `description`, `closed`, `owner` and `due_date`. An omitted field keeps its stored value, so people changing different fields do not undo each other. For the owner or date, an empty string or `null` clears it. `DELETE /v1/goals/{id}` removes the goal.
 - `PUT /v1/threads/{id}/goal` attaches a request with `{"goal_id": "<id>"}`, or detaches it with `{"goal_id": null}`. Omitting `goal_id` is rejected.
 
@@ -46,4 +58,4 @@ Limits and errors:
 
 ## Storage
 
-Goals are durable in the SQLite and PostgreSQL stores, added by migration `0029_goals.sql` and `0030_goals.sql` respectively. Migrations `0046_goal_owner.sql` (SQLite) and `0047_goal_owner.sql` (PostgreSQL) leave existing goals without an owner or due date. The memory store keeps goals only for the life of the process.
+Goals are durable in the SQLite and PostgreSQL stores, added by migration `0029_goals.sql` and `0030_goals.sql` respectively. Migrations `0046_goal_owner.sql` (SQLite) and `0047_goal_owner.sql` (PostgreSQL) leave existing goals without an owner or due date. Planning tickets use SQLite migration `0060_goal_plans.sql`. PostgreSQL migration `0068_goal_plans.sql` adds planning tickets and proposals. The memory store keeps goals only for the life of the process.

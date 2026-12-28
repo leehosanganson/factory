@@ -354,6 +354,108 @@
         }
       }
     },
+    "/v1/goals/{id}/plan": {
+      "post": {
+        "operationId": "planGoal",
+        "summary": "Create and assign a planning ticket",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "$ref": "#/components/parameters/IdempotencyKey" }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GoalPlanInput" } } } },
+        "responses": {
+          "200": { "description": "Success.", "content": { "application/json": { "schema": { "type": "object", "required": ["thread_id"], "properties": { "thread_id": { "type": "string" } } } } } },
+          "400": { "description": "Invalid request.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "401": { "description": "Sign in first.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "403": { "description": "Only a goal editor may do this.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "405": { "description": "Method not allowed." },
+          "404": { "description": "Goal or planning ticket unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "plan_running, goal_closed, agent_unavailable or conflicting key.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+        }
+      }
+    },
+    "/v1/goals/{id}/plan/send-back": {
+      "post": {
+        "operationId": "sendBackGoalPlan",
+        "summary": "Send a comment back to the planning agent",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GoalSendBack" } } } },
+        "responses": {
+          "200": { "description": "Success.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CommentResponse" } } } },
+          "400": { "description": "Invalid request.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "401": { "description": "Sign in first.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "403": { "description": "Only a goal editor may do this.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "405": { "description": "Method not allowed." },
+          "404": { "description": "Goal or planning ticket unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "Closed goal or conflicting request.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+        }
+      }
+    },
+    "/v1/goals/{id}/proposals/accept": {
+      "post": {
+        "operationId": "acceptGoalProposals",
+        "summary": "Make unassigned Todo tickets from proposals",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "$ref": "#/components/parameters/IdempotencyKey" }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GoalProposalIDs" } } } },
+        "responses": {
+          "200": { "description": "One ticket per accepted proposal, including retries. Failed items include goal_limit and not_found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GoalAcceptResult" } } } },
+          "400": { "description": "Invalid request.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "401": { "description": "Sign in first.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "403": { "description": "Only a goal editor may do this.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "405": { "description": "Method not allowed." },
+          "404": { "description": "Goal or planning ticket unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "Closed goal or conflicting request.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+        }
+      }
+    },
+    "/v1/goals/{id}/proposals/dismiss": {
+      "post": {
+        "operationId": "dismissGoalProposals",
+        "summary": "Dismiss proposals",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GoalProposalIDs" } } } },
+        "responses": {
+          "200": { "description": "Success.", "content": { "application/json": { "schema": { "type": "object" } } } },
+          "400": { "description": "Invalid request.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "401": { "description": "Sign in first.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "403": { "description": "Only a goal editor may do this.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "405": { "description": "Method not allowed." },
+          "404": { "description": "Goal or planning ticket unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "Closed goal or conflicting request.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+        }
+      }
+    },
+    "/v1/goals/{id}/proposals/restore": {
+      "post": {
+        "operationId": "restoreGoalProposals",
+        "summary": "Restore dismissed proposals",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GoalProposalIDs" } } } },
+        "responses": {
+          "200": { "description": "Success.", "content": { "application/json": { "schema": { "type": "object" } } } },
+          "400": { "description": "Invalid request.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "401": { "description": "Sign in first.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "403": { "description": "Only a goal editor may do this.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "405": { "description": "Method not allowed." },
+          "404": { "description": "Goal or planning ticket unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "Closed goal or conflicting request.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+        }
+      }
+    },
     "/v1/threads/{id}/goal": {
       "parameters": [ { "$ref": "#/components/parameters/ThreadId" } ],
       "put": {
@@ -3850,10 +3952,41 @@
           "number": { "type": "integer" }
         }
       },
+      "GoalPlanInput": {
+        "type": "object", "required": ["assignee_kind", "assignee"], "additionalProperties": false,
+        "properties": { "assignee_kind": { "enum": ["person", "agent"] }, "assignee": { "type": "string" } }
+      },
+      "GoalSendBack": {
+        "type": "object", "required": ["comment"], "additionalProperties": false,
+        "properties": { "comment": { "type": "string", "minLength": 1, "maxLength": 4000 } }
+      },
+      "GoalProposalIDs": {
+        "type": "object", "required": ["ids"], "additionalProperties": false,
+        "properties": { "ids": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } } }
+      },
+      "GoalPlan": {
+        "type": ["object", "null"],
+        "required": ["thread_id", "assignee_kind", "assignee", "assignee_name", "state"],
+        "properties": {
+          "thread_id": { "type": "string" }, "assignee_kind": { "enum": ["person", "agent"] },
+          "assignee": { "type": "string" }, "assignee_name": { "type": "string" }, "state": { "$ref": "#/components/schemas/ThreadState" }
+        }
+      },
+      "GoalProposal": { "type": "object", "required": ["id", "title", "body", "by", "by_name", "suggested_assignee", "suggested_name", "created_at"], "properties": { "id": { "type": "string" }, "title": { "type": "string" }, "body": { "type": "string" }, "by": { "type": "string" }, "by_name": { "type": "string" }, "suggested_assignee": { "type": "string" }, "suggested_name": { "type": "string" }, "created_at": { "format": "date-time", "type": "string" } } },
+      "GoalAcceptResult": {
+        "type": "object", "required": ["tickets", "failed"],
+        "properties": {
+          "tickets": { "type": "array", "items": { "type": "object", "required": ["proposal_id", "thread_id", "asset_id"], "properties": { "proposal_id": { "type": "string" }, "thread_id": { "type": "string" }, "asset_id": { "type": "string" } } } },
+          "failed": { "type": "array", "items": { "type": "object", "required": ["proposal_id", "code"], "properties": { "proposal_id": { "type": "string" }, "code": { "type": "string" } } } }
+        }
+      },
       "GoalDetail": {
         "type": "object",
-        "required": ["goal", "progress", "requests", "pull_requests"],
+        "required": ["goal", "progress", "requests", "pull_requests", "plan", "proposals", "can_plan_with_agents"],
         "properties": {
+          "plan": { "$ref": "#/components/schemas/GoalPlan" },
+          "proposals": { "type": "array", "items": { "$ref": "#/components/schemas/GoalProposal" }, "description": "Pending only, for people who can open the planning ticket." },
+          "can_plan_with_agents": { "type": "boolean" },
           "goal": { "$ref": "#/components/schemas/GoalResponse" },
           "progress": { "$ref": "#/components/schemas/GoalProgress" },
           "requests": { "type": "array", "items": { "$ref": "#/components/schemas/GoalRequestRow" } },
@@ -3869,7 +4002,7 @@
             "items": {
               "allOf": [
                 { "$ref": "#/components/schemas/GoalResponse" },
-                { "type": "object", "required": ["progress"], "properties": { "progress": { "$ref": "#/components/schemas/GoalProgress" } } }
+                { "type": "object", "required": ["progress", "plan_state", "proposals"], "properties": { "plan_state": { "enum": ["none", "working", "review"] }, "proposals": { "type": "integer", "minimum": 0 }, "progress": { "$ref": "#/components/schemas/GoalProgress" } } }
               ]
             }
           }
