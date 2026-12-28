@@ -35,7 +35,7 @@ const (
 	maxTeammateNameRunes     = 80
 )
 
-var teammateFieldNames = map[string]bool{"role": true, "display_name": true, "enabled": true, "must_change_password": true, "created_at": true, "invited_by": true}
+var teammateFieldNames = map[string]bool{"role": true, "display_name": true, "enabled": true, "must_change_password": true, "created_at": true, "invited_by": true, "email": true, "session_revision": true}
 
 // accountFile is the setup-directory account file. Version 1 holds only the
 // operator's fields; version 2 adds the optional teammate fields, invites, team name
@@ -50,6 +50,8 @@ type accountFile struct {
 }
 
 type accountJSON struct {
+	Email              string         `json:"email,omitempty"`
+	SessionRevision          string         `json:"session_revision,omitempty"`
 	Username           string         `json:"username"`
 	PrincipalID        string         `json:"principal_id"`
 	Salt               string         `json:"salt"`
@@ -66,6 +68,9 @@ type accountJSON struct {
 }
 
 type storedAccount struct {
+	Email string
+	// SessionRevision changes on suspension. A disabled account without one was permanently removed.
+	SessionRevision   string
 	Username    string
 	PrincipalID string
 	Role        string
@@ -87,6 +92,8 @@ type storedAccount struct {
 
 // Teammate is a teammate account as the operator sees it. It carries no password material.
 type Teammate struct {
+	Email              string
+	HasPassword        bool
 	Username           string
 	PrincipalID        string
 	Name               string
@@ -197,10 +204,10 @@ func (s *AccountStore) ensureLoadedLocked() error {
 	return nil
 }
 
-// Authenticate checks a username and password. A removed teammate fails like an
+// Authenticate checks a username or email address and a password. A removed teammate fails like an
 // unknown account.
 func (s *AccountStore) Authenticate(username, password string) (Account, bool) {
-	if len(username) > 64 || len(password) > 1024 || password == "" {
+	if len(username) > maxEmailBytes || len(password) > 1024 || password == "" {
 		return Account{}, false
 	}
 	s.mu.Lock()
@@ -208,7 +215,7 @@ func (s *AccountStore) Authenticate(username, password string) (Account, bool) {
 		s.mu.Unlock()
 		return Account{}, false
 	}
-	index := s.indexLocked(username)
+	index := s.indexLocked(s.loginNameLocked(username))
 	salt, want := make([]byte, 16), make([]byte, 32)
 	var record storedAccount
 	if index >= 0 {
@@ -288,6 +295,18 @@ func (s *AccountStore) Teammates() []Teammate {
 // at first sign-in. The starting password is returned once and never stored in
 // readable form.
 func (s *AccountStore) AddTeammate(name, username string) (Teammate, string, error) {
+	return s.addTeammate(name, username, "")
+}
+
+// AddTeammateByEmail assigns a username unrelated to the private address.
+func (s *AccountStore) AddTeammateByEmail(name, email string) (Teammate, string, error) {
+	if !validEmail(email) {
+		return Teammate{}, "", errInvalidEmail
+	}
+	return s.addTeammate(name, "member-"+rand.Text()[:12], email)
+}
+
+func (s *AccountStore) addTeammate(name, username, email string) (Teammate, string, error) {
 	name = strings.TrimSpace(name)
 	if !ValidTeammateName(name) {
 		return Teammate{}, "", &AccountError{Code: "invalid_name", Message: "Enter a name, up to 80 characters."}
@@ -311,7 +330,10 @@ func (s *AccountStore) AddTeammate(name, username string) (Teammate, string, err
 	if err := s.usernameFreeLocked(username); err != nil {
 		return Teammate{}, "", err
 	}
-	record := storedAccount{Username: username, PrincipalID: TeammatePrincipalPrefix + username, Role: "submitter", Salt: salt, Hash: hash, DisplayName: name, Enabled: true, MustChange: true, CreatedAt: time.Now().UTC().Format(time.RFC3339), teammate: true}
+	if err := checkEmail(s.accounts, email, username); err != nil {
+		return Teammate{}, "", err
+	}
+	record := storedAccount{Email: email, Username: username, PrincipalID: TeammatePrincipalPrefix + username, Role: "submitter", Salt: salt, Hash: hash, DisplayName: name, Enabled: true, MustChange: true, CreatedAt: time.Now().UTC().Format(time.RFC3339), teammate: true}
 	next := append(slices.Clone(s.accounts), record)
 	if err := s.commitLocked(next, s.invites); err != nil {
 		return Teammate{}, "", err
@@ -358,11 +380,12 @@ func (s *AccountStore) RemoveTeammate(username string) (Teammate, int, error) {
 	if err != nil {
 		return Teammate{}, 0, err
 	}
-	if !s.accounts[index].Enabled {
+	if !s.accounts[index].Enabled && s.accounts[index].SessionRevision == "" {
 		return s.accounts[index].view(), 0, nil
 	}
 	next := slices.Clone(s.accounts)
 	next[index].Enabled = false
+	next[index].SessionRevision = ""
 	invites, cancelled := s.withoutUnusedLocked(func(invite storedInvite) bool { return invite.CreatedBy == username })
 	if err := s.commitLocked(next, invites); err != nil {
 		return Teammate{}, 0, err
@@ -587,6 +610,7 @@ func (a storedAccount) credential() string {
 	if a.TwoStep != nil {
 		state = append(state, a.TwoStep.Sealed...)
 	}
+	state = append(state, a.SessionRevision...)
 	sum := sha256.Sum256(state)
 	return hex.EncodeToString(sum[:])
 }
@@ -596,12 +620,12 @@ func (a storedAccount) view() Teammate {
 	for _, identity := range a.Identities {
 		providers = append(providers, identity.Provider)
 	}
-	return Teammate{Username: a.Username, PrincipalID: a.PrincipalID, Name: a.DisplayName, Enabled: a.Enabled, MustChangePassword: a.MustChange, CreatedAt: a.CreatedAt, InvitedBy: a.InvitedBy, TwoStep: a.TwoStep != nil, SignInProviders: providers}
+	return Teammate{Email: a.Email, HasPassword: !a.NoPassword, Username: a.Username, PrincipalID: a.PrincipalID, Name: a.DisplayName, Enabled: a.Enabled, MustChangePassword: a.MustChange, CreatedAt: a.CreatedAt, InvitedBy: a.InvitedBy, TwoStep: a.TwoStep != nil, SignInProviders: providers}
 }
 
 func (a storedAccount) json() accountJSON {
 	role, enabled, mustChange := a.Role, a.Enabled, a.MustChange
-	out := accountJSON{Username: a.Username, PrincipalID: a.PrincipalID, Salt: hex.EncodeToString(a.Salt), PasswordHash: hex.EncodeToString(a.Hash), Role: &role, Enabled: &enabled, MustChangePassword: &mustChange, TOTP: a.TwoStep.json()}
+	out := accountJSON{Email: a.Email, SessionRevision: a.SessionRevision, Username: a.Username, PrincipalID: a.PrincipalID, Salt: hex.EncodeToString(a.Salt), PasswordHash: hex.EncodeToString(a.Hash), Role: &role, Enabled: &enabled, MustChangePassword: &mustChange, TOTP: a.TwoStep.json()}
 	if a.DisplayName != "" {
 		name := a.DisplayName
 		out.DisplayName = &name
@@ -668,7 +692,7 @@ func parseAccountFile(data []byte, operatorID string, configured []PrincipalConf
 	accounts := make([]storedAccount, 0, len(doc.Accounts))
 	for _, a := range doc.Accounts {
 		account, err := a.stored(doc.Version, operatorID, submitters, ids, identities)
-		if err != nil || seen[account.Username] {
+		if err != nil || seen[account.Username] || checkEmail(accounts, account.Email, account.Username) != nil {
 			return accountFileContent{}, invalid
 		}
 		seen[account.Username] = true
@@ -688,7 +712,7 @@ func (a accountJSON) stored(version int, operatorID string, submitters, configur
 	}
 	account := storedAccount{Username: a.Username, PrincipalID: a.PrincipalID, Salt: salt, Hash: hash, Enabled: true}
 	if version == 1 {
-		if a.Role != nil || a.DisplayName != nil || a.Enabled != nil || a.MustChangePassword != nil || a.CreatedAt != nil || a.InvitedBy != nil || a.TOTP != nil || a.NoPassword != nil || a.Identities != nil {
+		if a.Email != "" || a.SessionRevision != "" || a.Role != nil || a.DisplayName != nil || a.Enabled != nil || a.MustChangePassword != nil || a.CreatedAt != nil || a.InvitedBy != nil || a.TOTP != nil || a.NoPassword != nil || a.Identities != nil {
 			return storedAccount{}, invalid
 		}
 		switch {
@@ -705,6 +729,7 @@ func (a accountJSON) stored(version int, operatorID string, submitters, configur
 		return storedAccount{}, invalid
 	}
 	account.Role, account.Enabled = *a.Role, *a.Enabled
+	account.Email, account.SessionRevision = a.Email, a.SessionRevision
 	if a.MustChangePassword != nil {
 		account.MustChange = *a.MustChangePassword
 	}
