@@ -256,8 +256,8 @@ func TestStoppedSandboxedRunThatHandsBackNothingUsableChangesNothing(t *testing.
 		"unknown status": func(t *testing.T, ticket *stopTicket) sandbox.HarnessFunc {
 			return resultAfterStop(t, ticket, work(func(r *sandboxResult) { r.status.Reason = "invented" }))
 		},
-		"agent failed by itself": func(t *testing.T, ticket *stopTicket) sandbox.HarnessFunc {
-			return resultAfterStop(t, ticket, work(func(r *sandboxResult) { r.status.Reason = sandbox.ReasonAgentFailed }))
+		"too large": func(t *testing.T, ticket *stopTicket) sandbox.HarnessFunc {
+			return resultAfterStop(t, ticket, work(func(r *sandboxResult) { r.status.Reason = sandbox.ReasonResultTooLarge }))
 		},
 		"reserved path": func(t *testing.T, ticket *stopTicket) sandbox.HarnessFunc {
 			return resultAfterStop(t, ticket, work(func(r *sandboxResult) { r.files[".git/hooks/pre-commit"] = "#!/bin/sh\n" }))
@@ -317,13 +317,46 @@ func TestStoppedSandboxedRunThatHadJustFinishedStaysStopped(t *testing.T) {
 	}
 }
 
-// Only a person's stop keeps work. A lost lease and the Worker's own end kill
-// the run, the time limit asks for its checks only, and nothing is written.
+func TestSandboxContainerLimitKeepsDraft(t *testing.T) {
+	ticket := newStopTicket(t)
+	ticket.executor.runTimeout = time.Second
+	ticket.timeout = "3s"
+	finished, err := ticket.run(context.Background(), func(ctx context.Context, _ sandbox.Job, _, dir string) error {
+		<-ctx.Done()
+		return stopped(map[string]string{"draft.txt": "draft"}, nil).write(t, dir)
+	})
+	if err != nil || finished == nil || finished.Evidence.Failure != restjobs.FailureTimeout {
+		t.Fatalf("timeout not reported: %v", err)
+	}
+	if draft, _ := ticket.keptFile("draft.txt"); draft != "draft" {
+		t.Error("draft not kept")
+	}
+}
+
+func TestFailedSandboxKeepsDraftOrReportsLoss(t *testing.T) {
+	for _, lost := range []bool{false, true} {
+		ticket := newStopTicket(t)
+		finished, err := ticket.run(context.Background(), func(_ context.Context, _ sandbox.Job, _, dir string) error {
+			if lost {
+				return errors.New("container killed")
+			}
+			result := stopped(map[string]string{"draft.txt": "draft"}, nil)
+			result.status.Reason = sandbox.ReasonAgentFailed
+			return result.write(t, dir)
+		})
+		if err != nil || finished == nil || finished.Status != restjobs.StatusFailed || ticket.publisher.calls != 0 {
+			t.Fatalf("unexpected finish or publication: %v", err)
+		}
+		if draft, _ := ticket.keptFile("draft.txt"); (!lost && draft != "draft") || containsLimitation(finished.Evidence.Limitations, restjobs.LimitationWorkNotKept) != lost {
+			t.Errorf("lost=%v draft=%q limitations=%v", lost, draft, finished.Evidence.Limitations)
+		}
+	}
+}
+
 func TestOtherEndsOfASandboxedRunKeepNothing(t *testing.T) {
 	late := stopped(map[string]string{"first.txt": "changed\n"}, map[string]string{"session.json": `{"turn":2}`})
 	for name, tc := range map[string]struct {
 		end      func(ticket *stopTicket, stopWorker func())
-		timeout  time.Duration
 		reported restjobs.Status
 	}{
 		"lease lost":      {end: func(ticket *stopTicket, _ func()) { ticket.gone.Store(true) }},
@@ -332,13 +365,10 @@ func TestOtherEndsOfASandboxedRunKeepNothing(t *testing.T) {
 			ticket.asked.Store(true)
 			time.AfterFunc(100*time.Millisecond, stopWorker)
 		}},
-		"timeout": {end: func(*stopTicket, func()) {}, timeout: time.Second, reported: restjobs.StatusFailed},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ticket := startedTicket(t)
-			if tc.timeout > 0 {
-				ticket.timeout = tc.timeout.String()
-			}
+
 			before := ticket.ticketFiles()
 			parent, stopWorker := context.WithCancel(context.Background())
 			defer stopWorker()
@@ -496,8 +526,8 @@ func TestAnEndedSandboxedRunSaysWhatItsChecksPrinted(t *testing.T) {
 				t.Errorf("an ended run was offered as finished work: %+v", finished)
 			}
 			_, kept := ticket.keptFile("draft.txt")
-			if kept != (tc.timeout == "") {
-				t.Errorf("work kept = %v; only a person's stop keeps it", kept)
+			if !kept {
+				t.Error("draft not kept")
 			}
 		})
 	}

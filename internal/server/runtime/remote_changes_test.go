@@ -100,15 +100,18 @@ func TestRemoteChangedFilesCapsAndSortsLargeListings(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	changes, truncated := remoteChangesEvidence(context.Background(), root)
+	changes, truncated, err := remoteChangedFiles(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !truncated || len(changes) != restjobs.MaxChangedFiles || changes[0].Path != "file-00.txt" || !restjobs.ValidChangedFiles(changes, truncated) {
 		t.Fatalf("capped listing wrong: len=%d truncated=%t first=%+v", len(changes), truncated, changes[:1])
 	}
 }
 
 func TestRemoteChangedFilesFailureYieldsNoListing(t *testing.T) {
-	changes, truncated := remoteChangesEvidence(context.Background(), t.TempDir())
-	if changes != nil || truncated {
+	changes, truncated, err := remoteChangedFiles(context.Background(), t.TempDir())
+	if err == nil || changes != nil || truncated {
 		t.Fatalf("non-repository produced changes: %+v %t", changes, truncated)
 	}
 }

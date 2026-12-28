@@ -399,6 +399,7 @@ func TestSavePageRacingApplyNeverRefusesAsDirty(t *testing.T) {
 	if err := folder.Publish(ctx, name, job, commit, "ab12cd34"); err != nil {
 		t.Fatalf("Publish: %v", err)
 	}
+	open := testGit(t, dir, "branch", "--show-current")
 	errs := make(chan error, 64)
 	var wg sync.WaitGroup
 	wg.Add(2)
@@ -411,7 +412,7 @@ func TestSavePageRacingApplyNeverRefusesAsDirty(t *testing.T) {
 	}()
 	go func() {
 		defer wg.Done()
-		errs <- folder.Apply(ctx, name, "ab12cd34")
+		errs <- folder.ApplyHere(ctx, name, "ab12cd34", open)
 	}()
 	wg.Wait()
 	close(errs)

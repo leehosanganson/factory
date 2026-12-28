@@ -49,12 +49,12 @@ const (
 //	git/      the baseline Git repository, kept outside the project tree
 //	home/     HOME for the agent and the checks; tmp/ is TMPDIR and /tmp
 //
-// An agent that fails still produces a result with its status and logs; only
+// An agent that fails still produces a result with its changes, status and logs; only
 // a fault in the sandbox itself returns an error.
 //
 // When ctx ends, the job was stopped: the agent, or the check that is running,
 // is ended, and the result holds the changes and the state as they are, with
-// ReasonStopped and no check results.
+// ReasonStopped and any checks that ran.
 //
 // Its error goes to the helper's standard error, which the worker logs, so it
 // carries no secret: errors from before the secrets are known name no value,
@@ -215,9 +215,7 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 	out.text("logs/agent.txt", agentLog.String())
 	if runErr != nil && ctx.Err() == nil {
 		fmt.Fprintf(os.Stderr, "factory-sandbox-helper: agent: %s\n", r.secrets.redact(runErr.Error()))
-		out.status = sandbox.Status{Outcome: sandbox.OutcomeFailed, Reason: sandbox.ReasonAgentFailed}
-		out.addState(r.state)
-		return out.write(resultDir)
+
 	}
 	checkLog := &harness.BoundedCapture{Max: maxCheckLogBytes}
 	var results []sandbox.CheckResult
@@ -225,7 +223,7 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 	// the changes are taken. Advisory checks may leave build output behind;
 	// their effects are not returned, so they run after the changes are read.
 	advisory := len(r.spec.Checks) > 0 && r.spec.Checks[0].Advisory
-	if !advisory && ctx.Err() == nil {
+	if runErr == nil && !advisory && ctx.Err() == nil {
 		results = runChecks(ctx, r.project, r.home, r.spec.Checks, checkLog, r.secrets.redact)
 		if err := stopStrays(); err != nil {
 			return err
@@ -240,7 +238,7 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 	if err != nil {
 		return err
 	}
-	if advisory && ctx.Err() == nil {
+	if runErr == nil && advisory && ctx.Err() == nil {
 		results = runChecks(ctx, r.project, r.home, r.spec.Checks, checkLog, r.secrets.redact)
 		if err := stopStrays(); err != nil {
 			return err
@@ -249,7 +247,7 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 	stopped := ctx.Err() != nil
 	// A stopped run says what its checks printed too, if any of them began. The
 	// one that was running did not complete.
-	if len(r.spec.Checks) > 0 && (!stopped || results != nil) {
+	if len(r.spec.Checks) > 0 && ((runErr == nil && !stopped) || results != nil) {
 		if err := out.json(sandbox.EvidenceChecks, results); err != nil {
 			return err
 		}
@@ -262,7 +260,10 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 		}
 		out.text("logs/checks.txt", checkLog.String())
 	}
-	if stopped && failure == "" {
+	if runErr != nil && !stopped && failure == "" {
+		out.status = sandbox.Status{Outcome: sandbox.OutcomeFailed, Reason: sandbox.ReasonAgentFailed}
+		out.status.Skipped, out.status.SkippedCapped = capSkipped(changes.skipped)
+	} else if stopped && failure == "" {
 		out.status = sandbox.Status{Outcome: sandbox.OutcomeFailed, Reason: sandbox.ReasonStopped}
 		out.status.Skipped, out.status.SkippedCapped = capSkipped(changes.skipped)
 	} else if failure != "" {

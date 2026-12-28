@@ -37,7 +37,7 @@ export function CardApproval({ thread, csrf, refresh }: Props) {
         body: [detail.thread.title || detail.thread.task, ...doubts, approvalEffect(job, change.label)].join(' '), action: doubts.length ? 'Approve anyway' : 'Approve' });
       if (!yes || !current()) return;
       await runAction({ label: result => result.applying ? 'Approval sent' : 'Approved.',
-        run: () => api<{ applying?: boolean }>(`${path}/merge`, { method: 'POST', headers: { 'If-Match': `"${latest.id}"` } }, csrf) });
+        run: () => api<{ applying?: boolean }>(`${path}/merge`, { method: 'POST', headers: { 'If-Match': `"${latest.id}"`, ...(job.folder_result?.other_branch && { 'Factory-Open-Branch': encodeURIComponent(job.folder_result.other_branch.open) }) } }, csrf) });
       if (current()) refresh();
     } catch {
       if (current()) await confirmLayer({ title: 'Could not read the result', body: 'Refresh the board and try again.', action: 'OK' });

@@ -74,6 +74,9 @@ func remoteChangedFilesSince(ctx context.Context, worktree, since string) ([]res
 			changes = append(changes, change)
 		}
 	}
+	if len(parsed) > 0 && len(changes) == 0 {
+		return nil, false, errors.New("no changed path can be listed")
+	}
 	sort.Slice(changes, func(i, j int) bool { return changes[i].Path < changes[j].Path })
 	truncated := len(changes) > restjobs.MaxChangedFiles
 	if truncated {
@@ -250,13 +253,9 @@ func parseRemoteNumstat(output []byte) ([]restjobs.ChangedFile, error) {
 	return changes, nil
 }
 
-// remoteChangesEvidence returns the bounded change list, or nothing when it cannot
-// be computed; a change listing never fails the Job.
+// Legacy executors use the list for display only, not to decide whether to save the result.
 func remoteChangesEvidence(ctx context.Context, worktree string) ([]restjobs.ChangedFile, bool) {
-	changes, truncated, err := remoteChangedFiles(ctx, worktree)
-	if err != nil {
-		return nil, false
-	}
+	changes, truncated, _ := remoteChangedFiles(ctx, worktree)
 	return changes, truncated
 }
 

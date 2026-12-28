@@ -11,6 +11,7 @@ const (
 	FailureChecks    Failure = "checks"
 	FailureStart     Failure = "start"
 	FailureService   Failure = "service"
+	FailureSave      Failure = "save"
 	FailurePublish   Failure = "publish"
 	FailureWorkspace Failure = "workspace"
 	FailureWorker    Failure = "worker_lost"
@@ -25,6 +26,7 @@ var failureReasons = map[Failure]string{
 	FailureChecks:    "A check failed.",
 	FailureStart:     "The agent could not start.",
 	FailureService:   "The AI service refused the request or ran out of quota.",
+	FailureSave:      "Factory could not save the result.",
 	FailurePublish:   "Factory could not confirm that the changes were published.",
 	FailureWorkspace: "Factory could not open the project folder or repository. The log of Factory's helper may say why.",
 	FailureWorker:    "Factory lost contact with its helper, the program that runs the agents.",

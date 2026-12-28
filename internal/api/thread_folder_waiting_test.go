@@ -32,7 +32,7 @@ type waitingFixture struct {
 
 func newWaitingFixture(t *testing.T, store waitingStore) *waitingFixture {
 	t.Helper()
-	f := &waitingFixture{t: t, store: store, report: folderSyncRequest{WorkerID: "worker", BootID: "boot", Projects: []FolderProject{{Name: "site", State: "ready", Versioned: true}}}}
+	f := &waitingFixture{t: t, store: store, report: folderSyncRequest{BranchChecks: true, WorkerID: "worker", BootID: "boot", Projects: []FolderProject{{Name: "site", State: "ready", Versioned: true}}}}
 	created, _, err := store.AdmitThreadAs("waiting-ticket", "alice", restjobs.Request{Repository: "site", Task: "change title"})
 	if err != nil {
 		t.Fatal(err)

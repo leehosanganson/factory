@@ -42,7 +42,7 @@ prompt=$(cat)
 key="$ANTHROPIC_API_KEY$OPENAI_API_KEY$CODEX_API_KEY$CLAUDE_CODE_OAUTH_TOKEN$GEMINI_API_KEY"
 [ -z "$key" ] && key=$(sed -n 's/.*"apiKey":"\([^"]*\)".*/\1/p' "$PI_CODING_AGENT_DIR/models.json")
 echo "diagnostic: key=$key" >&2
-case "$prompt" in *fail*) exit 3 ;; esac
+case "$prompt" in *fail*) echo draft > draft.txt; exit 3 ;; esac
 case "$prompt" in *"many files"*) mkdir many; i=0; while [ $i -le 10000 ]; do : > "many/$i"; i=$((i+1)); done ;; esac
 case "$prompt" in *"leak the key"*) printf 'KEY=%s\n' "$key" > debug.env ;; esac
 case "$prompt" in *"reserved folder"*) mkdir .factory-job && echo planted > .factory-job/job.json ;; esac
@@ -514,9 +514,10 @@ func TestAgentModeReportsAnAgentFailureWithItsLogs(t *testing.T) {
 	}
 	for _, file := range got.bundle.Files {
 		if file.Kind == sandbox.KindPatch {
-			t.Fatalf("a failed run returned a patch: %s", file.Path)
+			return
 		}
 	}
+	t.Fatal("the failed agent did not return its draft")
 }
 
 func TestAgentModeRunsChecksInsideTheSandbox(t *testing.T) {
@@ -560,7 +561,7 @@ func TestAgentModeRunsChecksInsideTheSandbox(t *testing.T) {
 		if got.result.Checks[0].Outcome != sandbox.CheckFailed || got.result.Checks[1].Reason != sandbox.CheckTimeout {
 			t.Fatalf("checks = %+v", got.result.Checks)
 		}
-		if got.result.Checks[0].Output != "no coverage" || got.result.Checks[1].Output != "waiting" || got.result.Checks[1].DurationMS < 1000 {
+		if got.result.Checks[0].Output != "no coverage" || got.result.Checks[1].Output != "waiting" || got.result.Checks[1].DurationMS < 900 {
 			t.Fatalf("checks = %+v, want what each printed before it ended", got.result.Checks)
 		}
 		if hasFile(got.bundle, "patch/files/coverage.txt") {

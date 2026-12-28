@@ -26,7 +26,7 @@ func TestApproveFolder(t *testing.T) {
 			h := newTestHandler(t, m, nil)
 			h.config.DashboardOperatorID = "ops"
 			f := mergeFixture{manager: m, handler: h, threadID: id}
-			sync := folderSyncRequest{WorkerID: "worker", BootID: "boot", Projects: []FolderProject{{Name: "site", State: "ready", Versioned: true}}}
+			sync := folderSyncRequest{BranchChecks: true, WorkerID: "worker", BootID: "boot", Projects: []FolderProject{{Name: "site", State: "ready", Versioned: true}}}
 			if scenario == "notebook" {
 				sync.Projects[0].Kind = "notebook"
 			}
@@ -210,7 +210,7 @@ func TestFolderApprovalSQLiteRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := newTestHandler(t, store, nil)
-	report := folderSyncRequest{WorkerID: "worker", BootID: "boot", Projects: []FolderProject{{Name: "site", State: "ready", Versioned: true}}}
+	report := folderSyncRequest{BranchChecks: true, WorkerID: "worker", BootID: "boot", Projects: []FolderProject{{Name: "site", State: "ready", Versioned: true}}}
 	h.folders.sync(report)
 	id := created.Thread.ID
 	f := mergeFixture{handler: h, threadID: id}
