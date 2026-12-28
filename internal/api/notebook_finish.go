@@ -52,9 +52,12 @@ func (h *Handler) finishKept(ctx context.Context, person viewer, kept restjobs.S
 
 // Check before restoring pages. The store checks again under lock when reopening.
 func (h *Handler) checkRestore(ctx context.Context, person viewer, kept restjobs.Snapshot) error {
-	goals, ok := h.manager.(restjobs.GoalStore)
-	if !ok {
+	goals, err := person.goals()
+	if errors.Is(err, errGoalsUnavailable) {
 		return nil
+	}
+	if err != nil {
+		return err
 	}
 	return h.moveKeptTicket(ctx, person, kept, func(_ context.Context, _ threadWriter, thread restjobs.ThreadSnapshot, _ string) error {
 		if thread.Thread.KeptJobID != kept.ID {
