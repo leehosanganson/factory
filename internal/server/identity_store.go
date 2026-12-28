@@ -18,9 +18,9 @@ const (
 )
 
 // identityProviders are the sign-in providers an account can link.
-var identityProviders = map[string]bool{"google": true, "github": true}
+var identityProviders = map[string]bool{"google": true, "github": true, "oidc": true}
 
-var identityFieldNames = map[string]bool{"provider": true, "subject": true, "label": true, "linked_at": true}
+var identityFieldNames = map[string]bool{"provider": true, "issuer": true, "subject": true, "label": true, "linked_at": true}
 
 var (
 	// errIdentityTaken does not say which account holds the identity.
@@ -28,13 +28,16 @@ var (
 	errNoPassword    = &AccountError{Code: "no_password", Message: "Your account has no password, so this change can't be confirmed. Ask your Factory admin to reset your password, then try again."}
 )
 
-// Identity is an account at a sign-in provider: Google's subject or GitHub's
-// numeric user ID. Label is what the person recognises it by, such as an email
+// Identity identifies a provider account. Only the subject and issuer identify
+// an OIDC account. Label is what the person recognises it by, such as an email
 // address or a login, and is shown only to the account's owner.
 type Identity struct {
-	Provider string
-	Subject  string
-	Label    string
+	Provider    string
+	Subject     string
+	Issuer      string
+	Groups      []string // Checked at admission, never written to disk.
+	DisplayName string
+	Label       string
 }
 
 // LinkedIdentity is an identity as its account's owner sees it.
@@ -51,6 +54,7 @@ type storedIdentity struct {
 
 type identityJSON struct {
 	Provider string `json:"provider"`
+	Issuer   string `json:"issuer,omitempty"`
 	Subject  string `json:"subject"`
 	Label    string `json:"label"`
 	LinkedAt string `json:"linked_at"`
@@ -75,7 +79,11 @@ func (s *AccountStore) OnIdentityChange(change func(provider, username, link str
 }
 
 func (i storedIdentity) fingerprint() string {
-	sum := sha256.Sum256([]byte(i.Subject + "\x00" + i.LinkedAt))
+	subject := i.Subject
+	if i.Issuer != "" {
+		subject = i.Issuer + "\x00" + subject
+	}
+	sum := sha256.Sum256([]byte(subject + "\x00" + i.LinkedAt))
 	return hex.EncodeToString(sum[:])
 }
 
@@ -98,7 +106,7 @@ func (s *AccountStore) LinkIdentity(username, credential string, identity Identi
 	if slices.ContainsFunc(s.accounts[index].Identities, func(linked storedIdentity) bool { return linked.Provider == identity.Provider }) {
 		return &AccountError{Code: "provider_linked", Message: "Your account already has a " + providerName(identity.Provider) + " account linked. Unlink it first."}
 	}
-	if s.identityIndexLocked(identity.Provider, identity.Subject) >= 0 {
+	if !s.groupAllowedLocked(identity) || s.identityIndexLocked(identity) >= 0 {
 		return errIdentityTaken
 	}
 	next := slices.Clone(s.accounts)
@@ -135,15 +143,29 @@ func (s *AccountStore) UnlinkIdentity(username, password, provider string) error
 	return s.commitLocked(next, s.invites)
 }
 
-// SignInWithIdentity finds the enabled account linked to the identity. The
+// SignInIdentity finds the enabled account linked to the identity. The
 // returned account still needs the second step when two-step sign-in is on.
-func (s *AccountStore) SignInWithIdentity(provider, subject string) (Account, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.ensureLoadedLocked() != nil {
+func (s *AccountStore) SignInIdentity(identity Identity) (Account, bool) {
+	if !validIdentity(identity) {
 		return Account{}, false
 	}
-	index := s.identityIndexLocked(provider, subject)
+	var agents []string
+	if identity.Provider == "oidc" {
+		agents = s.agents()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ensureLoadedLocked() != nil || !s.groupAllowedLocked(identity) {
+		return Account{}, false
+	}
+	provider := identity.Provider
+	index := s.identityIndexLocked(identity)
+	if index < 0 && provider == "oidc" && s.oidcJoin == "everyone" {
+		if !s.joinOIDCLocked(identity, agents) {
+			return Account{}, false
+		}
+		index = len(s.accounts) - 1
+	}
 	if index < 0 || !s.accounts[index].Enabled {
 		return Account{}, false
 	}
@@ -242,7 +264,7 @@ func (s *AccountStore) AcceptInviteWithIdentity(token string, name *string, user
 	if err := s.inviteeNameFreeLocked(s.invites[index], chosen, username, agents); err != nil {
 		return Account{}, err
 	}
-	if s.identityIndexLocked(identity.Provider, identity.Subject) >= 0 {
+	if !s.groupAllowedLocked(identity) || s.identityIndexLocked(identity) >= 0 || identity.Provider == "oidc" && checkEmail(s.accounts, identity.Label, username) != nil {
 		return Account{}, errIdentityTaken
 	}
 	now := s.clock().UTC().Truncate(time.Second)
@@ -257,16 +279,16 @@ func (s *AccountStore) AcceptInviteWithIdentity(token string, name *string, user
 
 // identityIndexLocked returns the index of the account linked to the identity,
 // enabled or not, so a removed teammate's identity stays reserved. The caller holds mu.
-func (s *AccountStore) identityIndexLocked(provider, subject string) int {
+func (s *AccountStore) identityIndexLocked(id Identity) int {
 	return slices.IndexFunc(s.accounts, func(account storedAccount) bool {
 		return slices.ContainsFunc(account.Identities, func(linked storedIdentity) bool {
-			return linked.Provider == provider && linked.Subject == subject
+			return linked.Provider == id.Provider && linked.Issuer == id.Issuer && linked.Subject == id.Subject
 		})
 	})
 }
 
 func validIdentity(identity Identity) bool {
-	return identityProviders[identity.Provider] && identity.Subject != "" && len(identity.Subject) <= maxIdentitySubjectBytes && printable(identity.Subject) && len(identity.Label) <= maxIdentityLabelBytes && printable(identity.Label)
+	return (identity.Provider == "oidc") == (identity.Issuer != "") && printable(identity.Issuer) && len(identity.Issuer) <= 2048 && identityProviders[identity.Provider] && identity.Subject != "" && len(identity.Subject) <= maxIdentitySubjectBytes && printable(identity.Subject) && len(identity.Label) <= maxIdentityLabelBytes && printable(identity.Label)
 }
 
 func printable(text string) bool {
@@ -282,6 +304,9 @@ func printable(text string) bool {
 }
 
 func providerName(provider string) string {
+	if provider == "oidc" {
+		return "team service"
+	}
 	if provider == "github" {
 		return "GitHub"
 	}
@@ -289,7 +314,7 @@ func providerName(provider string) string {
 }
 
 func (i storedIdentity) json() identityJSON {
-	return identityJSON{Provider: i.Provider, Subject: i.Subject, Label: i.Label, LinkedAt: i.LinkedAt}
+	return identityJSON{Issuer: i.Issuer, Provider: i.Provider, Subject: i.Subject, Label: i.Label, LinkedAt: i.LinkedAt}
 }
 
 // parseIdentities validates an account's identities: known providers, one per
@@ -299,8 +324,8 @@ func parseIdentities(raw []identityJSON, seen map[string]bool) ([]storedIdentity
 	providers := map[string]bool{}
 	identities := make([]storedIdentity, 0, len(raw))
 	for _, item := range raw {
-		identity := Identity{Provider: item.Provider, Subject: item.Subject, Label: item.Label}
-		key := item.Provider + "\x00" + item.Subject
+		identity := Identity{Issuer: item.Issuer, Provider: item.Provider, Subject: item.Subject, Label: item.Label}
+		key := item.Provider + "\x00" + item.Issuer + "\x00" + item.Subject
 		if _, err := time.Parse(time.RFC3339, item.LinkedAt); err != nil || !validIdentity(identity) || providers[item.Provider] || seen[key] {
 			return nil, invalid
 		}

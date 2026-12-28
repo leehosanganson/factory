@@ -301,7 +301,7 @@ func (h *Handler) providerCallback(w http.ResponseWriter, r *http.Request, provi
 }
 
 func (h *Handler) finishSignIn(w http.ResponseWriter, r *http.Request, flow *signInFlow, identity restserver.Identity, client string) {
-	account, ok := h.accounts.SignInWithIdentity(identity.Provider, identity.Subject)
+	account, ok := h.accounts.SignInIdentity(identity)
 	if !ok {
 		h.providerFailed(client, flow.provider, "the identity is not linked to an enabled account")
 		finishFlow(w, r, flow, "unlinked")

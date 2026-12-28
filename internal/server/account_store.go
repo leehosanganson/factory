@@ -44,6 +44,8 @@ type accountFile struct {
 	Version  int     `json:"version"`
 	TeamName *string `json:"team_name,omitempty"`
 	// MembersCanInvite is left out while it is off, so an older Factory can still read the file.
+	OIDCJoin         string        `json:"oidc_join,omitempty"`
+	OIDCGroup        string        `json:"oidc_group,omitempty"`
 	MembersCanInvite bool          `json:"members_can_invite,omitempty"`
 	Accounts         []accountJSON `json:"accounts"`
 	Invites          []inviteJSON  `json:"invites,omitempty"`
@@ -155,7 +157,8 @@ type AccountStore struct {
 	accounts   []storedAccount
 	invites    []storedInvite
 	// teamName is the name the operator gave this server's team, or "".
-	teamName string
+	teamName            string
+	oidcJoin, oidcGroup string
 	// membersCanInvite lets every account make invites, not only the operator's.
 	membersCanInvite bool
 	clock            func() time.Time
@@ -200,6 +203,7 @@ func (s *AccountStore) ensureLoadedLocked() error {
 	if err != nil {
 		return err
 	}
+	s.oidcJoin, s.oidcGroup = content.oidcJoin, content.oidcGroup
 	s.accounts, s.invites, s.teamName, s.membersCanInvite, s.loaded = content.accounts, content.invites, content.teamName, content.membersCanInvite, true
 	s.generation++
 	return nil
@@ -535,7 +539,7 @@ func (s *AccountStore) principalConfiguredLocked(principalID string) bool {
 // account file and makes them current, leaving out invites past their expiry. A failed write drops the
 // loaded state, so the next use reads what is on disk.
 func (s *AccountStore) commitLocked(next []storedAccount, invites []storedInvite) error {
-	doc := accountFile{Version: 2, MembersCanInvite: s.membersCanInvite, Accounts: make([]accountJSON, 0, len(next))}
+	doc := accountFile{Version: 2, OIDCJoin: s.oidcJoin, OIDCGroup: s.oidcGroup, MembersCanInvite: s.membersCanInvite, Accounts: make([]accountJSON, 0, len(next))}
 	for _, account := range next {
 		doc.Accounts = append(doc.Accounts, account.json())
 	}
@@ -657,10 +661,11 @@ func (a storedAccount) json() accountJSON {
 
 // accountFileContent is what a valid account file holds.
 type accountFileContent struct {
-	accounts         []storedAccount
-	invites          []storedInvite
-	teamName         string
-	membersCanInvite bool
+	accounts            []storedAccount
+	invites             []storedInvite
+	teamName            string
+	membersCanInvite    bool
+	oidcJoin, oidcGroup string
 }
 
 // parseAccountFile validates the account file. Version 1 files hold only the
@@ -705,7 +710,10 @@ func parseAccountFile(data []byte, operatorID string, configured []PrincipalConf
 		seen[account.Username] = true
 		accounts = append(accounts, account)
 	}
-	return accountFileContent{accounts, invites, teamName, doc.MembersCanInvite}, nil
+	if (doc.OIDCJoin != "" || doc.OIDCGroup != "") && (doc.Version != 2 || !validSignInPolicy(doc.OIDCJoin, doc.OIDCGroup)) {
+		return accountFileContent{}, errors.New("invalid sign-in policy")
+	}
+	return accountFileContent{accounts, invites, teamName, doc.MembersCanInvite, doc.OIDCJoin, doc.OIDCGroup}, nil
 }
 
 // stored validates one account. identities holds the identities of the
