@@ -137,7 +137,7 @@ async function openAgentThread(page: Page, jobs: ThreadJob[], submitted: Submitt
 
 test('a finished request says which agent did the work', async ({ page }) => {
   await openAgentThread(page, [finishedJob({ agent: 'Codex', agent_name: 'codex', requested_agent: 'codex' })], { body: null });
-  // The ticket's assignee is the agent that did the work, so its face stands once.
+  await expect(page.locator('.thread-job .discussion-byline')).toHaveText([/Codex/]);
   const picker = page.locator('.request-context #thread-assignee');
   await expect(picker).toHaveAccessibleName('Assignee: Codex');
   await expect(page.locator('.request-context .agent-face')).toHaveAttribute('title', 'Codex');
@@ -165,7 +165,8 @@ test('one configured agent is not attributed to redacted or teammate requests', 
   await expect(page.locator('.ticket-progress .ticket-agent')).toHaveCount(0);
   await page.locator('[data-thread-id="redacted"]').click();
   await expect(page.locator('.request-context .status')).toBeVisible();
-  await expect(page.locator('.agent-byline')).toHaveCount(0);
+  await expect(page.locator('.thread-job .discussion-byline')).toBeVisible();
+  await expect(page.locator('.thread-job .discussion-byline')).not.toContainText(agents[1].label);
 });
 
 test('the agent on a run is the assignee without being pinned', async ({ page }) => {
@@ -177,7 +178,7 @@ test('the agent on a run is the assignee without being pinned', async ({ page })
   await picker.click();
   await expect(page.getByRole('menuitemradio', { name: 'No one' })).toHaveAttribute('aria-checked', 'true');
   await page.keyboard.press('Escape');
-  await expect(page.locator('.request-context .agent-byline')).toHaveCount(0);
+  await expect(page.locator('.thread-job .discussion-byline')).toHaveText([/Codex/]);
 });
 
 test('a queued request says Queued once', async ({ page }) => {

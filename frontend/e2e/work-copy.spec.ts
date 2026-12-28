@@ -173,8 +173,9 @@ test('a send stays off until a read works, in the ticket', async ({ page }) => {
 test('a refused follow-up keeps the earlier change available for review', async ({ page }) => {
   await openReview(page, { thread: { mine: true, outcome: 'failed', delivery: refused },
     jobs: [result({ id: 'earlier' }), result({ status: 'failed', pull_request: undefined, delivery: refused })] });
-  const decision = review(page).locator('.decision-block');
-  await expect(decision.getByText('GitHub refused it')).toBeVisible();
+  const decision = review(page).getByRole('region', { name: 'Outcome and next action' });
+  const failed = review(page).locator('.thread-block[data-status=failed]');
+  await expect(failed.getByText('GitHub refused it')).toBeVisible();
   await expect(decision.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
   await expect(decision.getByRole('button', { name: 'Send back' })).toBeVisible();
   await expect(decision).toContainText('Approve merges the pull request from an earlier run.');
@@ -279,7 +280,8 @@ for (const [width, height] of [[390, 844], [820, 1180], [1133, 665], [1440, 900]
   test.describe(`${width}px`, () => {
     test.use({ hasTouch: width < 1400, viewport: { width, height } });
     for (const colorScheme of ['light', 'dark'] as const) test(`repeat refusal at 107% in ${colorScheme}`, async ({ page }) => {
-      await page.emulateMedia({ colorScheme });
+      // Measure the controls after the sheet reaches its final size.
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
       await open(page, again, true);
       await page.evaluate(() => document.documentElement.style.setProperty('font-size', '107%', 'important'));
       const ticket = review(page);

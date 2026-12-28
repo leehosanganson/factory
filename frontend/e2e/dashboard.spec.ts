@@ -838,7 +838,7 @@ test('a follow-up typed in a request survives a reload and is cleared once it is
   await expect(page.locator('.thread-result h2')).toHaveAttribute('data-current-thread', /.+/);
   const threadID = (await page.locator('.thread-result h2').getAttribute('data-current-thread')) ?? '';
   expect(threadID).toBeTruthy();
-  const followUp = page.getByPlaceholder('Add a comment');
+  const followUp = page.locator('#thread-comment');
   await followUp.fill('Keep this follow-up text');
   // Escape closes the review even with text in the field, because the text is kept.
   await followUp.press('Escape');

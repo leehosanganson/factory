@@ -47,7 +47,7 @@
 @media (--phone) { .thread-result .close-options { right: -8px; } }
 .thread-result .close-options > .icon-action { width: var(--icon-size); }
 .thread-result:has(.close-options) > h2 { padding-right: var(--icon-size); }
-.decision-actions:has(> .close-options:only-child), .workbench .current-attempt:has(> .decision-block:only-child > .decision-actions:only-child > .close-options:only-child) { display: contents; }
+.decision-actions:has(> .close-options:only-child) { display: contents; }
 @media (--phone) {
   .peek-handle { position: absolute; left: 50%; transform: translateX(-50%); width: 100px; height: 44px; display: grid; place-items: center; touch-action: none; cursor: ns-resize; }
   .peek-handle::before { content: ''; width: 44px; height: 4px; border-radius: var(--radius); background: var(--line-strong); }
@@ -60,14 +60,6 @@
   .request-card:not([data-revealed="true"], :has(:focus-visible)) .card-tools { display: none; }
   /* A tapped card shows no tools, but Tab still goes to them, and then they show. */
   .request-card:not([data-revealed="true"], :has(:focus-visible)):focus-within .card-tools { display: flex; position: absolute; right: 0; bottom: 0; opacity: 0; pointer-events: none; }
-}
-@media (--phone) {
-  /* The mark has its own row, then Approve takes the room its small neighbours leave. */
-  .decision-actions > .check-mark { flex: 1 0 100%; }
-  .workbench .decision-actions > .approve-button { flex: 1 1 8rem; }
-  /* Two buttons share a row in equal halves, and where the work goes stands below them. */
-  .workbench .decision-actions:has(> .ask-check) > :is(.approve-button, .ask-check) { flex: 1 1 calc(50% - 6px); min-width: 0; }
-  .decision-actions:has(> .ask-check) > :not(.check-mark, .approve-button, .ask-check) { order: 1; }
 }
 
 /* One status chip for every request and run status: the table's word, coloured by its tone (status.tsx). */
@@ -163,9 +155,7 @@ textarea::-webkit-resizer { background: transparent; }
 /* Sheet hierarchy */
 .thread-result > .request-context { margin: var(--space-2) 0; gap: var(--space-2); }
 .request-context .assignee-field { max-width: 100%; }
-.thread-result > .request-details { margin-top: 0; border-top: 1px solid var(--line); }
+.thread-result > .request-details { margin-top: var(--space-3); }
 .thread-result > .request-details > summary { width: 100%; color: var(--ink); }
 .request-details > :is(.thread-goal, .thread-due, .job-meta) { margin-block: var(--space-4); }
 .request-details[open] { padding-bottom: var(--space-3); }
-.thread-result > .ticket-discussion { margin-top: var(--space-3); }
-.workbench .thread-result > .current-attempt:has(> .decision-block:only-child > .decision-actions:empty:only-child) { display: none; }

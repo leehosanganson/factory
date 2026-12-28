@@ -171,7 +171,7 @@ for (const width of [1280, 390]) {
         test.skip(!shotDir, 'HTML_PREVIEW_SHOTS is not set');
         const changesSection = await openChanges(page, await runtime(testInfo));
         await page.setViewportSize({ width, height: 2000 });
-        const card = page.locator('article.thread-job').filter({ has: changesSection });
+        const card = page.locator('.thread-block.thread-job').filter({ has: changesSection });
         const row = changesSection.locator('.html-preview-row').filter({ hasText: 'index.html' });
         await expect(row.getByRole('button', { name: 'Preview', exact: true })).toBeVisible();
         await cardShot(page, card, 'html-preview-card-closed', scheme);

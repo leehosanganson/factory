@@ -3,7 +3,7 @@ import { loadLineNotes, saveLineNotes, type LineNote } from './draft-storage';
 import { documentParts, type DiffLine } from './document-parts';
 import { IconButton } from './icons';
 import { useLayer } from './layer';
-import { requestStatus } from './status';
+import { answerPending, requestStatus } from './status';
 import type { Job } from './request-review';
 import type { Thread } from './thread-card';
 import './line-notes.css';
@@ -47,7 +47,7 @@ export const clearSentNotes = (threadID: string, sent: LineNote[]) => save(threa
 // canSendBack is true when a comment from this person starts a follow-up on the result, which is when notes can go along.
 export const canSendBack = (thread: Thread, jobs: Job[], readOnly: boolean) =>
   !readOnly && thread.mine !== false && requestStatus(thread).key !== 'done' && !!jobs.length &&
-  !jobs.at(-1)!.awaiting_answer && !jobs.some((job) => job.status === 'running' || job.status === 'queued');
+  !answerPending(thread) && !jobs.some((job) => job.status === 'running' || job.status === 'queued');
 
 export const lineName = ({ side, line }: Pick<Line, 'side' | 'line'>) => (side === 'old' ? `removed line ${line}` : `line ${line}`);
 const countNotes = (count: number) => (count === 1 ? '1 note' : `${count} notes`);

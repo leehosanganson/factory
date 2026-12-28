@@ -131,7 +131,7 @@ test('an answer to the agent has the typing line right above it, and moves nothi
   await page.evaluate(() => { window.location.hash = '#request/b'; });
   const answer = page.getByRole('textbox', { name: 'Your answer' });
   await expect(answer).toBeVisible();
-  const places = () => page.locator('.comment-composer').evaluate((form) => [form.querySelector('textarea')!, form, form.nextElementSibling!].map((part) => {
+  const places = () => page.locator('.comment-composer').evaluate((form) => [form.querySelector('textarea')!, form, form.closest('.answer-block')!.nextElementSibling!].map((part) => {
     const { top, height } = part.getBoundingClientRect();
     return { top, height };
   }));

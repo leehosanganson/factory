@@ -200,7 +200,9 @@ test('follow a saved mention and return to the same comment, then open its autho
     return route.fulfill({ json: { user: { kind: 'person', id, name: id === 'mira' ? 'Mira Chen' : 'Alex', me: false }, working: empty, next: empty, waiting: empty, finished: empty } });
   });
   await page.setViewportSize({ width: 390, height: 630 });
-  await discussion(page, undefined, false, { notes: () => Array.from({ length: 10 }, (_, i) => noteEntry('n' + i, 'More news', {})) });
+  // Written before the run started, so the run at the end does not keep them all open.
+  const notes = Array.from({ length: 10 }, (_, i) => noteEntry('n' + i, 'More news', {}));
+  await discussion(page, undefined, false, { notes: () => notes });
   const list = page.getByRole('list', { name: 'Discussion' });
   await list.getByRole('button', { name: /earlier/ }).click();
   const mention = list.getByRole('link', { name: 'Person @Mira Chen' });

@@ -86,11 +86,13 @@ for (const width of [390, 820, 1180, 1440]) for (const colorScheme of ['light', 
       const steps = [step('reading', 9), step('editing', 8)];
       const mock = await openReview(page, { thread: active, jobs: [runningJob(steps)] });
       const ticket = review(page);
-      await expect(ticket.locator('.live-step')).toHaveText('Making changes for 8 min');
+      const run = ticket.locator('.thread-block').filter({ has: page.locator('.live-step') });
+      await expect(run.locator('.discussion-byline')).toContainText('Codex');
+      await expect(run.locator('.live-step')).toHaveText('Making changes for 8 min');
       mock.jobs = [runningJob([...steps, step('testing', 6)])];
       await events.send([requestID]);
       await expect(ticket.locator('.live-step')).toHaveText('Running the tests for 6 min');
-      const summary = ticket.getByText('Earlier steps', { exact: true });
+      const summary = run.getByText('Earlier steps', { exact: true });
       const earlier = ticket.locator('.earlier-steps li');
       await expect(earlier.first()).toBeHidden();
       if (width < 1200) await summary.tap();

@@ -166,7 +166,7 @@ for (const viewport of [wide, phone]) {
       expect(await field.evaluate((element) => element.scrollHeight <= element.clientHeight)).toBe(true);
       expect((await off()).bottom).toBe(0);
       await field.fill('');
-      await expect.poll(async () => (await box(field)).height).toBe(empty.height);
+      await expect.poll(async () => Math.round((await box(field)).height)).toBe(Math.round(empty.height));
     });
 
     test('initials keep clear of the edge of their circle', async ({ page }, info) => {
