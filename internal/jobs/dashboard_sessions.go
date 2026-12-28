@@ -38,7 +38,7 @@ type DashboardSession struct {
 // DashboardSessionStore keeps sign-ins across a restart. Only the durable stores implement it.
 type DashboardSessionStore interface {
 	// SetDashboardLink changes the allowed link and ends sessions from the old one.
-	// An empty username sets provider availability; an empty link denies sign-in.
+	// An empty username sets the provider fingerprint; an empty link denies sign-in.
 	SetDashboardLink(ctx context.Context, provider, username, link string) error
 	// CreateDashboardSession drops expired sessions and the principal's oldest at its cap, or returns
 	// ErrDashboardSessionsFull when limit sessions are already live.
@@ -142,10 +142,10 @@ func setDashboardLink(ctx context.Context, db *sql.DB, provider, username, link 
 			return errDashboardSessionsUnavailable
 		}
 	}
-	if username != "" || link == "" {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM factory_dashboard_sessions WHERE provider=$1 AND ($2='' OR username=$2)`, provider, username); err != nil {
-			return errDashboardSessionsUnavailable
-		}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM factory_dashboard_sessions WHERE provider=$1 AND
+ (username=$2 OR ($2='' AND ($3='' OR NOT EXISTS
+ (SELECT 1 FROM factory_dashboard_links WHERE provider=$1 AND username='' AND link=$3))))`, provider, username, link); err != nil {
+		return errDashboardSessionsUnavailable
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_dashboard_links(provider,username,link) VALUES($1,$2,$3)
 		ON CONFLICT(provider,username) DO UPDATE SET link=excluded.link`, provider, username, link); err != nil {

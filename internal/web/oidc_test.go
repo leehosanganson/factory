@@ -26,6 +26,49 @@ func teamHandler(t *testing.T) (*Handler, *fakeProviders, webSession) {
 	return h, f, owner
 }
 
+func TestOIDCSessionServiceChange(t *testing.T) {
+	h, f, _ := teamHandler(t)
+	store := sqliteSessionDatabase(t).open()
+	config := h.providers[0].team.config
+	restart := func(c restserver.OIDCConfig) {
+		h = NewWithSetup(h.api, "admin", h.accounts, nil, TeamSignIn(c, t.TempDir()))
+		if err := h.KeepSessions(store); err != nil {
+			t.Fatal(err)
+		}
+	}
+	restart(config)
+	if err := h.accounts.SetSignInPolicy("everyone", ""); err != nil {
+		t.Fatal(err)
+	}
+	owner := newBrowser("192.0.2.4")
+	owner.passwordSession(t, h, "owner", teammateOperatorPassword)
+	for _, field := range []string{"issuer", "client"} {
+		b := newBrowser("192.0.2.5")
+		if b.providerSignIn(t, h, f, "oidc") != "/ui/" {
+			t.Fatal("sign in")
+		}
+		changed := config
+		changed.Name = "Renamed"
+		restart(changed)
+		if role, _ := b.signedInAs(h); role == "" {
+			t.Fatal("rename ended session")
+		}
+		if field == "issuer" {
+			changed.Issuer += "/other"
+		} else {
+			changed.ClientID += "-other"
+		}
+		restart(changed)
+		if role, _ := b.signedInAs(h); role != "" {
+			t.Errorf("session survived %s change", field)
+		}
+		if role, _ := owner.signedInAs(h); role == "" {
+			t.Fatal("password session ended")
+		}
+		restart(config)
+	}
+}
+
 func TestOIDCSettingsAndRecovery(t *testing.T) {
 	h, f, owner := teamHandler(t)
 	session := newBrowser("192.0.2.3").request(h, "GET", "https://factory.example/ui/session", "", nil, false).Body.String()
