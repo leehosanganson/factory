@@ -22,7 +22,7 @@ prompt=$(cat)
 case "$prompt" in *"You were paused"*)
   resume=no
   for arg in "$@"; do [ "$arg" = "--resume" ] && resume=yes; done
-  printf 'resume=%s file=%s session=%s note=%s\n' "$resume" "$(cat README.md)" \
+  printf '{"type":"result","subtype":"success","result":"resume=%s file=%s session=%s note=%s"}\n' "$resume" "$(cat README.md)" \
     "$(cat "$CLAUDE_CONFIG_DIR/projects/session.jsonl")" "$(printf '%s\n' "$prompt" | sed -n 's/^note: //p')"
   exit 0 ;;
 esac
