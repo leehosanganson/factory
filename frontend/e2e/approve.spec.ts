@@ -186,6 +186,8 @@ test.describe('Approve on the review sheet', () => {
     await approveAnyway(page);
     await expect(approve).toHaveText('Merging…');
     await expect(approve).toHaveAttribute('aria-disabled', 'true');
+    await expect(approve).toHaveCSS('box-shadow', /inset.*2px|2px.*inset/);
+    await expect(approve).toHaveCSS('cursor', 'wait');
     release();
     await expect(page.locator('[data-announcer="polite"]')).toContainText('Approved. Pull request #3 merged.');
     const decision = sheet(page).locator('.decision-block');

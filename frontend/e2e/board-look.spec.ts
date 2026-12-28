@@ -237,15 +237,21 @@ test('Clear search puts the focus on Filter, and only a longer list mentions wha
   await expect(card(page, 'free')).toBeVisible();
 });
 
-for (const colorScheme of ['light', 'dark'] as const) test(`Mine and Everyone are a quiet pair in ${colorScheme}: the chosen one is raised, and New ticket uses the panel colour`, async ({ page }) => {
+for (const colorScheme of ['light', 'dark'] as const) test(`Mine and Everyone are a quiet pair in ${colorScheme}: the choice is underlined and New ticket lines up with Inbox`, async ({ page }) => {
   await page.emulateMedia({ colorScheme });
   await openBoard(page);
   const look = (selector: string) => page.locator(selector).first().evaluate((element) => { const style = getComputedStyle(element); return [style.backgroundColor, style.color]; });
   const [filled] = await look('#new-request');
-  const [tint, accent] = await page.evaluate(() => { const probe = document.body.appendChild(document.createElement('i')); probe.style.cssText = 'background: var(--thumb); color: var(--accent)'; const { backgroundColor, color } = getComputedStyle(probe); probe.remove(); return [backgroundColor, color]; });
-  expect(await look('.board-scope [aria-pressed="true"]')).toEqual([tint, accent]);
-  expect(filled).toBe(await colour(page, 'panel'));
-  expect((await look('.board-scope'))[0]).toBe(await colour(page, 'well'));
+  const clear = 'rgba(0, 0, 0, 0)';
+  const accent = await colour(page, 'accent');
+  const chosen = '.board-scope [aria-pressed="true"]';
+  expect(await look(chosen)).toEqual([clear, accent]);
+  expect(await page.locator(chosen).evaluate(el => getComputedStyle(el, '::after').height)).toBe('2px');
+  expect(await look('#new-request')).toEqual([clear, accent]);
+  expect((await look('.board-scope'))[0]).toBe(clear);
+  const inbox = '.sidebar nav a';
+  expect((await box(page, '#new-request')).height).toBe((await box(page, inbox)).height);
+  expect((await box(page, '#new-request svg')).x).toBe((await box(page, inbox + ' svg')).x);
   expect((await look('.board-scope [aria-pressed="false"]'))[0]).toBe('rgba(0, 0, 0, 0)');
   const waiting = page.locator('.waiting-toggle');
   await waiting.click();
