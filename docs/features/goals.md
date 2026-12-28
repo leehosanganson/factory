@@ -43,6 +43,7 @@ Limits and errors:
 
 - A goal holds up to 200 requests. Attaching another returns `409 goal_limit`.
 - Factory holds at most 500 goals across all projects. Creating another returns `409 goal_limit`.
+- Changing or clearing a planning ticket’s goal returns `409 plan_goal_fixed`. Deleting the goal still works. A late hand-in cannot start work.
 - A closed goal rejects new attachments with `409 goal_closed`.
 - A request attached to a goal in a different project is rejected with `409 goal_project_mismatch`.
 - Changing or deleting a readable goal without the corresponding permission returns `403 goal_forbidden`.

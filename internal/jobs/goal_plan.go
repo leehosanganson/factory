@@ -8,6 +8,7 @@ import (
 	"time"
 )
 
+var ErrPlanGoal = errors.New("planning ticket must stay with its goal")
 var ErrPlanRunning = errors.New("goal already has an open planning ticket")
 
 func (t Ticket) checkGoal(g Goal, actor string) error {

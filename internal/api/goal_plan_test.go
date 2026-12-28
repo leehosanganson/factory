@@ -56,6 +56,9 @@ func TestGoalPlanPerson(t *testing.T) {
 			if json.Unmarshal(r.Body.Bytes(), &out) != nil || out.Progress.Total != 0 || !strings.Contains(r.Body.String(), `"can_plan_with_agents":false`) {
 				t.Fatal(r.Body)
 			}
+			if r := principalRequest(h, "PUT", "/v1/threads/"+out.Plan.ID+"/goal", `{"goal_id":null}`, namedPrincipalToken("alice")); r.Code != 409 {
+				t.Fatal(r.Code, r.Body)
+			}
 			s, err := store.GetThread(out.Plan.ID)
 			if err != nil || s.Thread.Owner != "bob" || !strings.HasPrefix(s.Thread.Task, "Plan: Menu") || !strings.Contains(s.Thread.Task, "Lunch") || !strings.Contains(s.Thread.Task, "2028-01-02") || len(s.Jobs) != 0 {
 				t.Fatal(s, err)
@@ -178,6 +181,24 @@ func TestPostgresGoalPlan(t *testing.T) {
 	made := test.tickets(id)
 	if a != b || a != retry || len(made) != 1 || !strings.Contains(a, made[0].Thread.ID) || !strings.Contains(a, `"asset_id":"A-`) || !strings.Contains(a, test.h.ticketAssetID(made[0].Thread.ID)) || made[0].Thread.Via != "Product" || made[0].Thread.Owner != "" || made[0].Thread.Agent != "" || len(made[0].Jobs) != 0 || !strings.Contains(get("alice", path), `"todo":1`) {
 		t.Fatal(a, b, retry, made)
+	}
+}
+
+func TestPostgresGoalPlanFixedGoal(t *testing.T) {
+	test := newHandInTest(t)
+	path, claim, id := test.startPlan()
+	alice := namedPrincipalToken("alice")
+	other := createGoalForTest(t, test.h, alice, `{"project":"widget","name":"Other"}`)
+	for _, body := range []string{`{"goal_id":null}`, fmt.Sprintf(`{"goal_id":%q}`, other.ID)} {
+		r := principalRequest(test.h, "PUT", "/v1/threads/"+id+"/goal", body, alice)
+		if r.Code != 409 || !strings.Contains(r.Body.String(), "A planning ticket must stay with its goal.") {
+			t.Fatal(r.Code, r.Body)
+		}
+	}
+	planPost(t, test.h, path+"/plan", agentPlan, "second", 409)
+	test.finished(claim, ticket("idea.md", "Publish"))
+	if r := principalRequest(test.h, "GET", path, "", alice); !strings.Contains(r.Body.String(), "Publish") {
+		t.Fatal(r.Body)
 	}
 }
 

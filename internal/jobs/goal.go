@@ -312,6 +312,9 @@ func (m *LocalManager) SetThreadGoal(actor, threadID, goalID, repository string,
 	if thread := m.threads[threadID]; thread == nil || !threadOwnerMayChange(actor, operator, thread.submitter, thread.owner) {
 		return ErrNotFound
 	}
+	if m.isPlanLocked(threadID) && m.threads[threadID].ticket.PlanGoal != goalID {
+		return ErrPlanGoal
+	}
 	if goalID == "" {
 		if _, ok := m.goalThreads[threadID]; ok {
 			m.touchThreadLocked(threadID)

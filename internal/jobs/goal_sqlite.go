@@ -230,11 +230,14 @@ func (s *SQLiteStore) SetThreadGoal(actor, threadID, goalID, repository string, 
 		return errors.New("begin SQLite request goal change")
 	}
 	defer tx.Rollback()
-	var submitter, owner string
-	if err := tx.QueryRow(`SELECT submitter, COALESCE(owner,'') FROM factory_threads WHERE id=?`, threadID).Scan(&submitter, &owner); errors.Is(err, sql.ErrNoRows) || err == nil && !threadOwnerMayChange(actor, operator, submitter, owner) {
+	var submitter, owner, planGoal string
+	if err := tx.QueryRow(`SELECT submitter, COALESCE(owner,''), COALESCE(plan_goal,'') FROM factory_threads WHERE id=?`, threadID).Scan(&submitter, &owner, &planGoal); errors.Is(err, sql.ErrNoRows) || err == nil && !threadOwnerMayChange(actor, operator, submitter, owner) {
 		return ErrNotFound
 	} else if err != nil {
 		return errors.New("read SQLite request")
+	}
+	if planGoal != "" && planGoal != goalID {
+		return ErrPlanGoal
 	}
 	if goalID == "" {
 		if _, err := tx.Exec(`DELETE FROM factory_goal_threads WHERE thread_id=?`, threadID); err != nil {
