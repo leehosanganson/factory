@@ -146,6 +146,10 @@ func (s *AccountStore) UnlinkIdentity(username, password, provider string) error
 // SignInIdentity finds the enabled account linked to the identity. The
 // returned account still needs the second step when two-step sign-in is on.
 func (s *AccountStore) SignInIdentity(identity Identity) (Account, bool) {
+	return s.signInIdentity(identity, hashPassword)
+}
+
+func (s *AccountStore) signInIdentity(identity Identity, hash func(string) ([]byte, []byte, error)) (Account, bool) {
 	if !validIdentity(identity) {
 		return Account{}, false
 	}
@@ -161,10 +165,25 @@ func (s *AccountStore) SignInIdentity(identity Identity) (Account, bool) {
 	provider := identity.Provider
 	index := s.identityIndexLocked(identity)
 	if index < 0 && provider == "oidc" && s.oidcJoin == "everyone" {
-		if !s.joinOIDCLocked(identity, agents) {
+		username := "member-" + rand.Text()[:12]
+		if !s.canJoinOIDCLocked(identity, username) {
 			return Account{}, false
 		}
-		index = len(s.accounts) - 1
+		// Even passwordless records require a salt and hash. Recheck after
+		// dropping the lock: another request may have joined or changed policy.
+		s.mu.Unlock()
+		salt, digest, err := hash(rand.Text())
+		s.mu.Lock()
+		if err != nil || s.ensureLoadedLocked() != nil || !s.groupAllowedLocked(identity) {
+			return Account{}, false
+		}
+		index = s.identityIndexLocked(identity)
+		if index < 0 {
+			if !s.canJoinOIDCLocked(identity, username) || !s.joinOIDCLocked(identity, agents, username, salt, digest) {
+				return Account{}, false
+			}
+			index = len(s.accounts) - 1
+		}
 	}
 	if index < 0 || !s.accounts[index].Enabled {
 		return Account{}, false

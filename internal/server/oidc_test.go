@@ -7,6 +7,45 @@ import (
 	"testing"
 )
 
+func TestOIDCJoinHashOutsideLock(t *testing.T) {
+	s, _ := newAccountStore(t, nil)
+	id := Identity{Provider: "oidc", Issuer: "https://team.example", Subject: "1"}
+	calls := 0
+	hash := func(password string) ([]byte, []byte, error) {
+		calls++
+		if !s.mu.TryLock() {
+			t.Fatal("hashing under store lock")
+		}
+		s.mu.Unlock()
+		if err := s.SetSignInPolicy("invited", ""); err != nil {
+			t.Fatal(err)
+		}
+		return hashPassword(password)
+	}
+	if _, ok := s.signInIdentity(id, hash); ok || calls != 0 {
+		t.Fatal("hashed for closed registration")
+	}
+	if err := s.SetSignInPolicy("everyone", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.signInIdentity(id, hash); ok || calls != 1 {
+		t.Fatal("join did not recheck policy after hashing")
+	}
+}
+
+func TestOIDCJoinPrivateName(t *testing.T) {
+	s, path := newAccountStore(t, nil)
+	if err := s.SetSignInPolicy("everyone", ""); err != nil {
+		t.Fatal(err)
+	}
+	id := Identity{Provider: "oidc", Issuer: "https://team.example", Subject: "1", DisplayName: "User <private@example.com>"}
+	a, ok := s.SignInIdentity(id)
+	members := OpenAccountStore(path, "admin", nil).Teammates()
+	if !ok || len(members) != 1 || members[0].Name != a.Username {
+		t.Fatal("expected generated username instead of email")
+	}
+}
+
 func TestOIDCIssuerLimit(t *testing.T) {
 	c := OIDCConfig{Name: "Team", SignInProviderConfig: SignInProviderConfig{ClientID: "app", ClientSecretFile: "/etc/secret"}}
 	for _, size := range []int{512, 513} {

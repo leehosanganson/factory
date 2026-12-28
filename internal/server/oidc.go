@@ -2,7 +2,6 @@ package restserver
 
 import (
 	"cmp"
-	"crypto/rand"
 	"slices"
 	"strings"
 	"time"
@@ -43,21 +42,15 @@ func (s *AccountStore) groupAllowedLocked(id Identity) bool {
 	return id.Provider != "oidc" || s.oidcGroup == "" || slices.Contains(id.Groups, s.oidcGroup)
 }
 
-// Keep lookup and creation under the same lock. Even disabled and removed
-// accounts reserve their subject. Email can block a join, never grant it.
-func (s *AccountStore) joinOIDCLocked(id Identity, agents []string) bool {
-	username := "member-" + rand.Text()[:12]
-	if s.usernameFreeLocked(username) != nil || checkEmail(s.accounts, id.Label, username) != nil {
-		return false
-	}
+func (s *AccountStore) canJoinOIDCLocked(id Identity, username string) bool {
+	return s.oidcJoin == "everyone" && s.usernameFreeLocked(username) == nil && checkEmail(s.accounts, id.Label, username) == nil
+}
+
+func (s *AccountStore) joinOIDCLocked(id Identity, agents []string, username string, salt, hash []byte) bool {
 	principal := TeammatePrincipalPrefix + username
 	name := strings.TrimSpace(id.DisplayName)
-	if !ValidTeammateName(name) || s.nameFreeLocked(name, "", principal, agents) != nil {
+	if strings.Contains(name, "@") || !ValidTeammateName(name) || s.nameFreeLocked(name, "", principal, agents) != nil {
 		name = username
-	}
-	salt, hash, err := hashPassword(rand.Text())
-	if err != nil {
-		return false
 	}
 	now := s.clock().UTC().Format(time.RFC3339)
 	record := storedAccount{Username: username, PrincipalID: principal, Role: "submitter", Salt: salt, Hash: hash, NoPassword: true, DisplayName: name, Enabled: true, CreatedAt: now, Identities: []storedIdentity{{Identity: id, LinkedAt: now}}, teammate: true}
