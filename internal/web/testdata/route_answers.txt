@@ -92,6 +92,9 @@
 /v1/threads//goal
 /v1/threads/{thread}/owner/
 /v1/threads/{thread}/owner/extra
+/v1/threads/{thread}/working/
+/v1/threads/{thread}/working/extra
+/v1/threads//working
 /v1/threads//owner
 /v1/threads/{thread}/agent/
 /v1/threads/{thread}/agent/extra
@@ -690,6 +693,7 @@
   submitter: GET HEAD POST PATCH DELETE OPTIONS 404 refused; PUT 400 malformed_json
   no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
 /v1/threads/{thread}/owner
+/v1/threads/{thread}/working
 /v1/threads/{thread}/agent
 /v1/threads/{thread}/due-date
 /v1/threads/{thread}/priority

@@ -5,9 +5,10 @@ import { saveLabels, savePriority } from './ticket-fields';
 import { LabelPicker, PriorityMenu } from './ticket-marks';
 
 export type CardMenuView = 'menu' | 'priority' | 'labels';
-export type Move = 'top' | 'up' | 'down' | 'bottom' | 'working';
+export type Move = 'top' | 'up' | 'down' | 'bottom' | 'working' | 'todo';
 const moves: [Move, string][] = [
   ['working', 'Move to Working'],
+  ['todo', 'Move to Todo'],
   ['top', 'Move to top'],
   ['up', 'Move up'],
   ['down', 'Move down'],

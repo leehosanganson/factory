@@ -10,6 +10,7 @@ import (
 	"sort"
 	"unicode/utf8"
 
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
@@ -133,6 +134,53 @@ type threadOwnerInput struct {
 type threadOwnerResponse struct {
 	ID string `json:"id"`
 	threadOwnerFields
+}
+
+func (h *Handler) setThreadWorking(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal) {
+	var input struct {
+		Working *bool `json:"working"`
+	}
+	if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"working"}, &input) {
+		return
+	}
+	if input.Working == nil {
+		writeError(w, 400, "invalid_request", "Supply working as true or false.")
+		return
+	}
+	person := h.viewer(r, caller)
+	store, ok := h.threadWriter(w, person)
+	if !ok {
+		return
+	}
+	thread, teammate, err := person.Thread(id)
+	if err != nil {
+		h.writeManagerError(w, err)
+		return
+	}
+	// A teammate can see conflicts but cannot take an unassigned ticket. The store
+	// repeats the checks for writers under the same lock as the change.
+	switch {
+	case thread.Thread.CompletedAt != nil || len(thread.Jobs) != 0:
+		err = restjobs.ErrNotPlain
+	case *input.Working && thread.Thread.Owner != "" && thread.Thread.Owner != caller.ID:
+		err = restjobs.ErrOwnedByOther
+	case teammate:
+		err = restjobs.ErrNotFound
+	case *input.Working && !h.assignableOwner(r, caller.ID, restjobs.ThreadRepository(thread)):
+		err = restjobs.ErrNotFound
+	default:
+		thread, err = store.SetThreadWorkingAs(id, caller.ID, caller.Role == "operator", *input.Working)
+	}
+	switch {
+	case errors.Is(err, restjobs.ErrNotPlain):
+		writeError(w, 409, "not_plain", "This ticket is complete or has a run.")
+	case errors.Is(err, restjobs.ErrOwnedByOther):
+		writeError(w, 409, "owned_by_other", "Someone else owns this ticket.")
+	case err != nil:
+		h.writeManagerError(w, err)
+	default:
+		writeJSON(w, 200, threadOwnerResponse{ID: id, threadOwnerFields: h.threadOwner(thread.Thread.Owner, caller.ID)})
+	}
 }
 
 // assignThreadOwner changes a Thread's owner label; an empty owner clears it.

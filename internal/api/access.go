@@ -668,6 +668,7 @@ type threadWriter interface {
 	AdmitThreadJobAs(threadID, idempotencyKey, principalID string, request restjobs.Request) (restjobs.ThreadSnapshot, restjobs.Snapshot, bool, error)
 	AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool) (restjobs.AgentAssignment, error)
 	AssignThreadDatesAs(id, actorID string, operator bool, dueDate string, startDate *string) (restjobs.ThreadSnapshot, error)
+	SetThreadWorkingAs(id, actorID string, operator, working bool) (restjobs.ThreadSnapshot, error)
 	AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string) (restjobs.ThreadSnapshot, error)
 	CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (restjobs.ThreadSnapshot, error)
 	CompleteThreadAs(id, principalID string, operator bool) (restjobs.ThreadSnapshot, error)
@@ -796,6 +797,12 @@ func (t threadChanges) RemoveThreadAssetAs(id, actorID string, operator bool, nu
 func (t threadChanges) AssignThreadDatesAs(id, actorID string, operator bool, dueDate string, startDate *string) (restjobs.ThreadSnapshot, error) {
 	return t.change(id, func() (restjobs.ThreadSnapshot, error) {
 		return t.store.AssignThreadDatesAs(id, actorID, operator, dueDate, startDate)
+	})
+}
+
+func (t threadChanges) SetThreadWorkingAs(id, actorID string, operator, working bool) (restjobs.ThreadSnapshot, error) {
+	return t.change(id, func() (restjobs.ThreadSnapshot, error) {
+		return t.store.SetThreadWorkingAs(id, actorID, operator, working)
 	})
 }
 

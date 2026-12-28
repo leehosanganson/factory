@@ -21,6 +21,7 @@ export const self = 'alice';
 const at = '2026-12-19T09:00:00Z';
 
 export type Row = {
+  started_at?: string; state?: string;
   step?: { code: string; at: string };
   id: string; title?: string; task?: string; status: string; agent?: string; assigned_agent?: string; owner?: string; owner_name?: string; owner_mine?: boolean;
   mine?: boolean; project?: string; job_ids?: string[]; created_at: string; updated_at: string; completed_at?: string;
@@ -59,7 +60,7 @@ const owned = (id: string) => {
   return person ? { owner: person.id, owner_name: person.name, owner_mine: person.id === self } : { owner: undefined, owner_name: undefined, owner_mine: false };
 };
 
-export async function mockTickets(page: Page, rows: Row[]): Promise<Ticketing> {
+export async function mockTickets(page: Page, rows: Row[], principal?: string): Promise<Ticketing> {
   const state: Ticketing = { rows, created: [], agentPuts: [], ownerPuts: [], cancels: [], completes: [], fieldPuts: [] };
   const jobs = new Map<string, Job[]>();
   const find = (id: string) => state.rows.find((row) => row.id === id);
@@ -69,7 +70,7 @@ export async function mockTickets(page: Page, rows: Row[]): Promise<Ticketing> {
       let response, body;
       try { response = await route.fetch(); body = await response.json(); }
       catch { return; } // The page closed or navigated while this read was in flight.
-      await route.fulfill({ response, json: { ...body, agents, execution_ready: true } });
+      await route.fulfill({ response, json: { ...body, principal_id: principal ?? body.principal_id, agents, execution_ready: true } });
     });
   }
   await page.route('**/ui/api/v1/people', (route) => route.fulfill({ json: { people } }));
@@ -97,7 +98,7 @@ export async function mockTickets(page: Page, rows: Row[]): Promise<Ticketing> {
   await page.route(/\/ui\/api\/v1\/threads\/[^/]+$/, (route) => {
     const row = find(idOf(route));
     if (!row) return route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'Not found.' } } });
-    return route.fulfill({ json: { thread: row, jobs: jobs.get(row.id) ?? [] } });
+    return route.fulfill({ json: { thread: row, jobs: jobs.get(row.id) ?? [], read_only: row.mine === false && !row.owner_mine || undefined } });
   });
   await page.route('**/ui/api/v1/threads/*/agent', async (route) => {
     const id = idOf(route);
@@ -109,6 +110,7 @@ export async function mockTickets(page: Page, rows: Row[]): Promise<Ticketing> {
     row.updated_at = new Date().toISOString();
     let job: Job | null = null;
     if (row.status === 'todo' && agent) {
+      if (row.state) { delete row.started_at; row.state = 'working'; }
       job = { id: `job-${id}`, status: 'running', created_at: row.updated_at, updated_at: row.updated_at, specification: { repository: row.project ?? 'fixture', task: row.task ?? '' }, agent_name: agent, requested_agent: agent };
       jobs.set(id, [job]);
       // agent is the latest run's agent label; assigned_agent is the pick.
@@ -121,7 +123,9 @@ export async function mockTickets(page: Page, rows: Row[]): Promise<Ticketing> {
     const { owner } = route.request().postDataJSON() as { owner: string };
     state.ownerPuts.push({ id, owner });
     if (await refused(route, state.refuse?.('owner', owner))) return;
-    Object.assign(find(id)!, owned(owner));
+    const row = find(id)!;
+    if (row.started_at && owner !== row.owner) { delete row.started_at; row.state = 'todo'; }
+    Object.assign(row, owned(owner));
     return route.fulfill({ json: { id, ...owned(owner) } });
   });
   for (const field of ['priority', 'labels', 'position'] as const) {
@@ -145,6 +149,7 @@ export async function mockTickets(page: Page, rows: Row[]): Promise<Ticketing> {
     const id = idOf(route);
     state.completes.push(id);
     const row = find(id)!;
+    if (row.started_at) { delete row.started_at; row.state = 'done'; }
     row.completed_at = new Date().toISOString();
     return route.fulfill({ json: { id, status: row.status, created_at: row.created_at, updated_at: row.updated_at, completed_at: row.completed_at } });
   });

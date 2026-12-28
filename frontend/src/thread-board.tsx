@@ -17,7 +17,7 @@ import { useNarrowScreen } from './phone-fold';
 import { Icon, IconButton, IconLink, Tooltip, type IconName } from './icons';
 import { MenuButton, useLayer, useShortcut } from './layer';
 import { dockedReview, phoneLayout } from './layout';
-import { requestStatus, StateMark, statuses, type StatusKey } from './status';
+import { personWorking, requestStatus, StateMark, statuses, type StatusKey } from './status';
 import { announce, useAnnounce } from './announcer';
 import { boardLabels, movable, sameLabel, savePlace, useTicketFields } from './ticket-fields';
 import { BoardLanes } from './board-lanes';
@@ -408,15 +408,21 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
     requestAnimationFrame(() => openButton(id)?.closest('article')?.scrollIntoView({ block: 'nearest' }));
     return true;
   }
+  const openingForWork = useRef(false);
   function assignCard(id: string) {
+    const thread = rowOf(id);
+    if (thread?.owner_mine && assign?.work) return void assign.work(thread, true);
     const trigger = document.getElementById(`assignee-${id}`);
     trigger?.focus();
+    openingForWork.current = true;
     trigger?.click();
+    openingForWork.current = false;
   }
   function moveCard(id: string, move: Move) {
     const thread = rowOf(id);
     if (!thread) return;
     if (move === 'working') return assignCard(id);
+    if (move === 'todo') return void assign?.work?.(thread, false);
     const group = threadLane(thread);
     const [first, last] = spots(id, group);
     const at = laneRows(group).findIndex((row) => row.id === id);
@@ -424,7 +430,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   }
   function movesFor(thread: Thread): Move[] {
     const group = threadLane(thread);
-    const working: Move[] = group === 'todo' ? ['working'] : [];
+    const working: Move[] = group === 'todo' ? ['working'] : personWorking(thread) && assign?.work ? ['todo'] : [];
     if (sortOrder !== 'newest') return working;
     const [first, last] = spots(thread.id, group);
     const at = laneRows(group).findIndex((row) => row.id === thread.id);
@@ -441,6 +447,12 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
     onEnd: () => setHeld(null),
     onReorder: place,
     onAssign: assignCard,
+    onTodo: (id) => {
+      const thread = rowOf(id);
+      if (!thread || !personWorking(thread) || !assign?.work) return false;
+      void assign.work(thread, false);
+      return true;
+    },
     onStep: (id, group, step) => {
       const at = laneRows(group).findIndex((row) => row.id === id);
       if (!place(id, group, step < 0 ? at - 1 : at + 2)) announce(step < 0 ? 'Already at the top' : 'Already at the bottom');
@@ -467,7 +479,10 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   const assignPeople = assign?.people;
   const assignAgents = assign?.agents;
   const assignCSRF = assign?.csrf;
-  const cardAssign = useMemo<ThreadAssign | undefined>(() => canAssign ? { people: assignPeople ?? [], agents: assignAgents, csrf: assignCSRF ?? '', changed: assigned } : undefined, [canAssign, assignPeople, assignAgents, assignCSRF, assigned]);
+  const self = assign?.self;
+  const work = useLatestCallback((thread: Thread, working: boolean) => assign?.work?.(thread, working) ?? Promise.resolve());
+  const canWork = !!assign?.work;
+  const cardAssign = useMemo<ThreadAssign | undefined>(() => canAssign ? { people: assignPeople ?? [], agents: assignAgents, csrf: assignCSRF ?? '', changed: assigned, self, work: canWork ? work : undefined, movingToWork: () => openingForWork.current } : undefined, [canAssign, assignPeople, assignAgents, assignCSRF, assigned, self, work, canWork]);
   // Each lane or row group names its status, so its cards leave out that chip.
   const cards = (rows: Thread[], group: BoardLane, row = false) => rows.map((thread) => <ThreadCard key={thread.id} thread={thread} selected={selectedID === thread.id}
     registerTicket={registerTicket} row={row} onSelect={selectCard} onCheck={onAskCheck && checkCard} asking={asking}
@@ -477,17 +492,20 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
     moving={drag?.id === thread.id} shift={drag?.shifts?.[thread.id]}/>);
   const canAdd = !!repositories?.length;
   const heading = ({ id, word, tone }: Group, count: number) => <div className="lane-heading" data-tone={tone}>
-    <StateMark state={laneStatus[id]}/><h2 id={`lane-${id}`}>{word}</h2><span className="lane-count">{count}</span>
+    <StateMark state={laneStatus[id]} still={id === 'work' && count > 0 && laneRows(id).every(personWorking)}/><h2 id={`lane-${id}`}>{word}</h2><span className="lane-count">{count}</span>
     {id === 'todo' && canAdd && <IconButton ref={quickButton} icon="plus" label="Add to Todo" className="lane-add" aria-expanded={quick.open} onClick={() => {
       // The field takes focus when the person opens it, not when they come back to a board where it was open.
       flushSync(() => setQuickTickets({ open: !quick.open }));
       if (!quick.open) quickFocus();
     }}/>}
   </div>;
+  // The lane a held card can be dropped on to start it or put it back. The card may leave the board while it is held.
+  const heldRow = drag && rowOf(drag.id);
+  const target = drag?.from === 'todo' ? 'work' : drag?.from === 'work' && heldRow && personWorking(heldRow) ? 'todo' : undefined;
   const lane = (group: Group) => {
     const rows = laneRows(group.id);
     const work = group.id === 'work';
-    return <section className="ticket-lane" data-lane={group.id} data-drop={drag?.from === 'todo' && drag.over === 'work' && work ? 'assign' : undefined} key={group.id} aria-labelledby={`lane-${group.id}`}>
+    return <section className="ticket-lane" data-lane={group.id} data-drop={group.id === target && drag?.over === target ? 'assign' : undefined} key={group.id} aria-labelledby={`lane-${group.id}`}>
       {heading(group.id === 'attention' ? { ...group, word: needsWord(rows) } : group, rows.length)}
       {group.id === 'todo' && quick.open && repositories && <QuickAdd repositories={repositories} repository={[quick.repository, rows.find((row) => row.project)?.project, repositories[0]].find((name) => name && repositories.includes(name))!}
         onRepository={(repository) => setQuickTickets({ repository })} text={quick.text} onText={(text) => setQuickTickets({ text })} onAdd={(ticket) => void sendQuickTicket(ticket, onQuickAdd)}
@@ -542,10 +560,10 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   // The full board always shows its five columns. showTodo and shownLanes are for the smaller ones: a phone, a search that
   // finds nothing, only what waits for me, and the board beside an open ticket.
   // An empty Todo shows only while a ticket is being added to it, or where a fourth lane fits for its add button.
-  const showTodo = laneRows('todo').length > 0 || quick.open || quick.failed.length > 0 || (canAdd && wide && !selectedID && !waitingOnly);
+  const showTodo = target === 'todo' || laneRows('todo').length > 0 || quick.open || quick.failed.length > 0 || (canAdd && wide && !selectedID && !waitingOnly);
   // There an empty Needs you never shows, and the other empty lanes only beside an open ticket. On a computer an empty
   // Working stays while there are drafts, because a draft is dragged there.
-  const shownLanes = [...(showTodo ? [todoGroup] : []), ...boardLanes.filter(group => (!clear || group.id !== 'attention') && ((!waitingOnly && !phone && !noMatches) || laneRows(group.id).length > 0 || (group.id === 'work' && !phone && !!draftsTray)))];
+  const shownLanes = [...(showTodo ? [todoGroup] : []), ...boardLanes.filter(group => (!clear || group.id !== 'attention') && ((!waitingOnly && !phone && !noMatches) || laneRows(group.id).length > 0 || (group.id === 'work' && (drag?.from === 'todo' || (!phone && !!draftsTray)))))];
   // The button that clears the filters goes away with them, so the focus moves to Filter, which stays.
   const clearFilters = () => { filterButton.current?.focus({ preventScroll: true }); setOwnerFilter('any'); setDueFilter('any'); setPriorityFilter('any'); setLabelFilter('any'); setQuery(''); };
   const board = <>

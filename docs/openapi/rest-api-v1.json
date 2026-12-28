@@ -1029,6 +1029,26 @@
         }
       }
     },
+    "/v1/threads/{id}/working": {
+      "parameters": [ { "$ref": "#/components/parameters/ThreadId" } ],
+      "put": {
+        "operationId": "setThreadWorking",
+        "summary": "Start or stop personal work on a ticket",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
+        "description": "Only a person can start work. The owner starts it, or an enabled person allowed to assign an unowned ticket takes it in the same call. The owner, submitter or an operator may stop it without removing the owner. Repeating the call changes nothing. A change of owner, completion or the first run clears started_at.",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["working"], "additionalProperties": false, "properties": { "working": { "type": "boolean" } } } } } },
+        "responses": {
+          "200": { "description": "The request ID and its owner label; owner is omitted when the request is unassigned.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadOwnerResponse" } } } },
+          "400": { "description": "Supply only working as true or false.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "The request does not exist or is not visible to this principal, or this principal may not change its owner.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "not_plain if complete or there is any run; owned_by_other if starting someone else's ticket.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "405": { "description": "Only PUT is supported on this path." },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
     "/v1/threads/{id}/owner": {
       "parameters": [ { "$ref": "#/components/parameters/ThreadId" } ],
       "put": {
@@ -3674,7 +3694,7 @@
       "ThreadState": {
         "type": "string",
         "enum": [ "todo", "needs_you", "working", "queued", "review", "done", "stopped", "failed" ],
-        "description": "Ticket state on list, detail, complete, goal and digest responses. In order: explicit completion wins, then latest failure, cancellation or pending stop, visible question or attention, no runs, terminal work awaiting review, then queued or working. Unknown status defaults to queued. A member sees working instead of a hidden question."
+        "description": "Ticket state on list, detail, complete, goal and digest responses. In order: explicit completion wins, then latest failure, cancellation or pending stop, visible question or attention, no runs (working if started_at is set, otherwise todo), terminal work awaiting review, then queued or working. Unknown status defaults to queued. A member sees working instead of a hidden question."
       },
       "Delivery": {
         "type": "object",
@@ -3706,6 +3726,7 @@
           "status": { "type": "string", "enum": [ "todo", "need_attention", "needs_answer", "in_progress", "done" ] },
           "created_at": { "type": "string", "format": "date-time" },
           "updated_at": { "type": "string", "format": "date-time" },
+          "started_at": { "type": "string", "format": "date-time", "description": "When the owner started working without a run. Omitted otherwise." },
           "completed_at": { "type": "string", "format": "date-time" },
           "owner": { "type": "string", "description": "Owner label, present only once assigned; a request starts unassigned. Visible to the submitter, operators, and other people on the project; they see the owner label but never who submitted the request." },
           "owner_name": { "type": "string", "description": "Public name. Operators use their saved account name, configured display name, or Admin, in that order. Submitters without a name use their ID." },
@@ -4099,6 +4120,7 @@
           "task": { "type": "string", "description": "Ticket text of a Thread created with start false. Omitted for a Thread created with a run." },
           "repository": { "type": "string", "description": "Repository alias of a Thread created with start false; its first Job runs there." },
           "agent": { "type": "string", "description": "Assigned agent: a configured agent name or automatic. Omitted when no agent is assigned." },
+          "started_at": { "type": "string", "format": "date-time", "description": "When the owner started working without a run. Omitted otherwise." },
           "completed_at": { "type": "string", "format": "date-time", "description": "Present only after an explicit completion." },
           "completed_by": { "type": "string", "description": "Authenticated principal that explicitly completed the Thread." },
           "owner": { "type": "string", "description": "Owner label, present only once assigned; a request starts unassigned. Visible to the submitter, operators, and other people on the project; they see the owner label but never who submitted the request." },
@@ -4268,7 +4290,7 @@
               "me": { "type": "boolean", "description": "True when the caller reads their own work." }
             }
           },
-          "working": { "allOf": [{ "$ref": "#/components/schemas/UserTickets" }], "description": "Work that is queued or going." },
+          "working": { "allOf": [{ "$ref": "#/components/schemas/UserTickets" }], "description": "Tickets started by the person and queued or running jobs." },
           "next": { "allOf": [{ "$ref": "#/components/schemas/UserTickets" }], "description": "Assigned tickets in Todo: the earliest due date first, then those without one, in the order of the board." },
           "waiting": { "allOf": [{ "$ref": "#/components/schemas/UserTickets" }], "description": "Tickets that need a person: a result to approve, a question to answer, or a run that failed or was stopped. For a person also the tickets they created that wait for them; only they and operators see those." },
           "finished": { "allOf": [{ "$ref": "#/components/schemas/UserTickets" }], "description": "Tickets that are done, newest first. At most 5." }
@@ -4331,7 +4353,7 @@
         "required": ["total", "todo", "done", "in_progress", "needs_attention", "review", "stopped"],
         "properties": {
           "total": { "type": "integer", "minimum": 0 },
-          "todo": { "type": "integer", "minimum": 0, "description": "Tickets with no Job yet. Not counted as in progress or done." },
+          "todo": { "type": "integer", "minimum": 0, "description": "Open tickets with no Job and no personal start." },
           "done": { "type": "integer", "minimum": 0, "description": "Explicitly completed or approved tickets only." },
           "review": { "type": "integer", "minimum": 0 },
           "stopped": { "type": "integer", "minimum": 0 },
@@ -4348,6 +4370,7 @@
           "state": { "$ref": "#/components/schemas/ThreadState" },
           "status": { "type": "string", "enum": [ "todo", "need_attention", "needs_answer", "in_progress", "done" ], "description": "Real status for the caller's own requests; in_progress for other people's requests awaiting an answer; todo for a ticket with no Job yet." },
           "outcome": { "type": "string", "enum": ["failed", "stopped"], "description": "Present when the latest Job failed or was canceled." },
+          "started_at": { "type": "string", "format": "date-time", "description": "When the owner started working without a run. Omitted otherwise." },
           "completed_at": { "type": "string", "format": "date-time", "description": "Present only after an explicit completion." },
           "stopping": { "type": "boolean", "description": "The caller's own requests only: a requested stop is still being applied." },
           "can_stop": { "type": "boolean", "description": "The caller's own requests only: the latest Job has not ended and the caller may stop it. The submitter may stop any run, the assigned person only a run they started. It says nothing about an operator's own right to cancel any Job." },

@@ -8,7 +8,7 @@ import { LoadingRows, Page } from './page';
 import { FolderName, type FolderLabel } from './folder-names';
 import type { useProjects } from './project-directory';
 import { Select, type Look } from './select';
-import { requestStatus, statusEntry, type Status, type StatusKey } from './status';
+import { personWorking, requestStatus, type Status, type StatusKey } from './status';
 import { threadLabel, type Thread } from './thread-card';
 import { findPages, type NotebookSummary, type PageInfo, type PageList, type PageResult, type PageSearch } from './notebook-api';
 import { notebookHref, pageHref } from './notebook-links';
@@ -187,7 +187,7 @@ function usePageSearch(term: string): SearchLoad {
 type Row = {
   key: string; assetID?: string; kind: RowKind; title: string; project: string; label: FolderLabel; updated: number; href: string; rank: number;
   page?: PageInfo; contents?: PageInfo[]; count?: string; picture?: string; preview?: string;
-  status?: Status; agent?: string; owner?: string; textMatch: boolean; type?: string;
+  status?: Status; started?: boolean; agent?: string; owner?: string; textMatch: boolean; type?: string;
 };
 
 // buildRows turns each source into rows. A folder is named by its notebook's title when the notebook list has it, and by
@@ -210,12 +210,12 @@ function buildRows(threads: Thread[], list: NotebookSummary[] | undefined, pages
   const textHits = new Map(results.map(result => ['page:' + result.notebook + '/' + result.file, result.snippet]));
   const rows: Row[] = [];
   for (const thread of threads) {
-    const status = requestStatus(thread).key;
+    const status = requestStatus(thread);
     const project = thread.project ?? '';
     rows.push({
       key: `request:${thread.id}`, assetID: thread.asset_id, kind: 'request', title: threadLabel(thread), project, label: labelOf(project),
       updated: Date.parse(thread.updated_at) || 0, href: `#request/${encodeURIComponent(thread.id)}`,
-      rank: status === 'needs_you' ? 0 : status === 'review' ? 1 : 2, status: statusEntry(status),
+      rank: status.key === 'needs_you' ? 0 : status.key === 'review' ? 1 : 2, status, started: personWorking(thread),
       preview: thread.question || (thread.task !== threadLabel(thread) ? thread.task : undefined),
       agent: thread.assigned_agent || undefined, owner: thread.owner ? thread.owner_name || thread.owner : undefined, textMatch: false,
     });
@@ -341,7 +341,7 @@ function EverythingRow({ row, gap, term, wantedID, scoped, cache }: { wantedID: 
   const name = row.status ? `${kind}: ${row.status.word}` : kind;
   const caption = <>
     {row.status
-      ? <span className="every-mark" role="img" aria-label={name} title={name} data-tone={row.status.tone}><StateMark state={row.status.key} /></span>
+      ? <span className="every-mark" role="img" aria-label={name} title={name} data-tone={row.status.tone}><StateMark state={row.status.key} still={row.started} /></span>
       : <span className="every-mark" role="img" aria-label={name} title={name}><Icon name={type?.icon ?? rowIcons[row.kind]} /></span>}
     <span className="every-title"><a className="every-link" href={row.href} title={row.title}><Match title={row.title} term={term}/></a>{own && <ProjectLock name={row.project} />}</span>
   </>;

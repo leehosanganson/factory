@@ -845,6 +845,10 @@ var leakExamples = map[string][]leakCall{
 		{"/v1/threads/{thread}/goal", `{"goal_id":"{goal}"}`},
 		{"/v1/threads/{open}/goal", `{"goal_id":"{goal}"}`},
 	},
+	"PUT /v1/threads/{id}/working": {
+		{"/v1/threads/{thread}/working", `{"working":true}`},
+		{"/v1/threads/{thread}/working", `{"working":false}`},
+	},
 	"PUT /v1/threads/{id}/owner": {
 		{"/v1/threads/{thread}/owner", `{"owner":""}`},
 		{"/v1/threads/{thread}/owner", `{"owner":"alice"}`},

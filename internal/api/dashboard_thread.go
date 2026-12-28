@@ -24,6 +24,7 @@ type dashboardThreadResponse struct {
 	Status    restjobs.ThreadStatus `json:"status"`
 	CreatedAt time.Time             `json:"created_at"`
 	UpdatedAt time.Time             `json:"updated_at"`
+	StartedAt *time.Time            `json:"started_at,omitempty"`
 	Completed *time.Time            `json:"completed_at,omitempty"`
 	Title     string                `json:"title,omitempty"`
 	// Via names the connected agent that filed the ticket, and ViaFor its submitter, the person the agent acted for.
@@ -317,7 +318,7 @@ func (h *Handler) projectDashboardThreadSummaries(threads []restjobs.ThreadSumma
 	assets := h.ticketAssetIDs(threads)
 	result := make([]dashboardThreadResponse, 0, len(threads))
 	for _, thread := range threads {
-		row := dashboardThreadResponse{AssetID: assets[thread.ID], ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt, Title: thread.Title, threadCheckFields: summaryCheck(thread), threadOwnerFields: h.threadOwner(thread.Owner, callerID), threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate, StartDate: thread.StartDate}, threadBoardFields: summaryBoardFields(thread)}
+		row := dashboardThreadResponse{AssetID: assets[thread.ID], ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, StartedAt: thread.StartedAt, Completed: thread.CompletedAt, Title: thread.Title, threadCheckFields: summaryCheck(thread), threadOwnerFields: h.threadOwner(thread.Owner, callerID), threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate, StartDate: thread.StartDate}, threadBoardFields: summaryBoardFields(thread)}
 		mine := callerID != "" && thread.Submitter == callerID
 		holds := restjobs.HoldsThread(callerID, thread.Submitter, thread.Owner)
 		h.setLatestJob(&row, thread, mine, holds)
@@ -384,7 +385,7 @@ func (h *Handler) projectDashboardThread(snapshot restjobs.ThreadSnapshot, calle
 	thread := snapshot.Thread
 	row := dashboardThreadResponse{
 		AssetID: h.ticketAssetID(thread.ID), ID: thread.ID, Via: thread.Via, ViaFor: h.filedFor(thread), Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt,
-		Completed: thread.CompletedAt, Title: restjobs.SnapshotTitle(snapshot), threadCheckFields: threadCheck(snapshot.Jobs, thread.Status),
+		StartedAt: thread.StartedAt, Completed: thread.CompletedAt, Title: restjobs.SnapshotTitle(snapshot), threadCheckFields: threadCheck(snapshot.Jobs, thread.Status),
 		threadOwnerFields:   h.threadOwner(thread.Owner, callerID),
 		threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate, StartDate: thread.StartDate},
 		threadBoardFields:   boardFields(thread),

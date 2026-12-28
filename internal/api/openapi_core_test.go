@@ -198,6 +198,7 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 		"PUT /v1/events/{id}/occurrences/{date}":    "replaceEventOccurrence",
 		"DELETE /v1/events/{id}/occurrences/{date}": "skipEventOccurrence",
 		"PUT /v1/threads/{id}/goal":                 "setThreadGoal",
+		"PUT /v1/threads/{id}/working":              "setThreadWorking",
 		"PUT /v1/threads/{id}/owner":                "setThreadOwner",
 		"PUT /v1/threads/{id}/agent":                "setThreadAgent",
 		"PUT /v1/threads/{id}/due-date":             "setThreadDueDate",

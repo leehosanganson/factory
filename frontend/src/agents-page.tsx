@@ -11,7 +11,7 @@ import { AgentHarnessSettings, useHarness, type Snapshot } from './harness-setti
 import { Icon, IconButton, IconLink } from './icons';
 import { ListError, LoadingRows, Page, QuietEmpty } from './page';
 import { agentHref, newAgent, unnamedAgent } from './route';
-import { requestStatus, StateMark } from './status';
+import { personWorking, requestStatus, StateMark } from './status';
 import { api } from './api';
 import type { Thread } from './thread-card';
 import { confirmLayer } from './layer';
@@ -25,7 +25,7 @@ type State = { word: string; tone?: 'working' | 'ready' | 'waiting' };
 
 // currentTicket is the newest ticket an agent works on now, among those the viewer may see.
 const currentTicket = (agent: AgentChoice, threads: Thread[]) => threads
-  .filter(thread => requestStatus(thread).key === 'working' && threadAgentLabel([agent], thread) === agent.label)
+  .filter(thread => !personWorking(thread) && requestStatus(thread).key === 'working' && threadAgentLabel([agent], thread) === agent.label)
   .sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0] as Thread | undefined;
 
 // hasUnnamed is a server whose older Worker reports its one agent without a name. The session does not list that agent.
@@ -149,7 +149,7 @@ export function AgentPage({ id, agents = [], threads, schedules = [], operator, 
   }, [known, name, revision, subpage, attempt]);
   const ticket = agent && currentTicket(agent, threads);
   const { work, content, missing } = useUserWork('agent', known && !subpage ? name : '', threads);
-  const working = work ? work.working.tickets.some(row => requestStatus(row).key === 'working') : !!ticket;
+  const working = work ? work.working.tickets.some(row => !personWorking(row) && requestStatus(row).key === 'working') : !!ticket;
   const facts = agent && describe(agent, snapshot, working, failed);
   const message = failed ? loadFailure : '';
   useAnnounce(message, 'assertive');
