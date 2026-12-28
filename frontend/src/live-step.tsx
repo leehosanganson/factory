@@ -17,7 +17,9 @@ const words = new Map([
 export function LiveStep({ step }: { step: AgentStep }) {
   const late = useClockWords(() => {
     const minutes = Math.floor((Date.now() - Date.parse(step.at)) / 60_000);
-    return minutes >= 5 ? ` for ${minutes} min` : '';
+    if (minutes < 5) return '';
+    if (minutes < 120) return ` for ${minutes} min`;
+    return minutes < 2880 ? ` for ${Math.floor(minutes / 60)} hours` : ` for ${Math.floor(minutes / 1440)} days`;
   });
   const label = words.get(step.code);
   if (!label) return null;
