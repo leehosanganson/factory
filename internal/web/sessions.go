@@ -335,7 +335,7 @@ func (m *memorySessions) CreateDashboardSession(_ context.Context, session restj
 	if session.Provider != "" {
 		provider, configured := m.links[[2]string{session.Provider, ""}]
 		link, changed := m.links[[2]string{session.Provider, session.Username}]
-		if session.Link == "" || configured && provider == "" || changed && link != session.Link {
+		if session.Link == "" || configured && provider == "" || !session.MatchesProvider(provider) || changed && link != session.Link {
 			return errSignInRefused
 		}
 	}
@@ -366,7 +366,7 @@ func (m *memorySessions) DashboardSession(_ context.Context, hash string, now ti
 	defer m.mu.Unlock()
 	m.purgeLocked(now)
 	current, ok := m.live[hash]
-	if !ok {
+	if !ok || !current.MatchesProvider(m.links[[2]string{current.Provider, ""}]) {
 		return restjobs.DashboardSession{}, restjobs.ErrNotFound
 	}
 	return current, nil

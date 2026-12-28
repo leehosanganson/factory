@@ -25,7 +25,7 @@ func teamHandler(t *testing.T) (*Handler, *fakeProviders, webSession) {
 		t.Fatal(err)
 	}
 	config := restserver.OIDCConfig{Name: "Team", Issuer: f.server.URL + "/google", SignInProviderConfig: restserver.SignInProviderConfig{ClientID: googleClientID, ClientSecretFile: file}}
-	h.providers = []*SignInProvider{TeamSignIn(config, t.TempDir())}
+	h = NewWithSetup(h.api, "admin", h.accounts, nil, TeamSignIn(config, t.TempDir()))
 	owner, _, _ := signInAs(t, h, "owner", teammateOperatorPassword)
 	return h, f, owner
 }

@@ -123,6 +123,53 @@ func testSessionOrigins(t *testing.T, db sessionDatabase) {
 	check(start(db.open(), fake.providers()...), true, false)
 }
 
+func TestMemorySessionTeamFingerprint(t *testing.T) { testSessionTeamFingerprint(t, sessionDatabase{}) }
+func TestSQLiteSessionTeamFingerprint(t *testing.T) {
+	testSessionTeamFingerprint(t, sqliteSessionDatabase(t))
+}
+func TestPostgresSessionTeamFingerprint(t *testing.T) {
+	testSessionTeamFingerprint(t, postgresSessionDatabase(t))
+}
+
+func testSessionTeamFingerprint(t *testing.T, db sessionDatabase) {
+	memory := newMemorySessions()
+	var store restjobs.DashboardSessionStore = memory
+	if db.open != nil {
+		store = db.open()
+	}
+	ctx, now := t.Context(), time.Now()
+	if err := store.SetDashboardLink(ctx, teamProvider, "", "first"); err != nil {
+		t.Fatal(err)
+	}
+	s := restjobs.DashboardSession{Provider: teamProvider, Username: "dana", PrincipalID: "member", Link: "linked", TokenHash: "current", Kind: "account:first", ExpiresAt: now.Add(time.Hour)}
+	if err := store.CreateDashboardSession(ctx, s, now, 10); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate a stale row left by an older Controller.
+	if db.db != nil {
+		if _, err := db.db.Exec("UPDATE factory_dashboard_links SET link='second' WHERE provider='oidc' AND username=''"); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		memory.links[[2]string{teamProvider, ""}] = "second"
+	}
+	if _, err := store.DashboardSession(ctx, s.TokenHash, now); !errors.Is(err, restjobs.ErrNotFound) {
+		t.Error("read stale team session")
+	}
+	s.TokenHash = "new"
+	if err := store.CreateDashboardSession(ctx, s, now, 10); err == nil {
+		t.Error("created session with stale team configuration")
+	}
+	s.Kind = "account:second"
+	s.TokenHash = "matching"
+	if err := store.CreateDashboardSession(ctx, s, now, 10); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DashboardSession(ctx, s.TokenHash, now); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestMemorySessionCaps(t *testing.T)   { testSessionCaps(t, newMemorySessions()) }
 func TestSQLiteSessionCaps(t *testing.T)   { testSessionCaps(t, sqliteSessionDatabase(t).open()) }
 func TestPostgresSessionCaps(t *testing.T) { testSessionCaps(t, postgresSessionDatabase(t).open()) }
