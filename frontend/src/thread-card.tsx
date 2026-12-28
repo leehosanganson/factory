@@ -12,7 +12,7 @@ import { ProjectPictureMark } from './project-pictures';
 import { useCardFit } from './card-fit';
 import { useClockWords } from './card-clock';
 import { plainInline } from './markdown';
-import { DeliveryAction, deliveryWords, offline, OfflineDownload, type Delivery } from './work-copy';
+import { deliveryWords, type Delivery } from './work-copy';
 import { personTurn, TurnFace } from './turn';
 
 // Priority is a ticket's urgency; a ticket without one leaves the field out.
@@ -143,11 +143,9 @@ function TitleWords({ text }: { text: string }) {
 }
 
 // laneStatus is the status the card's lane already names; the card then leaves out the same chip, so status is said once.
-// onRestart sends a stopped request's latest task again, as the request page's Start again does; restarting names the
-// card whose restart is being sent.
-function Card({ thread, row, refresh, selected, registerTicket, onSelect, onCheck, asking, onRestart, restarting = null, error, agentLabel, project, projectID, picture, submitter, assign, laneStatus, onMenu, menuTools = false, canMark = false, menuOpen = false, shift, moving = false }: {
-  thread: Thread; row: boolean; refresh: () => Promise<boolean>; selected: boolean; registerTicket: Ref<HTMLButtonElement>; onSelect: SelectCard;
-  onCheck?: (id: string) => void; asking: string | null; onRestart?: (id: string) => void; restarting?: string | null;
+function Card({ thread, row, selected, registerTicket, onSelect, onCheck, asking, error, agentLabel, project, projectID, picture, submitter, assign, laneStatus, onMenu, menuTools = false, canMark = false, menuOpen = false, shift, moving = false }: {
+  thread: Thread; row: boolean; selected: boolean; registerTicket: Ref<HTMLButtonElement>; onSelect: SelectCard;
+  onCheck?: (id: string) => void; asking: string | null;
   error?: string; agentLabel?: string; project?: string; projectID?: string; picture?: string; submitter: boolean;
   assign?: ThreadAssign; laneStatus?: StatusKey;
   // onMenu opens the card's More menu. menuTools keeps every tool in that menu, so a narrow card shows one button that
@@ -170,11 +168,9 @@ function Card({ thread, row, refresh, selected, registerTicket, onSelect, onChec
   // A range within one month names the month once, at its end: 26 – 28 Dec.
   const startDate = thread.start_date && dueDayWords(thread.start_date, false, false);
   const sameMonth = !!startDate && thread.start_date?.slice(0, 7) === thread.due_date?.slice(0, 7) && !!due && !due.text.endsWith('today') && /^\d/.test(startDate);
-  const lane = threadLane(thread);
   const live = status.key === 'working';
   const running = live || status.key === 'queued';
   const check = checkMark(thread, status.key);
-  const open = !teammate && status.key !== 'done' && !thread.stopping;
   const answer = answerPending(thread);
   // The submitter, the owner or an operator may pick the assignee of an open request; everyone else sees it.
   const canAssign = !!assign && (!teammate || !!thread.owner_mine) && status.key !== 'done';
@@ -188,10 +184,8 @@ function Card({ thread, row, refresh, selected, registerTicket, onSelect, onChec
   const reason = cardReason(thread);
   // A quoted question names itself to screen readers, because its words alone may not say it waits for an answer.
   const quoted = answer && !teammate && !!thread.question?.trim();
-  const sending = asking !== null || restarting !== null;
+  const sending = asking !== null;
   const tools = useCardTools(thread, { submitter, asking, sending, onSelect: (id, action) => { setRevealed(false); onSelect(id, action); }, onCheck });
-  // Start again is offered where the request page offers it: the owner's own stopped request that is still open.
-  const canRestart = !!onRestart && lane === 'stopped' && open;
   const [revealed, setRevealed] = useState(false);
   const card = useRef<HTMLElement>(null);
   const start = useRef<{ id: number; x: number; y: number } | null>(null);
@@ -226,7 +220,7 @@ function Card({ thread, row, refresh, selected, registerTicket, onSelect, onChec
     onPointerDown={event => {
       swiped.current = false;
       // A mouse gets the tray on hover, so only touch and pen swipe.
-      if (event.pointerType === 'mouse' || event.button !== 0 || (event.target as Element).closest('.card-tools, .undo-chip, .copy-card-action, .assignee-picker')) return;
+      if (event.pointerType === 'mouse' || event.button !== 0 || (event.target as Element).closest('.card-tools, .undo-chip, .assignee-picker')) return;
       start.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
       const button = event.currentTarget.querySelector('button')!;
       try { button.setPointerCapture(event.pointerId); } catch { /* best-effort: throws when the pointer is no longer active */ }
@@ -248,7 +242,6 @@ function Card({ thread, row, refresh, selected, registerTicket, onSelect, onChec
     }}>
     <button type="button" className="ticket-open thread-select" data-thread-id={thread.id} aria-pressed={selected} ref={registerTicket} onClick={() => select()}><span><TitleWords text={cardTitle(threadLabel(thread))}/></span></button>
     {tools.length > 0 && <div className="card-tools" role="group" aria-label="Ticket actions">
-      {canRestart && <button type="button" className="row-restart" aria-disabled={sending} aria-label={restarting === thread.id ? `Restarting ${threadLabel(thread)}…` : `Restart ${threadLabel(thread)}`} onClick={() => { if (!sending) onRestart(thread.id); }}>{restarting === thread.id ? 'Restarting…' : 'Restart'}</button>}
       {!menuTools && tools.filter(({ name }) => name !== 'Answer').map(({ icon, name, title = name, href, disabled, run }) => href
         ? <IconLink key={icon} icon={icon} className="ticket-pr-link" label={name} title={title} href={href} target="_blank" rel="noreferrer noopener"/>
         : <IconButton key={icon} icon={icon} title={title} label={name} aria-disabled={disabled} onClick={run}/>)}
@@ -283,9 +276,6 @@ function Card({ thread, row, refresh, selected, registerTicket, onSelect, onChec
       {/* The row never wraps: card-fit.ts leaves out whole items that do not fit. */}
       <time className="ticket-when" dateTime={thread.updated_at} title={`${ago}, ${updated.toLocaleString()}`}><AgoWords text={ago}/></time>
     </div>
-    {row && assign && thread.delivery && typeof thread.delivery === 'object' && (thread.delivery.state === 'refused' && offline(thread.delivery)
-      ? <OfflineDownload key={thread.delivery.job_id} threadID={thread.id} jobID={thread.delivery.job_id}/>
-      : <DeliveryAction card delivery={thread.delivery} csrf={assign.csrf} refresh={refresh}/> )}
     {error && <p className="draft-error" data-message="error">{error}</p>}
   </article>;
 }

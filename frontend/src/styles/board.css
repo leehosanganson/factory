@@ -224,6 +224,8 @@ body:has(.request-composer[open]) { overflow: hidden; }
   .workbench .ticket-lanes .ticket-label { gap: 4px; }
 }
 .ticket-lane .ticket:has(.assignee-menu) { z-index: 5; }
+/* The face stands at the card's right end, so its list opens towards the left and stays on the screen. */
+.workbench .request-card .assignee-picker > .assignee-menu { left: auto; right: 0; }
 .workbench .ticket-lanes .lane-heading { min-height: 44px; padding-block: 0; }
 .workbench .ticket-lanes .ticket-stack { margin-top: 0; gap: 6px; }
 @media (--phone) {

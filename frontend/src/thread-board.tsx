@@ -99,7 +99,7 @@ function useBoardNews(threads: Thread[]) {
   }, [threads]);
 }
 
-export function ThreadBoard({ loading = false, subtitle, messages, intro, label, footer, children, threads: loaded, emptyState, listError, onRefresh, selectedID, onSelect, onQueue, onAddTicket, onQuickAdd, onAskCheck, onRestart, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope, people = [], morePages = false, assign }: {
+export function ThreadBoard({ loading = false, subtitle, messages, intro, label, footer, children, threads: loaded, emptyState, listError, onRefresh, selectedID, onSelect, onQueue, onAddTicket, onQuickAdd, onAskCheck, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope, people = [], morePages = false, assign }: {
   // loading is true until the first page of requests is here, so no lane claims to be empty before that.
   loading?: boolean;
   // subtitle sits under the page title; messages are the page's own notices.
@@ -124,8 +124,6 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   onQuickAdd: (ticket: TicketRequest, key: string) => Promise<void>;
   // onAskCheck sends the request page's check follow-up for a finished card; it rejects with a message to show on the card.
   onAskCheck?: (id: string) => Promise<void>;
-  // onRestart sends a stopped card's latest task again (the request page's Start again); it rejects with a message to show on the card.
-  onRestart?: (id: string) => Promise<void>;
   queueBlocked?: boolean;
   // queueSetup is shown above the drafts while queueBlocked is set; it says how to finish agent setup.
   queueSetup?: ReactNode;
@@ -208,7 +206,6 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   const [overWork, setOverWork] = useState(false);
   // asking and restarting name the card whose check or Start again is being sent; one card action is sent at a time.
   const [asking, setAsking] = useState<string | null>(null);
-  const [restarting, setRestarting] = useState<string | null>(null);
   const [cardErrors, setCardErrors] = useState<Record<string, string>>({});
   const inFlight = useRef(false);
   const draggedKey = useRef<string | null>(null);
@@ -288,7 +285,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
 
   // cardFollowup sends a card's follow-up without opening the request. A refusal shows on the card and is read at once.
   async function cardFollowup(id: string, send: ((id: string) => Promise<void>) | undefined, setBusy: (id: string | null) => void) {
-    if (!send || asking !== null || restarting !== null) return;
+    if (!send || asking !== null) return;
     setBusy(id);
     setCardErrors((rows) => { const next = { ...rows }; delete next[id]; return next; });
     try {
@@ -471,10 +468,8 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   useShortcut('l', () => openMarks('labels'));
   const menuThread = cardMenu ? rowOf(cardMenu.id) : undefined;
   // A card draws again only when something it shows changed, so what it gets here stays the same between renders.
-  const refresh = useLatestCallback(onRefresh);
   const selectCard = useLatestCallback(onSelect);
   const checkCard = useLatestCallback((id: string) => { void cardFollowup(id, onAskCheck, setAsking); });
-  const restartCard = useLatestCallback((id: string) => { void cardFollowup(id, onRestart, setRestarting); });
   const openMenu = useCallback((id: string) => setCardMenu({ id, view: 'menu' }), []);
   const assigned = useLatestCallback((id: string, fields: Partial<Thread>) => assign?.changed(id, fields));
   const canAssign = !!assign;
@@ -484,8 +479,8 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   const cardAssign = useMemo<ThreadAssign | undefined>(() => canAssign ? { people: assignPeople ?? [], agents: assignAgents, csrf: assignCSRF ?? '', changed: assigned } : undefined, [canAssign, assignPeople, assignAgents, assignCSRF, assigned]);
   // Each lane or row group names its status, so its cards leave out that chip.
   const cards = (rows: Thread[], group: BoardLane, row = false) => rows.map((thread) => <ThreadCard key={thread.id} thread={thread} selected={selectedID === thread.id}
-    registerTicket={registerTicket} row={row} refresh={refresh} onSelect={selectCard} onCheck={onAskCheck && checkCard} asking={asking}
-    onRestart={onRestart && restartCard} restarting={restarting} error={cardErrors[thread.id]}
+    registerTicket={registerTicket} row={row} onSelect={selectCard} onCheck={onAskCheck && checkCard} asking={asking}
+    error={cardErrors[thread.id]}
     {...cardProject(thread.project)} submitter={!!onScope} agentLabel={threadAgentLabel(agents, thread)} assign={cardAssign} laneStatus={laneStatus[group]}
     onMenu={openMenu} menuTools={!phone && (fullBoard || group !== 'done') && group !== 'stopped'} canMark={editable(thread)} menuOpen={menuThread?.id === thread.id}
     moving={drag?.id === thread.id} shift={drag?.shifts?.[thread.id]}/>);
@@ -652,7 +647,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
         {loading ? <>{draftsTray}{emptyState}</> : threads.length || draftsTray || quick.failed.length ? board : emptyState}
       </div>
       {cardMenu && menuThread && <CardMenu thread={menuThread} canMark={editable(menuThread)}
-        tools={{ submitter: !!onScope, asking, sending: asking !== null || restarting !== null, onSelect, onCheck: onAskCheck && checkCard }} view={cardMenu.view} onView={(view) => setCardMenu({ id: menuThread.id, view })} moves={editable(menuThread) ? movesFor(menuThread) : []}
+        tools={{ submitter: !!onScope, asking, sending: asking !== null, onSelect, onCheck: onAskCheck && checkCard }} view={cardMenu.view} onView={(view) => setCardMenu({ id: menuThread.id, view })} moves={editable(menuThread) ? movesFor(menuThread) : []}
         onMove={(move) => moveCard(menuThread.id, move)} assign={assign} returnFocus={() => openButton(cardMenu.id)} onClose={() => setCardMenu(null)}/>}
       {footer}
     </div>

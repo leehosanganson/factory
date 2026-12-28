@@ -69,16 +69,6 @@
   .workbench .decision-actions:has(> .ask-check) > :is(.approve-button, .ask-check) { flex: 1 1 calc(50% - 6px); min-width: 0; }
   .decision-actions:has(> .ask-check) > :not(.check-mark, .approve-button, .ask-check) { order: 1; }
 }
-/* A stopped row's Restart is a small text button in the card's tools: it shows with them on a computer and always on a phone. */
-.workbench .card-tools .row-restart { min-height: 32px; padding: 0 var(--space-2); background: transparent; color: var(--accent); font-size: var(--text); }
-.workbench .card-tools .row-restart:is(:hover, :focus-visible) { background: var(--accent-tint); }
-@media (--phone), (pointer: coarse) {
-  .workbench .ticket-rows .request-card:has(.row-restart):not([data-revealed="true"], :has(:focus-visible)) { padding-right: 96px; }
-  .request-card .card-tools .row-restart { visibility: visible; min-height: 44px; }
-  /* Until a swipe or the keyboard opens the tools, Restart stands alone at the row's end: the other tools take no room, and a tap that focuses the card never hides or moves it. */
-  .request-card:not([data-revealed="true"], :has(:focus-visible)) .card-tools:has(.row-restart) { display: flex; position: absolute; top: 50%; right: var(--space-1); bottom: auto; margin: 0; opacity: 1; pointer-events: auto; transform: translateY(-50%); }
-  .request-card:not([data-revealed="true"]):not(:has(:focus-visible)) .card-tools:has(.row-restart) > :not(.row-restart) { display: none; }
-}
 
 /* One status chip for every request and run status: the table's word, coloured by its tone (status.tsx). */
 .status-chip { display: inline-flex; align-items: center; padding: 2px var(--space-2); border-radius: 999px; font-size: var(--text); font-weight: 500; }
@@ -90,6 +80,8 @@
 .status-chip[data-tone="neutral"] { color: var(--ink-soft); background: var(--hover); }
 .status-chip[data-tone="bad"] { color: var(--bad); background: var(--bad-tint); }
 .lane-heading[data-tone="warn"] svg { color: var(--warn); }
+/* Work that waits for a person: its lane says so in words too, as its cards carry no button. */
+.workbench .ticket-lane:has(.request-card) > .lane-heading[data-tone="warn"] :is(h2, .lane-count) { color: var(--warn); }
 .lane-heading[data-tone="accent"] svg { color: var(--accent); }
 .lane-heading[data-tone="review"] svg { color: var(--review); }
 .lane-heading[data-tone="ok"] svg { color: var(--ok); }

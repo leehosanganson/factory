@@ -371,6 +371,8 @@ const covered = (page: Page, id: string) => card(page, id).evaluate((article) =>
     const at = box(tool);
     if (at.left < own.left || at.right > own.right || at.top < own.top || at.bottom > own.bottom) wrong.push(`${tool.getAttribute('aria-label')} leaves its card`);
     for (const part of article.querySelectorAll('.ticket-open > span, .ticket-label > *, .ticket-reason')) {
+      // A part of one pixel holds words for screen readers only.
+      if (part.getBoundingClientRect().width <= 1) continue;
       if (words(part).some((line) => line.width && hit(at, line))) wrong.push(`${tool.getAttribute('aria-label')} covers ${part.className || 'the title'}`);
     }
   }
@@ -393,6 +395,8 @@ test('card tools never cover what a card says or reach over another card', async
     await page.keyboard.press('Shift');
     const tools = card(page, row.id).locator('.card-tools');
     await expect(tools).toBeVisible();
+    // Until the key press counts as keyboard use, the tools stay unseen at the card's end.
+    await expect(tools).toHaveCSS('position', 'static');
     expect(await covered(page, row.id), `${row.id} on a phone`).toEqual([]);
     for (const tool of await tools.locator('button, a').all()) {
       const box = (await tool.boundingBox())!;

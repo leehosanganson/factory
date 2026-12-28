@@ -73,3 +73,30 @@ for (const width of [390, 820, 1024, 1180, 1280, 1366, 1440]) {
     expect(await edge(face(checked))).toBe(right);
   });
 }
+
+for (const [width, hasTouch] of [[390, true], [820, true], [1180, true], [1440, false]] as const) test.describe(`the face at ${width}px`, () => {
+  test.use({ hasTouch, viewport: { width, height: 900 } });
+  test('has its own tap area and opens its list on the screen', async ({ page }, info) => {
+    await mockTickets(page, ['a', 'b', 'c'].map((id) => todoRow(id, `Working on ${id}`, { status: 'in_progress', project: 'web-app' })) as never[]);
+    await signIn(page, info);
+    const face = card(page, 'b').locator('.assignee-trigger');
+    await expect(face).toBeVisible();
+    const box = (await face.boundingBox())!;
+    if (hasTouch) expect(Math.round(Math.min(box.width, box.height))).toBeGreaterThanOrEqual(44);
+    // The larger tap area stays inside its own card and off the title's words.
+    const own = (await card(page, 'b').boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(own.y);
+    expect(box.y + box.height).toBeLessThanOrEqual(own.y + own.height + 1);
+    const title = (await card(page, 'b').locator('.ticket-open > span').boundingBox())!;
+    expect(title.y + title.height <= box.y + 2 || title.x + title.width <= box.x).toBe(true);
+    await face.click();
+    const list = page.locator('.assignee-menu:visible').first();
+    await expect(list).toBeVisible();
+    await expect(async () => {
+      const menu = (await list.boundingBox())!;
+      expect(menu.x).toBeGreaterThanOrEqual(0);
+      expect(menu.x + menu.width).toBeLessThanOrEqual(width);
+      expect(await list.evaluate((el) => { const at = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(at.right - 8, at.top + 12)); })).toBe(true);
+    }).toPass({ timeout: 5000 });
+  });
+});

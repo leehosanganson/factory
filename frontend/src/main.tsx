@@ -81,8 +81,6 @@ import { chooseTheme, ThemeSwitch } from './theme';
 import { type ThreadPage, type ThreadPagination, type ThreadRead, type ThreadReadMode, newestThreadRead, mergeThreadReads, type SavedFields, patchThread, withSaved } from './thread-reads';
 import './style.css';
 
-// BoardFollowup is a follow-up a board card sends without opening its request: a check, or Start again.
-type BoardFollowup = 'check' | 'restart';
 const threadListTimeoutMs = 10_000;
 
 // projectsOf changes when the projects the signed-in person may open, or who else may open them, do.
@@ -351,7 +349,7 @@ function App() {
   const stream = useRef<EventSource | null>(null);
   const refreshTimer = useRef<number | undefined>(undefined);
   const appendAttempt = useRef<{ thread: string; fingerprint: string; key: string } | null>(null);
-  const boardFollowupAttempt = useRef<{ thread: string; kind: BoardFollowup; key: string } | null>(null);
+  const boardFollowupAttempt = useRef<{ thread: string; key: string } | null>(null);
   const jobRefreshGeneration = useRef(0);
   const scheduleRefreshGeneration = useRef(0);
   const alerts = useDoneAlerts(threads, selectThread, session.csrf ?? '');
@@ -926,17 +924,14 @@ function App() {
   }
   // postFollowup adds a follow-up Job to a request. body is the JSON follow-up; key keeps a retried send from adding a second Job.
   const postFollowup = (id: string, body: string, key: string) => api<{ job: Job; replayed: boolean }>(`/v1/threads/${encodeURIComponent(id)}/jobs`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body }, session.csrf);
-  // followupFromBoard sends a follow-up from a board card without opening the request: the request page's check
-  // follow-up for a finished card, or the latest task again (Start again) for a stopped one. The card has no project or
-  // task, so the request is read first for them. A failed send keeps its key, so a retry cannot add a second Job.
-  async function followupFromBoard(id: string, kind: BoardFollowup) {
+  // checkFromBoard asks for a check of a finished request from its card's menu, without opening it. The card has no
+  // project, so the request is read first for it. A failed send keeps its key, so a retry cannot add a second Job.
+  async function checkFromBoard(id: string) {
     const detail = await api<{ jobs?: Job[] }>(`/v1/threads/${encodeURIComponent(id)}`, {}, session.csrf);
     const specification = [...(detail.jobs ?? [])].reverse().find((job) => job.specification)?.specification;
-    const task = kind === 'check' ? checkRequestTask : specification?.task;
-    if (!specification?.repository || !task) throw new Error(kind === 'check' ? 'Open the ticket to check this work.' : 'Open the ticket to start it again.');
-    const body = JSON.stringify({ repository: specification.repository, task });
-    const attempt = boardFollowupAttempt.current;
-    if (attempt?.thread !== id || attempt.kind !== kind) boardFollowupAttempt.current = { thread: id, kind, key: idempotency() };
+    if (!specification?.repository) throw new Error('Open the ticket to check this work.');
+    const body = JSON.stringify({ repository: specification.repository, task: checkRequestTask });
+    if (boardFollowupAttempt.current?.thread !== id) boardFollowupAttempt.current = { thread: id, key: idempotency() };
     try {
       await postFollowup(id, body, boardFollowupAttempt.current!.key);
     } catch (error) {
@@ -1290,8 +1285,7 @@ function App() {
       onAddTicket={addTicket}
       onQuickAdd={(ticket, key) => addTicket(ticket, key, undefined, true)}
       assign={assign}
-      onAskCheck={(id) => followupFromBoard(id, 'check')}
-      onRestart={(id) => followupFromBoard(id, 'restart')}
+      onAskCheck={checkFromBoard}
       queueBlocked={session.execution_ready === false}
       queueSetup={<DraftSetup role={session.role} csrf={session.csrf || ''} onReady={refreshReadiness} />}
       repositories={session.repositories}

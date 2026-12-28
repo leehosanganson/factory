@@ -97,9 +97,12 @@ for (const width of [390, 1440]) {
     await page.locator('#draft-assignee').click();
     const search = page.getByRole('searchbox', { name: 'Find people or agents' });
     await expect(search).toBeVisible();
-    const [field, first, menu] = await Promise.all([search, page.locator('.assignee-menu .assignee-option').first(), page.locator('.assignee-menu:visible')].map(part => part.boundingBox()));
-    expect(field!.height).toBeLessThan(56);
-    expect(field!.width).toBeGreaterThan(menu!.width * 0.9);
-    expect(first!.y).toBeGreaterThan(field!.y + field!.height - 1);
+    // The list slides in, so places read one after another count only once it stands still.
+    await expect(async () => {
+      const [field, first, menu] = await Promise.all([search, page.locator('.assignee-menu .assignee-option').first(), page.locator('.assignee-menu:visible')].map(part => part.boundingBox()));
+      expect(field!.height).toBeLessThan(56);
+      expect(field!.width).toBeGreaterThan(menu!.width * 0.9);
+      expect(first!.y).toBeGreaterThan(field!.y + field!.height - 1);
+    }).toPass({ timeout: 5000 });
   });
 }

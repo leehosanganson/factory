@@ -211,19 +211,15 @@ test('the first delivery line clears the ticket divider', async ({ page }) => {
   expect(line.y - divider.y - divider.height).toBeGreaterThanOrEqual(12);
 });
 
-for (const width of [1440, 390]) test(`the Board list row keeps its recovery action at ${width}`, async ({ page }) => {
+for (const width of [1440, 390]) test(`the Board list row leaves recovery to the ticket at ${width}`, async ({ page }) => {
   await page.setViewportSize({ width, height: 900 });
   const mock = await open(page, refused);
   // On a computer Done is rows only while a ticket is open.
   mock.thread.completed_at = refused.at;
   if (width === 390) await page.evaluate(() => { location.hash = '#board'; });
   const card = page.locator('.ticket-rows .request-card');
-  const button = card.getByRole('button', { name: 'Try again' });
-  await expect(button).toBeVisible({ timeout: 10_000 });
-  const box = (await card.boundingBox())!;
-  const action = (await button.boundingBox())!;
-  expect(box.x + box.width - action.x - action.width).toBeLessThanOrEqual(16);
-  expect(action.width).toBeLessThan(box.width / 2);
+  await expect(card).toBeVisible({ timeout: 10_000 });
+  await expect(card.getByRole('button', { name: 'Try again' })).toHaveCount(0);
 });
 
 for (const lost of [false, true]) test(`refresh after ${lost ? 'lost answer' : 'conflict'}`, async ({ page }) => {
