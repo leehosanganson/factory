@@ -161,7 +161,7 @@ func (s *teamService) identity(ctx context.Context, flow *signInFlow, code strin
 		Groups          []string `json:"groups"`
 		AuthorizedParty string   `json:"azp"`
 	}
-	if id.Claims(&claims) != nil || claims.AuthorizedParty != "" && claims.AuthorizedParty != config.ClientID {
+	if id.Claims(&claims) != nil || (len(id.Audience) > 1 || claims.AuthorizedParty != "") && claims.AuthorizedParty != config.ClientID {
 		return restserver.Identity{}, failed
 	}
 	return restserver.Identity{Provider: teamProvider, Issuer: id.Issuer, Subject: id.Subject, Label: claims.Email, DisplayName: claims.Name, Groups: claims.Groups}, nil

@@ -129,6 +129,30 @@ func TestOIDCServiceUnavailable(t *testing.T) {
 	}
 }
 
+func TestOIDCMultipleAudiences(t *testing.T) {
+	h, f, _ := teamHandler(t)
+	if err := h.accounts.SetSignInPolicy("everyone", ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, azp := range []string{"", "other", googleClientID} {
+		f.claims = func(c map[string]any) {
+			c["aud"] = []string{googleClientID, "other"}
+			if azp == "" {
+				delete(c, "azp")
+			} else {
+				c["azp"] = azp
+			}
+		}
+		want := "/ui/#sign-in=failed"
+		if azp == googleClientID {
+			want = "/ui/"
+		}
+		if got := newBrowser("192.0.2.5").providerSignIn(t, h, f, "oidc"); got != want {
+			t.Errorf("azp %q: got %s", azp, got)
+		}
+	}
+}
+
 func TestOIDCChecks(t *testing.T) {
 	h, f, owner := teamHandler(t)
 	if owner.send(t, h, "PUT", policyPath, `{"join":"everyone","group":"staff"}`).Code != 200 {
