@@ -323,8 +323,8 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	// Without GitHub there is no pull request, so the owner gets the change as
 	// a download instead. An upload can succeed even when its receipt is lost.
-	if harnessSucceeded && len(evidence.Changes) > 0 && claim.FolderProject == nil && (claim.Publication == nil || claim.Publication.Provider == "") {
-		if !client.saveDownload(ctx, claim.Attempt, ws.WorktreePath, job.Request.Task) {
+	if (err == nil || !client.delivery.Load()) && harnessSucceeded && len(evidence.Changes) > 0 && claim.FolderProject == nil && (claim.Publication == nil || claim.Publication.Provider == "") {
+		if !client.saveDownload(ctx, claim.Attempt, ws.WorktreePath, job.Request.Task, copyInfo{}) {
 			evidence.Limitations = append(evidence.Limitations, restjobs.LimitationDownload)
 		}
 	}
@@ -381,6 +381,40 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			evidence.Failure = restjobs.FailureSave
 		}
 	}
+	copyWork := func(commit string) {
+		if !client.delivery.Load() || claim.FolderProject != nil {
+			return
+		}
+		copyCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer stop()
+		base := ws.SourceRevision.Commit
+		if since == saved {
+			var readErr error
+			base, readErr = remoteChangesOutput(remoteChangesGit(copyCtx, ws.WorktreePath, nil, "rev-parse", "--verify", saved))
+			if readErr != nil {
+				return
+			}
+		}
+		if commit == "" {
+			if restworker.RemoveNestedRepositories(copyCtx, ws.WorktreePath) != nil {
+				return
+			}
+			var saveErr error
+			commit, saveErr = restworker.PrepareRemoteProviderBranch(copyCtx, ws.WorktreePath, job.ID, "Factory", "factory@localhost", "Unfinished work")
+			if errors.Is(saveErr, restworker.ErrNoProviderChanges) {
+				commit, saveErr = remoteChangesOutput(remoteChangesGit(copyCtx, ws.WorktreePath, nil, "rev-parse", "--verify", "HEAD^{commit}"))
+			}
+			if saveErr != nil {
+				return
+			}
+		}
+		if base != "" && base != commit && !client.saveDownload(copyCtx, claim.Attempt, ws.WorktreePath, job.Request.Task, copyInfo{Base: base, Commit: commit}) {
+			evidence.Limitations = append(evidence.Limitations, restjobs.LimitationDownload)
+		}
+	}
+	if err != nil {
+		copyWork("")
+	}
 	var publication *restjobs.RemotePublicationResult
 	if err == nil && !unpublished && claim.Publication != nil && claim.Publication.Provider != "" {
 		var commit string
@@ -400,6 +434,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 		commit, err = prepare(change)
 		if err == nil {
+			copyWork(commit)
 			sender := publisher
 			if since == saved && publisher != nil {
 				sender = countedPublisher{publisher, advance, func() (string, error) {

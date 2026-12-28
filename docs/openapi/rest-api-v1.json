@@ -4282,6 +4282,9 @@
           "submitted_by": { "type": "string", "description": "Stable Factory principal ID that admitted the job. Existing jobs migrated from the shared API key are attributed to legacy-shared; the original human submitter is unknown." },
           "request": { "$ref": "#/components/schemas/JobRequest" },
           "delivery": { "$ref": "#/components/schemas/Delivery" },
+          "download": { "type": "boolean" },
+          "download_left_out": { "type": "integer", "minimum": 1 },
+          "download_too_large": { "type": "boolean" },
           "status": {
             "type": "string",
             "enum": [ "queued", "running", "succeeded", "failed", "canceled" ]

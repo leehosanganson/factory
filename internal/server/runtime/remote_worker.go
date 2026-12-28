@@ -715,7 +715,7 @@ func (c *remoteWorkerClient) recordPublicationIntent(ctx context.Context, attemp
 }
 
 // Retry once within the job deadline. Reuse the exact archive if only the upload failed.
-func (c *remoteWorkerClient) saveDownload(ctx context.Context, attempt remoteWorkerAttempt, worktree, title string) bool {
+func (c *remoteWorkerClient) saveDownload(ctx context.Context, attempt remoteWorkerAttempt, worktree, title string, info copyInfo) bool {
 	var content []byte
 	for range 2 {
 		if ctx.Err() != nil {
@@ -723,27 +723,33 @@ func (c *remoteWorkerClient) saveDownload(ctx context.Context, attempt remoteWor
 		}
 		if content == nil {
 			var err error
-			content, err = remoteDownloadZip(ctx, worktree, title)
+			content, err = buildDownload(ctx, worktree, title, &info)
 			if err != nil {
 				continue
 			}
-			if content == nil {
+			if content == nil && !info.TooLarge && info.LeftOut == 0 {
 				return false
-			} // Empty or too large; repeating cannot help.
+			}
 		}
-		if c.recordDownload(ctx, attempt, content) == nil {
-			return true
+		if c.recordDownload(ctx, attempt, content, info) == nil {
+			return content != nil
 		}
 	}
 	return false
 }
 
 // recordDownload sends the zip of the attempt's change to the Controller.
-func (c *remoteWorkerClient) recordDownload(ctx context.Context, attempt remoteWorkerAttempt, content []byte) error {
+func (c *remoteWorkerClient) recordDownload(ctx context.Context, attempt remoteWorkerAttempt, content []byte, info copyInfo) error {
 	payload := struct {
 		remoteWorkerAttemptRequest
-		Zip []byte `json:"zip"`
-	}{remoteWorkerAttemptRequest{attempt.Generation, attempt.OwnerToken, attempt.WorkerID, attempt.BootID}, content}
+		Zip  []byte             `json:"zip,omitempty"`
+		Copy *restjobs.WorkCopy `json:"copy,omitempty"`
+	}{remoteWorkerAttemptRequest{attempt.Generation, attempt.OwnerToken, attempt.WorkerID, attempt.BootID}, content, nil}
+	if c.delivery.Load() {
+		payload.Copy = &restjobs.WorkCopy{Base: info.Base, Commit: info.Commit, LeftOut: info.LeftOut, TooLarge: info.TooLarge}
+	} else if content == nil {
+		return errDownloadTooLarge
+	}
 	// A zip of up to 8 MiB can take longer than an ordinary Worker call.
 	requestCtx, cancel := context.WithTimeout(ctx, 4*remoteWorkerHTTPTimeout)
 	defer cancel()

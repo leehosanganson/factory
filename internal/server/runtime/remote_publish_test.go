@@ -51,6 +51,18 @@ func testRemoteHarnessPublication(t *testing.T, checkPasses, intentAcknowledged,
 	var operations []string
 	var finished remoteWorkerFinish
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if filepath.Base(r.URL.Path) == "download" {
+			var body struct{ Zip []byte }
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+			}
+			if len(operations) != 0 || readDownloadZip(t, body.Zip)["change.bundle"] == "" {
+				t.Error("expected bundle before publication")
+			}
+			operations = append(operations, r.URL.Path)
+			_, _ = w.Write([]byte(`{"status":"recorded"}`))
+			return
+		}
 		operations = append(operations, r.URL.Path)
 		w.Header().Set("Content-Type", "application/json")
 		if filepath.Base(r.URL.Path) == "provider-intent" {
@@ -72,6 +84,7 @@ func testRemoteHarnessPublication(t *testing.T, checkPasses, intentAcknowledged,
 	claim := remoteWorkerClaim{Publication: &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}, Job: remoteWorkerJob{ID: "00000000-0000-4000-8000-000000000002"}, Attempt: remoteWorkerAttempt{JobID: "00000000-0000-4000-8000-000000000002", Generation: 1, OwnerToken: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", WorkerID: "worker-a", BootID: "boot-a"}}
 	claim.Job.Request.Repository = "widget"
 	claim.Job.Request.Task = "add a verified result file"
+	client.delivery.Store(true)
 	if err := json.Unmarshal([]byte(`{"tracker":"github","source_repository":"acme/issues","issue_number":12}`), &claim.Job.Request.IssueProvenance); err != nil {
 		t.Fatal(err)
 	}
@@ -93,6 +106,10 @@ func testRemoteHarnessPublication(t *testing.T, checkPasses, intentAcknowledged,
 		})
 	}
 	err = runRemoteHarnessAttempt(context.Background(), context.Background(), func() {}, heartbeat, config, client, claim, runner, root, resolvedTempDir(t), client.publisher, "")
+	if len(operations) == 0 || filepath.Base(operations[0]) != "download" {
+		t.Fatal("missing private copy", operations)
+	}
+	operations = operations[1:]
 	if len(finished.Evidence.Changes) != 1 || finished.Evidence.Changes[0] != (restjobs.ChangedFile{Path: "verified-result", Added: 1, Preview: "@@ -0,0 +1 @@\n+actual change\n\\ No newline at end of file\n"}) || finished.Evidence.ChangesTruncated {
 		t.Fatalf("finished evidence does not list verified-result: %+v", finished.Evidence)
 	}

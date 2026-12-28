@@ -186,8 +186,10 @@ type submitterDashboardJobResponse struct {
 	NotesTotal  int                `json:"notes_total,omitempty"`
 	PullRequest *ownerPullRequest  `json:"pull_request,omitempty"`
 	// Download is true when the owner can download the change as a zip.
-	Download bool          `json:"download,omitempty"`
-	Delivery *deliveryView `json:"delivery,omitempty"`
+	Download         bool          `json:"download,omitempty"`
+	DownloadLeftOut  int           `json:"download_left_out,omitempty"`
+	DownloadTooLarge bool          `json:"download_too_large,omitempty"`
+	Delivery         *deliveryView `json:"delivery,omitempty"`
 }
 
 // Only configured labels can cross a sharing boundary, never a Worker-supplied ID.
@@ -433,6 +435,14 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 				full.Verification = operatorTerminalVerification(job)
 			}
 			full.Interrupted, full.Download = h.interrupted(job), downloads[job.ID]
+			if s, ok := h.manager.(interface {
+				WorkCopy(context.Context, string) (restjobs.WorkCopy, error)
+			}); ok && job.Status.Terminal() {
+				if info, err := s.WorkCopy(ctx, job.ID); err == nil {
+					full.DownloadLeftOut = info.LeftOut
+					full.DownloadTooLarge = info.TooLarge
+				}
+			}
 			if latest && holds && snapshot.Thread.CompletedAt == nil && job.Status == restjobs.StatusFailed {
 				full.Delivery = h.delivery(ctx, job.ID, caller.Role == "operator")
 			}
