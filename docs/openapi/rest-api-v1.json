@@ -1452,6 +1452,18 @@
         }
       }
     },
+    "/v1/worker/delivery": {
+      "post": {
+        "operationId": "workerDelivery", "summary": "Take one delivery or report its result",
+        "security": [ { "remoteWorkerBearer": [] } ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["worker_id"], "properties": { "worker_id": { "type": "string" }, "job_id": { "type": "string" }, "version": { "type": "integer" }, "outcome": { "type": "object" }, "absent": { "type": "boolean" } } } } } },
+        "responses": {
+          "200": { "description": "One task with policy, version, commit and original description, project alias, thread ID and optional project credential." },
+          "204": { "description": "No task or result recorded." },
+          "405": { "description": "POST only." }
+        }
+      }
+    },
     "/v1/worker/claims": {
       "post": {
         "operationId": "claimWorkerJob",
@@ -2135,6 +2147,36 @@
         }
       }
     },
+    "/v1/jobs/{id}/publish": {
+      "post": {
+        "operationId": "publishJob", "summary": "Send a refused commit again",
+        "security": [ { "bearerAuth": [] } ],
+        "parameters": [ { "$ref": "#/components/parameters/JobId" } ],
+        "responses": {
+          "202": { "description": "Queued on the original Worker. No agent runs.", "content": { "application/json": { "schema": { "type": "object", "properties": { "delivery": { "$ref": "#/components/schemas/Delivery" } } } } } },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "description": "POST only." },
+          "409": { "description": "delivery_uncertain, computer_offline or delivery_done." }
+        }
+      }
+    },
+    "/v1/jobs/{id}/publication-check": {
+      "post": {
+        "operationId": "checkJobPublication", "summary": "Look for the pull request without writing",
+        "security": [ { "bearerAuth": [] } ],
+        "parameters": [ { "$ref": "#/components/parameters/JobId" } ],
+        "responses": {
+          "202": { "description": "Queued on the original Worker. No agent runs.", "content": { "application/json": { "schema": { "type": "object", "properties": { "delivery": { "$ref": "#/components/schemas/Delivery" } } } } } },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "description": "POST only." },
+          "409": { "description": "delivery_uncertain, computer_offline or delivery_done." }
+        }
+      }
+    },
     "/v1/jobs/{id}/cancel": {
       "post": {
         "operationId": "cancelJob",
@@ -2805,6 +2847,7 @@
           "commit"
         ],
         "properties": {
+          "description": { "type": "object", "description": "Original change and pull request text. Only when the claims response echoes Factory-Delivery: 1." },
           "generation": {
             "type": "integer",
             "format": "int64",
@@ -3186,12 +3229,23 @@
         "enum": [ "todo", "needs_you", "working", "queued", "review", "done", "stopped", "failed" ],
         "description": "Ticket state on list, detail, complete, goal and digest responses. In order: explicit completion wins, then latest failure, cancellation or pending stop, visible question or attention, no runs, terminal work awaiting review, then queued or working. Unknown status defaults to queued. A member sees working instead of a hidden question."
       },
+      "Delivery": {
+        "type": "object",
+        "properties": {
+          "state": { "enum": ["refused", "sending", "uncertain"] }, "job_id": { "type": "string" },
+          "provider": { "enum": ["github", "gitlab"] }, "reason": { "type": "string" },
+          "tries": { "type": "integer" }, "at": { "type": "string", "format": "date-time" },
+          "can_retry": { "type": "boolean" }, "can_check": { "type": "boolean" },
+          "computer": { "type": "object", "properties": { "name": { "type": "string" }, "online": { "type": "boolean" }, "last_seen": { "type": "string", "format": "date-time" } } }
+        }
+      },
       "ThreadSummary": {
         "type": "object",
         "required": [ "id", "position", "status", "state", "created_at", "updated_at" ],
         "additionalProperties": false,
         "properties": {
           "id": { "type": "string" },
+          "delivery": { "oneOf": [ { "enum": ["folder", "download"] }, { "$ref": "#/components/schemas/Delivery" } ] },
           "asset_id": { "$ref": "#/components/schemas/AssetID" },
           "state": { "$ref": "#/components/schemas/ThreadState" },
           "status": { "type": "string", "enum": [ "todo", "need_attention", "needs_answer", "in_progress", "done" ] },
@@ -4227,6 +4281,7 @@
           "id": { "type": "string" },
           "submitted_by": { "type": "string", "description": "Stable Factory principal ID that admitted the job. Existing jobs migrated from the shared API key are attributed to legacy-shared; the original human submitter is unknown." },
           "request": { "$ref": "#/components/schemas/JobRequest" },
+          "delivery": { "$ref": "#/components/schemas/Delivery" },
           "status": {
             "type": "string",
             "enum": [ "queued", "running", "succeeded", "failed", "canceled" ]

@@ -50,7 +50,7 @@ type dashboardThreadResponse struct {
 	PullRequest *ownerPullRequest `json:"pull_request,omitempty"`
 	// Delivery says where a finished Thread's newest change went when it has no pull request:
 	// "folder" or "download". Submitter only; see threadDelivery.
-	Delivery string `json:"delivery,omitempty"`
+	Delivery any `json:"delivery,omitempty"`
 	// threadCheckFields is the check state of a finished Thread.
 	threadCheckFields
 	// threadOwnerFields names the person responsible for the request. See threadOwnerFields.
@@ -186,7 +186,8 @@ type submitterDashboardJobResponse struct {
 	NotesTotal  int                `json:"notes_total,omitempty"`
 	PullRequest *ownerPullRequest  `json:"pull_request,omitempty"`
 	// Download is true when the owner can download the change as a zip.
-	Download bool `json:"download,omitempty"`
+	Download bool          `json:"download,omitempty"`
+	Delivery *deliveryView `json:"delivery,omitempty"`
 }
 
 // Only configured labels can cross a sharing boundary, never a Worker-supplied ID.
@@ -315,7 +316,14 @@ func (h *Handler) projectDashboardThreadSummaries(threads []restjobs.ThreadSumma
 			}
 		}
 		if mine {
-			row.Delivery = h.threadDelivery(thread, downloads)
+			if dest := h.threadDelivery(thread, downloads); dest != "" {
+				row.Delivery = dest
+			}
+		}
+		if holds && thread.LatestStatus == restjobs.StatusFailed && thread.CompletedAt == nil {
+			if d := h.delivery(context.Background(), thread.LatestJob, callerID == h.config.DashboardOperatorID); d != nil {
+				row.Delivery = d
+			}
 		}
 		result = append(result, row)
 	}
@@ -425,6 +433,9 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 				full.Verification = operatorTerminalVerification(job)
 			}
 			full.Interrupted, full.Download = h.interrupted(job), downloads[job.ID]
+			if latest && holds && snapshot.Thread.CompletedAt == nil && job.Status == restjobs.StatusFailed {
+				full.Delivery = h.delivery(ctx, job.ID, caller.Role == "operator")
+			}
 			projected, pullRequest = full, full.PullRequest
 		case holds:
 			outcome := projectTeammateThreadJob(job, false)

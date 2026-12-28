@@ -407,7 +407,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 				}}
 			}
 			result, publishErr := publishRemoteChanges(ctx, sender, claim, ws.WorktreePath, commit, change, func(intentCtx context.Context, commit string) error {
-				return client.recordPublicationIntent(intentCtx, claim.Attempt, commit)
+				return client.recordPublicationIntent(intentCtx, claim.Attempt, commit, change)
 			})
 			publication, err = &result, publishErr
 		} else if awaitingAnswer != nil && errors.Is(err, restworker.ErrNoProviderChanges) {

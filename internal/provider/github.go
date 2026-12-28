@@ -77,7 +77,7 @@ func (g *GitHubPublisher) Reconcile(ctx context.Context, request PublishRequest)
 		return Outcome{}, errors.New("provider reconciliation is unavailable")
 	}
 	if !found {
-		return Outcome{}, errors.New("provider reconciliation is unresolved")
+		return Outcome{}, ErrPublicationAbsent
 	}
 	return outcome, nil
 }

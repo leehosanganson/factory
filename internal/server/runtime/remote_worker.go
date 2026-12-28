@@ -61,6 +61,7 @@ type remoteWorkerClient struct {
 	harnessMu   sync.Mutex
 	harnessRuns map[string]*harnessAgentRun
 	baseURL     string
+	delivery    atomic.Bool
 	workerID    string
 	bootID      string
 	// checksPresetsRejected records that the Controller rejected checks_presets, so later claims omit it.
@@ -332,6 +333,7 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 	req.Header.Set("Authorization", "Bearer "+c.secret)
 	if path == "/v1/worker/claims" {
 		req.Header.Set("Factory-Agent-Prompt", "1")
+		req.Header.Set("Factory-Delivery", "1")
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -341,6 +343,9 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 		return 0, remoteWorkerRetryableError{err: errors.New("remote Worker transport failed")}
 	}
 	defer res.Body.Close()
+	if path == "/v1/worker/claims" && res.StatusCode < 300 {
+		c.delivery.Store(res.Header.Get("Factory-Delivery") == "1")
+	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, remoteWorkerResponseLimit+1))
 	if err != nil || len(data) > remoteWorkerResponseLimit {
 		return res.StatusCode, remoteWorkerRetryableError{err: errors.New("remote Worker response transport failed")}
@@ -673,11 +678,19 @@ func (c *remoteWorkerClient) heartbeat(ctx context.Context, attempt remoteWorker
 	}
 	return *result.CancellationRequested, nil
 }
-func (c *remoteWorkerClient) recordPublicationIntent(ctx context.Context, attempt remoteWorkerAttempt, commit string) error {
+func (c *remoteWorkerClient) recordPublicationIntent(ctx context.Context, attempt remoteWorkerAttempt, commit string, change ...restprovider.Change) error {
+	var text json.RawMessage
+	if c.delivery.Load() && len(change) > 0 {
+		text, _ = json.Marshal(change[0])
+		if len(text) > 480<<10 {
+			text = nil
+		}
+	}
 	payload := struct {
 		remoteWorkerAttemptRequest
-		Commit string `json:"commit"`
-	}{remoteWorkerAttemptRequest{attempt.Generation, attempt.OwnerToken, attempt.WorkerID, attempt.BootID}, commit}
+		Commit      string          `json:"commit"`
+		Description json.RawMessage `json:"description,omitempty"`
+	}{remoteWorkerAttemptRequest{attempt.Generation, attempt.OwnerToken, attempt.WorkerID, attempt.BootID}, commit, text}
 	for {
 		requestCtx, cancel := context.WithTimeout(ctx, remoteWorkerHTTPTimeout)
 		var response struct {
@@ -1138,6 +1151,9 @@ func runRemoteWorkerSlot(ctx, claimsCtx context.Context, config restserver.Remot
 			return nil
 		}
 		if claim == nil {
+			if client.delivery.Load() {
+				client.takeDelivery(ctx, config)
+			}
 			if !waitRemoteWorkerPoll(claimsCtx) {
 				return nil
 			}

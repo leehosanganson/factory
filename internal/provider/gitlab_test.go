@@ -428,7 +428,7 @@ func TestGitLabPublisherReconcile(t *testing.T) {
 	t.Run("unresolved", func(t *testing.T) {
 		fake := newFakeGitLab(t)
 		_, err := fake.publisher(t, failPushForTest(t)).Reconcile(context.Background(), request)
-		if err == nil || !strings.Contains(err.Error(), "unresolved") {
+		if err != ErrPublicationAbsent || !strings.Contains(err.Error(), "unresolved") {
 			t.Fatalf("Reconcile() error = %v, want unresolved", err)
 		}
 	})

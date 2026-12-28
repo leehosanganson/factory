@@ -1,0 +1,150 @@
+package restapi
+
+import (
+	"context"
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	"net/http"
+	"time"
+)
+
+type deliveryView struct {
+	JobID    string    `json:"job_id"`
+	Provider string    `json:"provider"`
+	State    string    `json:"state"`
+	Reason   string    `json:"reason"`
+	Tries    int       `json:"tries"`
+	At       time.Time `json:"at"`
+	CanRetry bool      `json:"can_retry"`
+	CanCheck bool      `json:"can_check"`
+	Computer struct {
+		Name   string     `json:"name,omitempty"`
+		Online bool       `json:"online"`
+		Seen   *time.Time `json:"last_seen,omitempty"`
+	} `json:"computer"`
+}
+
+type deliveryStore interface {
+	Delivery(context.Context, string) (restjobs.Delivery, error)
+	QueueDelivery(context.Context, string, bool) error
+}
+
+func (h *Handler) delivery(ctx context.Context, id string, admin bool) *deliveryView {
+	store, ok := h.manager.(deliveryStore)
+	if !ok || h.config.RemoteWorkerAPI == nil {
+		return nil
+	}
+	d, err := store.Delivery(ctx, id)
+	if err != nil {
+		return nil
+	}
+	v := &deliveryView{JobID: id, State: d.State, Provider: d.Provider, Reason: "other", At: d.At, Tries: d.Tries}
+	h.harness.mu.Lock()
+	defer h.harness.mu.Unlock()
+	machine := h.harness.compute[d.Worker]
+	v.Computer.Online = h.workerThereLocked(d.Worker) && h.harness.isolation[d.Worker].delivery && !machine.paused
+	if admin {
+		v.Computer.Name = machine.name
+	}
+	if !machine.seen.IsZero() {
+		v.Computer.Seen = &machine.seen
+	}
+	v.CanRetry = v.Computer.Online && d.State == "refused"
+	v.CanCheck = v.Computer.Online && d.State == "uncertain"
+	if d.State == "send" {
+		v.State = "sending"
+	}
+	if d.State == "check" || d.State == "checking" {
+		v.State = "uncertain"
+	}
+	return v
+}
+func deliveryRoute(check bool) func(*Handler, routeCall) {
+	return func(h *Handler, c routeCall) {
+		id := c.params["id"]
+		ctx := c.r.Context()
+		ticket, _, err := h.viewer(c.r, c.caller).TicketOf(ctx, id)
+		if err != nil || !restjobs.HoldsThread(c.caller.ID, ticket.Thread.Submitter, ticket.Thread.Owner) {
+			writeNotFound(c.w)
+			return
+		}
+		if c.r.ContentLength != 0 {
+			writeError(c.w, 400, "invalid_request", "No body expected.")
+			return
+		}
+		admin := c.caller.Role == "operator"
+		d := h.delivery(ctx, id, admin)
+		switch {
+		case d == nil || ticket.Thread.CompletedAt != nil:
+			writeError(c.w, 409, "delivery_done", "No pending delivery.")
+		case !check && d.State != "refused":
+			writeError(c.w, 409, "delivery_uncertain", "Check publication first.")
+		case !d.Computer.Online:
+			writeError(c.w, 409, "computer_offline", "Computer offline.")
+		case h.manager.(deliveryStore).QueueDelivery(ctx, id, check) != nil:
+			writeError(c.w, 409, "delivery_uncertain", "Delivery changed.")
+		default:
+			writeJSON(c.w, http.StatusAccepted, map[string]any{"delivery": h.delivery(ctx, id, admin)})
+		}
+	}
+}
+
+func remoteDelivery(h *Handler, c routeCall) {
+	var req struct {
+		Worker  string                    `json:"worker_id"`
+		JobID   string                    `json:"job_id,omitempty"`
+		Version int64                     `json:"version,omitempty"`
+		Outcome *restjobs.ProviderOutcome `json:"outcome,omitempty"`
+		Absent  bool                      `json:"absent,omitempty"`
+	}
+	if !decodeRemoteWorkerJSON(c.w, c.r, &req, maxRemoteWorkerRequestBytes) {
+		return
+	}
+	store, ok := h.config.RemoteWorkerAPI.Store.(*restjobs.PostgresStore)
+	if !ok || !remoteWorkerIDPattern.MatchString(req.Worker) {
+		writeNotFound(c.w)
+		return
+	}
+	ctx := c.r.Context()
+	if req.JobID != "" {
+		if err := store.ResolveDelivery(ctx, req.JobID, req.Worker, req.Version, req.Outcome, req.Absent); err != nil {
+			writeRemoteWorkerStoreError(c.w, err)
+			return
+		}
+		c.w.WriteHeader(204)
+		return
+	}
+	task, err := store.TakeDelivery(ctx, req.Worker)
+	if err != nil {
+		writeRemoteWorkerStoreError(c.w, err)
+		return
+	}
+	if task == nil {
+		c.w.WriteHeader(204)
+		return
+	}
+	job, err := store.Get(task.JobID)
+	if err != nil {
+		writeNotFound(c.w)
+		return
+	}
+	thread, err := store.JobThreadID(ctx, job.ID)
+	if err != nil {
+		writeNotFound(c.w)
+		return
+	}
+	alias := job.Request.Repository
+	var token string
+	if _, configured := h.config.RepositoryAliases[alias]; !configured {
+		if h.github == nil || task.Policy.Provider != "github" {
+			writeNotFound(c.w)
+			return
+		}
+		project, key, ok := h.github.project(alias)
+		if !ok || project.Repository != task.Policy.Repository || project.BaseBranch != task.Policy.BaseBranch {
+			writeNotFound(c.w)
+			return
+		}
+		token = key
+	}
+	writeJSON(c.w, 200, map[string]any{"task": task, "alias": alias, "thread_id": thread, "token": token})
+}

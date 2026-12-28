@@ -369,6 +369,10 @@
 /v1/users/person/alice
 /v1/users/person/alice/work/
 /v1/users/person/work
+/v1/jobs/{job}/publish/
+/v1/jobs//publish
+/v1/jobs/{job}/publication-check/
+/v1/jobs//publication-check
 
   dashboard admin: GET 200; HEAD POST PUT PATCH DELETE OPTIONS 404 not_found
   dashboard submitter, submitter token: any 404 not_found
@@ -497,6 +501,13 @@
   worker token, no sign-in: any 401 unauthenticated
 /v1/threads/{thread}/complete
 /v1/jobs/{job}/cancel
+
+  dashboard admin: any 404 not_found
+  dashboard submitter, submitter token: GET HEAD PUT PATCH DELETE OPTIONS 404 not_found; POST 409 delivery_done
+  operator token, shared key: GET HEAD PUT PATCH DELETE OPTIONS 405 "POST" method_not_allowed; POST 404 not_found
+  worker token, no sign-in: any 401 unauthenticated
+/v1/jobs/{job}/publish
+/v1/jobs/{job}/publication-check
 
   dashboard admin, dashboard submitter, submitter token: GET HEAD PUT PATCH DELETE OPTIONS 404 not_found; POST 409 run_in_progress
   operator token, shared key: GET HEAD PUT PATCH DELETE OPTIONS 405 "POST" method_not_allowed; POST 409 run_in_progress
@@ -738,6 +749,7 @@
   dashboard admin, dashboard submitter: any 404 not_found
   operator token, submitter token, shared key, no sign-in: any 401 unauthenticated
   worker token: GET HEAD PUT PATCH DELETE OPTIONS 405 "POST" method_not_allowed; POST 400 invalid_request
+/v1/worker/delivery
 /v1/worker/claims
 /v1/worker/harness
 /v1/worker/folder/sync
@@ -751,6 +763,7 @@
 
   dashboard admin, dashboard submitter, worker token: any 404 not_found
   operator token, submitter token, shared key, no sign-in: any 401 unauthenticated
+/v1/worker/delivery/
 /v1/worker/claims/
 /v1/worker/claims/extra
 /v1/worker/
