@@ -392,7 +392,7 @@
           "403": { "description": "Only a goal editor may do this.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "405": { "description": "Method not allowed." },
           "404": { "description": "Goal or planning ticket unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
-          "409": { "description": "Closed goal or conflicting request.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+          "409": { "description": "Closed goal, plan no longer open (plan_changed), run queued or running (cannot_start), or conflicting key.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
         }
       }
     },
@@ -3958,8 +3958,8 @@
         "properties": { "assignee_kind": { "enum": ["person", "agent"] }, "assignee": { "type": "string" } }
       },
       "GoalSendBack": {
-        "type": "object", "required": ["comment"], "additionalProperties": false,
-        "properties": { "comment": { "type": "string", "minLength": 1, "maxLength": 4000 } }
+        "type": "object", "required": ["plan_id", "comment"], "additionalProperties": false,
+        "properties": { "plan_id": { "type": "string", "minLength": 1, "description": "The thread_id of the open planning ticket." }, "comment": { "type": "string", "minLength": 1, "maxLength": 4000 } }
       },
       "GoalProposalIDs": {
         "type": "object", "required": ["ids"], "additionalProperties": false,

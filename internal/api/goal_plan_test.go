@@ -104,9 +104,9 @@ func TestPostgresGoalPlanWaitsForProjectToReachWorker(t *testing.T) {
 
 func TestPostgresGoalPlanRequiresHandIn(t *testing.T) {
 	test := newHandInTest(t)
-	path, claim, _ := test.startPlan()
+	path, claim, id := test.startPlan()
 	test.finished(claim, ticket("idea.md", "Publish"))
-	planPost(t, test.h, path+"/plan/send-back", `{"comment":"More"}`, "again", 200)
+	planPost(t, test.h, path+"/plan/send-back", sendBackBody(id), "again", 200)
 	r := remoteRequest(test.h, "/v1/worker/claims", `{"claim_id":"older","worker_id":"http-worker","boot_id":"http-boot","repositories":["widget"],"ready_agents":["pi"],"thread_sessions":true}`, remoteTestSecret)
 	if r.Code != 204 {
 		t.Fatalf("worker without hand-in: %d", r.Code)
@@ -114,6 +114,42 @@ func TestPostgresGoalPlanRequiresHandIn(t *testing.T) {
 	_, body := test.claimAs("capable", handInWorker)
 	if !strings.Contains(body, `"hand_in":true`) {
 		t.Fatal("missing hand-in")
+	}
+}
+
+func sendBackBody(id string) string {
+	return fmt.Sprintf(`{"plan_id":%q,"comment":"More"}`, id)
+}
+
+func TestPostgresGoalPlanSendBack(t *testing.T) {
+	test := newHandInTest(t)
+	path, claim, id := test.startPlan()
+	send := path + "/plan/send-back"
+	body := sendBackBody(id)
+	planPost(t, test.h, send, `{"comment":"More"}`, "missing", 400)
+	planPost(t, test.h, send, body, "busy", 409)
+	test.finished(claim, ticket("first.md", "First"))
+	planPost(t, test.h, send, body, "busy", 200)
+	planPost(t, test.h, send, body, "busy", 200)
+	planPost(t, test.h, send, body, "queued", 409)
+	next, _ := test.claimAs("next", handInWorker)
+	test.finished(next, ticket("second.md", "Second"))
+	if _, err := test.store.CompleteThreadAs(id, "alice", false); err != nil {
+		t.Fatal(err)
+	}
+	planPost(t, test.h, send, body, "busy", 409)
+	planPost(t, test.h, path+"/plan", agentPlan, "replacement", 200)
+	replacement, _ := test.claimAs("replacement", handInWorker)
+	test.finished(replacement, ticket("third.md", "Third"))
+	if !strings.Contains(planPost(t, test.h, send, body, "busy", 409), "plan_changed") {
+		t.Fatal("retry did not report the replacement plan")
+	}
+	other, err := test.store.JobThreadID(t.Context(), replacement.Job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s, err := test.store.GetThread(other); err != nil || len(s.Jobs) != 1 {
+		t.Fatal("retry started work", err)
 	}
 }
 
@@ -176,11 +212,11 @@ func TestPostgresGoalPlan(t *testing.T) {
 	if !strings.Contains(get("alice", path), `"can_send_back":true`) || !strings.Contains(get("admin", path), `"can_send_back":false`) {
 		t.Fatal("wrong people can send the plan back")
 	}
-	planPost(t, test.h, path+"/plan/send-back", `{"comment":"More"}`, "", 400)
-	planPost(t, test.h, path+"/plan/send-back", `{"comment":"More"}`, "more", 200)
+	planPost(t, test.h, path+"/plan/send-back", sendBackBody(id), "", 400)
+	planPost(t, test.h, path+"/plan/send-back", sendBackBody(id), "more", 200)
 	next, _ := test.claimAs("again", handInWorker)
 	test.finished(next, ticket("more.md", "More work"))
-	planPost(t, test.h, path+"/plan/send-back", `{"comment":"More"}`, "more", 200)
+	planPost(t, test.h, path+"/plan/send-back", sendBackBody(id), "more", 200)
 	if s, err := test.store.GetThread(id); err != nil || len(s.Jobs) != 2 {
 		t.Fatal("retry started another job", err)
 	}
@@ -259,7 +295,7 @@ func TestPostgresGoalPlanLostAccess(t *testing.T) {
 			if json.Unmarshal(response.Body.Bytes(), &detail) != nil || len(detail.Proposals) != 1 {
 				t.Fatal(response.Body)
 			}
-			planPost(t, test.h, path+"/plan/send-back", `{"comment":"Another idea"}`, "another", 200)
+			planPost(t, test.h, path+"/plan/send-back", sendBackBody(id), "another", 200)
 			claim, _ = test.claimAs("second", handInWorker)
 			switch change {
 			case "close":

@@ -127,6 +127,17 @@ func (h *Handler) planAction(w http.ResponseWriter, r *http.Request, caller rest
 		return
 	}
 	if action == "plan/send-back" {
+		var input struct {
+			ID      string `json:"plan_id"`
+			Comment string `json:"comment"`
+		}
+		if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"plan_id", "comment"}, &input) {
+			return
+		}
+		if input.ID == "" {
+			writeError(w, 400, "invalid_request", "Specify the planning ticket.")
+			return
+		}
 		goals, err := v.goals()
 		if err != nil {
 			h.writeManagerError(w, err)
@@ -135,6 +146,10 @@ func (h *Handler) planAction(w http.ResponseWriter, r *http.Request, caller rest
 		thread, err := goals.OpenPlan(id)
 		if err != nil {
 			h.writeManagerError(w, err)
+			return
+		}
+		if thread != input.ID {
+			writeError(w, 409, "plan_changed", "This plan is no longer open.")
 			return
 		}
 		s, err := v.OwnThread(thread)
@@ -146,7 +161,7 @@ func (h *Handler) planAction(w http.ResponseWriter, r *http.Request, caller rest
 			writeError(w, 409, "cannot_start", "Cannot send back this plan.")
 			return
 		}
-		h.discussion(w, r, thread, "plan", caller)
+		h.discussion(w, r, thread, "plan", caller, input.Comment)
 		return
 	}
 	var input struct {
