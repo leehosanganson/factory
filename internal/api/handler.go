@@ -850,9 +850,11 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 		}
 		delete(fields, "criteria")
 	}
-	if ticket != nil || criteria != nil || fields["start"] != nil {
+	if ticket != nil {
 		delete(fields, "start")
 		delete(fields, "owner")
+	}
+	if ticket != nil || criteria != nil {
 		if body, err = json.Marshal(fields); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 			return
