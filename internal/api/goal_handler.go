@@ -101,6 +101,7 @@ type goalRequestRow struct {
 	// fields, so a Goal names a request's state in the same words. Stopping and
 	// Queued are for holders only, as on the board.
 	Outcome     string     `json:"outcome,omitempty"`
+	StartedAt   *time.Time `json:"started_at,omitempty"`
 	CompletedAt *time.Time `json:"completed_at,omitempty"`
 	Stopping    bool       `json:"stopping,omitempty"`
 	Queued      bool       `json:"queued,omitempty"`
@@ -115,7 +116,7 @@ func goalRequestView(snapshot restjobs.ThreadSnapshot, caller restserver.Princip
 	holds := restjobs.HoldsThread(caller.ID, snapshot.Thread.Submitter, snapshot.Thread.Owner)
 	row := goalRequestRow{
 		ID: snapshot.Thread.ID, Title: goalRequestTitle(snapshot, caller, dashboard), Status: restjobs.TeammateThreadStatus(snapshot.Thread.Status), Mine: holds,
-		CompletedAt: snapshot.Thread.CompletedAt, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
+		StartedAt: snapshot.Thread.StartedAt, CompletedAt: snapshot.Thread.CompletedAt, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
 	}
 	summary := restjobs.SummarizeThread(snapshot)
 	switch summary.LatestStatus {

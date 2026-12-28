@@ -18,7 +18,7 @@ const (
 	ThreadStatusInProgress    ThreadStatus = "in_progress"
 	ThreadStatusNeedsAnswer   ThreadStatus = "needs_answer"
 	ThreadStatusDone          ThreadStatus = "done"
-	// ThreadStatusTodo is a Thread with no Jobs yet: a ticket nobody has started.
+	// ThreadStatusTodo is a Thread with no Jobs yet: a ticket a person may be working on.
 	ThreadStatusTodo ThreadStatus = "todo"
 )
 
@@ -35,6 +35,7 @@ type Thread struct {
 	JobIDs      []string     `json:"job_ids"`
 	State       ThreadState  `json:"state,omitempty"`
 	Status      ThreadStatus `json:"status"`
+	StartedAt   *time.Time   `json:"started_at,omitempty"`
 	CompletedAt *time.Time   `json:"completed_at,omitempty"`
 	CompletedBy string       `json:"completed_by,omitempty"`
 	// KeptJobID is the run whose kept notebook pages finished the Thread; see FinishKeptThreadAs.
@@ -82,6 +83,7 @@ type ThreadSummary struct {
 	Status          ThreadStatus     `json:"status"`
 	CreatedAt       time.Time        `json:"created_at"`
 	UpdatedAt       time.Time        `json:"updated_at"`
+	StartedAt       *time.Time       `json:"started_at,omitempty"`
 	CompletedAt     *time.Time       `json:"completed_at,omitempty"`
 	// Priority, Labels and Position are the board fields; see Thread.
 	Priority  string   `json:"priority,omitempty"`
@@ -285,6 +287,7 @@ type ThreadStore interface {
 	// only that: a Thread finished in any other way, or by keeping another run, stays as it is.
 	FinishKeptThreadAs(id, principalID string, operator bool, latestID, keptID string) (ThreadSnapshot, error)
 	ReopenKeptThreadAs(id, principalID string, operator bool, keptID string) (ThreadSnapshot, error)
+	SetThreadWorkingAs(id, actorID string, operator, working bool) (ThreadSnapshot, error)
 	AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string) (ThreadSnapshot, error)
 	AssignThreadDatesAs(id, actorID string, operator bool, dueDate string, startDate *string) (ThreadSnapshot, error)
 	SetThreadPriorityAs(id, actorID string, operator bool, priority string) (ThreadSnapshot, error)
@@ -361,6 +364,7 @@ type threadRecord struct {
 	keptJobID       string
 	owner           string
 	ownerBy         string
+	startedAt       *time.Time
 	ownerAt         *time.Time
 	dueDate         string
 	startDate       string
@@ -503,7 +507,7 @@ func SummarizeThread(snapshot ThreadSnapshot) ThreadSummary { return threadSumma
 func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 	summary := ThreadSummary{
 		ID: snapshot.Thread.ID, Status: snapshot.Thread.Status, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
-		Submitter: snapshot.Thread.Submitter, Owner: snapshot.Thread.Owner, DueDate: snapshot.Thread.DueDate, StartDate: snapshot.Thread.StartDate,
+		StartedAt: snapshot.Thread.StartedAt, Submitter: snapshot.Thread.Submitter, Owner: snapshot.Thread.Owner, DueDate: snapshot.Thread.DueDate, StartDate: snapshot.Thread.StartDate,
 		Priority: snapshot.Thread.Priority, Labels: snapshot.Thread.Labels, Position: snapshot.Thread.Position, Title: SnapshotTitle(snapshot), Stopping: ThreadStopping(snapshot.Jobs), Queued: ThreadQueued(snapshot.Jobs),
 		Task: snapshot.Thread.Task, Agent: snapshot.Thread.Agent, Repository: ThreadRepository(snapshot),
 	}
@@ -606,6 +610,7 @@ func (m *LocalManager) completeThread(id, principalID string, operator bool, job
 	}
 	if thread.completedAt == nil {
 		now := time.Now().UTC()
+		thread.startedAt = nil
 		thread.completedAt = &now
 		m.touchThreadLocked(id)
 		thread.completedBy = principalID
@@ -670,6 +675,7 @@ func (m *LocalManager) AssignThreadOwnerAs(id, actorID string, operator bool, ne
 	if thread.owner != newOwner {
 		now := time.Now().UTC()
 		m.notifyAssignedLocked(id, actorID, newOwner, now)
+		thread.startedAt = nil
 		thread.owner = newOwner
 		m.touchThreadLocked(id)
 		thread.ownerBy = actorID
@@ -887,6 +893,10 @@ func (m *LocalManager) threadSnapshotLocked(thread *threadRecord) ThreadSnapshot
 		},
 		Jobs: make([]Snapshot, 0, len(thread.jobIDs)),
 	}
+	if thread.startedAt != nil {
+		started := *thread.startedAt
+		result.Thread.StartedAt = &started
+	}
 	if thread.ownerAt != nil {
 		ownerAt := *thread.ownerAt
 		result.Thread.OwnerChangedAt = &ownerAt
@@ -934,6 +944,8 @@ func DeriveThreadState(s ThreadSummary) ThreadState {
 		return ThreadStateStopped
 	case s.Status == ThreadStatusNeedsAnswer || s.Status == ThreadStatusNeedAttention:
 		return ThreadStateNeedsYou
+	case s.Status == ThreadStatusTodo && s.StartedAt != nil:
+		return ThreadStateWorking
 	case s.Status == ThreadStatusTodo:
 		return ThreadStateTodo
 	case s.Status == ThreadStatusDone:

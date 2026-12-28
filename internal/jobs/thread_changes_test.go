@@ -121,6 +121,8 @@ func runThreadChanges(t *testing.T, watched, writer ThreadStore, settle time.Dur
 			return err
 		}},
 		{"owner", func() error { _, err := writer.AssignThreadOwnerAs(before, "alice", false, "bob"); return err }},
+		{"start work", func() error { _, err := writer.SetThreadWorkingAs(before, "bob", false, true); return err }},
+		{"stop work", func() error { _, err := writer.SetThreadWorkingAs(before, "bob", false, false); return err }},
 		{"comment", func() error {
 			_, err := writer.(EntryStore).AddComment(t.Context(), Comment{ThreadID: before, Author: "alice", Key: "c1", Body: "hello"})
 			return err
