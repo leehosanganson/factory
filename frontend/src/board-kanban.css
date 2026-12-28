@@ -36,6 +36,10 @@
 .workbench .request-card > .ticket-open:enabled:active { scale: none; }
 
 /* Moving a card: the copy beside the pointer, and the empty place where it would land. The other cards move aside for it. */
+/* Drag by the details row on touch screens. The title keeps scrolling, swiping and long press. */
+@media (any-pointer: coarse) {
+  .workbench .ticket-lanes .request-card .ticket-label { position: relative; touch-action: none; }
+}
 .is-moving-card, .is-moving-card * { cursor: grabbing !important; user-select: none; }
 .is-moving-card .ticket-lanes { align-items: stretch !important; }
 .is-moving-card .request-card:not(.card-ghost) .card-tools { visibility: hidden !important; }

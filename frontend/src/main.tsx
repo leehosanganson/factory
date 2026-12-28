@@ -16,10 +16,10 @@ import { ThreadBoard, type ThreadRequest } from './thread-board';
 import { ListError, LoadingRows, Page, PageNotices } from './page';
 import { InboxList, type Notification } from './inbox';
 import { type CardAction, type Thread } from './thread-card';
-import { answerPending, requestStatus } from './status';
+import { answerPending, personWorking, requestStatus } from './status';
 import { threadAgentLabel } from './agent-field';
 import { AdminInvites } from './assignee-picker';
-import { usePeople } from './thread-owner';
+import { usePeople, type OwnerFields } from './thread-owner';
 import type { TicketRequest } from './request-composer';
 import { boardLabels, dropQueuedWrites } from './ticket-fields';
 import { useThreadEvents } from './thread-events';
@@ -618,6 +618,7 @@ function App() {
     try { await fetch('/ui/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': session.csrf || '' }, cache: 'no-store' }); }
     finally {
       stream.current?.close(); stream.current = null; activeSelection.current = ''; selectionGeneration.current++; activeThreadID.current = ''; threadMutationGeneration.current++; loginGeneration.current++; jobRefreshGeneration.current++; scheduleRefreshGeneration.current++;
+      moving.current.clear(); setMoves(new Map()); setLegacy(false);
       clearUnsentText(); forgetDatedLines(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login, sign_in_providers: session.sign_in_providers, sign_in_names: session.sign_in_names }); setDetail(null); setNotifications(undefined); setOpened([]); setInboxError(''); setLastSeen(0); setThread(null); setThreadReads([]); projectRead.current++; projectBusy.current = false; projectOwed.current = false; setBoardScope('mine'); setProjectThreads([]); setProjectStatus(''); setProjectError(''); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules({}); setJobs({}); setNotice(''); setSetupNotice(''); setFirstRequestID('');
       threadSelection.current = null;
       appendAttempt.current = null;
@@ -649,7 +650,7 @@ function App() {
     void refreshThreads('quiet');
     return result.thread.id;
   }
-  // addTicket adds a ticket that no agent works on yet. It stays on the board, in Todo, until someone assigns an agent or completes it.
+  // addTicket creates a plain ticket in Todo, without a run.
   async function addTicket({ details, ...ticket }: TicketRequest, key: string, goalID?: string, quiet = false) {
     const generation = loginGeneration.current;
     const result = await api<{ thread: Thread }>('/v1/threads', {
@@ -801,14 +802,67 @@ function App() {
     if (boardScope === 'project') reads.push(loadProjectThreads(false));
     return (await Promise.all(reads)).every(Boolean);
   }
+  // Preview a move only over the version it started from. A reassignment, completion
+  // or new run wins even while the PUT is still in flight.
+  const moving = useRef(new Map<string, { before: Thread; fields: Partial<Thread> }>());
+  const [moves, setMoves] = useState(new Map(moving.current));
+  const [legacy, setLegacy] = useState(false);
+  function unchanged(row: Thread, before: Thread) {
+    return row.id === before.id && row.owner === before.owner && row.updated_at === before.updated_at &&
+      requestStatus(row).key === requestStatus(before).key;
+  }
+  function preview(row: Thread) {
+    const move = moves.get(row.id);
+    return move && unchanged(row, move.before) ? patchThread(row, move.fields) : row;
+  }
+  async function work(before: Thread, working: boolean, fallback?: () => void) {
+    const { id } = before;
+    if (moving.current.has(id)) return;
+    const generation = loginGeneration.current;
+    const fields: Partial<Thread> = working ? { state: 'working', started_at: new Date().toISOString(), owner_mine: true,
+      owner: before.owner || session.principal_id, owner_name: before.owner_name || people.find(p => p.id === session.principal_id)?.name || session.account_name }
+      : { state: 'todo', started_at: undefined };
+    moving.current.set(id, { before, fields });
+    setMoves(new Map(moving.current));
+    try {
+      // Like /owner, the reply only contains the owner. Read the actual state and start time back.
+      const owner = await api<OwnerFields>('/v1/threads/' + encodeURIComponent(id) + '/working', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ working }), signal: AbortSignal.timeout(15000),
+      }, session.csrf);
+      if (generation !== loginGeneration.current) return;
+      // Keep the confirmed move if a list refresh is busy or this ticket is on an older page.
+      const order = ++threadReadOrder.current;
+      const confirm = (row: Thread) => unchanged(row, before) ? patchThread(row, { ...fields, ...owner }) : row;
+      setThread(current => current && confirm(current));
+      setThreadReads(rows => rows.map(row => unchanged(row.thread, before) ? { thread: confirm(row.thread), order } : row));
+      setProjectThreads(rows => rows.map(confirm));
+      notify(working ? 'Moved to Working' : 'Moved to Todo');
+      await ticketChanged(id);
+    } catch (cause) {
+      if (generation !== loginGeneration.current) return;
+      const error = cause as ApiError;
+      if (error.status === 404) {
+        setLegacy(true);
+        if (fallback) requestAnimationFrame(fallback);
+      } else {
+        notify(error.code === 'owned_by_other' ? 'Someone else owns this ticket.' : error.status === 409 ? 'This ticket has changed.' : 'The card was not moved. Check your connection.', 'error');
+        if (error.status === 409) void ticketChanged(id);
+      }
+    } finally {
+      if (moving.current.get(id)?.before === before) {
+        moving.current.delete(id);
+        setMoves(new Map(moving.current));
+      }
+    }
+  }
   // applyAssignee shows a saved assignee on the open request and on its board cards. An agent that started work moves
   // the request out of Todo, so the list and the open request are read again.
   function applyAssignee(id: string, fields: Partial<Thread>) {
     applyFields(id, fields);
-    if (fields.status === undefined) return;
+    if (fields.status === undefined && !('owner' in fields && threads.some(row => row.id === id && personWorking(row)))) return;
     void ticketChanged(id);
   }
-  const assign = { people, agents: session.agents, csrf: session.csrf || '', changed: applyAssignee, saved: applySaved, refused: readBoardAgain, labels: boardLabels([...threads, ...projectThreads]) };
+  const assign = { self: session.principal_id, work: legacy ? undefined : work, pending: new Set(moves.keys()), people, agents: session.agents, csrf: session.csrf || '', changed: applyAssignee, saved: applySaved, refused: readBoardAgain, labels: boardLabels([...threads, ...projectThreads]) };
   function applyFields(id: string, fields: Partial<Thread>) {
     setThread((current) => current && current.id === id ? patchThread(current, fields) : current);
     setThreadReads((rows) => rows.map((row) => row.thread.id === id ? { ...row, thread: patchThread(row.thread, fields) } : row));
@@ -1207,7 +1261,7 @@ function App() {
     <section className="thread-review" aria-label={fullPage ? "Ticket review" : undefined}>
       {notice && <div className="notice error" data-message="error">{notice}</div>}
       {thread?.id === requestID ? <RequestReview
-        key={thread.id} thread={thread} detailChanged={detailChanged} threadJobs={threadJobs} threadReadOnly={threadReadOnly}
+        key={thread.id} thread={preview(thread)} detailChanged={detailChanged} threadJobs={threadJobs} threadReadOnly={threadReadOnly}
         threadHeading={threadHeading} session={session} firstRequestID={firstRequestID}
         threadGoal={threadGoal} setThreadGoal={setThreadGoal} projectSource={projectSource}
         limitationWords={limitationWords} threadPending={threadPending} assign={assign} applyDates={applyFields}
@@ -1282,7 +1336,7 @@ function App() {
       </>}
       onRefresh={refreshBoard}
       key={session.csrf}
-      threads={boardThreads}
+      threads={moves.size ? boardThreads.map(preview) : boardThreads}
       emptyState={initialLoad ? <LoadingRows /> : !boardError && !firstRun && <>
         <EmptyRequests onNewRequest={openNewRequest} />
         {boardScope === 'mine' && session.role === 'submitter' && <TeamWork />}

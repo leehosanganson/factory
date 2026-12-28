@@ -5,7 +5,7 @@ import { useChangeRequest } from './change-request';
 import { Icon, IconButton, IconLink, type IconName } from './icons';
 import { dueDayWords, dueWords } from './due-dates';
 import { DueLine } from './thread-due-date';
-import { answerPending, requestStatus, StatusChip, type StatusKey } from './status';
+import { answerPending, personWorking, requestStatus, StatusChip, type StatusKey } from './status';
 import { UndoChip, useCardTakeBack } from './actions';
 import { ThreadAssigneePicker, assignedAgentLabel, reviewerNote, type ThreadAssign } from './assignee-picker';
 import { AgentNames, Face } from './face';
@@ -23,7 +23,7 @@ import { personTurn, TurnFace } from './turn';
 // mine is false for someone else's request in the project listing; those rows are read-only and carry the project alias.
 // question is the one-line preview of what the agent asked, sent only to the submitter while the request waits.
 // run_agent is the latest run's public label; assigned_agent is a saved choice.
-export type Thread = { id: string; criteria?: import('./ticket-criteria').Criterion[]; assets?: import('./ticket-assets').TicketAsset[]; step?: AgentStep; asset_id?: string; title?: string; task?: string; state?: string; status: string; via?: string; via_for?: string; outcome?: 'failed' | 'stopped'; failure?: string; failure_reason?: string; question?: string; agent?: string; run_agent?: string; assigned_agent?: string; stopping?: boolean; can_stop?: boolean; queued?: boolean; waiting?: string; check?: string; check_count?: number; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; delivery?: 'folder' | 'download' | Delivery; owner?: string; owner_name?: string; owner_mine?: boolean; start_date?: string; due_date?: string; priority?: Priority; labels?: string[]; position?: number };
+export type Thread = { id: string; criteria?: import('./ticket-criteria').Criterion[]; assets?: import('./ticket-assets').TicketAsset[]; step?: AgentStep; asset_id?: string; title?: string; task?: string; state?: string; started_at?: string; status: string; via?: string; via_for?: string; outcome?: 'failed' | 'stopped'; failure?: string; failure_reason?: string; question?: string; agent?: string; run_agent?: string; assigned_agent?: string; stopping?: boolean; can_stop?: boolean; queued?: boolean; waiting?: string; check?: string; check_count?: number; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; delivery?: 'folder' | 'download' | Delivery; owner?: string; owner_name?: string; owner_mine?: boolean; start_date?: string; due_date?: string; priority?: Priority; labels?: string[]; position?: number };
 
 // threadLabel is the card text: the owner-visible title, a ticket's task, or the day the request was made when neither is visible.
 export function threadLabel(thread: Pick<Thread, 'title' | 'task' | 'created_at'>) {
@@ -50,7 +50,7 @@ export function cardReason(thread: Thread) {
       if (answerPending(thread)) return teammate ? 'Waiting for an answer' : thread.question?.trim() || 'The agent asked you a question';
       return 'Factory lost track of this run, so it did not finish';
     // The server says this only when no agent can take the queued work now.
-    case 'work': return thread.waiting;
+    case 'work': return personWorking(thread) ? undefined : thread.waiting;
     default: return undefined;
   }
 }
@@ -96,12 +96,12 @@ export function useCardTools(thread: Thread, { submitter, asking, sending, onSel
   const { key } = requestStatus(thread);
   const open = !teammate && key !== 'done' && !thread.stopping;
   const answer = answerPending(thread);
-  const running = key === 'working' || key === 'queued';
+  const running = (key === 'working' && !personWorking(thread)) || key === 'queued';
   const pr = !teammate && thread.pull_request;
   const tools: (CardTool | false | undefined)[] = [
     pr && pr.url.startsWith('https://') && { icon: 'external', name: cr.label(pr.number), title: cr.open(pr.number), href: pr.url },
     open && answer && submitter && { icon: 'reply', name: 'Answer', run: () => onSelect(thread.id, 'answer') },
-    open && !answer && key !== 'todo' && { icon: 'reply', name: 'Send back', run: () => onSelect(thread.id, 'followup') },
+    open && !answer && key !== 'todo' && !personWorking(thread) && { icon: 'reply', name: 'Send back', run: () => onSelect(thread.id, 'followup') },
     open && running && thread.can_stop && !stopChip && { icon: 'stop', name: 'Stop', run: () => onSelect(thread.id, 'stop') },
     onCheck && canAskCheck(thread) && { icon: 'checkCircle', name: asking === thread.id ? 'Sending…' : 'Check this work', title: 'Check this work', disabled: sending, run: () => { if (!sending) onCheck(thread.id); } },
     { icon: 'digest', name: 'Set due date', run: () => onSelect(thread.id, 'due') },
@@ -146,7 +146,7 @@ function Card({ thread, row, selected, registerTicket, onSelect, onCheck, asking
   // A range within one month names the month once, at its end: 26 – 28 Dec.
   const startDate = thread.start_date && dueDayWords(thread.start_date, false, false);
   const sameMonth = !!startDate && thread.start_date?.slice(0, 7) === thread.due_date?.slice(0, 7) && !!due && !due.text.endsWith('today') && /^\d/.test(startDate);
-  const live = status.key === 'working';
+  const live = status.key === 'working' && !personWorking(thread);
   const running = live || status.key === 'queued';
   const failedCheck = (status.key === 'review' || status.key === 'done') && thread.check === 'check_failed';
   const answer = answerPending(thread);
@@ -208,7 +208,7 @@ function Card({ thread, row, selected, registerTicket, onSelect, onCheck, asking
     onPointerUp={event => {
       const from = start.current;
       start.current = null;
-      if (!from || from.id !== event.pointerId) return;
+      if (!from || from.id !== event.pointerId || document.documentElement.classList.contains('is-moving-card')) return;
       const dx = event.clientX - from.x;
       if (Math.abs(dx) < 60 || Math.abs(dx) <= Math.abs(event.clientY - from.y)) return;
       swiped.current = true;
@@ -229,7 +229,7 @@ function Card({ thread, row, selected, registerTicket, onSelect, onCheck, asking
     </div>}
     {live && !reason && thread.step && <LiveStep step={thread.step}/>}
     {reason && <p className="ticket-reason" title={reason}>{quoted && <span className="visually-hidden">Question for you: </span>}{reason}</p>}
-    <div className="ticket-label">
+    <div className="ticket-label" onClick={event => { if (!(event.target as Element).closest('button, a')) select(); }}>
       {project && <div className="card-place" role="img" aria-label={project} title={project}><ProjectPictureMark mark={{ id: projectID ?? project, name: project, picture: picture ?? '' }}/><span className="ticket-project">{project}</span></div>}
       <span className="ticket-progress" data-live={live} data-turn={ownerTurn?.tone} data-mine={ownerTurn?.mine || undefined}>
         {status.key !== laneStatus && <StatusChip status={status} className="ticket-state" title={!teammate && thread.failure_reason || undefined}/>}

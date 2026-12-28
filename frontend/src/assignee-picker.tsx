@@ -57,11 +57,12 @@ const adminInvites = 'Only the admin can invite';
 // AssigneePicker is the one Assignee control: a button that shows the current assignee and opens the list. On a
 // desktop the list drops down under the button; on a phone it opens as a sheet. Arrow keys, Home and End move through
 // it, Enter or Space picks, and Escape closes it and returns to the button.
-export function AssigneePicker({ id, value, options, onPick, disabled, compact = false, quiet = false, label = 'Assignee', note, runAgent }: {
+export function AssigneePicker({ id, value, options, onPick, onOpen, disabled, compact = false, quiet = false, label = 'Assignee', note, runAgent }: {
   id: string;
   value: string;
   options: AssigneeOption[];
   onPick: (value: string) => void;
+  onOpen?: () => void;
   disabled?: boolean;
   // compact shows the face only, or a dashed place for one when there is no one, as on a board card; the name stays in the button's accessible name.
   compact?: boolean;
@@ -183,10 +184,11 @@ export function AssigneePicker({ id, value, options, onPick, disabled, compact =
     onPointerDown={(event) => event.stopPropagation()}>
     <button ref={trigger} id={id} type="button" className="assignee-trigger" aria-haspopup={phone ? 'dialog' : 'menu'} aria-expanded={open}
       aria-label={named} title={named} disabled={disabled}
-      onClick={() => open ? close() : setOpen(true)}
+      onClick={() => { if (open) close(); else { onOpen?.(); setOpen(true); } }}
       onKeyDown={(event) => {
         if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
         event.preventDefault();
+        onOpen?.();
         setOpen(true);
       }}>
       {shown.value ? <AssigneeFace option={shown}/> : compact && <Icon name="assign"/>}
@@ -353,6 +355,10 @@ export function assignedAgentLabel(agents: AgentChoice[] | undefined, thread: Pi
 
 // ThreadAssign is what a request's Assignee picker needs: who can be picked, and where a saved pick goes.
 export type ThreadAssign = { people: Person[]; agents?: AgentChoice[]; csrf: string; changed: (id: string, fields: Partial<Thread>) => void;
+  work?: (thread: Thread, working: boolean, fallback?: () => void) => Promise<void>;
+  pending?: ReadonlySet<string>;
+  self?: string;
+  movingToWork?: () => boolean;
   // saved shows a saved priority, label list or place; labels are the names already used on the board.
   saved?: (id: string, fields: Partial<Thread>) => void; labels?: string[];
   // refused reads the board again after a change to one of those was not saved.
@@ -369,6 +375,7 @@ export function ThreadAssigneePicker({ id, thread, assign, compact = false, runA
   assign: ThreadAssign;
   compact?: boolean;
 }) {
+  const moving = useRef(false);
   // On a card the agent's tile stands for the request, so its name also says who reviews the work.
   const note = compact ? reviewerNote(thread) : undefined;
   const keep = [
@@ -377,7 +384,12 @@ export function ThreadAssigneePicker({ id, thread, assign, compact = false, runA
   ];
   const options = assigneeOptions(assign.people, assign.agents, { keep });
   return <AssigneePicker id={id} compact={compact} runAgent={runAgent} value={threadAssignee(thread)} options={options} note={turnNote ?? note}
-    onPick={(value) => void assignThread({ thread, value, options, csrf: assign.csrf, changed: (fields) => assign.changed(thread.id, fields) })}/>;
+    onOpen={() => { moving.current = !!assign.movingToWork?.(); }}
+    onPick={(value) => {
+      const save = () => void assignThread({ thread, value, options, csrf: assign.csrf, changed: (fields) => assign.changed(thread.id, fields) });
+      if (moving.current && !thread.owner && assign.self && value === personValue(assign.self) && assign.work) void assign.work(thread, true, save);
+      else save();
+    }}/>;
 }
 
 // reviewerNote names the person who approves an agent's work, when an agent is assigned and a person owns the request.

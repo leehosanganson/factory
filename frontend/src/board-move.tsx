@@ -9,7 +9,7 @@ const edge = 72;
 const inCard = '.card-tools, .undo-chip, .assignee-picker, .card-popover, a, input, textarea';
 
 // The reason a card cannot be dropped on a lane. Only an agent, a person's review or an existing button moves work
-// between lanes, so a drag never approves, merges, stops or completes anything.
+// between lanes. A drag never approves, merges, stops a run or completes anything.
 const refusals: Record<BoardLane, string> = {
   todo: 'Started work cannot go back to Todo.',
   attention: 'A card moves to Needs you when the work needs you.',
@@ -34,6 +34,7 @@ type Options = {
   onEnd: () => void;
   onReorder: (id: string, lane: BoardLane, index: number) => void;
   onAssign: (id: string) => void;
+  onTodo: (id: string) => boolean;
   onStep: (id: string, lane: BoardLane, step: -1 | 1) => void;
   onMenu: (id: string) => void;
 };
@@ -78,7 +79,7 @@ export function slotAt(cards: HTMLElement[], x: number, y: number) {
 const isSideways = (cards: HTMLElement[]) => cards.length > 1 && cards[0].offsetTop === cards[1].offsetTop;
 
 // useBoardMove moves cards with the mouse (drag), the keyboard (Shift with the arrow keys on a card) and touch (a long
-// press opens the card's menu, which has the same moves, so swipes and scrolling keep working).
+// press on the title opens the menu; the details row is a drag handle).
 export function useBoardMove(enabled: boolean, options: Options) {
   const [drag, setDrag] = useState<Drag | null>(null);
   const latest = useRef(options);
@@ -89,7 +90,7 @@ export function useBoardMove(enabled: boolean, options: Options) {
   useEffect(() => () => stop.current?.(), []);
   const touched = useRef(false);
 
-  function mouseDown(event: ReactPointerEvent, card: HTMLElement, id: string) {
+  function dragDown(event: ReactPointerEvent, card: HTMLElement, id: string) {
     const from = laneOf(card);
     if (!from) return;
     const start = { x: event.clientX, y: event.clientY };
@@ -194,7 +195,7 @@ export function useBoardMove(enabled: boolean, options: Options) {
       if (dropped.over === from) {
         if (dropped.index !== undefined) latest.current.onReorder(id, from, dropped.index);
       } else if (from === 'todo' && dropped.over === 'work') latest.current.onAssign(id);
-      else refuseLane(dropped.over);
+      else if (from !== 'work' || dropped.over !== 'todo' || !latest.current.onTodo(id)) refuseLane(dropped.over);
     };
     const key = (next: KeyboardEvent) => {
       if (next.key !== 'Escape' || !ghost) return;
@@ -219,7 +220,7 @@ export function useBoardMove(enabled: boolean, options: Options) {
       const id = card && idOf(card);
       touched.current = event.pointerType !== 'mouse';
       if (!id || event.button !== 0 || !event.isPrimary || target.closest(inCard)) return;
-      if (event.pointerType === 'mouse') mouseDown(event, card, id);
+      if (event.pointerType === 'mouse' || target.closest('.ticket-label')) dragDown(event, card, id);
       else {
         stop.current?.();
         stop.current = longPress(event, () => latest.current.onMenu(id));
@@ -237,6 +238,7 @@ export function useBoardMove(enabled: boolean, options: Options) {
       if (reason) return notify(reason);
       if (event.key === 'ArrowUp' || event.key === 'ArrowDown') return latest.current.onStep(id, lane, event.key === 'ArrowUp' ? -1 : 1);
       if (event.key === 'ArrowRight' && lane === 'todo') return latest.current.onAssign(id);
+      if (event.key === 'ArrowLeft' && lane === 'work' && latest.current.onTodo(id)) return;
       const lanes = Array.from(document.querySelectorAll<HTMLElement>('.ticket-board [data-lane]'), laneOf);
       const next = lanes[lanes.indexOf(lane) + (event.key === 'ArrowRight' ? 1 : -1)];
       if (next) refuseLane(next);

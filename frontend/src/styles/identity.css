@@ -9,6 +9,6 @@
 [data-face][data-kind="person"] { display: inline-grid; place-items: center; flex: none; width: var(--face-size); height: var(--face-size); border-radius: 50%; background: var(--hover); color: var(--ink-soft); }
 [data-face][data-kind="agent"] { display: grid; place-items: center; border-radius: 28%; background: var(--hover); color: var(--ink-soft); }
 @media (prefers-reduced-motion: no-preference) {
-  .state-working { animation: turning 3s linear infinite; }
+  .state-working:not(.is-still) { animation: turning 3s linear infinite; }
 }
 @keyframes turning { to { rotate: 1turn; } }
