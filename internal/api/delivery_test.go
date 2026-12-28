@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 type metadataReads struct {
@@ -197,6 +198,132 @@ func TestPostgresHeldDelivery(t *testing.T) {
 	}
 	if w := remoteRequest(h, "/v1/worker/delivery", poll, remoteTestSecret); w.Code != 204 {
 		t.Fatal("duplicate task")
+	}
+}
+
+// A completed ticket keeps the delivery in its detail as information only.
+func TestPostgresCompletedDelivery(t *testing.T) {
+	for _, state := range []string{"refused", "uncertain", "held"} {
+		t.Run(state, func(t *testing.T) {
+			s, h := newPostgresRemoteWorkerHTTPFixture(t)
+			h.config.DashboardOperatorID = "admin"
+			h.config.RemoteWorkerAPI.PublicationPolicies = map[string]restjobs.RemotePublicationPolicy{"widget": {Provider: "github", Repository: "acme/widget", BaseBranch: "main"}}
+			ticket, _, err := s.AdmitThreadAs("completed-ticket", "alice", restjobs.Request{Repository: "widget", Task: "change"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.AssignThreadOwnerAs(ticket.Thread.ID, "alice", false, "bob"); err != nil {
+				t.Fatal(err)
+			}
+			a := claimPostgresHTTPWorkerJob(t, h, "completed-claim")
+			id, commit := a.Job.ID, strings.Repeat("a", 40)
+			attempt := fmt.Sprintf(`"generation":%d,"owner_token":%q,"worker_id":"http-worker","boot_id":"http-boot"`, a.Attempt.Generation, a.Attempt.OwnerToken)
+			worker := func(path, body string) string {
+				t.Helper()
+				w := remoteRequest(h, path, body, remoteTestSecret)
+				if w.Code != 200 && w.Code != 204 {
+					t.Fatal(path, w.Code, w.Body.String())
+				}
+				return w.Body.String()
+			}
+			prefix := "/v1/worker/attempts/" + id + "/"
+			failure, publication := "push_refused", "{}"
+			switch state {
+			case "held":
+				failure = "secret"
+				publication = fmt.Sprintf(`{"held":{"commit":%q,"digest":%q,"findings":[{"kind":"Password","path":"app.go","line":4}],"findings_total":1,"checked":true}}`, commit, strings.Repeat("c", 64))
+			case "uncertain":
+				failure, publication = "publish", `{"uncertain":true}`
+			}
+			if state != "held" {
+				worker(prefix+"provider-intent", fmt.Sprintf(`{%s,"commit":%q,"description":{"JobID":%q}}`, attempt, commit, id))
+			}
+			worker(prefix+"finish", fmt.Sprintf(`{%s,"status":"failed","evidence":{"failure":%q,"checks":[],"limitations":[]},"publication":%s}`, attempt, failure, publication))
+			req := httptest.NewRequest("POST", "/v1/worker/claims", strings.NewReader(`{"claim_id":"next-id","worker_id":"http-worker","boot_id":"new-boot","repositories":["widget"]}`))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Factory-Delivery", "1")
+			req.Header.Set("Factory-Secret-Check", "1")
+			req.Header.Set("Authorization", "Bearer "+remoteTestSecret)
+			h.ServeHTTP(httptest.NewRecorder(), req)
+
+			call := func(who, method, path, body string) *httptest.ResponseRecorder {
+				w := httptest.NewRecorder()
+				req := httptest.NewRequest(method, path, strings.NewReader(body))
+				req.Header.Set("Content-Type", "application/json")
+				h.ServeAsDashboardSubmitter(w, req, restserver.Principal{ID: who, Role: "submitter"})
+				return w
+			}
+			detail := "/v1/threads/" + ticket.Thread.ID
+			allowed := map[string]string{"refused": "can_retry", "uncertain": "can_check", "held": "can_allow"}[state]
+			// read checks who gets the delivery, and which of its actions are on.
+			read := func(action string) {
+				t.Helper()
+				for _, who := range []string{"alice", "bob"} {
+					w := call(who, "GET", detail, "")
+					var got struct {
+						Jobs []struct {
+							Delivery map[string]any `json:"delivery"`
+						} `json:"jobs"`
+					}
+					if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || len(got.Jobs) != 1 || got.Jobs[0].Delivery["state"] != state {
+						t.Fatalf("%s: %d %s", who, w.Code, w.Body.String())
+					}
+					for _, flag := range []string{"can_retry", "can_check", "can_allow"} {
+						if got.Jobs[0].Delivery[flag] != (flag == action) {
+							t.Fatalf("%s %s = %v", who, flag, got.Jobs[0].Delivery[flag])
+						}
+					}
+					if found := strings.Contains(w.Body.String(), "app.go"); found != (who == "alice" && state == "held") {
+						t.Fatalf("%s sees findings: %v", who, found)
+					}
+				}
+				w := httptest.NewRecorder()
+				h.ServeAsDashboardOperator(w, httptest.NewRequest("GET", detail, nil))
+				if w.Code != 200 || strings.Contains(w.Body.String(), `"delivery"`) {
+					t.Fatalf("admin who does not hold the ticket: %d %s", w.Code, w.Body.String())
+				}
+				if w := call("carol", "GET", detail, ""); strings.Contains(w.Body.String(), `"delivery"`) {
+					t.Fatalf("another person: %d %s", w.Code, w.Body.String())
+				}
+			}
+			read(allowed)
+			if w := call("alice", "POST", detail+"/complete", ""); w.Code != 200 {
+				t.Fatalf("complete: %d %s", w.Code, w.Body.String())
+			}
+			read("")
+			if w := call("alice", "GET", "/v1/threads", ""); w.Code != 200 || strings.Contains(w.Body.String(), `"delivery"`) || !strings.Contains(w.Body.String(), `"state":"done"`) {
+				t.Fatalf("list: %d %s", w.Code, w.Body.String())
+			}
+			for path, body := range map[string]string{"publish": "", "publication-check": "", "publish?": fmt.Sprintf(`{"allow_secrets":true,"commit":%q}`, commit)} {
+				if w := call("alice", "POST", "/v1/jobs/"+id+"/"+path, body); w.Code != 409 || !strings.Contains(w.Body.String(), "delivery_done") {
+					t.Fatalf("%s on a completed ticket: %d %s", path, w.Code, w.Body.String())
+				}
+			}
+		})
+	}
+}
+
+func TestCompletedDeliveryProjection(t *testing.T) {
+	m := newTestManager(t, managerConfig(4, 8, 8))
+	h := newPrincipalTestHandler(t, m, restserver.PrincipalConfig{ID: "alice", Role: "submitter", Enabled: true})
+	h.manager = &metadataReads{Manager: m}
+	h.config.RemoteWorkerAPI = &RemoteWorkerAPIConfig{}
+	now := time.Now()
+	thread := restjobs.Thread{Submitter: "alice", CompletedAt: &now}
+	delivery := func(jobs ...restjobs.Snapshot) *deliveryView {
+		rows := h.projectThreadJobs(t.Context(), restjobs.ThreadSnapshot{Thread: thread, Jobs: jobs}, restserver.Principal{ID: "alice"})
+		return rows[0].(submitterThreadJobResponse).Delivery
+	}
+	run := restjobs.Snapshot{ID: "1", Submitter: "alice", Status: restjobs.StatusFailed}
+	if delivery(run) == nil {
+		t.Fatal("kept work is not named")
+	}
+	if delivery(run, restjobs.Snapshot{ID: "2", Submitter: "alice", Status: restjobs.StatusFailed}) != nil {
+		t.Fatal("an earlier run names kept work")
+	}
+	run.Status = restjobs.StatusSucceeded
+	if delivery(run) != nil {
+		t.Fatal("settled work is named")
 	}
 }
 

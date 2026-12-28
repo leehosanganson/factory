@@ -183,6 +183,30 @@ test('a refused follow-up keeps the earlier change available for review', async 
   await shot(page, 'earlier');
 });
 
+const held = { ...refused, state: 'held', reason: 'secret', can_retry: false, can_allow: false, commit: 'a'.repeat(40), checked: true, findings_total: 1, findings: [{ kind: 'Password', path: 'app.go', line: 4 }] };
+for (const width of [1280, 390]) for (const [delivery, words] of [
+  [{ ...again, can_retry: false }, 'GitHub refused it twice'], [{ ...uncertain, can_check: false }, 'May be on GitHub already'], [held, 'Possible secret. Work not sent.'],
+] as const) test(`a completed ticket still names kept work: ${delivery.state} at ${width}`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 800 });
+  const thread = { mine: true, title: 'Add opening hours to the footer', outcome: 'failed', failure_reason: 'The provider refused the push', completed_at: refused.at };
+  await openReview(page, { operator: true, thread, jobs: [result({ status: 'failed', delivery, download: true, pull_request: undefined })] });
+  const ticket = review(page);
+  await expect(ticket.getByText(words, { exact: true })).toBeVisible();
+  await expect(ticket.locator('.ticket-state')).toHaveText('Done');
+  await expect(ticket.getByRole('button', { name: /^(Try again|Check GitHub|Send anyway|Start again|Send back|Send changes)$/ })).toHaveCount(0);
+  await expect(ticket.getByRole('link', { name: 'GitHub settings' })).toHaveCount(0);
+  await expect(ticket.getByRole('link', { name: /Download/ })).toBeVisible();
+  for (const region of await page.locator('[data-announcer]').all()) await expect(region).not.toContainText(delivery === held ? 'Possible secret' : words);
+  await page.getByRole('link', { name: 'Open full page' }).click();
+  await expect(page.getByRole('region', { name: 'Ticket review' }).getByText(words, { exact: true })).toBeVisible();
+  await page.evaluate(() => { location.hash = '#board'; });
+  const card = page.locator('[data-lane="done"] .request-card', { hasText: thread.title });
+  await expect(card).toBeVisible();
+  await expect(card.getByText(words, { exact: true })).toHaveCount(0);
+  await expect(card.getByRole('button', { name: /^(Try again|Check GitHub)$/ })).toHaveCount(0);
+  await expect(card.locator('.turn-face')).toHaveCount(0);
+});
+
 for (const delivery of [away, { ...uncertain, can_check: false }]) test('no turn without a delivery action: ' + delivery.state, async ({ page }) => {
   const title = 'Add opening hours to the footer';
   await page.route('**/ui/api/v1/notifications*', route => route.fulfill({ json: { notifications: [

@@ -733,7 +733,7 @@ export function RequestReview(props: ReviewProps) {
       {editing === 'dates' && <ThreadDatesControl threadID={thread.id} start={thread.start_date} due={thread.due_date} canChange={threadMetaEditable} csrf={session.csrf || ''} changed={(fields) => applyDates(thread.id, fields)}/>}
       {editing === 'goal' && !threadReadOnly && <ThreadGoalControl threadID={thread.id} repository={threadRepository} goal={threadGoal} csrf={session.csrf || ''} changed={props.setThreadGoal}/>}
       {latest && <GivenNotes notes={latest.notes} total={latest.notes_total} key={latest.id}/>}
-      <Discussion {...props} decision={!!approval || delivery?.state === 'held'} noteJobs={threadReadOnly ? undefined : [latest, approval].filter((job) => !!job)}>
+      <Discussion {...props} decision={!!approval || (delivery?.state === 'held' && status.key !== 'done')} noteJobs={threadReadOnly ? undefined : [latest, approval].filter((job) => !!job)}>
         {threadReadOnly && !thread.owner_mine && status.key === 'review' && latest?.status === 'succeeded' && !isNotebookJob(latest) && <p className="muted">The person who sent it, the owner or an admin can approve.</p>}
         {threadReadOnly && delivery && <DeliveryLine delivery={delivery}/>}
         {threadReadOnly && !delivery && thread.failure && thread.failure_reason && <p className="outcome-sentence">{thread.failure_reason}</p>}
@@ -942,7 +942,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
         {job && job.status !== 'succeeded' && <FolderAction key={'ended-' + job.id} job={job} review={review} />}
         {copy && !held && <div className="copy-actions">
           {job.download && !job.download_too_large && <a className={delivery && offline(delivery) ? 'download-link' : 'download-link secondary'} href={`/ui/api/v1/jobs/${encodeURIComponent(job.id)}/download`} download aria-label="Download the changed files (.zip)">Download</a>}
-          {delivery && operator && delivery.state === 'refused' && delivery.tries > 1 && !offline(delivery) && <a className="secondary" href={delivery.provider === 'github' ? '#github' : '#setup'}>{providerName(delivery)} settings</a>}
+          {delivery && open && operator && delivery.state === 'refused' && delivery.tries > 1 && !offline(delivery) && <a className="secondary" href={delivery.provider === 'github' ? '#github' : '#setup'}>{providerName(delivery)} settings</a>}
           {deliveryAction}
           {restart}
         </div>}
@@ -966,7 +966,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
       )}
       {panel === 'checks' && decided?.specification && <ProjectChecksPanel project={decided.specification.repository} csrf={session.csrf || ''} onClose={closePanel} />}
       {checks.below}
-      {(held || approve) && <div className="decision-actions ticket-choice">
+      {((held && open) || approve) && <div className="decision-actions ticket-choice">
         {held && deliveryAction}
         {canSendBack(thread, threadJobs, review.threadReadOnly) && <button type="button" className={held && !approve ? undefined : 'secondary'} onClick={sendBack}>Send back</button>}
         {approve}
