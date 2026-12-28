@@ -20,6 +20,9 @@ import (
 	"github.com/leehosanganson/factory/internal/webresearch"
 )
 
+// DefaultWorkspaceRetention is how long the files of a finished ticket stay when nothing is set.
+const DefaultWorkspaceRetention = "24h"
+
 // RemoteWorkerConfig contains only local execution choices and Controller
 // credentials. It deliberately has no persistence or human API fields.
 type RemoteWorkerConfig struct {
@@ -37,9 +40,11 @@ type RemoteWorkerConfig struct {
 	SharedSecretFile   string `json:"shared_secret_file"`
 	// ClientCertFile and ClientKeyFile are the certificate this Worker shows to
 	// a Controller entrance that asks for one. They come together or not at all.
-	ClientCertFile     string                         `json:"client_cert_file,omitempty"`
-	ClientKeyFile      string                         `json:"client_key_file,omitempty"`
-	WorkerID           string                         `json:"worker_id"`
+	ClientCertFile string `json:"client_cert_file,omitempty"`
+	ClientKeyFile  string `json:"client_key_file,omitempty"`
+	WorkerID       string `json:"worker_id"`
+	// WorkspaceRetention is how long the files of a finished ticket stay, as a Go duration. Empty is 24 hours.
+	WorkspaceRetention string                         `json:"workspace_retention,omitempty"`
 	MaxConcurrentJobs  int                            `json:"max_concurrent_jobs,omitempty"`
 	Repositories       map[string]string              `json:"repositories"`
 	HarnessProfiles    map[string]RemoteHarnessConfig `json:"harness_profiles"`
@@ -286,6 +291,9 @@ func (c RemoteWorkerConfig) Validate() error {
 	}
 	if err := ValidateFormerWorkerIDs(c.WorkerID, c.FormerWorkerIDs); err != nil {
 		return err
+	}
+	if retention, err := time.ParseDuration(cmp.Or(c.WorkspaceRetention, DefaultWorkspaceRetention)); err != nil || retention < 0 {
+		return errors.New("workspace_retention must be a nonnegative duration")
 	}
 	if c.MaxConcurrentJobs < 0 || c.MaxConcurrentJobs > 2 {
 		return errors.New("max_concurrent_jobs must be 1 or 2")

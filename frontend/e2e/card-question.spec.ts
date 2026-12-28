@@ -39,6 +39,7 @@ test('the question is plain text, names itself to screen readers and falls back 
   await page.setViewportSize({ width: 1440, height: 900 });
   await mockTickets(page, rows());
   await signIn(page, info);
+  await expect(card(page, 'long')).toHaveAccessibleName('Needs you');
   await expect(reason(page, 'long')).toHaveText(spoken + longQuestion);
   await expect(reason(page, 'long')).toHaveAttribute('title', longQuestion);
   await expect(reason(page, 'long').locator('.visually-hidden')).toHaveText(spoken.trim());

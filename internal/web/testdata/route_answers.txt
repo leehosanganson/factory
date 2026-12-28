@@ -284,6 +284,7 @@
 /v1/jobs/{job}/reconcile
 /v1/jobs/{job}/disposition/failed
 /v1/jobs/{job}/disposition/
+/v1/worker/cleanup
 /v1/worker/delivery
 /v1/worker/claims
 /v1/worker/harness
@@ -295,6 +296,7 @@
 /v1/worker/attempts/{job}/finish
 /v1/worker/attempts/{job}/live-notes/take
 /v1/worker/attempts/{job}/live-notes/close
+/v1/worker/cleanup/
 /v1/worker/delivery/
 /v1/worker/claims/
 /v1/worker/claims/extra

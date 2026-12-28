@@ -192,13 +192,20 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .workbench .ticket-lanes .ticket-label, .workbench .ticket-lanes .ticket-when { font: var(--type-small); }
 .workbench .ticket-lanes .ticket-label { margin-top: 0; }
 .workbench .ticket-lanes .ticket-label .ticket-due { font: var(--type-small); }
-@media (--wide) { .ticket-lanes .ticket-progress .assignee-picker.is-compact:last-child { margin-right: -4px; } }
+/* The face sets the size of the row; its larger touch target hangs over the edges. */
+.ticket-lanes .ticket-progress .assignee-picker.is-compact { width: var(--face-size); height: var(--face-size); align-items: center; justify-content: center; }
+.ticket-lanes .ticket-progress .assignee-picker.is-compact .assignee-trigger { flex: none; justify-content: center; margin-inline: 0; }
 .workbench .ticket-lanes .ticket .ticket-reason { font: var(--type-small); color: var(--muted); }
 .workbench .ticket-lanes [data-lane="attention"] .ticket .ticket-reason { margin: 0 0 6px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .ticket-lanes .ticket-progress { gap: 5px; }
 .ticket-lanes .request-card .ticket-label[data-drop~="pill"] { column-gap: 2px; }
-.workbench .ticket-lanes .ticket-label[data-drop~="pill"] > .card-approve { padding-inline: 3px; font-size: var(--meta); }
 .ticket-lanes .request-card .ticket-progress { order: 1; }
+.workbench .ticket-lanes .request-card { min-height: 44px; }
+.workbench .ticket-lanes .request-card > .ticket-open { margin-bottom: var(--space-2); }
+.workbench .ticket-lanes .ticket-label { justify-content: flex-end; }
+.workbench .ticket-lanes .ticket-label > :is(.ticket-when, .ticket-due, .ticket-start, .undo-chip) { margin-left: 0; }
+.workbench .ticket-lanes .ticket-label:not([data-drop~="project"]) > .card-place { flex-shrink: 1; min-width: 0; }
+.ticket-lanes .card-place > .ticket-project { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ticket-label[data-drop~="project"] .ticket-project, .workbench .ticket-label[data-drop~="mark"] > .card-place { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .workbench .ticket-label > .card-place { flex: none; display: flex; gap: 5px; align-items: center; margin-right: auto; }
 .card-place .project-stamp.project-picture { width: 16px; height: 16px; }
@@ -215,9 +222,10 @@ body:has(.request-composer[open]) { overflow: hidden; }
   .workbench .ticket-lanes .ticket-lane .lane-heading > .lane-count { flex: none; min-width: 0; }
   .workbench .ticket-lanes .ticket-lane .lane-heading > .lane-count:last-child { margin-right: calc(-1 * var(--space-2)); }
   .workbench .ticket-lanes .ticket-label { gap: 4px; }
-  .ticket-lanes .card-place .project-stamp.project-picture { display: none; }
 }
 .ticket-lane .ticket:has(.assignee-menu) { z-index: 5; }
+/* The face stands at the card's right end, so its list opens towards the left and stays on the screen. */
+.workbench .request-card .assignee-picker > .assignee-menu { left: auto; right: 0; }
 .workbench .ticket-lanes .lane-heading { min-height: 44px; padding-block: 0; }
 .workbench .ticket-lanes .ticket-stack { margin-top: 0; gap: 6px; }
 @media (--phone) {
@@ -248,15 +256,8 @@ body:has(.request-composer[open]) { overflow: hidden; }
   .workbench .board-tools :is(.waiting-toggle, .answer-jump) { padding-inline: 4px; gap: 2px; }
 }
 .workbench .card-popover, .workbench .board-filters { background: var(--raised); border-radius: var(--radius-md); box-shadow: var(--shadow); }
-.workbench .ticket-label > .card-approve { position: relative; z-index: 1; flex: none; }
-/* A date and Approve do not touch in the tightest row. */
-.workbench .ticket-lanes .ticket-label[data-drop~="pill"] > .ticket-due ~ .card-approve { margin-left: 2px; }
-.workbench .card-reply { position: relative; display: flex; align-items: center; margin-top: 10px; gap: 4px; }
-.workbench .card-reply input { flex: 1; min-width: 0; margin: 0; padding-inline: 8px; }
-.workbench .card-reply .icon-action { color: var(--accent); flex: none; }
 @media (--phone) {
   .workbench .board-tools .answer-jump { border-radius: var(--radius-pill); font: var(--type-small); }
   .workbench .board-tools .waiting-toggle[aria-pressed="false"] { box-shadow: none; }
   .workbench .board-tools .board-scope { margin-right: auto; }
-  .workbench .card-reply input { font-size: 16px; min-height: 44px; }
 }

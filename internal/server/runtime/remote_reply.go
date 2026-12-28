@@ -143,6 +143,9 @@ func ticketWorkCopy(ctx context.Context, config restserver.RemoteWorkerConfig, c
 	if ticket == "" || claim.FolderProject != nil && notebookFolderProject(config.ProjectsFolder, claim.FolderProject.Alias) {
 		return none, false
 	}
+	lock := ticketLock(ticket)
+	lock.RLock()
+	defer lock.RUnlock()
 	if _, err := os.Lstat(filepath.Join(threads, ticket)); err != nil {
 		return none, false
 	}

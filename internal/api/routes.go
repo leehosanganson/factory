@@ -228,6 +228,7 @@ var routes = append([]route{
 	{path: "/v1/folder/actions/{id...}", methods: "GET", callers: dashboardAdmin, access: accessAdmin, handle: folderRoute},
 
 	{path: "/v1/worker/probe", methods: "POST", callers: workerToken, access: accessWorker, handle: func(_ *Handler, c routeCall) { c.w.WriteHeader(http.StatusNoContent) }},
+	{path: "/v1/worker/cleanup", methods: "POST", callers: workerToken, access: accessWorker, handle: remoteCleanup},
 	{path: "/v1/worker/delivery", methods: "POST", callers: workerToken, access: accessWorker, handle: remoteDelivery},
 	{path: "/v1/worker/claims", methods: "POST", callers: workerToken, access: accessWorker, handle: func(h *Handler, c routeCall) { h.remoteClaim(c.w, c.r, h.config.RemoteWorkerAPI.Store) }},
 	{path: "/v1/worker/harness", methods: "POST", callers: workerToken, access: accessWorker, handle: func(h *Handler, c routeCall) { h.harnessControl(c.w, c.r) }},

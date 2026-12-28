@@ -257,6 +257,10 @@ func (s *publicationScan) restart() {
 	clear(s.blobs)
 }
 
+// JoinedRefs names, for each commit that CheckPublication made in place of others, the last commit it replaced. The
+// removal of a finished ticket's copy would otherwise find those in the reflog and take them for unsent work.
+const JoinedRefs = "refs/factory/joined/"
+
 // CheckPublication returns the exact commit to send. A retry cannot rewrite
 // history: its intent is already bound to a particular object.
 func CheckPublication(parent context.Context, worktree, base, tip string, change restprovider.Change, join bool) (string, secretscan.Result) {
@@ -326,7 +330,8 @@ func CheckPublication(parent context.Context, worktree, base, tip string, change
 	if !checked.Clean() {
 		return tip, checked
 	}
-	if RemoteChangesGit(ctx, worktree, nil, "update-ref", "HEAD", joined, tip).Run() != nil {
+	if RemoteChangesGit(ctx, worktree, nil, "update-ref", JoinedRefs+joined, tip).Run() != nil ||
+		RemoteChangesGit(ctx, worktree, nil, "update-ref", "HEAD", joined, tip).Run() != nil {
 		return tip, incomplete
 	}
 	return joined, checked

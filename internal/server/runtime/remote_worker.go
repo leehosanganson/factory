@@ -1120,6 +1120,11 @@ func runRemoteWorkerLoop(ctx context.Context, config restserver.RemoteWorkerConf
 	client.bootID = bootID
 	controlCtx, stopControl := context.WithCancel(ctx)
 	defer stopControl()
+	if len(configuredNativeHarnesses(config)) > 0 {
+		done := make(chan struct{})
+		go func() { defer close(done); client.cleanTickets(controlCtx, config) }()
+		defer func() { stopControl(); <-done }()
+	}
 	if config.ProjectsFolder != "" {
 		go runFolderSync(controlCtx, config, client)
 		go runNotebookSync(controlCtx, config, client)
