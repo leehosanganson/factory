@@ -24,6 +24,8 @@ Feature: Tickets from the first idea to done
     When I reload the ticket
     Then the ticket says "1 of 2"
     And "Buy seeds" is checked off
+    When I read a long discussion to its end
+    Then "Water the soil" is still in sight
 
   Scenario: Write a ticket for later, then give it to an agent
     When I write the ticket "Write three ideas" for tomorrow

@@ -1,0 +1,51 @@
+/* A ticket has two columns when the ticket itself, not the window, has the room: the title, the text and the talk on the
+   left, and what it is about on the right. Both come from the same elements, so what someone types stays when a tablet turns. */
+.workbench :is(.request-peek, main:has(> .request-top)) { container: ticket / inline-size; }
+.thread-result { display: grid; grid-template-columns: minmax(0, 1fr); }
+/* In one column the facts stand under the title, and the lists after the text. */
+.thread-result > h2 { order: -2; }
+.ticket-about { order: -1; min-width: 0; }
+.ticket-side { display: contents; }
+.ticket-talk { min-width: 0; }
+.ticket-tools { display: contents; }
+
+@container ticket (width >= 860px) {
+  .ticket-header .criteria-jump:not([hidden]) { display: none; }
+  .workbench .request-top { position: sticky; top: 0; z-index: 5; background: var(--paper); }
+  .workbench main > .thread-review { max-width: 1080px; padding-bottom: 0; }
+  .thread-result { grid-template: auto auto 1fr / minmax(0, 1fr) 324px; column-gap: var(--space-6); }
+  .thread-result > h2 { grid-area: 1 / 1; order: 0; }
+  .thread-result > .ticket-story { grid-area: 2 / 1; }
+  .thread-result > .ticket-talk { grid-area: 3 / 1; }
+  /* The inner space is where the check boxes, hover grounds and focus rings reach to, so the scrolling edge cuts none off. */
+  .ticket-side {
+    /* The first fact stands beside the first line of the title. */
+    --title-line: 1.625rem; --bar: calc(var(--button-height) + var(--space-8));
+    --side-top: calc(var(--bar) + (var(--title-line) - var(--button-height)) / 2 - 4px);
+    display: block; grid-area: 1 / 2 / -1; align-self: start; position: sticky; top: var(--side-top);
+    margin: calc(var(--side-top) - var(--bar)) calc(-1 * var(--space-2)) 0 0; padding: 4px var(--space-2) var(--space-1) var(--space-4);
+    max-height: calc(100dvh - var(--ticket-top) - var(--side-top) - var(--space-8) - 20px); overflow: hidden auto;
+  }
+  main > .thread-review .ticket-side { --title-line: 1.875rem; --bar: calc(45px + var(--space-6)); max-height: calc(100dvh - var(--side-top) - 40px); }
+
+  /* One line for every word: marks, faces and check boxes stand left of it, and words without a mark start on it too. */
+  .ticket-side { --face-size: 20px; --words: 24px; }
+  .ticket-side .criterion-by { width: var(--face-size); }
+  .ticket-side .ticket-id { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .workbench .thread-result .ticket-facts { display: grid; grid-template-columns: minmax(0, 1fr) auto; margin: 0; gap: 0; }
+  .workbench .ticket-about { padding-bottom: 0; border: 0; }
+  .ticket-facts > .request-context > * { grid-column: 1 / -1; justify-self: start; }
+  .ticket-facts .ticket-state { grid-area: 1 / 1; }
+  .workbench .thread-result .ticket-facts .ticket-state { gap: calc(var(--words) - 16px); padding: 0; }
+  .ticket-facts > .ticket-tools { grid-area: 1 / 2; display: flex; align-items: center; }
+  .workbench .ticket-facts .assignee-field { justify-self: stretch; }
+  .workbench .thread-result .ticket-facts .assignee-trigger { gap: calc(var(--words) - var(--face-size)); padding-left: 0; }
+  .workbench .ticket-facts .assignee-name:first-child { padding-left: var(--words); }
+  .workbench .ticket-facts .turn-face { grid-column: 2; align-self: center; justify-self: end; margin-right: calc((var(--button-height) - var(--face-size)) / 2); }
+  .ticket-facts .assignee-field:has(+ .turn-face) { grid-column: 1; }
+  .ticket-facts > .ticket-properties { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; padding-left: calc(var(--words) - 6px); }
+  .workbench .ticket-facts .ticket-marks { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-1); max-width: 100%; margin: 0; }
+  .workbench .ticket-facts :is(.ticket-chip, .thread-meta-line) { text-align: left; }
+  .ticket-properties > :is(.thread-meta-line, .goal-link) { padding-left: 6px; }
+}
+@media print { .workbench .thread-review .ticket-side { position: static; max-height: none; overflow: visible; } }

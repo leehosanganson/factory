@@ -30,3 +30,4 @@
 @import './styles/goals-week.css';
 @import './styles/quiet-places.css'; /* the Inbox, notebook lists, History, the hand-off form and New request */
 @import './styles/tablet.css';
+@import './styles/ticket-columns.css'; /* a ticket's one or two columns */

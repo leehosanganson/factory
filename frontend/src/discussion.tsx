@@ -20,7 +20,6 @@ import './discussion.css';
 
 export type EntryPage = { steerable_job_id?: string; steerable_now?: boolean; mention_choices?: Mention[]; entries: Entry[]; has_more: boolean; next_cursor: string };
 export type DiscussionProps = {
-  ticketAssets?: React.ReactNode;
   readEntries: (id: string, cursor: string, signal: AbortSignal) => Promise<EntryPage>;
   sendComment: (text: string, key: string, steerJob?: string, stop?: boolean) => Promise<boolean>;
 };
@@ -33,7 +32,7 @@ export function ViaByline({ agent, person }: { agent: string; person?: string })
   return <><Face className="comment-avatar agent" name={agent} agent captioned/>{agent}{person && `, for ${person}`}</>;
 }
 
-type Props = DiscussionProps & { todo?: React.ReactNode; actionable?: Job; run?: (job: Job) => React.ReactNode; agent?: string; details: React.ReactNode; answering: boolean; decision?: boolean; thread: Thread; threadJobs: Job[]; threadReadOnly: boolean; threadPending: boolean; noteJobs?: Job[] };
+type Props = DiscussionProps & { heading: React.ReactNode; side: React.ReactNode; todo?: React.ReactNode; actionable?: Job; run?: (job: Job) => React.ReactNode; agent?: string; details: React.ReactNode; answering: boolean; decision?: boolean; thread: Thread; threadJobs: Job[]; threadReadOnly: boolean; threadPending: boolean; noteJobs?: Job[] };
 
 function skippedNote(entry: Entry) {
   const skip = entry.skipped_replies?.[0];
@@ -102,7 +101,7 @@ function EntryTime({ created }: { created: string }) {
   return <time dateTime={created} title={date.toLocaleString()}>{updatedAgo(date)}</time>;
 }
 
-export function Discussion({ ticketAssets, todo, actionable, run, agent, details, answering, decision, thread, threadJobs, threadReadOnly, threadPending, noteJobs = [], readEntries, sendComment }: Props) {
+export function Discussion({ heading, side, todo, actionable, run, agent, details, answering, decision, thread, threadJobs, threadReadOnly, threadPending, noteJobs = [], readEntries, sendComment }: Props) {
   const [entries, setEntries] = useState<Entry[]>();
   const [choices, setChoices] = useState<Mention[]>([]);
   const [failed, setFailed] = useState(false);
@@ -372,31 +371,34 @@ export function Discussion({ ticketAssets, todo, actionable, run, agent, details
   const orderLabel = oldest ? 'Oldest first. Switch to newest first' : 'Newest first. Switch to oldest first';
   const showRequest = request && (thread.via || request.via || requestWords(request.body, thread.title ?? ''));
   return <AssetLinks value={assets}>
+    {heading}
     {(showRequest || todo) && <ol className="ticket-story">
       {request ? messageRow(todo ? { ...request, body: '' } : request, todo) : <li key="todo" className="thread-block" data-kind="request">{todo}</li>}
     </ol>}
-    {ticketAssets}
-    {threadReadOnly && <p className="teammate-callout" role="note"><strong>Read only.</strong> You can comment, but only the submitter can send work back.</p>}
-    {composerBlock}
-    {messages >= 2 && <div className="discussion-tools" onMouseDown={event => {
-      if (composer.current?.contains(document.activeElement)) event.preventDefault();
-    }}>
-      {mixed && <div className="segments" role="group" aria-label="Filter discussion">
-        {filters.map(kind => <button key={kind} type="button" aria-pressed={filter === kind} onClick={() => {
-          if (kind !== filter) { setBoundary(undefined); setSelected(kind); announce(kind); }
-        }}>{kind}</button>)}
+    {side}
+    <div className="ticket-talk">
+      {threadReadOnly && <p className="teammate-callout" role="note"><strong>Read only.</strong> You can comment, but only the submitter can send work back.</p>}
+      {composerBlock}
+      {messages >= 2 && <div className="discussion-tools" onMouseDown={event => {
+        if (composer.current?.contains(document.activeElement)) event.preventDefault();
+      }}>
+        {mixed && <div className="segments" role="group" aria-label="Filter discussion">
+          {filters.map(kind => <button key={kind} type="button" aria-pressed={filter === kind} onClick={() => {
+            if (kind !== filter) { setBoundary(undefined); setSelected(kind); announce(kind); }
+          }}>{kind}</button>)}
+        </div>}
+        <button type="button" className="quiet" aria-label={orderLabel} title={orderLabel} onClick={() => {
+          setBoundary(undefined);
+          setOldest(!oldest);
+          saveOrder(!oldest);
+          announce(oldest ? 'Newest first' : 'Oldest first');
+        }}>{oldest ? 'Oldest first' : 'Newest first'}</button>
       </div>}
-      <button type="button" className="quiet" aria-label={orderLabel} title={orderLabel} onClick={() => {
-        setBoundary(undefined);
-        setOldest(!oldest);
-        saveOrder(!oldest);
-        announce(oldest ? 'Newest first' : 'Oldest first');
-      }}>{oldest ? 'Oldest first' : 'Newest first'}</button>
-    </div>}
-    {list}
-    {failed && <div className="discussion-error">Could not refresh comments.
-      <button type="button" className="secondary" onClick={() => { setFailed(false); setRetry(retry + 1); }}>Retry</button>
-    </div>}
-    {details}
+      {list}
+      {failed && <div className="discussion-error">Could not refresh comments.
+        <button type="button" className="secondary" onClick={() => { setFailed(false); setRetry(retry + 1); }}>Retry</button>
+      </div>}
+      {details}
+    </div>
   </AssetLinks>;
 }

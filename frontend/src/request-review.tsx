@@ -709,7 +709,7 @@ export function RequestReview(props: ReviewProps) {
   const criteria = useCriteria(thread.id, thread.criteria ?? [], threadMetaEditable && !!threadRepository, assign.csrf, props.detailChanged);
   const shown = { id: latest?.id, pull: ticketAssets.lines.some(line => line.icon === 'pullRequest' && line.href === latest?.pull_request?.url),
     download: ticketAssets.lines.some(line => line.icon === 'download' && line.row.job_id === latest?.id) };
-  const review = { ...props, ticketAssets: <>{criteria.section}{ticketAssets.section}</>, threadRepository, answering, approveThread };
+  const review = { ...props, threadRepository, answering, approveThread };
   const [editing, setEditing] = useState<'dates' | 'goal'>();
   const project = threadRepository && folderLabel(threadRepository);
   const fields = useTicketFields()(thread);
@@ -768,6 +768,43 @@ export function RequestReview(props: ReviewProps) {
       </>}
     </details>
   );
+  const heading = (
+    <h2 ref={threadHeading} tabIndex={-1} data-current-thread={thread.id}>
+      {threadLabel(thread)}
+    </h2>
+  );
+  // One set of elements for both layouts: beside the discussion where there is room, and in line with it where there is not.
+  const side = (
+    <div className="ticket-side">
+      <div className="ticket-about">
+        <div className="ticket-facts">
+          <div className="request-context">
+            <span className="ticket-state" data-approved={approved && status.key === 'done' || undefined}><StateMark state={status.key} still={started}/><StatusChip status={status} className="status"/></span>
+            {assignment}
+            {turn && !ownerTurn && <TurnFace turn={turn}/>}
+          </div>
+          <div className="ticket-properties">
+            {threadMetaEditable ? <button type="button" data-ticket-dates hidden={!dated && !extra} className="ticket-chip" aria-expanded={editing === 'dates'}
+              onClick={() => setEditing(editing === 'dates' ? undefined : 'dates')}>{dated ? dates : 'Dates'}</button> : dated && dates}
+            <TicketMarks thread={thread} assign={assign} canEdit={threadMetaEditable} expanded={extra}/>
+            {!threadReadOnly && (threadGoal || extra) && <button type="button" className="ticket-chip" aria-expanded={editing === 'goal'}
+              onClick={() => setEditing(editing === 'goal' ? undefined : 'goal')}>{threadGoal ? <><span className="visually-hidden">Change goal: </span>{threadGoal.name}</> : 'Goal'}</button>}
+            {threadGoal && (threadReadOnly || editing === 'goal') && <a className="goal-link" href={'#goal/' + encodeURIComponent(threadGoal.id)}>Open {threadGoal.name}</a>}
+          </div>
+          <div className="ticket-tools">
+            {ticketAssets.trigger}
+            {criteria.trigger}
+            {(missing || extra) && <IconButton icon={extra ? 'close' : 'plus'} label={extra ? 'Hide empty fields' : 'Add ticket fields'} aria-expanded={extra} onClick={() => { setExtra(!extra); setEditing(undefined); }}/>}
+          </div>
+        </div>
+        {editing === 'dates' && <ThreadDatesControl threadID={thread.id} start={thread.start_date} due={thread.due_date} canChange={threadMetaEditable} csrf={session.csrf || ''} changed={(fields) => applyDates(thread.id, fields)}/>}
+        {editing === 'goal' && !threadReadOnly && <ThreadGoalControl threadID={thread.id} repository={threadRepository} goal={threadGoal} csrf={session.csrf || ''} changed={props.setThreadGoal}/>}
+      </div>
+      {criteria.section}
+      {ticketAssets.section}
+    </div>
+  );
+  const frame = { heading, side, details };
   return (
     <div className="thread-result">
       <TicketHeader>
@@ -775,36 +812,12 @@ export function RequestReview(props: ReviewProps) {
         {criteria.jump}
         <AssetTag type="Ticket" id={thread.asset_id}/>
       </TicketHeader>
-      <h2 ref={threadHeading} tabIndex={-1} data-current-thread={thread.id}>
-        {threadLabel(thread)}
-      </h2>
-      <div className="ticket-facts">
-        <div className="request-context">
-          <span className="ticket-state" data-approved={approved && status.key === 'done' || undefined}><StateMark state={status.key} still={started}/><StatusChip status={status} className="status"/></span>
-          {assignment}
-          {turn && !ownerTurn && <TurnFace turn={turn}/>}
-        </div>
-        <div className="ticket-properties">
-          {threadMetaEditable ? <button type="button" data-ticket-dates hidden={!dated && !extra} className="ticket-chip" aria-expanded={editing === 'dates'}
-            onClick={() => setEditing(editing === 'dates' ? undefined : 'dates')}>{dated ? dates : 'Dates'}</button> : dated && dates}
-          <TicketMarks thread={thread} assign={assign} canEdit={threadMetaEditable} expanded={extra}/>
-          {!threadReadOnly && (threadGoal || extra) && <button type="button" className="ticket-chip" aria-expanded={editing === 'goal'}
-            onClick={() => setEditing(editing === 'goal' ? undefined : 'goal')}>{threadGoal ? <><span className="visually-hidden">Change goal: </span>{threadGoal.name}</> : 'Goal'}</button>}
-          {threadGoal && (threadReadOnly || editing === 'goal') && <a className="goal-link" href={'#goal/' + encodeURIComponent(threadGoal.id)}>Open {threadGoal.name}</a>}
-        </div>
-        {ticketAssets.triggerButton}
-        {criteria.trigger}
-        {(missing || extra) && <IconButton icon={extra ? 'close' : 'plus'} label={extra ? 'Hide empty fields' : 'Add ticket fields'} aria-expanded={extra} onClick={() => { setExtra(!extra); setEditing(undefined); }}/>}
-      </div>
-      {editing === 'dates' && <ThreadDatesControl threadID={thread.id} start={thread.start_date} due={thread.due_date} canChange={threadMetaEditable} csrf={session.csrf || ''} changed={(fields) => applyDates(thread.id, fields)}/>}
-      {editing === 'goal' && !threadReadOnly && <ThreadGoalControl threadID={thread.id} repository={threadRepository} goal={threadGoal} csrf={session.csrf || ''} changed={props.setThreadGoal}/>}
       {started && canAssign && <MoreMenu disabled={props.threadPending || assign.pending?.has(thread.id)}>
         <button type="button" onClick={() => void assign.work?.(thread, false)}>Move to Todo</button>
       </MoreMenu>}
       <ShownResults value={shown}>
-        {threadReadOnly ? <Discussion {...review} answering={false} details={details} run={job => <TeammateJob job={job} review={review}/>} />
-          : latest ? <Decision review={review} job={latest} agent={agent} details={details}/>
-          : <Discussion {...review} answering={false} details={details} todo={todo && <TodoTicket key="todo" review={props}/>}/>}
+        {threadReadOnly ? <Discussion {...review} {...frame} answering={false} run={job => <TeammateJob job={job} review={review}/>} />
+          : <Decision review={review} frame={frame} job={latest} agent={agent} todo={todo && <TodoTicket key="todo" review={props}/>}/>}
       </ShownResults>
     </div>
   );
@@ -834,6 +847,8 @@ function TodoTicket({ review }: { review: ReviewProps }) {
   );
 }
 
+// Frame is what stands around the discussion on every ticket.
+type Frame = { heading: ReactNode; side: ReactNode; details: ReactNode };
 type OwnerProps = ReviewProps & { threadRepository: string; answering: boolean };
 // MoreMenu holds actions outside the primary decision.
 function MoreMenu({ disabled, children }: { disabled?: boolean; children: ReactNode }) {
@@ -841,7 +856,9 @@ function MoreMenu({ disabled, children }: { disabled?: boolean; children: ReactN
 }
 const CheckSetupLink = () => <a href="#settings/checks">Set up checks in Settings</a>;
 
-function Decision({ review, job, agent, details }: { review: OwnerProps; job: Job; agent?: string; details: ReactNode }) {
+// Decision is the discussion of a ticket this person may act on, with the decision inside the run it is about. A ticket
+// without a run passes through here too, so the page keeps its focus and drafts when the first run starts.
+function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; frame: Frame; job?: Job; agent?: string; todo: ReactNode }) {
   const {
     thread,
     threadJobs,
@@ -879,7 +896,7 @@ function Decision({ review, job, agent, details }: { review: OwnerProps; job: Jo
   const approvable = !!waiting;
   const restart = !delivery && canStartAgain && <StartAgain key={job.id} busy={threadPending} secondary={approvable}
     start={() => sendFollowup({ repository: threadRepository, task: job.specification!.task })}/>;
-  const running = key === 'working' && job.status === 'running' && !job.interrupted && !job.stopping;
+  const running = key === 'working' && job?.status === 'running' && !job.interrupted && !job.stopping;
   const step = running && (job.recorded_progress ?? job.progress);
   const firstQueued = thread.id === firstRequestID && key === 'queued' && job?.status === 'queued';
   // The run on the page: the one Approve is about, or else the latest.
@@ -944,6 +961,7 @@ function Decision({ review, job, agent, details }: { review: OwnerProps; job: Jo
     {!copy && !reasonFirst && said}
   </>;
   const canStop = job?.can_stop && (key === 'working' || key === 'queued' || threadStopping) && (job.status === 'queued' || job.status === 'running') && !job.interrupted;
+  if (!job) return <Discussion {...review} {...frame} answering={false} todo={todo}/>;
   const current = <>
     <GivenNotes notes={job.notes} total={job.notes_total} key={job.id}/>
     {!earlierChange && preview && <HtmlPreview key={'preview-' + job.id} jobID={job.id} file={preview} />}
@@ -1004,7 +1022,7 @@ function Decision({ review, job, agent, details }: { review: OwnerProps; job: Jo
       {threadStopping && <p className="muted">You can add more once the agent has stopped.</p>}
     </section>
   );
-  return <Discussion {...review} agent={agent} details={details} decision={approvable || (held && open)} noteJobs={waiting && waiting !== job ? [job, waiting] : [job]}
+  return <Discussion {...review} {...frame} agent={agent} decision={approvable || (held && open)} noteJobs={waiting && waiting !== job ? [job, waiting] : [job]}
     actionable={waiting ?? (canStop || (held && open) ? job : undefined)}
     run={item => {
       if (item === earlierChange) return decision;
