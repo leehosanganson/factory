@@ -38,7 +38,7 @@ Thread lists, details, completion responses, goal requests and digest rows inclu
 1. Completion or approval sets `completed_at` and makes the ticket `done`. Only explicit closure without approval can do this with an open question or a run still ending.
 2. A failed latest run means `failed`. A canceled latest run or a stop in progress means `stopped`.
 3. A pending question or a run needing attention means `needs_you`. A person who cannot see the question sees `working` instead.
-4. No runs means `todo`.
+4. With no runs, the state is `working` if the owner has started the ticket and `todo` otherwise.
 5. Run status `done` without completion means `review`.
 6. A visible queue wait means `queued`; other in-progress work means `working`. An unknown status defaults to `queued`.
 
@@ -56,11 +56,15 @@ People with access to the project who do not hold the Thread can read its title 
 
 ### Tickets
 
-A ticket is a request written down before anyone runs it, like a card on a board. It has a task, a project and an optional owner (the person responsible), but no agent and no run, so it never uses a Worker. Its status is `todo` until its first Job is admitted: `todo` is neither in progress nor done, goal progress counts it separately as `todo`, and other people see `todo` as it is. Assigning an agent to a `todo` ticket starts it: the ticket's task becomes its first Job with that agent, the ticket leaves `todo`, and the response carries the started Job. Assigning an agent again on an idle open ticket starts another run with the original task. During a run or an unanswered question, a person can change the agent for later work without starting a second run. Clearing the agent (`""`) only removes the pin or assignment; it never cancels or stops a Job. A person can finish a ticket without a run by completing it, and a follow-up sent to a ticket becomes its first Job. The owner and the agent are separate: the owner is always a person and keeps its rules, and the agent is a configured agent name or `automatic`.
+A ticket is a request written down before anyone runs it, like a card on a board. It has a task, a project and an optional owner (the person responsible), but no agent and no run, so it never uses a Worker. Its status is `todo` until its first Job is admitted. Its state shows whether a person has started or finished it. Assigning an agent to a `todo` ticket starts it: the ticket's task becomes its first Job with that agent, the ticket leaves `todo`, and the response carries the started Job. Assigning an agent again on an idle open ticket starts another run with the original task. During a run or an unanswered question, a person can change the agent for later work without starting a second run. Clearing the agent (`""`) only removes the pin or assignment; it never cancels or stops a Job. A person can finish a ticket without a run by completing it, and a follow-up sent to a ticket becomes its first Job. The owner and the agent are separate: the owner is always a person and keeps its rules, and the agent is a configured agent name or `automatic`.
 
 `POST /v1/threads` with `"start": false` creates a ticket: a Thread with `task`, `repository` and an optional `owner` (an enabled submitter or operator, set as if the submitter assigned it), and no Job. The response is the usual `{thread, job, replayed}` with `job` set to null; `start` defaults to true, and `owner` is accepted only with `"start": false`. A ticket rejects a non-empty `agent`, `sources` and `web_research` as `invalid_request`, and replays and key conflicts follow Thread creation. A Thread with no Jobs has status `todo`; the submitter, the owner or an operator can complete it, and a `POST /v1/threads/{id}/jobs` follow-up becomes its first Job. That first Job must use the ticket's project or the server returns 400 `invalid_request`. On the memory store, tickets count toward the retained-record limit; they are listed by the position they were created at. Thread JSON carries `task`, `repository` and `agent` for a ticket; dashboard rows carry `task` for the submitter and the owner only, and `assigned_agent` (the agent's name for the submitter, its label for anyone else, or `automatic`).
 
 `PUT /v1/threads/{id}/agent` with `{"agent":"<name>"}`, `{"agent":"automatic"}` or `{"agent":""}` sets the Thread's agent. The submitter, the current owner, or an operator may set it; unauthorized and missing Threads return 404. An unknown or removed agent is 400 `invalid_request`. A completed Thread is 409 `thread_closed`. On an idle open Thread a non-empty agent queues a Job even if that agent is not ready yet. The Job runs with the ticket's task, submitted as the person who assigned it, who must be offered the ticket's project (400 `invalid_request` otherwise); `automatic` lets the Controller pick. Concurrent assignments start at most one Job. Later follow-ups that omit `agent` use it before the latest Job's choice; `""` clears it and never cancels a Job. The response is `200` with the dashboard `{thread, job, replayed}`, where `job` is the started Job or null. `Idempotency-Key` is optional: the same key and agent replay with `replayed: true`, and the same key with another agent is 409 `idempotency_conflict`. Without a key, naming the agent that the ticket already has and that ran last starts nothing.
+
+A person starts work with `PUT /v1/threads/{id}/working` and `{"working":true}`. The owner can start, or a person who may assign an unowned ticket to themselves can take it and start in one call. Nobody gets a notification. The owner, submitter or an operator can send `{"working":false}` to return it to Todo without changing the owner. Both calls return the same owner fields as `PUT /v1/threads/{id}/owner`. Repeating the call makes no change. Agents cannot use this route.
+
+Everyone who can open the ticket sees `started_at` and state `working` until someone stops the work, changes or clears the owner, queues a run or completes the ticket. The time is then omitted. A hidden or missing ticket returns 404. Trying to start someone else's ticket returns 409 `owned_by_other`. A completed ticket or one with any run returns 409 `not_plain` for either call.
 
 ### Start and due dates
 
@@ -102,7 +106,7 @@ The list also has the current pull request of the Thread (`kind` is `pull_reques
 
 It has four groups, and a ticket is in one of them at most.
 
-- `working`: a run is queued or going.
+- `working`: the person has started the ticket or a run is queued or going.
 - `next`: assigned and in Todo. The earliest due date comes first, then the tickets without one, in the order of the board.
 - `waiting`: a person must act. A result waits for approval, the agent asked a question, or the latest run failed or was stopped.
 - `finished`: done, newest first.

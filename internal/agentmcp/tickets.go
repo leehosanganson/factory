@@ -35,6 +35,7 @@ type ticketRow struct {
 	Agent         string       `json:"agent,omitempty"`
 	Priority      string       `json:"priority,omitempty"`
 	DueDate       string       `json:"due_date,omitempty"`
+	StartedAt     string       `json:"started_at,omitempty"`
 	StartDate     string       `json:"start_date,omitempty"`
 	Labels        []string     `json:"labels,omitempty"`
 	Question      string       `json:"question,omitempty"`
@@ -60,6 +61,7 @@ type ticketView struct {
 	Agent         string   `json:"agent,omitempty"`
 	Priority      string   `json:"priority,omitempty"`
 	DueDate       string   `json:"due_date,omitempty"`
+	StartedAt     string   `json:"started_at,omitempty"`
 	StartDate     string   `json:"start_date,omitempty"`
 	Labels        []string `json:"labels,omitempty"`
 	Question      string   `json:"question,omitempty"`
@@ -72,7 +74,7 @@ type ticketView struct {
 func (row ticketRow) view() ticketView {
 	view := ticketView{
 		ID: row.ID, Title: row.Title, State: row.State, Folder: row.Project, Assignee: cmp.Or(row.OwnerName, row.Owner), AssigneeID: row.Owner,
-		Agent: cmp.Or(row.AssignedAgent, row.Agent), Priority: row.Priority, DueDate: row.DueDate, StartDate: row.StartDate, Labels: row.Labels, Question: row.Question,
+		Agent: cmp.Or(row.AssignedAgent, row.Agent), Priority: row.Priority, DueDate: row.DueDate, StartedAt: row.StartedAt, StartDate: row.StartDate, Labels: row.Labels, Question: row.Question,
 		FailureReason: row.FailureReason, Check: row.Check, UpdatedAt: row.UpdatedAt,
 	}
 	if row.PullRequest != nil {

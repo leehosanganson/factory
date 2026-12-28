@@ -165,6 +165,7 @@ var routes = append([]route{
 	{path: "/v1/threads/{id}/complete", methods: "POST", agents: "POST", callers: signedIn, access: accessTicket, handle: ticketRoute((*Handler).completeThread)},
 	{path: "/v1/threads/{id}/merge", methods: "POST", callers: signedIn, access: accessTicket, handle: ticketRoute((*Handler).mergeThread)},
 	{path: "/v1/threads/{id}/goal", methods: "PUT", agents: "PUT", callers: signedIn, access: accessTicket, handle: ticketRoute((*Handler).setThreadGoal)},
+	{path: "/v1/threads/{id}/working", methods: "PUT", callers: signedIn, access: accessTicket, handle: ticketRoute((*Handler).setThreadWorking)},
 	{path: "/v1/threads/{id}/owner", methods: "PUT", agents: "PUT", callers: signedIn, access: accessTicket, handle: ticketRoute((*Handler).assignThreadOwner)},
 	{path: "/v1/threads/{id}/agent", methods: "PUT", agents: "PUT", callers: signedIn, access: accessTicket, handle: ticketRoute((*Handler).assignThreadAgent)},
 	{path: "/v1/threads/{id}/due-date", methods: "PUT", agents: "PUT", callers: signedIn, access: accessTicket, handle: ticketRoute((*Handler).setThreadDueDate)},

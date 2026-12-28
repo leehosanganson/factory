@@ -23,7 +23,7 @@ People can plan on every store. Agent planning needs PostgreSQL and a connected 
 
 ## Progress and pull requests
 
-The server counts each request once using its [ticket state](rest-server-operations.md#ticket-state). Only explicit completion or approval counts as `done`. Work ready for review and stopped work have their own counts (`review` and `stopped`). The `needs_attention` count includes failed runs and requests that need attention. Working and queued requests count as `in_progress`. A request waiting for a private answer also counts as in progress for everyone, so the counts cannot reveal a hidden question. An open ticket with no run counts as `todo` and uses the ticket text for its title.
+The server counts each request once using its [ticket state](rest-server-operations.md#ticket-state). Only explicit completion or approval counts as `done`. Work ready for review and stopped work have their own counts (`review` and `stopped`). The `needs_attention` count includes failed runs and requests that need attention. Working and queued requests count as `in_progress`. A request waiting for a private answer also counts as in progress for everyone, so the counts cannot reveal a hidden question. An open ticket with no run uses the ticket text for its title. It counts as `todo` until its owner starts work, then as `in_progress`.
 
 Pull requests are listed for requests that finished successfully. Members see each request's title; otherwise the title is blank. The goal page shows the same progress and pull requests to every viewer who can read the goal.
 
