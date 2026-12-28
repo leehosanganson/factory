@@ -436,7 +436,7 @@ function WebsiteSteps() {
 const date = (value: string) => new Date(value).toLocaleString();
 
 type ReviewProps = DiscussionProps & {
-  assetsChanged: (id: string) => Promise<void>;
+  assetsChanged: (id: string) => Promise<boolean>;
   limitationWords: Record<string, string>;
   thread: Thread;
   threadJobs: Job[];

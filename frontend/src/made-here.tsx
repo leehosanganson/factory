@@ -47,10 +47,13 @@ function AssetSearch({ project, excluded, pick, close }: {
   </div>;
 }
 
-export function useMadeHere(thread: Thread, project: string, editable: boolean, csrf: string, changed: (ticket: string) => Promise<void>) {
+export function useMadeHere(thread: Thread, project: string, editable: boolean, csrf: string, changed: (ticket: string) => Promise<boolean>) {
   const [expanded, setExpanded] = useState(false);
   const [search, setSearch] = useState(false);
+  // The change stays on top of the list until a read that started after it arrives.
   const [pending, setPending] = useState<{ id: string; added?: TicketAsset }>();
+  const [busy, setBusy] = useState(false);
+  const saving = useRef(false);
   const [undo, setUndo] = useState<TicketAsset>();
   const [error, setError] = useState('');
   const trigger = useRef<HTMLButtonElement>(null);
@@ -67,34 +70,39 @@ export function useMadeHere(thread: Thread, project: string, editable: boolean, 
     }, 8000);
     return () => window.clearTimeout(timer);
   }, [undo]);
+  // Every read brings a new list, also an empty one.
+  useEffect(() => { if (!saving.current) setPending(undefined); }, [thread.assets]);
   function close() {
     setSearch(false);
     trigger.current?.focus({ preventScroll: true });
   }
   async function change(row: TicketAsset, add: boolean) {
     const id = row.asset_id;
-    if (!editable || pending || !id || (add && rows.some(item => item.asset_id === id))) return;
+    if (!editable || busy || !id || (add && rows.some(item => item.asset_id === id))) return;
     close();
     setError('');
     setUndo(undefined);
     setPending({ id, added: add ? row : undefined });
+    setBusy(saving.current = true);
     try {
       await api(`/v1/threads/${encodeURIComponent(thread.id)}/assets/${encodeURIComponent(id)}`,
         { method: add ? 'PUT' : 'DELETE', signal: AbortSignal.timeout(15000) }, csrf);
-      await changed(thread.id);
+      const late = new Promise<boolean>(done => { window.setTimeout(done, 10000, false); });
+      if (await Promise.race([changed(thread.id), late])) setPending(undefined);
       if (!add) setUndo(row);
       announce(add ? 'Asset added.' : 'Asset removed. Undo available.');
     } catch (err) {
       const next = (err as ApiError).status === 404 ? 'Check access.' : 'Try again.';
       setError(`Could not ${add ? 'add' : 'remove'} asset. ${next}`);
-      // The server may have saved it although the answer got lost.
-      await changed(thread.id);
-    } finally {
       setPending(undefined);
+      // The server may have saved it although the answer got lost.
+      void changed(thread.id);
+    } finally {
+      setBusy(saving.current = false);
     }
   }
   const triggerButton = editable && project && <IconButton ref={trigger} className="add-asset" icon="link" label="Add asset" aria-expanded={search}
-    aria-disabled={!!pending} onClick={() => { if (!pending) setSearch(!search); }}/>;
+    aria-disabled={busy} onClick={() => { if (!busy) setSearch(!search); }}/>;
   const section = <>
     {!!lines.length && <section className="made-here" aria-label="Made here">
       <h3>Made here</h3>
@@ -105,7 +113,7 @@ export function useMadeHere(thread: Thread, project: string, editable: boolean, 
           <small>{asset ? <span className="made-id">{asset.asset_id}</span> : row.state}</small>
           <span>{row.by && <Face name={row.by.name || row.by.id} agent={row.by.kind === 'agent'}/>}</span>
         </a>
-        {editable && asset && row.removable && <IconButton icon="close" label={`Remove ${title} from ticket`} disabled={!!pending} onClick={() => void change(row, false)}/>}
+        {editable && asset && row.removable && <IconButton icon="close" label={`Remove ${title} from ticket`} disabled={busy} onClick={() => void change(row, false)}/>}
       </li>)}</ul>
       {!!more && <button type="button" className="quiet" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? 'Show fewer' : `Show ${more} more`}</button>}
     </section>}

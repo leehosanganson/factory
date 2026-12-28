@@ -1,4 +1,5 @@
 import { useClockWords } from './card-clock';
+import { quietFor } from './quiet-time';
 
 export type AgentStep = { code: string; at: string };
 
@@ -15,10 +16,7 @@ const words = new Map([
 ]);
 
 export function LiveStep({ step }: { step: AgentStep }) {
-  const late = useClockWords(() => {
-    const minutes = Math.floor((Date.now() - Date.parse(step.at)) / 60_000);
-    return minutes >= 5 ? ` for ${minutes} min` : '';
-  });
+  const late = useClockWords(() => quietFor(step.at));
   const label = words.get(step.code);
   if (!label) return null;
   return <p className="live-step"><span>{late && step.code === 'thinking' ? 'Quiet' : label}</span>{late && <span>{late}</span>}</p>;
