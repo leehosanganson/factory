@@ -9,7 +9,7 @@ const edge = 72;
 const inCard = '.card-tools, .undo-chip, .assignee-picker, .card-popover, a, input, textarea';
 
 // The reason a card cannot be dropped on a lane. Only an agent, a person's review or an existing button moves work
-// between lanes, so a drag never approves, merges, stops or completes anything.
+// between lanes. A drag never approves, merges, stops a run or completes anything.
 const refusals: Record<BoardLane, string> = {
   todo: 'Started work cannot go back to Todo.',
   attention: 'A card moves to Needs you when the work needs you.',
@@ -34,6 +34,7 @@ type Options = {
   onEnd: () => void;
   onReorder: (id: string, lane: BoardLane, index: number) => void;
   onAssign: (id: string) => void;
+  onTodo: (id: string) => boolean;
   onStep: (id: string, lane: BoardLane, step: -1 | 1) => void;
   onMenu: (id: string) => void;
 };
@@ -194,7 +195,7 @@ export function useBoardMove(enabled: boolean, options: Options) {
       if (dropped.over === from) {
         if (dropped.index !== undefined) latest.current.onReorder(id, from, dropped.index);
       } else if (from === 'todo' && dropped.over === 'work') latest.current.onAssign(id);
-      else refuseLane(dropped.over);
+      else if (from !== 'work' || dropped.over !== 'todo' || !latest.current.onTodo(id)) refuseLane(dropped.over);
     };
     const key = (next: KeyboardEvent) => {
       if (next.key !== 'Escape' || !ghost) return;
@@ -237,6 +238,7 @@ export function useBoardMove(enabled: boolean, options: Options) {
       if (reason) return notify(reason);
       if (event.key === 'ArrowUp' || event.key === 'ArrowDown') return latest.current.onStep(id, lane, event.key === 'ArrowUp' ? -1 : 1);
       if (event.key === 'ArrowRight' && lane === 'todo') return latest.current.onAssign(id);
+      if (event.key === 'ArrowLeft' && lane === 'work' && latest.current.onTodo(id)) return;
       const lanes = Array.from(document.querySelectorAll<HTMLElement>('.ticket-board [data-lane]'), laneOf);
       const next = lanes[lanes.indexOf(lane) + (event.key === 'ArrowRight' ? 1 : -1)];
       if (next) refuseLane(next);
@@ -268,7 +270,8 @@ export function longPress(event: ReactPointerEvent, open: () => void) {
 }
 
 // swallowClick drops the click a drag or long press ends with, so it does not open the card. down says the button or
-// finger is still pressed, so that click comes only after it lifts.
+// finger is still pressed, so that click comes only after it lifts. A lifted finger also sends a mouse press, which would
+// move focus to the card and close the menu that just opened.
 export function swallowClick(down: boolean) {
   const drop = (event: Event) => {
     // Opening the Assignee list after a drop clicks its button from code.
@@ -276,8 +279,9 @@ export function swallowClick(down: boolean) {
     event.preventDefault();
     event.stopPropagation();
   };
-  window.addEventListener('click', drop, true);
-  const stop = () => window.removeEventListener('click', drop, true);
+  const events = ['mousedown', 'click'];
+  for (const name of events) window.addEventListener(name, drop, true);
+  const stop = () => { for (const name of events) window.removeEventListener(name, drop, true); };
   const done = () => {
     window.setTimeout(stop, 50);
     // A new press is a new click, however soon it comes.

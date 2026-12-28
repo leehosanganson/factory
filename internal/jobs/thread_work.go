@@ -54,13 +54,13 @@ var (
 	workingThreads = workGroup{
 		states: []ThreadState{ThreadStateQueued, ThreadStateWorking},
 		// The second part is a question, which a teammate reads as work; see TeammateThreadStatus.
-		where: `t.completed_at IS NULL AND (EXISTS (SELECT 1 FROM factory_thread_jobs m JOIN factory_jobs run ON run.id=m.job_id WHERE m.thread_id=t.id AND run.status IN ('queued','running'))
+		where: `t.completed_at IS NULL AND (t.started_at IS NOT NULL OR EXISTS (SELECT 1 FROM factory_thread_jobs m JOIN factory_jobs run ON run.id=m.job_id WHERE m.thread_id=t.id AND run.status IN ('queued','running'))
 			OR ` + threadLatestSQL(`latest.status='succeeded' AND evidence.evidence_json LIKE '%"awaiting_answer"%'`) + `)`,
 		order: `t.position DESC,t.id`, first: higherFirst,
 	}
 	nextThreads = workGroup{
 		states: []ThreadState{ThreadStateTodo},
-		where:  `t.completed_at IS NULL AND NOT EXISTS (SELECT 1 FROM factory_thread_jobs m WHERE m.thread_id=t.id)`,
+		where:  `t.completed_at IS NULL AND t.started_at IS NULL AND NOT EXISTS (SELECT 1 FROM factory_thread_jobs m WHERE m.thread_id=t.id)`,
 		order:  `COALESCE(t.due_date,'')='',t.due_date,t.position DESC,t.id`,
 		first: func(a, b *threadRecord) int {
 			return cmp.Or(cmp.Compare(cmp.Or(a.dueDate, "~"), cmp.Or(b.dueDate, "~")), higherFirst(a, b))
@@ -111,7 +111,8 @@ func (q ThreadWorkQuery) has(group workGroup, thread ThreadSummary) bool {
 		return false
 	}
 	if q.Agent != "" {
-		return q.Agent == thread.Agent || q.Agent == thread.LatestAgent
+		// A person works on a started ticket, also when it names an agent for later.
+		return thread.StartedAt == nil && (q.Agent == thread.Agent || q.Agent == thread.LatestAgent)
 	}
 	if q.Person == thread.Owner {
 		return true
@@ -215,7 +216,7 @@ func (s workSQL) query(q ThreadWorkQuery, group workGroup, limit, offset int) (s
 		if s.ran != "" && slices.Contains(group.states, ThreadStateDone) {
 			query += ` AND ` + s.ran
 		}
-		query += ` AND (t.agent=$1 OR ` + s.agent + `=$1)`
+		query += ` AND t.started_at IS NULL AND (t.agent=$1 OR ` + s.agent + `=$1)`
 	case q.showsMaker() && slices.Contains(group.states, ThreadStateNeedsYou):
 		query += ` AND ` + holdsThreadSQL("t", "$1")
 	default:

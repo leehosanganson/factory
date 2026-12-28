@@ -149,7 +149,7 @@ func (s *SQLiteStore) admitMemberTx(ctx context.Context, tx *sql.Tx, threadID, s
 	if err != nil {
 		return "", err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET initial_job_id=? WHERE id=? AND initial_job_id IS NULL`, jobID, threadID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET started_at=NULL,initial_job_id=? WHERE id=? AND initial_job_id IS NULL`, jobID, threadID); err != nil {
 		return "", errors.New("persist SQLite Thread initial Job")
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_jobs(thread_id,job_id,position,created_at) VALUES(?,?,?,?)`, threadID, jobID, position, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
@@ -404,7 +404,7 @@ func (s *PostgresStore) admitMemberTx(ctx context.Context, tx *sql.Tx, threadID,
 	if err != nil {
 		return "", err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET initial_job_id=$1 WHERE id=$2 AND initial_job_id IS NULL`, jobID, threadID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET started_at=NULL,initial_job_id=$1 WHERE id=$2 AND initial_job_id IS NULL`, jobID, threadID); err != nil {
 		return "", errors.New("persist PostgreSQL Thread initial Job")
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_jobs(thread_id,job_id,position) VALUES($1,$2,$3)`, threadID, jobID, position); err != nil {

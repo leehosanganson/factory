@@ -4,7 +4,7 @@ import { Face } from './face';
 import { useFolderLabel } from './folder-names';
 import { Icon, type IconName } from './icons';
 import { ListError, LoadingRows, QuietEmpty } from './page';
-import { answerPending, requestStatus, StateMark } from './status';
+import { answerPending, personWorking, requestStatus, StateMark } from './status';
 import { cardReason, threadLabel, type SelectCard, type Thread } from './thread-card';
 import { personTurn, TurnFace } from './turn';
 
@@ -34,12 +34,13 @@ function NoticeRow({ item, thread, asked, unread, agent, canAnswer, open }: {
   const says = ask === words ? undefined : `notice-ask-${item.id}`;
   const action = answer ? 'Answer' : !event && status.key === 'review' && thread?.mine ? 'Review' : 'Open';
   const turn = !event && thread && personTurn(thread);
+  const started = thread && personWorking(thread);
   return (
     // The whole row opens the ticket. A click or a key press on the title's button is handled here too.
     <article className="notice-row" data-unread={unread || undefined} data-question={mustAnswer || undefined} onClick={() => open(item.thread_id)}>
       {unread && <span className="notice-unread" role="img" aria-label="Unread" title="Unread"/>}
       <span className="row-mark" data-tone={event ? 'muted' : status.tone} title={words} role={event ? undefined : 'img'} aria-hidden={event ? true : undefined} aria-label={event ? undefined : words}>
-        {event ? <Icon name={event.icon}/> : <StateMark state={status.key}/>}
+        {event ? <Icon name={event.icon}/> : <StateMark state={status.key} still={started}/>}
       </span>
       <button className="notice-title" type="button" aria-label={event ? event.words + event.name + title : title} aria-describedby={says}>
         <span title={title}>{title}</span>
@@ -47,7 +48,7 @@ function NoticeRow({ item, thread, asked, unread, agent, canAnswer, open }: {
         {thread?.project && <span className="notice-project">{folder(thread.project).text}</span>}
       </button>
       <button type="button" className="notice-answer secondary" aria-label={`${action}: ${title}`} onClick={(event) => { event.stopPropagation(); open(item.thread_id, answer ? 'answer' : undefined); }}>{action}</button>
-      {!event && (agent || turn) && <span className="notice-faces" data-live={status.key === 'working' || undefined}>{agent && <Face name={agent} agent/>}{turn && <TurnFace turn={turn}/>}</span>}
+      {!event && (agent || turn) && <span className="notice-faces" data-live={status.key === 'working' && !started || undefined}>{agent && <Face name={agent} agent/>}{turn && <TurnFace turn={turn}/>}</span>}
       <time dateTime={item.created_at} title={(timed[item.status] ?? 'Run ended ') + date(item.created_at)}>{ago}</time>
     </article>
   );

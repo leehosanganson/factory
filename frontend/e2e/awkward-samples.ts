@@ -15,6 +15,7 @@ const ran = (fields: Partial<Row>): Partial<Row> => ({ job_ids: ['job'], agent: 
 
 export const awkwardRows = (): Row[] => [
   todoRow('plain', 'Buy tape'),
+  todoRow('started', longTitle, { ...everything, state: 'working', started_at: at }),
   todoRow('full', longTitle, everything),
   todoRow('word', longWord, { priority: 'low' }),
   todoRow('letters', '日本語のタイトル 🎪 العنوان', { labels: ['市場'] }),

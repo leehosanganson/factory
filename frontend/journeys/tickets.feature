@@ -7,6 +7,15 @@ Feature: Tickets from the first idea to done
     And I am signed in
     And the project "Garden"
 
+  @phone
+  Scenario: See when a teammate starts a ticket
+    Given "Sam" is on the team
+    When I write the ticket "Water the herbs" for "Sam"
+    And "Sam" starts their ticket "Water the herbs"
+    Then the Board shows "Water the herbs" under "Working"
+    When "Sam" finishes their ticket
+    Then the Board shows "Water the herbs" under "Done"
+
   Scenario: Keep track of success criteria
     When I write the ticket "Plant herbs" with criteria "Buy seeds" and "Water the soil"
     And I open the ticket "Plant herbs"

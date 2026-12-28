@@ -13,7 +13,7 @@ import { RunPlace, runPlaces, TrustLine, type RunDetails } from './trust-line';
 import { RunSteps, type AgentStep } from './live-step';
 import { AgentChip, updatedAgo, threadLabel, type CardAction, type Thread } from './thread-card';
 import { useTicketPresence } from './ticket-presence';
-import { answerPending, jobStatus, requestStatus, StateMark, StatusChip } from './status';
+import { answerPending, jobStatus, personWorking, requestStatus, StateMark, StatusChip } from './status';
 import { userHref } from './route';
 import { ownerLabel } from './thread-owner';
 import { assignedAgentLabel, ThreadAssigneePicker, ThreadReviewerPicker, type ThreadAssign } from './assignee-picker';
@@ -696,7 +696,8 @@ export function RequestReview(props: ReviewProps) {
   const ran = !threadReadOnly && latest && (latest.status === 'succeeded' || isUnfinishedJob(latest)) ? latest : undefined;
   // Once the next run exists, the question has its answer, even if the ticket's own status arrives later.
   const answering = !threadReadOnly && thread.mine !== false && answerPending(thread) && latest?.status !== 'queued' && latest?.status !== 'running';
-  const todo = !threadJobs.length && (status.key === 'todo' || status.key === 'done');
+  const started = personWorking(thread);
+  const todo = !threadJobs.length && (started || status.key === 'todo' || status.key === 'done');
   const [extra, setExtra] = useState(false);
   const [approved, setApproved] = useState(false);
   async function approveThread() {
@@ -779,7 +780,7 @@ export function RequestReview(props: ReviewProps) {
       </h2>
       <div className="ticket-facts">
         <div className="request-context">
-          <span className="ticket-state" data-approved={approved && status.key === 'done' || undefined}><StateMark state={status.key}/><StatusChip status={status} className="status"/></span>
+          <span className="ticket-state" data-approved={approved && status.key === 'done' || undefined}><StateMark state={status.key} still={started}/><StatusChip status={status} className="status"/></span>
           {assignment}
           {turn && !ownerTurn && <TurnFace turn={turn}/>}
         </div>
@@ -797,6 +798,9 @@ export function RequestReview(props: ReviewProps) {
       </div>
       {editing === 'dates' && <ThreadDatesControl threadID={thread.id} start={thread.start_date} due={thread.due_date} canChange={threadMetaEditable} csrf={session.csrf || ''} changed={(fields) => applyDates(thread.id, fields)}/>}
       {editing === 'goal' && !threadReadOnly && <ThreadGoalControl threadID={thread.id} repository={threadRepository} goal={threadGoal} csrf={session.csrf || ''} changed={props.setThreadGoal}/>}
+      {started && canAssign && <MoreMenu disabled={props.threadPending || assign.pending?.has(thread.id)}>
+        <button type="button" onClick={() => void assign.work?.(thread, false)}>Move to Todo</button>
+      </MoreMenu>}
       <ShownResults value={shown}>
         {threadReadOnly ? <Discussion {...review} answering={false} details={details} run={job => <TeammateJob job={job} review={review}/>} />
           : latest ? <Decision review={review} job={latest} agent={agent} details={details}/>
@@ -809,7 +813,10 @@ export function RequestReview(props: ReviewProps) {
 // TodoTicket is a ticket no agent has started: its text, and Complete for when a person has finished it. Picking an
 // agent in the Assignee picker above starts the work instead.
 function TodoTicket({ review }: { review: ReviewProps }) {
-  const { thread, threadPending, completeThread } = review;
+  const { thread, threadPending, completeThread, assign } = review;
+  const started = personWorking(thread);
+  const start = !started && assign.work && (!thread.owner || thread.owner_mine);
+  const busy = threadPending || assign.pending?.has(thread.id);
   // The sheet's title is often the text's own first line, so the text below it starts after that line.
   const [first, ...rest] = (thread.task ?? '').trim().split('\n');
   const text = first.trim() === threadLabel(thread).trim() ? rest.join('\n').trim() : thread.task;
@@ -817,9 +824,10 @@ function TodoTicket({ review }: { review: ReviewProps }) {
     <article className="thread-job current-attempt todo-ticket">
       <section className="decision-block" aria-label="Ticket">
         {text ? <p className="specification-text ticket-task">{text}</p> : !thread.task && <p className="muted">No description.</p>}
-        {requestStatus(thread).key === 'todo' && <div className="decision-actions">
+        {(started || requestStatus(thread).key === 'todo') && <div className="decision-actions">
           <OpenCriteria thread={thread}/>
-          <button type="button" className="secondary" disabled={threadPending} onClick={() => void completeThread()}>Complete</button>
+          <button type="button" className={started ? undefined : 'secondary'} disabled={busy} onClick={event => { if (event.detail < 2) void completeThread(); }}>Complete</button>
+          {start && <button type="button" disabled={busy} onClick={() => void assign.work?.(thread, true)}>Start</button>}
         </div>}
       </section>
     </article>
@@ -827,7 +835,7 @@ function TodoTicket({ review }: { review: ReviewProps }) {
 }
 
 type OwnerProps = ReviewProps & { threadRepository: string; answering: boolean };
-// MoreMenu holds what a finished result offers besides its decision.
+// MoreMenu holds actions outside the primary decision.
 function MoreMenu({ disabled, children }: { disabled?: boolean; children: ReactNode }) {
   return <TicketHeader><MenuButton label="More actions" className="close-options" menuClassName="page-more-menu close-options-menu" disabled={disabled}>{children}</MenuButton></TicketHeader>;
 }

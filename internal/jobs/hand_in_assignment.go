@@ -114,8 +114,8 @@ func (s *PostgresStore) giveTicketTx(ctx context.Context, tx *sql.Tx, a HandInAs
 	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET agent=$2 WHERE id=$1`, t.ID, a.Agent); err != nil {
 		return "", err
 	}
-	if a.Owner != "" {
-		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET owner=$2,owner_changed_by=$3,owner_changed_at=clock_timestamp() WHERE id=$1`, t.ID, a.Owner, a.Actor); err != nil {
+	if a.Owner != "" && a.Owner != t.Owner {
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET started_at=NULL,owner=$2,owner_changed_by=$3,owner_changed_at=clock_timestamp() WHERE id=$1`, t.ID, a.Owner, a.Actor); err != nil {
 			return "", err
 		}
 	}

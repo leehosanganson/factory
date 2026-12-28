@@ -103,6 +103,17 @@ When('I send it back with {string}', async ({ page }, words: string) => {
   await review(page).getByRole('textbox', { name: 'Add a comment', exact: true }).fill(words);
   await review(page).getByRole('form', { name: 'Post to discussion' }).getByRole('button', { name: /^Send (back|changes)$/ }).click();
 });
+When('{string} starts their ticket {string}', async ({ users }, name: string, title: string) => {
+  const { page } = users.get(name)!;
+  await openTicket(page, title);
+  await review(page).getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(review(page).getByText('Working', { exact: true })).toBeVisible();
+});
+When('{string} finishes their ticket', async ({ users }, name: string) => {
+  const { page } = users.get(name)!;
+  await complete(page);
+  await expect(review(page).getByText('Done', { exact: true }).first()).toBeVisible();
+});
 When('I complete the ticket {string}', async ({ page }, title: string) => {
   await openTicket(page, title);
   await complete(page);
