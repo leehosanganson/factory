@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Browser, Page } from '@playwright/test';
@@ -30,6 +30,7 @@ async function openApp(page: Page, { address, heading }: Open) {
   });
   await json('people', () => ({ people: sample.people }));
   await json('goals**', () => ({ goals: sample.goals }));
+  await json('goals/open', () => sample.studioGoal);
   await json('project-groups**', () => ({ editable: false, projects: sample.projects }));
   await json('project-*/*/canvas', () => ({ editable: true, places: [] }));
   await json('notifications**', () => ({ notifications: [], has_more: false }));
@@ -55,10 +56,11 @@ async function openApp(page: Page, { address, heading }: Open) {
   const events = await mockEvents(page);
   const runtime = JSON.parse(readFileSync(dashboardRuntimeFile(test.info()), 'utf8')) as Runtime;
   await page.goto(runtime.url + address);
+  const tagline = await page.locator('.entry-tagline').innerText();
   await page.getByLabel('Access token').fill(runtime.submitterToken);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: heading, exact: true }).first()).toBeVisible();
-  return { state, events };
+  return { state, events, tagline };
 }
 
 const settle = async (page: Page) => {
@@ -74,8 +76,13 @@ const stills: [string, Open, { phone?: boolean; height?: number; prepare?: (page
     await page.getByRole('button', { name: 'Show everything' }).click();
   } }],
   ['ticket', { address: '#request/prices/page', heading: 'Add class prices to the website' }],
+  ['goal', { address: '#goal/open', heading: 'Open the doors' }, { prepare: async (page) => {
+    await page.getByRole('checkbox', { name: 'Test the kiln' }).check();
+    await page.getByRole('button', { name: 'Test the kiln', exact: true }).click();
+    await page.mouse.move(1, 1);
+  } }],
   ['calendar', { address: '#calendar', heading: 'Calendar, May 2026' }, { height: 880 }],
-  ['assign', { address: '#request/clay/page', heading: 'Order clay for the first classes' }, { height: 520, prepare: async (page) => {
+  ['assign', { address: '#request/clay/page', heading: 'Order clay' }, { height: 520, prepare: async (page) => {
     await page.getByRole('main').getByRole('button', { name: /Priya Raman/ }).first().click();
     await page.getByRole('menuitemradio', { name: 'Claude Code' }).hover();
   } }],
@@ -90,6 +97,52 @@ for (const [name, open, { phone, height = 800, prepare } = {}] of stills) for (c
   const png = join(work, `${name}-${colorScheme}.png`);
   await page.screenshot({ path: png, animations: 'disabled' });
   ffmpeg('-i', png, '-c:v', 'libwebp', '-quality', '82', join(out, `${name}-${colorScheme}.webp`));
+  await page.close();
+});
+
+test('share', async ({ browser }) => {
+  const page = await browser.newPage({ colorScheme: 'light', viewport: { width: 1280, height: 440 }, deviceScaleFactor: 2, timezoneId: 'UTC', ignoreHTTPSErrors: true });
+  const { tagline } = await openApp(page, { address: '#workbench', heading: 'Board' });
+  await expect(page.getByText('Order clay', { exact: true })).toBeVisible();
+  await settle(page);
+  const board = await page.screenshot({ animations: 'disabled' });
+  const png = await page.evaluate(async ({ tagline, screen }) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1280;
+    canvas.height = 640;
+    const ctx = canvas.getContext('2d')!;
+    // Resolve the app's light-dark() colours before drawing them on the canvas.
+    document.body.append(canvas);
+    const color = (name: string) => {
+      canvas.style.color = 'var(' + name + ')';
+      return getComputedStyle(canvas).color;
+    };
+    ctx.fillStyle = color('--paper');
+    ctx.fillRect(0, 0, 1280, 640);
+    const logo = new Image();
+    logo.src = '/ui/assets/icon-192.png';
+    await logo.decode();
+    ctx.drawImage(logo, 64, 52, 96, 96);
+    ctx.fillStyle = color('--ink');
+    ctx.font = '700 76px Inter';
+    ctx.fillText('Factory', 184, 127);
+    ctx.fillStyle = color('--accent');
+    ctx.font = '550 46px Inter';
+    ctx.textAlign = 'right';
+    ctx.fillText(tagline, 1216, 120);
+    const bytes = Uint8Array.from(atob(screen), (c) => c.charCodeAt(0));
+    const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+    ctx.roundRect(64, 200, 1152, 396, 16);
+    ctx.strokeStyle = color('--line');
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.clip();
+    ctx.drawImage(image, 64, 200, 1152, 396);
+    return canvas.toDataURL().split(',')[1];
+  }, { tagline, screen: board.toString('base64') });
+  const bytes = Buffer.from(png, 'base64');
+  expect(bytes.length).toBeLessThan(1_000_000);
+  writeFileSync(join(out, 'share.png'), bytes);
   await page.close();
 });
 
@@ -157,6 +210,7 @@ for (const colorScheme of themes) test(`note ${colorScheme}`, async ({ browser }
   const cup = 'The first twenty people take home a small cup.';
   mock.agentLabels = { claude: 'Claude Code', pi: 'Pi' };
   mock.run = 'hold';
+  mock.idle = 300;
   await mock.attach(page, 'studio', 'opening-plan.md', { id: 'nora', name: 'Nora Lind', kind: 'person' });
   await page.evaluate(() => { location.hash = '#notebook/studio/opening-plan.md'; });
   const line = page.locator('.cm-line', { hasText: cup });
@@ -204,6 +258,7 @@ for (const colorScheme of themes) test(`note ${colorScheme}`, async ({ browser }
     await page.waitForTimeout(400);
     await hand.to(760, 330);
     await page.waitForTimeout(900);
+    await expect(page.locator('.live-status-words')).toHaveText('Saved');
   });
   await page.close();
 });
