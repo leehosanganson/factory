@@ -9,6 +9,7 @@ set -euo pipefail
 : "${IMAGE_RESULT:?IMAGE_RESULT is required}"
 : "${POSTGRES_RESULT:?POSTGRES_RESULT is required}"
 : "${DASHBOARD_E2E_RESULT:?DASHBOARD_E2E_RESULT is required}"
+: "${CHANGED_TESTS_RESULT:?CHANGED_TESTS_RESULT is required}"
 : "${SANDBOX_RESULT:?SANDBOX_RESULT is required}"
 
 test "$CLASSIFY_RESULT" = success
@@ -21,11 +22,14 @@ if [[ $RUN_FULL == false ]]; then
   test "$IMAGE_RESULT" = skipped
   test "$POSTGRES_RESULT" = skipped
   test "$DASHBOARD_E2E_RESULT" = skipped
+  test "$CHANGED_TESTS_RESULT" = skipped
   test "$SANDBOX_RESULT" = skipped
 else
   test "$BUILD_RESULT" = success
   test "$IMAGE_RESULT" = success
   test "$POSTGRES_RESULT" = success
   test "$DASHBOARD_E2E_RESULT" = success
+  # Runs on main skip the repeated tests: the pull request already ran them.
+  case $CHANGED_TESTS_RESULT in success|skipped) ;; *) exit 1 ;; esac
   test "$SANDBOX_RESULT" = success
 fi
