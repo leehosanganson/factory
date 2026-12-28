@@ -93,7 +93,7 @@
 .workbench .schedule-more .schedule-runs li > p { grid-column: 1 / -1; margin: 0 0 var(--space-2); }
 .workbench .schedule-more .schedule-run-link { display: flex; white-space: nowrap; font-variant-numeric: tabular-nums; align-items: center; min-height: var(--row-height); color: var(--muted); font-size: var(--text); font-weight: 400; text-decoration: none; }
 .workbench .schedule-more .schedule-run-link:is(:hover, :focus-visible) { color: var(--ink); text-decoration: underline; }
-@media (min-width: 641px) { .workbench .schedules-page .page-more-menu > button { min-height: 32px; padding-block: 0; } }
+.workbench .schedules-page .page-more-menu > button { min-height: var(--button-height); padding-block: 0; }
 /* Loading rows have the shape of what they stand for. */
 .schedules-page .loading-rows { gap: 0; }
 .schedules-page .loading-rows span { display: grid; align-content: center; height: 44px; border: 0; border-top: 1px solid var(--line); }
@@ -122,12 +122,6 @@
 .request-composer .schedule-form { max-width: none; margin: 0; padding: 0; border: 0; }
 /* .schedule-times keeps the height of the day marks, so changing how often moves nothing under it. */
 .schedule-picker { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); margin: var(--space-3) 0 0; }
-.schedule-kind { display: flex; justify-self: start; padding: 2px; border-radius: var(--radius); background: var(--sunk); }
-.workbench .schedule-kind > label { position: relative; display: grid; place-items: center; min-height: 28px; margin: 0; padding: 0 var(--space-3); border-radius: 5px; color: var(--ink-soft); }
-.schedule-kind input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; opacity: 0; cursor: pointer; }
-.schedule-kind > label:hover { color: var(--ink); }
-.workbench .schedule-kind > label:has(:checked) { background: var(--panel); color: var(--ink); box-shadow: 0 0 0 1px var(--line-strong); }
-.schedule-kind > label:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
 .schedule-times { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); min-height: 32px; }
 .schedule-times > input[type="time"] { width: auto; }
 .schedule-times > input[name="cron"] { width: 11rem; font-family: var(--font-mono); }
@@ -165,8 +159,6 @@
   .day-picks { justify-content: space-between; flex-basis: 100%; gap: 0; flex-wrap: wrap; }
   .workbench .day-picks > button { width: 44px; height: 44px; flex-shrink: 0; }
   .day-picks > button:nth-child(6) { margin-left: 0; }
-  .workbench .schedule-kind { justify-self: stretch; }
-  .workbench .schedule-kind > label { flex: 1; min-height: 44px; }
   .schedule-where { grid-template-columns: minmax(0, 1fr); }
   .schedule-where > p { grid-row: auto; }
   .workbench .schedule-more .schedule-runs li, .workbench .schedule-more .schedule-run-link { min-height: 44px; }

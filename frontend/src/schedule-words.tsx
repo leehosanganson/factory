@@ -293,7 +293,7 @@ export function SchedulePicker({ id, saved, run, children }: { id: string; saved
   const said = plan.repeat === 'custom' && everyWords(cron);
   const other = otherZone(plan.zone);
   return <div className="schedule-picker">
-    <div className="schedule-kind" role="radiogroup" aria-label="How often" id={`${id}-repeat`}>
+    <div className="segments" role="radiogroup" aria-label="How often" id={`${id}-repeat`}>
       {([['days', 'Days'], ['hourly', 'Hourly'], ['custom', 'Custom']] as const).map(([value, label]) => <label key={value}>
         <input type="radio" name={`${id}-kind`} value={value} checked={plan.repeat === value} onChange={() => choose(value)}/>{label}
       </label>)}
