@@ -25,15 +25,29 @@ func filterDownload(ctx context.Context, worktree string, env []string, base str
 	if err != nil {
 		return err
 	}
+	excluded := map[string]bool{}
 	for name := range strings.SplitSeq(paths, "\x00") {
 		if name == "" || !projectsfolder.IsSecretPath(name) {
 			continue
 		}
-		info.LeftOut++
+		excluded[name] = true
 		if _, err = git("--literal-pathspecs", "restore", "--staged", "--source="+base, "--", name); err != nil {
 			return err
 		}
 	}
+	if info.Commit != "" {
+		// Try again sends the original commits, so also count a secret that a later commit deleted.
+		history, err := git("log", "--format=", "--full-history", "--root", "-m", "--no-renames", "--name-only", "-z", info.Commit, "^"+base)
+		if err != nil {
+			return err
+		}
+		for name := range strings.SplitSeq(history, "\x00") {
+			if name != "" && projectsfolder.IsSecretPath(name) {
+				excluded[name] = true
+			}
+		}
+	}
+	info.LeftOut = len(excluded)
 	if info.Commit == "" && (!info.Unfinished || paths == "") {
 		return nil
 	}

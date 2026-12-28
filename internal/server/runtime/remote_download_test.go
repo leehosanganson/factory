@@ -205,7 +205,8 @@ func TestRemoteDownloadZipAppliesOnBaseCommit(t *testing.T) {
 }
 
 func TestPrivateBundle(t *testing.T) {
-	for _, secret := range []bool{false, true} {
+	for _, test := range []struct{ secret, deleted bool }{{}, {secret: true}, {secret: true, deleted: true}} {
+		secret := test.secret
 		root, git := newDownloadTestRepo(t)
 		base := strings.TrimSpace(git("rev-parse", "HEAD"))
 		clone := filepath.Join(t.TempDir(), "clone")
@@ -224,6 +225,12 @@ func TestPrivateBundle(t *testing.T) {
 		git("commit", "-qm", "work of an earlier run")
 		if err := os.Remove(filepath.Join(root, "old")); err != nil {
 			t.Fatal(err)
+		}
+		// The copy still counts a secret that a later commit deleted.
+		if test.deleted {
+			if err := os.Remove(filepath.Join(root, ".env")); err != nil {
+				t.Fatal(err)
+			}
 		}
 		if err := os.WriteFile(filepath.Join(root, "new"), []byte("ok"), 0600); err != nil {
 			t.Fatal(err)
