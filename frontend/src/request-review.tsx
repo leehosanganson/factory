@@ -641,11 +641,11 @@ function TeammateJob({ job, review }: { job: Job; review: OwnerProps }) {
   const latest = jobs.at(-1);
   const approval = approvalJob(thread, jobs);
   return <>
+    {jobs.length > 1 && <strong>{index === 0 ? 'First run' : `Follow-up run ${index}`}</strong>}
     {job === latest && <GivenNotes notes={job.notes} total={job.notes_total}/>}
     {job === latest && !thread.owner_mine && status.key === 'review' && job.status === 'succeeded' && !isNotebookJob(job) && <p className="muted">The person who sent it, the owner or an admin can approve.</p>}
     {job.delivery && <DeliveryLine delivery={job.delivery}/>}
     {job === latest && !job.delivery && thread.failure && thread.failure_reason && <p className="outcome-sentence">{thread.failure_reason}</p>}
-    {jobs.length > 1 && <strong>{index === 0 ? 'First run' : `Follow-up run ${index}`}</strong>}
     {index < jobs.length - 1 && job.failure_reason && <p>{job.failure_reason}</p>}
     {(index < jobs.length - 1 || jobStatus(job).key !== status.key) && <StatusChip status={jobStatus(job)} className="status"/>}
     {job.interrupted && <p className="interrupted-note">{interruptedWords}</p>}
@@ -680,7 +680,8 @@ export function RequestReview(props: ReviewProps) {
   const working = status.key === 'working' && latest?.status === 'running' && !latest.stopping && !latest.interrupted;
   const showingAgent = agent && agent === assignee;
   const ran = !threadReadOnly && latest && (latest.status === 'succeeded' || isUnfinishedJob(latest)) ? latest : undefined;
-  const answering = !threadReadOnly && thread.mine !== false && answerPending(thread);
+  // Once the next run exists, the question has its answer, even if the ticket's own status arrives later.
+  const answering = !threadReadOnly && thread.mine !== false && answerPending(thread) && latest?.status !== 'queued' && latest?.status !== 'running';
   const todo = !threadJobs.length && (status.key === 'todo' || status.key === 'done');
   const [extra, setExtra] = useState(false);
   const [approved, setApproved] = useState(false);

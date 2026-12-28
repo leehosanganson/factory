@@ -304,7 +304,10 @@ export function Discussion({ todo, run, agent, details, answering, decision, thr
   }
   // A long discussion opens with its request and the last four messages, however many events stand between those.
   const fourth = history.filter(row => 'kind' in row ? row.kind !== 'status' : placed.has(row) || !threadReadOnly && (row.reply || row.awaiting_answer)).at(-4);
-  const earlier = fourth ? history.indexOf(fourth) : 0;
+  // A run that still holds its actions, such as Approve or Stop, stays open too.
+  const acting = history.findIndex(row => !('kind' in row) && run?.(row));
+  const recent = fourth ? history.indexOf(fourth) : 0;
+  const earlier = acting < 0 ? recent : Math.min(recent, acting);
   const fold = earlier >= 3;
   function messageRow(entry: Entry, content?: React.ReactNode) {
     const person = entry.author_name || entry.author;

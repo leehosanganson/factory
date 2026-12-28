@@ -267,6 +267,26 @@ test('events do not push the last words out of sight', async ({ page }, info) =>
   await expect(page.getByText(said[3].body, { exact: true })).toBeHidden();
 });
 
+test('later comments never fold away the run that waits for a decision', async ({ page }) => {
+  const comments = Array.from({ length: 6 }, (_, i) => ({ id: `later-${i}`, kind: 'comment', body: `Later comment ${i}`, author: 'bob', author_name: 'Bob Lee', author_kind: 'person', created_at: '2026-12-22T10:00:00Z' }));
+  const job = result();
+  await openReview(page, { jobs: [job], entries: [
+    ...comments.map(entry => ({ ...entry, id: 'before-' + entry.id, body: 'Before: ' + entry.body, created_at: '2026-12-01T10:00:00Z' })),
+    { id: 'reply', kind: 'result', job_id: job.id, body: 'Done.', author: 'codex', author_name: 'Codex', author_kind: 'agent', created_at: '2026-12-21T10:00:00Z' }, ...comments] });
+  await expect(review(page).getByText('Later comment 0', { exact: true })).toBeVisible();
+  await expect(review(page).getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
+  await expect(review(page).getByText('Before: Later comment 5', { exact: true })).toBeHidden();
+  await expect(review(page).getByRole('button', { name: 'Show 6 earlier' })).toBeVisible();
+});
+
+test('an answered question does not ask again while the next run starts', async ({ page }) => {
+  await openReview(page, { thread: { status: 'needs_answer' }, jobs: [
+    result({ id: 'ask', reply: undefined, pull_request: undefined, verification: undefined, changes: undefined, awaiting_answer: { question: 'Close at four?' } }),
+    result({ id: 'next', status: 'running', reply: undefined, pull_request: undefined, verification: undefined, changes: undefined })] });
+  await expect(review(page).getByText('Close at four?', { exact: true })).toHaveCount(1);
+  await expect(review(page).locator('.answer-block')).toHaveCount(0);
+});
+
 test('retry shows the comments and keeps an unsent draft', async ({ page }, info) => {
   await mockTickets(page, [ticket]);
   let failed = true;
