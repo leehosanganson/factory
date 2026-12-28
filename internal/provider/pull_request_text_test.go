@@ -36,6 +36,21 @@ func TestAgentPullRequestText(t *testing.T) {
 	}
 }
 
+func TestAgentTitleCannotSkipChecks(t *testing.T) {
+	base := Change{JobID: testJobID, Task: "fix this", Reply: "done"}
+	for _, directive := range []string{"[skip ci]", "[CI SKIP]", "[no ci]", "[Skip Actions]", "[actions skip]", "[skip-ci]", "[Ci-Skip]", "[skip {number}ci]"} {
+		c := base
+		c.SetPullRequest("Fix " + directive + " now\nAgent description")
+		if c.Describe(PublishRequest{}) != base.Describe(PublishRequest{}) || c.CommitMessage() != base.CommitMessage() {
+			t.Errorf("expected defaults for %q", directive)
+		}
+	}
+	base.SetPullRequest("Document skip ci\n[skip ci]\n\nskip-checks: true")
+	if got := base.CommitMessage(); got != "Document skip ci\n\nFactory-Job: "+testJobID+"\n" {
+		t.Errorf("commit message = %q", got)
+	}
+}
+
 func TestRetryUpdatesUnnumberedDescription(t *testing.T) {
 	f := newFakeGitLab(t)
 	mr := f.mergeRequest(19, nil)

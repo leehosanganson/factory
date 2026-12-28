@@ -197,7 +197,7 @@ When a run publishes a GitHub pull request or GitLab merge request, the agent ca
 
 The Worker reads this file even when the agent cannot make notes or tickets. It removes secrets and never sends the file to the Controller or counts it against the limits for notes and tickets. This works without a sandbox and in the host and Docker sandboxes. Update the Docker helper image with the Worker. A run that does not publish ignores the file.
 
-The Worker uses the default title and body if the file is missing, is not a plain UTF-8 file, has a link or a second name, or exceeds 512 KiB. It also uses the defaults if the title is empty or exceeds 100 characters or 256 bytes. Otherwise it uses the agent's title.
+The Worker uses the default title and body if the file is missing, is not a plain UTF-8 file, has a link or a second name, or exceeds 512 KiB. It also uses the defaults if the title is empty or exceeds 100 characters or 256 bytes. It rejects titles with a Factory job marker or an instruction to skip checks: `[skip ci]`, `[ci skip]`, `[no ci]`, `[skip actions]`, `[actions skip]`, `[skip-ci]` or `[ci-skip]`, in any letter case. Only the title and Factory's job ID go into the commit message.
 
 Factory lists the source issue when known, the check results and a note naming the job and the AI agent's role. A line separates these facts from the agent's description below. Factory keeps the Markdown and HTML as written, except that it blocks imitation job markers and cuts long descriptions.
 

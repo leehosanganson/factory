@@ -2,6 +2,7 @@ package restprovider
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -56,6 +57,8 @@ func (c Change) issueReference() string {
 
 const numberSlot = "{number}"
 
+var skipChecks = regexp.MustCompile(`(?i)\[(skip[ -]ci|ci[ -]skip|no ci|skip actions|actions skip)\]`)
+
 // SetPullRequest uses the agent's Markdown only if it supplies a usable title.
 func (c *Change) SetPullRequest(file string) {
 	c.agentTitle, c.agentBody = "", ""
@@ -64,7 +67,12 @@ func (c *Change) SetPullRequest(file string) {
 	}
 	line, body, _ := strings.Cut(strings.TrimLeftFunc(file, unicode.IsSpace), "\n")
 	title := strings.TrimSpace(strings.TrimPrefix(line, "# "))
-	if openingTitle(title) == "" || len(title) > maxTitleBytes || utf8.RuneCountInString(title) > maxTitleRunes || strings.IndexFunc(title, unicode.IsControl) >= 0 {
+	if len(title) > maxTitleBytes || utf8.RuneCountInString(title) > maxTitleRunes || strings.IndexFunc(title, unicode.IsControl) >= 0 {
+		return
+	}
+	// Removing {number} can join parts of a skip instruction in the commit title.
+	opening := openingTitle(title)
+	if opening == "" || skipChecks.MatchString(opening) || strings.Contains(opening, "<!-- factory-job:") {
 		return
 	}
 	c.agentTitle, c.agentBody = title, strings.TrimSpace(body)
