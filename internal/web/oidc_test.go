@@ -141,6 +141,21 @@ func TestOIDCSigningKeys(t *testing.T) {
 	}
 }
 
+func TestOIDCDiscoveryPanic(t *testing.T) {
+	h, _, _ := teamHandler(t)
+	service := h.providers[0].team
+	service.client.Transport = oidcTransport(func(*http.Request) (*http.Response, error) { panic("test discovery failure") })
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	provider, state, checked := service.discover(ctx, false)
+	if provider != nil || state != "invalid" || checked.IsZero() {
+		t.Fatal("discovery did not finish as invalid")
+	}
+	if _, state, again := service.discover(ctx, false); state != "invalid" || !again.Equal(checked) {
+		t.Fatal("failure was not shared")
+	}
+}
+
 func TestOIDCDiscoveryCancellation(t *testing.T) {
 	h, _, _ := teamHandler(t)
 	s := h.providers[0].team

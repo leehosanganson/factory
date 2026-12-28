@@ -100,13 +100,20 @@ func (d *teamDiscovery) expired() bool {
 
 // A caller can leave without cancelling the fetch shared by other requests.
 func (s *teamService) fetchDiscovery(d *teamDiscovery) {
+	var provider *oidc.Provider
+	var state string
+	defer func() {
+		if recover() != nil {
+			provider, state = nil, "invalid"
+		}
+		s.mu.Lock()
+		d.provider, d.state, d.checked = provider, state, time.Now().UTC()
+		close(d.done)
+		s.mu.Unlock()
+	}()
 	ctx, cancel := context.WithTimeout(oidc.ClientContext(context.Background(), s.client), providerTimeout)
 	defer cancel()
-	provider, state := s.check(ctx)
-	s.mu.Lock()
-	d.provider, d.state, d.checked = provider, state, time.Now().UTC()
-	close(d.done)
-	s.mu.Unlock()
+	provider, state = s.check(ctx)
 }
 
 func (s *teamService) check(ctx context.Context) (*oidc.Provider, string) {
