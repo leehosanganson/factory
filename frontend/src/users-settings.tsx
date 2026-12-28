@@ -75,7 +75,7 @@ type Props = { csrf: string; self?: string; selfID?: string; member: boolean; ca
 
 export function UsersPage({ csrf, self, selfID, member, canInvite, signInOff, people, agentsFailed, retryAgents, children }: Props) {
   const readOnly = signInOff || (member && !canInvite);
-  const [panel, setPanel] = useState<'add' | User>();
+  const [panel, setPanel] = useState<'add' | { username: string }>();
   const [byUsername, setByUsername] = useState(false);
   const [email, setEmail] = useState('');
   const [showSettings, setShowSettings] = useState(false);
@@ -212,7 +212,7 @@ export function UsersPage({ csrf, self, selfID, member, canInvite, signInOff, pe
     setNotice('');
     setActionError('');
     setConfirming('');
-    setPanel(target);
+    setPanel(target === 'add' ? target : { username: target.username });
   };
 
   const add = async (event: FormEvent<HTMLFormElement>) => {
@@ -236,8 +236,13 @@ export function UsersPage({ csrf, self, selfID, member, canInvite, signInOff, pe
     });
   };
 
+  const updatePerson = (teammate: User) => {
+    setUsers(current => current?.map(user => user.username === teammate.username ? { ...user, ...teammate } : user));
+  };
+
   const reset = (user: User) => run(`reset:${user.username}`, async () => {
     const result = await call<{ teammate: User; starting_password: string }>(csrf, '/reset', 'POST', { username: user.username });
+    updatePerson(result.teammate);
     focusAfterRender('issued');
     setLink(null);
     setIssued({ ...result.teammate, password: result.starting_password, kind: 'reset' });
@@ -246,17 +251,20 @@ export function UsersPage({ csrf, self, selfID, member, canInvite, signInOff, pe
 
   const saveEmail = (user: User) => run('email', async () => {
     setFormError(undefined);
-    await call(csrf, '/email', 'POST', { username: user.username, email: email.trim() });
+    const result = await call<{ teammate: User }>(csrf, '/email', 'POST', { username: user.username, email: email.trim() });
+    updatePerson(result.teammate);
     closePanel();
   });
 
   const toggle = (user: User) => run('enabled', async () => {
-    await call(csrf, '/enabled', 'POST', { username: user.username, enabled: !user.enabled });
+    const result = await call<{ teammate: User }>(csrf, '/enabled', 'POST', { username: user.username, enabled: !user.enabled });
+    updatePerson(result.teammate);
     closePanel();
   });
 
   const remove = (user: User) => run(`remove:${user.username}`, async () => {
-    await call(csrf, '/remove', 'POST', { username: user.username });
+    const result = await call<{ teammate: User }>(csrf, '/remove', 'POST', { username: user.username });
+    updatePerson(result.teammate);
     closePanel();
     setPlace('people');
     focusAfterRender('notice');
@@ -264,7 +272,8 @@ export function UsersPage({ csrf, self, selfID, member, canInvite, signInOff, pe
   });
 
   const resetTwoStep = (user: User) => run(`two-step:${user.username}`, async () => {
-    await call(csrf, '/two-step/reset', 'POST', { username: user.username });
+    const result = await call<{ teammate: User }>(csrf, '/two-step/reset', 'POST', { username: user.username });
+    updatePerson(result.teammate);
     closePanel();
     setPlace('people');
     focusAfterRender('notice');
@@ -317,11 +326,14 @@ export function UsersPage({ csrf, self, selfID, member, canInvite, signInOff, pe
     } else if (sure) focusAfterRender('member-invites');
   });
 
-  const copy = (text: string, what: 'password' | 'link') => {
-    void navigator.clipboard?.writeText(text).then(
-      () => setCopied(true),
-      () => { setPlace(what); setActionError(`Copy did not work. Select the ${what} and copy it by hand.`); },
-    );
+  const copy = async (text: string, what: 'password' | 'link') => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+    } catch {
+      setPlace(what);
+      setActionError(`Copy did not work. Select the ${what} and copy it by hand.`);
+    }
   };
 
   // A notice gets focus when it appears, so it is read without an announcement.
@@ -362,6 +374,10 @@ export function UsersPage({ csrf, self, selfID, member, canInvite, signInOff, pe
   const inviteButton = manage && invites !== null && <button type="button" className={member ? 'page-create' : 'quiet'} aria-expanded={adding} aria-disabled={!!busy} onClick={() => {
     if (busy) return;
     if (!adding) focusAfterRender('invite-name');
+    else {
+      setLink(null);
+      setCopied(false);
+    }
     setAdding(!adding);
   }}>{adding ? 'Close' : 'Invite'}</button>;
 
@@ -401,7 +417,10 @@ export function UsersPage({ csrf, self, selfID, member, canInvite, signInOff, pe
     {user.sign_in_providers?.map(provider => <span key={provider} className="teammate-provider" data-provider={provider}>{providerNames[provider] ?? provider}</span>)}
   </span>;
 
-  const person = panel && panel !== 'add' ? panel : undefined;
+  const person = panel && panel !== 'add' ? users?.find(user => user.username === panel.username && !user.removed) : undefined;
+  useEffect(() => {
+    if (panel && panel !== 'add' && !person) closePanel();
+  }, [panel, person]);
   const ask = (action: 'remove' | 'off' | 'two-step') => {
     if (working.current) return;
     setConfirming(action);
@@ -417,7 +436,7 @@ export function UsersPage({ csrf, self, selfID, member, canInvite, signInOff, pe
     {formError && <p className="github-field-error" id="person-error" data-message="error">{formError.message}</p>}
     {answer('person')}
   </>;
-  const dialog = manage && !member && panel && <Sheet open className="request-composer person-sheet" labelledBy={issued ? 'teammates-issued-title' : 'person-title'} onClose={() => { if (!working.current) closePanel(); }}>
+  const dialog = manage && !member && (panel === 'add' || person) && <Sheet open className="request-composer person-sheet" labelledBy={issued ? 'teammates-issued-title' : 'person-title'} onClose={() => { if (!working.current) closePanel(); }}>
     {issuedPanel || <>
       <div className="person-heading">
         {person && <Face className="team-avatar" name={person.name} captioned/>}
@@ -515,7 +534,7 @@ export function UsersPage({ csrf, self, selfID, member, canInvite, signInOff, pe
   </>;
 
   const settings = manage && !member && <>
-    {invites !== null && <div className="member-invites">
+    {showSettings && invites !== null && <div className="member-invites">
       <label className="issue-intake-toggle">
         <input type="checkbox" role="switch" className="issue-intake-switch" ref={at('member-invites')} checked={membersCanInvite} aria-disabled={busy !== ''} aria-describedby="member-invites-about"
           onChange={(event) => { if (busy === '' && confirming !== 'member-invites') void switchMemberInvites(event.target.checked); }}/>
@@ -535,7 +554,8 @@ export function UsersPage({ csrf, self, selfID, member, canInvite, signInOff, pe
       </div>}
       {answer('switch')}
     </div>}
-    {teamName !== undefined && <NameForm name={teamName} csrf={csrf} saved={setTeamName} id="team-name" label={<label htmlFor="team-name">Team name (optional)</label>} path={`${base}/team-name`} action="Save team name" done="Team name saved." failure="The team name was not saved. Try again."/>}
+    {!showSettings && answer('switch')}
+    {teamName !== undefined && <NameForm collapsed={!showSettings} name={teamName} csrf={csrf} saved={setTeamName} id="team-name" label={<label htmlFor="team-name">Team name (optional)</label>} path={`${base}/team-name`} action="Save team name" done="Team name saved." failure="The team name was not saved. Try again."/>}
   </>;
 
   return <Page id="users" title="Users" className="settings-page agents-page teammates-page" tools={member && inviteButton}
@@ -552,11 +572,11 @@ export function UsersPage({ csrf, self, selfID, member, canInvite, signInOff, pe
           <button type="button" className="page-create" aria-haspopup="dialog" onClick={() => openPanel('add')}>Add person</button>
         </div>}
       </div>
-      {settings && showSettings && <div className="team-options">
-        <div className="person-heading">
+      {settings && <div className={showSettings ? 'team-options' : undefined}>
+        {showSettings && <div className="person-heading">
           <h2 tabIndex={-1} ref={at('settings-title')}>Team settings</h2>
           <IconButton icon="close" label="Close team settings" onClick={() => { setShowSettings(false); focusAfterRender('settings'); }}/>
-        </div>
+        </div>}
         {settings}
       </div>}
       {dialog}

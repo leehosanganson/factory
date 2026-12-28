@@ -121,7 +121,12 @@ test.describe('while waiting for the server', () => {
   for (const removed of [false, true]) test(removed ? 'removed people lose their actions before refresh' : 'off accounts offer Turn on before refresh', async ({ page }) => {
     const actions = page.getByRole('button', { name: 'Actions for Riley Chen' });
     await actions.click();
-    await page.route('**/ui/api/v1/teammates', () => {});
+    let refresh!: () => void;
+    const waiting = new Promise<void>(resolve => { refresh = resolve; });
+    await page.route('**/ui/api/v1/teammates', async route => {
+      await waiting;
+      await route.fulfill({ json: { teammates: teammates.slice(1) } });
+    });
     await page.route('**/ui/api/v1/teammates/*', route => route.fulfill({ json: { teammate: { ...teammates[0], enabled: false, removed } } }));
     const change = page.getByRole('button', { name: removed ? 'Remove Riley Chen' : 'Turn off', exact: true });
     await change.click();
@@ -133,6 +138,9 @@ test.describe('while waiting for the server', () => {
       await expect(page.getByRole('button', { name: 'Turn on' })).toBeVisible();
       await expect(page.getByRole('button', { name: /Reset password|Turn off/ })).toHaveCount(0);
     }
+    refresh();
+    await expect(page.getByRole('dialog')).toBeHidden();
+    await expect(actions).toHaveCount(0);
   });
 
   test('a closed invite link stays hidden', async ({ page }) => {
