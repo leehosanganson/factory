@@ -471,8 +471,10 @@ sandbox-helper-image:
 
 # Without a provenance record, which holds the build time, rebuilding unchanged
 # sources keeps the image ID, so make up does not restart the Worker for it.
+# It downloads five agents, so a failed build runs once more and shows why.
 sandbox-agent-image:
-	docker build --quiet --provenance=false --target sandbox-agent --tag $(SANDBOX_AGENT_IMAGE) . >/dev/null
+	docker build --quiet --provenance=false --target sandbox-agent --tag $(SANDBOX_AGENT_IMAGE) . >/dev/null \
+	  || docker build --progress=plain --provenance=false --target sandbox-agent --tag $(SANDBOX_AGENT_IMAGE) .
 
 test-sandbox-docker: sandbox-helper-image sandbox-agent-image
 	@set -eu; helper="$$(docker image inspect --format '{{.Id}}' '$(SANDBOX_HELPER_IMAGE)')"; \
