@@ -2,8 +2,9 @@ import { useId, useRef, useState } from 'react';
 import { Icon, IconButton } from './icons';
 import { CardPopover, moveFocus } from './card-popover';
 import type { ThreadAssign } from './assignee-picker';
-import type { Priority, Thread } from './thread-card';
-import { maxLabelLength, maxLabels, movable, priorities, priorityName, sameLabel, saveLabels, savePriority, useTicketFields } from './ticket-fields';
+import type { Thread } from './thread-card';
+import { priorities, priorityName, type Priority } from './board-order';
+import { maxLabelLength, maxLabels, movable, sameLabel, saveLabels, savePriority, useTicketFields } from './ticket-fields';
 import './board-kanban.css';
 
 // Each priority has its own shape, so it never depends on colour: a filled diamond with a mark, a filled triangle

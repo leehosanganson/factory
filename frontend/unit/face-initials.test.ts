@@ -1,5 +1,6 @@
-import { expect, test } from './fixture.js';
-import { agentMarks, faceInitials } from '../src/face-initials.js';
+import { test } from 'node:test';
+import { expect } from '@playwright/test';
+import { agentMarks, faceInitials } from '../src/face-initials.ts';
 
 // Every face shows at most two letters, so names that look alike still read apart and nothing overflows the circle.
 const cases: [string, string][] = [

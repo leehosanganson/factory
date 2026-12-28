@@ -10,7 +10,8 @@ import { Sheet } from './layer';
 import { shorten } from './recent-requests';
 import { useFolderLabel } from './folder-names';
 import { RepositoryField } from './repository-field';
-import { SchedulePicker, describeSchedule, onReaderClock } from './schedule-words';
+import { describeSchedule, onReaderClock } from './schedule-rules';
+import { SchedulePicker } from './schedule-words';
 
 // ScheduleStart is a request to repeat, carried from a finished request or a saved one.
 export type ScheduleStart = { repository: string; task: string };

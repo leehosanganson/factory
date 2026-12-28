@@ -1,5 +1,6 @@
-import { readQueue } from '../src/read-queue.js';
-import { expect, test } from './fixture.js';
+import { test } from 'node:test';
+import { expect } from '@playwright/test';
+import { readQueue } from '../src/read-queue.ts';
 
 // held starts reads by name in one queue, and ends them one at a time.
 function held() {

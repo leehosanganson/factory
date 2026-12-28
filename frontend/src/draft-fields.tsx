@@ -2,9 +2,9 @@ import { useRef, useState } from 'react';
 import { CardPopover } from './card-popover';
 import { addDays, localDay } from './calendar-days';
 import type { TicketDetails } from './draft-storage';
-import { priorityName } from './ticket-fields';
+import { priorityName } from './board-order';
 import { LabelPicker, PriorityMenu } from './ticket-marks';
-import { dueDayWords } from './thread-due-date';
+import { dueDayWords } from './due-dates';
 
 export function DraftFields({ labels, details, change }: {
   labels?: string[];

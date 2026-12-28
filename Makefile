@@ -462,8 +462,15 @@ e2e-down:
 e2e-logs:
 	$(E2E_COMPOSE) logs --no-color
 
+# The tests make many small databases and write each step safely to disk, so a disk makes them wait. TEST_TMPDIR keeps
+# their files in memory where Linux has at least 4 GB free there; what Go builds stays on the disk.
+# `make test PKG=./internal/jobs` tests one package.
+PKG ?= ./...
+TEST_TMPDIR ?= $(shell test -w /dev/shm && test "$$(df -Pk /dev/shm | awk 'NR == 2 { print $$4 }')" -ge 4194304 && echo /dev/shm)
+IN_MEMORY = $(if $(TEST_TMPDIR),GOTMPDIR="$${GOTMPDIR:-$${TMPDIR:-/tmp}}" TMPDIR="$(TEST_TMPDIR)")
+
 test: $(DASHBOARD)
-	go test $(GO_DASHBOARD) ./...
+	$(IN_MEMORY) go test $(GO_DASHBOARD) $(PKG)
 
 # Per-job sandbox images: the probe-mode helper and the agent sandbox, which
 # sandbox mode runs. test-sandbox-docker runs the Docker backend's integration
@@ -488,7 +495,7 @@ test-sandbox-docker: sandbox-helper-image sandbox-agent-image
 	  FACTORY_TEST_SANDBOX_IMAGE="$$helper" FACTORY_TEST_SANDBOX_AGENT_IMAGE="$$agent" go test ./internal/sandbox -run DockerIntegration -count=1 -v
 
 test-coverage: $(DASHBOARD)
-	go test $(GO_DASHBOARD) ./... -coverprofile=coverage.out -count=1
+	$(IN_MEMORY) go test $(GO_DASHBOARD) ./... -coverprofile=coverage.out -count=1
 	go run ./cmd/factory-coverage-gate -root . -profile coverage.out
 
 fmt:

@@ -1,6 +1,7 @@
-import { expect, test } from './fixture.js';
-import { formatPage } from '../src/page-format.js';
-import type { FormatAction } from '../src/page-format.js';
+import { test } from 'node:test';
+import { expect } from '@playwright/test';
+import { formatPage } from '../src/page-format.ts';
+import type { FormatAction } from '../src/page-format.ts';
 
 // formatPage's edits on plain text, for the selections a person can make in the page editor.
 function apply(text: string, start: number, end: number, action: FormatAction) {
