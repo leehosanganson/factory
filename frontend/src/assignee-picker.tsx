@@ -98,7 +98,9 @@ export function AssigneePicker({ id, value, options, onPick, disabled, compact =
       list.style.position = 'fixed';
       list.style.right = Math.max(8, Math.min(window.innerWidth - box.right, window.innerWidth - track.getBoundingClientRect().left - list.offsetWidth - 8)) + 'px';
       list.style.maxHeight = Math.min(360, (above ? box.top : below) - 12) + 'px';
-      list.style.top = (above ? box.top - list.offsetHeight - 4 : box.bottom + 4) + 'px';
+      // Hold the edge beside the button, so the list stays with it when a search makes it shorter.
+      list.style.top = above ? 'auto' : box.bottom + 4 + 'px';
+      list.style.bottom = above ? window.innerHeight - box.top + 4 + 'px' : 'auto';
     };
     place();
     window.addEventListener('scroll', place, true);

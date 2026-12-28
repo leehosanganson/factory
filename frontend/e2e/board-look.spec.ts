@@ -36,7 +36,7 @@ test('phone cards keep the start, deadline and turn legible', async ({ page }) =
   const span = card(page, 'span');
   await expect(span.locator('.ticket-open > span')).toHaveAttribute('title', new RegExp(title));
   await expect(span.locator('.ticket-start time')).toHaveText('From 2 Mar');
-  expect((await span.locator('.ticket-start').boundingBox())!.width).toBeGreaterThan(30);
+  expect((await span.locator('.ticket-start').boundingBox())!.width).toBeGreaterThan(12);
   expect((await span.locator('.ticket-due').boundingBox())!.width).toBeGreaterThan(30);
   await expect(card(page, 'start').locator('.ticket-start')).toHaveText('From 10 Jan');
   // The month stands once, so a label still has room; the start alone keeps its month.
@@ -81,6 +81,14 @@ test('a card with everything on it keeps one row, and its tooltip names what was
   expect(outside).toEqual([]);
 });
 
+test('an urgent, overdue card still shows its project mark at the start of the row', async ({ page }) => {
+  await openBoard(page, [todoRow('late', 'Order the chairs', { project: 'web-app', priority: 'urgent', labels: ['Design'], start_date: '2020-03-02', due_date: '2020-03-22', owner: 'bob', owner_name: 'Bob Lee' }), todoRow('other', 'Order clay', { project: 'pottery' })]);
+  await page.setViewportSize({ width: 820, height: 900 });
+  const [mark, title] = await Promise.all([card(page, 'late').locator('.card-place').boundingBox(), card(page, 'late').locator('.ticket-open > span').boundingBox()]);
+  expect(mark!.width).toBeGreaterThan(12);
+  expect(Math.abs(mark!.x - title!.x)).toBeLessThan(2);
+});
+
 test('on a small computer every lane keeps its icon and its heading on one line', async ({ page }) => {
   await openBoard(page, Array.from({ length: 12 }, (_, i) => todoRow(`review-${i}`, `Check page ${i}`, { status: 'done', agent: 'Codex', assigned_agent: 'codex' })));
   await page.setViewportSize({ width: 1000, height: 700 });
@@ -105,7 +113,7 @@ test('narrow lanes keep project names and show the date with or without an owner
     const item = card(page, id);
     await expect(item.locator('.ticket-project')).not.toHaveCSS('width', '1px');
     await expect(item.locator('.ticket-due')).toHaveText('Due Mon 3 Mar');
-    await expect(item.locator('.due-weekday')).not.toHaveCSS('width', '1px');
+    await expect(item.locator('.due-weekday')).toHaveCSS('width', '1px');
     expect((await item.locator('.ticket-due').boundingBox())!.width).toBeGreaterThan(30);
   }
 });
@@ -199,7 +207,8 @@ test('a card draws its due day, and an empty assignee, instead of spelling them 
   await openBoard(page);
   const seen = (id: string, part: string) => card(page, id).locator(part).evaluate((element) => [...element.querySelectorAll('*'), element].flatMap((node) => [...node.childNodes].filter((child) => child.nodeType === 3 && child.parentElement!.getBoundingClientRect().width > 1).map((child) => child.textContent)).join('').trim());
   await expect(page.locator('.ticket-lanes .ticket-when')).toHaveCount(0);
-  await expect(card(page, 'free').locator('.ticket-due > svg')).toBeVisible();
+  await expect(card(page, 'free').locator('.ticket-due > svg')).toHaveCSS('width', '1px');
+  await expect(card(page, 'late').locator('.ticket-due > svg')).not.toHaveCSS('width', '1px');
   expect(await seen('free', '.ticket-due')).not.toContain('Due');
   await expect(card(page, 'free').locator('.ticket-due')).toContainText('Due');
   expect(await seen('late', '.ticket-due')).toContain('Overdue');

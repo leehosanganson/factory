@@ -4,7 +4,7 @@ import { threadLabel, updatedAgo, type Thread } from './thread-card';
 import { dueDayWords, dueWords } from './thread-due-date';
 
 // Leave out whole items, never part of the project name.
-const steps = ['weekday', 'project', 'label', 'labels', 'start', 'mark', 'time', 'day', 'pill', 'due'];
+const steps = ['weekday', 'project', 'label', 'labels', 'start', 'warning', 'mark', 'time', 'day', 'pill', 'due'];
 
 function droppedWords(dropped: string[], thread: Thread, project?: string) {
   const has = (step: string) => dropped.includes(step);
@@ -39,7 +39,9 @@ export function useCardFit(card: RefObject<HTMLElement | null>, thread: Thread) 
       const button = card.current?.querySelector<HTMLElement>('.ticket-open');
       if (!row || !button || !row.clientWidth) return;
       fitted.current = threadLabel(thread) + row.innerHTML;
-      const dropped: string[] = [];
+      // A lane's card has no age, so its only date is the due date: it needs neither a calendar nor the weekday.
+      const always = card.current!.closest('.ticket-lane') ? ['weekday', 'calendar'] : [];
+      const dropped: string[] = [...always];
       row.dataset.drop = dropped.join(' ');
       for (const step of steps) {
         if (fits(row)) break;
@@ -49,7 +51,7 @@ export function useCardFit(card: RefObject<HTMLElement | null>, thread: Thread) 
       }
       // Leaving out a wide item can make room again for one dropped before it.
       for (const step of dropped.slice().reverse()) {
-        if ((step === 'project' && dropped.includes('mark')) || (step === 'start' && dropped.includes('due') && thread.due_date)) continue;
+        if (always.includes(step) || (step === 'project' && dropped.includes('mark')) || (step === 'start' && dropped.includes('due') && thread.due_date)) continue;
         const rest = dropped.filter((other) => other !== step);
         row.dataset.drop = rest.join(' ');
         if (fits(row)) dropped.splice(dropped.indexOf(step), 1);

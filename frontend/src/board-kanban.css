@@ -7,7 +7,9 @@
 .workbench .ticket-label[data-drop~="time"] > .ticket-when,
 .workbench .ticket-label[data-drop~="labels"] > .ticket-labels,
 .workbench .ticket-label[data-drop~="due"] > .ticket-due,
-/* The calendar beside a day already says it is due. */
+/* A day on a card is always the due day. */
+.ticket-label[data-drop~="warning"] > .ticket-due > svg,
+.ticket-label[data-drop~="calendar"] > :is(.ticket-start, .ticket-due:not(.is-overdue)) > svg,
 .workbench .ticket-label .due-word,
 .ticket-label[data-drop~="weekday"] .due-weekday,
 .ticket-label[data-drop~="day"] :is(.due-word, .due-day) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
