@@ -64,3 +64,13 @@ func TestRelativeJobPathFailsToStart(t *testing.T) {
 		t.Fatal("a relative work folder started a command")
 	}
 }
+
+func TestWithoutBuildVCSKeepsOtherFlags(t *testing.T) {
+	got := withoutBuildVCS([]string{"A=1", "GOFLAGS=-mod=mod"})
+	if len(got) != 2 || got[0] != "A=1" || got[1] != "GOFLAGS=-mod=mod -buildvcs=false" {
+		t.Fatalf("env = %q", got)
+	}
+	if got := withoutBuildVCS([]string{"A=1"}); got[len(got)-1] != "GOFLAGS=-buildvcs=false" {
+		t.Fatalf("env = %q", got)
+	}
+}
