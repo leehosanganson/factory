@@ -40,7 +40,7 @@ export function useCardFit(card: RefObject<HTMLElement | null>, thread: Thread) 
       if (!row || !button || !row.clientWidth) return;
       fitted.current = threadLabel(thread) + row.innerHTML;
       // A lane's card has no age, so its only date is the due date: it needs neither a calendar nor the weekday.
-      const always = card.current!.closest('.ticket-lane') ? ['weekday', 'calendar'] : [];
+      const always = card.current!.closest('.ticket-lanes') ? ['weekday', 'calendar'] : [];
       const dropped: string[] = [...always];
       row.dataset.drop = dropped.join(' ');
       for (const step of steps) {

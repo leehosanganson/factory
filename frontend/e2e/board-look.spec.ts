@@ -89,6 +89,15 @@ test('an urgent, overdue card still shows its project mark at the start of the r
   expect(Math.abs(mark!.x - title!.x)).toBeLessThan(2);
 });
 
+test('a failed ticket has the full width, so it keeps its time and weekday', async ({ page }) => {
+  const [, , , broken] = rows();
+  await openBoard(page, [{ ...broken!, updated_at: ago(50), due_date: '2031-03-12' }]);
+  await expect(page.locator('[data-lane="failed"]')).toBeVisible();
+  const failed = card(page, 'broken');
+  expect((await failed.locator('.ticket-when').boundingBox())!.width).toBeGreaterThan(10);
+  await expect(failed.locator('.ticket-label')).not.toHaveAttribute('data-drop', /weekday/);
+});
+
 test('on a small computer every lane keeps its icon and its heading on one line', async ({ page }) => {
   await openBoard(page, Array.from({ length: 12 }, (_, i) => todoRow(`review-${i}`, `Check page ${i}`, { status: 'done', agent: 'Codex', assigned_agent: 'codex' })));
   await page.setViewportSize({ width: 1000, height: 700 });
