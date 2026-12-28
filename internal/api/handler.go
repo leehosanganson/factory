@@ -33,6 +33,7 @@ const (
 	maxTaskBytes            = 256 << 10
 	eventStreamConcurrency  = 16
 	eventStreamPollInterval = 250 * time.Millisecond
+	eventStreamSafetyRead   = 5 * time.Second
 	eventStreamHeartbeat    = 15 * time.Second
 	eventStreamMaxLifetime  = 25 * time.Second
 	eventStreamWriteTimeout = 2 * time.Second
@@ -1418,6 +1419,9 @@ func (h *Handler) streamEvents(w http.ResponseWriter, r *http.Request, id string
 		writeError(w, http.StatusServiceUnavailable, "stream_capacity", "Event stream capacity is full.")
 		return
 	}
+	watchCtx, stopWatch := context.WithCancel(r.Context())
+	defer stopWatch()
+	news := h.jobNews(watchCtx, id)
 	readCtx, cancel := context.WithTimeout(r.Context(), eventStreamWriteTimeout)
 	job, history, err := person.JobStream(readCtx, id)
 	cancel()
@@ -1451,8 +1455,6 @@ func (h *Handler) streamEvents(w http.ResponseWriter, r *http.Request, id string
 	if err := clearStreamWriteDeadline(controller); err != nil {
 		return
 	}
-	ticker := time.NewTicker(eventStreamPollInterval)
-	defer ticker.Stop()
 	heartbeat := time.NewTicker(eventStreamHeartbeat)
 	defer heartbeat.Stop()
 	sentTerminalEvent := false
@@ -1517,7 +1519,7 @@ func (h *Handler) streamEvents(w http.ResponseWriter, r *http.Request, id string
 			if err := writeStreamHeartbeat(w, controller, streamDeadline); err != nil {
 				return
 			}
-		case <-ticker.C:
+		case <-news:
 			pollCtx, cancel := context.WithTimeout(r.Context(), eventStreamWriteTimeout)
 			job, history, err := person.JobStream(pollCtx, id)
 			cancel()
