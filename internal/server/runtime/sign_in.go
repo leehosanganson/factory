@@ -13,7 +13,7 @@ const signInTestOriginVariable = "FACTORY_SIGN_IN_TEST_ORIGIN"
 
 // loadSignInProviders reads the configured providers' client secrets. note,
 // when not empty, is a line for the log.
-func loadSignInProviders(config *restserver.SignInProvidersConfig) (providers []*restweb.SignInProvider, note string, err error) {
+func loadSignInProviders(config *restserver.SignInProvidersConfig, setupDirectory string) (providers []*restweb.SignInProvider, note string, err error) {
 	if config == nil {
 		return nil, "", nil
 	}
@@ -35,6 +35,9 @@ func loadSignInProviders(config *restserver.SignInProvidersConfig) (providers []
 			return nil, "", err
 		}
 		note = "sign-in providers use the test endpoints at " + origin + " (" + signInTestOriginVariable + ")"
+	}
+	if config.OIDC != nil {
+		providers = append(providers, restweb.TeamSignIn(*config.OIDC, setupDirectory))
 	}
 	return providers, note, nil
 }

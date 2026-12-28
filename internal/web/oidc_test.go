@@ -1,0 +1,191 @@
+package restweb
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	restserver "github.com/leehosanganson/factory/internal/server"
+)
+
+const policyPath = "/ui/api/v1/teammates/sign-in"
+
+func teamHandler(t *testing.T) (*Handler, *fakeProviders, webSession) {
+	t.Helper()
+	h, f, _ := ssoHandler(t)
+	file := filepath.Join(t.TempDir(), "secret")
+	if err := os.WriteFile(file, []byte(googleClientSecret), 0600); err != nil {
+		t.Fatal(err)
+	}
+	config := restserver.OIDCConfig{Name: "Team", Issuer: f.server.URL + "/google", SignInProviderConfig: restserver.SignInProviderConfig{ClientID: googleClientID, ClientSecretFile: file}}
+	h.providers = []*SignInProvider{TeamSignIn(config, t.TempDir())}
+	owner, _, _ := signInAs(t, h, "owner", teammateOperatorPassword)
+	return h, f, owner
+}
+
+func TestOIDCSettingsAndRecovery(t *testing.T) {
+	h, f, owner := teamHandler(t)
+	session := newBrowser("192.0.2.3").request(h, "GET", "https://factory.example/ui/session", "", nil, false).Body.String()
+	if !strings.Contains(session, `"sign_in_names":{"oidc":"Team"}`) || !strings.Contains(session, `"sign_in_providers":["oidc"]`) {
+		t.Fatal("missing service")
+	}
+	f.discoveryStatus = 503
+	check := func(method, path, state string) {
+		t.Helper()
+		w := owner.send(t, h, method, path, "")
+		if w.Code != 200 || !strings.Contains(w.Body.String(), `"state":"`+state+`"`) || strings.Contains(w.Body.String(), googleClientSecret) || strings.Contains(w.Body.String(), "client_secret") {
+			t.Fatalf("expected %s, status %d", state, w.Code)
+		}
+	}
+	check("GET", policyPath, "unreachable")
+	newBrowser("192.0.2.6").passwordSession(t, h, "owner", teammateOperatorPassword)
+	f.discoveryStatus = 0
+	f.discoveryIssuer = "https://wrong.example"
+	check("POST", policyPath+"/test", "invalid")
+	f.discoveryIssuer = ""
+	check("POST", policyPath+"/test", "ok")
+	if f.keyFetches == 0 {
+		t.Fatal("keys not checked")
+	}
+	for _, body := range []string{`{"join":"everyone","issuer":"https://other.example"}`, `{"join":"admins","group":""}`} {
+		if owner.send(t, h, "PUT", policyPath, body).Code != 400 {
+			t.Fatal("accepted invalid policy")
+		}
+	}
+	if w := owner.send(t, h, "PUT", policyPath, `{"join":"everyone","group":"staff"}`); w.Code != 200 || !strings.Contains(w.Body.String(), `"group":"staff"`) {
+		t.Fatal("policy not saved")
+	}
+}
+
+func TestOIDCServiceUnavailable(t *testing.T) {
+	h, f, owner := teamHandler(t)
+	c := h.providers[0].team.config
+	if err := os.Remove(c.ClientSecretFile); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(owner.send(t, h, "GET", policyPath, "").Body.String(), `"state":"invalid"`) {
+		t.Fatal("missing secret reported healthy")
+	}
+	newBrowser("192.0.2.7").passwordSession(t, h, "owner", teammateOperatorPassword)
+	if err := os.WriteFile(c.ClientSecretFile, []byte(googleClientSecret), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, issuer := range []string{"http://team.example", "https://foo@example.invalid", f.server.URL + "/google?query=1"} {
+		c.Issuer = issuer
+		h.providers = []*SignInProvider{TeamSignIn(c, t.TempDir())}
+		if !strings.Contains(owner.send(t, h, "GET", policyPath, "").Body.String(), `"state":"invalid"`) {
+			t.Fatal("invalid issuer reported healthy")
+		}
+	}
+	h.providers = nil
+	if !strings.Contains(owner.send(t, h, "GET", policyPath, "").Body.String(), `"state":"off"`) {
+		t.Fatal("missing provider not off")
+	}
+}
+
+func TestOIDCChecks(t *testing.T) {
+	h, f, owner := teamHandler(t)
+	if owner.send(t, h, "PUT", policyPath, `{"join":"everyone","group":"staff"}`).Code != 200 {
+		t.Fatal("policy")
+	}
+	for field, value := range map[string]any{"iss": f.server.URL, "aud": "other", "nonce": "wrong", "exp": time.Now().Add(-time.Hour).Unix(), "sub": ""} {
+		f.claims = func(c map[string]any) { c["groups"] = []string{"staff"}; c[field] = value }
+		if got := newBrowser("192.0.2.5").providerSignIn(t, h, f, "oidc"); got != "/ui/#sign-in=failed" {
+			t.Fatalf("%s: %s", field, got)
+		}
+	}
+	f.claims = nil
+	login := func(want string) {
+		t.Helper()
+		if got := newBrowser("192.0.2.7").providerSignIn(t, h, f, "oidc"); got != want {
+			t.Fatalf("landed on %s, want %s", got, want)
+		}
+	}
+	login("/ui/#sign-in=unlinked")
+	f.claims = func(c map[string]any) { c["groups"] = []string{"staff"} }
+	login("/ui/")
+	f.claims = func(c map[string]any) { c["groups"] = []string{"former"} }
+	login("/ui/#sign-in=unlinked")
+	f.claims = func(c map[string]any) {
+		c["groups"] = []string{"staff"}
+		c["email"] = "renamed@example.com"
+		c["name"] = "New Name"
+	}
+	f.header = func(header map[string]string) { header["kid"] = "key-2" }
+	f.signWith = f.keys[1]
+	login("/ui/#sign-in=failed")
+	f.kid = "key-2"
+	login("/ui/")
+	if len(h.accounts.Teammates()) != 1 {
+		t.Fatal("renamed person received another account")
+	}
+}
+
+func TestOIDCJoinOnce(t *testing.T) {
+	h, f, owner := teamHandler(t)
+	login := func() string { return newBrowser("192.0.2.8").providerSignIn(t, h, f, "oidc") }
+	if login() != "/ui/#sign-in=unlinked" {
+		t.Fatal("joined without invite")
+	}
+	if owner.send(t, h, "PUT", policyPath, `{"join":"everyone","group":""}`).Code != 200 {
+		t.Fatal("policy")
+	}
+	var wg sync.WaitGroup
+	for range 2 {
+		wg.Go(func() {
+			if got := login(); got != "/ui/" {
+				t.Errorf("join: %s", got)
+			}
+		})
+	}
+	wg.Wait()
+	members := h.accounts.Teammates()
+	if len(members) != 1 || members[0].HasPassword {
+		t.Fatal("expected one passwordless member")
+	}
+	if _, err := h.accounts.SetTeammateEnabled(members[0].Username, false); err != nil || login() != "/ui/#sign-in=unlinked" {
+		t.Fatal("disabled person signed in")
+	}
+	if _, _, err := h.accounts.RemoveTeammate(members[0].Username); err != nil || login() != "/ui/#sign-in=unlinked" {
+		t.Fatal("removed person signed in")
+	}
+	if _, _, err := h.accounts.AddTeammateByEmail("Existing", "other@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	f.googleUser = "other"
+	if login() != "/ui/#sign-in=unlinked" || len(h.accounts.Teammates()) != 2 {
+		t.Fatal("joined with an existing email")
+	}
+}
+
+func TestOIDCInviteAndFlowBinding(t *testing.T) {
+	h, f, owner := teamHandler(t)
+	token, _ := createInviteAs(t, h, owner, `{"name":"Member"}`)
+	b := newBrowser("192.0.2.9")
+	begin := func() string {
+		start := b.postJSON(h, "/ui/sign-in/oidc/start", "", map[string]string{"purpose": "invite", "token": token, "username": "member"})
+		return f.authorize(t, providerURL(t, start))
+	}
+	if !strings.HasSuffix(b.returnFrom(t, h, strings.Replace(begin(), "state=", "state=x", 1)), "sign-in=failed") || f.tokenRequests != 0 {
+		t.Fatal("wrong state")
+	}
+	restarted, _, _ := teamHandler(t)
+	if b.returnFrom(t, restarted, begin()) != "/ui/#sign-in=failed" || f.tokenRequests != 0 {
+		t.Fatal("flow survived restart")
+	}
+	if b.returnFrom(t, h, begin()) != "/ui/" {
+		t.Fatal("could not accept invite")
+	}
+	if role, _ := b.signedInAs(h); role != "submitter" {
+		t.Fatal("not a member")
+	}
+	if w := b.request(h, "GET", "https://factory.example"+policyPath, "", nil, false); w.Code != 404 {
+		t.Fatal("member could read team sign-in settings")
+	}
+	if newBrowser("192.0.2.10").providerSignIn(t, h, f, "oidc") != "/ui/" {
+		t.Fatal("could not sign in with invite link established")
+	}
+}

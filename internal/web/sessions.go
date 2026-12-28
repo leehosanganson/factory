@@ -67,7 +67,7 @@ var (
 
 // KeepSessions stores sign-ins in store, so they survive a restart. Without it they live in process memory.
 func (h *Handler) KeepSessions(store restjobs.DashboardSessionStore) error {
-	for _, name := range []string{"google", "github"} {
+	for _, name := range []string{"google", "github", teamProvider} {
 		allowed := ""
 		if h.signInProvider(name) != nil {
 			allowed = "enabled"

@@ -39,12 +39,10 @@ const (
 	githubProvider   = "github"
 )
 
-// SignInProvider is an OAuth app at Google or GitHub that an account can sign
-// in with once the account has linked its identity there. Google is OpenID
-// Connect: the identity is the ID token's subject. GitHub is OAuth: the identity
-// is the numeric user ID that GET /user returns. Both use PKCE.
+// SignInProvider names a configured OAuth app. All providers use PKCE.
 type SignInProvider struct {
 	Name         string
+	team         *teamService
 	ClientID     string
 	clientSecret string
 	AuthorizeURL string
@@ -131,6 +129,9 @@ func (e providerError) Error() string { return string(e) }
 // access token is used at once and then dropped; nothing from the provider is
 // kept except the identity.
 func (p *SignInProvider) identity(ctx context.Context, flow *signInFlow, code string, now time.Time) (restserver.Identity, error) {
+	if p.team != nil {
+		return p.team.identity(ctx, flow, code)
+	}
 	form := url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {flow.redirectURI}, "client_id": {p.ClientID}, "client_secret": {p.clientSecret}, "code_verifier": {flow.verifier}}
 	var tokens struct {
 		AccessToken string `json:"access_token"`

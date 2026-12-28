@@ -39,11 +39,10 @@ var teammateFieldNames = map[string]bool{"role": true, "display_name": true, "en
 
 // accountFile is the setup-directory account file. Version 1 holds only the
 // operator's fields; version 2 adds the optional teammate fields, invites, team name
-// and member invites. The store always writes version 2, and leaves out what is empty or off.
+// and sign-in settings. The store always writes version 2, and leaves out what is empty or off.
 type accountFile struct {
-	Version  int     `json:"version"`
-	TeamName *string `json:"team_name,omitempty"`
-	// MembersCanInvite is left out while it is off, so an older Factory can still read the file.
+	Version          int           `json:"version"`
+	TeamName         *string       `json:"team_name,omitempty"`
 	OIDCJoin         string        `json:"oidc_join,omitempty"`
 	OIDCGroup        string        `json:"oidc_group,omitempty"`
 	MembersCanInvite bool          `json:"members_can_invite,omitempty"`
@@ -535,7 +534,7 @@ func (s *AccountStore) principalConfiguredLocked(principalID string) bool {
 	return false
 }
 
-// commitLocked publishes next, invites, the team name and the member invites switch as the
+// commitLocked publishes next, invites and the team settings as the
 // account file and makes them current, leaving out invites past their expiry. A failed write drops the
 // loaded state, so the next use reads what is on disk.
 func (s *AccountStore) commitLocked(next []storedAccount, invites []storedInvite) error {

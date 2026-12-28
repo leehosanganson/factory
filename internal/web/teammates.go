@@ -13,6 +13,8 @@ import (
 
 const (
 	teammatesPath       = "/ui/api/v1/teammates"
+	signInSettingsPath  = teammatesPath + "/sign-in"
+	testSignInPath      = signInSettingsPath + "/test"
 	teammateEmailPath   = teammatesPath + "/email"
 	teammateEnabledPath = teammatesPath + "/enabled"
 	teammateResetPath   = "/ui/api/v1/teammates/reset"
@@ -25,7 +27,7 @@ const (
 
 func isAccountPath(path string) bool {
 	switch path {
-	case accountNamePath, teammatesPath, teammateEmailPath, teammateEnabledPath, teamNamePath, memberInvitesPath, teammateResetPath, teammateRemovePath, teammateTwoStepResetPath, changePasswordPath, invitesPath, inviteRevokePath:
+	case accountNamePath, signInSettingsPath, testSignInPath, teammatesPath, teammateEmailPath, teammateEnabledPath, teamNamePath, memberInvitesPath, teammateResetPath, teammateRemovePath, teammateTwoStepResetPath, changePasswordPath, invitesPath, inviteRevokePath:
 		return true
 	}
 	return isTwoStepPath(path) || isAccountSignInPath(path)
@@ -63,6 +65,8 @@ func (h *Handler) serveAccounts(w http.ResponseWriter, r *http.Request) {
 		h.listTeammates(w)
 	case r.URL.Path == teammatesPath && r.Method == http.MethodPost && operator:
 		h.addTeammate(w, r)
+	case operator && h.accounts != nil && (r.URL.Path == signInSettingsPath && (r.Method == http.MethodGet || r.Method == http.MethodPut) || r.URL.Path == testSignInPath && r.Method == http.MethodPost):
+		h.teamSignInSettings(w, r)
 	case r.URL.Path == teammateEmailPath && r.Method == http.MethodPost && operator:
 		h.saveEmail(w, r)
 	case r.URL.Path == teammateEnabledPath && r.Method == http.MethodPost && operator:
@@ -367,7 +371,7 @@ func writeAccountFailure(w http.ResponseWriter, err error) {
 	}
 	status := http.StatusConflict
 	switch accountErr.Code {
-	case "email_invalid", "invalid_name", "invalid_username", "invalid_password", "same_password", "invalid_expiry", "invalid_team_name":
+	case "invalid_policy", "email_invalid", "invalid_name", "invalid_username", "invalid_password", "same_password", "invalid_expiry", "invalid_team_name":
 		status = http.StatusBadRequest
 	case "wrong_password", "wrong_code", "forbidden":
 		status = http.StatusForbidden
