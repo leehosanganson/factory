@@ -38,7 +38,7 @@ func (h *Handler) lockResult(w http.ResponseWriter, r *http.Request, result stri
 }
 
 // finishKept finishes the ticket of a result whose pages the person kept, when nothing else on it waits. The pages
-// stay kept when it cannot: a person who may not finish the ticket changes only the pages. An error means that trying
+// stay kept when it cannot: a person who may not finish the ticket leaves it open. An error means that trying
 // again may finish it.
 func (h *Handler) finishKept(ctx context.Context, person viewer, kept restjobs.Snapshot) error {
 	return h.moveKeptTicket(ctx, person, kept, func(ctx context.Context, tickets threadWriter, thread restjobs.ThreadSnapshot, run string) error {
@@ -83,14 +83,19 @@ func (h *Handler) reopenKept(ctx context.Context, person viewer, kept restjobs.S
 	})
 }
 
+// ticketRun is the run whose ticket a result belongs to. A combine has no ticket of its own. It belongs to the ticket of
+// the result it started from.
+func ticketRun(result restjobs.Snapshot) string {
+	if combine := result.Request.Combine; combine != nil {
+		return combine.Original
+	}
+	return result.ID
+}
+
 func (h *Handler) moveKeptTicket(ctx context.Context, person viewer, kept restjobs.Snapshot, move func(context.Context, threadWriter, restjobs.ThreadSnapshot, string) error) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishKeptTimeout)
 	defer cancel()
-	// A combine has no ticket of its own. It belongs to the ticket of the result it started from.
-	run := kept.ID
-	if combine := kept.Request.Combine; combine != nil {
-		run = combine.Original
-	}
+	run := ticketRun(kept)
 	person = person.fresh()
 	thread, tickets, err := person.TicketOf(ctx, run)
 	if err == nil {

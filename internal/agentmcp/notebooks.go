@@ -173,6 +173,14 @@ type createPage struct {
 	Title    string `json:"title" desc:"The page's title. Factory writes it as the first heading."`
 	Type     string `json:"type,omitempty" desc:"note, decision or research. A page is a note if you leave it out."`
 	Text     string `json:"text,omitempty" desc:"The page in Markdown, without the title."`
+	Ticket   string `json:"ticket,omitempty" desc:"The ticket this is for, by its asset ID, such as A-24. It shows there."`
+}
+
+type savedPage struct {
+	Link string `json:"link"`
+	Page string `json:"page"`
+	// Problems are the parts that Factory could not do. The page was saved.
+	Problems []string `json:"not_saved,omitempty"`
 }
 
 func runCreatePage(ctx context.Context, factory Factory, arguments createPage) (any, error) {
@@ -195,11 +203,24 @@ func runCreatePage(ctx context.Context, factory Factory, arguments createPage) (
 	if text := strings.TrimSpace(body); text != "" && text != "# "+title {
 		content += "\n" + strings.TrimSpace(strings.TrimPrefix(text, "# "+title+"\n")) + "\n"
 	}
+	link, err := factory.ticketFor(ctx, arguments.Ticket)
+	if err != nil {
+		return nil, err
+	}
+	var saved struct {
+		Page struct {
+			AssetID string `json:"asset_id"`
+		} `json:"page"`
+	}
 	for attempt := 1; attempt <= maxPageNames; attempt++ {
 		file := projectsfolder.PageFileName(title, attempt)
-		err = send(ctx, factory, http.MethodPut, base+"/"+file, map[string]any{"content": content, "base_hash": ""}, nil)
+		err = send(ctx, factory, http.MethodPut, base+"/"+file, map[string]any{"content": content, "base_hash": ""}, &saved)
 		if err == nil {
-			return map[string]string{"page": file, "link": factory.pageLink(arguments.Notebook, file)}, nil
+			answer := savedPage{Page: file, Link: factory.pageLink(arguments.Notebook, file)}
+			if link != nil && link(ctx, saved.Page.AssetID) != nil {
+				answer.Problems = []string{notLinked}
+			}
+			return answer, nil
 		}
 		if !hasCode(err, "page_exists") {
 			return nil, err

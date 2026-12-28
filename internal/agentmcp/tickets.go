@@ -349,6 +349,7 @@ type createTicket struct {
 	DueDate  string   `json:"due_date,omitempty" desc:"The day it is due, as YYYY-MM-DD."`
 	Labels   []string `json:"labels,omitempty" desc:"At most 5 labels of at most 24 characters."`
 	Goal     string   `json:"goal_id,omitempty" desc:"A goal of the same folder, by its id from list_goals."`
+	Ticket   string   `json:"ticket,omitempty" desc:"The ticket this is for, by its asset ID, such as A-24. It shows there."`
 }
 
 type savedTicket struct {
@@ -372,9 +373,14 @@ func runCreateTicket(ctx context.Context, factory Factory, arguments createTicke
 			return nil, err
 		}
 	}
+	link, err := factory.ticketFor(ctx, arguments.Ticket)
+	if err != nil {
+		return nil, err
+	}
 	var created struct {
 		Thread struct {
-			ID string `json:"id"`
+			ID      string `json:"id"`
+			AssetID string `json:"asset_id"`
 		} `json:"thread"`
 	}
 	if err := send(ctx, factory, http.MethodPost, "/v1/threads", body, &created); err != nil {
@@ -403,7 +409,10 @@ func runCreateTicket(ctx context.Context, factory Factory, arguments createTicke
 		settings = append(settings, ticketSetting{"agent", "agent", arguments.Agent})
 	}
 	answer := savedTicket{ID: created.Thread.ID, Link: factory.link("request", created.Thread.ID)}
-	answer.Problems = factory.saveSettings(ctx, created.Thread.ID, settings)
+	if link != nil && link(ctx, created.Thread.AssetID) != nil {
+		answer.Problems = []string{notLinked}
+	}
+	answer.Problems = append(answer.Problems, factory.saveSettings(ctx, created.Thread.ID, settings)...)
 	return answer, nil
 }
 
