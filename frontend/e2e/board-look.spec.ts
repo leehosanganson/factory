@@ -246,7 +246,7 @@ for (const colorScheme of ['light', 'dark'] as const) test(`Mine and Everyone ar
   const accent = await colour(page, 'accent');
   const chosen = '.board-scope [aria-pressed="true"]';
   expect(await look(chosen)).toEqual([clear, accent]);
-  expect(await page.locator(chosen).evaluate(el => getComputedStyle(el, '::after').height)).toBe('2px');
+  expect(await page.locator(chosen).evaluate(el => getComputedStyle(el, '::before').height)).toBe('2px');
   expect(await look('#new-request')).toEqual([clear, accent]);
   expect((await look('.board-scope'))[0]).toBe(clear);
   const inbox = '.sidebar nav a';

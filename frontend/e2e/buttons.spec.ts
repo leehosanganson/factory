@@ -3,14 +3,16 @@ import { contrast } from './colours.js';
 import { mockTickets, signIn, todoRow } from './tickets-mock.js';
 
 for (const touch of [false, true]) test.describe(touch ? 'touch' : 'mouse', () => {
-  test.use({ hasTouch: touch, viewport: { width: 1133, height: 665 }, reducedMotion: 'reduce' });
+  test.use({ hasTouch: touch, viewport: { width: 1133, height: 665 } });
   for (const colorScheme of ['light', 'dark'] as const) test(`flat buttons have one height and readable labels in ${colorScheme}`, async ({ page }) => {
-    await page.emulateMedia({ colorScheme });
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
     await mockTickets(page, [todoRow('one', 'Write a note')]);
     await signIn(page, test.info());
     const create = page.getByRole('button', { name: 'New ticket', exact: true }).first();
     const size = touch ? '44px' : '30px';
     await expect(create).toHaveCSS('height', size);
+    // An open group is not the board's main action.
+    await expect(page.locator('.done-lane .rows-toggle')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await create.click();
     const form = page.locator('.ticket-compose');
     await expect(form).toBeVisible();
