@@ -746,7 +746,10 @@ func (c *remoteWorkerClient) recordDownload(ctx context.Context, attempt remoteW
 		Copy *restjobs.WorkCopy `json:"copy,omitempty"`
 	}{remoteWorkerAttemptRequest{attempt.Generation, attempt.OwnerToken, attempt.WorkerID, attempt.BootID}, content, nil}
 	if c.delivery.Load() {
-		payload.Copy = &restjobs.WorkCopy{Base: info.Base, Commit: info.Commit, LeftOut: info.LeftOut, TooLarge: info.TooLarge}
+		payload.Copy = &restjobs.WorkCopy{LeftOut: info.LeftOut, TooLarge: info.TooLarge}
+		if info.Commit != "" {
+			payload.Copy.Base, payload.Copy.Commit = info.Base, info.Commit
+		}
 	} else if content == nil {
 		return errDownloadTooLarge
 	}

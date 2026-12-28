@@ -80,7 +80,8 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	// A private copy starts at the project commit. A possible provider write also counts: only explicit recovery may retry it.
 	const saved = "refs/factory/published"
-	since := "HEAD"
+	// Ordinary downloads include all ticket changes, even drafts already committed for recovery.
+	since := ws.SourceRevision.Commit
 	if thread && !notebook && (claim.FolderProject != nil || claim.Publication != nil && claim.Publication.Provider != "") {
 		since = saved
 		if !resume || remoteChangesGit(ctx, ws.WorktreePath, nil, "show-ref", "--verify", "--quiet", saved).Run() != nil {
@@ -324,7 +325,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	// Without GitHub there is no pull request, so the owner gets the change as
 	// a download instead. An upload can succeed even when its receipt is lost.
 	if (err == nil || !client.delivery.Load()) && harnessSucceeded && len(evidence.Changes) > 0 && claim.FolderProject == nil && (claim.Publication == nil || claim.Publication.Provider == "") {
-		if !client.saveDownload(ctx, claim.Attempt, ws.WorktreePath, job.Request.Task, copyInfo{}) {
+		if !client.saveDownload(ctx, claim.Attempt, ws.WorktreePath, job.Request.Task, copyInfo{Base: since}) {
 			evidence.Limitations = append(evidence.Limitations, restjobs.LimitationDownload)
 		}
 	}
@@ -385,16 +386,22 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		if !client.delivery.Load() || claim.FolderProject != nil {
 			return
 		}
-		copyCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		defer stop()
-		base := ws.SourceRevision.Commit
-		if since == saved {
-			var readErr error
-			base, readErr = remoteChangesOutput(remoteChangesGit(copyCtx, ws.WorktreePath, nil, "rev-parse", "--verify", saved))
-			if readErr != nil {
+		budget := 30 * time.Second
+		copyParent := ctx
+		if commit == "" {
+			copyParent = context.WithoutCancel(ctx)
+		} else if deadline, ok := ctx.Deadline(); ok {
+			// Reserve time for the intent and provider write before spending any on the copy.
+			budget = min(budget, time.Until(deadline)-15*time.Second)
+			if budget <= 0 {
+				log.Printf("job %s: skipping private copy to leave time for publication", job.ID)
 				return
 			}
 		}
+		copyCtx, stop := context.WithTimeout(copyParent, budget)
+		defer stop()
+		// The publication ref may name a push that never arrived.
+		base := ws.SourceRevision.Commit
 		if commit == "" {
 			if restworker.RemoveNestedRepositories(copyCtx, ws.WorktreePath) != nil {
 				return
