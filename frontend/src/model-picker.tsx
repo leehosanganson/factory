@@ -113,7 +113,7 @@ export function ModelPicker({ agent, snapshot, csrf, refresh }: { agent: AgentVi
       {manage && <div className="saved-key">
         <span className="muted">Key saved {savedDate(new Date(saved.saved_at))}</span>
         <button type="button" className="secondary" disabled={busy} onClick={() => { setKey(''); setEditing(pair); }}>Replace key</button>
-        <button type="button" className="secondary" disabled={busy} onClick={() => void removeKey()}>Remove saved key</button>
+        <button type="button" className="danger-text" disabled={busy} onClick={() => void removeKey()}>Remove saved key</button>
       </div>}
       {showKey && <>
         {warning && <p className="muted">{warning}</p>}
