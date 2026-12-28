@@ -26,11 +26,11 @@ A kitchen, a newsletter, a shop or an app: see the notes, pictures and tickets t
 
 ## Agents work like teammates
 
-Assign a ticket to an agent to start work. Mention one in a comment to ask a question. The ticket keeps the conversation, each result and its checks. Approve the work or send it back. Select a name to see what that person or agent is working on.
+Assign a ticket to an agent to start work. Mention one in a comment to ask a question. The ticket keeps what counts as finished, what was made, the conversation and each result with its checks. Approve the work or send it back. Select a name to see what that person or agent is working on.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/ticket-dark.webp">
-  <img src="docs/media/ticket-light.webp" alt="A ticket that is ready to review: Claude Code says what it changed, the check passed, Theo asks Pi a question and gets a reply, and the buttons Send back and Approve wait for Nora.">
+  <img src="docs/media/ticket-light.webp" alt="A ticket that is ready to review: a checklist with two of three success criteria done, the decision and the pull request it made, a question from Theo that Pi answers, and the buttons Send back and Approve wait for Nora.">
 </picture>
 
 ## Notes are the team's memory

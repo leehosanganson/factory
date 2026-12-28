@@ -39,7 +39,7 @@ async function openApp(page: Page, { address, heading, leaveOut = [] }: Open) {
     const [, id, entries] = /\/threads\/([^/?]+)(\/entries)?/.exec(route.request().url())!;
     if (route.request().method() !== 'GET') return route.fallback();
     if (entries) return route.fulfill({ json: { entries: state.entries[id] ?? [], has_more: false, next_cursor: '', mention_choices: sample.mentionChoices } });
-    return route.fulfill({ json: { thread: state.threads.find((thread) => thread.id === id), jobs: state.jobs[id] ?? [] } });
+    return route.fulfill({ json: { thread: state.threads.find((thread) => thread.id === id), jobs: state.jobs[id] ?? [], ...sample.extras[id] } });
   });
   await page.route('**/ui/api/v1/threads/*/presence', (route) => route.fulfill({ status: 204 }));
   await page.route('**/ui/api/v1/folder/notebooks**', (route) => {
@@ -75,7 +75,7 @@ const stills: [string, Open, { phone?: boolean; height?: number; prepare?: (page
     await page.getByRole('button', { name: 'Show canvas' }).click();
     await page.getByRole('button', { name: 'Show everything' }).click();
   } }],
-  ['ticket', { address: '#request/prices/page', heading: 'Add class prices to the website' }],
+  ['ticket', { address: '#request/prices/page', heading: 'Add class prices to the website' }, { height: 1060 }],
   ['goal', { address: '#goal/open', heading: 'Open the doors' }, { prepare: async (page) => {
     await page.getByRole('checkbox', { name: 'Test the kiln' }).check();
     await page.getByRole('button', { name: 'Test the kiln', exact: true }).click();
