@@ -29,7 +29,7 @@ buildGoModule {
 
   # Update when go.mod or go.sum changes: set it to lib.fakeHash, run
   # `nix build .#factory`, and copy the hash from the error.
-  vendorHash = "sha256-BTcVH9Qzpm0fMmEvoVaHyHDsFXbu5LFHtgBhUh6J/GI=";
+  vendorHash = "sha256-dc+NMJ5SzgabiJx9a86oaHP8AoaMPjQelH5XTutPRAU=";
 
   subPackages = [ "cmd/factory" ];
 
