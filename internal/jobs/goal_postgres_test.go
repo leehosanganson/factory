@@ -42,7 +42,7 @@ func TestPostgresGoalProposalCapacity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.CloseStore()
+	defer func() { _ = s.CloseStore() }()
 	g, err := s.CreateGoal("alice", GoalInput{Repository: "widget", Name: "Launch"})
 	if err != nil {
 		t.Fatal(err)
@@ -66,6 +66,15 @@ func TestPostgresGoalProposalCapacity(t *testing.T) {
 			if _, _, err = s.CreateTicketAs(id, "alice", input); err == nil {
 				t.Fatal("expected interruption")
 			}
+			schema := currentTestSchema(t, s.db)
+			if err = s.CloseStore(); err != nil {
+				t.Fatal(err)
+			}
+			reopened, err := NewPostgresStore(postgresDBForSchema(t, dsn, schema), goalLimitConfig())
+			if err != nil {
+				t.Fatal(err)
+			}
+			s = reopened
 			var n int
 			if err = s.db.QueryRow(`SELECT count(*) FROM factory_threads`).Scan(&n); err != nil || n != 1 {
 				t.Fatal(n, err)

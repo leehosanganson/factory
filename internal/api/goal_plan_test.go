@@ -87,6 +87,17 @@ func (test *handInTest) startPlan() (string, postgresHTTPWorkerClaim, string) {
 	return path, claim, id
 }
 
+func TestPostgresGoalPlanNeedsWorkerForProject(t *testing.T) {
+	test := newHandInTest(t)
+	goal := createGoalForTest(t, test.h, namedPrincipalToken("alice"), `{"project":"widget","name":"Menu"}`)
+	test.h.config.RepositoryAliases["other"] = struct{}{}
+	r := remoteRequest(test.h, "/v1/worker/claims", `{"claim_id":"elsewhere","worker_id":"http-worker","boot_id":"http-boot","repositories":["other"],"ready_agents":["pi"],"thread_sessions":true`+handInWorker+"}", remoteTestSecret)
+	if r.Code != 204 {
+		t.Fatal(r.Code)
+	}
+	planPost(t, test.h, "/v1/goals/"+goal.ID+"/plan", agentPlan, "agent", 409)
+}
+
 func TestPostgresGoalPlan(t *testing.T) {
 	test := newHandInTest(t)
 	path, claim, id := test.startPlan()
@@ -149,6 +160,14 @@ func TestPostgresGoalPlanLostAccess(t *testing.T) {
 			test := newHandInTest(t)
 			path, claim, id := test.startPlan()
 			alice := namedPrincipalToken("alice")
+			test.finished(claim, ticket("first.md", "Publish"))
+			var detail struct{ Proposals []restjobs.GoalProposal }
+			response := principalRequest(test.h, "GET", path, "", alice)
+			if json.Unmarshal(response.Body.Bytes(), &detail) != nil || len(detail.Proposals) != 1 {
+				t.Fatal(response.Body)
+			}
+			planPost(t, test.h, path+"/plan/send-back", `{"comment":"Another idea"}`, "", 200)
+			claim, _ = test.claimAs("second", handInWorker)
 			switch change {
 			case "close":
 				if r := principalRequest(test.h, "PUT", path, `{"closed":true}`, alice); r.Code != 200 {
@@ -171,7 +190,10 @@ func TestPostgresGoalPlanLostAccess(t *testing.T) {
 			if change == "close" {
 				status = 409
 			}
-			planPost(t, test.h, path+"/proposals/accept", `{"ids":["unknown"]}`, "accept", status)
+			planPost(t, test.h, path+"/proposals/accept", fmt.Sprintf(`{"ids":[%q]}`, detail.Proposals[0].ID), "accept", status)
+			if len(test.tickets(id)) != 0 {
+				t.Fatal("accepted a proposal after access was lost")
+			}
 		})
 	}
 }

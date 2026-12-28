@@ -34,8 +34,11 @@ func (h *Handler) canPlan(v viewer, alias, agent string) bool {
 	statuses := h.agentStatuses()
 	h.harness.mu.Lock()
 	defer h.harness.mu.Unlock()
-	for _, worker := range h.harness.isolation {
-		if worker.handIn && !worker.silent(h.now()) && slices.ContainsFunc(worker.ready, func(name string) bool { return (agent == "" || name == agent) && statuses[name].Ready }) {
+	for id, worker := range h.harness.isolation {
+		if !worker.handIn || worker.silent(h.now()) || h.harness.compute[id].paused || worker.offer == nil || !slices.Contains(worker.offer.projects, alias) {
+			continue
+		}
+		if slices.ContainsFunc(worker.offer.agents, func(name string) bool { return (agent == "" || name == agent) && statuses[name].Ready }) {
 			return true
 		}
 	}
