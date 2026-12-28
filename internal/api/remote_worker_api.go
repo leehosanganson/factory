@@ -579,7 +579,21 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	var projectReply *remoteProjectReplyDTO
 	_, handIn := store.(handInStore)
 	handIn = handIn && request.HandIn && inProject && mayHandIn(claim.Job, request.ThreadSessions && claim.ThreadID != "")
+	thread := claim.ThreadID
 	if reply {
+		thread = claim.Job.Request.Reply.ThreadID
+	}
+	planning := false
+	if plans, ok := h.manager.(proposalStore); handIn && ok {
+		goal, err := plans.PlanningGoal(thread)
+		if err != nil {
+			writeRemoteWorkerStoreError(w, err)
+			return
+		}
+		planning = goal != ""
+	}
+	if reply {
+		handIn = handIn && !planning
 		var earlier string
 		if task, earlier, err = h.replyPrompt(r.Context(), claim.Job.Request, inProject, handIn); errors.Is(err, restjobs.ErrNotFound) {
 			err = store.FinishRemoteAttempt(claim.Attempt, restjobs.StatusFailed, restjobs.VerificationEvidence{Failure: restjobs.FailureAccess, Checks: []restjobs.VerificationCheck{}, Limitations: []string{}})
@@ -599,19 +613,6 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	}
 	var agentPrompt string
 	if handIn && r.Header.Get("Factory-Agent-Prompt") == "1" {
-		thread := claim.ThreadID
-		if reply {
-			thread = claim.Job.Request.Reply.ThreadID
-		}
-		planning := false
-		if plans, ok := h.manager.(proposalStore); ok {
-			goal, err := plans.PlanningGoal(thread)
-			if err != nil {
-				writeRemoteWorkerStoreError(w, err)
-				return
-			}
-			planning = goal != ""
-		}
 		agentPrompt = h.handInPrompt(claim.Job.Request.Repository, thread, planning)
 	}
 	job := remoteJobDTO{ID: claim.Job.ID, Request: remoteRequestDTO{Repository: claim.Job.Request.Repository, Task: task, Reply: reply}}

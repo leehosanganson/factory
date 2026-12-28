@@ -153,6 +153,27 @@ func TestPostgresGoalPlanSendBack(t *testing.T) {
 	}
 }
 
+func TestPostgresGoalPlanMentionOnlyAnswers(t *testing.T) {
+	test := newHandInTest(t)
+	_, claim, id := test.startPlan()
+	test.finished(claim, ticket("idea.md", "First"))
+	entry, err := test.store.AddComment(t.Context(), restjobs.Comment{
+		ThreadID: id, Key: "mention", Author: "bob", Body: "@pi why?",
+		Directory: restjobs.MentionDirectory{{Mention: restjobs.Mention{Kind: "agent", ID: "pi", Name: "Product"}}},
+		Reply:     &restjobs.ReplyPolicy{Repository: "widget", ReadyAgents: []string{"pi"}},
+	})
+	if err != nil || len(entry.SkippedReplies) != 0 {
+		t.Fatal(err, entry.SkippedReplies)
+	}
+	reply, body := test.claimAs("reply", handInWorker)
+	if !strings.Contains(body, `"reply":true`) || strings.Contains(body, `"hand_in":true`) || strings.Contains(body, "your hand-in folder") {
+		t.Fatal("expected an answer without a hand-in folder")
+	}
+	if code, _ := test.finish(reply, "succeeded", ticket("extra.md", "Extra")); code != 400 {
+		t.Fatalf("unexpected hand-in: %d", code)
+	}
+}
+
 func TestPostgresGoalPlanQueueFull(t *testing.T) {
 	test := newHandInTest(t)
 	goal := createGoalForTest(t, test.h, namedPrincipalToken("alice"), `{"project":"widget","name":"Launch"}`)

@@ -15,6 +15,8 @@ A goal editor can ask a person or an agent to plan an open goal. Factory creates
 
 Factory creates the planning ticket and queues the agent together. If the queue is full, no ticket remains and you can choose another planner. Tickets it hands in are **proposals**, not work orders. A suggested assignee starts nothing. Notes are saved as usual. The discussion gives the number of suggestions and explains refusals without naming the tickets. Only people who can open the planning ticket see its proposals on the goal. An editor who can see a proposal can accept it, dismiss it or restore it. Acceptance creates one unassigned Todo for the editor and credits the agent. Another click, even by another editor, returns the same ticket.
 
+An agent mentioned in a comment on a planning ticket can only reply. It cannot hand in notes or tickets in that reply.
+
 People can plan on every store. Agent planning needs PostgreSQL and a connected Worker that can hand in tickets. The goal detail reports this as `can_plan_with_agents`. It also shows the open `plan` or null and visible pending `proposals`. The list shows `plan_state` (none, working or review) and the number of visible proposals.
 
 ## Progress and pull requests

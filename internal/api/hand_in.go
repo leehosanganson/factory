@@ -225,6 +225,9 @@ func (h *Handler) handInRun(jobID string) (*handInRun, error) {
 		if err != nil {
 			return nil, err
 		}
+		if goal != "" && job.Request.Reply != nil {
+			return nil, restjobs.ErrInvalidInput
+		}
 	}
 	_, enabled := h.enabledPerson(id)
 	return &handInRun{h: h, proposals: plans, thread: threadID, goal: goal, agent: agent, job: job.ID, folder: job.Request.Repository, person: h.backgroundViewer(id, h.accessReader()), enabled: enabled || h.isAdmin(id), label: agentCreditName(label)}, nil
