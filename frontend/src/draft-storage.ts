@@ -19,16 +19,21 @@ const followupPrefix = 'factory.followup.v1:';
 const answerPrefix = 'factory.answer.v1:';
 const notesPrefix = 'factory.notes.v1:';
 
-function read(key: string): string | null {
-  try { return window.sessionStorage.getItem(key); } catch { return null; }
+type Store = 'sessionStorage' | 'localStorage';
+function read(key: string, store: Store = 'sessionStorage'): string | null {
+  try { return window[store].getItem(key); } catch { return null; }
 }
 
-function write(key: string, value: string) {
+function write(key: string, value: string, store: Store = 'sessionStorage') {
   try {
-    if (value) window.sessionStorage.setItem(key, value);
-    else window.sessionStorage.removeItem(key);
+    if (value) window[store].setItem(key, value);
+    else window[store].removeItem(key);
   } catch { /* The text then lasts only as long as this page. */ }
 }
+
+const orderKey = 'factory.discussion.order';
+export const oldestFirst = () => read(orderKey, 'localStorage') === 'oldest';
+export const saveOrder = (oldest: boolean) => write(orderKey, oldest ? 'oldest' : '', 'localStorage');
 
 const settingsPrefix = 'factory.settings.draft:';
 
