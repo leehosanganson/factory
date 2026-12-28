@@ -2,6 +2,7 @@
 //   1. Files must not import each other in a loop. `loopLinks` lists the links that still make one.
 //   2. The shared parts, editor/ and live/ must not import a screen. `extra` lists what they use beside `shared`.
 // Remove links from both lists where you can. A link that is gone must leave its list.
+//   3. The tokens and values docs/ux/taste.md names must match src/styles/base.css, the way the code decides.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -58,6 +59,22 @@ const links = files.flatMap((file) => {
 });
 
 const problems = [];
+
+// Every `--token` in taste.md must exist. A table row that starts with one gives its value, or its light and dark values, and must equal base.css.
+const css = readFileSync(join(root, 'styles/base.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+// The first :root block is the page's own; later ones are a phone's or a theme's override.
+const tokens = new Map([...css.match(/:root\s*\{([^}]*)\}/)[1].matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/g)].map(([, name, value]) => [name, value.trim().replace(/\s+/g, ' ')]));
+const taste = readFileSync(join(root, '../../docs/ux/taste.md'), 'utf8');
+for (const name of new Set(taste.match(/`--[a-z0-9-]+`/g)?.map((token) => token.slice(1, -1)))) if (!tokens.has(name)) problems.push(`taste.md: ${name} is not in base.css`);
+for (const [row] of taste.matchAll(/^[ \t]*\|\s*`?--[a-z].*$/gm)) {
+  const [first, ...values] = row.split('|').slice(1, -1).map((cell) => cell.trim());
+  const name = first.match(/--[a-z0-9-]+/)[0];
+  const [light, dark] = values.map((value) => value.replace(/^`|`$/g, ''));
+  const wanted = dark ? `light-dark(${light}, ${dark})` : light;
+  const value = tokens.get(name);
+  if (value?.toLowerCase() !== wanted?.toLowerCase()) problems.push(`taste.md: ${name} is ${wanted}, base.css has ${value ?? 'no such token'}`);
+}
+
 const key = (link) => `${link.from} -> ${link.to}`;
 
 for (const [part, names] of Object.entries(extra)) {
