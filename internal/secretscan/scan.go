@@ -38,6 +38,9 @@ type Result struct {
 	Checked  bool      `json:"checked"`
 }
 
+// Incomplete is a check that did not finish. Its list is empty, never null.
+func Incomplete() Result { return Result{Findings: []Finding{}} }
+
 func (r Result) Clean() bool { return r.Checked && r.Total == 0 }
 func (r Result) Valid() bool {
 	if r.Clean() || r.Total < 0 || len(r.Findings) != min(maxFindings, r.Total) {
@@ -90,7 +93,7 @@ func Scan(parent context.Context, pieces []Piece) Result {
 	select {
 	case slots <- struct{}{}:
 	case <-ctx.Done():
-		return Result{}
+		return Incomplete()
 	}
 	done := make(chan Result, 1)
 	go func() {
@@ -101,12 +104,12 @@ func Scan(parent context.Context, pieces []Piece) Result {
 	case r := <-done:
 		return r
 	case <-ctx.Done():
-		return Result{}
+		return Incomplete()
 	}
 }
 
 func check(ctx context.Context, pieces []Piece) Result {
-	var r Result
+	r := Incomplete()
 	before := failures.Load()
 	s := scanner()
 	if s == nil {

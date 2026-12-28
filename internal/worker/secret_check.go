@@ -127,6 +127,15 @@ func (s *publicationScan) delta(base, tip string) error {
 		if old == newID {
 			continue
 		}
+		if size, err := s.git(32, "cat-file", "-s", newID); err != nil {
+			return errIncomplete
+		} else if n, err := strconv.Atoi(strings.TrimSpace(size)); err != nil || n > secretscan.MaxFile {
+			// Too large to read, but fine when the remote already has it.
+			if err == nil && s.published(newID) {
+				continue
+			}
+			return errIncomplete
+		}
 		data, err := s.object("blob", newID, secretscan.MaxFile)
 		if err != nil {
 			return err
@@ -253,7 +262,7 @@ func (s *publicationScan) restart() {
 func CheckPublication(parent context.Context, worktree, base, tip string, change restprovider.Change, join bool) (string, secretscan.Result) {
 	ctx, cancel := context.WithTimeout(parent, secretscan.Timeout)
 	defer cancel()
-	incomplete := secretscan.Result{}
+	incomplete := secretscan.Incomplete()
 	if len(base) != len(tip) || len(base) != 40 && len(base) != 64 {
 		return tip, incomplete
 	}

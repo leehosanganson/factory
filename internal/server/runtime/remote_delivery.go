@@ -80,7 +80,6 @@ func (c *remoteWorkerClient) takeDelivery(parent context.Context, config restser
 			return
 		}
 		var change restprovider.Change
-		// Without its description the work cannot be sent. Say that nothing was.
 		change, ready = restoreDescription(&d, held)
 		if ready && !d.Allowed {
 			_, r := restworker.CheckPublication(ctx, worktree, cmp.Or(d.Published, ws.SourceRevision.Commit), d.Commit, change, false)
@@ -105,13 +104,13 @@ func (c *remoteWorkerClient) takeDelivery(parent context.Context, config restser
 	if out != nil {
 		result["outcome"] = out
 	}
+	if out != nil && held != "" {
+		// The work is sent. A lost answer is found again by job and commit.
+		_ = os.Remove(held)
+	}
 	// Retry only the acknowledgement. Never repeat a provider write after losing its answer.
 	for parent.Err() == nil {
 		_, err = c.do(parent, http.MethodPost, path, result, nil)
-		if err == nil && out != nil && held != "" {
-			// Factory has recorded the delivery, so no recovery needs this again.
-			_ = os.Remove(held)
-		}
 		var retry remoteWorkerRetryableError
 		if !errors.As(err, &retry) || !waitRemoteWorkerRetry(parent) {
 			return
@@ -131,11 +130,14 @@ func heldDescription(d restjobs.DeliveryTask, worktree string) string {
 	return filepath.Join(filepath.Dir(worktree), "held-"+local.Digest)
 }
 
+// restoreDescription reads the held description. When that file is lost, the
+// approved commit still goes out, with a plain title instead.
 func restoreDescription(d *restjobs.DeliveryTask, held string) (change restprovider.Change, ok bool) {
 	if held != "" {
 		text, err := os.ReadFile(held)
 		if err != nil || "held-"+fmt.Sprintf("%x", sha256.Sum256(text)) != filepath.Base(held) {
-			return change, false
+			d.Text, _ = json.Marshal(restprovider.Change{JobID: d.JobID})
+			return restprovider.Change{JobID: d.JobID}, true
 		}
 		d.Text = text
 	}

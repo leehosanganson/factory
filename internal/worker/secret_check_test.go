@@ -121,10 +121,12 @@ func TestPublishedBlobs(t *testing.T) {
 	git := func(args ...string) string { return nestedGit(t, dir, args...) }
 	token := strings.Join([]string{"ghp_", "h1KsYv9BcM6GHu3jPe5TzRk2nQ7VxAb4Ww89"}, "")
 	nestedWrite(t, filepath.Join(dir, "original"), token)
-	git("add", "original")
+	nestedWrite(t, filepath.Join(dir, "large"), strings.Repeat("ordinary text\n", 400<<10))
+	git("add", "original", "large")
 	git("commit", "-qm", "existing")
 	base := git("rev-parse", "HEAD")
 	git("mv", "original", "renamed")
+	git("mv", "large", "larger")
 	git("commit", "-qm", "move")
 	check := func(base string) {
 		t.Helper()

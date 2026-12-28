@@ -180,6 +180,22 @@ func TestRetryChecksSecrets(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if !approve {
+			// Bob holds the ticket now, but may not read Alice's earlier run.
+			if _, err := s.db.Exec("UPDATE factory_threads SET owner='bob' WHERE id=$1", thread); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.db.Exec("UPDATE factory_jobs SET submitter='bob' WHERE id=$1", job.ID); err != nil {
+				t.Fatal(err)
+			}
+			_, hint, err := s.PublicationContext(ctx, job.ID, task.Policy)
+			if err != nil || strings.Contains(hint, "main.go") || !strings.Contains(hint, "environment") {
+				t.Fatal("gave the locations to someone who may not read them", err)
+			}
+			if _, err := s.db.Exec("UPDATE factory_jobs SET submitter='alice' WHERE id=$1", job.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
 		base, hint, err := s.PublicationContext(ctx, job.ID, task.Policy)
 		if err != nil {
 			t.Fatal(err)

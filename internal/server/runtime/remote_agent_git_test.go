@@ -442,10 +442,10 @@ func TestAllowOnlyHeldCommit(t *testing.T) {
 			t.Fatal(err)
 		}
 		client.takeDelivery(t.Context(), config)
-		if !ack.Absent || ack.Outcome != nil {
-			t.Errorf("%s description: did not report absence", damage)
+		if ack.Outcome == nil || ack.Outcome.Commit != held.Commit {
+			t.Errorf("%s description: did not send the approved commit", damage)
 		}
-		ack.Absent = false
+		ack.Outcome = nil
 	}
 	if err = os.WriteFile(path, original, 0600); err != nil {
 		t.Fatal(err)
