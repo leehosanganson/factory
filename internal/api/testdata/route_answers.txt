@@ -476,9 +476,26 @@
 /v1/events/{event}
 /v1/events/{event}?revision=1
 
+  dashboard admin, dashboard submitter, submitter token: GET HEAD PUT PATCH DELETE OPTIONS 404 not_found; POST 400 invalid_request
+  operator token, shared key: GET HEAD PUT PATCH DELETE OPTIONS 405 "POST" method_not_allowed; POST 400 invalid_request
+  worker token, no sign-in: any 401 unauthenticated
+/v1/goals/{goal}/plan
+/v1/goals/{goal}/proposals/accept
+/v1/threads/{thread}/comments
+/v1/threads/{thread}/jobs
+/v1/goals/{goal}/plan/send-back
+
+  dashboard admin, dashboard submitter, submitter token: any 404 not_found
+  operator token, shared key: GET HEAD PUT PATCH DELETE OPTIONS 405 "POST" method_not_allowed; POST 404 not_found
+  worker token, no sign-in: any 401 unauthenticated
+/v1/goals/{goal}/proposals/dismiss
+/v1/goals/{goal}/proposals/restore
+
   dashboard admin, dashboard submitter, submitter token: any 404 not_found
   operator token, shared key: any 405 "GET, PUT, DELETE" method_not_allowed
   worker token, no sign-in: any 401 unauthenticated
+/v1/goals/{goal}/plan/
+/v1/goals/{goal}/proposals/invalid
 /v1/goals/
 /v1/goals/{goal}/
 /v1/goals/{goal}/extra
@@ -489,12 +506,6 @@
   worker token, no sign-in: any 401 unauthenticated
 /v1/threads
 /v1/threads?limit=5
-
-  dashboard admin, dashboard submitter, submitter token: GET HEAD PUT PATCH DELETE OPTIONS 404 not_found; POST 400 invalid_request
-  operator token, shared key: GET HEAD PUT PATCH DELETE OPTIONS 405 "POST" method_not_allowed; POST 400 invalid_request
-  worker token, no sign-in: any 401 unauthenticated
-/v1/threads/{thread}/comments
-/v1/threads/{thread}/jobs
 
   dashboard admin, dashboard submitter, submitter token: GET HEAD PUT PATCH DELETE OPTIONS 404 not_found; POST 200
   operator token, shared key: GET HEAD PUT PATCH DELETE OPTIONS 405 "POST" method_not_allowed; POST 200

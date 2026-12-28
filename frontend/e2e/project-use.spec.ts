@@ -348,7 +348,7 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     await expectNoHorizontalScroll(page);
   });
 
-  test('goals show their project in full and bars of one length', async ({ page }) => {
+  test('goals show their project in full and line up what comes next', async ({ page }) => {
     const goal = (id: string, name: string, done: number) => ({ id, name, project: 'bakery', closed: false, progress: { total: 3, done, in_progress: 3 - done, needs_attention: 0 } });
     await openProjects(page, { projects: [bakery()] });
     await page.route('**/ui/api/v1/goals', route => route.fulfill({ json: { goals: [goal('g1', 'Grow wholesale orders', 1), goal('g2', 'Publish the summer menu for the whole neighbourhood', 3)] } }));
@@ -356,10 +356,9 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     const names = page.locator('.goal-card .folder-name');
     await expect(names).toHaveText(['Bakery / Opening plan', 'Bakery / Opening plan']);
     for (const part of await names.locator('span').all()) expect(await part.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
-    const bars = await page.locator('.goal-list progress').evaluateAll(found => found.map(bar => Math.round(bar.getBoundingClientRect().width)));
-    expect(bars).toHaveLength(2);
-    expect(bars[0]).toBeGreaterThan(0);
-    expect(bars[0]).toBe(bars[1]);
+    const starts = await page.locator('.goal-list .goal-next').evaluateAll(found => found.map(next => Math.round(next.getBoundingClientRect().left)));
+    expect(starts).toHaveLength(2);
+    expect(starts[0]).toBe(starts[1]);
     await expectNoHorizontalScroll(page);
   });
 

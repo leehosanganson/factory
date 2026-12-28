@@ -129,7 +129,9 @@ func (h *Handler) takeHandIn(ctx context.Context, records handInStore, attempt r
 			}
 			if reason != "" {
 				result = "`" + shownLine(file.Name, maxHandInName) + "`: " + string(reason)
-				if file.Name == "" {
+				if run.goal != "" && file.Name != "" {
+					result = fmt.Sprintf("File %d: %s", i+1, reason)
+				} else if file.Name == "" {
 					result = fmt.Sprintf("%d more: %s", handIn.More, reason)
 				}
 				result = "-" + result
@@ -178,15 +180,17 @@ func handInLimits(files []restjobs.HandInFile, maxTaskBytes int) []error {
 
 // handInRun is one run whose files are made now. The person's rights are read again for each request.
 type handInRun struct {
-	h       *Handler
-	records handInStore
-	plan    *restjobs.HandInPlan
-	attempt restjobs.AttemptHandle
-	job     string
-	folder  string
-	person  viewer
-	enabled bool
-	label   string
+	proposals           proposalStore
+	h                   *Handler
+	records             handInStore
+	plan                *restjobs.HandInPlan
+	attempt             restjobs.AttemptHandle
+	job                 string
+	thread, goal, agent string
+	folder              string
+	person              viewer
+	enabled             bool
+	label               string
 }
 
 func (h *Handler) handInRun(jobID string) (*handInRun, error) {
@@ -194,9 +198,10 @@ func (h *Handler) handInRun(jobID string) (*handInRun, error) {
 	if err != nil {
 		return nil, err
 	}
+	threadID := ""
 	onTicket := false
 	if store, ok := h.manager.(restjobs.ThreadStore); ok && job.Request.Reply == nil {
-		threadID, err := store.JobThreadID(context.Background(), jobID)
+		threadID, err = store.JobThreadID(context.Background(), jobID)
 		if err != nil {
 			return nil, err
 		}
@@ -205,14 +210,27 @@ func (h *Handler) handInRun(jobID string) (*handInRun, error) {
 	if !mayHandIn(job, onTicket) {
 		return nil, restjobs.ErrInvalidInput
 	}
+	agent := job.ClaimedAgent
 	id, label := job.Submitter, ""
 	if reply := job.Request.Reply; reply != nil {
+		threadID, agent = reply.ThreadID, reply.Agent
 		id, label = reply.RequestedBy, reply.AgentName
 	} else if agent := job.ClaimedAgent; agent != "" {
 		label = agentLabel(agent, h.agentStatuses())
 	}
+	goal := ""
+	plans, ok := h.manager.(proposalStore)
+	if ok && threadID != "" {
+		goal, err = plans.PlanningGoal(threadID)
+		if err != nil {
+			return nil, err
+		}
+		if goal != "" && job.Request.Reply != nil {
+			return nil, restjobs.ErrInvalidInput
+		}
+	}
 	_, enabled := h.enabledPerson(id)
-	return &handInRun{h: h, job: job.ID, folder: job.Request.Repository, person: h.backgroundViewer(id, h.accessReader()), enabled: enabled || h.isAdmin(id), label: agentCreditName(label)}, nil
+	return &handInRun{h: h, proposals: plans, thread: threadID, goal: goal, agent: agent, job: job.ID, folder: job.Request.Repository, person: h.backgroundViewer(id, h.accessReader()), enabled: enabled || h.isAdmin(id), label: agentCreditName(label)}, nil
 }
 
 // agentCreditName is an agent's label without the marks that the credit of a ticket and of a note cannot hold.
@@ -404,8 +422,11 @@ func withoutUnknownHead(text string) string {
 // addHandIn puts the list of what was made and refused after the run's answer, which gives way when both are too long.
 func addHandIn(evidence *restjobs.VerificationEvidence, results []string) {
 	var made, refused []string
+	suggestions := 0
 	for _, result := range results {
-		if link, ok := strings.CutPrefix(result, "+"); ok {
+		if strings.HasPrefix(result, "+Suggestion:") {
+			suggestions++
+		} else if link, ok := strings.CutPrefix(result, "+"); ok {
 			made = append(made, "- "+link)
 		} else {
 			refused = append(refused, "- "+strings.TrimPrefix(result, "-"))
@@ -415,6 +436,11 @@ func addHandIn(evidence *restjobs.VerificationEvidence, results []string) {
 		refused = append(refused[:maxShownRefusals], fmt.Sprintf("- %d more", more))
 	}
 	var parts []string
+	if suggestions == 1 {
+		parts = append(parts, "Suggested 1 ticket.")
+	} else if suggestions > 1 {
+		parts = append(parts, fmt.Sprintf("Suggested %d tickets.", suggestions))
+	}
 	if len(made) > 0 {
 		parts = append(parts, "Made:\n"+strings.Join(made, "\n"))
 	}

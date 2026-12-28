@@ -1644,6 +1644,10 @@ func (h *Handler) writeManagerError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "goal_limit", "Factory already holds the most goals or requests it can keep here.")
 	case errors.Is(err, restjobs.ErrGoalClosed):
 		writeError(w, http.StatusConflict, "goal_closed", "This goal is closed. Reopen it before adding requests.")
+	case errors.Is(err, restjobs.ErrPlanRunning):
+		writeError(w, 409, "plan_running", "A plan is already open.")
+	case errors.Is(err, restjobs.ErrPlanGoal):
+		writeError(w, http.StatusConflict, "plan_goal_fixed", "A planning ticket must stay with its goal.")
 	case errors.Is(err, restjobs.ErrGoalProjectMismatch):
 		writeError(w, http.StatusConflict, "goal_project_mismatch", "A request can only join a goal in its own project.")
 	case errors.Is(err, restjobs.ErrEventForbidden):

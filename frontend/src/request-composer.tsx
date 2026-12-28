@@ -12,7 +12,7 @@ import { AssigneePicker, agentValue, anyAgent, assigneeOptions, parseAssignee } 
 import type { Person } from './thread-owner';
 import { setupBlockedReason } from './draft-setup';
 import { loadCompose, loadComposeFor, saveCompose, saveComposeFor, type StoredDraft, type TicketDetails } from './draft-storage';
-import { GoalSelect } from './goals';
+import { GoalSelect, type GoalRef } from './goals';
 import { useFolderLabel } from './folder-names';
 import { RepositoryField, useRecentFolders } from './repository-field';
 import { StartFromTemplate, takeNextStart } from './request-templates';
@@ -67,8 +67,10 @@ export function RequestComposer({ repositories, agents, people, labels, queueBlo
   const [goal, setGoal] = useState(() => loadComposeFor().goal);
   useEffect(() => saveComposeFor(project, goal, details), [project, goal, details]);
   const [assignee, setAssignee] = useState(() => startingAgent(agents));
-  // offer is the folder of the project page this was opened from, while a draft for another project stays as it is.
-  const [offer, setOffer] = useState('');
+  // offer is the project or goal whose page this was opened from, while a draft for another one stays as it is.
+  const [offer, setOffer] = useState<{ project: string; goal?: GoalRef } | null>(null);
+  // The goal it was opened from is known before the list of goals is, and also when that list does not load.
+  const [startGoal, setStartGoal] = useState<GoalRef>();
   const label = useFolderLabel();
   const { remember } = useRecentFolders();
   const [adding, setAdding] = useState(false);
@@ -90,6 +92,11 @@ export function RequestComposer({ repositories, agents, people, labels, queueBlo
 
   useKeyboardInset(open);
   useShortcut('c', () => trigger.current?.click());
+
+  function moveTo(place: { project: string; goal?: GoalRef }) {
+    setProject(place.project);
+    setGoal(place.goal?.id ?? '');
+  }
 
   const returnTo = useRef<string | undefined>(undefined);
   function cancel() {
@@ -150,10 +157,11 @@ export function RequestComposer({ repositories, agents, people, labels, queueBlo
       leaveToast();
       const start = takeNextStart();
       returnTo.current = start && 'folders' in start ? start.returnTo : undefined;
-      setOffer('');
+      setOffer(null);
       if (start && 'folders' in start) {
-        if (!repository || (!task.trim() && !goal)) setProject(start.project);
-        else if (!start.folders.includes(repository)) setOffer(start.project);
+        setStartGoal(start.goal);
+        if (start.goal ? !task.trim() : !repository || (!task.trim() && !goal)) moveTo(start);
+        else if (start.goal ? start.goal.id !== goal : !start.folders.includes(repository)) setOffer(start);
       } else if (start) {
         if (start.project) setProject(start.project);
         setGoal('');
@@ -187,22 +195,21 @@ export function RequestComposer({ repositories, agents, people, labels, queueBlo
         <textarea id="draft-body" aria-label="Description" rows={3} maxLength={Math.max(0, 262143 - title.length)} value={body} placeholder="Description" onChange={event => write(title, event.currentTarget.value)}/>
         <div className="draft-chips">
           <div className="composer-project" data-state={!projectMissing ? 'set' : task.trim() ? 'needed' : 'empty'}>
-            <RepositoryField id="draft-repository" label="Project" hideLabel repositories={repositories} value={repository} onChange={(value) => { setProject(value); setGoal(''); setOffer(''); }}/>
+            <RepositoryField id="draft-repository" label="Project" hideLabel repositories={repositories} value={repository} onChange={(value) => { setProject(value); setGoal(''); setOffer(null); }}/>
           </div>
           <AssigneePicker id="draft-assignee" value={assignee} options={options} onPick={setAssignee}/>
           <Select id="draft-state" triggerLabel="State" listboxLabel="State" value={starting ? 'start' : 'todo'} onChange={event => setAssignee(event.currentTarget.value === 'todo' ? '' : startingAgent(agents))}>
             <option value="todo">Todo</option><option value="start">Start now</option>
           </Select>
           <DraftFields details={details} labels={labels} change={setDetails}/>
-          <GoalSelect id="draft-goal" repository={repository} value={goal} onChange={setGoal} hideWhenEmpty hideLabel/>
+          <GoalSelect id="draft-goal" repository={repository} value={goal} current={startGoal?.id === goal ? startGoal : undefined} onChange={setGoal} hideWhenEmpty hideLabel/>
         </div>
         <ResultDestination project={repository}/>
         {(offer || (restored && task.trim() !== '')) && <p className="draft-kept" role="note">Draft kept{offer && <button type="button" className="quiet" onClick={() => {
-          setProject(offer);
-          setGoal('');
-          setOffer('');
+          moveTo(offer);
+          setOffer(null);
           field.current?.focus();
-        }}>Move to {label(offer).text}</button>}</p>}
+        }}>Move to {offer.goal?.name ?? label(offer.project).text}</button>}</p>}
         {reason && <p className={projectMissing ? 'sr-only' : 'muted disabled-reason'} id="assign-reason">{reason}</p>}
         {ticketError && <p className="draft-error" data-message="error">{ticketError}</p>}
         <div className="composer-actions request-send" data-starting={starting || undefined}>

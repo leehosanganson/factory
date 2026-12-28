@@ -65,7 +65,7 @@ When('I give it to {string}', async ({ page }, name: string) => {
   await review(page).getByRole('button', { name: /^Assignee/ }).click();
   await page.getByRole('menuitemradio', { name, exact: true }).click();
 });
-Then('the ticket is with {string}', ({ page }, name: string) => expect(review(page).getByRole('button', { name: `Assignee: ${name}`, exact: true })).toBeVisible());
+Then('the ticket is with {string}', ({ page }, name: string) => expect(review(page).getByRole('button', { name: new RegExp(`^Assignee: ${name}(, waiting for (you|them))?$`) })).toBeVisible());
 Then('the ticket says {string}', ({ page }, status: string) => expect(review(page).getByText(status, { exact: true }).first()).toBeVisible({ timeout: 45_000 }));
 When('I comment {string}', ({ page }, words: string) => comment(page, words));
 Then('I read the comment {string}', ({ page }, words: string) => expect(review(page).getByText(words)).toBeVisible());

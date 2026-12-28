@@ -19,6 +19,18 @@ Feature: Plan the work ahead
     When I complete the ticket "Buy seeds"
     Then the goal "A garden in May" is at "1 of 1 done"
 
+  Scenario: Let an agent plan a rough goal and pick from its proposals
+    Given "Sam" is on the team
+    When I set the goal "A garden in May" for "Garden"
+    And I make "Claude Code" the planner of the goal "A garden in May"
+    Then the goal "A garden in May" waits with 3 proposals
+    When I add the proposals "Dig the beds" and "Buy the seeds" to the goal "A garden in May"
+    Then the goal "A garden in May" has the tickets "Dig the beds" and "Buy the seeds"
+    When I open the Board
+    And I open the ticket "Dig the beds"
+    And I give it to "Sam"
+    Then the ticket is with "Sam"
+
   Scenario: Give someone the same work every weekday
     Given "Sam" is on the team
     When I schedule "Water the plants" in "Garden" for "Sam" every weekday at 9:00

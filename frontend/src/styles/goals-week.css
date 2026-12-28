@@ -6,7 +6,7 @@
 .row-detail { display: inline-block; max-width: 100%; margin-inline-end: var(--space-2); vertical-align: top; }
 .row-detail:last-child { margin-inline-end: 0; }
 /* An empty state is text between hairlines, like the lists it stands in for. */
-.goals-page .empty, .goal-page .empty { border: 0; border-block: 1px solid var(--line); border-radius: 0; padding: var(--space-4) 0; text-align: left; }
+.goals-page .empty, .goal-page .empty { border: 0; border-block: 1px solid var(--line); border-radius: 0; box-shadow: none; background: none; padding: var(--space-4) 0; text-align: left; }
 .goals-page .empty p, .goal-page .empty p { margin: 0; }
 .goal-list, .goal-requests { gap: 0; }
 .goal-list .goal-card, .workbench .digest-panel .digest-group {
@@ -17,12 +17,34 @@
   background: transparent;
   padding: var(--space-2) 0;
 }
-.goal-list .goal-card { grid-template-columns: minmax(0, 1fr) minmax(28rem, 52%); gap: var(--space-4); align-items: center; }
-.goal-status { display: grid; grid-template-columns: minmax(0, 1fr) 13rem; align-items: center; gap: 12px; }
-.goal-status .goal-progress { grid-area: 1 / 1; grid-template-columns: max-content minmax(0, 1fr); }
-.goal-status progress { grid-area: 2 / 1 / auto / -1; }
-.goal-status .goal-facts { grid-area: 1 / 2; justify-content: end; flex-wrap: nowrap; white-space: nowrap; }
-.goal-status .goal-facts .ticket-due { margin-left: auto; }
+.goal-list .goal-card { grid-template-columns: minmax(0, 1fr) minmax(8rem, 12rem) 13rem; gap: var(--space-4); align-items: center; }
+.goal-list .goal-facts { grid-column: 3; justify-content: end; flex-wrap: nowrap; white-space: nowrap; }
+.goal-list .goal-facts .ticket-due { margin-left: auto; }
+.goal-next { grid-column: 2; color: var(--muted); font-size: var(--text); font-variant-numeric: tabular-nums; }
+.goal-next[data-tone="accent"] { color: var(--accent); font-weight: 500; }
+.goal-next[data-tone="warn"] { color: var(--warn); font-weight: 500; }
+.goal-next[data-tone="review"] { color: var(--review); font-weight: 500; }
+.goal-plan { margin-block: var(--space-6) var(--space-4); }
+.goal-page .goal-section-head { display: flex; align-items: center; gap: var(--space-2); min-height: var(--button-height); }
+.goal-page .goal-section-head h2 { margin: 0 auto 0 0; }
+.goal-page .goal-section-head h2:focus { outline: none; }
+.goal-planner { --face-text: 14px; display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: var(--button-height); color: var(--ink-soft); font-size: var(--text); text-decoration: none; }
+a.goal-planner:hover { color: var(--accent); }
+.goal-proposals { --pick: 28px; list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.goal-proposals li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); min-height: var(--row-height); padding-block: 3px; border-bottom: 1px solid var(--line); }
+@media (any-pointer: coarse) { .goal-proposals { --pick: 44px; } }
+.goal-pick { display: grid; place-items: center start; flex: none; width: var(--pick); margin-inline-end: calc(-1 * var(--space-2)); min-height: var(--button-height); cursor: pointer; }
+/* The label is the tap area, so the box and its focus ring keep their own size on touch screens. */
+.workbench .goal-pick input[type="checkbox"] { height: 16px; }
+.goal-proposal-title { flex: 1 1 0; min-width: 0; color: var(--ink); font: var(--type-item); overflow-wrap: anywhere; }
+.goal-page button.goal-proposal-title { height: auto; padding: 5px var(--space-2); margin-inline-start: calc(-1 * var(--space-2)); color: var(--ink); text-align: left; }
+.goal-suggested { display: inline-flex; }
+.goal-proposals li > p { flex: 1 0 100%; margin: 0; padding-inline-start: var(--pick); }
+.goal-proposals li:not(:has(.goal-pick)) > p { padding-inline-start: 0; }
+.goal-proposals li > .goal-proposal-body { padding-block: var(--space-1) var(--space-3); padding-inline-end: max(0px, 100% - 70ch - var(--pick)); color: var(--ink-soft); font: var(--type-body); white-space: pre-wrap; overflow-wrap: anywhere; }
+.goal-decision { display: flex; flex-wrap: wrap; justify-content: end; gap: var(--space-2); margin-top: var(--space-3); }
+.goal-send-back { display: grid; gap: var(--space-2); margin-top: var(--space-3); }
+.goal-send-back > p { margin: 0; }
 .goal-team { display: flex; gap: var(--space-1); }
 .goal-request-state > .status { justify-self: end; }
 .goal-page .goal-request-state { display: grid; grid-template-columns: auto auto 9rem; margin-left: auto; }
@@ -41,7 +63,6 @@
 .goal-identity > .goal-link { min-width: 0; }
 .goal-progress { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr) 8rem; font-variant-numeric: tabular-nums; font-size: var(--text); }
 .goal-progress progress { width: 100%; max-width: none; height: 4px; }
-.goal-status .goal-facts:empty { display: none; }
 .goal-progress > .muted { grid-column: 1 / -1; }
 .goal-counts, .goal-counts > span, .goal-request-state { display: flex; align-items: center; gap: var(--space-2); }
 .goal-counts { flex-wrap: wrap; justify-content: end; color: var(--muted); }
@@ -103,16 +124,17 @@
 .team-work-person > .ticket-face { flex: none; user-select: none; }
 @media (max-width: 760px) {
   .goal-assignment .assignee-trigger { max-width: 8rem; }
-  .goal-page .goal-progress, .goal-list .goal-progress { grid-template-columns: minmax(0, 1fr) auto; }
+  .goal-page .goal-progress { grid-template-columns: minmax(0, 1fr) auto; }
   .goal-progress progress { grid-area: 2 / 1 / auto / -1; }
   .goal-page .goal-request-state { grid-template-columns: auto auto auto; }
   .goal-counts { max-width: 128px; }
   .goal-list .goal-card { grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--space-1) var(--space-2); }
-  .goal-list .goal-status, .goal-list .goal-facts { display: contents; }
+  .goal-list .goal-facts { display: contents; }
   .goal-list .goal-identity { grid-area: 1 / 1 / 2 / 3; }
   .goal-list .goal-facts .ticket-face { grid-area: 1 / 1; }
   .goal-list .goal-card:has(.ticket-face) .goal-identity { grid-column-start: 2; }
-  .goal-list .goal-status .goal-progress { grid-area: 2 / 1 / auto / -1; }
+  .goal-list .goal-next { grid-area: 2 / 1 / auto / -1; }
+  .goal-list .goal-card:has(.ticket-face) .goal-next { grid-column-start: 2; }
   .goal-list .ticket-due { grid-area: 1 / 3; align-self: start; margin-top: 12px; }
   .goal-assignment > div { justify-items: start; }
   .workbench .digest-panel .digest-group { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
