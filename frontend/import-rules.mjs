@@ -2,6 +2,7 @@
 //   1. Files must not import each other in a loop. `loopLinks` lists the links that still make one.
 //   2. The shared parts, editor/ and live/ must not import a screen. `extra` lists what they use beside `shared`.
 // Remove links from both lists where you can. A link that is gone must leave its list.
+//   3. The tokens and values docs/ux/taste.md names must match src/styles/base.css, the way the code decides.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -58,6 +59,19 @@ const links = files.flatMap((file) => {
 });
 
 const problems = [];
+
+// Every `--token` in taste.md must exist. A table row `| `--token` ... | `light` | `dark` |` (or one value) must equal its value there.
+const base = readFileSync(join(root, 'styles/base.css'), 'utf8').match(/--[a-z0-9-]+:[^;]+;/g).map((line) => [line.slice(0, line.indexOf(':')), line.slice(line.indexOf(':') + 1, -1).trim()]);
+// The first definition is the page's own; later ones are a phone's or a menu's override.
+const tokens = new Map(base.reverse());
+const taste = readFileSync(join(root, '../../docs/ux/taste.md'), 'utf8');
+for (const name of new Set(taste.match(/`--[a-z0-9-]+`/g)?.map((token) => token.slice(1, -1)))) if (!tokens.has(name)) problems.push(`taste.md: ${name} is not in base.css`);
+for (const [, name, light, dark] of taste.matchAll(/^\| `(--[a-z0-9-]+)`[^|]*\| `([^`]+)` \|(?: `([^`]+)` \|)?$/gm)) {
+  const value = tokens.get(name);
+  const wanted = dark ? `light-dark(${light}, ${dark})` : light;
+  if (value && value.toLowerCase() !== wanted.toLowerCase()) problems.push(`taste.md: ${name} is ${wanted}, base.css has ${value}`);
+}
+
 const key = (link) => `${link.from} -> ${link.to}`;
 
 for (const [part, names] of Object.entries(extra)) {
