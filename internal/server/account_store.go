@@ -51,7 +51,7 @@ type accountFile struct {
 
 type accountJSON struct {
 	Email              string         `json:"email,omitempty"`
-	SessionRevision          string         `json:"session_revision,omitempty"`
+	SessionRevision    string         `json:"session_revision,omitempty"`
 	Username           string         `json:"username"`
 	PrincipalID        string         `json:"principal_id"`
 	Salt               string         `json:"salt"`
@@ -70,16 +70,16 @@ type accountJSON struct {
 type storedAccount struct {
 	Email string
 	// SessionRevision changes on suspension. A disabled account without one was permanently removed.
-	SessionRevision   string
-	Username    string
-	PrincipalID string
-	Role        string
-	Salt        []byte
-	Hash        []byte
-	DisplayName string
-	Enabled     bool
-	MustChange  bool
-	CreatedAt   string
+	SessionRevision string
+	Username        string
+	PrincipalID     string
+	Role            string
+	Salt            []byte
+	Hash            []byte
+	DisplayName     string
+	Enabled         bool
+	MustChange      bool
+	CreatedAt       string
 	// InvitedBy is the username of the account whose invite made this one, or "" when it is not known.
 	InvitedBy string
 	// TwoStep is nil while two-step sign-in is off.
