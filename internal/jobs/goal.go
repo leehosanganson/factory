@@ -75,6 +75,7 @@ type GoalStore interface {
 	UpdateGoal(id, actor string, operator bool, update GoalUpdate) (Goal, error)
 	DeleteGoal(id, actor string, operator bool) error
 	ListGoalThreadIDs(goalID string) ([]string, error)
+	OpenPlan(goalID string) (string, error)
 	ThreadGoalID(threadID string) (string, error)
 	// SetThreadGoal attaches a Thread to a Goal, or detaches it when goalID is
 	// empty. repository is the Thread's project; an attached Goal must be open
@@ -281,7 +282,7 @@ func (m *LocalManager) ListGoalThreadIDs(goalID string) ([]string, error) {
 	}
 	ids := []string{}
 	for threadID, id := range m.goalThreads {
-		if id == goalID {
+		if id == goalID && !m.isPlanLocked(threadID) {
 			ids = append(ids, threadID)
 		}
 	}
@@ -330,7 +331,7 @@ func (m *LocalManager) SetThreadGoal(actor, threadID, goalID, repository string,
 	}
 	members := 0
 	for id, current := range m.goalThreads {
-		if current == goalID && id != threadID {
+		if current == goalID && id != threadID && !m.isPlanLocked(id) {
 			members++
 		}
 	}

@@ -1,0 +1,199 @@
+package restapi
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	restserver "github.com/leehosanganson/factory/internal/server"
+)
+
+const agentPlan = `{"assignee_kind":"agent","assignee":"pi"}`
+
+func planPost(t *testing.T, h http.Handler, path, body, key string, want int) string {
+	t.Helper()
+	res := keyedRequest(h, "POST", path, body, namedPrincipalToken("alice"), key)
+	if res.Code != want {
+		t.Fatalf("%s: %d %s", path, res.Code, res.Body)
+	}
+	return res.Body.String()
+}
+
+func TestGoalPlanPerson(t *testing.T) {
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			h, m := goalTestHandler(t)
+			var store restjobs.ThreadStore = m
+			if backend == "sqlite" {
+				s, _ := newSQLiteWebhookHandler(t, 2048, 1024)
+				defer s.CloseStore()
+				store = s
+				h = newPrincipalTestHandler(t, s, restserver.PrincipalConfig{ID: "alice", Role: "submitter", Enabled: true})
+			}
+			h.config.People = ownerTestPeople
+			goal := createGoalForTest(t, h, namedPrincipalToken("alice"), `{"project":"widget","name":"Menu","description":"Lunch","due_date":"2028-01-02"}`)
+			path := "/v1/goals/" + goal.ID
+			if !strings.Contains(planPost(t, h, path+"/plan", agentPlan, "agent", 409), "agent_unavailable") {
+				t.Fatal("no worker")
+			}
+			const person = `{"assignee_kind":"person","assignee":"bob"}`
+			planPost(t, h, path+"/plan", person, "", 400)
+			planPost(t, h, path+"/plan", person, "person", 200)
+			planPost(t, h, path+"/plan", person, "person", 200)
+			if !strings.Contains(planPost(t, h, path+"/plan", person, "other", 409), "plan_running") {
+				t.Fatal("second plan")
+			}
+			r := principalRequest(h, "GET", path, "", namedPrincipalToken("alice"))
+			var out struct {
+				Plan struct {
+					ID string `json:"thread_id"`
+				}
+				Progress goalProgress
+			}
+			if json.Unmarshal(r.Body.Bytes(), &out) != nil || out.Progress.Total != 0 || !strings.Contains(r.Body.String(), `"can_plan_with_agents":false`) {
+				t.Fatal(r.Body)
+			}
+			s, err := store.GetThread(out.Plan.ID)
+			if err != nil || s.Thread.Owner != "bob" || !strings.HasPrefix(s.Thread.Task, "Plan: Menu") || !strings.Contains(s.Thread.Task, "Lunch") || !strings.Contains(s.Thread.Task, "2028-01-02") || len(s.Jobs) != 0 {
+				t.Fatal(s, err)
+			}
+		})
+	}
+}
+
+func (test *handInTest) startPlan() (string, postgresHTTPWorkerClaim, string) {
+	test.Helper()
+	test.h.key = newPrincipalTestHandler(test.T, test.store, restserver.PrincipalConfig{ID: "alice", Role: "submitter", Enabled: true}, restserver.PrincipalConfig{ID: "bob", Role: "submitter", Enabled: true}, restserver.PrincipalConfig{ID: "admin", Role: "operator", Enabled: true}).key
+	goal := createGoalForTest(test.T, test.h, namedPrincipalToken("alice"), `{"project":"widget","name":"Launch","owner":"bob"}`)
+	path := "/v1/goals/" + goal.ID
+	planPost(test.T, test.h, path+"/plan", agentPlan, "offline", 409)
+	r := remoteRequest(test.h, "/v1/worker/claims", `{"claim_id":"ready","worker_id":"http-worker","boot_id":"http-boot","repositories":["widget"],"ready_agents":["pi"],"thread_sessions":true`+handInWorker+"}", remoteTestSecret)
+	if r.Code != 204 {
+		test.Fatal(r.Code)
+	}
+	planPost(test.T, test.h, path+"/plan", agentPlan, "first", 200)
+	planPost(test.T, test.h, path+"/plan", agentPlan, "first", 200)
+	claim, body := test.claim(handInWorker)
+	if !strings.Contains(body, "suggestions") {
+		test.Fatal("agent was not told about suggestions")
+	}
+	id, err := test.store.JobThreadID(test.Context(), claim.Job.ID)
+	if err != nil || id == "" {
+		test.Fatal(err)
+	}
+	return path, claim, id
+}
+
+func TestPostgresGoalPlanNeedsWorkerForProject(t *testing.T) {
+	test := newHandInTest(t)
+	goal := createGoalForTest(t, test.h, namedPrincipalToken("alice"), `{"project":"widget","name":"Menu"}`)
+	test.h.config.RepositoryAliases["other"] = struct{}{}
+	r := remoteRequest(test.h, "/v1/worker/claims", `{"claim_id":"elsewhere","worker_id":"http-worker","boot_id":"http-boot","repositories":["other"],"ready_agents":["pi"],"thread_sessions":true`+handInWorker+"}", remoteTestSecret)
+	if r.Code != 204 {
+		t.Fatal(r.Code)
+	}
+	planPost(t, test.h, "/v1/goals/"+goal.ID+"/plan", agentPlan, "agent", 409)
+}
+
+func TestPostgresGoalPlan(t *testing.T) {
+	test := newHandInTest(t)
+	path, claim, id := test.startPlan()
+	test.finished(claim, give("", "Product", "# Publish\n\nPrivate draft"), give(test.h.ticketAssetID(id), "Product", "Do it now"), ticket("bad.md", "Bad\x01title"), ticket("large.md", strings.Repeat("A", 1022)+"\nX"), handedIn()[0])
+	if len(test.tickets(id)) != 0 || len(test.notes.pages) != 1 {
+		t.Fatal("proposal created a ticket or lost note")
+	}
+	s, _ := test.store.GetThread(id)
+	if len(s.Jobs) != 1 {
+		t.Fatal("assignment started work")
+	}
+	get := func(who, path string) string {
+		return principalRequest(test.h, "GET", path, "", namedPrincipalToken(who)).Body.String()
+	}
+	var detail struct {
+		Proposals []struct {
+			ID, Title, Body string
+			Suggested       string `json:"suggested_assignee"`
+		}
+	}
+	data := get("alice", path)
+	if json.Unmarshal([]byte(data), &detail) != nil || len(detail.Proposals) != 1 || detail.Proposals[0].Title != "Publish" || detail.Proposals[0].Body != "Private draft" || detail.Proposals[0].Suggested != "pi" {
+		t.Fatal(data)
+	}
+	if strings.Contains(get("bob", path), "Private draft") || !strings.Contains(get("bob", "/v1/goals"), `"proposals":0`) || !strings.Contains(get("alice", "/v1/goals"), `"plan_state":"review"`) {
+		t.Fatal("wrong visibility or plan state")
+	}
+	body := fmt.Sprintf(`{"ids":[%q]}`, detail.Proposals[0].ID)
+	planPost(t, test.h, path+"/proposals/dismiss", body, "", 200)
+	if strings.Contains(get("alice", path), "Private draft") {
+		t.Fatal("not dismissed")
+	}
+	planPost(t, test.h, path+"/proposals/restore", body, "", 200)
+	planPost(t, test.h, path+"/plan/send-back", `{"comment":"More"}`, "", 200)
+	next, _ := test.claimAs("again", handInWorker)
+	test.finished(next, ticket("more.md", "More work"))
+	if !strings.Contains(get("alice", "/v1/goals"), `"proposals":2`) {
+		t.Fatal(get("alice", path))
+	}
+	answers := make(chan string, 2)
+	for _, who := range []string{"alice", "admin"} {
+		go func() {
+			r := keyedRequest(test.h, "POST", path+"/proposals/accept", body, namedPrincipalToken(who), who)
+			answers <- r.Body.String()
+		}()
+	}
+	a, b := <-answers, <-answers
+	test.restart()
+	retry := planPost(t, test.h, path+"/proposals/accept", body, "alice", 200)
+	planPost(t, test.h, path+"/proposals/accept", `{"ids":["different"]}`, "alice", 409)
+	made := test.tickets(id)
+	if a != b || a != retry || len(made) != 1 || !strings.Contains(a, made[0].Thread.ID) || !strings.Contains(a, `"asset_id":"A-`) || !strings.Contains(a, test.h.ticketAssetID(made[0].Thread.ID)) || made[0].Thread.Via != "Product" || made[0].Thread.Owner != "" || made[0].Thread.Agent != "" || len(made[0].Jobs) != 0 || !strings.Contains(get("alice", path), `"todo":1`) {
+		t.Fatal(a, b, retry, made)
+	}
+}
+
+func TestPostgresGoalPlanLostAccess(t *testing.T) {
+	for _, change := range []string{"close", "delete", "revoke"} {
+		t.Run(change, func(t *testing.T) {
+			test := newHandInTest(t)
+			path, claim, id := test.startPlan()
+			alice := namedPrincipalToken("alice")
+			test.finished(claim, ticket("first.md", "Publish"))
+			var detail struct{ Proposals []restjobs.GoalProposal }
+			response := principalRequest(test.h, "GET", path, "", alice)
+			if json.Unmarshal(response.Body.Bytes(), &detail) != nil || len(detail.Proposals) != 1 {
+				t.Fatal(response.Body)
+			}
+			planPost(t, test.h, path+"/plan/send-back", `{"comment":"Another idea"}`, "", 200)
+			claim, _ = test.claimAs("second", handInWorker)
+			switch change {
+			case "close":
+				if r := principalRequest(test.h, "PUT", path, `{"closed":true}`, alice); r.Code != 200 {
+					t.Fatal(r.Body)
+				}
+			case "delete":
+				if r := principalRequest(test.h, "DELETE", path, "", alice); r.Code != 204 {
+					t.Fatal(r.Body)
+				}
+			case "revoke":
+				if _, err := test.store.SetProjectAccess(t.Context(), restjobs.ProjectAccessChange{Alias: "widget", Limited: true, Members: []string{"bob"}, ChangedBy: "admin"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			answer := test.finished(claim, give("", "Product", "Publish"))
+			if len(test.tickets(id)) != 0 || !strings.Contains(answer, "Not made") {
+				t.Fatal(answer)
+			}
+			status := 404
+			if change == "close" {
+				status = 409
+			}
+			planPost(t, test.h, path+"/proposals/accept", fmt.Sprintf(`{"ids":[%q]}`, detail.Proposals[0].ID), "accept", status)
+			if len(test.tickets(id)) != 0 {
+				t.Fatal("accepted a proposal after access was lost")
+			}
+		})
+	}
+}

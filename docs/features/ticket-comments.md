@@ -64,6 +64,7 @@ Factory considers the first two distinct agents per comment. Each agent can have
 
 An agent that works on a ticket, or that you mention in a comment, can write new notes and new tickets when you ask for them. For example `@Product yes, build the smallest version. Write the decision down and make the tickets.` Its answer then ends with **Made**, a list with a link to each one.
 
+- **On a [planning ticket](goals.md#planning-together), tickets are only suggestions.** The Controller saves proposals even when an older Worker hands them in. It does not assign an existing ticket or start work. Notes follow the usual rules.
 - **Only in this project.** An agent can give out tickets, but cannot edit, close, approve or merge them. A person still decides whether to keep a result.
 - **A new ticket waits in Todo** unless the agent assigns it. A person's name in the text alone does nothing. If the name is missing from the project or matches more than one user, the ticket stays unassigned and the answer says why.
 - **An agent can give an open ticket to a person, another agent or itself.** The text goes into the discussion. The next agent sees the comment, including on a notebook ticket. It names the agent and the person it worked for. It is not an instruction from that person. This works only on tickets the person who asked can assign. A ticket already complete, busy or waiting for an answer stays as it is. The answer says why under **Not made**.

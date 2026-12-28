@@ -179,7 +179,7 @@ func (s *SQLiteStore) ListGoalThreadIDs(goalID string) ([]string, error) {
 	if _, err := s.GetGoal(goalID); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Query(`SELECT thread_id FROM factory_goal_threads WHERE goal_id=? ORDER BY thread_id`, goalID)
+	rows, err := s.db.Query(`SELECT thread_id FROM factory_goal_threads JOIN factory_threads t ON t.id=thread_id WHERE t.plan_goal IS NULL AND goal_id=? ORDER BY thread_id`, goalID)
 	if err != nil {
 		return nil, errors.New("list SQLite goal requests")
 	}
@@ -256,7 +256,7 @@ func (s *SQLiteStore) SetThreadGoal(actor, threadID, goalID, repository string, 
 		return ErrGoalClosed
 	}
 	var members int
-	if err := tx.QueryRow(`SELECT COUNT(*) FROM factory_goal_threads WHERE goal_id=? AND thread_id<>?`, goalID, threadID).Scan(&members); err != nil {
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM factory_goal_threads JOIN factory_threads t ON t.id=thread_id WHERE t.plan_goal IS NULL AND goal_id=? AND thread_id<>?`, goalID, threadID).Scan(&members); err != nil {
 		return errors.New("count SQLite goal requests")
 	}
 	if members >= MaxGoalRequests {

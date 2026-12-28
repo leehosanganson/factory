@@ -54,6 +54,9 @@ func (s *SQLiteStore) CreateTicketAs(idempotencyKey, principalID string, ticket 
 	if err := s.insertTicket(ctx, tx, threadID, principalID, ticket); err != nil {
 		return ThreadSnapshot{}, false, err
 	}
+	if err := s.linkGoalTicket(ctx, tx, threadID, principalID, ticket); err != nil {
+		return ThreadSnapshot{}, false, err
+	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_idempotency(principal_id,key,thread_id,request_json) VALUES(?,?,?,?)`, principalID, key, threadID, encoded); err != nil {
 		return ThreadSnapshot{}, false, errors.New("persist SQLite Thread idempotency key")
 	}
@@ -269,6 +272,9 @@ func (s *PostgresStore) CreateTicketAs(idempotencyKey, principalID string, ticke
 		return ThreadSnapshot{}, false, err
 	}
 	if err := s.insertTicket(ctx, tx, threadID, principalID, ticket); err != nil {
+		return ThreadSnapshot{}, false, err
+	}
+	if err := s.linkGoalTicket(ctx, tx, threadID, principalID, ticket); err != nil {
 		return ThreadSnapshot{}, false, err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_idempotency(principal_id,key,thread_id,request_json) VALUES($1,$2,$3,$4)`, principalID, key, threadID, encoded); err != nil {

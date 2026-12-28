@@ -204,7 +204,7 @@ func (s *PostgresStore) ListGoalThreadIDs(goalID string) ([]string, error) {
 	if _, err := s.GetGoal(goalID); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Query(`SELECT thread_id FROM factory_goal_threads WHERE goal_id=$1 ORDER BY thread_id`, goalID)
+	rows, err := s.db.Query(`SELECT thread_id FROM factory_goal_threads JOIN factory_threads t ON t.id=thread_id WHERE t.plan_goal IS NULL AND goal_id=$1 ORDER BY thread_id`, goalID)
 	if err != nil {
 		return nil, errors.New("list PostgreSQL goal requests")
 	}
@@ -278,7 +278,7 @@ func (s *PostgresStore) SetThreadGoal(actor, threadID, goalID, repository string
 		return ErrGoalClosed
 	}
 	var members int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM factory_goal_threads WHERE goal_id=$1 AND thread_id<>$2`, goalID, threadID).Scan(&members); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM factory_goal_threads JOIN factory_threads t ON t.id=thread_id WHERE t.plan_goal IS NULL AND goal_id=$1 AND thread_id<>$2`, goalID, threadID).Scan(&members); err != nil {
 		return errors.New("count PostgreSQL goal requests")
 	}
 	if members >= MaxGoalRequests {

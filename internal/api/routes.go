@@ -107,6 +107,11 @@ var routes = append([]route{
 	{path: "/v1/assets/{id}", methods: "GET", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.getAsset(c.w, c.r, c.params["id"], c.caller) }},
 	{path: "/v1/goals", methods: "GET, POST", agents: "GET, POST", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.serveGoals(c.w, c.r, c.caller) }},
 	{path: "/v1/goals/{id}", methods: "GET, PUT, DELETE", agents: "GET, PUT", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.serveGoals(c.w, c.r, c.caller) }},
+	{path: "/v1/goals/{id}/plan", methods: "POST", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.planAction(c.w, c.r, c.caller, c.params["id"], "plan") }},
+	{path: "/v1/goals/{id}/plan/send-back", methods: "POST", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.planAction(c.w, c.r, c.caller, c.params["id"], "plan/send-back") }},
+	{path: "/v1/goals/{id}/proposals/accept", methods: "POST", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.planAction(c.w, c.r, c.caller, c.params["id"], "proposals/accept") }},
+	{path: "/v1/goals/{id}/proposals/dismiss", methods: "POST", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.planAction(c.w, c.r, c.caller, c.params["id"], "proposals/dismiss") }},
+	{path: "/v1/goals/{id}/proposals/restore", methods: "POST", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.planAction(c.w, c.r, c.caller, c.params["id"], "proposals/restore") }},
 	// A longer Goal path answers 405, not 404, to an operator token.
 	{path: "/v1/goals/{path...}", methods: "GET, PUT, DELETE", callers: operatorToken, access: accessProject, checksMethod: true, handle: func(_ *Handler, c routeCall) {
 		methodNotAllowed(c.w, "GET, PUT, DELETE")
