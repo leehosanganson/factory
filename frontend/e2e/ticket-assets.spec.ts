@@ -185,6 +185,7 @@ test('review keeps its decision and files but does not repeat visible links', as
   await expect(made(page).getByRole('button', { name: /Remove/ })).toHaveCount(0);
   await expect(review(page).locator(`a[href="${pull.url}"]`)).toHaveCount(1);
   await expect(review(page).locator('a[download]')).toHaveCount(1);
+  await expect(made(page).getByRole('link', { name: 'Download 2 files' })).toHaveAttribute('href', '/ui/api/v1/jobs/run-1/download');
   await expect(review(page).getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
   await expect(review(page).getByRole('button', { name: '2 files' })).toBeVisible();
 });
