@@ -1649,6 +1649,19 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 		return ErrInvalidTransition
 	}
 	if publication != nil {
+		if publication.Outcome != nil {
+			if _, err = tx.ExecContext(ctx, "DELETE FROM factory_deliveries WHERE job_id=$1", a.JobID); err != nil {
+				return err
+			}
+		} else if refused || publication.Uncertain {
+			state := "uncertain"
+			if refused {
+				state = "refused"
+			}
+			if _, err = tx.ExecContext(ctx, "UPDATE factory_deliveries SET state=$2,changed_at=clock_timestamp() WHERE job_id=$1", a.JobID, state); err != nil {
+				return err
+			}
+		}
 		if err := recordRemotePublicationResult(ctx, tx, a, status, *publication, refused); err != nil {
 			return err
 		}
