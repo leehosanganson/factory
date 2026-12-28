@@ -1,6 +1,46 @@
 package restserver
 
-import "testing"
+import (
+	"bytes"
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestOIDCIssuerLimit(t *testing.T) {
+	c := OIDCConfig{Name: "Team", SignInProviderConfig: SignInProviderConfig{ClientID: "app", ClientSecretFile: "/etc/secret"}}
+	for _, size := range []int{512, 513} {
+		c.Issuer = "https://team/" + strings.Repeat("x", size-len("https://team/"))
+		if c.Valid("/setup") != (size == 512) {
+			t.Errorf("config: issuer length %d", size)
+		}
+		if validIdentity(Identity{Provider: "oidc", Issuer: c.Issuer, Subject: "1"}) != (size == 512) {
+			t.Errorf("identity: issuer length %d", size)
+		}
+	}
+}
+
+func TestOIDCAccountSizeLimit(t *testing.T) {
+	s, path := newAccountStore(t, nil)
+	if err := s.Check(); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Exercise the encoded limit: each ampersand becomes six JSON bytes.
+	s.accounts[0].Identities = []storedIdentity{{Identity: Identity{Label: strings.Repeat("&", 180000)}}}
+	if err := s.SetSignInPolicy("everyone", "staff"); accountCode(err) != "accounts_too_large" {
+		t.Errorf("expected size error, got %v", err)
+	}
+	if !s.loaded || s.oidcJoin != "" || s.oidcGroup != "" || len(s.accounts) != 1 {
+		t.Error("changed loaded state")
+	}
+	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(before, after) {
+		t.Error("changed accounts file")
+	}
+}
 
 func TestOIDCPolicyAndLinksSurviveRestart(t *testing.T) {
 	s, path, _ := twoStepStore(t)

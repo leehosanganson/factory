@@ -552,6 +552,9 @@ func (s *AccountStore) commitLocked(next []storedAccount, invites []storedInvite
 		doc.Invites = append(doc.Invites, invite.json())
 	}
 	data, err := json.Marshal(doc)
+	if len(data) > maxPasswordFileBytes {
+		return &AccountError{Code: "accounts_too_large", Message: "The accounts file would exceed 1 MiB. No changes were saved."}
+	}
 	if err == nil {
 		err = writeFileAtomic(s.path, data)
 	}

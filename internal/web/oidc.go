@@ -81,7 +81,7 @@ func (s *teamService) discover(ctx context.Context, force bool) (*oidc.Provider,
 
 func (s *teamService) check(ctx context.Context) (*oidc.Provider, string) {
 	c := s.config
-	if !c.Valid(s.setupDirectory) || len(c.Issuer) > 2048 || !serviceURL(c.Issuer) || strings.Contains(c.Issuer, "?") {
+	if !c.Valid(s.setupDirectory) || !serviceURL(c.Issuer) || strings.Contains(c.Issuer, "?") {
 		return nil, "invalid"
 	}
 	if _, err := restserver.LoadSignInClientSecret(c.ClientSecretFile); err != nil {

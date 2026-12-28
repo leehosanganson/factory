@@ -30,8 +30,13 @@ func (s *AccountStore) SetSignInPolicy(join, group string) error {
 	if s.ensureLoadedLocked() != nil {
 		return errAccountsUnavailable
 	}
+	oldJoin, oldGroup := s.oidcJoin, s.oidcGroup
 	s.oidcJoin, s.oidcGroup = join, group
-	return s.commitLocked(s.accounts, s.invites)
+	if err := s.commitLocked(s.accounts, s.invites); err != nil {
+		s.oidcJoin, s.oidcGroup = oldJoin, oldGroup
+		return err
+	}
+	return nil
 }
 
 func (s *AccountStore) groupAllowedLocked(id Identity) bool {

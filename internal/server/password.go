@@ -41,6 +41,8 @@ type PasswordAccounts struct {
 	agentNames                  func() []string
 }
 
+const maxPasswordFileBytes = 1 << 20
+
 // readPasswordFile reads the account file only when it passes the operator
 // secret file rules (see OpenSecretFile) and fits the size limit.
 func readPasswordFile(path string) ([]byte, error) {
@@ -52,11 +54,11 @@ func readPasswordFile(path string) ([]byte, error) {
 		return nil, errors.New("web password file unavailable")
 	}
 	defer file.Close()
-	if info.Size() > 1<<20 {
+	if info.Size() > maxPasswordFileBytes {
 		return nil, errors.New("unsafe web password file")
 	}
-	data, err := io.ReadAll(io.LimitReader(file, (1<<20)+1))
-	if err != nil || len(data) > 1<<20 {
+	data, err := io.ReadAll(io.LimitReader(file, maxPasswordFileBytes+1))
+	if err != nil || len(data) > maxPasswordFileBytes {
 		return nil, errors.New("web password file unavailable")
 	}
 	return data, nil
@@ -140,7 +142,7 @@ func (a *PasswordAccounts) SetAdminName(name string) error {
 		}
 	}
 	data, err = json.Marshal(doc)
-	if !found || err != nil || len(data) > 1<<20 || writeFileAtomic(a.path, data) != nil {
+	if !found || err != nil || len(data) > maxPasswordFileBytes || writeFileAtomic(a.path, data) != nil {
 		return errAdminNameNotSaved
 	}
 	a.digest = sha256.Sum256(data)

@@ -860,6 +860,7 @@ func TestSignInProvidersAreStrictAndNeedTheSetupDirectory(t *testing.T) {
 	}
 	google := `"google":{"client_id":"123.apps.googleusercontent.com","client_secret_file":"/run/google-secret"}`
 	for name, webUI := range map[string]string{
+		"long issuer":               `{` + setup + `,"sign_in_providers":{"oidc":{"name":"Team","issuer":"https://` + strings.Repeat("a", 505) + `","client_id":"factory","client_secret_file":"/run/team"}}}`,
 		"unknown provider":          `{` + setup + `,"sign_in_providers":{"gitlab":{"client_id":"x","client_secret_file":"/run/x"}}}`,
 		"unknown provider field":    `{` + setup + `,"sign_in_providers":{"google":{"client_id":"x","client_secret_file":"/run/x","client_secret":"plain"}}}`,
 		"missing client id":         `{` + setup + `,"sign_in_providers":{"google":{"client_secret_file":"/run/x"}}}`,

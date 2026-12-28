@@ -184,6 +184,8 @@ type SignInProvidersConfig struct {
 	OIDC   *OIDCConfig           `json:"oidc,omitempty"`
 }
 
+const maxOIDCIssuerBytes = 512
+
 // OIDCConfig describes the team sign-in service.
 type OIDCConfig struct {
 	SignInProviderConfig
@@ -678,6 +680,9 @@ func (c Config) Validate() error {
 		if c.WebUI.SetupDirectory == "" || providers.Google == nil && providers.GitHub == nil && providers.OIDC == nil {
 			return errors.New("web_ui.sign_in_providers requires web_ui.setup_directory and at least one provider")
 		}
+		if providers.OIDC != nil && len(providers.OIDC.Issuer) > maxOIDCIssuerBytes {
+			return fmt.Errorf("web_ui.sign_in_providers.oidc.issuer must not exceed %d bytes", maxOIDCIssuerBytes)
+		}
 		for name, provider := range map[string]*SignInProviderConfig{"google": providers.Google, "github": providers.GitHub} {
 			if provider != nil && !provider.valid(c.WebUI.SetupDirectory) {
 				return fmt.Errorf("web_ui.sign_in_providers.%s requires a client_id and an absolute client_secret_file outside web_ui.setup_directory", name)
@@ -864,7 +869,7 @@ func validateConfigJSON(data []byte) error {
 }
 
 func (p OIDCConfig) Valid(setupDirectory string) bool {
-	return p.SignInProviderConfig.valid(setupDirectory) && strings.TrimSpace(p.Name) != "" && len(p.Name) <= 128 && printable(p.Name)
+	return len(p.Issuer) <= maxOIDCIssuerBytes && p.SignInProviderConfig.valid(setupDirectory) && strings.TrimSpace(p.Name) != "" && len(p.Name) <= 128 && printable(p.Name)
 }
 
 func (p SignInProviderConfig) valid(setupDirectory string) bool {

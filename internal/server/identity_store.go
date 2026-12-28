@@ -288,7 +288,7 @@ func (s *AccountStore) identityIndexLocked(id Identity) int {
 }
 
 func validIdentity(identity Identity) bool {
-	return (identity.Provider == "oidc") == (identity.Issuer != "") && printable(identity.Issuer) && len(identity.Issuer) <= 2048 && identityProviders[identity.Provider] && identity.Subject != "" && len(identity.Subject) <= maxIdentitySubjectBytes && printable(identity.Subject) && len(identity.Label) <= maxIdentityLabelBytes && printable(identity.Label)
+	return (identity.Provider == "oidc") == (identity.Issuer != "") && printable(identity.Issuer) && len(identity.Issuer) <= maxOIDCIssuerBytes && identityProviders[identity.Provider] && identity.Subject != "" && len(identity.Subject) <= maxIdentitySubjectBytes && printable(identity.Subject) && len(identity.Label) <= maxIdentityLabelBytes && printable(identity.Label)
 }
 
 func printable(text string) bool {
