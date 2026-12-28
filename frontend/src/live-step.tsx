@@ -9,7 +9,7 @@ const words = new Map([
   ['running', 'Running a command'],
   ['searching', 'Looking it up online'],
   ['planning', 'Planning'],
-  ['helping', 'Working with a helper'],
+  ['helping', 'Using a helper'],
   ['working', 'Using a tool'],
   ['thinking', 'Thinking'],
 ]);

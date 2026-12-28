@@ -30,8 +30,8 @@
 .result-place-name { min-width: 0; overflow-wrap: anywhere; }
 .folder-result { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-width: 0; font-size: var(--text); }
 .folder-result[data-state="applied"] .result-place > svg:first-child { color: var(--ok); }
-.thread-result .earlier-steps > summary { min-height: 44px; font: var(--type-small); color: var(--muted); }
-.thread-result .earlier-steps > summary:hover { color: var(--accent); }
+.workbench .thread-review .earlier-steps > summary { min-height: 44px; font: var(--type-small); color: var(--muted); -webkit-tap-highlight-color: transparent; }
+.workbench .thread-review .earlier-steps > summary:hover { color: var(--accent); }
 .earlier-steps ol { margin: 0; padding: 0; font: var(--type-small); color: var(--muted); }
 .earlier-steps li { display: flex; justify-content: space-between; gap: var(--space-2); padding-block: var(--space-1); font-variant-numeric: tabular-nums; }
 /* The step the Worker recorded last, as one bar for each step. */

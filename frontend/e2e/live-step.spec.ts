@@ -10,7 +10,7 @@ test('Only working cards show known steps', async ({ page }, info) => {
   await page.clock.setFixedTime(now);
   const labels = {
     reading: 'Reading the files', editing: 'Making changes', testing: 'Running the tests', running: 'Running a command',
-    searching: 'Looking it up online', planning: 'Planning', helping: 'Working with a helper', working: 'Using a tool', thinking: 'Thinking',
+    searching: 'Looking it up online', planning: 'Planning', helping: 'Using a helper', working: 'Using a tool', thinking: 'Thinking',
   };
   await mockTickets(page, [
     ...Object.keys(labels).map(code => todoRow(code, code, { ...active, step: step(code) })),
@@ -73,7 +73,7 @@ for (const width of [390, 820, 1180, 1440]) for (const colorScheme of ['light', 
       const before = { height: await height(), order: await order() };
       work.step = step('helping', 65);
       await events.send([work.id]);
-      await expect(line).toHaveText('Working with a helper for 65 min');
+      await expect(line).toHaveText('Using a helper for 65 min');
       expect({ height: await height(), order: await order() }).toEqual(before);
       const time = line.getByText('for 65 min');
       expect(await time.evaluate(el => el.getBoundingClientRect().right <= el.closest('.ticket')!.getBoundingClientRect().right)).toBe(true);
