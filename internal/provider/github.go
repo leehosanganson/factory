@@ -121,20 +121,6 @@ func (g *GitHubPublisher) Publish(ctx context.Context, request PublishRequest) (
 	outcome, found, err := g.findJobPR(ctx, endpoint, request)
 	if err != nil {
 		return Outcome{}, fmt.Errorf("%w: find GitHub pull request", ErrUncertain)
-	} else if found && !request.needsNumber() {
-		updatePayload := request.updateText(outcome.Number, "body")
-		var updated PullRequest
-		updateEndpoint, err := url.JoinPath(g.apiURL, "repos", request.Repository, "pulls", fmt.Sprint(outcome.Number))
-		if err != nil {
-			return Outcome{}, fmt.Errorf("%w: invalid GitHub PR endpoint", ErrUncertain)
-		}
-		if err := g.doJSON(ctx, http.MethodPatch, updateEndpoint, updatePayload, &updated); err != nil {
-			return Outcome{}, fmt.Errorf("%w: update GitHub pull request", ErrUncertain)
-		}
-		if !validPullRequest(updated, request, branch) {
-			return Outcome{}, fmt.Errorf("%w: GitHub pull request update identity mismatch", ErrUncertain)
-		}
-		return outcomeFor(updated, request, branch), nil
 	}
 	if !found {
 		var created PullRequest
@@ -147,7 +133,7 @@ func (g *GitHubPublisher) Publish(ctx context.Context, request PublishRequest) (
 		outcome = outcomeFor(created, request, branch)
 	}
 	// The request is confirmed. A failed edit cannot undo that publication.
-	if request.needsNumber() {
+	if found || request.needsNumber() {
 		var updated PullRequest
 		_ = g.doJSON(ctx, http.MethodPatch, endpoint+"/"+fmt.Sprint(outcome.Number), request.updateText(outcome.Number, "body"), &updated)
 	}

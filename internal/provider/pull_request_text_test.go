@@ -51,7 +51,7 @@ func TestAgentTitleCannotSkipChecks(t *testing.T) {
 	}
 }
 
-func TestRetryUpdatesUnnumberedDescription(t *testing.T) {
+func TestRetryKeepsConfirmedRequestWhenUnnumberedDescriptionEditFails(t *testing.T) {
 	f := newFakeGitLab(t)
 	mr := f.mergeRequest(19, nil)
 	f.list = func(string) string { return "[" + mr + "]" }
@@ -59,7 +59,7 @@ func TestRetryUpdatesUnnumberedDescription(t *testing.T) {
 		if fields["title"] != "fix(worker): verify" || !strings.HasPrefix(fields["description"], "## Checks") || !strings.HasSuffix(fields["description"], "---\n\nNew text\n\n"+jobMarker(testJobID)) {
 			t.Errorf("retry sent %v", fields)
 		}
-		return 200, mr
+		return http.StatusInternalServerError, "edit failed"
 	}
 	c := Change{JobID: testJobID}
 	c.SetPullRequest("fix(worker): verify\nNew text")

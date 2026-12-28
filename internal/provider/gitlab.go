@@ -111,12 +111,7 @@ func (g *GitLabPublisher) Publish(ctx context.Context, request PublishRequest) (
 		return Outcome{}, fmt.Errorf("%w: find GitLab merge request", ErrUncertain)
 	}
 	result := existing
-	if found && !request.needsNumber() {
-		payload := request.updateText(existing.IID, "description")
-		if err := g.doJSON(ctx, http.MethodPut, g.projectEndpoint(request.Repository, "merge_requests", fmt.Sprint(existing.IID)), payload, &result); err != nil {
-			return Outcome{}, fmt.Errorf("%w: update GitLab merge request", ErrUncertain)
-		}
-	} else if !found {
+	if !found {
 		payload, _ := json.Marshal(map[string]string{
 			"source_branch": branch,
 			"target_branch": request.BaseBranch,
@@ -127,11 +122,11 @@ func (g *GitLabPublisher) Publish(ctx context.Context, request PublishRequest) (
 			return Outcome{}, fmt.Errorf("%w: create GitLab merge request", ErrUncertain)
 		}
 	}
-	if !g.validMergeRequest(result, request) || (found && result.IID != existing.IID) {
+	if !g.validMergeRequest(result, request) {
 		return Outcome{}, fmt.Errorf("%w: GitLab merge request identity mismatch", ErrUncertain)
 	}
 	// The request is confirmed. A failed edit cannot undo that publication.
-	if request.needsNumber() {
+	if found || request.needsNumber() {
 		var updated gitLabMergeRequest
 		_ = g.doJSON(ctx, http.MethodPut, g.projectEndpoint(request.Repository, "merge_requests", fmt.Sprint(result.IID)), request.updateText(result.IID, "description"), &updated)
 	}

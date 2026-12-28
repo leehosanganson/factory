@@ -201,7 +201,7 @@ The Worker uses the default title and body if the file is missing, is not a plai
 
 Factory lists the source issue when known, the check results and a note naming the job and the AI agent's role. A line separates these facts from the agent's description below. Factory keeps the Markdown and HTML as written, except that it blocks imitation job markers and cuts long descriptions.
 
-Use `{number}` for the request's own number, for example `fix(worker): report the result #{number}`. The commit and opening title omit the number. Once GitHub or GitLab confirms the request, the Worker tries once to fill in the number in the title and description. It does the same if a retry finds the open request. If that edit fails, the run still records the request as published. Edit the text on GitHub or GitLab if needed.
+Use `{number}` for the request's own number, for example `fix(worker): report the result #{number}`. The commit and opening title omit the number. Once GitHub or GitLab confirms the request, the Worker tries once to fill in the number in the title and description. If a retry finds the open request, the Worker tries once to update its text, even without `{number}`. With no usable file it updates only the title. A failed edit does not change the result: the run records the request as published. Edit the text on GitHub or GitLab if needed.
 
 #### New notes and tickets
 
