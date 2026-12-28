@@ -905,7 +905,7 @@ function App() {
       const outcome = await runAction({
         label: (result) => {
           if (result.started_job_id && result.already_finished) return 'It had already finished, so your message was sent as a follow-up.';
-          if (result.started_job_id) return answerPending(thread) ? 'Answer sent. The agent is working on it.' : 'Follow-up sent. It appears below.';
+          if (result.started_job_id) return answerPending(thread) ? 'Answer sent. The agent is working on it.' : 'Follow-up sent.';
           if (stop) return 'Instructions saved.';
           return steerJob ? 'Note saved. The agent will read it now if it can.' : 'Comment added.';
         },
@@ -950,7 +950,7 @@ function App() {
     const id = thread.id; const key = appendAttempt.current.key; setThreadPending(true);
     try {
       const outcome = await runAction({
-        label: (result) => notice ?? (result.replayed ? 'That follow-up was already sent.' : 'Follow-up sent. It appears below.'),
+        label: (result) => notice ?? (result.replayed ? 'That follow-up was already sent.' : 'Follow-up sent.'),
         run: async () => {
           try { return await postFollowup(id, fingerprint, key); }
           catch (error) {

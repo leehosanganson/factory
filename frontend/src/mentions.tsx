@@ -90,6 +90,34 @@ export function CommentField({ placeholder, project, links, value, change, choic
   const open = matches.length > 0;
   const active = index < matches.length ? index : 0;
   const close = () => setCaret(undefined);
+  useLayoutEffect(() => {
+    const menu = list.current;
+    const field = input.current;
+    if (!open || !menu || !field) return;
+    const viewport = window.visualViewport;
+    const sheet = field.closest('.request-peek');
+    const fit = () => {
+      const top = Math.max(viewport?.offsetTop ?? 0, sheet?.querySelector('.peek-actions')?.getBoundingClientRect().bottom ?? 0);
+      const bottom = Math.min((viewport?.offsetTop ?? 0) + (viewport?.height ?? innerHeight), sheet?.getBoundingClientRect().bottom ?? Infinity);
+      const box = field.getBoundingClientRect();
+      const above = box.top - top - 8;
+      const below = bottom - box.bottom - 8;
+      const up = above > below;
+      const form = field.form!.getBoundingClientRect();
+      menu.style.maxHeight = Math.max(0, Math.min(240, up ? above : below)) + 'px';
+      menu.style.top = up ? 'auto' : box.bottom - form.top + 4 + 'px';
+      menu.style.bottom = up ? form.bottom - box.top + 4 + 'px' : 'auto';
+    };
+    fit();
+    window.addEventListener('scroll', fit, true);
+    viewport?.addEventListener('resize', fit);
+    viewport?.addEventListener('scroll', fit);
+    return () => {
+      window.removeEventListener('scroll', fit, true);
+      viewport?.removeEventListener('resize', fit);
+      viewport?.removeEventListener('scroll', fit);
+    };
+  }, [open, value]);
   useLayer(list, open, { close, initialFocus: 'none', leaveFocus: () => true });
   useEffect(() => {
     if (!active && list.current) list.current.scrollTop = 0;

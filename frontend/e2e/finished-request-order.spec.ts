@@ -101,8 +101,8 @@ test('the owner sees delivered and waiting notes but no delivery label for the t
   // Each is a mark beside the note's time, with its words as the name.
   const marks = page.locator('.delivery-mark');
   await expect(marks).toHaveCount(2);
-  await expect(marks.first()).toHaveAccessibleName('Seen by the agent');
-  await expect(marks.last()).toHaveAccessibleName('The agent will see this on its next run');
+  await expect(marks.last()).toHaveAccessibleName('Seen by the agent');
+  await expect(marks.first()).toHaveAccessibleName('The agent will see this on its next run');
   await expect(page.locator('.discussion-delivery')).toHaveCount(0);
 });
 
@@ -113,7 +113,7 @@ async function top(locator: Locator): Promise<number> {
   return box.y;
 }
 
-test('a finished request leads with download, checks and changes, then discussion before details', async ({ page }) => {
+test('a finished request puts the comment box before the reply, preview, download and details', async ({ page }) => {
   const fixture = await runtime();
   await openThread(page, fixture, [attempt('finished-once', {
     status: 'succeeded',
@@ -135,7 +135,7 @@ test('a finished request leads with download, checks and changes, then discussio
   await expect(decision.locator('.file-total')).toHaveText('1 file');
   const run = result.locator('.ticket-discussion [data-kind=result]');
   await expect(run.locator('.discussion-byline')).toHaveCount(1);
-  const order = [run.locator('.task-reply'), run.locator('.html-preview-row'), download, result.locator('.comment-composer'), details];
+  const order = [result.locator('.comment-composer'), run.locator('.task-reply'), run.locator('.html-preview-row'), download, details];
   for (const item of order) await expect(item).toBeVisible();
   // Each part starts at or below the end of the one before it.
   for (let i = 1; i < order.length; i++) {
@@ -283,7 +283,7 @@ for (const [status, label] of [['failed', 'failed'], ['canceled', 'stopped']] as
     await button.click();
     await expect(button).toBeDisabled();
     release();
-    await expect(page.getByText('Follow-up sent. It appears below.', { exact: true })).toBeVisible();
+    await expect(page.getByText('Follow-up sent.', { exact: true })).toBeVisible();
     expect(bodies).toEqual([{ repository: 'site', task: 'Fix the footer' }]);
     await expect(followUp).toHaveValue('My own draft stays put');
     await expect(page.getByRole('button', { name: 'Send back', exact: true })).toBeVisible();
@@ -302,7 +302,7 @@ test('Start again on a failed follow-up repeats that follow-up, not the first re
     return route.fulfill({ json: { job: { id: 'repeat-third' }, replayed: false } });
   });
   await page.getByRole('button', { name: 'Start again', exact: true }).click();
-  await expect(page.getByText('Follow-up sent. It appears below.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Follow-up sent.', { exact: true })).toBeVisible();
   expect(body).toEqual({ repository: 'site', task: 'Also fix the header' });
 });
 
@@ -326,7 +326,7 @@ test('a multi-attempt request still shows each attempt status', async ({ page })
   await expect(jobs).toHaveCount(2);
   await expect(page.locator('.request-context .status')).toHaveText('Run failed');
   const replies = page.locator('[data-kind=result]');
-  await expect(replies).toHaveText([/First pass./, /Second pass did not finish./]);
+  await expect(replies).toHaveText([/Second pass did not finish./, /First pass./]);
   await expect(replies.first()).toBeVisible();
   await expect(replies.last()).toBeVisible();
   await expect(replies.locator('.discussion-byline')).toHaveCount(2);

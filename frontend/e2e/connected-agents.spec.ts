@@ -148,10 +148,10 @@ test('a ticket and a comment name the agent and the person it worked for', async
   const sheet = page.locator('.thread-result');
   await expect(sheet.locator('.ticket-story .discussion-byline')).toContainText('Release bot, for Alice Ray');
   const said = sheet.getByRole('list', { name: 'Discussion' }).getByRole('listitem');
-  await expect(said.nth(0).locator('.discussion-byline')).toContainText('Release bot, for Alice Ray');
-  await expect(said.nth(0).locator('.comment-avatar')).toHaveClass(/agent/);
-  await expect(said.nth(1).locator('.discussion-byline')).not.toContainText('Release bot');
-  await expect(said.nth(1).locator('.comment-avatar')).not.toHaveClass(/agent/);
+  await expect(said.nth(1).locator('.discussion-byline')).toContainText('Release bot, for Alice Ray');
+  await expect(said.nth(1).locator('.comment-avatar')).toHaveClass(/agent/);
+  await expect(said.nth(0).locator('.discussion-byline')).not.toContainText('Release bot');
+  await expect(said.nth(0).locator('.comment-avatar')).not.toHaveClass(/agent/);
 });
 
 test('only the first run of a ticket an agent filed is signed by that agent', async ({ page }) => {

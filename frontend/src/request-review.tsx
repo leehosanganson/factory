@@ -910,11 +910,12 @@ function Decision({ review, job, agent, details }: { review: OwnerProps; job: Jo
     {!delivery && job?.status === 'succeeded' && !isNotebookJob(job) && <ResultLinks job={job} secondary={pendingAnswer || approvable || !open} lands={approvable && !earlierChange && !!approval.button} />}
     {!copy && !reasonFirst && said}
   </>;
+  const canStop = job?.can_stop && (key === 'working' || key === 'queued' || threadStopping) && (job.status === 'queued' || job.status === 'running') && !job.interrupted;
   const current = <>
     <GivenNotes notes={job.notes} total={job.notes_total} key={job.id}/>
     {!earlierChange && preview && <HtmlPreview key={'preview-' + job.id} jobID={job.id} file={preview} />}
     {running && job.steps?.length ? <RunSteps steps={job.steps}/> : step && <StepLine step={step} />}
-    {job?.can_stop && (key === 'working' || key === 'queued' || threadStopping) && (job.status === 'queued' || job.status === 'running') && !job.interrupted && (
+    {canStop && (
       <StopRequest
         key={'stop-' + job.id}
         job={job}
@@ -970,6 +971,7 @@ function Decision({ review, job, agent, details }: { review: OwnerProps; job: Jo
     </section>
   );
   return <Discussion {...review} agent={agent} details={details} decision={approvable || (held && open)} noteJobs={waiting && waiting !== job ? [job, waiting] : [job]}
+    actionable={waiting ?? (canStop || (held && open) ? job : undefined)}
     run={item => {
       if (item === earlierChange) return decision;
       if (item !== job) return null;

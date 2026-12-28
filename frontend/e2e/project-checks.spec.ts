@@ -76,7 +76,7 @@ test('the operator can have an unchecked result checked in one press', async ({ 
     await route.fulfill({ json: { job: { id: 'project-checks-followup' }, replayed: false } });
   });
   await ask.click();
-  await expect(page.getByText('Follow-up sent. It appears below.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Follow-up sent.', { exact: true })).toBeVisible();
   expect(posted).toEqual({ repository: 'fixture', task: 'Add a test that proves this change works, or run the test that already covers it. Report what the test showed in your reply.' });
 });
 

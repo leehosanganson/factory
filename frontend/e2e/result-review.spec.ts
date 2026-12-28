@@ -81,7 +81,7 @@ test('the check button sends one follow-up with the fixed text and disables whil
   await button.click();
   await expect(button).toBeDisabled();
   release();
-  await expect(page.getByText('Follow-up sent. It appears below.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Follow-up sent.', { exact: true })).toBeVisible();
   expect(posts).toBe(1);
   expect(postedBody).toEqual({ repository: 'fixture', task: checkRequestTask });
   await expect(followUp).toHaveValue('My own draft stays put');

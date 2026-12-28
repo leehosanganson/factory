@@ -1,4 +1,4 @@
-.PHONY: up watch down logs frontend-dev build frontend-build frontend-check test-dashboard-e2e e2e-spec container-build test test-coverage fmt fmt-check check vet lint vulncheck test-postgres-up test-postgres test-postgres-run test-postgres-down clean help
+.PHONY: up watch down logs frontend-dev build frontend-build frontend-check test-frontend-unit test-dashboard-e2e e2e-spec container-build test test-coverage fmt fmt-check check vet lint vulncheck test-postgres-up test-postgres test-postgres-run test-postgres-down clean help
 
 # The built dashboard and the packages that build it. Folders are listed too, so a deleted file counts as a change.
 # Go code built with GO_DASHBOARD does not compile without the dashboard.
@@ -36,6 +36,10 @@ frontend-build:
 	npm ci --prefix frontend
 	npm run build --prefix frontend
 
+# The web app's rules, without a browser or a server.
+test-frontend-unit: $(NODE_MODULES)
+	npm run test:unit --prefix frontend
+
 frontend-check:
 	npm ci --prefix frontend
 	npm run lint --prefix frontend
@@ -43,6 +47,7 @@ frontend-check:
 	@# Screens announce through frontend/src/announcer.tsx only (ui-design skill, section 8).
 	@if grep -rnE 'aria-live|role="(status|alert)"|role=\{[^}]*(status|alert)' frontend/src --include='*.tsx' --include='*.ts' | grep -v '^frontend/src/announcer.tsx:'; then echo 'Use announce() from frontend/src/announcer.tsx instead of aria-live, role="status" or role="alert".'; exit 1; fi
 	cd frontend && npx tsc -p e2e/tsconfig.json --noEmit && npx tsc -p journeys/tsconfig.json && npx tsc -p ../e2e/tsconfig.check.json
+	npm run test:unit --prefix frontend
 	node frontend/e2e/live-contract-fixtures.mjs
 	node frontend/e2e/live-merge.test.mjs
 	node --test frontend/e2e/changed-tests.test.mjs

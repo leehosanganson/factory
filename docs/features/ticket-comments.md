@@ -1,6 +1,10 @@
 # Ticket comments
 
-Open **Ticket review** to read or add to a ticket's discussion. Each ticket (Thread) has one timeline. The request comes first. Questions, answers, comments and replies from every run follow in time order. Each message has its own block, with the name and time above the text. An open question and its answer field share one amber block. Answered questions look like other messages. Events such as **Queued** sit on plain lines. Long discussions show the last four messages and the events between them. A run that waits for a decision, or that you can stop, always stays in view, with every message after it. Select **Show … earlier** to read the full history, then **Show recent** to fold it again. If comments fail to load, select **Retry** without losing your draft. A comment that started a Job appears once, not again as a request.
+Open **Ticket review** to read or add to a ticket's discussion. Each ticket (Thread) has one timeline. The description comes first, then the comment box. An open question and its answer field share one amber block there. Each message has a face on the line at the left and a name and time above the text. Events such as **Queued** have a dot instead of a face.
+
+With two or more messages, select **Newest first** to switch to **Oldest first**, or select it again to switch back. This browser remembers your order. Clicking or tapping the order or filter keeps your place in the comment you are typing. When a ticket has both comments and results, choose **Comments** for comments, steer notes, answers and agent replies, or **Results** for runs and their questions and results. Only **All** includes events. Each ticket opens on **All**. Use Back after opening a name to return to your filter and place.
+
+Long discussions show the last four matching messages and any events between them. While you read further down, a new comment does not fold away the message you are reading. Returning to the top, changing the order or filter, or folding the history updates which messages show. When showing runs, a run you can approve or stop, or a delivery waiting for your decision, stays in view with every message after it. Read-only visitors get the usual fold. Select **Show … earlier** to read the full history, then **Show recent** to fold it again. If comments fail to load, select **Retry** without losing your draft. A comment that started a Job appears once, not again as a request.
 
 ## Sending a comment
 
@@ -16,7 +20,7 @@ While a ticket is open in a visible tab, the other people who have it open see y
 
 ## Stop and send new instructions
 
-Factory saves the instruction with the stop. You can leave the page once the instruction appears in the discussion. When the run ends, Factory starts the follow-up in your name on the same project with the usual follow-up agent. If you send several instructions while the agent stops, the first is the task and the rest are notes for that run.
+This tab keeps your draft for that run even when a filter hides it. **Keep going** discards the draft. Factory saves the instruction with the stop. You can leave the page once the instruction appears in the discussion. When the run ends, Factory starts the follow-up in your name on the same project with the usual follow-up agent. If you send several instructions while the agent stops, the first is the task and the rest are notes for that run.
 
 If the ticket closes, you lose access as its holder, the project becomes unavailable or a limit prevents the follow-up, the old run still ends. The discussion says the new work has not started. The instruction stays as a note for the next run.
 

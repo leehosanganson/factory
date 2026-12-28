@@ -24,5 +24,5 @@ export default defineConfig(
   },
   { files: ['public/sw.js'], languageOptions: { globals: globals.serviceworker } },
   { files: ['public/offline.js'], languageOptions: { globals: globals.browser } },
-  { files: ['*.{js,mjs,ts}', 'e2e/**/*.{ts,mjs}', 'journeys/**/*.ts'], languageOptions: { globals: globals.node } },
+  { files: ['*.{js,mjs,ts}', 'unit/**/*.ts', 'e2e/**/*.{ts,mjs}', 'journeys/**/*.ts'], languageOptions: { globals: globals.node } },
 );

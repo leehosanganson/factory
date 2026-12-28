@@ -33,7 +33,7 @@ test('one block keeps each run with its files, checks and actions, even without 
   await expect(sheet.locator('.discussion-byline')).toHaveCount(3);
 });
 
-test('a question, answer and two more runs stay in order, once each', async ({ page }) => {
+test('a question, answer and two more runs appear newest first, once each', async ({ page }) => {
   const words = ['Which colour?', 'Use blue.', 'Changed the header.', 'Updated the footer too.'];
   const jobs = [result({ id: 'ask', pull_request: undefined, reply: undefined, awaiting_answer: { question: words[0] } }),
     result({ id: 'header', pull_request: undefined, reply: words[2] }), result({ id: 'footer', reply: words[3] })];
@@ -44,7 +44,7 @@ test('a question, answer and two more runs stay in order, once each', async ({ p
   await openReview(page, { jobs, entries });
   const sheet = review(page);
   await expect(sheet.locator('.thread-block')).toHaveCount(words.length);
-  await expect(sheet.locator('.thread-block')).toContainText(words);
+  await expect(sheet.locator('.thread-block')).toContainText([...words].reverse());
   for (const text of words) await expect(sheet.getByText(text, { exact: true })).toBeVisible();
   await expect(sheet.locator('.answer-block')).toHaveCount(0);
 });

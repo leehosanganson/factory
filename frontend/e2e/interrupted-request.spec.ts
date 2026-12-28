@@ -53,7 +53,7 @@ test('an interrupted request says Factory restarted, shows no work in progress, 
     return route.fulfill({ json: { job: { id: 'interrupted-next' }, replayed: false } });
   });
   await job.getByRole('button', { name: 'Start again', exact: true }).click();
-  await expect(page.getByText('Follow-up sent. It appears below.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Follow-up sent.', { exact: true })).toBeVisible();
   expect(body).toEqual({ repository: 'site', task: 'Fix the footer' });
 });
 

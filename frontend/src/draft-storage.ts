@@ -4,7 +4,7 @@ import { clearQuickTickets } from './quick-tickets';
 import type { ThreadRequest } from './thread-board';
 
 // Unsent text stays in this tab's sessionStorage so a reload does not lose it. Only the
-// project alias, the task text, an unsent answer, notes on lines, the chosen agent and goal, and the request key that lets a
+// project alias, the task text, unsent answers and stop instructions, notes on lines, the chosen agent and goal, and the request key that lets a
 // retry reuse one admission are stored; no secret field is ever written here. Storage can be
 // missing (private mode, blocked site data, full quota), so every access is guarded and a
 // failure is silent.
@@ -19,16 +19,21 @@ const followupPrefix = 'factory.followup.v1:';
 const answerPrefix = 'factory.answer.v1:';
 const notesPrefix = 'factory.notes.v1:';
 
-function read(key: string): string | null {
-  try { return window.sessionStorage.getItem(key); } catch { return null; }
+type Store = 'sessionStorage' | 'localStorage';
+function read(key: string, store: Store = 'sessionStorage'): string | null {
+  try { return window[store].getItem(key); } catch { return null; }
 }
 
-function write(key: string, value: string) {
+function write(key: string, value: string, store: Store = 'sessionStorage') {
   try {
-    if (value) window.sessionStorage.setItem(key, value);
-    else window.sessionStorage.removeItem(key);
+    if (value) window[store].setItem(key, value);
+    else window[store].removeItem(key);
   } catch { /* The text then lasts only as long as this page. */ }
 }
+
+const orderKey = 'factory.discussion.order';
+export const oldestFirst = () => read(orderKey, 'localStorage') === 'oldest';
+export const saveOrder = (oldest: boolean) => write(orderKey, oldest ? 'oldest' : '', 'localStorage');
 
 const settingsPrefix = 'factory.settings.draft:';
 
@@ -155,6 +160,19 @@ export function saveAnswer(threadID: string, text: string) {
   write(answerPrefix + threadID, text);
 }
 
+const stopPrefix = 'factory.stop.v1:';
+const unsentInstructions = new Map<string, string>();
+
+export function loadInstructions(jobID: string) {
+  return unsentInstructions.get(jobID) ?? read(stopPrefix + jobID) ?? '';
+}
+
+export function saveInstructions(jobID: string, text: string) {
+  if (text) unsentInstructions.set(jobID, text);
+  else unsentInstructions.delete(jobID);
+  write(stopPrefix + jobID, text);
+}
+
 // LineNote is a note on one line of a run's change, not sent yet. side says which file numbered the line: the new one,
 // or the old one for a removed line. text is the line itself, so the note still reads after a newer run.
 export type LineNote = { jobID: string; path: string; side: 'new' | 'old'; line: number; text: string; note: string };
@@ -190,11 +208,12 @@ export function saveLineNotes(threadID: string, notes: LineNote[]) {
 export function clearUnsentText() {
   unsentFollowups.clear();
   unsentAnswers.clear();
+  unsentInstructions.clear();
   unsentNotes.clear();
   clearQuickTickets();
   try {
     for (const key of Object.keys(window.sessionStorage)) {
-      if (key.startsWith(settingsPrefix) || key === draftsKey || key === trayKey || key === composeKey || key === composeForKey || key.startsWith(linkedPrefix) || key.startsWith(followupPrefix) || key.startsWith(answerPrefix) || key.startsWith(notesPrefix)) window.sessionStorage.removeItem(key);
+      if (key.startsWith(settingsPrefix) || key === draftsKey || key === trayKey || key === composeKey || key === composeForKey || key.startsWith(linkedPrefix) || key.startsWith(followupPrefix) || key.startsWith(answerPrefix) || key.startsWith(stopPrefix) || key.startsWith(notesPrefix)) window.sessionStorage.removeItem(key);
     }
   } catch { /* Nothing readable was stored. */ }
 }

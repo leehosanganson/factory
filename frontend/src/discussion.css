@@ -1,5 +1,32 @@
 .thread-result :is(.ticket-discussion, .ticket-story) { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); list-style: none; margin: var(--space-3) 0 0; padding: 0; font: var(--type-body); }
 .thread-result .ticket-discussion:empty { display: none; }
+.discussion-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.discussion-tools .quiet { margin-left: auto; color: var(--muted); }
+.thread-result .ticket-discussion { --rail: 26px; margin-left: 40px; }
+.ticket-discussion > li { position: relative; --mark-y: 24px; --edge: 1px; }
+.ticket-discussion > .discussion-event { --mark-y: 14px; --edge: 0px; }
+/* Each row joins its mark to the next one. The history toggle is not a mark. */
+.ticket-discussion > :not(.discussion-history):has(+ :not(.discussion-history))::after {
+  content: ''; position: absolute; width: 1px; background: var(--line); pointer-events: none;
+  left: calc(-1 * var(--rail) - var(--edge)); top: calc(var(--mark-y) - var(--edge));
+  bottom: calc(-24px - var(--space-3) - var(--edge));
+}
+.ticket-discussion > li:has(+ .discussion-event)::after { bottom: calc(-14px - var(--space-3) - var(--edge)); }
+.ticket-discussion .discussion-byline .assignee-link { position: static; }
+.ticket-discussion .discussion-byline [data-face], .discussion-event::before {
+  position: absolute; z-index: 1; left: calc(.5px - var(--rail) - var(--edge)); top: calc(var(--mark-y) - var(--edge));
+  transform: translate(-50%, -50%); box-shadow: 0 0 0 3px var(--paper);
+}
+@media (max-width: 640px) {
+  .thread-result .ticket-discussion { --rail: 18px; margin-left: 30px; }
+  .workbench .ticket-discussion .thread-job .decision-actions:has(> .ask-check) { column-gap: 2px; }
+  .workbench .ticket-discussion .thread-job .decision-actions > .ask-check { padding-inline: 4px; }
+  .ticket-discussion .decision-actions:has(> .ask-check) .file-total::after { display: none; }
+  .discussion-tools .segments button, .discussion-tools .quiet { padding-inline: 6px; }
+}
+@media (max-width: 640px), (any-pointer: coarse) {
+  .discussion-tools button, .discussion-history button { min-height: 44px; min-width: 44px; }
+}
 .workbench .thread-result .thread-block { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--paper); overflow-wrap: anywhere; font: var(--type-body); }
 .thread-result > .thread-block { margin-top: var(--space-3); }
 .discussion-byline, .discussion-event { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; font: var(--type-item); }
@@ -17,8 +44,7 @@
 .comment-avatar.agent { border-radius: var(--radius); }
 .discussion-event { min-height: 28px; padding-inline: var(--space-1); text-transform: capitalize; overflow-wrap: anywhere; }
 .discussion-event time { text-transform: none; }
-.discussion-event + .discussion-event { margin-top: calc(-1 * var(--space-3)); }
-.discussion-event::before { content: ''; width: 6px; height: 6px; margin-inline: 9px; border-radius: 50%; background: var(--control-line); }
+.discussion-event::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--line); }
 .discussion-delivery { display: block; color: var(--muted); font-size: .875rem; margin-top: 2px; }
 /* Who has read a comment, beside its time. */
 .delivery-mark { display: inline-flex; color: var(--muted); }
@@ -29,7 +55,7 @@
 .answer-block .ticket-typing { background: transparent; }
 .workbench .answer-button { display: grid; place-items: center; width: 44px; min-width: 44px; padding: 0; }
 a.mention { text-decoration: none; padding: 1px 3px 1px 2px; border-radius: var(--radius); color: var(--accent-strong); background: var(--accent-tint); font-weight: 500; box-decoration-break: clone; }
-.mention-list { position: absolute; bottom: calc(100% + 4px); left: 0; width: min(100%, 300px); max-height: min(240px, 32dvh); overflow: auto; overscroll-behavior: contain; padding: 4px; font-size: .875rem; }
+.mention-list { position: absolute; z-index: 3; left: 0; width: min(100%, 300px); overflow: auto; overscroll-behavior: contain; padding: 4px; font-size: .875rem; }
 .mention-list [role=option] { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 8px; border-radius: var(--radius); overflow-wrap: anywhere; cursor: pointer; }
 .mention-list [role=option] > svg { flex: none; color: var(--muted); }
 .mention-list .muted { margin-left: auto; }
@@ -39,14 +65,12 @@ a.mention { text-decoration: none; padding: 1px 3px 1px 2px; border-radius: var(
 .comment-input { position: relative; min-width: 0; }
 .comment-input textarea { display: block; }
 .composer-slot:not(.answer-block) { display: contents; }
-.comment-composer:focus-within:not([data-notes]) { position: sticky; bottom: 0; z-index: 1; }
 /* One line of text makes the box exactly as tall as the button beside it; longer text grows it (CommentField). */
 .comment-composer textarea { min-height: var(--button-height); max-height: 28dvh; padding-block: calc((var(--button-height) - 1.5em - 2px) / 2); font-size: .875rem; line-height: 1.5; }
 /* Answering a question is the page's main action, so its box and button stay tall at every width. */
 /* While the box is empty the button is off, with the same light edge as when it is on. */
 .comment-composer .read-choice { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: var(--button-height); font-size: .875rem; }
 .comment-composer p { margin: 0; grid-column: 1 / -1; }
-.request-peek:has(.comment-composer) { scroll-padding-bottom: 100px; }
 @media (max-width: 640px), (any-pointer: coarse) {
   .mention-list { width: 100%; }
   .mention-list [role=option] { min-height: 44px; }

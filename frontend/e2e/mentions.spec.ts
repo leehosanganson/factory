@@ -69,7 +69,7 @@ test('the agent reads a comment later unless Interrupt is chosen, which sends a 
   await page.getByRole('button', { name: 'Send now', exact: true }).click();
   await expect(input).toHaveValue('');
   expect(sent[1]).toEqual({ body: 'Use the blue copy', steer_job_id: 'notes' });
-  await expect(page.locator('[data-kind=steer_note]').last().getByRole('img', { name: 'Waiting for the agent to read this' })).toBeVisible();
+  await expect(page.locator('[data-kind=steer_note]').first().getByRole('img', { name: 'Waiting for the agent to read this' })).toBeVisible();
   await expect(group.getByRole('radio', { name: 'Later' })).toBeChecked();
 });
 
@@ -99,12 +99,12 @@ test('timeline says what happened to each steer note', async ({ page }) => {
   ];
   await discussion(page, undefined, false, { notes: () => notes });
   const state = (index: number) => page.locator('[data-kind=steer_note]').nth(index).locator('.steer-state');
-  await expect(state(0)).toHaveAccessibleName('Waiting for the agent to read this');
-  await expect(state(1)).toHaveAccessibleName('Seen by the agent');
+  await expect(state(4)).toHaveAccessibleName('Waiting for the agent to read this');
+  await expect(state(3)).toHaveAccessibleName('Seen by the agent');
   // What did not go as expected is in words.
   await expect(state(2)).toHaveText('The agent may have missed this. It also goes to the next run.');
-  await expect(state(3)).toHaveText('The agent may have missed this. The next run got it too.');
-  await expect(state(4)).toHaveAccessibleName('The agent will see this on its next run');
+  await expect(state(1)).toHaveText('The agent may have missed this. The next run got it too.');
+  await expect(state(0)).toHaveAccessibleName('The agent will see this on its next run');
 });
 
 test('a waiting note becomes live within a few seconds and is announced', async ({ page }) => {
@@ -207,6 +207,7 @@ test('follow a saved mention and return to the same comment, then open its autho
   await list.getByRole('button', { name: /earlier/ }).click();
   const mention = list.getByRole('link', { name: 'Person @Mira Chen' });
   await expect(list.getByRole('link', { name: 'Agent @Codex' })).toHaveAttribute('href', '#agents/codex');
+  await expect.poll(() => list.evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0);
   await mention.focus();
   const top = await mention.evaluate(el => el.getBoundingClientRect().top);
   await mention.press('Enter');
