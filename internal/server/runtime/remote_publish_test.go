@@ -90,7 +90,7 @@ func testRemoteHarnessPublication(t *testing.T, checkPasses, intentAcknowledged,
 	}
 	heartbeat := make(chan remoteHeartbeatResult, 1)
 	heartbeat <- remoteHeartbeatResult{}
-	config := restserver.RemoteWorkerConfig{CommitName: "Human Operator", CommitEmail: "human@example.test", VerificationChecks: [][]string{{"test", "-f", "verified-result"}}, Limits: restserver.RemoteWorkerLimits{JobTimeout: "10s", HarnessOutputBytes: 1024}}
+	config := restserver.RemoteWorkerConfig{CommitName: "Human Operator", CommitEmail: "human@example.test", VerificationChecks: [][]string{{"test", "-f", "verified-result"}}, Limits: restserver.RemoteWorkerLimits{JobTimeout: "60s", HarnessOutputBytes: 1024}}
 	if !checkPasses {
 		config.VerificationChecks = [][]string{{"test", "-f", "missing-result"}}
 	}

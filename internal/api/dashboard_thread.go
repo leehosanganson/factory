@@ -407,12 +407,7 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 		}
 	}
 	downloads := h.downloads.available(ctx, ids)
-	var copies map[string]restjobs.WorkCopy
-	if s, ok := h.manager.(interface {
-		WorkCopies(context.Context, []string) (map[string]restjobs.WorkCopy, error)
-	}); ok && len(ids) > 0 {
-		copies, _ = s.WorkCopies(ctx, ids)
-	}
+	copies := h.visibleCopies(ctx, ids)
 	jobs := make([]any, 0, len(snapshot.Jobs))
 	statuses := h.agentStatuses()
 	holds := restjobs.HoldsThread(caller.ID, snapshot.Thread.Submitter, snapshot.Thread.Owner)
