@@ -89,7 +89,7 @@ The chosen segment is `--accent` text with a 2px underline and no track. A chose
 - Never a letter f for the mark: it looks like Facebook.
 - Never another product's name, logo, artwork or exact screens; we borrow only the visual language.
 - Never a chat window, assistant panel, question box or `Ask` button for an agent: the owner calls it an anti-pattern for how AI joins the app.
-- Never an icon beside words in a control: the icon is unclear or the words are unnecessary (`frontend/e2e/icon-or-words.spec.ts`).
+- Never an icon beside words in a control, except in the sidebar: the icon is unclear or the words are unnecessary (`frontend/e2e/icon-or-words.spec.ts`).
 - Never a coloured left rail or a tinted card: status lives in the chip and icon.
 - Never a status colour for decoration, and never colour alone: add the icon and a label or `aria-label`.
 - Never a page's own margins or left edge: `Page` sets them.
@@ -120,4 +120,4 @@ Where an entry disagrees with the rules above, the rules win.
 - **2026-12-26:** "Looking at the previews, I think I would want it to be back to closer to linear but with a bit of apple vibe only" and "I think the theme is utilitarian and minimalistic". Apple stays at soft corners, rounded icons and short movement.
 - **2026-12-26:** balance. "it feels better but still have areas that are imbalanced". Approved: "Looks better now. Note the style direction as something on the repo to be followed consistently for new features and overall design when flaws are found along the way".
 - **2026-12-27:** corrected Deep, less blue. "Agents and schedules look alright now but the color scheme is a bit off"; picked with "Go with a".
-- **2026-12-28:** flat buttons, direction A picked. The owner's words are not kept in the repository.
+- **2026-12-28:** flat buttons. "The buttons feel pretty awful actually"; direction A of two picked with "Button does with A".
