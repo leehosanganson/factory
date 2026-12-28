@@ -183,7 +183,17 @@ test('an email longer than a username reaches sign-in unchanged', async ({ page 
   const email = 'Lee.' + 'a'.repeat(55) + '@Example.com';
   const field = page.getByLabel('Email or username', { exact: true });
   await expect(field).toBeFocused();
-  if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/sign-in.png' });
+  await page.evaluate(() => { document.documentElement.style.fontSize = '107%'; });
+  for (const [width, height] of [[390, 844], [768, 1024], [1024, 768], [1440, 900]]) {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ colorScheme: width === 390 || width === 1024 ? 'dark' : 'light' });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    for (const target of await page.locator('.entry-card :is(input, button):visible').all()) {
+      const box = (await target.boundingBox())!;
+      expect(Math.min(box.height, box.width)).toBeGreaterThanOrEqual(44);
+    }
+    if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/sign-in-' + width + '.png' });
+  }
   await field.fill(email);
   const posted = page.waitForRequest('**/ui/login');
   await page.getByLabel('Password', { exact: true }).fill('wrong password');
