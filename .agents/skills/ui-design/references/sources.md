@@ -15,8 +15,4 @@ The skill paraphrases these sources and adds Factory's own rules. Word budgets a
 | [Laws of UX](https://lawsofux.com/) | See site | Fewer choices speed decisions (Hick); bigger, closer targets (Fitts); familiar patterns (Jakob). The "7 items" rule is contested, so the skill says "keep lists short" instead. |
 | [Material: bottom navigation](https://m1.material.io/components/bottom-navigation.html) | Apache-2.0 | Icon-only only for well-known destinations; otherwise label them. |
 
-## Choices where sources disagree
-
-- **Icon-only or labelled:** after the product owner chose the icons-and-colour style (2026-12-18), icons come first: secondary actions, including Send back in a sticky bar, are icon-only with a tooltip and accessible name; the one primary action, actions that cannot be undone, menus and navigation are words only. Since 2026-12-21 no control shows an icon beside its words.
-- **24px or 44px targets:** 44px on phone and for primary controls; 24px minimum on desktop.
-- **Bold or calm:** calm. At most one memorable element per screen.
+Where sources disagree, Factory picks calm over bold, 44px touch targets on a phone with a 24px minimum on a computer, and icons or words but never both ([taste](../../../../docs/ux/taste.md)).
