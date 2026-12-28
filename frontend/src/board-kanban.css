@@ -34,9 +34,9 @@
 /* The card-wide open target hangs from this button, so the press effect must not shrink it: it would leave a click on the
    details row without a target. */
 .workbench .request-card > .ticket-open:enabled:active { scale: none; }
-/* Holding a card with a finger opens its menu; it does not select the title. */
+/* Holding a card with a finger opens its menu; it neither selects the title nor greys it. */
 @media (any-pointer: coarse) {
-  .workbench .request-card { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  .workbench .request-card { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 }
 
 /* Moving a card: the copy beside the pointer, and the empty place where it would land. The other cards move aside for it. */
