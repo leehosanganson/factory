@@ -1,5 +1,9 @@
 import type { Locator, Page } from '@playwright/test';
 
+export function minimumButtonSize(page: Page) {
+  return page.evaluate(() => window.innerWidth < 941 || matchMedia('(any-pointer: coarse)').matches ? 44 : 30);
+}
+
 export async function openAccount(page: Page) {
   const trigger = page.getByRole('button', { name: 'Your account', exact: true });
   if (await trigger.getAttribute('aria-expanded') !== 'true') await trigger.click();

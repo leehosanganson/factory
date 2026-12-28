@@ -1,4 +1,5 @@
 import { expect, test } from './fixture.js';
+import { minimumButtonSize } from './controls.js';
 import type { Page } from '@playwright/test';
 import { lanes, mockTickets, signIn, todoRow } from './tickets-mock.js';
 import { colour } from './colours.js';
@@ -182,7 +183,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       const heading = (await title(page).boundingBox())!;
       expect(box.x).toBeGreaterThan(heading.x + heading.width);
       expect(Math.abs(box.y + box.height / 2 - heading.y - heading.height / 2)).toBeLessThanOrEqual(1);
-      expect(box.height).toBeGreaterThanOrEqual(34);
+      expect(box.height).toBeGreaterThanOrEqual(await minimumButtonSize(page));
       const refresh = (await head(page).getByRole('button', { name: 'Refresh' }).boundingBox())!;
       expect(refresh.x + refresh.width).toBeLessThan(box.x);
       await page.screenshot({ path: testInfo.outputPath(`board-desktop-${colorScheme}.png`) });

@@ -57,8 +57,9 @@
 .page-download { position: relative; }
 .icon-action[aria-expanded="true"] .icon-hint { visibility: hidden; }
 .download-options { position: absolute; z-index: 4; top: calc(100% + 4px); left: 50%; transform: translateX(-50%); display: grid; width: max-content; padding: 4px; }
-.download-options button { background: transparent; color: var(--ink); text-align: left; }
-.download-options button:is(:hover, :focus-visible) { background: var(--hover); }
+.download-options button { text-align: left; }
+.download-options button:where(:enabled) { background: transparent; color: var(--ink); }
+.download-options button:where(:enabled):is(:hover, :focus-visible) { background: var(--hover); }
 /* One saved version. Its header and text share the page editor's column, and its controls are compact on a desktop. */
 .page-frame.old-version { --page-max: 720px; }
 /* A phone title hides its overflow, which would cut the last letter by a part of a pixel. */

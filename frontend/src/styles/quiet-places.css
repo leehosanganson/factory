@@ -108,7 +108,8 @@
 
 /* New request: the project field is an open slot until it has a project, and turns amber once the request waits for one. */
 .composer-project { display: grid; gap: var(--space-2); margin-top: var(--space-1); }
-.workbench .composer-project[data-state="needed"] .select-trigger:not([aria-expanded="true"]) { border-style: solid; border-color: var(--warn); background: var(--warn-tint); color: var(--warn); }
+.workbench .composer-project[data-state="empty"] .select-trigger { color: var(--muted); }
+.workbench .composer-project[data-state="needed"] .select-trigger:not([aria-expanded="true"]) { background: var(--warn-tint); color: var(--warn); }
 .workbench .composer-project[data-state="needed"] .select-trigger:not([aria-expanded="true"]) > svg { color: inherit; }
 .composer-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
 .composer-row > .select-picker { flex: 1 1 180px; min-width: 0; }

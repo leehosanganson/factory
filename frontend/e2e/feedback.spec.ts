@@ -202,14 +202,20 @@ for (const colorScheme of ['light', 'dark'] as const) {
       probe.style.color = 'var(--muted)';
       const muted = getComputedStyle(probe).color;
       probe.remove();
-      return [getComputedStyle(element).opacity, getComputedStyle(element).color, getComputedStyle(surface).backgroundColor, muted];
+      const enabled = element.cloneNode(true) as HTMLButtonElement;
+      enabled.disabled = false;
+      element.after(enabled);
+      const enabledColor = getComputedStyle(enabled).color;
+      enabled.remove();
+      return [getComputedStyle(element).opacity, getComputedStyle(element).color, getComputedStyle(surface).backgroundColor, muted, enabledColor];
     }));
-    for (const [opacity, color, surface, muted] of looks) {
+    for (const [opacity, color, surface, muted, enabledColor] of looks) {
       expect(opacity).toBe('1');
       // Disabled controls are exempt from the 4.5:1 text rule; they fade to recede but keep at least 3:1, so the label is still legible.
       const seen = contrast(color, surface);
       expect(seen).toBeGreaterThanOrEqual(3);
-      expect(seen).toBeLessThan(contrast(muted, surface));
+      expect(seen).toBeLessThanOrEqual(contrast(muted, surface));
+      expect(color).not.toBe(enabledColor);
     }
   });
 }

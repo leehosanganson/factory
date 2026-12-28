@@ -1,10 +1,11 @@
 import { expect } from '@playwright/test';
+import { minimumButtonSize } from './controls.js';
 import type { Locator, Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expectNoBannedNotebookWords } from './notebook-wording.js';
 
-// Shared checks for the History and hand-off screens: no sideways scroll, 44px tap targets, the wording scan and
+// Shared checks for the History and hand-off screens: no sideways scroll, button sizes, the wording scan and
 // screenshots at desktop and phone widths. Screenshots go to NOTEBOOK_SHOT_DIR, or to .local/notebooks-cd in the checkout.
 export const screenshotDir = process.env.NOTEBOOK_SHOT_DIR ?? resolve(process.cwd(), '..', '.local', 'notebooks-cd');
 export const widths = [
@@ -25,15 +26,14 @@ export async function settle(page: Page) {
 
 const notebookTargets = '.notebook-page button, .notebook-page a.icon-action, .notebook-page a.back-link, .notebook-page a.page-action, .notebook-page a.notebook-link, .notebook-page a.page-link, .notebook-page select, .notebook-page input';
 
-// Desktop header controls use the compact size.
-export async function expectTapTargets(page: Page, selector = notebookTargets) {
+export async function expectTapTargets(page: Page, selector = notebookTargets, minimum?: number) {
+  const size = minimum ?? await minimumButtonSize(page);
   const targets = await page.evaluate((selector) => Array.from(document.querySelectorAll<HTMLElement>(selector)).filter(element => element.getClientRects().length > 0).map((element) => ({
     label: element.textContent?.trim() || element.id || element.tagName,
     height: element.getBoundingClientRect().height,
-    minimum: window.innerWidth >= 941 && element.closest('.page-head') ? 30 : 44,
   })), selector);
   expect(targets.length).toBeGreaterThan(0);
-  for (const target of targets) expect(target.height, target.label).toBeGreaterThanOrEqual(target.minimum);
+  for (const target of targets) expect(target.height, target.label).toBeGreaterThanOrEqual(size);
 }
 
 // checkScreen runs the layout, wording and (for notebook screens) tap target checks at both widths, and saves a

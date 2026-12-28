@@ -1,3 +1,4 @@
+import { colour } from './colours.js';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, reopen } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
@@ -386,7 +387,7 @@ test('the review shows new, changed and removed pages as readable Before and Aft
 });
 
 // Each reason a page cannot be kept shows its own sentence under Can't keep, and a summary sits above the actions. No
-// page can be kept, so the server would refuse any Keep: Keep is not offered and Discard is the main action. A file
+// page can be kept, so the server would refuse any Keep: only Discard is offered. A file
 // outside your notes is named by its path and counted as a file, not a page.
 test('each reason a page cannot be kept gives its sentence, and the result offers Discard instead of Keep', async ({ page }) => {
   const mock = freshMock();
@@ -415,7 +416,8 @@ test('each reason a page cannot be kept gives its sentence, and the result offer
   await expect(page.getByRole('button', { name: /^Keep/ })).toHaveCount(0);
   const discard = page.getByRole('button', { name: 'Discard these changes', exact: true });
   await expect(discard).toBeVisible();
-  await expect(discard).not.toHaveClass(/secondary/);
+  await expect(discard).toHaveCSS('color', await colour(page, 'bad'));
+  await expect(discard).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   const summaryBox = await summary.boundingBox();
   const discardBox = await discard.boundingBox();
   expect(summaryBox && discardBox && summaryBox.y + summaryBox.height <= discardBox.y).toBe(true);
@@ -821,7 +823,7 @@ test('a mixed result with a file outside pages/ keeps the pages that can be kept
   const link = changed.locator(':scope > li').filter({ hasText: 'Shared links' });
   await expect(link.locator('.review-problem')).toHaveText(keepRestLeftOut);
   await expect(page.getByRole('button', { name: 'Keep these changes', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Discard these changes', exact: true })).toHaveClass(/secondary/);
+  await expect(page.getByRole('button', { name: 'Discard these changes', exact: true })).toHaveCSS('color', await colour(page, 'bad'));
   await checkScreen(page, 'outside-before', { dark: true, dir: keepRestShots });
   await page.getByRole('button', { name: keepRestButton, exact: true }).click();
   await expect(page.getByText("Keep the 3 pages that can be kept? Shared links and notes.txt can't be kept, so they are left out and not changed. You can restore the version before this from History.", { exact: true })).toBeVisible();

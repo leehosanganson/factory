@@ -57,6 +57,11 @@ test('a downloadable page is ready to preview before approval, with index first 
   await openReview(page, { jobs: [result({ changes: pages, pull_request: undefined, download: true, can_accept: true })] });
   await expect(review(page).locator('.html-preview-row > span')).toHaveText(['index.html', 'contact.html']);
   await expect(review(page).locator('.decision-block > .html-preview-row')).toContainText('index.html');
+  const main = await colour(page, 'action');
+  await expect(review(page).getByRole('button', { name: 'Approve', exact: true })).toHaveCSS('background-color', main);
+  const download = review(page).getByRole('link', { name: 'Download the changed files (.zip)' });
+  await expect(download).toBeVisible();
+  await expect(download).not.toHaveCSS('background-color', main);
 });
 
 for (const folder of [false, true]) {

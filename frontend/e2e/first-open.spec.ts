@@ -1,3 +1,4 @@
+import { colour } from './colours.js';
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -199,6 +200,26 @@ test('an email longer than a username reaches sign-in unchanged', async ({ page 
   await page.getByLabel('Password', { exact: true }).fill('wrong password');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   expect((await posted).postDataJSON().username).toBe(email);
+});
+
+test('provider buttons match Sign in and show when a provider is opening', async ({ page }) => {
+  const { url } = await fixture();
+  await signedOut(page);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/ui/sign-in/google/start', async route => { await gate; await route.fulfill({ status: 503 }); });
+  await page.goto(url);
+  const signIn = page.getByRole('button', { name: 'Sign in', exact: true });
+  for (const name of ['Google', 'GitHub']) {
+    const provider = page.getByRole('button', { name: 'Continue with ' + name });
+    expect((await provider.boundingBox())!.height).toBe((await signIn.boundingBox())!.height);
+    await expect(provider).toHaveCSS('background-color', await colour(page, 'button-face'));
+  }
+  await page.getByRole('button', { name: 'Continue with Google' }).click();
+  const opening = page.getByRole('button', { name: 'Opening Google…' });
+  await expect(opening).toHaveCSS('cursor', 'wait');
+  await expect(opening).toHaveCSS('background-color', await colour(page, 'accent-tint'));
+  release();
 });
 
 test('a refused sign-in is explained between the password and the button, and the password is ready to retype', async ({ page }) => {

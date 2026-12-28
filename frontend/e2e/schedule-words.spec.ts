@@ -88,6 +88,24 @@ test.describe('in New York in winter', () => {
   test.use({ timezoneId: 'America/New_York', locale: 'en-US' });
   const row = inZone('America/New_York');
 
+  for (const width of [800, 1133]) test('schedule actions and choices use the same height at ' + width, async ({ page }) => {
+    await openSchedules(page, [row('0 14 * * *')]);
+    await page.setViewportSize({ width, height: 800 });
+    await page.getByRole('button', { name: /^More for / }).first().click();
+    const edit = page.getByRole('button', { name: 'Edit', exact: true });
+    const height = width === 800 ? '44px' : '30px';
+    await expect.soft(edit).toHaveCSS('height', height);
+    await edit.click();
+    const group = page.getByRole('radiogroup', { name: 'How often' });
+    await expect(group.getByRole('radio').first()).toHaveCSS('height', height);
+    await expect(group).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await page.setViewportSize({ width: 390, height: 800 });
+    const nextRun = page.locator('.schedule-sheet .schedule-preview time').filter({ visible: true });
+    expect((await nextRun.boundingBox())!.height, 'the next run stays on one line on a phone').toBeLessThan(30);
+    const day = (await page.locator('.schedule-sheet .day-picks button').first().boundingBox())!;
+    expect(day.width).toBe(day.height);
+  });
+
   test('only rows with day marks show weekday initials', async ({ page }) => {
     await openSchedules(page, [row('0 14 1 * *', 'monthly')]);
     await expect(when(page)).toHaveAccessibleName(/^Every month on day 1/);

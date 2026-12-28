@@ -678,7 +678,7 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
               </li>
             ))}
             <li className="review-choice review-choice-discard">
-              <button type="button" className="quiet" data-action="discard" aria-describedby={`${headingID}-discard`} onClick={() => setPending('discard')} disabled={busy}>Discard these changes</button>
+              <button type="button" className="danger-text" data-action="discard" aria-describedby={`${headingID}-discard`} onClick={() => setPending('discard')} disabled={busy}>Discard these changes</button>
               <p id={`${headingID}-discard`} className="muted">{choiceLines.discard}</p>
             </li>
           </ul>
@@ -690,7 +690,7 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
             {!kept && !released && !clash && !elsewhere && !keepSome && !keepNone && <button type="button" data-action="keep" onClick={() => setPending('keep')} disabled={busy} aria-label="Keep these changes" title="Keep these changes">Keep</button>}
             {!kept && !released && !clash && !elsewhere && keepSome && <button type="button" data-action="keep-rest" onClick={() => setPending('keep-rest')} disabled={busy}>Keep the {changeCount(keepablePages)} that can be kept</button>}
             {!kept && !released && clash && !elsewhere && <button type="button" data-action="combine" onClick={() => setPending('combine')} disabled={busy}>Combine the changes</button>}
-            {!kept && <button type="button" className={keepNone && !clash && !elsewhere && !released ? undefined : 'secondary'} data-action="discard" onClick={() => setPending('discard')} disabled={busy} aria-label="Discard these changes" title="Discard these changes">Discard</button>}
+            {!kept && <button type="button" className="danger-text" data-action="discard" onClick={() => setPending('discard')} disabled={busy} aria-label="Discard these changes" title="Discard these changes">Discard</button>}
             {kept && keptAction}
             {kept && !released && <button type="button" className="secondary" data-action="restore" onClick={() => setPending('restore')} disabled={busy}>Restore the version before this</button>}
             {askable && askThread && <PageMenu label="Review options">

@@ -1,3 +1,4 @@
+import { colour } from './colours.js';
 import { expect, test, reopen } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
@@ -180,9 +181,12 @@ test('a combine that Factory refuses at its limit offers the hand choices, and K
   await checkScreen(browser, 'hand-choices', { dir: shots });
   await expectAxeClean(browser);
   await browser.setViewportSize({ width: 390, height: 844 });
-  const discardBox = await browser.getByRole('button', { name: 'Discard these changes', exact: true }).boundingBox();
-  expect(discardBox?.height ?? 0).toBeGreaterThanOrEqual(44);
-  await expect(browser.getByRole('button', { name: 'Discard these changes', exact: true })).toHaveCSS('text-decoration-line', 'underline');
+  const discard = browser.getByRole('button', { name: 'Discard these changes', exact: true });
+  expect((await discard.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  await browser.mouse.move(0, 0);
+  await expect(discard).toHaveCSS('color', await colour(browser, 'bad'));
+  await expect(discard).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(browser.getByRole('button', { name: 'Keep mine', exact: true })).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await browser.getByRole('button', { name: 'Keep mine', exact: true }).click();
   await expect(browser.getByRole('button', { name: 'Yes, keep mine', exact: true })).toBeFocused();
   await browser.getByRole('button', { name: 'Yes, keep mine', exact: true }).click();

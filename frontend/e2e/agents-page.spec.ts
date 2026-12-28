@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { claude, codex, mockAgents, nothingChosen, openAgent, signInAs, working } from './agents-mock.js';
 import { chooseOption, nativeField } from './controls.js';
-import { contrast } from './colours.js';
+import { colour, contrast } from './colours.js';
 import { expect, test } from './fixture.js';
 import { todoRow } from './tickets-mock.js';
 import type { Locator, Page } from '@playwright/test';
@@ -165,6 +165,7 @@ for (const size of sizes) {
     const keyInput = model(page).getByLabel('API key for Anthropic');
     const gap = async () => (await testButton.boundingBox())!.y - (await keyInput.boundingBox())!.y;
     const savedGap = await gap();
+    await expect(model(page).getByRole('button', { name: 'Remove saved key', exact: true })).toHaveCSS('color', await colour(page, 'bad'));
     await model(page).getByRole('button', { name: 'Remove saved key', exact: true }).click();
     await expect(model(page).getByRole('button', { name: 'Remove saved key', exact: true })).toHaveCount(0);
     expect(await gap()).toBe(savedGap);

@@ -230,7 +230,8 @@
   .page-format-hand-short { display: inline; }
 }
 :is(.page-tools, .note-meta) .download-options, .review-actions .download-options { right: 0; left: auto; transform: none; max-height: 65dvh; overflow-y: auto; }
-.download-options :is(a, button) { display: flex; align-items: center; color: var(--ink); padding: var(--space-2) var(--space-3); min-height: 44px; text-decoration: none; font-size: var(--text); font-weight: 500; }
+.download-options a { color: var(--ink); }
+.download-options :is(a, button) { display: flex; align-items: center; padding: var(--space-2) var(--space-3); min-height: 44px; text-decoration: none; font-size: var(--text); font-weight: 500; }
 .download-options a:hover { background: var(--hover); }
 .page-tools .download-options > a, .page-tools .download-options > .page-export { border-top: 1px solid var(--line); border-top-left-radius: 0; border-top-right-radius: 0; }
 .page-tools .download-options [aria-pressed="true"] { background: var(--accent-tint); color: var(--accent); }
