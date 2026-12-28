@@ -215,7 +215,7 @@ When('I change the draft {string} to {string} and send it', async ({ page }, tit
   await expect(draft).toContainText(title);
   await draft.getByRole('button', { name: 'More', exact: true }).click();
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await draft.getByRole('textbox').fill(words);
+  await draft.getByRole('textbox', { name: 'Edit specification' }).fill(words);
   await draft.getByRole('button', { name: 'Save changes', exact: true }).click();
   await draft.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(draft).toBeHidden();
