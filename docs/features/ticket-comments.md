@@ -1,6 +1,6 @@
 # Ticket comments
 
-Open **Ticket review** to read or add to a ticket's discussion. Each ticket (Thread) has one timeline. The description comes first, then the comment box. An open question and its answer field share one amber block there. Each message has a face on the line at the left and a name and time above the text. Events such as **Queued** have a dot instead of a face.
+Open **Ticket review** to read or add to a ticket's discussion. Each ticket (Thread) has one timeline. The description comes first, then **Made here** if the ticket has assets, then the comment box. An open question and its answer field share one amber block there. Each message has a face on the line at the left and a name and time above the text. Events such as **Queued** have a dot instead of a face.
 
 With two or more messages, select **Newest first** to switch to **Oldest first**, or select it again to switch back. This browser remembers your order. Clicking or tapping the order or filter keeps your place in the comment you are typing. When a ticket has both comments and results, choose **Comments** for comments, steer notes, answers and agent replies, or **Results** for runs and their questions and results. Only **All** includes events. Each ticket opens on **All**. Use Back after opening a name to return to your filter and place.
 

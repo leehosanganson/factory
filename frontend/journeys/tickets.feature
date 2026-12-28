@@ -24,6 +24,17 @@ Feature: Tickets from the first idea to done
     Then the ticket is done
     And the note "Hello" in "Garden" says "Bake bread."
 
+  Scenario: Put the work where the team can find it
+    Given the ticket "Write the planting guide"
+    When I open the project "Garden"
+    And I write the ticket "Plan the spring garden" for "No one"
+    And I open the ticket "Plan the spring garden"
+    And I add "Write the planting guide" to what we made here
+    Then I see "Write the planting guide" under Made here
+    When I take "Write the planting guide" off this ticket
+    And I undo the removal
+    Then I see "Write the planting guide" under Made here
+
   Scenario: The agent fails, so I start it again
     When I ask for "Print the menu"
     Then the ticket says "Run failed"

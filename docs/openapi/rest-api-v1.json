@@ -858,6 +858,42 @@
         }
       }
     },
+    "/v1/threads/{id}/assets/{asset_id}": {
+      "parameters": [
+        { "$ref": "#/components/parameters/ThreadId" },
+        { "name": "asset_id", "in": "path", "required": true, "schema": { "type": "string", "pattern": "^[Aa]-[1-9][0-9]*$" } }
+      ],
+      "put": {
+        "operationId": "addThreadAsset",
+        "summary": "Put an asset on a request",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
+        "description": "Puts an asset on a request, such as a page or another ticket. The submitter, the current owner, or an operator may do so. The body is empty. An asset that is there already stays as it is. One that a person took off comes back.",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": { "description": "The asset as the request lists it.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadAsset" } } } },
+          "400": { "description": "The asset ID is malformed or that of the request itself, or there is a body (invalid_request).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "The request or the asset does not exist, the principal may not open one of them, or may not change the request. All of these answers are the same.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "405": { "description": "Only PUT and DELETE are supported on this path." },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "delete": {
+        "operationId": "removeThreadAsset",
+        "summary": "Take an asset off a request",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
+        "description": "Takes an asset off a request and keeps the asset itself. A later run does not put it back. The same principals may do so as may add one. Taking off an asset that is not there also answers 204, and so does a page that was deleted, for those who may open its project.",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "204": { "description": "The asset is not on the request." },
+          "400": { "description": "The asset ID is malformed or that of the request itself, or there is a body (invalid_request). The pull request and the download have no asset ID, so they cannot be taken off.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "The request or the asset does not exist, the principal may not open one of them, or may not change the request. All of these answers are the same.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "405": { "description": "Only PUT and DELETE are supported on this path." },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
     "/v1/threads/{id}/priority": {
       "parameters": [ { "$ref": "#/components/parameters/ThreadId" } ],
       "put": {
@@ -3464,6 +3500,63 @@
           "done": { "type": "boolean", "description": "Whether a ticket is done. Only on tickets." }
         }
       },
+      "ThreadAsset": {
+        "type": "object",
+        "description": "An asset that a person or a run put on a request.",
+        "required": [ "asset_id", "kind", "title", "project", "at", "removable" ],
+        "additionalProperties": false,
+        "properties": {
+          "asset_id": { "$ref": "#/components/schemas/AssetID" },
+          "kind": { "type": "string", "enum": [ "ticket", "page", "picture", "schedule", "code" ] },
+          "title": { "type": "string", "description": "The name of the asset today. A picture, and a page whose notebook does not answer, has its file name." },
+          "project": { "type": "string", "description": "The folder that holds the asset." },
+          "id": { "type": "string", "description": "The ID of a ticket or a schedule." },
+          "file": { "type": "string", "description": "The file name of a page or a picture." },
+          "type": { "type": "string", "description": "What a page is, such as note or decision. Left out when it is not known." },
+          "done": { "type": "boolean", "description": "Whether a ticket is done. Only on tickets." },
+          "by": {
+            "type": "object",
+            "description": "Who put it there. Left out when that is not known.",
+            "required": [ "name", "kind" ],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "description": "Left out for an agent that a person connected." },
+              "name": { "type": "string" },
+              "kind": { "type": "string", "enum": [ "person", "agent" ] }
+            }
+          },
+          "at": { "type": "string", "format": "date-time" },
+          "removable": { "const": true }
+        }
+      },
+      "ThreadPullRequestAsset": {
+        "type": "object",
+        "description": "The current pull request of a request.",
+        "required": [ "kind", "title", "number", "url", "at", "removable" ],
+        "additionalProperties": false,
+        "properties": {
+          "kind": { "const": "pull_request" },
+          "title": { "type": "string", "description": "Empty: Factory does not keep the title." },
+          "number": { "type": "integer" },
+          "url": { "type": "string", "format": "uri" },
+          "state": { "type": "string", "enum": [ "open", "merged", "closed" ], "description": "Only where the dashboard also shows the review." },
+          "at": { "type": "string", "format": "date-time" },
+          "removable": { "const": false }
+        }
+      },
+      "ThreadDownloadAsset": {
+        "type": "object",
+        "description": "The download of the newest result of a request without a pull request.",
+        "required": [ "kind", "job_id", "files", "at", "removable" ],
+        "additionalProperties": false,
+        "properties": {
+          "kind": { "const": "download" },
+          "job_id": { "type": "string" },
+          "files": { "type": "integer", "description": "How many files the run changed." },
+          "at": { "type": "string", "format": "date-time" },
+          "removable": { "const": false }
+        }
+      },
       "ThreadState": {
         "type": "string",
         "enum": [ "todo", "needs_you", "working", "queued", "review", "done", "stopped", "failed" ],
@@ -3514,7 +3607,13 @@
         "required": [ "thread", "jobs" ],
         "properties": {
           "thread": { "$ref": "#/components/schemas/Thread" },
-          "jobs": { "type": "array", "minItems": 1, "items": { "$ref": "#/components/schemas/JobSnapshot" } }
+          "jobs": { "type": "array", "minItems": 1, "items": { "$ref": "#/components/schemas/JobSnapshot" } },
+          "assets": {
+            "type": "array",
+            "maxItems": 100,
+            "description": "What belongs to the request, the last added first. Only the detail of a request carries it. An asset the principal may not open, or that is gone, is left out without a sign, and the field is left out when nothing is left.",
+            "items": { "anyOf": [ { "$ref": "#/components/schemas/ThreadAsset" }, { "$ref": "#/components/schemas/ThreadPullRequestAsset" }, { "$ref": "#/components/schemas/ThreadDownloadAsset" } ] }
+          }
         }
       },
       "DigestItem": {

@@ -1,6 +1,7 @@
 import { Component, createRef, type ReactElement, type MouseEventHandler } from 'react';
 
 type Props = {
+  assets?: import('./ticket-assets').TicketAsset[];
   rows: ReactElement[];
   ready: boolean;
   view: string;
@@ -50,6 +51,11 @@ export class DiscussionList extends Component<Props> {
 
   getSnapshotBeforeUpdate(previous: Props) {
     const { rows, view } = this.props;
+    const field = document.activeElement;
+    if (previous.assets !== this.props.assets && field?.closest('.comment-composer') && this.list.current?.closest('.thread-result')?.contains(field)) {
+      return { field, top: field.getBoundingClientRect().top };
+    }
+    if (this.anchor && view === previous.view && previous.assets !== this.props.assets) return 'reading' as const;
     if (!previous.ready || (previous.rows.length === rows.length && previous.rows.every((row, i) => row.key === rows[i].key))) return null;
     if (this.anchor && view === previous.view) return 'reading' as const;
     const list = this.list.current!;
@@ -59,6 +65,10 @@ export class DiscussionList extends Component<Props> {
 
   componentDidUpdate(_previous: Props, _state: unknown, snapshot: ReturnType<DiscussionList['getSnapshotBeforeUpdate']>) {
     if (!snapshot) return;
+    if (typeof snapshot === 'object' && snapshot.field) {
+      if (snapshot.field.isConnected) (this.sheet ?? window).scrollBy(0, snapshot.field.getBoundingClientRect().top - snapshot.top);
+      return;
+    }
     const list = this.list.current!;
     const rows = Array.from(list.children);
     for (const row of rows) for (const animation of row.getAnimations()) animation.cancel();

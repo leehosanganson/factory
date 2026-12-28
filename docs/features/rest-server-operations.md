@@ -44,7 +44,7 @@ Thread lists, details, completion responses, goal requests and digest rows inclu
 
 ### Who can use a Thread
 
-A person holds a Thread when they created it or are its current owner. Holders have it in their own list, read it, get its events, notices and digest entry, comment, change its owner, agent, start and due dates, priority, labels, position and goal, add Jobs, and complete or approve it. Lists, reads, notices, events and the digest use the same rule on every store.
+A person holds a Thread when they created it or are its current owner. Holders have it in their own list, read it, get its events, notices and digest entry, comment, change its owner, agent, start and due dates, priority, labels, position, goal and assets, add Jobs, and complete or approve it. Lists, reads, notices, events and the digest use the same rule on every store.
 
 Both holders see the whole [discussion](ticket-comments.md), including the first task, comments and agent replies. Assignment grants no access to other Threads, projects or credentials. When the assignment ends, the former owner loses that access, even to Jobs they started on the Thread. Those Jobs leave their Job list and requests for them return 404. The creator keeps access.
 
@@ -67,6 +67,14 @@ A ticket is a request written down before anyone runs it, like a card on a board
 A Thread can have a `due_date` and a `start_date`, each a calendar day (`YYYY-MM-DD`) without a time zone. Everyone who can read the Thread sees them, and each is left out while it is not set.
 
 `PUT /v1/threads/{id}/due-date` takes `{"due_date": "2026-12-30", "start_date": "2026-12-28"}`. `due_date` is required, and null or an empty string clears it. `start_date` may be left out, and then the start date stays; null or an empty string clears it. Both are saved in one write. A start after the due date is 400 `invalid_request`, also when only an earlier due date is given and the start is already set. The submitter, the current owner, or an operator may set the dates; anyone else gets 404. The answer has the Thread's `id` and its dates.
+
+### Assets of a ticket
+
+The detail of a Thread lists what belongs to it as `assets`, the last added first and at most 100. A line has the fields of the [assets list](rest-web-ui.md#asset-ids), and `by`, `at` and `removable`. An asset you may not open, or one that is gone, is left out without a sign. With nothing to show there is no `assets`.
+
+`PUT /v1/threads/{id}/assets/{asset_id}` with an empty body puts an asset on the Thread and answers its line. `DELETE` takes it off, answers 204 and keeps the asset itself. Both may be repeated. A deleted page can still be taken off by someone who may open its project. The submitter, the current owner, or an operator may use them, also on a completed Thread. A missing Thread or asset, one you may not open, and a Thread you may not change all give the same 404. A malformed ID and the ID of the Thread itself are 400.
+
+The list also has the current pull request of the Thread (`kind` is `pull_request`), or without one the download of its newest result (`download`). They come from the runs, so they have no asset ID and nobody can take them off. You see them only where you also see the pull request or the download of that run. While a newer run works or a question waits for an answer, the pull request is not in the list. Its `state` is left out when GitHub was not asked.
 
 ### Calendar and events
 

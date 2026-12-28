@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { madeHere, changeAsset, type TicketAsset } from '../src/ticket-assets.ts';
+
+const page = (n: number): TicketAsset => ({ asset_id: `A-${n}`, kind: 'page', title: `🌱 Plan ${n}`, project: 'site', file: `${n}.md`, at: new Date(n * 1000).toISOString(), removable: true });
+
+test('empty and older tickets have no section; future kinds do not break known links', () => {
+  for (const rows of [undefined, [], [{ ...page(1), kind: 'future' }]]) assert.deepEqual(madeHere(rows).lines, []);
+  const title = 'x'.repeat(200);
+  const rows = madeHere([{ ...page(2), kind: 'constructor' }, { ...page(1), title }]);
+  assert.equal(rows.lines.length, 1);
+  assert.equal(rows.lines[0].title, title);
+  assert.equal(rows.more, 0);
+});
+
+for (const n of [1, 6, 30]) test(`${n} assets keep the server's newest-first order and show five at first`, () => {
+  const rows = Array.from({ length: n }, (_, i) => page(n - i));
+  const { lines, more } = madeHere(rows);
+  assert.deepEqual(lines.map(x => x.title), rows.slice(0, 5).map(x => x.title));
+  assert.equal(more, Math.max(0, n - 5));
+  assert.equal(madeHere(rows, true).lines.length, n);
+});
+
+test('only safe result links appear, even without titles or makers', () => {
+  const pull = { kind: 'pull_request', number: 12, url: 'https://github.com/team/site/pull/12', at: '', removable: false };
+  assert.equal(madeHere([pull]).lines[0].title, 'Pull request #12');
+  assert.equal(madeHere([pull]).lines[0].href, pull.url);
+  for (const url of ['javascript:alert(1)', '//example.org', 'https://']) assert.equal(madeHere([{ ...pull, url }]).lines.length, 0);
+  const download = { kind: 'download', job_id: 'a/b', files: 3, at: '', removable: false };
+  assert.equal(madeHere([download]).lines[0].href, '/ui/api/v1/jobs/a%2Fb/download');
+  assert.equal(madeHere([download]).lines[0].title, 'Download 3 files');
+  assert.equal(madeHere([{ ...download, files: 1 }]).lines[0].title, 'Download 1 file');
+});
+
+test('repeated adds replace by ID; removal only changes that ID in the latest read', () => {
+  const added = changeAsset([page(1)], 'A-2', page(2));
+  assert.deepEqual(changeAsset(added, 'A-2', page(2)), [page(2), page(1)]);
+  assert.deepEqual(changeAsset([page(3), ...added], 'A-2'), [page(3), page(1)]);
+});

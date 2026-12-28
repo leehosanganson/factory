@@ -1,0 +1,36 @@
+export type TicketAsset = {
+  kind: string; at: string; removable: boolean; by?: { id: string; name: string; kind: string };
+  asset_id?: string; title?: string; project?: string; id?: string; file?: string; type?: string; done?: boolean;
+  number?: number; url?: string; state?: string; job_id?: string; files?: number;
+};
+
+function line(row: TicketAsset) {
+  const { kind, asset_id, number, url, job_id, files } = row;
+  switch (kind) {
+    case 'pull_request': {
+      if (!url || !URL.canParse(url) || new URL(url).protocol !== 'https:') return;
+      const title = row.title ? `#${number} ${row.title}` : `Pull request #${number}`;
+      return { key: url, title, href: url, icon: 'pullRequest' as const, row };
+    }
+    case 'download':
+      if (!job_id) return;
+      return { key: `job:${job_id}`, title: `Download ${files} ${files === 1 ? 'file' : 'files'}`, icon: 'download' as const,
+        href: `/ui/api/v1/jobs/${encodeURIComponent(job_id)}/download`, row };
+    case 'ticket': case 'page': case 'picture': case 'schedule': case 'code': {
+      if (!asset_id) return;
+      const title = row.title || row.file || asset_id;
+      return { key: asset_id, title, asset: { ...row, kind, asset_id, title, project: row.project ?? '' }, row };
+    }
+  }
+}
+
+// The server orders ties too. Preserve that order and count only lines we can open.
+export function madeHere(rows: TicketAsset[] = [], expanded = false) {
+  const all = rows.map(line).filter(item => item !== undefined);
+  return { lines: expanded ? all : all.slice(0, 5), more: Math.max(0, all.length - 5) };
+}
+
+export function changeAsset(rows: TicketAsset[] = [], id: string, added?: TicketAsset) {
+  const rest = rows.filter(row => row.asset_id !== id);
+  return added ? [added, ...rest] : rest;
+}

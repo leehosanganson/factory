@@ -3,7 +3,8 @@ import { ProjectPictureMark } from './project-pictures';
 import { projectHref } from './project-groups';
 import { movable, useTicketFields } from './ticket-fields';
 import { TicketMarks } from './ticket-marks';
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useMadeHere } from './made-here';
+import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Icon, IconButton, IconLink } from './icons';
 import { useChangeRequest, type PublishingProvider } from './change-request';
 import { RunPlace, runPlaces, TrustLine, type RunDetails } from './trust-line';
@@ -344,23 +345,27 @@ function FileTotal({ job }: { job: Job }) {
   );
 }
 
-// Keep the target branch beside the pull request when approval will merge it.
+const ShownResults = createContext<{ id?: string; pull?: boolean; download?: boolean }>({});
+
+// Keep the target branch beside the decision even when the link is already above.
 function ResultLinks({ job, secondary = false, teammate = false, lands = false }: { job: Job; secondary?: boolean; teammate?: boolean; lands?: boolean }) {
   const state = !teammate && job.pull_request?.review?.state;
   const needsReview = state === 'waiting' || state === 'changes_requested';
   const cr = useChangeRequest();
-  const pull = pullLink(job);
-  const base = lands && pull?.review?.base;
+  const shown = useContext(ShownResults);
+  const base = lands && pullLink(job)?.review?.base;
+  const pull = shown.id === job.id && shown.pull ? undefined : pullLink(job);
   const name = pull && (needsReview && !cr.gitlab ? `Review on GitHub (#${pull.number})` : cr.open(pull.number)) + (base ? `, into ${base}` : '');
   return (
     <>
+      {!pull && base && <span className="result-place-name">Merge into {base}</span>}
       {pull && (secondary ? (
         <a className="pr-link result-place" href={pull.url} target="_blank" rel="noreferrer noopener" aria-label={name} title={name}>
           {!base && <Icon name="pullRequest" />}<span className="result-number">{cr.prefix}{pull.number}</span>
           {base && <span className="result-place-name"> into {base}</span>}
         </a>
       ) : <a className="secondary pr-link" href={pull.url} target="_blank" rel="noreferrer noopener">{name}</a>)}
-      {job.download && (secondary || job.pull_request || job.folder_result ? (
+      {job.download && !(shown.id === job.id && shown.download) && (secondary || job.pull_request || job.folder_result ? (
         <IconLink icon="download" label="Download the changed files (.zip)" className="download-link secondary"
           href={`/ui/api/v1/jobs/${encodeURIComponent(job.id)}/download`} download />
       ) : (
@@ -431,6 +436,7 @@ function WebsiteSteps() {
 const date = (value: string) => new Date(value).toLocaleString();
 
 type ReviewProps = DiscussionProps & {
+  assetsChanged: (id: string) => Promise<boolean>;
   limitationWords: Record<string, string>;
   thread: Thread;
   threadJobs: Job[];
@@ -690,7 +696,10 @@ export function RequestReview(props: ReviewProps) {
     if (outcome.ok) setApproved(true);
     return outcome;
   }
-  const review = { ...props, threadRepository, answering, approveThread };
+  const made = useMadeHere(thread, threadRepository, canAssign, assign.csrf, props.assetsChanged);
+  const shown = { id: latest?.id, pull: made.lines.some(line => line.icon === 'pullRequest' && line.href === latest?.pull_request?.url),
+    download: made.lines.some(line => line.icon === 'download' && line.row.job_id === latest?.id) };
+  const review = { ...props, made: made.section, threadRepository, answering, approveThread };
   const [editing, setEditing] = useState<'dates' | 'goal'>();
   const project = threadRepository && folderLabel(threadRepository);
   const fields = useTicketFields()(thread);
@@ -772,13 +781,16 @@ export function RequestReview(props: ReviewProps) {
             onClick={() => setEditing(editing === 'goal' ? undefined : 'goal')}>{threadGoal ? <><span className="visually-hidden">Change goal: </span>{threadGoal.name}</> : 'Goal'}</button>}
           {threadGoal && (threadReadOnly || editing === 'goal') && <a className="goal-link" href={'#goal/' + encodeURIComponent(threadGoal.id)}>Open {threadGoal.name}</a>}
         </div>
+        {made.triggerButton}
         {(missing || extra) && <IconButton icon={extra ? 'close' : 'plus'} label={extra ? 'Hide empty fields' : 'Add ticket fields'} aria-expanded={extra} onClick={() => { setExtra(!extra); setEditing(undefined); }}/>}
       </div>
       {editing === 'dates' && <ThreadDatesControl threadID={thread.id} start={thread.start_date} due={thread.due_date} canChange={threadMetaEditable} csrf={session.csrf || ''} changed={(fields) => applyDates(thread.id, fields)}/>}
       {editing === 'goal' && !threadReadOnly && <ThreadGoalControl threadID={thread.id} repository={threadRepository} goal={threadGoal} csrf={session.csrf || ''} changed={props.setThreadGoal}/>}
-      {threadReadOnly ? <Discussion {...props} answering={false} details={details} run={job => <TeammateJob job={job} review={review}/>} />
-        : latest ? <Decision review={review} job={latest} agent={agent} details={details}/>
-        : <Discussion {...props} answering={false} details={details} todo={todo && <TodoTicket key="todo" review={props}/>}/>}
+      <ShownResults value={shown}>
+        {threadReadOnly ? <Discussion {...review} answering={false} details={details} run={job => <TeammateJob job={job} review={review}/>} />
+          : latest ? <Decision review={review} job={latest} agent={agent} details={details}/>
+          : <Discussion {...review} answering={false} details={details} todo={todo && <TodoTicket key="todo" review={props}/>}/>}
+      </ShownResults>
     </div>
   );
 }
@@ -895,13 +907,14 @@ function Decision({ review, job, agent, details }: { review: OwnerProps; job: Jo
   ].filter(Boolean);
   useAnnounce(firstQueued && 'Sent. Factory will start shortly.');
   // A failed follow-up can leave an earlier change ready to approve. Keep retry and download with the run they act on.
+  const shown = useContext(ShownResults);
   const currentActions = <>
     {copy && (held && !job.download_too_large ? <ResultLinks job={job} secondary/> : <FileTotal key={'files-' + job.id} job={job}/>)}
     {!!job?.download_left_out && <span className="copy-line muted"><Icon name="lock"/>{job.download_left_out === 1 ? '1 file' : `${job.download_left_out} files`} not in download</span>}
     {job?.download_too_large && <span className="muted">Too large to copy</span>}
     {job && job.status !== 'succeeded' && <FolderAction key={'ended-' + job.id} job={job} review={review} />}
     {copy && !held && <div className="copy-actions">
-      {job.download && !job.download_too_large && <a className={delivery && offline(delivery) ? 'download-link' : 'download-link secondary'} href={`/ui/api/v1/jobs/${encodeURIComponent(job.id)}/download`} download aria-label="Download the changed files (.zip)">Download</a>}
+      {job.download && !shown.download && !job.download_too_large && <a className={delivery && offline(delivery) ? 'download-link' : 'download-link secondary'} href={`/ui/api/v1/jobs/${encodeURIComponent(job.id)}/download`} download aria-label="Download the changed files (.zip)">Download</a>}
       {delivery && open && operator && delivery.state === 'refused' && delivery.tries > 1 && !offline(delivery) && <a className="secondary" href={delivery.provider === 'github' ? '#github' : '#setup'}>{providerName(delivery)} settings</a>}
       {deliveryAction}
       {restart}

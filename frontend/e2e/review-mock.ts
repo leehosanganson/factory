@@ -22,15 +22,15 @@ export const runningJob = (steps?: { code: string; at: string }[]) => ({
   id: 'run-1', status: 'running', created_at: at, updated_at: at, specification: { repository: 'site', task: 'Say hello' }, agent: 'Codex', steps,
 });
 
-export type ReviewMock = { thread: Fields; jobs: Fields[]; readOnly: boolean; merges: number; bodies: string[]; refuseComment: boolean };
+export type ReviewMock = { thread: Fields; assets?: Fields[]; jobs: Fields[]; readOnly: boolean; merges: number; bodies: string[]; refuseComment: boolean };
 
-export async function openReview(page: Page, options: { entries?: Fields[]; jobs?: Fields[]; thread?: Fields; readOnly?: boolean; operator?: boolean } = {}) {
+export async function openReview(page: Page, options: { entries?: Fields[]; jobs?: Fields[]; thread?: Fields; assets?: Fields[]; readOnly?: boolean; operator?: boolean } = {}) {
   const mock: ReviewMock = {
     thread: { id: requestID, title: 'Say hello', status: 'done', created_at: at, updated_at: at, project: 'site', ...(options.readOnly ? { mine: false } : {}), ...options.thread },
-    jobs: options.jobs ?? [result()], readOnly: !!options.readOnly, merges: 0, bodies: [], refuseComment: false,
+    assets: options.assets, jobs: options.jobs ?? [result()], readOnly: !!options.readOnly, merges: 0, bodies: [], refuseComment: false,
   };
   await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: { threads: [mock.thread] } }));
-  await page.route(`**/ui/api/v1/threads/${requestID}`, (route) => route.fulfill({ json: { thread: mock.thread, jobs: mock.jobs, ...(mock.readOnly ? { read_only: true } : {}) } }));
+  await page.route(`**/ui/api/v1/threads/${requestID}`, (route) => route.fulfill({ json: { thread: mock.thread, assets: mock.assets, jobs: mock.jobs, ...(mock.readOnly ? { read_only: true } : {}) } }));
   await page.route(`**/ui/api/v1/threads/${requestID}/entries**`, (route) => route.fulfill({ json: { entries: options.entries ?? [], has_more: false, next_cursor: '' } }));
   await page.route(`**/ui/api/v1/threads/${requestID}/comments`, (route) => {
     mock.bodies.push(route.request().postDataJSON().body);
