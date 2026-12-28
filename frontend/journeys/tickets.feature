@@ -26,8 +26,9 @@ Feature: Tickets from the first idea to done
 
   Scenario: Put the work where the team can find it
     Given the ticket "Write the planting guide"
-    And the ticket "Plan the spring garden"
-    When I open the ticket "Plan the spring garden"
+    When I open the project "Garden"
+    And I write the ticket "Plan the spring garden" for "No one"
+    And I open the ticket "Plan the spring garden"
     And I add "Write the planting guide" to what we made here
     Then I see "Write the planting guide" under Made here
     When I take "Write the planting guide" off this ticket
