@@ -12,6 +12,7 @@ import { ProjectPictureMark } from './project-pictures';
 import { useCardFit } from './card-fit';
 import { useClockWords } from './card-clock';
 import { plainInline } from './markdown';
+import { DeliveryAction, deliveryWords, offline, OfflineDownload, type Delivery } from './work-copy';
 import { CardApproval, CardReply } from './card-decision';
 import { personTurn, TurnFace } from './turn';
 
@@ -22,7 +23,7 @@ export type Priority = 'urgent' | 'high' | 'medium' | 'low';
 // mine is false for someone else's request in the project listing; those rows are read-only and carry the project alias.
 // question is the one-line preview of what the agent asked, sent only to the submitter while the request waits.
 // run_agent is the latest run's public label; assigned_agent is a saved choice.
-export type Thread = { id: string; asset_id?: string; title?: string; task?: string; state?: string; status: string; via?: string; via_for?: string; outcome?: 'failed' | 'stopped'; failure?: string; failure_reason?: string; question?: string; agent?: string; run_agent?: string; assigned_agent?: string; stopping?: boolean; can_stop?: boolean; queued?: boolean; waiting?: string; check?: string; check_count?: number; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; delivery?: 'folder' | 'download'; owner?: string; owner_name?: string; owner_mine?: boolean; start_date?: string; due_date?: string; priority?: Priority; labels?: string[]; position?: number };
+export type Thread = { id: string; asset_id?: string; title?: string; task?: string; state?: string; status: string; via?: string; via_for?: string; outcome?: 'failed' | 'stopped'; failure?: string; failure_reason?: string; question?: string; agent?: string; run_agent?: string; assigned_agent?: string; stopping?: boolean; can_stop?: boolean; queued?: boolean; waiting?: string; check?: string; check_count?: number; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; delivery?: 'folder' | 'download' | Delivery; owner?: string; owner_name?: string; owner_mine?: boolean; start_date?: string; due_date?: string; priority?: Priority; labels?: string[]; position?: number };
 
 // threadLabel is the card text: the owner-visible title, a ticket's task, or the day the request was made when neither is visible.
 export function threadLabel(thread: Pick<Thread, 'title' | 'task' | 'created_at'>) {
@@ -64,6 +65,7 @@ export function threadLane(thread: Thread): BoardLane {
 // needs you, or why its run failed. The list carries the question only for the person who can answer it; without it the
 // question is named but not quoted. Only fixed, coded reasons can be shared with others.
 export function cardReason(thread: Thread) {
+  if (thread.delivery && typeof thread.delivery === 'object') return deliveryWords(thread.delivery);
   const teammate = thread.mine === false;
   if (requestStatus(thread).key === 'failed' && (!teammate || thread.failure)) return thread.failure_reason?.trim() || undefined;
   switch (threadLane(thread)) {
@@ -224,7 +226,7 @@ function Card({ thread, refresh, selected, registerTicket, onSelect, onCheck, as
     onPointerDown={event => {
       swiped.current = false;
       // A mouse gets the tray on hover, so only touch and pen swipe.
-      if (event.pointerType === 'mouse' || event.button !== 0 || (event.target as Element).closest('.card-tools, .undo-chip, .card-answer, .card-reply, .card-approve, .assignee-picker')) return;
+      if (event.pointerType === 'mouse' || event.button !== 0 || (event.target as Element).closest('.card-tools, .undo-chip, .card-answer, .card-reply, .card-approve, .copy-card-action, .assignee-picker')) return;
       start.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
       const button = event.currentTarget.querySelector('button')!;
       try { button.setPointerCapture(event.pointerId); } catch { /* best-effort: throws when the pointer is no longer active */ }
@@ -264,7 +266,7 @@ function Card({ thread, refresh, selected, registerTicket, onSelect, onCheck, as
           : thread.assigned_agent ? <AgentChip link id={teammate ? undefined : thread.assigned_agent} name={assignedAgentLabel(assign?.agents, thread) ?? thread.assigned_agent} avatarOnly note={reviewerNote(thread)}/>
             : owner && <a className="ticket-owner assignee-link" href={userHref('person', thread.owner!)} title={ownerWords} aria-label={ownerWords}><Face name={owner} captioned/></a>}
         {turn && !ownerTurn && <TurnFace turn={turn}/>}
-        {!teammate && thread.delivery && <span role="img" className="ticket-delivery" aria-label={thread.delivery === 'folder' ? 'Changes saved on your Factory server' : 'Ready to download'}><Icon name={thread.delivery === 'folder' ? 'folder' : 'download'}/></span>}
+        {!teammate && typeof thread.delivery === 'string' && <span role="img" className="ticket-delivery" aria-label={thread.delivery === 'folder' ? 'Changes saved on your Factory server' : 'Ready to download'}><Icon name={thread.delivery === 'folder' ? 'folder' : 'download'}/></span>}
       </span>
       <CardPriority value={thread.priority}/>
 
@@ -282,6 +284,9 @@ function Card({ thread, refresh, selected, registerTicket, onSelect, onCheck, as
       {open && answer && submitter && <button type="button" className="card-answer" aria-label={`Answer: ${threadLabel(thread)}`} aria-expanded={quoted ? replying : undefined} onClick={() => quoted && assign ? setReplying(!replying) : select('answer')}>Answer</button>}
       {open && submitter && assign && status.key === 'review' && <CardApproval thread={thread} csrf={assign.csrf} refresh={refresh}/>}
     </div>
+    {assign && thread.delivery && typeof thread.delivery === 'object' && (thread.delivery.state === 'refused' && offline(thread.delivery)
+      ? <OfflineDownload key={thread.delivery.job_id} threadID={thread.id} jobID={thread.delivery.job_id}/>
+      : <DeliveryAction card delivery={thread.delivery} csrf={assign.csrf} refresh={refresh}/> )}
     {replying && open && quoted && submitter && assign && <CardReply key={thread.question} thread={thread} csrf={assign.csrf} refresh={refresh} close={() => {
       setReplying(false);
       card.current?.querySelector<HTMLButtonElement>('.card-answer')?.focus();

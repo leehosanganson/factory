@@ -26,10 +26,11 @@ export type Status = Omit<(typeof statuses)[StatusKey], 'word'> & { key: StatusK
 export const statusEntry = (key: StatusKey): Status => ({ key, ...statuses[key] });
 
 // RequestFields are the request fields that decide its status. A goal row or a notification carries only some of them.
-export type RequestFields = { state?: string; status: string; outcome?: string; queued?: boolean; stopping?: boolean; completed_at?: string };
+export type RequestFields = { delivery?: string | { state: string }; state?: string; status: string; outcome?: string; queued?: boolean; stopping?: boolean; completed_at?: string };
 
 // Older servers omit state. Keep this fallback in step with jobs.DeriveThreadState.
 export function requestStatus(request: RequestFields): Status {
+  if (!request.completed_at && typeof request.delivery === 'object' && request.delivery) return statusEntry(request.delivery.state === 'sending' ? 'working' : 'needs_you');
   if (request.state && Object.hasOwn(statuses, request.state)) return statusEntry(request.state as StatusKey);
   if (request.completed_at) return statusEntry('done');
   if (request.outcome === 'failed') return statusEntry('failed');

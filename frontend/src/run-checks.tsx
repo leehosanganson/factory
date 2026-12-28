@@ -14,8 +14,8 @@ export const agentNotVerdictLimitation = 'Agent-reported completion is not an in
 export const isNotebookJob = (job: Job) =>
   isNotebookRepository(job.specification?.repository ?? '') || !!job.verification?.limitations?.includes(notebookChecksSkippedLimitation);
 
-// isUnfinishedJob is true for a failed or stopped Job: its work is partial and was not checked.
-export const isUnfinishedJob = (job: Job) => job.status === 'failed' || job.status === 'canceled';
+// A delivery failure can leave a finished, checked change.
+export const isUnfinishedJob = (job: Job) => !job.delivery && (job.status === 'failed' || job.status === 'canceled');
 
 // Pages that steer agents or tools are not documents to read: files agents take instructions from, and folders that tools
 // read, such as .github and .claude.
@@ -45,7 +45,7 @@ export function checkState(job: Job): CheckState | undefined {
   // A check can run and fail before the attempt stops; saying "Not checked" then would contradict the failed check listed below.
   if (failed) return { word: 'Failed', tone: 'failed', icon: 'failed' };
   if (isUnfinishedJob(job)) return checks.length ? { word: 'Not finished', tone: 'quiet', icon: 'clock' } : { word: 'Not checked', tone: 'quiet', icon: 'clock' };
-  if (job.status !== 'succeeded') return undefined;
+  if (!job.delivery && job.status !== 'succeeded') return undefined;
   // A notebook has no checks to pass or fail.
   if (isNotebookJob(job)) return { word: 'No automatic checks', tone: 'quiet', icon: 'clock' };
   if (checks.length) return checks.every((check) => check.outcome === 'passed') ? { word: 'Passed', tone: 'passed', icon: 'checkCircle' } : { word: 'Not finished', tone: 'unchecked', icon: 'warning' };
