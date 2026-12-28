@@ -107,6 +107,10 @@ for (const width of [1280, 390]) test.describe(`project at ${width}`, () => {
     await expect(row('Compare flour prices').getByRole('img', { name: 'Toast' })).toHaveText('TO');
     await expect(page.locator('main').getByRole('img', { name: 'claude', exact: true })).toHaveCount(0);
     for (const part of ['.project-mark', 'time', '.turn-face']) await row('Order the oven').locator(part).hover({ timeout: 5000 });
+    // Every state's mark sits in the middle of its row, beside the title.
+    const middle = (item: ReturnType<typeof row>) => item.evaluate(node => { const box = node.getBoundingClientRect(); return box.top + box.height / 2; });
+    for (const title of ['Order the oven', 'Menu on the website', 'Compare flour prices'])
+      expect(Math.abs(await middle(row(title).locator('.project-mark svg')) - await middle(row(title).locator('a')))).toBeLessThanOrEqual(1);
   });
   test('Back reuses unchanged page text, but checks the list again', async ({ page }) => {
     const calls = await open(page, 'notebook');

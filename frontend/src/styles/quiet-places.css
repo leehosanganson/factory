@@ -2,6 +2,7 @@
    words are its title. */
 .row-mark { display: inline-grid; place-items: center; flex: none; width: 16px; height: 20px; color: var(--muted); }
 .row-mark[data-tone="accent"] { color: var(--accent); }
+.row-mark[data-tone="review"] { color: var(--review); }
 .row-mark[data-tone="warn"] { color: var(--warn); }
 .row-mark[data-tone="ok"] { color: var(--ok); }
 .row-mark[data-tone="neutral"] { color: var(--ink-soft); }

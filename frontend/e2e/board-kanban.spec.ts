@@ -410,8 +410,9 @@ test('the open menu\'s card is the marked one', async ({ page }, info) => {
   await expect(page.getByRole('combobox', { name: 'Find or create a label' })).toBeFocused();
   await card(page, 'a').hover();
   await expect(card(page, 'a').locator('.card-tools')).toBeHidden();
+  // The border fades to its colour, so a reading too early is between two colours.
+  await expect(async () => expect(await edge('a')).toBe(await edge('c'))).toPass({ timeout: 3000 });
   expect(await edge('b')).not.toBe(await edge('a'));
-  expect(await edge('a')).toBe(await edge('c'));
 });
 
 test('a waiting card says why in whole words', async ({ page }, info) => {

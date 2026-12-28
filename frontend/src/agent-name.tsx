@@ -35,7 +35,8 @@ export function AgentName({ agent, agents, profile, csrf, changed, onClose }: {
   const field = useRef<HTMLInputElement>(null);
   useAnnounce(error, 'assertive');
   const label = name.trim() || usual;
-  const mark = (own: string) => agentMarks([...agents.filter(item => item.name !== agent.name), { label, initials: own }]).get(label);
+  // The agent keeps its place in the list, so the preview shows the letters that every other screen will show.
+  const mark = (own: string) => agentMarks(agents.map(item => item.name === agent.name ? { label, initials: own } : item)).get(label);
   function change(fields: Partial<typeof draft>) {
     const next = { ...draft, ...fields };
     setDraft(next);

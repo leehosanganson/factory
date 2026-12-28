@@ -127,7 +127,9 @@ for (const [width, height] of [[1280, 900], [1920, 1080], [390, 844]] as const) 
         const whole = (await frame.boundingBox())!;
         const body = (await frame.locator('.page-content').boundingBox())!;
         const edge = width === 390 ? 16 : 20;
-        expect(measured.left).toBe(whole.x + edge);
+        // An agent's pages start their title where the narrow content starts, so the arrow stands in the gutter beside it.
+        if (name === 'Add agent' && width !== 390) expect(Math.abs(measured.titleLeft - measured.content)).toBeLessThanOrEqual(4);
+        else expect(measured.left).toBe(whole.x + edge);
         expect(body.width).toBeCloseTo(whole.width - 2 * (body.x - whole.x));
         if (width === 390 || name === 'Board' || name === 'Calendar') expect(measured.content).toBe(measured.left);
         if (['Inbox', 'Settings', 'Goals', 'Schedules'].includes(name)) {

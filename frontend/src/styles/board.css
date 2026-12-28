@@ -197,7 +197,6 @@ body:has(.request-composer[open]) { overflow: hidden; }
 }
 .workbench .ticket-lanes .lane-heading > svg { width: 16px; height: 16px; }
 .workbench .lane-heading h2, .workbench .done-lane .rows-toggle { color: var(--ink); font: var(--type-small); font-weight: 600; }
-.workbench .lane-heading svg.state-review, .row-mark svg.state-review { color: var(--review); }
 .workbench .done-lane .rows-toggle { min-height: 21px; }
 .workbench .done-lane .lane-heading { margin: 0; }
 .workbench .ticket-lanes .ticket-lane .lane-count { background: transparent; color: var(--muted); padding: 0; font: var(--type-small); }
