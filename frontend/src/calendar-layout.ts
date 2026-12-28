@@ -1,5 +1,5 @@
-import type { CalendarEvent } from './calendar-event.js';
-import { addDays, clockWords, daysBetween, minutesBetween, minutesOf, moveTime, shortMonth } from './calendar-days.js';
+import type { CalendarEvent } from './calendar-event.ts';
+import { addDays, clockWords, daysBetween, minutesBetween, minutesOf, moveTime, shortMonth } from './calendar-days.ts';
 
 // Span is when a thing on the calendar is. from and to are its first and last day. start and end are minutes of those
 // days; a thing without them takes whole days.

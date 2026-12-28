@@ -1,7 +1,7 @@
 import { requestStatus } from './status';
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { threadLabel, updatedAgo, type Thread } from './thread-card';
-import { dueDayWords, dueWords } from './thread-due-date';
+import { dueDayWords, dueWords } from './due-dates';
 
 // Leave out whole items, never part of the project name.
 const steps = ['weekday', 'project', 'label', 'labels', 'start', 'warning', 'mark', 'time', 'day', 'pill', 'due'];

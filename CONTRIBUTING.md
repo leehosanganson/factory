@@ -69,8 +69,8 @@ Run `make check` before opening a pull request. It runs the quick checks of CI: 
 
 The full suites are heavy, so CI runs them. On your own computer, run the unit tests, the build and the tests of the parts you changed:
 
-- **A rule of the web app**, such as what is shown, in which order, or when something counts as late: put it in a plain function without React and test it in `frontend/unit/`. `make test-frontend-unit` runs these tests in about a second, without a browser. Write this test before the screen that uses the rule.
-- **A rule of the server:** `go test ./internal/<package> -run <test>`.
+- **A rule of the web app**, such as what is shown, in which order, or when something counts as late: put it in a plain function without React and test it in `frontend/unit/`. `make test-frontend-unit` runs these tests in a few seconds, without a browser. Write this test before the screen that uses the rule.
+- **A rule of the server:** `go test ./internal/<package> -run <test>`, or `make test PKG=./internal/<package>` for the whole package. On Linux, `make test` keeps the databases of the tests in memory, which is much faster than a disk.
 - **What only a browser can show**, such as layout, focus, touch, and one path through the screen: a test in `frontend/e2e/`. Run the files of the screen you changed. A part that many screens share, such as a ticket's discussion, needs every file that opens it.
 
 Then open the pull request as a draft: CI checks drafts too, and keeps the report of a failed browser test on the run's page. Mark the pull request ready when the checks pass.

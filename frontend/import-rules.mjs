@@ -12,7 +12,7 @@ const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.u
 
 const shared = [
   'actions', 'announcer', 'asset-links', 'dates', 'face', 'face-initials', 'icons', 'layer', 'layout', 'markdown', 'markdown-lines', 'page',
-  'notebook-links', 'page-names', 'page-types', 'picture', 'project-look', 'route', 'user-mentions', 'shortcuts', 'status',
+  'notebook-links', 'page-names', 'page-types', 'picture', 'project-look', 'route', 'user-mentions', 'shortcuts', 'status', 'ticket-status',
 ];
 const extra = {
   shared: ['markdown -> page-links', 'picture -> page-links'],
