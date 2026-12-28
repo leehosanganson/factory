@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useAnnounce } from './announcer';
 import { Icon } from './icons';
 import { Sheet, useLayer } from './layer';
@@ -85,6 +85,31 @@ export function AssigneePicker({ id, value, options, onPick, disabled, compact =
   const selected = options.find((option) => option.value === value) ?? options[0];
   const close = () => { setOpen(false); setQuery(''); };
   const checked = () => menu.current?.querySelector<HTMLElement>('[aria-checked="true"]:not(:disabled)') ?? menu.current?.querySelector<HTMLElement>('button:not(:disabled)');
+  // The Board scrolls sideways, so an absolute list would be clipped by the lane track.
+  useLayoutEffect(() => {
+    const list = menu.current;
+    const button = trigger.current;
+    const track = button?.closest('.ticket-lanes');
+    if (!open || phone || !list || !button || !track) return;
+    const place = () => {
+      const box = button.getBoundingClientRect();
+      const below = window.innerHeight - box.bottom;
+      const above = below < list.scrollHeight && box.top > below;
+      list.style.position = 'fixed';
+      list.style.right = Math.max(8, Math.min(window.innerWidth - box.right, window.innerWidth - track.getBoundingClientRect().left - list.offsetWidth - 8)) + 'px';
+      list.style.maxHeight = Math.min(360, (above ? box.top : below) - 12) + 'px';
+      // Hold the edge beside the button, so the list stays with it when a search makes it shorter.
+      list.style.top = above ? 'auto' : box.bottom + 4 + 'px';
+      list.style.bottom = above ? window.innerHeight - box.top + 4 + 'px' : 'auto';
+    };
+    place();
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
+    return () => {
+      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('resize', place);
+    };
+  }, [open, phone]);
   useLayer(menu, open && !phone, { close, initialFocus: checked, leaveFocus: () => clickedAway.current });
   useEffect(() => {
     if (!open || phone) return;
@@ -351,7 +376,7 @@ export function ThreadAssigneePicker({ id, thread, assign, compact = false, runA
     ...(thread.owner ? [{ value: personValue(thread.owner), name: thread.owner_name || thread.owner, agent: false }] : []),
   ];
   const options = assigneeOptions(assign.people, assign.agents, { keep });
-  return <AssigneePicker id={id} compact={compact} runAgent={runAgent} value={threadAssignee(thread)} options={options} note={note ?? turnNote}
+  return <AssigneePicker id={id} compact={compact} runAgent={runAgent} value={threadAssignee(thread)} options={options} note={turnNote ?? note}
     onPick={(value) => void assignThread({ thread, value, options, csrf: assign.csrf, changed: (fields) => assign.changed(thread.id, fields) })}/>;
 }
 

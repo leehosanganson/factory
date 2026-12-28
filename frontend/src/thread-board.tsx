@@ -561,7 +561,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
     {draftsTray}
     {failedRows.length > 0 && <section className="ticket-lane ticket-failed" data-lane="failed" aria-labelledby="lane-failed">
       {heading(failedGroup, failedRows.length)}
-      <div className="ticket-stack">{cards(failedRows, 'failed')}</div>
+      <div className="ticket-stack">{cards(failedRows, 'failed', true)}</div>
     </section>}
     {clear && !hiddenNeedsYou && waiting > 0 && <p className="all-clear agent-waiting">{waiting} {waiting === 1 ? 'ticket is' : 'tickets are'} waiting for an agent</p>}
     {(waitingOnly ? !waitingCount && !waiting : clear && !open.length) && <p className="all-clear">All clear<span className="visually-hidden">: nothing needs you</span></p>}

@@ -57,7 +57,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       await expect(picker).toHaveAccessibleName(/Assignee: Claude Code/);
       await picker.click();
       await page.getByRole('menuitemradio', { name: 'No one' }).click();
-      await expect(picker).toHaveAccessibleName('Assignee: Codex');
+      await expect(picker).toHaveAccessibleName('Assignee: Codex, waiting for you');
       expect(state.agentPuts.map(write => write.agent)).toEqual(['']);
     });
 
@@ -492,11 +492,11 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       for (const id of ['d-mira', 'd-codex', 'd-claude']) {
         const ticket = card(page, id);
         const title = (await ticket.locator('.ticket-open').boundingBox())!;
-        const parts = [ticket.locator('.ticket-face').first(), ticket.locator('.ticket-when'), ticket.locator('.card-place')];
+        const parts = [ticket.locator('.ticket-face').first(), ticket.locator('.card-place')];
         const boxes = await Promise.all(parts.map(async (part) => (await part.boundingBox())!));
         const middles = boxes.map((box) => box.y + box.height / 2);
         await expect(ticket.locator('.card-place .ticket-project')).not.toBeEmpty();
-        expect(boxes[2].width).toBeGreaterThan(1);
+        expect(boxes[1].width).toBeGreaterThan(1);
         expect(Math.max(...middles) - Math.min(...middles)).toBeLessThanOrEqual(3);
         for (const box of boxes) expect(box.y).toBeGreaterThanOrEqual(title.y + title.height - 1);
         await expect(ticket.locator('.ticket-people')).toHaveCount(0);
@@ -558,7 +558,7 @@ test.describe('the Needs you shortcut on a phone', () => {
 });
 
 // On a computer the card's action tray shows on hover and on keyboard focus. It must not cover the card's title, nor
-// the time and project of the card above it in the lane.
+// the project of the card above it in the lane.
 test.describe('card tools on desktop', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -594,7 +594,7 @@ test.describe('card tools on desktop', () => {
       const title = await textBoxes(ticket.locator('.ticket-open > span'));
       expect(title.length).toBeGreaterThan(0);
       for (const line of title) expect(overlaps(box, line), `tools ${JSON.stringify(box)} cover title line ${JSON.stringify(line)}`).toBe(false);
-      if (above) for (const text of await textBoxes(above.locator('.ticket-project, .ticket-when'))) {
+      if (above) for (const text of await textBoxes(above.locator('.ticket-project'))) {
         expect(overlaps(box, text), `tools ${JSON.stringify(box)} cover ${JSON.stringify(text)} on the card above`).toBe(false);
       }
     };

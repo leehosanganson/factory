@@ -88,7 +88,7 @@ async function saveOwner(page: Page, owner: string) {
   await page.getByRole('menuitemradio', { name: ownerNames[owner], exact: true }).click();
 }
 // unowned is the card's Assignee picker with nobody picked.
-const unowned = (page: Page, id: string) => card(page, id).getByRole('button', { name: 'Assignee: No one', exact: true });
+const unowned = (page: Page, id: string) => card(page, id).getByRole('button', { name: 'Assignee: No one, waiting for you', exact: true });
 
 function overlaps(a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) {
   return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;

@@ -139,8 +139,6 @@ for (const [label, viewport] of viewports) {
       if (label === 'desktop') {
         const requestWord = attention.locator('.ticket').first().locator('.ticket-label > span').first();
         expect((await requestWord.evaluate((el) => el.getClientRects().length))).toBe(1);
-        const when = attention.locator('.ticket').first().locator('.ticket-when');
-        expect((await when.evaluate((el) => el.getClientRects().length))).toBe(1);
       }
       await noSideScroll(page, viewport.width);
       await openBoardFilters(page);

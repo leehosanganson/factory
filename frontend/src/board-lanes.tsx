@@ -20,7 +20,7 @@ export function BoardLanes({ count, children }: { count: number; children: React
       const id = button.dataset.threadId!;
       const card = button.closest('article')!;
       const rect = card.getBoundingClientRect();
-      rect.x -= origin.x;
+      rect.x += lanes.scrollLeft - origin.x;
       rect.y -= origin.y;
       next.set(id, rect);
       const old = previous.current.get(id);
@@ -33,5 +33,5 @@ export function BoardLanes({ count, children }: { count: number; children: React
     previous.current = next;
   }, [children, count]);
 
-  return <div ref={track} className="ticket-lanes" data-count={count}>{children}</div>;
+  return <div ref={track} className="ticket-lanes">{children}</div>;
 }

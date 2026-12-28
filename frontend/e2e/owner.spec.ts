@@ -95,7 +95,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       // On your own cards the owner is the Assignee picker's face; an unassigned card shows an empty face.
       await expect(card(page, bobRow.id).getByRole('button', { name: 'Assignee: Bob Lee, waiting for them', exact: true })).toContainText('BL');
       await expect(card(page, selfRow.id).getByRole('button', { name: 'Assignee: Alice Ray, waiting for you', exact: true })).toContainText('AR');
-      await expect(card(page, noneRow.id).getByRole('button', { name: 'Assignee: No one', exact: true })).toBeVisible();
+      await expect(card(page, noneRow.id).getByRole('button', { name: 'Assignee: No one, waiting for you', exact: true })).toBeVisible();
       await expect(card(page, noneRow.id).locator('.ticket-owner')).toHaveCount(0);
       await page.getByRole('button', { name: 'Everyone', exact: true }).click();
       const teammate = card(page, teammateRow.id);
@@ -160,7 +160,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await pickAssignee(page, pagePicker(page), 'No one');
       await expect(toast(page)).toContainText('Assignee cleared.');
       await expect(pagePicker(page)).toHaveAccessibleName('Assignee: No one');
-      await expect(card(page, noneRow.id).getByRole('button', { name: 'Assignee: No one', exact: true })).toBeVisible();
+      await expect(card(page, noneRow.id).getByRole('button', { name: 'Assignee: No one, waiting for you', exact: true })).toBeVisible();
       expect(saves[1].owner).toBe('');
       if (name === 'desktop') await shoot(page, 'request-owner-picker-desktop.png');
       if (name === 'phone') await shoot(page, 'request-owner-picker-phone.png');

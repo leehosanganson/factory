@@ -585,9 +585,9 @@ test('submitted cards follow recorded Thread status without treating Finished as
   await expect(card('closed-failed').locator('.ticket-reason')).toHaveCount(0);
   await expect(lane(page, 'Done').locator('[data-thread-id="closed-failed"]')).toBeVisible();
   await expect(card('closed-failed').locator('.status-chip')).toHaveCount(0);
-  await expect(card('question').locator('.assignee-trigger')).toHaveAccessibleName('Assignee: Codex');
+  await expect(card('question').locator('.assignee-trigger')).toHaveAccessibleName('Assignee: Codex, waiting for you');
   await expect(card('finished-by-agent')).toBeVisible();
-  await expect(card('finished-by-agent').locator('.assignee-trigger')).toHaveAccessibleName('Assignee: Codex');
+  await expect(card('finished-by-agent').locator('.assignee-trigger')).toHaveAccessibleName('Assignee: Codex, waiting for you');
   await expect(card('active-ticket').locator('.assignee-trigger')).toHaveAccessibleName('Assignee: Pi');
   await expect(lane(page, 'Stopped').locator('[data-thread-id="stopped"]')).toBeVisible();
   // A status code this page does not know yet still gets one status from the table rather than the raw code.

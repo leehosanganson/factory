@@ -15,8 +15,6 @@
   .phone-bar .rail-search { display: grid; }
   .phone-bar .phone-icon .count-badge { left: 12px; right: auto; top: -8px; bottom: auto; min-width: 18px; padding: 0 4px; font-size: var(--meta); line-height: 18px; }
   .workbench .selection-action { left: var(--sidebar-width); }
-  .workbench .ticket-lanes:is([data-count="4"], [data-count="5"]),
-  .ticket-lanes > .done-lane .ticket-stack { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .workbench .notice-row .notice-title { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); row-gap: 0; }
   .workbench .notice-row .notice-ask { grid-area: 2 / 1; }
   .workbench .notice-row .notice-project { grid-area: 1 / 2 / span 2; }
@@ -30,14 +28,6 @@
   .sidebar .project-nav-list { gap: 0; }
   .workbench main:has(> .calendar-page) { margin-bottom: 0; }
   .workbench .calendar-month, .workbench .calendar-week { height: calc(100dvh - var(--page-head-height, 61px) - var(--shell-gap) - var(--space-3)); }
-}
-
-/* Sideways the lanes scroll on their own, leaving more room for Done below. */
-@media screen and (--wide) and (width < 1220px) and (height < 760px) and (any-pointer: coarse) {
-  .workbench .ticket-lanes > .ticket-lane:not(.done-lane) .ticket-stack {
-    max-height: calc(100dvh - 285px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; padding-bottom: 8px;
-    mask-image: linear-gradient(transparent, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent); animation: list-fade linear; animation-timeline: scroll(self block);
-  }
 }
 
 @media screen and (--wide) and (any-pointer: coarse) {

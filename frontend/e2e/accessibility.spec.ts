@@ -483,14 +483,25 @@ for (const scheme of schemes) {
         // Lanes fade in when the board renders. Scan the settled colours, not a frame partway through the fade. An endless
         // animation, such as the editor's blinking cursor, never settles and is not waited for.
         await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity));
-        const results = await new AxeBuilder({ page }).withTags(wcagTags).analyze();
-        const contrast = {
-          incomplete: results.incomplete.filter((rule) => rule.id === 'color-contrast').reduce((sum, rule) => sum + rule.nodes.length, 0),
-          passes: results.passes.filter((rule) => rule.id === 'color-contrast').reduce((sum, rule) => sum + rule.nodes.length, 0),
+        const scan = async () => {
+          const { incomplete, violations } = await new AxeBuilder({ page }).withTags(wcagTags).analyze();
+          expect(describe(violations as Violation[])).toEqual([]);
+          return incomplete.filter((rule) => rule.id === 'color-contrast').flatMap((rule) => rule.nodes.map((node) => `${node.target.join(' ')}: ${node.failureSummary}`));
         };
+        let unresolved = await scan();
+        // Axe cannot judge a lane that its scroller cuts off, so look at that end of the board too.
+        const scrolled = await page.locator('.ticket-lanes').evaluateAll(([lanes]) => {
+          if (!lanes || lanes.scrollWidth <= lanes.clientWidth) return false;
+          lanes.scrollLeft = lanes.scrollWidth;
+          return true;
+        });
+        if (scrolled) {
+          const target = (text: string) => text.slice(0, text.indexOf(': '));
+          const atEnd = new Set((await scan()).map(target));
+          unresolved = unresolved.filter((text) => atEnd.has(target(text)));
+        }
         // Axe cannot resolve some backgrounds under the phone layout; the desktop layout must resolve all of them.
-        expect(contrast.incomplete, JSON.stringify(describe(results.incomplete.filter(rule => rule.id === 'color-contrast') as Violation[]))).toBeLessThanOrEqual(size.width === 1280 ? 0 : 2);
-        expect(describe(results.violations as Violation[])).toEqual([]);
+        expect(unresolved.length, unresolved.join('\n')).toBeLessThanOrEqual(size.width === 1280 ? 0 : 2);
       });
     }
   }
