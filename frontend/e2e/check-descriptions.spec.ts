@@ -75,8 +75,7 @@ const colourOf = (page: Page, token: string) => page.evaluate((name) => {
 }, token);
 
 for (const scheme of ['light', 'dark'] as const) {
-  // The comment box's button (Send back or Comment) is disabled while the box is empty. Once there is text its words turn
-  // dark, as on every other secondary button.
+  // The comment box's button (Send back or Comment) is disabled while the box is empty. Once there is text it uses normal ink, as on every other secondary button.
   test('the comment button looks enabled once there is text, in ' + scheme, async ({ page }, testInfo) => {
     // Buttons ease between colours; reduced motion reads the settled ones.
     await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
@@ -96,7 +95,7 @@ for (const scheme of ['light', 'dark'] as const) {
     const enabled = await look();
     expect(enabled.background).not.toBe(disabled.background);
     expect(enabled.color).not.toBe(disabled.color);
-    expect(enabled.color).toBe(await colourOf(page, '--ink-soft'));
+    expect(enabled.color).toBe(await colourOf(page, '--ink'));
   });
 }
 

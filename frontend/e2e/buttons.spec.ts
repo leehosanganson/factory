@@ -11,6 +11,7 @@ for (const touch of [false, true]) test.describe(touch ? 'touch' : 'mouse', () =
     const create = page.getByRole('button', { name: 'New ticket', exact: true }).first();
     const size = touch ? '44px' : '30px';
     await expect(create).toHaveCSS('height', size);
+    await expect(page.getByRole('button', { name: 'Filter', exact: true })).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     // An open group is not the board's main action.
     await expect(page.locator('.done-lane .rows-toggle')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await create.click();
