@@ -46,8 +46,9 @@ func mentionBoundary(rest string) bool {
 // that the writer of the comment did not mean.
 var linkedAsset = regexp.MustCompile(`\[(?:[^\[\]\\\n]|\\[\[\]\\])*\]\(#asset/A-[1-9][0-9]*\)`)
 
-// VisitAssetLinks skips fenced blocks and matching backtick spans. A false return
-// lets a reader stop as soon as it has enough distinct IDs.
+// VisitAssetLinks reads the links that the dashboard shows as links: it skips fenced blocks and matching backtick
+// spans, and an indented line is ordinary text there. A false return lets a reader stop as soon as it has enough
+// distinct IDs.
 func VisitAssetLinks(body string, visit func(int64) bool) {
 	if !strings.Contains(body, "#asset/") {
 		return
@@ -56,16 +57,14 @@ func VisitAssetLinks(body string, visit func(int64) bool) {
 	for line := range strings.SplitSeq(body, "\n") {
 		trimmed := strings.TrimSpace(line)
 		if fence != "" {
-			if strings.HasPrefix(trimmed, fence) && strings.Trim(trimmed, fence[:1]) == "" {
+			if trimmed == fence {
 				fence = ""
 			}
 			continue
 		}
-		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+		indented := len(line)-len(strings.TrimLeft(line, " \t")) > 3
+		if !indented && (strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~")) {
 			fence = trimmed[:len(trimmed)-len(strings.TrimLeft(trimmed, trimmed[:1]))]
-			continue
-		}
-		if strings.HasPrefix(line, "    ") || strings.HasPrefix(line, "\t") {
 			continue
 		}
 		for len(line) > 0 {

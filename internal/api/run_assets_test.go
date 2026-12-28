@@ -154,6 +154,14 @@ func testKeptPagesOnTheTicket(t *testing.T, open func(*testing.T) approvalStore)
 			t.Fatalf("kept %+v: %v", got, err)
 		}
 	})
+	t.Run("a page past the end of a long list", func(t *testing.T) {
+		b, _ := start(t)
+		b.listed = `{"pages":[{"file":"plan.md"}],"truncated":true}`
+		b.renamed = `{"changed":["Trip.md"]}`
+		job := b.result("alice", "Plan")
+		b.must(alice, job, "keep", "", http.StatusOK)
+		expect(t, b, job)
+	})
 	t.Run("names the run did not change", func(t *testing.T) {
 		b, links := start(t)
 		// The notebook has these pages, or could have them, but only one is in the changes of the run.

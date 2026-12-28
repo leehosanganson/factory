@@ -328,7 +328,7 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 		if err != nil {
 			return nil, err
 		}
-		// uploads tells the browser this Worker takes files changed from the dashboard.
+		// uploads tells the browser this Worker takes files added from the dashboard.
 		return json.Marshal(map[string]any{"sources": list.Sources, "truncated": list.Truncated, "skipped": list.Skipped, "uploads": true})
 	case "add_source":
 		var args struct {

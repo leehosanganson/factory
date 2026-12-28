@@ -396,9 +396,15 @@ func (h *Handler) linkKept(ctx context.Context, result restjobs.Snapshot, data j
 	defer cancel()
 	pages, err := h.backend.callNotebook(ctx, "list_pages", result.Request.Repository, nil)
 	var files notebookFiles
-	if err != nil || json.Unmarshal(pages, &files) != nil {
+	if err == nil {
+		err = json.Unmarshal(pages, &files)
+	}
+	if err != nil {
+		log.Printf("notebook: the changed pages of a kept result are not on its ticket: %v", err)
 		return
 	}
+	// A large notebook does not list all its pages. A current Worker's word is enough for the others.
+	unlisted := (files.Truncated || len(files.Skipped) > 0) && answer.Changed != nil
 	var refs []restjobs.AssetRef
 	for _, change := range result.Verification.Changes {
 		file := strings.TrimPrefix(change.Path, "pages/")
@@ -406,7 +412,7 @@ func (h *Handler) linkKept(ctx context.Context, result restjobs.Snapshot, data j
 		if !projectsfolder.ValidPagePath(change.Path) || answer.Changed != nil && !slices.Contains(answer.Changed, file) {
 			continue
 		}
-		if files.hasPage(file) && !slices.Contains(refs, ref) {
+		if (unlisted || files.hasPage(file)) && !slices.Contains(refs, ref) {
 			refs = append(refs, ref)
 		}
 	}

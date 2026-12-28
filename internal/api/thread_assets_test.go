@@ -405,8 +405,14 @@ func testMentionedAssets(t *testing.T) {
 
 func TestTextLinksFollowVisibleEntries(t *testing.T) {
 	const link = "[A](#asset/A-12)"
-	for _, body := range []string{"", "edited", "`" + link + "`", "```go\n" + link + "\n```", "~~~\n" + link + "\n~~~", "    " + link} {
+	for _, body := range []string{"", "edited", "`" + link + "`", "```go\n" + link + "\n```", "~~~\n" + link + "\n~~~", "```\n````\n" + link + "\n```"} {
 		if got := ticketMentions([]restjobs.ThreadEntry{{Body: body}}, 0); len(got) != 0 {
+			t.Errorf("%q: %+v", body, got)
+		}
+	}
+	// The dashboard shows these as links, too.
+	for _, body := range []string{"- one\n    - " + link, "\t" + link, "- one\n    ```\n" + link} {
+		if got := ticketMentions([]restjobs.ThreadEntry{{Body: body}}, 0); len(got) != 1 {
 			t.Errorf("%q: %+v", body, got)
 		}
 	}
