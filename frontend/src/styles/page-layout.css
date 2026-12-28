@@ -18,11 +18,6 @@ html:has(.page-frame:not(.has-canvas)) { scroll-padding-top: calc(var(--page-hea
 .page-frame :where(.every-row, .project-row, .schedule-line, .goal-card, .settings-list a) { min-width: 0; align-items: center; column-gap: var(--space-3); }
 .page-frame :where(.every-time, .project-row time, .goal-facts .ticket-due, .setting-state) { font: var(--type-small); font-variant-numeric: tabular-nums; color: var(--muted); }
 .page-frame { --list-mark: 26px; --section-space: var(--space-6); --list-height: max(44px, var(--row-height)); --rest-space: clamp(72px, 19dvh, 192px); }
-.workbench .page-frame .page-create {
-  min-height: var(--button-height); padding-inline: var(--space-3); white-space: nowrap;
-  color: var(--accent); background: var(--accent-tint); border: 1px solid currentColor; font: var(--type-section);
-}
-.workbench .page-frame .page-create:hover { background: var(--accent-tint-strong); }
 .workbench .page-frame { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); width: 100%; max-width: none; min-width: 0; margin: 0 auto; padding: 0; border: 0; }
 /* Title row: back link, title (with its count), tools. The tools never wrap under the title; the title cell keeps at
    least its longest word, so a title never breaks inside a word, and the tools wrap within their own cell when the row
@@ -57,8 +52,6 @@ html:has(.page-frame:not(.has-canvas)) { scroll-padding-top: calc(var(--page-hea
 .workbench .filter-on .filter-button:hover { background: transparent; }
 .filter-on:has(> .filter-button:hover) { background: var(--accent-tint-strong); }
 .workbench .filter-off .filter-button { display: inline-grid; place-items: center; width: var(--button-height); padding: 0; }
-.workbench .filter-off .filter-button:not([aria-expanded="true"]) { border-color: transparent; background: transparent; }
-.workbench .filter-off .filter-button:not([aria-expanded="true"]):hover { background: var(--hover); }
 .workbench .filter-button[aria-expanded="true"] { background: var(--accent-tint); color: var(--accent); }
 @media (--phone) {
   /* A long title wraps to a second line rather than losing its end. */
@@ -68,17 +61,14 @@ html:has(.page-frame:not(.has-canvas)) { scroll-padding-top: calc(var(--page-hea
   .page-actions { gap: var(--space-1); margin-left: var(--space-2); }
   .workbench .filter-off .filter-button { width: 44px; }
   .workbench .filter-on .filter-button { padding-inline: 6px; }
-  .workbench .filter-off .filter-button:not([aria-expanded="true"]) { border-color: var(--control-line); background: var(--panel); }
-  /* A page's icon tools, such as Refresh, have the same 44px target as Filter beside them, without its edge. */
-  .workbench :is(.page-actions, .board-tools, .board-waits) > .icon-action, .workbench .threads-panel .section-heading > .icon-action { width: 44px; min-width: 44px; max-width: 44px; min-height: 44px; border: 0; background: transparent; box-shadow: none; }
   .answer-jump .jump-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 /* One ··· menu holds a page's less-used tools on a phone, so the tools stay on the title row. */
 .page-more { position: relative; }
 .page-more-menu { position: absolute; z-index: 4; top: calc(100% + 4px); right: 0; display: grid; width: max-content; min-width: 11rem; padding: 4px; }
-.workbench .page-more-menu > :is(button, a) { display: flex; align-items: center; min-height: 44px; padding: var(--space-2) var(--space-3); border: 0; background: transparent; color: var(--ink); text-align: left; font-weight: 500; text-decoration: none; }
-.workbench .page-more-menu > :is(button, a):is(:hover, :focus-visible) { background: var(--hover); }
-.workbench .page-more-menu > .danger-text { color: var(--bad); }
+.workbench .page-more-menu > :is(button, a) { display: flex; align-items: center; min-height: 44px; padding: var(--space-2) var(--space-3); text-align: left; font-weight: 500; text-decoration: none; }
+.workbench .page-more-menu > :is(button, a):not(:disabled, [aria-disabled="true"], .danger-text) { background: transparent; color: var(--ink); }
+.workbench .page-more-menu > :is(button, a):not(:disabled, [aria-disabled="true"], .danger-text):is(:hover, :focus-visible) { background: var(--hover); }
 /* Filter is an icon alone until a filter is on. The active filter then shows its words alone when the header has room
    for them (340px), and its icon alone otherwise; its name stays in the button's accessible name. */
 .filter-on .filter-button > svg { display: none; }
@@ -97,11 +87,6 @@ html:has(.page-frame:not(.has-canvas)) { scroll-padding-top: calc(var(--page-hea
 }
 .workbench .narrow { max-width: 680px; font-size: var(--text); }
 
-.workbench button { font-size: var(--text); border-radius: var(--radius); }
-.workbench .secondary { background: var(--panel); color: var(--ink-soft); border: 1px solid var(--control-line); }
-button.secondary { appearance: none; min-height: var(--button-height); }
-button.secondary:disabled { box-shadow: none; }
-.workbench .secondary:hover:where(:not(:disabled)) { background: var(--hover); border-color: var(--control-hover); }
 .workbench input, .workbench textarea { min-width: 0; border-color: var(--control-line); border-radius: var(--radius); font-size: var(--text); }
 .workbench input { min-height: var(--button-height); }
 .workbench .owner-board { padding: 0; border: 0; }
@@ -136,8 +121,6 @@ button.secondary:disabled { box-shadow: none; }
   .decision-actions > :is(.approve-button, .start-again, a:not(.result-place, .icon-action)) { flex: 1 1 auto; justify-content: center; text-align: center; }
   .decision-actions > .start-again > button { width: 100%; }
 }
-.workbench .draft-form > button[type="submit"] { background: var(--action); color: var(--on-action); border-color: transparent; }
-.workbench .draft-form > button[type="submit"]:hover { background: var(--action-strong); }
 .workbench .owner-board .section-heading { flex-wrap: wrap; }
 .workbench .thread-review { min-width: 0; padding: 16px; background: var(--panel); overflow-wrap: anywhere; }
 /* Rearranging cards behind the modal must not scroll the board underneath it. */
@@ -150,11 +133,9 @@ html:has(.request-peek) { overflow-anchor: none; }
 .confirm-layer h2 { margin: 0 0 8px; font: var(--type-title); overflow-wrap: anywhere; }
 .confirm-layer p { margin: 0 0 20px; color: var(--ink-soft); overflow-wrap: anywhere; }
 .confirm-layer-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
-.confirm-layer-actions button { min-height: var(--button-height); }
 .draft-kept { margin: 4px 0 0; color: var(--ok); font-size: var(--text); font-weight: 500; }
 .draft-kept:has(button) { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); }
-.workbench .draft-kept button { width: auto; min-width: 0; min-height: 32px; margin: 0; padding: 0 var(--space-2); overflow-wrap: anywhere; text-align: left; }
-@media (--phone) { .workbench .draft-kept button { min-height: 44px; } }
+.workbench .draft-kept button { width: auto; min-width: 0; margin: 0; padding: 0 var(--space-2); overflow-wrap: anywhere; text-align: left; }
 .peek-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; position: sticky; top: 0; z-index: 2; padding: 4px 12px 4px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .request-back { display: inline-flex; min-height: 44px; align-items: center; gap: 8px; color: var(--accent); font-size: var(--text); font-weight: 500; }
 .request-back { text-decoration: none; }
@@ -175,7 +156,6 @@ html:has(.request-peek) { overflow-anchor: none; }
 }
 .workbench .thread-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .workbench .thread-pagination:has(button), .workbench .thread-pagination:has([data-message="note"]:not(:empty)) { margin-top: 16px; }
-.workbench .thread-pagination button[aria-disabled="true"] { opacity: .8; cursor: default; }
 .workbench .thread-pagination [data-message="note"] { font-size: var(--text); }
 .workbench .owner-board .thread-result:empty { display: none; }
 .workbench .thread-result:not(:empty) { border-top: 1px solid var(--line); padding-top: 20px; }

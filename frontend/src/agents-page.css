@@ -83,10 +83,8 @@
 .workbench .agent-page { --page-max: var(--reading-width); }
 .agent-page .page-content { gap: var(--space-6); }
 .agent-page .agent-remove-row { margin-top: var(--space-6); }
-.workbench .agent-page button.agent-remove { color: var(--bad); }
 .agent-instructions, .profile-comparison { white-space: pre-wrap; overflow-wrap: anywhere; margin-block: var(--space-4); }
 .profile-comparison { max-height: 22vh; overflow: auto; padding: var(--space-3); background: var(--sunk); }
-.workbench .agent-remove-row button.agent-remove { background: transparent; border: none; box-shadow: none; padding-inline: 0; }
 .agent-row span a svg { flex: none; margin-left: var(--space-1); }
 .agent-rows a { text-decoration: none; }
 .agent-row span a { display: inline-flex; align-items: center; color: var(--accent); min-height: var(--button-height); overflow-wrap: anywhere; }
@@ -147,5 +145,5 @@
   .agent-head > .agent-mark, .agent-name-form .agent-mark { width: 44px; height: 44px; font-size: 1rem; border-radius: 10px; }
   .agent-head h2 { font-size: 1.125rem; line-height: 1.25; }
   .agent-page .agent-row > strong { max-width: 46%; }
-  .workbench .agent-remove-row button.agent-remove, .workbench button.model-choice, .agent-heading a:not(.icon-action), .agent-row span a { min-height: 44px; }
+  .workbench button.model-choice, .agent-heading a:not(.icon-action), .agent-row span a { min-height: 44px; }
 }

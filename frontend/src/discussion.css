@@ -43,16 +43,8 @@ a.mention { text-decoration: none; padding: 1px 3px 1px 2px; border-radius: var(
 /* One line of text makes the box exactly as tall as the button beside it; longer text grows it (CommentField). */
 .comment-composer textarea { min-height: var(--button-height); max-height: 28dvh; padding-block: calc((var(--button-height) - 1.5em - 2px) / 2); font-size: .875rem; line-height: 1.5; }
 /* Answering a question is the page's main action, so its box and button stay tall at every width. */
-.comment-composer[data-answering] { --button-height: 44px; }
 /* While the box is empty the button is off, with the same light edge as when it is on. */
-.workbench .comment-composer button.secondary:disabled:not(.icon-action) { border-color: var(--control-line); box-shadow: none; }
 .comment-composer .read-choice { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: var(--button-height); font-size: .875rem; }
-.read-choice-options { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
-.read-choice-options label { position: relative; display: grid; place-items: center; min-width: 44px; height: calc(var(--button-height) - 6px); padding-inline: 10px; border-radius: var(--radius); color: var(--ink-soft); font-weight: 500; cursor: pointer; }
-.read-choice-options label:hover { background: var(--hover); }
-.read-choice-options input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.read-choice-options label:has(:checked) { color: var(--ink); background: var(--hover); }
-.read-choice-options label:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
 .comment-composer p { margin: 0; grid-column: 1 / -1; }
 .request-peek:has(.comment-composer) { scroll-padding-bottom: 100px; }
 @media (max-width: 640px) {
@@ -71,6 +63,7 @@ a.mention { text-decoration: none; padding: 1px 3px 1px 2px; border-radius: var(
 .request-send[data-starting] .assignee-picker > .assignee-trigger { color: var(--accent-strong); border-color: var(--accent); background: var(--accent-tint); }
 .request-send[data-starting] .assignee-trigger .agent-face { color: var(--on-accent); background: var(--accent); }
 .request-send .assignee-picker > .assignee-menu { top: auto; bottom: calc(100% + 4px); left: auto; right: 0; max-height: min(260px, 40dvh); }
+.request-send > button:first-child { margin-inline-start: calc(-1 * var(--space-3)); }
 .request-send #assign-request { min-width: 80px; }
 .request-send .assignee-trigger, .ticket-facts .assignee-trigger { max-width: 100%; }
 .ticket-facts .assignee-field[data-turn] .assignee-trigger > .ticket-face { box-shadow: inset 0 0 0 1.5px var(--turn); }
@@ -93,12 +86,11 @@ a.mention { text-decoration: none; padding: 1px 3px 1px 2px; border-radius: var(
 @media (max-width: 640px) {
   .request-send { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; }
   .request-send .assignee-trigger { --face-size: 28px; width: 100%; padding-inline: 5px; }
-  .request-send button:first-child { padding-inline: 4px; }
+  .request-send:has(.template-start) > button:first-child { padding-inline: 4px; margin-inline-start: -4px; }
   .request-send #assign-request { min-width: 0; }
   .workbench .ticket-facts { gap: 4px; }
   .workbench .ticket-facts .mark-chip { padding-inline: 6px; }
   .workbench .discussion-history button { min-height: 44px; }
-  .comment-composer .read-choice-options label { min-height: 44px; }
   .workbench .comment-input .mention-open { width: 44px; height: 44px; }
   .comment-input:has(.mention-open) textarea { padding-left: 48px; }
 }
@@ -117,7 +109,3 @@ a.mention { text-decoration: none; padding: 1px 3px 1px 2px; border-radius: var(
 .thread-result .discussion-question { background: var(--warn-tint); padding: 16px; border-radius: var(--radius-md) var(--radius-md) 0 0; }
 .thread-result .comment-composer[data-answering] { background: var(--warn-tint); padding: 24px 16px 16px; border-radius: 0 0 var(--radius-md) var(--radius-md); }
 .thread-result .comment-composer:not([data-answering]) { border: 0; background: var(--paper); }
-.thread-result .comment-composer:not([data-answering]) .answer-button:disabled { background: var(--well); color: var(--muted); opacity: 1; }
-.thread-result .read-choice-options { background: var(--well); }
-.thread-result .read-choice-options label { min-height: var(--button-height); }
-.thread-result .read-choice-options label:has(:checked) { background: var(--thumb); box-shadow: inset 0 0 0 1px var(--control-line); }

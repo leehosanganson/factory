@@ -357,12 +357,12 @@ function ResultLinks({ job, secondary = false, teammate = false, lands = false }
           {!base && <Icon name="pullRequest" />}<span className="result-number">{cr.prefix}{pull.number}</span>
           {base && <span className="result-place-name"> into {base}</span>}
         </a>
-      ) : <a className="pr-link" href={pull.url} target="_blank" rel="noreferrer noopener">{name}</a>)}
+      ) : <a className="secondary pr-link" href={pull.url} target="_blank" rel="noreferrer noopener">{name}</a>)}
       {job.download && (secondary || job.pull_request || job.folder_result ? (
         <IconLink icon="download" label="Download the changed files (.zip)" className="download-link secondary"
           href={`/ui/api/v1/jobs/${encodeURIComponent(job.id)}/download`} download />
       ) : (
-        <a className="download-link" href={`/ui/api/v1/jobs/${encodeURIComponent(job.id)}/download`} download aria-label="Download the changed files (.zip)">
+        <a className="main download-link" href={`/ui/api/v1/jobs/${encodeURIComponent(job.id)}/download`} download aria-label="Download the changed files (.zip)">
           Download
         </a>
       ))}
@@ -529,7 +529,7 @@ function useApprove(approve: () => Promise<ApproveOutcome>, job?: Job, latestID 
     <ApproveQuestion doubts={doubts} effect={approvalEffect(job, cr.label)} ask={ask} cancel={closeQuestion} approve={() => { closeQuestion(); void send(); }} />
   );
   const button = shown && !asking && (
-    <button ref={approveButton} type="button" className="approve-button" title={approveEffect(job, cr.noun)} aria-disabled={busy || folder?.applying || undefined} onClick={press}>
+    <button ref={approveButton} type="button" className="approve-button" aria-busy={busy || folder?.applying || undefined} title={approveEffect(job, cr.noun)} aria-disabled={busy || folder?.applying || undefined} onClick={press}>
       {folder?.applying || (busy && folder) ? 'Applying…' : busy ? (job?.can_accept || job && documentsResult(job) ? 'Approving…' : 'Merging…') : 'Approve'}
     </button>
   );

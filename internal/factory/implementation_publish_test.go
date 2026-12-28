@@ -72,6 +72,7 @@ func TestPublishImplementationNoopSkipsGitHubAndPush(t *testing.T) {
 }
 
 func TestPublishImplementationRejectsRemoteBranchCollision(t *testing.T) {
+	putFakeGHOnPath(t)
 	target := initTestGitRepo(t)
 	baseline := strings.TrimSpace(runPublishTestGit(t, "-C", target, "rev-parse", "HEAD"))
 	remote := filepath.Join(t.TempDir(), "origin.git")
@@ -546,6 +547,7 @@ func TestRunAutomaticImplementationReturnsPublicationCancellationAndInterruptsMa
 }
 
 func TestRunAutomaticImplementationPreservesWorktreeWhenPublicationIsUnavailable(t *testing.T) {
+	putFakeGHOnPath(t)
 	target := initTestGitRepo(t)
 	remote := filepath.Join(t.TempDir(), "origin.git")
 	runPublishTestGit(t, "init", "--bare", remote)
@@ -592,4 +594,15 @@ func runPublishTestGit(t *testing.T, args ...string) string {
 		t.Fatalf("git %v: %v: %s", args, err, output)
 	}
 	return string(output)
+}
+
+// putFakeGHOnPath makes `gh` resolvable, so a test about what comes after the GitHub CLI is found
+// does not depend on the computer having it installed.
+func putFakeGHOnPath(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }

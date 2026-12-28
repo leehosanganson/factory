@@ -100,6 +100,10 @@ func TestApplyStagedSubtaskFilesRollsBackEarlierFilesWhenLaterSourceIsMissing(t 
 	if err := os.WriteFile(firstTarget, []byte("original"), 0o640); err != nil {
 		t.Fatal(err)
 	}
+	// WriteFile applies the umask; set the mode explicitly so the test does not depend on it.
+	if err := os.Chmod(firstTarget, 0o640); err != nil {
+		t.Fatal(err)
+	}
 	firstStaged := filepath.Join(stagingRoot, "a", "existing.txt")
 	if err := os.MkdirAll(filepath.Dir(firstStaged), 0o700); err != nil {
 		t.Fatal(err)

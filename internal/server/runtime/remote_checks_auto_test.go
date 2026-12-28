@@ -296,3 +296,13 @@ func TestAutomaticWebsiteFallbackRunsAndNeverFailsTheJob(t *testing.T) {
 		t.Fatalf("evidence = %+v, want a failed website check", evidence.Checks)
 	}
 }
+
+func TestRemoteCheckTimeoutAllowsFifteenMinutes(t *testing.T) {
+	if remoteCheckTimeout != 15*time.Minute {
+		t.Fatalf("remoteCheckTimeout = %v, want 15m", remoteCheckTimeout)
+	}
+	// A check with no job deadline may use the full limit for each check.
+	if got := time.Until(remoteCheckBudgetEnd(context.Background(), 2)); got < 29*time.Minute {
+		t.Fatalf("budget for two checks = %v, want about 30m", got)
+	}
+}

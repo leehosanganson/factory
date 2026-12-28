@@ -15,8 +15,6 @@
 .teammates-maker { display: flex; align-items: center; gap: var(--space-2); width: 11rem; min-width: 0; color: var(--ink-soft); }
 .teammates-maker > bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .maker-avatar { display: grid; place-items: center; flex: none; width: var(--face-size); height: var(--face-size); border-radius: 50%; background: var(--hover); color: var(--ink-soft); font-size: var(--face-text); font-weight: 500; }
-.workbench .teammates-invites .github-danger { background: none; border-color: transparent; }
-.workbench .teammates-invites .github-danger:hover { background: var(--bad-tint); }
 .member-invites { margin-top: var(--space-8); }
 .member-invites > label { color: var(--ink); font-weight: 500; }
 .member-invites .issue-intake-switch { min-height: 0; }
@@ -25,7 +23,6 @@
 .member-invites > .teammates-confirm { margin-top: var(--space-3); }
 .team-options .account-name-row { max-width: 480px; }
 .team-options .account-name { padding-top: var(--space-4); }
-.repeat-schedule > button { min-height: 44px; }
 @media (max-width: 640px) {
   .teammates-invite-form { grid-template-columns: minmax(0, 1fr) auto; }
   .teammates-invite-name { grid-column: 1 / -1; }

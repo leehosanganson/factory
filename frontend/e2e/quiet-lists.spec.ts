@@ -216,17 +216,27 @@ test('the project field shows by its look that a request still needs a project',
   const dialog = page.getByRole('dialog', { name: 'New ticket' });
   const project = dialog.getByRole('button', { name: 'Project', exact: true });
   const start = dialog.getByRole('button', { name: 'Start', exact: true });
-  const look = () => project.evaluate((element) => { const style = getComputedStyle(element); return [style.borderTopStyle, style.borderTopColor === style.color ? 'like the words' : 'plain', style.borderTopColor]; });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.mouse.move(0, 0);
+  const look = () => project.evaluate(element => {
+    const style = getComputedStyle(element);
+    return { ink: style.color, fill: style.backgroundColor };
+  });
   await expect(project).toHaveText('Choose a project');
   const empty = await look();
-  expect(empty).toEqual(['solid', 'plain', 'rgba(0, 0, 0, 0)']);
   // The reason is still said on the button that waits for it.
   await expect(start).toBeDisabled();
   await expect(start).toHaveAccessibleDescription(/Choose a project/);
   await dialog.getByLabel('Ticket title', { exact: true }).fill('Tidy the footer links');
-  await expect.poll(async () => (await look()).slice(0, 2)).toEqual(['solid', 'like the words']);
-  expect((await look())[2]).not.toBe(empty[2]);
+  const needed = await look();
+  expect(needed.fill).not.toBe(empty.fill);
+  expect(needed.ink).not.toBe(empty.ink);
   await project.click();
   await page.getByRole('option', { name: 'website', exact: true }).click();
-  await expect.poll(async () => (await look()).slice(0, 2)).toEqual(['solid', 'plain']);
+  await page.mouse.move(0, 0);
+  await expect(project).toHaveText('website');
+  const chosen = await look();
+  expect(chosen.fill).not.toBe(needed.fill);
+  expect(chosen.ink).not.toBe(needed.ink);
+  expect(chosen).not.toEqual(empty);
 });

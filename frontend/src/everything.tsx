@@ -588,7 +588,7 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
   useAnnounce(!loading && hasRows && (visible.length === 1 ? '1 asset' : visible.length + ' assets'));
 
   return <Page id="everything" className="everything-page" title="Assets" tools={<>
-    <div className="asset-mode" role="group" aria-label="View">
+    <div className="segments asset-mode" role="group" aria-label="View">
       <IconButton icon="cards" label="Show cards" aria-pressed={cards} onClick={() => !cards && toggle()}/>
       <IconButton icon="bulletList" label="Show rows" aria-pressed={!cards} onClick={() => cards && toggle()}/>
     </div>

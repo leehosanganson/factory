@@ -45,7 +45,7 @@ function Managed({ setups, snapshot, compute, csrf, refresh }: Props & { setups:
   const selected = draft.worker ? rows.find(row => row.worker === draft.worker && row.harness === draft.harness) ?? {
     worker: draft.worker, harness: draft.harness, program: draft.program, reason: 'gone', adapter: '',
   } : rows.find(row => !row.reason) ?? rows[0];
-  if (!selected) return <QuietEmpty>No compute connected<a className="setup-primary" href={computeGuide} target="_blank" rel="noopener noreferrer">Add compute</a></QuietEmpty>;
+  if (!selected) return <QuietEmpty>No compute connected<a className="main setup-primary" href={computeGuide} target="_blank" rel="noopener noreferrer">Add compute</a></QuietEmpty>;
   if (!rows.includes(selected)) rows.push(selected);
   const harnesses = [...new Set(rows.map(row => row.harness))];
   const options = rows.filter(row => row.harness === selected.harness);

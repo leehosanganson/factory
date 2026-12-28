@@ -76,7 +76,7 @@ export function GetStarted({ executionReady, repositories, practice, csrf, onAge
 export function SetupReminder() {
   return <div className="setup-summary setup-reminder">
     <p data-message="note">Tickets cannot start until you set up an agent.</p>
-    <a className="setup-primary" href={setupAgent}>Set up agent</a>
+    <a className="main setup-primary" href={setupAgent}>Set up agent</a>
   </div>;
 }
 

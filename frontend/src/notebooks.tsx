@@ -95,7 +95,7 @@ export function NewPage({ csrf, name, startType = 'note', cancel, project }: {
       <PageTypeButton type={type} disabled={busy} onPick={setType} />
       <input aria-label="Page title" placeholder="Page title" value={title} maxLength={120} required autoComplete="off" autoFocus={Boolean(cancel)}
         aria-invalid={error ? true : undefined} aria-describedby={error ? 'new-page-error' : undefined} onChange={(event) => setTitle(event.target.value)} />
-      <button type="submit" disabled={busy || !words || !name}>{busy ? 'Creating…' : 'Create'}</button>
+      <button type="submit" aria-busy={busy || undefined} disabled={busy || !words || !name}>{busy ? 'Creating…' : 'Create'}</button>
       {cancel && <IconButton icon="close" label="Cancel" disabled={busy} onClick={cancel} />}
       {error && <p id="new-page-error" data-message="error" className="notebook-error">{error}</p>}
     </form>

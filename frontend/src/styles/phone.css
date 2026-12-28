@@ -16,7 +16,7 @@
   input, select, textarea, .thread-form, .schedule-form, .github-form, .harness-form, .draft-form, .narrow form, .phone-alerts-form, .alerts-panel { width: 100%; max-width: 100%; min-width: 0; }
   .phone-alerts { max-width: 100%; }
   .phone-alerts-form { padding: 14px; }
-  .phone-alerts-actions button, .thread-form > button, .thread-controls button, .narrow form button, .schedule-form button, .github-form button { width: 100%; }
+  .phone-alerts-actions button, .thread-form > button, .thread-controls button, .narrow form button, .schedule-form button:where(:not(.icon-action)), .github-form button { width: 100%; }
   button, [role="button"], summary { min-width: 44px; min-height: 44px; }
   .brand, .topbar a:not(.brand), .thread-select, .job-link, .schedule-run-link, .download-link, .phone-alerts .quiet, .alerts-control .quiet { display: inline-flex; align-items: center; min-height: 44px; }
   .phone-alerts-links, .alerts-links { gap: 4px 12px; }

@@ -103,7 +103,7 @@ export function ProviderButtons({ providers, pending, first = false, onChoose, o
   return <div className="sign-in-providers">
     {!first && divider}
     <div className="sign-in-provider-row">
-      {known.map((name) => <button key={name} type="button" className="secondary sign-in-provider" data-provider={name} aria-label={pending === name ? undefined : `Continue with ${providerNames[name]}`} aria-disabled={pending !== ''} onClick={() => { if (pending === '') onChoose(name); }}>
+      {known.map((name) => <button key={name} type="button" className="secondary sign-in-provider" aria-busy={pending === name || undefined} data-provider={name} aria-label={pending === name ? undefined : `Continue with ${providerNames[name]}`} aria-disabled={pending !== ''} onClick={() => { if (pending === '') onChoose(name); }}>
         {pending === name ? `Opening ${providerNames[name]}…` : providerNames[name]}
       </button>)}
     </div>
@@ -240,7 +240,7 @@ export function LinkedSignIns({ csrf }: { csrf: string }) {
             {error?.field === 'password' && <p className="two-step-field-error" id={`link-${provider}-password-error`} data-message="error">{error.message}</p>}
             {error?.field === 'form' && <p className="github-field-error" data-message="error">{error.message}</p>}
             <div className="actions">
-              <button type="submit" className={open.action === 'unlink' ? 'danger' : undefined} aria-disabled={busy}>{busy ? (open.action === 'link' ? `Opening ${name}…` : 'Unlinking…') : open.action === 'link' ? `Continue to ${name}` : `Unlink ${name}`}</button>
+              <button type="submit" className={open.action === 'unlink' ? 'danger' : undefined} aria-busy={busy || undefined} aria-disabled={busy}>{busy ? (open.action === 'link' ? `Opening ${name}…` : 'Unlinking…') : open.action === 'link' ? `Continue to ${name}` : `Unlink ${name}`}</button>
               <button type="button" className="secondary" onClick={close}>Cancel</button>
             </div>
           </form>}

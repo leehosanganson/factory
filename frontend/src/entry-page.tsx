@@ -29,7 +29,7 @@ export function InsecureAddress() {
       <div className="entry-card">
         <span className="entry-mark"><Icon name="lock"/></span>
         <h1 id="insecure-title">This address is not secure</h1>
-        {port ? <p>Factory’s address starts with https://</p> : <a className="setup-primary" href={href.replace(/^http:/, 'https:')}>Open https://{host}</a>}
+        {port ? <p>Factory’s address starts with https://</p> : <a className="main setup-primary" href={href.replace(/^http:/, 'https:')}>Open https://{host}</a>}
       </div>
     </section>
   </main>;

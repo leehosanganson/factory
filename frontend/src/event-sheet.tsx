@@ -145,7 +145,7 @@ export function EventSheet({ draft, close, saved, returnFocus, csrf, repositorie
       <p className="muted">Added by {event.created_by.name}</p>
       <div className="composer-actions"><button type="button" className="secondary" onClick={close}>Close</button></div>
     </div> : <form autoComplete="off" onSubmit={(submitted) => void submit(submitted)}>
-      {repeats && <div className="board-scope event-scope" role="group" aria-label="Which days to change">
+      {repeats && <div className="segments board-scope event-scope" role="group" aria-label="Which days to change">
         <button type="button" aria-pressed={!whole} disabled={pending} onClick={() => choose(false)}>Only {shortWeekday(shown!.occurrence)} {Number(shown!.occurrence.slice(8))}</button>
         <button type="button" aria-pressed={whole} disabled={pending} onClick={() => choose(true)}>All days</button>
       </div>}
@@ -181,7 +181,7 @@ export function EventSheet({ draft, close, saved, returnFocus, csrf, repositorie
       <div className="composer-actions">
         {event && <IconButton icon="trash" label="Delete event" className="danger-icon event-delete" disabled={pending || gone} onClick={() => void remove()}/>}
         <button type="button" className="secondary" disabled={pending} onClick={() => void leave()}>Cancel</button>
-        <button type="submit" disabled={pending || gone}>{pending ? 'Saving…' : event ? 'Save' : 'Add event'}</button>
+        <button type="submit" aria-busy={pending || undefined} disabled={pending || gone}>{pending ? 'Saving…' : event ? 'Save' : 'Add event'}</button>
       </div>
     </form>}
   </Sheet>;

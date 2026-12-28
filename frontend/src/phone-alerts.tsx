@@ -227,7 +227,7 @@ export function PhoneAlertsChat({ s, kind, onCancel }: { s: PhoneAlertsState; ki
     <input ref={field} id="chat-webhook-link" name="url" type="text" inputMode="url" value={link} onChange={(event) => setLink(event.currentTarget.value)} maxLength={2048} placeholder={words.placeholder} autoComplete="off" spellCheck={false} aria-describedby="chat-webhook-hint" autoFocus/>
     <p className="muted phone-alerts-hint" id="chat-webhook-hint">{hint}</p>
     {problem && <p className="phone-alerts-failure" data-message="error">{problem}</p>}
-    <div className="phone-alerts-actions"><button type="submit" disabled={s.busy}>{s.busy ? 'Saving…' : 'Save and send a test'}</button><button className="secondary" type="button" disabled={s.busy} onClick={() => { setProblem(''); onCancel(); }}>Cancel</button></div>
+    <div className="phone-alerts-actions"><button type="submit" aria-busy={s.busy || undefined} disabled={s.busy}>{s.busy ? 'Saving…' : 'Save and send a test'}</button><button className="secondary" type="button" disabled={s.busy} onClick={() => { setProblem(''); onCancel(); }}>Cancel</button></div>
   </form>;
 }
 
@@ -256,7 +256,7 @@ export function PhoneAlertsOwnServer({ s, onCancel }: { s: PhoneAlertsState; onC
     <label htmlFor="own-ntfy-server">Server address</label>
     <input ref={field} id="own-ntfy-server" name="server" type="text" inputMode="url" value={server} onChange={(event) => setServer(event.currentTarget.value)} placeholder="https://ntfy.example.com" autoComplete="off" spellCheck={false} maxLength={512} autoFocus/>
     {problem && <p className="phone-alerts-failure" data-message="error">{problem}</p>}
-    <div className="phone-alerts-actions"><button type="submit" disabled={s.busy}>{s.busy ? 'Saving…' : 'Save and send a test'}</button><button className="secondary" type="button" disabled={s.busy} onClick={() => { setProblem(''); onCancel(); }}>Cancel</button></div>
+    <div className="phone-alerts-actions"><button type="submit" aria-busy={s.busy || undefined} disabled={s.busy}>{s.busy ? 'Saving…' : 'Save and send a test'}</button><button className="secondary" type="button" disabled={s.busy} onClick={() => { setProblem(''); onCancel(); }}>Cancel</button></div>
   </form>;
 }
 
@@ -341,7 +341,7 @@ export function PhoneAlertsSaved({ s }: { s: PhoneAlertsState }) {
     <p>Factory also reminds your phone on the day a line in a note is dated, at 8:00 in the morning or at the time you add. To date a line, type @ and the date (year-month-day), like @2026-12-18. To choose the time, add it after a space, like @2026-12-18 14:30.</p>
     <div className="phone-alerts-links">
       <button type="button" disabled={busy} onClick={() => void act({ action: 'test' }, () => 'A test alert was sent. Check your phone or chat.', 'The test alert was not sent: ')}>Send a test</button>
-      <IconButton icon="edit" label="Change link" className="secondary" disabled={busy} onClick={begin} />
+      <button type="button" className="secondary" disabled={busy} onClick={begin}>Change link</button>
       <button className="secondary phone-alerts-off" type="button" disabled={busy} onClick={() => void turnOff()}>Turn off</button>
     </div>
     {privacy && <p className={`phone-alerts-privacy${publicRelay ? ' calm' : ''}`}>{privacy}</p>}
@@ -377,7 +377,7 @@ export function PhoneAlertsSetup({ s }: { s: PhoneAlertsState }) {
       <p className="phone-alerts-privacy" id="phone-alert-link-privacy"><strong>Keep the link private.</strong> Anyone who knows it can read the messages, and each message includes the ticket's title, except on ntfy.sh, where messages only say that work finished, needs your answer, or a dated note is due. Factory stores the link encrypted and does not show it again.</p>
       <input ref={field} id="phone-alert-link" name="url" type="url" required maxLength={2048} placeholder="https://ntfy.sh/your-topic-name" autoComplete="off" spellCheck={false} aria-describedby="phone-alert-link-privacy phone-alert-link-hint"/>
       <p className="muted phone-alerts-hint" id="phone-alert-link-hint">Your team uses Slack or Discord? Paste the link the chat gives you for incoming messages (Slack and Discord call it a "webhook" link) instead.</p>
-      <div className="phone-alerts-actions"><button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save and send a test'}</button><button className="secondary" type="button" disabled={busy} onClick={cancel}>Cancel</button></div>
+      <div className="phone-alerts-actions"><button type="submit" aria-busy={busy || undefined} disabled={busy}>{busy ? 'Saving…' : 'Save and send a test'}</button><button className="secondary" type="button" disabled={busy} onClick={cancel}>Cancel</button></div>
     </form>
     {!status.configured && note && <p className="phone-alerts-note" data-message="note">{note}</p>}
     {!status.configured && error && <p className="phone-alerts-failure" data-message="error">{error}</p>}

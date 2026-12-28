@@ -31,7 +31,6 @@ select:disabled { background-color: var(--hover); color: var(--muted); opacity: 
 .harness-form .harness-test { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); font-size: .875rem; }
 .harness-test .label-hint { gap: var(--space-1); }
 .harness-form .service-suggestion { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0; }
-.harness-form .service-suggestion button { min-height: 44px; }
 @media (max-width: 760px) {
   .topbar, .workbench .topbar { height: auto; min-height: 56px; padding-block: 8px; gap: 4px 20px; flex-wrap: wrap; }
   .brand-group span { display: none; }

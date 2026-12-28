@@ -106,7 +106,7 @@ export function ProjectChecksForm({ project, csrf, onCancel, cancelLabel = 'Canc
       </fieldset>
       {failed && loaded === null && <p className="notice" data-message="note">Factory could not read the current choice. <button type="button" className="secondary" onClick={retryLoad} disabled={reading}>Try again</button></p>}
       <div className="project-checks-actions">
-        <button type="submit" className="project-checks-save" disabled={busy || loaded === null}>{busy ? 'Saving…' : 'Save'}</button>
+        <button type="submit" className="project-checks-save" aria-busy={busy || undefined} disabled={busy || loaded === null}>{busy ? 'Saving…' : 'Save'}</button>
         {onCancel && <button type="button" className="secondary project-checks-cancel" disabled={busy} onClick={onCancel}>{cancelLabel}</button>}
       </div>
       <p className={failed ? 'notice error' : 'project-checks-status'} data-message={failed ? 'error' : 'note'}>{message}</p>

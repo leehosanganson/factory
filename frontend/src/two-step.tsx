@@ -111,7 +111,7 @@ export function SignInCode<S>({ onSignedIn, onStartOver }: { onSignedIn: (sessio
     {recovery && <p className="entry-lead">Each works once. None left? Ask the person who runs this Factory to reset two-step sign-in.</p>}
     <form onSubmit={submit} noValidate>
       <CodeField id="sign-in-code" label={recovery ? 'Recovery code' : '6-digit code from your authenticator app'} value={code} onChange={(value) => { setCode(value); if (error) setError(''); }} error={error} recovery={recovery} readOnly={busy} inputRef={field}/>
-      <button type="submit" aria-disabled={busy}>{busy ? 'Checking…' : 'Sign in'}</button>
+      <button type="submit" aria-busy={busy || undefined} aria-disabled={busy}>{busy ? 'Checking…' : 'Sign in'}</button>
     </form>
   </EntryPage>;
 }
@@ -294,7 +294,7 @@ export function TwoStepSettings({ csrf }: { csrf: string }) {
       body = <>
         <div className="two-step-row">
           {now(false)}
-          <button type="button" aria-label={busy ? undefined : 'Turn on two-step sign-in'} aria-disabled={busy} onClick={() => void start()}>{busy ? 'Starting…' : 'Turn on'}</button>
+          <button type="button" aria-label={busy ? undefined : 'Turn on two-step sign-in'} aria-busy={busy || undefined} aria-disabled={busy} onClick={() => void start()}>{busy ? 'Starting…' : 'Turn on'}</button>
         </div>
         {notice && <p className="muted" data-message="note">{notice}</p>}
         {formError}
@@ -322,7 +322,7 @@ export function TwoStepSettings({ csrf }: { csrf: string }) {
               <CodeField id="two-step-enable-code" label="6-digit code the app shows" value={code} onChange={(value) => { setCode(value); if (codeError) setError(null); }} error={codeError} readOnly={busy} inputRef={codeField}/>
               {formError}
               <div className="actions">
-                <button type="submit" aria-disabled={busy}>{busy ? 'Checking…' : 'Turn on'}</button>
+                <button type="submit" aria-busy={busy || undefined} aria-disabled={busy}>{busy ? 'Checking…' : 'Turn on'}</button>
                 <button type="button" className="secondary" onClick={() => { reset(); setState({ step: 'off' }); }}>Cancel</button>
               </div>
             </form>
@@ -362,7 +362,7 @@ export function TwoStepSettings({ csrf }: { csrf: string }) {
           <CodeField id="two-step-codes-code" label="6-digit code from your app" value={code} onChange={(value) => { setCode(value); if (codeError) setError(null); }} error={codeError} readOnly={busy} inputRef={codeField}/>
           {formError}
           <div className="actions">
-            <button type="submit" aria-disabled={busy}>{busy ? 'Checking…' : 'Make new codes'}</button>
+            <button type="submit" aria-busy={busy || undefined} aria-disabled={busy}>{busy ? 'Checking…' : 'Make new codes'}</button>
             <button type="button" className="secondary" onClick={() => { reset(); setOpen(''); }}>Cancel</button>
           </div>
         </form>}
@@ -373,7 +373,7 @@ export function TwoStepSettings({ csrf }: { csrf: string }) {
           <CodeField id="two-step-off-code" label="6-digit code or recovery code" value={code} recovery onChange={(value) => { setCode(value); if (codeError) setError(null); }} error={codeError} readOnly={busy} inputRef={codeField}/>
           {formError}
           <div className="actions">
-            <button type="submit" className="danger" aria-disabled={busy}>{busy ? 'Turning off…' : 'Turn off two-step sign-in'}</button>
+            <button type="submit" className="danger" aria-busy={busy || undefined} aria-disabled={busy}>{busy ? 'Turning off…' : 'Turn off two-step sign-in'}</button>
             <button type="button" className="secondary" onClick={() => { reset(); setOpen(''); }}>Keep it on</button>
           </div>
         </form>}

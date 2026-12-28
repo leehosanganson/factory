@@ -236,7 +236,7 @@ function Assets({ books, lists, directory, search, newNote }: {
     })}</div>
     {loading && <LoadingRows/>}
     {empty && <div className="project-paper project-empty"><span>No pages yet.</span>
-      {newNote && <div className="project-starts"><button type="button" className="project-start" onClick={newNote}>New note</button></div>}</div>}
+      {newNote && <div className="project-starts"><button type="button" className="page-create project-start" onClick={newNote}>New note</button></div>}</div>}
     {standalone && books.length > 0 && lists.books.get(books[0].alias)?.pages && <a className="project-open" href={notebookHref(books[0].alias)}>Open notes</a>}
   </>;
 }
@@ -389,8 +389,8 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
       {error && <ListError message={error} pending={requests.pending} retry={retry}/>}
       {directory.failed && <ListError message="Notes unavailable." pending={directory.pending} retry={retryList}/>}
       {directory.loading || requests.state === 'loading' ? <LoadingRows/> : <ProjectCanvas home={stored ? { project: stored.id } : { folder: main }} folders={folders.map(directory.folderOf)} requests={open} {...{ directory, csrf, lists }}>
-        {newNote && !writing && <button type="button" className="project-start" onClick={newNote}>New note</button>}
-        {newRequest && <button type="button" className="project-start" onClick={newRequest}>New ticket</button>}
+        {newNote && !writing && <button type="button" className="page-create project-start" onClick={newNote}>New note</button>}
+        {newRequest && <button type="button" className="page-create project-start" onClick={newRequest}>New ticket</button>}
       </ProjectCanvas>}
     </> : <div className="project-desk" data-first={firstSteps || undefined} id="project-content" tabIndex={-1} style={hueStyle(id)}>
       <aside aria-label="Project activity">
@@ -401,7 +401,7 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
           {(collapsed ? open.slice(0, phoneRequests) : open).map(thread => <RequestRow key={thread.id} thread={thread}/>)}
           {collapsed && <button className="quiet" onClick={() => setExpanded(true)}>Show all</button>}
         </section>}
-        {firstSteps ? <p className="first-steps">No tickets or notes yet.</p> : noTickets && newRequest && <button type="button" className="project-start" onClick={newRequest}>New ticket</button>}
+        {firstSteps ? <p className="first-steps">No tickets or notes yet.</p> : noTickets && newRequest && <button type="button" className="page-create project-start" onClick={newRequest}>New ticket</button>}
         <ProjectGoals folders={folders} version={directory.version}/>
         <Pictures pictures={lists.pictures}/>
       </aside>

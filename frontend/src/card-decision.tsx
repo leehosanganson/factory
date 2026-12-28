@@ -43,7 +43,7 @@ export function CardApproval({ thread, csrf, refresh }: Props) {
       if (current()) await confirmLayer({ title: 'Could not read the result', body: 'Refresh the board and try again.', action: 'OK' });
     } finally { setBusy(false); }
   }
-  return <button type="button" className="card-approve" aria-label="Approve" aria-disabled={busy} onClick={approve}>{busy ? 'Checking…' : 'Approve'}</button>;
+  return <button type="button" className="card-approve" aria-busy={busy || undefined} aria-label="Approve" aria-disabled={busy} onClick={approve}>{busy ? 'Checking…' : 'Approve'}</button>;
 }
 
 export function CardReply({ thread, csrf, refresh, close }: Props & { close: () => void }) {

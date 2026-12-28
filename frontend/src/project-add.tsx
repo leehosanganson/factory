@@ -42,7 +42,7 @@ export function useNewNote(destination?: string) {
   } : undefined;
   function cancel() {
     setWriting(undefined);
-    document.querySelector<HTMLButtonElement>('.project-add button, .page-create')?.focus();
+    document.querySelector<HTMLButtonElement>('.project-add button')?.focus();
   }
   return { writing, setWriting, newNote, cancel };
 }
@@ -70,7 +70,7 @@ export function ProjectAdd({ label = 'Add to project', newRequest, newNote, newN
 export function NewNotebookButton(adding: Adding) {
   const [open, setOpen] = useState(false);
   return <>
-    <button type="button" className="project-start" aria-haspopup="dialog" onClick={() => setOpen(true)}>Start notes</button>
+    <button type="button" className="page-create project-start" aria-haspopup="dialog" onClick={() => setOpen(true)}>Start notes</button>
     {open && <NewNotebook {...adding} onClose={() => setOpen(false)}/>}
   </>;
 }

@@ -46,7 +46,6 @@
 .book-contents > div > :last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* A notebook's pages: the title, and when it last changed. */
-@media (--wide) and (pointer: fine) and (not (any-pointer: coarse)) { :is([data-page="notebook"], .old-version) > .page-head, [data-page="notebook"] :is(.actions, .new-page) { --button-height: 30px; --icon-size: 30px; } }
 .page-list, .skipped-list { font-size: .875rem; }
 .page-list li, .skipped-list li { position: relative; display: flex; align-items: center; gap: var(--space-3); min-width: 0; min-height: 44px; border-bottom: 1px solid var(--line); }
 .page-list .page-link { flex: 1; min-width: 0; padding: var(--space-1) 0; }
@@ -109,7 +108,8 @@
 
 /* New request: the project field is an open slot until it has a project, and turns amber once the request waits for one. */
 .composer-project { display: grid; gap: var(--space-2); margin-top: var(--space-1); }
-.workbench .composer-project[data-state="needed"] .select-trigger:not([aria-expanded="true"]) { border-style: solid; border-color: var(--warn); background: var(--warn-tint); color: var(--warn); }
+.workbench .composer-project[data-state="empty"] .select-trigger { color: var(--muted); }
+.workbench .composer-project[data-state="needed"] .select-trigger:not([aria-expanded="true"]) { background: var(--warn-tint); color: var(--warn); }
 .workbench .composer-project[data-state="needed"] .select-trigger:not([aria-expanded="true"]) > svg { color: inherit; }
 .composer-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
 .composer-row > .select-picker { flex: 1 1 180px; min-width: 0; }

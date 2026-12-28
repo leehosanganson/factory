@@ -35,7 +35,7 @@
 /* Setup, settings, goals and weekly summary */
 .setting-state[data-tone=ok], .model-state:is([data-state='In use'], [data-state=Passed]) { color: var(--ok); }
 .model-state[data-state=Testing] { color: var(--accent); }
-.icon-action.filtered, .page-actions [aria-pressed=true] { background: var(--accent-tint); color: var(--accent); }
+.icon-action.filtered, .page-actions [aria-pressed=true]:not(.segments > *) { background: var(--accent-tint); color: var(--accent); }
 .label-hint { display: flex; align-items: center; gap: var(--space-2); }
 .label-hint > :is(label, h2, h1) { margin: 0; }
 .label-hint > .icon-action { margin: -6px; }

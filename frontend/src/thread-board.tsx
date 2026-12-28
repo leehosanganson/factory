@@ -592,7 +592,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   ].filter(Boolean);
   const filterWords = activeFilters.join(' · ');
   const filterToggle = { ref: filterButton, 'aria-expanded': filtersOpen, 'aria-controls': 'board-filters', onClick: () => setFiltersOpen(!filtersOpen) };
-  const scopeSwitch = onScope && <div className="board-scope" role="group" aria-label="Which tickets to show">
+  const scopeSwitch = onScope && <div className="segments board-scope" role="group" aria-label="Which tickets to show">
     <button type="button" aria-pressed={scope === 'mine'} onClick={() => onScope('mine')}>Mine</button>
     <button type="button" aria-pressed={scope === 'project'} onClick={() => onScope('project')}>Everyone</button>
   </div>;
@@ -612,7 +612,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
       {(!phone || !filterWords) && <IconLink icon="digest" label="This week" href="#digest" />}
       <IconButton icon="refresh" label="Refresh" onClick={() => { setFiltersOpen(false); void onRefresh(); }}/>
       <span className={filterWords ? 'filter-on' : 'filter-off'}>
-        <button type="button" className="secondary filter-button" aria-label={filterWords ? `Filter: ${filterWords}` : 'Filter'} title={filterWords ? `Filter: ${filterWords}` : undefined} {...filterToggle}>
+        <button type="button" className={filterWords ? 'secondary filter-button' : 'icon-action filter-button'} aria-label={filterWords ? `Filter: ${filterWords}` : 'Filter'} title={filterWords ? `Filter: ${filterWords}` : undefined} {...filterToggle}>
           {filterWords ? <span className="filter-label">{filterWords}</span> : <Icon name="filter"/>}
           {/* On a phone's tools line a single filter leaves out its count, so the words keep that room. */}
           {filterWords && (!phone || activeFilters.length > 1) && <span className="filter-count">{activeFilters.length}</span>}

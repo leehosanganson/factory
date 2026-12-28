@@ -1,4 +1,5 @@
 import { openBoardFilters } from './navigation.js';
+import { minimumButtonSize } from './controls.js';
 import { expect, test } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -145,7 +146,7 @@ for (const [label, viewport] of viewports) {
       await openBoardFilters(page);
       await page.getByLabel('Search tickets').fill('Running');
       await expect(jump).toBeVisible();
-      expect((await jump.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+      expect((await jump.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(await minimumButtonSize(page));
       await jump.click();
       await expect(page.getByRole('heading', { level: 2, name: 'Parser request' })).toBeVisible();
     });
@@ -175,7 +176,7 @@ for (const [label, viewport] of viewports) {
       const field = await page.getByLabel('Your answer', { exact: true }).boundingBox();
       const send = await sendAnswer.boundingBox();
       expect(field!.width + send!.width).toBeLessThanOrEqual(card!.width);
-      expect(send!.height).toBeGreaterThanOrEqual(44);
+      expect(send!.height).toBeGreaterThanOrEqual(await minimumButtonSize(page));
       await capture(page, label, 'answer-box');
       await noSideScroll(page, viewport.width);
       await page.getByLabel('Your answer').press('Control+Enter');
@@ -217,11 +218,13 @@ for (const [label, viewport] of viewports) {
       const stop = decision.getByRole('button', { name: 'Stop', exact: true });
       // Check the resting style, not the hover style left by the click that opened the request.
       await page.mouse.move(0, 0);
-      await expect(stop).toHaveCSS('background-color', 'rgb(255, 255, 255)');
-      await expect(stop).toHaveCSS('border-top-width', '1px');
+      await expect(stop).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      await expect(stop).toHaveCSS('border-width', '0px');
+      await expect(stop).toHaveCSS('color', await colour(page, 'bad'));
+      await expect(stop).not.toHaveCSS('background-color', await colour(page, 'action'));
       await expect(page.locator('.submitted-specification .specification-text')).toBeHidden();
       const redirect = page.getByRole('button', { name: 'Stop and send new instructions' });
-      expect(Math.round((await redirect.boundingBox())?.height ?? 0)).toBeGreaterThanOrEqual(44);
+      expect(Math.round((await redirect.boundingBox())?.height ?? 0)).toBeGreaterThanOrEqual(await minimumButtonSize(page));
       expect(await redirect.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
       await capture(page, label, 'stop-running');
     });

@@ -635,7 +635,7 @@ func TestSandboxedAttemptRunsChecksInTheSandboxAndPublishes(t *testing.T) {
 	if ranOnHost {
 		t.Fatal("a check ran on the Worker's host")
 	}
-	if len(sent) != 1 || sent[0].Name != restjobs.VerificationCheckTests || !sent[0].Advisory || sent[0].TimeoutSeconds != 120 {
+	if len(sent) != 1 || sent[0].Name != restjobs.VerificationCheckTests || !sent[0].Advisory || sent[0].TimeoutSeconds != 15*60 {
 		t.Fatalf("checks sent to the sandbox = %+v", sent)
 	}
 	if finished.Evidence.Isolation != "sandbox" {

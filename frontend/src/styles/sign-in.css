@@ -6,7 +6,6 @@
 .install-app-menu summary:hover { color: var(--accent); }
 .install-app-pop { position: absolute; z-index: 20; bottom: calc(100% + 4px); right: 0; width: 100%; padding: 12px; font-size: .875rem; white-space: normal; }
 .install-app-pop p { margin: 0 0 8px; }
-.install-app-pop button { min-height: 44px; padding-block: 0; }
 
 /* Two-step sign-in: the code field reads like the app's code, and each error sits under its own field. */
 /* The app's code is one field drawn as six boxes. The field is a little wider than the boxes, and clip keeps the browser from scrolling the digits off them. */
@@ -23,7 +22,7 @@ input.two-step-code.is-recovery { max-width: 22ch; font-family: var(--font-mono)
 .two-step-settings input[aria-invalid="true"] { border-color: var(--bad); }
 .two-step-settings input[aria-invalid="true"]:not(.code-boxes *):focus { outline: 2px solid var(--bad); outline-offset: 0; }
 .two-step-field-error { margin: 0; color: var(--bad); font-size: .875rem; font-weight: 500; }
-.two-step-sign-in button:not(.icon-action), .two-step-settings button:not(.icon-action), .two-step-settings input { min-height: 44px; }
+.two-step-settings input { min-height: 44px; }
 .two-step-row { display: flex; align-items: center; gap: var(--space-3); min-height: 60px; padding-block: var(--space-2); }
 .two-step-row + .two-step-row { border-top: 1px solid var(--line); }
 .two-step-row > p { display: grid; flex: 1; min-width: 0; margin: 0; }
@@ -62,9 +61,6 @@ input.two-step-code.is-recovery { max-width: 22ch; font-family: var(--font-mono)
 .sign-in-providers-divider { display: flex; align-items: center; gap: 12px; margin: 0; color: var(--muted); font-size: .875rem; }
 .sign-in-providers-divider::before, .sign-in-providers-divider::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
 .sign-in-provider-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--space-2); }
-.sign-in-providers .sign-in-provider { min-height: 44px; background: var(--panel); color: var(--ink); border: 1px solid var(--control-line); }
-.sign-in-providers .sign-in-provider:hover { background: var(--hover); border-color: var(--control-hover); }
-.sign-in-providers .sign-in-provider[aria-disabled="true"] { background: var(--sunk); color: var(--muted); cursor: not-allowed; }
 .entry-page form .sign-in-providers + label { margin-top: 0; }
 .linked-sign-ins { display: grid; gap: 0; margin: 12px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
 .linked-sign-ins > li { padding: 12px 0; border-bottom: 1px solid var(--line); }
@@ -72,7 +68,7 @@ input.two-step-code.is-recovery { max-width: 22ch; font-family: var(--font-mono)
 .linked-sign-in-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 16px; }
 .linked-sign-in-identity { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .linked-sign-in-label { color: var(--ink-soft); font-weight: 500; }
-.linked-sign-ins-settings button, .linked-sign-ins-settings input { min-height: 44px; }
+.linked-sign-ins-settings input { min-height: 44px; }
 .linked-sign-in-confirm { margin-top: 8px; }
 .linked-sign-in-confirm > p { margin: 0 0 4px; }
 .linked-sign-ins-settings input[aria-invalid="true"] { border-color: var(--bad); }
