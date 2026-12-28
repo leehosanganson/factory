@@ -34,6 +34,8 @@ a.goal-planner:hover { color: var(--accent); }
 .goal-proposals li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); min-height: var(--row-height); padding-block: 3px; border-bottom: 1px solid var(--line); }
 @media (any-pointer: coarse) { .goal-proposals { --pick: 44px; } }
 .goal-pick { display: grid; place-items: center start; flex: none; width: var(--pick); margin-inline-end: calc(-1 * var(--space-2)); min-height: var(--button-height); cursor: pointer; }
+/* The label is the tap area, so the box and its focus ring keep their own size on touch screens. */
+.workbench .goal-pick input[type="checkbox"] { height: 16px; }
 .goal-proposal-title { flex: 1 1 0; min-width: 0; color: var(--ink); font: var(--type-item); overflow-wrap: anywhere; }
 .goal-page button.goal-proposal-title { height: auto; padding: 5px var(--space-2); margin-inline-start: calc(-1 * var(--space-2)); color: var(--ink); text-align: left; }
 .goal-suggested { display: inline-flex; }
