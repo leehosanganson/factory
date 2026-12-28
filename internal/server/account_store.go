@@ -113,13 +113,14 @@ type Teammate struct {
 // Account is the identity a successful password sign-in resolves to. It is
 // valid only while AccountStore.Current still reports it.
 type Account struct {
-	Username   string
-	Principal  Principal
-	generation uint64
-	credential string
-	secondStep bool
-	Provider   string
-	Link       string
+	Username      string
+	Principal     Principal
+	generation    uint64
+	credential    string
+	secondStep    bool
+	pendingGroups []string
+	Provider      string
+	Link          string
 }
 
 // Credential fingerprints the account state the sign-in used, role included. A

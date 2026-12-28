@@ -190,7 +190,11 @@ func (s *AccountStore) signInIdentity(identity Identity, hash func(string) ([]by
 	}
 	record := s.accounts[index]
 	i := slices.IndexFunc(record.Identities, func(link storedIdentity) bool { return link.Provider == provider })
-	return Account{Provider: provider, Link: record.Identities[i].fingerprint(), Username: record.Username, Principal: Principal{ID: record.PrincipalID, Role: record.Role}, generation: s.generation, credential: record.credential(), secondStep: record.TwoStep != nil}, true
+	var groups []string
+	if provider == "oidc" && record.TwoStep != nil {
+		groups = slices.Clone(identity.Groups)
+	}
+	return Account{pendingGroups: groups, Provider: provider, Link: record.Identities[i].fingerprint(), Username: record.Username, Principal: Principal{ID: record.PrincipalID, Role: record.Role}, generation: s.generation, credential: record.credential(), secondStep: record.TwoStep != nil}, true
 }
 
 // LinkedIdentities lists username's linked identities.
