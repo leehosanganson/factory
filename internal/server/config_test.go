@@ -823,6 +823,10 @@ func TestSignInProvidersAreStrictAndNeedTheSetupDirectory(t *testing.T) {
 	if providers == nil || providers.Google == nil || providers.Google.ClientID != "123.apps.googleusercontent.com" || providers.Google.ClientSecretFile != "/run/google-secret" || providers.GitHub == nil || providers.GitHub.ClientID != "Iv1.abc" {
 		t.Fatalf("sign-in providers = %+v", providers)
 	}
+	_, err = LoadConfig(writeConfig(t, `{`+base+`,"web_ui":{`+setup+`,"sign_in_providers":{"oidc":{"name":"Team","issuer":"https://team.example/","client_id":"factory","client_secret_file":"/run/team"}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
 	only, err := LoadConfig(writeConfig(t, `{`+base+`,"web_ui":{`+setup+`,"sign_in_providers":{"github":{"client_id":"Iv1.abc","client_secret_file":"/run/github-secret"}}}}`))
 	if err != nil || only.WebUI.SignInProviders.Google != nil || only.WebUI.SignInProviders.GitHub == nil {
 		t.Fatalf("GitHub alone: %+v %v", only.WebUI.SignInProviders, err)

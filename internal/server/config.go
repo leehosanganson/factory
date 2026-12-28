@@ -171,8 +171,7 @@ type WebUIConfig struct {
 	// ModelKeySecretFile seals AI model API keys entered in the browser. It
 	// must be kept apart from setup_directory, where the sealed keys are stored.
 	ModelKeySecretFile string `json:"model_key_secret_file,omitempty"`
-	// SignInProviders lets accounts sign in through Google or GitHub once
-	// linked. It needs setup_directory, where the links are stored.
+	// SignInProviders needs setup_directory, where account links are stored.
 	SignInProviders *SignInProvidersConfig `json:"sign_in_providers,omitempty"`
 }
 
@@ -180,6 +179,14 @@ type WebUIConfig struct {
 type SignInProvidersConfig struct {
 	Google *SignInProviderConfig `json:"google,omitempty"`
 	GitHub *SignInProviderConfig `json:"github,omitempty"`
+	OIDC   *OIDCConfig           `json:"oidc,omitempty"`
+}
+
+// OIDCConfig describes the team sign-in service.
+type OIDCConfig struct {
+	SignInProviderConfig
+	Name   string `json:"name"`
+	Issuer string `json:"issuer"`
 }
 
 // SignInProviderConfig is one OAuth app: its public client ID and the file
@@ -655,7 +662,7 @@ func (c Config) Validate() error {
 		return errors.New("web_ui.model_key_secret_file requires web_ui.setup_directory and an absolute path outside it")
 	}
 	if providers := c.WebUI.SignInProviders; providers != nil {
-		if c.WebUI.SetupDirectory == "" || providers.Google == nil && providers.GitHub == nil {
+		if c.WebUI.SetupDirectory == "" || providers.Google == nil && providers.GitHub == nil && providers.OIDC == nil {
 			return errors.New("web_ui.sign_in_providers requires web_ui.setup_directory and at least one provider")
 		}
 		for name, provider := range map[string]*SignInProviderConfig{"google": providers.Google, "github": providers.GitHub} {
@@ -843,6 +850,10 @@ func validateConfigJSON(data []byte) error {
 	return nil
 }
 
+func (p OIDCConfig) Valid(setupDirectory string) bool {
+	return p.SignInProviderConfig.valid(setupDirectory) && strings.TrimSpace(p.Name) != "" && len(p.Name) <= 128 && printable(p.Name)
+}
+
 func (p SignInProviderConfig) valid(setupDirectory string) bool {
 	if p.ClientID == "" || len(p.ClientID) > 256 || strings.IndexFunc(p.ClientID, func(r rune) bool { return r <= ' ' || r >= 0x7f }) >= 0 {
 		return false
@@ -882,7 +893,9 @@ func consumeConfigJSONValue(decoder *json.Decoder, parent string) error {
 				return errors.New("unknown JSON field")
 			}
 			child := configChild(key)
-			if parent == "sign_in_providers" {
+			if parent == "sign_in_providers" && key == "oidc" {
+				child = "oidc"
+			} else if parent == "sign_in_providers" {
 				child = "sign_in_provider"
 			}
 			if err := consumeConfigJSONValue(decoder, child); err != nil {
@@ -927,7 +940,9 @@ func configFieldAllowed(parent, key string) bool {
 	case "web_ui":
 		fields = map[string]struct{}{"enabled": {}, "operator_id": {}, "local_read_only_preview": {}, "password_file": {}, "setup_directory": {}, "model_key_secret_file": {}, "sign_in_providers": {}}
 	case "sign_in_providers":
-		fields = map[string]struct{}{"google": {}, "github": {}}
+		fields = map[string]struct{}{"google": {}, "github": {}, "oidc": {}}
+	case "oidc":
+		fields = map[string]struct{}{"name": {}, "issuer": {}, "client_id": {}, "client_secret_file": {}}
 	case "sign_in_provider":
 		fields = map[string]struct{}{"client_id": {}, "client_secret_file": {}}
 	case "worker_listener":
