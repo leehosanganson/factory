@@ -195,7 +195,7 @@ function App() {
   const loginGeneration = useRef(0);
   const [loginPending, setLoginPending] = useState(false);
   // A provider sign-in comes back to the page with its outcome, which can be the second step still to do.
-  const [loginError, setLoginError] = useState(() => signInOutcome().message);
+  const [loginError, setLoginError] = useState('');
   // The notice is filled in after the first render, into a live region already on the page, so screen readers announce it.
   const [signInNotice, setSignInNotice] = useState('');
   useEffect(() => setSignInNotice(signInOutcome().notice), []);
@@ -477,7 +477,10 @@ function App() {
   useEffect(() => {
     void fetch('/ui/session', { credentials: 'same-origin', cache: 'no-store' }).then((response) => response.json()).then((value: Session) => {
       // A sign-in that started meanwhile owns the session; a late initial read must not sign it out.
-      if (loginGeneration.current === 0) setSession(value);
+      if (loginGeneration.current === 0) {
+        setSession(value);
+        setLoginError(signInOutcome(value.sign_in_names?.oidc).message);
+      }
     }).catch(() => undefined).finally(() => setSessionLoaded(true));
   }, []);
   useEffect(() => {

@@ -88,6 +88,7 @@ The chosen segment is `--accent` text with a 2px underline and no track; it and 
 
 - Never a letter f for the mark: it looks like Facebook.
 - Never another product's name, logo, artwork or exact screens; we borrow only the visual language.
+  Exception: sign-in services show their logo beside their name on buttons and in Account.
 - Never a chat window, assistant panel, question box or `Ask` button for an agent: the owner calls it an anti-pattern for how AI joins the app.
 - Never an icon beside words in a control: the icon is unclear or the words are unnecessary. The exceptions, such as the sidebar, chevrons, ticks and faces, are listed in `frontend/e2e/icon-or-words.spec.ts`.
 - Never a coloured left rail or a tinted card: status lives in the chip and icon.

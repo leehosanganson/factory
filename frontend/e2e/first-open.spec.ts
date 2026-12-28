@@ -217,6 +217,7 @@ test('provider buttons match Sign in and show when a provider is opening', async
   }
   await page.getByRole('button', { name: 'Continue with Google' }).click();
   const opening = page.getByRole('button', { name: 'Opening Google…' });
+  await expect(opening.locator('svg[aria-hidden="true"]')).toBeVisible();
   await expect(opening).toHaveCSS('cursor', 'wait');
   await expect(opening).toHaveCSS('background-color', await colour(page, 'accent-tint'));
   release();

@@ -2,15 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useAnnounce } from './announcer';
 import { unreachable } from './entry-page';
+import { ProviderLogo } from './provider-logo';
 
-const providerIDs = ['oidc', 'google', 'github'];
+const providerIDs = ['github', 'google', 'oidc'];
 export function providerName(id: string, oidcName?: string) {
   if (id === 'oidc') return oidcName || 'Team sign-in';
   return id === 'google' ? 'Google' : id === 'github' ? 'GitHub' : id;
 }
 export const unlinkedMessage = "This account isn't linked to Factory. Sign in with your password and link it from Account, or ask for an invite.";
 const tooMany = 'Too many sign-in attempts from this network. Try again in a few minutes.';
-const teamRefused = 'Team sign-in was refused. Ask your admin.';
 const takenMessage = "That sign-in can't be linked to this account. Use a different one.";
 const base = '/ui/api/v1/account/sign-in';
 
@@ -31,9 +31,10 @@ let accountLanding = window.location.pathname.startsWith('/ui/invite') ? '' : ta
 // signInOutcome is how the last provider sign-in ended: 'code' when it still needs
 // the two-step code; a notice when the provider's account is not linked, which
 // is advice rather than an error; and otherwise an error message, or ''.
-export function signInOutcome(): { secondStep: boolean; notice: string; message: string } {
+export function signInOutcome(oidcName?: string): { secondStep: boolean; notice: string; message: string } {
+  const team = providerName('oidc', oidcName);
   const messages: Record<string, string> = {
-    refused: teamRefused,
+    refused: `Couldn't sign you in with ${team}. If you have a password, sign in with it and link ${team} under Account. Otherwise ask your admin.`,
     failed: "That sign-in didn't finish, so you're not signed in. Try again, or use your password.",
     locked: tooMany,
   };
@@ -51,7 +52,7 @@ export function inviteLanding(): { token: string; outcome: string } {
 }
 
 export const inviteOutcomeMessages: Record<string, string> = {
-  refused: teamRefused,
+  refused: 'Team sign-in was refused. Ask your admin.',
   taken: "That sign-in is already linked to a Factory account, so it can't be used here. Use a different one, or choose a password.",
   name: 'Someone here took the name you chose while you were signing in. Add a last name or choose another.',
   username: 'That username was taken while you were signing in. Choose another.',
@@ -112,11 +113,11 @@ export function ProviderButtons({ oidcName, providers, pending, first = false, o
     <div className="sign-in-provider-row">
       {known.map(id => {
         const name = providerName(id, oidcName);
-        const label = `Continue with ${name}`;
         return <button key={id} type="button" className="secondary sign-in-provider" data-provider={id}
-          aria-busy={pending === id || undefined} aria-label={pending === id ? undefined : label}
+          aria-busy={pending === id || undefined}
           aria-disabled={pending !== ''} onClick={() => { if (!pending) onChoose(id); }}>
-          {pending === id ? `Opening ${name}…` : id === 'oidc' ? label : name}
+          <ProviderLogo provider={id} name={name}/>
+          <span>{pending === id ? `Opening ${name}…` : `Continue with ${name}`}</span>
         </button>;
       })}
     </div>
@@ -235,7 +236,7 @@ export function LinkedSignIns({ csrf, oidcName }: { csrf: string; oidcName?: str
         return <li key={provider} data-provider={provider}>
           <div className="linked-sign-in-row">
             <div className="linked-sign-in-identity">
-              <strong>{name}</strong>
+              <strong><ProviderLogo provider={provider} name={name}/>{name}</strong>
               {linked?.inactive ? <span className="muted">No longer in use</span> : linked
                 ? <span className="muted">Linked{linked.label ? <> as <span className="linked-sign-in-name"><span className="linked-sign-in-label" title={linked.label}>{linked.label}</span>{since && ','}</span></> : since && ','}{since && ` since ${since}`}</span>
                 : <span className="muted">Not linked</span>}

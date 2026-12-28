@@ -202,7 +202,7 @@ class FakeSignInProvider(http.server.BaseHTTPRequestHandler):
             request = secrets.token_urlsafe(16)
             with self.lock:
                 self.pending[request] = query
-            name = {"google": "Google", "github": "GitHub", "oidc": "Harbour"}[provider]
+            name = {"google": "Google", "github": "GitHub", "oidc": "Authentik"}[provider]
             choices = "".join(
                 f'<button name="who" value="{index}">{html.escape(label)}</button>' for index, (_, label) in enumerate(self.people[provider])
             )
@@ -409,7 +409,7 @@ def main() -> int:
                 raise RuntimeError("the fake sign-in provider took a port the test server needs; run again")
             fake_provider.daemon_threads = True
             FakeSignInProvider.origin = f"http://127.0.0.1:{fake_provider.server_address[1]}"
-            providers["oidc"].update(name="Harbour", issuer=FakeSignInProvider.origin + "/oidc")
+            providers["oidc"].update(name="Authentik", issuer=FakeSignInProvider.origin + "/oidc")
             threading.Thread(target=fake_provider.serve_forever, daemon=True).start()
             setup_environment["FACTORY_SIGN_IN_TEST_ORIGIN"] = FakeSignInProvider.origin
         config_path = root / "server.json"

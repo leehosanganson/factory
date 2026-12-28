@@ -183,7 +183,7 @@ test.describe('while waiting for the server', () => {
 
   test('testing a service and a failed save keep the join rule and group', async ({ page }) => {
     const settings = {
-      services: [{ id: 'google', name: 'Google', on: false }, { id: 'github', name: 'GitHub', on: true }, { id: 'oidc', name: 'Harbour', on: true }],
+      services: [{ id: 'google', name: 'Google', on: false }, { id: 'github', name: 'GitHub', on: true }, { id: 'oidc', name: 'Authentik', on: true }],
       oidc: { issuer: 'https://id.example.com/factory/', client_id: 'factory-web', state: 'unreachable' },
       join: 'invited', group: '', revision: 'first',
     };
@@ -206,7 +206,7 @@ test.describe('while waiting for the server', () => {
     });
     await page.getByRole('button', { name: 'Team settings' }).click();
     const region = page.getByRole('region', { name: 'Sign-in services' });
-    for (const words of ['Google · Off', 'GitHub · On', 'Harbour', 'Cannot be reached', settings.oidc.issuer, settings.oidc.client_id]) await expect(region).toContainText(words);
+    for (const words of ['Google · Off', 'GitHub · On', 'Authentik', 'Cannot be reached', settings.oidc.issuer, settings.oidc.client_id]) await expect(region).toContainText(words);
     const join = region.getByLabel('Who may join');
     await join.press('Enter');
     await page.getByRole('option', { name: 'Everyone the service lets in' }).click();

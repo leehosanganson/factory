@@ -7,7 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // Provider sign-ins need browser-created accounts (FACTORY_E2E_SETUP_DIR=1) and the fixture's fake
-// provider (FACTORY_E2E_SIGN_IN_PROVIDERS=1), which stands in for Google, GitHub and Harbour on this computer. It runs on its
+// provider (FACTORY_E2E_SIGN_IN_PROVIDERS=1), which stands in for Google, GitHub and Authentik on this computer. It runs on its
 // own fixture: its refused sign-ins count toward the same per-client limit as the other setup-directory tests.
 test.skip(process.env.FACTORY_E2E_SETUP_DIR !== '1' || process.env.FACTORY_E2E_SIGN_IN_PROVIDERS !== '1', 'Dedicated sign-in provider fixture');
 
@@ -36,7 +36,7 @@ const twoStepCard = (page: Page) => page.getByRole('region', { name: 'Two-step s
 const teammateCard = (page: Page) => page.getByRole('region', { name: 'People', exact: true });
 
 // chooseAtProvider plays the person at the fake service page, which a real provider would show.
-async function chooseAtProvider(page: Page, provider: 'Google' | 'GitHub' | 'Harbour', account: string) {
+async function chooseAtProvider(page: Page, provider: 'Google' | 'GitHub' | 'Authentik', account: string) {
   await expect(page.getByRole('heading', { name: `Fake ${provider}: choose an account`, exact: true })).toBeVisible();
   await page.getByRole('button', { name: account, exact: true }).click();
 }
@@ -55,7 +55,7 @@ async function freshPage(browser: Browser) {
   return { context, page: await context.newPage() };
 }
 
-test('an admin links Harbour and Google, signs in with both and still gives the two-step code, and a teammate joins through GitHub', async ({ page, browser }) => {
+test('an admin links Authentik and Google, signs in with both and still gives the two-step code, and a teammate joins through GitHub', async ({ page, browser }) => {
   const { url, operatorPassword } = await runtime();
   if (!operatorPassword) throw new Error('operator password is missing from the setup fixture');
 
@@ -71,19 +71,22 @@ test('an admin links Harbour and Google, signs in with both and still gives the 
   await expect(page).toHaveURL(`${url}/ui/`);
   await expect(signOut(page)).toHaveCount(0);
 
-  await expect(page.locator('.sign-in-provider-row button')).toHaveText(['Continue with Harbour', 'Google', 'GitHub']);
-  await page.getByRole('button', { name: 'Continue with Harbour' }).click();
-  await chooseAtProvider(page, 'Harbour', 'owner@example.org');
-  await expect(page.getByText('Team sign-in was refused. Ask your admin.', { exact: true })).toBeVisible();
+  const buttons = page.locator('.sign-in-provider-row button');
+  await expect(buttons).toHaveText(['Continue with GitHub', 'Continue with Google', 'Continue with Authentik']);
+  await expect(buttons.locator('svg[aria-hidden="true"]')).toHaveCount(3);
+  await page.getByRole('button', { name: 'Continue with Authentik' }).click();
+  await chooseAtProvider(page, 'Authentik', 'owner@example.org');
+  await expect(page.getByText("Couldn't sign you in with Authentik. If you have a password, sign in with it and link Authentik under Account. Otherwise ask your admin.", { exact: true })).toBeVisible();
   // Linking from Account asks for the password first, then goes to the provider.
   await signInWithPassword(page, url, operatorPassword);
   await openAccount(page);
   await page.getByRole('link', { name: 'Account settings', exact: true }).click();
-  await linkedCard(page).getByRole('button', { name: 'Link Harbour' }).click();
+  await linkedCard(page).getByRole('button', { name: 'Link Authentik' }).click();
   await linkedCard(page).getByLabel('Password', { exact: true }).fill(operatorPassword);
-  await linkedCard(page).getByRole('button', { name: 'Continue to Harbour' }).click();
-  await chooseAtProvider(page, 'Harbour', 'owner@example.org');
-  await expect(linkedCard(page).getByRole('button', { name: 'Unlink Harbour' })).toBeVisible();
+  await linkedCard(page).getByRole('button', { name: 'Continue to Authentik' }).click();
+  await chooseAtProvider(page, 'Authentik', 'owner@example.org');
+  await expect(linkedCard(page).getByRole('button', { name: 'Unlink Authentik' })).toBeVisible();
+  await expect(linkedCard(page).locator('strong svg[aria-hidden="true"]')).toHaveCount(3);
   const google = linkedCard(page).getByRole('listitem').filter({ hasText: 'Google' });
   await expect(google).toContainText('Not linked');
   await linkedCard(page).getByRole('button', { name: 'Link Google', exact: true }).click();
@@ -111,9 +114,9 @@ test('an admin links Harbour and Google, signs in with both and still gives the 
 
   await openAccount(page);
   await signOut(page).click();
-  await expect(page.getByRole('button', { name: 'Continue with Harbour' })).toBeVisible();
-  await page.getByRole('button', { name: 'Continue with Harbour' }).click();
-  await chooseAtProvider(page, 'Harbour', 'owner@example.org');
+  await expect(page.getByRole('button', { name: 'Continue with Authentik' })).toBeVisible();
+  await page.getByRole('button', { name: 'Continue with Authentik' }).click();
+  await chooseAtProvider(page, 'Authentik', 'owner@example.org');
   await openAccount(page);
   await expect(signOut(page)).toBeVisible();
 
@@ -134,11 +137,11 @@ test('an admin links Harbour and Google, signs in with both and still gives the 
   await page.getByRole('button', { name: 'Done, I have sent it', exact: true }).click();
   const invited = await freshPage(browser);
   await invited.page.goto(link);
-  await expect(invited.page.getByRole('button', { name: 'Continue with Harbour' })).toBeVisible();
+  await expect(invited.page.locator('.sign-in-provider-row button')).toHaveText(['Continue with GitHub', 'Continue with Google', 'Continue with Authentik']);
   await expect(invited.page.getByRole('heading', { name: /invited you to Factory$|^You're invited to Factory$/ })).toBeVisible();
   await expect(invited.page.getByLabel('Username', { exact: true })).toHaveValue('noor-haddad');
-  await invited.page.getByRole('button', { name: 'Continue with Harbour' }).click();
-  await chooseAtProvider(invited.page, 'Harbour', 'owner@example.org');
+  await invited.page.getByRole('button', { name: 'Continue with Authentik' }).click();
+  await chooseAtProvider(invited.page, 'Authentik', 'owner@example.org');
   await expect(invited.page.getByText('Team sign-in was refused. Ask your admin.', { exact: true })).toBeVisible();
   await invited.page.getByLabel('Username', { exact: true }).fill('');
   await invited.page.getByRole('button', { name: 'Continue with GitHub', exact: true }).click();
@@ -202,7 +205,7 @@ test('an admin links Harbour and Google, signs in with both and still gives the 
   await page.reload();
   const previous = linkedCard(page).locator('[data-provider="oidc"]');
   await expect(previous).toContainText('No longer in use');
-  await expect(previous).not.toContainText('Harbour');
+  await expect(previous).not.toContainText('Authentik');
   await previous.getByRole('button', { name: /Unlink/ }).click();
   await previous.getByLabel('Password', { exact: true }).fill(operatorPassword);
   await previous.getByRole('button', { name: /Unlink/ }).click();

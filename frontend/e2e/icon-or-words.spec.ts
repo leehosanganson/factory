@@ -12,6 +12,7 @@ import { mockTickets, todoRow } from './tickets-mock.js';
 // Icons that may stand beside words inside a control. Each selector names the icon itself, not the control around it,
 // so a second icon added to the same control still fails.
 const allowed = [
+  { icon: '.sign-in-provider > svg:first-child', reason: 'identity: the service logo beside its sign-in label' },
   { icon: '.account-trigger > svg:last-child', reason: 'chevron: says the button opens a menu' },
   { icon: '.assignee-chevron > svg', reason: 'chevron: says the assignee opens a list' },
   { icon: '.select-trigger > svg:last-child', reason: 'chevron: says the control is a list of choices' },

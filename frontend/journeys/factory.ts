@@ -207,7 +207,7 @@ export class Factory {
       } else res.writeHead(404).end();
     });
     await new Promise<void>(done => this.identity?.listen(port, '127.0.0.1', done));
-    return { oidc: { name: 'Harbour', issuer, client_id: 'factory-web', client_secret_file: this.file('client-secret', randomBytes(32).toString('hex')) } };
+    return { oidc: { name: 'Authentik', issuer, client_id: 'factory-web', client_secret_file: this.file('client-secret', randomBytes(32).toString('hex')) } };
   }
 
   async start(tags: string[]) {
