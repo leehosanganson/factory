@@ -33,12 +33,16 @@ func TestRemoteHarnessPublishesOnlyAfterActualChecksAndIntent(t *testing.T) {
 		{true, true},
 	} {
 		t.Run(fmt.Sprintf("checks_pass=%t/intent_acknowledged=%t", tc.checksPass, tc.intentAcknowledged), func(t *testing.T) {
-			testRemoteHarnessPublication(t, tc.checksPass, tc.intentAcknowledged)
+			testRemoteHarnessPublication(t, tc.checksPass, tc.intentAcknowledged, false)
 		})
 	}
 }
 
-func testRemoteHarnessPublication(t *testing.T, checkPasses, intentAcknowledged bool) {
+func TestRemotePublishesAgentTextWithoutNotes(t *testing.T) {
+	testRemoteHarnessPublication(t, true, true, true)
+}
+
+func testRemoteHarnessPublication(t *testing.T, checkPasses, intentAcknowledged, agentText bool) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -77,7 +81,18 @@ func testRemoteHarnessPublication(t *testing.T, checkPasses, intentAcknowledged 
 	if !checkPasses {
 		config.VerificationChecks = [][]string{{"test", "-f", "missing-result"}}
 	}
-	err = runRemoteHarnessAttempt(context.Background(), context.Background(), func() {}, heartbeat, config, client, claim, remoteFileRunner{}, root, resolvedTempDir(t), client.publisher, "")
+	var runner harness.Runner = remoteFileRunner{}
+	if agentText {
+		runner = runnerFunc(func(task harness.Task) error {
+			if task.HandInDir == "" || !strings.Contains(task.Prompt, task.HandInDir+"/pull-request.md") || !strings.Contains(task.Prompt, "{number}") || strings.Contains(task.Prompt, "/notes/decision.md") {
+				return errors.New("wrong prompt")
+			}
+			mustWrite(t, task.HandInDir+"/pull-request.md", "# fix(worker): verify #{number}\nResult test-secret", 0600)
+			mustWrite(t, task.HandInDir+"/other.md", "Ignored", 0600)
+			return os.WriteFile(filepath.Join(task.WorkDir, "verified-result"), []byte("actual change"), 0600)
+		})
+	}
+	err = runRemoteHarnessAttempt(context.Background(), context.Background(), func() {}, heartbeat, config, client, claim, runner, root, resolvedTempDir(t), client.publisher, "")
 	if len(finished.Evidence.Changes) != 1 || finished.Evidence.Changes[0] != (restjobs.ChangedFile{Path: "verified-result", Added: 1, Preview: "@@ -0,0 +1 @@\n+actual change\n\\ No newline at end of file\n"}) || finished.Evidence.ChangesTruncated {
 		t.Fatalf("finished evidence does not list verified-result: %+v", finished.Evidence)
 	}
@@ -99,7 +114,15 @@ func testRemoteHarnessPublication(t *testing.T, checkPasses, intentAcknowledged 
 	if len(operations) != 2 || filepath.Base(operations[0]) != "provider-intent" || filepath.Base(operations[1]) != "finish" || finished.Evidence.Checks[0].Outcome != restjobs.VerificationPassed {
 		t.Fatalf("wrong execution order/evidence: %+v %+v", operations, finished)
 	}
-	if got := publisher.last; got.Title != "Add a verified result file" || !strings.Contains(got.Summary, "## Summary\n\nchanged") || !strings.Contains(got.Summary, "> add a verified result file") || !strings.Contains(got.Summary, "✅ `test -f verified-result` passed") || !strings.Contains(got.Summary, "\nFrom issue acme/issues#12.\n") {
+	if agentText {
+		got := publisher.last
+		if finished.HandIn != nil || got.Title != "fix(worker): verify" || !strings.HasPrefix(got.Summary, "Result ") || strings.Contains(got.Summary, "test-secret") || !strings.Contains(got.Summary, "From issue acme/issues#12.") || !strings.Contains(got.Summary, "✅ `test -f verified-result` passed") {
+			t.Errorf("unexpected publication: %q %q", got.Title, got.Summary)
+		}
+		return
+	}
+	want := "## Summary\n\nchanged\n\n## Task\n\n> add a verified result file\n\nFrom issue acme/issues#12.\n\n## What changed\n\nChanged 1 file: added 1 line to `verified-result`.\n\n## Checks\n\n- ✅ `test -f verified-result` passed\n\n---\n\nOpened by Factory job `" + claim.Job.ID + "`. An AI agent wrote this change. Review it before you merge."
+	if got := publisher.last; got.Title != "Add a verified result file" || got.Summary != want {
 		t.Fatalf("pull request does not describe the change: %q\n%s", got.Title, got.Summary)
 	}
 }
