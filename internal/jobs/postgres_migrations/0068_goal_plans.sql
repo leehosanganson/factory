@@ -2,6 +2,14 @@
 ALTER TABLE factory_threads ADD COLUMN plan_goal TEXT;
 CREATE INDEX factory_plans ON factory_threads(plan_goal) WHERE plan_goal IS NOT NULL;
 
+CREATE TABLE factory_goal_accept_keys (
+    actor TEXT NOT NULL,
+    key TEXT NOT NULL,
+    goal_id TEXT NOT NULL REFERENCES factory_goals(id) ON DELETE CASCADE,
+    proposals TEXT[] NOT NULL,
+    PRIMARY KEY (actor, key)
+);
+
 CREATE TABLE factory_goal_proposals (
     id TEXT PRIMARY KEY,
     goal_id TEXT NOT NULL REFERENCES factory_goals(id) ON DELETE CASCADE,

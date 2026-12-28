@@ -402,6 +402,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		testing := h.testsNewChoiceLocked(request.WorkerID)
 		h.keepWorkerLocked(request.WorkerID, func(worker *workerIsolation) {
 			worker.projectReplies, worker.briefs = request.ProjectReplies, request.AgentBriefs
+			worker.handIn = request.HandIn && request.ThreadSessions
 			if testing && worker.boot == request.BootID {
 				worker.agreed = h.now()
 			}
@@ -601,7 +602,16 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		if reply {
 			thread = claim.Job.Request.Reply.ThreadID
 		}
-		agentPrompt = h.handInPrompt(claim.Job.Request.Repository, thread)
+		planning := false
+		if plans, ok := h.manager.(proposalStore); ok {
+			goal, err := plans.PlanningGoal(thread)
+			if err != nil {
+				writeRemoteWorkerStoreError(w, err)
+				return
+			}
+			planning = goal != ""
+		}
+		agentPrompt = h.handInPrompt(claim.Job.Request.Repository, thread, planning)
 	}
 	job := remoteJobDTO{ID: claim.Job.ID, Request: remoteRequestDTO{Repository: claim.Job.Request.Repository, Task: task, Reply: reply}}
 	if !reply {

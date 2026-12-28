@@ -178,15 +178,17 @@ func handInLimits(files []restjobs.HandInFile, maxTaskBytes int) []error {
 
 // handInRun is one run whose files are made now. The person's rights are read again for each request.
 type handInRun struct {
-	h       *Handler
-	records handInStore
-	plan    *restjobs.HandInPlan
-	attempt restjobs.AttemptHandle
-	job     string
-	folder  string
-	person  viewer
-	enabled bool
-	label   string
+	proposals           proposalStore
+	h                   *Handler
+	records             handInStore
+	plan                *restjobs.HandInPlan
+	attempt             restjobs.AttemptHandle
+	job                 string
+	thread, goal, agent string
+	folder              string
+	person              viewer
+	enabled             bool
+	label               string
 }
 
 func (h *Handler) handInRun(jobID string) (*handInRun, error) {
@@ -194,9 +196,10 @@ func (h *Handler) handInRun(jobID string) (*handInRun, error) {
 	if err != nil {
 		return nil, err
 	}
+	threadID := ""
 	onTicket := false
 	if store, ok := h.manager.(restjobs.ThreadStore); ok && job.Request.Reply == nil {
-		threadID, err := store.JobThreadID(context.Background(), jobID)
+		threadID, err = store.JobThreadID(context.Background(), jobID)
 		if err != nil {
 			return nil, err
 		}
@@ -205,14 +208,24 @@ func (h *Handler) handInRun(jobID string) (*handInRun, error) {
 	if !mayHandIn(job, onTicket) {
 		return nil, restjobs.ErrInvalidInput
 	}
+	agent := job.ClaimedAgent
 	id, label := job.Submitter, ""
 	if reply := job.Request.Reply; reply != nil {
+		threadID, agent = reply.ThreadID, reply.Agent
 		id, label = reply.RequestedBy, reply.AgentName
 	} else if agent := job.ClaimedAgent; agent != "" {
 		label = agentLabel(agent, h.agentStatuses())
 	}
+	goal := ""
+	plans, ok := h.manager.(proposalStore)
+	if ok && threadID != "" {
+		goal, err = plans.PlanningGoal(threadID)
+		if err != nil {
+			return nil, err
+		}
+	}
 	_, enabled := h.enabledPerson(id)
-	return &handInRun{h: h, job: job.ID, folder: job.Request.Repository, person: h.backgroundViewer(id, h.accessReader()), enabled: enabled || h.isAdmin(id), label: agentCreditName(label)}, nil
+	return &handInRun{h: h, proposals: plans, thread: threadID, goal: goal, agent: agent, job: job.ID, folder: job.Request.Repository, person: h.backgroundViewer(id, h.accessReader()), enabled: enabled || h.isAdmin(id), label: agentCreditName(label)}, nil
 }
 
 // agentCreditName is an agent's label without the marks that the credit of a ticket and of a note cannot hold.

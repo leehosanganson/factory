@@ -140,7 +140,15 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 		Stop       json.RawMessage `json:"stop"`
 		Start      *bool           `json:"start"`
 	}
-	if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"body", "steer_job_id", "stop", "start"}, &input) {
+	if resource == "plan" {
+		var plan struct {
+			Comment string `json:"comment"`
+		}
+		if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"comment"}, &plan) {
+			return
+		}
+		input.Body = plan.Comment
+	} else if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"body", "steer_job_id", "stop", "start"}, &input) {
 		return
 	}
 	comment := restjobs.Comment{ThreadID: id, Author: caller.ID, Key: keys[0], Body: input.Body, RequireHolder: requireHolder}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -163,6 +164,9 @@ type GoalProposal struct {
 }
 
 func (s *PostgresStore) Propose(ctx context.Context, goal, actor string, p GoalProposal) error {
+	if !validText(strings.TrimSpace(p.Title+"\n\n"+p.Body), 1, s.config.MaxTaskBytes, true) {
+		return ErrInvalidInput
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -213,6 +217,20 @@ func (s *PostgresStore) GoalProposals(ctx context.Context, goal, id string) ([]G
 	}
 	return out, rows.Err()
 }
+
+// The request key fixes the selection. The proposal itself records the ticket,
+// even when two editors have different keys.
+func (s *PostgresStore) CheckGoalAccept(ctx context.Context, goal, actor, key string, ids []string) error {
+	var matches bool
+	err := s.db.QueryRowContext(ctx, `INSERT INTO factory_goal_accept_keys(actor,key,goal_id,proposals) VALUES($1,$2,$3,$4)
+ ON CONFLICT(actor,key) DO UPDATE SET key=EXCLUDED.key
+ RETURNING goal_id=$3 AND proposals=$4`, actor, key, goal, ids).Scan(&matches)
+	if err == nil && !matches {
+		return ErrIdempotencyConflict
+	}
+	return err
+}
+
 func (s *PostgresStore) DismissProposals(ctx context.Context, goal, plan, actor string, ids []string, dismiss bool) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE factory_goal_proposals SET dismissed_by=CASE WHEN $1 THEN $2::text END,dismissed_at=CASE WHEN $1 THEN clock_timestamp() END WHERE goal_id=$3 AND plan_id=$4 AND id=ANY($5) AND accepted_thread IS NULL AND (dismissed_at IS NULL)=$1`, dismiss, actor, goal, plan, ids)
 	return err

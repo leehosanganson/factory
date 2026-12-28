@@ -267,6 +267,8 @@
 /v1/users/person/alice/work/
 /v1/users/person/work
 /v1/webhooks/github/issues
+/v1/goals/{goal}/plan/
+/v1/goals/{goal}/proposals/invalid
 /v1/goals/
 /v1/goals/{goal}/
 /v1/goals/{goal}/extra
@@ -521,7 +523,12 @@
 /v1/folder/notebooks/{project}/results/{job}/restore-before
 /v1/folder/notebooks/{project}/results/{job}/combine
 /v1/folder/notebooks/{project}/results/{job}/choose
+/v1/goals/{goal}/plan
+/v1/goals/{goal}/proposals/accept
 /v1/threads/{thread}/comments
+/v1/goals/{goal}/plan/send-back
+/v1/goals/{goal}/proposals/dismiss
+/v1/goals/{goal}/proposals/restore
 /v1/threads/{thread}/complete
 /v1/jobs/{job}/cancel
 /v1/threads/{thread}/merge
@@ -626,11 +633,6 @@
 /v1/events/{event}?revision=1
 /v1/events/{event}/occurrences/2027-01-08?revision=1
 
-  admin: GET 200; HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 invalid_request
-  submitter: GET 200; HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 invalid_request
-  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
-/v1/threads
-
   admin: GET HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 invalid_request
   submitter: GET HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 invalid_request
   no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
@@ -648,6 +650,11 @@
 /v1/folder/notebooks/{project}/pages/plan.md/live/comments/pc-1/resolve
 /v1/folder/notebooks/{project}/pages/plan.md/live/comments/pc-1/reopen
 /v1/folder/notebooks/{project}/delegations
+
+  admin: GET 200; HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 invalid_request
+  submitter: GET 200; HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 invalid_request
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/threads
 
   admin: GET HEAD POST PATCH DELETE OPTIONS 404 refused; PUT 404 not_found
   submitter: GET HEAD POST PATCH DELETE OPTIONS 404 refused; PUT 404 not_found
