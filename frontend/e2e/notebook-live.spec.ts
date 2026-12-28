@@ -1291,7 +1291,7 @@ test('without @ the automatic agent takes the instruction; Ctrl+Shift+Enter move
   await placePageCursor(editor, 0);
   await selectPageText(editor, 'hall');
   await field(page).press('Enter');
-  expect(mock.delegated.map((request) => [request.body.agent, request.body.instruction, request.body.target])).toEqual([['automatic', 'Say which colour.', { kind: 'selection', from: at('hall'), to: at('hall') + 4, rev: 0, quote: 'hall' }]]);
+  await expect.poll(() => mock.delegated.map((request) => [request.body.agent, request.body.instruction, request.body.target])).toEqual([['automatic', 'Say which colour.', { kind: 'selection', from: at('hall'), to: at('hall') + 4, rev: 0, quote: 'hall' }]]);
   await expect(results(page)).toContainText('Any agent');
 });
 
