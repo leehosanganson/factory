@@ -111,8 +111,22 @@ export const entries: Record<string, object[]> = {
     said('1', 'request', 20, 'Nora Lind', `${pricesTask}\n\nOne class and five evenings, next to the photo.`, { job_id: 'run-prices' }),
     said('2', 'comment', 6, 'Theo Park', '@Pi does the button fit on a small phone?', { mentions: [pi] }),
     said('3', 'agent_reply', 5, 'pi', 'Yes. Below 400 pixels the two prices stack, and the button keeps its full width.', { author_name: 'Pi', author_kind: 'agent', reply_state: 'done', reply_to: '2', requested_by: 'theo', requested_by_name: 'Theo Park' }),
-    said('4', 'comment', 3, 'Priya Raman', 'Prices are right. Good to go from me.'),
   ],
+};
+
+// What counts as finished, and what the ticket delivered.
+const criterion = (id: string, text: string, by?: { id: string; name: string }) =>
+  ({ id, text, revision: 1, checked: !!by, ...(by && { checked_by: { ...by, kind: 'person' }, checked_at: ago(4) }) });
+export const extras: Record<string, object> = {
+  prices: {
+    criteria: [
+      criterion('1', 'Both prices are on the class page', { id: 'priya', name: 'Priya Raman' }),
+      criterion('2', 'The button fits on a small phone', { id: 'theo', name: 'Theo Park' }),
+      criterion('3', 'Someone books a test place'),
+    ],
+    criteria_summary: { open: 1, total: 3 },
+    assets: [{ kind: 'pull_request', number: 14, url: 'https://github.com/example/studio-website/pull/14', state: 'open', at: ago(8), removable: false }, { asset_id: 'A-61', kind: 'page', title: 'How we set prices', project: 'studio', id: 'studio', file: 'prices.md', type: 'decision', by: { id: 'claude', name: 'Claude Code', kind: 'agent' }, at: ago(8), removable: true }],
+  },
 };
 
 // The hero film: this ticket is typed, given to an agent and approved.

@@ -178,11 +178,12 @@ for (const readOnly of [true, false]) test(readOnly ? 'readers can only open ass
 });
 
 test('review keeps its decision and files but does not repeat visible links', async ({ page }) => {
-  const pull = { kind: 'pull_request', number: 3, url: 'https://github.com/example/site/pull/3', removable: false };
+  const pull = { kind: 'pull_request', number: 3, url: 'https://github.com/example/site/pull/3', state: 'open', removable: false };
   const assets = [pull, { kind: 'download', files: 2, job_id: 'run-1', removable: false }, { ...pull, url: 'javascript:alert(1)' }, { kind: 'future' }];
   await openReview(page, { assets, jobs: [result({ download: true })] });
   await expect(made(page).getByRole('link')).toHaveCount(2);
   await expect(made(page).getByRole('button', { name: /Remove/ })).toHaveCount(0);
+  await expect(made(page).getByText('Open', { exact: true })).toBeVisible();
   await expect(review(page).locator(`a[href="${pull.url}"]`)).toHaveCount(1);
   await expect(review(page).locator('a[download]')).toHaveCount(1);
   await expect(made(page).getByRole('link', { name: 'Download 2 files' })).toHaveAttribute('href', '/ui/api/v1/jobs/run-1/download');
