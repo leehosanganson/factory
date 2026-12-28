@@ -2,6 +2,46 @@ import { expect, test } from './fixture.js';
 import { contrast } from './colours.js';
 import { mockTickets, signIn, todoRow } from './tickets-mock.js';
 
+for (const colorScheme of ['light', 'dark'] as const) test(`hover and pressed fills keep labels readable in ${colorScheme}`, async ({ page }) => {
+  await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+  await mockTickets(page, [todoRow('one', 'Write a note')]);
+  await signIn(page, test.info());
+  const samples = page.locator('.workbench');
+  await samples.evaluate(surface => {
+    const row = surface.appendChild(document.createElement('div'));
+    row.style.cssText = 'position:fixed;top:100px;left:100px;z-index:1000;background:var(--panel)';
+    row.innerHTML = ['main', 'secondary', 'quiet', 'page-create', 'danger-text', 'danger'].map(kind =>
+      '<button class="' + kind + '">' + kind + '</button>').join('') +
+      '<span class="segments"><button aria-pressed="true">Button</button><label><input type="radio" checked>Radio</label></span>';
+    row.id = 'samples';
+  });
+  const fills = [];
+  for (const control of await page.locator('#samples button, #samples label').all()) {
+    const states = [];
+    await control.hover();
+    for (const state of ['hover', 'pressed']) {
+      if (state === 'pressed') await page.mouse.down();
+      const { ink, fill, name } = await control.evaluate(element => {
+        // Resolve color-mix() and transparent fills to the pixels on the panel.
+        const ctx = document.createElement('canvas').getContext('2d')!;
+        const rgb = (color: string) => {
+          ctx.fillStyle = color;
+          ctx.fillRect(0, 0, 1, 1);
+          return Array.from(ctx.getImageData(0, 0, 1, 1).data).slice(0, 3);
+        };
+        rgb(getComputedStyle(document.querySelector('#samples')!).backgroundColor);
+        const css = getComputedStyle(element);
+        return { fill: rgb(css.backgroundColor), ink: rgb(css.color), name: element.textContent };
+      });
+      expect.soft(contrast(ink, fill), name + ' ' + state).toBeGreaterThanOrEqual(4.5);
+      states.push(fill);
+    }
+    await page.mouse.up();
+    fills.push(states);
+  }
+  expect(fills.at(-1)).toEqual(fills.at(-2));
+});
+
 for (const touch of [false, true]) test.describe(touch ? 'touch' : 'mouse', () => {
   test.use({ hasTouch: touch, viewport: { width: 1133, height: 665 } });
   for (const colorScheme of ['light', 'dark'] as const) test(`flat buttons have one height and readable labels in ${colorScheme}`, async ({ page }) => {
