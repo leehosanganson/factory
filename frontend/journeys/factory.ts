@@ -1,4 +1,4 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as createPlainServer, request, type Server as PlainServer } from 'node:http';
@@ -270,6 +270,21 @@ export class Factory {
       limits: { job_timeout: '1m', harness_output_bytes: 65536 },
     }));
     this.run('worker', binary, ['worker', 'remote', '--config', config], login ? { CLAUDE_CODE_OAUTH_TOKEN: login } : {});
+  }
+
+  loseWorkspaces() {
+    const threads = join(this.root, 'worker-state', 'factory', 'rest-server', createHash('sha256').update('local').digest('hex'), 'threads');
+    const trees = readdirSync(threads).map((ticket) => execFileSync('git', ['-C', join(threads, ticket, 'worktree'), 'rev-parse', 'HEAD^{tree}'], { encoding: 'utf8' }).trim());
+    rmSync(threads, { recursive: true });
+    return trees;
+  }
+
+  restoreBundle(zip: string) {
+    const clone = join(this.root, 'restored');
+    execFileSync('git', ['clone', '-q', '--no-local', join(this.root, 'worker-local'), clone]);
+    execFileSync('unzip', ['-q', zip, 'change.bundle', '-d', clone]);
+    execFileSync('git', ['-C', clone, 'fetch', '-q', 'change.bundle', 'factory-change']);
+    return execFileSync('git', ['-C', clone, 'rev-parse', 'FETCH_HEAD^{tree}'], { encoding: 'utf8' }).trim();
   }
 
   logs() { return [this.log('server'), this.log('worker')].join('\n'); }

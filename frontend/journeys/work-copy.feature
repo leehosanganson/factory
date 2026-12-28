@@ -11,3 +11,4 @@ Feature: Work survives a failed run and a refused push
     Then I can download the work that GitLab refused
     When I press "Try again"
     Then I see that GitLab refused the same work twice
+    And I can restore the same files after losing the workspace
