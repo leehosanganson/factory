@@ -105,7 +105,7 @@ export async function closeTicket(page: Page) {
   await expect(review(page)).toBeHidden();
 }
 
-type Ticket = { due?: 'Today' | 'Tomorrow'; assignee?: string; goal?: string; priority?: string; label?: string };
+type Ticket = { criteria?: string[]; due?: 'Today' | 'Tomorrow'; assignee?: string; goal?: string; priority?: string; label?: string };
 
 // awayFromMidnight keeps "today" the same day from here to the end of the scenario.
 export async function awayFromMidnight() {
@@ -118,13 +118,17 @@ export async function awayFromMidnight() {
 }
 
 // addTicket writes a ticket that no agent starts on, from the page of its project.
-export async function addTicket(page: Page, title: string, { due, assignee = 'No one', goal, priority, label }: Ticket = {}) {
+export async function addTicket(page: Page, title: string, { criteria, due, assignee = 'No one', goal, priority, label }: Ticket = {}) {
   if (due) await awayFromMidnight();
   await startTicket(page);
   const form = sheet(page, 'New ticket');
   await form.getByLabel('Ticket title', { exact: true }).fill(title);
   await form.getByRole('button', { name: /^Assignee/ }).click();
   await page.getByRole('menuitemradio', { name: assignee, exact: true }).click();
+  if (criteria) {
+    await form.getByRole('button', { name: 'Add success criteria' }).click();
+    await form.getByLabel('Success criteria', { exact: true }).fill(criteria.join('\n'));
+  }
   if (due) {
     await form.getByRole('button', { name: 'Due', exact: true }).click();
     await form.getByRole('button', { name: due, exact: true }).click();

@@ -62,6 +62,7 @@ function isDraft(value: unknown): value is StoredDraft {
   if (!value || typeof value !== 'object') return false;
   const row = value as Partial<StoredDraft>;
   return typeof row.key === 'string' && typeof row.requestKey === 'string' && !!row.request && typeof row.request.repository === 'string' && typeof row.request.task === 'string'
+    && (row.request.criteria === undefined || Array.isArray(row.request.criteria) && row.request.criteria.every(line => typeof line === 'string'))
     && (row.request.details === undefined || validDetails(row.request.details))
     && (row.goalID === undefined || typeof row.goalID === 'string');
 }
@@ -108,18 +109,18 @@ export function saveCompose(task: string) {
 }
 
 // The project and goal chosen for the unsent text stay with it when the person opens another page.
-export function loadComposeFor(): { project: string; goal: string; details?: TicketDetails } {
+export function loadComposeFor(): { project: string; goal: string; details?: TicketDetails; criteria?: string } {
   try {
-    const { project, goal, details } = JSON.parse(read(composeForKey) ?? '{}') as Record<string, unknown>;
-    if (typeof project === 'string' && typeof goal === 'string' && (goal || loadCompose().trim())) {
-      return { project, goal, details: validDetails(details) ? details : undefined };
+    const { project, goal, details, criteria } = JSON.parse(read(composeForKey) ?? '{}') as Record<string, unknown>;
+    if (typeof project === 'string' && typeof goal === 'string' && (goal || criteria || loadCompose().trim())) {
+      return { project, goal, criteria: typeof criteria === 'string' ? criteria : undefined, details: validDetails(details) ? details : undefined };
     }
   } catch { /* An unreadable choice is made again. */ }
   return { project: '', goal: '' };
 }
 
-export function saveComposeFor(project: string, goal: string, details?: TicketDetails) {
-  write(composeForKey, project || goal || (details && Object.keys(details).length) ? JSON.stringify({ project, goal, details }) : '');
+export function saveComposeFor(project: string, goal: string, details?: TicketDetails, criteria?: string) {
+  write(composeForKey, project || goal || criteria || (details && Object.keys(details).length) ? JSON.stringify({ project, goal, details, criteria }) : '');
 }
 
 // The follow-up text is also kept in memory for this page, so it survives a remount even when storage is blocked.
@@ -220,7 +221,7 @@ export function clearUnsentText() {
 
 export type TicketDetails = Pick<Thread, 'priority' | 'due_date' | 'labels'>;
 
-// Creation accepts only the task and assignment. Like a goal, these are separate writes:
+// Creation does not accept dates, priority or labels. Like a goal, these are separate writes:
 // failure must not turn a successful creation into a second ticket on retry.
 export async function attachTicketDetails(thread: Thread, details: TicketDetails | undefined, csrf?: string) {
   if (!details) return true;

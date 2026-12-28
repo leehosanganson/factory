@@ -7,6 +7,15 @@ Feature: Tickets from the first idea to done
     And I am signed in
     And the project "Garden"
 
+  Scenario: Keep track of success criteria
+    When I write the ticket "Plant herbs" with criteria "Buy seeds" and "Water the soil"
+    And I open the ticket "Plant herbs"
+    And I check off "Buy seeds"
+    Then the ticket says "1 of 2"
+    When I reload the ticket
+    Then the ticket says "1 of 2"
+    And "Buy seeds" is checked off
+
   Scenario: Write a ticket for later, then give it to an agent
     When I write the ticket "Write three ideas" for tomorrow
     Then the Board shows "Write three ideas" under "Todo", due tomorrow

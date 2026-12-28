@@ -29,7 +29,7 @@ import { useLatestCallback } from './use-latest-callback';
 import { Page } from './page';
 import { personTurn, TurnFace } from './turn';
 
-export type ThreadRequest = { repository: string; task: string; agent?: string; details?: TicketDetails };
+export type ThreadRequest = { criteria?: string[]; repository: string; task: string; agent?: string; details?: TicketDetails };
 // goalID is attached after the request is queued; it is never part of the create body.
 type Draft = StoredDraft & { error?: string };
 
@@ -331,7 +331,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
           event.preventDefault();
           if (!editTask.trim() || !editRepository.trim()) return;
           const changed = editTask !== draft.request.task || editRepository.trim() !== draft.request.repository || editAgent !== (draft.request.agent ?? '');
-          const request: ThreadRequest = { details: draft.request.details, repository: editRepository.trim(), task: editTask, ...(editAgent ? { agent: editAgent } : {}) };
+          const request: ThreadRequest = { criteria: draft.request.criteria, details: draft.request.details, repository: editRepository.trim(), task: editTask, ...(editAgent ? { agent: editAgent } : {}) };
           setDrafts((rows) => rows.map((row) => row.key === draft.key ? { key: row.key, requestKey: changed ? crypto.randomUUID() : row.requestKey, request, goalID: request.repository === row.request.repository ? row.goalID : undefined, error: changed ? undefined : row.error } : row));
           setEditing(null);
         }}>

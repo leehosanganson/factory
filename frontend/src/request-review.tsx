@@ -3,6 +3,8 @@ import { ProjectPictureMark } from './project-pictures';
 import { projectHref } from './project-groups';
 import { movable, useTicketFields } from './ticket-fields';
 import { TicketMarks } from './ticket-marks';
+import { useCriteria } from './success-criteria';
+import type { CriterionChange } from './ticket-criteria';
 import { useMadeHere } from './made-here';
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Icon, IconButton, IconLink } from './icons';
@@ -436,7 +438,7 @@ function WebsiteSteps() {
 const date = (value: string) => new Date(value).toLocaleString();
 
 type ReviewProps = DiscussionProps & {
-  assetsChanged: (id: string) => Promise<boolean>;
+  detailChanged: (id: string, change?: CriterionChange) => Promise<boolean>;
   limitationWords: Record<string, string>;
   thread: Thread;
   threadJobs: Job[];
@@ -567,8 +569,13 @@ function EarlierChangeNote({ job }: { job: Job }) {
   );
 }
 
+function OpenCriteria({ thread }: { thread: Thread }) {
+  const open = thread.criteria?.filter(row => !row.checked).length;
+  return open ? <small className="criteria-open">{open} open</small> : null;
+}
+
 // OwnerApprove offers Approve to the owner of a request someone else submitted, who otherwise reads it as anyone else does.
-function OwnerApprove({ approve, job, latestID, admin }: { approve: () => Promise<ApproveOutcome>; job: Job; latestID?: string; admin: boolean }) {
+function OwnerApprove({ thread, approve, job, latestID, admin }: { thread: Thread; approve: () => Promise<ApproveOutcome>; job: Job; latestID?: string; admin: boolean }) {
   const { button, error, question, shown } = useApprove(approve, job, latestID);
   const checks = useRunChecks(job, { asking: !!question });
   return (
@@ -576,6 +583,7 @@ function OwnerApprove({ approve, job, latestID, admin }: { approve: () => Promis
       {shown && job.id !== latestID && <EarlierChangeNote job={job} />}
       {question}
       <div className="decision-actions">
+        {button && <OpenCriteria thread={thread}/>}
         {button}
         {checks.mark}
         <ResultLinks job={{ ...job, download: false }} secondary teammate lands={!!button} />
@@ -659,7 +667,7 @@ function TeammateJob({ job, review }: { job: Job; review: OwnerProps }) {
       Started {date(job.created_at)} · Updated {date(job.updated_at)}
     </span>}
     <ChangedFiles job={{ ...job, download: false }} teammate />
-    {thread.owner_mine && job === approval ? <OwnerApprove job={job} latestID={latest?.id} key={latest?.id} approve={approveThread} admin={session.role === 'operator'} /> : <RunLine job={{ ...job, download: false }} teammate />}
+    {thread.owner_mine && job === approval ? <OwnerApprove thread={thread} job={job} latestID={latest?.id} key={latest?.id} approve={approveThread} admin={session.role === 'operator'} /> : <RunLine job={{ ...job, download: false }} teammate />}
   </>;
 }
 
@@ -696,10 +704,11 @@ export function RequestReview(props: ReviewProps) {
     if (outcome.ok) setApproved(true);
     return outcome;
   }
-  const made = useMadeHere(thread, threadRepository, canAssign, assign.csrf, props.assetsChanged);
+  const made = useMadeHere(thread, threadRepository, canAssign, assign.csrf, props.detailChanged);
+  const criteria = useCriteria(thread.id, thread.criteria ?? [], threadMetaEditable && !!threadRepository, assign.csrf, props.detailChanged);
   const shown = { id: latest?.id, pull: made.lines.some(line => line.icon === 'pullRequest' && line.href === latest?.pull_request?.url),
     download: made.lines.some(line => line.icon === 'download' && line.row.job_id === latest?.id) };
-  const review = { ...props, made: made.section, threadRepository, answering, approveThread };
+  const review = { ...props, made: <>{criteria.section}{made.section}</>, threadRepository, answering, approveThread };
   const [editing, setEditing] = useState<'dates' | 'goal'>();
   const project = threadRepository && folderLabel(threadRepository);
   const fields = useTicketFields()(thread);
@@ -762,6 +771,7 @@ export function RequestReview(props: ReviewProps) {
     <div className="thread-result">
       <TicketHeader>
         {project && (project.project ? <a className="ticket-project" href={projectHref(project.project.id)}>{projectName}</a> : <div className="ticket-project">{projectName}</div>)}
+        {criteria.jump}
         <AssetTag type="Ticket" id={thread.asset_id}/>
       </TicketHeader>
       <h2 ref={threadHeading} tabIndex={-1} data-current-thread={thread.id}>
@@ -782,6 +792,7 @@ export function RequestReview(props: ReviewProps) {
           {threadGoal && (threadReadOnly || editing === 'goal') && <a className="goal-link" href={'#goal/' + encodeURIComponent(threadGoal.id)}>Open {threadGoal.name}</a>}
         </div>
         {made.triggerButton}
+        {criteria.trigger}
         {(missing || extra) && <IconButton icon={extra ? 'close' : 'plus'} label={extra ? 'Hide empty fields' : 'Add ticket fields'} aria-expanded={extra} onClick={() => { setExtra(!extra); setEditing(undefined); }}/>}
       </div>
       {editing === 'dates' && <ThreadDatesControl threadID={thread.id} start={thread.start_date} due={thread.due_date} canChange={threadMetaEditable} csrf={session.csrf || ''} changed={(fields) => applyDates(thread.id, fields)}/>}
@@ -807,6 +818,7 @@ function TodoTicket({ review }: { review: ReviewProps }) {
       <section className="decision-block" aria-label="Ticket">
         {text ? <p className="specification-text ticket-task">{text}</p> : !thread.task && <p className="muted">No description.</p>}
         {requestStatus(thread).key === 'todo' && <div className="decision-actions">
+          <OpenCriteria thread={thread}/>
           <button type="button" className="secondary" disabled={threadPending} onClick={() => void completeThread()}>Complete</button>
         </div>}
       </section>
@@ -976,6 +988,7 @@ function Decision({ review, job, agent, details }: { review: OwnerProps; job: Jo
       {panel === 'checks' && decided?.specification && <ProjectChecksPanel project={decided.specification.repository} csrf={session.csrf || ''} onClose={closePanel} />}
       {checks.below}
       {((held && open) || approve) && <div className="decision-actions ticket-choice">
+        <OpenCriteria thread={thread}/>
         {held && deliveryAction}
         {canSendBack(thread, threadJobs, review.threadReadOnly) && <button type="button" className={held && !approve ? undefined : 'secondary'} onClick={sendBack}>Send back</button>}
         {approve}
@@ -1065,7 +1078,7 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
       {!earlier && !decided && approval && job.verification && !isNotebookJob(job) && <strong className="latest-label">Latest run</strong>}
       {showNotebookReview && job.specification && (
         <NotebookReview name={job.specification.repository} jobID={job.id} csrf={session.csrf || ''} level={3} threadID={thread.id} onUpdate={() => void ticketChanged(thread.id)}
-          keptAction={['review', 'failed', 'stopped'].includes(requestStatus(thread).key) && <button type="button" disabled={threadPending} onClick={() => void completeThread()}>Complete</button>} />
+          keptAction={['review', 'failed', 'stopped'].includes(requestStatus(thread).key) && <><OpenCriteria thread={thread}/><button type="button" disabled={threadPending} onClick={() => void completeThread()}>Complete</button></>} />
       )}
       {!(earlier && decided) && !isNotebookJob(job) && <ChangedFiles job={job} copyShown={!earlier && !job.folder_result && !job.pull_request} previewed={!earlier && decided ? leadPage(approval) : undefined} notes={earlier ? undefined : noteScope(review, job)} />}
       {!decided && !isNotebookJob(job) && <RunLine job={earlier ? job : { ...job, pull_request: undefined, download: false }} words={review.limitationWords} />}

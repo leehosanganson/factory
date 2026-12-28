@@ -69,7 +69,7 @@ function shiftsFor(cards: HTMLElement[], at: number, index: number) {
 
 // slotAt is the gap between cards nearest the pointer: 0 is above the first card. The Run failed group sets cards side
 // by side, so there the pointer's side of a card counts.
-function slotAt(cards: HTMLElement[], x: number, y: number) {
+export function slotAt(cards: HTMLElement[], x: number, y: number) {
   const boxes = places(cards);
   const sideways = isSideways(cards);
   const next = boxes.findIndex((box) => sideways ? y < box.top || (y <= box.top + box.height && x < box.left + box.width / 2) : y < box.top + box.height / 2);
@@ -212,30 +212,6 @@ export function useBoardMove(enabled: boolean, options: Options) {
     window.addEventListener('keydown', key, true);
   }
 
-  function touchDown(event: ReactPointerEvent, id: string) {
-    const start = { x: event.clientX, y: event.clientY };
-    const timer = window.setTimeout(() => {
-      end();
-      swallowClick(true);
-      latest.current.onMenu(id);
-    }, longPressMs);
-    const move = (next: PointerEvent) => { if (Math.hypot(next.clientX - start.x, next.clientY - start.y) > 10) end(); };
-    const end = () => {
-      stop.current = null;
-      window.clearTimeout(timer);
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', end);
-      window.removeEventListener('pointercancel', end);
-      window.removeEventListener('scroll', end, true);
-    };
-    stop.current?.();
-    stop.current = end;
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', end);
-    window.addEventListener('pointercancel', end);
-    window.addEventListener('scroll', end, true);
-  }
-
   const handlers = enabled ? {
     onPointerDown: (event: ReactPointerEvent) => {
       const target = event.target as Element;
@@ -244,7 +220,10 @@ export function useBoardMove(enabled: boolean, options: Options) {
       touched.current = event.pointerType !== 'mouse';
       if (!id || event.button !== 0 || !event.isPrimary || target.closest(inCard)) return;
       if (event.pointerType === 'mouse') mouseDown(event, card, id);
-      else touchDown(event, id);
+      else {
+        stop.current?.();
+        stop.current = longPress(event, () => latest.current.onMenu(id));
+      }
     },
     // A long press opens the card's own menu, not the browser's.
     onContextMenu: (event: ReactMouseEvent) => { if (touched.current && (event.target as Element).closest('.request-card')) event.preventDefault(); },
@@ -266,9 +245,31 @@ export function useBoardMove(enabled: boolean, options: Options) {
   return { drag, handlers };
 }
 
+export function longPress(event: ReactPointerEvent, open: () => void) {
+  const start = { x: event.clientX, y: event.clientY };
+  const timer = window.setTimeout(() => {
+    end();
+    swallowClick(true);
+    open();
+  }, longPressMs);
+  const move = (next: PointerEvent) => { if (Math.hypot(next.clientX - start.x, next.clientY - start.y) > 10) end(); };
+  const end = () => {
+    window.clearTimeout(timer);
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', end);
+    window.removeEventListener('pointercancel', end);
+    window.removeEventListener('scroll', end, true);
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', end);
+  window.addEventListener('pointercancel', end);
+  window.addEventListener('scroll', end, true);
+  return end;
+}
+
 // swallowClick drops the click a drag or long press ends with, so it does not open the card. down says the button or
 // finger is still pressed, so that click comes only after it lifts.
-function swallowClick(down: boolean) {
+export function swallowClick(down: boolean) {
   const drop = (event: Event) => {
     // Opening the Assignee list after a drop clicks its button from code.
     if (!event.isTrusted) return;

@@ -65,6 +65,10 @@ const complete = (page: Page) => review(page).getByRole('button', { name: 'Compl
 
 Given('the ticket {string}', ({ page }, title: string) => addTicket(page, title));
 Given('the ticket {string} is due today', ({ page }, title: string) => addTicket(page, title, { due: 'Today' }));
+When('I write the ticket {string} with criteria {string} and {string}', ({ page }, title: string, first: string, second: string) => addTicket(page, title, { criteria: [first, second] }));
+When('I check off {string}', ({ page }, name: string) => review(page).getByRole('checkbox', { name }).click());
+When('I reload the ticket', async ({ page }) => { await page.reload(); });
+Then('{string} is checked off', ({ page }, name: string) => expect(review(page).getByRole('checkbox', { name })).toBeChecked());
 When('I write the ticket {string} for tomorrow', ({ page }, title: string) => addTicket(page, title, { due: 'Tomorrow' }));
 When('I write the ticket {string} for {string}', ({ page }, title: string, assignee: string) => addTicket(page, title, { assignee }));
 
