@@ -263,6 +263,9 @@ for (const [width, height] of [[390, 844], [768, 1024], [1024, 768], [1440, 900]
     await expect(password).toBeVisible();
     await snapshot('password');
     await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
+    await page.keyboard.press('Escape');
+    await page.mouse.click(2, 2);
+    await expect(password).toBeVisible();
     await button('Copy password').click();
     await expect(dialog).toContainText('Select the password and copy it by hand.');
     await button('Done, I have passed it on').click();
@@ -279,12 +282,13 @@ for (const [width, height] of [[390, 844], [768, 1024], [1024, 768], [1440, 900]
     await button('Save email').click();
     await expect(page.getByText('park@example.com')).toBeVisible();
     await actions.click();
+    await email.fill('unsaved@example.com');
     await button('Turn off').click();
     await expect(dialog).toContainText('agent keys');
     await snapshot('turn-off');
     await button('Cancel').click();
-    await expect(actions).toBeFocused();
-    await actions.click();
+    await expect(button('Turn off')).toBeFocused();
+    await expect(email).toHaveValue('unsaved@example.com');
     await button('Turn off').click();
     await button('Turn off').click();
     await expect(page.getByText('Off', { exact: true })).toBeVisible();
@@ -293,6 +297,9 @@ for (const [width, height] of [[390, 844], [768, 1024], [1024, 768], [1440, 900]
     await button('Turn on').click();
     await expect(page.getByText('Off', { exact: true })).toHaveCount(0);
     await actions.click();
+    await button('Remove Nina Park').click();
+    await button('Keep user').click();
+    await expect(button('Remove Nina Park')).toBeFocused();
     await button('Remove Nina Park').click();
     await snapshot('remove');
     await button('Remove Nina Park').click();

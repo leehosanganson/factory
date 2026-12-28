@@ -22,7 +22,7 @@ type Issued = { name: string; email: string; username: string; password: string;
 // Only the admin gets created_by_name, the maker's shown name, and from_member.
 type Invite = { id: string; name: string; created_by: string; created_by_name?: string; from_member?: boolean; created_at: string; expires_at: string };
 type Place = 'people' | 'person' | 'invite' | 'invites' | 'switch' | 'password' | 'link';
-type CreatedLink = { url: string; name: string; expiresAt: string };
+type CreatedLink = { id: string; url: string; name: string; expiresAt: string };
 
 const base = '/ui/api/v1/teammates';
 const invitesBase = '/ui/api/v1/invites';
@@ -41,6 +41,7 @@ const friendly: Record<string, string> = {
   account_limit: 'This server has reached its limit of 100 accounts, including removed users.',
   invalid_username: 'Use letters, numbers, dashes or underscores for the username, starting with a letter or number, up to 64 characters.',
   invalid_name: 'Enter a name, up to 80 characters.',
+  turned_off: 'This user is turned off. Turn them on first.',
   removed: 'This user was removed, so their password cannot be reset. Add them again with a new username.',
   not_found: 'That user is no longer on the list. Reload the page to see the current list.',
   unavailable: 'Factory could not save the account change. Reload and try again.',
@@ -290,7 +291,7 @@ export function UsersPage({ csrf, self, selfID, member, canInvite, signInOff, pe
       const result = await call<{ invite: Invite; token: string }>(csrf, '', 'POST', { name: trimmedName, expires_in_days: days }, invitesBase);
       focusAfterRender('link');
       setIssued(null);
-      setLink({ url: `${window.location.origin}/ui/invite#${result.token}`, name: result.invite.name, expiresAt: result.invite.expires_at });
+      setLink({ id: result.invite.id, url: `${window.location.origin}/ui/invite#${result.token}`, name: result.invite.name, expiresAt: result.invite.expires_at });
       setCopied(false);
       setInviteName('');
     });
@@ -300,6 +301,7 @@ export function UsersPage({ csrf, self, selfID, member, canInvite, signInOff, pe
 
   const revoke = (pending: Invite) => run(`revoke:${pending.id}`, async () => {
     await call(csrf, '/revoke', 'POST', { id: pending.id }, invitesBase);
+    if (link?.id === pending.id) setLink(null);
     focusAfterRender('notice');
     setNotice(<>The invite{pending.name && <> for <bdi>{pending.name}</bdi></>} was revoked. Its link no longer works.</>);
   });
@@ -427,6 +429,12 @@ export function UsersPage({ csrf, self, selfID, member, canInvite, signInOff, pe
     setActionError('');
     focusAfterRender('confirm');
   };
+  // Back to the person's dialog, with an email address that is not saved yet.
+  const cancelAsk = () => {
+    focusAfterRender(`ask-${confirming}`);
+    setConfirming('');
+    setActionError('');
+  };
   const invalid = (field: string) => formError?.field === field ? { 'aria-invalid': true, 'aria-describedby': 'person-error' } : {};
   const emailField = <div>
     <label htmlFor="person-email">Email</label>
@@ -436,7 +444,7 @@ export function UsersPage({ csrf, self, selfID, member, canInvite, signInOff, pe
     {formError && <p className="github-field-error" id="person-error" data-message="error">{formError.message}</p>}
     {answer('person')}
   </>;
-  const dialog = manage && !member && (panel === 'add' || person) && <Sheet open className="request-composer person-sheet" labelledBy={issued ? 'teammates-issued-title' : 'person-title'} onClose={() => { if (!working.current) closePanel(); }}>
+  const dialog = manage && !member && (panel === 'add' || person) && <Sheet open className="request-composer person-sheet" labelledBy={issued ? 'teammates-issued-title' : 'person-title'} onClose={() => { if (!working.current && !issued) closePanel(); }}>
     {issuedPanel || <>
       <div className="person-heading">
         {person && <Face className="team-avatar" name={person.name} captioned/>}
@@ -469,7 +477,7 @@ export function UsersPage({ csrf, self, selfID, member, canInvite, signInOff, pe
             else if (confirming === 'off') void setEnabled(person, false);
             else void resetTwoStep(person);
           }}>{confirming === 'remove' ? <>Remove <bdi>{person.name}</bdi></> : confirming === 'off' ? 'Turn off' : 'Reset two-step sign-in'}</button>
-          <button type="button" className="secondary" disabled={!!busy} onClick={closePanel}>{confirming === 'remove' ? 'Keep user' : 'Cancel'}</button>
+          <button type="button" className="secondary" disabled={!!busy} onClick={cancelAsk}>{confirming === 'remove' ? 'Keep user' : 'Cancel'}</button>
         </div>
       </div> : <>
         <form onSubmit={event => { event.preventDefault(); void saveEmail(person); }}>
@@ -481,9 +489,9 @@ export function UsersPage({ csrf, self, selfID, member, canInvite, signInOff, pe
         </form>
         <div className="person-actions">
           {person.enabled && <button type="button" className="quiet" disabled={!!busy} onClick={() => void reset(person)}>Reset password</button>}
-          {person.enabled && person.two_step && <button type="button" className="quiet" disabled={!!busy} onClick={() => ask('two-step')}>Reset two-step sign-in</button>}
-          <button type="button" className="quiet" disabled={!!busy} onClick={() => person.enabled ? ask('off') : void setEnabled(person, true)}>{person.enabled ? 'Turn off' : 'Turn on'}</button>
-          <button type="button" className="danger-text" disabled={!!busy} aria-label={`Remove ${person.name}`} onClick={() => ask('remove')}>Remove</button>
+          {person.enabled && person.two_step && <button type="button" className="quiet" disabled={!!busy} ref={at('ask-two-step')} onClick={() => ask('two-step')}>Reset two-step sign-in</button>}
+          <button type="button" className="quiet" disabled={!!busy} ref={at('ask-off')} onClick={() => person.enabled ? ask('off') : void setEnabled(person, true)}>{person.enabled ? 'Turn off' : 'Turn on'}</button>
+          <button type="button" className="danger-text" disabled={!!busy} ref={at('ask-remove')} aria-label={`Remove ${person.name}`} onClick={() => ask('remove')}>Remove</button>
         </div>
       </>}
     </>}

@@ -359,8 +359,11 @@ func (s *AccountStore) ResetTeammate(username string) (Teammate, string, error) 
 	if err != nil {
 		return Teammate{}, "", err
 	}
-	if !s.accounts[index].Enabled {
+	if s.accounts[index].removed() {
 		return Teammate{}, "", errTeammateRemoved
+	}
+	if !s.accounts[index].Enabled {
+		return Teammate{}, "", &AccountError{Code: "turned_off", Message: "This user is turned off. Turn them on first."}
 	}
 	next := slices.Clone(s.accounts)
 	next[index].Salt, next[index].Hash, next[index].MustChange, next[index].NoPassword = salt, hash, true, false
