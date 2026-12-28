@@ -45,6 +45,7 @@ type accountFile struct {
 	TeamName         *string       `json:"team_name,omitempty"`
 	OIDCJoin         string        `json:"oidc_join,omitempty"`
 	OIDCGroup        string        `json:"oidc_group,omitempty"`
+	// Settings that are off are left out, so an older Factory can still read the file.
 	MembersCanInvite bool          `json:"members_can_invite,omitempty"`
 	Accounts         []accountJSON `json:"accounts"`
 	Invites          []inviteJSON  `json:"invites,omitempty"`
