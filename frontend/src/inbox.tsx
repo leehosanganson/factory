@@ -30,7 +30,7 @@ function NoticeRow({ item, thread, asked, unread, agent, canAnswer, open }: {
     : !mustAnswer && item.status === 'assigned' ? { icon: 'assign' as IconName, words: 'Assigned to you', name: ': ' } : undefined;
   const words = event?.words ?? status.word;
   // What the row asks for, in the words its card has: the question, why the run failed, or the state.
-  const ask = event ? words : question || status.key === 'failed' ? (thread ? cardReason(thread) : 'Needs your answer') || words : words;
+  const ask = event ? words : question || status.key === 'failed' || (typeof thread?.delivery === 'object' && thread.delivery?.state === 'held') ? (thread ? cardReason(thread) : 'Needs your answer') || words : words;
   const says = ask === words ? undefined : `notice-ask-${item.id}`;
   const action = answer ? 'Answer' : !event && status.key === 'review' && thread?.mine ? 'Review' : 'Open';
   const turn = !event && thread && personTurn(thread);

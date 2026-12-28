@@ -651,7 +651,7 @@ func newExecutorFixture(t *testing.T, timeout string, outputLimit int, agent *ex
 			t.Fatal(err)
 		}
 	}
-	manager := &testWorkspaceManager{root: repo, workspace: restworkspace.Workspace{
+	manager := &testWorkspaceManager{root: repo, revision: restworkspace.SourceRevision{Commit: strings.TrimSpace(nestedGit(t, repo, "rev-parse", "HEAD")), Tree: strings.TrimSpace(nestedGit(t, repo, "rev-parse", "HEAD^{tree}"))}, workspace: restworkspace.Workspace{
 		JobID: executorJobID, WorktreePath: worktree, StatePath: state, OutputPath: outputDir,
 	}}
 	server := restserver.DefaultConfig()
@@ -1759,6 +1759,21 @@ func TestFactoryExecutorSuccessDoesNotDependOnAttemptCleanupMarker(t *testing.T)
 	}
 	if manager.markedID != "" {
 		t.Fatalf("attempt workspace unexpectedly got a cleanup marker: %q", manager.markedID)
+	}
+}
+
+func TestFactoryExecutorSecret(t *testing.T) {
+	executor, _, _ := newExecutorFixture(t, "5s", restJobOutputLimit, &executorTestAgent{createFileDuringStage: "implement"})
+	executor.server.Provider.Repositories = map[string]string{"trusted": "acme/widget"}
+	executor.provider = testJobPublisher(func(context.Context, restprovider.PublishRequest) (restprovider.Outcome, error) {
+		t.Fatal("dispatched")
+		return restprovider.Outcome{}, nil
+	})
+	var failure restjobs.Failure
+	executor.recordVerificationEvidence = func(_ restjobs.AttemptHandle, v restjobs.VerificationEvidence) error { failure = v.Failure; return nil }
+	result := executor.Execute(t.Context(), executorJob(strings.Join([]string{"ghp_", "h1KsYv9BcM6GHu3jPe5TzRk2nQ7VxAb4Ww89"}, "")), executorAttempt())
+	if result.Err == nil || result.ProviderWriteMayHaveDispatched || failure != restjobs.FailureSecret {
+		t.Fatalf("expected a hold, got %s", failure)
 	}
 }
 

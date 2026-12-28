@@ -120,6 +120,7 @@ type remoteAttemptRequest struct {
 }
 
 type remoteClaimResponse struct {
+	Published     string                            `json:"published,omitempty"`
 	AgentPrompt   string                            `json:"agent_prompt,omitempty"`
 	Harness       *WorkerHarnessReply               `json:"harness,omitempty"`
 	Publication   *restjobs.RemotePublicationPolicy `json:"publication,omitempty"`
@@ -404,9 +405,14 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			worker.projectReplies, worker.briefs = request.ProjectReplies, request.AgentBriefs
 			worker.handIn = request.HandIn && request.ThreadSessions
 			worker.deliveryBoot = ""
+			worker.secretCheck = false
 			if r.Header.Get("Factory-Delivery") == "1" {
 				worker.deliveryBoot = request.BootID
 				w.Header().Set("Factory-Delivery", "1")
+				if r.Header.Get("Factory-Secret-Check") == "1" {
+					worker.secretCheck = true
+					w.Header().Set("Factory-Secret-Check", "1")
+				}
 			}
 			if testing && worker.boot == request.BootID {
 				worker.agreed = h.now()
@@ -736,7 +742,18 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	if gitProject != nil {
 		gitLinkProject = &remoteGitLinkProjectDTO{Alias: gitProject.Alias, URL: gitProject.URL}
 	}
+	var published string
+	if s, ok := store.(*restjobs.PostgresStore); ok && publication != nil && publication.Provider != "" && claim.ThreadID != "" && w.Header().Get("Factory-Secret-Check") == "1" {
+		base, hint, err := s.PublicationContext(r.Context(), claim.Job.ID, *publication)
+		if err != nil {
+			writeRemoteWorkerStoreError(w, err)
+			return
+		}
+		published = base
+		agentPrompt += hint
+	}
 	writeJSON(w, http.StatusOK, remoteClaimResponse{
+		Published:        published,
 		Harness:          harnessSettings,
 		Publication:      publication,
 		GitHubProject:    githubProject,

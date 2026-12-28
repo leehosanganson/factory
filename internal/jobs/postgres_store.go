@@ -1598,7 +1598,11 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	if err != nil {
 		return errors.New("lock PostgreSQL remote result ownership")
 	}
-	refused := evidence.Failure == FailurePushRefused
+	held := evidence.Failure == FailureSecret
+	if held != (publication != nil && publication.Held != nil) {
+		return ErrInvalidInput
+	}
+	refused := held || evidence.Failure == FailurePushRefused
 	if refused && (publication == nil || publication.Uncertain || publication.Outcome != nil) {
 		return ErrInvalidInput
 	}
@@ -1663,6 +1667,13 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	if publication != nil {
 		if publication.Outcome != nil {
 			if _, err = tx.ExecContext(ctx, "DELETE FROM factory_deliveries WHERE job_id=$1", a.JobID); err != nil {
+				return err
+			}
+		} else if held {
+			if providerSideEffects {
+				return ErrInvalidTransition
+			}
+			if err := holdPublication(ctx, tx, a, *publication.Held); err != nil {
 				return err
 			}
 		} else if refused || publication.Uncertain {

@@ -131,6 +131,75 @@ func TestPostgresDeliveryHTTP(t *testing.T) {
 	person("POST", path, 409, "delivery_done")
 }
 
+func TestPostgresHeldDelivery(t *testing.T) {
+	s, h := newPostgresRemoteWorkerHTTPFixture(t)
+	h.config.RemoteWorkerAPI.PublicationPolicies = map[string]restjobs.RemotePublicationPolicy{"widget": {Provider: "github", Repository: "acme/widget", BaseBranch: "main"}}
+	ticket, _, err := s.AdmitThreadAs("held-ticket", "alice", restjobs.Request{Repository: "widget", Task: "change"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := claimPostgresHTTPWorkerJob(t, h, "held-claim")
+	id := a.Job.ID
+	commit := strings.Repeat("a", 40)
+	finish := fmt.Sprintf(`{"generation":%d,"owner_token":%q,"worker_id":"http-worker","boot_id":"http-boot","status":"failed","evidence":{"failure":"secret","checks":[],"limitations":[]},"publication":{"held":{"commit":%q,"digest":%q,"findings":[{"kind":"Password","path":"app.go","line":4}],"findings_total":1,"checked":true}}}`, a.Attempt.Generation, a.Attempt.OwnerToken, commit, strings.Repeat("c", 64))
+	for range 2 {
+		w := remoteRequest(h, "/v1/worker/attempts/"+id+"/finish", finish, remoteTestSecret)
+		if w.Code != 200 {
+			t.Fatal("finish", w.Code)
+		}
+	}
+	req := httptest.NewRequest("POST", "/v1/worker/claims", strings.NewReader(`{"claim_id":"next-id","worker_id":"http-worker","boot_id":"new-boot","repositories":["widget"]}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Factory-Delivery", "1")
+	req.Header.Set("Factory-Secret-Check", "1")
+	req.Header.Set("Authorization", "Bearer "+remoteTestSecret)
+	response := httptest.NewRecorder()
+	h.ServeHTTP(response, req)
+	if response.Header().Get("Factory-Secret-Check") != "1" {
+		t.Fatal("missing capability")
+	}
+	person := func(method, path, body string, code int, want string) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		h.ServeAsDashboardSubmitter(w, req, restserver.Principal{ID: "alice", Role: "submitter"})
+		if w.Code != code || !strings.Contains(w.Body.String(), want) {
+			t.Fatalf("%s %d missing %s", path, w.Code, want)
+		}
+	}
+	path := "/v1/jobs/" + id + "/publish"
+	person("GET", "/v1/threads/"+ticket.Thread.ID, "", 200, `"can_allow":true`)
+	person("GET", "/v1/threads/"+ticket.Thread.ID, "", 200, "app.go")
+	if _, err := s.AssignThreadOwnerAs(ticket.Thread.ID, "alice", false, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	for _, route := range []string{"/v1/threads", "/v1/threads/" + ticket.Thread.ID} {
+		w := httptest.NewRecorder()
+		h.ServeAsDashboardSubmitter(w, httptest.NewRequest("GET", route, nil), restserver.Principal{ID: "bob", Role: "submitter"})
+		if w.Code != 200 || !strings.Contains(w.Body.String(), "held") || strings.Contains(w.Body.String(), "app.go") {
+			t.Fatal("wrong projection for ticket holder without result access")
+		}
+	}
+	person("POST", path, "", 409, "secret_held")
+	person("POST", path+"?allow_secrets=true&commit="+commit, "", 409, "secret_held")
+	allow := func(hash string) string { return fmt.Sprintf(`{"allow_secrets":true,"commit":%q}`, hash) }
+	person("POST", path, allow(strings.Repeat("b", 40)), 409, "secret_held")
+	for range 2 {
+		person("POST", path, allow(commit), 202, "sending")
+	}
+	person("GET", "/v1/threads/"+ticket.Thread.ID+"/entries", "", 200, "Chose Send anyway")
+	const poll = `{"worker_id":"http-worker","boot_id":"new-boot"}`
+	w := remoteRequest(h, "/v1/worker/delivery", poll, remoteTestSecret)
+	var result struct{ Task restjobs.DeliveryTask }
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil || !result.Task.Allowed || result.Task.Commit != commit {
+		t.Fatal("wrong task", w.Code)
+	}
+	if w := remoteRequest(h, "/v1/worker/delivery", poll, remoteTestSecret); w.Code != 204 {
+		t.Fatal("duplicate task")
+	}
+}
+
 func TestDeliveryAccess(t *testing.T) {
 	m := newTestManager(t, managerConfig(4, 8, 8))
 	h := newPrincipalTestHandler(t, m, restserver.PrincipalConfig{ID: "admin", Role: "operator", Enabled: true}, restserver.PrincipalConfig{ID: "alice", Role: "submitter", Enabled: true}, restserver.PrincipalConfig{ID: "bob", Role: "submitter", Enabled: true})

@@ -338,7 +338,7 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 		if result.Err == nil || e.recordVerificationEvidence == nil {
 			return
 		}
-		if jobCtx.Err() == context.DeadlineExceeded && failure != restjobs.FailurePushRefused {
+		if jobCtx.Err() == context.DeadlineExceeded && failure != restjobs.FailurePushRefused && failure != restjobs.FailureSecret {
 			failure = restjobs.FailureTimeout
 		}
 		if failure != "" {
@@ -495,6 +495,15 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 		if err != nil {
 			if errors.Is(err, ErrNoProviderChanges) {
 				failure = restjobs.FailureNoChanges
+			}
+			result.Err = errExecutionFailed
+			return result
+		}
+		commit, report := CheckPublication(jobCtx, workspace.WorktreePath, workspace.SourceRevision.Commit, commit, change, true)
+		if !report.Clean() {
+			failure = restjobs.FailureSecret
+			for i, c := range evidence.Checks {
+				evidence.Checks[i] = restjobs.VerificationCheck{Name: c.Name, Outcome: c.Outcome}
 			}
 			result.Err = errExecutionFailed
 			return result

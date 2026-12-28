@@ -47,6 +47,9 @@ elif [ -d .factory-combine ]; then
 elif asked '^Add chives'; then
   sed -i 's/Tomatoes and basil/Tomatoes, basil and chives/' "$(grep -l Tomatoes pages/*.md)"
   echo 'I added chives.'
+elif asked '^Prepare the sample settings'; then
+  printf '%s\n%s%s\n' '# Sample' 'ghp' '_${randomBytes(27).toString('base64url').replace(/[-_]/g, 'a')}' > settings.txt
+  echo 'I prepared the sample settings.'
 elif asked '^Draft the menu and stop'; then
   echo 'Soup' > menu.txt
   exit 1

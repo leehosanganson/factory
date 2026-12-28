@@ -232,6 +232,7 @@ type workerIsolation struct {
 	// briefs says that the Worker tells an agent its responsibility and instructions.
 	briefs       bool
 	deliveryBoot string
+	secretCheck  bool
 }
 
 type workerOffer struct{ agents, projects []string }

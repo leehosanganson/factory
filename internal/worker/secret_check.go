@@ -1,0 +1,333 @@
+package restworker
+
+import (
+	"context"
+	"encoding/hex"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	restprovider "github.com/leehosanganson/factory/internal/provider"
+	"github.com/leehosanganson/factory/internal/secretscan"
+)
+
+// Read immutable objects in a scratch repository. In particular, neither
+// replacement refs nor shallow boundaries in the agent's clone apply here.
+type publicationScan struct {
+	ctx       context.Context
+	worktree  string
+	env       []string
+	remaining int
+	pieces    []secretscan.Piece
+	blobs     map[int]string // the blob that a piece comes from
+	base      string
+	objects   *objectReader
+	commits   map[string]commitObject
+	sent      map[string]bool // commits proven to be base or its ancestor
+}
+
+var errIncomplete = errors.New("publication not fully checked")
+
+func (s *publicationScan) git(limit int, args ...string) (string, error) {
+	cmd := RemoteChangesGit(s.ctx, s.worktree, s.env, args...)
+	pipe, err := cmd.StdoutPipe()
+	if err != nil {
+		return "", errIncomplete
+	}
+	if cmd.Start() != nil {
+		return "", errIncomplete
+	}
+	data, err := io.ReadAll(io.LimitReader(pipe, int64(limit)+1))
+	pipe.Close()
+	if cmd.Wait() != nil || err != nil || len(data) > limit {
+		return "", errIncomplete
+	}
+	return string(data), nil
+}
+
+func (s *publicationScan) add(path string, line int, text string) error {
+	s.remaining -= len(text) + len(path)
+	if s.remaining < 0 || len(text) > secretscan.MaxFile || len(s.pieces) >= 50000 {
+		return errIncomplete
+	}
+	s.pieces = append(s.pieces, secretscan.Piece{Path: path, First: line, Text: text})
+	return nil
+}
+
+func lockFile(path string) bool {
+	switch filepath.Base(path) {
+	case "go.sum", "go.work.sum", "gradle.lockfile", "deno.lock", "bun.lockb", "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "Cargo.lock", "poetry.lock", "Pipfile.lock", "composer.lock", "bun.lock", "Gemfile.lock":
+		return true
+	}
+	return false
+}
+
+// Diff blobs, not paths: no worktree attributes, quoting, textconv or
+// rename heuristics. A rename is a deletion and a complete addition.
+func (s *publicationScan) delta(base, tip string) error {
+	for _, id := range []string{base, tip} {
+		if id == "" {
+			continue
+		}
+		c, err := s.commit(id)
+		if err != nil {
+			return err
+		}
+		if _, err = s.object("tree", c.tree, secretscan.MaxFile); err != nil {
+			return err
+		}
+	}
+	args := []string{"diff-tree", "--root", "--no-commit-id", "-r", "-t", "-z", "--raw", "--no-renames", "--no-abbrev", "--no-ext-diff", "--no-textconv"}
+	if base != "" {
+		args = append(args, base)
+	}
+	raw, err := s.git(secretscan.MaxFile, append(args, tip)...)
+	if err != nil {
+		return err
+	}
+	for raw != "" {
+		header, tail, ok := strings.Cut(raw, "\x00")
+		if !ok {
+			return errIncomplete
+		}
+		name, tail, ok := strings.Cut(tail, "\x00")
+		if !ok || name == "" {
+			return errIncomplete
+		}
+		raw = tail
+		fields := strings.Fields(header)
+		if len(fields) != 5 {
+			return errIncomplete
+		}
+		// Git listed the files from these folders, so check them too.
+		if fields[0] == ":040000" {
+			if _, err := s.object("tree", fields[2], secretscan.MaxFile); err != nil {
+				return err
+			}
+		}
+		if fields[1] == "040000" {
+			if _, err := s.object("tree", fields[3], secretscan.MaxFile); err != nil {
+				return err
+			}
+			continue
+		}
+		if fields[4] == "D" {
+			continue
+		}
+		if s.add("File name", 1, name) != nil {
+			return errIncomplete
+		}
+		if fields[1] == "160000" || lockFile(name) {
+			continue
+		}
+		old, newID := fields[2], fields[3]
+		if old == newID {
+			continue
+		}
+		if size, err := s.git(32, "cat-file", "-s", newID); err != nil {
+			return errIncomplete
+		} else if n, err := strconv.Atoi(strings.TrimSpace(size)); err != nil || n > secretscan.MaxFile {
+			// Too large to read, but fine when the remote already has it.
+			if err == nil && s.published(newID) {
+				continue
+			}
+			return errIncomplete
+		}
+		data, err := s.object("blob", newID, secretscan.MaxFile)
+		if err != nil {
+			return err
+		}
+		if secretscan.BinaryImage(data) {
+			s.remaining -= len(data)
+			if s.remaining < 0 {
+				return errIncomplete
+			}
+			continue
+		}
+		first := len(s.pieces)
+		if fields[0] == ":000000" || fields[0] == ":160000" {
+			if s.add(name, 1, data) != nil {
+				return errIncomplete
+			}
+			s.blobs[first] = newID
+			continue
+		}
+		if _, err = s.object("blob", old, secretscan.MaxFile); err != nil {
+			return err
+		}
+		diff, err := s.git(4*secretscan.MaxFile, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--text", "-U0", old, newID)
+		if err != nil {
+			return err
+		}
+		if err = s.hunks(name, diff); err != nil {
+			return err
+		}
+		for i := first; i < len(s.pieces); i++ {
+			s.blobs[i] = newID
+		}
+	}
+	return nil
+}
+
+func (s *publicationScan) hunks(name, diff string) error {
+	var added strings.Builder
+	first := 0
+	flush := func() error {
+		if added.Len() == 0 {
+			return nil
+		}
+		err := s.add(name, first, added.String())
+		added.Reset()
+		return err
+	}
+	for line := range strings.SplitSeq(diff, "\n") {
+		if strings.HasPrefix(line, "@@ ") {
+			if err := flush(); err != nil {
+				return err
+			}
+			fields := strings.Fields(line)
+			if len(fields) < 4 {
+				return errIncomplete
+			}
+			start, _, _ := strings.Cut(fields[2], ",")
+			n, err := strconv.Atoi(start)
+			if err != nil {
+				return errIncomplete
+			}
+			first = n
+		} else if first > 0 && strings.HasPrefix(line, "+") {
+			added.WriteString(line[1:])
+			added.WriteByte('\n')
+		} else if strings.HasPrefix(line, `\ `) && added.Len() > 0 {
+			// Git adds a newline before its "No newline" marker.
+			if err := s.add(name, first, strings.TrimSuffix(added.String(), "\n")); err != nil {
+				return err
+			}
+			added.Reset()
+		}
+	}
+	return flush()
+}
+
+func (s *publicationScan) history(tip string) error {
+	revisions, err := s.git(secretscan.MaxFile, "rev-list", tip, "^"+s.base)
+	if err != nil {
+		return err
+	}
+	unsent := strings.Fields(revisions)
+	// Every commit that this push can reach must be listed or already sent.
+	reached := []string{tip}
+	for _, id := range unsent {
+		c, err := s.commit(id)
+		if err != nil {
+			return err
+		}
+		if s.add("Commit headers", 1, c.headers) != nil || s.add("Commit message", 1, c.message) != nil {
+			return errIncomplete
+		}
+		// All parents are walked independently. The first-parent delta also
+		// covers changes introduced by the merge itself.
+		parent := ""
+		if len(c.parents) > 0 {
+			parent = c.parents[0]
+		}
+		if err = s.delta(parent, id); err != nil {
+			return err
+		}
+		reached = append(reached, c.parents...)
+	}
+	listed := map[string]bool{}
+	for _, id := range unsent {
+		listed[id] = true
+	}
+	for _, id := range reached {
+		if !listed[id] && !s.ancestor(id) {
+			return errIncomplete
+		}
+	}
+	return nil
+}
+
+// restart keeps only the pull request title and body.
+func (s *publicationScan) restart() {
+	s.pieces = s.pieces[:2]
+	clear(s.blobs)
+}
+
+// CheckPublication returns the exact commit to send. A retry cannot rewrite
+// history: its intent is already bound to a particular object.
+func CheckPublication(parent context.Context, worktree, base, tip string, change restprovider.Change, join bool) (string, secretscan.Result) {
+	ctx, cancel := context.WithTimeout(parent, secretscan.Timeout)
+	defer cancel()
+	incomplete := secretscan.Incomplete()
+	if len(base) != len(tip) || len(base) != 40 && len(base) != 64 {
+		return tip, incomplete
+	}
+	if _, err := hex.DecodeString(base + tip); err != nil {
+		return tip, incomplete
+	}
+	common, err := RemoteChangesOutput(RemoteChangesGit(ctx, worktree, nil, "rev-parse", "--git-common-dir"))
+	if err != nil || strings.ContainsRune(common, os.PathListSeparator) {
+		return tip, incomplete
+	}
+	if !filepath.IsAbs(common) {
+		common = filepath.Join(worktree, common)
+	}
+	scratch, err := os.MkdirTemp("", "factory-scan-")
+	if err != nil {
+		return tip, incomplete
+	}
+	defer os.RemoveAll(scratch)
+	format := "sha1"
+	if len(tip) == 64 {
+		format = "sha256"
+	}
+	if prepareChangesObjects(scratch, format) != nil {
+		return tip, incomplete
+	}
+	s := publicationScan{ctx: ctx, worktree: worktree, env: RemoteChangesEnv(scratch, scratch, common), remaining: secretscan.MaxTotal, blobs: map[int]string{}, base: base, commits: map[string]commitObject{}, sent: map[string]bool{base: true}}
+	defer s.close()
+	if s.add("Pull request title", 1, change.Title()) != nil || s.add("Pull request body", 1, change.Summary()) != nil {
+		return tip, incomplete
+	}
+	if s.history(tip) != nil {
+		return tip, incomplete
+	}
+	result := s.scan()
+	if !join || !result.Checked || result.Clean() {
+		return tip, result
+	}
+	s.restart()
+	if s.delta(base, tip) != nil {
+		return tip, incomplete
+	}
+	if net := s.scan(); !net.Clean() {
+		return tip, net
+	}
+	last, err := s.commit(tip)
+	if err != nil {
+		return tip, incomplete
+	}
+	// Write only a new commit, retaining the verified tree and trusted parent.
+	s.env = append(s.env, "GIT_OBJECT_DIRECTORY="+filepath.Join(common, "objects"))
+	joined, err := s.git(128, "-c", "user.name=Factory", "-c", "user.email=factory@localhost", "commit-tree", last.tree, "-p", base, "-m", "Factory work\n\nFactory-Job: "+change.JobID)
+	if err != nil {
+		return tip, incomplete
+	}
+	joined = strings.TrimSpace(joined)
+	s.restart()
+	if s.history(joined) != nil {
+		return tip, incomplete
+	}
+	checked := s.scan()
+	if !checked.Clean() {
+		return tip, checked
+	}
+	if RemoteChangesGit(ctx, worktree, nil, "update-ref", "HEAD", joined, tip).Run() != nil {
+		return tip, incomplete
+	}
+	return joined, checked
+}

@@ -1,12 +1,18 @@
 package restapi
 
 import (
-	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"net/http"
 	"time"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	"github.com/leehosanganson/factory/internal/secretscan"
 )
 
 type deliveryView struct {
+	*secretscan.Result
+	Commit   string `json:"commit,omitempty"`
+	CanAllow bool   `json:"can_allow"`
+	allowed  bool
 	JobID    string    `json:"job_id"`
 	Provider string    `json:"provider"`
 	State    string    `json:"state"`
@@ -36,6 +42,18 @@ func (h *Handler) deliveryView(id string, d restjobs.Delivery, admin bool) *deli
 	if !machine.seen.IsZero() {
 		v.Computer.Seen = &machine.seen
 	}
+	v.allowed = d.Allowed
+	if d.State == "held" || d.Allowed {
+		v.Commit = d.Commit
+	}
+	if d.State == "held" {
+		v.Result = d.Report
+		if v.Result != nil && v.Findings == nil {
+			v.Findings = []secretscan.Finding{}
+		}
+		v.Reason = "secret"
+		v.CanAllow = v.Computer.Online && h.harness.isolation[d.Worker].secretCheck
+	}
 	v.CanRetry = v.Computer.Online && d.State == "refused"
 	v.CanCheck = v.Computer.Online && d.State == "uncertain"
 	v.Queued = d.State == "send" || d.State == "check"
@@ -55,7 +73,19 @@ func deliveryRoute(check bool) func(*Handler, routeCall) {
 			writeNotFound(c.w)
 			return
 		}
-		if c.r.ContentLength != 0 {
+		var allow struct {
+			Allow  bool   `json:"allow_secrets"`
+			Commit string `json:"commit"`
+		}
+		if !check && c.r.ContentLength != 0 {
+			if !decodeRemoteWorkerJSON(c.w, c.r, &allow, 1024) {
+				return
+			}
+			if !allow.Allow || allow.Commit == "" {
+				writeError(c.w, 400, "invalid_request", "Expected a commit and permission to send it.")
+				return
+			}
+		} else if c.r.ContentLength != 0 {
 			writeError(c.w, 400, "invalid_request", "No body expected.")
 			return
 		}
@@ -64,20 +94,29 @@ func deliveryRoute(check bool) func(*Handler, routeCall) {
 		switch {
 		case d == nil || ticket.Thread.CompletedAt != nil:
 			writeError(c.w, 409, "delivery_done", "No pending delivery.")
-		case !check && d.State != "refused":
+		case allow.Allow && d.allowed && d.Commit == allow.Commit && d.State == "sending":
+			writeJSON(c.w, http.StatusAccepted, map[string]any{"delivery": d})
+		case allow.Allow && (d.State != "held" || d.Commit != allow.Commit), !check && !allow.Allow && d.State == "held":
+			writeError(c.w, 409, "secret_held", "Only the held commit can be sent with permission.")
+		case !check && !allow.Allow && d.State != "refused":
 			writeError(c.w, 409, "delivery_uncertain", "Check publication first.")
-		case !d.Computer.Online:
+		case !d.Computer.Online || allow.Allow && !d.CanAllow:
 			writeError(c.w, 409, "computer_offline", "Computer offline.")
-		case h.queueDelivery(ctx, id, check) != nil:
+		case h.queueDelivery(ctx, id, check, allow.Commit, c.caller.ID) != nil:
 			writeError(c.w, 409, "delivery_uncertain", "Delivery changed.")
 		default:
-			writeJSON(c.w, http.StatusAccepted, map[string]any{"delivery": h.delivery(ctx, id, admin)})
+			next := h.delivery(ctx, id, admin)
+			if next != nil {
+				next.Result = nil
+			}
+			writeJSON(c.w, http.StatusAccepted, map[string]any{"delivery": next})
 		}
 	}
 }
 
 func remoteDelivery(h *Handler, c routeCall) {
 	var req struct {
+		Report     *secretscan.Result        `json:"secret_check,omitempty"`
 		Boot       string                    `json:"boot_id"`
 		OwnerToken string                    `json:"owner_token,omitempty"`
 		Worker     string                    `json:"worker_id"`
@@ -96,7 +135,7 @@ func remoteDelivery(h *Handler, c routeCall) {
 	}
 	ctx := c.r.Context()
 	if req.JobID != "" {
-		if err := store.ResolveDelivery(ctx, req.JobID, req.Worker, req.Boot, req.OwnerToken, req.Version, req.Outcome, req.Absent); err != nil {
+		if err := store.ResolveCheckedDelivery(ctx, req.JobID, req.Worker, req.Boot, req.OwnerToken, req.Version, req.Outcome, req.Absent, req.Report); err != nil {
 			writeRemoteWorkerStoreError(c.w, err)
 			return
 		}
@@ -111,7 +150,7 @@ func remoteDelivery(h *Handler, c routeCall) {
 		c.w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	task, err := store.TakeDelivery(ctx, req.Worker, req.Boot)
+	task, err := store.TakeWorkerDelivery(ctx, req.Worker, req.Boot, worker.secretCheck)
 	h.harness.mu.Unlock()
 	if err != nil {
 		writeRemoteWorkerStoreError(c.w, err)
@@ -130,6 +169,13 @@ func remoteDelivery(h *Handler, c routeCall) {
 	if err != nil {
 		writeNotFound(c.w)
 		return
+	}
+	if worker.secretCheck && !task.Check && !task.Allowed {
+		task.Published, _, err = store.PublicationContext(ctx, task.JobID, task.Policy)
+		if err != nil {
+			writeRemoteWorkerStoreError(c.w, err)
+			return
+		}
 	}
 	alias := job.Request.Repository
 	var token string

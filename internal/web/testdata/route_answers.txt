@@ -360,6 +360,7 @@
 /v1/compute?limit=5
 /v1/people?limit=5
 /v1/goals/{goal}?project=widget
+/v1/jobs/{job}/publish?allow_secrets=true
 /v1/projects/access?limit=5
 /v1/intake?limit=5
 /v1/folder/projects?limit=5
