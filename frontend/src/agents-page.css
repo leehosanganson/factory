@@ -6,7 +6,7 @@
 .agent-state[data-tone=ready] { color: var(--ok); }
 .agent-state[data-tone=waiting] { color: var(--warn); }
 
-.workbench .teammates-page .people-head button.quiet { padding-inline: 0; }
+.workbench .teammates-page .people-head button.quiet { padding-inline: var(--space-2); }
 .teammates-page .team-options { margin-top: var(--space-4); }
 .teammates-page, .compute-list { --team-row: 56px; --face-size: 36px; }
 .teammates-page .page-content { gap: var(--section-space); }

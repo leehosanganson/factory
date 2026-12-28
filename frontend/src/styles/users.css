@@ -56,7 +56,7 @@
 .workbench .teammates-invite-form input { min-height: var(--button-height); height: var(--button-height); }
 .teammates-settings { --button-height: 44px; --icon-size: var(--button-height); }
 .teammates-settings .people-head, .people-tools, .person-heading, .person-footer { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); }
-.people-tools { margin-left: auto; }
+.people-tools { margin-left: auto; gap: 0; }
 .team-options { margin-bottom: var(--space-6); }
 .person-heading { flex-wrap: nowrap; margin-bottom: var(--space-3); }
 .person-heading > :last-child { margin-left: auto; }
