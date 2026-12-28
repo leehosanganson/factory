@@ -150,32 +150,56 @@ func (v viewer) Asset(ctx context.Context, number int64) (assetResponse, error) 
 
 // assetRow is Asset with whether a ticket is done. The title of a page, a picture and code is left to the caller.
 func (v viewer) assetRow(ctx context.Context, number int64) (assetRow, error) {
-	store, ok := v.h.manager.(restjobs.AssetIDStore)
-	if !ok {
-		return assetRow{}, restjobs.ErrNotFound
-	}
-	ref, err := store.AssetByNumber(ctx, number)
+	rows, err := v.assetRows(ctx, []int64{number})
 	if err != nil {
 		return assetRow{}, err
 	}
+	if len(rows) == 0 {
+		return assetRow{}, restjobs.ErrNotFound
+	}
+	return rows[0], nil
+}
+
+func (v viewer) assetRows(ctx context.Context, numbers []int64) ([]assetRow, error) {
+	store, ok := v.h.manager.(restjobs.AssetIDStore)
+	if !ok {
+		return nil, nil
+	}
+	details, err := store.AssetsByNumber(ctx, numbers)
+	if err != nil {
+		return nil, err
+	}
+	var rows []assetRow
+	for _, number := range numbers {
+		if item, found := details[number]; found {
+			if row, err := v.visibleAsset(number, item); err == nil {
+				rows = append(rows, row)
+			}
+		}
+	}
+	return rows, nil
+}
+
+func (v viewer) visibleAsset(number int64, ref restjobs.AssetDetails) (assetRow, error) {
 	answer := assetRow{assetResponse: assetResponse{AssetID: assetID(number), Kind: ref.Kind}}
 	switch ref.Kind {
 	case restjobs.AssetTicket:
-		thread, _, err := v.Thread(ref.Ref)
-		if err != nil {
-			return assetRow{}, err
+		ticket := ref.Ticket
+		if ticket == nil || !v.opensThread(*ticket) {
+			return assetRow{}, restjobs.ErrNotFound
 		}
-		answer.ID, answer.Title, answer.Project = ref.Ref, restjobs.SnapshotTitle(thread), restjobs.ThreadRepository(thread)
-		done := thread.Thread.Status == restjobs.ThreadStatusDone
+		project := restjobs.ThreadRepository(*ticket)
+		if !v.operator() && !restjobs.HoldsThread(v.caller.ID, ticket.Thread.Submitter, ticket.Thread.Owner) && !(v.teammate && v.ReadsProject(project)) {
+			return assetRow{}, restjobs.ErrNotFound
+		}
+		answer.ID, answer.Title, answer.Project = ref.Ref, restjobs.SnapshotTitle(*ticket), project
+		done := ticket.Thread.Status == restjobs.ThreadStatusDone
 		answer.Done = &done
 		return answer, nil
 	case restjobs.AssetSchedule:
-		if v.teammate { // The dashboard shows schedules only to an administrator.
+		schedule := ref.Schedule
+		if schedule == nil || v.teammate || !v.operator() && schedule.Owner != v.caller.ID || !v.CanOpen(schedule.Repository) {
 			return assetRow{}, restjobs.ErrNotFound
-		}
-		schedule, err := v.Schedule(ref.Ref)
-		if err != nil {
-			return assetRow{}, err
 		}
 		answer.ID, answer.Title, answer.Project = ref.Ref, restjobs.TaskTitle(schedule.Task), schedule.Repository
 		return answer, nil

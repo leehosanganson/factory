@@ -3,12 +3,13 @@ import { announce, useAnnounce } from './announcer';
 import { api, type ApiError } from './api';
 import { useAssetChoices } from './asset-data';
 import { assetHref, AssetTitle, matchingAssets, type LinkedAsset } from './asset-links';
+import { assetFolded, saveAssetFold } from './draft-storage';
 import { Face } from './face';
 import { Icon, IconButton } from './icons';
 import { useLayer } from './layer';
-import { changeAsset, madeHere, type TicketAsset } from './ticket-assets';
+import { changeAsset, assetLines, type TicketAsset } from './ticket-assets';
 import type { Thread } from './thread-card';
-import './made-here.css';
+import './ticket-asset-lists.css';
 
 function AssetSearch({ project, excluded, pick, close }: {
   project: string; excluded: Set<string | undefined>; pick: (row: LinkedAsset) => void; close: () => void;
@@ -26,7 +27,7 @@ function AssetSearch({ project, excluded, pick, close }: {
   useEffect(() => {
     if (active) document.getElementById(active)?.scrollIntoView({ block: 'nearest' });
   }, [active]);
-  return <div className="made-search" ref={panel}>
+  return <div className="ticket-search" ref={panel}>
     <input type="search" aria-label="Find asset" placeholder="Find by name or ID" value={query}
       aria-controls={id} aria-activedescendant={active} onChange={event => { setQuery(event.target.value); setIndex(0); }}
       onKeyDown={event => {
@@ -47,8 +48,10 @@ function AssetSearch({ project, excluded, pick, close }: {
   </div>;
 }
 
-export function useMadeHere(thread: Thread, project: string, editable: boolean, csrf: string, changed: (ticket: string) => Promise<boolean>) {
-  const [expanded, setExpanded] = useState(false);
+export function useTicketAssets(thread: Thread, project: string, editable: boolean, csrf: string, changed: (ticket: string) => Promise<boolean>) {
+  const idPrefix = useId();
+  const [folded, setFolded] = useState(() => ({ changed: assetFolded('changed'), mentioned: assetFolded('mentioned') }));
+  const [showAll, setShowAll] = useState({ changed: false, mentioned: false });
   const [search, setSearch] = useState(false);
   // The change stays on top of the list until a read that started after it arrives.
   const [pending, setPending] = useState<{ id: string; added?: TicketAsset }>();
@@ -59,7 +62,8 @@ export function useMadeHere(thread: Thread, project: string, editable: boolean, 
   const trigger = useRef<HTMLButtonElement>(null);
   const undoButton = useRef<HTMLButtonElement>(null);
   const rows = pending ? changeAsset(thread.assets, pending.id, pending.added) : thread.assets ?? [];
-  const { lines, more } = madeHere(rows, expanded);
+  const changedRows = assetLines(rows, showAll.changed);
+  const mentionedRows = assetLines(rows, showAll.mentioned, 'mentioned');
   useAnnounce(error, 'assertive');
   useEffect(() => {
     if (!undo) return;
@@ -80,6 +84,7 @@ export function useMadeHere(thread: Thread, project: string, editable: boolean, 
     const id = row.asset_id;
     if (!editable || busy || !id || (add && rows.some(item => item.asset_id === id))) return;
     close();
+    if (add) setFolded(current => ({ ...current, [row.group ?? 'mentioned']: false }));
     setError('');
     setUndo(undefined);
     setPending({ id, added: add ? row : undefined });
@@ -104,23 +109,39 @@ export function useMadeHere(thread: Thread, project: string, editable: boolean, 
   const triggerButton = editable && project && <IconButton ref={trigger} className="add-asset" icon="link" label="Add asset" aria-expanded={search}
     aria-disabled={busy} onClick={() => { if (!busy) setSearch(!search); }}/>;
   const section = <>
-    {!!lines.length && <section className="made-here" aria-label="Made here">
-      <h3>Made here</h3>
-      <ul>{lines.map(({ key, title, asset, href, icon, row }) => <li key={key}>
-        <a href={asset ? assetHref(asset) : href} title={asset ? title + ' · ' + asset.asset_id : title} download={icon === 'download' || undefined}
-          target={icon === 'pullRequest' ? '_blank' : undefined} rel={icon === 'pullRequest' ? 'noopener noreferrer' : undefined}>
-          {asset ? <AssetTitle asset={asset}/> : <span className="asset-title"><span role="img" aria-label={icon === 'pullRequest' ? 'GitHub' : 'ZIP'}><Icon name={icon}/></span><span>{title}</span></span>}
-          <small>{asset ? <span className="made-id">{asset.asset_id}</span> : row.state && row.state[0].toUpperCase() + row.state.slice(1)}</small>
-          <span>{row.by && <Face name={row.by.name || row.by.id} agent={row.by.kind === 'agent'}/>}</span>
-        </a>
-        {editable && asset && row.removable && <IconButton icon="close" label={`Remove ${title} from ticket`} disabled={busy} onClick={() => void change(row, false)}/>}
-      </li>)}</ul>
-      {!!more && <button type="button" className="quiet" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? 'Show fewer' : `Show ${more} more`}</button>}
-    </section>}
+    {(['changed', 'mentioned'] as const).map(group => {
+      const { lines, more, total } = group === 'changed' ? changedRows : mentionedRows;
+      const heading = group === 'changed' ? 'Changed' : 'Mentioned';
+      const expanded = showAll[group];
+      const id = idPrefix + group;
+      const open = !folded[group];
+      return !!lines.length && <section key={group} className="ticket-asset-lists" aria-label={heading}>
+        <h3>
+          <button type="button" className="rows-toggle" aria-expanded={open} aria-controls={id} onClick={() => {
+            setFolded({ ...folded, [group]: open });
+            saveAssetFold(group, open);
+          }}>
+            {heading}<small>{total}</small><Icon name="next"/>
+          </button>
+        </h3>
+        <div id={id} hidden={!open}>
+          <ul>{lines.map(({ key, title, asset, href, icon, row }) => <li key={key}>
+            <a href={asset ? assetHref(asset) : href} title={asset ? title + ' · ' + asset.asset_id : title} download={icon === 'download' || undefined}
+              target={icon === 'pullRequest' ? '_blank' : undefined} rel={icon === 'pullRequest' ? 'noopener noreferrer' : undefined}>
+              {asset ? <AssetTitle asset={asset}/> : <span className="asset-title"><span role="img" aria-label={icon === 'pullRequest' ? 'GitHub' : 'ZIP'}><Icon name={icon}/></span><span>{title}</span></span>}
+              <small>{asset ? <span className="ticket-id">{asset.asset_id}</span> : row.state && row.state[0].toUpperCase() + row.state.slice(1)}</small>
+              <span>{row.by && <Face name={row.by.name || row.by.id} agent={row.by.kind === 'agent'}/>}</span>
+            </a>
+            {editable && asset && row.removable && <IconButton icon="close" label={`Remove ${title} from ticket`} disabled={busy} onClick={() => void change(row, false)}/>}
+          </li>)}</ul>
+          {!!more && <button type="button" className="quiet" aria-expanded={expanded} onClick={() => setShowAll({ ...showAll, [group]: !expanded })}>{expanded ? 'Show fewer' : `Show ${more} more`}</button>}
+        </div>
+      </section>;
+    })}
     {editable && search && <AssetSearch project={project} excluded={new Set([thread.asset_id, ...rows.map(row => row.asset_id)])}
-      close={close} pick={row => void change({ ...row, at: '', removable: true }, true)}/>}
-    {editable && undo && !rows.some(row => row.asset_id === undo.asset_id) && <div className="made-undo" data-message="note">Asset removed.<button ref={undoButton} className="quiet" type="button" onClick={() => void change(undo, true)}>Undo</button></div>}
+      close={close} pick={row => void change({ ...row, group: 'mentioned', at: '', removable: true }, true)}/>}
+    {editable && undo && !rows.some(row => row.asset_id === undo.asset_id) && <div className="ticket-undo" data-message="note">Asset removed.<button ref={undoButton} className="quiet" type="button" onClick={() => void change(undo, true)}>Undo</button></div>}
     {error && <div className="discussion-error" data-message="error">{error}</div>}
   </>;
-  return { section, triggerButton, lines };
+  return { section, triggerButton, lines: folded.changed ? [] : changedRows.lines };
 }

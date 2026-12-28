@@ -9,9 +9,9 @@ import (
 )
 
 // The refusal names them again, because the first answer may be lost.
-func TestKeptResultsNameTheAddedPages(t *testing.T) {
+func TestKeptResultsNameTheChangedPages(t *testing.T) {
 	ctx := context.Background()
-	const added = `"added":["Trip.md"]`
+	const changed = `"changed":["Trip.md","welcome.md"]`
 	for kind, choice := range map[string]string{"keep": "", "keep_supported": "", "choose": "both"} {
 		root := t.TempDir()
 		name, dir := createRuntimeNotebook(t, root)
@@ -30,7 +30,7 @@ func TestKeptResultsNameTheAddedPages(t *testing.T) {
 			}
 		}
 		got := deliverNow(ctx, root, notebookCallFor(t, "k1", kind, name, args))
-		if !got.OK || !strings.Contains(string(got.Data), `"Trip.md"`) || choice == "" && string(got.Data) != `{"done":true,`+added+`}` || strings.Contains(string(got.Data), `"welcome.md"`) {
+		if !got.OK || !strings.Contains(string(got.Data), `"Trip.md"`) || string(got.Data) != `{"done":true,`+changed+`}` {
 			t.Errorf("%s = %+v %s", kind, got, got.Data)
 		}
 		if got := deliverNow(ctx, root, notebookCallFor(t, "k2", "keep", name, args)); got.OK || got.Code != "result_kept" || !strings.Contains(string(got.Data), `"Trip.md"`) {
@@ -49,7 +49,7 @@ func TestSettledResultsNameTheRenamedPages(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	const kept = `{"done":true,"renamed":[{"from":"welcome.md","to":"Trip.md"}]}`
+	const kept = `{"done":true,"renamed":[{"from":"welcome.md","to":"Trip.md"}],"changed":["Trip.md"]}`
 	for _, kind := range []string{"keep", "keep_supported"} {
 		root := t.TempDir()
 		name, dir := createRuntimeNotebook(t, root)

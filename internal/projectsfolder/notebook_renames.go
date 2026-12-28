@@ -11,10 +11,10 @@ type Rename struct {
 	To   string `json:"to"`
 }
 
-// KeptFiles returns the files that got another name when a result was kept, and the pages it added, by their names after
+// KeptFiles returns the files that got another name when a result was kept, and the pages it changed, by their names after
 // pages/. Git tells a renamed file by its text, so a file that also changed for the most part counts as a new one. A
 // result that is not kept is ErrResultNotKept.
-func (f *Folder) KeptFiles(ctx context.Context, name, shortID string) (renames []Rename, added []string, err error) {
+func (f *Folder) KeptFiles(ctx context.Context, name, shortID string) (renames []Rename, changed []string, err error) {
 	unlock := f.lockProject(name)
 	defer unlock()
 	dir, _, err := f.openNotebookLocked(ctx, name)
@@ -39,15 +39,15 @@ func (f *Folder) KeptFiles(ctx context.Context, name, shortID string) (renames [
 	if err != nil {
 		return nil, nil, err
 	}
-	out, err := gitRaw(ctx, dir, "diff", "--name-status", "-z", "--find-renames", "--diff-filter=AR", "--no-textconv", "--no-ext-diff", before, keep, "--")
+	out, err := gitRaw(ctx, dir, "diff", "--name-status", "-z", "--find-renames", "--diff-filter=AMR", "--no-textconv", "--no-ext-diff", before, keep, "--")
 	if err != nil {
 		return nil, nil, historyFailure(err)
 	}
 	fields := nulSplit(out)
 	for len(fields) > 0 {
-		if fields[0] == "A" && len(fields) >= 2 {
+		if (fields[0] == "A" || fields[0] == "M") && len(fields) >= 2 {
 			if ValidPagePath(fields[1]) {
-				added = append(added, strings.TrimPrefix(fields[1], "pages/"))
+				changed = append(changed, strings.TrimPrefix(fields[1], "pages/"))
 			}
 			fields = fields[2:]
 			continue
@@ -57,9 +57,12 @@ func (f *Folder) KeptFiles(ctx context.Context, name, shortID string) (renames [
 		}
 		from, to := fields[1], fields[2]
 		fields = fields[3:]
+		if ValidPagePath(to) {
+			changed = append(changed, strings.TrimPrefix(to, "pages/"))
+		}
 		if ValidPagePath(from) && ValidPagePath(to) || ValidPicturePath(from) && ValidPicturePath(to) {
 			renames = append(renames, Rename{From: strings.TrimPrefix(from, "pages/"), To: strings.TrimPrefix(to, "pages/")})
 		}
 	}
-	return renames, added, nil
+	return renames, changed, nil
 }

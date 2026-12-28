@@ -70,7 +70,7 @@ test("a queued draft runs on the Worker and the Thread shows the task and reply"
   await page.keyboard.press("Escape");
   await expect(more).toBeFocused();
   // Without GitHub, the owner takes the change away as a zip.
-  const link = review.getByRole("region", { name: "Made here" }).getByRole("link", { name: "Download 1 file" });
+  const link = review.getByRole("region", { name: "Changed" }).getByRole("link", { name: "Download 1 file" });
   await expect(link).toBeVisible();
   const zip = await page.request.get((await link.getAttribute("href"))!);
   expect(zip.status()).toBe(200);

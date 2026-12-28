@@ -58,12 +58,13 @@ func TestPostgresKeptPagesOnTheTicket(t *testing.T) {
 }
 
 func testKeptPagesOnTheTicket(t *testing.T, open func(*testing.T) approvalStore) {
-	const added = `{"done":true,"added":["Trip.md","../x.md","map.png"],"renamed":[{"from":"old.md","to":"New name.md"}]}`
+	const added = `{"done":true,"changed":["Trip.md"],"added":["Trip.md","../x.md","map.png"],"renamed":[{"from":"old.md","to":"New name.md"}]}`
 	start := func(t *testing.T) (*keepBench, *lostLinks) {
 		store := open(t)
 		b := newKeepBench(t, store)
 		links := &lostLinks{approvalStore: store, AssetIDStore: store.(restjobs.AssetIDStore)}
 		b.h.manager, b.renamed = links, added
+		b.listed = `{"pages":[{"file":"Trip.md","title":"Trip"}]}`
 		b.changes = []restjobs.ChangedFile{{Path: "pages/New name.md"}, {Path: "pages/Trip.md", Added: 1}, {Path: "pages/map.png", Binary: true}, {Path: "pages/plan.md", Added: 1}}
 		return b, links
 	}
@@ -106,13 +107,60 @@ func testKeptPagesOnTheTicket(t *testing.T, open func(*testing.T) approvalStore)
 			expect(t, b, "")
 		})
 	}
+	t.Run("a teammate cannot see a mention of a hidden ticket", func(t *testing.T) {
+		b, _ := start(t)
+		target, _, err := b.store.CreateTicketAs("hidden", "alice", restjobs.Ticket{Repository: "hidden", Task: "secret"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := b.h.ticketAssetID(target.Thread.ID)
+		b.result("alice", "Plan")
+		_, err = b.store.AddComment(t.Context(), restjobs.Comment{ThreadID: b.ticket, Key: "link", Author: "alice", Body: "[page](#asset/" + id + ")", RecordOnly: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		snapshot, err := b.store.GetThread(b.ticket)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for who, want := range map[string]int{"alice": 1, "bob": 0} {
+			reader := b.h.viewerOf(restserver.Principal{ID: who, Role: "submitter"})
+			reader.teammate = true
+			lines, err := b.h.threadAssets(t.Context(), reader, snapshot, nil)
+			if err != nil || len(lines) != want {
+				t.Errorf("%s: got %+v, %v", who, lines, err)
+			}
+		}
+	})
 	t.Run("nothing new", func(t *testing.T) {
 		b, _ := start(t)
 		b.must(alice, b.result("alice", "One"), "discard", "", http.StatusOK)
 		b.must(alice, b.result("alice", "Two"), "choose", `{"choice":"mine"}`, http.StatusOK)
-		b.renamed = "" // A Worker built before this, or a result that only edits.
-		b.must(alice, b.result("alice", "Three"), "keep", "", http.StatusOK)
 		expect(t, b, "")
+		b.renamed = "" // A Worker built before this.
+		job := b.result("alice", "Three")
+		b.must(alice, job, "keep", "", http.StatusOK)
+		expect(t, b, job)
+	})
+	t.Run("only the edited and renamed pages actually kept", func(t *testing.T) {
+		b, _ := start(t)
+		b.renamed = `{"changed":["New name.md","plan.md","Trip.md","Other.md"],"renamed":[{"from":"old.md","to":"New name.md"}]}`
+		b.listed = `{"pages":[{"file":"New name.md"},{"file":"plan.md"},{"file":"Other.md"}]}`
+		before := b.h.pageAssetID("plan", "old.md")
+		job := b.result("alice", "Edit")
+		b.must(alice, job, "keep", "", http.StatusOK)
+		got, err := b.store.ThreadAssets(t.Context(), b.ticket)
+		if err != nil || len(got) != 2 || assetID(got[1].Number) != before || assetID(got[0].Number) != b.h.pageAssetID("plan", "plan.md") {
+			t.Fatalf("kept %+v: %v", got, err)
+		}
+	})
+	t.Run("a page past the end of a long list", func(t *testing.T) {
+		b, _ := start(t)
+		b.listed = `{"pages":[{"file":"plan.md"}],"truncated":true}`
+		b.renamed = `{"changed":["Trip.md"]}`
+		job := b.result("alice", "Plan")
+		b.must(alice, job, "keep", "", http.StatusOK)
+		expect(t, b, job)
 	})
 	t.Run("names the run did not change", func(t *testing.T) {
 		b, links := start(t)

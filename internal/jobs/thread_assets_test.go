@@ -89,17 +89,21 @@ func runThreadAssets(t *testing.T, open func(*testing.T) ThreadStore) {
 		}
 	})
 
-	t.Run("the first link counts", func(t *testing.T) {
+	t.Run("the newest run replaces a manual link and earlier runs", func(t *testing.T) {
 		store := open(t)
 		id := boardTicket(t, store, "one")
+		add(t, store, id, "alice", 5)
 		for _, job := range []string{"job-1", "job-2", "job-3"} {
 			link(t, store, id, byRun(5, job))
+			if got := assets(t, store, id, 5)[0]; got.Origin != ThreadAssetRun || got.JobID != job {
+				t.Fatalf("run %s: %+v", job, got)
+			}
 		}
-		if again := add(t, store, id, "alice", 5); again.JobID != "job-1" || again.AddedBy != "pi" {
+		if again := add(t, store, id, "alice", 5); again.JobID != "job-3" || again.AddedBy != "pi" {
 			t.Errorf("a person added it again: %+v", again)
 		}
-		if got := assets(t, store, id, 5); got[0].JobID != "job-1" {
-			t.Errorf("link = %+v, want the one of job-1", got[0])
+		if got := assets(t, store, id, 5); got[0].JobID != "job-3" {
+			t.Errorf("link = %+v, want the one of job-3", got[0])
 		}
 	})
 
@@ -115,10 +119,18 @@ func runThreadAssets(t *testing.T, open func(*testing.T) ThreadStore) {
 		tool.Origin = ThreadAssetTool
 		link(t, store, id, tool)
 		assets(t, store, id)
-		if back := add(t, store, id, "alice", 5); back.AddedBy != "alice" || back.Origin != ThreadAssetPerson || back.JobID != "" || back.AddedByName != "" {
-			t.Errorf("added again = %+v", back)
+		if back := add(t, store, id, "alice", 5); back.AddedBy != "pi" || back.Origin != ThreadAssetRun || back.JobID != "job-1" {
+			t.Errorf("put back what a run changed = %+v", back)
 		}
 		assets(t, store, id, 5)
+
+		add(t, store, id, "alice", 6)
+		remove(t, store, id, 6)
+		assets(t, store, id, 5)
+		if back := add(t, store, id, "alice", 6); back.AddedBy != "alice" || back.Origin != ThreadAssetPerson {
+			t.Errorf("added again = %+v", back)
+		}
+		assets(t, store, id, 6, 5)
 	})
 
 	t.Run("who may change them", func(t *testing.T) {

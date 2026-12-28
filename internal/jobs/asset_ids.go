@@ -28,6 +28,7 @@ type AssetRef struct{ Kind, Ref string }
 type AssetIDStore interface {
 	// AssetNumbers returns the number of each ref, and gives the next ones to refs that have none, in the order given.
 	AssetNumbers(context.Context, []AssetRef) (map[AssetRef]int64, error)
+	AssetsByNumber(context.Context, []int64) (map[int64]AssetDetails, error)
 	// AssetByNumber returns ErrNotFound for a number not given yet.
 	AssetByNumber(context.Context, int64) (AssetRef, error)
 	// MoveAssets keeps the number with an asset whose ref changed. A number that an earlier asset left at the new ref

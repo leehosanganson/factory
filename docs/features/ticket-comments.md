@@ -1,6 +1,6 @@
 # Ticket comments
 
-Open **Ticket review** to read or add to a ticket's discussion. Each ticket (Thread) has one timeline. The description comes first, then **Made here** if the ticket has assets, then the comment box. An open question and its answer field share one amber block there. Each message has a face on the line at the left and a name and time above the text. Events such as **Queued** have a dot instead of a face.
+Open **Ticket review** to read or add to a ticket's discussion. Each ticket (Thread) has one timeline. The description comes first, then **Changed** and **Mentioned** if the ticket has assets, then the comment box. An open question and its answer field share one amber block there. Each message has a face on the line at the left and a name and time above the text. Events such as **Queued** have a dot instead of a face.
 
 With two or more messages, select **Newest first** to switch to **Oldest first**, or select it again to switch back. This browser remembers your order. Clicking or tapping the order or filter keeps your place in the comment you are typing. When a ticket has both comments and results, choose **Comments** for comments, steer notes, answers and agent replies, or **Results** for runs and their questions and results. Only **All** includes events. Each ticket opens on **All**. Use Back after opening a name to return to your filter and place.
 
@@ -42,7 +42,11 @@ When the running agent can read notes now, the composer shows two choices, **Int
 
 Type `@` in a comment. **Users** lists people who can read the ticket and agents that are ready. **Assets** lists work in this project. Type part of a name or an ID such as `142` or `A-142`. Tap a suggestion or use Up and Down, then Enter or Tab. Escape closes the list. The timeline shows a person or code icon beside each matched mention.
 
-Pick an asset and the draft shows `@Order the soil`. Reloading this tab or trying again after a failed send keeps the pick. Edit those words to turn the pick into plain text. Sending an unchanged pick makes an [asset link](rest-web-ui.md#asset-ids), not a mention.
+Pick an asset and the draft shows `@Order the soil`. Reloading this tab or trying again after a failed send keeps the pick. Edit those words to turn the pick into plain text. Sending an unchanged pick makes an [asset link](rest-web-ui.md#asset-ids), not a notification to a person.
+
+**Mentioned** lists assets linked in the description, follow-ups, comments and agent replies you can read. Links inside code do not count. **Add asset** puts a link here too. You can remove a link you added by hand unless the text still links to it. To remove a mention from text, the link itself must go.
+
+**Changed** lists work the ticket made or edited, including pages you kept, a pull request or a download. When an asset belongs in both lists, it appears once, under **Changed**. Each list starts with its five newest items. Select **Show N more** to see the rest.
 
 Factory matches names and IDs without regard to case. It keeps the first ten distinct matches. Unknown names, ambiguous names and people without access stay plain text. Mentioning someone does not grant access. The usual **Answer** and **Send back** rules still apply. A comment that starts a Job never requests a separate reply.
 
@@ -76,7 +80,7 @@ An agent that works on a ticket, or that you mention in a comment, can write new
 - **After five starts in a row by agents**, the next ticket still gets its agent but waits for a person. The discussion says so and the person who asked gets a notice. A run started by a person, including by a comment or **Start again**, starts the count over.
 - **A note goes to the project's notes**, where the **New note** button would put it. The agent can mark it as a [decision or research](notebooks.md#page-types). A project without notes that you can write in takes no note.
 - **They show the agent's name**, a ticket under its title and a note in its **History**. They are made for the person who started the run or wrote the comment, with the rights that person has when the agent is done. Without access to the project any more, nothing is made.
-- **They also show on the ticket** under **Made here**, for people who can open them. A suggestion on a planning ticket does not. When you take one off, it stays off.
+- **They also show on the ticket** under **Changed**, for people who can open them. A suggestion on a planning ticket does not. When you take one off, it stays off.
 - **At most 5 notes and 10 tickets for each run**, and 512 KiB together. A file that is over a limit, is a link or has no title is not made. The answer lists it under **Not made** with the reason, and the rest of the run counts as usual.
 - **A run that fails or is stopped makes nothing.** On a GitHub project, a run that changes no file but leaves a note or ticket counts as done, without a pull request.
 - **Runs of a schedule** follow the same rules, for the person the schedule belongs to.

@@ -18,16 +18,30 @@ Then('the ticket belongs to {string}', async ({ page }, project: string) => {
   await expect(ticket.getByText(`: ${project}`)).toBeVisible();
 });
 Then('the agent answers {string}', ({ page }, words: string) => expect(page.getByText(words).first()).toBeVisible({ timeout: 45_000 }));
-When('I add {string} to what we made here', async ({ page }, title: string) => {
+When('I add {string} to the ticket assets', async ({ page }, title: string) => {
   const ticket = review(page);
   await ticket.getByRole('button', { name: 'Add asset', exact: true }).click();
   await ticket.getByRole('searchbox', { name: 'Find asset' }).fill(title);
   await ticket.getByRole('option').filter({ hasText: title }).click();
 });
-Then('I see {string} under Made here', async ({ page }, title: string) => {
-  const made = review(page).getByRole('region', { name: 'Made here' });
-  await expect(made.getByRole('link').filter({ hasText: title })).toBeVisible();
-  await expect(made.getByRole('button', { name: 'Remove ' + title + ' from ticket' })).toBeEnabled();
+Then('I see {string} under Changed', async ({ page }, title: string) => {
+  await expect(review(page).getByRole('region', { name: 'Changed' }).getByRole('link').filter({ hasText: title })).toBeVisible();
+});
+Then('I see {string} under Mentioned', async ({ page }, title: string) => {
+  const mentioned = review(page).getByRole('region', { name: 'Mentioned' });
+  await expect(mentioned.getByRole('link').filter({ hasText: title })).toBeVisible();
+  await expect(mentioned.getByRole('button', { name: 'Remove ' + title + ' from ticket' })).toBeEnabled();
+});
+When('I fold Mentioned', async ({ page }) => {
+  await review(page).getByRole('button', { name: 'Mentioned 1', expanded: true }).click();
+});
+Then('I see only the count under Mentioned', async ({ page }) => {
+  const list = review(page).getByRole('region', { name: 'Mentioned' });
+  await expect(list.getByRole('button', { name: 'Mentioned 1', expanded: false })).toBeVisible();
+  await expect(list.getByRole('link')).toHaveCount(0);
+});
+When('I reopen Mentioned', async ({ page }) => {
+  await review(page).getByRole('button', { name: 'Mentioned 1', expanded: false }).click();
 });
 When('I take {string} off this ticket', async ({ page }, title: string) => {
   await review(page).getByRole('button', { name: 'Remove ' + title + ' from ticket' }).click();

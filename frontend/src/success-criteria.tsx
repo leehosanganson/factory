@@ -284,7 +284,7 @@ export function useCriteria(id: string, rows: Criterion[], editable: boolean, cs
       <ul>{items}</ul>
     </section>}
     {message && <div id="criterion-message" className="discussion-error" data-message="error">{message}</div>}
-    {undo && !full && <div className="made-undo" data-message="note">Criterion removed.<button ref={undoButton} type="button" className="quiet" aria-disabled={busy} onClick={async () => {
+    {undo && !full && <div className="ticket-undo" data-message="note">Criterion removed.<button ref={undoButton} type="button" className="quiet" aria-disabled={busy} onClick={async () => {
       if (busy) return;
       const place = rows.some(row => row.id === undo.next) ? { above: undo.next } : {};
       if (await write({ text: undo.row.text, place })) {

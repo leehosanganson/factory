@@ -89,14 +89,11 @@ func (h *Handler) serveAssets(w http.ResponseWriter, r *http.Request, caller res
 func (h *Handler) namedAssets(ctx context.Context, person viewer, numbers []int64) (assetList, error) {
 	list := assetList{Assets: []assetRow{}}
 	var notebooks []string
-	for _, number := range numbers {
-		row, err := person.assetRow(ctx, number)
-		if errors.Is(err, restjobs.ErrNotFound) {
-			continue
-		}
-		if err != nil {
-			return assetList{}, err
-		}
+	rows, err := person.assetRows(ctx, numbers)
+	if err != nil {
+		return assetList{}, err
+	}
+	for _, row := range rows {
 		if row.File != "" && !slices.Contains(notebooks, row.Project) {
 			notebooks = append(notebooks, row.Project)
 		}
@@ -261,8 +258,12 @@ func (n notebookFiles) has(row assetRow) bool {
 		}
 		return false
 	}
+	return n.hasPage(row.File)
+}
+
+func (n notebookFiles) hasPage(file string) bool {
 	for _, page := range n.Pages {
-		if page.File == row.File {
+		if page.File == file {
 			return true
 		}
 	}

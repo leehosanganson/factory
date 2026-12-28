@@ -20,7 +20,7 @@ import './discussion.css';
 
 export type EntryPage = { steerable_job_id?: string; steerable_now?: boolean; mention_choices?: Mention[]; entries: Entry[]; has_more: boolean; next_cursor: string };
 export type DiscussionProps = {
-  made?: React.ReactNode;
+  ticketAssets?: React.ReactNode;
   readEntries: (id: string, cursor: string, signal: AbortSignal) => Promise<EntryPage>;
   sendComment: (text: string, key: string, steerJob?: string, stop?: boolean) => Promise<boolean>;
 };
@@ -102,7 +102,7 @@ function EntryTime({ created }: { created: string }) {
   return <time dateTime={created} title={date.toLocaleString()}>{updatedAgo(date)}</time>;
 }
 
-export function Discussion({ made, todo, actionable, run, agent, details, answering, decision, thread, threadJobs, threadReadOnly, threadPending, noteJobs = [], readEntries, sendComment }: Props) {
+export function Discussion({ ticketAssets, todo, actionable, run, agent, details, answering, decision, thread, threadJobs, threadReadOnly, threadPending, noteJobs = [], readEntries, sendComment }: Props) {
   const [entries, setEntries] = useState<Entry[]>();
   const [choices, setChoices] = useState<Mention[]>([]);
   const [failed, setFailed] = useState(false);
@@ -375,7 +375,7 @@ export function Discussion({ made, todo, actionable, run, agent, details, answer
     {(showRequest || todo) && <ol className="ticket-story">
       {request ? messageRow(todo ? { ...request, body: '' } : request, todo) : <li key="todo" className="thread-block" data-kind="request">{todo}</li>}
     </ol>}
-    {made}
+    {ticketAssets}
     {threadReadOnly && <p className="teammate-callout" role="note"><strong>Read only.</strong> You can comment, but only the submitter can send work back.</p>}
     {composerBlock}
     {messages >= 2 && <div className="discussion-tools" onMouseDown={event => {

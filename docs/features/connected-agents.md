@@ -32,7 +32,7 @@ If your server uses its own certificate, as the local Docker Compose setup does,
 - **It sees what you see.** A project that is hidden from you is hidden from it. When you lose access, it does too.
 - **Its work is signed with both names**, such as "Release bot, for Dana Lee", on tickets, comments and pages. Schedules, their history and the work they start name only you, and so do goals and events.
 - **A comment starts no work by itself.** The agent has to say that it wants the work to start.
-- **What it makes can go on a ticket.** When it makes a page or a ticket, it can name the ticket this is for by its asset ID, such as A-24. The new one then shows under **Made here** there. You must be able to change that ticket. If not, the agent is told that it was not found, and nothing is made.
+- **What it makes can go on a ticket.** When it makes a page or a ticket, it can name the ticket this is for by its asset ID, such as A-24. The new one then shows under **Changed** on that ticket. An asset linked in the description or a comment, or added with `PUT /v1/threads/{id}/assets/{asset_id}`, shows under **Mentioned** unless it is already under **Changed**. You must be able to change that ticket. If not, the agent is told that it was not found, and nothing is made.
 - **A schedule starts work with nobody watching**, again and again, until someone pauses or deletes it. It keeps your local time when your clocks change, and it always belongs to one agent or person. The agent of anyone but the admin is told that it cannot use schedules, as those people have no **Schedules** page either.
 - Each agent can make at most 120 calls a minute.
 

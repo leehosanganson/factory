@@ -5,7 +5,7 @@ import { movable, useTicketFields } from './ticket-fields';
 import { TicketMarks } from './ticket-marks';
 import { CriteriaCount, useCriteria } from './success-criteria';
 import type { CriterionChange } from './ticket-criteria';
-import { useMadeHere } from './made-here';
+import { useTicketAssets } from './ticket-asset-lists';
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Icon, IconButton, IconLink } from './icons';
 import { useChangeRequest, type PublishingProvider } from './change-request';
@@ -705,11 +705,11 @@ export function RequestReview(props: ReviewProps) {
     if (outcome.ok) setApproved(true);
     return outcome;
   }
-  const made = useMadeHere(thread, threadRepository, canAssign, assign.csrf, props.detailChanged);
+  const ticketAssets = useTicketAssets(thread, threadRepository, canAssign, assign.csrf, props.detailChanged);
   const criteria = useCriteria(thread.id, thread.criteria ?? [], threadMetaEditable && !!threadRepository, assign.csrf, props.detailChanged);
-  const shown = { id: latest?.id, pull: made.lines.some(line => line.icon === 'pullRequest' && line.href === latest?.pull_request?.url),
-    download: made.lines.some(line => line.icon === 'download' && line.row.job_id === latest?.id) };
-  const review = { ...props, made: <>{criteria.section}{made.section}</>, threadRepository, answering, approveThread };
+  const shown = { id: latest?.id, pull: ticketAssets.lines.some(line => line.icon === 'pullRequest' && line.href === latest?.pull_request?.url),
+    download: ticketAssets.lines.some(line => line.icon === 'download' && line.row.job_id === latest?.id) };
+  const review = { ...props, ticketAssets: <>{criteria.section}{ticketAssets.section}</>, threadRepository, answering, approveThread };
   const [editing, setEditing] = useState<'dates' | 'goal'>();
   const project = threadRepository && folderLabel(threadRepository);
   const fields = useTicketFields()(thread);
@@ -792,7 +792,7 @@ export function RequestReview(props: ReviewProps) {
             onClick={() => setEditing(editing === 'goal' ? undefined : 'goal')}>{threadGoal ? <><span className="visually-hidden">Change goal: </span>{threadGoal.name}</> : 'Goal'}</button>}
           {threadGoal && (threadReadOnly || editing === 'goal') && <a className="goal-link" href={'#goal/' + encodeURIComponent(threadGoal.id)}>Open {threadGoal.name}</a>}
         </div>
-        {made.triggerButton}
+        {ticketAssets.triggerButton}
         {criteria.trigger}
         {(missing || extra) && <IconButton icon={extra ? 'close' : 'plus'} label={extra ? 'Hide empty fields' : 'Add ticket fields'} aria-expanded={extra} onClick={() => { setExtra(!extra); setEditing(undefined); }}/>}
       </div>
