@@ -197,6 +197,9 @@ for (const colorScheme of themes) test(`hero ${colorScheme}`, async ({ browser }
     await hand.press(approve);
     await page.waitForTimeout(1500);
     await hand.press(page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }));
+    await page.waitForTimeout(400);
+    // The board moved sideways to show the new card. The film ends on whole lanes.
+    await page.locator('.ticket-lanes').evaluate((lanes) => lanes.scrollTo({ left: 0, behavior: 'smooth' }));
     await page.waitForTimeout(1500);
   });
   await page.close();

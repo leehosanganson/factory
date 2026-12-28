@@ -30,7 +30,7 @@ Assign a ticket to an agent to start work. Mention one in a comment to ask a que
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/ticket-dark.webp">
-  <img src="docs/media/ticket-light.webp" alt="A ticket that is ready to review: a checklist with two of three success criteria done, the decision and the pull request it made, a question from Theo that Pi answers, and the buttons Send back and Approve wait for Nora.">
+  <img src="docs/media/ticket-light.webp" alt="A ticket that is ready to review: a checklist with two of three success criteria done, the pull request and the note it made, a passed check, a question from Theo that Pi answers, and the buttons Send back and Approve wait for Nora.">
 </picture>
 
 ## Notes are the team's memory
