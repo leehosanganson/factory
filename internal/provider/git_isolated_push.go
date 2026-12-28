@@ -92,7 +92,9 @@ func pushRefused(code int, stdout, stderr, remote, refspec string) bool {
 			return false
 		}
 		status, ok := strings.CutPrefix(lines[1], "!\t"+refspec+"\t")
-		return ok && (strings.HasPrefix(status, "[remote rejected] (") || status == "[rejected] (non-fast-forward)" || status == "[rejected] (fetch first)")
+		// A failed ref update ("failed to update ref") is not proof: a proxy that
+		// repeats the request meets the branch its first request wrote.
+		return ok && (strings.HasPrefix(status, "[remote rejected] (") && strings.Contains(status, "declined") || status == "[rejected] (non-fast-forward)" || status == "[rejected] (fetch first)")
 	}
 	// Git fails during discovery, before sending the pack. A later HTTP
 	// failure (RPC failed) or a message from a hook is not proof.

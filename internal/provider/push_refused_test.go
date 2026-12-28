@@ -12,7 +12,7 @@ import (
 )
 
 func TestPublishPushRefusal(t *testing.T) {
-	for _, name := range []string{"hook", "missing", "non-fast-forward", "killed", "unknown"} {
+	for _, name := range []string{"hook", "missing", "non-fast-forward", "locked", "killed", "unknown"} {
 		t.Run(name, func(t *testing.T) {
 			worktree, commit := gitLabPushWorktree(t)
 			bare := t.TempDir()
@@ -28,6 +28,15 @@ func TestPublishPushRefusal(t *testing.T) {
 			case "non-fast-forward":
 				runGit(t, worktree, "-c", "user.name=Factory", "-c", "user.email=factory@localhost", "commit", "--allow-empty", "-qm", "later")
 				runGit(t, worktree, "push", "-q", bare, "HEAD:refs/heads/"+JobBranch(testJobID))
+			case "locked":
+				lock := filepath.Join(bare, "refs", "heads", JobBranch(testJobID)+".lock")
+				if err := os.MkdirAll(filepath.Dir(lock), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(lock, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				want = ErrUncertain
 			case "killed":
 				// The wrapper execs Git, so the hook kills the actual push process.
 				recordGitArgv(t, `export FACTORY_TEST_PUSH_PID=$$`)

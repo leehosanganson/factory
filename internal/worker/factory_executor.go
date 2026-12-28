@@ -338,7 +338,7 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 		if result.Err == nil || e.recordVerificationEvidence == nil {
 			return
 		}
-		if jobCtx.Err() == context.DeadlineExceeded {
+		if jobCtx.Err() == context.DeadlineExceeded && failure != restjobs.FailurePushRefused {
 			failure = restjobs.FailureTimeout
 		}
 		if failure != "" {

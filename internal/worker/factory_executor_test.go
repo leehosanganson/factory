@@ -1763,9 +1763,11 @@ func TestFactoryExecutorSuccessDoesNotDependOnAttemptCleanupMarker(t *testing.T)
 }
 
 func TestFactoryExecutorRefusedPush(t *testing.T) {
-	executor, _, _ := newExecutorFixture(t, "10s", restJobOutputLimit, &executorTestAgent{createFileDuringStage: "implement"})
+	executor, _, _ := newExecutorFixture(t, "3s", restJobOutputLimit, &executorTestAgent{createFileDuringStage: "implement"})
 	executor.server.Provider.Repositories = map[string]string{"trusted": "acme/widget"}
-	executor.provider = testJobPublisher(func(context.Context, restprovider.PublishRequest) (restprovider.Outcome, error) {
+	executor.provider = testJobPublisher(func(ctx context.Context, _ restprovider.PublishRequest) (restprovider.Outcome, error) {
+		// The refusal arrives together with the time limit and still counts.
+		<-ctx.Done()
 		return restprovider.Outcome{}, restprovider.ErrPushRefused
 	})
 	var evidence restjobs.VerificationEvidence
