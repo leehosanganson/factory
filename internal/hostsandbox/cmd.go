@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"os/exec"
+	"strings"
 	"sync/atomic"
 )
 
@@ -30,7 +31,29 @@ func (c *Cmd) Start() error {
 			return err
 		}
 	}
+	c.Env = withoutBuildVCS(c.Env)
 	return c.startSandbox()
+}
+
+// withoutBuildVCS adds -buildvcs=false to GOFLAGS, keeping other flags. The sandbox hides .git, so "go build" would stop
+// with "error obtaining VCS status". A nil env means the Worker's own, which the command would inherit.
+func withoutBuildVCS(env []string) []string {
+	if env == nil {
+		env = os.Environ()
+	}
+	out := make([]string, 0, len(env)+1)
+	flags := ""
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "GOFLAGS="); ok {
+			flags = v
+			continue
+		}
+		out = append(out, kv)
+	}
+	if flags != "" {
+		flags += " "
+	}
+	return append(out, "GOFLAGS="+flags+"-buildvcs=false")
 }
 
 // Wait waits for the command, and then until no process of the sandbox is left. The process group and the parent-death
