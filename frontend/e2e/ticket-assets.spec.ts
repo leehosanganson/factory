@@ -3,6 +3,7 @@ import { openReview, requestID, result, review } from './review-mock.js';
 import { mockEvents } from './tickets-mock.js';
 
 const note = { kind: 'page', asset_id: 'A-42', project: 'site', title: '🌱 Release plan', file: 'plan.md', type: 'decision', removable: true, at: '2026-12-28T10:00:00Z' };
+const brief = { ...note, title: 'Brief', asset_id: 'A-8' };
 const todo = { status: 'todo', task: 'Say hello\nWelcome new readers.' };
 const made = (page: Page) => review(page).getByRole('region', { name: 'Made here' });
 const add = (page: Page) => review(page).getByRole('button', { name: 'Add asset', exact: true });
@@ -32,7 +33,7 @@ test('a Todo without assets can be edited entirely by keyboard, without duplicat
     expect(route.request().postData()).toBeNull();
     const method = route.request().method();
     methods.push(method);
-    mock.thread.assets = method === 'PUT' ? [note] : [];
+    mock.assets = method === 'PUT' ? [note] : [];
     return route.fulfill(method === 'PUT' ? { json: note } : { status: 204 });
   });
   await search(page);
@@ -67,21 +68,53 @@ for (const failure of ['404', 'offline']) test(`failed add rolls back: ${failure
 
 test('removal survives a live read and Undo keeps the new arrival', async ({ page }) => {
   const events = await mockEvents(page);
-  const mock = await openReview(page, { thread: { assets: [note] } });
+  const mock = await openReview(page, { assets: [note] });
   const hold = gate();
   await page.route(path, async route => {
     await hold.promise;
-    return route.fulfill(route.request().method() === 'PUT' ? { json: note } : { status: 204 });
+    const put = route.request().method() === 'PUT';
+    mock.assets = [brief, ...(put ? [note] : [])];
+    return route.fulfill(put ? { json: note } : { status: 204 });
   });
   await made(page).getByRole('button', { name: /Remove/ }).click();
   await expect(made(page)).toHaveCount(0);
-  mock.thread.assets = [{ ...note, title: 'Brief', asset_id: 'A-8' }, note];
+  mock.assets = [brief, note];
   await events.send([requestID]);
   await expect(made(page).getByText('Brief', { exact: true })).toBeVisible();
   await expect(made(page).getByRole('link')).toHaveCount(1);
   hold.resolve();
   await review(page).getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(made(page).getByRole('link')).toHaveCount(2);
+});
+
+test('after an add the list is the one the server has, also when the asset may no longer be opened', async ({ page }) => {
+  const mock = await openReview(page, { thread: todo, jobs: [], assets: [brief] });
+  const hold = gate();
+  await page.route(path, async route => {
+    await hold.promise;
+    return route.fulfill({ json: note });
+  });
+  await search(page);
+  await expect(made(page).getByRole('link')).toHaveCount(2);
+  // While the change is saved, somebody else adds an asset and this person loses the project of the note.
+  mock.assets = [{ ...note, title: 'Budget', asset_id: 'A-9' }, brief];
+  hold.resolve();
+  await expect(made(page).getByRole('link')).toHaveText([/Budget/, /Brief/]);
+  await expect(made(page).getByRole('button', { name: /Remove Budget/ })).toBeEnabled();
+  await expect(review(page).getByText('Release plan')).toHaveCount(0);
+});
+
+test('focus stays on the ticket when Undo goes away', async ({ page }) => {
+  const mock = await openReview(page, { thread: todo, jobs: [], assets: [note] });
+  await page.route(path, route => {
+    mock.assets = [];
+    return route.fulfill({ status: 204 });
+  });
+  await made(page).getByRole('button', { name: /Remove/ }).press('Enter');
+  const undo = review(page).getByRole('button', { name: 'Undo', exact: true });
+  await expect(undo).toBeFocused();
+  await expect(undo).toHaveCount(0, { timeout: 12_000 });
+  await expect(add(page)).toBeFocused();
 });
 
 test('phone: new assets leave the draft and the reading position alone', async ({ page }) => {
@@ -93,7 +126,7 @@ test('phone: new assets leave the draft and the reading position alone', async (
   const field = review(page).locator('textarea').first();
   await field.fill('Keep this draft');
   const top = await field.evaluate(el => el.getBoundingClientRect().top);
-  mock.thread.assets = [note];
+  mock.assets = [note];
   await events.send([requestID]);
   await expect(made(page)).toBeVisible();
   await expect(field).toBeFocused();
@@ -101,7 +134,7 @@ test('phone: new assets leave the draft and the reading position alone', async (
   await expect.poll(() => field.evaluate(el => el.getBoundingClientRect().top)).toBeCloseTo(top, 0);
   const row = review(page).locator('[data-kind=comment]').nth(1);
   const before = await row.evaluate(el => { el.scrollIntoView(); return el.getBoundingClientRect().top; });
-  mock.thread.assets = [{ ...note, asset_id: 'A-8' }, note];
+  mock.assets = [{ ...note, asset_id: 'A-8' }, note];
   await events.send([requestID]);
   await expect(made(page).getByRole('link')).toHaveCount(2);
   await expect.poll(() => row.evaluate(el => el.getBoundingClientRect().top)).toBeCloseTo(before, 0);
@@ -111,7 +144,7 @@ for (const readOnly of [true, false]) test(readOnly ? 'readers can only open ass
   const assets = Array.from({ length: 6 }, (_, i) => ({ ...note, title: i === 0 ? 'a'.repeat(200) : 'Plan ' + i, asset_id: `A-${10 + i}`,
     by: { name: i ? 'Mia Chan' : 'Mira Chen', kind: 'person', id: String(i) } }));
   await page.setViewportSize({ width: 390, height: 844 });
-  await openReview(page, { readOnly, thread: { assets, completed_at: readOnly ? undefined : note.at } });
+  await openReview(page, { readOnly, assets, thread: { completed_at: readOnly ? undefined : note.at } });
   await expect(add(page)).toHaveCount(0);
   await expect(made(page).getByRole('link')).toHaveCount(5);
   await expect(made(page).getByRole('img', { name: 'Mira Chen' })).toBeVisible();
@@ -125,7 +158,7 @@ for (const readOnly of [true, false]) test(readOnly ? 'readers can only open ass
 test('review keeps its decision and files but does not repeat visible links', async ({ page }) => {
   const pull = { kind: 'pull_request', number: 3, url: 'https://github.com/example/site/pull/3', removable: false };
   const assets = [pull, { kind: 'download', files: 2, job_id: 'run-1', removable: false }, { ...pull, url: 'javascript:alert(1)' }, { kind: 'future' }];
-  await openReview(page, { thread: { assets }, jobs: [result({ download: true })] });
+  await openReview(page, { assets, jobs: [result({ download: true })] });
   await expect(made(page).getByRole('link')).toHaveCount(2);
   await expect(made(page).getByRole('button', { name: /Remove/ })).toHaveCount(0);
   await expect(review(page).locator(`a[href="${pull.url}"]`)).toHaveCount(1);

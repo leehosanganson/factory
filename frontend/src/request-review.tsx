@@ -3,7 +3,7 @@ import { ProjectPictureMark } from './project-pictures';
 import { projectHref } from './project-groups';
 import { movable, useTicketFields } from './ticket-fields';
 import { TicketMarks } from './ticket-marks';
-import { useMadeHere, type SaveAsset } from './made-here';
+import { useMadeHere } from './made-here';
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Icon, IconButton, IconLink } from './icons';
 import { useChangeRequest, type PublishingProvider } from './change-request';
@@ -436,7 +436,7 @@ function WebsiteSteps() {
 const date = (value: string) => new Date(value).toLocaleString();
 
 type ReviewProps = DiscussionProps & {
-  saveAsset: SaveAsset;
+  assetsChanged: (id: string) => Promise<void>;
   limitationWords: Record<string, string>;
   thread: Thread;
   threadJobs: Job[];
@@ -696,7 +696,7 @@ export function RequestReview(props: ReviewProps) {
     if (outcome.ok) setApproved(true);
     return outcome;
   }
-  const made = useMadeHere(thread, threadRepository, canAssign, assign.csrf, props.saveAsset);
+  const made = useMadeHere(thread, threadRepository, canAssign, assign.csrf, props.assetsChanged);
   const shown = { id: latest?.id, pull: made.lines.some(line => line.icon === 'pullRequest' && line.href === latest?.pull_request?.url),
     download: made.lines.some(line => line.icon === 'download' && line.row.job_id === latest?.id) };
   const review = { ...props, made: made.section, threadRepository, answering, approveThread };

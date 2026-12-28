@@ -51,7 +51,7 @@ func threadLines(t *testing.T, body []byte) []threadLine {
 	if err := json.Unmarshal(body, &answer); err != nil {
 		t.Fatal(err)
 	}
-	if answer.Assets == nil && strings.Contains(string(body), `"assets"`) {
+	if len(answer.Assets) == 0 && strings.Contains(string(body), `"assets"`) {
 		t.Fatalf("an empty list is in the answer: %s", body)
 	}
 	lines := make([]threadLine, len(answer.Assets))

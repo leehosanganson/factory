@@ -40,7 +40,8 @@ func sortThreadAssets(assets []ThreadAsset) {
 }
 
 func checkLinkedAsset(asset ThreadAsset) error {
-	if asset.Origin != ThreadAssetRun && asset.Origin != ThreadAssetTool {
+	if asset.Number <= 0 || asset.Origin != ThreadAssetRun && asset.Origin != ThreadAssetTool ||
+		asset.AddedByKind != "person" && asset.AddedByKind != "agent" {
 		return ErrInvalidInput
 	}
 	return nil

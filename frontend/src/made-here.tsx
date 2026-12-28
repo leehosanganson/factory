@@ -47,9 +47,7 @@ function AssetSearch({ project, excluded, pick, close }: {
   </div>;
 }
 
-export type SaveAsset = (ticket: string, id: string, added?: TicketAsset) => void;
-
-export function useMadeHere(thread: Thread, project: string, editable: boolean, csrf: string, saved: SaveAsset) {
+export function useMadeHere(thread: Thread, project: string, editable: boolean, csrf: string, changed: (ticket: string) => Promise<void>) {
   const [expanded, setExpanded] = useState(false);
   const [search, setSearch] = useState(false);
   const [pending, setPending] = useState<{ id: string; added?: TicketAsset }>();
@@ -63,7 +61,10 @@ export function useMadeHere(thread: Thread, project: string, editable: boolean, 
   useEffect(() => {
     if (!undo) return;
     if (trigger.current === document.activeElement) undoButton.current?.focus();
-    const timer = window.setTimeout(() => setUndo(undefined), 8000);
+    const timer = window.setTimeout(() => {
+      if (undoButton.current === document.activeElement) trigger.current?.focus({ preventScroll: true });
+      setUndo(undefined);
+    }, 8000);
     return () => window.clearTimeout(timer);
   }, [undo]);
   function close() {
@@ -78,14 +79,16 @@ export function useMadeHere(thread: Thread, project: string, editable: boolean, 
     setUndo(undefined);
     setPending({ id, added: add ? row : undefined });
     try {
-      const response = await api<TicketAsset>(`/v1/threads/${encodeURIComponent(thread.id)}/assets/${encodeURIComponent(id)}`,
+      await api(`/v1/threads/${encodeURIComponent(thread.id)}/assets/${encodeURIComponent(id)}`,
         { method: add ? 'PUT' : 'DELETE', signal: AbortSignal.timeout(15000) }, csrf);
-      saved(thread.id, id, add ? response : undefined);
+      await changed(thread.id);
       if (!add) setUndo(row);
       announce(add ? 'Asset added.' : 'Asset removed. Undo available.');
     } catch (err) {
       const next = (err as ApiError).status === 404 ? 'Check access.' : 'Try again.';
       setError(`Could not ${add ? 'add' : 'remove'} asset. ${next}`);
+      // The server may have saved it although the answer got lost.
+      await changed(thread.id);
     } finally {
       setPending(undefined);
     }

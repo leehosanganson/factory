@@ -144,6 +144,11 @@ func runThreadAssets(t *testing.T, open func(*testing.T) ThreadStore) {
 		if err := store.LinkThreadAsset(t.Context(), id, person); !errors.Is(err, ErrInvalidInput) {
 			t.Errorf("a link past the rights of a person: %v", err)
 		}
+		for _, bad := range []ThreadAsset{byRun(0, ""), {Number: 6, Origin: ThreadAssetRun}} {
+			if err := store.LinkThreadAsset(t.Context(), id, bad); !errors.Is(err, ErrInvalidInput) {
+				t.Errorf("%+v is linked: %v", bad, err)
+			}
+		}
 		if _, err := store.AssignThreadOwnerAs(id, "alice", false, "bob"); err != nil {
 			t.Fatal(err)
 		}

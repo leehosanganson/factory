@@ -10,7 +10,7 @@ import { leavePresence } from './ticket-presence';
 import { ConfirmHost, confirmLayer } from './layer';
 import { Announcer, useAnnounce, announce } from './announcer';
 import { forgetActions, leavePage, leaveToast, notify, runAction, ToastSlot, UndoShortcut } from './actions';
-import { changeAsset, type TicketAsset } from './ticket-assets';
+import type { TicketAsset } from './ticket-assets';
 import { ThreadBoard, type ThreadRequest } from './thread-board';
 import { ListError, LoadingRows, Page, PageNotices } from './page';
 import { InboxList, type Notification } from './inbox';
@@ -769,7 +769,7 @@ function App() {
       const last = result.jobs?.at(-1);
       const read = withSaved(savedFields.current, {
         outcome: last?.status === 'failed' ? 'failed' : last?.status === 'canceled' ? 'stopped' : undefined,
-        stopping: last?.stopping, queued: last?.status === 'queued', ...result.thread, assets: result.assets ?? result.thread.assets,
+        stopping: last?.stopping, queued: last?.status === 'queued', ...result.thread, assets: result.assets,
       }, order);
       setUnavailable('');
       setThread(read);
@@ -820,11 +820,10 @@ function App() {
     applyFields(id, fields);
   }
 
-  function saveAsset(id: string, assetID: string, added?: TicketAsset) {
-    if (activeThreadID.current !== id) return;
-    // Ignore detail reads started before the write, but keep other assets that arrived during it.
-    threadDetailApplied.current = ++threadReadOrder.current;
-    setThread(current => current?.id === id ? { ...current, assets: changeAsset(current.assets, assetID, added) } : current);
+  // assetsChanged reads the open ticket again. The server alone knows the order, the limit and what this person may
+  // still open. A read that started before the change cannot replace this one.
+  async function assetsChanged(id: string) {
+    if (activeThreadID.current === id) await inspectThread(id, undefined, true);
   }
 
   function selectThread(id: string, action?: CardAction) {
@@ -1202,7 +1201,7 @@ function App() {
     <section className="thread-review" aria-label={fullPage ? "Ticket review" : undefined}>
       {notice && <div className="notice error" data-message="error">{notice}</div>}
       {thread?.id === requestID ? <RequestReview
-        key={thread.id} thread={thread} saveAsset={saveAsset} threadJobs={threadJobs} threadReadOnly={threadReadOnly}
+        key={thread.id} thread={thread} assetsChanged={assetsChanged} threadJobs={threadJobs} threadReadOnly={threadReadOnly}
         threadHeading={threadHeading} session={session} firstRequestID={firstRequestID}
         threadGoal={threadGoal} setThreadGoal={setThreadGoal} projectSource={projectSource}
         limitationWords={limitationWords} threadPending={threadPending} assign={assign} applyDates={applyFields}

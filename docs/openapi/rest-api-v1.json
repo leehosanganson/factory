@@ -882,7 +882,7 @@
         "operationId": "removeThreadAsset",
         "summary": "Take an asset off a request",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
-        "description": "Takes an asset off a request and keeps the asset itself. A later run does not put it back. The same principals may do so as may add one. Taking off an asset that is not there also answers 204.",
+        "description": "Takes an asset off a request and keeps the asset itself. A later run does not put it back. The same principals may do so as may add one. Taking off an asset that is not there also answers 204, and so does a page that was deleted, for those who may open its project.",
         "security": [{ "bearerAuth": [] }],
         "responses": {
           "204": { "description": "The asset is not on the request." },
