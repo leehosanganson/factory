@@ -4,6 +4,7 @@ import { flushSync } from 'react-dom';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useFolderLabel } from './folder-names';
+import { setupNeeds } from './setup-checklist';
 import { RepositoryField } from './repository-field';
 import { agentLabel, AgentField, threadAgentLabel, type AgentChoice } from './agent-field';
 import { loadDrafts, loadFolded, loadTrayOpen, saveDrafts, saveFolded, saveTrayOpen, type StoredDraft, type TicketDetails } from './draft-storage';
@@ -604,6 +605,9 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   const jump = !waitingOnly && firstAnswer && firstAnswer !== visibleAnswer && <button type="button" className="answer-jump" onClick={() => onSelect(firstAnswer, 'answer')}>
     <span className="jump-short" aria-hidden="true">Needs you </span>{awaitingAnswer.length}<span className="jump-words"> {awaitingAnswer.length === 1 ? 'ticket needs' : 'tickets need'} you</span>
   </button>;
+  // A late ticket count must not add a row above the setup steps on a phone.
+  const belowSetup = phone && !onScope && setupNeeds(!queueBlocked, repositories ?? []).length > 0;
+  const ticketTools = <>{scopeSwitch}{waitingToggle}{jump}</>;
   const tools = <>
     <div className="board-waits">
       {phone && <IconButton icon="search" label="Search Factory" onClick={() => document.dispatchEvent(new Event('factory-search'))}/>}
@@ -619,7 +623,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
         {filterWords && <IconButton icon="close" label="Clear filters" onClick={clearFilters}/>}
       </span>
     </div>
-    <div className={phone ? 'board-tools is-line' : 'board-tools'}>{scopeSwitch}{waitingToggle}{jump}</div>
+    <div className={phone ? 'board-tools is-line' : 'board-tools'}>{!belowSetup && ticketTools}</div>
     <RequestComposer labels={kanban || !threads.length ? labelNames : undefined} repositories={repositories} agents={agents} people={people} queueBlocked={queueBlocked} pending={pending !== null} onOpen={() => { if (scope === 'project') onScope?.('mine'); }} onCreate={create} onAddTicket={onAddTicket}/>
   </>;
 
@@ -629,6 +633,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
     {noMatches && <p data-message="note">No matching tickets{morePages && ' in the loaded history'} <IconButton icon="close" label="Clear search" onClick={() => { filterButton.current?.focus({ preventScroll: true }); setQuery(''); }} /></p>}
   </>}>
     {intro}
+    {belowSetup && <div className="board-tools is-line">{ticketTools}</div>}
     <section ref={filters} id="board-filters" className="board-filters" aria-label="Filter and sort" hidden={!filtersOpen}>
       {phone && filterWords && <IconLink icon="digest" label="This week" href="#digest" />}
       <div className="board-filter-fields">

@@ -278,7 +278,7 @@ test.describe('weekly digest', () => {
     await expect(page.locator('.digest-group h2')).toHaveText([/Mia 1$/, /Zoe 3$/, 'No owner 1', /Amy 5$/, 'Coming up 1']);
     await expect(page.locator('.digest-group h2 > .row-mark > .ticket-face')).toHaveText(['MA', 'ZE', 'AY']);
     await expect(page.locator('[data-digest-id] .digest-title')).toHaveText(['Row broke', 'Row ask', 'Row ready', 'Row zdone', 'Row orphan', 'Row calm', 'Row wait', 'Row stopping', 'Row halted', 'Row adone']);
-    const tones: Record<string, string> = { broke: 'bad', ask: 'warn', orphan: 'warn', ready: 'accent', calm: 'accent', wait: 'muted', stopping: 'ink-soft', halted: 'ink-soft', zdone: 'ok' };
+    const tones: Record<string, string> = { broke: 'bad', ask: 'warn', orphan: 'warn', ready: 'review', calm: 'review', wait: 'muted', stopping: 'ink-soft', halted: 'ink-soft', zdone: 'ok' };
     for (const [id, tone] of Object.entries(tones)) {
       const colours = await page.locator(`[data-digest-id="${id}"] .digest-status`).evaluate((word, token) => {
         const probe = document.createElement('i');

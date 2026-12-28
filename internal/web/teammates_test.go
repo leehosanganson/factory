@@ -373,6 +373,8 @@ func TestTeammateCannotReachOperatorEndpoints(t *testing.T) {
 	for _, call := range []struct{ method, path, body string }{
 		{http.MethodGet, "/ui/api/v1/teammates", ""},
 		{http.MethodPost, "/ui/api/v1/teammates", `{"name":"Eve","username":"eve"}`},
+		{http.MethodPost, teammatesPath + "/email", `{"username":"dana","email":"test@example.org"}`},
+		{http.MethodPost, teammatesPath + "/enabled", `{"username":"dana","enabled":false}`},
 		{http.MethodPost, "/ui/api/v1/teammates/reset", `{"username":"dana"}`},
 		{http.MethodPost, "/ui/api/v1/teammates/remove", `{"username":"dana"}`},
 	} {

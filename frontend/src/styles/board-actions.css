@@ -89,12 +89,14 @@
 .status-chip { display: inline-flex; align-items: center; padding: 2px var(--space-2); border-radius: 999px; font-size: var(--text); font-weight: 500; }
 .status-chip[data-tone="warn"] { color: var(--warn); background: var(--warn-tint); }
 .status-chip[data-tone="accent"] { color: var(--accent); background: var(--accent-tint); }
+.status-chip[data-tone="review"] { color: var(--review); background: color-mix(in srgb, var(--review) 9%, var(--panel)); }
 .status-chip[data-tone="muted"] { color: var(--muted); background: var(--sunk); }
 .status-chip[data-tone="ok"] { color: var(--ok); background: var(--ok-tint); }
 .status-chip[data-tone="neutral"] { color: var(--ink-soft); background: var(--hover); }
 .status-chip[data-tone="bad"] { color: var(--bad); background: var(--bad-tint); }
 .lane-heading[data-tone="warn"] svg { color: var(--warn); }
 .lane-heading[data-tone="accent"] svg { color: var(--accent); }
+.lane-heading[data-tone="review"] svg { color: var(--review); }
 .lane-heading[data-tone="ok"] svg { color: var(--ok); }
 .lane-heading[data-tone="bad"] svg { color: var(--bad); }
 /* A finished request's check result is one small icon beside its status, not a second chip. */

@@ -51,6 +51,7 @@
 .asset-status[data-tone=warn] { color: var(--warn); }
 .asset-status[data-tone=ok] { color: var(--ok); }
 .asset-status[data-tone=accent] { color: var(--accent); }
+.asset-status[data-tone=review] { color: var(--review); }
 .asset-status[data-tone=bad] { color: var(--bad); }
 .asset-grid .asset-card[data-kind=file] .asset-image { order: -1; height: 132px; flex: none; }
 .asset-image :is(.page-picture, img) { display: block; width: 100%; height: 100%; object-fit: cover; }
@@ -92,6 +93,7 @@
 .command-mark:is([data-tone="muted"], [data-tone="neutral"]) { color: var(--muted); }
 :is(.every-mark, .command-mark)[data-tone="warn"] { color: var(--warn); }
 :is(.every-mark, .command-mark)[data-tone="accent"] { color: var(--accent); }
+:is(.every-mark, .command-mark)[data-tone="review"] { color: var(--review); }
 :is(.every-mark, .command-mark)[data-tone="ok"] { color: var(--ok); }
 :is(.every-mark, .command-mark)[data-tone="bad"] { color: var(--bad); }
 .every-title { grid-area: title; display: flex; align-items: center; gap: 4px; min-width: 0; }

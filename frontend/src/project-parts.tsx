@@ -17,7 +17,7 @@ export function RequestRow({ thread, finished }: { thread: Thread; finished?: bo
   const title = threadLabel(thread);
   const turn = thread.owner || thread.mine ? personTurn(thread) : undefined;
   return <div className="project-row">
-    <span role="img" aria-label={status.word} title={status.word} className={`project-mark ${status.tone}`}><StateMark state={status.key}/></span>
+    <span role="img" aria-label={status.word} title={status.word} className="project-mark" data-tone={status.tone}><StateMark state={status.key}/></span>
     <a href={`#request/${encodeURIComponent(thread.id)}`} title={title}><span className="two-lines">{title}</span></a>
     <Updated time={time}/>
     {turn ? <TurnFace turn={turn}/> : agent ? <Face name={agent} agent/> : thread.owner && <Face name={thread.owner_name || thread.owner}/>}

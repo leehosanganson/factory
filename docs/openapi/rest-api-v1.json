@@ -5,6 +5,21 @@
     "version": "1.32.0",
     "description": "Authenticated API for submitting and inspecting bounded Factory jobs and direct-request Threads, with an optional shared-secret HTTP Worker pull API on PostgreSQL-backed Controllers. A successful agent process or PR publication is not an independent correctness verdict. Named submitters can create schedules they own, and named operators can create schedules attributed to their own principal identity and manage schedules across owners. The legacy shared operator credential retains schedule list/get/mutate access but cannot create schedules. A bounded server dispatcher admits each due occurrence as a ticket, with a Job in it when an agent does the work, and reports pending and skipped occurrences in schedule responses."
   },
+  "x-dashboard-paths": {
+    "description": "These routes belong to the dashboard, not the REST bearer-token API. Teammate routes need a setup-directory operator session. Changes require a same-origin Origin and X-CSRF-Token.",
+    "/ui/api/v1/teammates": {
+      "get": { "summary": "List members. Each record includes email (empty if absent), has_password, enabled, must_change_password, two_step and sign_in_providers. Invites are listed separately." },
+      "post": { "summary": "Send name and either username or email. Returns 201 with teammate (including the assigned username) and starting_password once. Invalid email: 400 email_invalid. Duplicate: 409 email_taken." }
+    },
+    "/ui/api/v1/teammates/email": {
+      "post": { "summary": "Send username and email. An empty string clears the address. Returns 200 with teammate, 400 email_invalid or 409 email_taken." }
+    },
+    "/ui/api/v1/teammates/enabled": {
+      "post": { "summary": "Send username and a boolean enabled. Returns 200 with teammate. Off ends sessions and blocks sign-in and agent keys. The admin and removed members cannot be switched (409)." }
+    },
+    "/ui/login": { "post": { "summary": "The username form field also accepts a case-insensitive sign-in email. A successful account reply includes the person's email if set." } },
+    "/ui/session": { "get": { "summary": "A signed-in account receives its own email if set." } }
+  },
   "paths": {
     "/v1/webhooks/github/issues": {
       "post": {

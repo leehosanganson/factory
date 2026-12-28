@@ -32,6 +32,15 @@ for (const role of ['operator', 'submitter'] as const) test(`one list with perso
   await expect(page.getByRole('button', { name: 'Edit agent' })).toHaveCount(role === 'operator' ? 1 : 0);
 });
 
+test('the profile header starts at the same edge as the user', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await team(page);
+  await openAgent(page, '#agents/claude', info);
+  const profile = page.locator('.agent-head');
+  await expect(profile).toBeVisible();
+  expect((await page.locator('h1').boundingBox())!.x).toBeCloseTo((await profile.boundingBox())!.x, 0);
+});
+
 test('a conflicting profile keeps the whole draft across reload and shows the other version', async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const { agent, mock } = await team(page);
@@ -81,7 +90,7 @@ test('compute status, checks, agents, rename, pause, resume and confirmed remova
   await openAgent(page, '#agents/claude', info);
   const main = page.getByRole('main');
   await main.getByRole('link', { name: 'mac-mini' }).click();
-  await expect(main.locator('.agent-head .agent-state')).toHaveText('Needs update');
+  await expect(main.locator('.agent-head .agent-state')).toHaveText('Update Factory');
   await expect(main.getByText('Choose a model')).toBeVisible();
   await expect(main.getByText('Ready', { exact: true })).toBeVisible();
   const builder = main.getByRole('link', { name: 'Builder' });
@@ -184,6 +193,13 @@ test('a harness without a catalogue can test a typed model or return to its defa
 
 for (const kept of [{ provider: 'anthropic', model: 'sonnet' }, { provider: 'local', model: 'typed-model' }, { provider: '', model: '' }]) {
   const name = kept.model || 'Harness default';
+  test(`a member sees ${name} after a failed choice`, async ({ page }, info) => {
+    const { agent } = await team(page);
+    agent.settings = { ...agent.settings, model: 'opus', confirmed: false, status: 'failed', in_use: kept };
+    await openAgent(page, '#agents/claude', info, 'submitter');
+    await expect(page.locator('.agent-row').filter({ hasText: 'Model' })).toHaveText('Model' + name);
+  });
+
   test(`a failed choice keeps ${name} in use and going back only saves`, async ({ page }, info) => {
     const { agent, mock } = await team(page);
     agent.settings = { ...agent.settings, model: 'opus', confirmed: false, status: 'failed', failure_reason: 'model_unavailable', in_use: kept };

@@ -12,7 +12,6 @@ import { ProjectPeopleButton, useProjectAccess, type ProjectPeople } from './pro
 import type { ProjectSource } from './project-source';
 import { plural, type Session } from './request-review';
 import { SetupChecklist, setupNeeds, useTeam } from './setup-checklist';
-import { unknownPerson } from './version-makers';
 
 const sections = {
   'ai-model': 'Users',
@@ -58,16 +57,6 @@ function Row({ section, status, label, href = `#settings/${section}`, tone = 'id
   </a></li>;
 }
 
-// TeamFaces shows who is on the team, then the invites nobody has used yet as one dashed face.
-function TeamFaces({ names, invites }: { names: string[]; invites: number }) {
-  const shown = names.slice(0, 4);
-  return <span className="team-faces" role="img" aria-label={[`${names.length} active`, invites && `${plural(invites, 'invite')} pending`].filter(Boolean).join(', ')}>
-    {shown.map((name, index) => <Face key={index} name={name || unknownPerson} captioned/>)}
-    {names.length > shown.length && <span className="ticket-face">+{names.length - shown.length}</span>}
-    {invites > 0 && <span className="ticket-face is-invited">+{invites}</span>}
-  </span>;
-}
-
 function useStatus<T>(path: string | undefined) {
   const [result, setResult] = useState<T | null>();
   useEffect(() => {
@@ -90,7 +79,7 @@ function agentStatus(snapshot: Snapshot | undefined | null): { status: string; t
   if (snapshot === undefined) return { status: 'Checking…' };
   if (!snapshot) return { status: 'Status unavailable' };
   const settings = snapshot.agents?.find(agent => agent.ready)?.settings ?? snapshot.settings;
-  if (snapshot.execution_ready) return { status: '', tone: 'ok' };
+  if (snapshot.execution_ready) return { status: '' };
   if (snapshot.worker_online && settings?.status === 'failed') return { status: 'Agent check failed', tone: 'failed' };
   return { tone: 'todo', status: !snapshot.worker_online ? 'Helper offline' : settings?.status === 'pending' ? 'Checking agent…' : 'Set up agent' };
 }
@@ -164,6 +153,7 @@ export function SettingsOverview({ retry, session, source, alertsOn, browserStat
   // Avoid a request per project on the overview.
   const check = useStatus<{ preset: ProjectCheckPreset }>(known && projects.length === 1 ? projectChecksPath(projects[0]) : undefined);
   const agent = agentStatus(harness);
+  const members = team.state === 'known' && [team.members && plural(team.members, 'member'), team.invites && plural(team.invites, 'invite')].filter(Boolean).join(' · ');
   const failed = source?.githubFailed || (source && !known) || harness === null || team.state === 'failed' || intakeFailed || check === null;
   const message = failed ? 'Factory could not load some settings. Check your connection.' : '';
   useAnnounce(message, 'assertive');
@@ -175,17 +165,14 @@ export function SettingsOverview({ retry, session, source, alertsOn, browserStat
     {failed && <ListError message={message} retry={retry}/>}
     {session.account_name && <div className="settings-profile">
       <Face name={session.account_name} captioned/>
-      <div><strong>{session.account_name}</strong><span>{session.sign_in_off ? 'Sign-in off' : 'Operator'}</span></div>
+      <div><strong>{session.account_name}</strong><span>{session.sign_in_off ? 'Sign-in off' : 'Admin'}</span></div>
       {session.password_login && !session.sign_in_off && <a href="#account">Account</a>}
     </div>}
     {(showSetup || setupNeeds(harness?.execution_ready ?? ready, repositories).length > 0) && <SetupChecklist expanded={showSetup} loading={!source} githubFailed={source?.githubFailed} notebooks={source?.notebooks} csrf={csrf} team={team} agentFailed={harness === null} executionReady={harness?.execution_ready ?? ready} repositories={repositories} folders={folders} github={github} alertsOn={alertsOn}/>}
     <section className="settings-group" aria-labelledby="team-settings">
       <h2 id="team-settings">Workspace</h2>
       <ul className="settings-list">
-        <Row section="users" href="#users" tone={agent.tone} status={<>
-          {agent.status}
-          {team.state === 'known' && (team.members > 0 || team.invites > 0) && <TeamFaces names={team.names} invites={team.invites}/>}
-        </>}/>
+        <Row section="users" href="#users" tone={agent.tone} status={agent.status || members || 'Agent ready'}/>
         {(compute || computeFailed) && <Row section="compute" status={compute ? compute.filter(row => row.online).length + ' online' : 'Status unavailable'}/>}
         <Row section="activity" status="Sessions and runs"/>
         <Row section="notifications" tone={alertsOn ? 'ok' : 'idle'} status={alertsOn ? '' : browserStatus === 'Off in this browser' ? 'Off' : browserStatus}/>

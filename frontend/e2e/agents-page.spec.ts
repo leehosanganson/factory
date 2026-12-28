@@ -55,7 +55,7 @@ for (const size of sizes) {
       await signInAs(page, info, role);
       await openAgents(page);
       await expect(row(page, 'Toolsmith')).toHaveText('TOToolsmithClaude CodeWorking');
-      await expect(row(page, 'Codex')).toHaveText('CXCodexCodexNot ready');
+      await expect(row(page, 'Codex')).toHaveText('COCodexCodexNot ready');
       await expect(page.locator('[data-page="users"]').getByRole('textbox')).toHaveCount(0);
       await noProblems(page);
 
@@ -99,9 +99,9 @@ for (const size of sizes) {
     await expect(name).toBeFocused();
     await expect(name).toHaveValue('Claude Code');
     await name.fill('Toolsmith');
-    await expect(preview).toHaveText('TH');
-    await initials.fill('to');
     await expect(preview).toHaveText('TO');
+    await initials.fill('ts');
+    await expect(preview).toHaveText('TS');
     await noProblems(page);
     if (size.width < 640) expect((await dialog.getByRole('button', { name: 'Save', exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
 
@@ -113,10 +113,10 @@ for (const size of sizes) {
     mock.refuse = undefined;
     await dialog.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(dialog).toHaveCount(0);
-    expect(mock.writes.at(-1)).toEqual({ action: 'name', agent: 'claude', name: 'Toolsmith', initials: 'to' });
+    expect(mock.writes.at(-1)).toEqual({ action: 'name', agent: 'claude', name: 'Toolsmith', initials: 'ts' });
     await expect(edit).toBeFocused();
     await expect(title(page)).toHaveText('Toolsmith');
-    await expect(mark(page)).toHaveText('TO');
+    await expect(mark(page)).toHaveText('TS');
     // The program keeps its own row, and nobody needed the test to run again.
     await expect(fact(page, 'Agent harness')).toHaveText('Claude Code');
     await expect(main(page).locator('.agent-head .agent-state')).toHaveText('Ready');
@@ -125,7 +125,7 @@ for (const size of sizes) {
     await page.evaluate(() => { window.location.hash = '#workbench'; });
     await page.locator('[data-thread-id="bread"]').locator('xpath=ancestor::article[1]').getByRole('button', { name: 'Assignee: No one' }).click();
     const option = page.getByRole('menu', { name: 'Assignee' }).getByRole('menuitemradio', { name: /^Toolsmith/ });
-    await expect(option.locator('[data-face]')).toHaveText('TO');
+    await expect(option.locator('[data-face]')).toHaveText('TS');
     await page.keyboard.press('Escape');
 
     // An empty name gives the program's name back.
@@ -209,6 +209,16 @@ test('two agents with the same letters keep marks that differ', async ({ page },
   const marks = await list(page).locator('[data-face]').allTextContents();
   expect(marks[2]).toBe('CO');
   expect(new Set(marks).size).toBe(3);
+});
+
+test('the edit window shows the same letters as the list', async ({ page }, info) => {
+  await mockAgents(page, [codex(), codex({ name: 'copilot', harness: 'Copilot', custom: 'Copilot' })]);
+  await signInAs(page, info);
+  await openAgents(page);
+  const mark = await list(page).locator('[data-face]').first().textContent();
+  await page.goto(new URL(page.url()).origin + '/#agents/codex');
+  await main(page).getByRole('button', { name: 'Edit agent', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Edit agent', exact: true }).locator('[data-face]')).toHaveText(mark!);
 });
 
 for (const address of ['#settings/ai-model', '#ai-model', '#harness']) {
@@ -336,8 +346,8 @@ test('removing a checked agent counts its schedules and waiting tickets before a
   mock.setups = [{ worker: 'office', harness: 'claude', program: 'Claude Code' }];
   await page.route('**/ui/api/v1/schedules', route => route.fulfill({ json: { schedules: ['weekly-report', 'daily-notes'].map(id => ({ id, assignee: { kind: 'agent', agent: 'claude' } })) } }));
   await openAgent(page, '#agents/claude', info);
-  await expect(main(page).locator('.agent-state')).toHaveText('Not ready');
-  await expect(main(page).locator('.agent-head + .muted')).toHaveText('Checking');
+  await expect(main(page).locator('.agent-state')).toHaveText('Checking');
+  await expect(main(page).getByText('Checking', { exact: true })).toHaveCount(1);
   agent.settings.status = 'failed';
   agent.settings.failure_reason = 'credentials_unavailable';
   await expect(main(page)).toContainText('Sign in on the compute.');
@@ -508,14 +518,14 @@ test('a harness that needs a model leads to the model of the agent that its comp
 });
 
 for (const role of ['operator', 'submitter'] as const) {
-  test(`${role} reads the same state of an agent that is away, checking or failed`, async ({ page }, info) => {
+  test(`${role} sees the available state of an agent that is away, checking or failed`, async ({ page }, info) => {
     const made = (name: string, custom: string, status: string, worker = 'office') => claude({ name, custom, worker, harness: 'claude', settings: { ...nothingChosen(), revision: 1, status } });
     const mock = await mockAgents(page, [made('agent-1', 'Writer', 'pending'), made('agent-2', 'Tester', 'failed'), made('agent-3', 'Designer', '', 'laptop')]);
     mock.setups = [{ worker: 'office', harness: 'claude', program: 'Claude Code' }];
     await signInAs(page, info, role);
     await openAgents(page);
     if (role === 'operator') await expect(row(page, 'Designer')).toContainText('laptop');
-    await expect(list(page).locator('.agent-state')).toHaveText(['Not ready', 'Not ready', 'Not ready']);
+    await expect(list(page).locator('.agent-state')).toHaveText([role === 'operator' ? 'Checking' : 'Not ready', 'Not ready', 'Not ready']);
     await expect(list(page).locator('.agent-state[data-tone=waiting]')).toHaveCount(3);
     await row(page, 'Designer').getByRole('link').click();
     await expect(main(page).locator('.agent-state')).toHaveText('Not ready');

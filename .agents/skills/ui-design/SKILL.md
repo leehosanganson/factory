@@ -66,7 +66,7 @@ Use the shared glyphs in `frontend/src/icons.tsx` for these states and actions. 
 | Needs you (agent asked, needs approval) | speech bubble (`bubble`) | `--warn` | Neutral card with an amber mark and an Answer action |
 | Working | partial ring (`progress`) | `--accent` | Animate the working arc, not the face |
 | Queued | clock (`clock`) | `--muted` | Card chip while the request waits for a helper |
-| Ready to review | eye (`eye`) | `--review` in a lane or group heading, else `--accent` | Lane heading icon |
+| Ready to review | eye (`eye`) | `--review` | Lane heading icon |
 | Done | check in circle (`checkCircle`) | `--ok` | Lane heading icon and card chip |
 | Stopped | square (`stop`) | `--ink-soft` | Stopped group heading or chip while stopping |
 | Run failed | cross in circle (`failed`) | `--bad` | Run failed group heading |
