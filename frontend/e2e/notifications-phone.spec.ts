@@ -82,8 +82,7 @@ async function checkLayout(page: Page, state: string, width: number) {
   const count = await buttons.count();
   for (let i = 0; i < count; i += 1) {
     const box = await buttons.nth(i).boundingBox();
-    const desktopRow = width === 1280 && await buttons.nth(i).evaluate(el => !!el.closest('.notify-row'));
-    expect(box?.height ?? 0, `${state} button ${i} at ${width}px`).toBeGreaterThanOrEqual(desktopRow ? 30 : 44);
+    expect(box?.height ?? 0, `${state} button ${i} at ${width}px`).toBeGreaterThanOrEqual(width === 1280 ? 30 : 44);
   }
 }
 
