@@ -217,6 +217,10 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 		fmt.Fprintf(os.Stderr, "factory-sandbox-helper: agent: %s\n", r.secrets.redact(runErr.Error()))
 
 	}
+	var requestText []byte
+	if r.spec.PullRequest {
+		requestText = readPullRequest(r.state)
+	}
 	checkLog := &harness.BoundedCapture{Max: maxCheckLogBytes}
 	var results []sandbox.CheckResult
 	// Configured checks keep their effects, as on a worker, so they run before
@@ -278,7 +282,14 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 		out.status = sandbox.Status{Outcome: sandbox.OutcomeSucceeded, ReplyTruncated: reply.Truncated && reply.Text != ""}
 		out.status.Skipped, out.status.SkippedCapped = capSkipped(changes.skipped)
 	}
-	out.addState(r.state)
+	out.addState(r.state, !r.spec.PullRequest || r.spec.HandIn)
+	// Optional publication text must never displace the agent's state.
+	if len(requestText) > 0 && !out.status.StateDropped {
+		file := resultFile{name: string(sandbox.KindState) + "/" + sandbox.HandInDir + "/" + sandbox.PullRequestFile, data: []byte(r.secrets.redact(string(requestText)))}
+		if out.budget.take([]resultFile{file}, sandbox.ResultLimits()) {
+			out.files = append(out.files, file)
+		}
+	}
 	return out.write(resultDir)
 }
 
@@ -837,7 +848,7 @@ func (r *result) addPatch(project string, changes projectChanges) (sandbox.Reaso
 // addState adds the agent's state for the next job on the thread. A state
 // file that carries a secret is withheld; the rest of the state is
 // dropped when any of it cannot be read or it does not fit.
-func (r *result) addState(dir string) {
+func (r *result) addState(dir string, handIn bool) {
 	names, err := stateFiles(dir)
 	if err != nil {
 		r.status.StateDropped = true
@@ -853,9 +864,6 @@ func (r *result) addState(dir string) {
 	var state []resultFile
 	withheld := 0
 	for _, name := range names {
-		if strings.HasPrefix(name, sandbox.HandInDir+"/") {
-			continue
-		}
 		file, ok, err := readRegular(root, name, limits.MaxFileBytes)
 		if err != nil || !ok {
 			r.status.StateDropped = true
@@ -868,13 +876,32 @@ func (r *result) addState(dir string) {
 		file.name = string(sandbox.KindState) + "/" + name
 		state = append(state, file)
 	}
-	state = append(state, r.handIn(root)...)
+	if handIn {
+		state = append(state, r.handIn(root)...)
+	}
 	if !r.budget.take(state, limits) {
 		r.status.StateDropped = true
 		return
 	}
 	r.status.StateWithheld = withheld
 	r.files = append(r.files, state...)
+}
+
+func readPullRequest(dir string) []byte {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil
+	}
+	defer root.Close()
+	if info, err := root.Lstat(sandbox.HandInDir); err != nil || !info.IsDir() {
+		return nil
+	}
+	_ = root.Chmod(sandbox.HandInDir, 0700)
+	data, _ := readHandInFile(root, sandbox.HandInDir+"/"+sandbox.PullRequestFile)
+	if len(data) > restjobs.MaxHandInBytes {
+		return nil
+	}
+	return data
 }
 
 var handInKinds = []string{"notes", "tickets"}
@@ -911,7 +938,7 @@ func (r *result) handIn(root *os.Root) []resultFile {
 		return entries[:min(len(entries), maxHandInEntries)]
 	}
 	for _, entry := range list(sandbox.HandInDir) {
-		if entry.Name() != sandbox.HandInLinks && !(entry.IsDir() && slices.Contains(handInKinds, entry.Name())) {
+		if entry.Name() != sandbox.PullRequestFile && entry.Name() != sandbox.HandInLinks && !(entry.IsDir() && slices.Contains(handInKinds, entry.Name())) {
 			add(entry.Name(), nil)
 		}
 	}
@@ -961,6 +988,9 @@ func readHandInFile(root *os.Root, name string) (data []byte, link bool) {
 func stateFiles(dir string) ([]string, error) {
 	var names []string
 	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if path == filepath.Join(dir, sandbox.HandInDir) && entry != nil && entry.IsDir() {
+			return filepath.SkipDir
+		}
 		if err != nil || !entry.Type().IsRegular() {
 			return err
 		}

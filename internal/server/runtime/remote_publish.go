@@ -27,7 +27,7 @@ func publishRemoteChanges(ctx context.Context, publisher restprovider.Publisher,
 		return result, err
 	}
 	// The publisher may push before its PR request fails. Never retry this call.
-	outcome, err := publisher.Publish(ctx, restprovider.PublishRequest{JobID: claim.Job.ID, Repository: policy.Repository, BaseBranch: policy.BaseBranch, Worktree: worktree, Branch: restprovider.JobBranch(claim.Job.ID), Commit: commit, Title: change.Title(), Summary: change.Summary()})
+	outcome, err := publisher.Publish(ctx, change.Describe(restprovider.PublishRequest{JobID: claim.Job.ID, Repository: policy.Repository, BaseBranch: policy.BaseBranch, Worktree: worktree, Branch: restprovider.JobBranch(claim.Job.ID), Commit: commit}))
 	if errors.Is(err, restprovider.ErrPushRefused) {
 		return restjobs.RemotePublicationResult{}, restprovider.ErrPushRefused
 	}

@@ -105,18 +105,13 @@ func (g *GitLabPublisher) Publish(ctx context.Context, request PublishRequest) (
 		}
 		return Outcome{}, fmt.Errorf("%w: push job branch", ErrUncertain)
 	}
-	// The branch may now exist on GitLab, so every later failure is uncertain.
+	// Until the request is confirmed, a failure after the push is uncertain.
 	existing, found, err := g.findJobMergeRequest(ctx, request)
 	if err != nil {
 		return Outcome{}, fmt.Errorf("%w: find GitLab merge request", ErrUncertain)
 	}
-	var result gitLabMergeRequest
-	if found {
-		payload, _ := json.Marshal(map[string]string{"title": request.Title})
-		if err := g.doJSON(ctx, http.MethodPut, g.projectEndpoint(request.Repository, "merge_requests", fmt.Sprint(existing.IID)), payload, &result); err != nil {
-			return Outcome{}, fmt.Errorf("%w: update GitLab merge request", ErrUncertain)
-		}
-	} else {
+	result := existing
+	if !found {
 		payload, _ := json.Marshal(map[string]string{
 			"source_branch": branch,
 			"target_branch": request.BaseBranch,
@@ -127,8 +122,16 @@ func (g *GitLabPublisher) Publish(ctx context.Context, request PublishRequest) (
 			return Outcome{}, fmt.Errorf("%w: create GitLab merge request", ErrUncertain)
 		}
 	}
-	if !g.validMergeRequest(result, request) || (found && result.IID != existing.IID) {
+	if !g.validMergeRequest(result, request) {
 		return Outcome{}, fmt.Errorf("%w: GitLab merge request identity mismatch", ErrUncertain)
+	}
+	// The request is confirmed. A failed edit cannot undo that publication, but an answer that shows another state can.
+	if found || request.needsNumber() {
+		var updated gitLabMergeRequest
+		err := g.doJSON(ctx, http.MethodPut, g.projectEndpoint(request.Repository, "merge_requests", fmt.Sprint(result.IID)), request.updateText(result.IID, "description"), &updated)
+		if err == nil && (updated.IID != result.IID || !g.validMergeRequest(updated, request)) {
+			return Outcome{}, fmt.Errorf("%w: GitLab merge request update identity mismatch", ErrUncertain)
+		}
 	}
 	return g.outcomeFor(result, request), nil
 }
