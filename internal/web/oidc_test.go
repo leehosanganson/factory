@@ -1,10 +1,13 @@
 package restweb
 
 import (
+	"context"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -100,6 +103,61 @@ func TestOIDCSettingsAndRecovery(t *testing.T) {
 	}
 	if w := owner.send(t, h, "PUT", policyPath, `{"join":"everyone","group":"staff"}`); w.Code != 200 || !strings.Contains(w.Body.String(), `"group":"staff"`) {
 		t.Fatal("policy not saved")
+	}
+}
+
+type oidcTransport func(*http.Request) (*http.Response, error)
+
+func (f oidcTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestOIDCDiscoveryCancellation(t *testing.T) {
+	h, _, _ := teamHandler(t)
+	s := h.providers[0].team
+	started, release := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	s.client.Transport = oidcTransport(func(r *http.Request) (*http.Response, error) {
+		if strings.Contains(r.URL.Path, ".well-known") && calls.Add(1) == 1 {
+			close(started)
+			<-release
+		}
+		return teamTransport{}.RoundTrip(r)
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan string, 2)
+	wait := func() { _, state, _ := s.discover(ctx, true); done <- state }
+	go wait()
+	<-started
+	go wait()
+	cancel()
+	for range 2 {
+		select {
+		case state := <-done:
+			if state != "unreachable" {
+				t.Errorf("cancelled: %s", state)
+			}
+		case <-time.After(time.Second):
+			close(release)
+			t.Fatal("cancelled caller blocked by discovery")
+		}
+	}
+	close(release)
+	if _, state, _ := s.discover(t.Context(), false); state != "ok" || calls.Load() != 1 {
+		t.Fatalf("after cancellation: %s, fetches %d", state, calls.Load())
+	}
+}
+
+func TestOIDCLinkReleasesPasswordSlot(t *testing.T) {
+	h, _, owner := teamHandler(t)
+	h.loginSlots = make(chan struct{}, 1)
+	h.providers[0].team.client.Transport = oidcTransport(func(r *http.Request) (*http.Response, error) {
+		if len(h.loginSlots) != 0 {
+			t.Error("password slot still in use during discovery")
+		}
+		return teamTransport{}.RoundTrip(r)
+	})
+	w := owner.send(t, h, "POST", accountLinkPath, `{"provider":"oidc","password":"`+teammateOperatorPassword+`"}`)
+	if w.Code != 200 {
+		t.Fatalf("link status %d", w.Code)
 	}
 }
 

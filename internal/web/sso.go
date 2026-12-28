@@ -496,8 +496,8 @@ func (h *Handler) linkProvider(w http.ResponseWriter, r *http.Request, current s
 	if !allowed {
 		return
 	}
-	defer release()
 	credential, err := h.accounts.ConfirmPassword(current.username, input.Password)
+	release()
 	if err != nil {
 		if isAccountError(err, "wrong_password") {
 			h.signInFailed(client, user)

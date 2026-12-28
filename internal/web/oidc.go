@@ -25,9 +25,14 @@ type teamService struct {
 	setupDirectory string
 	client         *http.Client
 	mu             sync.Mutex
-	checked        time.Time
-	state          string
-	provider       *oidc.Provider
+	discovery      *teamDiscovery
+}
+
+type teamDiscovery struct {
+	done     chan struct{}
+	checked  time.Time
+	state    string
+	provider *oidc.Provider
 }
 
 func TeamSignIn(config restserver.OIDCConfig, setupDirectory string) *SignInProvider {
@@ -65,18 +70,38 @@ func (teamTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 
 func (s *teamService) discover(ctx context.Context, force bool) (*oidc.Provider, string, time.Time) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	d := s.discovery
+	if d == nil || (!d.checked.IsZero() && (force || d.expired())) {
+		d = &teamDiscovery{done: make(chan struct{})}
+		s.discovery = d
+		go s.fetchDiscovery(d)
+	}
+	s.mu.Unlock()
+	select {
+	case <-ctx.Done():
+		return nil, "unreachable", time.Time{}
+	case <-d.done:
+		return d.provider, d.state, d.checked
+	}
+}
+
+func (d *teamDiscovery) expired() bool {
 	ttl := 5 * time.Minute
-	if s.provider == nil {
+	if d.provider == nil {
 		ttl = 30 * time.Second
 	}
-	if force || time.Since(s.checked) >= ttl {
-		ctx, cancel := context.WithTimeout(oidc.ClientContext(ctx, s.client), providerTimeout)
-		defer cancel()
-		s.provider, s.state = s.check(ctx)
-		s.checked = time.Now().UTC()
-	}
-	return s.provider, s.state, s.checked
+	return time.Since(d.checked) >= ttl
+}
+
+// A caller can leave without cancelling the fetch shared by other requests.
+func (s *teamService) fetchDiscovery(d *teamDiscovery) {
+	ctx, cancel := context.WithTimeout(oidc.ClientContext(context.Background(), s.client), providerTimeout)
+	defer cancel()
+	provider, state := s.check(ctx)
+	s.mu.Lock()
+	d.provider, d.state, d.checked = provider, state, time.Now().UTC()
+	close(d.done)
+	s.mu.Unlock()
 }
 
 func (s *teamService) check(ctx context.Context) (*oidc.Provider, string) {
