@@ -2,7 +2,9 @@ package restprovider
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"path/filepath"
 	"regexp"
@@ -26,7 +28,26 @@ type PublishRequest struct {
 	Commit     string
 	Title      string
 	Summary    string
+	agentText  *Change
 	BaseBranch string
+}
+
+func (r PublishRequest) needsNumber() bool {
+	return r.agentText != nil && (strings.Contains(r.agentText.agentTitle, numberSlot) || strings.Contains(r.agentText.agentBody, numberSlot))
+}
+
+// A retry without agent text keeps any edits a person made to the description.
+func (r PublishRequest) updateText(number int, field string) []byte {
+	if r.agentText == nil {
+		payload, _ := json.Marshal(map[string]string{"title": r.Title})
+		return payload
+	}
+	c := *r.agentText
+	n := fmt.Sprint(number)
+	title := strings.ReplaceAll(c.agentTitle, numberSlot, n)
+	c.agentBody = strings.ReplaceAll(c.agentBody, numberSlot, n)
+	payload, _ := json.Marshal(map[string]string{"title": title, field: c.Summary() + "\n\n" + jobMarker(r.JobID)})
+	return payload
 }
 
 type Outcome struct {

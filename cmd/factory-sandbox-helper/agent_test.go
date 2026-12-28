@@ -54,6 +54,7 @@ case "$prompt" in *"copy the note"*) cp "$PWD/../job/notes/index.md" copied.txt 
 case "$prompt" in *"lock the notes"*) chmod -R a-w "$PWD/../job/notes" && chmod a-w "$PWD/../job" ;; esac
 case "$prompt" in *"delete the job folder"*) rm -rf "$PWD/../job" ;; esac
 case "$prompt" in *"swap the job folder"*) mv "$PWD/../job" "$PWD/../kept" && ln -s "$PWD" "$PWD/../job" ;; esac
+case "$prompt" in *"request text"*) printf 'Title\n%s' "$key" > "$PWD/../job/state/hand-in/pull-request.md" ;; esac
 case "$prompt" in *"hand in"*)
   in="$PWD/../job/state/hand-in"
   echo A > "$in/notes/a.md"; ln -s /etc/passwd "$in/notes/link.md"; ln "$in/notes/a.md" "$in/notes/hard.md"
@@ -1177,6 +1178,25 @@ func TestAStopKeepsWhatTheChecksPrinted(t *testing.T) {
 }
 
 // What the agent hands in comes back with its state: text without secrets, and only a name for what is refused.
+func TestAgentModeReturnsPullRequestText(t *testing.T) {
+	agentEnv(t)
+	for _, publish := range []bool{true, false} {
+		spec := agentJob("gemini", "google")
+		spec.Prompt = "request text"
+		spec.PullRequest = publish
+		got := runAgent(t, spec, baseProject, nil)
+		var text string
+		for _, file := range got.bundle.Files {
+			if file.Path == "state/hand-in/pull-request.md" {
+				text = readText(t, filepath.Join(got.bundle.Dir, filepath.FromSlash(file.Path)))
+			}
+		}
+		if (text == "Title\n[gateway token]") != publish {
+			t.Errorf("wrong text for publication %v", publish)
+		}
+	}
+}
+
 func TestAgentModeReturnsTheHandIn(t *testing.T) {
 	agentEnv(t)
 	spec := agentJob("gemini", "google")
