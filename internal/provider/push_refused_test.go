@@ -29,7 +29,11 @@ func TestPublishPushRefusal(t *testing.T) {
 				runGit(t, worktree, "-c", "user.name=Factory", "-c", "user.email=factory@localhost", "commit", "--allow-empty", "-qm", "later")
 				runGit(t, worktree, "push", "-q", bare, "HEAD:refs/heads/"+JobBranch(testJobID))
 			case "killed":
-				recordGitArgv(t, `case " $* " in *' push --porcelain '*) kill -KILL $$ ;; esac`)
+				// The wrapper execs Git, so the hook kills the actual push process.
+				recordGitArgv(t, `export FACTORY_TEST_PUSH_PID=$$`)
+				if err := os.WriteFile(filepath.Join(bare, "hooks", "pre-receive"), []byte("#!/bin/sh\nkill -KILL \"$FACTORY_TEST_PUSH_PID\"\nexit 1\n"), 0o700); err != nil {
+					t.Fatal(err)
+				}
 				want = ErrUncertain
 			case "unknown":
 				recordGitArgv(t, `case " $* " in *' push --porcelain '*) echo 'remote: permission denied sensitive-message' >&2; exit 128 ;; esac`)
@@ -76,28 +80,45 @@ func TestGitLabPublishLoginRefused(t *testing.T) {
 
 func TestPublishLostAPIResponseAfterPush(t *testing.T) {
 	for _, name := range []string{"github", "gitlab"} {
-		t.Run(name, func(t *testing.T) {
-			serve := httptest.NewTLSServer
-			if name == "github" {
-				serve = httptest.NewServer
-			}
-			server := serve(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }))
-			defer server.Close()
-			bare := t.TempDir()
-			runGit(t, bare, "init", "--bare", "-q")
-			r := gitLabTestRequest()
-			r.Repository = "acme/widget"
-			r.Worktree, r.Commit = gitLabPushWorktree(t)
-			push := func(ctx context.Context, token, repo, dir, branch, commit string) error {
-				return GitPushBranchToClone(ctx, token, bare, repo, dir, branch, commit)
-			}
-			var p Publisher = newGitLabPublisher(server.URL, "secret", server.Client(), push)
-			if name == "github" {
-				p = NewGitHubPublisherWithTokenPushAt(server.URL, "secret", server.Client(), push)
-			}
-			if _, err := p.Publish(t.Context(), r); !errors.Is(err, ErrUncertain) || remoteBranch(t, bare) != r.Commit {
-				t.Fatalf("lost response after push: %v", err)
-			}
-		})
+		for _, rMethod := range []string{http.MethodGet, http.MethodPost} {
+			t.Run(name+"/"+rMethod, func(t *testing.T) {
+				serve := httptest.NewTLSServer
+				if name == "github" {
+					serve = httptest.NewServer
+				}
+				lost := make(chan string, 1)
+				server := serve(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+					if req.Method == http.MethodGet && rMethod == http.MethodPost {
+						_, _ = w.Write([]byte("[]"))
+						return
+					}
+					select {
+					case lost <- req.Method:
+					default:
+						t.Error("provider request repeated")
+					}
+					panic(http.ErrAbortHandler)
+				}))
+				defer server.Close()
+				bare := t.TempDir()
+				runGit(t, bare, "init", "--bare", "-q")
+				r := gitLabTestRequest()
+				r.Repository = "acme/widget"
+				r.Worktree, r.Commit = gitLabPushWorktree(t)
+				push := func(ctx context.Context, token, repo, dir, branch, commit string) error {
+					return GitPushBranchToClone(ctx, token, bare, repo, dir, branch, commit)
+				}
+				var p Publisher = newGitLabPublisher(server.URL, "secret", server.Client(), push)
+				if name == "github" {
+					p = NewGitHubPublisherWithTokenPushAt(server.URL, "secret", server.Client(), push)
+				}
+				if _, err := p.Publish(t.Context(), r); !errors.Is(err, ErrUncertain) || remoteBranch(t, bare) != r.Commit {
+					t.Fatalf("lost response after push: %v", err)
+				}
+				if len(lost) != 1 || <-lost != rMethod {
+					t.Fatal("did not reach the expected provider call")
+				}
+			})
+		}
 	}
 }
