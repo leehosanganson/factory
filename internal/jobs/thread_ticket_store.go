@@ -277,6 +277,14 @@ func (s *PostgresStore) CreateTicketAs(idempotencyKey, principalID string, ticke
 	if err := s.linkGoalTicket(ctx, tx, threadID, principalID, ticket); err != nil {
 		return ThreadSnapshot{}, false, err
 	}
+	if ticket.PlanAgent != "" {
+		if ticket.PlanGoal == "" || !ValidAgentName(ticket.PlanAgent) {
+			return ThreadSnapshot{}, false, ErrInvalidInput
+		}
+		if _, err := s.assignThreadAgentTx(ctx, tx, threadID, key, principalID, ticket.GoalOperator, ticket.PlanAgent, true); err != nil {
+			return ThreadSnapshot{}, false, err
+		}
+	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_idempotency(principal_id,key,thread_id,request_json) VALUES($1,$2,$3,$4)`, principalID, key, threadID, encoded); err != nil {
 		return ThreadSnapshot{}, false, errors.New("persist PostgreSQL Thread idempotency key")
 	}
@@ -311,6 +319,17 @@ func (s *PostgresStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, 
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, postgresStoreMigrationLock+1); err != nil {
 		return AgentAssignment{}, errors.New("lock PostgreSQL admission")
 	}
+	result, err := s.assignThreadAgentTx(ctx, tx, id, key, actorID, operator, agent, start)
+	if err != nil {
+		return AgentAssignment{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return AgentAssignment{}, errors.New("commit PostgreSQL Thread agent")
+	}
+	return result, nil
+}
+
+func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id, key, actorID string, operator bool, agent string, start bool) (AgentAssignment, error) {
 	var submitter, owner string
 	var completedAt sql.NullTime
 
@@ -333,9 +352,6 @@ func (s *PostgresStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, 
 			snapshot, err := s.threadSnapshotTx(ctx, tx, id, "")
 			if err != nil {
 				return AgentAssignment{}, err
-			}
-			if err := tx.Commit(); err != nil {
-				return AgentAssignment{}, errors.New("finish PostgreSQL Thread agent idempotency lookup")
 			}
 			result := agentAssignment(snapshot, storedJob.String)
 			result.Replayed = true
@@ -369,9 +385,6 @@ func (s *PostgresStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, 
 	snapshot, err := s.threadSnapshotTx(ctx, tx, id, "")
 	if err != nil {
 		return AgentAssignment{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return AgentAssignment{}, errors.New("commit PostgreSQL Thread agent")
 	}
 	return agentAssignment(snapshot, jobID), nil
 }

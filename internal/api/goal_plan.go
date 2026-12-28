@@ -248,12 +248,6 @@ func (h *Handler) startPlan(w http.ResponseWriter, r *http.Request, v viewer, g 
 		h.writeManagerError(w, err)
 		return
 	}
-	if t.PlanAgent != "" {
-		if _, err = writer.AssignThreadAgentAs(created.Thread.ID, key, v.caller.ID, v.operator(), t.PlanAgent, true); err != nil {
-			h.writeManagerError(w, err)
-			return
-		}
-	}
 	writeJSON(w, 200, map[string]string{"thread_id": created.Thread.ID})
 }
 

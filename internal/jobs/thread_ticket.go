@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Ticket is the input that creates a Thread without a run: a todo ticket with no Job.
+// Ticket creates a Todo without a run, except when PlanAgent starts an agent in the same transaction.
 // Its first Job runs Task in Repository once an agent is assigned.
 type Ticket struct {
 	Repository string `json:"repository"`

@@ -99,6 +99,25 @@ func TestPostgresGoalPlanWaitsForProjectToReachWorker(t *testing.T) {
 	planPost(t, test.h, "/v1/goals/"+goal.ID+"/plan", agentPlan, "agent", 200)
 }
 
+func TestPostgresGoalPlanQueueFull(t *testing.T) {
+	test := newHandInTest(t)
+	goal := createGoalForTest(t, test.h, namedPrincipalToken("alice"), `{"project":"widget","name":"Launch"}`)
+	path := "/v1/goals/" + goal.ID + "/plan"
+	r := remoteRequest(test.h, "/v1/worker/claims", `{"claim_id":"ready","worker_id":"http-worker","boot_id":"http-boot","repositories":["widget"],"ready_agents":["pi"],"thread_sessions":true`+handInWorker+"}", remoteTestSecret)
+	if r.Code != 204 {
+		t.Fatal(r.Code)
+	}
+	for i := range 6 { // Four queued plus two worker slots.
+		if _, _, err := test.store.AdmitAs(fmt.Sprintf("fill-%d", i), "alice", restjobs.Request{Repository: "widget", Task: "Fill queue"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !strings.Contains(planPost(t, test.h, path, agentPlan, "full", 503), "queue_full") || len(test.tickets("")) != 0 {
+		t.Fatal("failed plan left a ticket")
+	}
+	planPost(t, test.h, path, `{"assignee_kind":"person","assignee":"bob"}`, "replacement", 200)
+}
+
 func TestPostgresGoalPlan(t *testing.T) {
 	test := newHandInTest(t)
 	path, claim, id := test.startPlan()
