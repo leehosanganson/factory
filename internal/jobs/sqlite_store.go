@@ -405,7 +405,7 @@ func (s *SQLiteStore) AdmitAs(key, principalID string, request Request) (Snapsho
 		if !sameRequest(existing, normalized) {
 			return Snapshot{}, false, ErrIdempotencyConflict
 		}
-		snapshot, err := scanSnapshot(tx.QueryRowContext(ctx, `SELECT j.id,j.request_json,j.status,j.created_at,j.updated_at,j.history_truncated,j.cancellation_requested,j.submitter,(SELECT provider_json FROM factory_job_provider_outcomes WHERE job_id=j.id),(SELECT evidence_json FROM factory_job_verification_evidence WHERE job_id=j.id) FROM factory_jobs j WHERE j.id=?`, id))
+		snapshot, err := scanSnapshot(tx.QueryRowContext(ctx, sqliteSnapshotQuery+`WHERE j.id=?`, id))
 		if err != nil {
 			return Snapshot{}, false, errors.New("read SQLite job record")
 		}
@@ -435,7 +435,7 @@ func (s *SQLiteStore) AdmitAs(key, principalID string, request Request) (Snapsho
 				}
 				return Snapshot{}, false, errors.New("persist SQLite idempotency key")
 			}
-			snapshot, err := scanSnapshot(tx.QueryRowContext(ctx, `SELECT j.id,j.request_json,j.status,j.created_at,j.updated_at,j.history_truncated,j.cancellation_requested,j.submitter,(SELECT provider_json FROM factory_job_provider_outcomes WHERE job_id=j.id),(SELECT evidence_json FROM factory_job_verification_evidence WHERE job_id=j.id) FROM factory_jobs j WHERE j.id=?`, id))
+			snapshot, err := scanSnapshot(tx.QueryRowContext(ctx, sqliteSnapshotQuery+`WHERE j.id=?`, id))
 			if err != nil {
 				return Snapshot{}, false, errors.New("read SQLite job record")
 			}
@@ -723,7 +723,7 @@ func (s *SQLiteStore) claimNext(attemptAware bool) (AttemptClaim, error) {
 	if err := insertEvent(ctx, tx, id, "running", "Job started", now, s.config.MaxEventsPerJob); err != nil {
 		return AttemptClaim{}, errors.New("record SQLite job start")
 	}
-	snapshot, err := scanSnapshot(tx.QueryRowContext(ctx, `SELECT j.id,j.request_json,j.status,j.created_at,j.updated_at,j.history_truncated,j.cancellation_requested,j.submitter,(SELECT provider_json FROM factory_job_provider_outcomes WHERE job_id=j.id),(SELECT evidence_json FROM factory_job_verification_evidence WHERE job_id=j.id) FROM factory_jobs j WHERE j.id=?`, id))
+	snapshot, err := scanSnapshot(tx.QueryRowContext(ctx, sqliteSnapshotQuery+`WHERE j.id=?`, id))
 	if err != nil {
 		return AttemptClaim{}, errors.New("read claimed SQLite job")
 	}
@@ -1308,7 +1308,7 @@ func (s *SQLiteStore) ReadProviderRecovery(id string) (ProviderRecoveryRead, err
 		return ProviderRecoveryRead{}, errors.New("SQLite job store unavailable")
 	}
 	defer tx.Rollback()
-	snapshot, err := scanSnapshot(tx.QueryRowContext(ctx, `SELECT j.id,j.request_json,j.status,j.created_at,j.updated_at,j.history_truncated,j.cancellation_requested,j.submitter,(SELECT provider_json FROM factory_job_provider_outcomes WHERE job_id=j.id),(SELECT evidence_json FROM factory_job_verification_evidence WHERE job_id=j.id) FROM factory_jobs j WHERE j.id=?`, id))
+	snapshot, err := scanSnapshot(tx.QueryRowContext(ctx, sqliteSnapshotQuery+`WHERE j.id=?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return ProviderRecoveryRead{}, ErrNotFound
 	}
@@ -1575,7 +1575,7 @@ func (s *SQLiteStore) Get(id string) (Snapshot, error) {
 	if err := s.checkOpen(); err != nil {
 		return Snapshot{}, err
 	}
-	snapshot, err := scanSnapshot(s.db.QueryRow(`SELECT j.id,j.request_json,j.status,j.created_at,j.updated_at,j.history_truncated,j.cancellation_requested,j.submitter,(SELECT provider_json FROM factory_job_provider_outcomes WHERE job_id=j.id),(SELECT evidence_json FROM factory_job_verification_evidence WHERE job_id=j.id) FROM factory_jobs j WHERE j.id=?`, id))
+	snapshot, err := scanSnapshot(s.db.QueryRow(sqliteSnapshotQuery+`WHERE j.id=?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Snapshot{}, ErrNotFound
 	}
@@ -1596,7 +1596,7 @@ func (s *SQLiteStore) GetForPrincipal(id, principalID string) (Snapshot, error) 
 	if err := s.checkOpen(); err != nil {
 		return Snapshot{}, err
 	}
-	snapshot, err := scanSnapshot(s.db.QueryRow(`SELECT j.id,j.request_json,j.status,j.created_at,j.updated_at,j.history_truncated,j.cancellation_requested,j.submitter,(SELECT provider_json FROM factory_job_provider_outcomes WHERE job_id=j.id),(SELECT evidence_json FROM factory_job_verification_evidence WHERE job_id=j.id) FROM factory_jobs j WHERE j.id=? AND `+readsJobByIDSQL("?2", "j.request_json"), id, principalID))
+	snapshot, err := scanSnapshot(s.db.QueryRow(sqliteSnapshotQuery+`WHERE j.id=? AND `+readsJobByIDSQL("?2", "j.request_json"), id, principalID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Snapshot{}, ErrNotFound
 	}
@@ -1746,7 +1746,7 @@ func (s *SQLiteStore) eventStreamState(ctx context.Context, id string) (Snapshot
 		return Snapshot{}, History{}, errors.New("read SQLite job history")
 	}
 	defer tx.Rollback()
-	snapshot, err := scanSnapshot(tx.QueryRowContext(ctx, `SELECT j.id,j.request_json,j.status,j.created_at,j.updated_at,j.history_truncated,j.cancellation_requested,j.submitter,(SELECT provider_json FROM factory_job_provider_outcomes WHERE job_id=j.id),(SELECT evidence_json FROM factory_job_verification_evidence WHERE job_id=j.id) FROM factory_jobs j WHERE j.id=?`, id))
+	snapshot, err := scanSnapshot(tx.QueryRowContext(ctx, sqliteSnapshotQuery+`WHERE j.id=?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Snapshot{}, History{}, ErrNotFound
 	}
@@ -1959,7 +1959,7 @@ func (s *SQLiteStore) Cancel(id string) (Snapshot, error) {
 	if err := s.cancelTx(ctx, tx, id); err != nil {
 		return Snapshot{}, err
 	}
-	snapshot, err := scanSnapshot(tx.QueryRowContext(ctx, `SELECT j.id,j.request_json,j.status,j.created_at,j.updated_at,j.history_truncated,j.cancellation_requested,j.submitter,(SELECT provider_json FROM factory_job_provider_outcomes WHERE job_id=j.id),(SELECT evidence_json FROM factory_job_verification_evidence WHERE job_id=j.id) FROM factory_jobs j WHERE j.id=?`, id))
+	snapshot, err := scanSnapshot(tx.QueryRowContext(ctx, sqliteSnapshotQuery+`WHERE j.id=?`, id))
 	if err != nil {
 		return Snapshot{}, errors.New("read canceled SQLite job")
 	}
@@ -2101,7 +2101,7 @@ func (s *SQLiteStore) Recover(ctx context.Context) (RecoveryReport, error) {
 	if err := s.checkOpen(); err != nil {
 		return RecoveryReport{}, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT j.id,j.request_json,j.status,j.created_at,j.updated_at,j.history_truncated,j.cancellation_requested,j.submitter,(SELECT provider_json FROM factory_job_provider_outcomes WHERE job_id=j.id),(SELECT evidence_json FROM factory_job_verification_evidence WHERE job_id=j.id) FROM factory_jobs j ORDER BY j.queue_sequence`)
+	rows, err := s.db.QueryContext(ctx, sqliteSnapshotQuery+`ORDER BY j.queue_sequence`)
 	if err != nil {
 		return RecoveryReport{}, errors.New("recover SQLite jobs")
 	}
@@ -2353,12 +2353,14 @@ func insertEvent(ctx context.Context, tx *sql.Tx, id, eventType, message string,
 	return nil
 }
 
+const sqliteSnapshotQuery = `SELECT j.id,j.request_json,j.status,j.created_at,j.updated_at,j.history_truncated,j.cancellation_requested,j.submitter,(SELECT provider_json FROM factory_job_provider_outcomes WHERE job_id=j.id),(SELECT evidence_json FROM factory_job_verification_evidence WHERE job_id=j.id),(SELECT steps FROM factory_job_steps WHERE job_id=j.id) FROM factory_jobs j `
+
 func scanSnapshot(row interface{ Scan(...any) error }) (Snapshot, error) {
 	var snapshot Snapshot
 	var raw, status, created, updated string
 	var truncated, cancellationRequested int
 	var providerJSON, evidenceJSON sql.NullString
-	if err := row.Scan(&snapshot.ID, &raw, &status, &created, &updated, &truncated, &cancellationRequested, &snapshot.Submitter, &providerJSON, &evidenceJSON); err != nil {
+	if err := row.Scan(&snapshot.ID, &raw, &status, &created, &updated, &truncated, &cancellationRequested, &snapshot.Submitter, &providerJSON, &evidenceJSON, (*stepList)(&snapshot.Steps)); err != nil {
 		return Snapshot{}, err
 	}
 	if err := json.Unmarshal([]byte(raw), &snapshot.Request); err != nil {

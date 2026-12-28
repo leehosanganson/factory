@@ -125,7 +125,7 @@ func (m *LocalManager) UnfinishedJobs(ctx context.Context) ([]Snapshot, error) {
 }
 
 func (s *SQLiteStore) UnfinishedJobs(ctx context.Context) ([]Snapshot, error) {
-	return unfinishedJobs(ctx, s.db, s.checkOpen, `SELECT j.id,j.request_json,j.status,j.created_at,j.updated_at,j.history_truncated,j.cancellation_requested,j.submitter,(SELECT provider_json FROM factory_job_provider_outcomes WHERE job_id=j.id),(SELECT evidence_json FROM factory_job_verification_evidence WHERE job_id=j.id) FROM factory_jobs j `, scanSnapshot)
+	return unfinishedJobs(ctx, s.db, s.checkOpen, sqliteSnapshotQuery, scanSnapshot)
 }
 
 func (s *PostgresStore) UnfinishedJobs(ctx context.Context) ([]Snapshot, error) {

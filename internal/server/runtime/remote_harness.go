@@ -177,6 +177,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	defer handIn.drop(claim)
 	prompt = briefPrompt(claim) + handIn.prompt(notebook) + notesPrompt + prompt
 	harnessTask := harness.Task{
+		OnStep:  claim.Attempt.steps.record,
 		WorkDir: ws.WorktreePath, StateDir: stateDir, NotesDir: notesDir, HandInDir: handIn.dir(),
 		Prompt: prompt, ReplyLimit: min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes), Resume: resume,
 	}

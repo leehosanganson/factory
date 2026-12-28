@@ -144,6 +144,41 @@ func TestOwnerProjectionIsUnchangedByTeammateView(t *testing.T) {
 
 // A teammate sees the first line of a multi-line task as the title, never the rest.
 // A one-line task is its own title, so the title is all there is to see.
+func TestLiveLineVisibility(t *testing.T) {
+	for _, repo := range []string{"widget", "retired"} {
+		manager := newTestManager(t, managerConfig(4, 8, 8))
+		thread, _, err := manager.AdmitThreadAs("line", "alice", restjobs.Request{Repository: repo, Task: "Run tests"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		claim, err := manager.ClaimNextAttempt()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := manager.RecordStepForAttempt(claim.Attempt, restjobs.Step{Code: "testing", At: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		handler := newTestHandler(t, manager, nil)
+		for _, finished := range []bool{false, true} {
+			if finished {
+				if err := manager.FinishAttempt(claim.Attempt, restjobs.StatusSucceeded); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, user := range []string{"alice", "bob"} {
+				for _, path := range []string{"/v1/threads?scope=project", "/v1/threads/" + thread.Thread.ID} {
+					res := teammateGet(t, handler, path, restserver.Principal{ID: user, Role: "submitter"})
+					body := res.Body.String()
+					visible := repo == "widget" || (user == "alice" && !strings.Contains(path, "?"))
+					if strings.Contains(body, `"title":"Run tests"`) != visible || strings.Contains(body, `"step":{"code":"testing"`) != (visible && !finished) || strings.Contains(body, `"steps":[{"code":"testing"`) != (visible && !strings.Contains(path, "?")) {
+						t.Errorf("%s %s %s finished=%v: %s", user, repo, path, finished, body)
+					}
+				}
+			}
+		}
+	}
+}
+
 func TestTeammateSeesTheTitleButNotTheRestOfTheTask(t *testing.T) {
 	manager := newTestManager(t, managerConfig(4, 8, 8))
 	multi := finishedTeammateThread(t, manager, "alice", "widget", "Fix the login page\nprivate details", restjobs.StatusSucceeded)

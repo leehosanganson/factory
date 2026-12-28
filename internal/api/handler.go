@@ -1456,6 +1456,25 @@ func (h *Handler) streamEvents(w http.ResponseWriter, r *http.Request, id string
 	heartbeat := time.NewTicker(eventStreamHeartbeat)
 	defer heartbeat.Stop()
 	sentTerminalEvent := false
+	var lastStep restjobs.Step
+	sendStep := func(job restjobs.Snapshot) error {
+		if len(job.Steps) == 0 {
+			return nil
+		}
+		step := job.Steps[len(job.Steps)-1]
+		if step == lastStep {
+			return nil
+		}
+		lastStep = step
+		data, err := json.Marshal(step)
+		if err != nil {
+			return err
+		}
+		return writeStreamControl(w, controller, streamDeadline, "step", string(data))
+	}
+	if sendStep(job) != nil {
+		return
+	}
 	var lastProgress *restjobs.ProgressSummary
 	for {
 		state := initial
@@ -1506,6 +1525,9 @@ func (h *Handler) streamEvents(w http.ResponseWriter, r *http.Request, id string
 				return
 			}
 			state = streamState{Snapshot: job, History: history}
+			if sendStep(job) != nil {
+				return
+			}
 			if (cursor != 0 && staleEventCursor(state.History, cursor) != "") || (cursor == 0 && state.History.Truncated && !state.Snapshot.Status.Terminal()) {
 				if writeStreamControl(w, controller, streamDeadline, "reset", `{"reason":"cursor_expired","fallback":"GET status and history"}`) != nil {
 					return

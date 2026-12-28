@@ -240,7 +240,8 @@ func (s *PostgresStore) checkAccepting() error {
 
 func pgSnapshotQuery() string {
 	return `SELECT j.id,j.request_json,j.status,j.created_at,j.updated_at,j.history_truncated,j.cancellation_requested,j.submitter,
-	(SELECT provider_json FROM factory_job_provider_outcomes WHERE job_id=j.id),
+	(SELECT steps FROM factory_job_steps WHERE job_id=j.id),
+ (SELECT provider_json FROM factory_job_provider_outcomes WHERE job_id=j.id),
 	(SELECT evidence_json FROM factory_job_verification_evidence WHERE job_id=j.id),
 	(SELECT json_build_object('worker_id', worker_id, 'boot_id', boot_id)::text FROM factory_rest_worker_ownership WHERE job_id=j.id),
 	(SELECT json_build_object('stage',stage,'state',state)::text FROM factory_job_progress WHERE job_id=j.id),
@@ -253,7 +254,7 @@ func scanPostgresSnapshot(row interface{ Scan(...any) error }) (Snapshot, error)
 	var raw, status string
 	var truncated, canceled bool
 	var providerJSON, evidenceJSON, workerJSON, progressMessage, claimedAgent sql.NullString
-	if err := row.Scan(&snap.ID, &raw, &status, &snap.CreatedAt, &snap.UpdatedAt, &truncated, &canceled, &snap.Submitter, &providerJSON, &evidenceJSON, &workerJSON, &progressMessage, &claimedAgent); err != nil {
+	if err := row.Scan(&snap.ID, &raw, &status, &snap.CreatedAt, &snap.UpdatedAt, &truncated, &canceled, &snap.Submitter, (*stepList)(&snap.Steps), &providerJSON, &evidenceJSON, &workerJSON, &progressMessage, &claimedAgent); err != nil {
 		return Snapshot{}, err
 	}
 	snap.ClaimedAgent = claimedAgent.String

@@ -44,6 +44,7 @@ func SupportsLiveNotes(adapter string) bool {
 }
 
 type Task struct {
+	OnStep func(code string)
 	// TextOnly requires a fresh, unsaved session without tools.
 	TextOnly bool
 	WorkDir  string

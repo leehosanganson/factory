@@ -228,11 +228,18 @@ func TestThreadEventsSignalCommentsRunsAndNewTickets(t *testing.T) {
 	if got := stream.ids(); !slices.Equal(got, []string{id}) {
 		t.Fatalf("comment event=%v", got)
 	}
-	if _, err := manager.ClaimNext(); err != nil {
+	claim, err := manager.ClaimNextAttempt()
+	if err != nil {
 		t.Fatal(err)
 	}
 	if got := stream.ids(); !slices.Equal(got, []string{id}) {
 		t.Fatalf("run event=%v", got)
+	}
+	if err := manager.RecordStepForAttempt(claim.Attempt, restjobs.Step{Code: "reading", At: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if got := stream.ids(); !slices.Equal(got, []string{id}) {
+		t.Fatalf("step event=%v", got)
 	}
 	added := boardThread(t, manager, "alice", "two")
 	if got := stream.ids(); !slices.Equal(got, []string{added}) {

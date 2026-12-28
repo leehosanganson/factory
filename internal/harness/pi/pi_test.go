@@ -24,8 +24,7 @@ func TestRunReturnsBoundedReplyWithoutStderr(t *testing.T) {
 	if err := os.WriteFile(exe, []byte(`#!/bin/sh
  printf 'private diagnostic' >&2
  IFS= read -r prompt
- printf '%s' "$prompt"
- printf '%080d' 0
+ printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"%s%080d"}]}}' "$prompt" 0
  `), 0700); err != nil {
 		t.Fatal(err)
 	}

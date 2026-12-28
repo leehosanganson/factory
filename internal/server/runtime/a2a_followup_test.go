@@ -52,6 +52,7 @@ printf 'invoked\n' >> "$PI_CODING_AGENT_DIR/invocations"
 session_dir= session= session_id=
 while [ "$#" -gt 0 ]; do
  case "$1" in
+ --mode) [ "$2" = json ]; shift 2 ;;
  --session-dir) session_dir=$2; shift 2 ;;
  --session) session=$2; shift 2 ;;
  --session-id) session_id=$2; shift 2 ;;
@@ -68,7 +69,7 @@ case "$task" in
   printf 'seed-session-state\n' > "$session_dir/fixture_thread.jsonl"
   printf '%s\n' "$PWD" > "$PI_CODING_AGENT_DIR/first-workdir"
   printf '%s\n' "$session_dir" > "$PI_CODING_AGENT_DIR/first-state-dir"
-  printf 'first reply\n'
+  printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"first reply"}]}}\n'
   ;;
  followup-only)
   [ "$PWD" = "$(cat "$PI_CODING_AGENT_DIR/first-workdir")" ]
@@ -78,13 +79,13 @@ case "$task" in
   if [ -z "$session" ]; then
    [ "$session_id" = thread ]
    printf 'fresh-session-state\n' > "$session_dir/fixture_thread.jsonl"
-   printf 'reply without the old session\n'
+   printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"reply without the old session"}]}}\n'
    exit 0
   fi
   [ -z "$session_id" ] && [ "$session" = "$session_dir/fixture_thread.jsonl" ]
   [ "$(cat "$session")" = 'seed-session-state' ]
   printf 'followup-session-state\n' >> "$session"
-  printf 'continued reply from retained session\n'
+  printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"continued reply from retained session"}]}}\n'
   ;;
  *) exit 22 ;;
 esac

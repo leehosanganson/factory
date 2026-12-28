@@ -1580,14 +1580,14 @@
     "/v1/worker/claims": {
       "post": {
         "operationId": "claimWorkerJob",
-        "parameters": [ { "name": "Factory-Secret-Check", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Offer secret holds with delivery. Use only if echoed." }, { "name": "Factory-Delivery", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Offer delivery and work copies. Use only if echoed." }, { "name": "Factory-Agent-Prompt", "in": "header", "schema": { "type": "string", "enum": [ "1" ] }, "description": "The Worker can add agent_prompt to the agent's prompt without changing the task." } ],
+        "parameters": [ { "name": "Factory-Steps", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Offer live steps. Send only if echoed." }, { "name": "Factory-Secret-Check", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Offer secret holds with delivery. Use only if echoed." }, { "name": "Factory-Delivery", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Offer delivery and work copies. Use only if echoed." }, { "name": "Factory-Agent-Prompt", "in": "header", "schema": { "type": "string", "enum": [ "1" ] }, "description": "The Worker can add agent_prompt to the agent's prompt without changing the task." } ],
         "summary": "Claim a queued job for a remote Worker",
         "description": "Optional Worker-only endpoint, enabled by remote_worker_api on a PostgreSQL-backed Controller. It is authenticated with the separately configured shared-secret Worker bearer credential, not the human/operator API credential or worker-session credential. Claim ID retries from the same worker and boot return the same active claim and owner token only when the allowed repository set is exactly unchanged; reuse with a changed set, worker, or boot conflicts. Returns 204 when no queued job or worker capacity is available. The returned owner_token is a worker-only fencing value: it is present only in this authenticated claim response and is required for that attempt's heartbeat and finish. It is not exposed in public job snapshots. The HTTP API server does not terminate TLS; use HTTPS except for loopback-only development. Standalone Workers reject non-loopback HTTP unless the local config explicitly sets allow_insecure_http=true; redirects are not followed.",
         "security": [ { "remoteWorkerBearer": [] } ],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RemoteWorkerClaimRequest" } } } },
         "responses": {
-          "200": { "description": "A job and its fenced attempt were assigned.", "headers": { "Factory-Secret-Check": { "schema": { "type": "string", "enum": ["1"] } }, "Factory-Delivery": { "description": "Echoed when the Controller supports delivery and copy metadata.", "schema": { "type": "string", "enum": ["1"] } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RemoteWorkerClaimResponse" } } } },
-          "204": { "description": "No queued job or worker capacity is available.", "headers": { "Factory-Secret-Check": { "schema": { "type": "string", "enum": ["1"] } }, "Factory-Delivery": { "description": "Echoed when the Controller supports delivery and copy metadata.", "schema": { "type": "string", "enum": ["1"] } } } },
+          "200": { "description": "A job and its fenced attempt were assigned.", "headers": { "Factory-Steps": { "schema": { "type": "string", "enum": ["1"] } }, "Factory-Secret-Check": { "schema": { "type": "string", "enum": ["1"] } }, "Factory-Delivery": { "description": "Echoed when the Controller supports delivery and copy metadata.", "schema": { "type": "string", "enum": ["1"] } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RemoteWorkerClaimResponse" } } } },
+          "204": { "description": "No queued job or worker capacity is available.", "headers": { "Factory-Steps": { "schema": { "type": "string", "enum": ["1"] } }, "Factory-Secret-Check": { "schema": { "type": "string", "enum": ["1"] } }, "Factory-Delivery": { "description": "Echoed when the Controller supports delivery and copy metadata.", "schema": { "type": "string", "enum": ["1"] } } } },
           "400": { "$ref": "#/components/responses/InvalidRequest" },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "409": { "description": "The claim ID conflicts with a claim made by another worker, boot, or repository capability set.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
@@ -2256,7 +2256,7 @@
         "operationId": "streamJobEvents",
         "summary": "Stream bounded lifecycle events for a job",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own jobs only)" ],
-        "description": "Read-only bearer-authenticated Server-Sent Events stream for one retained job. Events are read from bounded retained history, in monotonically increasing per-job sequence order. Event IDs are decimal sequence cursors; reconnect with Last-Event-ID to replay only newer retained events without duplicates. If the cursor has expired, the HTTP response is 409 cursor_expired before streaming, or an in-stream reset event is sent and the connection closes; fetch GET /v1/jobs/{id} and /history, then reconnect without a cursor to start from retained history. If history is already truncated at initial connect for an active job, the route returns 409 so status/history can establish the baseline; terminal jobs replay the retained tail and close. If the terminal lifecycle event was evicted, a synthetic terminal_snapshot control frame reports only the current terminal status and has no event ID. Events expose only timestamps and allowlisted lifecycle types; stage_progress frames additionally expose only validated stage and state. No raw messages, requests, provider details, logs, credentials, or paths are streamed. A 250 ms history poll closes the initial-read/subscription race without subscriber queues. The process admits at most 16 streams; excess requests fail with 503 stream_capacity. Each stream sends a 15 second heartbeat, has a 25 second maximum lifetime and a 2 second write deadline, and releases capacity on disconnect/closure. Clients should reconnect as needed or fall back to polling GET status/history.",
+        "description": "Read-only bearer-authenticated Server-Sent Events stream for one retained job. Events are read from bounded retained history, in monotonically increasing per-job sequence order. Event IDs are decimal sequence cursors; reconnect with Last-Event-ID to replay only newer retained events without duplicates. If the cursor has expired, the HTTP response is 409 cursor_expired before streaming, or an in-stream reset event is sent and the connection closes; fetch GET /v1/jobs/{id} and /history, then reconnect without a cursor to start from retained history. If history is already truncated at initial connect for an active job, the route returns 409 so status/history can establish the baseline; terminal jobs replay the retained tail and close. If the terminal lifecycle event was evicted, a synthetic terminal_snapshot control frame reports only the current terminal status and has no event ID. Events expose only timestamps and allowlisted lifecycle types; stage_progress frames additionally expose only validated stage and state. An unsequenced step frame carries the latest AgentStep when it changes. No raw messages, requests, provider details, logs, credentials, or paths are streamed. A 250 ms history poll closes the initial-read/subscription race without subscriber queues. The process admits at most 16 streams; excess requests fail with 503 stream_capacity. Each stream sends a 15 second heartbeat, has a 25 second maximum lifetime and a 2 second write deadline, and releases capacity on disconnect/closure. Clients should reconnect as needed or fall back to polling GET status/history.",
         "security": [ { "bearerAuth": [] } ],
         "parameters": [
           { "$ref": "#/components/parameters/JobId" },
@@ -2948,6 +2948,11 @@
           }
         }
       },
+      "StepCode": { "type": "string", "enum": ["reading", "editing", "testing", "running", "searching", "planning", "helping", "working", "thinking"] },
+      "AgentStep": {
+        "type": "object", "additionalProperties": false, "required": ["code", "at"],
+        "properties": { "code": { "$ref": "#/components/schemas/StepCode" }, "at": { "type": "string", "format": "date-time" } }
+      },
       "RemoteWorkerHeartbeatRequest": {
         "type": "object",
         "additionalProperties": false,
@@ -2980,6 +2985,11 @@
             "minLength": 1,
             "maxLength": 128,
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+          },
+          "step": {
+            "description": "Only after Factory-Steps: 1 on this claim. Age is milliseconds since the Worker observed the step.",
+            "type": "object", "additionalProperties": false, "required": ["code", "age_ms"],
+            "properties": { "code": { "$ref": "#/components/schemas/StepCode" }, "age_ms": { "type": "integer", "minimum": 0, "maximum": 9223372036854 } }
           },
           "execution_ready": {
             "type": "boolean",
@@ -3451,6 +3461,7 @@
         "additionalProperties": false,
         "properties": {
           "id": { "type": "string" },
+          "step": { "description": "Dashboard only. The latest running job’s current step, visible with the title.", "allOf": [ { "$ref": "#/components/schemas/AgentStep" } ] },
           "delivery": { "oneOf": [ { "enum": ["folder", "download"] }, { "$ref": "#/components/schemas/Delivery" } ] },
           "asset_id": { "$ref": "#/components/schemas/AssetID" },
           "state": { "$ref": "#/components/schemas/ThreadState" },
@@ -4518,6 +4529,7 @@
           "id": { "type": "string" },
           "submitted_by": { "type": "string", "description": "Stable Factory principal ID that admitted the job. Existing jobs migrated from the shared API key are attributed to legacy-shared; the original human submitter is unknown." },
           "request": { "$ref": "#/components/schemas/JobRequest" },
+          "steps": { "description": "Dashboard ticket jobs only. Oldest first. Repeated codes update the last time.", "type": "array", "maxItems": 20, "items": { "$ref": "#/components/schemas/AgentStep" } },
           "delivery": { "$ref": "#/components/schemas/Delivery" },
           "download": { "type": "boolean" },
           "download_left_out": { "type": "integer", "minimum": 1 },

@@ -1386,6 +1386,9 @@ func TestJobEventStreamReplaysSafeOrderedHistoryAndClosesAtTerminal(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := manager.RecordStepForAttempt(claim.Attempt, restjobs.Step{Code: "reading", At: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
 	if err := manager.AddEventForAttempt(claim.Attempt, "running", "/workspace/private-log credential-secret"); err != nil {
 		t.Fatal(err)
 	}
@@ -1402,7 +1405,7 @@ func TestJobEventStreamReplaysSafeOrderedHistoryAndClosesAtTerminal(t *testing.T
 	if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "text/event-stream" {
 		t.Fatalf("event stream response status=%d content-type=%q body=%q", response.Code, response.Header().Get("Content-Type"), body)
 	}
-	for _, event := range []string{"id: 1", "event: queued", "id: 2", "event: running", "event: workflow_progress", `"stage":"implement"`, `"state":"started"`, "id: 3", "event: succeeded"} {
+	for _, event := range []string{"id: 1", "event: queued", "id: 2", "event: running", "event: step\ndata: {\"code\":\"reading\"", "event: workflow_progress", `"stage":"implement"`, `"state":"started"`, "id: 3", "event: succeeded"} {
 		if !strings.Contains(body, event) {
 			t.Errorf("event stream omitted %q: %q", event, body)
 		}

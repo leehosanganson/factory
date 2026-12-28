@@ -77,9 +77,10 @@ func TestHostSandboxProbeAgent(t *testing.T) {
 			conn.Close()
 		}
 	}
+	var visible string
 	for _, folder := range plan.Folders {
 		if _, err := os.Lstat(folder); err == nil {
-			fmt.Println("sees " + folder)
+			visible += "sees " + folder + "\n"
 		}
 	}
 	// Only the stand-in and what the sandbox itself runs: a run without the sandbox must not read other programs.
@@ -97,7 +98,12 @@ func TestHostSandboxProbeAgent(t *testing.T) {
 		}
 	}
 	report := strings.Join(slices.Sorted(maps.Keys(found)), "\n") + "\n"
-	fmt.Print(report)
+	text, _ := json.Marshal(visible + report)
+	if os.Getenv("CLAUDE_CONFIG_DIR") != "" {
+		fmt.Printf(`{"type":"result","result":%s}`+"\n", text)
+	} else {
+		fmt.Printf(`{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":%s}]}}`+"\n", text)
+	}
 	for _, path := range []string{"found.txt", filepath.Join(state, "found.txt")} {
 		if err := os.WriteFile(path, []byte(report), 0o600); err != nil {
 			t.Fatal(err)
