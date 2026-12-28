@@ -1,12 +1,12 @@
 // Prints the browser tests that a pull request adds or changes, as `file:line` for Playwright, one per line.
 // Use: node e2e/changed-tests.mjs <base commit>
-// Leaves out the files that only `npm run test:e2e:accounts` runs: they need a server set up for them.
+// Leaves out the files that skip themselves without a server set up for them.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1 << 28 });
 const base = `${process.argv[2]}...HEAD`;
-const accounts = /^e2e\/(teammate-accounts|two-step|sso|invite-links)\.spec\.ts$/;
+const accounts = /^e2e\/(teammate-accounts|two-step|sso|invite-links|password)\.spec\.ts$/;
 const files = git('diff', '--relative', '--name-only', '-z', '--diff-filter=d', base, '--', 'e2e/*.spec.ts').split('\0').filter(Boolean);
 for (const file of files) {
   // The names become part of a shell command.

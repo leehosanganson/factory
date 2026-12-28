@@ -23,6 +23,8 @@ const servers = Array.from({ length: workers }, (_, index) => ({ port: firstPort
 
 export default defineConfig({
   testDir: './e2e',
+  // The *.test.mjs files there test scripts, and run with Node in `make check`.
+  testMatch: '**/*.spec.ts',
   fullyParallel: false,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
