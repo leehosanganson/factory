@@ -32,6 +32,17 @@ Then('I see {string} under Mentioned', async ({ page }, title: string) => {
   await expect(mentioned.getByRole('link').filter({ hasText: title })).toBeVisible();
   await expect(mentioned.getByRole('button', { name: 'Remove ' + title + ' from ticket' })).toBeEnabled();
 });
+When('I fold Mentioned', async ({ page }) => {
+  await review(page).getByRole('button', { name: 'Mentioned 1', expanded: true }).click();
+});
+Then('I see only the count under Mentioned', async ({ page }) => {
+  const list = review(page).getByRole('region', { name: 'Mentioned' });
+  await expect(list.getByRole('button', { name: 'Mentioned 1', expanded: false })).toBeVisible();
+  await expect(list.getByRole('link')).toHaveCount(0);
+});
+When('I reopen Mentioned', async ({ page }) => {
+  await review(page).getByRole('button', { name: 'Mentioned 1', expanded: false }).click();
+});
 When('I take {string} off this ticket', async ({ page }, title: string) => {
   await review(page).getByRole('button', { name: 'Remove ' + title + ' from ticket' }).click();
 });

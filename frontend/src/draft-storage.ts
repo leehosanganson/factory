@@ -32,6 +32,10 @@ function write(key: string, value: string, store: Store = 'sessionStorage') {
   } catch { /* The text then lasts only as long as this page. */ }
 }
 
+const assetFoldKey = 'factory.ticket.folded.';
+export const assetFolded = (group: 'changed' | 'mentioned') => read(assetFoldKey + group, 'localStorage') === '1';
+export const saveAssetFold = (group: 'changed' | 'mentioned', folded: boolean) => write(assetFoldKey + group, folded ? '1' : '', 'localStorage');
+
 const orderKey = 'factory.discussion.order';
 export const oldestFirst = () => read(orderKey, 'localStorage') === 'oldest';
 export const saveOrder = (oldest: boolean) => write(orderKey, oldest ? 'oldest' : '', 'localStorage');

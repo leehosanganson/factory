@@ -190,6 +190,9 @@ test('review keeps its decision and files but does not repeat visible links', as
   await expect(changed(page).getByRole('link', { name: 'Download 2 files' })).toHaveAttribute('href', '/ui/api/v1/jobs/run-1/download');
   await expect(review(page).getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
   await expect(review(page).getByRole('button', { name: '2 files' })).toBeVisible();
+  await toggle(page, 'Changed 2').click();
+  await expect(review(page).locator(`a[href="${pull.url}"]:visible`)).toHaveCount(1);
+  await expect(review(page).locator('a[download]:visible')).toHaveCount(1);
 });
 
 test('the two lists expand separately by keyboard', async ({ page }) => {
@@ -206,6 +209,127 @@ test('the two lists expand separately by keyboard', async ({ page }) => {
   await expect(changed.getByRole('link')).toHaveCount(30);
 });
 
+const changedNote = { ...brief, group: 'changed', removable: false };
+const toggle = (page: Page, name: string) => review(page).getByRole('button', { name, exact: true });
+
+test('heading controls its own list by keyboard without motion or losing focus', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const assets = Array.from({ length: 30 }, (_, i) => ({ ...note, asset_id: 'A-' + (100 + i) }));
+  await openReview(page, { assets: [changedNote, ...assets], criteria: [{ id: 'first', text: 'Keep the links', revision: 1, checked: false }] });
+  const button = toggle(page, 'Mentioned 30');
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
+  const id = await button.getAttribute('aria-controls');
+  const panel = mentioned(page).locator('[id="' + id + '"]');
+  await expect(panel.getByRole('link')).toHaveCount(5);
+  await button.press('Enter');
+  await expect(button).toBeFocused();
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
+  await expect(button.locator('svg')).toHaveCSS('transition-duration', '0s');
+  await expect(panel).toHaveCount(1);
+  await expect(panel).toBeHidden();
+  await expect(toggle(page, 'Show 25 more')).toHaveCount(0);
+  await expect(toggle(page, 'Changed 1')).toHaveAttribute('aria-expanded', 'true');
+  await expect(review(page).getByText('Keep the links', { exact: true })).toBeVisible();
+  await button.press('Space');
+  await expect(button).toBeFocused();
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
+  await panel.getByRole('button', { name: 'Show 25 more' }).click();
+  await expect(panel.getByRole('link')).toHaveCount(30);
+  await expect(button).toBeVisible();
+});
+
+test('live assets update the folded count without moving the draft, even after an empty list', async ({ page }) => {
+  const events = await mockEvents(page);
+  const mock = await openReview(page, { assets: [note] });
+  await toggle(page, 'Mentioned 1').click();
+  const field = review(page).locator('textarea').first();
+  await field.fill('Keep this draft');
+  const top = await field.evaluate(el => el.getBoundingClientRect().top);
+  mock.assets = [brief, note];
+  await events.send([requestID]);
+  await expect(toggle(page, 'Mentioned 2')).toHaveAttribute('aria-expanded', 'false');
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('Keep this draft');
+  expect(await field.evaluate(el => el.getBoundingClientRect().top)).toBeCloseTo(top, 0);
+  mock.assets = [];
+  await events.send([requestID]);
+  await expect(mentioned(page)).toHaveCount(0);
+  mock.assets = [note];
+  await events.send([requestID]);
+  await expect(toggle(page, 'Mentioned 1')).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('readers can fold all 100 assets but cannot edit them', async ({ page }) => {
+  const assets = Array.from({ length: 100 }, (_, i) => ({ ...note, asset_id: 'A-' + (100 + i) }));
+  await openReview(page, { assets, readOnly: true });
+  await expect(add(page)).toHaveCount(0);
+  await toggle(page, 'Show 95 more').click();
+  await expect(mentioned(page).getByRole('link')).toHaveCount(100);
+  await expect(mentioned(page).getByRole('button', { name: /Remove/ })).toHaveCount(0);
+  await toggle(page, 'Mentioned 100').click();
+  await expect(mentioned(page).getByRole('link')).toHaveCount(0);
+});
+
+test('each list remembers its setting on the next ticket and after reload', async ({ page }) => {
+  const assets = [changedNote, note];
+  const mock = await openReview(page, { assets });
+  await toggle(page, 'Changed 1').click();
+  const thread = { ...mock.thread, id: 'second', title: 'Second ticket', status: 'todo', task: 'Second ticket' };
+  await page.route('**/ui/api/v1/threads/second', route => route.fulfill({ json: { thread, jobs: [], assets } }));
+  await page.route('**/ui/api/v1/threads/second/entries**', route => route.fulfill({ json: { entries: [] } }));
+  await page.evaluate(() => { location.hash = '#request/second'; });
+  await expect(review(page).getByRole('heading', { level: 2 })).toContainText('Second ticket');
+  await expect(toggle(page, 'Changed 1')).toHaveAttribute('aria-expanded', 'false');
+  await expect(toggle(page, 'Mentioned 1')).toHaveAttribute('aria-expanded', 'true');
+  await toggle(page, 'Changed 1').click();
+  await toggle(page, 'Mentioned 1').click();
+  await page.reload();
+  await expect(toggle(page, 'Changed 1')).toHaveAttribute('aria-expanded', 'true');
+  await expect(toggle(page, 'Mentioned 1')).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('lists open and still toggle when storage is refused', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('Blocked', 'SecurityError'); } }));
+  await openReview(page, { assets: [note] });
+  const button = toggle(page, 'Mentioned 1');
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
+  await button.click();
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('manual links open Mentioned and folding cannot hide Undo', async ({ page }) => {
+  const mock = await openReview(page, { assets: [brief] });
+  await page.route(path, route => {
+    const put = route.request().method() === 'PUT';
+    mock.assets = put ? [note, brief] : [brief];
+    return route.fulfill(put ? { json: note } : { status: 204 });
+  });
+  await toggle(page, 'Mentioned 1').click();
+  await search(page);
+  await expect(toggle(page, 'Mentioned 2')).toHaveAttribute('aria-expanded', 'true');
+  await mentioned(page).getByRole('button', { name: /Remove .*Release plan/ }).click();
+  await toggle(page, 'Mentioned 1').click();
+  await toggle(page, 'Undo').click();
+  await expect(mentioned(page).getByRole('link')).toHaveCount(2);
+});
+
+test.describe('touch targets', () => {
+  test.use({ hasTouch: true, viewport: { width: 820, height: 1180 } });
+  test('both headings stay tappable in either state', async ({ page }) => {
+    await openReview(page, { assets: [changedNote, note] });
+    for (const name of ['Changed 1', 'Mentioned 1']) {
+      const button = toggle(page, name);
+      for (const state of ['true', 'false']) {
+        await expect(button).toHaveAttribute('aria-expanded', state);
+        const box = await button.boundingBox();
+        expect(box?.width).toBeGreaterThanOrEqual(44);
+        expect(box?.height).toBeGreaterThanOrEqual(44);
+        await button.tap();
+      }
+    }
+  });
+});
+
 test('the latest comment text controls Mentioned after sending and on live reads', async ({ page }) => {
   const events = await mockEvents(page);
   const entries: { id: string; kind: string; body: string; author: string; author_kind: string; created_at: string }[] = [];
@@ -219,7 +343,7 @@ test('the latest comment text controls Mentioned after sending and on live reads
   await box.fill('See [Release plan](#asset/A-42)');
   await box.press('Control+Enter');
   await expect(mentioned(page).getByRole('link')).toHaveCount(1);
-  await expect(mentioned(page).getByRole('button')).toHaveCount(0);
+  await expect(mentioned(page).getByRole('button', { name: /Remove/ })).toHaveCount(0);
   entries[0].body = '[Brief](#asset/A-8)';
   mock.assets = [{ ...brief, removable: false }];
   await events.send([requestID]);

@@ -29,7 +29,7 @@ function line(row: TicketAsset) {
 export function assetLines(rows: TicketAsset[] = [], expanded = false, group: 'changed' | 'mentioned' = 'changed') {
   const all = rows.filter(row => (row.group ?? (row.by?.kind === 'person' ? 'mentioned' : 'changed')) === group)
     .map(line).filter(item => item !== undefined);
-  return { lines: expanded ? all : all.slice(0, 5), more: Math.max(0, all.length - 5) };
+  return { total: all.length, lines: expanded ? all : all.slice(0, 5), more: Math.max(0, all.length - 5) };
 }
 
 export function changeAsset(rows: TicketAsset[] = [], id: string, added?: TicketAsset) {

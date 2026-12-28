@@ -1,5 +1,7 @@
 .ticket-asset-lists, .ticket-search, .ticket-undo { margin-top: var(--space-4); }
-.workbench .thread-result .ticket-asset-lists h3 { font: var(--type-item); color: var(--muted); margin: 0 0 var(--space-1); }
+.workbench .thread-result .ticket-asset-lists h3 { display: block; margin: 0; }
+.workbench .ticket-asset-lists .rows-toggle { min-height: var(--button-height); padding: 0; font: var(--type-item); color: var(--muted); }
+.ticket-asset-lists .rows-toggle > svg { margin-right: calc((var(--button-height) - 16px) / 2); }
 .ticket-asset-lists ul { margin: 0; list-style: none; padding: 0; }
 .ticket-asset-lists li, .ticket-undo { display: flex; align-items: center; }
 .ticket-asset-lists li:has(+ li) { border-bottom: 1px solid var(--divider); }

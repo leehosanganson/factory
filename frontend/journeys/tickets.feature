@@ -40,7 +40,10 @@ Feature: Tickets from the first idea to done
     And I open the ticket "Plan the spring garden"
     And I add "Write the planting guide" to the ticket assets
     Then I see "Write the planting guide" under Mentioned
-    When I take "Write the planting guide" off this ticket
+    When I fold Mentioned
+    Then I see only the count under Mentioned
+    When I reopen Mentioned
+    And I take "Write the planting guide" off this ticket
     And I undo the removal
     Then I see "Write the planting guide" under Mentioned
 

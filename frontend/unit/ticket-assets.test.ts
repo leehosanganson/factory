@@ -9,13 +9,16 @@ test('empty and older tickets have no section; future kinds do not break known l
   const title = 'x'.repeat(200);
   const rows = assetLines([{ ...page(2), kind: 'constructor' }, { ...page(1), title }]);
   assert.equal(rows.lines.length, 1);
+  assert.equal(rows.total, 1);
   assert.equal(rows.lines[0].title, title);
   assert.equal(rows.more, 0);
 });
 
-for (const n of [1, 6, 30]) test(`${n} assets keep the server's newest-first order and show five at first`, () => {
+for (const n of [1, 6, 30, 100]) test(`${n} assets keep the server's newest-first order and show five at first`, () => {
   const rows = Array.from({ length: n }, (_, i) => page(n - i));
-  const { lines, more } = assetLines(rows);
+  const { lines, more, total } = assetLines(rows);
+  assert.equal(total, n);
+  assert.equal(assetLines(rows, true).total, n);
   assert.deepEqual(lines.map(x => x.title), rows.slice(0, 5).map(x => x.title));
   assert.equal(more, Math.max(0, n - 5));
   assert.equal(assetLines(rows, true).lines.length, n);
