@@ -429,8 +429,12 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 			folder = folderResult
 		}
 		var delivery *deliveryView
-		if latest && holds && snapshot.Thread.CompletedAt == nil && job.Status == restjobs.StatusFailed {
+		if latest && holds && job.Status == restjobs.StatusFailed {
 			delivery = h.delivery(ctx, job.ID, caller.Role == "operator")
+			if delivery != nil && snapshot.Thread.CompletedAt != nil {
+				// The work is still on its computer, but a completed Thread sends nothing (see deliveryRoute).
+				delivery.CanRetry, delivery.CanCheck, delivery.CanAllow = false, false, false
+			}
 		}
 		canAccept := latest && acceptable && job.Status == restjobs.StatusSucceeded && h.acceptOnly(job)
 		switch {
