@@ -36,6 +36,7 @@ jobs:
   prepare:
     name: Resolve image version and push mode
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       version: ${{ steps.version.outputs.version }}
       latest: ${{ steps.version.outputs.latest }}
@@ -103,6 +104,8 @@ jobs:
     needs: [prepare]
     if: needs.prepare.outputs.build == 'true'
     runs-on: ${{ matrix.platform.runner }}
+    # A build that hangs holds up every later one. A normal build takes about three minutes.
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
@@ -176,6 +179,7 @@ jobs:
     needs: [prepare, build]
     if: needs.prepare.outputs.push == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       packages: write
     strategy:

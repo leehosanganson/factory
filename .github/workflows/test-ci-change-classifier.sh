@@ -186,9 +186,9 @@ fi
 grep -Fxq 'run_full=true' "$missing_sha_output" || fail 'missing SHA did not default to full CI'
 
 validator_succeeds() {
-  local full=$1 build=$2 image=$3 postgres=$4 browser=${5:-$4} sandbox=${6:-$4}
+  local full=$1 build=$2 image=$3 postgres=$4 browser=${5:-$4} sandbox=${6:-$4} changed=${7:-$4}
   RUN_FULL=$full CLASSIFY_RESULT=success ATTRIBUTION_RESULT=success VULNERABILITY_RESULT=${VULNERABILITY_RESULT:-success} \
-    BUILD_RESULT=$build IMAGE_RESULT=$image POSTGRES_RESULT=$postgres DASHBOARD_E2E_RESULT=$browser SANDBOX_RESULT=$sandbox \
+    BUILD_RESULT=$build IMAGE_RESULT=$image POSTGRES_RESULT=$postgres DASHBOARD_E2E_RESULT=$browser CHANGED_TESTS_RESULT=$changed SANDBOX_RESULT=$sandbox \
     "$validator"
 }
 validator_fails() {
@@ -203,17 +203,21 @@ validator_fails true success abandoned success
 validator_fails true success success missing
 validator_fails true success success success failure
 validator_fails true success success success success failure
+validator_succeeds true success success success success success skipped
+validator_fails true success success success success success failure
+validator_fails true success success success success success cancelled
 validator_fails false skipped skipped skipped skipped success
+validator_fails false skipped skipped skipped skipped skipped success
 validator_fails false success skipped skipped
 validator_fails invalid success success success
 validator_fails true failure success success
 validator_fails true success failure success
 if RUN_FULL=false CLASSIFY_RESULT=failure ATTRIBUTION_RESULT=success VULNERABILITY_RESULT=success \
-  BUILD_RESULT=skipped IMAGE_RESULT=skipped POSTGRES_RESULT=skipped DASHBOARD_E2E_RESULT=skipped SANDBOX_RESULT=skipped "$validator" >/dev/null 2>&1; then
+  BUILD_RESULT=skipped IMAGE_RESULT=skipped POSTGRES_RESULT=skipped DASHBOARD_E2E_RESULT=skipped CHANGED_TESTS_RESULT=skipped SANDBOX_RESULT=skipped "$validator" >/dev/null 2>&1; then
   fail 'aggregate accepted classifier failure'
 fi
 if RUN_FULL=false CLASSIFY_RESULT=success ATTRIBUTION_RESULT=failure VULNERABILITY_RESULT=success \
-  BUILD_RESULT=skipped IMAGE_RESULT=skipped POSTGRES_RESULT=skipped DASHBOARD_E2E_RESULT=skipped SANDBOX_RESULT=skipped "$validator" >/dev/null 2>&1; then
+  BUILD_RESULT=skipped IMAGE_RESULT=skipped POSTGRES_RESULT=skipped DASHBOARD_E2E_RESULT=skipped CHANGED_TESTS_RESULT=skipped SANDBOX_RESULT=skipped "$validator" >/dev/null 2>&1; then
   fail 'aggregate accepted attribution failure'
 fi
 for vulnerability in failure skipped cancelled; do
@@ -238,6 +242,7 @@ for required in \
   '        run: make lint' \
   '  dashboard-browser-e2e:' \
   'run: make test-dashboard-e2e' \
+  '  changed-browser-tests:' \
   '  sandbox-docker:' \
   'run: make test-sandbox-docker' \
   'run: .github/workflows/test-ci-change-classifier.sh' \
