@@ -43,7 +43,7 @@ An agent reads text that other people wrote, and such text can try to mislead it
 
 Open **Users**. Your connections appear in **Agents** with **Only you**. Select the bin beside one and confirm **Disconnect**. Its key stops working at once, and what it wrote stays. The page also says when each agent was last used.
 
-A key also ends when the admin resets your password or your two-step sign-in, or removes your account. Changing your own password does not end it. On a server that reads its accounts from a password file, a new password in that file does.
+Turning your account off blocks your keys until the admin turns it back on. A key also ends when the admin resets your password or your two-step sign-in, or removes your account. Changing your own password does not end it. On a server that reads its accounts from a password file, a new password in that file does.
 
 ## Limits
 

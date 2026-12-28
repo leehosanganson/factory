@@ -325,6 +325,24 @@ func TestStartAgainAfterUncertainPublication(t *testing.T) {
 	}
 }
 
+func TestStartAgainAfterRefusedPush(t *testing.T) {
+	root, results := resolvedTempDir(t), resolvedTempDir(t)
+	initE2ERepository(t, root)
+	controller := &agentGitController{}
+	publisher := &remotePublisherFake{err: restprovider.ErrPushRefused}
+	runScriptAttempt(t, controller, 0, scriptAgent{script: "echo kept > draft"}, []string{"true"}, root, results, publisher)
+	finish := controller.finished
+	if finish.Status != restjobs.StatusFailed || finish.Evidence.Failure != "push_refused" || finish.Publication == nil || finish.Publication.Uncertain || publisher.calls != 1 {
+		t.Fatalf("expected refusal, got %s %s", finish.Status, finish.Evidence.Failure)
+	}
+	commit := publisher.last.Commit
+	publisher.err = nil
+	runScriptAttempt(t, controller, 1, scriptAgent{script: "true"}, []string{"true"}, root, results, publisher)
+	if controller.finished.Status != restjobs.StatusSucceeded || publisher.calls != 2 || publisher.last.Commit != commit || changedPaths(controller.finished.Evidence.Changes) != "draft" {
+		t.Fatal("Start again did not publish the refused commit")
+	}
+}
+
 func TestStartAgainRetriesGitHubCommit(t *testing.T) {
 	root, results := resolvedTempDir(t), resolvedTempDir(t)
 	initE2ERepository(t, root)

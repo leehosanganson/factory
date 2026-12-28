@@ -69,6 +69,9 @@
 /v1/calendar/
 /v1/calendar/extra
 /v1/calendar%2Fextra
+/v1/teammates
+/v1/teammates/email
+/v1/teammates/enabled
 
   dashboard admin, dashboard submitter, submitter token: GET 400 invalid_request; HEAD POST PUT PATCH DELETE OPTIONS 404 not_found
   operator token, shared key: GET 400 invalid_request; HEAD POST PUT PATCH DELETE OPTIONS 405 "GET" method_not_allowed

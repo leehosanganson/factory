@@ -12,6 +12,8 @@ html:has(.page-frame:not(.has-canvas)) { scroll-padding-top: calc(var(--page-hea
   .page-frame:not(.has-canvas) > .page-head { min-height: 53px; padding-block: 4px; }
 }
 .page-frame[data-page="notebook"] { --page-max: var(--reading-width); }
+/* Put the back arrow in the gutter when there is room beside the profile. */
+.page-frame.agent-page > .page-head { padding-inline-start: max(var(--page-edge), var(--page-gutter) - (var(--icon-size) + 16px) / 2 - var(--space-1)); }
 :where(.settings-group, .project-desk, .notification-list) h2:not(.markdown *) { margin: 0 0 var(--space-3); font: var(--type-section); letter-spacing: -.012em; }
 .page-frame :where(.every-row, .project-row, .schedule-line, .goal-card, .settings-list a) { min-width: 0; align-items: center; column-gap: var(--space-3); }
 .page-frame :where(.every-time, .project-row time, .goal-facts .ticket-due, .setting-state) { font: var(--type-small); font-variant-numeric: tabular-nums; color: var(--muted); }

@@ -166,9 +166,13 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
 /* Keep the board in place behind a single reading surface. */
 .workbench:has(.peek-layer .request-peek) { margin-right: 0; }
 .workbench .request-peek {
-  inset: 0; margin: var(--space-8) auto auto; width: min(820px, 94vw); height: fit-content; max-height: calc(100dvh - 64px);
+  /* Clears a one-line page bar. A fixed value keeps the ticket still when the bar behind it grows. */
+  --ticket-top: calc(61px + var(--space-3) + env(safe-area-inset-top));
+  inset: 0; margin: var(--ticket-top) auto auto; width: min(820px, 94vw); height: fit-content; max-height: calc(100dvh - var(--ticket-top) - var(--space-8));
   border: 0; border-radius: var(--radius-lg); background: var(--paper); scroll-padding: 72px 0 96px;
 }
+/* A phone on its side has no height to spare for the page bar. */
+@media (height < 500px) { .workbench .request-peek { --ticket-top: calc(var(--space-2) + env(safe-area-inset-top)); } }
 .workbench .peek-actions { gap: 4px; padding: 16px 24px 8px 36px; border: 0; background: var(--paper); z-index: 5; }
 .ticket-header { display: flex; align-items: center; min-width: 0; flex: 1; gap: 8px; }
 .ticket-header > .asset-tag { margin-left: auto; }
@@ -204,7 +208,9 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
 .workbench .ticket-properties .thread-meta-line { display: inline; font: inherit; }
 .ticket-state:has(.state-done) { color: var(--ok); }
 .ticket-state:has(.state-needs_you) > svg { color: var(--warn); }
-.ticket-state:has(.state-review, .state-working) > svg { color: var(--accent); }
+.ticket-state:has(.state-working) > svg { color: var(--accent); }
+.ticket-state:has(.state-review) > svg { color: var(--review); }
+.todo-ticket .decision-actions:only-child { padding-top: var(--space-3); }
 .ticket-state:has(.state-failed) > svg { color: var(--bad); }
 .thread-result .ticket-state { display: inline-flex; align-items: center; gap: 6px; }
 .workbench .ticket-facts :is(.ticket-state, .ticket-chip, .assignee-trigger, .ticket-marks > .mark-chip) {

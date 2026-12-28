@@ -47,6 +47,7 @@
 .goal-counts { flex-wrap: wrap; justify-content: end; color: var(--muted); }
 .goal-counts > span { gap: 4px; }
 .goal-counts [data-tone="accent"] { color: var(--accent); }
+.goal-counts [data-tone="review"] { color: var(--review); }
 .goal-counts [data-tone="warn"] { color: var(--warn); }
 .goal-request-state { color: var(--muted); font-variant-numeric: tabular-nums; justify-content: space-between; }
 .goal-list .goal-card { position: relative; }
@@ -80,6 +81,7 @@
 .digest-status { font-weight: 500; }
 .digest-status[data-tone=warn] { color: var(--warn); }
 .digest-status[data-tone=accent] { color: var(--accent); }
+.digest-status[data-tone=review] { color: var(--review); }
 .digest-status[data-tone=bad] { color: var(--bad); }
 .digest-status[data-tone=ok] { color: var(--ok); }
 .digest-status[data-tone=neutral] { color: var(--ink-soft); }

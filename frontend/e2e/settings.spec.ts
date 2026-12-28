@@ -1,5 +1,6 @@
 import { expect, test, type Page } from './fixture.js';
 import { readFile } from 'node:fs/promises';
+import { mockSettings, openSettingsPage } from './settings-mocks.js';
 import { mockAISetup } from './ai-setup-mocks.js';
 import { visitPage, visitSettings } from './navigation.js';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -30,12 +31,20 @@ async function openOverview(page: Page) {
   await expect(page.locator('.settings-profile')).toHaveCount(0);
   const state = page.locator('.settings-list .setting-state');
   await expect(page.locator('.settings-list li:not(:has(.setting-identity svg))')).toHaveCount(0);
-  await expect(state).toHaveText([/^JP\s*RC\s*\+1$/, '1 online', 'Sessions and runs', 'Blocked by this browser', '1 project', '2 repositories', 'Automatic', '1 project']);
-  // The state is also a mark, and the team's faces are named.
-  for (const row of ['users', 'settings/issues']) await expect(page.locator(`.settings-list a[href="#${row}"]`).getByRole('img', { name: 'On', exact: true })).toBeVisible();
+  await expect(state).toHaveText(['2 members · 1 invite', '1 online', 'Sessions and runs', 'Blocked by this browser', '1 project', '2 repositories', 'Automatic', '1 project']);
+  await expect(page.locator('.settings-list a[href="#settings/issues"]').getByRole('img', { name: 'On', exact: true })).toBeVisible();
   await expect(page.locator('.settings-list a[href="#github"]').getByRole('img', { name: 'On', exact: true })).toBeVisible();
-  await expect(state.nth(0).getByRole('img', { name: '2 active, 1 invite pending' })).toBeVisible();
 }
+
+test('Code keeps each source beside its project and both lists the same width', async ({ page }) => {
+  await mockSettings(page, 'many');
+  await openSettingsPage(page, '#settings/code');
+  const list = page.locator('.project-directory').first();
+  const name = (await list.locator('strong').first().boundingBox())!;
+  const source = (await list.locator('.muted').first().boundingBox())!;
+  expect.soft(source.x - name.x - name.width).toBeLessThanOrEqual(16);
+  expect((await page.locator('.settings-list').boundingBox())!.width).toEqual((await list.boundingBox())!.width);
+});
 
 test('a failed model test is red in the list and on its page', async ({ page }) => {
   const { url, token }: Runtime = JSON.parse(await readFile(dashboardRuntimeFile(test.info()), 'utf8'));
@@ -256,6 +265,7 @@ test('the Settings profile opens Account for a password login', async ({ page })
   await page.reload();
   await visitPage(page, 'Settings');
   await expect(page.locator('.settings-profile')).toContainText('Taylor Lee');
+  await expect(page.locator('.settings-profile')).toContainText('Admin');
   await expect(page.locator('.settings-profile [data-face]')).toHaveText('TL');
   await page.locator('.settings-profile a').click();
   await expect(page.getByRole('heading', { name: 'Account', exact: true })).toBeVisible();

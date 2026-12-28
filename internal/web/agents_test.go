@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -295,6 +296,16 @@ func testAgentKeyFollowsItsAccount(t *testing.T, database sessionDatabase) {
 	_, danaKey := c.connect(t, dana, "Claude")
 	_, samKey := c.connect(t, sam, "Claude")
 
+	for _, enabled := range []bool{false, true} {
+		body := fmt.Sprintf(`{"username":"dana","enabled":%t}`, enabled)
+		if w := owner.send(t, c, http.MethodPost, teammatesPath+"/enabled", body); w.Code != http.StatusOK {
+			t.Fatalf("switch: %d", w.Code)
+		}
+		wantSignedIn(t, c, dana, false, "after switch")
+		wantKeyWorks(t, c, danaKey, enabled, "after switch")
+		wantKeyWorks(t, c, samKey, true, "other account")
+	}
+	dana = mustSignIn(t, c, "dana", teammateNewPassword)
 	keys := c.agentKeys
 	c.agentKeys = brokenAgentKeys{keys}
 	if w := owner.send(t, c, http.MethodPost, "/ui/api/v1/teammates/reset", `{"username":"dana"}`); w.Code != http.StatusServiceUnavailable {

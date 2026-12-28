@@ -13,7 +13,7 @@ export const statuses = {
   needs_you: { word: 'Needs you', icon: 'bubble', tone: 'warn' },
   working: { word: 'Working', icon: 'progress', tone: 'accent' },
   queued: { word: 'Queued', icon: 'clock', tone: 'muted' },
-  review: { word: 'Ready to review', icon: 'eye', tone: 'accent' },
+  review: { word: 'Ready to review', icon: 'eye', tone: 'review' },
   done: { word: 'Done', icon: 'checkCircle', tone: 'ok' },
   stopped: { word: 'Stopped', icon: 'stop', tone: 'neutral' },
   failed: { word: 'Run failed', icon: 'failed', tone: 'bad' },

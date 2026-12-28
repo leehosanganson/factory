@@ -143,10 +143,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	// A notebook hand-off is a Thread job, but it gets no ask instruction: an answer would have nowhere to go
 	// in the notebook. Only other Thread Jobs get the ask instruction and marker parsing.
 	askOwner := thread && !notebook
-	prompt, nonce := task, ""
-	if !notebook {
-		prompt = job.Comments.Prompt(task)
-	}
+	prompt, nonce := job.Comments.Prompt(task)+claim.AgentPrompt, ""
 	if askOwner {
 		var nonceErr error
 		nonce, nonceErr = harness.NewAskNonce()
@@ -197,7 +194,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 				return err
 			}}
 		}
-		turns := &sandboxTurns{agent: agent, jobID: job.ID, generation: claim.Attempt.Generation, checks: sandboxCheckSpecs(plan), outputDir: ws.OutputPath, attempt: ctx}
+		turns := &sandboxTurns{agent: agent, pullRequest: handIn != nil && handIn.publish, handIn: claim.HandIn, jobID: job.ID, generation: claim.Attempt.Generation, checks: sandboxCheckSpecs(plan), outputDir: ws.OutputPath, attempt: ctx}
 		reply, err = runLiveTurns(ctx, turns, harnessTask, live)
 		sandboxChecks = turns.checkResults
 	} else {
@@ -206,9 +203,12 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	// The checks and the result never see the notes, which are outside the worktree.
 	dropNotes()
 	var left *restjobs.HandIn
+	var pullRequest string
 	if err == nil {
 		// Before the checks, which run the project's own programs.
-		left = handIn.read(func(text string) string { return redactAttemptSecrets(text, client, claim) })
+		redact := func(text string) string { return redactAttemptSecrets(text, client, claim) }
+		pullRequest = handIn.pullRequest(redact)
+		left = handIn.read(redact)
 	}
 	if combine != nil {
 		// The helper files are not part of the result, so they go before checks and the result commit.
@@ -385,6 +385,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	if err == nil && !unpublished && claim.Publication != nil && claim.Publication.Provider != "" {
 		var commit string
 		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task, Reply: reply.Text, NoChecksReason: noChecksReason(plan.limitation), Files: evidence.Changes, FilesTruncated: evidence.ChangesTruncated}
+		change.SetPullRequest(pullRequest)
 		if source := job.Request.IssueProvenance; source != nil && source.Tracker == "github" && claim.Publication.Provider == restjobs.ProviderGitHub {
 			change.SourceRepository, change.IssueNumber = source.SourceRepository, source.IssueNumber
 		}
@@ -418,11 +419,13 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 		if errors.Is(err, restworker.ErrNoProviderChanges) {
 			evidence.Failure = restjobs.FailureNoChanges
+		} else if errors.Is(err, restprovider.ErrPushRefused) {
+			evidence.Failure = restjobs.FailurePushRefused
 		} else if err != nil {
 			evidence.Failure = restjobs.FailurePublish
 		}
 	}
-	if err != nil && ctx.Err() == context.DeadlineExceeded {
+	if err != nil && ctx.Err() == context.DeadlineExceeded && evidence.Failure != restjobs.FailurePushRefused {
 		evidence.Failure = restjobs.FailureTimeout
 	}
 	if thread {

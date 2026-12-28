@@ -50,7 +50,7 @@ export function useCompute(enabled: boolean) {
 
 function State({ item }: { item: Compute }) {
   const ago = useClockWords(() => item.last_seen_at ? 'Last seen ' + updatedAgo(new Date(item.last_seen_at)) : 'Offline');
-  const state = !item.online ? ago : item.paused ? 'Paused' : item.needs_update ? 'Needs update' : 'Online';
+  const state = !item.online ? ago : item.paused ? 'Paused' : item.needs_update ? 'Update Factory' : 'Online';
   return <span className="compute-state agent-state" data-tone={state === 'Online' ? 'ready' : 'waiting'} title={item.last_seen_at && new Date(item.last_seen_at).toLocaleString()}>{state}</span>;
 }
 

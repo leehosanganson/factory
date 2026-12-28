@@ -53,9 +53,8 @@ const remoteWorkerHTTPTimeout = 15 * time.Second
 // counts. The rest leaves time to stop the agent before the lease ends.
 const remoteWorkerHeartbeatGrace = time.Minute - remoteWorkerHTTPTimeout - 5*time.Second
 
-// remoteWorkerResponseLimit holds the longest claim, of which up to 32 KiB are an agent's instructions. The past tickets
-// have a part of their own, so they never take the place of the task.
-const remoteWorkerResponseLimit = 544<<10 + restjobs.MaxPastTicketsBytes
+// Leave room for private hand-in instructions and past tickets without shortening the task.
+const remoteWorkerResponseLimit = 800<<10 + restjobs.MaxPastTicketsBytes
 
 type remoteWorkerClient struct {
 	// harnessMu guards harnessRuns, which the control loop and claims share.
@@ -169,6 +168,7 @@ type remoteWorkerAttempt struct {
 	BootID     string `json:"boot_id"`
 }
 type remoteWorkerClaim struct {
+	AgentPrompt   string                            `json:"agent_prompt,omitempty"`
 	Harness       *restapi.WorkerHarnessReply       `json:"harness,omitempty"`
 	Publication   *restjobs.RemotePublicationPolicy `json:"publication,omitempty"`
 	GitHubProject *remoteWorkerGitHubProject        `json:"github_project,omitempty"`
@@ -330,6 +330,9 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 		return 0, errors.New("build remote Worker request")
 	}
 	req.Header.Set("Authorization", "Bearer "+c.secret)
+	if path == "/v1/worker/claims" {
+		req.Header.Set("Factory-Agent-Prompt", "1")
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -746,6 +749,12 @@ func (c *remoteWorkerClient) recordDownload(ctx context.Context, attempt remoteW
 // Keep the negotiated shape for any retry after a lost response, even across Controller upgrades.
 func (c *remoteWorkerClient) finish(ctx context.Context, attempt remoteWorkerAttempt, outcome *remoteWorkerFinish) error {
 	status, err := c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
+	if err != nil && status == http.StatusBadRequest && outcome.Evidence.Failure == restjobs.FailurePushRefused {
+		// Older Controllers require uncertainty for every failed publication with intent.
+		outcome.Evidence.Failure = restjobs.FailurePublish
+		outcome.Publication = &restjobs.RemotePublicationResult{Uncertain: true}
+		status, err = c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
+	}
 	if err != nil && (status == http.StatusBadRequest || status == http.StatusRequestEntityTooLarge) && outcome.HandIn != nil {
 		// Only a Controller that went back to an older version since the claim rejects a hand-in. The run stands, and its
 		// answer says what is missing. It is the newest field, so it goes first.
@@ -1430,10 +1439,11 @@ func finishRemoteExecutionWithPublication(parent context.Context, cancel context
 	if executionErr != nil {
 		status = restjobs.StatusFailed
 	}
-	if heartbeatResult.cancellationRequested && errors.Is(executionErr, context.Canceled) && (publication == nil || !publication.Uncertain) {
+	failedPublication := publication != nil && (publication.Uncertain || evidence.Failure == restjobs.FailurePushRefused)
+	if heartbeatResult.cancellationRequested && errors.Is(executionErr, context.Canceled) && !failedPublication {
 		status = restjobs.StatusCanceled
 	}
-	if heartbeatResult.cancellationRequested && status != restjobs.StatusCanceled && (publication == nil || !publication.Uncertain) {
+	if heartbeatResult.cancellationRequested && status != restjobs.StatusCanceled && !failedPublication {
 		return errors.New("remote Worker execution did not confirm cooperative cancellation; assigned job remains inspectable")
 	}
 	if claim.Job.Request.Reply {

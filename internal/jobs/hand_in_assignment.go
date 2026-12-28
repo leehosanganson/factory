@@ -1,0 +1,159 @@
+package restjobs
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"time"
+)
+
+// HandInPlan holds the decisions that need the final state of the run. It never comes from the Worker.
+type HandInPlan struct {
+	Results     []string
+	AddList     func(*VerificationEvidence, []string)
+	Assignments []HandInAssignment
+}
+
+type HandInAssignment struct {
+	Position                         int
+	ThreadID, Repository, Actor, Via string
+	Operator, New                    bool
+	Agent, Owner, Name, Comment      string
+	Link, File                       string
+}
+
+func (s *PostgresStore) FinishHandInAttempt(a AttemptHandle, evidence VerificationEvidence, publication *RemotePublicationResult, plan HandInPlan) error {
+	return s.finishRemoteAttempt(a, StatusSucceeded, evidence, publication, &plan)
+}
+
+// The finish owns the Job lock. A retry sees its receipt instead of admitting another run.
+func (s *PostgresStore) assignHandInTx(ctx context.Context, tx *sql.Tx, job string, plan *HandInPlan) error {
+	if len(plan.Assignments) == 0 {
+		return nil
+	}
+	var steps int
+	if err := tx.QueryRowContext(ctx, `SELECT assignment_steps FROM factory_jobs WHERE id=$1`, job).Scan(&steps); err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	for _, a := range plan.Assignments {
+		reason := "the ticket was named twice"
+		if !seen[a.ThreadID] {
+			seen[a.ThreadID] = true
+			var err error
+			reason, err = s.giveTicketTx(ctx, tx, a, steps)
+			if err != nil {
+				return err
+			}
+		}
+		result := "+" + a.Link + ", " + a.Name
+		if reason != "" {
+			result = "-" + a.File + ": " + reason
+			if a.New {
+				result = "+" + a.Link + ", not assigned: " + reason
+			}
+		}
+		res, err := tx.ExecContext(ctx, `UPDATE factory_rest_hand_ins SET result=$3 WHERE job_id=$1 AND position=$2 AND result=''`, job, a.Position, result)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n != 1 {
+			return ErrInvalidTransition
+		}
+		plan.Results[a.Position] = result
+	}
+	return nil
+}
+
+func (s *PostgresStore) giveTicketTx(ctx context.Context, tx *sql.Tx, a HandInAssignment, steps int) (string, error) {
+	if _, err := tx.ExecContext(ctx, `SELECT id FROM factory_threads WHERE id=$1 FOR UPDATE`, a.ThreadID); err != nil {
+		return "", err
+	}
+	current, err := s.threadSnapshotTx(ctx, tx, a.ThreadID, "")
+	t := current.Thread
+	if errors.Is(err, ErrNotFound) || err == nil && (!threadOwnerMayChange(a.Actor, a.Operator, t.Submitter, t.Owner) || ThreadRepository(current) != a.Repository) {
+		return "the ticket is not available", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	_, canOpen, err := s.threadReader(ctx, tx, t.ID, true)
+	if err != nil {
+		return "", err
+	}
+	if !canOpen(a.Actor) || a.Owner != "" && !canOpen(a.Owner) {
+		return "the ticket is not available", nil
+	}
+	switch {
+	case t.CompletedAt != nil:
+		return "the ticket is complete", nil
+	case t.Status == ThreadStatusNeedsAnswer:
+		return "the ticket waits for an answer", nil
+	case t.Status != ThreadStatusTodo && t.Status != ThreadStatusDone:
+		return "the ticket already has work in progress", nil
+	}
+	// Keep the human holder when giving work to an agent. The next run belongs to that person, not to the agent.
+	waiting := a.Agent != "" && steps >= 5
+	var jobID string
+	if a.Agent != "" && !waiting {
+		request, ok := assignmentRequest(current, a.Agent)
+		if !ok {
+			return "the ticket cannot start now", nil
+		}
+		jobID, err = s.admitMemberTx(ctx, tx, t.ID, a.Actor, request, len(current.Jobs)+1)
+		if errors.Is(err, ErrQueueFull) {
+			return "the queue is full", nil
+		}
+		if err != nil {
+			return "", err
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE factory_jobs SET assignment_steps=$2 WHERE id=$1`, jobID, steps+1); err != nil {
+			return "", err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET agent=$2 WHERE id=$1`, t.ID, a.Agent); err != nil {
+		return "", err
+	}
+	if a.Owner != "" {
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET owner=$2,owner_changed_by=$3,owner_changed_at=clock_timestamp() WHERE id=$1`, t.ID, a.Owner, a.Actor); err != nil {
+			return "", err
+		}
+	}
+	notify := a.Owner
+	if waiting {
+		notify = a.Actor
+	}
+	if notify != "" {
+		if err := s.notifyAssignedTx(ctx, tx, t.ID, "", notify, true); err != nil {
+			return "", err
+		}
+	}
+	if !a.New {
+		body := a.Comment
+		if body == "" {
+			body = "Assigned to " + a.Name + "."
+		}
+
+		// A hand-off is a comment, not another request for mention replies. Deliver it to the new run as context.
+		delivery := "none"
+		if jobID != "" {
+			delivery = "next_run"
+		}
+		if err := a.commentTx(ctx, tx, body, delivery); err != nil {
+			return "", err
+		}
+	}
+	if waiting {
+		return "", a.commentTx(ctx, tx, "This ticket waits for a person to start it.", "none")
+	}
+	return "", nil
+}
+
+func (a HandInAssignment) commentTx(ctx context.Context, tx *sql.Tx, body, delivery string) error {
+	id, err := newJobID()
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO factory_thread_entries(id,thread_id,kind,author_kind,author,body,delivery,created_at,idempotency_key,mentions,via) VALUES($1,$2,'comment','person',$3,$4,$5,$6,$1,'[]',$7)`, id, a.ThreadID, a.Actor, body, delivery, time.Now().UTC().Format(time.RFC3339Nano), a.Via)
+	return err
+}

@@ -18,15 +18,16 @@ import (
 	"github.com/leehosanganson/factory/internal/sandbox"
 )
 
-// A hand-in is the folder where an agent leaves new notes and new tickets. It is in the agent's own state folder, which
+// A hand-in is the folder where an agent leaves pull request text, notes and tickets. It is in the agent's own state folder, which
 // every agent can write to: with no sandbox, in the host sandbox, and in the Docker sandbox, whose helper sends the
-// state back. The Worker only reads it. What is made of the files is for the Controller to decide.
+// state back. Only notes and tickets go to the Controller.
 type handInFolder struct {
 	// state is the folder that the Worker opens, and name is the hand-in in it. Everything is read through the opened
 	// folder, so a link that the agent put anywhere on the way cannot lead out of it.
 	state, name string
 	// seen is the folder as the agent sees it.
-	seen string
+	seen                     string
+	notesAndTickets, publish bool
 }
 
 var handInKinds = map[string]string{"notes": restjobs.HandInNote, "tickets": restjobs.HandInTicket}
@@ -34,16 +35,20 @@ var handInKinds = map[string]string{"notes": restjobs.HandInNote, "tickets": res
 // prepareHandIn makes an empty folder for the hand-in of a claim that allows one. It returns nil when there is none, and
 // then the agent is not told of any.
 func prepareHandIn(claim remoteWorkerClaim, stateDir string, sandboxed bool) *handInFolder {
-	if !claim.HandIn {
+	publish := claim.Publication != nil && claim.Publication.Provider != ""
+	if !claim.HandIn && !publish {
 		return nil
 	}
-	folder := &handInFolder{state: stateDir, name: sandbox.HandInDir, seen: filepath.Join(stateDir, sandbox.HandInDir)}
+	folder := &handInFolder{notesAndTickets: claim.HandIn, publish: publish, state: stateDir, name: sandbox.HandInDir, seen: filepath.Join(stateDir, sandbox.HandInDir)}
 	if sandboxed {
 		folder.name, folder.seen = path.Join(sandboxStateDir, sandbox.HandInDir), sandbox.AgentHandInDir
 	}
 	err := folder.remove()
 	if err == nil {
 		err = folder.open(func(root *os.Root) error {
+			if !claim.HandIn {
+				return root.MkdirAll(folder.name, 0700)
+			}
 			for kind := range handInKinds {
 				if err := root.MkdirAll(path.Join(folder.name, kind), 0o700); err != nil {
 					return err
@@ -53,7 +58,7 @@ func prepareHandIn(claim remoteWorkerClaim, stateDir string, sandboxed bool) *ha
 		})
 	}
 	if err != nil {
-		log.Printf("job %s: its folder for new notes and tickets could not be made, so the agent works without it", claim.Job.ID)
+		log.Printf("job %s: its hand-in folder could not be made, so the agent works without it", claim.Job.ID)
 		return nil
 	}
 	return folder
@@ -96,14 +101,34 @@ func (f *handInFolder) remove() error {
 // drop removes the folder at the end of a run.
 func (f *handInFolder) drop(claim remoteWorkerClaim) {
 	if f.remove() != nil {
-		log.Printf("job %s: its folder for new notes and tickets could not be removed", claim.Job.ID)
+		log.Printf("job %s: its hand-in folder could not be removed", claim.Job.ID)
 	}
+}
+
+// pullRequest is local to the Worker. It never uses space in the Controller's hand-in.
+func (f *handInFolder) pullRequest(redact func(string) string) string {
+	if f == nil || !f.publish {
+		return ""
+	}
+	var text string
+	_ = f.open(func(root *os.Root) error {
+		info, err := root.Lstat(f.name)
+		if err != nil || !info.IsDir() {
+			return nil
+		}
+		_ = root.Chmod(f.name, 0700)
+		if data, refused := readHandInFile(root, path.Join(f.name, sandbox.PullRequestFile)); refused == "" {
+			text = redact(data)
+		}
+		return nil
+	})
+	return text
 }
 
 // read returns what the agent left, or nil when it left nothing. Only regular files directly in notes and tickets have
 // their text; of everything else only the name goes on, for the person to see. No link is followed.
 func (f *handInFolder) read(redact func(string) string) *restjobs.HandIn {
-	if f == nil {
+	if f == nil || !f.notesAndTickets {
 		return nil
 	}
 	left := &restjobs.HandIn{}
@@ -138,6 +163,8 @@ func (f *handInFolder) read(redact func(string) string) *restjobs.HandIn {
 			name := entry.Name()
 			kind, known := handInKinds[name]
 			switch {
+			case name == sandbox.PullRequestFile:
+				continue
 			case name == sandbox.HandInLinks && entry.IsDir():
 				for _, kindDir := range []string{"notes", "tickets"} {
 					links, _ := readHandInDir(root, path.Join(f.name, name, kindDir))
@@ -235,12 +262,19 @@ func (f *handInFolder) prompt(notebook bool) string {
 	if f == nil {
 		return ""
 	}
-	text := "You can make new notes and new tickets in this project, but only when the task, a comment or your instructions ask for them. " +
+	text := ""
+	if f.publish {
+		text = "If this project has pull request rules (check CONTRIBUTING and the pull request template), write the title on the first line and the description below it in " + f.seen + "/" + sandbox.PullRequestFile + ". Use {number} for the request's own number. Do not claim tests you did not run.\n\n"
+	}
+	if !f.notesAndTickets {
+		return text
+	}
+	text += "You can make new notes and new tickets in this project, but only when the task, a comment or your instructions ask for them. " +
 		"Your hand-in folder for them is " + f.seen + ". Write one Markdown file for each new note, such as " + f.seen + "/notes/decision.md, and one for each new ticket, such as " + f.seen + "/tickets/export.md. Make a folder that is missing.\n" +
 		"- The first line of the file is the title. Everything after it is the text.\n" +
 		"- To mark a note as a decision or as research, put three lines above its title: `---`, then `type: decision` or `type: research`, then `---`.\n" +
 		"- Use plain files: no links and no folders of your own. A run can make 5 notes and 10 tickets.\n" +
-		"- Factory makes them when you have finished well, and lists them with links below your answer, so do not say yourself that they exist already. A ticket waits in Todo until a person starts it. You cannot change or remove a note or ticket this way.\n"
+		"- Factory makes them when you have finished well, and lists them with links below your answer, so do not say yourself that they exist already. A ticket without an assignment waits in Todo. You cannot edit or remove a note or ticket this way.\n"
 	if notebook {
 		text += "- The pages in your current folder are something else: a person approves your changes to them. When you are asked to write or change a note, do that in your current folder, as always. Use " + f.seen + "/notes only for a note that must be there at once, without approval.\n"
 	}
