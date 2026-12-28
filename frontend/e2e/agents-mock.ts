@@ -43,7 +43,8 @@ export async function mockAgents(page: Page, agents: MockAgent[], options: { row
       if (mock.down || mock.sessionDown) return route.fulfill({ status: 503, json: {} });
       await route.fulfill({ response, json: { ...body, account_name: options.accountName ?? body.account_name, sign_in_off: options.signInOff, execution_ready: mock.agents.some(ready), agents: mock.agents.filter(({ name }) => name).map((agent) => ({
         name: agent.name, label: labelOf(agent), role: agent.role, initials: agent.initials, program: agent.program, ready: ready(agent), isolation: agent.isolation,
-        service_label: { anthropic: 'Anthropic', openai: 'OpenAI' }[agent.settings.provider], model: agent.settings.model || undefined,
+        service_label: { anthropic: 'Anthropic', openai: 'OpenAI' }[(agent.settings.in_use ?? agent.settings).provider],
+        model: (agent.settings.in_use ?? agent.settings).model || undefined,
       })) } });
     });
   }

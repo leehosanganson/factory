@@ -29,13 +29,13 @@ for (const [name, initials] of cases) {
 const marks = (...agents: [string, string?][]) => [...agentMarks(agents.map(([label, initials]) => ({ label, initials }))).values()];
 
 test('agents keep the usual letters while they differ', () => {
-  expect(marks(['Claude Code'], ['Codex'])).toEqual(['CC', 'CX']);
+  expect(marks(['Claude Code'], ['Codex'], ['Product'])).toEqual(['CC', 'CO', 'PR']);
 });
 
 test('an agent never gets letters another agent has', () => {
   // The ones the admin chose win, wherever that agent is in the list.
   expect(marks(['Toast', 'TO'], ['Tomato'])).toEqual(['TO', 'TM']);
-  expect(agentMarks([{ label: 'Codex' }, { label: 'Reviewer', initials: 'CX' }]).get('Codex')).toBe('CO');
+  expect(agentMarks([{ label: 'Codex' }, { label: 'Reviewer', initials: 'CO' }]).get('Codex')).toBe('CD');
   const same = marks(['Aa'], ['aA'], ['AA'], ['A']);
   expect(new Set(same).size).toBe(4);
   for (const mark of same) expect(Array.from(mark).length).toBeLessThanOrEqual(2);

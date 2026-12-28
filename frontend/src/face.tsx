@@ -14,7 +14,7 @@ export function Face({ name: given, agent = false, className, captioned = false,
   const names = useContext(AgentNames);
   // A name someone chose wins over an ID that reads the same.
   const name = agent && !marks.has(given) ? names.get(given) ?? given : given;
-  const letters = initials || (agent && marks.get(name)) || faceInitials(name);
+  const letters = initials || (agent && marks.get(name)) || faceInitials(name, agent);
   return <span className={className ?? (agent ? 'ticket-face agent-face' : 'ticket-face')} data-face="" data-kind={agent ? 'agent' : 'person'}
     style={hueStyle(name)} data-wide={/[MW]/i.test(letters) || undefined}
     title={name} role={captioned ? undefined : 'img'} aria-hidden={captioned || undefined} aria-label={captioned ? undefined : name}>

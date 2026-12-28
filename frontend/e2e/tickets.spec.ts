@@ -504,7 +504,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
         if (id === 'd-mira') await expect(face).toHaveText('MC');
         else {
           await expect(face).toHaveAttribute('data-kind', 'agent');
-          await expect(face).toHaveText(id === 'd-codex' ? 'CX' : 'CC');
+          await expect(face).toHaveText(id === 'd-codex' ? 'CO' : 'CC');
         }
         expect(await face.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
       }

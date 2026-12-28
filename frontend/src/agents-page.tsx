@@ -31,7 +31,7 @@ const currentTicket = (agent: AgentChoice, threads: Thread[]) => threads
 // hasUnnamed is a server whose older Worker reports its one agent without a name. The session does not list that agent.
 const hasUnnamed = (snapshot?: Snapshot) => !!snapshot?.agents?.some(agent => !agent.name);
 
-// describe gives everyone the same state words. Only an admin's snapshot knows the reason an agent is not ready.
+// Only an admin's snapshot distinguishes a pending check from a failed one.
 function describe(agent: AgentChoice, snapshot: Snapshot | undefined, working: boolean, failed: boolean) {
   const view = snapshot?.agents?.find(item => item.name === agent.name);
   const setups = snapshot && view ? availableSetups(snapshot, view) : [];
@@ -42,10 +42,10 @@ function describe(agent: AgentChoice, snapshot: Snapshot | undefined, working: b
   const state: State = failed ? { word: 'Status unavailable' }
     : working ? { word: 'Working', tone: 'working' }
     : (view?.ready ?? agent.ready) ? { word: 'Ready', tone: 'ready' }
+    : !away && view?.settings.status === 'pending' ? { word: 'Checking', tone: 'waiting' }
     : { word: 'Not ready', tone: 'waiting' };
   const reason = state.word !== 'Not ready' ? undefined
     : away ? 'Away'
-    : view?.settings.status === 'pending' ? 'Checking'
     : view?.settings.status === 'failed' ? 'Check failed'
     : blocked && !view?.settings.model ? unavailable(blocked) : undefined;
   return { program, hosts, state, reason, view, blocked, away };
