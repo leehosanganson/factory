@@ -40,7 +40,6 @@
 .settings-page :is(.notify-row, .intake-access) > svg { flex: none; color: var(--muted); }
 .settings-page .intake-access { margin-bottom: var(--space-4); font-weight: 500; }
 .settings-page .intake-access .icon-action { margin-left: auto; }
-.settings-page #add-project .settings-list { max-width: 36rem; }
 .settings-group strong { font: var(--type-item); }
 @media (width < 480px) {
   .settings-group .settings-list a { grid-template-columns: minmax(0, 1fr) auto; padding-block: 6px; row-gap: 2px; }
@@ -58,9 +57,6 @@
 .settings-list .setting-mark > svg { color: inherit; }
 .setting-state[data-tone=ok] > .setting-mark { color: var(--ok); }
 .settings-list a[href="#users"] .setting-state { max-width: 100%; flex-wrap: wrap; overflow-wrap: anywhere; }
-.team-faces { display: flex; gap: var(--space-1); }
-.settings-list .team-faces > .ticket-face { font-size: var(--face-text); }
-.team-faces > .is-invited { border: 1.5px dashed var(--control-hover); background: var(--paper); color: var(--muted); }
 .workbench .settings-page .panel.narrow { padding: 0; border: none; border-radius: 0; box-shadow: none; background: transparent; overflow-wrap: anywhere; }
 .settings-page .panel.narrow > :first-child, .settings-page .harness-form:first-child { margin-top: 0; }
 .settings-page .setup-checklist-title { margin: 0; }
@@ -96,6 +92,8 @@
 .settings-page .setup-step.is-done :is(strong, a, .setup-step-need) { color: var(--muted); font-weight: 400; }
 .settings-page .setup-step-link { flex: none; min-width: 48px; justify-content: end; }
 .settings-page .issue-intake-project, .settings-page .notify-choice { margin: 0; padding: 0; border: none; border-radius: 0; box-shadow: none; background: transparent; }
+.project-directory strong { margin-right: 0; }
+.project-directory .project-people-cell { margin-left: auto; }
 .project-directory span { flex: none; white-space: nowrap; }
 .intake-row > button { max-width: 30%; white-space: normal; overflow-wrap: anywhere; }
 .settings-page .issue-intake-toggle { width: auto; flex: none; gap: 6px; margin: 0; }
