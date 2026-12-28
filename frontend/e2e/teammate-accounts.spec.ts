@@ -18,7 +18,7 @@ const issuedPanel = (page: Page) => page.getByRole('region', { name: /starting p
 
 async function signIn(page: Page, url: string, username: string, password: string) {
   await page.goto(url);
-  await page.getByLabel('Username', { exact: true }).fill(username);
+  await page.getByLabel('Email or username', { exact: true }).fill(username);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 }

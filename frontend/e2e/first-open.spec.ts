@@ -175,6 +175,22 @@ test('token sign-in centres the card without a decorative scene on desktop and p
   expect(phone.y + phone.height).toBeLessThanOrEqual(844);
 });
 
+test('an email longer than a username reaches sign-in unchanged', async ({ page }) => {
+  const { url } = await fixture();
+  await signedOut(page);
+  await page.route('**/ui/login', route => route.fulfill({ status: 401, json: {} }));
+  await page.goto(url);
+  const email = 'Lee.' + 'a'.repeat(55) + '@Example.com';
+  const field = page.getByLabel('Email or username', { exact: true });
+  await expect(field).toBeFocused();
+  if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/sign-in.png' });
+  await field.fill(email);
+  const posted = page.waitForRequest('**/ui/login');
+  await page.getByLabel('Password', { exact: true }).fill('wrong password');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  expect((await posted).postDataJSON().username).toBe(email);
+});
+
 test('a refused sign-in is explained between the password and the button, and the password is ready to retype', async ({ page }) => {
   const { url } = await fixture();
   await signedOut(page);
@@ -183,7 +199,7 @@ test('a refused sign-in is explained between the password and the button, and th
   await page.route('**/ui/login', async (route) => { await gate; await route.fulfill({ status: 401, json: {} }); });
   await page.goto(url);
   const password = page.getByLabel('Password', { exact: true });
-  await expect(page.getByLabel('Username', { exact: true })).toBeFocused();
+  await expect(page.getByLabel('Email or username', { exact: true })).toBeFocused();
   await page.keyboard.type('alex');
   await password.fill('not the password');
   await password.press('Enter');
@@ -193,7 +209,7 @@ test('a refused sign-in is explained between the password and the button, and th
   await expect(password).toBeFocused();
   await expect(password).toHaveValue('');
   await expect(password).toHaveAccessibleDescription(/^Username or password was not accepted\. Check both, then try again\./);
-  await expect(page.getByLabel('Username', { exact: true })).toHaveValue('alex');
+  await expect(page.getByLabel('Email or username', { exact: true })).toHaveValue('alex');
   const top = async (selector: string) => (await page.locator(selector).boundingBox())!.y;
   expect(await top('#token')).toBeLessThan(await top('.error'));
   expect(await top('.error')).toBeLessThan(await top('button[type=submit]'));
@@ -206,7 +222,7 @@ test('a password can be shown while typing, by keyboard too, and is hidden again
   await page.route('**/ui/login', (route) => route.fulfill({ status: 401, json: {} }));
   await page.goto(url);
   const password = page.getByLabel('Password', { exact: true });
-  await page.getByLabel('Username', { exact: true }).fill('alex');
+  await page.getByLabel('Email or username', { exact: true }).fill('alex');
   await password.fill('an example phrase');
   await expect(password).toHaveAttribute('type', 'password');
   await page.keyboard.press('Tab');

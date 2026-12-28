@@ -21,7 +21,7 @@ async function signInOperator(page: Page) {
   const { url, operatorPassword } = await runtime();
   if (!operatorPassword) throw new Error('operator password is missing from the setup fixture');
   await page.goto(url);
-  await page.getByLabel('Username', { exact: true }).fill('operator');
+  await page.getByLabel('Email or username', { exact: true }).fill('operator');
   await page.getByLabel('Password', { exact: true }).fill(operatorPassword);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await openAccount(page);

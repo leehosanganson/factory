@@ -51,7 +51,7 @@ const signOut = (page: Page) => page.getByRole('button', { name: 'Sign out', exa
 
 async function signInWithPassword(page: Page, url: string, username: string, password: string) {
   await page.goto(url);
-  await page.getByLabel('Username', { exact: true }).fill(username);
+  await page.getByLabel('Email or username', { exact: true }).fill(username);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 }
