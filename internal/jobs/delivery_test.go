@@ -37,7 +37,8 @@ func TestDeliveryRefused(t *testing.T) {
 	for range 2 {
 		go func() { results <- s.QueueDelivery(ctx, id, false) }()
 	}
-	if (<-results == nil) == (<-results == nil) {
+	first, second := <-results, <-results
+	if (first == nil) == (second == nil) {
 		t.Fatal("want exactly one send")
 	}
 	if d, _ := s.TakeDelivery(ctx, "other"); d != nil {

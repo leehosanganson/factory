@@ -11,7 +11,7 @@ export const test = base.extend<{ factory: Factory; users: Map<string, User>; ph
   factory: async ({}, use, info) => {
     const factory = new Factory();
     try {
-      await factory.start();
+      await factory.start(info.tags.includes('@refused'));
       await use(factory);
     } finally {
       if (info.status !== info.expectedStatus) await info.attach('logs', { body: factory.logs(), contentType: 'text/plain' });
