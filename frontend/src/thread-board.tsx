@@ -28,6 +28,7 @@ import { discardQuickTicket, sendQuickTicket, setQuickTickets, useQuickTickets }
 import { useLatestCallback } from './use-latest-callback';
 import { Page } from './page';
 import { personTurn, TurnFace } from './turn';
+import { criteriaError, criterionLines } from './ticket-criteria';
 
 export type ThreadRequest = { criteria?: string[]; repository: string; task: string; agent?: string; details?: TicketDetails };
 // goalID is attached after the request is queued; it is never part of the create body.
@@ -197,6 +198,8 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   const editField = useRef<HTMLTextAreaElement | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [editTask, setEditTask] = useState('');
+  const [editCriteria, setEditCriteria] = useState('');
+  const editIssue = criteriaError(criterionLines(editCriteria));
   const [editRepository, setEditRepository] = useState('');
   const [editAgent, setEditAgent] = useState('');
   const [pending, setPending] = useState<string | null>(null);
@@ -330,8 +333,10 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
         {editing === draft.key ? <form className="draft-form" onSubmit={(event) => {
           event.preventDefault();
           if (!editTask.trim() || !editRepository.trim()) return;
-          const changed = editTask !== draft.request.task || editRepository.trim() !== draft.request.repository || editAgent !== (draft.request.agent ?? '');
-          const request: ThreadRequest = { criteria: draft.request.criteria, details: draft.request.details, repository: editRepository.trim(), task: editTask, ...(editAgent ? { agent: editAgent } : {}) };
+          const criteria = criterionLines(editCriteria);
+          if (editIssue) return;
+          const changed = criteria.join('\n') !== (draft.request.criteria ?? []).join('\n') || editTask !== draft.request.task || editRepository.trim() !== draft.request.repository || editAgent !== (draft.request.agent ?? '');
+          const request: ThreadRequest = { ...(criteria.length ? { criteria } : {}), details: draft.request.details, repository: editRepository.trim(), task: editTask, ...(editAgent ? { agent: editAgent } : {}) };
           setDrafts((rows) => rows.map((row) => row.key === draft.key ? { key: row.key, requestKey: changed ? crypto.randomUUID() : row.requestKey, request, goalID: request.repository === row.request.repository ? row.goalID : undefined, error: changed ? undefined : row.error } : row));
           setEditing(null);
         }}>
@@ -339,6 +344,9 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
           <AgentField id={`edit-agent-${draft.key}`} agents={agents} value={editAgent} onChange={setEditAgent}/>
           <label htmlFor={`edit-task-${draft.key}`}>Edit specification</label>
           <textarea ref={editField} id={`edit-task-${draft.key}`} value={editTask} rows={8} maxLength={262144} required onChange={(event) => setEditTask(event.target.value)}/>
+          <label htmlFor={`edit-criteria-${draft.key}`}>Success criteria</label>
+          <textarea className="edit-criteria" id={`edit-criteria-${draft.key}`} value={editCriteria} rows={2} placeholder="One per line" aria-invalid={!!editIssue} aria-describedby={editIssue ? `criteria-issue-${draft.key}` : undefined} onChange={(event) => setEditCriteria(event.target.value)}/>
+          {editIssue && <p id={`criteria-issue-${draft.key}`} className="draft-error" data-message="error">{editIssue}</p>}
           {draft.error && <p className="muted">A previous ticket may already have started work. Changing this specification creates a new ticket; it does not cancel earlier work.</p>}
           <button type="submit">Save changes</button><button type="button" className="secondary" onClick={() => setEditing(null)}>Cancel edit</button>
         </form> : <p className="draft-task">{draft.request.task}</p>}
@@ -346,10 +354,11 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
         {editing !== draft.key && <div className="ticket-label">
           {draft.request.agent && <AgentChip name={agentLabel(agents, draft.request.agent) ?? draft.request.agent} avatarOnly/>}
           <span className="ticket-project"><span className="visually-hidden">Project: </span>{folderLabel(draft.request.repository).text}</span>
+          {!!draft.request.criteria?.length && <span className="criteria-open"><Icon name="checklist"/>{draft.request.criteria.length}<span className="visually-hidden"> success criteria</span></span>}
           <button type="button" className="secondary" aria-disabled={pending !== null || !!reason} disabled={!!reason} aria-describedby={reason ? `queue-blocked-${draft.key}` : undefined} onClick={() => void queue(draft)}>{pending === draft.key ? 'Sending…' : 'Send'}</button>
           <span className="draft-more-slot" ref={(element) => { if (element) moreButtons.current.set(draft.key, element); else moreButtons.current.delete(draft.key); }}>
             <MenuButton label="More" className="draft-more" menuClassName="draft-options">
-              <IconButton icon="edit" label="Edit" disabled={pending !== null} onClick={() => { editReturn.current = draft.key; setEditing(draft.key); setEditTask(draft.request.task); setEditRepository(draft.request.repository); setEditAgent(draft.request.agent ?? ''); }} />
+              <IconButton icon="edit" label="Edit" disabled={pending !== null} onClick={() => { editReturn.current = draft.key; setEditing(draft.key); setEditTask(draft.request.task); setEditCriteria((draft.request.criteria ?? []).join('\n')); setEditRepository(draft.request.repository); setEditAgent(draft.request.agent ?? ''); }} />
               <IconButton icon="trash" label="Discard" disabled={pending === draft.key} onClick={() => setDrafts((rows) => rows.filter((row) => row.key !== draft.key))} />
             </MenuButton>
           </span>

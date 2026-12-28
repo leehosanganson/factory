@@ -3,12 +3,12 @@ import { announce, useAnnounce } from './announcer';
 import { api, type ApiError } from './api';
 import { longPress, slotAt, swallowClick } from './board-move';
 import { Face } from './face';
-import { IconButton } from './icons';
+import { Icon, IconButton } from './icons';
+import { loadCriterionDraft, saveCriterionDraft, type CriterionDraft } from './draft-storage';
 import { useLayer } from './layer';
 import { criteriaError, criteriaLimit, criterionLines, position, type Criterion, type CriterionChange, type Place } from './ticket-criteria';
 import './success-criteria.css';
 
-type Draft = { original?: Criterion; text: string };
 type Write = { remove: Criterion } | { text: string; place: Place } | { row: Criterion; place: Place } | { row: Criterion; patch: { checked: boolean } | { text: string } };
 
 function Checker({ row }: { row: Criterion }) {
@@ -18,13 +18,21 @@ function Checker({ row }: { row: Criterion }) {
   return <span className="criterion-by" role="img" title={label} aria-label={label}><Face name={by.name || by.id} agent={by.kind === 'agent'} captioned/></span>;
 }
 
+// CriteriaCount is the same mark wherever the list itself is not beside it.
+export function CriteriaCount({ rows }: { rows: { checked: boolean }[] }) {
+  return <><Icon name="checklist"/><span className="visually-hidden">Success criteria </span>{rows.filter(row => row.checked).length} of {rows.length}</>;
+}
+
 export function useCriteria(id: string, rows: Criterion[], editable: boolean, csrf: string, changed: (id: string, change?: CriterionChange) => Promise<boolean>) {
-  const [draft, setDraft] = useState<Draft>();
+  const [draft, setDraft] = useState<CriterionDraft | undefined>(() => editable ? loadCriterionDraft(id) : undefined);
+  // Words kept from an earlier visit wait without taking the focus, and Escape closes the ticket as usual.
+  const [resumed, setResumed] = useState(!!draft);
+  useEffect(() => saveCriterionDraft(id, draft), [id, draft]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [undo, setUndo] = useState<{ row: Criterion; next?: string }>();
   const [away, setAway] = useState(false);
-  const [unsupported, setUnsupported] = useState(false);
+  const [checks, setChecks] = useState<Record<string, boolean>>({});
   const [moving, setMoving] = useState<string>();
   const stopPress = useRef<() => void>(undefined);
   useEffect(() => () => stopPress.current?.(), []);
@@ -39,17 +47,22 @@ export function useCriteria(id: string, rows: Criterion[], editable: boolean, cs
   const removed = original && !current;
   const full = rows.length >= criteriaLimit;
   const count = rows.filter(row => row.checked).length;
-  const progress = `${count} of ${rows.length}`;
   const message = removed ? 'Removed elsewhere. Save as new.' : error;
   useAnnounce(message, 'assertive');
   const refocus = useRef(false);
-  useLayer(editor, !!draft, { initialFocus: 'field', close: cancel, leaveFocus: () => true });
+  useLayer(editor, !!draft && !resumed, { initialFocus: 'field', close: cancel, leaveFocus: () => true });
   useLayoutEffect(() => {
     if (!draft && refocus.current) {
       refocus.current = false;
       (list.current ?? trigger.current)?.focus({ preventScroll: true });
     }
   }, [draft]);
+  // Moving a line takes the focus from it, so it gets the focus back in its new place.
+  const moved = useRef<string>(undefined);
+  useLayoutEffect(() => {
+    if (!moved.current || document.activeElement !== document.body) return;
+    list.current?.querySelector<HTMLElement>(`[data-line="${CSS.escape(moved.current)}"] .criterion-text`)?.focus({ preventScroll: true });
+  }, [rows]);
   const hasRows = rows.length > 0;
   useEffect(() => {
     const node = list.current;
@@ -75,17 +88,52 @@ export function useCriteria(id: string, rows: Criterion[], editable: boolean, cs
   function cancel() {
     if (busy) return;
     setError('');
+    unsure.current = undefined;
     refocus.current = true;
     setDraft(undefined);
   }
 
-  async function write(action: Write) {
+  // Writes go one after the other, so a second quick check is not lost and never races the first.
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const shown = useRef(rows);
+  useLayoutEffect(() => { shown.current = rows; });
+  const written = useRef(new Map<string, Criterion>());
+  // An add whose answer never came may still be on the list. Trying again must not add it twice.
+  const unsure = useRef<{ text: string; before: Set<string> }>(undefined);
+  function write(action: Write): Promise<boolean> {
+    const run = queue.current.then(() => send(action));
+    queue.current = run;
+    return run;
+  }
+
+  async function check(row: Criterion, checked: boolean) {
+    setChecks(value => ({ ...value, [row.id]: checked }));
+    await write({ row, patch: { checked } });
+    setChecks(({ [row.id]: last, ...rest }) => last === checked || last === undefined ? rest : { ...rest, [row.id]: last });
+  }
+
+  async function send(action: Write) {
+    const before = new Set(shown.current.map(line => line.id));
+    if ('text' in action && unsure.current?.text === action.text) {
+      const known = unsure.current.before;
+      setBusy(true);
+      const read = await changed(id);
+      await new Promise(done => window.setTimeout(done));
+      setBusy(false);
+      if (!read) { setError('Could not save. Try again.'); return false; }
+      unsure.current = undefined;
+      if (shown.current.some(line => line.text === action.text && !known.has(line.id))) return true;
+    }
     const row = 'remove' in action ? action.remove : 'row' in action ? action.row : undefined;
     const path = `/v1/threads/${encodeURIComponent(id)}/criteria` + (row ? '/' + encodeURIComponent(row.id) : '') + ('row' in action && 'place' in action ? '/position' : '');
     const body = 'remove' in action ? undefined : 'patch' in action ? action.patch : 'text' in action ? { text: action.text, ...action.place } : action.place;
     const headers = new Headers();
     if (body) headers.set('Content-Type', 'application/json');
-    if (row) headers.set('If-Match', `"${row.revision}"`);
+    if (row) {
+      const last = written.current.get(row.id);
+      const revision = 'patch' in action && 'checked' in action.patch ? Math.max(row.revision, last?.revision ?? 0) : row.revision;
+      headers.set('If-Match', `"${revision}"`);
+    }
     setBusy(true);
     setError('');
     try {
@@ -95,8 +143,9 @@ export function useCriteria(id: string, rows: Criterion[], editable: boolean, cs
         void changed(id, { remove: action.remove.id });
         announce('Criterion removed. Undo available.');
       } else {
+        written.current.set(line.id, line);
         void changed(id, { line, place: 'place' in action ? action.place : undefined });
-        announce('place' in action && row ? 'Criterion moved.' : 'Criterion saved.');
+        if (!('patch' in action && 'checked' in action.patch)) announce('place' in action && row ? 'Criterion moved.' : 'Criterion saved.');
       }
       return true;
     } catch (reason) {
@@ -107,9 +156,9 @@ export function useCriteria(id: string, rows: Criterion[], editable: boolean, cs
         setDraft(value => value?.original?.id === latest.id ? { ...value, original: latest } : value);
         void changed(id, { line: latest });
       } else {
-        if (!row && failure.status === 404 && !failure.code) setUnsupported(true);
+        if ('text' in action) unsure.current = { text: action.text, before };
         setError('Could not save. Try again.');
-        void changed(id);
+        await changed(id);
       }
       return false;
     } finally {
@@ -125,7 +174,7 @@ export function useCriteria(id: string, rows: Criterion[], editable: boolean, cs
     if (issue) { setError(issue); return; }
     const size = rows.length + lines.length - Number(!!current);
     if (original && current) {
-      if (!await write({ row: original, patch: { text: lines[0] } })) return;
+      if (lines[0] !== current.text && !await write({ row: original, patch: { text: lines[0] } })) return;
       lines.shift();
     }
     while (lines.length) {
@@ -133,7 +182,7 @@ export function useCriteria(id: string, rows: Criterion[], editable: boolean, cs
       if (!await write({ text: lines[0], place: {} })) return;
       lines.shift();
     }
-    if (size >= criteriaLimit) cancel();
+    if (original || size >= criteriaLimit) cancel();
     else {
       setDraft({ text: '' });
       requestAnimationFrame(() => {
@@ -148,17 +197,20 @@ export function useCriteria(id: string, rows: Criterion[], editable: boolean, cs
   function move(from: number, to: number) {
     setMoving(undefined);
     const place = position(rows, from, to);
-    if (place && !busy) void write({ row: rows[from], place });
+    if (!place || busy) return;
+    moved.current = rows[from].id;
+    void write({ row: rows[from], place }).then(() => requestAnimationFrame(() => { moved.current = undefined; }));
   }
   function begin(row?: Criterion) {
     if (busy || draft) return;
     setError('');
     setMoving(undefined);
+    setResumed(false);
     setDraft({ original: row, text: row?.text ?? '' });
   }
-  const add = editable && !unsupported && !draft && !full && <IconButton ref={trigger} icon={hasRows ? 'plus' : 'checklist'} label={hasRows ? 'Add criterion' : 'Add success criteria'} onClick={() => begin()}/>;
+  const add = editable && !draft && !full && <IconButton ref={trigger} icon={hasRows ? 'plus' : 'checklist'} label={hasRows ? 'Add criterion' : 'Add success criteria'} onClick={() => begin()}/>;
   const input = draft && <li key="editor" ref={editor} className="criterion-input">
-    <textarea aria-label="Criterion" ref={field} rows={1} readOnly={busy} value={draft.text} aria-describedby={message ? 'criterion-message' : undefined} aria-invalid={!!message}
+    <textarea aria-label="Criterion" ref={field} rows={1} readOnly={busy} value={draft.text} onFocus={() => setResumed(false)} aria-describedby={message ? 'criterion-message' : undefined} aria-invalid={!!message}
       onChange={event => setDraft({ ...draft, text: event.target.value })}
       onPaste={event => {
         const value = event.clipboardData.getData('text');
@@ -178,15 +230,16 @@ export function useCriteria(id: string, rows: Criterion[], editable: boolean, cs
   </li>;
   const items = rows.map((row, index) => {
     if (row.id === original?.id) return input;
-    return <li key={row.id} data-line="" data-checked={row.checked} data-before={drop === index || undefined} data-after={drop === rows.length && index === rows.length - 1 || undefined}
+    const checked = checks[row.id] ?? row.checked;
+    return <li key={row.id} data-line={row.id} data-checked={checked} data-before={drop === index || undefined} data-after={drop === rows.length && index === rows.length - 1 || undefined}
       onKeyDown={event => {
         if (!editable || !event.altKey || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
         event.preventDefault();
         move(index, index + (event.key === 'ArrowUp' ? -1 : 1));
       }}>
-      <label><input type="checkbox" checked={row.checked} disabled={!editable} aria-disabled={busy} aria-label={row.text}
-        onChange={() => { if (!busy) void write({ row, patch: { checked: !row.checked } }); }}/></label>
-      {editable ? <button type="button" className="criterion-text quiet" aria-disabled={!!draft || busy} aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" onClick={() => begin(row)}
+      <label><input type="checkbox" checked={checked} disabled={!editable} aria-label={row.text}
+        onChange={() => void check(row, !checked)}/></label>
+      {editable ? <button type="button" className="criterion-text quiet" aria-label={`Edit ${row.text}`} aria-disabled={!!draft || busy} aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" onClick={() => begin(row)}
         onPointerDown={event => {
           if (event.button !== 0 || busy || draft || rows.length < 2) return;
           if (event.pointerType !== 'mouse') {
@@ -225,7 +278,7 @@ export function useCriteria(id: string, rows: Criterion[], editable: boolean, cs
   if (!current && input) items.push(input);
   const section = <>
     {(hasRows || draft) && <section className="success-criteria" aria-label="Success criteria" tabIndex={-1} ref={list} aria-busy={busy}>
-      <div className="criteria-heading"><h3>Success criteria</h3>{hasRows && !away && <small>{progress}</small>}{hasRows && add}</div>
+      <div className="criteria-heading"><h3>Success criteria</h3>{hasRows && !away && <small>{count} of {rows.length}</small>}{hasRows && add}</div>
       <ul>{items}</ul>
     </section>}
     {message && <div id="criterion-message" className="discussion-error" data-message="error">{message}</div>}
@@ -238,10 +291,9 @@ export function useCriteria(id: string, rows: Criterion[], editable: boolean, cs
       }
     }}>Undo</button></div>}
   </>;
-  const jump = hasRows && <a className="criteria-jump" hidden={!away} href="#success-criteria" onClick={event => {
-    event.preventDefault();
+  const jump = hasRows && <button type="button" className="criteria-jump quiet" hidden={!away} onClick={() => {
     list.current?.focus({ preventScroll: true });
     list.current?.scrollIntoView({ block: 'start' });
-  }}>{away && progress}</a>;
+  }}>{away && <CriteriaCount rows={rows}/>}</button>;
   return { section, jump, trigger: !hasRows && add };
 }

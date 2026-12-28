@@ -2,6 +2,7 @@ import { api } from './api';
 import type { Thread } from './thread-card';
 import { clearQuickTickets } from './quick-tickets';
 import type { ThreadRequest } from './thread-board';
+import type { Criterion } from './ticket-criteria';
 
 // Unsent text stays in this tab's sessionStorage so a reload does not lose it. Only the
 // project alias, the task text, unsent answers and stop instructions, notes on lines, the chosen agent and goal, and the request key that lets a
@@ -161,6 +162,25 @@ export function saveAnswer(threadID: string, text: string) {
   write(answerPrefix + threadID, text);
 }
 
+// The words of one success criterion not saved yet, and the line they change when it is an edit.
+export type CriterionDraft = { original?: Criterion; text: string };
+const criterionPrefix = 'factory.criterion.v1:';
+const unsentCriteria = new Map<string, string>();
+
+export function loadCriterionDraft(threadID: string): CriterionDraft | undefined {
+  try {
+    const { text, original } = JSON.parse(unsentCriteria.get(threadID) ?? read(criterionPrefix + threadID) ?? '{}');
+    if (typeof text === 'string' && (!original || typeof original.id === 'string' && typeof original.revision === 'number')) return { text, original };
+  } catch { /* Ignore damaged storage. */ }
+}
+
+export function saveCriterionDraft(threadID: string, draft?: CriterionDraft) {
+  const raw = draft?.text.trim() && draft.text !== draft.original?.text ? JSON.stringify(draft) : '';
+  if (raw) unsentCriteria.set(threadID, raw);
+  else unsentCriteria.delete(threadID);
+  write(criterionPrefix + threadID, raw);
+}
+
 const stopPrefix = 'factory.stop.v1:';
 const unsentInstructions = new Map<string, string>();
 
@@ -210,11 +230,12 @@ export function clearUnsentText() {
   unsentFollowups.clear();
   unsentAnswers.clear();
   unsentInstructions.clear();
+  unsentCriteria.clear();
   unsentNotes.clear();
   clearQuickTickets();
   try {
     for (const key of Object.keys(window.sessionStorage)) {
-      if (key.startsWith(settingsPrefix) || key === draftsKey || key === trayKey || key === composeKey || key === composeForKey || key.startsWith(linkedPrefix) || key.startsWith(followupPrefix) || key.startsWith(answerPrefix) || key.startsWith(stopPrefix) || key.startsWith(notesPrefix)) window.sessionStorage.removeItem(key);
+      if (key.startsWith(settingsPrefix) || key.startsWith(criterionPrefix) || key === draftsKey || key === trayKey || key === composeKey || key === composeForKey || key.startsWith(linkedPrefix) || key.startsWith(followupPrefix) || key.startsWith(answerPrefix) || key.startsWith(stopPrefix) || key.startsWith(notesPrefix)) window.sessionStorage.removeItem(key);
     }
   } catch { /* Nothing readable was stored. */ }
 }

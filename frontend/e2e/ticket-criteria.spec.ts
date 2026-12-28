@@ -1,4 +1,4 @@
-import { expect, test, type Page } from './fixture.js';
+import { expect, test, type Page, type Route } from './fixture.js';
 import { openReview, requestID, review } from './review-mock.js';
 import { mockEvents } from './tickets-mock.js';
 import { awkwardReview, expectNothingBroken } from './awkward-samples.js';
@@ -11,6 +11,7 @@ const list = (page: Page) => review(page).getByRole('region', { name: 'Success c
 const editor = (page: Page) => list(page).getByRole('textbox', { name: 'Criterion' });
 const path = `**/ui/api/v1/threads/${requestID}/criteria`;
 const detail = `**/ui/api/v1/threads/${requestID}`;
+const left = (page: Page) => review(page).locator('.criteria-open');
 const add = (page: Page) => review(page).getByRole('button', { name: 'Add success criteria' });
 
 async function paste(page: Page, text: string) {
@@ -44,7 +45,7 @@ test('keyboard: add, paste, move, edit, remove and undo', async ({ page }) => {
   await expect(list(page).getByText('0 of 3')).toBeVisible();
   await editor(page).press('Escape');
   await expect(editor(page)).toHaveCount(0);
-  const hello = list(page).getByRole('button', { name: 'Hello', exact: true });
+  const hello = list(page).getByRole('button', { name: 'Edit Hello', exact: true });
   await page.route(path + '/1/position', route => {
     expect(route.request().method()).toBe('PUT');
     expect(route.request().postDataJSON()).toEqual({ below: '2' });
@@ -54,6 +55,7 @@ test('keyboard: add, paste, move, edit, remove and undo', async ({ page }) => {
   });
   await hello.press('Alt+ArrowDown');
   await expect(list(page).getByRole('checkbox').first()).toHaveAccessibleName('你好');
+  await expect(hello).toBeFocused();
   await hello.press('Enter');
   await editor(page).fill('Good morning');
   await page.route(path + '/1', route => {
@@ -68,10 +70,9 @@ test('keyboard: add, paste, move, edit, remove and undo', async ({ page }) => {
     return route.fulfill({ json: mock.criteria![1] });
   });
   await editor(page).press('Enter');
-  await expect(editor(page)).toHaveValue('');
-  await editor(page).press('Escape');
+  await expect(editor(page)).toHaveCount(0);
   await list(page).getByRole('button', { name: 'Remove Good morning' }).press('Enter');
-  await expect(review(page).getByText('2 open')).toBeVisible();
+  await expect(left(page)).toHaveText('Success criteria 0 of 2');
   await review(page).getByRole('button', { name: 'Undo' }).press('Enter');
   await expect(list(page).getByRole('checkbox', { name: 'Good morning' })).toBeVisible();
 });
@@ -79,7 +80,7 @@ test('keyboard: add, paste, move, edit, remove and undo', async ({ page }) => {
 test('two people edit, then the line disappears without taking the draft or focus', async ({ page }) => {
   const events = await mockEvents(page);
   const mock = await openReview(page, { ...todo, criteria: [line('Hello')] });
-  await list(page).getByRole('button', { name: 'Hello', exact: true }).click();
+  await list(page).getByRole('button', { name: 'Edit Hello', exact: true }).click();
   await editor(page).fill('My words');
   const current = { ...line('Other words'), revision: 2 };
   await page.route(path + '/first', route => {
@@ -125,8 +126,113 @@ test('offline retry, failed refresh and an older read cannot undo a check', asyn
   release();
   await late;
   await expect(list(page).getByText('1 of 1')).toBeVisible();
-  await expect(review(page).getByText(/1 open/)).toHaveCount(0);
+  await expect(left(page)).toHaveCount(0);
   await expect(list(page).getByRole('img', { name: /Checked by Claude Code, .+/ }).locator('.agent-face')).toBeVisible();
+});
+
+test('two quick checks both count, also twice on one line', async ({ page }) => {
+  const mock = await openReview(page, { ...todo, criteria: [line('Hello'), line('Bye', 'second')] });
+  const sent: string[] = [];
+  let release!: () => void;
+  const wait = new Promise<void>(done => { release = done; });
+  await page.route(path + '/*', async route => {
+    const id = route.request().url().split('/').at(-1)!;
+    const { checked } = route.request().postDataJSON();
+    const at = mock.criteria!.findIndex(row => row.id === id);
+    const old = mock.criteria![at];
+    sent.push(`${id} ${checked}`);
+    if (sent.length === 1) await wait;
+    if (route.request().headers()['if-match'] !== `"${old.revision}"`) return route.fulfill({ status: 409, json: { current: old, error: { code: 'revision_conflict', message: 'Changed.' } } });
+    const next = { ...line(String(old.text), id, checked), revision: Number(old.revision) + 1 };
+    mock.criteria = mock.criteria!.map(row => row.id === id ? next : row);
+    return route.fulfill({ json: next });
+  });
+  const [first, second] = [list(page).getByRole('checkbox', { name: 'Hello' }), list(page).getByRole('checkbox', { name: 'Bye' })];
+  await first.click();
+  await second.click();
+  await first.click();
+  await expect(second).toBeChecked();
+  await expect(first).not.toBeChecked();
+  expect(sent).toEqual(['first true']);
+  release();
+  await expect.poll(() => sent).toEqual(['first true', 'second true', 'first false']);
+  await expect(list(page).getByText('1 of 2')).toBeVisible();
+  await expect(first).not.toBeChecked();
+  await expect(second).toBeChecked();
+  await expect(review(page).locator('.discussion-error')).toHaveCount(0);
+});
+
+test('trying again after a lost answer does not add the line twice', async ({ page }) => {
+  const mock = await openReview(page, { ...todo, criteria: [line('Hello')] });
+  let posts = 0;
+  await page.route(path, route => {
+    posts += 1;
+    mock.criteria = [...mock.criteria!, line('Bye', 'second')];
+    return route.abort();
+  });
+  await list(page).getByRole('button', { name: 'Add criterion' }).click();
+  await editor(page).fill('Bye');
+  await editor(page).press('Enter');
+  await expect(review(page).getByText(/Could not save/)).toBeVisible();
+  await expect(list(page).getByRole('checkbox', { name: 'Bye' })).toBeVisible();
+  await expect(editor(page)).toHaveValue('Bye');
+  await expect(editor(page)).toBeEditable();
+  const detail = path.replace('/criteria', '');
+  const offline = (route: Route) => route.abort();
+  await page.route(detail, offline);
+  const read = page.waitForEvent('requestfailed', request => request.url().endsWith(detail.replace('**', '')));
+  await editor(page).press('Enter');
+  await read;
+  await expect(editor(page)).toBeEditable();
+  await expect(editor(page)).toHaveValue('Bye');
+  expect(posts).toBe(1);
+  await page.unroute(detail, offline);
+  await editor(page).press('Enter');
+  await expect(editor(page)).toHaveValue('');
+  expect(posts).toBe(1);
+  await expect(list(page).getByRole('checkbox')).toHaveCount(2);
+});
+
+test('words not saved yet are still there after leaving the ticket', async ({ page }) => {
+  await openReview(page, { ...todo, criteria: [line('Hello')] });
+  await list(page).getByRole('button', { name: 'Edit Hello', exact: true }).click();
+  await editor(page).fill('My words');
+  const reopen = async () => {
+    const hash = await page.evaluate(() => location.hash);
+    await page.evaluate(() => { location.hash = '#board'; });
+    await expect(list(page)).toHaveCount(0);
+    await page.evaluate(value => { location.hash = value; }, hash);
+  };
+  await reopen();
+  await expect(editor(page)).toHaveValue('My words');
+  await expect(editor(page)).not.toBeFocused();
+  await editor(page).click();
+  await editor(page).press('Escape');
+  await expect(editor(page)).toHaveCount(0);
+  await reopen();
+  await expect(list(page).getByRole('checkbox', { name: 'Hello' })).toBeVisible();
+  await expect(editor(page)).toHaveCount(0);
+});
+
+test('a saved draft shows its criteria and lets you change them', async ({ page }) => {
+  await openReview(page, todo);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'New ticket', exact: true }).first().click();
+  const form = page.getByRole('dialog', { name: 'New ticket' });
+  await form.getByLabel('Ticket title').fill('Later');
+  await form.getByRole('button', { name: 'Add success criteria' }).click();
+  await form.getByLabel('Success criteria', { exact: true }).fill('One\nTwo');
+  await form.getByRole('button', { name: 'Save as draft' }).click();
+  const tray = page.locator('.drafts-tray');
+  if (!await tray.evaluate((node: HTMLDetailsElement) => node.open)) await tray.locator('summary').click();
+  await expect(tray.getByText('2 success criteria')).toBeVisible();
+  await tray.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).or(page.getByRole('menuitem', { name: 'Edit', exact: true })).click();
+  const field = tray.getByLabel('Success criteria', { exact: true });
+  await expect(field).toHaveValue('One\nTwo');
+  await field.fill('One\nTwo\nThree');
+  await tray.getByRole('button', { name: 'Save changes' }).click();
+  await expect(tray.getByText('3 success criteria')).toBeVisible();
 });
 
 test('live changes preserve the comment draft and reading position', async ({ page }) => {
@@ -167,7 +273,7 @@ test('a finished ticket permits edits, but no more than 30 lines', async ({ page
   await openReview(page, { criteria: awkwardReview().criteria, thread: { completed_at: at } });
   await expect(list(page).getByRole('checkbox')).toHaveCount(30);
   await expect(list(page).getByRole('button', { name: /Add criterion/ })).toHaveCount(0);
-  await list(page).getByRole('button', { name: 'x'.repeat(500), exact: true }).click();
+  await list(page).getByRole('button', { name: 'Edit ' + 'x'.repeat(500), exact: true }).click();
   await expect(editor(page)).toHaveValue('x'.repeat(500));
 });
 
@@ -181,7 +287,7 @@ for (const touch of [false, true]) test.describe(touch ? 'touch' : 'mouse', () =
       mock.criteria = [line('Bye', 'second'), moved];
       return route.fulfill({ json: moved });
     });
-    const start = list(page).getByRole('button', { name: 'Hello', exact: true });
+    const start = list(page).getByRole('button', { name: 'Edit Hello', exact: true });
     if (touch) {
       const client = await page.context().newCDPSession(page);
       const box = (await start.boundingBox())!;
@@ -213,9 +319,9 @@ for (const [width, height] of sizes) test.describe(`${width}`, () => {
     const entries = Array.from({ length: 7 }, (_, i) => ({ id: String(i), kind: 'comment', body: 'Review the greeting on the home page.', author: 'bob', author_name: 'Bob Lee', author_kind: 'person', created_at: at }));
     await openReview(page, { criteria, assets, entries: [{ ...entries[0], id: 'start', kind: 'request', job_id: 'run-1', body: 'Say hello\nWelcome new readers to the site.' }, ...entries] });
     await expect(review(page).locator('.success-criteria + .made-here')).toBeVisible();
-    await expect(review(page).getByText('2 open')).toBeVisible();
+    await expect(left(page)).toHaveText('Success criteria 1 of 3');
     await expect(review(page).getByRole('button', { name: 'Approve', exact: true })).toBeEnabled();
-    const jump = page.getByRole('link', { name: '1 of 3' });
+    const jump = page.getByRole('button', { name: 'Success criteria 1 of 3' });
     await expect(jump).toHaveCount(0);
     await expectNothingBroken(page, '.thread-result');
     const sheet = page.locator('.request-peek');
@@ -227,7 +333,9 @@ for (const [width, height] of sizes) test.describe(`${width}`, () => {
       expect((await button.boundingBox())!.width).toBeGreaterThan(64);
     }
     if (shots) await page.screenshot({ path: `${shots}/scrolled-${width}-${colorScheme}.png` });
-    await jump.click();
+    // locator.click() first scrolls the sheet under this sticky bar, which can bring the list back and hide the button.
+    const box = (await jump.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await expect(list(page)).toBeFocused();
     await expect(list(page)).toBeInViewport();
     await expect(jump).toHaveCount(0);

@@ -3,7 +3,7 @@ import { ProjectPictureMark } from './project-pictures';
 import { projectHref } from './project-groups';
 import { movable, useTicketFields } from './ticket-fields';
 import { TicketMarks } from './ticket-marks';
-import { useCriteria } from './success-criteria';
+import { CriteriaCount, useCriteria } from './success-criteria';
 import type { CriterionChange } from './ticket-criteria';
 import { useMadeHere } from './made-here';
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
@@ -570,8 +570,8 @@ function EarlierChangeNote({ job }: { job: Job }) {
 }
 
 function OpenCriteria({ thread }: { thread: Thread }) {
-  const open = thread.criteria?.filter(row => !row.checked).length;
-  return open ? <small className="criteria-open">{open} open</small> : null;
+  const rows = thread.criteria ?? [];
+  return rows.some(row => !row.checked) ? <small className="criteria-open"><CriteriaCount rows={rows}/></small> : null;
 }
 
 // OwnerApprove offers Approve to the owner of a request someone else submitted, who otherwise reads it as anyone else does.

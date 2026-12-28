@@ -277,7 +277,12 @@ export function swallowClick(down: boolean) {
     event.stopPropagation();
   };
   window.addEventListener('click', drop, true);
-  const done = () => { window.setTimeout(() => window.removeEventListener('click', drop, true), 50); };
+  const stop = () => window.removeEventListener('click', drop, true);
+  const done = () => {
+    window.setTimeout(stop, 50);
+    // A new press is a new click, however soon it comes.
+    window.addEventListener('pointerdown', stop, { capture: true, once: true });
+  };
   if (!down) return done();
   window.addEventListener('pointerup', done, { capture: true, once: true });
   window.addEventListener('pointercancel', done, { capture: true, once: true });

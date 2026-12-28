@@ -206,7 +206,7 @@ export function RequestComposer({ repositories, agents, people, labels, queueBlo
         <textarea id="draft-body" aria-label="Description" rows={3} maxLength={Math.max(0, 262143 - title.length)} value={body} placeholder="Description" onChange={event => write(title, event.currentTarget.value)}/>
         {showCriteria && <div className="draft-criteria">
           <label htmlFor="draft-criteria">Success criteria</label>
-          <textarea id="draft-criteria" rows={2} value={criteriaText} onChange={event => setCriteriaText(event.target.value)}
+          <textarea id="draft-criteria" placeholder="One per line" rows={2} value={criteriaText} onChange={event => setCriteriaText(event.target.value)}
             aria-invalid={!!invalid} aria-describedby={invalid ? 'criteria-error' : undefined}/>
           {invalid && <p id="criteria-error" className="draft-error" data-message="error">{invalid}</p>}
         </div>}
