@@ -417,6 +417,13 @@ func TestOIDCInviteAndFlowBinding(t *testing.T) {
 	if !strings.HasSuffix(b.returnFrom(t, h, begin()), "&sign-in=refused") {
 		t.Fatal("expected neutral refusal outside group")
 	}
+	f.claims = func(c map[string]any) {
+		c["groups"] = []string{"staff"}
+		c["email"] = strings.Repeat("a", 321)
+	}
+	if landed := b.returnFrom(t, h, begin()); !strings.HasSuffix(landed, "&sign-in=refused") {
+		t.Fatalf("an identity Factory cannot store landed on %q", landed)
+	}
 	f.claims = func(c map[string]any) { c["groups"] = []string{"staff"} }
 	if b.returnFrom(t, h, begin()) != "/ui/" {
 		t.Fatal("could not accept invite")

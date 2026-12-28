@@ -25,7 +25,9 @@ var identityFieldNames = map[string]bool{"provider": true, "issuer": true, "subj
 var (
 	// errIdentityTaken does not say which account holds the identity.
 	errIdentityTaken = &AccountError{Code: "identity_taken", Message: "That sign-in can't be linked to this account. Use a different one."}
-	errNoPassword    = &AccountError{Code: "no_password", Message: "Your account has no password, so this change can't be confirmed. Ask your Factory admin to reset your password, then try again."}
+	// errTeamRefused says nothing about which account, email or group was in the way.
+	errTeamRefused = &AccountError{Code: "team_refused", Message: "Team sign-in was refused. Ask your admin."}
+	errNoPassword  = &AccountError{Code: "no_password", Message: "Your account has no password, so this change can't be confirmed. Ask your Factory admin to reset your password, then try again."}
 )
 
 // Identity identifies a provider account. Only the subject and issuer identify
@@ -258,6 +260,9 @@ func (s *AccountStore) CheckInviteChoices(token string, name *string, username s
 func (s *AccountStore) AcceptInviteWithIdentity(token string, name *string, username string, identity Identity) (Account, error) {
 	agents := s.agents()
 	if !validIdentity(identity) {
+		if identity.Provider == "oidc" {
+			return Account{}, errTeamRefused
+		}
 		return Account{}, errIdentityTaken
 	}
 	// The hash of a random secret matches no password; NoPassword makes that explicit.
@@ -290,7 +295,7 @@ func (s *AccountStore) AcceptInviteWithIdentity(token string, name *string, user
 	}
 	taken := s.identityIndexLocked(identity) >= 0
 	if identity.Provider == "oidc" && (!s.groupAllowedLocked(identity) || taken || checkEmail(s.accounts, identity.Label, username) != nil) {
-		return Account{}, &AccountError{Code: "team_refused", Message: "Team sign-in was refused. Ask your admin."}
+		return Account{}, errTeamRefused
 	}
 	if taken {
 		return Account{}, errIdentityTaken

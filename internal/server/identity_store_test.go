@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -202,6 +203,18 @@ func TestInviteWithATakenIdentityKeepsTheInvite(t *testing.T) {
 	}
 	if len(store.PendingInvites("owner", true)) != 1 || len(store.Teammates()) != 0 {
 		t.Fatal("a refused invite accept changed the accounts")
+	}
+}
+
+func TestInviteWithAnInvalidTeamIdentityIsRefusedNeutrally(t *testing.T) {
+	store, _ := newAccountStore(t, nil)
+	_, token := createInvite(t, store, "Dana Lee", 7)
+	identity := Identity{Provider: "oidc", Issuer: "https://team.example", Subject: "1", Label: strings.Repeat("a", maxIdentityLabelBytes+1)}
+	if _, err := store.AcceptInviteWithIdentity(token, nil, "dana", identity); accountCode(err) != "team_refused" {
+		t.Fatalf("invite with an oversized email label: %v", err)
+	}
+	if len(store.PendingInvites("owner", true)) != 1 {
+		t.Fatal("a refused invite accept used up the invite")
 	}
 }
 

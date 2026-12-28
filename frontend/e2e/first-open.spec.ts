@@ -223,6 +223,103 @@ test('provider buttons match Sign in and show when a provider is opening', async
   release();
 });
 
+test('password and service sign-in wait for each other', async ({ page }) => {
+  const { url } = await fixture();
+  await signedOut(page);
+  let release!: () => void;
+  let gate = new Promise<void>((resolve) => { release = resolve; });
+  const sent: string[] = [];
+  for (const path of ['login', 'sign-in/google/start', 'sign-in/github/start']) await page.route(`**/ui/${path}`, async (route) => {
+    sent.push(path);
+    await gate;
+    await route.fulfill({ status: path === 'login' ? 401 : 503, json: {} });
+  });
+  await page.goto(url);
+  const password = page.getByLabel('Password', { exact: true });
+  const signIn = page.getByRole('button', { name: 'Sign in', exact: true });
+  const google = page.getByRole('button', { name: 'Continue with Google', exact: true });
+  await page.getByLabel('Email or username', { exact: true }).fill('alex');
+  await password.fill('a password');
+
+  await google.click();
+  await expect(page.getByRole('button', { name: 'Opening Google…', exact: true })).toBeFocused();
+  await expect(signIn).toHaveAttribute('aria-disabled', 'true');
+  await signIn.click({ force: true });
+  await password.press('Enter');
+  await expect(password).toBeFocused();
+  await expect(password).toHaveValue('a password');
+  release();
+  await expect(errors(page)).toBeVisible();
+  await expect(signIn).toHaveAttribute('aria-disabled', 'false');
+  expect(sent).toEqual(['sign-in/google/start']);
+
+  gate = new Promise<void>((resolve) => { release = resolve; });
+  await signIn.click();
+  await expect(page.getByRole('button', { name: 'Signing in…', exact: true })).toBeFocused();
+  await expect(google).toHaveAttribute('aria-disabled', 'true');
+  await google.click({ force: true });
+  await page.getByRole('button', { name: 'Continue with GitHub', exact: true }).click({ force: true });
+  release();
+  await expect(errors(page)).toHaveText('Username or password was not accepted.');
+  await expect(google).toHaveAttribute('aria-disabled', 'false');
+  expect(sent).toEqual(['sign-in/google/start', 'login']);
+});
+
+test('a refused service sign-in is explained when the session cannot be read', async ({ page }) => {
+  const { url } = await fixture();
+  await page.route('**/ui/session', (route) => route.abort());
+  await page.goto(`${url}#sign-in=refused`);
+  await expect(errors(page)).toHaveText("Couldn't sign you in with Team sign-in. If you have a password, sign in with it and link Team sign-in under Account. Otherwise ask your admin.");
+});
+
+// openLinkedSignIns opens the account page with the given linked sign-ins; unlinking removes one.
+async function openLinkedSignIns(page: Page, providers: string[], linked: { provider: string; label: string; linked_at: string; inactive?: boolean }[]) {
+  const { url, token } = await fixture();
+  await mockAISetup(page, { ready: true, repositories: ['fixture'] });
+  await page.route('**/ui/api/v1/account/sign-in', (route) => route.fulfill({ json: { providers, linked, password: true } }));
+  await page.route('**/ui/api/v1/account/sign-in/unlink', (route) => {
+    const { provider } = route.request().postDataJSON();
+    linked = linked.filter((item) => item.provider !== provider);
+    return route.fulfill({ json: { unlinked: true } });
+  });
+  await page.goto(url);
+  await page.getByLabel('Access token').fill(token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
+  await page.evaluate(() => { window.location.hash = '#account'; });
+  await expect(page.getByRole('heading', { name: 'Account', level: 1, exact: true })).toBeVisible();
+  return page.getByRole('region', { name: 'Linked sign-ins', exact: true });
+}
+
+for (const providers of [['google'], []]) test(`a link to a service that is no longer set up can be removed with ${providers.length || 'no'} other service`, async ({ page }) => {
+  const card = await openLinkedSignIns(page, providers, [{ provider: 'github', label: 'alex-gh', linked_at: '2026-12-01T10:00:00Z' }]);
+  const old = card.locator('[data-provider="github"]');
+  await expect(old).toContainText('No longer in use');
+  await expect(card.getByRole('listitem')).toHaveCount(providers.length + 1);
+  await old.getByRole('button', { name: 'Unlink GitHub', exact: true }).click();
+  await old.getByLabel('Password', { exact: true }).fill('the account password');
+  await old.getByRole('button', { name: 'Unlink GitHub', exact: true }).click();
+  await expect(card).toContainText('GitHub is unlinked. It no longer signs you in to this account.');
+  await expect(card.getByRole('listitem')).toHaveCount(providers.length);
+});
+
+test('linking works again after Back from the service', async ({ page }) => {
+  const card = await openLinkedSignIns(page, ['google', 'github'], []);
+  let started = 0;
+  // An empty answer leaves this page open, as the browser's cache does.
+  await page.route('**/stand-in-service', (route) => route.fulfill({ status: 204 }));
+  await page.route('**/ui/api/v1/account/sign-in/link', (route) => { started++; return route.fulfill({ json: { url: '/stand-in-service' } }); });
+  await card.getByRole('button', { name: 'Link Google', exact: true }).click();
+  await card.getByLabel('Password', { exact: true }).fill('the account password');
+  await card.getByRole('button', { name: 'Continue to Google', exact: true }).click();
+  await expect(card.getByRole('button', { name: 'Opening Google…', exact: true })).toBeVisible();
+  await expect.poll(() => started).toBe(1);
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  await expect(card.getByRole('button', { name: 'Link GitHub', exact: true })).toHaveAttribute('aria-disabled', 'false');
+  await card.getByRole('button', { name: 'Continue to Google', exact: true }).click();
+  await expect.poll(() => started).toBe(2);
+});
+
 test('a refused sign-in is explained between the password and the button, and the password is ready to retype', async ({ page }) => {
   const { url } = await fixture();
   await signedOut(page);

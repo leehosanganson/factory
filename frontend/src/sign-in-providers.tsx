@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useAnnounce } from './announcer';
 import { unreachable } from './entry-page';
@@ -95,16 +95,21 @@ export async function startProviderSignIn(provider: string, body: { purpose: 'si
   return reply;
 }
 
-// ProviderButtons offers one button for each provider the server has set
-// up. The "or" sits between the buttons and the password they replace: above
-// them, or below when first. onBack runs when Back returns from the provider to this page as it
-// was left, so the button stops saying it is opening the provider.
-export function ProviderButtons({ oidcName, providers, pending, first = false, onChoose, onBack }: { oidcName?: string; providers: string[]; pending: string; first?: boolean; onChoose: (provider: string) => void; onBack: () => void }) {
+// useBackFromProvider runs onBack when Back returns from the provider to this page as it
+// was left, so its buttons stop saying they are opening the provider and work again.
+function useBackFromProvider(onBack: () => void) {
   useEffect(() => {
     const shown = (event: PageTransitionEvent) => { if (event.persisted) onBack(); };
     window.addEventListener('pageshow', shown);
     return () => window.removeEventListener('pageshow', shown);
   }, [onBack]);
+}
+
+// ProviderButtons offers one button for each provider the server has set
+// up. The "or" sits between the buttons and the password they replace: above
+// them, or below when first.
+export function ProviderButtons({ oidcName, providers, pending, first = false, onChoose, onBack }: { oidcName?: string; providers: string[]; pending: string; first?: boolean; onChoose: (provider: string) => void; onBack: () => void }) {
+  useBackFromProvider(onBack);
   const known = providerIDs.filter(id => providers.includes(id));
   if (known.length === 0) return null;
   const divider = <p className="sign-in-providers-divider"><span>or</span></p>;
@@ -126,7 +131,7 @@ export function ProviderButtons({ oidcName, providers, pending, first = false, o
 }
 
 type Linked = { provider: string; label: string; linked_at: string; inactive?: boolean };
-type State = { step: 'loading' } | { step: 'hidden' } | { step: 'failed' } | { step: 'ready'; providers: string[]; linked: Linked[]; password: boolean };
+type State = { step: 'loading' } | { step: 'hidden' } | { step: 'failed' } | { step: 'ready'; configured: string[]; linked: Linked[]; password: boolean };
 
 const accountOutcomes: Record<string, { message: string; ok: boolean }> = {
   linked: { message: 'Linked. You can now sign in with it from the sign-in page.', ok: true },
@@ -141,8 +146,8 @@ function linkedSince(value: string) {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
-// LinkedSignIns lists the providers set up on this server, and links or unlinks
-// one after the person confirms their password.
+// LinkedSignIns lists the providers set up on this server and any linked before
+// that no longer are, and links or unlinks one after the person confirms their password.
 export function LinkedSignIns({ csrf, oidcName }: { csrf: string; oidcName?: string }) {
   const [state, setState] = useState<State>({ step: 'loading' });
   const [attempt, setAttempt] = useState(0);
@@ -167,14 +172,15 @@ export function LinkedSignIns({ csrf, oidcName }: { csrf: string; oidcName?: str
         if (response.status === 404) { setState({ step: 'hidden' }); return; }
         const value = await response.json();
         if (!response.ok) throw new Error();
-        const providers = providerIDs.filter(id => value.providers.includes(id));
-        setState(providers.length === 0 ? { step: 'hidden' } : { step: 'ready', providers, linked: value.linked ?? [], password: value.password !== false });
+        setState({ step: 'ready', configured: value.providers, linked: value.linked ?? [], password: value.password !== false });
       } catch {
         if (!controller.signal.aborted) setState({ step: 'failed' });
       }
     })();
     return () => controller.abort();
   }, [attempt]);
+
+  useBackFromProvider(useCallback(() => { inFlight.current = false; setBusy(false); }, []));
 
   useEffect(() => { if (open) passwordField.current?.focus(); }, [open]);
 
@@ -216,7 +222,9 @@ export function LinkedSignIns({ csrf, oidcName }: { csrf: string; oidcName?: str
   useAnnounce(landing?.message, landing?.ok ? 'polite' : 'assertive');
   useAnnounce(notice);
   useAnnounce(error?.message, 'assertive');
-  if (state.step === 'hidden') return null;
+  const shown = state.step === 'ready' ? providerIDs.filter(id => state.configured.includes(id) || state.linked.some(item => item.provider === id)) : [];
+  // After the last old link is gone the section stays to say so.
+  if (state.step === 'hidden' || (state.step === 'ready' && shown.length === 0 && !notice)) return null;
   let body;
   if (state.step === 'loading') body = <p data-message="note">Loading…</p>;
   else if (state.step === 'failed') body = <>
@@ -226,9 +234,9 @@ export function LinkedSignIns({ csrf, oidcName }: { csrf: string; oidcName?: str
   else body = <>
     {landing && <p className={landing.ok ? 'notice success' : 'github-field-error'} data-message={landing.ok ? 'note' : 'error'}>{landing.message}</p>}
     {notice && <p className="notice success" data-message="note">{notice}</p>}
-    {!state.password && <p className="muted sign-in-providers-note">Your account has no Factory password, so linking and unlinking are turned off. Ask your Factory admin to reset your password if you want to change them.</p>}
-    <ul className="linked-sign-ins">
-      {state.providers.map((provider) => {
+    {!state.password && shown.length > 0 && <p className="muted sign-in-providers-note">Your account has no Factory password, so linking and unlinking are turned off. Ask your Factory admin to reset your password if you want to change them.</p>}
+    {shown.length > 0 && <ul className="linked-sign-ins">
+      {shown.map((provider) => {
         const linked = state.linked.find((item) => item.provider === provider);
         const name = linked?.inactive ? 'Previous service' : providerName(provider, oidcName);
         const since = linked ? linkedSince(linked.linked_at) : '';
@@ -237,7 +245,7 @@ export function LinkedSignIns({ csrf, oidcName }: { csrf: string; oidcName?: str
           <div className="linked-sign-in-row">
             <div className="linked-sign-in-identity">
               <strong><ProviderLogo provider={provider} name={name}/>{name}</strong>
-              {linked?.inactive ? <span className="muted">No longer in use</span> : linked
+              {linked && (linked.inactive || !state.configured.includes(provider)) ? <span className="muted">No longer in use</span> : linked
                 ? <span className="muted">Linked{linked.label ? <> as <span className="linked-sign-in-name"><span className="linked-sign-in-label" title={linked.label}>{linked.label}</span>{since && ','}</span></> : since && ','}{since && ` since ${since}`}</span>
                 : <span className="muted">Not linked</span>}
             </div>
@@ -259,7 +267,7 @@ export function LinkedSignIns({ csrf, oidcName }: { csrf: string; oidcName?: str
           </form>}
         </li>;
       })}
-    </ul>
+    </ul>}
   </>;
 
   return <section className="account-section github-settings linked-sign-ins-settings" aria-labelledby="linked-sign-ins-title">

@@ -481,7 +481,10 @@ function App() {
         setSession(value);
         setLoginError(signInOutcome(value.sign_in_names?.oidc).message);
       }
-    }).catch(() => undefined).finally(() => setSessionLoaded(true));
+    }).catch(() => {
+      // Without the session the service's own name is unknown, so the message uses the general one.
+      if (loginGeneration.current === 0) setLoginError(signInOutcome().message);
+    }).finally(() => setSessionLoaded(true));
   }, []);
   useEffect(() => {
     const requireChange = () => setSession((previous) => previous.authenticated && !previous.must_change_password ? { ...previous, must_change_password: true } : previous);
@@ -573,7 +576,7 @@ function App() {
   }
 
   async function login(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); if (loginPending) return; const generation = ++loginGeneration.current; mounted.current = true; setLoginPending(true); setLoginError(''); setSignInNotice(''); const value = token; setToken('');
+    event.preventDefault(); if (loginPending || providerPending) return; const generation = ++loginGeneration.current; mounted.current = true; setLoginPending(true); setLoginError(''); setSignInNotice(''); const value = token; setToken('');
     try {
       const response = await fetch('/ui/login', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(session.password_login ? { username, password: value } : { token: value }), cache: 'no-store' });
       if (response.status === 429) { const text = (await response.text()).trim(); throw new Error(text.startsWith('Too many sign-in attempts.') ? text : 'Too many sign-in attempts. Try again in a minute.'); }
@@ -590,6 +593,7 @@ function App() {
     finally { if (mounted.current && loginGeneration.current === generation) setLoginPending(false); }
   }
   async function providerSignIn(provider: string) {
+    if (loginPending || providerPending) return;
     setProviderPending(provider); setLoginError(''); setLoginHint(''); setSignInNotice('');
     const refused = await startProviderSignIn(provider, { purpose: 'sign-in' });
     if (!refused || !mounted.current) return;
