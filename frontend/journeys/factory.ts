@@ -21,6 +21,12 @@ prompt=$(cat)
 asked() { printf '%s' "$prompt" | grep -qi "$1"; }
 write() { if [ -d pages ]; then cd pages; fi; printf '%s\\n' "$2" > "$1.md"; }
 sleep 1
+# Like Claude Code, it reports each tool it uses and ends with its answer, one JSON object on each line.
+if asked '^Count the stars'; then
+  echo '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{}}]}}'
+  exec sleep 40
+fi
+answer=$(
 if asked 'Write the decision down'; then
   folder=$(printf '%s' "$prompt" | grep -o '/[^ ]*/hand-in' | head -n 1)
   printf '%s\\n' '---' 'type: decision' '---' '# Start with one stall' '' 'One stall on Saturdays.' > "$folder/notes/decision.md"
@@ -69,8 +75,6 @@ elif asked '^Blue'; then
 
 The shed is blue.'
   echo 'I painted the shed blue.'
-elif asked '^Count the stars'; then
-  exec sleep 40
 elif asked '^Make a page'; then
   printf '%s\\n' '<h1>Bakery</h1><a href="prices.html">Prices</a>' > index.html
   echo 'I made the page.'
@@ -88,6 +92,11 @@ else
 Bake bread, build a fort, read together.'
   echo 'I wrote a note with three ideas.'
 fi
+) || exit
+case "$*" in
+*stream-json*) printf '{"type":"result","subtype":"success","result":"%s"}\\n' "$answer" ;;
+*) printf '%s\\n' "$answer" ;;
+esac
 `;
 
 function postgresBinary(name: string): string {

@@ -66,6 +66,7 @@ Feature: Tickets from the first idea to done
   Scenario: Stop work that nobody needs any more
     When I ask for "Count the stars"
     Then the ticket says "Working"
+    And the ticket says "Reading the files"
     When I cancel "Count the stars" under the recent tickets
     And I open the ticket "Count the stars"
     Then the ticket says "Stopped"

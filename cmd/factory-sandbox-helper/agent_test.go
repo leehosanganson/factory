@@ -77,8 +77,9 @@ claude)
   echo turn >> "$CLAUDE_CONFIG_DIR/projects/session.jsonl"
   case "$prompt" in *"key in state"*) printf '{"key":"%s"}\n' "$key" > "$CLAUDE_CONFIG_DIR/settings.json" ;; esac
   case "$prompt" in *"big state"*) head -c 17000000 /dev/zero > "$CLAUDE_CONFIG_DIR/cache.bin" ;; esac
-  case "$prompt" in *"say the key"*) echo "the key is $key" ;; esac
-  echo "claude replied" ;;
+  text="claude replied"
+  case "$prompt" in *"say the key"*) text="the key is $key\\nclaude replied" ;; esac
+  case "$*" in *stream-json*) printf '{"type":"result","subtype":"success","result":"%s"}\n' "$text" ;; *) echo "$text" ;; esac ;;
 codex)
   out=; prev=
   for arg in "$@"; do [ "$prev" = "-o" ] && out=$arg; prev=$arg; done
@@ -95,7 +96,7 @@ pi)
   dir=; prev=
   for arg in "$@"; do [ "$prev" = "--session-dir" ] && dir=$arg; prev=$arg; done
   [ -z "$dir" ] || echo turn >> "$dir/1_thread.jsonl"
-  echo "pi replied" ;;
+  case "$*" in *"--mode json"*) echo '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"pi replied"}]}}' ;; *) echo "pi replied" ;; esac ;;
 gemini)
   sid=; prev=
   for arg in "$@"; do case "$prev" in --session-id|--resume) sid=$arg ;; esac; prev=$arg; done

@@ -81,7 +81,8 @@ case "$name" in
 claude)
   mkdir -p "$CLAUDE_CONFIG_DIR/projects"
   echo turn >> "$CLAUDE_CONFIG_DIR/projects/session.jsonl"
-  printf '%s\n' "$reply" ;;
+  text=$(printf '%s' "$reply" | sed 's/\\/\\\\/g; s/"/\\"/g')
+  printf '{"type":"result","subtype":"success","result":"%s"}\n' "$text" ;;
 codex)
   out=; prev=
   for arg in "$@"; do [ "$prev" = "-o" ] && out=$arg; prev=$arg; done
@@ -99,7 +100,8 @@ pi)
   dir=; prev=
   for arg in "$@"; do [ "$prev" = "--session-dir" ] && dir=$arg; prev=$arg; done
   echo turn >> "$dir/1_thread.jsonl"
-  printf '%s\n' "$reply" ;;
+  text=$(printf '%s' "$reply" | sed 's/\\/\\\\/g; s/"/\\"/g')
+  printf '{"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"%s"}]}}\n' "$text" ;;
 gemini)
   sid=; prev=
   for arg in "$@"; do case "$prev" in --session-id|--resume) sid=$arg ;; esac; prev=$arg; done
