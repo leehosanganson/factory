@@ -1,6 +1,6 @@
 # UI review checklist
 
-Check each item on screenshots at 390px and 1280px, in light and dark. A "no" is a finding to fix or to justify in the PR. The rules are in [taste](../../../../docs/ux/taste.md) and the [skill](../SKILL.md).
+Check each item on screenshots of a phone (390px), an iPad upright and sideways, and a desktop (1280px), in light and dark. A "no" is a finding to fix or to justify in the PR. The rules are in [taste](../../../../docs/ux/taste.md) and the [skill](../SKILL.md).
 
 ## Focus
 
@@ -22,10 +22,10 @@ Check each item on screenshots at 390px and 1280px, in light and dark. A "no" is
 
 11. Does every icon-only control use `IconButton` or `IconLink` with a `label`, and does no control show an icon beside words outside `frontend/e2e/icon-or-words.spec.ts`?
 12. Does every status lead with its icon and colour, and do cards stay neutral?
-13. Is blue only for the primary action, links, focus, selection and live work, and are green, amber and red only for status?
-14. Do all colours come from tokens, and does every coloured state also have an icon and a text or `aria-label`?
+13. Does every colour have the meaning that taste.md gives it, with no status colour for decoration?
+14. Do all colours come from tokens, with text at 4.5:1 and needed control edges at 3:1 in both themes, and does every coloured state also have an icon and a text or `aria-label`?
 15. Does spacing use `--space-*`, and does the page use `Page` with one of the three widths?
-16. Are touch targets 44px on a phone, inputs 16px text, counts and times tabular?
+16. Are touch targets 44px on a phone and an iPad, inputs 16px text, counts and times tabular?
 17. Are cards a title and one row of chips and avatars, agents rounded squares and people circles?
 
 ## Phone and consistency

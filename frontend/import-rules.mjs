@@ -60,16 +60,19 @@ const links = files.flatMap((file) => {
 
 const problems = [];
 
-// Every `--token` in taste.md must exist. A table row `| `--token` ... | `light` | `dark` |` (or one value) must equal its value there.
-const base = readFileSync(join(root, 'styles/base.css'), 'utf8').match(/--[a-z0-9-]+:[^;]+;/g).map((line) => [line.slice(0, line.indexOf(':')), line.slice(line.indexOf(':') + 1, -1).trim()]);
-// The first definition is the page's own; later ones are a phone's or a menu's override.
-const tokens = new Map(base.reverse());
+// Every `--token` in taste.md must exist. A table row that starts with one gives its value, or its light and dark values, and must equal base.css.
+const css = readFileSync(join(root, 'styles/base.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+// The first :root block is the page's own; later ones are a phone's or a theme's override.
+const tokens = new Map([...css.match(/:root\s*\{([^}]*)\}/)[1].matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/g)].map(([, name, value]) => [name, value.trim().replace(/\s+/g, ' ')]));
 const taste = readFileSync(join(root, '../../docs/ux/taste.md'), 'utf8');
 for (const name of new Set(taste.match(/`--[a-z0-9-]+`/g)?.map((token) => token.slice(1, -1)))) if (!tokens.has(name)) problems.push(`taste.md: ${name} is not in base.css`);
-for (const [, name, light, dark] of taste.matchAll(/^\| `(--[a-z0-9-]+)`[^|]*\| `([^`]+)` \|(?: `([^`]+)` \|)?$/gm)) {
-  const value = tokens.get(name);
+for (const [row] of taste.matchAll(/^\|\s*`?--.*$/gm)) {
+  const [first, ...values] = row.split('|').slice(1, -1).map((cell) => cell.trim());
+  const name = first.match(/--[a-z0-9-]+/)[0];
+  const [light, dark] = values.map((value) => value.replace(/^`|`$/g, ''));
   const wanted = dark ? `light-dark(${light}, ${dark})` : light;
-  if (value && value.toLowerCase() !== wanted.toLowerCase()) problems.push(`taste.md: ${name} is ${wanted}, base.css has ${value}`);
+  const value = tokens.get(name);
+  if (value && value.toLowerCase() !== wanted?.toLowerCase()) problems.push(`taste.md: ${name} is ${wanted}, base.css has ${value}`);
 }
 
 const key = (link) => `${link.from} -> ${link.to}`;

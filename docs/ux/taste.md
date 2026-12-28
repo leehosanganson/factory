@@ -77,19 +77,19 @@ Cells name the tokens in base.css. `-` means the part has no such state. The mai
 | Quiet or icon button | no fill | `--hover` | `--button-down` | as main | as main | as main |
 | Segment | no fill, `--ink-soft` | `--hover` | `--button-down` | as main | - | as main |
 | Field | `--panel`, edge `--control-line` | edge `--control-hover` | - | as main | - | `--hover`, `--muted` |
-| Select | as field, chevron | as field | - | as main | - | `--button-off`, `--muted` |
+| Select | as secondary, with a chevron | as secondary | as secondary | as main | - | as main |
 | Menu row | no fill on `--raised` | `--hover` | - | `--hover` | - | `--muted` |
 | List row | edge `--divider` | edge `--control-hover` | - | as main | - | - |
 | Card | `--panel`, `--shadow-card` | edge `--control-hover` | - | as main | - | - |
 
-The chosen segment is `--accent` text with a 2px underline and no track. A chosen menu row is `--accent-tint`; a selected card or row has an `--accent` edge.
+The chosen segment is `--accent` text with a 2px underline and no track; it and a page bar's blue words use a lighter pressed fill, so the text stays 4.5:1 in dark. The command menu's search row shows focus as a blue underline, not as a ring. A chosen menu row is `--accent-tint`; a selected card or row has an `--accent` edge.
 
 ## Never
 
 - Never a letter f for the mark: it looks like Facebook.
 - Never another product's name, logo, artwork or exact screens; we borrow only the visual language.
 - Never a chat window, assistant panel, question box or `Ask` button for an agent: the owner calls it an anti-pattern for how AI joins the app.
-- Never an icon beside words in a control, except in the sidebar: the icon is unclear or the words are unnecessary (`frontend/e2e/icon-or-words.spec.ts`).
+- Never an icon beside words in a control: the icon is unclear or the words are unnecessary. The exceptions, such as the sidebar, chevrons, ticks and faces, are listed in `frontend/e2e/icon-or-words.spec.ts`.
 - Never a coloured left rail or a tinted card: status lives in the chip and icon.
 - Never a status colour for decoration, and never colour alone: add the icon and a label or `aria-label`.
 - Never a page's own margins or left edge: `Page` sets them.
