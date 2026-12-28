@@ -143,7 +143,7 @@ func (r *handInRun) give(ctx context.Context, position int, file restjobs.HandIn
 			if errors.Is(err, restjobs.ErrGoalClosed) || errors.Is(err, restjobs.ErrNotFound) {
 				return "", handInRefused("the goal is no longer available")
 			}
-			return "Suggestion: " + linkWords.Replace(shownLine(title, maxHandInTitle)), err
+			return "Suggestion:", err
 		}
 		link, err := r.ticket(position, title, body, &a)
 		if err != nil || !assign {

@@ -129,7 +129,9 @@ func (h *Handler) takeHandIn(ctx context.Context, records handInStore, attempt r
 			}
 			if reason != "" {
 				result = "`" + shownLine(file.Name, maxHandInName) + "`: " + string(reason)
-				if file.Name == "" {
+				if run.goal != "" && file.Name != "" {
+					result = fmt.Sprintf("File %d: %s", i+1, reason)
+				} else if file.Name == "" {
 					result = fmt.Sprintf("%d more: %s", handIn.More, reason)
 				}
 				result = "-" + result
@@ -417,8 +419,11 @@ func withoutUnknownHead(text string) string {
 // addHandIn puts the list of what was made and refused after the run's answer, which gives way when both are too long.
 func addHandIn(evidence *restjobs.VerificationEvidence, results []string) {
 	var made, refused []string
+	suggestions := 0
 	for _, result := range results {
-		if link, ok := strings.CutPrefix(result, "+"); ok {
+		if strings.HasPrefix(result, "+Suggestion:") {
+			suggestions++
+		} else if link, ok := strings.CutPrefix(result, "+"); ok {
 			made = append(made, "- "+link)
 		} else {
 			refused = append(refused, "- "+strings.TrimPrefix(result, "-"))
@@ -428,6 +433,11 @@ func addHandIn(evidence *restjobs.VerificationEvidence, results []string) {
 		refused = append(refused[:maxShownRefusals], fmt.Sprintf("- %d more", more))
 	}
 	var parts []string
+	if suggestions == 1 {
+		parts = append(parts, "Suggested 1 ticket.")
+	} else if suggestions > 1 {
+		parts = append(parts, fmt.Sprintf("Suggested %d tickets.", suggestions))
+	}
 	if len(made) > 0 {
 		parts = append(parts, "Made:\n"+strings.Join(made, "\n"))
 	}

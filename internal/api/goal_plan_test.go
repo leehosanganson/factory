@@ -102,7 +102,7 @@ func TestPostgresGoalPlanWaitsForProjectToReachWorker(t *testing.T) {
 func TestPostgresGoalPlan(t *testing.T) {
 	test := newHandInTest(t)
 	path, claim, id := test.startPlan()
-	test.finished(claim, give("", "Product", "# Publish\n\nPrivate draft"), give(test.h.ticketAssetID(id), "Product", "Do it now"), ticket("bad.md", "Bad\x01title"), ticket("large.md", strings.Repeat("A", 1022)+"\nX"), handedIn()[0])
+	test.finished(claim, give("", "Product", "# Publish\n\nPrivate draft"), give(test.h.ticketAssetID(id), "Product", "Do it now"), ticket("Secret.md", "Bad\x01title"), ticket("large.md", strings.Repeat("A", 1022)+"\nX"), handedIn()[0])
 	if len(test.tickets(id)) != 0 || len(test.notes.pages) != 1 {
 		t.Fatal("proposal created a ticket or lost note")
 	}
@@ -118,6 +118,10 @@ func TestPostgresGoalPlan(t *testing.T) {
 			ID, Title, Body string
 			Suggested       string `json:"suggested_assignee"`
 		}
+	}
+	entries := get("bob", "/v1/threads/"+id+"/entries")
+	if !strings.Contains(entries, "Suggested 1 ticket.") || !strings.Contains(entries, "Not made:") || strings.Contains(entries, "Publish") || strings.Contains(entries, "Secret") {
+		t.Fatal(entries)
 	}
 	data := get("alice", path)
 	if json.Unmarshal([]byte(data), &detail) != nil || len(detail.Proposals) != 1 || detail.Proposals[0].Title != "Publish" || detail.Proposals[0].Body != "Private draft" || detail.Proposals[0].Suggested != "pi" {
