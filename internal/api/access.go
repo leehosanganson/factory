@@ -924,6 +924,11 @@ func (h *Handler) jobWriter() jobWriter { return h.manager }
 // errGoalsUnavailable answers a server whose store has no goals.
 var errGoalsUnavailable = errors.New("goals are unavailable")
 
+func (v viewer) proposalStore() (proposalStore, bool) {
+	store, ok := v.h.manager.(proposalStore)
+	return store, ok
+}
+
 func (v viewer) goals() (restjobs.GoalStore, error) {
 	store, ok := v.h.manager.(restjobs.GoalStore)
 	if !ok {

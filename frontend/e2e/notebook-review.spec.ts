@@ -547,6 +547,17 @@ test('Restore the version before this asks first, then restores the pages and sa
   await expect(page.getByRole('button', { name: 'Keep these changes', exact: true })).toHaveCount(0);
 });
 
+test('Restore says when the ticket stays closed because another plan is open', async ({ page }) => {
+  const mock = freshMock();
+  mock.kept = true;
+  await openResult(page, mock);
+  await page.route('**/results/*/restore-before', route => route.fulfill({ json: { done: true, ticket_reopened: false, message: 'Pages restored. The ticket stayed closed because another plan is open.' } }));
+  await page.getByRole('button', { name: 'Restore the version before this', exact: true }).click();
+  await page.getByRole('button', { name: 'Yes, restore it', exact: true }).click();
+  await expect(page.getByText('The ticket stayed closed because another plan is open.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Restore the version before this', exact: true })).toHaveCount(0);
+});
+
 test('Restore refused because a page changed lists the pages and links each one to its History', async ({ page }) => {
   const mock = freshMock();
   mock.kept = true;

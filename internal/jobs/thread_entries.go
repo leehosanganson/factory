@@ -59,6 +59,7 @@ type Comment struct {
 	liveAnnounced bool
 	RecordOnly    bool // Approval receipts never instruct the agent.
 	NoStart       bool // The comment is only written down. The next run reads it.
+	RequireRun    bool // Send back must start a run, not just save a comment.
 	RequireHolder bool // No independent project or operator access.
 	Directory     MentionDirectory
 	Reply         *ReplyPolicy
@@ -88,7 +89,7 @@ func (c *Comment) normalize() error {
 }
 
 func (c Comment) replay(entry ThreadEntry) (ThreadEntry, error) {
-	if entry.Stop != c.Stop || entry.Body != c.Body || entry.Via != c.Via || entry.SteerJobID != c.SteerJobID {
+	if c.RequireRun && entry.JobID == "" || entry.Stop != c.Stop || entry.Body != c.Body || entry.Via != c.Via || entry.SteerJobID != c.SteerJobID {
 		return ThreadEntry{}, ErrIdempotencyConflict
 	}
 	return entry, nil
@@ -146,6 +147,9 @@ func (c Comment) prepare(s ThreadSnapshot, maxBytes int) (ThreadEntry, *Request,
 		}
 	}
 	request, delivery, err := c.followupRequest(s, maxBytes)
+	if c.RequireRun && request == nil && err == nil {
+		return ThreadEntry{}, nil, ErrInvalidTransition
+	}
 	entry.Delivery = delivery
 	return entry, request, err
 }

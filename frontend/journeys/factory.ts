@@ -27,6 +27,12 @@ if asked 'Write the decision down'; then
   printf '%s\\n' 'Find a table' '' 'It must fold.' > "$folder/tickets/1.md"
   echo 'Paint the sign' > "$folder/tickets/2.md"
   echo 'I wrote it down and made two tickets.'
+elif asked '^Plan: '; then
+  folder=$(printf '%s' "$prompt" | grep -o '/[^ ]*/hand-in' | head -n 1)
+  printf '%s\\n' 'Dig the beds' '' 'Two beds by the fence.' > "$folder/tickets/1.md"
+  echo 'Buy the seeds' > "$folder/tickets/2.md"
+  echo 'Rent a tractor' > "$folder/tickets/3.md"
+  echo 'I proposed three tickets.'
 elif asked '^Choose a paint'; then
   echo 'The shed gets sage green.'
 elif asked '^Order the paint'; then

@@ -711,7 +711,12 @@ var leakExamples = map[string][]leakCall{
 		{body: `{"project":"{project}","name":"Ship","owner":"nobody"}`},
 		{body: `{"project":"{project}","name":"Ship","due_date":"soon"}`},
 	},
-	"GET /v1/goals/{id}": {{path: "/v1/goals/{goal}"}},
+	"POST /v1/goals/{id}/plan":              {{"/v1/goals/{goal}/plan", `{"assignee_kind":"person","assignee":"alice"}`}},
+	"POST /v1/goals/{id}/plan/send-back":    {{"/v1/goals/{goal}/plan/send-back", `{"comment":"More"}`}},
+	"POST /v1/goals/{id}/proposals/accept":  {{"/v1/goals/{goal}/proposals/accept", `{"ids":["one"]}`}},
+	"POST /v1/goals/{id}/proposals/dismiss": {{"/v1/goals/{goal}/proposals/dismiss", `{"ids":["one"]}`}},
+	"POST /v1/goals/{id}/proposals/restore": {{"/v1/goals/{goal}/proposals/restore", `{"ids":["one"]}`}},
+	"GET /v1/goals/{id}":                    {{path: "/v1/goals/{goal}"}},
 	"PUT /v1/goals/{id}": {
 		{"/v1/goals/{goal}", `{"name":"Ship"}`},
 		{"/v1/goals/{goal}", `{"name":""}`},

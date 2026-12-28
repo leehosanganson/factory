@@ -419,15 +419,20 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
     return keys.current[action];
   }
 
+  // restoreBefore restores the pages. When another plan is open the ticket stays closed, and the answer says so.
+  async function restoreBefore() {
+    const answer = await notebookCall<{ ticket_reopened?: boolean; message?: string } | undefined>(`${resultPath}/${reviewActionPaths.restore}`, 'POST', csrf);
+    setError(answer?.ticket_reopened === false ? answer.message ?? '' : '');
+  }
+
   // undoKeep takes a kept result back by restoring the version before it, as Restore does without its question.
   async function undoKeep() {
     try {
-      await notebookCall(`${resultPath}/${reviewActionPaths.restore}`, 'POST', csrf);
+      await restoreBefore();
     } catch (caught) {
       throw new Error(caught instanceof NotebookError && caught.message ? caught.message : reviewActionFailure, { cause: caught });
     }
     setOutcome('restored');
-    setError('');
     setReview((current) => current && { ...current, kept: false });
     onUpdate?.();
   }
@@ -470,7 +475,7 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
         setReview((current) => current && { ...current, kept: true });
       } else {
         const words = action === 'keep' ? keptWords : action === 'discard' ? discardedWords : restoredWords;
-        await write(words, () => notebookCall(`${resultPath}/${reviewActionPaths[action]}`, 'POST', csrf), action === 'keep');
+        await write(words, () => action === 'restore' ? restoreBefore() : notebookCall(`${resultPath}/${reviewActionPaths[action]}`, 'POST', csrf), action === 'keep');
         setPending('');
         if (action === 'keep') {
           setOutcome('kept');

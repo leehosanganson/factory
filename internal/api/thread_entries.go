@@ -75,7 +75,7 @@ func (h *Handler) mentionDirectory(r *http.Request, thread restjobs.ThreadSnapsh
 	return directory
 }
 
-func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resource string, caller restserver.Principal) {
+func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resource string, caller restserver.Principal, planComment string) {
 	person := h.viewer(r, caller)
 	store, ok := h.discussionWriter(w, person)
 	if !ok {
@@ -140,10 +140,12 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 		Stop       json.RawMessage `json:"stop"`
 		Start      *bool           `json:"start"`
 	}
-	if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"body", "steer_job_id", "stop", "start"}, &input) {
+	if resource == "plan" {
+		input.Body = planComment
+	} else if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"body", "steer_job_id", "stop", "start"}, &input) {
 		return
 	}
-	comment := restjobs.Comment{ThreadID: id, Author: caller.ID, Key: keys[0], Body: input.Body, RequireHolder: requireHolder}
+	comment := restjobs.Comment{ThreadID: id, Author: caller.ID, Key: keys[0], Body: input.Body, RequireHolder: requireHolder || resource == "plan", RequireRun: resource == "plan"}
 	if agent, ok := actingAgent(r); ok {
 		if input.SteerJobID != nil || input.Stop != nil {
 			writeAgentRefusal(w, "A connected agent can comment, or stop a run, but not steer one.")
@@ -206,6 +208,10 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 	entry, err := store.AddComment(r.Context(), comment)
 	if errors.Is(err, restjobs.ErrInvalidTransition) && comment.SteerJobID != "" {
 		writeError(w, 409, "not_running", "This run has ended. Refresh the request.")
+		return
+	}
+	if comment.RequireRun && errors.Is(err, restjobs.ErrInvalidTransition) {
+		writeError(w, 409, "cannot_start", "This plan is already running or no longer open.")
 		return
 	}
 	if errors.Is(err, restjobs.ErrCannotStart) && !accepts {
