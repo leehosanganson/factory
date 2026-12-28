@@ -109,6 +109,65 @@ for (const colorScheme of ['light', 'dark'] as const) test(`the admin can read e
   expect((await new AxeBuilder({ page }).include('[data-page="users"]').withRules(['color-contrast']).analyze()).violations.flatMap(item => item.nodes.map(node => node.html))).toEqual([]);
 });
 
+test.describe('while waiting for the server', () => {
+  test.beforeEach(async ({ page }, info) => {
+    await mockAgents(page, [claude()], { accountName: names[0] });
+    await page.route('**/ui/api/v1/teammates', route => route.fulfill({ json: { teammates } }));
+    await page.route('**/ui/api/v1/invites', route => route.fulfill({ json: { invites: [] } }));
+    await openAgent(page, '#users', info);
+    await expect(page.getByRole('button', { name: 'Actions for Riley Chen' })).toBeVisible();
+  });
+
+  for (const removed of [false, true]) test(removed ? 'removed people lose their actions before refresh' : 'off accounts offer Turn on before refresh', async ({ page }) => {
+    const actions = page.getByRole('button', { name: 'Actions for Riley Chen' });
+    await actions.click();
+    await page.route('**/ui/api/v1/teammates', () => {});
+    await page.route('**/ui/api/v1/teammates/*', route => route.fulfill({ json: { teammate: { ...teammates[0], enabled: false, removed } } }));
+    const change = page.getByRole('button', { name: removed ? 'Remove Riley Chen' : 'Turn off', exact: true });
+    await change.click();
+    await change.click();
+    await expect(page.getByRole('dialog')).toBeHidden();
+    if (removed) await expect(actions).toHaveCount(0);
+    else {
+      await actions.click();
+      await expect(page.getByRole('button', { name: 'Turn on' })).toBeVisible();
+      await expect(page.getByRole('button', { name: /Reset password|Turn off/ })).toHaveCount(0);
+    }
+  });
+
+  test('a closed invite link stays hidden', async ({ page }) => {
+    await page.route('**/ui/api/v1/invites', route => route.fulfill({ json: { invite: { name: '', expires_at: new Date().toISOString() }, token: 'example' } }), { times: 1 });
+    const invite = page.getByRole('button', { name: 'Invite', exact: true });
+    await invite.click();
+    await page.getByRole('button', { name: 'Create invite link' }).click();
+    const link = page.getByText(/ui\/invite#example/);
+    await expect(link).toBeVisible();
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await invite.click();
+    await expect(link).toHaveCount(0);
+  });
+
+  for (const setting of ['team-name', 'member-invites']) test(`a late ${setting} save error stays visible`, async ({ page }) => {
+    let finish!: () => void;
+    const saving = new Promise<void>(resolve => { finish = resolve; });
+    const path = '**/ui/api/v1/teammates/' + setting;
+    await page.route(path, async route => {
+      await saving;
+      await route.fulfill({ status: 503, json: { error: { message: 'Could not save team settings.' } } });
+    });
+    await page.getByRole('button', { name: 'Team settings' }).click();
+    const request = page.waitForRequest(path);
+    if (setting === 'team-name') {
+      await page.getByLabel('Team name (optional)').fill('Harbour Lab');
+      await page.getByRole('button', { name: 'Save team name' }).click();
+    } else await page.getByRole('switch', { name: 'Members can invite people' }).click();
+    await request;
+    await page.getByRole('button', { name: 'Close team settings' }).click();
+    finish();
+    await expect(page.getByText('Could not save team settings.', { exact: true }).filter({ visible: true })).toHaveCount(1);
+  });
+});
+
 for (const [width, height] of [[390, 844], [768, 1024], [1024, 768], [1440, 900]]) {
   test(`manage sign-in email and access at ${width}`, async ({ page }, info) => {
     await page.setViewportSize({ width, height });
@@ -165,9 +224,15 @@ for (const [width, height] of [[390, 844], [768, 1024], [1024, 768], [1440, 900]
     await snapshot('add');
     await email.press('Enter');
     await expect(page.getByText('Shown only once')).toBeVisible();
+    const password = page.getByText('example-phrase-12345', { exact: true });
+    await expect(password).toHaveCount(1);
+    await expect(password).toBeVisible();
     await snapshot('password');
+    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
+    await button('Copy password').click();
+    await expect(dialog).toContainText('Select the password and copy it by hand.');
     await button('Done, I have passed it on').click();
-    await expect(page.getByText('example-phrase-12345')).toHaveCount(0);
+    await expect(password).toHaveCount(0);
     const actions = button('Actions for Nina Park');
     await actions.click();
     await expect(email).toHaveValue('nina@example.com');
