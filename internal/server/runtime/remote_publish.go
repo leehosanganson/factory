@@ -2,11 +2,46 @@ package runtime
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restprovider "github.com/leehosanganson/factory/internal/provider"
+	"github.com/leehosanganson/factory/internal/secretscan"
 )
+
+// The description can itself contain a finding. Keep it in the private
+// workspace and bind its digest to the hold instead of uploading it.
+func (c *remoteWorkerClient) holdChanges(ctx context.Context, claim remoteWorkerClaim, worktree, commit string, change restprovider.Change, report secretscan.Result) (*restjobs.RemotePublicationResult, error) {
+	if !c.secretCheck.Load() {
+		// An old Controller cannot bind consent to this commit. Do not give
+		// it a replayable description that an old Worker could send unchecked.
+		if err := c.recordPublicationIntent(ctx, claim.Attempt, commit); err != nil {
+			return nil, err
+		}
+		return &restjobs.RemotePublicationResult{}, restprovider.ErrPushRefused
+	}
+	text, err := json.Marshal(change)
+	if err != nil {
+		return nil, errors.New("cannot retain publication")
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256(text))
+	file, err := os.CreateTemp(filepath.Dir(worktree), ".held-")
+	if err != nil {
+		return nil, errors.New("cannot retain publication")
+	}
+	defer os.Remove(file.Name())
+	_, err = file.Write(text)
+	closeErr := file.Close()
+	if err != nil || closeErr != nil || os.Rename(file.Name(), filepath.Join(filepath.Dir(worktree), "held-"+digest)) != nil {
+		return nil, errors.New("cannot retain publication")
+	}
+	return &restjobs.RemotePublicationResult{Held: &restjobs.HeldPublication{Commit: commit, Digest: digest, Result: report}}, errors.New(restjobs.FailureSecret.Reason())
+}
 
 func publishRemoteChanges(ctx context.Context, publisher restprovider.Publisher, claim remoteWorkerClaim, worktree, commit string, change restprovider.Change, recordIntent func(context.Context, string) error) (restjobs.RemotePublicationResult, error) {
 	result := restjobs.RemotePublicationResult{}

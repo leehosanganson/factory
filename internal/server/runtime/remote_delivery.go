@@ -1,16 +1,23 @@
 package runtime
 
 import (
+	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restprovider "github.com/leehosanganson/factory/internal/provider"
+	"github.com/leehosanganson/factory/internal/secretscan"
 	restserver "github.com/leehosanganson/factory/internal/server"
+	restworker "github.com/leehosanganson/factory/internal/worker"
 	restworkspace "github.com/leehosanganson/factory/internal/workspace"
 )
 
@@ -54,6 +61,7 @@ func (c *remoteWorkerClient) takeDelivery(parent context.Context, config restser
 	worktree := filepath.Join(base, aliasDirectory(reply.Alias), "threads", reply.Thread, "worktree")
 	ctx, cancel := context.WithTimeout(parent, time.Minute)
 	defer cancel()
+	var report *secretscan.Result
 	if !d.Check {
 		m, err := restworkspace.New(restworkspace.Config{RepositoryRoot: root, ResultsRoot: filepath.Join(base, aliasDirectory(reply.Alias), "threads")})
 		if err != nil {
@@ -68,6 +76,19 @@ func (c *remoteWorkerClient) takeDelivery(parent context.Context, config restser
 		if err != nil || head != d.Commit {
 			return
 		}
+		if !restoreDescription(&d, worktree) {
+			return
+		}
+		if !d.Allowed {
+			var change restprovider.Change
+			if json.Unmarshal(d.Text, &change) != nil || change.JobID != d.JobID {
+				return
+			}
+			_, r := restworker.CheckPublication(ctx, worktree, cmp.Or(d.Published, ws.SourceRevision.Commit), d.Commit, change, false)
+			if !r.Clean() {
+				report = &r
+			}
+		}
 		const ref = "refs/factory/published"
 		publisher = countedPublisher{publisher, func(commit string) error {
 			return remoteChangesGit(ctx, worktree, nil, "update-ref", "--no-deref", ref, commit).Run()
@@ -75,8 +96,15 @@ func (c *remoteWorkerClient) takeDelivery(parent context.Context, config restser
 			return remoteChangesOutput(remoteChangesGit(ctx, worktree, nil, "rev-parse", "--verify", ref))
 		}}
 	}
-	out, absent := runDelivery(ctx, publisher, d, worktree)
+	var out *restjobs.ProviderOutcome
+	absent := true
+	if report == nil {
+		out, absent = runDelivery(ctx, publisher, d, worktree)
+	}
 	result := map[string]any{"worker_id": c.workerID, "boot_id": c.bootID, "owner_token": d.OwnerToken, "job_id": d.JobID, "version": d.Version, "absent": absent}
+	if report != nil && c.secretCheck.Load() {
+		result["secret_check"] = report
+	}
 	if out != nil {
 		result["outcome"] = out
 	}
@@ -90,7 +118,31 @@ func (c *remoteWorkerClient) takeDelivery(parent context.Context, config restser
 	}
 }
 
+func restoreDescription(d *restjobs.DeliveryTask, worktree string) bool {
+	var local struct {
+		Digest string `json:"digest"`
+	}
+	if json.Unmarshal(d.Text, &local) != nil {
+		return false
+	}
+	if local.Digest == "" {
+		return true
+	}
+	if len(local.Digest) != 64 || strings.Trim(local.Digest, "0123456789abcdef") != "" {
+		return false
+	}
+	text, err := os.ReadFile(filepath.Join(filepath.Dir(worktree), "held-"+local.Digest))
+	if err != nil || fmt.Sprintf("%x", sha256.Sum256(text)) != local.Digest {
+		return false
+	}
+	d.Text = text
+	return true
+}
+
 func runDelivery(ctx context.Context, p restprovider.Publisher, d restjobs.DeliveryTask, worktree string) (*restjobs.ProviderOutcome, bool) {
+	if d.Check && !restoreDescription(&d, worktree) {
+		return nil, false
+	}
 	var change restprovider.Change
 	if json.Unmarshal(d.Text, &change) != nil || change.JobID != d.JobID {
 		return nil, false

@@ -2,8 +2,12 @@ package runtime
 
 import (
 	"context"
-	"github.com/leehosanganson/factory/internal/projectsfolder"
+	"errors"
+	"strconv"
 	"strings"
+
+	"github.com/leehosanganson/factory/internal/projectsfolder"
+	"github.com/leehosanganson/factory/internal/secretscan"
 )
 
 type copyInfo struct {
@@ -21,14 +25,54 @@ func filterDownload(ctx context.Context, worktree string, env []string, base str
 		b, err := remoteChangesGit(ctx, worktree, env, args...).Output()
 		return string(b), err
 	}
-	paths, err := git("diff", "--cached", "--no-renames", "--name-only", "-z", base)
+	ctx, cancel := context.WithTimeout(ctx, secretscan.Timeout)
+	defer cancel()
+	paths, err := git("diff", "--cached", "--no-renames", "--name-status", "-z", base)
 	if err != nil {
 		return err
 	}
+	changed := paths != ""
 	excluded := map[string]bool{}
-	for name := range strings.SplitSeq(paths, "\x00") {
-		if name == "" || !projectsfolder.IsSecretPath(name) {
-			continue
+	remaining := secretscan.MaxTotal
+	for paths != "" {
+		status, tail, _ := strings.Cut(paths, "\x00")
+		name, tail, ok := strings.Cut(tail, "\x00")
+		if !ok || name == "" {
+			return errors.New("invalid download path")
+		}
+		paths = tail
+		if !projectsfolder.IsSecretPath(name) {
+			pieces := []secretscan.Piece{{Path: "File name", Text: name}}
+			// Deletions have no index blob. Check both sides, since a patch
+			// includes removed lines and context from the base as well.
+			for _, rev := range []string{base + ":", ":"} {
+				if (status == "A" && rev != ":") || (status == "D" && rev == ":") {
+					continue
+				}
+				size, err := git("cat-file", "-s", rev+name)
+				if err != nil {
+					return err
+				}
+				n, err := strconv.Atoi(strings.TrimSpace(size))
+				if err != nil {
+					return err
+				}
+				if n > secretscan.MaxFile || n > remaining {
+					info.TooLarge = true
+					return errDownloadTooLarge
+				}
+				remaining -= n
+				data, err := git("cat-file", "blob", rev+name)
+				if err != nil {
+					return err
+				}
+				if !secretscan.BinaryImage(data) {
+					pieces = append(pieces, secretscan.Piece{Path: "File", Text: data})
+				}
+			}
+			if secretscan.Scan(ctx, pieces).Clean() {
+				continue
+			}
 		}
 		excluded[name] = true
 		if _, err = git("--literal-pathspecs", "restore", "--staged", "--source="+base, "--", name); err != nil {
@@ -48,7 +92,7 @@ func filterDownload(ctx context.Context, worktree string, env []string, base str
 		}
 	}
 	info.LeftOut = len(excluded)
-	if info.Commit == "" && (!info.Unfinished || paths == "") {
+	if info.Commit == "" && (!info.Unfinished || !changed) {
 		return nil
 	}
 	tree, err := git("write-tree")

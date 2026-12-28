@@ -507,6 +507,7 @@
   operator token, shared key: GET HEAD PUT PATCH DELETE OPTIONS 405 "POST" method_not_allowed; POST 404 not_found
   worker token, no sign-in: any 401 unauthenticated
 /v1/jobs/{job}/publish
+/v1/jobs/{job}/publish?allow_secrets=true
 /v1/jobs/{job}/publication-check
 
   dashboard admin, dashboard submitter, submitter token: GET HEAD PUT PATCH DELETE OPTIONS 404 not_found; POST 409 run_in_progress

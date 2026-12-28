@@ -207,6 +207,9 @@ exec '`+real+`' "$@"
 
 // agentGitController answers the Worker and keeps what it was sent.
 type agentGitController struct {
+	gitlab                     bool
+	secretCheck                bool
+	published                  string
 	delivery, shortDeadline    bool
 	zip                        []byte
 	rejectIntent               bool
@@ -295,13 +298,19 @@ func runScriptAttempt(t *testing.T, controller *agentGitController, run int, age
 	client := &remoteWorkerClient{baseURL: "http://controller.test", client: &http.Client{Transport: handlerTransport{controller}}, secret: "made-up-secret", workerID: "worker", bootID: "boot", host: agent.host}
 	config := restserver.RemoteWorkerConfig{CommitName: "Human", CommitEmail: "human@example.invalid", VerificationChecks: [][]string{check}, Limits: restserver.RemoteWorkerLimits{JobTimeout: "60s", HarnessOutputBytes: 4096}}
 	claim := remoteWorkerClaim{Job: remoteWorkerJob{ID: jobID, ThreadID: threadID, ThreadPosition: run + 1}, Attempt: remoteWorkerAttempt{JobID: jobID, Generation: 1, OwnerToken: strings.Repeat("aa", 32), WorkerID: "worker", BootID: "boot"}}
+	claim.Published = controller.published
 	claim.Job.Request.Repository, claim.Job.Request.Task = "widget", "change the project"
 	if publisher != nil {
 		claim.Publication = &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}
+		if controller.gitlab {
+			claim.Publication.Provider = "gitlab"
+			claim.Publication.BaseURL = "https://gitlab.example.org"
+		}
 	}
 	heartbeat := make(chan remoteHeartbeatResult, 1)
 	heartbeat <- remoteHeartbeatResult{}
 	client.delivery.Store(controller.delivery)
+	client.secretCheck.Store(controller.secretCheck)
 	ctx := t.Context()
 	if controller.shortDeadline {
 		var cancel context.CancelFunc
@@ -330,6 +339,97 @@ func TestCopyAfterLostPush(t *testing.T) {
 	testGit(t, fresh, "show", "FETCH_HEAD:draft")
 	testGit(t, fresh, "show", "FETCH_HEAD:later")
 }
+func TestGitLabHold(t *testing.T) {
+	root, results := resolvedTempDir(t), resolvedTempDir(t)
+	initE2ERepository(t, root)
+	c := &agentGitController{delivery: true, secretCheck: true, gitlab: true}
+	p := new(remotePublisherFake)
+	token := strings.Join([]string{"ghp_", "h1KsYv9BcM6GHu3jPe5TzRk2nQ7VxAb4Ww89"}, "")
+	runScriptAttempt(t, c, 0, scriptAgent{script: "echo ok > draft; echo " + token}, []string{"true"}, root, results, p)
+	if p.calls != 0 || c.finished.Evidence.Failure != restjobs.FailureSecret || strings.Contains(c.finishBody, token) {
+		t.Fatal("unsafe GitLab delivery")
+	}
+}
+
+func TestHeldWorkStaysOffRemote(t *testing.T) {
+	for _, modern := range []bool{false, true} {
+		t.Run(map[bool]string{false: "old", true: "new"}[modern], func(t *testing.T) {
+			root, results := resolvedTempDir(t), resolvedTempDir(t)
+			initE2ERepository(t, root)
+			bare := localPush(t, root)
+			token := strings.Join([]string{"ghp_", "h1KsYv9BcM6GHu3jPe5TzRk2nQ7VxAb4Ww89"}, "")
+			c := &agentGitController{delivery: true, secretCheck: modern}
+			runScriptAttempt(t, c, 0, scriptAgent{script: "echo safe > keep; printf '%s' '" + token + "' > draft.txt"}, []string{"true"}, root, results, barePublisher{})
+			p := c.finished.Publication
+			if p == nil || p.Uncertain || c.finished.Status != restjobs.StatusFailed || strings.Contains(c.finishBody, token) || strings.Contains(unzipText(c.zip), token) || folderTestGit(t, bare, "branch", "--list", "factory/*") != "" {
+				t.Fatal("secret escaped or push not blocked")
+			}
+			if !modern {
+				if c.finished.Evidence.Failure != restjobs.FailurePushRefused {
+					t.Fatal("missing refusal")
+				}
+				return
+			}
+			if p.Held == nil || !p.Held.Checked || p.Held.Total != 1 || p.Held.Findings[0].Path != "draft.txt" || c.finished.Evidence.Failure != restjobs.FailureSecret {
+				t.Fatal("missing hold")
+			}
+			id := runScriptAttempt(t, c, 1, scriptAgent{script: "echo safe > draft.txt"}, []string{"true"}, root, results, barePublisher{})
+			if c.finished.Status != restjobs.StatusSucceeded || strings.Contains(folderTestGit(t, bare, "log", "-p", restprovider.JobBranch(id)), token) || exec.Command("git", "-C", bare, "cat-file", "-e", p.Held.Commit).Run() == nil {
+				t.Fatal("old commit was sent or replacement failed")
+			}
+		})
+	}
+}
+
+func TestAllowOnlyHeldCommit(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", resolvedTempDir(t))
+	results, err := serverResultsBase()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := resolvedTempDir(t)
+	initE2ERepository(t, root)
+	bare := localPush(t, root)
+	c := &agentGitController{delivery: true, secretCheck: true}
+	token := strings.Join([]string{"ghp_", "h1KsYv9BcM6GHu3jPe5TzRk2nQ7VxAb4Ww89"}, "")
+	id := runScriptAttempt(t, c, 0, scriptAgent{script: "echo " + token + " > draft"}, []string{"true"}, root, results, barePublisher{})
+	if c.finished.Publication == nil || c.finished.Publication.Held == nil {
+		t.Fatal("missing hold")
+	}
+	held := c.finished.Publication.Held
+	policy := restserver.ProviderConfig{Backend: "github", Repositories: map[string]string{"widget": "acme/widget"}, BaseBranch: "main"}
+	d := restjobs.DeliveryTask{OwnerToken: strings.Repeat("a", 64), JobID: id, Commit: held.Commit, Policy: policy.RemotePublicationPolicy("widget"), Allowed: true}
+	d.Text, _ = json.Marshal(map[string]string{"digest": held.Digest})
+	var ack struct{ Outcome *restjobs.ProviderOutcome }
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if ack.Outcome != nil {
+			t.Fatal("duplicate acknowledgement")
+		}
+		if r.URL.Path != "/v1/worker/delivery" {
+			t.Fatal("unexpected request")
+		}
+		if err := json.NewDecoder(r.Body).Decode(&ack); err != nil {
+			t.Fatal("invalid request")
+		}
+		if ack.Outcome == nil {
+			_ = json.NewEncoder(w).Encode(map[string]any{"task": d, "alias": "widget", "thread_id": id})
+		} else {
+			w.WriteHeader(http.StatusNoContent)
+		}
+	})
+	client := &remoteWorkerClient{secret: folderTestSecret, baseURL: "http://controller.test", client: &http.Client{Transport: handlerTransport{h}}, publisher: barePublisher{}, publicationConfig: policy}
+	client.secretCheck.Store(true)
+	client.takeDelivery(t.Context(), restserver.RemoteWorkerConfig{Repositories: map[string]string{"widget": root}})
+	if ack.Outcome == nil || ack.Outcome.Commit != held.Commit || folderTestGit(t, bare, "rev-parse", restprovider.JobBranch(id)) != held.Commit {
+		t.Fatal("approval did not send the held commit")
+	}
+	c.published = held.Commit
+	runScriptAttempt(t, c, 1, scriptAgent{script: "echo " + token + " > another"}, []string{"true"}, root, results, barePublisher{})
+	if p := c.finished.Publication; p == nil || p.Held == nil || p.Held.Total != 1 || p.Held.Findings[0].Path != "another" {
+		t.Fatal("approval did not stop at the previously sent commit")
+	}
+}
+
 func TestUnfinishedCopyStaysOutOfPublishedHistory(t *testing.T) {
 	root, results := resolvedTempDir(t), resolvedTempDir(t)
 	initE2ERepository(t, root)

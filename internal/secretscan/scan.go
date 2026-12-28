@@ -1,0 +1,157 @@
+// Package secretscan is the only boundary that handles Betterleaks matches.
+package secretscan
+
+import (
+	"context"
+	"log/slog"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+	"unicode"
+
+	"github.com/betterleaks/betterleaks/v2/config"
+	"github.com/betterleaks/betterleaks/v2/scan"
+)
+
+const (
+	MaxFile     = 4 << 20
+	MaxTotal    = 32 << 20
+	Timeout     = 30 * time.Second
+	maxFindings = 20
+)
+
+type Piece struct {
+	Path  string
+	First int
+	Text  string
+}
+type Finding struct {
+	Kind string `json:"kind"`
+	Path string `json:"path"`
+	Line int    `json:"line"`
+}
+type Result struct {
+	Findings []Finding `json:"findings"`
+	Total    int       `json:"findings_total"`
+	Checked  bool      `json:"checked"`
+}
+
+func (r Result) Clean() bool { return r.Checked && r.Total == 0 }
+func (r Result) Valid() bool {
+	if r.Clean() || r.Total < 0 || len(r.Findings) != min(maxFindings, r.Total) {
+		return false
+	}
+	for _, f := range r.Findings {
+		switch f.Kind {
+		case "GitHub token", "Private key", "Password", "Secret":
+		default:
+			return false
+		}
+		if f.Line < 1 || f.Path == "" || safePath(f.Path) != f.Path {
+			return false
+		}
+	}
+	return true
+}
+
+// ScanString reports detection errors only to its logger. Discard every byte
+// and fail closed for all concurrent calls if a detection error occurs.
+type errorSink struct{ atomic.Uint64 }
+
+func (s *errorSink) Write(b []byte) (int, error) { s.Add(1); return len(b), nil }
+
+var failures errorSink
+var scanner = sync.OnceValue(func() *scan.Scanner {
+	cfg, err := config.Default()
+	if err != nil {
+		return nil
+	}
+	// Never apply source exclusions (vendor, node_modules, SVG, etc.).
+	cfg.PrefilterExpr = ""
+	logger := slog.New(slog.NewTextHandler(&failures, &slog.HandlerOptions{Level: slog.LevelError}))
+	s, err := scan.New(cfg, scan.WithLogger(logger), scan.WithWorkers(2), scan.WithAllowSignatures(), scan.WithPrecompile())
+	if err != nil {
+		return nil
+	}
+	return s
+})
+var slots = make(chan struct{}, 2)
+
+// Identify images by their contents: a text file named image.png is still text.
+func BinaryImage(data string) bool {
+	return strings.HasPrefix(data, "\x89PNG") || strings.HasPrefix(data, "\xff\xd8\xff") || strings.HasPrefix(data, "GIF87a") || strings.HasPrefix(data, "GIF89a") || strings.HasPrefix(data, "RIFF") && len(data) >= 12 && data[8:12] == "WEBP"
+}
+
+func Scan(parent context.Context, pieces []Piece) Result {
+	ctx, cancel := context.WithTimeout(parent, Timeout)
+	defer cancel()
+	select {
+	case slots <- struct{}{}:
+	case <-ctx.Done():
+		return Result{}
+	}
+	done := make(chan Result, 1)
+	go func() {
+		defer func() { <-slots }()
+		done <- check(ctx, pieces)
+	}()
+	select {
+	case r := <-done:
+		return r
+	case <-ctx.Done():
+		return Result{}
+	}
+}
+
+func check(ctx context.Context, pieces []Piece) Result {
+	var r Result
+	before := failures.Load()
+	s := scanner()
+	if s == nil {
+		return r
+	}
+	remaining := MaxTotal
+	for _, p := range pieces {
+		remaining -= len(p.Text)
+		if remaining < 0 || len(p.Text) > MaxFile || ctx.Err() != nil {
+			return r
+		}
+		for _, m := range s.ScanString(p.Text) {
+			r.Total++
+			if len(r.Findings) == maxFindings {
+				continue
+			}
+			kind := "Secret"
+			switch {
+			case strings.HasPrefix(m.RuleID, "github-"):
+				kind = "GitHub token"
+			case strings.HasSuffix(m.RuleID, "private-key"):
+				kind = "Private key"
+			case strings.HasSuffix(m.RuleID, "password"):
+				kind = "Password"
+			}
+			path := safePath(p.Path)
+			if len(s.ScanString(p.Path)) > 0 || len(s.ScanString(path)) > 0 {
+				path = "File name"
+			}
+			r.Findings = append(r.Findings, Finding{kind, path, max(1, p.First) + max(1, m.Location.StartLine) - 1})
+		}
+	}
+	r.Checked = ctx.Err() == nil && before == failures.Load()
+	return r
+}
+
+func safePath(path string) string {
+	var b strings.Builder
+	for _, c := range path {
+		if !unicode.IsPrint(c) {
+			c = '?'
+		}
+		if b.Len()+len(string(c)) > 240 {
+			break
+		}
+		b.WriteRune(c)
+	}
+	return b.String()
+}

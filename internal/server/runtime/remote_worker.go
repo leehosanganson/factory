@@ -62,6 +62,7 @@ type remoteWorkerClient struct {
 	harnessRuns map[string]*harnessAgentRun
 	baseURL     string
 	delivery    atomic.Bool
+	secretCheck atomic.Bool
 	workerID    string
 	bootID      string
 	// checksPresetsRejected records that the Controller rejected checks_presets, so later claims omit it.
@@ -169,6 +170,7 @@ type remoteWorkerAttempt struct {
 	BootID     string `json:"boot_id"`
 }
 type remoteWorkerClaim struct {
+	Published     string                            `json:"published,omitempty"`
 	AgentPrompt   string                            `json:"agent_prompt,omitempty"`
 	Harness       *restapi.WorkerHarnessReply       `json:"harness,omitempty"`
 	Publication   *restjobs.RemotePublicationPolicy `json:"publication,omitempty"`
@@ -334,6 +336,7 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 	if path == "/v1/worker/claims" {
 		req.Header.Set("Factory-Agent-Prompt", "1")
 		req.Header.Set("Factory-Delivery", "1")
+		req.Header.Set("Factory-Secret-Check", "1")
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -345,6 +348,7 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 	defer res.Body.Close()
 	if path == "/v1/worker/claims" && res.StatusCode < 300 {
 		c.delivery.Store(res.Header.Get("Factory-Delivery") == "1")
+		c.secretCheck.Store(c.delivery.Load() && res.Header.Get("Factory-Secret-Check") == "1")
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, remoteWorkerResponseLimit+1))
 	if err != nil || len(data) > remoteWorkerResponseLimit {
@@ -1468,7 +1472,7 @@ func finishRemoteExecutionWithPublication(parent context.Context, cancel context
 	if executionErr != nil {
 		status = restjobs.StatusFailed
 	}
-	failedPublication := publication != nil && (publication.Uncertain || evidence.Failure == restjobs.FailurePushRefused)
+	failedPublication := publication != nil && (publication.Uncertain || evidence.Failure == restjobs.FailurePushRefused || evidence.Failure == restjobs.FailureSecret)
 	if heartbeatResult.cancellationRequested && errors.Is(executionErr, context.Canceled) && !failedPublication {
 		status = restjobs.StatusCanceled
 	}

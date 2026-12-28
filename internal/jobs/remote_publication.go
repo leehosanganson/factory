@@ -21,6 +21,7 @@ type RemotePublicationPolicy struct {
 }
 
 type RemotePublicationResult struct {
+	Held      *HeldPublication `json:"held,omitempty"`
 	Outcome   *ProviderOutcome `json:"outcome,omitempty"`
 	Uncertain bool             `json:"uncertain,omitempty"`
 }

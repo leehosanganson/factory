@@ -7,10 +7,14 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+
+	"github.com/leehosanganson/factory/internal/secretscan"
 )
 
 // DeliveryTask includes a one-use acknowledgement token. Never log it.
 type DeliveryTask struct {
+	Allowed    bool                    `json:"allowed,omitempty"`
+	Published  string                  `json:"published,omitempty"`
 	OwnerToken string                  `json:"owner_token"`
 	JobID      string                  `json:"job_id"`
 	Version    int64                   `json:"version"`
@@ -21,6 +25,9 @@ type DeliveryTask struct {
 }
 
 type Delivery struct {
+	Commit   string
+	Allowed  bool
+	Report   *secretscan.Result
 	Worker   string
 	Provider string
 	State    string
@@ -88,7 +95,7 @@ func cancelQueuedDelivery(ctx context.Context, tx *sql.Tx, thread string) error 
 		return ErrDeliveryBusy
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE factory_deliveries d
- SET state=CASE d.state WHEN 'send' THEN 'refused' ELSE 'uncertain' END, changed_at=clock_timestamp()
+ SET state=CASE WHEN d.state='send' AND d.allowed THEN 'held' WHEN d.state='send' THEN 'refused' ELSE 'uncertain' END, allowed=false, changed_at=clock_timestamp()
  FROM factory_thread_jobs j WHERE j.job_id=d.job_id AND j.thread_id=$1 AND d.state IN ('send','check')`, thread)
 	return err
 }
@@ -99,7 +106,7 @@ const latestDelivery = `NOT EXISTS (SELECT 1 FROM factory_thread_jobs a JOIN fac
 const deliveryState = `CASE WHEN d.state IN ('checking','sending') AND d.changed_at < now()-interval '2 minutes' THEN 'uncertain' ELSE d.state END`
 
 func (s *PostgresStore) Deliveries(ctx context.Context, ids []string) (map[string]Delivery, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT job_id,worker_id,policy_json::json->>'provider',`+deliveryState+`,tries,changed_at FROM factory_deliveries d JOIN factory_rest_remote_publication_policy p USING(job_id,generation) WHERE job_id=ANY($1) AND d.state<>'initial' AND `+latestDelivery, ids)
+	rows, err := s.db.QueryContext(ctx, `SELECT job_id,worker_id,policy_json::json->>'provider',`+deliveryState+`,tries,changed_at,d.commit_id,d.allowed,d.secret_check FROM factory_deliveries d JOIN factory_rest_remote_publication_policy p USING(job_id,generation) WHERE job_id=ANY($1) AND d.state<>'initial' AND `+latestDelivery, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -108,8 +115,12 @@ func (s *PostgresStore) Deliveries(ctx context.Context, ids []string) (map[strin
 	for rows.Next() {
 		var id string
 		var d Delivery
-		if err := rows.Scan(&id, &d.Worker, &d.Provider, &d.State, &d.Tries, &d.At); err != nil {
+		var raw []byte
+		if err := rows.Scan(&id, &d.Worker, &d.Provider, &d.State, &d.Tries, &d.At, &d.Commit, &d.Allowed, &raw); err != nil {
 			return nil, err
+		}
+		if d.State == "held" && (json.Unmarshal(raw, &d.Report) != nil || d.Report == nil || !d.Report.Valid()) {
+			return nil, ErrInvalidInput
 		}
 		result[id] = d
 	}
@@ -117,7 +128,19 @@ func (s *PostgresStore) Deliveries(ctx context.Context, ids []string) (map[strin
 }
 
 func (s *PostgresStore) QueueDelivery(ctx context.Context, id string, check bool) error {
+	return s.queueDelivery(ctx, id, check, "", "")
+}
+func (s *PostgresStore) AllowDelivery(ctx context.Context, id, commit, actor string) error {
+	if !validCommitID(commit) || actor == "" {
+		return ErrInvalidInput
+	}
+	return s.queueDelivery(ctx, id, false, commit, actor)
+}
+func (s *PostgresStore) queueDelivery(ctx context.Context, id string, check bool, commit, actor string) error {
 	from, to := "refused", "send"
+	if commit != "" {
+		from = "held"
+	}
 	if check {
 		from, to = "uncertain", "check"
 	}
@@ -132,16 +155,26 @@ func (s *PostgresStore) QueueDelivery(ctx context.Context, id string, check bool
 	} else if err != nil {
 		return err
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE factory_deliveries d SET state=$2,version=version+1,changed_at=clock_timestamp() WHERE job_id=$1 AND `+deliveryState+`=$3 AND `+latestDelivery, id, to, from)
+	res, err := tx.ExecContext(ctx, `UPDATE factory_deliveries d SET state=$2,allowed=$4<>'',version=version+1,changed_at=clock_timestamp() WHERE job_id=$1 AND `+deliveryState+`=$3 AND ($4='' OR commit_id=$4) AND `+latestDelivery, id, to, from, commit)
 	if err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n != 1 {
 		return ErrInvalidTransition
 	}
+	if commit != "" {
+		entry := HandInAssignment{ThreadID: thread, Actor: actor}
+		if err = entry.commentTx(ctx, tx, "Chose Send anyway for commit "+commit+" after the secret check.", "none"); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
 }
 func (s *PostgresStore) TakeDelivery(ctx context.Context, worker, boot string) (*DeliveryTask, error) {
+	return s.TakeWorkerDelivery(ctx, worker, boot, true)
+}
+
+func (s *PostgresStore) TakeWorkerDelivery(ctx context.Context, worker, boot string, secretCheck bool) (*DeliveryTask, error) {
 	var d DeliveryTask
 	var policy, description string
 	token, err := newOwnerToken()
@@ -154,7 +187,7 @@ func (s *PostgresStore) TakeDelivery(ctx context.Context, worker, boot string) (
 		return nil, err
 	}
 	defer tx.Rollback()
-	err = tx.QueryRowContext(ctx, `SELECT d.job_id FROM factory_deliveries d JOIN factory_thread_jobs j USING(job_id) JOIN factory_threads t ON t.id=j.thread_id WHERE d.worker_id=$1 AND d.state IN ('send','check') AND t.completed_at IS NULL AND `+latestDelivery+` ORDER BY d.changed_at LIMIT 1 FOR UPDATE OF t SKIP LOCKED`, worker).Scan(&d.JobID)
+	err = tx.QueryRowContext(ctx, `SELECT d.job_id FROM factory_deliveries d JOIN factory_thread_jobs j USING(job_id) JOIN factory_threads t ON t.id=j.thread_id WHERE d.worker_id=$1 AND ($2 OR d.secret_check IS NULL) AND d.state IN ('send','check') AND t.completed_at IS NULL AND `+latestDelivery+` ORDER BY d.changed_at LIMIT 1 FOR UPDATE OF t SKIP LOCKED`, worker, secretCheck).Scan(&d.JobID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -163,7 +196,7 @@ func (s *PostgresStore) TakeDelivery(ctx context.Context, worker, boot string) (
 	}
 	err = tx.QueryRowContext(ctx, `UPDATE factory_deliveries AS q SET boot_id=$2,owner_hash=$3,tries=q.tries+CASE WHEN q.state='send' THEN 1 ELSE 0 END,state=CASE q.state WHEN 'send' THEN 'sending' ELSE 'checking' END,changed_at=clock_timestamp()
  FROM factory_rest_remote_publication_policy p WHERE p.job_id=q.job_id AND p.generation=q.generation AND q.job_id=$1 AND q.state IN ('send','check')
- RETURNING q.job_id,q.version,q.state='checking',q.commit_id,q.description,p.policy_json`, d.JobID, boot, hash[:]).Scan(&d.JobID, &d.Version, &d.Check, &d.Commit, &description, &policy)
+ RETURNING q.job_id,q.version,q.state='checking',q.commit_id,q.description,p.policy_json,q.allowed`, d.JobID, boot, hash[:]).Scan(&d.JobID, &d.Version, &d.Check, &d.Commit, &description, &policy, &d.Allowed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -178,6 +211,12 @@ func (s *PostgresStore) TakeDelivery(ctx context.Context, worker, boot string) (
 	return &d, tx.Commit()
 }
 func (s *PostgresStore) ResolveDelivery(ctx context.Context, id, worker, boot, token string, version int64, out *ProviderOutcome, absent bool) error {
+	return s.ResolveCheckedDelivery(ctx, id, worker, boot, token, version, out, absent, nil)
+}
+func (s *PostgresStore) ResolveCheckedDelivery(ctx context.Context, id, worker, boot, token string, version int64, out *ProviderOutcome, absent bool, report *secretscan.Result) error {
+	if report != nil && (!absent || out != nil || !report.Valid()) {
+		return ErrInvalidInput
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -189,7 +228,7 @@ func (s *PostgresStore) ResolveDelivery(ctx context.Context, id, worker, boot, t
 	if err = s.lockPostgresJob(ctx, tx, id); err != nil {
 		return err
 	}
-	if err = tx.QueryRowContext(ctx, `SELECT generation FROM factory_deliveries d WHERE job_id=$1 AND worker_id=$2 AND version=$3 AND boot_id=$4 AND owner_hash=$5 AND `+deliveryState+` IN ('sending','checking') FOR UPDATE`, id, worker, version, boot, hash[:]).Scan(&a.Generation); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT generation FROM factory_deliveries d WHERE ($6 OR (state='sending' AND NOT allowed)) AND job_id=$1 AND worker_id=$2 AND version=$3 AND boot_id=$4 AND owner_hash=$5 AND `+deliveryState+` IN ('sending','checking') FOR UPDATE`, id, worker, version, boot, hash[:], report == nil).Scan(&a.Generation); err != nil {
 		return ErrStaleAttempt
 	}
 	state := "uncertain"
@@ -213,13 +252,22 @@ func (s *PostgresStore) ResolveDelivery(ctx context.Context, id, worker, boot, t
 		if absent {
 			state = "refused"
 		}
-		if _, err = tx.ExecContext(ctx, `UPDATE factory_deliveries SET state=$2,changed_at=clock_timestamp() WHERE job_id=$1`, id, state); err != nil {
+		var raw any
+		if report != nil {
+			state = "held"
+			data, _ := json.Marshal(report)
+			raw = string(data)
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE factory_deliveries SET state=$2,secret_check=COALESCE($3,secret_check),allowed=false,changed_at=clock_timestamp() WHERE job_id=$1`, id, state, raw); err != nil {
 			return err
 		}
 	}
 	failure := FailurePublish
 	if absent {
 		failure = FailurePushRefused
+		if report != nil {
+			failure = FailureSecret
+		}
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE factory_job_provider_attempts SET attempt_json=jsonb_set(attempt_json::jsonb,'{uncertain}',to_jsonb($2::boolean))::text,updated_at=clock_timestamp() WHERE job_id=$1`, id, out == nil && !absent); err != nil {
 		return err
