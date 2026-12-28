@@ -13,6 +13,7 @@ import (
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
+	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
 // handInNotes is a notebook backend that keeps who wrote each version, as the Worker does.
@@ -90,7 +91,7 @@ func (test *handInTest) restart() {
 		People:          []Person{{ID: "alice", Name: "Writer", Role: "submitter", Enabled: true}, {ID: "bob", Role: "submitter", Enabled: true}, {ID: "admin", Role: "operator", Enabled: true}},
 		RemoteWorkerAPI: &RemoteWorkerAPIConfig{Secret: []byte(remoteTestSecret), Store: test.store},
 	}
-	h, err := New(test.store, newPrincipalTestHandler(test.T, test.store).key, config)
+	h, err := New(test.store, newPrincipalTestHandler(test.T, test.store, restserver.PrincipalConfig{ID: "alice", Role: "submitter", Enabled: true}).key, config)
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -109,7 +110,11 @@ func (test *handInTest) claim(extra string) (postgresHTTPWorkerClaim, string) {
 
 func (test *handInTest) claimAs(id, extra string) (postgresHTTPWorkerClaim, string) {
 	test.Helper()
-	body := `{"claim_id":"` + id + `","worker_id":"http-worker","boot_id":"http-boot","repositories":["widget"],"ready_agents":["pi"],"thread_sessions":true,"reply_jobs":true` + extra + `}`
+	ready := `"pi"`
+	if test.h.harness.agents["build"] != nil {
+		ready += `,"build"`
+	}
+	body := `{"claim_id":"` + id + `","worker_id":"http-worker","boot_id":"http-boot","repositories":["widget"],"ready_agents":[` + ready + `],"thread_sessions":true,"reply_jobs":true` + extra + `}`
 	r := remoteRequest(test.h, "/v1/worker/claims", body, remoteTestSecret)
 	var claim postgresHTTPWorkerClaim
 	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &claim) != nil {
@@ -207,7 +212,7 @@ func (test *handInTest) checkMade(answer, besides, person string) {
 	if thread.Status != restjobs.ThreadStatusTodo || len(made[0].Jobs) != 0 || thread.Task != "Add export\n\n@pi start this now." || thread.Via != "Product" || thread.Submitter != person || thread.Repository != "widget" {
 		test.Errorf("ticket: %+v with %d runs", thread, len(made[0].Jobs))
 	}
-	if want := "Done.\n\nMade:\n- [Build the \\[smallest\\] version](#asset/A-2)\n- [Add export](#asset/A-3)"; answer != want {
+	if want := "Done.\n\nMade:\n- [Build the \\[smallest\\] version](#asset/" + test.h.pageAssetID("plan", "Build the [smallest] version.md") + ")\n- [Add export](#asset/" + test.h.ticketAssetID(thread.ID) + ")"; answer != want {
 		test.Errorf("answer:\n%s\nwant:\n%s", answer, want)
 	}
 }

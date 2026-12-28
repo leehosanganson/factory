@@ -26,13 +26,7 @@ type RemotePublicationResult struct {
 }
 
 func (s *PostgresStore) FinishRemotePublicationAttempt(a AttemptHandle, status Status, evidence VerificationEvidence, result RemotePublicationResult) error {
-	if result.Outcome != nil && (validateProviderOutcome(*result.Outcome) != nil || status != StatusSucceeded || result.Uncertain) {
-		return ErrInvalidInput
-	}
-	if result.Uncertain && status != StatusFailed {
-		return ErrInvalidInput
-	}
-	return s.finishRemoteAttempt(a, status, evidence, &result)
+	return s.finishRemoteAttempt(a, status, evidence, &result, nil)
 }
 
 func recordRemotePublicationResult(ctx context.Context, tx *sql.Tx, a AttemptHandle, status Status, result RemotePublicationResult) error {

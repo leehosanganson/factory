@@ -168,6 +168,8 @@ func TestAgentTicketNamesTheAgent(t *testing.T) {
 
 func TestAgentStartsWorkOnlyThroughATicket(t *testing.T) {
 	w := newLeakWorld(t)
+	thread, _ := w.run("alice", "widget", "Paint")
+	assertError(t, w.asAgent(aliceHere, "PUT", "/v1/threads/"+thread+"/agent", `{"agent":"automatic","start":false}`), http.StatusForbidden, "agent_not_allowed")
 	assertError(t, w.asAgent(aliceHere, "POST", "/v1/threads", `{"repository":"widget","task":"Go"}`), http.StatusForbidden, "agent_not_allowed")
 	assertError(t, w.asAgent(aliceHere, "POST", "/v1/threads", `{"repository":"widget","task":"Go","start":true}`), http.StatusForbidden, "agent_not_allowed")
 }

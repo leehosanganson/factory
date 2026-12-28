@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restserver "github.com/leehosanganson/factory/internal/server"
@@ -207,6 +208,54 @@ func TestAssignAgentConcurrentlyStartsOneJob(t *testing.T) {
 	}
 }
 
+func TestAssignRestore(t *testing.T) {
+	h, m := ticketHandler(t)
+	id := createTicket(t, h, "restore", `{"repository":"widget","task":"Fix","start":false}`).Thread.ID
+	res := keyedRequest(h, "PUT", "/v1/threads/"+id+"/agent", `{"agent":"codex","start":false}`, namedPrincipalToken("alice"), "back")
+	s, _ := m.GetThread(id)
+	if res.Code != 200 || s.Thread.Agent != "codex" || len(s.Jobs) != 0 {
+		t.Fatal(res.Code, s.Thread.Agent, len(s.Jobs))
+	}
+	assignAgent(t, h, id, "codex", namedPrincipalToken("alice"), "back", 409)
+}
+
+func TestAssignOffline(t *testing.T) {
+	h, m := ticketHandler(t)
+	now := time.Now()
+	h.folders = newFolderRegistry(func() time.Time { return now })
+	report := folderSyncRequest{WorkerID: "w", BootID: "b", Projects: []FolderProject{{Name: "site", State: "ready"}}}
+	h.folders.sync(report)
+	s, _, err := m.CreateTicketAs("offline", "alice", restjobs.Ticket{Repository: "site", Task: "Work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(2 * folderReportTTL)
+	got := assignAgent(t, h, s.Thread.ID, "codex", namedPrincipalToken("alice"), "start", 200)
+	if got.Job == nil {
+		t.Fatal("not queued")
+	}
+	report.Projects = nil
+	h.folders.sync(report)
+	assignAgent(t, h, s.Thread.ID, "codex", namedPrincipalToken("alice"), "removed", 400)
+}
+
+func TestAssignIdleTicketQueuesEvenWhenAgentIsNotReady(t *testing.T) {
+	h, m := ticketHandler(t)
+	id := createTicket(t, h, "queue", `{"repository":"widget","task":"Fix it","start":false}`).Thread.ID
+	first := assignAgent(t, h, id, "codex", namedPrincipalToken("alice"), "one", http.StatusOK)
+	if _, err := m.Cancel(first.Job.ID); err != nil {
+		t.Fatal(err)
+	}
+	next := assignAgent(t, h, id, "claude", namedPrincipalToken("alice"), "two", http.StatusOK)
+	if next.Job == nil {
+		t.Fatal("assignment did not start a run")
+	}
+	job, err := m.Get(next.Job.ID)
+	if err != nil || job.Status != restjobs.StatusQueued || job.Request.Task != "Fix it" || job.Request.Agent != "claude" {
+		t.Fatalf("run: %+v %v", job, err)
+	}
+}
+
 func TestAssignAgentRejections(t *testing.T) {
 	handler, manager := ticketHandler(t)
 	created := createTicket(t, handler, "ticket-reject", `{"repository":"widget","task":"Rejections","start":false}`)
@@ -216,7 +265,6 @@ func TestAssignAgentRejections(t *testing.T) {
 		status            int
 		code              string
 	}{
-		{"not ready", `{"agent":"claude"}`, "alice", http.StatusConflict, "agent_not_ready"},
 		{"unknown", `{"agent":"nope"}`, "alice", http.StatusBadRequest, "invalid_request"},
 		{"invalid name", `{"agent":"no spaces"}`, "alice", http.StatusBadRequest, "invalid_request"},
 		{"missing agent", `{}`, "alice", http.StatusBadRequest, "invalid_request"},
