@@ -16,6 +16,7 @@ type jobNewsStore interface {
 // jobNews tells an open job stream when to read the job again, until ctx ends. It uses the one watch that the
 // board streams share, so a quiet job costs only a slow safety read. A job without a Thread, and a store that
 // cannot be watched, are read every eventStreamPollInterval instead.
+// A bare event, such as AddEvent, does not count as a change of the Thread, so it waits for the safety read.
 func (h *Handler) jobNews(ctx context.Context, id string) <-chan struct{} {
 	news := make(chan struct{}, 1)
 	go func() {

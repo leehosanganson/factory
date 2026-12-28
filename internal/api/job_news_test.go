@@ -2,6 +2,7 @@ package restapi
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -85,6 +86,36 @@ func TestJobEventStreamReadsOnlyWhenItsTicketChanges(t *testing.T) {
 			}
 		})
 	}
+}
+
+// deadFeed is a store whose watch ends at once.
+type deadFeed struct{ *countedReads }
+
+func (deadFeed) WatchThreadChanges(context.Context, func(), func([]string) error) error {
+	return errors.New("the watch ended")
+}
+
+func TestJobEventStreamKeepsReadingWithoutAWatch(t *testing.T) {
+	manager := newTestManager(t, managerConfig(4, 8, 8))
+	store := &countedReads{jobNewsManager: manager}
+	boardThread(t, manager, "alice", "one")
+	claim, err := manager.ClaimNextAttempt()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	req := httptest.NewRequest(http.MethodGet, "/v1/jobs/"+claim.Job.ID+"/events", nil).WithContext(ctx)
+	req.Header.Set("Authorization", "Bearer "+testAPIKey)
+	done := make(chan struct{})
+	handler := newTestHandler(t, deadFeed{store}, func() bool { return true })
+	start := time.Now()
+	go func() { defer close(done); handler.ServeHTTP(newSynchronizedStreamRecorder(), req) }()
+	within(t, func() bool { return store.reads.Load() >= 4 })
+	if took := time.Since(start); took > eventStreamSafetyRead/2 {
+		t.Fatalf("four reads took %s", took)
+	}
+	cancel()
+	<-done
 }
 
 // within waits longer than waitForTestCondition: SQLite looks for changes once a second.

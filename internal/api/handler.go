@@ -1419,9 +1419,6 @@ func (h *Handler) streamEvents(w http.ResponseWriter, r *http.Request, id string
 		writeError(w, http.StatusServiceUnavailable, "stream_capacity", "Event stream capacity is full.")
 		return
 	}
-	watchCtx, stopWatch := context.WithCancel(r.Context())
-	defer stopWatch()
-	news := h.jobNews(watchCtx, id)
 	readCtx, cancel := context.WithTimeout(r.Context(), eventStreamWriteTimeout)
 	job, history, err := person.JobStream(readCtx, id)
 	cancel()
@@ -1455,6 +1452,9 @@ func (h *Handler) streamEvents(w http.ResponseWriter, r *http.Request, id string
 	if err := clearStreamWriteDeadline(controller); err != nil {
 		return
 	}
+	watchCtx, stopWatch := context.WithCancel(r.Context())
+	defer stopWatch()
+	news := h.jobNews(watchCtx, id)
 	heartbeat := time.NewTicker(eventStreamHeartbeat)
 	defer heartbeat.Stop()
 	sentTerminalEvent := false
