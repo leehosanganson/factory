@@ -26,6 +26,8 @@ func (c *remoteWorkerClient) takeDelivery(parent context.Context, config restser
 	if err != nil || code != 200 {
 		return
 	}
+	parent, stop := context.WithTimeout(parent, 2*time.Minute)
+	defer stop()
 	d := reply.Task
 	if !remoteWorkerTokenPattern.MatchString(d.OwnerToken) || !remoteWorkerJobIDPattern.MatchString(d.JobID) || !remoteWorkerJobIDPattern.MatchString(reply.Thread) {
 		return

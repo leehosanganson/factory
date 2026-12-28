@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 func TestDeliveryPollBeforeNextClaim(t *testing.T) {
@@ -27,6 +29,32 @@ func TestDeliveryPollBeforeNextClaim(t *testing.T) {
 	if strings.Join(paths, ",") != "/v1/worker/delivery,/v1/worker/claims" {
 		t.Fatal(paths)
 	}
+}
+
+func TestDeliveryAcknowledgementExpires(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const id = "12345678-1234-4234-8234-123456789abc"
+		policy := restserver.ProviderConfig{Backend: "github", Repositories: map[string]string{"widget": "acme/widget"}, BaseBranch: "main"}
+		d := restjobs.DeliveryTask{OwnerToken: strings.Repeat("a", 64), JobID: id, Check: true, Policy: policy.RemotePublicationPolicy("widget")}
+		d.Text, _ = json.Marshal(restprovider.Change{JobID: id})
+		calls := 0
+		h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			if calls == 1 {
+				_ = json.NewEncoder(w).Encode(map[string]any{"task": d, "alias": "widget", "thread_id": id})
+				return
+			}
+			w.WriteHeader(http.StatusServiceUnavailable)
+		})
+		client := &remoteWorkerClient{secret: folderTestSecret, baseURL: "http://controller.test", client: &http.Client{Transport: handlerTransport{h}}, publisher: new(lookupPublisher), publicationConfig: policy}
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+		defer cancel()
+		start := time.Now()
+		client.takeDelivery(ctx, restserver.RemoteWorkerConfig{})
+		if calls < 3 || time.Since(start) != 2*time.Minute {
+			t.Fatalf("%d calls in %v", calls, time.Since(start))
+		}
+	})
 }
 
 type lookupPublisher struct{ remotePublisherFake }
