@@ -159,6 +159,8 @@ func (h *Handler) planAction(w http.ResponseWriter, r *http.Request, caller rest
 		h.writeManagerError(w, restjobs.ErrInvalidInput)
 		return
 	}
+	seen := make(map[string]bool, len(input.IDs))
+	input.IDs = slices.DeleteFunc(input.IDs, func(id string) bool { duplicate := seen[id]; seen[id] = true; return duplicate })
 	if action == "proposals/accept" {
 		h.acceptProposals(w, r, v, goal, store, input.IDs)
 		return

@@ -196,7 +196,11 @@ func TestPostgresGoalPlan(t *testing.T) {
 	}
 	a, b := <-answers, <-answers
 	test.restart()
-	retry := planPost(t, test.h, path+"/proposals/accept", body, "alice", 200)
+	duplicate := fmt.Sprintf(`{"ids":[%[1]q,%[1]q]}`, detail.Proposals[0].ID)
+	retry := planPost(t, test.h, path+"/proposals/accept", duplicate, "alice", 200)
+	if strings.Count(retry, `"proposal_id"`) != 1 {
+		t.Fatal(retry)
+	}
 	planPost(t, test.h, path+"/proposals/accept", `{"ids":["different"]}`, "alice", 409)
 	made := test.tickets(id)
 	if a != b || a != retry || len(made) != 1 || !strings.Contains(a, made[0].Thread.ID) || !strings.Contains(a, `"asset_id":"A-`) || !strings.Contains(a, test.h.ticketAssetID(made[0].Thread.ID)) || made[0].Thread.Via != "Product" || made[0].Thread.Owner != "" || made[0].Thread.Agent != "" || len(made[0].Jobs) != 0 || !strings.Contains(get("alice", path), `"todo":1`) {
