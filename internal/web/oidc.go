@@ -221,6 +221,19 @@ func (s *teamService) identity(ctx context.Context, flow *signInFlow, code strin
 	if err != nil || id.Issuer != s.config.Issuer || id.Subject == "" || id.Nonce != flow.nonce {
 		return restserver.Identity{}, failed
 	}
+	// Both go-oidc and the struct below decode JSON with case folding.
+	// Reject aliases even if the exact key is also present.
+	var rawClaims map[string]json.RawMessage
+	if id.Claims(&rawClaims) != nil {
+		return restserver.Identity{}, failed
+	}
+	for key := range rawClaims {
+		for _, name := range []string{"iss", "sub", "aud", "exp", "iat", "nbf", "nonce", "at_hash", "_claim_names", "_claim_sources", "email", "name", "groups", "azp"} {
+			if key != name && strings.EqualFold(key, name) {
+				return restserver.Identity{}, failed
+			}
+		}
+	}
 	var claims struct {
 		Email           string   `json:"email"`
 		Name            string   `json:"name"`

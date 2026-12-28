@@ -242,6 +242,27 @@ func TestOIDCMultipleAudiences(t *testing.T) {
 	}
 }
 
+func TestOIDCExactClaimNames(t *testing.T) {
+	for _, field := range []string{"iss", "sub", "aud", "exp", "iat", "nbf", "nonce", "email", "name", "groups", "azp"} {
+		t.Run(field, func(t *testing.T) {
+			h, f, _ := teamHandler(t)
+			if err := h.accounts.SetSignInPolicy("everyone", "staff"); err != nil {
+				t.Fatal(err)
+			}
+			f.claims = func(c map[string]any) {
+				c["name"], c["groups"] = "Dana", []string{"staff"}
+				c["nbf"] = time.Now().Add(-time.Minute).Unix()
+				c["aud"] = []string{googleClientID, "other"}
+				c[strings.ToUpper(field)] = c[field]
+				delete(c, field)
+			}
+			if newBrowser("192.0.2.5").providerSignIn(t, h, f, "oidc") == "/ui/" {
+				t.Fatal("accepted noncanonical claim")
+			}
+		})
+	}
+}
+
 func TestOIDCChecks(t *testing.T) {
 	h, f, owner := teamHandler(t)
 	if owner.send(t, h, "PUT", policyPath, `{"join":"everyone","group":"staff"}`).Code != 200 {
