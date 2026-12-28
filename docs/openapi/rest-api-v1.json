@@ -1456,10 +1456,11 @@
       "post": {
         "operationId": "workerDelivery", "summary": "Take one delivery or report its result",
         "security": [ { "remoteWorkerBearer": [] } ],
-        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["worker_id"], "properties": { "worker_id": { "type": "string" }, "job_id": { "type": "string" }, "version": { "type": "integer" }, "outcome": { "type": "object" }, "absent": { "type": "boolean" } } } } } },
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkerDeliveryRequest" } } } },
         "responses": {
-          "200": { "description": "One task with policy, version, commit and original description, project alias, thread ID and optional project credential." },
+          "200": { "description": "One task for this Worker boot.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkerDeliveryResponse" } } } },
           "204": { "description": "No task or result recorded." },
+          "409": { "description": "Stale attempt or incorrect ownership token." },
           "405": { "description": "POST only." }
         }
       }
@@ -1467,14 +1468,14 @@
     "/v1/worker/claims": {
       "post": {
         "operationId": "claimWorkerJob",
-        "parameters": [ { "name": "Factory-Agent-Prompt", "in": "header", "schema": { "type": "string", "enum": [ "1" ] }, "description": "The Worker can add agent_prompt to the agent's prompt without changing the task." } ],
+        "parameters": [ { "name": "Factory-Delivery", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Offer delivery and work copies. Use only if echoed." }, { "name": "Factory-Agent-Prompt", "in": "header", "schema": { "type": "string", "enum": [ "1" ] }, "description": "The Worker can add agent_prompt to the agent's prompt without changing the task." } ],
         "summary": "Claim a queued job for a remote Worker",
         "description": "Optional Worker-only endpoint, enabled by remote_worker_api on a PostgreSQL-backed Controller. It is authenticated with the separately configured shared-secret Worker bearer credential, not the human/operator API credential or worker-session credential. Claim ID retries from the same worker and boot return the same active claim and owner token only when the allowed repository set is exactly unchanged; reuse with a changed set, worker, or boot conflicts. Returns 204 when no queued job or worker capacity is available. The returned owner_token is a worker-only fencing value: it is present only in this authenticated claim response and is required for that attempt's heartbeat and finish. It is not exposed in public job snapshots. The HTTP API server does not terminate TLS; use HTTPS except for loopback-only development. Standalone Workers reject non-loopback HTTP unless the local config explicitly sets allow_insecure_http=true; redirects are not followed.",
         "security": [ { "remoteWorkerBearer": [] } ],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RemoteWorkerClaimRequest" } } } },
         "responses": {
-          "200": { "description": "A job and its fenced attempt were assigned.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RemoteWorkerClaimResponse" } } } },
-          "204": { "description": "No queued job or worker capacity is available." },
+          "200": { "description": "A job and its fenced attempt were assigned.", "headers": { "Factory-Delivery": { "description": "Echoed when the Controller supports delivery and copy metadata.", "schema": { "type": "string", "enum": ["1"] } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RemoteWorkerClaimResponse" } } } },
+          "204": { "description": "No queued job or worker capacity is available.", "headers": { "Factory-Delivery": { "description": "Echoed when the Controller supports delivery and copy metadata.", "schema": { "type": "string", "enum": ["1"] } } } },
           "400": { "$ref": "#/components/responses/InvalidRequest" },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "409": { "description": "The claim ID conflicts with a claim made by another worker, boot, or repository capability set.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
@@ -1482,6 +1483,24 @@
           "415": { "$ref": "#/components/responses/UnsupportedMediaType" },
           "503": { "$ref": "#/components/responses/NotReady" },
           "405": { "description": "Only POST is supported." }
+        }
+      }
+    },
+    "/v1/worker/attempts/{id}/download": {
+      "post": {
+        "operationId": "recordWorkerDownload",
+        "summary": "Save a zip or report why no file was saved",
+        "security": [ { "remoteWorkerBearer": [] } ],
+        "parameters": [ { "$ref": "#/components/parameters/JobId" } ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkerDownloadRequest" } } } },
+        "responses": {
+          "200": { "description": "Recorded, including metadata-only reports.", "content": { "application/json": { "schema": { "type": "object", "required": ["status"], "properties": { "status": { "type": "string", "enum": ["recorded"] } } } } } },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "405": { "description": "POST only." },
+          "409": { "description": "Stale attempt." },
+          "413": { "description": "Request too large." },
+          "503": { "$ref": "#/components/responses/NotReady" }
         }
       }
     },
@@ -1817,7 +1836,7 @@
           "200": { "description": "The completed Thread and unchanged member Job snapshots.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadSnapshot" } } } },
           "400": { "description": "The request must be bodyless.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "401": { "description": "Authentication is required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
-          "409": { "description": "A projects-folder approval is in progress (merge_in_progress), or new work started while a connected agent completed the Thread (thread_changed).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "A delivery is pending (delivery_busy), a projects-folder approval is in progress (merge_in_progress), or new work started while a connected agent completed the Thread (thread_changed).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "404": { "description": "The Thread does not exist or this principal may not complete it.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "405": { "description": "Method not allowed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "503": { "description": "Thread operations are unavailable or the service is shutting down.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
@@ -2014,7 +2033,7 @@
           "400": { "$ref": "#/components/responses/InvalidRequest" },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "description": "The Thread does not exist or is not visible to this principal.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
-          "409": { "description": "The Thread is completed, or the member idempotency key conflicts with a different request.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "A delivery is pending (delivery_busy), the Thread is completed, or the member idempotency key conflicts with a different request.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "413": { "description": "The request body exceeds the configured byte limit.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "415": { "description": "The request Content-Type is not application/json.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "503": { "$ref": "#/components/responses/NotReady" },
@@ -2701,6 +2720,58 @@
           "sources": { "type": "array", "maxItems": 10, "items": { "type": "string" }, "description": "File names in the notebook's sources/ folder that a notebook hand-off gives the agent. Sent only to a Worker that claimed with notebook_sources." }
         }
       },
+      "WorkerDeliveryRequest": {
+        "type": "object", "additionalProperties": false, "required": ["worker_id", "boot_id"],
+        "description": "Poll with the current claim identity. Answer with the task ID, version and token. For an unknown result omit outcome and leave absent false.",
+        "oneOf": [ { "not": { "required": ["job_id"] } }, { "required": ["job_id", "version", "owner_token"] } ],
+        "properties": {
+          "worker_id": { "type": "string" }, "boot_id": { "type": "string" },
+          "job_id": { "type": "string", "format": "uuid" }, "version": { "type": "integer", "format": "int64" },
+          "owner_token": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "outcome": { "$ref": "#/components/schemas/ProviderOutcome" },
+          "absent": { "type": "boolean", "description": "True only after a complete negative check or a refused push. Never combine with an outcome." }
+        }
+      },
+      "WorkerDeliveryResponse": {
+        "type": "object", "required": ["task", "alias", "thread_id", "token"],
+        "properties": {
+          "task": { "$ref": "#/components/schemas/WorkerDeliveryTask" },
+          "alias": { "type": "string" }, "thread_id": { "type": "string", "format": "uuid" },
+          "token": { "type": "string", "description": "Private project credential, empty for a local mapping. Never log or return it." }
+        }
+      },
+      "WorkerDeliveryTask": {
+        "type": "object", "required": ["job_id", "version", "owner_token", "check", "commit", "text", "policy"],
+        "properties": {
+          "job_id": { "type": "string", "format": "uuid" }, "version": { "type": "integer", "format": "int64" },
+          "owner_token": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "Secret for this answer only." },
+          "check": { "type": "boolean", "description": "True requires a read-only lookup, never a push." },
+          "commit": { "type": "string" }, "policy": { "$ref": "#/components/schemas/RemotePublicationPolicy" },
+          "text": { "type": "object", "description": "Original provider-intent description, unchanged.", "additionalProperties": true }
+        }
+      },
+      "WorkerDownloadRequest": {
+        "type": "object", "additionalProperties": false, "required": ["generation", "owner_token", "worker_id", "boot_id"],
+        "description": "Without Factory-Delivery: 1 on the claim response send zip only, not copy. Omit zip only to report an oversized copy or files left out.",
+        "oneOf": [
+          { "required": ["zip"], "not": { "required": ["copy"], "properties": { "copy": { "required": ["too_large"], "properties": { "too_large": { "enum": [true] } } } } } },
+          { "required": ["copy"], "not": { "required": ["zip"] }, "properties": { "copy": { "anyOf": [ { "required": ["too_large"], "properties": { "too_large": { "enum": [true] } } }, { "required": ["left_out"], "properties": { "left_out": { "minimum": 1 } } } ] } } }
+        ],
+        "properties": {
+          "generation": { "type": "integer", "format": "int64", "minimum": 1 }, "owner_token": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "worker_id": { "type": "string" }, "boot_id": { "type": "string" },
+          "zip": { "type": "string", "format": "byte", "description": "Base64 zip, at most 8 MiB decoded." },
+          "copy": { "$ref": "#/components/schemas/WorkCopy" }
+        }
+      },
+      "WorkCopy": {
+        "type": "object", "additionalProperties": false,
+        "description": "Private copies include both the project base and the original commit. Ordinary downloads omit both.",
+        "properties": {
+          "base": { "type": "string" }, "commit": { "type": "string" },
+          "left_out": { "type": "integer", "minimum": 0 }, "too_large": { "type": "boolean" }
+        }
+      },
       "RemoteWorkerAttempt": {
         "type": "object", "additionalProperties": false, "required": [ "job_id", "generation", "owner_token", "worker_id", "boot_id" ],
         "description": "Worker-only fenced attempt. The opaque owner token appears only in the authenticated Worker claim response and is never part of public job schemas.",
@@ -2881,9 +2952,10 @@
       },
       "RemotePublicationPolicy": {
         "type": "object", "additionalProperties": false,
-        "description": "Controller-saved attempt policy. Empty means publication disabled. Nonempty policies require all three fields.",
+        "description": "Controller-saved attempt policy. Empty means publication disabled. Nonempty policies require provider, repository and base_branch. GitLab also requires base_url.",
         "properties": {
-          "provider": { "type": "string", "enum": [ "github" ] },
+          "base_url": { "type": "string", "format": "uri" },
+          "provider": { "type": "string", "enum": [ "github", "gitlab" ] },
           "repository": { "type": "string", "maxLength": 256 },
           "base_branch": { "type": "string", "maxLength": 128 }
         }
@@ -3232,7 +3304,8 @@
       "Delivery": {
         "type": "object",
         "properties": {
-          "state": { "enum": ["refused", "sending", "uncertain"] }, "job_id": { "type": "string" },
+          "checking": { "type": "boolean", "description": "True for a queued or running read-only check. State is sending until it finishes." },
+          "state": { "type": "string", "enum": ["refused", "sending", "uncertain"] }, "job_id": { "type": "string" },
           "provider": { "enum": ["github", "gitlab"] }, "reason": { "type": "string" },
           "tries": { "type": "integer" }, "at": { "type": "string", "format": "date-time" },
           "can_retry": { "type": "boolean" }, "can_check": { "type": "boolean" },
@@ -4401,7 +4474,7 @@
         "description": "Confirmed provider PR identity. Presence records a provider outcome, not merge approval or a correctness verdict.",
         "required": [ "provider", "repository", "number", "url", "branch", "commit", "state" ],
         "properties": {
-          "provider": { "type": "string", "enum": [ "github" ] },
+          "provider": { "type": "string", "enum": [ "github", "gitlab" ] },
           "repository": { "type": "string", "description": "Provider repository name, not a host filesystem path." },
           "number": { "type": "integer", "format": "int64", "minimum": 1 },
           "url": { "type": "string", "format": "uri" },

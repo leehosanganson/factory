@@ -48,6 +48,8 @@ func TestRemoteWorkerOpenAPIContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	for route, wantID := range map[string]string{
+		"/v1/worker/delivery":                "workerDelivery",
+		"/v1/worker/attempts/{id}/download":  "recordWorkerDownload",
 		"/v1/worker/probe":                   "probeWorker",
 		"/v1/worker/claims":                  "claimWorkerJob",
 		"/v1/worker/attempts/{id}/heartbeat": "heartbeatWorkerAttempt",
@@ -73,7 +75,7 @@ func TestRemoteWorkerOpenAPIContract(t *testing.T) {
 	if _, ok := document.Components.SecuritySchemes["remoteWorkerBearer"]; !ok {
 		t.Error("OpenAPI missing remoteWorkerBearer security scheme")
 	}
-	for _, name := range []string{"RemoteWorkerClaimRequest", "RemoteWorkerClaimResponse", "RemoteWorkerAttempt", "RemoteWorkerAttemptRequest", "RemoteWorkerFinishRequest", "RemoteWorkerEvidence"} {
+	for _, name := range []string{"RemoteWorkerClaimRequest", "RemoteWorkerClaimResponse", "RemoteWorkerAttempt", "RemoteWorkerAttemptRequest", "RemoteWorkerFinishRequest", "RemoteWorkerEvidence", "WorkerDeliveryRequest", "WorkerDeliveryResponse", "WorkerDeliveryTask", "WorkerDownloadRequest", "WorkCopy"} {
 		if _, ok := document.Components.Schemas[name]; !ok {
 			t.Errorf("OpenAPI missing %s schema", name)
 		}
@@ -166,6 +168,7 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 		"GET /v1/jobs/{id}/history":                 "getJobHistory",
 		"GET /v1/jobs/{id}/events":                  "streamJobEvents",
 		"GET /v1/threads/events":                    "streamThreadEvents",
+		"POST /v1/worker/attempts/{id}/download":    "recordWorkerDownload",
 		"POST /v1/worker/delivery":                  "workerDelivery",
 		"POST /v1/jobs/{id}/publish":                "publishJob",
 		"POST /v1/jobs/{id}/publication-check":      "checkJobPublication",
