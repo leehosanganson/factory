@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"slices"
 	"strconv"
 	"strings"
@@ -103,7 +104,7 @@ func (h *Handler) takeHandIn(ctx context.Context, records handInStore, attempt r
 		if err != nil {
 			return err
 		}
-		run.records, run.attempt, run.plan = records, attempt, plan
+		run.records, run.attempt, run.plan, run.late = records, attempt, plan, state.Age >= handInPatience
 		refused := handInLimits(files, h.config.MaxTaskBytes)
 		for i, file := range files {
 			if results[i] != "" {
@@ -122,7 +123,7 @@ func (h *Handler) takeHandIn(ctx context.Context, records handInStore, attempt r
 			}
 			var reason handInRefused
 			if err != nil && !errors.As(err, &reason) {
-				if state.Age < handInPatience {
+				if !run.late {
 					return errHandInWaits
 				}
 				reason = "Factory could not reach the project in time"
@@ -191,6 +192,8 @@ type handInRun struct {
 	person              viewer
 	enabled             bool
 	label               string
+	// late says that no more time is left to try again.
+	late bool
 }
 
 func (h *Handler) handInRun(jobID string) (*handInRun, error) {
@@ -266,7 +269,7 @@ func (r *handInRun) make(ctx context.Context, position int, file restjobs.HandIn
 	return r.note(ctx, position, head, title, body)
 }
 
-func (r *handInRun) ticket(position int, title, body string, assignment *restjobs.HandInAssignment) (string, error) {
+func (r *handInRun) ticket(ctx context.Context, position int, title, body string, assignment *restjobs.HandInAssignment) (string, error) {
 	store, ok := r.h.manager.(restjobs.ThreadStore)
 	if !ok {
 		return "", errThreadsUnavailable
@@ -287,7 +290,7 @@ func (r *handInRun) ticket(position int, title, body string, assignment *restjob
 		return "", err
 	}
 	assignment.ThreadID = created.Thread.ID
-	return r.h.handInLink(title, restjobs.AssetRef{Kind: restjobs.AssetTicket, Ref: created.Thread.ID}), nil
+	return r.made(ctx, title, restjobs.AssetRef{Kind: restjobs.AssetTicket, Ref: created.Thread.ID})
 }
 
 func (r *handInRun) note(ctx context.Context, position int, head, title, body string) (string, error) {
@@ -331,9 +334,22 @@ func (r *handInRun) note(ctx context.Context, position int, head, title, body st
 		} else if err != nil {
 			return "", err
 		}
-		return r.h.handInLink(title, restjobs.AssetRef{Kind: restjobs.AssetPage, Ref: notebook + "/" + file}), nil
+		return r.made(ctx, title, restjobs.AssetRef{Kind: restjobs.AssetPage, Ref: notebook + "/" + file})
 	}
 	return "", handInRefused("there are already many notes with this title")
+}
+
+// made puts a new note or ticket on the ticket of the run and returns its link. When that fails, the repeated finish
+// finds the asset and tries again. In the end the asset counts as made without it.
+func (r *handInRun) made(ctx context.Context, title string, ref restjobs.AssetRef) (string, error) {
+	err := r.h.linkMade(ctx, r.thread, restjobs.ThreadAsset{AddedBy: r.agent, AddedByName: r.label, JobID: r.job}, ref)
+	if err != nil {
+		if !r.late {
+			return "", errHandInWaits
+		}
+		log.Printf("hand-in: an asset of run %s is not on its ticket: %v", r.job, err)
+	}
+	return r.h.handInLink(title, ref), nil
 }
 
 // newAgentPage makes a page that an agent wrote for a person. It never changes a page that is there.

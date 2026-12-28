@@ -23,6 +23,8 @@ type handInNotes struct {
 	// lose makes the next saves answer with no result although they saved the page.
 	lose int
 	down bool
+	// listed is the list of pages, when set.
+	listed string
 }
 
 var errNoAnswer = &notebookCallError{respond: func(http.ResponseWriter) {}}
@@ -57,6 +59,9 @@ func (b *handInNotes) callNotebook(_ context.Context, kind, notebook string, arg
 		}
 		return json.Marshal(map[string]any{"versions": versions})
 	case "list_pages":
+		if b.listed != "" {
+			return json.RawMessage(b.listed), nil
+		}
 		return json.RawMessage(`{"pages":[]}`), nil
 	}
 	return nil, errors.New("unexpected call " + kind)

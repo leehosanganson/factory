@@ -439,6 +439,18 @@ func (v viewer) OwnThread(id string) (restjobs.ThreadSnapshot, error) {
 	return v.openedThread(store.GetThreadForPrincipal(id, v.caller.ID))
 }
 
+// linkOwnThread puts an asset that a tool of the person made on a ticket the person may change.
+func (v viewer) linkOwnThread(ctx context.Context, id string, asset restjobs.ThreadAsset) error {
+	if _, err := v.OwnThread(id); err != nil {
+		return err
+	}
+	store, err := v.threads()
+	if err != nil {
+		return err
+	}
+	return store.LinkThreadAsset(ctx, id, asset)
+}
+
 // visibleCopies takes only terminal runs the caller sees in full.
 func (h *Handler) visibleCopies(ctx context.Context, ids []string) map[string]restjobs.WorkCopy {
 	var copies map[string]restjobs.WorkCopy

@@ -50,6 +50,8 @@ func (p workerPages) Restore(ctx context.Context, notebook, pagePath, version, b
 type notebookCallError struct {
 	code    string
 	respond func(http.ResponseWriter)
+	// data is what the Worker says besides the code.
+	data json.RawMessage
 }
 
 func (e *notebookCallError) Error() string {
