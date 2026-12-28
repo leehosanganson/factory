@@ -421,7 +421,7 @@ func (w *leakWorld) addLimitedWork() {
 	bob, alice, admin := leakCaller{"bob", true}, leakCaller{"alice", true}, leakCaller{"admin", false}
 	created, job := w.run("bob", limitedProject, leakMarker+" created")
 	w.finish(restjobs.StatusSucceeded, leakMarker)
-	w.targets = append(w.targets, leakTarget{name: "a ticket bob created", thread: created, job: job})
+	w.targets = append(w.targets, leakTarget{name: "a ticket bob created", thread: created, job: job, asset: w.assetID(restjobs.AssetTicket, created)})
 
 	assigned, _ := w.run("alice", limitedProject, leakMarker+" assigned")
 	w.finish(restjobs.StatusFailed, leakMarker)
@@ -862,6 +862,8 @@ var leakExamples = map[string][]leakCall{
 		{"/v1/threads/{open}/position", `{"above":"{thread}","below":null}`},
 		{"/v1/threads/{open}/position", `{"above":null,"below":"{thread}"}`},
 	},
+	"PUT /v1/threads/{id}/assets/{asset_id}":    {{path: "/v1/threads/{thread}/assets/{asset}"}, {path: "/v1/threads/{open}/assets/{asset}"}},
+	"DELETE /v1/threads/{id}/assets/{asset_id}": {{path: "/v1/threads/{thread}/assets/{asset}"}, {path: "/v1/threads/{open}/assets/{asset}"}},
 
 	"POST /v1/jobs": {
 		{body: `{"repository":"{project}","task":"Paint"}`},
@@ -1725,10 +1727,11 @@ func TestProjectAccessIsReadOncePerRequest(t *testing.T) {
 	// Without the sandbox, a queued run also asks why it waits, from the read that live pages share.
 	w.handler.recordSandboxedLocked("worker", true, false, nil)
 	thread, notes := "/v1/threads/"+w.targets[1].thread, "/v1/folder/notebooks/"+limitedNotebook
+	asset := w.assetID(restjobs.AssetTicket, w.targets[0].thread)
 	calls := []struct{ method, path, body string }{
 		{"GET", "/v1/notifications", ""}, {"GET", "/v1/threads", ""}, {"GET", thread, ""}, {"GET", thread + "/entries", ""},
 		{"POST", thread + "/comments", `{"body":"Hello @Bob"}`},
-		{"PUT", thread + "/priority", `{"priority":"low"}`},
+		{"PUT", thread + "/priority", `{"priority":"low"}`}, {"PUT", thread + "/assets/" + asset, ""}, {"DELETE", thread + "/assets/" + asset, ""},
 		{"PUT", thread + "/owner", `{"owner":"bob"}`},
 		{"POST", "/v1/threads", `{"repository":"` + limitedProject + `","task":"More","start":false,"owner":"bob"}`},
 		{"POST", thread + "/jobs", `{"repository":"` + limitedProject + `","task":"Again"}`},

@@ -939,11 +939,21 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 	if teammateView {
 		response := h.projectTeammateThreadDetail(snapshot, caller.ID)
 		response.Goal = goal
+		if response.Assets, err = h.threadAssets(r.Context(), person, snapshot, anySlice(response.Jobs)); err != nil {
+			h.writeManagerError(w, err)
+			return
+		}
 		writeJSON(w, http.StatusOK, response)
 		return
 	}
 	if isDashboardOperator(r) || isDashboardSubmitter(r) {
-		writeJSON(w, http.StatusOK, dashboardThreadDetailResponse{Thread: h.projectDashboardThread(snapshot, caller.ID), Jobs: h.projectThreadJobs(r.Context(), snapshot, caller), Goal: goal})
+		jobs := h.projectThreadJobs(r.Context(), snapshot, caller)
+		assets, err := h.threadAssets(r.Context(), person, snapshot, jobs)
+		if err != nil {
+			h.writeManagerError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, dashboardThreadDetailResponse{Thread: h.projectDashboardThread(snapshot, caller.ID), Jobs: jobs, Goal: goal, Assets: assets})
 		return
 	}
 	title := restjobs.SnapshotTitle(snapshot)
@@ -951,7 +961,12 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 	if caller.Role != "operator" {
 		snapshot = outcomesOnly(snapshot, caller.ID)
 	}
-	writeJSON(w, http.StatusOK, threadDetailResponse{ThreadSnapshot: snapshot, AssetID: h.ticketAssetID(id), Title: title, Goal: goal})
+	assets, err := h.threadAssets(r.Context(), person, snapshot, anySlice(snapshot.Jobs))
+	if err != nil {
+		h.writeManagerError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, threadDetailResponse{ThreadSnapshot: snapshot, AssetID: h.ticketAssetID(id), Title: title, Goal: goal, Assets: assets})
 }
 
 func (h *Handler) createJob(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {

@@ -288,6 +288,14 @@ type ThreadStore interface {
 	SetThreadPriorityAs(id, actorID string, operator bool, priority string) (ThreadSnapshot, error)
 	SetThreadLabelsAs(id, actorID string, operator bool, labels []string) (ThreadSnapshot, error)
 	MoveThreadAs(id, actorID string, operator bool, above, below string) (ThreadSnapshot, error)
+	// ThreadAssets are the assets on a Thread, the last added first, without those taken off.
+	ThreadAssets(ctx context.Context, id string) ([]ThreadAsset, error)
+	// LinkThreadAsset puts an asset of a run or a tool on a Thread. One that is there, or that a person took off, stays as it is.
+	LinkThreadAsset(ctx context.Context, id string, asset ThreadAsset) error
+	// AddThreadAssetAs puts an asset on a Thread for a person, also one that was taken off, and returns it as it is there.
+	AddThreadAssetAs(id, actorID string, operator bool, asset ThreadAsset) (ThreadAsset, error)
+	// RemoveThreadAssetAs takes an asset off a Thread. The asset itself stays.
+	RemoveThreadAssetAs(id, actorID string, operator bool, number int64) error
 	CreateTicketAs(idempotencyKey, principalID string, ticket Ticket) (ThreadSnapshot, bool, error)
 	AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool) (AgentAssignment, error)
 }
@@ -355,6 +363,7 @@ type threadRecord struct {
 	priority     string
 	labels       []string
 	position     int64
+	assets       map[int64]threadAssetRecord
 	doneCycle    int64
 	// task, repository and agent are the ticket fields; see Thread.
 	task       string

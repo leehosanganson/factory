@@ -132,6 +132,14 @@ func runThreadChanges(t *testing.T, watched, writer ThreadStore, settle time.Dur
 			}
 			return goals.SetThreadGoal("alice", before, goal.ID, "widget", false)
 		}},
+		{"asset", func() error {
+			_, err := writer.AddThreadAssetAs(before, "alice", false, ThreadAsset{Number: 7, AddedByKind: "person"})
+			return err
+		}},
+		{"asset of a run", func() error {
+			return writer.LinkThreadAsset(t.Context(), before, ThreadAsset{Number: 8, Origin: ThreadAssetRun, AddedBy: "pi", AddedByKind: "agent"})
+		}},
+		{"asset taken off", func() error { return writer.RemoveThreadAssetAs(before, "alice", false, 7) }},
 		{"new run", func() error {
 			_, job, _, err := writer.AdmitThreadJobAs(before, "run-1", "alice", Request{Repository: "widget", Task: "work"})
 			jobID = job.ID
@@ -164,8 +172,12 @@ func runThreadChanges(t *testing.T, watched, writer ThreadStore, settle time.Dur
 	// Setting the same value again changes nothing.
 	_, err := writer.SetThreadPriorityAs(before, "alice", false, "high")
 	check(err)
+	_, err = writer.AddThreadAssetAs(before, "alice", false, ThreadAsset{Number: 8, AddedByKind: "person"})
+	check(err)
+	check(writer.RemoveThreadAssetAs(before, "alice", false, 7))
+	check(writer.LinkThreadAsset(t.Context(), before, ThreadAsset{Number: 7, Origin: ThreadAssetRun, AddedByKind: "agent"}))
 	if seen := watch.quiet(settle); len(seen) != 0 {
-		t.Errorf("an unchanged priority reported %v", seen)
+		t.Errorf("unchanged fields reported %v", seen)
 	}
 
 	run, _, err := writer.AdmitThreadAs("run-ticket", "bob", Request{Repository: "gadget", Task: "started with a run"})

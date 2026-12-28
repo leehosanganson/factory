@@ -171,6 +171,13 @@ var routes = append([]route{
 	{path: "/v1/threads/{id}/priority", methods: "PUT", agents: "PUT", callers: signedIn, access: accessTicket, handle: threadBoardRoute((*Handler).setThreadPriority)},
 	{path: "/v1/threads/{id}/labels", methods: "PUT", agents: "PUT", callers: signedIn, access: accessTicket, handle: threadBoardRoute((*Handler).setThreadLabels)},
 	{path: "/v1/threads/{id}/position", methods: "PUT", callers: signedIn, access: accessTicket, handle: threadBoardRoute((*Handler).moveThread)},
+	{path: "/v1/threads/{id}/assets/{asset_id}", methods: "PUT, DELETE", agents: "PUT, DELETE", callers: signedIn, access: accessTicket, handle: func(h *Handler, c routeCall) {
+		if c.r.Method == http.MethodDelete {
+			h.removeThreadAsset(c.w, c.r, c.params["id"], c.params["asset_id"], c.caller)
+			return
+		}
+		h.addThreadAsset(c.w, c.r, c.params["id"], c.params["asset_id"], c.caller)
+	}},
 
 	{path: "/v1/jobs", methods: "GET, POST", callers: dashboardAdmin | tokens, access: accessJob, handle: func(h *Handler, c routeCall) {
 		switch {

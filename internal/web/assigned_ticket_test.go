@@ -171,6 +171,8 @@ func assignedTicketRoutes(id, other string) []struct{ method, path, body string 
 		{http.MethodPut, path + "/due-date", `{"due_date":"2027-01-31"}`},
 		{http.MethodPut, path + "/priority", `{"priority":"high"}`},
 		{http.MethodPut, path + "/labels", `{"labels":["Design"]}`},
+		{http.MethodPut, path + "/assets/A-1", ""},
+		{http.MethodDelete, path + "/assets/A-1", ""},
 		{http.MethodPut, path + "/position", `{"above":"` + other + `"}`},
 		{http.MethodPut, path + "/goal", `{"goal_id":null}`},
 		{http.MethodPut, path + "/agent", `{"agent":""}`},

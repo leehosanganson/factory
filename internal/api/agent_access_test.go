@@ -80,6 +80,7 @@ func TestRoutesOpenToAgents(t *testing.T) {
 		"/v1/threads/{id}/due-date":                "PUT",
 		"/v1/threads/{id}/priority":                "PUT",
 		"/v1/threads/{id}/labels":                  "PUT",
+		"/v1/threads/{id}/assets/{asset_id}":       "PUT, DELETE",
 		"/v1/jobs/{id}":                            "GET",
 		"/v1/jobs/{id}/cancel":                     "POST",
 		"/v1/folder/notebooks":                     "GET, POST",

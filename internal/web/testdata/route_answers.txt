@@ -108,6 +108,10 @@
 /v1/threads/{thread}/position/
 /v1/threads/{thread}/position/extra
 /v1/threads//position
+/v1/threads/{thread}/assets
+/v1/threads/{thread}/assets/
+/v1/threads/{thread}/assets/{asset}/extra
+/v1/threads//assets/{asset}
 /v1/jobs/
 /v1/jobs/{job}/
 /v1/jobs/{job}/extra
@@ -685,6 +689,11 @@
 /v1/threads/{thread}/labels
 /v1/threads/{thread}/position
 /v1/project-folders/{project}
+
+  admin: GET HEAD POST PATCH OPTIONS 404 refused; PUT DELETE 400 invalid_request
+  submitter: GET HEAD POST PATCH OPTIONS 404 refused; PUT DELETE 400 invalid_request
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/threads/{thread}/assets/{asset}
 
   admin: GET 200; HEAD POST PUT PATCH DELETE OPTIONS 400
   submitter: GET 404 refused; HEAD POST PUT PATCH DELETE OPTIONS 400

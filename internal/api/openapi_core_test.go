@@ -201,6 +201,8 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 		"PUT /v1/threads/{id}/owner":                "setThreadOwner",
 		"PUT /v1/threads/{id}/agent":                "setThreadAgent",
 		"PUT /v1/threads/{id}/due-date":             "setThreadDueDate",
+		"PUT /v1/threads/{id}/assets/{asset_id}":    "addThreadAsset",
+		"DELETE /v1/threads/{id}/assets/{asset_id}": "removeThreadAsset",
 		"PUT /v1/threads/{id}/priority":             "setThreadPriority",
 		"PUT /v1/threads/{id}/labels":               "setThreadLabels",
 		"PUT /v1/threads/{id}/position":             "moveThread",

@@ -395,6 +395,15 @@ func (v viewer) threads() (restjobs.ThreadStore, error) {
 	return store, nil
 }
 
+// threadAssets reads the links of a ticket the person has open. Which of the assets they may open is not decided here.
+func (v viewer) threadAssets(ctx context.Context, thread restjobs.ThreadSnapshot) ([]restjobs.ThreadAsset, error) {
+	store, err := v.threads()
+	if err != nil {
+		return nil, err
+	}
+	return store.ThreadAssets(ctx, thread.Thread.ID)
+}
+
 // Thread reads a ticket the person may open. A submitter opens what they created or are assigned; teammate
 // is true when they only read it from a project they see, with no controls. Missing and hidden tickets are both ErrNotFound.
 func (v viewer) Thread(id string) (thread restjobs.ThreadSnapshot, teammate bool, err error) {
@@ -608,6 +617,7 @@ func (v viewer) seesThreadsIn(projects []string) func(restjobs.ThreadReaders) bo
 // threadWriter is the ticket store without its reads. Each change names the person, and the store itself refuses
 // one who does not hold the ticket. threadChanges first refuses one who may not open it.
 type threadWriter interface {
+	AddThreadAssetAs(id, actorID string, operator bool, asset restjobs.ThreadAsset) (restjobs.ThreadAsset, error)
 	AdmitSessionThreadAs(idempotencyKey, principalID string, request restjobs.Request) (restjobs.ThreadSnapshot, bool, error)
 	AdmitThreadAs(idempotencyKey, principalID string, request restjobs.Request) (restjobs.ThreadSnapshot, bool, error)
 	AdmitThreadJobAs(threadID, idempotencyKey, principalID string, request restjobs.Request) (restjobs.ThreadSnapshot, restjobs.Snapshot, bool, error)
@@ -619,6 +629,7 @@ type threadWriter interface {
 	CreateTicketAs(idempotencyKey, principalID string, ticket restjobs.Ticket) (restjobs.ThreadSnapshot, bool, error)
 	FinishKeptThreadAs(id, principalID string, operator bool, latestID, keptID string) (restjobs.ThreadSnapshot, error)
 	MoveThreadAs(id, actorID string, operator bool, above, below string) (restjobs.ThreadSnapshot, error)
+	RemoveThreadAssetAs(id, actorID string, operator bool, number int64) error
 	ReopenKeptThreadAs(id, principalID string, operator bool, keptID string) (restjobs.ThreadSnapshot, error)
 	SetThreadLabelsAs(id, actorID string, operator bool, labels []string) (restjobs.ThreadSnapshot, error)
 	SetThreadPriorityAs(id, actorID string, operator bool, priority string) (restjobs.ThreadSnapshot, error)
@@ -714,6 +725,20 @@ func (t threadChanges) change(id string, change func() (restjobs.ThreadSnapshot,
 		return restjobs.ThreadSnapshot{}, err
 	}
 	return change()
+}
+
+func (t threadChanges) AddThreadAssetAs(id, actorID string, operator bool, asset restjobs.ThreadAsset) (restjobs.ThreadAsset, error) {
+	if err := t.check(id); err != nil {
+		return restjobs.ThreadAsset{}, err
+	}
+	return t.store.AddThreadAssetAs(id, actorID, operator, asset)
+}
+
+func (t threadChanges) RemoveThreadAssetAs(id, actorID string, operator bool, number int64) error {
+	if err := t.check(id); err != nil {
+		return err
+	}
+	return t.store.RemoveThreadAssetAs(id, actorID, operator, number)
 }
 
 func (t threadChanges) AssignThreadDatesAs(id, actorID string, operator bool, dueDate string, startDate *string) (restjobs.ThreadSnapshot, error) {
