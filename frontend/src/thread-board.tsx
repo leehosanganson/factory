@@ -614,7 +614,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
       {(!phone || !filterWords) && <IconLink icon="digest" label="This week" href="#digest" />}
       <IconButton icon="refresh" label="Refresh" onClick={() => { setFiltersOpen(false); onRefresh(); }}/>
       <span className={filterWords ? 'filter-on' : 'filter-off'}>
-        <button type="button" className="secondary filter-button" aria-label={filterWords ? `Filter: ${filterWords}` : 'Filter'} title={filterWords ? `Filter: ${filterWords}` : undefined} {...filterToggle}>
+        <button type="button" className={filterWords ? 'secondary filter-button' : 'icon-action filter-button'} aria-label={filterWords ? `Filter: ${filterWords}` : 'Filter'} title={filterWords ? `Filter: ${filterWords}` : undefined} {...filterToggle}>
           {filterWords ? <span className="filter-label">{filterWords}</span> : <Icon name="filter"/>}
           {/* On a phone's tools line a single filter leaves out its count, so the words keep that room. */}
           {filterWords && (!phone || activeFilters.length > 1) && <span className="filter-count">{activeFilters.length}</span>}

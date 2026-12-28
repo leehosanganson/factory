@@ -85,7 +85,7 @@ a.mention { text-decoration: none; padding: 1px 3px 1px 2px; border-radius: var(
 @media (max-width: 640px) {
   .request-send { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; }
   .request-send .assignee-trigger { --face-size: 28px; width: 100%; padding-inline: 5px; }
-  .request-send button:first-child { padding-inline: 4px; }
+  .request-send:has(.template-start) > button:first-child { padding-inline: 4px; }
   .request-send #assign-request { min-width: 0; }
   .workbench .ticket-facts { gap: 4px; }
   .workbench .ticket-facts .mark-chip { padding-inline: 6px; }
