@@ -72,8 +72,6 @@
   .calendar-month .calendar-date[aria-current] { background: none; }
   .workbench .calendar-month .calendar-more { left: auto; right: 0; max-width: calc(100% - 44px); overflow: hidden; }
   .workbench .digest-panel .digest-group { grid-template-columns: minmax(0, max(22%, 13rem)) minmax(0, 1fr); }
-  .goal-list .goal-card { align-items: start; }
-  .goal-status { grid-template-rows: var(--button-height) auto; }
   .schedules-panel .schedule-mark { height: 44px; padding-top: 0; }
   .command-menu #commands { padding-bottom: 8px; scroll-padding-block: 28px; mask-image: linear-gradient(transparent, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent); animation: list-fade linear; animation-timeline: scroll(self block); }
 }
