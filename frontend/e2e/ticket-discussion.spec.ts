@@ -60,6 +60,14 @@ test('the ticket leaves room below Board and above Complete', async ({ page }, i
   expect((await complete.boundingBox())!.y - facts.y - facts.height).toBeGreaterThanOrEqual(8);
 });
 
+test('a phone on its side gives the ticket nearly the whole height', async ({ page }, info) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await mockTickets(page, [ticket]);
+  await signIn(page, info);
+  await page.locator('[data-thread-id="spring"]').click();
+  await expect.poll(async () => (await page.getByRole('dialog', { name: 'Ticket review' }).boundingBox())!.y).toBeLessThanOrEqual(32);
+});
+
 const ticket = todoRow('spring', 'Check [sizes](https://example.com/sizes)', { owner: 'alice', owner_name: 'Alice Ray', owner_mine: true });
 const entries = Array.from({ length: 75 }, (_, i) => ({
   id: String(i), kind: i % 5 === 4 ? 'status' : 'comment', author: 'Bob Lee', author_kind: 'person',

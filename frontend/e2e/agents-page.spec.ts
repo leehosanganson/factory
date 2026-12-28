@@ -211,6 +211,16 @@ test('two agents with the same letters keep marks that differ', async ({ page },
   expect(new Set(marks).size).toBe(3);
 });
 
+test('the edit window shows the same letters as the list', async ({ page }, info) => {
+  await mockAgents(page, [codex(), codex({ name: 'copilot', harness: 'Copilot', custom: 'Copilot' })]);
+  await signInAs(page, info);
+  await openAgents(page);
+  const mark = await list(page).locator('[data-face]').first().textContent();
+  await page.goto(new URL(page.url()).origin + '/#agents/codex');
+  await main(page).getByRole('button', { name: 'Edit agent', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Edit agent', exact: true }).locator('[data-face]')).toHaveText(mark!);
+});
+
 for (const address of ['#settings/ai-model', '#ai-model', '#harness']) {
   test(`${address} opens the only agent, the list of several, or the setup before any agent`, async ({ page }, info) => {
     const mock = await mockAgents(page, [claude()]);

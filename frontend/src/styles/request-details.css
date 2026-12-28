@@ -170,6 +170,8 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
   inset: 0; margin: var(--ticket-top) auto auto; width: min(820px, 94vw); height: fit-content; max-height: calc(100dvh - var(--ticket-top) - var(--space-8));
   border: 0; border-radius: var(--radius-lg); background: var(--paper); scroll-padding: 72px 0 96px;
 }
+/* A phone on its side has no height to spare for the page bar. */
+@media (height < 500px) { .workbench .request-peek { --ticket-top: calc(var(--space-2) + env(safe-area-inset-top)); } }
 .workbench .peek-actions { gap: 4px; padding: 16px 24px 8px 36px; border: 0; background: var(--paper); z-index: 5; }
 .ticket-header { display: flex; align-items: center; min-width: 0; flex: 1; gap: 8px; }
 .ticket-header > .asset-tag { margin-left: auto; }
