@@ -499,10 +499,12 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
       if (!quick.open) quickFocus();
     }}/>}
   </div>;
+  // The lane a held card can be dropped on to start it or put it back. The card may leave the board while it is held.
+  const heldRow = drag && rowOf(drag.id);
+  const target = drag?.from === 'todo' ? 'work' : drag?.from === 'work' && heldRow && personWorking(heldRow) ? 'todo' : undefined;
   const lane = (group: Group) => {
     const rows = laneRows(group.id);
     const work = group.id === 'work';
-    const target = drag?.from === 'todo' ? 'work' : drag?.from === 'work' && personWorking(rowOf(drag.id)!) ? 'todo' : undefined;
     return <section className="ticket-lane" data-lane={group.id} data-drop={group.id === target && drag?.over === target ? 'assign' : undefined} key={group.id} aria-labelledby={`lane-${group.id}`}>
       {heading(group.id === 'attention' ? { ...group, word: needsWord(rows) } : group, rows.length)}
       {group.id === 'todo' && quick.open && repositories && <QuickAdd repositories={repositories} repository={[quick.repository, rows.find((row) => row.project)?.project, repositories[0]].find((name) => name && repositories.includes(name))!}
@@ -558,7 +560,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   // The full board always shows its five columns. showTodo and shownLanes are for the smaller ones: a phone, a search that
   // finds nothing, only what waits for me, and the board beside an open ticket.
   // An empty Todo shows only while a ticket is being added to it, or where a fourth lane fits for its add button.
-  const showTodo = drag?.from === 'work' || laneRows('todo').length > 0 || quick.open || quick.failed.length > 0 || (canAdd && wide && !selectedID && !waitingOnly);
+  const showTodo = target === 'todo' || laneRows('todo').length > 0 || quick.open || quick.failed.length > 0 || (canAdd && wide && !selectedID && !waitingOnly);
   // There an empty Needs you never shows, and the other empty lanes only beside an open ticket. On a computer an empty
   // Working stays while there are drafts, because a draft is dragged there.
   const shownLanes = [...(showTodo ? [todoGroup] : []), ...boardLanes.filter(group => (!clear || group.id !== 'attention') && ((!waitingOnly && !phone && !noMatches) || laneRows(group.id).length > 0 || (group.id === 'work' && (drag?.from === 'todo' || (!phone && !!draftsTray)))))];

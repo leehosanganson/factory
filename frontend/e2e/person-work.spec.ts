@@ -176,6 +176,7 @@ for (const [width, height] of [[390, 844], [820, 1180], [1180, 820], [1440, 900]
       const move = page.getByRole('menuitem', { name: 'Move to Working' });
       await expect(move).toBeVisible();
       await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      expect(await page.evaluate(() => getSelection()?.toString())).toBe('');
       // The menu stays open once the finger has lifted.
       await expect(card(page, 'herbs').locator('.ticket-open')).not.toBeFocused();
       await shot('menu');
@@ -197,6 +198,7 @@ for (const [width, height] of [[390, 844], [820, 1180], [1180, 820], [1440, 900]
     await expect(card(page, 'started').locator('.live-step, [data-live=true]')).toHaveCount(0);
     await expect(card(page, 'started').locator('.assignee-trigger')).toBeVisible();
     await expectNothingBroken(page, '.ticket-lane');
+    await lane(page, 'work').evaluate(el => el.scrollIntoView({ inline: 'center', block: 'nearest' }));
     await shot('board');
     await title(page).focus();
     await page.keyboard.press('Tab');

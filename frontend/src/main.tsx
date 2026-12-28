@@ -842,7 +842,8 @@ function App() {
       const error = cause as ApiError;
       const changed = error.status === 409 || error.status === 404;
       notify(error.code === 'owned_by_other' ? 'Someone else owns this ticket.' : changed ? 'This ticket has changed.' : 'The card was not moved. Check your connection.', 'error');
-      if (changed) void ticketChanged(id);
+      // Without an answer the server may still have moved it, so its own state is read back in every case.
+      void ticketChanged(id);
     } finally {
       if (moving.current.get(id)?.before === before) {
         moving.current.delete(id);
