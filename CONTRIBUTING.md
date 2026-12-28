@@ -27,7 +27,7 @@ Before you write the code of a visible change, write down its awkward cases, wha
 - two people changing the same thing
 - phone and iPad, upright and sideways
 
-Take the review pictures with these cases too, not only with a tidy example.
+Take the review pictures with these cases too, not only with a tidy example. For the Board and a ticket they are ready: [`frontend/e2e/awkward-samples.ts`](frontend/e2e/awkward-samples.ts) holds the samples, and `SHOTS=<folder> npm run test:e2e:main -- e2e/awkward-tickets.spec` in `frontend/` draws them for the phone, both iPad ways up and a computer, in light and dark. Add a new mark, label or block to those samples in the same pull request.
 
 The check **Changed browser tests, five times** runs each browser test that a pull request adds or changes five times on a slowed page. Repair a test that fails there, or the code it found. To repeat it: `FACTORY_E2E_SLOWDOWN=4 npm run test:e2e:main -- --repeat-each=5 --retries=0 $(node e2e/changed-tests.mjs origin/main)` in `frontend/`, after `make build`. When `changed-tests.mjs` prints nothing, there is nothing to repeat. The check leaves out the journeys, the tests of accounts and sign-in, and tests that only take pictures. When the same check fails twice for the same reason, repair the cause before other work.
 
