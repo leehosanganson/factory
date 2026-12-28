@@ -49,10 +49,8 @@ const matchesLabelFilter = (thread: Thread, filter: string) => filter === 'any'
   || (filter === 'none' ? !thread.labels?.length : !!thread.labels?.some((label) => sameLabel(label, filter.slice('is:'.length))));
 
 const waitsForMe = (thread: Thread) => !!personTurn(thread)?.mine;
-
-const waitsForOthers = (thread: Thread) => { const turn = personTurn(thread); return !!turn && !turn.mine; };
 // The lane and the note about hidden requests say "you" only when everything they count waits for you.
-const needsWord = (rows: Thread[]) => rows.some(waitsForOthers) ? 'Needs attention' : statuses.needs_you.word;
+const needsWord = (rows: Thread[]) => rows.every(waitsForMe) ? statuses.needs_you.word : 'Needs attention';
 
 // Others never see the owner's question, so skip those rows in the jump count.
 const ownQuestion = (thread: Thread) => thread.mine !== false && answerPending(thread);
@@ -93,8 +91,8 @@ function useBoardNews(threads: Thread[]) {
     for (const thread of threads) {
       const status = now.get(thread.id)!;
       const was = before.get(thread.id);
-      // Only the owner hears that a request needs them; others cannot answer it.
-      if (!was || was === status || !news[status] || (status === 'needs_you' && thread.mine === false)) continue;
+      // Only a person who can act hears that a request needs them.
+      if (!was || was === status || !news[status] || (status === 'needs_you' && (thread.mine === false || !!thread.delivery && !waitsForMe(thread)))) continue;
       announce(`${threadLabel(thread)} ${news[status]}`);
     }
   }, [threads]);
@@ -115,7 +113,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   threads: Thread[];
   emptyState?: ReactNode;
   listError?: ReactNode;
-  onRefresh: () => void;
+  onRefresh: () => Promise<boolean>;
   selectedID?: string;
   onSelect: SelectCard;
   onQueue: (request: ThreadRequest, key: string, goalID?: string) => Promise<void>;
@@ -549,7 +547,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   if (waitingCount > 0 && !hasWaited) setHasWaited(true);
   const hidden = threads.filter(thread => (waitingOnly ? waitsForMe(thread) : threadLane(thread) === 'attention') && !visible.includes(thread));
   const hiddenNeedsYou = hidden.length;
-  const hiddenWords = `${waitingOnly ? hiddenNeedsYou === 1 ? 'waits for' : 'wait for' : hiddenNeedsYou === 1 ? 'needs' : 'need'} ${hidden.some(waitsForOthers) ? 'attention' : 'you'}`;
+  const hiddenWords = `${waitingOnly ? hiddenNeedsYou === 1 ? 'waits for' : 'wait for' : hiddenNeedsYou === 1 ? 'needs' : 'need'} ${hidden.every(waitsForMe) ? 'you' : 'attention'}`;
   const clear = !needsYou;
   // The lanes already count what is open, so this line only says what they do not: a wait for an agent, or that nothing is open.
   const open = threads.filter(thread => thread.mine !== false && !thread.completed_at);
@@ -608,7 +606,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
     <div className="board-waits">
       {phone && <IconButton icon="search" label="Search Factory" onClick={() => document.dispatchEvent(new Event('factory-search'))}/>}
       {(!phone || !filterWords) && <IconLink icon="digest" label="This week" href="#digest" />}
-      <IconButton icon="refresh" label="Refresh" onClick={() => { setFiltersOpen(false); onRefresh(); }}/>
+      <IconButton icon="refresh" label="Refresh" onClick={() => { setFiltersOpen(false); void onRefresh(); }}/>
       <span className={filterWords ? 'filter-on' : 'filter-off'}>
         <button type="button" className="secondary filter-button" aria-label={filterWords ? `Filter: ${filterWords}` : 'Filter'} title={filterWords ? `Filter: ${filterWords}` : undefined} {...filterToggle}>
           {filterWords ? <span className="filter-label">{filterWords}</span> : <Icon name="filter"/>}

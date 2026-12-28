@@ -147,7 +147,7 @@ function TitleWords({ text }: { text: string }) {
 // onRestart sends a stopped request's latest task again, as the request page's Start again does; restarting names the
 // card whose restart is being sent.
 function Card({ thread, refresh, selected, registerTicket, onSelect, onCheck, asking, onRestart, restarting = null, error, agentLabel, project, projectID, picture, submitter, assign, laneStatus, onMenu, menuTools = false, canMark = false, menuOpen = false, shift, moving = false }: {
-  thread: Thread; refresh: () => void; selected: boolean; registerTicket: Ref<HTMLButtonElement>; onSelect: SelectCard;
+  thread: Thread; refresh: () => Promise<boolean>; selected: boolean; registerTicket: Ref<HTMLButtonElement>; onSelect: SelectCard;
   onCheck?: (id: string) => void; asking: string | null; onRestart?: (id: string) => void; restarting?: string | null;
   error?: string; agentLabel?: string; project?: string; projectID?: string; picture?: string; submitter: boolean;
   assign?: ThreadAssign; laneStatus?: StatusKey;

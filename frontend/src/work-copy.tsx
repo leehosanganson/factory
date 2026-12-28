@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { notify, sameSession } from './actions';
 import { api, type ApiError } from './api';
 import type { Job } from './request-review';
+import type { DeliveryFields } from './status';
 import { Icon } from './icons';
 import './work-copy.css';
 
@@ -13,7 +14,7 @@ export type Delivery = {
 };
 
 export const providerName = (delivery: Delivery) => delivery.provider === 'gitlab' ? 'GitLab' : 'GitHub';
-export const offline = (delivery: Delivery) => delivery.computer?.online === false;
+export const offline = (delivery: Pick<DeliveryFields, 'computer'>) => delivery.computer?.online === false;
 
 export function deliveryWords(delivery: Delivery) {
   const host = providerName(delivery);
@@ -36,7 +37,25 @@ export function DeliveryLine({ delivery }: { delivery: Delivery }) {
   </div>;
 }
 
-export const canRetry = (delivery: Delivery) => delivery.state === 'refused' && delivery.can_retry && !offline(delivery);
+const canRetry = (delivery: DeliveryFields) => delivery.state === 'refused' && !!delivery.can_retry && !offline(delivery);
+const canCheck = (delivery: DeliveryFields) => delivery.state === 'uncertain' && !!delivery.can_check;
+// canActOn is true when this viewer has a button that settles the delivery now.
+export const canActOn = (delivery: DeliveryFields) => canRetry(delivery) || canCheck(delivery);
+
+// pressed holds each Job whose send or check has not been followed by a fresh read yet. The Board card and the open
+// ticket share it, so neither can send while the other waits.
+const pressed = new Map<string, 'publish' | 'publication-check'>();
+const listeners = new Set<() => void>();
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+function setPressed(jobID: string, action?: 'publish' | 'publication-check') {
+  if (action) pressed.set(jobID, action);
+  else pressed.delete(jobID);
+  for (const listener of listeners) listener();
+}
+const readAgainAfter = 2000;
 
 function failure(error: ApiError, delivery: Delivery) {
   switch (error.code) {
@@ -62,34 +81,33 @@ export function OfflineDownload({ threadID, jobID }: { threadID: string; jobID: 
   return available && <a className="copy-card-action secondary" href={`/ui/api/v1/jobs/${encodeURIComponent(jobID)}/download`} download>Download</a>;
 }
 
-export function DeliveryAction({ delivery, csrf, refresh, card }: { delivery: Delivery; csrf: string; refresh: () => void; card?: boolean }) {
-  const [busy, setBusy] = useState(false);
+// refresh answers true once the ticket or the Board shows what the server says now.
+export function DeliveryAction({ delivery, csrf, refresh, card }: { delivery: Delivery; csrf: string; refresh: () => Promise<boolean>; card?: boolean }) {
+  const jobID = delivery.job_id;
+  const busy = useSyncExternalStore(subscribe, () => pressed.get(jobID));
   const lastPress = useRef(0);
-  const check = delivery.state === 'uncertain' && delivery.can_check;
-  if (!check && !canRetry(delivery)) return null;
+  const check = canCheck(delivery);
+  if (!canActOn(delivery)) return null;
   async function press(button: HTMLButtonElement) {
-    if (busy || Date.now() - lastPress.current < 500) return;
+    if (pressed.has(jobID) || Date.now() - lastPress.current < 500) return;
     lastPress.current = Date.now();
-    setBusy(true);
     const current = sameSession();
     const action = check ? 'publication-check' : 'publish';
+    setPressed(jobID, action);
     try {
-      const result = await api<{ delivery?: Delivery }>(`/v1/jobs/${encodeURIComponent(delivery.job_id)}/${action}`, { method: 'POST' }, csrf);
+      const result = await api<{ delivery?: Delivery }>(`/v1/jobs/${encodeURIComponent(jobID)}/${action}`, { method: 'POST' }, csrf);
       if (current() && check && result.delivery?.state === 'uncertain') notify(`No answer from ${providerName(delivery)}.`);
     } catch (error) {
       if (current()) notify(failure(error as ApiError, delivery));
-    } finally {
-      if (current()) {
-        if (document.activeElement === button) {
-          const target = card ? button.closest('.ticket')?.querySelector('.ticket-open') : button.closest('.thread-result')?.querySelector('h2');
-          if (target instanceof HTMLElement) target.focus({ preventScroll: true });
-        }
-        refresh();
-        setBusy(false);
-      }
     }
+    if (current() && document.activeElement === button) {
+      const target = card ? button.closest('.ticket')?.querySelector('.ticket-open') : button.closest('.thread-result')?.querySelector('h2');
+      if (target instanceof HTMLElement) target.focus({ preventScroll: true });
+    }
+    while (current() && !await refresh()) await new Promise((resolve) => setTimeout(resolve, readAgainAfter));
+    setPressed(jobID);
   }
-  return <button type="button" className={card ? 'copy-card-action secondary' : undefined} aria-disabled={busy} onClick={event => void press(event.currentTarget)}>
-    {check ? busy ? 'Checking…' : `Check ${providerName(delivery)}` : busy ? 'Sending…' : 'Try again'}
+  return <button type="button" className={card ? 'copy-card-action secondary' : undefined} aria-disabled={!!busy} onClick={event => void press(event.currentTarget)}>
+    {busy === 'publish' ? 'Sending…' : busy ? 'Checking…' : check ? `Check ${providerName(delivery)}` : 'Try again'}
   </button>;
 }

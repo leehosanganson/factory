@@ -18,7 +18,7 @@ type StopRequestProps = {
   readStatus: (id: string) => Promise<string>;
   sendInstruction: (text: string, key: string) => Promise<boolean>;
   // refresh reloads the request so the job card reflects the server.
-  refresh: () => Promise<void>;
+  refresh: () => Promise<unknown>;
 };
 
 type CodedError = Error & { code?: string };

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './fixture.js';
-import { openReview, result, review } from './review-mock.js';
+import { openReview, requestID, result, review } from './review-mock.js';
 
 const refused = { state: 'refused', provider: 'github', reason: 'permission', tries: 1, at: '2026-12-21T14:05:00Z', job_id: 'run-1', computer: { name: 'mac-mini', online: true }, can_retry: true, can_check: false };
 const uncertain = { ...refused, state: 'uncertain', can_retry: false, can_check: true };
@@ -46,7 +46,7 @@ for (const [name, delivery, words, action] of [
   if (name === 'again') await expect(ticket.getByRole('link', { name: 'GitHub settings' })).toHaveAttribute('href', '#github');
   await expect(ticket.getByRole('button', { name: /^(Try again|Check GitHub|Start again)$/ })).toHaveText(action ? [action] : []);
   await shot(page, name);
-  if (name === 'refused') {
+  if (name === 'refused' || name === 'offline') {
     await page.locator('.peek-actions').getByRole('button', { name: 'More actions' }).click();
     await expect(page.getByText('Start again', { exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
@@ -105,6 +105,111 @@ test('checking from the board finds the pull request without sending', async ({ 
   await page.getByRole('button', { name: 'Add opening hours to the footer' }).click();
   await expect(review(page).getByRole('link', { name: /GitHub.*#3/ })).toBeVisible();
   await shot(page, 'sent');
+});
+
+for (const board of [false, true]) test('slow refresh on the ' + (board ? 'Board' : 'ticket') + ' blocks another send', async ({ page }) => {
+  const mock = await open(page, refused);
+  if (board) await page.evaluate(() => { location.hash = '#board'; });
+  const view = board ? page.locator('.request-card') : review(page);
+  const retry = view.getByRole('button', { name: 'Try again' });
+  await expect(retry).toBeVisible();
+  let sends = 0;
+  let release!: () => void;
+  const slow = new Promise<void>(resolve => { release = resolve; });
+  const read = board ? '**/threads?limit=50' : '**/threads/' + requestID;
+  await page.route(read, async route => {
+    await slow;
+    await route.fallback();
+  });
+  await page.route('**/jobs/run-1/publish', route => {
+    sends++;
+    mock.thread.delivery = mock.jobs[0].delivery = uncertain;
+    return board ? route.fulfill({ status: 202, json: { delivery: uncertain } })
+      : route.fulfill({ status: 409, json: { error: { code: 'delivery_uncertain' } } });
+  });
+  const refreshing = page.waitForRequest(read);
+  await retry.click();
+  await refreshing;
+  try {
+    await expect(view.getByRole('button', { name: /^(Sending…|Try again)$/ })).toBeDisabled({ timeout: 1000 });
+  } finally { release(); }
+  await expect(view.getByRole('button', { name: 'Check GitHub' })).toBeVisible();
+  expect(sends).toBe(1);
+});
+
+test('a send stays off until a read works, on the card and in the ticket', async ({ page }) => {
+  await open(page, refused);
+  await page.route('**/jobs/run-1/publish', route => route.abort());
+  let failing = false;
+  let failed = 0;
+  await page.route('**/threads/' + requestID, route => {
+    if (!failing) return route.fallback();
+    failed++;
+    return route.fulfill({ status: 503, json: { error: { code: 'unavailable', message: 'Factory is busy.' } } });
+  });
+  failing = true;
+  await review(page).getByRole('button', { name: 'Try again' }).click();
+  await expect.poll(() => failed).toBeGreaterThan(0);
+  await expect(review(page).getByRole('button', { name: 'Sending…' })).toBeDisabled();
+  await expect(page.locator('.request-card').getByRole('button', { name: 'Sending…' })).toBeDisabled();
+  failing = false;
+  await expect(review(page).getByRole('button', { name: 'Try again' })).toBeEnabled({ timeout: 10_000 });
+});
+
+test('a refused follow-up keeps the earlier change available for review', async ({ page }) => {
+  await openReview(page, { thread: { mine: true, outcome: 'failed', delivery: refused },
+    jobs: [result({ id: 'earlier' }), result({ status: 'failed', pull_request: undefined, delivery: refused })] });
+  const decision = review(page).locator('.decision-block');
+  await expect(decision.getByText('GitHub refused it')).toBeVisible();
+  await expect(decision.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
+  await expect(decision.getByRole('button', { name: 'Send back' })).toBeVisible();
+  await expect(decision).toContainText('Approve merges the pull request from an earlier run.');
+  await shot(page, 'earlier');
+});
+
+for (const delivery of [away, { ...uncertain, can_check: false }]) test('no turn without a delivery action: ' + delivery.state, async ({ page }) => {
+  const title = 'Add opening hours to the footer';
+  await page.route('**/ui/api/v1/notifications*', route => route.fulfill({ json: { notifications: [
+    { id: 1, thread_id: requestID, title, status: 'done', created_at: refused.at },
+  ] } }));
+  await open(page, delivery);
+  await page.evaluate(() => { location.hash = '#board'; });
+  const card = page.locator('.request-card', { hasText: title });
+  await expect(card).toBeVisible();
+  await expect.soft(card.locator('.turn-face')).toHaveCount(0, { timeout: 800 });
+  await expect.soft(page.getByRole('button', { name: 'Waiting for you: 1' })).toHaveCount(0, { timeout: 800 });
+  await page.evaluate(() => { location.hash = '#inbox-title'; });
+  await expect(page.getByRole('region', { name: 'Earlier' })).toContainText(title);
+});
+
+test('a person who can send again has the turn, also when a teammate is assigned', async ({ page }) => {
+  await openReview(page, { thread: { mine: true, owner: 'priya', owner_name: 'Priya', delivery: refused }, jobs: [result({ status: 'failed', delivery: refused, pull_request: undefined })] });
+  await page.evaluate(() => { location.hash = '#board'; });
+  await expect(page.getByRole('button', { name: 'Waiting for you: 1' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Needs you' })).toBeVisible();
+});
+
+test('the first delivery line clears the ticket divider', async ({ page }) => {
+  await open(page, refused);
+  const ticket = review(page);
+  const divider = (await ticket.locator('.ticket-facts').boundingBox())!;
+  const line = (await ticket.getByText('GitHub refused it').boundingBox())!;
+  expect(line.y - divider.y - divider.height).toBeGreaterThanOrEqual(12);
+});
+
+for (const [width, group] of [[1440, 'lane'], [390, 'lane'], [1440, 'row'], [390, 'row']] as const) test(`the Board action stands at the right of a ${group} at ${width}`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 });
+  const mock = await open(page, refused);
+  // On a computer Done is rows only while a ticket is open.
+  if (group === 'row') mock.thread.completed_at = refused.at;
+  if (group === 'lane' || width === 390) await page.evaluate(() => { location.hash = '#board'; });
+  const card = page.locator(group === 'row' ? '.ticket-rows .request-card' : '.ticket-lane .request-card');
+  const button = card.getByRole('button', { name: 'Try again' });
+  await expect(button).toBeVisible({ timeout: 10_000 });
+  const box = (await card.boundingBox())!;
+  const action = (await button.boundingBox())!;
+  expect(box.x + box.width - action.x - action.width).toBeLessThanOrEqual(16);
+  expect(action.width).toBeLessThan(box.width / 2);
 });
 
 for (const lost of [false, true]) test(`refresh after ${lost ? 'lost answer' : 'conflict'}`, async ({ page }) => {

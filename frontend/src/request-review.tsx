@@ -36,7 +36,7 @@ import { DocumentPreview, useFileLines } from './document-result';
 import { documentParts, isRemovedDocument } from './document-parts';
 import { canSendBack, useLineNotes, type NoteScope } from './line-notes';
 import { confirmLayer, MenuButton } from './layer';
-import { canRetry, DeliveryAction, DeliveryLine, deliveryWords, offline, providerName, type Delivery } from './work-copy';
+import { DeliveryAction, DeliveryLine, deliveryWords, offline, providerName, type Delivery } from './work-copy';
 import { announce, useAnnounce, useAnnounceChange } from './announcer';
 import { AssetTag } from './asset-tag';
 
@@ -442,8 +442,8 @@ type ReviewProps = DiscussionProps & {
   assign: ThreadAssign;
   applyDates: (id: string, fields: DateFields) => void;
   setThreadGoal: (goal: GoalRef | null) => void;
-  inspectThread: (id: string) => Promise<void>;
-  ticketChanged: (id: string) => void;
+  inspectThread: (id: string) => Promise<unknown>;
+  ticketChanged: (id: string) => Promise<boolean>;
   repeatOnSchedule: (repo: string, task: string) => void;
   cancel: (id: string) => Promise<void>;
   readStatus: (id: string) => Promise<string>;
@@ -465,7 +465,9 @@ function approvalJob(thread: Thread, jobs: Job[]) {
   const { key } = requestStatus(thread);
   const waiting = jobs.find((job) => job.folder_result?.can_approve || job.pull_request?.can_merge);
   const job = waiting ?? jobs.at(-1);
-  const ready = key === 'review' || (!!waiting && (key === 'failed' || key === 'stopped'));
+  // Undelivered work names the ticket Needs you, so ask for it by itself.
+  const undelivered = key === 'needs_you' && typeof thread.delivery === 'object';
+  const ready = key === 'review' || (!!waiting && (key === 'failed' || key === 'stopped' || undelivered));
   return ready && !answerPending(thread) && canApprove(job) ? job : undefined;
 }
 
@@ -853,7 +855,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
   // Without a pull request to review, a run without changes asks for details instead of repeating the same task.
   const delivery = job?.delivery;
   const copy = job && (delivery || (stoppedHere && !job.folder_result && !job.pull_request && (job.download || job.download_too_large)));
-  const canStartAgain = !!job && (delivery ? canRetry(delivery) : !!stoppedHere) && (thread.failure !== 'no_changes' || !!waiting?.pull_request) && open && !pendingAnswer && !!threadRepository && !!job.specification?.task;
+  const canStartAgain = !!job && (delivery ? delivery.state === 'refused' : !!stoppedHere) && (thread.failure !== 'no_changes' || !!waiting?.pull_request) && open && !pendingAnswer && !!threadRepository && !!job.specification?.task;
   const approvable = !!waiting;
   const restart = !delivery && canStartAgain && <StartAgain key={job.id} busy={threadPending} secondary={approvable}
     start={() => sendFollowup({ repository: threadRepository, task: job.specification!.task })}/>;
@@ -1042,7 +1044,7 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
       {!earlier && !decided && approval && job.verification && !isNotebookJob(job) && <strong className="latest-label">Latest run</strong>}
       {!decided && !isNotebookJob(job) && <RunLine job={earlier ? job : { ...job, pull_request: undefined, download: false }} words={review.limitationWords} />}
       {showNotebookReview && job.specification && (
-        <NotebookReview name={job.specification.repository} jobID={job.id} csrf={session.csrf || ''} level={3} threadID={thread.id} onUpdate={() => ticketChanged(thread.id)}
+        <NotebookReview name={job.specification.repository} jobID={job.id} csrf={session.csrf || ''} level={3} threadID={thread.id} onUpdate={() => void ticketChanged(thread.id)}
           keptAction={['review', 'failed', 'stopped'].includes(requestStatus(thread).key) && <button type="button" disabled={threadPending} onClick={() => void completeThread()}>Complete</button>} />
       )}
       {!isNotebookJob(job) && <ChangedFiles job={job} copyShown={!earlier && !job.folder_result && !job.pull_request} previewed={!earlier && decided ? leadPage(approval) : undefined} notes={earlier ? undefined : noteScope(review, job)} />}
