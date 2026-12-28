@@ -415,11 +415,13 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 		if errors.Is(err, restworker.ErrNoProviderChanges) {
 			evidence.Failure = restjobs.FailureNoChanges
+		} else if errors.Is(err, restprovider.ErrPushRefused) {
+			evidence.Failure = restjobs.FailurePushRefused
 		} else if err != nil {
 			evidence.Failure = restjobs.FailurePublish
 		}
 	}
-	if err != nil && ctx.Err() == context.DeadlineExceeded {
+	if err != nil && ctx.Err() == context.DeadlineExceeded && evidence.Failure != restjobs.FailurePushRefused {
 		evidence.Failure = restjobs.FailureTimeout
 	}
 	if thread {

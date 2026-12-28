@@ -100,6 +100,9 @@ func (g *GitLabPublisher) Publish(ctx context.Context, request PublishRequest) (
 	}
 	branch := JobBranch(request.JobID)
 	if err := g.push(ctx, g.token, request.Repository, request.Worktree, branch, request.Commit); err != nil {
+		if errors.Is(err, ErrPushRefused) {
+			return Outcome{}, ErrPushRefused
+		}
 		return Outcome{}, fmt.Errorf("%w: push job branch", ErrUncertain)
 	}
 	// The branch may now exist on GitLab, so every later failure is uncertain.

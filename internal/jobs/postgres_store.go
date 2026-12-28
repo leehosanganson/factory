@@ -1586,6 +1586,10 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	if err != nil {
 		return errors.New("lock PostgreSQL remote result ownership")
 	}
+	refused := evidence.Failure == FailurePushRefused
+	if refused && (publication == nil || publication.Uncertain || publication.Outcome != nil) {
+		return ErrInvalidInput
+	}
 	if evidence.Failure != "" && status != StatusFailed || evidence.AwaitingAnswer != nil && status != StatusSucceeded {
 		return ErrInvalidInput
 	}
@@ -1620,7 +1624,7 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	if !active {
 		return ErrStaleAttempt
 	}
-	if cancellationRequested && status != StatusCanceled && (publication == nil || status != StatusFailed || !publication.Uncertain) {
+	if cancellationRequested && status != StatusCanceled && (publication == nil || status != StatusFailed || (!publication.Uncertain && !refused)) {
 		// Stop and send also accepts a result that won the race with the stop.
 		// So does a run whose hand-in began: its notes and tickets can be there already.
 		// Plain cancellation still requires the Worker to acknowledge it.
@@ -1635,7 +1639,7 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	if status == StatusCanceled && !cancellationRequested {
 		return ErrCancellationNotRequested
 	}
-	// This protocol cannot carry a provider outcome. Keep possible external
+	// Legacy finishes cannot carry a provider outcome. Keep possible external
 	// writes inspectable instead of accepting an incomplete terminal result.
 	var providerSideEffects bool
 	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_job_provider_attempts WHERE job_id=$1) OR EXISTS(SELECT 1 FROM factory_job_provider_outcomes WHERE job_id=$1)`, a.JobID).Scan(&providerSideEffects); err != nil {
@@ -1645,7 +1649,7 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 		return ErrInvalidTransition
 	}
 	if publication != nil {
-		if err := recordRemotePublicationResult(ctx, tx, a, status, *publication); err != nil {
+		if err := recordRemotePublicationResult(ctx, tx, a, status, *publication, refused); err != nil {
 			return err
 		}
 	}

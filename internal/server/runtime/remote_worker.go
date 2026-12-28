@@ -749,6 +749,12 @@ func (c *remoteWorkerClient) recordDownload(ctx context.Context, attempt remoteW
 // Keep the negotiated shape for any retry after a lost response, even across Controller upgrades.
 func (c *remoteWorkerClient) finish(ctx context.Context, attempt remoteWorkerAttempt, outcome *remoteWorkerFinish) error {
 	status, err := c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
+	if err != nil && status == http.StatusBadRequest && outcome.Evidence.Failure == restjobs.FailurePushRefused {
+		// Older Controllers require uncertainty for every failed publication with intent.
+		outcome.Evidence.Failure = restjobs.FailurePublish
+		outcome.Publication = &restjobs.RemotePublicationResult{Uncertain: true}
+		status, err = c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
+	}
 	if err != nil && (status == http.StatusBadRequest || status == http.StatusRequestEntityTooLarge) && outcome.HandIn != nil {
 		// Only a Controller that went back to an older version since the claim rejects a hand-in. The run stands, and its
 		// answer says what is missing. It is the newest field, so it goes first.
@@ -1433,10 +1439,11 @@ func finishRemoteExecutionWithPublication(parent context.Context, cancel context
 	if executionErr != nil {
 		status = restjobs.StatusFailed
 	}
-	if heartbeatResult.cancellationRequested && errors.Is(executionErr, context.Canceled) && (publication == nil || !publication.Uncertain) {
+	failedPublication := publication != nil && (publication.Uncertain || evidence.Failure == restjobs.FailurePushRefused)
+	if heartbeatResult.cancellationRequested && errors.Is(executionErr, context.Canceled) && !failedPublication {
 		status = restjobs.StatusCanceled
 	}
-	if heartbeatResult.cancellationRequested && status != restjobs.StatusCanceled && (publication == nil || !publication.Uncertain) {
+	if heartbeatResult.cancellationRequested && status != restjobs.StatusCanceled && !failedPublication {
 		return errors.New("remote Worker execution did not confirm cooperative cancellation; assigned job remains inspectable")
 	}
 	if claim.Job.Request.Reply {
