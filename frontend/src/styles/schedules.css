@@ -25,6 +25,7 @@
 .schedule-mark[data-tone="bad"] { color: var(--bad); }
 .schedule-mark[data-tone="warn"] { color: var(--warn); }
 .schedule-mark[data-tone="accent"] { color: var(--accent); }
+.schedule-mark[data-tone="review"] { color: var(--review); }
 .schedule-name { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); padding-block: var(--space-1); }
 .schedule-name > * { min-width: 0; max-width: 100%; }
 .schedule-glance { display: contents; }

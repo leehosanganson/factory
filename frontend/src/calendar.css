@@ -22,6 +22,7 @@
 .calendar-item[data-kind="ticket"]:is(.is-whole, .calendar-block):hover { background: var(--hover); }
 .calendar-item[data-tone="warn"] svg { color: var(--warn); }
 .calendar-item[data-tone="accent"] svg { color: var(--accent); }
+.calendar-item[data-tone="review"] svg { color: var(--review); }
 .calendar-item[data-tone="ok"] svg { color: var(--ok); }
 .calendar-item[data-tone="bad"] svg { color: var(--bad); }
 .calendar-item[data-done] { color: var(--muted); }

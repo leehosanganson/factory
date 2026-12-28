@@ -2,6 +2,7 @@
 [data-turn] { --turn: var(--muted); }
 [data-turn="warn"] { --turn: var(--warn); }
 [data-turn="accent"] { --turn: var(--accent); }
+[data-turn="review"] { --turn: var(--review); }
 [data-turn="bad"] { --turn: var(--bad); }
 .turn-face { position: relative; display: inline-grid; flex: none; }
 /* The name on the mark says whose turn it is, so the face's own tip stays away. */

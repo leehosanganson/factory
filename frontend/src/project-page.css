@@ -40,6 +40,7 @@
 .project-requests .project-row:has(.warn) a { font-weight: 600; }
 .project-mark svg { stroke-width: 1.9; }
 .project-mark.accent { color: var(--accent); }
+.project-mark.review { color: var(--review); }
 .project-mark.bad { color: var(--bad); }
 .project-mark.ok { color: var(--ok); }
 .project-row { font: var(--type-item); }
