@@ -47,11 +47,13 @@ frontend-check:
 	node frontend/e2e/live-merge.test.mjs
 	@set -eu; output="$$(mktemp -d)"; trap 'rm -rf "$$output"' EXIT; FACTORY_ASSET_OUT_DIR="$$output" npm run build --prefix frontend; test -z "$$(git ls-files internal/web/assets | grep -v /README.md)" || { echo 'Do not commit the built dashboard.' >&2; exit 1; }; for file in index.html dashboard.css dashboard.js InterVariable.woff2 Inter-LICENSE.txt sw.js manifest.webmanifest favicon.svg favicon.png icon-192.png icon-512.png icon-maskable-192.png icon-maskable-512.png offline.html offline.css offline.js; do test -s "$$output/$$file" || { echo "The dashboard build made no $$file" >&2; exit 1; }; done; test "$$(find "$$output" -type f | wc -l)" -eq 16
 
+# CI runs the dashboard suite in parts, side by side: PLAYWRIGHT_ARGS=--shard=1/3 with test:e2e:main, and
+# test:e2e:accounts for the specs that need their own fixture server.
 DASHBOARD_E2E_SCRIPT ?= test:e2e
 
 test-dashboard-e2e: build $(NODE_MODULES)
 	@if [ -z "$$PLAYWRIGHT_CHROMIUM_EXECUTABLE" ]; then npm exec --prefix frontend -- playwright install $(PLAYWRIGHT_INSTALL_FLAGS) chromium; fi
-	npm run $(DASHBOARD_E2E_SCRIPT) --prefix frontend
+	npm run $(DASHBOARD_E2E_SCRIPT) --prefix frontend -- $(PLAYWRIGHT_ARGS)
 
 # Run dashboard browser specs in the Playwright image the end-to-end suite uses, so no local browser is needed:
 # `make e2e-spec SPEC=e2e/theme.spec.ts`. GREP picks tests by title, PLAYWRIGHT_ARGS adds options such as

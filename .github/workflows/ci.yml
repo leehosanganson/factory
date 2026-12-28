@@ -5,6 +5,11 @@ on:
   push:
     branches: [main]
 
+# A newer push to a pull request stops the checks of the older one. Every run on main finishes.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   classify:
     name: Classify changed paths
@@ -140,10 +145,24 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: Dashboard browser E2E
-            script: test:e2e
+          - name: Dashboard browser E2E (1 of 3)
+            script: test:e2e:main
+            args: --shard=1/3
+            report: dashboard-1
+          - name: Dashboard browser E2E (2 of 3)
+            script: test:e2e:main
+            args: --shard=2/3
+            report: dashboard-2
+          - name: Dashboard browser E2E (3 of 3)
+            script: test:e2e:main
+            args: --shard=3/3
+            report: dashboard-3
+          - name: Dashboard accounts and sign-in
+            script: test:e2e:accounts
+            report: dashboard-accounts
           - name: User journeys
             script: test:journeys
+            report: journeys
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -164,6 +183,7 @@ jobs:
         env:
           PLAYWRIGHT_INSTALL_FLAGS: --with-deps
           DASHBOARD_E2E_SCRIPT: ${{ matrix.script }}
+          PLAYWRIGHT_ARGS: ${{ matrix.args }}
         run: make test-dashboard-e2e
 
       # A flaky test fails the run too, and its first try is kept here.
@@ -171,7 +191,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.script == 'test:e2e' && 'dashboard' || 'journeys' }}-report
+          name: ${{ matrix.report }}-report
           path: frontend/test-results
 
   container-image:
