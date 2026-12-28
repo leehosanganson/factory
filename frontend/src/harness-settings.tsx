@@ -357,7 +357,7 @@ export function AgentHarnessSettings({ csrf, snapshot: full, agentName, setSnaps
           <p id="harness-api-key-help" className="muted">{savedKey && <Icon name="key"/>}<span>{withLinks(savedKey
             ? `Saved ${savedDate(new Date(savedKey.saved_at))}`
             : snapshot.signed_in ? 'Signed in on the compute. No key needed.' : provider === 'openai' ? "Get a key at platform.openai.com." : "No key. Uses the server’s own sign-in, if any.")}</span></p>
-          {savedKey && provider === settings?.provider && <button type="button" className="secondary" disabled={Boolean(pending)} onClick={removeKey}>Remove saved key</button>}
+          {savedKey && provider === settings?.provider && <button type="button" className="danger-text" disabled={Boolean(pending)} onClick={removeKey}>Remove saved key</button>}
         </div>
         {sharedWith.length > 0 && <p className="muted">Removing or replacing this key also affects {sharedWith.join(', ')}.</p>}
       </>}

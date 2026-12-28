@@ -627,7 +627,7 @@ func TestASandboxedRunGetsTheNotesBesideTheProject(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if !strings.HasPrefix(spec.Prompt, projectNotesPrompt("/work/job/notes")) {
+		if !spec.PullRequest || spec.HandIn || !strings.Contains(spec.Prompt, sandbox.AgentHandInDir+"/pull-request.md") || !strings.HasSuffix(spec.Prompt, projectNotesPrompt("/work/job/notes")+"add a verified result file") {
 			t.Errorf("prompt = %q", spec.Prompt)
 		}
 		out, err := exec.Command("grep", "-rl", noteText, workDir).Output()

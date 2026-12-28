@@ -16,6 +16,7 @@ for (const width of [1440, 390]) {
       range.selectNodeContents(button);
       return range.getBoundingClientRect().left;
     });
+    expect(start - (await draft.boundingBox())!.x).toBeGreaterThanOrEqual(12);
     expect.soft(start).toBe((await title.boundingBox())!.x);
     await dialog.locator('.assignee-trigger').click();
     const menu = dialog.locator('.assignee-menu');

@@ -63,6 +63,7 @@ a.mention { text-decoration: none; padding: 1px 3px 1px 2px; border-radius: var(
 .request-send[data-starting] .assignee-picker > .assignee-trigger { color: var(--accent-strong); border-color: var(--accent); background: var(--accent-tint); }
 .request-send[data-starting] .assignee-trigger .agent-face { color: var(--on-accent); background: var(--accent); }
 .request-send .assignee-picker > .assignee-menu { top: auto; bottom: calc(100% + 4px); left: auto; right: 0; max-height: min(260px, 40dvh); }
+.request-send > button:first-child { margin-inline-start: calc(-1 * var(--space-3)); }
 .request-send #assign-request { min-width: 80px; }
 .request-send .assignee-trigger, .ticket-facts .assignee-trigger { max-width: 100%; }
 .ticket-facts .assignee-field[data-turn] .assignee-trigger > .ticket-face { box-shadow: inset 0 0 0 1.5px var(--turn); }
@@ -85,7 +86,7 @@ a.mention { text-decoration: none; padding: 1px 3px 1px 2px; border-radius: var(
 @media (max-width: 640px) {
   .request-send { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; }
   .request-send .assignee-trigger { --face-size: 28px; width: 100%; padding-inline: 5px; }
-  .request-send button:first-child { padding-inline: 4px; }
+  .request-send:has(.template-start) > button:first-child { padding-inline: 4px; margin-inline-start: -4px; }
   .request-send #assign-request { min-width: 0; }
   .workbench .ticket-facts { gap: 4px; }
   .workbench .ticket-facts .mark-chip { padding-inline: 6px; }

@@ -470,11 +470,12 @@ const sandboxPausedSentence = "You were paused so that the notes above could rea
 // A turn that a steer note interrupts is stopped the way a person's stop is: its work and state are kept
 // and the attempt goes on in a new turn. A person's stop and the attempt's end win over an interrupt.
 type sandboxTurns struct {
-	agent      sandboxAgent
-	jobID      string
-	generation int64
-	checks     []sandbox.CheckSpec
-	outputDir  string
+	pullRequest, handIn bool
+	agent               sandboxAgent
+	jobID               string
+	generation          int64
+	checks              []sandbox.CheckSpec
+	outputDir           string
 	// attempt is the attempt's context. A turn's context ends with it, and also when a steer note
 	// interrupts the turn.
 	attempt context.Context
@@ -500,7 +501,7 @@ func (t *sandboxTurns) pausedPrompt(original string, notes []restjobs.PromptComm
 func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Reply, error) {
 	a := t.agent
 	t.checkResults = nil
-	spec := sandbox.JobSpec{Version: 1, Mode: sandbox.ModeAgent, Adapter: a.adapter, Provider: a.provider, Model: a.model, Prompt: turn.Prompt, TextOnly: turn.TextOnly, Resume: turn.Resume, ReplyLimit: turn.ReplyLimit, Checks: t.checks, LoginEnv: a.executor.login(a.adapter)}
+	spec := sandbox.JobSpec{Version: 1, Mode: sandbox.ModeAgent, Adapter: a.adapter, Provider: a.provider, Model: a.model, Prompt: turn.Prompt, PullRequest: t.pullRequest, HandIn: t.pullRequest && t.handIn, TextOnly: turn.TextOnly, Resume: turn.Resume, ReplyLimit: turn.ReplyLimit, Checks: t.checks, LoginEnv: a.executor.login(a.adapter)}
 	if err := spec.Validate(); err != nil {
 		return harness.Reply{}, err
 	}

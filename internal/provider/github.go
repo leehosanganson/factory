@@ -118,34 +118,29 @@ func (g *GitHubPublisher) Publish(ctx context.Context, request PublishRequest) (
 	if err != nil {
 		return Outcome{}, fmt.Errorf("%w: encode GitHub pull request", ErrUncertain)
 	}
-	if outcome, found, err := g.findJobPR(ctx, endpoint, request); err != nil {
+	outcome, found, err := g.findJobPR(ctx, endpoint, request)
+	if err != nil {
 		return Outcome{}, fmt.Errorf("%w: find GitHub pull request", ErrUncertain)
-	} else if found {
-		updatePayload, err := json.Marshal(map[string]string{"title": request.Title})
-		if err != nil {
-			return Outcome{}, fmt.Errorf("%w: encode GitHub pull request update", ErrUncertain)
+	}
+	if !found {
+		var created PullRequest
+		if err := g.doJSON(ctx, http.MethodPost, endpoint, payload, &created); err != nil {
+			return Outcome{}, fmt.Errorf("%w: create GitHub pull request", ErrUncertain)
 		}
+		if !validPullRequest(created, request, branch) {
+			return Outcome{}, fmt.Errorf("%w: GitHub pull request response identity mismatch", ErrUncertain)
+		}
+		outcome = outcomeFor(created, request, branch)
+	}
+	// The request is confirmed. A failed edit cannot undo that publication, but an answer that shows another state can.
+	if found || request.needsNumber() {
 		var updated PullRequest
-		updateEndpoint, err := url.JoinPath(g.apiURL, "repos", request.Repository, "pulls", fmt.Sprint(outcome.Number))
-		if err != nil {
-			return Outcome{}, fmt.Errorf("%w: invalid GitHub PR endpoint", ErrUncertain)
-		}
-		if err := g.doJSON(ctx, http.MethodPatch, updateEndpoint, updatePayload, &updated); err != nil {
-			return Outcome{}, fmt.Errorf("%w: update GitHub pull request", ErrUncertain)
-		}
-		if !validPullRequest(updated, request, branch) {
+		err := g.doJSON(ctx, http.MethodPatch, endpoint+"/"+fmt.Sprint(outcome.Number), request.updateText(outcome.Number, "body"), &updated)
+		if err == nil && (updated.Number != outcome.Number || !validPullRequest(updated, request, branch)) {
 			return Outcome{}, fmt.Errorf("%w: GitHub pull request update identity mismatch", ErrUncertain)
 		}
-		return outcomeFor(updated, request, branch), nil
 	}
-	var created PullRequest
-	if err := g.doJSON(ctx, http.MethodPost, endpoint, payload, &created); err != nil {
-		return Outcome{}, fmt.Errorf("%w: create GitHub pull request", ErrUncertain)
-	}
-	if !validPullRequest(created, request, branch) {
-		return Outcome{}, fmt.Errorf("%w: GitHub pull request response identity mismatch", ErrUncertain)
-	}
-	return outcomeFor(created, request, branch), nil
+	return outcome, nil
 }
 
 func (g *GitHubPublisher) findJobPR(ctx context.Context, endpoint string, request PublishRequest) (Outcome, bool, error) {

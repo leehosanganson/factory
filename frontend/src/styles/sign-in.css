@@ -61,9 +61,6 @@ input.two-step-code.is-recovery { max-width: 22ch; font-family: var(--font-mono)
 .sign-in-providers-divider { display: flex; align-items: center; gap: 12px; margin: 0; color: var(--muted); font-size: .875rem; }
 .sign-in-providers-divider::before, .sign-in-providers-divider::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
 .sign-in-provider-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--space-2); }
-.sign-in-providers .sign-in-provider { min-height: 44px; background: var(--panel); color: var(--ink); border: 1px solid var(--control-line); }
-.sign-in-providers .sign-in-provider:hover { background: var(--hover); border-color: var(--control-hover); }
-.sign-in-providers .sign-in-provider[aria-disabled="true"] { background: var(--sunk); color: var(--muted); cursor: not-allowed; }
 .entry-page form .sign-in-providers + label { margin-top: 0; }
 .linked-sign-ins { display: grid; gap: 0; margin: 12px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
 .linked-sign-ins > li { padding: 12px 0; border-bottom: 1px solid var(--line); }

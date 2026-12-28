@@ -41,6 +41,48 @@ func testHandIn(t *testing.T) *handInFolder {
 	return folder
 }
 
+func TestPullRequestHandIn(t *testing.T) {
+	for _, sandboxed := range []bool{true, false} {
+		for _, publish := range []bool{true, false} {
+			claim := remoteWorkerClaim{HandIn: true, Publication: &restjobs.RemotePublicationPolicy{}}
+			if publish {
+				claim.Publication.Provider = "gitlab"
+			}
+			folder := prepareHandIn(claim, resolvedTempDir(t), sandboxed)
+			name := folder.dir() + "/pull-request.md"
+			if strings.Contains(folder.prompt(false), "pull-request.md") != publish {
+				t.Fatal(folder.prompt(false))
+			}
+			mustWrite(t, name, "Title", 0600)
+			if got := folder.pullRequest(plainText); (got == "Title") != publish || folder.read(plainText) != nil {
+				t.Fatalf("publish %v: %q or leaked hand-in", publish, got)
+			}
+			if err := os.Link(name, folder.dir()+"/alias"); err != nil {
+				t.Fatal(err)
+			}
+			if folder.pullRequest(plainText) != "" {
+				t.Error("accepted second name")
+			}
+			if err := os.Remove(name); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink("alias", name); err != nil {
+				t.Fatal(err)
+			}
+			if folder.pullRequest(plainText) != "" {
+				t.Error("followed link")
+			}
+			if err := os.Remove(name); err != nil {
+				t.Fatal(err)
+			}
+			mustWrite(t, name, strings.Repeat("a", restjobs.MaxHandInBytes+1), 0600)
+			if folder.pullRequest(plainText) != "" {
+				t.Error("accepted oversized file")
+			}
+		}
+	}
+}
+
 func TestTheWorkerReadsOnlyPlainFilesOfAHandIn(t *testing.T) {
 	folder := testHandIn(t)
 	dir := folder.dir()

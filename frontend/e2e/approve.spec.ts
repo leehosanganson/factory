@@ -183,8 +183,11 @@ test.describe('Approve on the review sheet', () => {
     await openRequest(page);
     const approve = approveButton(page);
     await expect(sheet(page).locator('.check-mark')).toContainText('Not checked');
-    await approveAnyway(page);
+    await approve.press('Enter');
+    await sheet(page).getByRole('button', { name: 'Approve anyway', exact: true }).press('Enter');
     await expect(approve).toHaveText('Merging…');
+    await expect(approve).toBeFocused();
+    await expect(approve).toHaveCSS('outline-style', 'solid');
     await expect(approve).toHaveAttribute('aria-disabled', 'true');
     await expect(approve).toHaveCSS('box-shadow', /inset.*2px|2px.*inset/);
     await expect(approve).toHaveCSS('cursor', 'wait');

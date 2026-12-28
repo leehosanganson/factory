@@ -29,13 +29,14 @@ const (
 	AgentNotesDir = ScratchDir + "/job/notes"
 )
 
-// HandInDir is the folder in the agent's state where it leaves new notes and new tickets, in notes and tickets. The
+// HandInDir is the folder in the agent's state where it leaves pull request text, notes and tickets. The
 // agent sees it at AgentHandInDir. The helper brings back no link, so it names each one with an empty file at the same
 // path under HandInLinks, for the person to see that it was refused.
 const (
-	HandInDir      = "hand-in"
-	HandInLinks    = ".links"
-	AgentHandInDir = ScratchDir + "/job/state/" + HandInDir
+	HandInDir       = "hand-in"
+	PullRequestFile = "pull-request.md"
+	HandInLinks     = ".links"
+	AgentHandInDir  = ScratchDir + "/job/state/" + HandInDir
 )
 
 const (
@@ -79,16 +80,18 @@ func GatewayProviders(adapter string) []string {
 // JobSpec is the job a sandbox helper runs, sent as JobFile in the snapshot
 // rather than on a command line or in the environment.
 type JobSpec struct {
-	Version    int         `json:"version"`
-	Mode       JobMode     `json:"mode"`
-	Adapter    string      `json:"adapter"`
-	Provider   string      `json:"provider"`
-	Model      string      `json:"model"`
-	Prompt     string      `json:"prompt,omitempty"`
-	Resume     bool        `json:"resume,omitempty"`
-	TextOnly   bool        `json:"text_only,omitempty"`
-	ReplyLimit int         `json:"reply_limit,omitempty"`
-	Checks     []CheckSpec `json:"checks,omitempty"`
+	Version     int         `json:"version"`
+	Mode        JobMode     `json:"mode"`
+	Adapter     string      `json:"adapter"`
+	Provider    string      `json:"provider"`
+	Model       string      `json:"model"`
+	PullRequest bool        `json:"pull_request,omitempty"`
+	HandIn      bool        `json:"hand_in,omitempty"`
+	Prompt      string      `json:"prompt,omitempty"`
+	Resume      bool        `json:"resume,omitempty"`
+	TextOnly    bool        `json:"text_only,omitempty"`
+	ReplyLimit  int         `json:"reply_limit,omitempty"`
+	Checks      []CheckSpec `json:"checks,omitempty"`
 	// LoginEnv names the operator's login variables the agent uses in place
 	// of the gateway's routes; see ValidateLogin. Only names travel here.
 	LoginEnv []string `json:"login_env,omitempty"`

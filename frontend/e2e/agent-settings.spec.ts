@@ -1,3 +1,4 @@
+import { colour } from './colours.js';
 import { expect, test } from './fixture.js';
 import { claude, mockAgents, nothingChosen, openAgent } from './agents-mock.js';
 import type { Locator, Page } from '@playwright/test';
@@ -169,6 +170,7 @@ test('search by service, supersede a late test and manage a saved key', async ({
   await page.getByRole('button', { name: 'Save and test' }).click();
   await expect(key).toHaveCount(0);
   expect(mock.writes.some(write => write.api_key === 'test-only')).toBeTruthy();
+  await expect(page.getByRole('button', { name: 'Remove saved key' })).toHaveCSS('color', await colour(page, 'bad'));
   await page.getByRole('button', { name: 'Remove saved key' }).click();
   await expect(warning).toBeVisible();
   await page.getByRole('button', { name: 'Remove', exact: true }).click();

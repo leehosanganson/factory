@@ -341,7 +341,7 @@ export function PhoneAlertsSaved({ s }: { s: PhoneAlertsState }) {
     <p>Factory also reminds your phone on the day a line in a note is dated, at 8:00 in the morning or at the time you add. To date a line, type @ and the date (year-month-day), like @2026-12-18. To choose the time, add it after a space, like @2026-12-18 14:30.</p>
     <div className="phone-alerts-links">
       <button type="button" disabled={busy} onClick={() => void act({ action: 'test' }, () => 'A test alert was sent. Check your phone or chat.', 'The test alert was not sent: ')}>Send a test</button>
-      <IconButton icon="edit" label="Change link" className="secondary" disabled={busy} onClick={begin} />
+      <button type="button" className="secondary" disabled={busy} onClick={begin}>Change link</button>
       <button className="secondary phone-alerts-off" type="button" disabled={busy} onClick={() => void turnOff()}>Turn off</button>
     </div>
     {privacy && <p className={`phone-alerts-privacy${publicRelay ? ' calm' : ''}`}>{privacy}</p>}
