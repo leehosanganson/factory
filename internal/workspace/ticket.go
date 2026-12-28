@@ -16,7 +16,7 @@ import (
 const (
 	// removedSuffix marks a ticket whose copy was removed on purpose. A later run may then start a new copy. A missing
 	// copy without the mark stays an error, because its work may have been lost. Until everything is deleted, the mark
-	// holds the device and inode of the folder, so that a restart deletes only that folder. After that it holds
+	// holds the device and inode of the checked folder, so that a restart deletes only that folder. After that it holds
 	// removedMark, because the disk can give the same inode to another folder.
 	removedSuffix = ".removed"
 	removedMark   = "removed\n"
@@ -31,8 +31,8 @@ var (
 
 // RemoveTicket removes the private copy of a ticket. It keeps the copy unless sent says that everything in it has been
 // sent, and finished, asked after that, that the ticket is still finished. The caller holds the ticket's lock. That lock
-// does not stop a process from outside Factory: sent is asked again after the rename, but what such a process writes
-// into the folder after that is lost.
+// does not stop a process from outside Factory: everything is checked again after the rename, but what such a process
+// writes into the folder after that is lost.
 func RemoveTicket(threads, id string, sent func(Workspace) bool, finished func() bool) error {
 	if !validJobID(id) {
 		return errors.New("invalid ticket ID")
@@ -49,34 +49,7 @@ func RemoveTicket(threads, id string, sent func(Workspace) bool, finished func()
 		return err
 	}
 	worktree := filepath.Join(dir, "worktree")
-	if err := verifyPrivateRepository(worktree); err != nil {
-		return err
-	}
-	if err := verifyStandaloneGitData(worktree); err != nil {
-		return err
-	}
-	// The description of a stopped push waits here for a person's decision.
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), "held-") {
-			return errors.New("workspace holds a stopped push")
-		}
-	}
-	// An agent can have closed a folder. Open it, or neither the walk below nor Git sees what is in it.
-	if err := openFolders(dir, dev, 0o500); err != nil {
-		return err
-	}
-	// A repository inside the worktree can hold work that the copy's own Git data does not show.
-	err = filepath.WalkDir(worktree, func(path string, entry fs.DirEntry, err error) error {
-		if err == nil && strings.EqualFold(entry.Name(), ".git") && path != filepath.Join(worktree, ".git") {
-			return errors.New("workspace has a repository inside")
-		}
-		return err
-	})
-	if err != nil {
+	if err := verifyWholeCopy(dir, dev, ino); err != nil {
 		return err
 	}
 	revision, err := new(Manager).readSourceRevision(dir, id, 0, worktree)
@@ -96,27 +69,91 @@ func RemoveTicket(threads, id string, sent func(Workspace) bool, finished func()
 	if _, err := root.Lstat(removing); !errors.Is(err, fs.ErrNotExist) {
 		return errors.New("an earlier removal is not finished")
 	}
-	if err := writeMark(root, threads, id, removingMark(dev, ino)); err != nil {
+	// A mark of an earlier removal says nothing about this copy.
+	if err := root.Remove(id + removedSuffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	// After the rename the copy is gone as a whole. A crash leaves only a folder for FinishRemovals.
+	// The mark allows the deletion, so it comes only after the second check. After a crash before it, FinishRemovals puts
+	// the copy back; after a crash behind it, FinishRemovals goes on with the deletion.
 	if err := root.Rename(id, removing); err != nil {
-		_ = root.Remove(id + removedSuffix)
 		return err
 	}
-	ws.WorktreePath = filepath.Join(threads, removing, "worktree")
-	if !identityMatches(filepath.Join(threads, removing), dev, ino) || !sent(ws) {
-		err := errors.New("workspace changed during the removal")
-		if _, taken := root.Lstat(id); errors.Is(taken, fs.ErrNotExist) {
-			err = errors.Join(err, root.Rename(removing, id))
-		}
-		// Without the mark nothing deletes the folder, whatever its name is now.
-		return errors.Join(err, root.Remove(id+removedSuffix))
+	moved := filepath.Join(threads, removing)
+	ws.WorktreePath = filepath.Join(moved, "worktree")
+	err = verifyWholeCopy(moved, dev, ino)
+	if err == nil && !sent(ws) {
+		err = errors.New("workspace changed during the removal")
 	}
-	if err := deleteTree(root, threads, removing, dev); err != nil {
+	if err == nil {
+		err = writeMark(root, threads, id, removingMark(dev, ino))
+	}
+	if err != nil {
+		if gone := root.Remove(id + removedSuffix); gone != nil && !errors.Is(gone, fs.ErrNotExist) {
+			return errors.Join(err, gone)
+		}
+		return errors.Join(err, putBack(root, id))
+	}
+	if err := deleteTree(root, threads, removing, dev, ino); err != nil {
 		return err
 	}
 	return writeMark(root, threads, id, removedMark)
+}
+
+// verifyWholeCopy refuses a copy that can hold work which the check of its commits and files does not see.
+func verifyWholeCopy(dir string, dev, ino uint64) error {
+	worktree := filepath.Join(dir, "worktree")
+	if !identityMatches(dir, dev, ino) {
+		return errors.New("another folder took the place of the workspace")
+	}
+	if err := verifyPrivateRepository(worktree); err != nil {
+		return err
+	}
+	if err := verifyStandaloneGitData(worktree); err != nil {
+		return err
+	}
+	// The description of a stopped push waits here for a person's decision.
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), "held-") {
+			return errors.New("workspace holds a stopped push")
+		}
+	}
+	// An agent can have closed a folder. Open it, or neither the walk below nor Git sees what is in it.
+	if err := openFolders(dir, dev, ino, 0o500); err != nil {
+		return err
+	}
+	// A repository inside the worktree can hold work that the copy's own Git data does not show. A bare one has no .git.
+	own := filepath.Join(worktree, ".git")
+	return filepath.WalkDir(worktree, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || path == own {
+			return err
+		}
+		if strings.EqualFold(entry.Name(), ".git") || entry.IsDir() && isGitDirectory(path) {
+			return errors.New("workspace has a repository inside")
+		}
+		return nil
+	})
+}
+
+// isGitDirectory looks for the three entries that make a folder a repository for Git.
+func isGitDirectory(path string) bool {
+	for _, name := range []string{"HEAD", "objects", "refs"} {
+		if _, err := os.Lstat(filepath.Join(path, name)); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// putBack gives a copy its name again. It never replaces a folder.
+func putBack(root *os.Root, id string) error {
+	if _, err := root.Lstat(id); !errors.Is(err, fs.ErrNotExist) {
+		return errors.New("the name of the workspace is taken")
+	}
+	return root.Rename(removingPrefix+id, id)
 }
 
 func removingMark(dev, ino uint64) string { return fmt.Sprintf("%d %d\n", dev, ino) }
@@ -186,7 +223,7 @@ func verifyNoMounts(dir string) error {
 // openFolders gives the owner the wanted permissions on every folder in dir. It refuses a mount before it changes
 // anything; only what is behind a closed folder shows after that folder is open. It follows no links and changes
 // nothing outside dir.
-func openFolders(dir string, dev uint64, want fs.FileMode) error {
+func openFolders(dir string, dev, ino uint64, want fs.FileMode) error {
 	if err := verifyNoMounts(dir); err != nil {
 		return err
 	}
@@ -195,6 +232,14 @@ func openFolders(dir string, dev uint64, want fs.FileMode) error {
 		return err
 	}
 	defer root.Close()
+	// Another folder can have taken the name since the check.
+	info, err := root.Stat(".")
+	if err != nil {
+		return err
+	}
+	if gotDev, gotIno, err := identityOf(info); err != nil || gotDev != dev || gotIno != ino {
+		return errors.New("another folder took the place of the workspace")
+	}
 	for closed := []string{dir}; len(closed) > 0; closed = closed[1:] {
 		from := closed[0]
 		if err := openFolder(root, dir, from, want); err != nil {
@@ -245,8 +290,8 @@ func verifyStandaloneGitData(worktree string) error {
 	return nil
 }
 
-// FinishRemovals deletes what an interrupted RemoveTicket left behind. A folder that is not the one in the ticket's
-// mark stays, whatever its name.
+// FinishRemovals deletes what an interrupted RemoveTicket left behind. A copy without a mark was not checked to the end,
+// so it gets its name back. Any other folder that is not the one in the ticket's mark stays, whatever its name.
 func FinishRemovals(threads string) error {
 	if _, err := canonicalDirectory(threads); err != nil {
 		return err
@@ -265,13 +310,19 @@ func FinishRemovals(threads string) error {
 		if !ok || !validJobID(id) {
 			continue
 		}
+		half := filepath.Join(threads, entry.Name())
+		if _, missing := root.Lstat(id + removedSuffix); errors.Is(missing, fs.ErrNotExist) &&
+			verifyProtectedDir(half) == nil && verifyExpectedWorkspace(half) == nil {
+			err = errors.Join(err, putBack(root, id))
+			continue
+		}
 		mark, markErr := readMark(threads, id)
-		dev, ino, dirErr := directoryIdentity(filepath.Join(threads, entry.Name()))
+		dev, ino, dirErr := directoryIdentity(half)
 		if markErr != nil || dirErr != nil || mark != removingMark(dev, ino) {
 			err = errors.Join(err, fmt.Errorf("%s is not the folder in its mark, so it stays", entry.Name()))
 			continue
 		}
-		err = errors.Join(err, deleteTree(root, threads, entry.Name(), dev))
+		err = errors.Join(err, deleteTree(root, threads, entry.Name(), dev, ino))
 	}
 	// A mark whose folder is gone must not match a later folder. This also covers a stop right after the deletion.
 	for _, entry := range entries {
@@ -294,8 +345,8 @@ func FinishRemovals(threads string) error {
 }
 
 // deleteTree follows no links. An agent can have left folders that nobody may write to, so it opens them first.
-func deleteTree(root *os.Root, threads, name string, dev uint64) error {
-	if err := openFolders(filepath.Join(threads, name), dev, 0o700); err != nil {
+func deleteTree(root *os.Root, threads, name string, dev, ino uint64) error {
+	if err := openFolders(filepath.Join(threads, name), dev, ino, 0o700); err != nil {
 		return err
 	}
 	return root.RemoveAll(name)

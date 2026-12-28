@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -235,6 +236,91 @@ func TestFinishedRemovalForgetsTheFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("stopped after the deletion")
+}
+
+// Everything that a process leaves while the Worker waits counts, also what Git ignores.
+func TestRemovalChecksTheWholeCopyAgain(t *testing.T) {
+	for name, leave := range map[string]func(t *testing.T, dir string){
+		"a repository": func(t *testing.T, dir string) {
+			writeTest(t, filepath.Join(dir, "worktree", "cache", "inner", ".git", "HEAD"), "ref: refs/heads/main\n")
+		},
+		"a stopped push": func(t *testing.T, dir string) { writeTest(t, filepath.Join(dir, "held-one"), "{}") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, dir := ticketCopy(t)
+			if err := RemoveTicket(root, testJobID, yes, func() bool { leave(t, dir); return true }); err == nil {
+				t.Error("removed a copy that changed")
+			}
+			if _, err := os.Stat(dir); err != nil {
+				t.Fatalf("the copy did not get its name back: %v", err)
+			}
+			if TicketRemoved(root, testJobID) {
+				t.Error("the ticket counts as removed")
+			}
+		})
+	}
+}
+
+// A bare repository has no .git, and Git does not show it in an ignored folder.
+func TestRemovalKeepsABareRepository(t *testing.T) {
+	root, dir := ticketCopy(t)
+	bare := filepath.Join(dir, "worktree", "cache", "backup.git")
+	if out, err := exec.Command("git", "init", "-q", "--bare", bare).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if err := RemoveTicket(root, testJobID, yes, finishedYes); err == nil {
+		t.Error("removed a repository")
+	}
+	if _, err := os.Stat(filepath.Join(bare, "HEAD")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The mark allows the deletion, so a Worker that stops before the second check is done must not leave one.
+func TestStopBeforeTheSecondCheckPutsTheCopyBack(t *testing.T) {
+	root, dir := ticketCopy(t)
+	half := filepath.Join(root, removingPrefix+testJobID)
+	asked := 0
+	_ = RemoveTicket(root, testJobID, func(Workspace) bool {
+		if asked++; asked == 2 {
+			if _, err := os.Lstat(dir + removedSuffix); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("marked before the second check: %v", err)
+			}
+		}
+		return asked < 2
+	}, finishedYes)
+	if asked != 2 {
+		t.Fatalf("asked %d times", asked)
+	}
+	draft := filepath.Join(dir, "worktree", "draft")
+	writeTest(t, draft, "draft")
+	if err := os.Rename(dir, half); err != nil {
+		t.Fatal(err)
+	}
+	if err := FinishRemovals(root); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(draft); err != nil {
+		t.Fatalf("the draft is gone: %v", err)
+	}
+}
+
+// Another folder can take the name between the check and the change of permissions.
+func TestOpenFoldersNeedsTheCheckedFolder(t *testing.T) {
+	dir, outside := t.TempDir(), t.TempDir()
+	dev, ino, err := directoryIdentity(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(os.Chmod(outside, 0o500), os.Remove(dir), os.Symlink(outside, dir)); err != nil {
+		t.Fatal(err)
+	}
+	if err := openFolders(dir, dev, ino, 0o700); err == nil {
+		t.Error("opened another folder")
+	}
+	if info, err := os.Stat(outside); err != nil || info.Mode().Perm() != 0o500 {
+		t.Fatalf("changed a folder outside the copy: %v %v", info, err)
+	}
 }
 
 func TestTicketRemovedNeedsAValidMark(t *testing.T) {
