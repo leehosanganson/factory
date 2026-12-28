@@ -4,45 +4,72 @@ type Props = {
   rows: ReactElement[];
   ready: boolean;
   view: string;
+  onReading: (reading: boolean) => void;
   onClickCapture: MouseEventHandler;
 };
 
-// React takes this snapshot before it moves any nodes. It includes partially finished
-// transforms, and the reader's actual position after scrolling or opening files.
 export class DiscussionList extends Component<Props> {
   private list = createRef<HTMLOListElement>();
+  private sheet: Element | null = null;
+  private anchor?: { row: Element; top: number };
+  private observer = new ResizeObserver(() => this.restore());
+
+  componentDidMount() {
+    const list = this.list.current!;
+    this.sheet = list.closest('.request-peek');
+    (this.sheet ?? window).addEventListener('scroll', this.remember);
+    this.observer.observe(list);
+  }
+
+  componentWillUnmount() {
+    (this.sheet ?? window).removeEventListener('scroll', this.remember);
+    this.observer.disconnect();
+  }
+
+  private remember = () => {
+    const list = this.list.current!;
+    const top = this.sheet?.querySelector('.peek-actions')?.getBoundingClientRect().bottom ?? 0;
+    const rect = list.getBoundingClientRect();
+    const reading = this.props.ready && rect.top < top && rect.bottom > top;
+    const row = reading && Array.from(list.children).find(child => child.getBoundingClientRect().bottom > top);
+    if (!!row !== !!this.anchor) this.props.onReading(!!row);
+    this.anchor = row ? { row, top: row.getBoundingClientRect().top } : undefined;
+  };
+
+  // Measure the remaining shift, not the change in height. The browser may have
+  // anchored already, or the reader may have opened a file in this very row.
+  private restore() {
+    const anchor = this.anchor;
+    if (anchor?.row.isConnected) {
+      const shift = anchor.row.getBoundingClientRect().top - anchor.top;
+      if (shift) (this.sheet ?? window).scrollBy(0, shift);
+    }
+    this.remember();
+  }
 
   getSnapshotBeforeUpdate(previous: Props) {
     const { rows, view } = this.props;
     if (!previous.ready || (previous.rows.length === rows.length && previous.rows.every((row, i) => row.key === rows[i].key))) return null;
+    if (this.anchor && view === previous.view) return 'reading' as const;
     const list = this.list.current!;
-    const sheet = list.closest('.request-peek');
-    const top = sheet?.querySelector('.peek-actions')?.getBoundingClientRect().bottom ?? 0;
-    const reading = view === previous.view && list.getBoundingClientRect().top < top;
-    const before = new Map(Array.from(list.children, row => [row, row.getBoundingClientRect()] as const));
-    return { before, reading, top, sheet, width: list.clientWidth };
+    const before = new Map(Array.from(list.children, row => [row, row.getBoundingClientRect().top] as const));
+    return { before, width: list.clientWidth };
   }
 
   componentDidUpdate(_previous: Props, _state: unknown, snapshot: ReturnType<DiscussionList['getSnapshotBeforeUpdate']>) {
     if (!snapshot) return;
-    const { before, reading, top, sheet, width } = snapshot;
     const list = this.list.current!;
     const rows = Array.from(list.children);
     for (const row of rows) for (const animation of row.getAnimations()) animation.cancel();
-    if (list.clientWidth !== width) return;
-    if (reading) {
-      for (const [row, rect] of before) {
-        if (rect.bottom <= top || !list.contains(row)) continue;
-        (sheet ?? window).scrollBy(0, row.getBoundingClientRect().top - rect.top);
-        break;
-      }
-      return;
-    }
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (snapshot === 'reading') return this.restore();
+    this.anchor = undefined;
+    this.remember();
+    const { before, width } = snapshot;
+    if (list.clientWidth !== width || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const moves = rows.map(row => ({ row, old: before.get(row), top: row.getBoundingClientRect().top }));
     for (const { row, old, top } of moves) {
-      const dy = old ? old.top - top : -10;
-      if (dy) row.animate([{ transform: `translateY(${dy}px)`, opacity: old ? 1 : 0 }, { transform: 'none', opacity: 1 }],
+      const dy = old !== undefined ? old - top : -10;
+      if (dy) row.animate([{ transform: `translateY(${dy}px)`, opacity: old !== undefined ? 1 : 0 }, { transform: 'none', opacity: 1 }],
         { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' });
     }
   }

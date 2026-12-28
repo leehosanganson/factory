@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './fixture.js';
-import { openReview, result, review } from './review-mock.js';
+import { openReview, result, review, runningJob } from './review-mock.js';
 
 const note = (id: string, body: string, kind = 'comment') => ({ id, kind, body, author: 'bob', author_name: 'Bob Lee', author_kind: 'person', created_at: '2026-12-21T11:00:00Z' });
 const agent = { author: 'pi', author_name: 'Pi', author_kind: 'agent' };
@@ -25,6 +25,8 @@ async function crowded(page: Page) {
 const list = (page: Page) => review(page).getByRole('list', { name: 'Discussion' });
 const blocks = (page: Page) => list(page).locator(':scope > .thread-block');
 const button = (page: Page, name: string) => review(page).getByRole('button', { name, exact: true });
+const newestLabel = 'Newest first. Switch to oldest first';
+const oldestLabel = 'Oldest first. Switch to newest first';
 const newest = ['Looks good on my phone.', 'Replying…', 'Can you check the fallback?', 'I changed the greeting'];
 async function settled(page: Page) {
   await expect.poll(() => list(page).evaluate(el => el.getAnimations({ subtree: true }).filter(a => a.effect?.getComputedTiming().iterations !== Infinity).length)).toBe(0);
@@ -45,25 +47,29 @@ test('description, composer, controls, then newest messages', async ({ page }) =
 
 test('order changes in the document and on screen and survives reload', async ({ page }) => {
   await crowded(page);
-  await button(page, 'Newest first').click();
+  await expect(button(page, newestLabel)).toHaveAttribute('title', newestLabel);
+  await expect(button(page, newestLabel)).toHaveText('Newest first');
+  await button(page, newestLabel).click();
+  await expect(button(page, oldestLabel)).toHaveAttribute('title', oldestLabel);
+  await expect(button(page, oldestLabel)).toHaveText('Oldest first');
   await ordered(page, [...newest].reverse());
   await page.reload();
   await ordered(page, [...newest].reverse());
-  await button(page, 'Oldest first').click();
+  await button(page, oldestLabel).click();
   await ordered(page, newest);
 });
 
 test('two fast changes finish at the original order', async ({ page }) => {
   await crowded(page);
-  await button(page, 'Newest first').dblclick();
+  await button(page, newestLabel).dblclick();
   await ordered(page, newest);
-  await expect(button(page, 'Newest first')).toBeVisible();
+  await expect(button(page, newestLabel)).toBeVisible();
 });
 
 for (const reducedMotion of ['reduce', 'no-preference'] as const) test(`sort animation: ${reducedMotion}`, async ({ page }) => {
   await page.emulateMedia({ reducedMotion });
   await crowded(page);
-  const moves = await button(page, 'Newest first').evaluate(async el => {
+  const moves = await button(page, newestLabel).evaluate(async el => {
     (el as HTMLButtonElement).click();
     await Promise.resolve();
     return Array.from(document.querySelectorAll('.ticket-discussion > li')).some(row => row.getAnimations().some(a =>
@@ -93,10 +99,102 @@ for (const full of [false, true]) for (const native of [false, true]) test(`new 
   expect((await text.boundingBox())!.y).toBeCloseTo(before, 0);
 });
 
+test('a read-only run does not hold the discussion open', async ({ page }) => {
+  const entries = entriesForReview();
+  entries.push(...Array.from({ length: 6 }, (_, i) => note('later' + i, 'Later ' + i)));
+  await openReview(page, { entries, readOnly: true });
+  await expect(blocks(page)).toHaveCount(4);
+  await expect(blocks(page)).toContainText(['Later 5', 'Later 4', 'Later 3', 'Later 2']);
+  await review(page).getByRole('button', { name: /Show .* earlier/ }).click();
+  await expect(list(page)).toContainText('I changed the greeting');
+});
+
+test('stop instructions survive a filter, but not Keep going or sending', async ({ page }) => {
+  const mock = await openReview(page, { jobs: [{ ...runningJob(), can_stop: true }], thread: { status: 'in_progress' }, entries: [note('one', 'First')] });
+  const edit = button(page, 'Stop and send new instructions');
+  const field = review(page).getByLabel('New instructions', { exact: true });
+  await edit.click();
+  await field.fill('Keep my draft');
+  await button(page, 'Comments').click();
+  await expect(field).toHaveCount(0);
+  await button(page, 'All').click();
+  await expect(field).toHaveValue('Keep my draft');
+  await button(page, 'Keep going').click();
+  await button(page, 'Comments').click();
+  await button(page, 'All').click();
+  await edit.click();
+  await expect(field).toHaveValue('');
+  await field.fill('Change direction');
+  const original = mock.jobs;
+  await button(page, 'Stop and send').click();
+  await expect.poll(() => mock.bodies).toEqual(['Change direction']);
+  await expect(edit).toHaveCount(0);
+  mock.jobs = original;
+  await page.reload();
+  await edit.click();
+  await expect(field).toHaveValue('');
+});
+
+for (const touch of [false, true]) test.describe(touch ? 'touch' : 'mouse', () => {
+  test.use({ hasTouch: touch });
+  test('changing order and filter keeps the comment caret', async ({ page }) => {
+    await crowded(page);
+    const field = page.locator('#thread-comment');
+    await field.fill('Keep typing');
+    await field.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(4, 4));
+    for (const name of [newestLabel, 'Comments']) {
+      const control = button(page, name);
+      if (touch) await control.tap();
+      else await control.click();
+      await expect(field).toBeFocused();
+      expect(await field.evaluate((el: HTMLTextAreaElement) => el.selectionStart)).toBe(4);
+    }
+    await page.keyboard.type(' on');
+    await expect(field).toHaveValue('Keep on typing');
+    await button(page, oldestLabel).press('Enter');
+    await expect(button(page, newestLabel)).toBeFocused();
+  });
+});
+
+for (const native of [false, true]) test(`growth above the reader preserves the row, native anchoring ${native}`, async ({ page }) => {
+  await page.setViewportSize({ width: 820, height: 540 });
+  const entries = await crowded(page);
+  if (!native) await list(page).evaluate(el => el.closest<HTMLElement>('.request-peek')!.style.overflowAnchor = 'none');
+  await button(page, 'Show 9 earlier').click();
+  await settled(page);
+  const text = list(page).getByText('Review pass 5');
+  await text.evaluate(el => el.scrollIntoView({ block: 'center' }));
+  const before = (await text.boundingBox())!.y;
+  Object.assign(entries.find(row => row.id === 'pending')!, { body: reply, reply_state: 'done' });
+  await expect(list(page).getByText('Replying…')).toHaveCount(0, { timeout: 8000 });
+  await expect.poll(async () => (await text.boundingBox())!.y).toBeCloseTo(before, 0);
+  await blocks(page).first().evaluate(el => el.style.minHeight = '700px');
+  await expect.poll(async () => (await text.boundingBox())!.y).toBeCloseTo(before, 0);
+  await text.evaluate(el => el.style.minHeight = '500px');
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  expect((await text.boundingBox())!.y).toBeCloseTo(before, 0);
+});
+
+test('a refresh cannot fold the comment being read', async ({ page }) => {
+  await page.setViewportSize({ width: 820, height: 540 });
+  const entries = await crowded(page);
+  await button(page, 'Comments').click();
+  await settled(page);
+  const text = list(page).getByText('Try the profile instead.');
+  await text.evaluate(el => el.scrollIntoView({ block: 'start' }));
+  const before = (await text.boundingBox())!.y;
+  entries.push(note('fresh', 'New comment'));
+  await expect(list(page).getByText('New comment')).toBeVisible({ timeout: 8000 });
+  await expect(text).toBeInViewport();
+  expect((await text.boundingBox())!.y).toBeCloseTo(before, 0);
+  await review(page).evaluate(el => el.closest('.request-peek')!.scrollTo(0, 0));
+  await expect(text).toHaveCount(0);
+});
+
 test('the fold follows the old end in both orders', async ({ page }) => {
   await crowded(page);
   await expect(list(page).locator('li:last-child > button')).toHaveText('Show 9 earlier');
-  await button(page, 'Newest first').click();
+  await button(page, newestLabel).click();
   await list(page).locator('li:first-child > button').click();
   await expect(blocks(page).first()).toContainText('Review pass 1');
   await button(page, 'Show recent').click();
@@ -115,7 +213,7 @@ test('the acting run and everything since it remain open', async ({ page }) => {
 test('an open question and answer stay above the list', async ({ page }) => {
   const question = 'Which name?';
   await openReview(page, { thread: { status: 'needs_answer' }, jobs: [result({ reply: undefined, awaiting_answer: { question }, pull_request: undefined })], entries: [note('one', 'First'), note('two', 'Second')] });
-  await button(page, 'Newest first').click();
+  await button(page, newestLabel).click();
   await expect(review(page).locator('.answer-block:has(~ .ticket-discussion)')).toContainText(question);
   await expect(review(page).locator('.answer-block').getByLabel('Your answer')).toBeEditable();
   await expect(list(page)).not.toContainText(question);
@@ -151,20 +249,23 @@ test('Back restores the selected view, link and scroll position', async ({ page 
     const empty = { tickets: [], more: false };
     return route.fulfill({ json: { user: { kind: 'person', id: 'bob', name: 'Bob Lee' }, working: empty, next: empty, waiting: empty, finished: empty } });
   });
-  await crowded(page);
-  await button(page, 'Newest first').click();
+  const entries = entriesForReview();
+  Object.assign(entries[6], { body: 'Review pass 6 @bob', mentions: [{ kind: 'person', id: 'bob', name: 'Bob Lee' }] });
+  await openReview(page, { entries });
   await button(page, 'Comments').click();
-  await button(page, 'Show 7 earlier').click();
+  await button(page, 'Show 8 earlier').click();
   await settled(page);
-  const link = blocks(page).filter({ hasText: 'Review pass 6' }).getByRole('link');
+  const link = blocks(page).filter({ hasText: 'Review pass 6' }).getByRole('link').nth(1);
   await link.evaluate(el => el.scrollIntoView({ block: 'center' }));
   const before = (await link.boundingBox())!.y;
   await link.click();
   await expect(page.getByRole('heading', { name: 'Bob Lee' })).toBeVisible();
+  entries.push(note('new', 'Another comment'));
   await page.goBack();
   await expect(link).toBeFocused();
+  await expect(button(page, 'Show recent')).toBeVisible();
   await expect(button(page, 'Comments')).toHaveAttribute('aria-pressed', 'true');
-  await expect(button(page, 'Oldest first')).toBeVisible();
+  await expect(button(page, newestLabel)).toBeVisible();
   await settled(page);
   expect((await link.boundingBox())!.y).toBeCloseTo(before, 0);
 });
@@ -192,6 +293,10 @@ for (const width of [390, 820, 1180, 1440]) test(`faces and events line up witho
       center: face ? face.x + face.width / 2 : x + parseFloat(getComputedStyle(row, '::before').left),
       overflow: row.scrollWidth - row.clientWidth, overlap: face && face.right >= rect.left };
   }));
+  const line = await blocks(page).first().evaluate(el => getComputedStyle(el).borderLeftColor);
+  const colours = await list(page).evaluate(el => Array.from(el.children).slice(0, -2).map(row => getComputedStyle(row, '::after').backgroundColor));
+  expect(new Set(colours)).toEqual(new Set([line]));
+  expect(await list(page).locator('.discussion-event').evaluate(el => getComputedStyle(el, '::before').backgroundColor)).toBe(line);
   expect(rows).toHaveLength(14);
   for (const [i, row] of rows.entries()) {
     expect(row.center).toBeCloseTo(rows[0].axis, 0);

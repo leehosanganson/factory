@@ -7,7 +7,7 @@
 .ticket-discussion > .discussion-event { --mark-y: 14px; --edge: 0px; }
 /* Each row joins its mark to the next one. The history toggle is not a mark. */
 .ticket-discussion > :not(.discussion-history):has(+ :not(.discussion-history))::after {
-  content: ''; position: absolute; width: 1px; background: var(--divider); pointer-events: none;
+  content: ''; position: absolute; width: 1px; background: var(--line); pointer-events: none;
   left: calc(-1 * var(--rail) - var(--edge)); top: calc(var(--mark-y) - var(--edge));
   bottom: calc(-24px - var(--space-3) - var(--edge));
 }
@@ -44,7 +44,7 @@
 .comment-avatar.agent { border-radius: var(--radius); }
 .discussion-event { min-height: 28px; padding-inline: var(--space-1); text-transform: capitalize; overflow-wrap: anywhere; }
 .discussion-event time { text-transform: none; }
-.discussion-event::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--control-line); }
+.discussion-event::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--line); }
 .discussion-delivery { display: block; color: var(--muted); font-size: .875rem; margin-top: 2px; }
 /* Who has read a comment, beside its time. */
 .delivery-mark { display: inline-flex; color: var(--muted); }
