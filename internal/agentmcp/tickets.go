@@ -349,7 +349,7 @@ type createTicket struct {
 	DueDate  string   `json:"due_date,omitempty" desc:"The day it is due, as YYYY-MM-DD."`
 	Labels   []string `json:"labels,omitempty" desc:"At most 5 labels of at most 24 characters."`
 	Goal     string   `json:"goal_id,omitempty" desc:"A goal of the same folder, by its id from list_goals."`
-	Ticket   string   `json:"ticket,omitempty" desc:"The ticket this is for, by its asset ID, such as A-24. It shows there."`
+	Ticket   string   `json:"ticket,omitempty" desc:"The ticket this is for, by its asset ID, such as A-24. The new asset appears under Changed. Links in ticket text appear under Mentioned."`
 }
 
 type savedTicket struct {

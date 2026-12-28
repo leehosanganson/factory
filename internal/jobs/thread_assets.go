@@ -88,7 +88,7 @@ func (m *LocalManager) LinkThreadAsset(_ context.Context, id string, asset Threa
 	if thread == nil {
 		return ErrNotFound
 	}
-	if _, known := thread.assets[asset.Number]; !known {
+	if prior, known := thread.assets[asset.Number]; !known || !prior.removed && asset.Origin == ThreadAssetRun && (prior.Origin != ThreadAssetRun || prior.JobID != asset.JobID) {
 		asset.AddedAt = threadAssetNow()
 		m.setThreadAssetLocked(thread, threadAssetRecord{ThreadAsset: asset})
 	}
@@ -173,7 +173,10 @@ func (s sqlAssetIDs) LinkThreadAsset(ctx context.Context, id string, asset Threa
 		thread = `SELECT id,$2::bigint,$3,$4,$5,$6,NULLIF($7,''),$8::bigint FROM factory_threads WHERE id=$1 FOR KEY SHARE`
 	}
 	result, err := s.db.ExecContext(ctx, `INSERT INTO factory_thread_assets(thread_id,asset_number,origin,added_by,added_by_kind,added_by_name,job_id,added_at)
-		`+thread+` ON CONFLICT(thread_id,asset_number) DO NOTHING`,
+		`+thread+` ON CONFLICT(thread_id,asset_number) DO UPDATE SET origin=excluded.origin,added_by=excluded.added_by,
+		added_by_kind=excluded.added_by_kind,added_by_name=excluded.added_by_name,job_id=excluded.job_id,added_at=excluded.added_at
+		WHERE factory_thread_assets.removed_at IS NULL AND excluded.origin='run' AND
+		(factory_thread_assets.origin<>'run' OR COALESCE(factory_thread_assets.job_id,'')<>COALESCE(excluded.job_id,''))`,
 		id, asset.Number, asset.Origin, asset.AddedBy, asset.AddedByKind, asset.AddedByName, asset.JobID, threadAssetNow().UnixMicro())
 	if err != nil {
 		return errThreadAssets

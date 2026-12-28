@@ -1,4 +1,5 @@
 export type TicketAsset = {
+  group?: 'changed' | 'mentioned';
   kind: string; at: string; removable: boolean; by?: { id: string; name: string; kind: string };
   asset_id?: string; title?: string; project?: string; id?: string; file?: string; type?: string; done?: boolean;
   number?: number; url?: string; state?: string; job_id?: string; files?: number;
@@ -25,8 +26,9 @@ function line(row: TicketAsset) {
 }
 
 // The server orders ties too. Preserve that order and count only lines we can open.
-export function madeHere(rows: TicketAsset[] = [], expanded = false) {
-  const all = rows.map(line).filter(item => item !== undefined);
+export function assetLines(rows: TicketAsset[] = [], expanded = false, group: 'changed' | 'mentioned' = 'changed') {
+  const all = rows.filter(row => (row.group ?? (row.by?.kind === 'person' ? 'mentioned' : 'changed')) === group)
+    .map(line).filter(item => item !== undefined);
   return { lines: expanded ? all : all.slice(0, 5), more: Math.max(0, all.length - 5) };
 }
 

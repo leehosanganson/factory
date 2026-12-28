@@ -1,6 +1,7 @@
 package restapi
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,6 +18,7 @@ import (
 
 // threadAssetLine is an asset on a ticket: what a link shows of it, and who put it there.
 type threadAssetLine struct {
+	Group string `json:"group"`
 	assetRow
 	// By is left out when it is not known who added it.
 	By        *assetAdder `json:"by,omitempty"`
@@ -33,6 +35,7 @@ type assetAdder struct {
 
 // pullRequestLine and downloadLine come from the runs of the ticket. They are not stored, so nobody can take them off.
 type pullRequestLine struct {
+	Group     string    `json:"group"`
 	Kind      string    `json:"kind"`
 	Title     string    `json:"title"`
 	Number    int       `json:"number"`
@@ -43,6 +46,7 @@ type pullRequestLine struct {
 }
 
 type downloadLine struct {
+	Group     string    `json:"group"`
 	Kind      string    `json:"kind"`
 	JobID     string    `json:"job_id"`
 	Files     int       `json:"files"`
@@ -67,8 +71,14 @@ func (h *Handler) threadAssets(ctx context.Context, person viewer, snapshot rest
 	if err != nil {
 		return nil, err
 	}
-	self := h.ticketAssetID(snapshot.Thread.ID)
-	stored = slices.DeleteFunc(stored, func(asset restjobs.ThreadAsset) bool { return assetID(asset.Number) == self })
+	entries, err := assetEntries(ctx, person, snapshot)
+	if err != nil {
+		return nil, err
+	}
+	self, _ := assetNumber(h.ticketAssetID(snapshot.Thread.ID))
+	mentioned := ticketMentions(entries, self)
+	stored = ticketLinks(stored, mentioned, self)
+
 	var lines []any
 	var times []time.Time
 	// The limit counts only what the person may open, so that it says nothing about the others.
@@ -78,7 +88,13 @@ func (h *Handler) threadAssets(ctx context.Context, person viewer, snapshot rest
 			return nil, err
 		}
 		for _, line := range found {
-			lines, times = append(lines, line), append(times, line.At)
+			if _, linked := mentioned[line.AssetID]; linked {
+				line.Removable = false
+			}
+			lines = append(lines, line)
+			if line.Group == "changed" {
+				times = append(times, line.At)
+			}
 		}
 		if len(lines) >= maxThreadAssets {
 			break
@@ -87,11 +103,78 @@ func (h *Handler) threadAssets(ctx context.Context, person viewer, snapshot rest
 	if line, at := h.resultLine(ctx, snapshot, person.caller.ID, jobs); line != nil {
 		place := slices.IndexFunc(times, func(other time.Time) bool { return !other.After(at) })
 		if place < 0 {
-			place = len(lines)
+			place = len(times)
 		}
 		lines = slices.Insert(lines, place, line)
 	}
 	return lines[:min(len(lines), maxThreadAssets)], nil
+}
+
+func assetGroup(origin string) string {
+	if origin == restjobs.ThreadAssetPerson || origin == "" {
+		return "mentioned"
+	}
+	return "changed"
+}
+
+// Start with the same visible timeline as the discussion. A ticket without
+// an initial run has its description on the ticket itself.
+func assetEntries(ctx context.Context, person viewer, snapshot restjobs.ThreadSnapshot) ([]restjobs.ThreadEntry, error) {
+	comments, replies, err := person.Entries(ctx, snapshot)
+	if err != nil && !errors.Is(err, errThreadsUnavailable) {
+		return nil, err
+	}
+	entries := timeline(snapshot, comments, replies, person.caller.ID)
+	t := snapshot.Thread
+	if t.Task != "" && restjobs.HoldsThread(person.caller.ID, t.Submitter, t.Owner) {
+		entries = append([]restjobs.ThreadEntry{{Body: t.Task, CreatedAt: t.CreatedAt, Author: t.Submitter, AuthorKind: "person"}}, entries...)
+	}
+	return entries, nil
+}
+
+// The newest visible text supplies the credit, even for a link also added by hand.
+func ticketMentions(entries []restjobs.ThreadEntry, self int64) map[string]restjobs.ThreadAsset {
+	const maxMentions = 200
+	mentions := make(map[string]restjobs.ThreadAsset)
+	for _, entry := range slices.Backward(entries) {
+		if len(mentions) >= maxMentions {
+			break
+		}
+		restjobs.VisitAssetLinks(entry.Body, func(number int64) bool {
+			id := assetID(number)
+			if _, seen := mentions[id]; number != self && !seen {
+				mentions[id] = restjobs.ThreadAsset{Number: number, AddedAt: entry.CreatedAt, AddedBy: entry.Author, AddedByKind: entry.AuthorKind, AddedByName: entry.AuthorName}
+			}
+			return len(mentions) < maxMentions
+		})
+	}
+	return mentions
+}
+
+func ticketLinks(stored []restjobs.ThreadAsset, mentions map[string]restjobs.ThreadAsset, self int64) []restjobs.ThreadAsset {
+	byNumber := make(map[int64]restjobs.ThreadAsset)
+	for _, mention := range mentions {
+		byNumber[mention.Number] = mention
+	}
+	for _, asset := range stored {
+		if _, mentioned := byNumber[asset.Number]; asset.Number != self && (!mentioned || asset.Origin != restjobs.ThreadAssetPerson) {
+			byNumber[asset.Number] = asset
+		}
+	}
+	assets := make([]restjobs.ThreadAsset, 0, len(byNumber))
+	for _, asset := range byNumber {
+		assets = append(assets, asset)
+	}
+	slices.SortFunc(assets, func(a, b restjobs.ThreadAsset) int {
+		if group := strings.Compare(assetGroup(a.Origin), assetGroup(b.Origin)); group != 0 {
+			return group
+		}
+		if at := b.AddedAt.Compare(a.AddedAt); at != 0 {
+			return at
+		}
+		return cmp.Compare(b.Number, a.Number)
+	})
+	return assets
 }
 
 func (h *Handler) threadAssetLines(ctx context.Context, person viewer, stored []restjobs.ThreadAsset) ([]threadAssetLine, error) {
@@ -107,7 +190,7 @@ func (h *Handler) threadAssetLines(ctx context.Context, person viewer, stored []
 	lines := make([]threadAssetLine, len(list.Assets))
 	for i, row := range list.Assets {
 		asset := byID[row.AssetID]
-		lines[i] = threadAssetLine{assetRow: row, By: h.assetAdder(asset), At: asset.AddedAt, Removable: true}
+		lines[i] = threadAssetLine{Group: assetGroup(asset.Origin), assetRow: row, By: h.assetAdder(asset), At: asset.AddedAt, Removable: true}
 	}
 	return lines, nil
 }
@@ -117,6 +200,10 @@ func (h *Handler) assetAdder(asset restjobs.ThreadAsset) *assetAdder {
 	switch {
 	case by.Kind == "person":
 		by.Name = h.PersonName(by.ID)
+	case asset.Origin == "" && by.ID != "":
+		if by.Name == "" {
+			by.Name = agentLabel(by.ID, h.agentStatuses())
+		}
 	case asset.Origin != restjobs.ThreadAssetRun:
 		by.ID = ""
 	}
@@ -143,13 +230,13 @@ func (h *Handler) resultLine(ctx context.Context, snapshot restjobs.ThreadSnapsh
 		if pr == nil {
 			return nil, time.Time{}
 		}
-		return pullRequestLine{Kind: "pull_request", Number: pr.Number, URL: pr.URL, State: pullRequestState(pr), At: job.UpdatedAt}, job.UpdatedAt
+		return pullRequestLine{Group: "changed", Kind: "pull_request", Number: pr.Number, URL: pr.URL, State: pullRequestState(pr), At: job.UpdatedAt}, job.UpdatedAt
 	}
 	job := summary.Result
 	if job == nil || !seesWholeJob(snapshot.Thread, *job, callerID) || !h.downloads.available(ctx, []string{job.ID})[job.ID] {
 		return nil, time.Time{}
 	}
-	return downloadLine{Kind: "download", JobID: job.ID, Files: len(job.Verification.Changes), At: job.UpdatedAt}, job.UpdatedAt
+	return downloadLine{Group: "changed", Kind: "download", JobID: job.ID, Files: len(job.Verification.Changes), At: job.UpdatedAt}, job.UpdatedAt
 }
 
 func shownPullRequest(job any) *ownerPullRequest {
@@ -182,27 +269,28 @@ func pullRequestState(pr *ownerPullRequest) string {
 
 // threadAssetRequest reads the asset ID and the ticket of a change, or writes the refusal. The rights are those of the
 // owner label. A ticket is never its own asset.
-func (h *Handler) threadAssetRequest(w http.ResponseWriter, r *http.Request, person viewer, threadID, id string) (int64, bool) {
+func (h *Handler) threadAssetRequest(w http.ResponseWriter, r *http.Request, person viewer, threadID, id string) (int64, restjobs.ThreadSnapshot, bool) {
 	number, ok := assetNumber(id)
 	if !ok || !bodyless(r) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
-		return 0, false
+		return 0, restjobs.ThreadSnapshot{}, false
 	}
-	if _, err := person.OwnThread(threadID); err != nil {
+	snapshot, err := person.OwnThread(threadID)
+	if err != nil {
 		h.writeManagerError(w, err)
-		return 0, false
+		return 0, restjobs.ThreadSnapshot{}, false
 	}
 	if h.ticketAssetID(threadID) == assetID(number) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "A ticket cannot be its own asset.")
-		return 0, false
+		return 0, restjobs.ThreadSnapshot{}, false
 	}
-	return number, true
+	return number, snapshot, true
 }
 
 // addThreadAsset puts an asset on a ticket. One that is there already stays as it is.
 func (h *Handler) addThreadAsset(w http.ResponseWriter, r *http.Request, threadID, id string, caller restserver.Principal) {
 	person := h.viewer(r, caller)
-	number, ok := h.threadAssetRequest(w, r, person, threadID, id)
+	number, snapshot, ok := h.threadAssetRequest(w, r, person, threadID, id)
 	if !ok {
 		return
 	}
@@ -222,12 +310,25 @@ func (h *Handler) addThreadAsset(w http.ResponseWriter, r *http.Request, threadI
 		h.writeManagerError(w, err)
 		return
 	}
+	entries, err := assetEntries(r.Context(), person, snapshot)
+	if err != nil {
+		h.writeManagerError(w, err)
+		return
+	}
 	asset, err := store.AddThreadAssetAs(threadID, caller.ID, caller.Role == "operator", asked)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
 	}
 	line := lines[0]
+	self, _ := assetNumber(h.ticketAssetID(threadID))
+	if mention, linked := ticketMentions(entries, self)[line.AssetID]; linked {
+		line.Removable = false
+		if asset.Origin == restjobs.ThreadAssetPerson {
+			asset = mention
+		}
+	}
+	line.Group = assetGroup(asset.Origin)
 	line.By, line.At = h.assetAdder(asset), asset.AddedAt
 	writeJSON(w, http.StatusOK, line)
 }
@@ -235,7 +336,7 @@ func (h *Handler) addThreadAsset(w http.ResponseWriter, r *http.Request, threadI
 // removeThreadAsset takes an asset off a ticket and keeps the asset itself. A page that is gone can still be taken off.
 func (h *Handler) removeThreadAsset(w http.ResponseWriter, r *http.Request, threadID, id string, caller restserver.Principal) {
 	person := h.viewer(r, caller)
-	number, ok := h.threadAssetRequest(w, r, person, threadID, id)
+	number, _, ok := h.threadAssetRequest(w, r, person, threadID, id)
 	if !ok {
 		return
 	}
@@ -280,38 +381,45 @@ func (h *Handler) linkMade(ctx context.Context, threadID string, by restjobs.Thr
 	return nil
 }
 
-// linkKept puts the pages that a kept result added on the ticket of its run, with no right to the ticket asked, as in
-// linkMade. A page counts when the changes recorded for the run list it and data, the Worker's answer, names it as added:
-// the changes do not tell a new page from an edited one, and the answer may name any page. A Worker built before this
-// names none. The pages are kept already, so a failure is only logged; pressing Keep again tries again.
+// Current Workers name the pages that actually changed in the keep commit. Older ones only
+// named additions, so intersect recorded changes with the current notebook in either case.
 func (h *Handler) linkKept(ctx context.Context, result restjobs.Snapshot, data json.RawMessage) {
 	var answer struct {
-		Added []string `json:"added"`
+		Changed []string `json:"changed"`
 	}
 	store, ok := h.manager.(restjobs.ThreadStore)
-	if !ok || result.Verification == nil || json.Unmarshal(data, &answer) != nil {
+	if !ok || result.Verification == nil || result.Status != restjobs.StatusSucceeded {
+		return
+	}
+	_ = json.Unmarshal(data, &answer)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishKeptTimeout)
+	defer cancel()
+	pages, err := h.backend.callNotebook(ctx, "list_pages", result.Request.Repository, nil)
+	var files notebookFiles
+	if err != nil || json.Unmarshal(pages, &files) != nil {
 		return
 	}
 	var refs []restjobs.AssetRef
 	for _, change := range result.Verification.Changes {
 		file := strings.TrimPrefix(change.Path, "pages/")
 		ref := restjobs.AssetRef{Kind: restjobs.AssetPage, Ref: result.Request.Repository + "/" + file}
-		if projectsfolder.ValidPagePath(change.Path) && slices.Contains(answer.Added, file) && !slices.Contains(refs, ref) {
+		if !projectsfolder.ValidPagePath(change.Path) || answer.Changed != nil && !slices.Contains(answer.Changed, file) {
+			continue
+		}
+		if files.hasPage(file) && !slices.Contains(refs, ref) {
 			refs = append(refs, ref)
 		}
 	}
 	if len(refs) == 0 {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishKeptTimeout)
-	defer cancel()
 	threadID, err := store.JobThreadID(ctx, ticketRun(result))
 	if err == nil {
 		name := agentCreditName(agentLabel(result.ClaimedAgent, h.agentStatuses()))
 		err = h.linkMade(ctx, threadID, restjobs.ThreadAsset{AddedBy: result.ClaimedAgent, AddedByName: name, JobID: result.ID}, refs...)
 	}
 	if err != nil && !errors.Is(err, restjobs.ErrNotFound) {
-		log.Printf("notebook: the new pages of a kept result are not on its ticket: %v", err)
+		log.Printf("notebook: the changed pages of a kept result are not on its ticket: %v", err)
 	}
 }
 

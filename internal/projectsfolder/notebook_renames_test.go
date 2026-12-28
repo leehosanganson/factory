@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func TestKeptFilesNamesTheRenamedAndTheAddedFiles(t *testing.T) {
+func TestKeptFilesNamesTheRenamedAndTheChangedFiles(t *testing.T) {
 	folder, name, dir := resultFixture(t)
 	ctx := context.Background()
 	mustAddPicture(t, folder, name, uploadOne, "Old.png", pngOf(100, "old"))
@@ -35,13 +35,13 @@ func TestKeptFilesNamesTheRenamedAndTheAddedFiles(t *testing.T) {
 	want := []Rename{{From: "Old.png", To: "New.png"}, {From: "welcome.md", To: "Café – Plan.md"}}
 	check := func() {
 		t.Helper()
-		got, added, err := folder.KeptFiles(ctx, name, testShortID)
+		got, changed, err := folder.KeptFiles(ctx, name, testShortID)
 		slices.SortFunc(got, func(a, b Rename) int { return len(a.From) - len(b.From) })
 		if err != nil || !slices.Equal(got, want) {
 			t.Fatalf("renames = %+v, %v, want %+v", got, err, want)
 		}
-		if !slices.Equal(added, []string{"other.md"}) {
-			t.Fatalf("added = %q", added)
+		if !slices.Equal(changed, []string{"Café – Plan.md", "other.md"}) {
+			t.Fatalf("changed = %q", changed)
 		}
 	}
 	check()

@@ -173,7 +173,7 @@ type createPage struct {
 	Title    string `json:"title" desc:"The page's title. Factory writes it as the first heading."`
 	Type     string `json:"type,omitempty" desc:"note, decision or research. A page is a note if you leave it out."`
 	Text     string `json:"text,omitempty" desc:"The page in Markdown, without the title."`
-	Ticket   string `json:"ticket,omitempty" desc:"The ticket this is for, by its asset ID, such as A-24. It shows there."`
+	Ticket   string `json:"ticket,omitempty" desc:"The ticket this is for, by its asset ID, such as A-24. The new asset appears under Changed. Links in ticket text appear under Mentioned."`
 }
 
 type savedPage struct {

@@ -945,7 +945,7 @@
         "operationId": "addThreadAsset",
         "summary": "Put an asset on a request",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
-        "description": "Puts an asset on a request, such as a page or another ticket. The submitter, the current owner, or an operator may do so. The body is empty. An asset that is there already stays as it is. One that a person took off comes back.",
+        "description": "Adds a page or another asset under Mentioned unless it is already under Changed. The submitter, the current owner, or an operator may do so. The body is empty. An asset that is there already stays as it is. One that a person took off comes back.",
         "security": [{ "bearerAuth": [] }],
         "responses": {
           "200": { "description": "The asset as the request lists it.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadAsset" } } } },
@@ -963,7 +963,7 @@
         "description": "Takes an asset off a request and keeps the asset itself. A later run does not put it back. The same principals may do so as may add one. Taking off an asset that is not there also answers 204, and so does a page that was deleted, for those who may open its project.",
         "security": [{ "bearerAuth": [] }],
         "responses": {
-          "204": { "description": "The asset is not on the request." },
+          "204": { "description": "The stored link is gone. A link in the text still appears." },
           "400": { "description": "The asset ID is malformed or that of the request itself, or there is a body (invalid_request). The pull request and the download have no asset ID, so they cannot be taken off.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "description": "The request or the asset does not exist, the principal may not open one of them, or may not change the request. All of these answers are the same.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
@@ -3613,8 +3613,8 @@
       },
       "ThreadAsset": {
         "type": "object",
-        "description": "An asset that a person or a run put on a request.",
-        "required": [ "asset_id", "kind", "title", "project", "at", "removable" ],
+        "description": "An asset changed by work on a request, added by hand or linked in visible text.",
+        "required": [ "asset_id", "kind", "title", "project", "at", "group", "removable" ],
         "additionalProperties": false,
         "properties": {
           "asset_id": { "$ref": "#/components/schemas/AssetID" },
@@ -3637,13 +3637,14 @@
             }
           },
           "at": { "type": "string", "format": "date-time" },
-          "removable": { "const": true }
+          "group": { "type": "string", "enum": [ "changed", "mentioned" ] },
+          "removable": { "type": "boolean", "description": "False while a link in the text keeps this asset on the request." }
         }
       },
       "ThreadPullRequestAsset": {
         "type": "object",
         "description": "The current pull request of a request.",
-        "required": [ "kind", "title", "number", "url", "at", "removable" ],
+        "required": [ "kind", "title", "number", "url", "at", "group", "removable" ],
         "additionalProperties": false,
         "properties": {
           "kind": { "const": "pull_request" },
@@ -3652,19 +3653,21 @@
           "url": { "type": "string", "format": "uri" },
           "state": { "type": "string", "enum": [ "open", "merged", "closed" ], "description": "Only where the dashboard also shows the review." },
           "at": { "type": "string", "format": "date-time" },
+          "group": { "const": "changed" },
           "removable": { "const": false }
         }
       },
       "ThreadDownloadAsset": {
         "type": "object",
         "description": "The download of the newest result of a request without a pull request.",
-        "required": [ "kind", "job_id", "files", "at", "removable" ],
+        "required": [ "kind", "job_id", "files", "at", "group", "removable" ],
         "additionalProperties": false,
         "properties": {
           "kind": { "const": "download" },
           "job_id": { "type": "string" },
           "files": { "type": "integer", "description": "How many files the run changed." },
           "at": { "type": "string", "format": "date-time" },
+          "group": { "const": "changed" },
           "removable": { "const": false }
         }
       },
@@ -3726,7 +3729,7 @@
           "assets": {
             "type": "array",
             "maxItems": 100,
-            "description": "What belongs to the request, the last added first. Only the detail of a request carries it. An asset the principal may not open, or that is gone, is left out without a sign, and the field is left out when nothing is left.",
+            "description": "Changed assets first, then mentioned assets, newest first in each group. Each asset appears once. Only the detail of a request carries it. An asset the principal may not open, or that is gone, is left out without a sign, and the field is left out when nothing is left.",
             "items": { "anyOf": [ { "$ref": "#/components/schemas/ThreadAsset" }, { "$ref": "#/components/schemas/ThreadPullRequestAsset" }, { "$ref": "#/components/schemas/ThreadDownloadAsset" } ] }
           }
         }

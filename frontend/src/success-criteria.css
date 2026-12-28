@@ -12,7 +12,7 @@
 .workbench :is(.peek-actions, .request-top):has(.criteria-jump) { position: sticky; top: 0; background: var(--paper); z-index: 5; }
 .success-criteria ul { list-style: none; margin: 0; padding: 0; position: relative; }
 .success-criteria li { min-height: var(--row-height); padding-block: calc((var(--row-height) - var(--button-height)) / 2); }
-/* The face stands in the column of the makers in Made here. */
+/* The face stands in the column of the faces in the asset lists. */
 .success-criteria li > .icon-action:last-child { margin-left: calc(-1 * var(--space-2)); }
 .success-criteria li[data-before] { box-shadow: inset 0 2px var(--accent); }
 .success-criteria li[data-after] { box-shadow: inset 0 -2px var(--accent); }

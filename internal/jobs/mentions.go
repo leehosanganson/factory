@@ -3,6 +3,7 @@ package restjobs
 import (
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -44,6 +45,50 @@ func mentionBoundary(rest string) bool {
 // linkedAsset is a link to an asset, as the web app writes it. Its label is the asset's title, which can hold an "@name"
 // that the writer of the comment did not mean.
 var linkedAsset = regexp.MustCompile(`\[(?:[^\[\]\\\n]|\\[\[\]\\])*\]\(#asset/A-[1-9][0-9]*\)`)
+
+// VisitAssetLinks skips fenced blocks and matching backtick spans. A false return
+// lets a reader stop as soon as it has enough distinct IDs.
+func VisitAssetLinks(body string, visit func(int64) bool) {
+	if !strings.Contains(body, "#asset/") {
+		return
+	}
+	var fence string
+	for line := range strings.SplitSeq(body, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if fence != "" {
+			if strings.HasPrefix(trimmed, fence) && strings.Trim(trimmed, fence[:1]) == "" {
+				fence = ""
+			}
+			continue
+		}
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			fence = trimmed[:len(trimmed)-len(strings.TrimLeft(trimmed, trimmed[:1]))]
+			continue
+		}
+		if strings.HasPrefix(line, "    ") || strings.HasPrefix(line, "\t") {
+			continue
+		}
+		for len(line) > 0 {
+			before, after, tick := strings.Cut(line, "`")
+			for match := linkedAsset.FindString(before); match != ""; match = linkedAsset.FindString(before) {
+				digits := match[strings.LastIndex(match, "/A-")+3 : len(match)-1]
+				if n, err := strconv.ParseInt(digits, 10, 64); err == nil && !visit(n) {
+					return
+				}
+				_, before, _ = strings.Cut(before, match)
+			}
+			if !tick {
+				break
+			}
+			rest := strings.TrimLeft(after, "`")
+			delimiter := "`" + after[:len(after)-len(rest)]
+			_, line, tick = strings.Cut(rest, delimiter)
+			if !tick {
+				line = rest
+			}
+		}
+	}
+}
 
 func resolveMentions(body string, choices []Mention) []Mention {
 	mentions := []Mention{}

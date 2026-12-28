@@ -41,6 +41,11 @@ const report = [
 // awkwardReview is what openReview needs for one ticket with a long history: a failed run, a second try, a waiting
 // reply, and a result with many files.
 export const awkwardReview = () => ({
+  assets: ['changed', 'mentioned'].flatMap((group, index) => Array.from({ length: 30 }, (_, i) => ({
+    group, kind: 'page', asset_id: 'A-' + (100 + index * 30 + i), title: i === 0 ? longTitle : i === 1 ? longWord : 'Supplier ' + (i + 1),
+    project: 'site', file: group + i + '.md', at: '2026-12-21T11:00:00Z', removable: !index || i % 2 === 0,
+    by: index ? { id: 'bob', kind: 'person', name: everything.owner_name } : { id: 'claude', kind: 'agent', name: 'Claude Code' },
+  }))),
   criteria: Array.from({ length: 30 }, (_, i) => ({
     id: 'criterion-' + i, revision: 1, text: i === 0 ? '供應商'.repeat(166) + '配送' : i === 1 ? 'x'.repeat(500) : 'Check supplier ' + (i + 1),
     checked: i % 3 === 0, ...(i % 3 === 0 && { checked_by: { kind: 'agent', id: 'connected-1', name: 'Claude Code' }, checked_at: '2026-12-21T11:00:00Z' }),

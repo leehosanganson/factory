@@ -26,6 +26,7 @@ for (const [name, width, height] of sizes) test.describe(name, () => {
       await expectNothingBroken(page, '.thread-result');
       if (shots) {
         await page.setViewportSize({ width, height: 2300 });
+        await review(page).getByRole('region', { name: 'Changed' }).evaluate(el => el.scrollIntoView({ block: 'center' }));
         await page.screenshot({ path: `${shots}/ticket-${width}-${colorScheme}.png` });
       }
     });

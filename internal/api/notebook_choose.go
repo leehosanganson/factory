@@ -59,7 +59,9 @@ func (h *Handler) chooseResult(w http.ResponseWriter, r *http.Request, name stri
 		replay.owed = false
 		h.notebooks.rememberChoose(identity, replay)
 	}
-	h.linkKept(r.Context(), result, replay.data)
+	if input.Choice != projectsfolder.ChooseMine {
+		h.linkKept(r.Context(), result, replay.data)
+	}
 	h.live.refreshNotebook(r.Context(), h.pages, name)
 	writeNotebookAnswer(w, replay.data)
 }

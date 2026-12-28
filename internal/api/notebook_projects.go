@@ -706,7 +706,7 @@ func (h *Handler) settleResult(w http.ResponseWriter, r *http.Request, kind stri
 			planConflict = errors.Is(h.reopenKept(r.Context(), person, result), restjobs.ErrPlanRunning)
 		} else {
 			if errors.As(err, &refusal) {
-				data = refusal.data // The Worker names the added pages also when it kept them before.
+				data = refusal.data // The Worker names the changed pages also when it kept them before.
 			}
 			h.linkKept(r.Context(), result, data)
 			_ = h.finishKept(r.Context(), person, result)

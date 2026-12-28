@@ -760,7 +760,7 @@ func TestSubmitterThreadAndJobInspectionExposeVerificationOnlyAtTerminal(t *test
 		scanned := strings.Replace(response.Body.String(), pullRequest, "", 1)
 		if terminal && strings.HasPrefix(path, "/v1/threads/") {
 			// The assets of the Thread name the same link.
-			const asset = `"assets":[{"kind":"pull_request","title":"","number":17,"url":"https://github.com/private/provider-repository/pull/17",`
+			const asset = `"assets":[{"group":"changed","kind":"pull_request","title":"","number":17,"url":"https://github.com/private/provider-repository/pull/17",`
 			if !strings.Contains(scanned, asset) {
 				t.Errorf("%s has no pull request among its assets: %s", label, response.Body.String())
 			}

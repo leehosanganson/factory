@@ -125,7 +125,7 @@ export const extras: Record<string, object> = {
       criterion('3', 'Someone books a test place'),
     ],
     criteria_summary: { open: 1, total: 3 },
-    assets: [{ kind: 'pull_request', number: 14, url: 'https://github.com/example/studio-website/pull/14', state: 'open', at: ago(8), removable: false }, { asset_id: 'A-61', kind: 'page', title: 'How we set prices', project: 'studio', id: 'studio', file: 'prices.md', type: 'decision', by: { id: 'claude', name: 'Claude Code', kind: 'agent' }, at: ago(8), removable: true }],
+    assets: [{ group: 'changed', title: '', kind: 'pull_request', number: 14, url: 'https://github.com/example/studio-website/pull/14', state: 'open', at: ago(8), removable: false }, { group: 'mentioned', asset_id: 'A-61', kind: 'page', title: 'How we set prices', project: 'studio', file: 'prices.md', type: 'decision', by: { id: 'claude', name: 'Claude Code', kind: 'agent' }, at: ago(8), removable: false }],
   },
 };
 

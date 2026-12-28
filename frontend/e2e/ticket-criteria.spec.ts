@@ -343,10 +343,10 @@ for (const [width, height] of sizes) test.describe(`${width}`, () => {
   for (const colorScheme of ['light', 'dark'] as const) test(`one count, assets and the decision, ${colorScheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
     const criteria = [line('Welcome new readers by name', 'first', true), line('Show the greeting in English and Chinese', 'second'), line('Keep the existing links', 'third')];
-    const assets = [{ kind: 'page', asset_id: 'A-42', project: 'site', title: 'Release plan', file: 'plan.md', type: 'decision', removable: true, at }];
+    const assets = [{ kind: 'page', group: 'mentioned', asset_id: 'A-42', project: 'site', title: 'Release plan', file: 'plan.md', type: 'decision', removable: true, at }];
     const entries = Array.from({ length: 7 }, (_, i) => ({ id: String(i), kind: 'comment', body: 'Review the greeting on the home page.', author: 'bob', author_name: 'Bob Lee', author_kind: 'person', created_at: at }));
     await openReview(page, { criteria, assets, entries: [{ ...entries[0], id: 'start', kind: 'request', job_id: 'run-1', body: 'Say hello\nWelcome new readers to the site.' }, ...entries] });
-    await expect(review(page).locator('.success-criteria + .made-here')).toBeVisible();
+    await expect(review(page).locator('.success-criteria + .ticket-asset-lists')).toBeVisible();
     await expect(left(page)).toHaveText('Success criteria 1 of 3');
     await expect(review(page).getByRole('button', { name: 'Approve', exact: true })).toBeEnabled();
     const jump = page.getByRole('button', { name: 'Success criteria 1 of 3' });

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
@@ -15,6 +16,7 @@ import (
 // threadLine is any line under "assets".
 type threadLine struct {
 	AssetID   string      `json:"asset_id"`
+	Group     string      `json:"group"`
 	Kind      string      `json:"kind"`
 	Title     *string     `json:"title"`
 	Project   string      `json:"project"`
@@ -57,7 +59,7 @@ func threadLines(t *testing.T, body []byte) []threadLine {
 	lines := make([]threadLine, len(answer.Assets))
 	for i, raw := range answer.Assets {
 		decodeStrict(t, raw, &lines[i])
-		if lines[i].At == "" || lines[i].Removable == nil || *lines[i].Removable != (lines[i].AssetID != "") {
+		if lines[i].At == "" || lines[i].Removable == nil || lines[i].Group != "changed" && lines[i].Group != "mentioned" {
 			t.Errorf("line = %s", raw)
 		}
 	}
@@ -358,4 +360,76 @@ func TestTheDownloadIsAnAssetWithoutAPullRequest(t *testing.T) {
 	again()
 	w.finish(restjobs.StatusSucceeded, "open")
 	w.wantLines(bobHere, id, "pull_request")
+}
+
+func TestMentionedAssets(t *testing.T)         { testMentionedAssets(t) }
+func TestPostgresMentionedAssets(t *testing.T) { testMentionedAssets(t) }
+
+func testMentionedAssets(t *testing.T) {
+	w := newListWorld(t)
+	hidden := w.assetID(restjobs.AssetTicket, w.todo("alice", limitedProject, leakMarker))
+	w.limit("alice")
+	page := w.assetID(restjobs.AssetPage, openNotebook+"/plan.md")
+	code := w.assetID(restjobs.AssetCode, "widget")
+	link := func(id string) string { return "[plan](#asset/" + id + ")" }
+	id := w.todo("alice", "widget", "Garden\n"+link(page))
+	path := "/v1/threads/" + id + "/assets/"
+	var added threadLine
+	decodeStrict(t, w.must(aliceHere, "PUT", path+page, "").Body.Bytes(), &added)
+	if added.Group != "mentioned" || added.Removable == nil || *added.Removable {
+		t.Fatalf("PUT: %+v", added)
+	}
+	lines := w.wantLines(aliceHere, id, "page: Plan the beds by Alice")
+	if len(lines) != 1 || lines[0].Group != "mentioned" || *lines[0].Removable {
+		t.Fatalf("manual plus description: %+v", lines)
+	}
+	w.wantStatus(aliceHere, "DELETE", path+page, http.StatusNoContent)
+	w.wantLines(aliceHere, id, "page: Plan the beds by Alice")
+	comment, err := w.store.AddComment(t.Context(), restjobs.Comment{ThreadID: id, Author: "bob", Body: link(hidden) + " " + link(page) + " " + link(code) + " " + link("A-999999") + " " + link(w.assetID(restjobs.AssetTicket, id)), Key: w.key()})
+	w.check(err)
+	lines = w.wantLines(danaHere, id, "code: widget by Bob", "page: Plan the beds by Bob")
+	if len(lines) != 2 || lines[1].At != comment.CreatedAt.Format(time.RFC3339Nano) || *lines[1].Removable {
+		t.Fatalf("latest text: %+v", lines)
+	}
+	number, _ := assetNumber(page)
+	w.check(w.store.LinkThreadAsset(t.Context(), id, restjobs.ThreadAsset{Number: number, Origin: restjobs.ThreadAssetRun, AddedBy: "pi", AddedByKind: "agent", AddedByName: "Pi", JobID: "a"}))
+	// A removed stored link stays off. A person may restore it before another run changes it.
+	w.wantLines(danaHere, id, "code: widget by Bob", "page: Plan the beds by Bob")
+	w.must(aliceHere, "PUT", path+page, "")
+	w.check(w.store.LinkThreadAsset(t.Context(), id, restjobs.ThreadAsset{Number: number, Origin: restjobs.ThreadAssetRun, AddedBy: "pi", AddedByKind: "agent", AddedByName: "Pi", JobID: "b"}))
+	lines = w.wantLines(aliceHere, id, "page: Plan the beds by Pi", "code: widget by Bob", "ticket: "+leakMarker+" by Bob")
+	if len(lines) != 3 || lines[0].Group != "changed" || lines[1].Group != "mentioned" {
+		t.Fatalf("groups: %+v", lines)
+	}
+}
+
+func TestTextLinksFollowVisibleEntries(t *testing.T) {
+	const link = "[A](#asset/A-12)"
+	for _, body := range []string{"", "edited", "`" + link + "`", "```go\n" + link + "\n```", "~~~\n" + link + "\n~~~", "    " + link} {
+		if got := ticketMentions([]restjobs.ThreadEntry{{Body: body}}, 0); len(got) != 0 {
+			t.Errorf("%q: %+v", body, got)
+		}
+	}
+	before := []restjobs.ThreadEntry{{Body: link}}
+	if got := ticketMentions(before, 0); len(got) != 1 {
+		t.Fatal(got)
+	}
+	if got := ticketMentions(before[:0], 0); len(got) != 0 {
+		t.Fatal(got)
+	}
+	snapshot := restjobs.ThreadSnapshot{Thread: restjobs.Thread{Submitter: "alice"}, Jobs: []restjobs.Snapshot{{ID: "one", Submitter: "alice", Status: restjobs.StatusFailed, Verification: &restjobs.VerificationEvidence{Reply: link}}, {ID: "two", Request: restjobs.Request{Task: "[follow](#asset/A-9)"}}}}
+	replies := []restjobs.ThreadReply{{State: restjobs.ReplyDone, Text: "[reply](#asset/A-8)"}}
+	for _, who := range []string{"alice", "bob"} {
+		links := ticketMentions(timeline(snapshot, nil, replies, who), 0)
+		if (links["A-12"].Number == 12) != (who == "alice") || links["A-9"].Number != 9 || links["A-8"].Number != 8 {
+			t.Errorf("%s sees %v", who, links)
+		}
+	}
+	var body strings.Builder
+	for n := 1; n <= 500; n++ {
+		fmt.Fprintf(&body, "[x](#asset/A-%d)", n)
+	}
+	if got := ticketMentions([]restjobs.ThreadEntry{{Body: body.String()}}, 0); len(got) != 200 {
+		t.Fatalf("%d links", len(got))
+	}
 }

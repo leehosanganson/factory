@@ -38,11 +38,11 @@ Feature: Tickets from the first idea to done
     When I open the project "Garden"
     And I write the ticket "Plan the spring garden" for "No one"
     And I open the ticket "Plan the spring garden"
-    And I add "Write the planting guide" to what we made here
-    Then I see "Write the planting guide" under Made here
+    And I add "Write the planting guide" to the ticket assets
+    Then I see "Write the planting guide" under Mentioned
     When I take "Write the planting guide" off this ticket
     And I undo the removal
-    Then I see "Write the planting guide" under Made here
+    Then I see "Write the planting guide" under Mentioned
 
   Scenario: The agent fails, so I start it again
     When I ask for "Print the menu"
@@ -66,7 +66,8 @@ Feature: Tickets from the first idea to done
     And the Board shows "Find a table" under "Todo"
     And the Board shows "Paint the sign" under "Todo"
     When I open the ticket "Sell our vegetables"
-    Then the answer links to the decision "Start with one stall" by "Product"
+    Then I see "Start with one stall" under Changed
+    And the answer links to the decision "Start with one stall" by "Product"
 
   Scenario: An agent knows what the project decided before
     When I ask for "Choose a paint for the shed"
