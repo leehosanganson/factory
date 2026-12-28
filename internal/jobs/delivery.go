@@ -39,7 +39,7 @@ func (s *PostgresStore) RecordDeliveryIntent(a AttemptHandle, commit string, tex
 // RecoverDeliveries releases expired original attempts without replaying their writes.
 // Lock the job and lease as finish does; a live heartbeat or finish gets another pass.
 func (s *PostgresStore) RecoverDeliveries(ctx context.Context) error {
-	_, err := s.db.ExecContext(ctx, `WITH expired AS (
+	rows, err := s.db.QueryContext(ctx, `WITH expired AS (
  SELECT d.job_id FROM factory_deliveries d JOIN factory_jobs j ON j.id=d.job_id
  JOIN factory_rest_worker_ownership o USING(job_id,generation)
  WHERE d.state='initial' AND j.status='running' AND o.lease_until<=clock_timestamp()
@@ -52,8 +52,28 @@ func (s *PostgresStore) RecoverDeliveries(ctx context.Context) error {
  INSERT INTO factory_job_verification_evidence(job_id,evidence_json,updated_at)
  SELECT id,jsonb_build_object('failure',$1::text,'checks','[]'::jsonb,'limitations','[]'::jsonb)::text,clock_timestamp() FROM failed
  ON CONFLICT(job_id) DO UPDATE SET evidence_json=jsonb_set(factory_job_verification_evidence.evidence_json::jsonb,'{failure}',to_jsonb($1::text))::text,updated_at=clock_timestamp()
-) UPDATE factory_deliveries SET state='uncertain',changed_at=clock_timestamp() WHERE job_id IN (SELECT id FROM failed)`, FailurePublish)
-	return err
+) UPDATE factory_deliveries SET state='uncertain',changed_at=clock_timestamp() WHERE job_id IN (SELECT id FROM failed) RETURNING job_id`, FailurePublish)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var settled []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return err
+		}
+		settled = append(settled, id)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	s.recoveryMu.Lock()
+	defer s.recoveryMu.Unlock()
+	for _, id := range settled {
+		delete(s.recoveryNeeded, id)
+	}
+	return nil
 }
 
 var ErrDeliveryBusy = errors.New("ticket delivery in progress")

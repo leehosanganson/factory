@@ -36,8 +36,14 @@ func TestExpiredInitialDelivery(t *testing.T) {
 	if _, err := s.db.Exec("UPDATE factory_rest_worker_ownership SET lease_until=now()-interval '1 minute'"); err != nil {
 		t.Fatal(err)
 	}
+	if !s.RecoveryNeeded(id) {
+		t.Fatal("expired job not marked for recovery")
+	}
 	if err := s.RecoverDeliveries(ctx); err != nil {
 		t.Fatal(err)
+	}
+	if summary, err := s.OperationalSummary(ctx); err != nil || summary.RecoveryNeeded != 0 {
+		t.Fatal("stale recovery count", summary.RecoveryNeeded, err)
 	}
 	snapshot, err := s.GetThread(thread)
 	if err != nil || snapshot.Jobs[0].Status != StatusFailed {
