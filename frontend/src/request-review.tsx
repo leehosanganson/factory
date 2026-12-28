@@ -7,6 +7,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type Ref }
 import { Icon, IconButton, IconLink } from './icons';
 import { useChangeRequest, type PublishingProvider } from './change-request';
 import { RunPlace, runPlaces, TrustLine, type RunDetails } from './trust-line';
+import { RunSteps, type AgentStep } from './live-step';
 import { AgentChip, updatedAgo, threadLabel, type CardAction, type Thread } from './thread-card';
 import { useTicketPresence } from './ticket-presence';
 import { answerPending, jobStatus, requestStatus, StateMark, StatusChip, type Status } from './status';
@@ -89,6 +90,7 @@ export type Job = RunDetails & {
   // waiting says that a queued run's agent is not available.
   waiting?: string;
   requested_agent?: string;
+  steps?: AgentStep[];
   recorded_progress?: { stage: string; state: string };
   specification?: { repository: string; task: string };
   recovery_state?: 'needs_operator' | 'not_needed' | 'unavailable';
@@ -129,8 +131,7 @@ const stageWords: Record<string, string> = {
 };
 const stages = Object.keys(stageWords);
 const stateWords: Record<string, string> = { started: 'started', completed: 'done', failed: 'failed' };
-// StepLine draws the last step the Worker recorded as one bar for each step. Factory does not watch the agent live, so a
-// running job names only that step.
+// StepLine shows the last recorded stage when the agent does not report live steps.
 function StepLine({ step }: { step: { stage: string; state: string } }) {
   const at = stages.indexOf(step.stage);
   const word = stageWords[step.stage] ?? step.stage;
@@ -862,7 +863,8 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
   const approvable = !!waiting;
   const restart = !delivery && canStartAgain && <StartAgain key={job.id} busy={threadPending} secondary={approvable}
     start={() => sendFollowup({ repository: threadRepository, task: job.specification!.task })}/>;
-  const step = key === 'working' && job?.status === 'running' && !job.interrupted && (job.recorded_progress ?? job.progress);
+  const running = key === 'working' && job?.status === 'running' && !job.interrupted;
+  const step = running && (job.recorded_progress ?? job.progress);
   const firstQueued = thread.id === firstRequestID && key === 'queued' && job?.status === 'queued';
   // The run on the page: the one Approve is about, or else the latest.
   const decided = waiting ?? (pendingAnswer ? undefined : job);
@@ -910,7 +912,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
   useAnnounce(firstQueued && 'Sent. Factory will start shortly.');
   return (
     <section className="decision-block" aria-label="Outcome and next action">
-      {step && <StepLine step={step} />}
+      {running && job.steps ? <RunSteps steps={job.steps}/> : step && <StepLine step={step} />}
       {job?.can_stop && (key === 'working' || key === 'queued' || threadStopping) && (job.status === 'queued' || job.status === 'running') && !job.interrupted && (
         <StopRequest
           key={'stop-' + job.id}

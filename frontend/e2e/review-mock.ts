@@ -18,6 +18,10 @@ export const result = (fields: Fields = {}): Fields => ({
   verification: { checks: [{ name: 'tests', outcome: 'passed' }] }, ...fields,
 });
 
+export const runningJob = (steps?: { code: string; at: string }[]) => ({
+  id: 'run-1', status: 'running', created_at: at, updated_at: at, specification: { repository: 'site', task: 'Say hello' }, agent: 'Codex', steps,
+});
+
 export type ReviewMock = { thread: Fields; jobs: Fields[]; readOnly: boolean; merges: number; bodies: string[]; refuseComment: boolean };
 
 export async function openReview(page: Page, options: { jobs?: Fields[]; thread?: Fields; readOnly?: boolean; operator?: boolean } = {}) {

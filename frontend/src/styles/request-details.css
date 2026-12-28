@@ -31,6 +31,9 @@
 .folder-result { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-width: 0; font-size: var(--text); }
 .folder-result[data-state="applied"] .result-place > svg:first-child { color: var(--ok); }
 /* The step the Worker recorded last, as one bar for each step. */
+.earlier-steps summary { min-height: 44px; }
+.earlier-steps ol { margin: 0; padding: 0; font: var(--type-small); color: var(--muted); }
+.earlier-steps li { display: flex; justify-content: space-between; gap: var(--space-2); padding-block: var(--space-1); font-variant-numeric: tabular-nums; }
 .step-line { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text); color: var(--ink-soft); }
 .step-track { display: inline-flex; gap: 3px; }
 .step-track > span { width: 20px; height: 4px; border-radius: 2px; background: var(--line-strong); }
