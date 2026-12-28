@@ -50,7 +50,6 @@
 .project-row a, .project-open { min-height: 36px; }
 .project-row a:hover, .project-card:not(:has(.project-links a:hover)):hover .project-caption a, .project-links a:hover, .project-open { color: var(--accent); }
 .project-requests button.quiet { margin-left: var(--space-6); padding: 0 var(--space-2); text-decoration: none; color: var(--muted); }
-.project-requests button.quiet:hover { background: var(--hover); color: var(--ink); }
 .project-caption, .project-open { font: var(--type-item); }
 .project-card { position: relative; display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); align-self: stretch; }
 .project-desk[data-first] { gap: var(--section-space); }
@@ -104,7 +103,6 @@
 .project-retry button, .project-caption button { position: relative; z-index: 1; }
 .project-empty { min-height: 0; flex-wrap: wrap; }
 .project-empty > svg, .project-retry > svg { width: 22px; height: 22px; }
-.project-retry button, .project-empty button { background: var(--sunk); border: 1px solid var(--line); color: var(--accent); }
 .project-empty .project-open { flex: none; }
 .project-open { grid-column: 1 / -1; justify-self: start; position: relative; }
 .project-finished .project-row + .project-row { border-top: 1px solid var(--line); }
@@ -139,6 +137,5 @@
 .first-steps { margin: 0; padding-block: var(--space-3); border-bottom: 1px solid var(--line); color: var(--muted); }
 .project-sources .folder-caption[hidden] { display: none; }
 .project-section-head .quiet { margin-left: auto; min-height: var(--button-height); }
-.workbench .project-section-head button.quiet:hover { color: var(--ink); background: var(--hover); }
 .project-page .page-more-menu > .project-people-cell { grid-area: auto; display: block; }
 .project-page .page-more-menu .project-people { justify-content: start; width: 100%; padding-inline: var(--space-3); color: var(--ink); }

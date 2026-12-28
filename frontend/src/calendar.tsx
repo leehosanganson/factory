@@ -409,7 +409,7 @@ export function CalendarPage({ csrf, operator, repositories }: { csrf: string; o
   return <Page id="calendar" className="calendar-page" title={<><span className="visually-hidden">Calendar, </span>{words}</>}
     tools={<>
       <span className="calendar-steps"><IconButton icon="previous" label={`Previous ${unit}`} onClick={() => step(-1)}/><button type="button" className="secondary" onClick={() => { setDay(today); setAgenda(false); }}>Today</button><IconButton icon="next" label={`Next ${unit}`} onClick={() => step(1)}/></span>
-      {!phone && <div className="board-scope" role="group" aria-label="Calendar view">
+      {!phone && <div className="segments board-scope" role="group" aria-label="Calendar view">
         <button type="button" aria-pressed={view === 'month'} onClick={() => choose('month')}>Month</button>
         <button type="button" aria-pressed={view === 'week'} onClick={() => choose('week')}>Week</button>
       </div>}

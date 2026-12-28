@@ -89,7 +89,7 @@ function repositoryProblem(code: string | undefined, text: string): string {
 
 // NewTokenLink opens GitHub's token form with Factory's permissions already chosen. It opens in a new tab.
 export function NewTokenLink({ label, id }: { label: string; id?: string }) {
-  return <a id={id} className="github-token-button" href={githubTokenLink()} target="_blank" rel="noopener noreferrer">{label}</a>;
+  return <a id={id} className="secondary github-token-button" href={githubTokenLink()} target="_blank" rel="noopener noreferrer">{label}</a>;
 }
 
 // ConnectPicture is what connecting GitHub does: an agent's finished work becomes a pull request there.
@@ -283,7 +283,7 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
         <div className="actions"><button type="button" className="danger" disabled={busy} onClick={disconnect}>Yes, disconnect GitHub</button><button type="button" className="secondary" disabled={busy} onClick={() => setConfirm(null)}>Keep it connected</button></div>
       </div> : <>
         {intakeNeedsTokenNow && <p className="github-field-error">GitHub needs a new token (the key Factory uses to reach GitHub). Create one, then disconnect and paste it.</p>}
-        <div className="actions">{intakeNeedsTokenNow && <NewTokenLink id="github-new-token" label="Create a new GitHub token"/>}<button id="github-disconnect" type="button" className="github-danger" disabled={busy} onClick={() => setConfirm({ kind: 'disconnect' })}>Disconnect</button></div>
+        <div className="actions">{intakeNeedsTokenNow && <NewTokenLink id="github-new-token" label="Create a new GitHub token"/>}<button id="github-disconnect" type="button" className="danger-text github-danger" disabled={busy} onClick={() => setConfirm({ kind: 'disconnect' })}>Disconnect</button></div>
       </>}
 
       <h2 className="github-subheading">Repositories</h2>

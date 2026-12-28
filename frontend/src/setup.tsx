@@ -120,7 +120,7 @@ export function SetupGate({ children }: { children: ReactNode }) {
       <FieldError id="setup-username-error">{errorAt('username')}</FieldError>
       <PasswordField id="setup-password" name="password" label="Password" choosing value={password} onChange={change('password', setPassword)} error={errorAt('password')} readOnly={pending} inputRef={passwordField}/>
       {error?.field === 'form' && <p className="error" data-message="error">{error.message}</p>}
-      <button type="submit" aria-disabled={pending}>{pending ? 'Creating account…' : 'Create account'}</button>
+      <button type="submit" aria-busy={pending || undefined} aria-disabled={pending}>{pending ? 'Creating account…' : 'Create account'}</button>
     </form>}
   </EntryPage>;
 }

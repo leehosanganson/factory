@@ -590,10 +590,8 @@ for (const scheme of schemes) {
   });
 }
 
-// Axe skips disabled controls and placeholders, so these are measured directly from computed colours in dark mode:
-// a disabled button's edge against the page behind it (3:1, the non-text contrast level) and placeholder text
-// against its field (4.5:1).
-test('Settings in dark mode keeps disabled button edges and placeholder text readable', async ({ page }, testInfo) => {
+// Axe skips disabled controls and placeholders. Measure their text directly.
+test('Settings in dark mode keeps disabled button labels and placeholder text readable', async ({ page }, testInfo) => {
   const fixture = await runtimeFixture(testInfo);
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -612,13 +610,15 @@ test('Settings in dark mode keeps disabled button edges and placeholder text rea
       return [255, 255, 255];
     };
     const style = getComputedStyle(button);
-    const edge = rgb(style.boxShadow.match(/rgba?\([^)]+\)/)?.[0] ?? style.borderTopColor);
+    const label = ratio(rgb(style.color), behind(button));
     const field = document.getElementById('harness-model')!;
     return {
-      edge: ratio(edge, behind(button.parentElement)),
+      label, border: style.borderWidth, shadow: style.boxShadow,
       placeholder: ratio(rgb(getComputedStyle(field, '::placeholder').color), behind(field)),
     };
   });
-  expect(measured.edge).toBeGreaterThanOrEqual(3);
+  expect(measured.label).toBeGreaterThanOrEqual(4.5);
+  expect(measured.border).toBe('0px');
+  expect(measured.shadow).toBe('none');
   expect(measured.placeholder).toBeGreaterThanOrEqual(4.5);
 });

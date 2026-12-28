@@ -1,6 +1,7 @@
 /* The dashboard's styles, cut into files in their original order. The order matters: a later file wins over an earlier
    one for equally specific rules, so some files also hold later additions to an earlier area. */
-@import './styles/base.css'; /* colour and size tokens, buttons, the top bar, and early schedule, progress and agent reply rules */
+@import './styles/base.css'; /* colours, sizes and base layout */
+@import './styles/buttons.css';
 @import './styles/shell.css'; /* sidebar, phone navigation and search */
 @import './styles/page-layout.css'; /* the shared page header, tools and filters */
 @import './styles/board.css'; /* lanes, cards and the assignee picker */

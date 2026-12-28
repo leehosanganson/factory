@@ -51,15 +51,14 @@ async function select(page: Page, words: string) {
   await selectPageText(page.getByLabel('Page text'), words);
 }
 
-test('the formatting toolbar has named buttons that are at least 44 px tall', async ({ page }) => {
+test('the desktop formatting toolbar has named 30 px buttons', async ({ page }) => {
   await openEditor(page);
   await select(page, 'kitchen');
   const toolbar = page.getByRole('group', { name: 'Formatting', exact: true });
   for (const name of ['Heading', 'Bold', 'Italic', 'Bulleted list', 'Numbered list', 'Checklist item', 'Link']) {
     const button = toolbar.getByRole('button', { name, exact: true });
     await expect(button).toBeVisible();
-    const box = await button.boundingBox();
-    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+    await expect(button).toHaveCSS('height', '30px');
   }
 });
 

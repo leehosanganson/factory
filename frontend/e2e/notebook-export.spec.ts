@@ -1,3 +1,4 @@
+import { colour } from './colours.js';
 import { visitPage } from './navigation.js';
 import { expect, test } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
@@ -125,6 +126,16 @@ test('the page says the Word file is being prepared after its menu closes', asyn
   await expect(page.getByRole('button', { name: wordControl, exact: true })).toHaveCount(0);
   const status = page.locator('[data-message="note"]').filter({ hasText: 'Preparing the Word file…' });
   await expect(status).toBeVisible();
+  await downloadMenu(page).click();
+  const formatting = page.locator('.page-tools').getByRole('button', { name: 'Formatting', exact: true });
+  if (await formatting.getAttribute('aria-pressed') === 'false') { await formatting.click(); await downloadMenu(page).click(); }
+  await formatting.hover();
+  await expect(formatting).toHaveCSS('background-color', await colour(page, 'accent-tint'));
+  const word = page.getByRole('button', { name: 'Preparing the Word file…' });
+  await expect(word).toBeDisabled();
+  await word.hover();
+  await expect(word).toHaveCSS('color', await colour(page, 'muted'));
+  await expect(word).toHaveCSS('background-color', await colour(page, 'button-off'));
   release();
   await expect(status).toHaveCount(0);
 });

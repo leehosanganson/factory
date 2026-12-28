@@ -31,7 +31,7 @@ export function ThemeSwitch() {
   return (
     <div className="theme" role="radiogroup" aria-label="Theme">
       Theme
-      <div className="theme-options">
+      <div className="segments theme-options">
         {([['Light', 'sun'], ['Dark', 'moon'], ['System', 'monitor']] as const).map(([label, icon]) => (
           <label key={icon} title={label}>
             <input type="radio" name="theme" aria-label={label} value={label.toLowerCase()}

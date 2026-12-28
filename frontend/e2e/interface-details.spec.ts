@@ -156,21 +156,11 @@ for (const viewport of [wide, phone]) {
       });
       expect(await off()).toEqual({ top: 0, bottom: 0 });
       const empty = await box(field);
-      // Off or on, the edge is the one every secondary button has.
-      const edge = (button: Locator) => button.evaluate((element) => { const style = getComputedStyle(element); return `${style.borderTopWidth} ${style.borderTopColor} ${style.boxShadow}`; });
-      const control = await page.evaluate(() => {
-        const probe = document.createElement('span');
-        probe.style.color = 'var(--control-line)';
-        document.body.append(probe);
-        const color = getComputedStyle(probe).color;
-        probe.remove();
-        return `1px ${color} none`;
-      });
       await expect(send).toBeDisabled();
-      expect(await edge(send)).toBe(control);
+      await expect(send).toHaveCSS('border-width', '0px');
       await field.fill('One\nTwo\nThree');
       await expect(send).toBeEnabled();
-      await expect.poll(() => edge(send)).toBe(control);
+      await expect(send).toHaveCSS('border-width', '0px');
       const grown = await box(field);
       expect(grown.height).toBeGreaterThan(empty.height + 30);
       expect(await field.evaluate((element) => element.scrollHeight <= element.clientHeight)).toBe(true);

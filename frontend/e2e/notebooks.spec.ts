@@ -1,4 +1,5 @@
 import { visitPage } from './navigation.js';
+import { expectTapTargets } from './notebook-screens.js';
 import { expect, test, reopen } from './fixture.js';
 import { chooseOption, openAccount } from './controls.js';
 import type { Page, Route } from '@playwright/test';
@@ -85,17 +86,7 @@ async function expectNoHorizontalScroll(page: Page) {
   expect(overflow).toBeLessThanOrEqual(0);
 }
 
-// Assets, the project sheet and notebook headers use compact controls on desktop.
-async function expectTapTargets(page: Page) {
-  // Controls hidden by the layout (display: none) are not tap targets, so they are left out.
-  const heights = await page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('.everything-page .page-head button, .project-form button, .project-form input, .notebook-page button, .notebook-page a.icon-action, .notebook-page a.back-link, .notebook-page a.notebook-link, .notebook-page a.page-link, .notebook-page select, .notebook-page input')).filter((element) => element.getClientRects().length > 0).map((element) => ({
-    label: element.textContent?.trim() || element.id || element.tagName,
-    height: element.getBoundingClientRect().height,
-    minimum: window.innerWidth >= 941 && element.closest('.page-head, .project-form') ? 28 : 44,
-  })));
-  expect(heights.length).toBeGreaterThan(0);
-  for (const target of heights) expect(target.height, target.label).toBeGreaterThanOrEqual(target.minimum);
-}
+const targets = '.everything-page .page-head button, .project-form button, .project-form input, .notebook-page button, .notebook-page a.icon-action, .notebook-page a.back-link, .notebook-page a.notebook-link, .notebook-page a.page-link, .notebook-page select, .notebook-page input';
 
 // checkAt runs the layout, tap target and wording checks at each width. Named screen states also save
 // a screenshot per width; the other checks pass shoot as false.
@@ -103,7 +94,7 @@ async function checkAt(page: Page, state: string, shoot = true, scope?: string) 
   for (const size of widths) {
     await page.setViewportSize({ width: size.width, height: size.height });
     await expectNoHorizontalScroll(page);
-    await expectTapTargets(page);
+    await expectTapTargets(page, targets);
     await expectNoBannedNotebookWords(page, scope);
     if (shoot) await shot(page, `${state}-${size.name}`);
   }
@@ -165,6 +156,15 @@ async function openPlan(page: Page) {
   await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 })).toBeVisible();
 }
+
+test.describe('iPad sideways', () => {
+  test.use({ hasTouch: true, viewport: { width: 1133, height: 665 } });
+  test('a note keeps 44px tap targets', async ({ page }) => {
+    await open(page, freshMock());
+    await openPlan(page);
+    await expectTapTargets(page, targets, 44);
+  });
+});
 
 test('reading width and phone toolbar insets', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -785,7 +785,7 @@ test('on a phone the editor switches between Write and Preview by keyboard, keep
   await expect(previewPane(page).getByRole('heading', { name: 'Kitchen', exact: true })).toBeVisible();
   await expect(previewPane(page).getByRole('listitem')).toHaveCount(2);
   await expectNoHorizontalScroll(page);
-  await expectTapTargets(page);
+  await expectTapTargets(page, targets);
   await page.getByRole('button', { name: 'Page options', exact: true }).click();
   await write.focus();
   await page.keyboard.press('Space');

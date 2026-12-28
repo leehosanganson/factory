@@ -5,7 +5,7 @@ Check each item on screenshots at 390px and 1280px, in light and dark. A "no" is
 ## Focus
 
 1. Can you name the screen's one job in one sentence, and does the first phone screen serve only that job?
-2. Is there exactly one primary action in view: the tinted text button in the page's bar, or one filled button in a sheet, form or ticket?
+2. Does the page bar use plain blue words to create, with at most one solid decision button per view or dialog?
 3. Are empty sections, headings, and lists hidden?
 4. Does every border, divider, box, and label carry information?
 5. Are rare options behind one named control, with at most two levels of disclosure?

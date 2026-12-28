@@ -119,7 +119,7 @@ export function NewScheduleSheet({ open, start, repositories, people, agents, cs
     <form key={formKey} ref={form} className="schedule-form" autoComplete="off" onSubmit={(event) => void create(event)}>
       <ScheduleFields people={people} agents={agents} picker="schedule" repositoryID="schedule-repository" taskID="schedule-task" repositories={repositories} initial={start ?? undefined} run="First" error={error}>
         <button type="button" className="secondary" onClick={onClose}>Cancel</button>
-        <button id="schedule-submit" type="submit" disabled={pending}>{pending ? 'Creating…' : 'Create schedule'}</button>
+        <button id="schedule-submit" type="submit" aria-busy={pending || undefined} disabled={pending}>{pending ? 'Creating…' : 'Create schedule'}</button>
       </ScheduleFields>
     </form>
   </Sheet>;
@@ -174,7 +174,7 @@ export function EditScheduleSheet({ definition, assign, newer, repositories, peo
     <form className="schedule-form" aria-label={`Edit schedule ${definition.id}`} autoComplete="off" onSubmit={(event) => void save(event)}>
       <ScheduleFields people={people} agents={agents} picker={`edit-${definition.id}`} repositoryID={`edit-repository-${definition.id}`} taskID={`edit-task-${definition.id}`} repositories={repositories} initial={definition} run={(newer ?? definition).status === 'paused' ? 'Paused' : 'Next'} error={error} note={conflict && <p className="schedule-conflict" data-message="error">{conflict}</p>}>
         <button ref={cancel} type="button" className="secondary" onClick={onClose}>{removed ? 'Close' : newer ? 'Discard my changes' : 'Cancel'}</button>
-        {!removed && <button type="submit" className={newer ? 'secondary schedule-replace' : undefined} disabled={pending}>{pending ? 'Saving…' : newer ? 'Replace newer version' : 'Save schedule'}</button>}
+        {!removed && <button type="submit" className={newer ? 'secondary schedule-replace' : undefined} aria-busy={pending || undefined} disabled={pending}>{pending ? 'Saving…' : newer ? 'Replace newer version' : 'Save schedule'}</button>}
       </ScheduleFields>
     </form>
   </Sheet>;

@@ -154,8 +154,7 @@ test('connected: repositories can be added, and removal and disconnect ask first
   await expect(page.getByLabel('Add a repository')).toHaveAccessibleDescription(/owner\/repo/);
   const remove = page.getByRole('button', { name: 'Remove octo/widgets', exact: true });
   const disconnect = page.getByRole('button', { name: 'Disconnect', exact: true });
-  // Plain buttons with at least a 44px tap height, and clear space below the back link.
-  expect((await disconnect.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  await expect(disconnect).toHaveCSS('height', '30px');
   await page.setViewportSize({ width: 390, height: 844 });
   expect((await remove.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   await page.setViewportSize({ width: 1280, height: 844 });

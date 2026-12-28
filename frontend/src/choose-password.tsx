@@ -86,7 +86,7 @@ function PasswordForm({ csrf, starting = false, known = false, submitLabel, onCh
     <PasswordField id="new-password" name="new_password" label="New password" choosing value={next} onChange={change('next', setNext)} error={errorAt('next')} readOnly={busy} inputRef={nextField}/>
     {error?.field === 'form' && <p className="error" data-message="error">{error.message}</p>}
     <div className="actions">
-      <button type="submit" aria-disabled={busy}>{busy ? 'Saving…' : submitLabel}</button>
+      <button type="submit" aria-busy={busy || undefined} aria-disabled={busy}>{busy ? 'Saving…' : submitLabel}</button>
       {onCancel && <button type="button" className="secondary" onClick={onCancel}>Cancel</button>}
     </div>
   </form>;

@@ -1,9 +1,6 @@
 .page-frame[data-page="calendar"] { --page-max: 100%; }
 .calendar-page .page-content { padding: 0; }
 .calendar-steps { display: inline-flex; align-items: center; gap: 4px; }
-@media (--phone) {
-  .workbench .calendar-steps > button.secondary { border: 0; background: transparent; box-shadow: none; }
-}
 .calendar-steps > button:not(.icon-action) { height: var(--button-height); min-height: 0; }
 .calendar-surface { min-width: 0; }
 .calendar-surface[data-moving] { cursor: grabbing; user-select: none; }
@@ -112,7 +109,6 @@
 .event-times[data-all-day] { grid-template-columns: max-content minmax(0, 1fr); }
 .request-composer.event-sheet .event-times label { margin: 0; }
 .event-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0 12px; }
-.event-pair button[aria-haspopup="listbox"] { min-height: max(36px, var(--button-height)); }
 .event-pair > div { display: grid; gap: 8px; align-content: start; }
 .event-facts p { display: flex; align-items: flex-start; gap: 8px; margin: 8px 0; }
 .event-facts p svg { flex: none; width: 16px; height: 16px; margin-top: 3px; color: var(--muted); }

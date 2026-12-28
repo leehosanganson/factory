@@ -1,4 +1,5 @@
 import { expect, test } from './fixture.js';
+import { minimumButtonSize } from './controls.js';
 import type { Page } from '@playwright/test';
 import { card, lane, lanes, mockTickets, signIn, todoRow, type Ticketing } from './tickets-mock.js';
 import { openBoardFilters, visitPage } from './navigation.js';
@@ -518,9 +519,10 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
         await card(page, 'd-codex').hover();
         const tools = card(page, 'd-codex').locator('.card-tools .icon-action');
         await expect(tools.first()).toBeVisible();
+        const minimum = await minimumButtonSize(page);
         for (const tool of await tools.all()) {
           const box = (await tool.boundingBox())!;
-          expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(32);
+          expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(minimum);
           expect((await tool.locator('svg').boundingBox())!.width).toBe(16);
         }
       }

@@ -403,7 +403,7 @@ export function HandToAgent({ csrf, name, text, onText, onCancel, onClear, onSen
         {setup.blocked && <p id="hand-off-setup-reason" className="muted disabled-reason">{setupBlockedReason}</p>}
         {error && <p id="hand-off-error" data-message="error" className="notebook-error">{error}</p>}
         <div className="actions">
-          <button type="submit" disabled={busy || setup.blocked || text.trim() === ''} className={setup.blocked ? 'setup-blocked' : undefined} aria-label="Send to the agent" aria-describedby={described}>{busy ? 'Sending…' : 'Send'}</button>
+          <button type="submit" aria-busy={busy || undefined} disabled={busy || setup.blocked || text.trim() === ''} className={setup.blocked ? 'setup-blocked' : undefined} aria-label="Send to the agent" aria-describedby={described}>{busy ? 'Sending…' : 'Send'}</button>
           <button type="button" className="secondary" onClick={onCancel} disabled={busy}>Cancel</button>
           <IconButton icon="more" label="Ticket options" title="Ticket options" aria-expanded={options} onClick={() => setOptions(!options)} />
           {!options && sourceSummary && <span>{sourceSummary}</span>}
@@ -504,7 +504,7 @@ export function HandStatus({ job, setJob, quote, csrf, name, threadID }: { job: 
           <textarea id="hand-more-task" className="page-textarea" rows={4} value={more} disabled={sending} aria-invalid={moreError ? true : undefined} onChange={(event) => setMore(event.target.value)} />
           {moreError && <p data-message="error" className="notebook-error">{moreError}</p>}
           <div className="actions">
-            <button type="submit" disabled={sending || more.trim() === ''}>{sending ? 'Sending…' : 'Send more instructions'}</button>
+            <button type="submit" aria-busy={sending || undefined} disabled={sending || more.trim() === ''}>{sending ? 'Sending…' : 'Send more instructions'}</button>
           </div>
         </form>
       </details>}

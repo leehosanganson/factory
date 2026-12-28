@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { nativeField } from './controls.js';
+import { minimumButtonSize, nativeField } from './controls.js';
 import { expect, test, type Page } from './fixture.js';
 import { visitPage } from './navigation.js';
 import { expectNoHorizontalScroll } from './notebook-screens.js';
@@ -402,7 +402,7 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     await openProjects(page, { projects: [project('p2', 'Kitchen', ['recipes'])], address: '#project/p2' });
     const place = page.getByRole('complementary', { name: 'Project activity' }).getByRole('button', { name: 'New ticket' });
     await expect(place).toBeVisible();
-    expect((await place.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect((await place.boundingBox())!.height).toBeGreaterThanOrEqual(await minimumButtonSize(page));
     await expectNoHorizontalScroll(page);
     await place.click();
     await expect(chosen(page)).toHaveText('Kitchen / Recipes');

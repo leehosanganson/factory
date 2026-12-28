@@ -20,7 +20,8 @@ Use [the review checklist](references/checklist.md) before you finish any screen
 ## 1. One job per view
 
 - Name the single job of the screen in one short sentence before you design it (for example "approve or send back this result"). Everything on the first phone screen must serve that job.
-- One primary action per view. On a main page it is the tinted text button at the right of the bar (`page-create`); in a sheet, form or ticket it is the only filled `--action` button. Every other action is secondary (outline or quiet) or lives behind More (`more` icon) or Filter.
+- Use the flat family in `frontend/src/styles/buttons.css`. A page bar creates with blue words (`page-create`). **+ New ticket** aligns with Inbox; on a phone it is a plus. Reserve solid blue for at most one decision per view or dialog. Use Download as the main action when it stands alone and an icon beside Approve. Use grey `secondary` buttons for Cancel, Send back, menus and pickers. Quiet and icon buttons are bare. Use red words for danger and solid red only in the confirmation.
+- Underline the chosen segment without a track. Hover and press change fill, not position. Use `aria-busy` for a waiting action (tint and underline). Disabled buttons have readable text and no edge. Keep blue keyboard focus and field outlines. Controls that need a visible edge keep 3:1 contrast.
 - De-emphasise rather than emphasise. Make secondary text `--muted`, smaller, or remove it. Do not add boxes, borders, or bold to make something stand out; take weight away from its neighbours instead. Status colour lives in the chip and icon, never in a tinted card.
 - Borders, dividers, numbers, and labels must carry information. If removing one loses nothing, remove it.
 - Hide what is empty. An empty section, heading, or list does not render; use one short line and one action for an empty main list, without a picture.
@@ -52,7 +53,7 @@ These budgets are Factory's own rules, not industry numbers. Exceed one only wit
 - Use the shared set in `frontend/src/icons.tsx` (`Icon`, `IconButton`, `IconLink`). Add new glyphs there in the same 24-unit viewBox, 1.6 stroke style at 16px, with rounded corners: about 3 to 4 units on an outer box, 1.5 to 2 on a small part, and no sharp angle. No emoji, no second icon library.
 - Reach for an icon first. If a familiar glyph can say it, show the glyph and drop the word; keep the word in the `label` (tooltip and `aria-label`).
 - Icon only: secondary actions (close, back, more, refresh, filter, copy, download, expand, edit, delete of one item in a list that can be undone or confirmed, Send back in a sticky bar next to a labelled primary; add a glyph such as search to the set before using it). `IconButton` gives the `aria-label` and tooltip from `label`; the label is the text the button would otherwise show.
-- Never an icon beside words in a button, link, menu item, option or `<summary>`. If the words are needed, the icon adds nothing: drop it. If the icon is clear, drop the words. `frontend/e2e/icon-or-words.spec.ts` checks this and lists each exception with its reason: disclosure and select chevrons, the tick on a chosen option, the search glyph in a search field, the page icons in the sidebar (the owner's own request), faces beside names, and status marks (chips, lane and group headings).
+- Never an icon beside words in a button, link, menu item, option or `<summary>`. If the words are needed, the icon adds nothing: drop it. If the icon is clear, drop the words. `frontend/e2e/icon-or-words.spec.ts` checks this and lists each exception with its reason: disclosure and select chevrons, the tick on a chosen option, the search glyph in a search field, the page icons and New ticket plus in the sidebar (the owner's own request), faces beside names, and status marks (chips, lane and group headings).
 - Words only: primary actions, actions that cannot be undone, menus, setup, security, and sign-in screens, and dialog bodies.
 - Every status has an icon. Use one plain state mark without a tinted plate. Do not repeat the lane status.
 
@@ -94,7 +95,7 @@ These eight request states are the only status words. `frontend/src/status.tsx` 
 - Use 14/20px body text, 13px metadata, 14px card titles at 500, 15–16px page titles at 600 and 20px ticket titles. Notes use 28px titles and 16/26px text.
 - Use 7px corners for controls, 8–9px for cards and 12px for menus and dialogs. Glass belongs only on menus. The phone bottom bar is flat with one thin line above it.
 - Use `Page` from `frontend/src/page.tsx` and set only `--page-max`: `--reading-width` (720px) for a note, `--page-width` (960px, centred) for lists, `100%` for the Board and the Calendar. Never give a page its own margins or left edge.
-- Touch targets at least 44px on phone; on desktop aim for 28–30px buttons and navigation and 36px list rows. Inputs use 16px text on phone.
+- Touch targets at least 44px; on desktop use 30px buttons and navigation and 36px list rows. Inputs use 16px text on phone.
 - Use tabular numbers for counts and times.
 
 ## 5a. Standard controls

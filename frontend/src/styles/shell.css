@@ -21,7 +21,7 @@
 .sidebar svg { flex: none; }
 /* The same width as a project's picture, so that every word of the sidebar starts on one line. */
 .nav-icon { display: grid; place-items: center; flex: none; width: 18px; height: 18px; color: var(--muted); }
-:is(a:hover, a[aria-current], button:hover) > .nav-icon { color: inherit; }
+:is(a:hover, a[aria-current], button:hover, .new-request) > .nav-icon { color: inherit; }
 .sidebar nav, .sidebar-footer { display: grid; gap: 2px; }
 .sidebar-footer { position: relative; margin-top: auto; padding-top: 4px; }
 .sidebar-footer .sign-in-off { padding-inline: 10px; font-size: inherit; }
@@ -39,12 +39,10 @@
 @media (min-width: 941px) {
   body:has(.workbench) { background: var(--sunk); }
   .workbench { --sidebar-width: clamp(188px, 16vw, 224px); margin: 7px 7px 7px var(--sidebar-width); min-height: calc(100dvh - 14px); border-radius: var(--radius-lg); outline: 1px solid var(--line); }
-  .sidebar .new-request { margin-bottom: 10px; }
   .sidebar .project-nav { margin-top: 10px; }
   .sidebar .project-nav-head { font: var(--type-small); }
   .sidebar { gap: 6px; padding-block: 6px; position: fixed; inset: 0 auto 0 0; width: var(--sidebar-width); z-index: 10; }
-  .sidebar nav a, .sidebar-footer a, .sidebar-footer .quiet, .sidebar .install-app-menu summary { min-height: var(--button-height); }
-  .sidebar .new-request { min-height: var(--button-height); }
+  .sidebar nav a, .sidebar-footer a, .sidebar-footer .quiet, .sidebar .install-app-menu summary, .sidebar .new-request { min-height: var(--button-height); }
   .sidebar nav, .sidebar-footer { gap: 0; }
   .workbench .selection-action { left: var(--sidebar-width); }
 }
@@ -60,26 +58,19 @@
 .phone-bar svg { width: 22px; height: 22px; }
 .phone-icon { position: relative; display: grid; }
 .phone-icon .count-badge { position: absolute; left: 13px; bottom: 11px; min-width: 20px; padding: 0 5px; background: var(--action); color: var(--on-action); font-size: var(--text); line-height: 20px; box-shadow: 0 0 0 2px var(--panel); }
+.phone-bar #new-request { color: var(--accent); }
+.phone-bar #new-request svg { width: 24px; height: 24px; stroke-width: 2; }
 .phone-bar :is(button, a):hover { background: var(--hover); }
 .phone-bar [aria-current] { color: var(--accent); background: var(--accent-tint); }
-.workbench .phone-bar #new-request { background: transparent; color: var(--accent); box-shadow: none; }
-.workbench .phone-bar #new-request:hover { background-color: var(--hover); }
 .sidebar .count-badge { margin-left: auto; }
 .count-badge[data-count]::after { content: attr(data-count); }
-.icon-action { position: relative; display: inline-grid; place-items: center; vertical-align: middle; flex: none; width: var(--icon-size); min-width: var(--icon-size); max-width: var(--icon-size); min-height: var(--icon-size); padding: 0; border: none; border-radius: var(--radius); background: transparent; color: var(--ink-soft); text-decoration: none; }
-.icon-action > svg { width: 16px; height: 16px; }
-.icon-action:is(:hover, :focus-visible) { background: var(--accent-tint); color: var(--accent); z-index: 3; }
-.icon-action.danger-icon:is(:hover, :focus-visible) { background: var(--bad-tint); color: var(--bad); }
 .icon-hint { position: fixed; inset: auto; margin: 0; border: 0; pointer-events: none; width: max-content; max-width: min(260px, 90vw); overflow-wrap: anywhere; padding: 6px 10px; border-radius: var(--radius); background: var(--ink); color: var(--panel); font: 500 14px/1.4 var(--font-ui); text-align: left; box-shadow: var(--shadow); }
 .icon-hint kbd { margin-left: 8px; color: inherit; background: transparent; border-color: currentColor; }
 button:not(.icon-action) > svg[aria-hidden] { flex: none; }
 .draft-more-slot { display: contents; }
 .draft-more, .draft-options { display: flex; align-items: center; gap: 4px; }
 .draft-options { border-left: 1px solid var(--line); padding-left: 4px; }
-.workbench .draft-more > .icon-action { color: var(--ink); }
 .draft-more [aria-expanded="true"] { background: var(--accent-tint); }
-.workbench .sidebar .new-request { align-self: start; margin-left: 10px; padding-block: 0; border: 1px solid var(--control-hover); background: var(--panel); color: var(--ink); box-shadow: none; font: var(--type-section); }
-.workbench .sidebar .new-request:hover { background: var(--hover); }
 .sidebar-footer .account-trigger { white-space: nowrap; }
 @media (941px <= width < 1200px) { .sidebar-footer .account-trigger { gap: 4px; padding-inline: 6px; } }
 .menu-drawer { position: fixed; inset: 0 auto 0 0; width: min(304px, 86vw); height: 100%; max-height: none; margin: 0; padding: 0; border: none; }
@@ -88,11 +79,6 @@ button:not(.icon-action) > svg[aria-hidden] { flex: none; }
 .sidebar-footer .account-trigger[aria-expanded="true"] > svg[aria-hidden] { transform: none; }
 .account-panel { position: absolute; bottom: 100%; left: 0; right: 0; padding: 4px; display: grid; gap: 2px; }
 .account-panel .theme { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 8px; margin-block: 2px; border-block: 1px solid var(--line); font-weight: 500; }
-.theme-options { display: flex; background: var(--well); border-radius: calc(var(--radius) + 2px); padding: 2px; }
-.theme-options label { position: relative; display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--radius); color: var(--ink-soft); }
-.theme-options input { position: absolute; inset: 0; margin: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.theme-options label:hover { color: var(--ink); }
-.theme-options label:has(:checked) { color: var(--accent); background: var(--thumb); box-shadow: var(--thumb-shadow); }
 .shortcuts p { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .command-menu.confirm-layer { padding: 6px; width: min(460px, 100vw - 32px); }
 .command-menu.confirm-layer::backdrop { background: var(--scrim-strong); }
@@ -115,7 +101,6 @@ button:not(.icon-action) > svg[aria-hidden] { flex: none; }
 .command-page > div:not(.command-title) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 kbd { color: var(--ink-soft); padding: 2px 6px; border: 1px solid var(--line); background: var(--sunk); border-radius: var(--radius-sm); font: inherit; }
 @media (width >= 941px) and (pointer: fine) and (not (any-pointer: coarse)) {
-  .theme-options label { width: 36px; height: 30px; }
   .sidebar .account-panel :is(a, .quiet, summary) { min-height: 36px; padding-inline: 8px; }
 }
 html:has(.menu-drawer[open]) { overflow: hidden; }
