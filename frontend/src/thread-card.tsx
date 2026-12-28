@@ -3,22 +3,21 @@ import { wideLayout } from './layout';
 import { userHref } from './route';
 import { useChangeRequest } from './change-request';
 import { Icon, IconButton, IconLink, type IconName } from './icons';
-import { DueLine, dueDayWords, dueWords } from './thread-due-date';
+import { dueDayWords, dueWords } from './due-dates';
+import { DueLine } from './thread-due-date';
 import { answerPending, requestStatus, StatusChip, type StatusKey } from './status';
 import { UndoChip, useCardTakeBack } from './actions';
 import { ThreadAssigneePicker, assignedAgentLabel, reviewerNote, type ThreadAssign } from './assignee-picker';
 import { AgentNames, Face } from './face';
 import { CardLabels, CardPriority } from './ticket-marks';
 import { ProjectPictureMark } from './project-pictures';
+import { threadLane, type Priority } from './board-order';
 import { useCardFit } from './card-fit';
 import { LiveStep, type AgentStep } from './live-step';
 import { useClockWords } from './card-clock';
 import { plainInline } from './markdown';
 import { deliveryWords, type Delivery } from './work-copy';
 import { personTurn, TurnFace } from './turn';
-
-// Priority is a ticket's urgency; a ticket without one leaves the field out.
-export type Priority = 'urgent' | 'high' | 'medium' | 'low';
 
 // priority, labels and position come from servers with a movable board; position orders a lane, highest first.
 // mine is false for someone else's request in the project listing; those rows are read-only and carry the project alias.
@@ -38,19 +37,6 @@ const canAskCheck = (thread: Thread) => thread.delivery !== 'folder' && requestS
 
 export type CardAction = 'answer' | 'followup' | 'stop' | 'due';
 export type SelectCard = (id: string, action?: CardAction) => void;
-
-// BoardLane is where a request sits on the board: Todo or one of the three lanes, the Failed group above them, or the
-// Done and Stopped rows below them.
-export type BoardLane = 'failed' | 'todo' | 'attention' | 'finished' | 'work' | 'done' | 'stopped';
-
-const lanes: Record<StatusKey, BoardLane> = {
-  todo: 'todo', needs_you: 'attention', review: 'finished', working: 'work', queued: 'work', failed: 'failed', stopped: 'stopped', done: 'done',
-};
-
-export function threadLane(thread: Thread): BoardLane {
-  const key = requestStatus(thread).key;
-  return key === 'failed' && thread.mine === false ? 'done' : lanes[key];
-}
 
 // cardReason is the one short line on a card or an Inbox row that says why it is in its lane, from the list row alone: why a request
 // needs you, or why its run failed. The list carries the question only for the person who can answer it; without it the

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { notify } from './actions';
 import { modalOpen } from './layer';
-import type { BoardLane } from './thread-card';
+import type { BoardLane } from './board-order';
 
 const startDistance = 6;
 const longPressMs = 500;

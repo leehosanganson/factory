@@ -3,7 +3,7 @@ import { useAnnounce } from './announcer';
 import { notebookLoad, notebookLoadsAtOnce, useRequests } from './resource-loads';
 import { Face } from './face';
 import { Icon, IconButton, type IconName } from './icons';
-import { describeSchedule, onReaderClock } from './schedule-words';
+import { describeSchedule, onReaderClock } from './schedule-rules';
 import { LoadingRows, Page } from './page';
 import { FolderName, type FolderLabel } from './folder-names';
 import type { useProjects } from './project-directory';

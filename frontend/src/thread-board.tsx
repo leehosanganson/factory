@@ -1,5 +1,5 @@
 import { Select } from './select';
-import { AgentChip, ThreadCard, threadLabel, threadLane, type BoardLane, type Priority, type SelectCard, type Thread } from './thread-card';
+import { AgentChip, ThreadCard, threadLabel, type SelectCard, type Thread } from './thread-card';
 import { flushSync } from 'react-dom';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -11,14 +11,15 @@ import { loadDrafts, loadFolded, loadTrayOpen, saveDrafts, saveFolded, saveTrayO
 import { assignmentBlock, RequestComposer, type TicketRequest } from './request-composer';
 import type { ThreadAssign } from './assignee-picker';
 import type { Person } from './thread-owner';
-import { compareDue, matchesDueFilter, type DueFilter } from './thread-due-date';
+import { cardMove, gapsFor, laneOrder, ownQuestion, priorities, priorityName, threadLane, type BoardLane, type Priority, type SortOrder } from './board-order';
+import { matchesDueFilter, type DueFilter } from './due-dates';
 import { useNarrowScreen } from './phone-fold';
 import { Icon, IconButton, IconLink, Tooltip, type IconName } from './icons';
 import { MenuButton, useLayer, useShortcut } from './layer';
 import { dockedReview, phoneLayout } from './layout';
-import { answerPending, requestStatus, StateMark, statuses, type StatusKey } from './status';
+import { requestStatus, StateMark, statuses, type StatusKey } from './status';
 import { announce, useAnnounce } from './announcer';
-import { boardLabels, comparePosition, comparePriority, movable, priorities, priorityName, sameLabel, savePlace, useTicketFields } from './ticket-fields';
+import { boardLabels, movable, sameLabel, savePlace, useTicketFields } from './ticket-fields';
 import { BoardLanes } from './board-lanes';
 import { useBoardMove } from './board-move';
 import { CardMenu, type CardMenuView, type Move } from './card-menu';
@@ -53,9 +54,6 @@ const waitsForMe = (thread: Thread) => !!personTurn(thread)?.mine;
 // The lane and the note about hidden requests say "you" only when everything they count waits for you.
 const needsWord = (rows: Thread[]) => rows.every(waitsForMe) ? statuses.needs_you.word : 'Needs attention';
 
-// Others never see the owner's question, so skip those rows in the jump count.
-const ownQuestion = (thread: Thread) => thread.mine !== false && answerPending(thread);
-const attentionRank = (thread: Thread) => ownQuestion(thread) ? 0 : 1;
 type Group = { id: BoardLane; word: string; icon: IconName; tone: string };
 // Todo comes first, then Needs you, Ready to review and Working (with drafts and queued tickets). Failed tickets sit above
 // them as one full-width group. Done is the last column of the full board and a folding row below the lanes elsewhere;
@@ -185,7 +183,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   const [hasWaited, setHasWaited] = useState(false);
   const [ownerFilter, setOwnerFilter] = useState('any');
   // sortOrder 'newest' is the board's own order: by place, which starts newest first. An older server only has newest first.
-  const [sortOrder, setSortOrder] = useState<'newest' | 'due' | 'priority'>('newest');
+  const [sortOrder, setSortOrder] = useState<SortOrder>('newest');
   const [priorityFilter, setPriorityFilter] = useState('any');
   // labelFilter is any, none, or is:<label>.
   const [labelFilter, setLabelFilter] = useState('any');
@@ -387,33 +385,17 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
     observer.observe(button);
     return () => observer.disconnect();
   }, [firstAnswer, threads, query, ownerFilter, dueFilter, priorityFilter, labelFilter, sortOrder, waitingOnly]);
-  const laneRows = (id: BoardLane) => visible.filter(thread => threadLane(thread) === id).sort((a, b) => {
-    const question = id === 'attention' ? attentionRank(a) - attentionRank(b) : 0;
-    const chosen = sortOrder === 'due' ? compareDue(a.due_date, b.due_date) : sortOrder === 'priority' ? comparePriority(a.priority, b.priority) : 0;
-    return question || chosen || (kanban ? comparePosition(a.position, b.position) : 0);
-  });
+  const laneRows = (id: BoardLane) => laneOrder(visible, id, sortOrder, kanban);
+  const spots = (id: string, group: BoardLane) => gapsFor(laneRows(group), id, group);
   const editable = (thread: Thread) => movable(thread) && !!assign && (thread.mine !== false || !!thread.owner_mine);
   const rowOf = (id: string) => threads.find((thread) => thread.id === id);
   const openButton = (id: string) => ticketButtons.current.get(id) ?? null;
-  // Questions stay at the top of Needs you, so a card there moves only among its own kind.
-  const spots = (id: string, group: BoardLane): [number, number] => {
-    const rows = laneRows(group);
-    const own = rows.find((row) => row.id === id);
-    if (!own || group !== 'attention') return [0, rows.length];
-    const kind = rows.filter((row) => attentionRank(row) === attentionRank(own));
-    return [rows.indexOf(kind[0]), rows.indexOf(kind[kind.length - 1]) + 1];
-  };
   // place puts a card in the gap at index of its lane, where 0 is above the first card.
   function place(id: string, group: BoardLane, index: number) {
     const rows = laneRows(group);
-    const [first, last] = spots(id, group);
-    const at = rows.findIndex((row) => row.id === id);
-    if (at < 0 || !assign || index < first || index > last || index === at || index === at + 1) return false;
-    const rest = rows.filter((row) => row.id !== id);
-    const to = index > at ? index - 1 : index;
-    const from = { above: at > first ? rows[at - 1] : undefined, below: at < last - 1 ? rows[at + 1] : undefined };
-    void savePlace(rows[at], { above: to > first ? rest[to - 1] : undefined, below: to < last - 1 ? rest[to] : undefined }, from,
-      `Moved to ${to + 1} of ${rows.length} in ${statuses[laneStatus[group]].word}`, assign);
+    const move = cardMove(rows, id, group, index);
+    if (!move || !assign) return false;
+    void savePlace(move.thread, move.to, move.from, `Moved to ${move.place + 1} of ${rows.length} in ${statuses[laneStatus[group]].word}`, assign);
     requestAnimationFrame(() => openButton(id)?.closest('article')?.scrollIntoView({ block: 'nearest' }));
     return true;
   }
@@ -636,7 +618,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
           <span className="board-owner"><label htmlFor="board-priority-filter">Priority</label><Select listboxLabel="Priority" id="board-priority-filter" value={priorityFilter} onChange={(event) => setPriorityFilter(event.currentTarget.value)}><option value="any">Any priority</option>{priorities.map(({ value, name }) => <option key={value} value={value}>{name}</option>)}<option value="none">No priority</option></Select></span>
           {(labelNames.length > 0 || labelFilter !== 'any') && <span className="board-owner"><label htmlFor="board-label-filter">Label</label><Select listboxLabel="Label" id="board-label-filter" value={labelFilter} onChange={(event) => setLabelFilter(event.currentTarget.value)}><option value="any">Any label</option><option value="none">No labels</option>{labelNames.map((name) => <option key={name} value={`is:${name}`}>{name}</option>)}</Select></span>}
         </>}
-        <span className="board-owner"><label htmlFor="board-sort">Sort</label><Select listboxLabel="Sort" id="board-sort" value={sortOrder} onChange={(event) => setSortOrder(event.currentTarget.value as 'newest' | 'due' | 'priority')}><option value="newest">{kanban ? 'Manual' : 'Newest first'}</option><option value="due">Due date, soonest first</option>{kanban && <option value="priority">Priority, highest first</option>}</Select></span>
+        <span className="board-owner"><label htmlFor="board-sort">Sort</label><Select listboxLabel="Sort" id="board-sort" value={sortOrder} onChange={(event) => setSortOrder(event.currentTarget.value as SortOrder)}><option value="newest">{kanban ? 'Manual' : 'Newest first'}</option><option value="due">Due date, soonest first</option>{kanban && <option value="priority">Priority, highest first</option>}</Select></span>
         <label className="board-search">Search tickets<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by title"/></label>
       </div>
     </section>

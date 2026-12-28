@@ -32,7 +32,7 @@ import { useRecentFolders } from './repository-field';
 import { useRequests } from './resource-loads';
 import { requestStatus } from './status';
 import { threadLabel, type Thread } from './thread-card';
-import { dueDayWords, dueWords } from './thread-due-date';
+import { dueDayWords, dueWords } from './due-dates';
 import './project-page.css';
 
 type Directory = ReturnType<typeof useProjects>;

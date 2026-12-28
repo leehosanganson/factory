@@ -11,7 +11,8 @@ import { ListError, LoadingRows } from './page';
 import { shorten } from './recent-requests';
 import { FolderName, useFolderLabel } from './folder-names';
 import { EditScheduleSheet, type ScheduleDefinition, type ScheduleAssignee } from './schedule-sheet';
-import { describeSchedule, type Fact, Facts, nextWords, onReaderClock, otherZone, plainCron, ScheduleWhen } from './schedule-words';
+import { describeSchedule, nextWords, onReaderClock, otherZone, plainCron } from './schedule-rules';
+import { type Fact, Facts, ScheduleWhen } from './schedule-words';
 import { jobStatus, StatusChip, statusEntry, type StatusKey } from './status';
 import type { Person } from './thread-owner';
 

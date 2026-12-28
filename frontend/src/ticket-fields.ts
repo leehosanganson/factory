@@ -1,27 +1,13 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { runAction } from './actions';
 import type { ThreadAssign } from './assignee-picker';
-import { threadLabel, type Priority, type Thread } from './thread-card';
+import { priorityName, type Priority } from './board-order';
+import { threadLabel, type Thread } from './thread-card';
 
 // A ticket's priority, labels and place on the board are saved here. Each change shows at once, on the card and in the
 // open sheet, and is taken back with a message when the server refuses it. Writes go out one at a time, so quick
 // changes to the same ticket reach the server in the order they were made.
 export type TicketFields = Pick<Thread, 'priority' | 'labels' | 'position'>;
-
-export const priorities: { value: Priority; name: string }[] = [
-  { value: 'urgent', name: 'Urgent' },
-  { value: 'high', name: 'High' },
-  { value: 'medium', name: 'Medium' },
-  { value: 'low', name: 'Low' },
-];
-export const priorityName = (value: Priority | undefined) => priorities.find((priority) => priority.value === value)?.name;
-const priorityRank = (value: Priority | undefined) => {
-  const rank = priorities.findIndex((priority) => priority.value === value);
-  return rank < 0 ? priorities.length : rank;
-};
-export const comparePriority = (a: Priority | undefined, b: Priority | undefined) => priorityRank(a) - priorityRank(b);
-// comparePosition puts the highest position first. A row without one was just created, so it goes on top.
-export const comparePosition = (a: number | undefined, b: number | undefined) => a === b ? 0 : a === undefined ? -1 : b === undefined ? 1 : b - a;
 
 export const maxLabels = 5;
 export const maxLabelLength = 24;

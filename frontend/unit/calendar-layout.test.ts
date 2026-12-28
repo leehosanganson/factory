@@ -1,6 +1,7 @@
-import { expect, test } from '@playwright/test';
-import { fitWeek, follow, moveEvent, oneDay, placeDay, placeWeek, rebase, shifted, whenOn, wholeDays, withClock, withoutClock, type EventFields, type Span } from '../src/calendar-layout.js';
-import { event } from './calendar-mock.js';
+import { test } from 'node:test';
+import { expect } from '@playwright/test';
+import { fitWeek, follow, moveEvent, oneDay, placeDay, placeWeek, rebase, shifted, whenOn, wholeDays, withClock, withoutClock, type EventFields, type Span } from '../src/calendar-layout.ts';
+import type { CalendarEvent } from '../src/calendar-event.ts';
 
 // Monday 14 December 2026.
 const monday = '2026-12-14';
@@ -56,7 +57,7 @@ test('a thing keeps its length when it moves over midnight, a leap day or the ch
 });
 
 test('one day of a series is an event of its own', () => {
-  const series = event('standup', 'Stand-up', '2026-12-14T23:30', '2026-12-15T00:30', { repeat: 'weekday', repeat_until: '2027-02-01' });
+  const series: CalendarEvent = { ...fields('2026-12-14T23:30', '2026-12-15T00:30', { repeat: 'weekday', repeat_until: '2027-02-01' }), id: 'standup', revision: 1, created_by: { id: 'alice', name: 'Alice Ray' }, can_edit: true };
   expect(oneDay(series, '2026-12-31')).toMatchObject({ start: '2026-12-31T23:30', end: '2027-01-01T00:30', repeat: '', repeat_until: '' });
 });
 
