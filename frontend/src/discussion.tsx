@@ -48,7 +48,7 @@ export function ViaByline({ agent, person }: { agent: string; person?: string })
   return <><Face className="comment-avatar agent" name={agent} agent captioned/>{agent}{person && `, for ${person}`}</>;
 }
 
-type Props = DiscussionProps & { children: React.ReactNode; decision?: boolean; thread: Thread; threadJobs: Job[]; threadReadOnly: boolean; threadPending: boolean; noteJobs?: Job[] };
+type Props = DiscussionProps & { todo?: React.ReactNode; run?: (job: Job) => React.ReactNode; agent?: string; details: React.ReactNode; answering: boolean; decision?: boolean; thread: Thread; threadJobs: Job[]; threadReadOnly: boolean; threadPending: boolean; noteJobs?: Job[] };
 
 function skippedNote(entry: Entry) {
   const skip = entry.skipped_replies?.[0];
@@ -94,15 +94,22 @@ function requestWords(body: string, title: string) {
   return said.startsWith(name + '\n') ? said.slice(name.length).trim() : body;
 }
 
-// Keep the owner's current reply and question available if the discussion read fails.
-function jobMessages(jobs: Job[]): Entry[] {
-  const rows: Entry[] = [];
-  for (const job of jobs) {
-    const base = { job_id: job.id, author: job.agent_name || '', author_kind: 'agent' as const, created_at: job.updated_at };
-    if (job.reply) rows.push({ ...base, id: job.id + ':result', kind: 'result', body: job.reply });
-    if (job.awaiting_answer) rows.push({ ...base, id: job.id + ':question', kind: 'question', body: job.awaiting_answer.question });
-  }
-  return rows;
+// The discussion can include a reply even when the run only carries its public fields.
+function RunMessage({ job, agent, publicOnly, entries }: { job: Job; agent?: string; publicOnly: boolean; entries: Entry[] }) {
+  const result = entries.find(row => row.kind === 'result' && row.job_id === job.id);
+  const question = entries.find(row => row.kind === 'question' && row.job_id === job.id);
+  const reply = result?.body ?? (publicOnly ? undefined : job.reply);
+  const asked = question?.body ?? (publicOnly ? undefined : job.awaiting_answer?.question);
+  const author = result ?? question;
+  return <>
+    <div className="discussion-byline">
+      {publicOnly && !author?.author_name ? 'Run' : <AgentChip link={!publicOnly} id={author?.author || job.agent_name} name={author?.author_name || job.agent || agent || 'Any agent'} />}
+      {reply && job.status === 'failed' && <span className="muted">Reply from a failed run</span>}
+      <EntryTime created={author?.created_at ?? job.updated_at} />
+    </div>
+    {reply && <div className="task-reply"><Markdown source={reply} shift={3} breaks />{!publicOnly && job.reply_truncated && <p className="muted">Reply truncated.</p>}</div>}
+    {asked && <p className="discussion-text" data-kind="question">{commentText(asked, question?.mentions)}</p>}
+  </>;
 }
 
 function EntryTime({ created }: { created: string }) {
@@ -110,7 +117,7 @@ function EntryTime({ created }: { created: string }) {
   return <time dateTime={created} title={date.toLocaleString()}>{updatedAgo(date)}</time>;
 }
 
-export function Discussion({ children, decision, thread, threadJobs, threadReadOnly, threadPending, noteJobs = [], readEntries, sendComment }: Props) {
+export function Discussion({ todo, run, agent, details, answering, decision, thread, threadJobs, threadReadOnly, threadPending, noteJobs = [], readEntries, sendComment }: Props) {
   const [entries, setEntries] = useState<Entry[]>();
   const [choices, setChoices] = useState<Mention[]>([]);
   const [failed, setFailed] = useState(false);
@@ -142,10 +149,9 @@ export function Discussion({ children, decision, thread, threadJobs, threadReadO
   // Only "Interrupt" sends a steer note. "Later" is an ordinary comment, which the next run reads.
   const canReadNow = !!running && steerableNow;
   const steerJob = canReadNow && readNow === 'now' ? running : undefined;
-  const canStart = submitter && !steerJob && !!latest && !threadJobs.some(job => ['running', 'queued'].includes(job.status));
+  const canStart = canSendBack(thread, threadJobs, threadReadOnly);
   const hasAgent = !!(thread.agent || thread.assigned_agent || latest?.agent);
-  const answering = canStart && !!latest?.awaiting_answer;
-  // The form changes place when a question is settled, which takes the focus out of it; the typing person keeps it.
+  // Keep focus in the field when a question is settled.
   const held = composer.current?.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined;
   useLayoutEffect(() => {
     if (held?.isConnected && document.activeElement === document.body) held.focus({ preventScroll: true });
@@ -153,7 +159,7 @@ export function Discussion({ children, decision, thread, threadJobs, threadReadO
   const action = steerJob ? 'Send now' : answering ? 'Answer' : canStart ? 'Send back' : 'Comment';
   // Notes on lines go only with Send back, together with the typed text as one message.
   const notes = useLineNotes(thread.id);
-  const going = canSendBack(thread, threadJobs, threadReadOnly) ? notes : [];
+  const going = canStart ? notes : [];
   const linked = links.reduceRight((body, link) => body.slice(0, link.at) + assetLink(link) + body.slice(link.at + link.title.length + 1), text);
   const message = messageWithNotes(linked, going, noteJobs);
   const tooLong = [...message].length > 4000;
@@ -256,7 +262,7 @@ export function Discussion({ children, decision, thread, threadJobs, threadReadO
     }
   }
 
-  const rows = entries ?? (threadReadOnly ? [] : jobMessages(threadJobs));
+  const rows = entries ?? [];
   const firstJob = threadJobs[0];
   const initial = rows.find(entry => entry.kind === 'request' && (!entry.job_id || entry.job_id === firstJob?.id));
   const author = firstJob?.submitter_name || firstJob?.submitted_by;
@@ -264,31 +270,49 @@ export function Discussion({ children, decision, thread, threadJobs, threadReadO
     id: 'origin', kind: 'request', job_id: firstJob?.id, author: author || '', author_kind: 'person', created_at: thread.created_at,
     body: threadReadOnly ? '' : firstJob?.specification?.task ?? '',
   } : undefined);
-  const result = !threadReadOnly && latest?.status === 'succeeded' && !answering
-    ? rows.find(entry => entry.kind === 'result' && entry.job_id === latest.id) ?? jobMessages([latest]).find(entry => entry.kind === 'result') : undefined;
-  // The open question leads, with the answer field right under it, and what was said before follows.
-  const asked = answering ? rows.filter(entry => entry.kind === 'question' && entry.job_id === latest?.id).at(-1) : undefined;
-  const question = answering && <div key="question" className="discussion-question" data-kind="question">
-    <div className="discussion-byline">
-      <AgentChip link id={asked?.author || latest?.agent_name} name={latest!.agent || asked?.author_name || 'Any agent'} />
-      <EntryTime created={asked?.created_at ?? latest!.updated_at} />
-    </div>
-    <p className="discussion-text">{asked ? commentText(asked.body, asked.mentions) : latest!.awaiting_answer!.question}</p>
+  const question = answering && latest && <div className="discussion-question">
+    <RunMessage job={latest} entries={rows} agent={agent} publicOnly={false} />
+    {run?.(latest)}
   </div>;
   // The first run of a ticket a connected agent filed starts with the agent's words, whoever started the run.
   const filed = (entry: Entry) => !!thread.via && entry.kind === 'request' && entry.job_id === threadJobs[0]?.id;
-  const history = rows.filter(entry => entry !== asked && entry !== result && entry !== request);
+  // The server stamps a run's reply and question together. Keep its place even if only the job has arrived.
+  const history: (Entry | Job)[] = [];
+  const jobs = new Map(threadJobs.map(job => [job.id, job]));
+  const placed = new Set<Job>();
+  for (const entry of rows) {
+    if (entry === request) continue;
+    const job = entry.job_id && jobs.get(entry.job_id);
+    if (job && (entry.kind === 'result' || entry.kind === 'question')) {
+      if (!placed.has(job) && !(answering && job === latest)) history.push(job);
+      placed.add(job);
+    } else history.push(entry);
+  }
+  for (const job of threadJobs) {
+    if (placed.has(job) || (answering && job === latest)) continue;
+    if (!threadReadOnly && job !== latest && !job.reply && !job.awaiting_answer && !run?.(job)) continue;
+    const next = history.findIndex(row => Date.parse('kind' in row ? row.created_at : row.updated_at) > Date.parse(job.updated_at));
+    history.splice(next < 0 ? history.length : next, 0, job);
+  }
+  function runRow(job: Job) {
+    const content = run?.(job);
+    const classes = threadReadOnly ? ' thread-job teammate-job' : content ? ' thread-job current-attempt' : '';
+    return <li key={'job:' + job.id} className={'thread-block' + classes} data-kind="result" data-status={job.status}>
+      <RunMessage job={job} entries={rows} publicOnly={threadReadOnly} agent={job === latest ? agent : undefined}/>
+      {content}
+    </li>;
+  }
   // A long discussion opens with its request and the last four messages, however many events stand between those.
-  const fourth = history.filter(entry => entry.kind !== 'status').at(-4);
+  const fourth = history.filter(row => 'kind' in row ? row.kind !== 'status' : placed.has(row) || !threadReadOnly && (row.reply || row.awaiting_answer)).at(-4);
   const earlier = fourth ? history.indexOf(fourth) : 0;
   const fold = earlier >= 3;
-  function messageRow(entry: Entry) {
+  function messageRow(entry: Entry, content?: React.ReactNode) {
     const person = entry.author_name || entry.author;
     const time = <EntryTime created={entry.created_at} />;
     if (entry.kind === 'status') return <li key={entry.id} className="discussion-event">{entry.body}{time}</li>;
     const reply = entry.kind === 'agent_reply';
     const note = skippedNote(entry);
-    const job = threadJobs.find(item => item.id === entry.job_id);
+    const job = entry.job_id ? jobs.get(entry.job_id) : undefined;
     const delivery = deliveryWords(entry, hasAgent);
     const steer = entry.kind === 'steer_note' ? ' steer-state' : '';
     const mark = delivery && deliveryMarks[delivery];
@@ -296,7 +320,7 @@ export function Discussion({ children, decision, thread, threadJobs, threadReadO
     const byline = reply ? <><Face className="comment-avatar agent" name={person} agent captioned/>{person}</> :
       entry.author_kind === 'person' ? <><Face className="comment-avatar" name={person} captioned/>{person}</> :
       <AgentChip name={job?.agent || entry.author_name || 'Any agent'} />;
-    return <li key={entry.id} className={entry.kind === 'request' && !body ? 'is-bare' : undefined} data-kind={entry.kind}>
+    return <li key={content ? 'todo' : entry.id} className="thread-block" data-kind={entry.kind}>
       <div className="discussion-byline">
         {entry.via ? <ViaByline agent={entry.via} person={person}/> : filed(entry) ? <ViaByline agent={thread.via!} person={thread.via_for}/> :
           entry.author && entry.author !== 'automatic' && entry.id !== 'origin' ? <a href={userHref(entry.author_kind, entry.author)}>{byline}</a> : byline}
@@ -310,6 +334,7 @@ export function Discussion({ children, decision, thread, threadJobs, threadReadO
         body && <p className="discussion-text">{entry.kind === 'request' ? mentionText(body, entry.mentions) : commentText(body, entry.mentions)}</p>}
       {delivery && !mark && <small className={'discussion-delivery' + steer} data-unsure={entry.live_state === 'uncertain' || undefined}>{delivery}</small>}
       {note && <small className="discussion-delivery">{note}</small>}
+      {content}
     </li>;
   }
   const list = <ol key="list" className="ticket-discussion" aria-label="Discussion" onClickCapture={event => {
@@ -324,13 +349,14 @@ export function Discussion({ children, decision, thread, threadJobs, threadReadO
         {expanded ? 'Show recent' : `Show ${earlier} earlier`}
       </button>
     </li>}
-    {history.slice(fold && !expanded ? earlier : 0).map(messageRow)}
+    {history.slice(fold && !expanded ? earlier : 0).map(entry => 'kind' in entry ? messageRow(entry) : runRow(entry))}
   </ol>;
   const readNote = readNow === 'now' ? 'The agent pauses, reads this note and carries on with its work kept.' : 'The agent keeps working and reads this when it next starts.';
+  const prompt = canStart && latest?.status === 'failed' ? 'Send back to the agent' : 'Add a comment';
   const form = <form key="composer" ref={composer} className="comment-composer" data-answering={answering || undefined} data-notes={!!going.length || undefined} aria-label="Post to discussion" onSubmit={event => { event.preventDefault(); void send(); }}>
     <TicketTyping id={thread.id} />
-    <label className="visually-hidden" htmlFor="thread-comment">{answering ? 'Your answer' : 'Add a comment'}</label>
-    <CommentField project={thread.project ?? firstJob?.specification?.repository ?? ''} links={links} value={text} change={change} choices={choices} answering={answering} pending={threadPending} ready={ready} optional={!!going.length} />
+    <label className="visually-hidden" htmlFor="thread-comment">{answering ? 'Your answer' : prompt}</label>
+    <CommentField placeholder={prompt} project={thread.project ?? firstJob?.specification?.repository ?? ''} links={links} value={text} change={change} choices={choices} answering={answering} pending={threadPending} ready={ready} optional={!!going.length} />
     {answering || (decision && !going.length)
       ? <button type="submit" className="answer-button" aria-label={answering ? action : 'Send changes'} title={action} disabled={!ready}><Icon name="send"/></button>
       : <button type="submit" className="secondary" disabled={!ready}>{going.length ? `${action} with ${going.length} ${going.length === 1 ? 'note' : 'notes'}` : action}</button>}
@@ -352,17 +378,22 @@ export function Discussion({ children, decision, thread, threadJobs, threadReadO
     {(tooLong && !going.length) || tooLarge ? <p className="error">{tooLong && !going.length ? 'Use 4,000 characters or fewer.' : 'This note is too long. Shorten it.'}</p> : kept && text && <p className="draft-kept" role="note">Draft kept</p>}
   </form>;
 
+  const composerBlock = <div key="composer" className={answering ? 'thread-block answer-block' : 'composer-slot'}>
+    {question}
+    {form}
+  </div>;
   const assets = useLinkedAssets(rows.filter(row => row.kind !== 'request').map(row => row.body).join('\n'));
+  const showRequest = request && (thread.via || request.via || requestWords(request.body, thread.title ?? ''));
   return <AssetLinks value={assets}>
-    {(request || result) && <ol className="ticket-story">
-      {request && messageRow(!firstJob ? { ...request, body: '' } : request)}
-      {result && messageRow(result)}
+    {(showRequest || todo) && <ol className="ticket-story">
+      {request ? messageRow(todo ? { ...request, body: '' } : request, todo) : <li key="todo" className="thread-block" data-kind="request">{todo}</li>}
     </ol>}
-    {children}
-    {/* Keys keep the field and its text when the order changes. */}
-    {answering ? [question, form, list] : [list, form]}
+    {threadReadOnly && <p className="teammate-callout" role="note"><strong>Read only.</strong> You can comment, but only the submitter can send work back.</p>}
+    {list}
+    {composerBlock}
     {failed && <div className="discussion-error">Could not refresh comments.
       <button type="button" className="secondary" onClick={() => { setFailed(false); setRetry(retry + 1); }}>Retry</button>
     </div>}
+    {details}
   </AssetLinks>;
 }

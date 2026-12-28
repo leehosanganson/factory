@@ -358,7 +358,7 @@ test('sending a follow-up says so in plain words and lists it as the next reques
   await expect(review.getByRole('heading', { level: 2 })).toBeVisible();
   // The card under the pointer shows its own Send back on hover, so use the one in the review.
   await expect(review.getByRole('button', { name: 'Send back' })).toBeVisible({ timeout: 15000 });
-  await page.getByPlaceholder('Add a comment').fill('Second request in the same Thread');
+  await review.getByRole('textbox', { name: 'Send back to the agent' }).fill('Second request in the same Thread');
   // The notice is dropped once a board refresh shows the request has moved on. The fixture's follow-up can finish
   // before the first refresh after sending, so board refreshes wait until the notice has been seen.
   let showBoard!: () => void;

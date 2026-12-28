@@ -60,7 +60,7 @@
 .more-checks > summary > span { flex: 1; min-width: 0; }
 .check-results .check-detail { margin: 0 0 var(--space-1); padding: 0 var(--space-2) 0 var(--space-12); line-height: 1.5; color: var(--ink-soft); }
 .check-results code { font-size: var(--text); color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
-.check-output { margin: 0 var(--space-2) var(--space-2); padding-block: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--sunk); }
+.check-output { margin: 0 0 var(--space-2); padding-block: var(--space-2); background: var(--sunk); }
 /* Twelve whole lines, so the box never cuts one in half where it starts. */
 .check-output > pre { max-height: 240px; overflow-y: auto; margin: 0; padding: 0 12px; color: var(--ink); font: .875rem/20px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* The top fades while there is more above. Output that fits has no scroll timeline, so it never fades. */
@@ -118,6 +118,7 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
 .workbench .thread-review .decision-actions :is(.check-mark, .file-total, a.result-place) { font: var(--type-small); color: var(--ink-soft); margin: 0; padding-inline: 4px; }
 .workbench .thread-review .decision-actions .check-mark[data-check="passed"] > svg:first-child { color: var(--ok); }
 .workbench .thread-review .decision-actions .check-mark[data-check="failed"] > svg:first-child { color: var(--bad); }
+.workbench .thread-review .decision-actions > .download-link.icon-action:first-child { margin-inline-start: calc((20px - var(--icon-size)) / 2); }
 .workbench .decision-actions a.result-place:hover { text-decoration: underline; }
 .latest-label { border-top: 1px solid var(--line); padding-top: var(--space-3); font-weight: 500; }
 .decision-block .approve-note { color: var(--ink-soft); font-weight: 500; }
@@ -207,7 +208,8 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
 .ticket-state:has(.state-needs_you) > svg { color: var(--warn); }
 .ticket-state:has(.state-working) > svg { color: var(--accent); }
 .ticket-state:has(.state-review) > svg { color: var(--review); }
-.todo-ticket .decision-actions:only-child { padding-top: var(--space-3); }
+.workbench .thread-job.todo-ticket { padding: 0; border: 0; }
+.todo-ticket .decision-actions { justify-content: flex-end; padding-top: var(--space-3); border-top: 1px solid var(--divider); }
 .ticket-state:has(.state-failed) > svg { color: var(--bad); }
 .thread-result .ticket-state { display: inline-flex; align-items: center; gap: 6px; }
 .workbench .ticket-facts :is(.ticket-state, .ticket-chip, .assignee-trigger, .ticket-marks > .mark-chip) {
@@ -221,17 +223,15 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
 .workbench .ticket-facts .mark-priority[data-priority=urgent] { color: var(--bad); }
 .workbench .ticket-facts .mark-priority[data-priority=high] { color: var(--warn); }
 .workbench .thread-result > :is(.thread-due, .thread-goal) { margin: 0 0 24px; padding: 12px; background: var(--well); border-radius: var(--radius-md); }
-.workbench .thread-result .current-attempt { padding: 0; border: none; gap: 12px; }
-.current-attempt > .agent-byline:first-child { margin-top: var(--space-3); }
-.current-attempt .agent-byline { display: flex; align-items: center; justify-content: space-between; font: var(--type-item); }
-.agent-byline time { font: var(--type-small); color: var(--muted); }
 .current-attempt .step-track { flex: 1; max-width: 200px; gap: 4px; }
 .current-attempt .step-track > span { flex: 1; width: auto; height: 6px; border-radius: 4px; }
 .workbench .decision-block .ticket-choice { justify-content: flex-end; gap: 8px; position: sticky; bottom: 0; z-index: 1; background: var(--paper); padding-block: 8px; margin-bottom: -8px; }
 .workbench .ticket-choice button { padding-inline: var(--space-3); min-height: var(--button-height); }
 .workbench .thread-review .ticket-task { font: var(--type-read); }
-.workbench .thread-result .document-result { font: var(--type-read); }
-.workbench .thread-result .document-result > .markdown { font: inherit; }
+.workbench .thread-result .document-result { --page-edge: 0px; background: transparent; border: 0; padding: var(--space-1) 0; }
+.workbench .thread-result .document-result[data-notes] { padding-right: var(--space-6); }
+.workbench .thread-result .document-block > .line-note-add { left: auto; right: calc(-1 * var(--space-6)); }
+.workbench .thread-result :is(.task-reply, .document-result) > .markdown { font: var(--type-read); }
 .workbench .thread-result .markdown :is(h1,h2,h3,h4) { font: var(--type-section); }
 .workbench .thread-result .page-picture img { max-height: 65vh; }
 .workbench .request-peek .request-details { margin-top: 12px; border: 0; }
@@ -242,6 +242,9 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
   .workbench .peek-actions { padding: calc(12px + env(safe-area-inset-top)) 8px 4px 16px; position: relative; }
   .workbench .peek-actions .peek-handle { top: 0; height: 20px; }
   .workbench .request-peek .thread-review { padding: 8px 16px max(16px, env(safe-area-inset-bottom)); }
+  .workbench .thread-review .decision-actions:has(> .ask-check) { column-gap: var(--space-1); }
+  .workbench .thread-review .decision-actions:has(> .ask-check) > :is(.check-mark, .file-total, a.result-place) { padding-inline: 0; min-width: 44px; gap: var(--space-1); }
+  .workbench .thread-review .decision-actions > .ask-check { padding-inline: var(--space-2); font: var(--type-small); }
   .workbench .thread-result .ticket-choice button { flex: 1 1 calc(50% - 4px); min-width: 0; min-height: 44px; padding-inline: 8px; }
   .workbench .decision-block .ticket-choice { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
   .workbench .thread-result .ticket-facts button { min-width: 44px; min-height: 44px; }
@@ -273,7 +276,6 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
 .workbench .thread-result .ticket-facts button.mark-chip:hover { background: var(--hover); }
 .thread-result .ticket-properties .mark-chip + [data-mark=labels]:not([aria-expanded=true]) { color: var(--muted); }
 .workbench .ticket-facts .state-done { color: var(--ok); }
-.thread-result .agent-byline > .ticket-agent { color: var(--ink); }
 .assignee-menu[data-search] .assignee-group-name { padding-block: 8px; }
 .assignee-menu[data-search] .assignee-group-name span { font-weight: 400; }
 .assignee-menu[data-search] input:focus-visible { outline-offset: -2px; }

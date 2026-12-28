@@ -99,8 +99,8 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .workbench .ticket-project { flex: none; white-space: nowrap; }
 .workbench .ticket-label .ticket-due { flex: none; margin-left: auto; white-space: nowrap; }
 .workbench .ticket-label .ticket-due ~ .ticket-when { margin-left: 0; }
-.workbench .ticket-owner, .agent-byline, .ticket-agent { display: inline-flex; align-items: center; gap: 5px; }
-.agent-byline, .ticket-agent { min-width: 0; max-width: 100%; color: var(--accent); }
+.workbench .ticket-owner, .ticket-agent { display: inline-flex; align-items: center; gap: 5px; }
+.ticket-agent { min-width: 0; max-width: 100%; color: var(--accent); }
 .agent-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ticket-progress { display: inline-flex; flex: none; align-items: center; gap: 8px; }
 .ticket-progress .ticket-state { overflow-wrap: normal; }

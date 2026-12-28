@@ -128,11 +128,13 @@ test('on a phone the branch and checks precede the shared Send back and Approve 
   const sendBack = review(page).getByRole('button', { name: 'Send back', exact: true });
   const [first, second, below] = [await box(approve), await box(sendBack), await box(link)];
   const check = await box(ask);
-  expect(check.width).toBeGreaterThan(340);
+  expect(check.width).toBeLessThan(first.width);
   expect(check.height).toBeGreaterThanOrEqual(44);
   expect(check.y + check.height).toBeLessThanOrEqual(first.y);
   expect([second.y, second.width, second.height]).toEqual([first.y, first.width, first.height]);
-  expect(first.width + second.width).toBeGreaterThan(340);
+  const row = await box(review(page).locator('.ticket-choice'));
+  expect(second.x).toBe(row.x);
+  expect(first.x + first.width).toBe(row.x + row.width);
   expect(below.y + below.height).toBeLessThanOrEqual(first.y);
   // A long name breaks; the number stays whole.
   expect((await box(link.locator('.result-number'))).height).toBeLessThan(30);

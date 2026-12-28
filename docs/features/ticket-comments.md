@@ -1,6 +1,6 @@
 # Ticket comments
 
-Open **Ticket review** to read or add to a ticket's discussion. Each ticket (Thread) has one timeline. It shows the request, comments, questions, agent replies and Job status events, oldest first. Long discussions show the opening request and the last four messages, with the events between them. Select **Show … earlier** to read the full history, then **Show recent** to fold it again. If comments fail to load, select **Retry** without losing your draft. Earlier answers stay in the discussion. A comment that started a Job appears once, not again as a request.
+Open **Ticket review** to read or add to a ticket's discussion. Each ticket (Thread) has one timeline. The request comes first. Questions, answers, comments and replies from every run follow in time order. Each message has its own block, with the name and time above the text. An open question and its answer field share one amber block. Answered questions look like other messages. Events such as **Queued** sit on plain lines. Long discussions show the last four messages and the events between them. Select **Show … earlier** to read the full history, then **Show recent** to fold it again. If comments fail to load, select **Retry** without losing your draft. A comment that started a Job appears once, not again as a request.
 
 ## Sending a comment
 
@@ -36,7 +36,7 @@ When the running agent can read notes now, the composer shows two choices, **Int
 
 ## Mentions
 
-Select **@** or type `@` in a comment. **Users** lists people who can read the ticket and agents that are ready. **Assets** lists work in this project. Type part of a name or an ID such as `142` or `A-142`. Tap a suggestion or use Up and Down, then Enter or Tab. Escape closes the list. The timeline shows a person or code icon beside each matched mention.
+Type `@` in a comment. **Users** lists people who can read the ticket and agents that are ready. **Assets** lists work in this project. Type part of a name or an ID such as `142` or `A-142`. Tap a suggestion or use Up and Down, then Enter or Tab. Escape closes the list. The timeline shows a person or code icon beside each matched mention.
 
 Pick an asset and the draft shows `@Order the soil`. Reloading this tab or trying again after a failed send keeps the pick. Edit those words to turn the pick into plain text. Sending an unchanged pick makes an [asset link](rest-web-ui.md#asset-ids), not a mention.
 

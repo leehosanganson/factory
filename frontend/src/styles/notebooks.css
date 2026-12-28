@@ -295,7 +295,6 @@
 .settings-page, #add-project { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
 .workbench .settings-page .narrow { max-width: none; width: 100%; margin-block: 0; }
 .thread-result > :is(.earlier-attempts, .submitted-specification, .save-template, .repeat-schedule, .thread-goal, .technical-details) { margin: var(--space-4) 0 0; }
-.workbench .thread-job.current-attempt { padding-bottom: 0; }
 .notebook-page > h1 { margin: 0; }
 .workbench .notebook-page > .page-tools { margin: 0; }
 .page-tools { display: flex; flex-wrap: wrap; gap: 10px; }
