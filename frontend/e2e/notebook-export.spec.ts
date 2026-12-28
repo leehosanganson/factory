@@ -127,6 +127,10 @@ test('the page says the Word file is being prepared after its menu closes', asyn
   const status = page.locator('[data-message="note"]').filter({ hasText: 'Preparing the Word file…' });
   await expect(status).toBeVisible();
   await downloadMenu(page).click();
+  const formatting = page.locator('.page-tools').getByRole('button', { name: 'Formatting', exact: true });
+  if (await formatting.getAttribute('aria-pressed') === 'false') { await formatting.click(); await downloadMenu(page).click(); }
+  await formatting.hover();
+  await expect(formatting).toHaveCSS('background-color', await colour(page, 'accent-tint'));
   const word = page.getByRole('button', { name: 'Preparing the Word file…' });
   await expect(word).toBeDisabled();
   await word.hover();

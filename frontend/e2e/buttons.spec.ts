@@ -40,6 +40,11 @@ for (const colorScheme of ['light', 'dark'] as const) test(`hover and pressed fi
     fills.push(states);
   }
   expect(fills.at(-1)).toEqual(fills.at(-2));
+  // A choice that cannot be picked now does not react.
+  const radio = page.locator('#samples label');
+  await radio.locator('input').evaluate((input: HTMLInputElement) => { input.disabled = true; });
+  await radio.hover();
+  await expect(radio).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 });
 
 for (const touch of [false, true]) test.describe(touch ? 'touch' : 'mouse', () => {
