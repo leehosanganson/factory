@@ -17,6 +17,11 @@ func TestThreadCriteria(t *testing.T) {
 			t.Fatalf("%s: %d %s", bad, res.Code, res.Body)
 		}
 	}
+	for _, body := range []string{strings.Replace(create, "false", "true", 1), `{"repository":"widget","task":"Plant","start":true}`} {
+		if res := w.askWith(bobToken, "POST", "/v1/threads", body, w.key(), 1); res.Code != 400 {
+			t.Fatalf("start true: %d %s", res.Code, res.Body)
+		}
+	}
 	var created struct {
 		Thread struct {
 			ID string `json:"id"`
