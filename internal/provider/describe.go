@@ -156,16 +156,14 @@ func (c Change) Summary() string {
 	for _, check := range c.Checks {
 		fmt.Fprintf(&body, "- %s `%s` %s\n", checkMark(check.Outcome), oneLine(neutralize(strings.ReplaceAll(check.Name, "`", "'")), 120), checkWords(check.Outcome))
 	}
-	body.WriteString("\n---\n\nOpened by Factory job `" + c.JobID + "`. An AI agent wrote this change. Review it before you merge.")
-	if c.agentTitle != "" {
-		// Raw HTML such as an open <details> can hide everything that follows it.
-		description := strings.ReplaceAll(neutralize(c.agentBody), "<", "&lt;")
-		footer := "\n" + body.String()
-		if room := maxSummaryBytes - len(footer); room >= len(cutNote) {
-			return clip(description, room) + footer
-		}
+	notice := "Opened by Factory job `" + c.JobID + "`. An AI agent wrote this change. Review it before you merge."
+	if c.agentTitle == "" {
+		return clip(body.String()+"\n---\n\n"+notice, maxSummaryBytes)
 	}
-	return clip(body.String(), maxSummaryBytes)
+	// Even a cut code block can hide everything after it.
+	body.WriteString("\n" + notice + "\n\n---\n\n")
+	body.WriteString(strings.ReplaceAll(c.agentBody, "<!-- factory-job:", "&lt;!-- factory-job:"))
+	return clip(strings.TrimSpace(body.String()), maxSummaryBytes)
 }
 
 // changedSentence says what changed in the words the result page uses, so the pull request matches it.

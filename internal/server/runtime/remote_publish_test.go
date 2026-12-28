@@ -116,7 +116,7 @@ func testRemoteHarnessPublication(t *testing.T, checkPasses, intentAcknowledged,
 	}
 	if agentText {
 		got := publisher.last
-		if finished.HandIn != nil || got.Title != "fix(worker): verify" || !strings.HasPrefix(got.Summary, "Result ") || strings.Contains(got.Summary, "test-secret") || !strings.Contains(got.Summary, "From issue acme/issues#12.") || !strings.Contains(got.Summary, "✅ `test -f verified-result` passed") {
+		if finished.HandIn != nil || got.Title != "fix(worker): verify" || !strings.Contains(got.Summary, "\n---\n\nResult ") || strings.Contains(got.Summary, "test-secret") || !strings.HasPrefix(got.Summary, "From issue acme/issues#12.") || !strings.Contains(got.Summary, "✅ `test -f verified-result` passed") {
 			t.Errorf("unexpected publication: %q %q", got.Title, got.Summary)
 		}
 		return

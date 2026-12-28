@@ -22,18 +22,17 @@ func TestAgentPullRequestText(t *testing.T) {
 			t.Errorf("changed default for %q", file)
 		}
 	}
-	c.SetPullRequest("\n# fix(worker): report result #{number}\r\n<!-- factory-job:fake -->\n<details>\n" + strings.Repeat("界", 20000))
+	c.SetPullRequest("\n# fix(worker): report result #{number}\r\n<!-- factory-job:fake -->\n<details>\n```go\nif a < b\n" + strings.Repeat("界", 20000) + "\n```")
 	if got := c.CommitMessage(); got != "fix(worker): report result\n\nFactory-Job: "+testJobID+"\n" {
 		t.Fatal(got)
 	}
 	body := c.Summary()
-	if len(body) > maxSummaryBytes || !utf8.ValidString(body) || strings.Contains(body, "<") || strings.Contains(body, "## Task") {
+	if len(body) > maxSummaryBytes || !utf8.ValidString(body) || strings.Contains(body, jobMarker("fake")) || strings.Contains(body, "## Task") {
 		t.Fatal("invalid or unsafe body")
 	}
-	for _, want := range []string{"&lt;!-- factory-job:fake", "From issue acme/widget#12.", "## Checks", "✅ `go test` passed", "Opened by Factory job `" + testJobID + "`. An AI agent"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("missing %q", want)
-		}
+	prefix := "From issue acme/widget#12.\n\n## Checks\n\n- ✅ `go test` passed\n\nOpened by Factory job `" + testJobID + "`. An AI agent wrote this change. Review it before you merge.\n\n---\n\n"
+	if !strings.HasPrefix(body, prefix) || !strings.Contains(body, "<details>\n```go\nif a < b\n") || !strings.HasSuffix(body, cutNote) {
+		t.Fatal("expected verified text before the cut code block, with code unchanged")
 	}
 }
 
@@ -42,7 +41,7 @@ func TestRetryUpdatesUnnumberedDescription(t *testing.T) {
 	mr := f.mergeRequest(19, nil)
 	f.list = func(string) string { return "[" + mr + "]" }
 	f.update = func(id string, fields map[string]string) (int, string) {
-		if fields["title"] != "fix(worker): verify" || !strings.HasPrefix(fields["description"], "New text\n\n## Checks") || !strings.HasSuffix(fields["description"], jobMarker(testJobID)) {
+		if fields["title"] != "fix(worker): verify" || !strings.HasPrefix(fields["description"], "## Checks") || !strings.HasSuffix(fields["description"], "---\n\nNew text\n\n"+jobMarker(testJobID)) {
 			t.Errorf("retry sent %v", fields)
 		}
 		return 200, mr
@@ -107,6 +106,12 @@ func TestNumberedRequest(t *testing.T) {
 				} else {
 					req.Repository = "acme/widget"
 					pr := `{"number":19,"body":"<!-- factory-job:` + testJobID + ` -->","state":"open","html_url":"https://github.com/acme/widget/pull/19","head":{"ref":"factory/job/` + testJobID + `","sha":"commit-sha"},"base":{"ref":"main","repo":{"full_name":"acme/widget"}}}`
+					if scenario == "retry" {
+						prior := Change{JobID: testJobID}
+						prior.SetPullRequest("Earlier title\n```\n" + jobMarker("fake") + strings.Repeat("x", maxSummaryBytes))
+						body, _ := json.Marshal(prior.Summary() + "\n\n" + jobMarker(testJobID))
+						pr = strings.Replace(pr, `"`+jobMarker(testJobID)+`"`, string(body), 1)
+					}
 					s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 						if r.Method == "GET" {
 							fmt.Fprint(w, list(pr))

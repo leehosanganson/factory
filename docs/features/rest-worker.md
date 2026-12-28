@@ -197,7 +197,9 @@ When a run publishes a GitHub pull request or GitLab merge request, the agent ca
 
 The Worker reads this file even when the agent cannot make notes or tickets. It removes secrets and never sends the file to the Controller or counts it against the limits for notes and tickets. This works without a sandbox and in the host and Docker sandboxes. Update the Docker helper image with the Worker. A run that does not publish ignores the file.
 
-The Worker uses the default title and body if the file is missing, is not a plain UTF-8 file, has a link or a second name, or exceeds 512 KiB. It also uses the defaults if the title is empty or exceeds 100 characters or 256 bytes. Otherwise it uses the agent's text. It escapes raw HTML and cuts long descriptions to leave room for the source issue when known, Factory's check results and the closing note naming the job and the AI agent's role.
+The Worker uses the default title and body if the file is missing, is not a plain UTF-8 file, has a link or a second name, or exceeds 512 KiB. It also uses the defaults if the title is empty or exceeds 100 characters or 256 bytes. Otherwise it uses the agent's title.
+
+Factory lists the source issue when known, the check results and a note naming the job and the AI agent's role. A line separates these facts from the agent's description below. Factory keeps the Markdown and HTML as written, except that it blocks imitation job markers and cuts long descriptions.
 
 Use `{number}` for the request's own number, for example `fix(worker): report the result #{number}`. The commit and opening title omit the number. Once GitHub or GitLab confirms the request, the Worker tries once to fill in the number in the title and description. It does the same if a retry finds the open request. If that edit fails, the run still records the request as published. Edit the text on GitHub or GitLab if needed.
 
