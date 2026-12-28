@@ -6,6 +6,11 @@ Feature: People and agents in one team
     And I am signed in
     And the project "Garden"
 
+  Scenario: Join with an email and a starting password
+    When I add "Nina Park" with the email "nina@example.com"
+    And "Nina Park" signs in with the starting password and chooses a new one
+    Then "Nina Park" sees the Board
+
   Scenario: Open an invite link and find the shared project
     When I invite "sam"
     And "sam" opens the link and chooses a password

@@ -81,7 +81,7 @@
 }
 :root[data-theme="dark"] { color-scheme: dark; }
 /* One floating surface for every menu, popover and dialog. It hands its lighter layer to the controls inside. */
-:where(.account-panel, .page-more-menu, .board-filters, .assignee-picker > .assignee-menu, .select-picker > .select-list, .assignee-sheet, .download-options, .install-app-pop, .field-hint, .goal-filters, .team-actions, .confirm-layer, .request-composer, .mention-list, .live-instruct-agents, .live-suggest-pop, .card-popover) {
+:where(.account-panel, .page-more-menu, .board-filters, .assignee-picker > .assignee-menu, .select-picker > .select-list, .assignee-sheet, .download-options, .install-app-pop, .field-hint, .goal-filters, .confirm-layer, .request-composer, .mention-list, .live-instruct-agents, .live-suggest-pop, .card-popover) {
   --panel: var(--raised); --line: var(--raised-line); --hover: var(--raised-hover); --glass: color-mix(in srgb, var(--panel) var(--see-through), transparent);
   border: 0; border-radius: var(--radius-lg); background: var(--glass); backdrop-filter: var(--blur); color: var(--ink); box-shadow: var(--shadow);
 }

@@ -10,7 +10,7 @@ export function AccountName(props: NameProps) {
 }
 
 // NameForm is one name with its own save button. The server says what is wrong with a name.
-export function NameForm({ name, csrf, saved, id, className, label, path, action, done, failure }: NameProps & { id: string; className?: string; label: ReactNode; path: string; action: string; done: string; failure: string }) {
+export function NameForm({ name, csrf, saved, id, collapsed, className, label, path, action, done, failure }: NameProps & { id: string; collapsed?: boolean; className?: string; label: ReactNode; path: string; action: string; done: string; failure: string }) {
   const [value, setValue] = useState(name);
   // A name saved in another tab replaces the one here, unless the person is typing a new one.
   const [known, setKnown] = useState(name);
@@ -45,10 +45,12 @@ export function NameForm({ name, csrf, saved, id, className, label, path, action
       setBusy(false);
     }
   }
+  const message = error && <p id={`${id}-error`} className="entry-field-error" data-message="error">{error}</p>;
+  if (collapsed) return message || null;
   return <form className={`${className ? `${className} ` : ''}account-name`} onSubmit={event => { event.preventDefault(); void save(); }}>
     {label}
     <div className="account-name-row"><input id={id} value={value} onChange={event => setValue(event.target.value)} disabled={busy} aria-invalid={!!error} aria-describedby={error ? `${id}-error` : undefined}/>
       <button type="submit" aria-busy={busy || undefined} disabled={busy || value.trim() === name}>{busy ? 'Saving…' : action}</button></div>
-    {error && <p id={`${id}-error`} className="entry-field-error" data-message="error">{error}</p>}
+    {message}
   </form>;
 }

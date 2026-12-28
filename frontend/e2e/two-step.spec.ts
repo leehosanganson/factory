@@ -51,7 +51,7 @@ const signOut = (page: Page) => page.getByRole('button', { name: 'Sign out', exa
 
 async function signInWithPassword(page: Page, url: string, username: string, password: string) {
   await page.goto(url);
-  await page.getByLabel('Username', { exact: true }).fill(username);
+  await page.getByLabel('Email or username', { exact: true }).fill(username);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 }
@@ -67,11 +67,13 @@ test('a teammate turns on two-step sign-in, signs in with a code or a recovery c
   await expect(signOut(page)).toBeVisible();
   await visitSettings(page, 'users');
   await page.getByRole('button', { name: 'Invite', exact: true }).click();
-  await page.getByText('Add with a starting password', { exact: true }).click();
-  await teammateCard(page).getByLabel('Name', { exact: true }).fill('Sasha Okafor');
-  await teammateCard(page).getByLabel('Username to sign in with', { exact: true }).fill('sasha');
-  await teammateCard(page).getByRole('button', { name: 'Add person', exact: true }).click();
+  await page.getByRole('button', { name: 'Add person', exact: true }).click();
+  await page.getByRole('button', { name: 'Use username' }).click();
+  await page.getByRole('dialog').getByLabel('Name', { exact: true }).fill('Sasha Okafor');
+  await page.getByRole('dialog').getByLabel('Username to sign in with', { exact: true }).fill('sasha');
+  await page.getByRole('dialog').getByRole('button', { name: 'Add person', exact: true }).click();
   const starting = (await teammateCard(page).locator('.teammates-issued .teammates-password code').textContent()) ?? '';
+  await page.getByRole('button', { name: 'Done, I have passed it on' }).click();
   await openAccount(page);
   await signOut(page).click();
   const password = 'sasha keeps the lighthouse 2026';
@@ -189,8 +191,8 @@ test('a teammate turns on two-step sign-in, signs in with a code or a recovery c
   const row = teammateCard(page).locator('li', { hasText: 'Sasha Okafor' });
   await expect(row.getByText('Two-step sign-in on', { exact: true })).toBeVisible();
   await row.getByRole('button', { name: 'Actions for Sasha Okafor' }).click();
-  await row.getByRole('button', { name: 'Reset two-step sign-in', exact: true }).click();
-  const confirm = row.getByRole('group', { name: 'Reset two-step sign-in for Sasha Okafor' });
+  await page.getByRole('dialog').getByRole('button', { name: 'Reset two-step sign-in', exact: true }).click();
+  const confirm = page.getByRole('group', { name: 'Reset two-step sign-in for Sasha Okafor' });
   await expect(confirm).toBeVisible();
   await expect(confirm.getByRole('button', { name: 'Reset two-step sign-in', exact: true })).toBeFocused();
   await confirm.getByRole('button', { name: 'Reset two-step sign-in', exact: true }).click();
