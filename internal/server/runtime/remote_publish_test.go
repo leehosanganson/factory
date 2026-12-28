@@ -56,8 +56,8 @@ func testRemoteHarnessPublication(t *testing.T, checkPasses, intentAcknowledged,
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				t.Error(err)
 			}
-			if len(operations) != 0 || readDownloadZip(t, body.Zip)["change.bundle"] == "" {
-				t.Error("expected bundle before publication")
+			if readDownloadZip(t, body.Zip)["change.bundle"] == "" {
+				t.Error("expected a private bundle")
 			}
 			operations = append(operations, r.URL.Path)
 			_, _ = w.Write([]byte(`{"status":"recorded"}`))
@@ -106,21 +106,18 @@ func testRemoteHarnessPublication(t *testing.T, checkPasses, intentAcknowledged,
 		})
 	}
 	err = runRemoteHarnessAttempt(context.Background(), context.Background(), func() {}, heartbeat, config, client, claim, runner, root, resolvedTempDir(t), client.publisher, "")
-	if len(operations) == 0 || filepath.Base(operations[0]) != "download" {
-		t.Fatal("missing private copy", operations)
-	}
-	operations = operations[1:]
+
 	if len(finished.Evidence.Changes) != 1 || finished.Evidence.Changes[0] != (restjobs.ChangedFile{Path: "verified-result", Added: 1, Preview: "@@ -0,0 +1 @@\n+actual change\n\\ No newline at end of file\n"}) || finished.Evidence.ChangesTruncated {
 		t.Fatalf("finished evidence does not list verified-result: %+v", finished.Evidence)
 	}
 	if !checkPasses {
-		if err != nil || publisher.calls != 0 || finished.Status != restjobs.StatusFailed || finished.Publication != nil || len(operations) != 1 || filepath.Base(operations[0]) != "finish" {
+		if err != nil || publisher.calls != 0 || finished.Status != restjobs.StatusFailed || finished.Publication != nil || len(operations) != 2 || filepath.Base(operations[0]) != "download" || filepath.Base(operations[1]) != "finish" {
 			t.Fatalf("failed checks permitted publication: %+v %+v %v calls=%d", operations, finished, err, publisher.calls)
 		}
 		return
 	}
 	if !intentAcknowledged {
-		if err != nil || publisher.calls != 0 || finished.Status != restjobs.StatusFailed || len(operations) != 2 {
+		if err != nil || publisher.calls != 0 || finished.Status != restjobs.StatusFailed || len(operations) != 3 || filepath.Base(operations[0]) != "provider-intent" || filepath.Base(operations[1]) != "download" || filepath.Base(operations[2]) != "finish" {
 			t.Fatalf("publication despite rejected intent: %+v %+v %v", operations, finished, err)
 		}
 		return

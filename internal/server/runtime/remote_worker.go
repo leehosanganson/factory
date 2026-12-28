@@ -723,10 +723,12 @@ func (c *remoteWorkerClient) saveDownload(ctx context.Context, attempt remoteWor
 		}
 		if content == nil {
 			var err error
-			content, err = buildDownload(ctx, worktree, title, &info)
+			attemptInfo := info
+			content, err = buildDownload(ctx, worktree, title, &attemptInfo)
 			if err != nil {
 				continue
 			}
+			info = attemptInfo
 			if content == nil && !info.TooLarge && info.LeftOut == 0 {
 				return false
 			}

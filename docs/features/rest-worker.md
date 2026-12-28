@@ -404,7 +404,7 @@ environment.etc = {
 
 ### Private copies
 
-With a matching Controller, the Worker tries to send a private zip before publication. It reserves 15 seconds for publication and logs when it must skip the copy. After a failed, stopped or timed-out run it also tries to commit and copy unfinished code. A failed upload does not stop publication. Folder projects and notebooks use their own storage.
+With a matching Controller, the Worker publishes first. If publication fails or the run fails, stops or times out, the Worker has a separate 30 seconds to save a private zip. It builds the unfinished change in a temporary Git index against the original project commit, without adding it to the ticket branch. Successful publication needs no private zip. Folder projects and notebooks use their own storage.
 
 The zip includes changed files, a patch and `change.bundle`. The readme names the original project commit, even if a previous push never arrived. Ordinary downloads include unfinished files from earlier runs on the ticket. In a clone that has that commit, run `git fetch change.bundle factory-change`. The result is in `FETCH_HEAD`. If any commit changes a secret path, Factory makes a filtered commit on the same base and marks the copy. The original stays on the Worker. Try again never sends the filtered copy. Ordinary downloads also skip secret paths. Names alone cannot detect secrets inside ordinary files.
 

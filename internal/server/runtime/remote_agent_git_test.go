@@ -330,6 +330,22 @@ func TestCopyAfterLostPush(t *testing.T) {
 	testGit(t, fresh, "show", "FETCH_HEAD:draft")
 	testGit(t, fresh, "show", "FETCH_HEAD:later")
 }
+func TestUnfinishedCopyStaysOutOfPublishedHistory(t *testing.T) {
+	root, results := resolvedTempDir(t), resolvedTempDir(t)
+	initE2ERepository(t, root)
+	bare := localPush(t, root)
+	c := &agentGitController{delivery: true}
+	runScriptAttempt(t, c, 0, scriptAgent{script: "echo private-text > draft.txt; exit 1"}, []string{"true"}, root, results, barePublisher{})
+	if c.finished.Status != restjobs.StatusFailed || readDownloadZip(t, c.zip)["files/draft.txt"] != "private-text\n" {
+		t.Fatal("missing private draft")
+	}
+	id := runScriptAttempt(t, c, 1, scriptAgent{script: "rm draft.txt && echo ready > final.txt"}, []string{"true"}, root, results, barePublisher{})
+	history := folderTestGit(t, bare, "log", "-p", restprovider.JobBranch(id))
+	if c.finished.Status != restjobs.StatusSucceeded || !strings.Contains(history, "+ready") || strings.Contains(history, "private-text") {
+		t.Fatal("expected only the finished change in published history")
+	}
+}
+
 func TestDownloadAfterFailedDraft(t *testing.T) {
 	root, results := resolvedTempDir(t), resolvedTempDir(t)
 	initE2ERepository(t, root)

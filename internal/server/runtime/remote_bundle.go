@@ -8,6 +8,7 @@ import (
 
 type copyInfo struct {
 	Base, Commit string
+	Unfinished   bool
 	LeftOut      int
 	TooLarge     bool
 }
@@ -34,28 +35,32 @@ func filterDownload(ctx context.Context, worktree string, env []string, base str
 		}
 	}
 	info.LeftOut = len(excluded)
-	if info.Commit == "" {
+	if info.Commit != "" {
+		history, err := git("log", "--format=", "--full-history", "--root", "-m", "--no-renames", "--name-only", "-z", info.Commit, "^"+base)
+		if err != nil {
+			return err
+		}
+		for name := range strings.SplitSeq(history, "\x00") {
+			if name != "" && projectsfolder.IsSecretPath(name) {
+				excluded[name] = true
+			}
+		}
+		info.LeftOut = len(excluded)
+	} else if !info.Unfinished || paths == "" {
 		return nil
 	}
-	history, err := git("log", "--format=", "--full-history", "--root", "-m", "--no-renames", "--name-only", "-z", info.Commit, "^"+base)
-	if err != nil {
-		return err
-	}
-	for name := range strings.SplitSeq(history, "\x00") {
-		if name != "" && projectsfolder.IsSecretPath(name) {
-			excluded[name] = true
-		}
-	}
-	info.LeftOut = len(excluded)
 	commit := info.Commit
-	if info.LeftOut > 0 {
+	if info.Unfinished || info.LeftOut > 0 {
 		tree, err := git("write-tree")
 		if err != nil {
 			return err
 		}
-		commit, err = git("-c", "user.name=Factory", "-c", "user.email=factory@localhost", "commit-tree", strings.TrimSpace(tree), "-p", base, "-m", "Filtered work copy")
+		commit, err = git("-c", "user.name=Factory", "-c", "user.email=factory@localhost", "commit-tree", strings.TrimSpace(tree), "-p", base, "-m", "Private work copy")
 		if err != nil {
 			return err
+		}
+		if info.Unfinished {
+			info.Commit = strings.TrimSpace(commit)
 		}
 	}
 	_, err = git("update-ref", "refs/heads/factory-change", strings.TrimSpace(commit))
