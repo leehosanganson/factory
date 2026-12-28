@@ -57,14 +57,15 @@
 .teammates-settings { --button-height: 44px; --icon-size: var(--button-height); }
 .teammates-settings .people-head, .people-tools, .person-heading, .person-footer { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); }
 .people-tools { margin-left: auto; }
-.team-options { max-width: 32rem; margin: 0 auto var(--space-6); }
+.team-options { margin-bottom: var(--space-6); }
 .person-heading { flex-wrap: nowrap; margin-bottom: var(--space-3); }
 .person-heading > :last-child { margin-left: auto; }
 .person-heading > div, .person-footer code { min-width: 0; overflow-wrap: anywhere; }
 .person-footer { justify-content: space-between; margin-top: var(--space-3); }
 .person-footer code { color: var(--muted); }
 .person-actions { display: grid; gap: var(--space-1); margin-top: var(--space-4); border-top: 1px solid var(--line); padding-top: var(--space-2); }
-.person-sheet .teammates-issued { border: 0; margin: 0; padding: 0; }
+.person-actions > button { justify-content: flex-start; text-align: left; padding-inline: 0; }
+.person-sheet .teammates-issued { border: 0; margin: 0; padding: 0; outline-offset: var(--space-2); }
 .person-list > li { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr) var(--icon-size); }
 .person-address, .person-methods { font: var(--type-small); color: var(--muted); overflow-wrap: anywhere; }
 .person-methods > span + span::before { content: ' · '; }
