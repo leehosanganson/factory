@@ -100,11 +100,14 @@ func (g *GitHubPublisher) Publish(ctx context.Context, request PublishRequest) (
 		pushErr = g.push(ctx, request.Repository, request.Worktree, branch)
 	}
 	if pushErr != nil {
+		if errors.Is(pushErr, ErrPushRefused) {
+			return Outcome{}, ErrPushRefused
+		}
 		return Outcome{}, fmt.Errorf("%w: push job branch", ErrUncertain)
 	}
 	endpoint, err := url.JoinPath(g.apiURL, "repos", request.Repository, "pulls")
 	if err != nil {
-		return Outcome{}, errors.New("GitHub PR endpoint is invalid")
+		return Outcome{}, fmt.Errorf("%w: invalid GitHub PR endpoint", ErrUncertain)
 	}
 	payload, err := json.Marshal(map[string]string{
 		"title": request.Title,
@@ -113,19 +116,19 @@ func (g *GitHubPublisher) Publish(ctx context.Context, request PublishRequest) (
 		"body":  request.Summary + "\n\n<!-- factory-job:" + request.JobID + " -->",
 	})
 	if err != nil {
-		return Outcome{}, errors.New("encode GitHub pull request")
+		return Outcome{}, fmt.Errorf("%w: encode GitHub pull request", ErrUncertain)
 	}
 	if outcome, found, err := g.findJobPR(ctx, endpoint, request); err != nil {
-		return Outcome{}, err
+		return Outcome{}, fmt.Errorf("%w: find GitHub pull request", ErrUncertain)
 	} else if found {
 		updatePayload, err := json.Marshal(map[string]string{"title": request.Title})
 		if err != nil {
-			return Outcome{}, errors.New("encode GitHub pull request update")
+			return Outcome{}, fmt.Errorf("%w: encode GitHub pull request update", ErrUncertain)
 		}
 		var updated PullRequest
 		updateEndpoint, err := url.JoinPath(g.apiURL, "repos", request.Repository, "pulls", fmt.Sprint(outcome.Number))
 		if err != nil {
-			return Outcome{}, errors.New("GitHub PR endpoint is invalid")
+			return Outcome{}, fmt.Errorf("%w: invalid GitHub PR endpoint", ErrUncertain)
 		}
 		if err := g.doJSON(ctx, http.MethodPatch, updateEndpoint, updatePayload, &updated); err != nil {
 			return Outcome{}, fmt.Errorf("%w: update GitHub pull request", ErrUncertain)

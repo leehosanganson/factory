@@ -33,6 +33,9 @@ func gitPushBranch(ctx context.Context, token, pushURL, repository, worktree, br
 	}
 	options, env := githubGitOptions(token)
 	if err := pushIsolatedCommit(ctx, worktree, commit, branch, pushURL, options, env); err != nil {
+		if errors.Is(err, ErrPushRefused) {
+			return ErrPushRefused
+		}
 		return errors.New("GitHub branch push failed")
 	}
 	return nil

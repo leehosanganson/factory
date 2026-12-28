@@ -42,6 +42,9 @@ func GitPushBranchToGitLab(ctx context.Context, remote GitLabRemote, token, repo
 		return err
 	}
 	if err := pushIsolatedCommit(ctx, worktree, commit, branch, pushURL, gitLabCredentialArgs(), gitLabEnvironment(host, token, remote.CAFile)); err != nil {
+		if errors.Is(err, ErrPushRefused) {
+			return ErrPushRefused
+		}
 		return errors.New("GitLab branch push failed")
 	}
 	return nil

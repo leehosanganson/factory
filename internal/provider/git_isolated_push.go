@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -36,8 +37,22 @@ func pushIsolatedCommit(ctx context.Context, worktree, commit, branch, remote st
 		return errors.New("invalid publication commit")
 	}
 	args := append([]string{"--git-dir=."}, options...)
-	args = append(args, "push", "--porcelain", "--no-follow-tags", remote, commit+":refs/heads/"+branch)
-	return runPrivateGit(ctx, dir, env, args...)
+	refspec := commit + ":refs/heads/" + branch
+	args = append(args, "push", "--porcelain", "--no-follow-tags", remote, refspec)
+	cmd, err := privateGitCommand(ctx, dir, append(env, "LC_ALL=C"), args...)
+	if err != nil {
+		return err
+	}
+	stdout, err := cmd.Output()
+	if err == nil {
+		return nil
+	}
+	// Only this single-ref push can prove that nothing was written. Never
+	// return Git diagnostics: they can contain credentials or remote text.
+	if exit, ok := err.(*exec.ExitError); ok && ctx.Err() == nil && pushRefused(exit.ExitCode(), string(stdout), string(exit.Stderr), remote, refspec) {
+		return ErrPushRefused
+	}
+	return errors.New("Git operation failed")
 }
 
 func initPrivateBare(ctx context.Context, dir, commit string) error {
@@ -50,12 +65,49 @@ func initPrivateBare(ctx context.Context, dir, commit string) error {
 }
 
 func runPrivateGit(ctx context.Context, dir string, env []string, args ...string) error {
+	cmd, err := privateGitCommand(ctx, dir, env, args...)
+	if err != nil {
+		return err
+	}
+	if err := cmd.Run(); err != nil {
+		return errors.New("Git operation failed")
+	}
+	return nil
+}
+
+func privateGitCommand(ctx context.Context, dir string, env []string, args ...string) (*exec.Cmd, error) {
 	home := filepath.Join(dir, "home")
 	if err := os.Mkdir(home, 0o700); err != nil {
-		return err
+		return nil, err
 	}
 	env = append(env, "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"))
 	args = append([]string{"-c", "core.attributesFile=/dev/null"}, args...)
-	_, err := gitOutputWithEnv(ctx, dir, env, args...)
-	return err
+	return gitProviderCommand(ctx, dir, env, args...), nil
+}
+
+func pushRefused(code int, stdout, stderr, remote, refspec string) bool {
+	if code == 1 {
+		lines := strings.Split(strings.TrimSuffix(stdout, "\n"), "\n")
+		if len(lines) != 3 || !strings.HasPrefix(lines[0], "To ") || lines[2] != "Done" {
+			return false
+		}
+		status, ok := strings.CutPrefix(lines[1], "!\t"+refspec+"\t")
+		return ok && (strings.HasPrefix(status, "[remote rejected] (") || status == "[rejected] (non-fast-forward)" || status == "[rejected] (fetch first)")
+	}
+	// Git fails during discovery, before sending the pack. A later HTTP
+	// failure (RPC failed) or a message from a hook is not proof.
+	if code != 128 || stdout != "" {
+		return false
+	}
+	for strings.HasPrefix(stderr, "remote: ") {
+		_, stderr, _ = strings.Cut(stderr, "\n")
+	}
+	url := strings.TrimSuffix(remote, "/") + "/"
+	switch strings.TrimSuffix(stderr, "\n") {
+	case "fatal: Authentication failed for '" + url + "'",
+		"fatal: repository '" + url + "' not found",
+		"fatal: unable to access '" + url + "': The requested URL returned error: 403":
+		return true
+	}
+	return strings.HasPrefix(stderr, "fatal: '"+remote+"' does not appear to be a git repository\n")
 }
