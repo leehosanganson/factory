@@ -561,6 +561,10 @@ test('at 1000px a long title is cut after a whole word, and narrow cards keep ti
       await expect(card(page, id).locator('.ticket-open')).toHaveAttribute('title', new RegExp('Updated ' + await time.textContent()));
     } else expect(width, id).toBeGreaterThan(10);
   }
+  // With less room still, the time goes and the tip says it.
+  await page.locator('.ticket-lanes').evaluate(lanes => { lanes.style.gridTemplateColumns = 'repeat(4, 80px)'; });
+  await expect(card(page, 'r').locator('.ticket-when')).toHaveCSS('width', '1px');
+  await expect(card(page, 'r').locator('.ticket-open')).toHaveAttribute('title', /Updated \d+/);
   await card(page, 'ask').locator('.ticket-open').press('Enter');
   await expect(page.locator('.request-peek')).toBeVisible();
 });

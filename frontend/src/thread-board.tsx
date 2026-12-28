@@ -204,7 +204,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   const [pending, setPending] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const [overWork, setOverWork] = useState(false);
-  // asking and restarting name the card whose check or Start again is being sent; one card action is sent at a time.
+  // asking names the card whose check is being asked for; one is sent at a time.
   const [asking, setAsking] = useState<string | null>(null);
   const [cardErrors, setCardErrors] = useState<Record<string, string>>({});
   const inFlight = useRef(false);
@@ -283,13 +283,13 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
     }
   }
 
-  // cardFollowup sends a card's follow-up without opening the request. A refusal shows on the card and is read at once.
-  async function cardFollowup(id: string, send: ((id: string) => Promise<void>) | undefined, setBusy: (id: string | null) => void) {
-    if (!send || asking !== null) return;
-    setBusy(id);
+  // askCheck asks for a check from the card's menu, without opening the request. A refusal shows on the card and is read at once.
+  async function askCheck(id: string) {
+    if (!onAskCheck || asking !== null) return;
+    setAsking(id);
     setCardErrors((rows) => { const next = { ...rows }; delete next[id]; return next; });
     try {
-      await send(id);
+      await onAskCheck(id);
       // The card moves to Working; focusing its open button lets the lane-change handling keep keyboard focus on the
       // card. Focus that has gone elsewhere meanwhile stays there.
       const button = ticketButtons.current.get(id);
@@ -299,7 +299,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
       setCardErrors((rows) => ({ ...rows, [id]: (error as Error).message }));
       announce((error as Error).message, 'assertive');
     } finally {
-      setBusy(null);
+      setAsking(null);
     }
   }
 
@@ -469,7 +469,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   const menuThread = cardMenu ? rowOf(cardMenu.id) : undefined;
   // A card draws again only when something it shows changed, so what it gets here stays the same between renders.
   const selectCard = useLatestCallback(onSelect);
-  const checkCard = useLatestCallback((id: string) => { void cardFollowup(id, onAskCheck, setAsking); });
+  const checkCard = useLatestCallback((id: string) => { void askCheck(id); });
   const openMenu = useCallback((id: string) => setCardMenu({ id, view: 'menu' }), []);
   const assigned = useLatestCallback((id: string, fields: Partial<Thread>) => assign?.changed(id, fields));
   const canAssign = !!assign;

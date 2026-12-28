@@ -77,7 +77,7 @@ for (const width of [390, 820, 1024, 1180, 1280, 1366, 1440]) {
 for (const [width, hasTouch] of [[390, true], [820, true], [1180, true], [1440, false]] as const) test.describe(`the face at ${width}px`, () => {
   test.use({ hasTouch, viewport: { width, height: 900 } });
   test('has its own tap area and opens its list on the screen', async ({ page }, info) => {
-    await mockTickets(page, ['a', 'b', 'c'].map((id) => todoRow(id, `Working on ${id}`, { status: 'in_progress', project: 'web-app' })) as never[]);
+    await mockTickets(page, ['a', 'b', 'c'].map((id) => todoRow(id, `Working on ${id} and on every page of the website that still uses the older form library`, { status: 'in_progress', project: 'web-app' })) as never[]);
     await signIn(page, info);
     const face = card(page, 'b').locator('.assignee-trigger');
     await expect(face).toBeVisible();
@@ -99,4 +99,27 @@ for (const [width, hasTouch] of [[390, true], [820, true], [1180, true], [1440, 
       expect(await list.evaluate((el) => { const at = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(at.right - 8, at.top + 12)); })).toBe(true);
     }).toPass({ timeout: 5000 });
   });
+});
+
+test('Needs you is amber only while it holds a card', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const amber = () => page.getByRole('heading', { name: 'Needs you' }).evaluate((el) => {
+    const probe = document.body.appendChild(document.createElement('i'));
+    probe.style.color = 'var(--warn)';
+    const same = getComputedStyle(probe).color === getComputedStyle(el).color;
+    probe.remove();
+    return same;
+  });
+  const waiting = todoRow('ask', 'Pick a colour', { status: 'needs_answer', agent: 'Codex' });
+  const todo = todoRow('todo', 'Order clay');
+  await mockTickets(page, [waiting, todo] as never[]);
+  await signIn(page, info);
+  await expect(card(page, 'ask')).toBeVisible();
+  expect(await amber()).toBe(true);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await mockTickets(page, [todo] as never[]);
+  await page.reload();
+  await expect(card(page, 'todo')).toBeVisible();
+  const empty = page.getByRole('heading', { name: 'Needs you' });
+  if (await empty.count()) expect(await amber()).toBe(false);
 });
