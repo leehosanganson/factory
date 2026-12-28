@@ -1,10 +1,8 @@
 /* Users: make an invite in one row, then the people, then open invites, all as rows of faces. */
 .settings-page .teammates-settings form { margin: 0; }
 .settings-page .teammates-settings form label { display: block; margin: 0 0 6px; color: var(--ink); font-weight: 500; }
-.teammates-invite-form, .teammates-add-form { display: grid; grid-template-columns: minmax(0, 1fr) 9rem auto; align-items: end; gap: var(--space-3); max-width: 720px; }
-.teammates-add-form { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; padding-top: var(--space-2); }
-.teammates-settings :is(.teammates-invite-form, .teammates-add-form) > :is(p) { grid-column: 1 / -1; }
-.teammates-settings > .starting-password { margin-top: var(--space-2); }
+.teammates-invite-form { display: grid; grid-template-columns: minmax(0, 1fr) 9rem auto; align-items: end; gap: var(--space-3); max-width: 720px; }
+.teammates-settings .teammates-invite-form > :is(p) { grid-column: 1 / -1; }
 .teammates-link .teammates-password code { flex: 1; min-width: 0; }
 .teammates-link-facts { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
 .teammates-clock, .shown-once { display: inline-flex; align-items: center; gap: 6px; }
@@ -26,5 +24,4 @@
 @media (max-width: 640px) {
   .teammates-invite-form { grid-template-columns: minmax(0, 1fr) auto; }
   .teammates-invite-name { grid-column: 1 / -1; }
-  .teammates-add-form { grid-template-columns: minmax(0, 1fr); }
 }

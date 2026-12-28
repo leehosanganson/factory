@@ -183,7 +183,7 @@ test('a real key works until its person disconnects the agent', async ({ page, r
   test.skip(process.env.FACTORY_E2E_SETUP_DIR !== '1', 'Dedicated setup-directory fixture');
   const { url, operatorPassword } = JSON.parse(await readFile(dashboardRuntimeFile(test.info()), 'utf8')) as Runtime;
   await page.goto(url);
-  await page.getByLabel('Username', { exact: true }).fill('operator');
+  await page.getByLabel('Email or username', { exact: true }).fill('operator');
   await page.getByLabel('Password', { exact: true }).fill(operatorPassword!);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await openAccount(page);

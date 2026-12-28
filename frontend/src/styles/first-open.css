@@ -22,6 +22,7 @@
 .entry-page :is(h1:not(.sr-only), .invite-faces) ~ form { margin-top: var(--space-6); }
 .entry-page form label:not(:first-child) { margin-top: var(--space-3); }
 .entry-page form label { color: var(--ink); }
+.entry-card:has(#login-title) { --button-height: 44px; }
 .entry-page input { min-height: 44px; }
 .entry-page form button[type=submit] { width: 100%; margin-top: var(--space-4); }
 .entry-card > button { width: 100%; margin-top: var(--space-6); }

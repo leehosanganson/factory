@@ -110,9 +110,10 @@ test('Settings shows current status and opens just the chosen section', async ({
       await expect(page.getByRole('list', { name: 'People', exact: true }).locator('.team-avatar')).toHaveText(['JP', 'RC']);
       await expect(page.getByRole('list', { name: 'Open invites', exact: true }).locator('.team-avatar')).toHaveText(['SO']);
       await expect(page.getByLabel('Username to sign in with')).toBeHidden();
-      await page.getByRole('button', { name: 'Invite', exact: true }).click();
-      await page.getByText('Add with a starting password').click();
-      await expect(page.getByLabel('Username to sign in with')).toBeVisible();
+      await page.getByRole('button', { name: 'Add person', exact: true }).click();
+      await page.getByRole('button', { name: 'Use username' }).click();
+      await expect(page.getByLabel('Username to sign in with')).toBeFocused();
+      await page.keyboard.press('Escape');
     }
     await page.getByRole('link', { name: 'Back to Settings' }).click();
     await expect(page).toHaveURL(/#settings$/);

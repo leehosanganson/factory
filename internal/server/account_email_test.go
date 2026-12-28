@@ -105,6 +105,9 @@ func TestSwitchOffSurvivesRestartWithoutSessionSweep(t *testing.T) {
 	if _, err := s.SetTeammateEnabled("dana", false); err != nil {
 		t.Fatal(err)
 	}
+	if _, _, err := s.ResetTeammate("dana"); accountCode(err) != "turned_off" {
+		t.Fatalf("reset of a turned off account: %v", err)
+	}
 	s = OpenAccountStore(path, "admin", nil)
 	if _, ok := s.SignInWithIdentity("google", danaGoogle.Subject); ok {
 		t.Fatal("disabled identity signed in or linked by email")

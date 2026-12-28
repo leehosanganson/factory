@@ -43,14 +43,11 @@ test('the admin allows invites from members, sees who made each one, and is told
 
   const more = page.getByRole('button', { name: 'Actions for Tom Becker' });
   await more.click();
-  // The menu opens at its button, not in a corner of the page.
-  const [button, menu] = [(await more.boundingBox())!, (await page.locator('.team-actions:popover-open').boundingBox())!];
-  expect(Math.min(Math.abs(menu.y - button.y - button.height), Math.abs(menu.y + menu.height - button.y))).toBeLessThan(2);
-  expect(menu.x).toBeLessThan(button.x + button.width);
-  expect(menu.x + menu.width).toBeGreaterThan(button.x);
+  await expect(page.getByRole('dialog', { name: 'Tom Becker' })).toBeVisible();
   await page.getByRole('button', { name: 'Remove Tom Becker', exact: true }).click();
   await expect(page.getByRole('group', { name: 'Remove Tom Becker' })).toContainText('2 open invite links they made will stop working.');
   await page.getByRole('button', { name: 'Keep user', exact: true }).click();
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
 
   const confirm = page.getByRole('group', { name: 'Turn off invites from members' });
   await allow(page).click();
@@ -77,7 +74,7 @@ test('the admin comes first in the list of Users, with nothing to do to their ow
   await expect(people.first()).toContainText('Priya Nair');
   await expect(people.first().locator('.teammate-role')).toHaveText('Admin');
   await expect(people.first().getByRole('button')).toHaveCount(0);
-  await expect(people.last().locator('.teammate-role')).toHaveText('Member');
+  await expect(people.last().getByRole('button', { name: 'Actions for Ana Silva' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Back to Settings', exact: true })).toHaveAttribute('href', '#settings');
 });
 
@@ -112,6 +109,17 @@ test('a member the admin allows makes and revokes their own invites without seei
   await expect(card(page).getByText('The invite for Jo Park was revoked. Its link no longer works.')).toBeFocused();
   await expect(own(page)).toHaveCount(0);
   expect(server.sent).toEqual([{ name: 'Jo Park', expires_in_days: 7 }]);
+});
+
+test('revoking an invite takes away its link', async ({ page }) => {
+  await mockInvites(page, 'submitter');
+  await openAsMember(page);
+  await card(page).getByLabel('Their name (optional)', { exact: true }).fill('Jo Park');
+  await card(page).getByRole('button', { name: 'Create invite link', exact: true }).click();
+  const link = page.getByRole('region', { name: 'Invite link for Jo Park' });
+  await expect(link).toBeVisible();
+  await own(page).getByRole('button', { name: 'Revoke invite for Jo Park', exact: true }).click();
+  await expect(link).toHaveCount(0);
 });
 
 test('a member with five open invites is told to revoke one before making another', async ({ page }) => {
@@ -185,7 +193,7 @@ test('a name written right to left never rearranges the words around it', async 
     await page.getByRole('button', { name: action, exact: true }).click();
   };
   const shows = async (words: string) => {
-    await expect(card(page).getByText(words, { exact: true })).toBeVisible();
+    await expect(page.getByText(words, { exact: true })).toBeVisible();
     expect(await loose()).toEqual([]);
   };
 

@@ -12,7 +12,7 @@ export const addressChanged = 'The proxy in front of Factory changes its address
 // The same words whatever was wrong, so they never say whether an account exists.
 export const passwordAdvice = 'Check both, then try again. If you forgot your password, ask the person who runs this Factory to reset it.';
 
-// SignInPage is the first screen for someone who already has an account: a username and password, or an access token
+// SignInPage is the first screen for someone who already has an account: an email or username and a password, or an access token
 // on a server without password accounts.
 export function SignInPage({ passwordLogin, username, onUsername, secret, onSecret, pending, error, notice, hint, onSubmit, providers, providerPending, onProvider, onProviderBack }: {
   passwordLogin: boolean;
@@ -37,13 +37,13 @@ export function SignInPage({ passwordLogin, username, onUsername, secret, onSecr
   // On a phone, focus in a field would open the keyboard over the other ways to sign in, so the title takes it.
   useEffect(() => { (window.matchMedia('(pointer: fine)').matches ? usernameField.current ?? secretField.current : heading.current)?.focus(); }, []);
   useEffect(() => { if (refused && !pending) secretField.current?.focus(); }, [refused, pending]);
-  return <EntryPage titleID="login-title" title="Sign in" tagline="Where amazing things start" headingRef={heading} foot={<InstallApp place="sign-in"/>}>
+  return <EntryPage titleID="login-title" title="Sign in" titleHidden={!passwordLogin} tagline={passwordLogin ? undefined : 'Where amazing things start'} headingRef={heading} foot={<InstallApp place="sign-in"/>}>
     <p className="sign-in-notice" data-message="note">{notice}</p>
     {hint && <p className="notice success" data-message="note">{hint}</p>}
     <form onSubmit={onSubmit}>
       {passwordLogin ? <>
-        <label htmlFor="username">Username</label>
-        <input id="username" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} required maxLength={64} value={username} onChange={(event) => onUsername(event.target.value)} ref={usernameField}/>
+        <label htmlFor="username">Email or username</label>
+        <input id="username" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} required maxLength={254} value={username} onChange={(event) => onUsername(event.target.value)} ref={usernameField}/>
         <PasswordField id="token" name="password" label="Password" value={secret} onChange={onSecret} describedBy={refused ? 'sign-in-error' : undefined} inputRef={secretField}/>
       </> : <>
         <label htmlFor="token">Access token</label>

@@ -12,6 +12,18 @@ Given('{string} is on the team', async ({ page, users, browser }, name: string) 
   await page.goto(back);
   await page.reload();
 });
+When('I add {string} with the email {string}', async ({ page, users, factory, browser }, name: string, email: string) => {
+  await page.goto(factory.url + '/ui#users');
+  await page.getByRole('button', { name: 'Add person' }).click();
+  const dialog = sheet(page, 'Add person');
+  await dialog.getByLabel('Name', { exact: true }).fill(name);
+  await dialog.getByLabel('Email', { exact: true }).fill(email);
+  await dialog.getByRole('button', { name: 'Add person' }).click();
+  const password = await page.locator('.teammates-password code').innerText();
+  await page.getByRole('button', { name: 'Done, I have passed it on' }).click();
+  const context = await browser.newContext({ ignoreHTTPSErrors: true });
+  users.set(name, { page: await context.newPage(), invite: '', login: { username: email, password } });
+});
 When('I invite {string}', async ({ page, users, browser }, name: string) => { users.set(name, await invite(page, browser, name)); });
 When('{string} opens the link and chooses a password', ({ users }, name: string) => join(users.get(name)!));
 Then('{string} sees the Board', ({ users }, name: string) => expect(board(users.get(name)!.page)).toBeVisible());

@@ -40,7 +40,7 @@ export const board = (page: Page) => page.getByRole('heading', { level: 1, name:
 export const projectTitle = (page: Page, name: string) => page.getByRole('heading', { level: 1, name, exact: true });
 
 export async function signIn(page: Page, { username, password }: Login) {
-  await page.getByLabel('Username', { exact: true }).fill(username);
+  await page.getByLabel('Email or username', { exact: true }).fill(username);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 }
