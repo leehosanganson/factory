@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Ticket is the input that creates a Thread without a run: a todo ticket with no Job.
+// Ticket creates a Todo without a run, except when PlanAgent starts an agent in the same transaction.
 // Its first Job runs Task in Repository once an agent is assigned.
 type Ticket struct {
 	Repository string `json:"repository"`
@@ -19,6 +19,12 @@ type Ticket struct {
 	// Sessions limits the Thread's Jobs to session-capable Workers, as AdmitSessionThreadAs does.
 	// Only the PostgreSQL store records it.
 	Sessions bool `json:"-"`
+	// These internal fields bind a new ticket and its goal in one admission.
+	PlanGoal     string `json:"plan_goal,omitempty"`
+	PlanAgent    string `json:"plan_agent,omitempty"`
+	ProposalGoal string `json:"proposal_goal,omitempty"`
+	Proposal     string `json:"proposal,omitempty"`
+	GoalOperator bool   `json:"-"`
 }
 
 // AgentAssignment is the result of assigning an agent to a Thread. Job is the run
@@ -48,7 +54,8 @@ func normalizeTicket(key, principalID string, ticket Ticket, maxTaskBytes int) (
 	if err != nil {
 		return "", "", Ticket{}, err
 	}
-	normalized := Ticket{Repository: request.Repository, Task: request.Task, Via: ticket.Via, Sessions: ticket.Sessions}
+	normalized := ticket
+	normalized.Repository, normalized.Task = request.Repository, request.Task
 	if ticket.Via != "" && !ValidAgentKeyName(ticket.Via) {
 		return "", "", Ticket{}, ErrInvalidInput
 	}
@@ -78,7 +85,15 @@ func sameTicket(raw string, ticket Ticket, handIn bool) bool {
 	if handIn && stored.Ticket.Via != "" && ticket.Via != "" {
 		ticket.Via = stored.Ticket.Via
 	}
-	return stored.Ticket.Repository == ticket.Repository && stored.Ticket.Task == ticket.Task && stored.Ticket.Owner == ticket.Owner && stored.Ticket.Via == ticket.Via
+	return sameTicketInput(*stored.Ticket, ticket)
+}
+
+func sameTicketInput(old, ticket Ticket) bool {
+	old.Sessions, old.GoalOperator = ticket.Sessions, ticket.GoalOperator
+	if ticket.PlanGoal != "" {
+		old.Task = ticket.Task
+	} // A retry can follow an edit to the goal.
+	return old == ticket
 }
 
 // normalizeAgentAssignment checks an assignment's actor, optional idempotency key and agent.
@@ -148,7 +163,7 @@ func (m *LocalManager) CreateTicketAs(idempotencyKey, principalID string, ticket
 	identity := idempotencyIdentity{principalID: principalID, key: key}
 	if threadID, ok := m.threadIdempotency[identity]; ok {
 		if thread := m.threads[threadID]; thread != nil {
-			if thread.ticket == nil || *thread.ticket != ticket {
+			if thread.ticket == nil || !sameTicketInput(*thread.ticket, ticket) {
 				return ThreadSnapshot{}, false, ErrIdempotencyConflict
 			}
 			return m.threadSnapshotLocked(thread), true, nil
@@ -161,6 +176,19 @@ func (m *LocalManager) CreateTicketAs(idempotencyKey, principalID string, ticket
 	threadID, err := newJobID()
 	if err != nil {
 		return ThreadSnapshot{}, false, fmt.Errorf("create thread ID: %w", err)
+	}
+	if ticket.PlanGoal != "" {
+		goal, ok := m.goals[ticket.PlanGoal]
+		if !ok {
+			return ThreadSnapshot{}, false, ErrNotFound
+		}
+		if err := ticket.checkGoal(goal, principalID); err != nil {
+			return ThreadSnapshot{}, false, err
+		}
+		if m.openPlanLocked(goal.ID) != "" {
+			return ThreadSnapshot{}, false, ErrPlanRunning
+		}
+		m.goalThreads[threadID] = goal.ID
 	}
 	now := time.Now().UTC()
 	m.nextSequence++

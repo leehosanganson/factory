@@ -18,6 +18,8 @@ import { announce, useAnnounce } from './announcer';
 import { AssigneePicker, assigneeOptions, parseAssignee, personValue } from './assignee-picker';
 import { compareDue, DueDateInput, DueLine, dueWords } from './thread-due-date';
 import { Face } from './face';
+import { GoalPlan, nextStep, PlannerField, type Plan, type Proposal } from './goal-plan';
+import type { AgentChoice } from './agent-field';
 import type { Thread } from './thread-card';
 import type { Person } from './thread-owner';
 import { unknownPerson } from './version-makers';
@@ -29,10 +31,13 @@ export type GoalRef = { id: string; name: string };
 // todo counts the tickets no one has started; they are not in progress. An older server leaves it out.
 type Progress = { total: number; todo?: number; review?: number; stopped?: number; done: number; in_progress: number; needs_attention: number };
 export type Goal = { id: string; project: string; name: string; description: string; closed: boolean; can_edit: boolean; can_delete: boolean; owner: string; owner_name: string; due_date: string | null; created_by?: string; created_at: string; updated_at: string };
-export type GoalListItem = Goal & { progress: Progress };
+// An older server sends neither plan_state nor proposals. proposals counts those the reader may see.
+export type GoalListItem = Goal & { progress: Progress; plan_state?: 'none' | 'working' | 'review'; proposals?: number };
 type GoalRequest = RequestFields & { id: string; title: string; mine: boolean; can_open?: boolean; created_at: string; updated_at: string };
 type GoalPullRequest = { thread_id: string; title: string; url: string; number: number };
-type GoalDetail = { goal: Goal; progress: Progress; requests: GoalRequest[]; pull_requests: GoalPullRequest[] };
+type GoalDetail = { goal: Goal; progress: Progress; requests: GoalRequest[]; pull_requests: GoalPullRequest[];
+  // An older server leaves these out, and then the page offers no planning.
+  plan?: Plan | null; proposals?: Proposal[]; can_plan_with_agents?: boolean };
 
 const base = '/ui/api/v1';
 const loadFailure = 'Factory could not load your goals.';
@@ -57,7 +62,6 @@ export function goalIDFromHash(hash: string): string {
 const requestRank: Record<StatusKey, number> = { needs_you: 0, failed: 0, review: 1, working: 2, queued: 2, todo: 3, stopped: 4, done: 5 };
 
 function GoalProgress({ progress }: { progress: Progress }) {
-  if (progress.total === 0) return <div className="goal-progress"><span className="muted">No tickets yet</span></div>;
   const summary = `${progress.done} of ${progress.total} done`;
   const counts = [
     { n: progress.todo, status: statuses.todo, word: 'to do' },
@@ -116,8 +120,10 @@ function GoalFolder({ alias }: { alias: string }) {
   return label.project ? <FolderName label={label}/> : <span className="two-lines" title={label.text}>{label.text}</span>;
 }
 
+const goalsPath = (project: string) => `/goals${project ? `?project=${encodeURIComponent(project)}` : ''}`;
+
 // GoalsPage lists the Goals the person can read, optionally for one project.
-export function GoalsPage({ csrf, repositories, people, creator }: GoalPeople & { csrf: string; repositories?: string[] }) {
+export function GoalsPage({ csrf, repositories, people, creator, threads }: GoalPeople & { csrf: string; repositories?: string[]; threads: Thread[] }) {
   const folderName = useContext(FolderNames);
   const [project, setProject] = useState('');
   const [goals, setGoals] = useState<GoalListItem[]>();
@@ -130,12 +136,25 @@ export function GoalsPage({ csrf, repositories, people, creator }: GoalPeople & 
     let active = true;
     setGoals(undefined);
     setPending(true);
-    goalCall<{ goals: GoalListItem[] }>(`/goals${project ? `?project=${encodeURIComponent(project)}` : ''}`)
+    goalCall<{ goals: GoalListItem[] }>(goalsPath(project))
       .then((value) => { if (active) { setGoals(value.goals); setFailed(false); } })
       .catch(() => { if (active) setFailed(true); })
       .finally(() => { if (active) setPending(false); });
     return () => { active = false; };
   }, [project, attempt]);
+  // A change on any ticket can move a goal, so the list is read again behind what is shown.
+  const ticketStates = threads.map((thread) => `${thread.id} ${requestStatus(thread).key} ${thread.updated_at}`).join('\n');
+  const listed = !!goals;
+  const lastStates = useRef(ticketStates);
+  useEffect(() => {
+    if (!listed || lastStates.current === ticketStates) return;
+    lastStates.current = ticketStates;
+    let active = true;
+    goalCall<{ goals: GoalListItem[] }>(goalsPath(project))
+      .then((value) => { if (active) setGoals(value.goals); })
+      .catch(() => { /* What is shown stays; the next change reads it again. */ });
+    return () => { active = false; };
+  }, [ticketStates, listed, project]);
   const shown = goals?.filter((goal) => showClosed || !goal.closed)
     .sort((a, b) => Number(a.closed) - Number(b.closed)
       || (!a.closed ? compareDue(a.due_date ?? undefined, b.due_date ?? undefined) : 0)
@@ -172,15 +191,17 @@ export function GoalsPage({ csrf, repositories, people, creator }: GoalPeople & 
         {goals && goals.length > 0 && shown?.length === 0 && <p className="muted">No open goals.</p>}
         {shown && shown.length > 0 && (
           <ul className="goal-list">
-            {shown.map((goal) => (
-              <li key={goal.id} className="goal-card" style={hueStyle(folderName(goal.project).project?.id ?? goal.project)}>
+            {shown.map((goal) => {
+              const next = nextStep(goal);
+              return <li key={goal.id} className="goal-card" style={hueStyle(folderName(goal.project).project?.id ?? goal.project)}>
                 <div className="goal-identity">
                   <a className="goal-link" href={`#goal/${encodeURIComponent(goal.id)}`} title={goal.name}><span className="two-lines">{goal.name}</span></a>
                   <Details className="muted" items={[<GoalFolder alias={goal.project}/>, goal.closed && 'Closed']}/>
                 </div>
-                <div className="goal-status"><GoalFacts goal={goal}/><GoalProgress progress={goal.progress}/></div>
-              </li>
-            ))}
+                {next && <span className="goal-next" data-tone={next.tone}>{next.text}</span>}
+                <GoalFacts goal={goal}/>
+              </li>;
+            })}
           </ul>
         )}
       </>}
@@ -232,20 +253,21 @@ export function GoalForm({ csrf, repositories, cancel, people, creator }: GoalPe
   );
 }
 
-function GoalAssignment({ goal, people, pending, update }: {
-  goal: Goal; people: Person[]; pending: boolean; update: (fields: { owner: string } | { due_date: string | null }) => void;
+function GoalAssignment({ goal, people, pending, update, children }: {
+  goal: Goal; people: Person[]; pending: boolean; update: (fields: { owner: string } | { due_date: string | null }) => void; children?: ReactNode;
 }) {
   const [day, setDay] = useState(goal.due_date ?? '');
   return <div className="goal-assignment">
     <GoalFields people={people} owner={goal.owner} name={goal.owner_name} day={day} pending={pending} setOwner={(owner) => update({ owner })} setDay={setDay}
       action={day !== (goal.due_date ?? '') ? <IconButton icon="save" label="Save due date" disabled={pending} onClick={() => update({ due_date: day || null })}/>
         : goal.due_date && <IconButton icon="close" label="Clear due date" disabled={pending} onClick={() => update({ due_date: null })}/>}/>
+    {children}
   </div>;
 }
 
-// GoalPage shows one Goal with its progress, requests and pull requests.
-export function GoalPage({ csrf, id, people, threads, agentOf }: {
-  people: Person[]; csrf: string; id: string; threads: Thread[]; agentOf: (id: string) => string | undefined;
+// GoalPage shows one Goal with its plan, progress, requests and pull requests.
+export function GoalPage({ csrf, id, people, agents, threads, agentOf, onNewTicket }: {
+  people: Person[]; agents?: AgentChoice[]; csrf: string; id: string; threads: Thread[]; agentOf: (id: string) => string | undefined; onNewTicket: (goal: Goal) => void;
 }) {
   const cr = useChangeRequest();
   const folderName = useContext(FolderNames);
@@ -275,6 +297,41 @@ export function GoalPage({ csrf, id, people, threads, agentOf }: {
     // load is a new function each render; the Goal is read again only when its id changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+  // refresh reads the goal again behind what is shown, after a decision about its plan or when the planner moves on.
+  const reading = useRef(0);
+  async function refresh() {
+    const read = ++reading.current;
+    try {
+      const value = await goalCall<GoalDetail>(`/goals/${encodeURIComponent(id)}`);
+      if (read !== reading.current) return;
+      setDetail(value);
+      const count = value.proposals?.length ?? 0;
+      if (count > (detail?.proposals?.length ?? 0)) announce(count === 1 ? '1 proposed ticket' : `${count} proposed tickets`);
+    } catch { /* What is shown stays; the next change reads it again. */ }
+  }
+  const planner = detail?.plan && threads.find((thread) => thread.id === detail.plan?.thread_id);
+  const plannerState = planner ? `${planner.id} ${requestStatus(planner).key} ${planner.updated_at}` : '';
+  // A read that was running for the goal before this one is dropped.
+  useEffect(() => { reading.current++; }, [id]);
+  useEffect(() => {
+    // The first board snapshot can already be newer than the goal.
+    if (plannerState) void refresh();
+    // refresh is a new function each render; only a change of the planning ticket matters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plannerState]);
+  // Older planning tickets may be outside the loaded board page.
+  useEffect(() => {
+    if (plannerState || !['working', 'queued'].includes(detail?.plan?.state ?? '')) return;
+    let stopped = false;
+    let timer = window.setTimeout(check, 15000);
+    async function check() {
+      if (!document.hidden) await refresh();
+      if (!stopped) timer = window.setTimeout(check, 15000);
+    }
+    return () => { stopped = true; window.clearTimeout(timer); };
+    // Restart with each new goal snapshot, not on unrelated board renders.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detail, plannerState]);
   async function remove() {
     try {
       await goalCall<void>(`/goals/${encodeURIComponent(id)}`, 'DELETE', csrf);
@@ -283,13 +340,16 @@ export function GoalPage({ csrf, id, people, threads, agentOf }: {
       setNotice((failure as Error).message);
     }
   }
+  function applyGoal(goal: Goal) {
+    setDetail((current) => current && { ...current, goal });
+  }
   async function update(fields: Partial<Pick<Goal, 'closed' | 'owner' | 'due_date'>>) {
     if (!detail) return;
     setNotice('');
     setPending(true);
     try {
       const { goal } = await goalCall<{ goal: Goal }>(`/goals/${encodeURIComponent(id)}`, 'PUT', csrf, fields);
-      setDetail({ ...detail, goal });
+      applyGoal(goal);
       announce('Goal updated.');
     } catch (failure) {
       setNotice((failure as Error).message);
@@ -333,17 +393,21 @@ export function GoalPage({ csrf, id, people, threads, agentOf }: {
       {!failed && !detail && <LoadingRows/>}
       {detail && (
         <>
-          {!editing && (detail.goal.can_edit ? <GoalAssignment key={detail.goal.due_date} goal={detail.goal} people={people} pending={pending} update={update}/> : <GoalFacts goal={detail.goal}/>)}
+          {!editing && (detail.goal.can_edit ? <GoalAssignment key={detail.goal.due_date} goal={detail.goal} people={people} pending={pending} update={update}>
+            {detail.plan === null && !detail.goal.closed && <PlannerField goal={detail.goal} people={people} agents={agents} withAgents={!!detail.can_plan_with_agents} csrf={csrf} changed={refresh}/>}
+          </GoalAssignment> : <GoalFacts goal={detail.goal}/>)}
           {!editing && detail.goal.description && <p className="goal-description">{detail.goal.description}</p>}
           {editing && detail.goal.can_edit && <section className="goal-owner" aria-label="Edit goal">
-            <GoalEditor csrf={csrf} goal={detail.goal} saved={() => { setEditing(false); editButton.current?.focus(); void load(); }} fail={setNotice}/>
+            <GoalEditor csrf={csrf} goal={detail.goal} saved={(goal) => { applyGoal(goal); setEditing(false); editButton.current?.focus(); }} fail={setNotice}/>
           </section>}
-          {detail.progress.total > 0 && <div className="goal-recap" style={hueStyle(folderName(detail.goal.project).project?.id ?? detail.goal.project)}><GoalProgress progress={detail.progress}/></div>}
-          {detail.requests.length === 0 ? <div className="empty">
-            <p>No tickets yet.</p>
-          </div> : <section aria-labelledby="goal-requests-title">
-            <h2 id="goal-requests-title">Tickets</h2>
-            <ul className="goal-requests">
+          <GoalPlan goal={detail.goal} plan={detail.plan ?? null} proposals={detail.proposals ?? []} agents={agents} csrf={csrf} changed={refresh}/>
+          <section aria-labelledby="goal-requests-title">
+            <div className="goal-section-head">
+              <h2 id="goal-requests-title">Tickets</h2>
+              {!detail.goal.closed && <IconButton icon="plus" label="New ticket for this goal" title="New ticket" onClick={() => onNewTicket(detail.goal)}/>}
+            </div>
+            {detail.progress.total > 0 && <div className="goal-recap" style={hueStyle(folderName(detail.goal.project).project?.id ?? detail.goal.project)}><GoalProgress progress={detail.progress}/></div>}
+            {detail.requests.length === 0 ? <div className="empty"><p>No tickets yet.</p></div> : <ul className="goal-requests">
               {[...detail.requests].sort((a, b) => requestRank[requestStatus(a).key] - requestRank[requestStatus(b).key]).map((request) => {
                 const title = request.title || (request.mine ? 'Untitled ticket' : "Someone else's ticket");
                 const name = <span className="two-lines" title={title}>{title}</span>;
@@ -362,8 +426,8 @@ export function GoalPage({ csrf, id, people, threads, agentOf }: {
                   </span>
                 </li>;
               })}
-            </ul>
-          </section>}
+            </ul>}
+          </section>
           {detail.pull_requests.length > 0 && <section aria-labelledby="goal-pr-title">
             <h2 id="goal-pr-title">{cr.title}s</h2>
             <ul className="goal-pulls">
@@ -381,7 +445,7 @@ export function GoalPage({ csrf, id, people, threads, agentOf }: {
   );
 }
 
-function GoalEditor({ csrf, goal, saved, fail }: { csrf: string; goal: Goal; saved: () => void; fail: (message: string) => void }) {
+function GoalEditor({ csrf, goal, saved, fail }: { csrf: string; goal: Goal; saved: (goal: Goal) => void; fail: (message: string) => void }) {
   const [name, setName] = useState(goal.name);
   const [description, setDescription] = useState(goal.description);
   const [pending, setPending] = useState(false);
@@ -390,8 +454,8 @@ function GoalEditor({ csrf, goal, saved, fail }: { csrf: string; goal: Goal; sav
     if (pending) return;
     setPending(true);
     try {
-      await goalCall<{ goal: Goal }>(`/goals/${encodeURIComponent(goal.id)}`, 'PUT', csrf, { ...(name !== goal.name && { name }), ...(description !== goal.description && { description }) });
-      saved();
+      const value = await goalCall<{ goal: Goal }>(`/goals/${encodeURIComponent(goal.id)}`, 'PUT', csrf, { ...(name !== goal.name && { name }), ...(description !== goal.description && { description }) });
+      saved(value.goal);
     } catch (failure) {
       fail((failure as Error).message);
     } finally {

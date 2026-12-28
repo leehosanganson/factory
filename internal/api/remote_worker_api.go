@@ -402,6 +402,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		testing := h.testsNewChoiceLocked(request.WorkerID)
 		h.keepWorkerLocked(request.WorkerID, func(worker *workerIsolation) {
 			worker.projectReplies, worker.briefs = request.ProjectReplies, request.AgentBriefs
+			worker.handIn = request.HandIn && request.ThreadSessions
 			worker.deliveryBoot = ""
 			if r.Header.Get("Factory-Delivery") == "1" {
 				worker.deliveryBoot = request.BootID
@@ -454,6 +455,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		}
 	}
 	folders.Sandboxed = request.Sandboxed
+	folders.HandIn = request.HandIn && request.ThreadSessions
 	h.harness.mu.Lock()
 	// A Worker that is connected under one of these IDs now has the files itself.
 	folders.FormerWorkerIDs = slices.DeleteFunc(slices.Clone(request.FormerWorkerIDs), h.workerThereLocked)
@@ -489,7 +491,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	var err error
 	if capable, ok := store.(interface {
 		ClaimRemoteAttemptWithFolders(context.Context, string, string, string, []string, restjobs.FolderEligibility, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
-	}); ok && (request.FolderProjects || request.Sandboxed || len(request.FormerWorkerIDs) > 0) {
+	}); ok && (folders.HandIn || request.FolderProjects || request.Sandboxed || len(request.FormerWorkerIDs) > 0) {
 		claim, err = capable.ClaimRemoteAttemptWithFolders(r.Context(), request.ClaimID, request.WorkerID, request.BootID, repositories, folders, request.ThreadSessions, request.ReadyAgents, selections)
 	} else if bound, ok := store.(interface {
 		ClaimRemoteAttemptWithHarness(context.Context, string, string, string, []string, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
@@ -582,7 +584,21 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	var projectReply *remoteProjectReplyDTO
 	_, handIn := store.(handInStore)
 	handIn = handIn && request.HandIn && inProject && mayHandIn(claim.Job, request.ThreadSessions && claim.ThreadID != "")
+	thread := claim.ThreadID
 	if reply {
+		thread = claim.Job.Request.Reply.ThreadID
+	}
+	planning := false
+	if plans, ok := h.manager.(proposalStore); handIn && ok {
+		goal, err := plans.PlanningGoal(thread)
+		if err != nil {
+			writeRemoteWorkerStoreError(w, err)
+			return
+		}
+		planning = goal != ""
+	}
+	if reply {
+		handIn = handIn && !planning
 		var earlier string
 		if task, earlier, err = h.replyPrompt(r.Context(), claim.Job.Request, inProject, handIn); errors.Is(err, restjobs.ErrNotFound) {
 			err = store.FinishRemoteAttempt(claim.Attempt, restjobs.StatusFailed, restjobs.VerificationEvidence{Failure: restjobs.FailureAccess, Checks: []restjobs.VerificationCheck{}, Limitations: []string{}})
@@ -602,11 +618,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	}
 	var agentPrompt string
 	if handIn && r.Header.Get("Factory-Agent-Prompt") == "1" {
-		thread := claim.ThreadID
-		if reply {
-			thread = claim.Job.Request.Reply.ThreadID
-		}
-		agentPrompt = h.handInPrompt(claim.Job.Request.Repository, thread)
+		agentPrompt = h.handInPrompt(claim.Job.Request.Repository, thread, planning)
 	}
 	job := remoteJobDTO{ID: claim.Job.ID, Request: remoteRequestDTO{Repository: claim.Job.Request.Repository, Task: task, Reply: reply}}
 	if !reply {

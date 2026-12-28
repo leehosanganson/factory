@@ -183,8 +183,9 @@ test('attention counts and known faces identify the work that needs a decision',
   ] } }));
   await signIn(page, 'submitter');
   await openGoals(page);
-  await expect(page.getByRole('img', { name: '1 needs attention', exact: true })).toBeVisible();
+  await expect(page.locator('.goal-next')).toHaveText('1 needs attention');
   await page.getByRole('link', { name: launch.goal.name }).click();
+  await expect(page.getByRole('img', { name: '1 needs attention', exact: true })).toBeVisible();
   const rows = page.locator('.goal-requests li');
   await expect(rows.first().getByRole('img', { name: 'Codex' })).toBeVisible();
   await expect(rows.first().getByRole('img', { name: 'Alice Chen' })).toBeVisible();
@@ -222,14 +223,15 @@ test('a goal counts its todo tickets apart from the work in progress, and leaves
   await page.setViewportSize({ width: 1280, height: 900 });
   await signIn(page, 'submitter');
   await openGoals(page);
-  const card = (name: string) => page.locator('.goal-card', { has: page.getByRole('link', { name, exact: true }) });
-  const counts = (scope: ReturnType<typeof card>) => scope.locator('.goal-counts [role="img"]').evaluateAll(items => items.map(item => item.getAttribute('aria-label')));
-  await expect.poll(() => counts(card('Plan the offsite'))).toEqual(['2 to do', '1 in progress']);
-  expect(await counts(card('Launch the spring menu'))).toEqual(['2 in progress']);
-  expect(await counts(card('Fix the till'))).toEqual(['2 to do', '1 in progress', '1 needs attention']);
-  expect(await counts(card('Paint the wall'))).toEqual(['2 to do', '1 in progress', '2 need attention']);
-  await page.getByRole('link', { name: 'Plan the offsite' }).click();
-  await expect.poll(() => counts(page.locator('.goal-page'))).toEqual(['2 to do', '1 in progress']);
+  const counts = () => page.locator('.goal-counts [role="img"]').evaluateAll(items => items.map(item => item.getAttribute('aria-label')));
+  for (const [name, words] of Object.entries({
+    'Plan the offsite': ['2 to do', '1 in progress'], 'Launch the spring menu': ['2 in progress'],
+    'Fix the till': ['2 to do', '1 in progress', '1 needs attention'], 'Paint the wall': ['2 to do', '1 in progress', '2 need attention'],
+  })) {
+    await page.getByRole('link', { name, exact: true }).click();
+    await expect.poll(counts).toEqual(words);
+    await page.getByRole('link', { name: 'All goals' }).click();
+  }
 });
 
 test('a GitLab server names the goal results as merge requests', async ({ page }) => {
@@ -355,9 +357,10 @@ test('goals and requests that need attention come first, and every request the r
   await signIn(page, 'submitter');
   await openGoals(page);
   await expect(page.locator('.goal-list .goal-link')).toHaveText(['First urgent goal', 'Second urgent goal', 'First calm goal', 'Second calm goal']);
-  // Every bar starts and ends at the same place, whatever the numbers beside it.
-  const bars = await page.locator('.goal-list progress').evaluateAll((items) => items.map((item) => { const box = item.getBoundingClientRect(); return `${box.left} ${box.right}`; }));
-  expect(new Set(bars).size).toBe(1);
+  // What comes next starts at the same place in every row.
+  const starts = await page.locator('.goal-next').evaluateAll((items) => items.map((item) => item.getBoundingClientRect().left));
+  expect(starts).toHaveLength(4);
+  expect(new Set(starts).size).toBe(1);
   await page.getByRole('link', { name: 'Second urgent goal', exact: true }).click();
   await expect(page.locator('.goal-requests .two-lines')).toHaveText(['Request failed', "Someone else's ticket", 'Request review', 'Request queued', 'Request working', 'Request todo', 'Request stopped', 'Request done']);
   await expect(page.locator('.goal-requests .status')).toHaveText(['Run failed', 'Needs you', 'Ready to review', 'Queued', 'Working', 'Todo', 'Stopped', 'Done']);
@@ -391,7 +394,7 @@ for (const width of [1280, 390]) {
       }).map((word) => word[0]);
     })).toEqual([]);
     await expect(card.getByText('fixture', { exact: true })).toBeInViewport({ ratio: 1 });
-    await expect(card.getByText('1 of 3 done', { exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(card.locator('.goal-next')).toBeInViewport({ ratio: 1 });
   });
 }
 

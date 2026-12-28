@@ -220,6 +220,7 @@ type workerIsolation struct {
 	ready []string
 	// projectReplies is what the Worker said then about giving a mentioned agent its own copy of the project.
 	projectReplies bool
+	handIn         bool
 	// offer is what the Worker could run when it last asked. It is nil until it asks.
 	offer *workerOffer
 	// former are the IDs the Worker had before.

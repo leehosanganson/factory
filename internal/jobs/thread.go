@@ -608,6 +608,9 @@ func (m *LocalManager) ReopenKeptThreadAs(id, principalID string, operator bool,
 		return ThreadSnapshot{}, ErrNotFound
 	}
 	if keptID != "" && thread.keptJobID == keptID {
+		if m.isPlanLocked(id) && m.openPlanLocked(thread.ticket.PlanGoal) != "" {
+			return ThreadSnapshot{}, ErrPlanRunning
+		}
 		thread.completedAt, thread.completedBy, thread.keptJobID = nil, "", ""
 		m.touchThreadLocked(id)
 	}

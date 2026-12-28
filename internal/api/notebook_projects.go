@@ -663,12 +663,12 @@ func (h *Handler) serveNotebookResult(w http.ResponseWriter, r *http.Request, ro
 		if skipProblems {
 			kind = notebookKeepSupportedKind
 		}
-		h.settleResult(w, r, kind, job, args, "result_kept", func() { _ = h.finishKept(r.Context(), person, job) })
+		h.settleResult(w, r, kind, job, args, "result_kept", person)
 	case "discard":
 		h.notebookCall(w, r, http.StatusOK, "discard", route.name, args)
 	case "restore-before":
 		args["credits"] = h.pageCredits(principal, "")
-		h.settleResult(w, r, "restore_before", job, args, "result_restored", func() { _ = h.reopenKept(r.Context(), person, job) })
+		h.settleResult(w, r, "restore_before", job, args, "result_restored", person)
 	case "combine":
 		h.combineResult(w, r, route.name, job, principal)
 	case "choose":
@@ -682,18 +682,30 @@ func (h *Handler) serveNotebookResult(w http.ResponseWriter, r *http.Request, ro
 // settleResult keeps or restores a result, then moves its ticket and shows the new text in the pages people have open.
 // It also moves the ticket when the Worker refuses because that was done before, so pressing Keep again finishes a
 // ticket that an earlier Keep left open.
-func (h *Handler) settleResult(w http.ResponseWriter, r *http.Request, kind string, result restjobs.Snapshot, args any, done string, moveTicket func()) {
+func (h *Handler) settleResult(w http.ResponseWriter, r *http.Request, kind string, result restjobs.Snapshot, args any, done string, person viewer) {
 	unlock, ok := h.lockResult(w, r, result.ID)
 	if !ok {
 		return
 	}
 	defer unlock()
+	if kind == "restore_before" {
+		if err := h.checkRestore(r.Context(), person, result); err != nil {
+			h.writeManagerError(w, err)
+			return
+		}
+	}
+	var planConflict bool
 	data, err := h.backend.callNotebook(r.Context(), kind, result.Request.Repository, args)
 	if err == nil {
 		h.moveAssetIDs(result.Request.Repository, data)
 	}
 	if err == nil || refusedAs(err, done) {
-		moveTicket()
+		if kind == "restore_before" {
+			// A new plan may have started during the Worker call. The pages are already restored.
+			planConflict = errors.Is(h.reopenKept(r.Context(), person, result), restjobs.ErrPlanRunning)
+		} else {
+			_ = h.finishKept(r.Context(), person, result)
+		}
 	}
 	if err == nil {
 		h.live.refreshNotebook(r.Context(), h.pages, result.Request.Repository)
@@ -702,6 +714,14 @@ func (h *Handler) settleResult(w http.ResponseWriter, r *http.Request, kind stri
 	switch {
 	case errors.As(err, &refusal):
 		refusal.respond(w)
+	case planConflict:
+		var answer map[string]any
+		if json.Unmarshal(data, &answer) != nil || answer == nil {
+			answer = map[string]any{"done": true}
+		}
+		answer["ticket_reopened"] = false
+		answer["message"] = "Pages restored. The ticket stayed closed because another plan is open."
+		writeJSON(w, http.StatusOK, answer)
 	case err == nil:
 		writeNotebookAnswer(w, data)
 	}

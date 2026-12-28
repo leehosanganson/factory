@@ -1184,9 +1184,10 @@ function App() {
       </UsersPage>);
   }
   if (current === 'calendar') return frame(<CalendarPage key={session.principal_id ?? ''} operator={session.role === 'operator'} csrf={session.csrf || ''} repositories={session.repositories ?? noFolders}/>);
-  if (current === 'goals') return frame(<GoalsPage people={people} creator={session.principal_id} csrf={session.csrf || ''} repositories={session.repositories}/>);
+  if (current === 'goals') return frame(<GoalsPage threads={threads} people={people} creator={session.principal_id} csrf={session.csrf || ''} repositories={session.repositories}/>);
   if (current === 'notebook') return frame(<NotebookScreen csrf={session.csrf || ''} hash={hash} setup={{ people, agents: session.agents, role: session.role, blocked: session.execution_ready === false, refresh: refreshReadiness }}/>);
-  if (current === 'goal') { const goalID = goalIDFromHash(hash); return frame(<GoalPage threads={threads} agentOf={agentOf} people={people} key={goalID} csrf={session.csrf || ''} id={goalID}/>); }
+  if (current === 'goal') { const goalID = goalIDFromHash(hash); return frame(<GoalPage threads={threads} agentOf={agentOf} people={people} agents={session.agents} key={goalID} csrf={session.csrf || ''} id={goalID}
+    onNewTicket={({ id, name, project }) => { startNextRequestFrom({ project, folders: [project], goal: { id, name } }); openNewRequest(); }}/>); }
   const review = (
     <section className="thread-review" aria-label={fullPage ? "Ticket review" : undefined}>
       {notice && <div className="notice error" data-message="error">{notice}</div>}

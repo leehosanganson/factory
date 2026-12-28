@@ -10,6 +10,7 @@ import { notify, sameSession } from './actions';
 import { ListError, LoadingRows } from './page';
 import { shorten } from './recent-requests';
 import { Face } from './face';
+import type { GoalRef } from './goals';
 
 // RequestTemplate is saved request wording for one project. can_edit is true for its creator and for operators.
 export type RequestTemplate = { id: string; project: string; name: string; task: string; agent: string; can_edit: boolean; created_by?: string; created_at: string; updated_at: string };
@@ -235,11 +236,12 @@ export function RequestTemplatesPanel({ csrf, repositories, agents }: { csrf: st
   </details>;
 }
 
-// A saved request supplies all of the request. A project's page names only the folder to choose, and all the folders of that project.
-type RequestStart = Pick<RequestTemplate, 'task' | 'project' | 'agent'> | { project: string; folders: string[]; returnTo?: string };
+// A saved request supplies all of the request. A project's page names only the folder to choose, and all the folders of that
+// project; a goal's page names its goal too.
+type RequestStart = Pick<RequestTemplate, 'task' | 'project' | 'agent'> | { project: string; folders: string[]; goal?: GoalRef; returnTo?: string };
 let nextStart: RequestStart | null = null;
 export function startNextRequestFrom(template: RequestStart) {
-  nextStart = 'folders' in template && location.hash.startsWith('#project/') ? { ...template, returnTo: location.hash } : template;
+  nextStart = 'folders' in template && /^#(project|goal)\//.test(location.hash) ? { ...template, returnTo: location.hash } : template;
 }
 export function takeNextStart() {
   const start = nextStart;

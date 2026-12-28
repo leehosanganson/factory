@@ -179,7 +179,7 @@ func (s *SQLiteStore) ListGoalThreadIDs(goalID string) ([]string, error) {
 	if _, err := s.GetGoal(goalID); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Query(`SELECT thread_id FROM factory_goal_threads WHERE goal_id=? ORDER BY thread_id`, goalID)
+	rows, err := s.db.Query(`SELECT thread_id FROM factory_goal_threads JOIN factory_threads t ON t.id=thread_id WHERE t.plan_goal IS NULL AND goal_id=? ORDER BY thread_id`, goalID)
 	if err != nil {
 		return nil, errors.New("list SQLite goal requests")
 	}
@@ -230,11 +230,14 @@ func (s *SQLiteStore) SetThreadGoal(actor, threadID, goalID, repository string, 
 		return errors.New("begin SQLite request goal change")
 	}
 	defer tx.Rollback()
-	var submitter, owner string
-	if err := tx.QueryRow(`SELECT submitter, COALESCE(owner,'') FROM factory_threads WHERE id=?`, threadID).Scan(&submitter, &owner); errors.Is(err, sql.ErrNoRows) || err == nil && !threadOwnerMayChange(actor, operator, submitter, owner) {
+	var submitter, owner, planGoal string
+	if err := tx.QueryRow(`SELECT submitter, COALESCE(owner,''), COALESCE(plan_goal,'') FROM factory_threads WHERE id=?`, threadID).Scan(&submitter, &owner, &planGoal); errors.Is(err, sql.ErrNoRows) || err == nil && !threadOwnerMayChange(actor, operator, submitter, owner) {
 		return ErrNotFound
 	} else if err != nil {
 		return errors.New("read SQLite request")
+	}
+	if planGoal != "" && planGoal != goalID {
+		return ErrPlanGoal
 	}
 	if goalID == "" {
 		if _, err := tx.Exec(`DELETE FROM factory_goal_threads WHERE thread_id=?`, threadID); err != nil {
@@ -256,7 +259,7 @@ func (s *SQLiteStore) SetThreadGoal(actor, threadID, goalID, repository string, 
 		return ErrGoalClosed
 	}
 	var members int
-	if err := tx.QueryRow(`SELECT COUNT(*) FROM factory_goal_threads WHERE goal_id=? AND thread_id<>?`, goalID, threadID).Scan(&members); err != nil {
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM factory_goal_threads JOIN factory_threads t ON t.id=thread_id WHERE t.plan_goal IS NULL AND goal_id=? AND thread_id<>?`, goalID, threadID).Scan(&members); err != nil {
 		return errors.New("count SQLite goal requests")
 	}
 	if members >= MaxGoalRequests {

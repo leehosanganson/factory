@@ -513,11 +513,16 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 			if existingWorker != workerID || existingBoot != bootID || existingCapabilityHash != repositoryCapabilityHash {
 				return AttemptClaim{}, ErrRemoteClaimConflict
 			}
-			var running, active bool
-			if err = tx.QueryRowContext(ctx, `SELECT j.status='running',o.lease_until>clock_timestamp() AND o.generation=$2 AND o.owner_token=$3 AND o.worker_id=$4 AND o.boot_id=$5 FROM factory_jobs j JOIN factory_rest_worker_ownership o ON o.job_id=j.id WHERE j.id=$1 FOR UPDATE OF j,o`, existingJob, existingGeneration, existingToken, workerID, bootID).Scan(&running, &active); errors.Is(err, sql.ErrNoRows) {
+			var running, active, planning bool
+			if err = tx.QueryRowContext(ctx, `SELECT j.status='running',o.lease_until>clock_timestamp() AND o.generation=$2 AND o.owner_token=$3 AND o.worker_id=$4 AND o.boot_id=$5,
+ EXISTS(SELECT 1 FROM factory_thread_jobs m JOIN factory_threads t ON t.id=m.thread_id WHERE m.job_id=j.id AND t.plan_goal IS NOT NULL)
+ FROM factory_jobs j JOIN factory_rest_worker_ownership o ON o.job_id=j.id WHERE j.id=$1 FOR UPDATE OF j,o`, existingJob, existingGeneration, existingToken, workerID, bootID).Scan(&running, &active, &planning); errors.Is(err, sql.ErrNoRows) {
 				return AttemptClaim{}, ErrStaleAttempt
 			} else if err != nil {
 				return AttemptClaim{}, postgresClaimContextError(ctx, "read PostgreSQL remote claim")
+			}
+			if planning && !folders.HandIn {
+				return AttemptClaim{}, ErrRemoteClaimConflict
 			}
 			if !running || !active {
 				return AttemptClaim{}, ErrStaleAttempt
@@ -610,6 +615,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 				LEFT JOIN factory_thread_jobs m ON m.job_id=j.id
 				LEFT JOIN factory_threads t ON t.id=m.thread_id
 				WHERE j.status='queued' AND j.queue_sequence>$5 AND (t.id IS NULL OR t.thread_sessions=$2)
+ AND (t.plan_goal IS NULL OR $8)
 				AND j.request_json::jsonb->>'repository'=ANY(CASE WHEN j.request_json::jsonb->>'web_research'='true'
 					THEN $4::text[] ELSE $1::text[] END)
 				AND (COALESCE(j.request_json::jsonb->>'agent','')='' OR j.request_json::jsonb->>'agent'=ANY($3::text[]))
@@ -620,7 +626,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 					WHERE member.job_id=j.id AND predecessor.status IN ('queued','running')
 				)
 				AND COALESCE(`+postgresFilesWorker("j.request_json::jsonb->>'repository'=ANY($6::text[])")+`=ANY($7::text[]),true)
-				ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, postgresTextArray(repositories), threadSessions, postgresTextArray(agentNames), postgresTextArray(folders.ResearchNotebooks), after, postgresTextArray(folders.Notebooks), postgresTextArray(append([]string{workerID}, folders.FormerWorkerIDs...))).Scan(&id, &sequence, &requestedAgent)
+				ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, postgresTextArray(repositories), threadSessions, postgresTextArray(agentNames), postgresTextArray(folders.ResearchNotebooks), after, postgresTextArray(folders.Notebooks), postgresTextArray(append([]string{workerID}, folders.FormerWorkerIDs...)), folders.HandIn && threadSessions).Scan(&id, &sequence, &requestedAgent)
 		}
 		return id, sequence, err
 	})
@@ -789,6 +795,7 @@ type FolderEligibility struct {
 	// Sandboxed is the Worker's word that its agents run in the sandbox, which keeps the projects of two runs apart.
 	// Factory trusts the report and has no proof of it. Without it, a Worker gets no run of a limited project.
 	Sandboxed bool
+	HandIn    bool
 	// FormerWorkerIDs are the IDs this Worker had before. It still has the files of the runs recorded under them.
 	// Factory trusts the report, as it trusts the ID itself.
 	FormerWorkerIDs []string

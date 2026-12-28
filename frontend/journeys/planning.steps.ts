@@ -15,6 +15,12 @@ Then('the Calendar shows {string} and {string} today', async ({ page }, event: s
   await expect(page.getByRole('main').getByRole('link', { name: new RegExp(`${ticket}.*\\b${today}`) })).toBeVisible();
 });
 
+async function openGoal(page: Page, goal: string) {
+  await openPage(page, 'Goals');
+  await page.getByRole('main').getByRole('link', { name: goal, exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: goal, exact: true })).toBeVisible();
+}
+
 When('I set the goal {string} for {string}', async ({ page }, goal: string, project: string) => {
   await openPage(page, 'Goals');
   await page.getByRole('button', { name: 'New goal', exact: true }).click();
@@ -30,8 +36,28 @@ When('I write the ticket {string} for the goal {string}', async ({ page }, title
   await addTicket(page, title, { goal });
 });
 Then('the goal {string} is at {string}', async ({ page }, goal: string, progress: string) => {
+  await openGoal(page, goal);
+  await expect(page.getByRole('main').getByText(progress, { exact: true })).toBeVisible();
+});
+
+const plan = (page: Page) => page.getByRole('region', { name: 'Proposed tickets', exact: true });
+When('I make {string} the planner of the goal {string}', async ({ page }, planner: string, goal: string) => {
+  await openGoal(page, goal);
+  await page.getByRole('button', { name: 'Planner: No one', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: planner, exact: true }).click();
+});
+Then('the goal {string} waits with {int} proposals', async ({ page }, goal: string, count: number) => {
   await openPage(page, 'Goals');
-  await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: goal })).toContainText(progress);
+  await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: goal })).toContainText(`Review ${count} proposals`, { timeout: 45_000 });
+});
+When('I add the proposals {string} and {string} to the goal {string}', async ({ page }, first: string, second: string, goal: string) => {
+  await openGoal(page, goal);
+  for (const title of [first, second]) await plan(page).getByRole('checkbox', { name: title, exact: true }).check();
+  await plan(page).getByRole('button', { name: 'Add 2 tickets', exact: true }).click();
+});
+Then('the goal {string} has the tickets {string} and {string}', async ({ page }, goal: string, first: string, second: string) => {
+  await openGoal(page, goal);
+  for (const title of [first, second]) await expect(page.getByRole('region', { name: 'Tickets', exact: true }).getByRole('link', { name: title, exact: true })).toBeVisible();
 });
 
 When('I schedule {string} in {string} for {string} every weekday at 9:00', async ({ page }, title: string, project: string, assignee: string) => {

@@ -169,15 +169,20 @@ func goalPullRequestFor(snapshot restjobs.ThreadSnapshot, caller restserver.Prin
 }
 
 type goalListItem struct {
+	PlanState string `json:"plan_state"`
+	Proposals int    `json:"proposals"`
 	goalResponse
 	Progress goalProgress `json:"progress"`
 }
 
 type goalDetailResponse struct {
-	Goal         goalResponse      `json:"goal"`
-	Progress     goalProgress      `json:"progress"`
-	Requests     []goalRequestRow  `json:"requests"`
-	PullRequests []goalPullRequest `json:"pull_requests"`
+	Plan              *goalPlan               `json:"plan"`
+	Proposals         []restjobs.GoalProposal `json:"proposals"`
+	CanPlanWithAgents bool                    `json:"can_plan_with_agents"`
+	Goal              goalResponse            `json:"goal"`
+	Progress          goalProgress            `json:"progress"`
+	Requests          []goalRequestRow        `json:"requests"`
+	PullRequests      []goalPullRequest       `json:"pull_requests"`
 }
 
 // goalRef names a Goal on a request. It is included only when the viewer can read the Goal.
@@ -269,7 +274,22 @@ func (h *Handler) listGoals(w http.ResponseWriter, r *http.Request, caller rests
 			h.writeManagerError(w, err)
 			return
 		}
-		response = append(response, goalListItem{goalResponse: h.goalView(goal, caller), Progress: countGoalProgress(snapshots)})
+		plan, proposals, err := h.planning(r, person, goal.ID)
+		if err != nil {
+			h.writeManagerError(w, err)
+			return
+		}
+		state := "none"
+		if plan != nil {
+			state = "working"
+			if plan.State == restjobs.ThreadStateReview {
+				state = "review"
+			}
+		}
+		if len(proposals) > 0 {
+			state = "review"
+		}
+		response = append(response, goalListItem{PlanState: state, Proposals: len(proposals), goalResponse: h.goalView(goal, caller), Progress: countGoalProgress(snapshots)})
 	}
 	writeJSON(w, http.StatusOK, struct {
 		Goals []goalListItem `json:"goals"`
@@ -380,7 +400,12 @@ func (h *Handler) getGoal(w http.ResponseWriter, r *http.Request, caller restser
 			pulls = append(pulls, pull)
 		}
 	}
-	writeJSON(w, http.StatusOK, goalDetailResponse{Goal: h.goalView(goal, caller), Progress: countGoalProgress(snapshots), Requests: rows, PullRequests: pulls})
+	plan, proposals, err := h.planning(r, person, id)
+	if err != nil {
+		h.writeManagerError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, goalDetailResponse{Plan: plan, Proposals: proposals, CanPlanWithAgents: h.canPlan(person, goal.Repository, ""), Goal: h.goalView(goal, caller), Progress: countGoalProgress(snapshots), Requests: rows, PullRequests: pulls})
 }
 
 // Check permission before reading the body so a viewer without edit access always gets 403.

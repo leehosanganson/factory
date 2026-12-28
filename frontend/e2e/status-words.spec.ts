@@ -107,11 +107,9 @@ test('every request state is said once on the board, with the same word on the r
   await expect(card(page, 'words-unchecked').getByRole('img', { name: 'Not checked', exact: true })).toBeVisible();
 
   await visitPage(page, 'Goals');
+  await page.getByRole('link', { name: 'Spring menu', exact: true }).click();
   const progress = page.locator('.goal-progress');
   await expect(progress).toContainText('3 of 13 done');
-  await expect(progress.getByRole('img', { name: '2 ready to review' })).toBeVisible();
-  await expect(progress.getByRole('img', { name: '2 stopped' })).toBeVisible();
-  await page.getByRole('link', { name: 'Spring menu', exact: true }).click();
   const rows = page.locator('.goal-requests li');
   await expect(rows).toHaveCount(states.length);
   // What needs the reader comes first and finished work last; the order within each is the server's.
