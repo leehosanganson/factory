@@ -42,7 +42,7 @@ export function useNewNote(destination?: string) {
   } : undefined;
   function cancel() {
     setWriting(undefined);
-    document.querySelector<HTMLButtonElement>('.project-add button, .page-create')?.focus();
+    document.querySelector<HTMLButtonElement>('.project-add button')?.focus();
   }
   return { writing, setWriting, newNote, cancel };
 }
