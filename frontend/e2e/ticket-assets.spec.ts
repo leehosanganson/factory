@@ -313,6 +313,28 @@ test('manual links open Mentioned and folding cannot hide Undo', async ({ page }
   await expect(mentioned(page).getByRole('link')).toHaveCount(2);
 });
 
+test('Undo puts a changed asset back under Changed and leaves the saved folds alone', async ({ page }) => {
+  const row = { ...note, group: 'changed' };
+  const mock = await openReview(page, { assets: [row, brief] });
+  await page.route(path, route => {
+    const put = route.request().method() === 'PUT';
+    mock.assets = put ? [row, brief] : [brief];
+    return route.fulfill(put ? { json: row } : { status: 204 });
+  });
+  await toggle(page, 'Mentioned 1').click();
+  await review(page).getByRole('button', { name: /Remove .*Release plan/ }).click();
+  await expect(toggle(page, 'Changed 1')).toHaveCount(0);
+  await toggle(page, 'Undo').click();
+  await expect(toggle(page, 'Changed 1')).toHaveAttribute('aria-expanded', 'true');
+  await expect(toggle(page, 'Mentioned 1')).toHaveAttribute('aria-expanded', 'false');
+  // Undo opens the list on this ticket only.
+  await page.evaluate(() => localStorage.setItem('factory.ticket.folded.changed', '1'));
+  await review(page).getByRole('button', { name: /Remove .*Release plan/ }).click();
+  await toggle(page, 'Undo').click();
+  await expect(toggle(page, 'Changed 1')).toHaveAttribute('aria-expanded', 'true');
+  expect(await page.evaluate(() => localStorage.getItem('factory.ticket.folded.changed'))).toBe('1');
+});
+
 test.describe('touch targets', () => {
   test.use({ hasTouch: true, viewport: { width: 820, height: 1180 } });
   test('both headings stay tappable in either state', async ({ page }) => {

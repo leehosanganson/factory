@@ -84,7 +84,7 @@ export function useTicketAssets(thread: Thread, project: string, editable: boole
     const id = row.asset_id;
     if (!editable || busy || !id || (add && rows.some(item => item.asset_id === id))) return;
     close();
-    if (add) setFolded(current => ({ ...current, mentioned: false }));
+    if (add) setFolded(current => ({ ...current, [row.group ?? 'mentioned']: false }));
     setError('');
     setUndo(undefined);
     setPending({ id, added: add ? row : undefined });

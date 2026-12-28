@@ -5,7 +5,7 @@
 .ticket-asset-lists ul { margin: 0; list-style: none; padding: 0; }
 .ticket-asset-lists li, .ticket-undo { display: flex; align-items: center; }
 .ticket-asset-lists li:has(+ li) { border-bottom: 1px solid var(--divider); }
-.ticket-asset-lists ul:has(.icon-action) li:not(:has(.icon-action)) { padding-right: var(--button-height); }
+.ticket-asset-lists li:not(:has(.icon-action)) { padding-right: var(--button-height); }
 .ticket-asset-lists a { display: grid; grid-template-columns: minmax(0, 1fr) auto var(--face-size); flex: 1; min-width: 0; align-items: center; gap: var(--space-2); min-height: var(--row-height); border-radius: var(--radius); color: var(--ink); font: var(--type-item); text-decoration: none; }
 .ticket-asset-lists a:hover { background: var(--hover); color: var(--accent); }
 .ticket-asset-lists small, .ticket-undo { font: var(--type-small); color: var(--muted); font-variant-numeric: tabular-nums; }

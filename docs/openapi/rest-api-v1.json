@@ -945,7 +945,7 @@
         "operationId": "addThreadAsset",
         "summary": "Put an asset on a request",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
-        "description": "Adds a page or another asset under Mentioned unless it is already under Changed. The submitter, the current owner, or an operator may do so. The body is empty. An asset that is there already stays as it is. One that a person took off comes back.",
+        "description": "Adds a page or another asset under Mentioned unless it is already under Changed. The submitter, the current owner, or an operator may do so. The body is empty. An asset that is there already stays as it is. One that a person took off comes back. If the work had changed it, it returns under Changed.",
         "security": [{ "bearerAuth": [] }],
         "responses": {
           "200": { "description": "The asset as the request lists it.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadAsset" } } } },

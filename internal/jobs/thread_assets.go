@@ -106,7 +106,12 @@ func (m *LocalManager) AddThreadAssetAs(id, actorID string, operator bool, asset
 	if err != nil {
 		return ThreadAsset{}, err
 	}
-	if there, known := thread.assets[asset.Number]; known && !there.removed {
+	if there, known := thread.assets[asset.Number]; known && (!there.removed || there.Origin != ThreadAssetPerson) {
+		// What the work changed stays its own when it comes back.
+		if there.removed {
+			there.removed = false
+			m.setThreadAssetLocked(thread, there)
+		}
 		return there.ThreadAsset, nil
 	}
 	asset = personsAsset(asset, actorID)
@@ -197,6 +202,11 @@ func (s sqlAssetIDs) LinkThreadAsset(ctx context.Context, id string, asset Threa
 func addThreadAsset(asset *ThreadAsset, actorID string) func(context.Context, *sql.Tx, string) error {
 	return func(ctx context.Context, tx *sql.Tx, id string) error {
 		own := personsAsset(*asset, actorID)
+		// What the work changed stays its own when it comes back.
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_thread_assets SET removed_at=NULL,removed_by=NULL
+			WHERE thread_id=$1 AND asset_number=$2 AND removed_at IS NOT NULL AND origin<>'person'`, id, own.Number); err != nil {
+			return errThreadAssets
+		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_assets(thread_id,asset_number,origin,added_by,added_by_kind,added_by_name,added_at)
 			VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(thread_id,asset_number) DO UPDATE SET origin=excluded.origin,added_by=excluded.added_by,
 			added_by_kind=excluded.added_by_kind,added_by_name=excluded.added_by_name,job_id=NULL,added_at=excluded.added_at,removed_at=NULL,removed_by=NULL

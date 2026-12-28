@@ -119,10 +119,18 @@ func runThreadAssets(t *testing.T, open func(*testing.T) ThreadStore) {
 		tool.Origin = ThreadAssetTool
 		link(t, store, id, tool)
 		assets(t, store, id)
-		if back := add(t, store, id, "alice", 5); back.AddedBy != "alice" || back.Origin != ThreadAssetPerson || back.JobID != "" || back.AddedByName != "" {
-			t.Errorf("added again = %+v", back)
+		if back := add(t, store, id, "alice", 5); back.AddedBy != "pi" || back.Origin != ThreadAssetRun || back.JobID != "job-1" {
+			t.Errorf("put back what a run changed = %+v", back)
 		}
 		assets(t, store, id, 5)
+
+		add(t, store, id, "alice", 6)
+		remove(t, store, id, 6)
+		assets(t, store, id, 5)
+		if back := add(t, store, id, "alice", 6); back.AddedBy != "alice" || back.Origin != ThreadAssetPerson {
+			t.Errorf("added again = %+v", back)
+		}
+		assets(t, store, id, 6, 5)
 	})
 
 	t.Run("who may change them", func(t *testing.T) {
