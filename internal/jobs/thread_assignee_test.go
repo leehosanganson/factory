@@ -153,13 +153,13 @@ func runThreadAssignee(t *testing.T, store assigneeStore) {
 	if _, err := store.CompleteThreadAs(id, "mallory", false); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("stranger completion error=%v", err)
 	}
-	if _, err := store.AssignThreadAgentAs(id, "", "mallory", false, "claude"); !errors.Is(err, ErrNotFound) {
+	if _, err := store.AssignThreadAgentAs(id, "", "mallory", false, "claude", true); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("stranger agent error=%v", err)
 	}
 	if _, _, _, err := store.AdmitThreadJobAs(id, "wrong-project", "bob", Request{Repository: "other", Task: "First"}); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("cross-project first Job: %v", err)
 	}
-	started, err := store.AssignThreadAgentAs(id, "start", "bob", false, "claude")
+	started, err := store.AssignThreadAgentAs(id, "start", "bob", false, "claude", true)
 	if err != nil || started.Job == nil || started.Job.Submitter != "bob" || started.Thread.Thread.Submitter != "alice" {
 		t.Fatalf("assignee starts an agent = %+v %v, want a run by bob on alice's Thread", started, err)
 	}
@@ -272,7 +272,7 @@ func runThreadAssignee(t *testing.T, store assigneeStore) {
 		"due date":   func() error { _, err := store.AssignThreadDatesAs(id, "bob", false, "2027-01-02", nil); return err }(),
 		"priority":   func() error { _, err := store.SetThreadPriorityAs(id, "bob", false, "high"); return err }(),
 		"labels":     func() error { _, err := store.SetThreadLabelsAs(id, "bob", false, []string{"x"}); return err }(),
-		"agent":      func() error { _, err := store.AssignThreadAgentAs(id, "", "bob", false, "claude"); return err }(),
+		"agent":      func() error { _, err := store.AssignThreadAgentAs(id, "", "bob", false, "claude", true); return err }(),
 	} {
 		if !errors.Is(err, ErrNotFound) {
 			t.Errorf("former assignee %s: %v, want ErrNotFound", name, err)

@@ -111,6 +111,43 @@ func TestPostgresRemotePublicationPolicyIsStable(t *testing.T) {
 			t.Fatalf("matching GitLab server: %v", err)
 		}
 	})
+	t.Run("refused push", func(t *testing.T) {
+		job, _, err := store.Admit("publication-refused", Request{Repository: "widget", Task: "task"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		claim, err := store.ClaimRemoteAttempt(t.Context(), "refused-claim", "remote-worker", "remote-boot", []string{"widget"}, false)
+		if err != nil || claim.Job.ID != job.ID {
+			t.Fatalf("claim: %v", err)
+		}
+		a := claim.Attempt
+		if _, err := store.BindRemotePublicationPolicy(a, policy); err != nil {
+			t.Fatal(err)
+		}
+		e := VerificationEvidence{Failure: "push_refused"}
+		if err := store.FinishRemotePublicationAttempt(a, StatusFailed, e, RemotePublicationResult{}); !errors.Is(err, ErrInvalidInput) {
+			t.Fatalf("refusal without intent: %v", err)
+		}
+		if err := store.RecordRemotePublicationCommit(a, strings.Repeat("c", 40)); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.FinishRemotePublicationAttempt(a, StatusFailed, e, RemotePublicationResult{Uncertain: true}); !errors.Is(err, ErrInvalidInput) {
+			t.Fatalf("contradictory finish: %v", err)
+		}
+		for range 2 {
+			if err := store.FinishRemotePublicationAttempt(a, StatusFailed, e, RemotePublicationResult{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := store.Get(job.ID)
+		if err != nil || got.Status != StatusFailed || got.Provider != nil || got.Failure().Reason() != "The provider refused the push." {
+			t.Fatalf("refusal: %q %v", got.Failure(), err)
+		}
+		attempt, err := store.ProviderAttempt(job.ID)
+		if err != nil || attempt.Uncertain {
+			t.Fatalf("refusal marked uncertain or missing: %v", err)
+		}
+	})
 	t.Run("cancellation after recorded intent", func(t *testing.T) {
 		job, _, err := store.Admit("publication-cancel", Request{Repository: "widget", Task: "task"})
 		if err != nil {

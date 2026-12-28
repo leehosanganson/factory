@@ -118,7 +118,7 @@ func runProjectReply(ctx context.Context, config restserver.RemoteWorkerConfig, 
 	agent, sandboxed := runner.(sandboxAgent)
 	notesDir, notesPrompt, _ := notesForAgent(ctx, config, claim, ws.OutputPath, sandboxed)
 	handIn := prepareHandIn(claim, ws.StatePath, sandboxed)
-	task := harness.Task{WorkDir: ws.WorktreePath, StateDir: ws.StatePath, NotesDir: notesDir, HandInDir: handIn.dir(), Prompt: briefPrompt(claim) + handIn.prompt(false) + notesPrompt + state + claim.Job.Request.Task, ReplyLimit: min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes)}
+	task := harness.Task{WorkDir: ws.WorktreePath, StateDir: ws.StatePath, NotesDir: notesDir, HandInDir: handIn.dir(), Prompt: briefPrompt(claim) + handIn.prompt(false) + notesPrompt + state + claim.Job.Request.Task + claim.AgentPrompt, ReplyLimit: min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes)}
 	var reply harness.Reply
 	if sandboxed {
 		reply, _, err = agent.runAttempt(ctx, claim.Job.ID, claim.Attempt.Generation, task, nil, ws.OutputPath)

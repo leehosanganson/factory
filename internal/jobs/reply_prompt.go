@@ -32,9 +32,12 @@ func replyDiscussion(entries []ThreadEntry, replies []ThreadReply, trigger Threa
 		}
 		return e.Author
 	}
+	comment := func(e ThreadEntry) PromptComment {
+		return PromptComment{Via: e.Via, Role: e.AuthorKind, At: e.CreatedAt, Body: e.Body}.Named(author(e))
+	}
 	var history TicketComments
 	for _, e := range entries {
-		history.Notes = append(history.Notes, PromptComment{Author: author(e), Role: e.AuthorKind, At: e.CreatedAt, Body: e.Body})
+		history.Notes = append(history.Notes, comment(e))
 	}
 	for _, r := range replies {
 		if r.State == ReplyDone {
@@ -45,7 +48,7 @@ func replyDiscussion(entries []ThreadEntry, replies []ThreadReply, trigger Threa
 	history = history.bounded()
 	var last strings.Builder
 	last.WriteString(replyTrigger)
-	PromptComment{Author: author(trigger), Role: trigger.AuthorKind, At: trigger.CreatedAt, Body: trigger.Body}.writeTo(&last)
+	comment(trigger).writeTo(&last)
 	if last.Len() > limit {
 		return ""
 	}
@@ -94,7 +97,7 @@ type ReplyContext struct {
 const (
 	replyFromText    = "You have no tools and no project access."
 	replyFromProject = "You have your own copy of the project in your current folder, and your usual tools. Read what you need, and run or try things there. The copy is deleted after your reply: no changed file is kept, committed or published, so do not say that you changed the project, and do not commit, push or publish anything. When the comment asks for work with a lasting result, say what you would do and that assigning this ticket to you starts it."
-	replyHandIn      = " New notes and new tickets are the exception: when the comment asks for them, make them yourself in your hand-in folder, as described above, instead of saying what you would do."
+	replyHandIn      = " New notes, tickets and ticket assignments are the exception: when the comment asks for them, make them yourself in your hand-in folder, as described above, instead of saying what you would do."
 )
 
 // Prompt writes the whole prompt. Everything people and agents wrote is escaped, so it cannot leave its place.

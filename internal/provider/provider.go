@@ -9,6 +9,9 @@ import (
 	"strings"
 )
 
+// ErrPushRefused means Git confirmed that it did not update the job branch.
+var ErrPushRefused = errors.New("provider refused the push")
+
 var ErrUncertain = errors.New("provider write outcome is uncertain")
 
 var jobIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)

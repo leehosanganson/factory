@@ -129,6 +129,9 @@ func (h *Handler) sessionReply(current session) (map[string]any, error) {
 	}
 	if h.accounts != nil {
 		reply["sign_in_providers"] = h.signInProviderNames()
+		if email := h.accounts.Email(current.username); email != "" {
+			reply["email"] = email
+		}
 	}
 	return reply, nil
 }
@@ -342,7 +345,11 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid credentials", http.StatusUnauthorized)
 			return
 		}
-		client, user, allowed := h.signInLock(w, r, r.Form.Get("username"))
+		username := r.Form.Get("username")
+		if accountsActive {
+			username = h.accounts.LoginName(username)
+		}
+		client, user, allowed := h.signInLock(w, r, username)
 		if !allowed {
 			return
 		}
@@ -371,7 +378,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer h.signInSucceeded(client, user)
-		h.rememberDevice(w, r.Form.Get("username"))
+		h.rememberDevice(w, signedIn.username)
 	} else {
 		if len(r.Form) != 1 || len(r.Form["token"]) != 1 || r.Form.Get("token") == "" {
 			http.Error(w, "invalid credentials", http.StatusUnauthorized)
