@@ -207,6 +207,24 @@ for (const width of [1280, 390]) for (const [delivery, words] of [
   await expect(card.locator('.turn-face')).toHaveCount(0);
 });
 
+test('completing a ticket whose send waits is not read out as a refusal', async ({ page }) => {
+  const mock = await open(page, { ...sending, queued: true, computer: away.computer });
+  const ticket = review(page);
+  await expect(ticket.getByText('Waiting for mac-mini', { exact: true })).toBeVisible();
+  await page.evaluate(() => {
+    const said: string[] = [];
+    (window as unknown as { said: string[] }).said = said;
+    for (const region of document.querySelectorAll('[data-announcer]')) new MutationObserver(() => said.push(region.textContent || '')).observe(region, { childList: true, characterData: true, subtree: true });
+  });
+  mock.thread.completed_at = refused.at;
+  mock.thread.delivery = undefined;
+  mock.jobs[0].delivery = { ...refused, can_retry: false };
+  await expect(ticket.getByText('GitHub refused it', { exact: true })).toBeVisible({ timeout: 15000 });
+  await expect(ticket.locator('.ticket-state')).toHaveText('Done');
+  await page.waitForTimeout(500);
+  expect((await page.evaluate(() => (window as unknown as { said: string[] }).said)).join(' ')).not.toContain('GitHub refused it');
+});
+
 for (const delivery of [away, { ...uncertain, can_check: false }]) test('no turn without a delivery action: ' + delivery.state, async ({ page }) => {
   const title = 'Add opening hours to the footer';
   await page.route('**/ui/api/v1/notifications*', route => route.fulfill({ json: { notifications: [

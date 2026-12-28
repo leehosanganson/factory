@@ -659,7 +659,7 @@ export function RequestReview(props: ReviewProps) {
   const folderLabel = useFolderLabel();
   const delivery = props.threadJobs.at(-1)?.delivery;
   if (delivery) props = { ...props, thread: { ...props.thread, delivery } };
-  useAnnounceChange(delivery && deliveryWords(delivery));
+  useAnnounceChange(!props.thread.completed_at && delivery && deliveryWords(delivery));
   const { thread, threadJobs, threadReadOnly, session, threadGoal, threadHeading, assign, applyDates } = props;
   // The checks and Approve below ask whether every document can be read here.
   useShownWhole();
