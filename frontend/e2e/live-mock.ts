@@ -12,7 +12,7 @@ import type { ChangeSetJSON, CommentRequest, Cursor, Delegation, DelegationReque
 // and delegations (delegate) as the server would announce them. The notebook's delegation routes start, read and cancel
 // delegations as internal/api/livedelegations.go does, and a started one runs a short script (see run).
 //
-// A fulfilled route cannot stay open, so each stream request is held until there is something to send (or a second
+// A fulfilled route cannot stay open, so each stream request is held until there is something to send (or idle
 // passes), answered, and closed; the stream asks the browser to reconnect at once, which it does with Last-Event-ID.
 
 const fixtures = fileURLToPath(new URL('../../docs/roadmap/live-editing-fixtures/', import.meta.url));
@@ -89,6 +89,8 @@ export class LiveMock {
   private users = new Map<string, string>();
   // streamsRefused counts event streams refused with HTTP 404 because the mock forgot their client.
   streamsRefused = 0;
+  // idle is how many milliseconds a stream with nothing to send is held. The app shows Offline after a second without one.
+  idle = 1000;
   // offline makes every live route fail as a lost network would.
   offline = false;
   // forbidden makes the steps route refuse with a plain 403 and no JSON, as a failed CSRF check does.
@@ -558,7 +560,7 @@ export class LiveMock {
     }
     if (epoch === this.epoch && !this.frames.some((frame) => frame.seq > from)) {
       await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, 1000);
+        const timer = setTimeout(resolve, this.idle);
         this.wake.push(() => {
           clearTimeout(timer);
           resolve();

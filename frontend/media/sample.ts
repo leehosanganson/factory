@@ -29,9 +29,9 @@ const by = (agent: 'claude' | 'pi') => ({ run_agent: agent === 'pi' ? 'Pi' : 'Cl
 const of = (index: number) => ({ owner: people[index].id, owner_name: people[index].name, owner_mine: index === 0 });
 
 export const tickets: (Row & Fields)[] = [
-  row('clay', 'Order clay for the first classes', 'studio', 'todo', 25, { ...of(2), due_date: '2026-05-15' }),
+  row('clay', 'Order clay', 'studio', 'todo', 25, { ...of(2), due_date: '2026-05-15' }),
   row('tiles', 'Pick the wall tiles', 'kitchen', 'todo', 140, of(0)),
-  row('photos', 'Photograph the new glazes', 'newsletter', 'todo', 200, { ...of(1), due_date: '2026-05-20' }),
+  row('photos', 'Glaze photos', 'newsletter', 'todo', 200, { ...of(1), due_date: '2026-05-20' }),
   row('oven', 'Compare three ovens', 'kitchen', 'needs_answer', 12, { ...by('claude'), question: 'Is gas possible, or only electric?' }),
   row('gpx', 'Import a route from a file', 'trail-app', 'needs_answer', 48, { ...by('pi'), question: 'Are GPX files enough for now?' }),
   row('prices', 'Add class prices to the website', 'studio-website', 'done', 8, { ...by('claude'), check: 'passed', check_count: 3 }),
@@ -45,10 +45,22 @@ export const tickets: (Row & Fields)[] = [
 ];
 
 export const goals = [
-  { id: 'open', project: 'studio', name: 'Open the doors', due_date: '2026-06-06', progress: { done: 3, total: 5 } },
+  { id: 'open', project: 'studio', name: 'Open the doors', due_date: '2026-06-06', owner: 'nora', owner_name: 'Nora Lind', can_edit: true, progress: { done: 1, total: 3, todo: 1, in_progress: 1 } },
   { id: 'beta', project: 'trail-app', name: 'First walk with testers', due_date: '2026-05-30', progress: { done: 2, total: 6 } },
   { id: 'cook', project: 'kitchen', name: 'Cook the first dinner', due_date: '2026-07-18', progress: { done: 1, total: 4 } },
 ];
+
+export const studioGoal = {
+  goal: goals[0], progress: goals[0].progress, can_plan_with_agents: true,
+  plan: { thread_id: 'plan', assignee_kind: 'agent', assignee: 'pi', assignee_name: 'Pi', state: 'review', can_send_back: true },
+  proposals: [
+    { id: 'kiln', title: 'Test the kiln', body: 'Fire a small batch of cups before the first class.', suggested_assignee: 'theo', suggested_name: 'Theo Park' },
+    { id: 'sign', title: 'Paint a sign for the front door', body: 'Include the opening hours.', suggested_assignee: 'priya', suggested_name: 'Priya Raman' },
+    { id: 'invite', title: 'Draft an invitation for the neighbours', body: 'Mention the two wheel demonstrations.' },
+  ].map((proposal) => ({ ...proposal, by: 'pi', by_name: 'Pi', created_at: ago(10) })),
+  requests: tickets.filter(({ project }) => project === 'studio').map((ticket) => ({ ...ticket, state: ticket.status, can_open: true })),
+  pull_requests: [],
+};
 
 type Note = { file: string; title: string; type?: string; links?: string[]; text: string };
 export const notes: Record<string, Note[]> = {
@@ -56,7 +68,7 @@ export const notes: Record<string, Note[]> = {
     { file: 'opening-plan.md', title: 'Opening plan', links: ['wheels.md', 'kiln.md', 'studio.png', 'classes.md'],
       text: 'Doors open on Saturday, June 6 at 10:00.\n\nThe first twenty people take home a small cup.\n\n## Before we open\n\n- [x] Sign the lease\n- [x] Paint the front room\n- [ ] Test the kiln\n- [ ] Put the class prices online\n\n## On the day\n\nTheo shows the wheel at 11:00 and 14:00. Priya is at the door. We close at 17:00 and tidy up together.\n' },
     { file: 'wheels.md', title: 'We start with six wheels', type: 'decision', links: ['classes.md'], text: 'Six fit in the front room with space to walk. We can add two in the autumn.' },
-    { file: 'kiln.md', title: 'Which kiln suits us?', type: 'research', links: ['opening-plan.md'], text: '| Kiln | Size | Power |\n| --- | ---: | ---: |\n| Front loader | 190 l | 13 kW |\n| Top loader | 160 l | 9 kW |\n' },
+    { file: 'kiln.md', title: 'Which kiln suits us?', type: 'research', links: ['opening-plan.md'], text: '| Kiln | Size | Power |\n| --- | ---: | ---: |\n| Front | 190 l | 13 kW |\n| Top | 160 l | 9 kW |\n' },
     { file: 'classes.md', title: 'Classes and prices', text: 'First class: 35\n\nFive evenings: 160' },
   ],
   kitchen: [{ file: 'plan.md', title: 'Kitchen plan', text: 'The sink stays under the window.' }],
@@ -75,7 +87,7 @@ export const events = [
   event('e6', 'Electrician', '2026-05-27T08:00', '2026-05-27T10:00', { ...by2, repository: 'kitchen' }),
   event('e7', 'Practice class', '2026-05-29T18:00', '2026-05-29T20:00', { ...by2, repository: 'studio' }),
 ];
-export const runs = [{ schedule_id: 's1', title: 'Weekly booking summary', repository: 'studio', assignee: { kind: 'agent' as const, agent: 'claude' }, at: ['18', '25'].map((day) => `2026-05-${day}T07:00:00Z`), more: false }];
+export const runs = [{ schedule_id: 's1', title: 'Bookings', repository: 'studio', assignee: { kind: 'agent' as const, agent: 'claude' }, at: ['18', '25'].map((day) => `2026-05-${day}T07:00:00Z`), more: false }];
 
 const change = (path: string, added: number, deleted = 0) => ({ path, added, deleted });
 const run = (id: string, task: string, fields: object) => ({ id, created_at: ago(20), updated_at: ago(8), specification: { repository: 'studio-website', task }, agent: 'Claude Code', ...fields });
@@ -105,10 +117,10 @@ export const entries: Record<string, object[]> = {
 
 // The hero film: this ticket is typed, given to an agent and approved.
 export const opening = {
-  title: 'Add an opening day page to the website',
+  title: 'Add an opening day page',
   body: 'The date, the hours and what happens. It is all in our opening plan.',
-  request: said('1', 'request', 0, 'Nora Lind', 'Add an opening day page to the website\n\nThe date, the hours and what happens. It is all in our opening plan.', { job_id: 'run-opening' }),
-  row: row('opening', 'Add an opening day page to the website', 'studio-website', 'in_progress', 0, by('claude')),
-  running: (stage: string) => run('run-opening', 'Add an opening day page to the website', { created_at: ago(0), updated_at: ago(0), status: 'running', can_stop: true, recorded_progress: { stage, state: 'started' } }),
-  done: run('run-opening', 'Add an opening day page to the website', { created_at: ago(0), updated_at: ago(0), ...finished(15), ...given('opening-plan.md', 'classes.md', 'wheels.md'), reply: 'The opening day page is ready, with the date, the hours and the two wheel demonstrations.', changes: [change('opening-day.html', 46), change('index.html', 1)] }),
+  request: said('1', 'request', 0, 'Nora Lind', 'Add an opening day page\n\nThe date, the hours and what happens. It is all in our opening plan.', { job_id: 'run-opening' }),
+  row: row('opening', 'Add an opening day page', 'studio-website', 'in_progress', 0, by('claude')),
+  running: (stage: string) => run('run-opening', 'Add an opening day page', { created_at: ago(0), updated_at: ago(0), status: 'running', can_stop: true, recorded_progress: { stage, state: 'started' } }),
+  done: run('run-opening', 'Add an opening day page', { created_at: ago(0), updated_at: ago(0), ...finished(15), ...given('opening-plan.md', 'classes.md', 'wheels.md'), reply: 'The opening day page is ready, with the date, the hours and the two wheel demonstrations.', changes: [change('opening-day.html', 46), change('index.html', 1)] }),
 };

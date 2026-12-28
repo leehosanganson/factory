@@ -17,6 +17,10 @@ Include relevant tests for changes in behavior. When a change affects behavior, 
 
 The [user journeys](frontend/journeys) tell in plain language what people do with Factory, and run as tests. When a change alters what a person does, or adds something new that a person can do, change its journey in the same pull request.
 
+For a screen or feature change, check the [README](README.md) words, pictures and films too. Update the examples in [frontend/media](frontend/media/) if needed. Run `npm run media --prefix frontend` from the repository root. It builds Factory and makes both themes and the share picture in [docs/media](docs/media/). Inspect every result, including the films. Fix the script, not the images.
+
+You need Playwright's Chromium (after `npm ci --prefix frontend`, run `npm exec --prefix frontend -- playwright install chromium` or set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to a compatible browser) and `ffmpeg` on your PATH with the `libwebp` and `libwebp_anim` encoders. `make check` type-checks the script without running the browser.
+
 ## Dashboard design
 
 Follow the [style direction](docs/ux/taste.md) and the [UI design skill](.agents/skills/ui-design/SKILL.md) for any dashboard screen change, and run its [checklist](.agents/skills/ui-design/references/checklist.md) on 390px and 1280px screenshots in light and dark before review.

@@ -26,7 +26,7 @@ This index links to documentation for behavior in the current Factory CLI and RE
 
 ## Product pictures
 
-- The pictures and films of the main README show the web app with the sample data in [`frontend/media/`](../../frontend/media/sample.ts), light and dark. To take them again, run `make build`, then `npx playwright test -c playwright.media.config.ts` in `frontend/`. It needs `ffmpeg` and writes to `docs/media/`; add `-g hero` for one of them. No test suite runs it.
+- The pictures and films of the main README show the web app with the sample data in [`frontend/media/`](../../frontend/media/sample.ts), light and dark. Run `npm run media --prefix frontend` from the repository root to rebuild them and the share picture in [docs/media](../media/). See [Contributing](../../CONTRIBUTING.md#tests-and-documentation) for browser and ffmpeg requirements.
 
 ## Technical references
 
