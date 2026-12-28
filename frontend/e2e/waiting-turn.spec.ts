@@ -108,7 +108,7 @@ for (const colorScheme of ['light', 'dark'] as const) test(`a question, a failed
       ringColour: rgb(wanted), disc: rgb(getComputedStyle(face).backgroundColor), surface: rgb(getComputedStyle(face.closest('.request-card')!).backgroundColor) };
   }, token);
   const seen = new Set<string>();
-  for (const [id, token] of [['ask', 'warn'], ['failed', 'bad'], ['review-me', 'accent'], ['review-bob', 'accent']]) {
+  for (const [id, token] of [['ask', 'warn'], ['failed', 'bad'], ['review-me', 'review'], ['review-bob', 'review']]) {
     const { shown, wanted, ringColour, disc, surface } = await ring(id, token);
     expect(shown, id).toBe(wanted);
     expect(contrast(ringColour, disc), id).toBeGreaterThanOrEqual(3);

@@ -166,7 +166,8 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
 /* Keep the board in place behind a single reading surface. */
 .workbench:has(.peek-layer .request-peek) { margin-right: 0; }
 .workbench .request-peek {
-  --ticket-top: calc(var(--page-head-height, 53px) + var(--space-3) + env(safe-area-inset-top));
+  /* Clears a one-line page bar. A fixed value keeps the ticket still when the bar behind it grows. */
+  --ticket-top: calc(61px + var(--space-3) + env(safe-area-inset-top));
   inset: 0; margin: var(--ticket-top) auto auto; width: min(820px, 94vw); height: fit-content; max-height: calc(100dvh - var(--ticket-top) - var(--space-8));
   border: 0; border-radius: var(--radius-lg); background: var(--paper); scroll-padding: 72px 0 96px;
 }
