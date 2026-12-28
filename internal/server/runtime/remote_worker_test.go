@@ -137,6 +137,61 @@ func TestRemoteWorkerDoesNotSendCredentialsToRedirects(t *testing.T) {
 	}
 }
 
+func TestStepsKeepShortPausesOut(t *testing.T) {
+	steps := &attemptSteps{changed: make(chan struct{}, 1)}
+	steps.record("reading")
+	steps.record("thinking")
+	steps.record("editing")
+	if step := steps.take(); step == nil || step.Code != "editing" {
+		t.Fatalf("short pause: %+v", step)
+	}
+	steps.record("thinking")
+	steps.thinking = time.Now().Add(-6 * time.Second)
+	if step := steps.take(); step == nil || step.Code != "thinking" || step.AgeMS < 6000 {
+		t.Fatalf("long pause: %+v", step)
+	}
+	if steps.take() != nil {
+		t.Fatal("retried old step")
+	}
+}
+
+func TestWorkerNegotiatesSteps(t *testing.T) {
+	for _, offer := range []bool{false, true} {
+		bodies := make(chan string, 2)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/v1/worker/claims" {
+				if offer && r.Header.Get("Factory-Steps") == "1" {
+					w.Header().Set("Factory-Steps", "1")
+				}
+				_, _ = w.Write([]byte(`{"attempt":{"job_id":"job"}}`))
+				return
+			}
+			data, _ := io.ReadAll(r.Body)
+			bodies <- string(data)
+			_, _ = w.Write([]byte(`{"cancellation_requested":false}`))
+		}))
+		client := &remoteWorkerClient{baseURL: server.URL, secret: "test", client: server.Client()}
+		var claim remoteWorkerClaim
+		if _, err := client.do(t.Context(), http.MethodPost, "/v1/worker/claims", nil, &claim); err != nil {
+			t.Fatal(err)
+		}
+		steps := claim.Attempt.steps
+		steps.record("go test private.txt")
+		steps.record("testing")
+		steps.record("thinking")
+		for i := 0; i < 2; i++ {
+			if _, err := client.heartbeat(t.Context(), claim.Attempt); err != nil {
+				t.Fatal(err)
+			}
+			body := <-bodies
+			if strings.Contains(body, "private") || strings.Contains(body, `"step":`) != (offer && i == 0) || strings.Contains(body, `"code":"testing","age_ms":`) != (offer && i == 0) {
+				t.Fatal("unexpected step on heartbeat")
+			}
+		}
+		server.Close()
+	}
+}
+
 func TestRemoteWorkerHeartbeatErrorsAreNotCancellation(t *testing.T) {
 	for _, tc := range []struct {
 		name       string

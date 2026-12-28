@@ -2,10 +2,11 @@ import { api } from './api';
 import type { Thread } from './thread-card';
 import { clearQuickTickets } from './quick-tickets';
 import type { ThreadRequest } from './thread-board';
+import type { Criterion } from './ticket-criteria';
 
 // Unsent text stays in this tab's sessionStorage so a reload does not lose it. Only the
-// project alias, the task text, an unsent answer, notes on lines, the chosen agent and goal, and the request key that lets a
-// retry reuse one admission are stored; no secret field is ever written here. Storage can be
+// project alias, the task text, success criteria, unsent answers and stop instructions, notes on lines, the chosen agent and goal, and the
+// request key that lets a retry reuse one admission are stored; no secret field is ever written here. Storage can be
 // missing (private mode, blocked site data, full quota), so every access is guarded and a
 // failure is silent.
 export type StoredDraft = { key: string; requestKey: string; request: ThreadRequest; goalID?: string };
@@ -19,16 +20,21 @@ const followupPrefix = 'factory.followup.v1:';
 const answerPrefix = 'factory.answer.v1:';
 const notesPrefix = 'factory.notes.v1:';
 
-function read(key: string): string | null {
-  try { return window.sessionStorage.getItem(key); } catch { return null; }
+type Store = 'sessionStorage' | 'localStorage';
+function read(key: string, store: Store = 'sessionStorage'): string | null {
+  try { return window[store].getItem(key); } catch { return null; }
 }
 
-function write(key: string, value: string) {
+function write(key: string, value: string, store: Store = 'sessionStorage') {
   try {
-    if (value) window.sessionStorage.setItem(key, value);
-    else window.sessionStorage.removeItem(key);
+    if (value) window[store].setItem(key, value);
+    else window[store].removeItem(key);
   } catch { /* The text then lasts only as long as this page. */ }
 }
+
+const orderKey = 'factory.discussion.order';
+export const oldestFirst = () => read(orderKey, 'localStorage') === 'oldest';
+export const saveOrder = (oldest: boolean) => write(orderKey, oldest ? 'oldest' : '', 'localStorage');
 
 const settingsPrefix = 'factory.settings.draft:';
 
@@ -57,6 +63,7 @@ function isDraft(value: unknown): value is StoredDraft {
   if (!value || typeof value !== 'object') return false;
   const row = value as Partial<StoredDraft>;
   return typeof row.key === 'string' && typeof row.requestKey === 'string' && !!row.request && typeof row.request.repository === 'string' && typeof row.request.task === 'string'
+    && (row.request.criteria === undefined || Array.isArray(row.request.criteria) && row.request.criteria.every(line => typeof line === 'string'))
     && (row.request.details === undefined || validDetails(row.request.details))
     && (row.goalID === undefined || typeof row.goalID === 'string');
 }
@@ -103,18 +110,18 @@ export function saveCompose(task: string) {
 }
 
 // The project and goal chosen for the unsent text stay with it when the person opens another page.
-export function loadComposeFor(): { project: string; goal: string; details?: TicketDetails } {
+export function loadComposeFor(): { project: string; goal: string; details?: TicketDetails; criteria?: string } {
   try {
-    const { project, goal, details } = JSON.parse(read(composeForKey) ?? '{}') as Record<string, unknown>;
-    if (typeof project === 'string' && typeof goal === 'string' && (goal || loadCompose().trim())) {
-      return { project, goal, details: validDetails(details) ? details : undefined };
+    const { project, goal, details, criteria } = JSON.parse(read(composeForKey) ?? '{}') as Record<string, unknown>;
+    if (typeof project === 'string' && typeof goal === 'string' && (goal || criteria || loadCompose().trim())) {
+      return { project, goal, criteria: typeof criteria === 'string' ? criteria : undefined, details: validDetails(details) ? details : undefined };
     }
   } catch { /* An unreadable choice is made again. */ }
   return { project: '', goal: '' };
 }
 
-export function saveComposeFor(project: string, goal: string, details?: TicketDetails) {
-  write(composeForKey, project || goal || (details && Object.keys(details).length) ? JSON.stringify({ project, goal, details }) : '');
+export function saveComposeFor(project: string, goal: string, details?: TicketDetails, criteria?: string) {
+  write(composeForKey, project || goal || criteria || (details && Object.keys(details).length) ? JSON.stringify({ project, goal, details, criteria }) : '');
 }
 
 // The follow-up text is also kept in memory for this page, so it survives a remount even when storage is blocked.
@@ -155,6 +162,38 @@ export function saveAnswer(threadID: string, text: string) {
   write(answerPrefix + threadID, text);
 }
 
+// The words of one success criterion not saved yet, and the line they change when it is an edit.
+export type CriterionDraft = { original?: Criterion; text: string };
+const criterionPrefix = 'factory.criterion.v1:';
+const unsentCriteria = new Map<string, string>();
+
+export function loadCriterionDraft(threadID: string): CriterionDraft | undefined {
+  try {
+    const { text, original } = JSON.parse(unsentCriteria.get(threadID) ?? read(criterionPrefix + threadID) ?? '{}');
+    if (typeof text === 'string' && (!original || typeof original.id === 'string' && typeof original.revision === 'number')) return { text, original };
+  } catch { /* Ignore damaged storage. */ }
+}
+
+export function saveCriterionDraft(threadID: string, draft?: CriterionDraft) {
+  const raw = draft?.text.trim() && draft.text !== draft.original?.text ? JSON.stringify(draft) : '';
+  if (raw) unsentCriteria.set(threadID, raw);
+  else unsentCriteria.delete(threadID);
+  write(criterionPrefix + threadID, raw);
+}
+
+const stopPrefix = 'factory.stop.v1:';
+const unsentInstructions = new Map<string, string>();
+
+export function loadInstructions(jobID: string) {
+  return unsentInstructions.get(jobID) ?? read(stopPrefix + jobID) ?? '';
+}
+
+export function saveInstructions(jobID: string, text: string) {
+  if (text) unsentInstructions.set(jobID, text);
+  else unsentInstructions.delete(jobID);
+  write(stopPrefix + jobID, text);
+}
+
 // LineNote is a note on one line of a run's change, not sent yet. side says which file numbered the line: the new one,
 // or the old one for a removed line. text is the line itself, so the note still reads after a newer run.
 export type LineNote = { jobID: string; path: string; side: 'new' | 'old'; line: number; text: string; note: string };
@@ -190,18 +229,20 @@ export function saveLineNotes(threadID: string, notes: LineNote[]) {
 export function clearUnsentText() {
   unsentFollowups.clear();
   unsentAnswers.clear();
+  unsentInstructions.clear();
+  unsentCriteria.clear();
   unsentNotes.clear();
   clearQuickTickets();
   try {
     for (const key of Object.keys(window.sessionStorage)) {
-      if (key.startsWith(settingsPrefix) || key === draftsKey || key === trayKey || key === composeKey || key === composeForKey || key.startsWith(linkedPrefix) || key.startsWith(followupPrefix) || key.startsWith(answerPrefix) || key.startsWith(notesPrefix)) window.sessionStorage.removeItem(key);
+      if (key.startsWith(settingsPrefix) || key.startsWith(criterionPrefix) || key === draftsKey || key === trayKey || key === composeKey || key === composeForKey || key.startsWith(linkedPrefix) || key.startsWith(followupPrefix) || key.startsWith(answerPrefix) || key.startsWith(stopPrefix) || key.startsWith(notesPrefix)) window.sessionStorage.removeItem(key);
     }
   } catch { /* Nothing readable was stored. */ }
 }
 
 export type TicketDetails = Pick<Thread, 'priority' | 'due_date' | 'labels'>;
 
-// Creation accepts only the task and assignment. Like a goal, these are separate writes:
+// Creation does not accept dates, priority or labels. Like a goal, these are separate writes:
 // failure must not turn a successful creation into a second ticket on retry.
 export async function attachTicketDetails(thread: Thread, details: TicketDetails | undefined, csrf?: string) {
   if (!details) return true;

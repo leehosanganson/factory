@@ -1,10 +1,11 @@
+import { DiscussionList } from './discussion-list';
 import { narrowDiscussion } from './layout';
 import { requestStatus } from './status';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Face } from './face';
 import { userHref } from './route';
 import { AgentChip, updatedAgo, type Thread } from './thread-card';
-import { type DraftLink, loadFollowup, saveAnswer, saveFollowup } from './draft-storage';
+import { type DraftLink, oldestFirst, saveOrder, loadFollowup, saveAnswer, saveFollowup } from './draft-storage';
 import { useLinkedAssets } from './asset-data';
 import { assetLink, AssetLinks } from './asset-links';
 import { Markdown } from './markdown';
@@ -14,41 +15,25 @@ import { announce, useAnnounce } from './announcer';
 import { Icon, type IconName } from './icons';
 import { canSendBack, clearSentNotes, messageWithNotes, NotesToSend, useLineNotes } from './line-notes';
 import { noteTyping, TicketTyping } from './ticket-presence';
+import { discussionRows, earlierRows, filterRows, filters, rowKey, type Entry, type Filter } from './discussion-rows';
 import './discussion.css';
 
-type Entry = {
-  id: string;
-  kind: 'request' | 'question' | 'result' | 'agent_reply' | 'comment' | 'steer_note' | 'status';
-  job_id?: string;
-  stop?: boolean;
-  delivery?: 'none' | 'pending' | 'next_run' | 'delivered' | 'omitted';
-  live_state?: 'waiting' | 'live' | 'uncertain';
-  author: string;
-  author_name?: string;
-  // via is the connected agent that wrote this for the author.
-  via?: string;
-  author_kind: 'agent' | 'person';
-  body: string;
-  mentions?: Mention[];
-  reply_state?: 'pending' | 'done' | 'failed';
-  reply_to?: string;
-  requested_by?: string;
-  requested_by_name?: string;
-  skipped_replies?: { agent: string; reason: string }[];
-  created_at: string;
-};
 export type EntryPage = { steerable_job_id?: string; steerable_now?: boolean; mention_choices?: Mention[]; entries: Entry[]; has_more: boolean; next_cursor: string };
 export type DiscussionProps = {
+  made?: React.ReactNode;
   readEntries: (id: string, cursor: string, signal: AbortSignal) => Promise<EntryPage>;
   sendComment: (text: string, key: string, steerJob?: string, stop?: boolean) => Promise<boolean>;
 };
+
+// rowTop measures from the top of the ticket's sheet, which may still slide in, or of the window on the full page.
+const rowTop = (row: Element) => row.getBoundingClientRect().top - (row.closest('.request-peek')?.getBoundingClientRect().top ?? 0);
 
 // ViaByline names a connected agent and the person it acted for.
 export function ViaByline({ agent, person }: { agent: string; person?: string }) {
   return <><Face className="comment-avatar agent" name={agent} agent captioned/>{agent}{person && `, for ${person}`}</>;
 }
 
-type Props = DiscussionProps & { children: React.ReactNode; decision?: boolean; thread: Thread; threadJobs: Job[]; threadReadOnly: boolean; threadPending: boolean; noteJobs?: Job[] };
+type Props = DiscussionProps & { todo?: React.ReactNode; actionable?: Job; run?: (job: Job) => React.ReactNode; agent?: string; details: React.ReactNode; answering: boolean; decision?: boolean; thread: Thread; threadJobs: Job[]; threadReadOnly: boolean; threadPending: boolean; noteJobs?: Job[] };
 
 function skippedNote(entry: Entry) {
   const skip = entry.skipped_replies?.[0];
@@ -94,15 +79,22 @@ function requestWords(body: string, title: string) {
   return said.startsWith(name + '\n') ? said.slice(name.length).trim() : body;
 }
 
-// Keep the owner's current reply and question available if the discussion read fails.
-function jobMessages(jobs: Job[]): Entry[] {
-  const rows: Entry[] = [];
-  for (const job of jobs) {
-    const base = { job_id: job.id, author: job.agent_name || '', author_kind: 'agent' as const, created_at: job.updated_at };
-    if (job.reply) rows.push({ ...base, id: job.id + ':result', kind: 'result', body: job.reply });
-    if (job.awaiting_answer) rows.push({ ...base, id: job.id + ':question', kind: 'question', body: job.awaiting_answer.question });
-  }
-  return rows;
+// The discussion can include a reply even when the run only carries its public fields.
+function RunMessage({ job, agent, publicOnly, entries }: { job: Job; agent?: string; publicOnly: boolean; entries: Entry[] }) {
+  const result = entries.find(row => row.kind === 'result' && row.job_id === job.id);
+  const question = entries.find(row => row.kind === 'question' && row.job_id === job.id);
+  const reply = result?.body ?? (publicOnly ? undefined : job.reply);
+  const asked = question?.body ?? (publicOnly ? undefined : job.awaiting_answer?.question);
+  const author = result ?? question;
+  return <>
+    <div className="discussion-byline">
+      {publicOnly && !author?.author_name ? <><Face name="Run" agent captioned/>Run</> : <AgentChip link={!publicOnly} id={author?.author || job.agent_name} name={author?.author_name || job.agent || agent || 'Any agent'} />}
+      {reply && job.status === 'failed' && <span className="muted">Reply from a failed run</span>}
+      <EntryTime created={author?.created_at ?? job.updated_at} />
+    </div>
+    {reply && <div className="task-reply"><Markdown source={reply} shift={3} breaks />{!publicOnly && job.reply_truncated && <p className="muted">Reply truncated.</p>}</div>}
+    {asked && <p className="discussion-text" data-kind="question">{commentText(asked, question?.mentions)}</p>}
+  </>;
 }
 
 function EntryTime({ created }: { created: string }) {
@@ -110,20 +102,26 @@ function EntryTime({ created }: { created: string }) {
   return <time dateTime={created} title={date.toLocaleString()}>{updatedAgo(date)}</time>;
 }
 
-export function Discussion({ children, decision, thread, threadJobs, threadReadOnly, threadPending, noteJobs = [], readEntries, sendComment }: Props) {
+export function Discussion({ made, todo, actionable, run, agent, details, answering, decision, thread, threadJobs, threadReadOnly, threadPending, noteJobs = [], readEntries, sendComment }: Props) {
   const [entries, setEntries] = useState<Entry[]>();
   const [choices, setChoices] = useState<Mention[]>([]);
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
   // Back remounts the ticket before its comments arrive. Restore the place once the saved row exists again.
-  const [expanded, setExpanded] = useState(() => !!window.history.state?.discussion?.expanded);
+  const back = window.history.state?.discussion?.id === thread.id ? window.history.state.discussion : undefined;
+  const [boundary, setBoundary] = useState<string | undefined>(() => back?.boundary);
+  const [expanded, setExpanded] = useState(() => !!back?.expanded);
+  const [oldest, setOldest] = useState<boolean>(() => back?.oldest ?? oldestFirst());
+  const [selected, setSelected] = useState<Filter>(() => back?.filter ?? 'All');
   useLayoutEffect(() => {
     const saved = window.history.state?.discussion;
     if (!entries || !saved || saved.id !== thread.id) return;
-    const link = document.querySelectorAll<HTMLAnchorElement>('.thread-result a')[saved.index];
-    if (link?.hash === saved.hash) link.focus({ preventScroll: true });
-    const peek = document.querySelector('.request-peek');
-    (peek ?? window).scrollTo(0, saved.top);
+    const row = document.querySelector('.ticket-discussion > [data-row="' + CSS.escape(saved.row) + '"]');
+    if (row) {
+      const link = row.querySelectorAll('a')[saved.index];
+      if (link?.hash === saved.hash) link.focus({ preventScroll: true });
+      (row.closest('.request-peek') ?? window).scrollBy(0, rowTop(row) - saved.top);
+    }
     window.history.replaceState({ ...window.history.state, discussion: undefined }, '');
   }, [entries, thread.id]);
   useAnnounce(failed ? 'Could not refresh comments.' : '');
@@ -142,10 +140,9 @@ export function Discussion({ children, decision, thread, threadJobs, threadReadO
   // Only "Interrupt" sends a steer note. "Later" is an ordinary comment, which the next run reads.
   const canReadNow = !!running && steerableNow;
   const steerJob = canReadNow && readNow === 'now' ? running : undefined;
-  const canStart = submitter && !steerJob && !!latest && !threadJobs.some(job => ['running', 'queued'].includes(job.status));
+  const canStart = canSendBack(thread, threadJobs, threadReadOnly);
   const hasAgent = !!(thread.agent || thread.assigned_agent || latest?.agent);
-  const answering = canStart && !!latest?.awaiting_answer;
-  // The form changes place when a question is settled, which takes the focus out of it; the typing person keeps it.
+  // Keep focus in the field when a question is settled.
   const held = composer.current?.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined;
   useLayoutEffect(() => {
     if (held?.isConnected && document.activeElement === document.body) held.focus({ preventScroll: true });
@@ -153,7 +150,7 @@ export function Discussion({ children, decision, thread, threadJobs, threadReadO
   const action = steerJob ? 'Send now' : answering ? 'Answer' : canStart ? 'Send back' : 'Comment';
   // Notes on lines go only with Send back, together with the typed text as one message.
   const notes = useLineNotes(thread.id);
-  const going = canSendBack(thread, threadJobs, threadReadOnly) ? notes : [];
+  const going = canStart ? notes : [];
   const linked = links.reduceRight((body, link) => body.slice(0, link.at) + assetLink(link) + body.slice(link.at + link.title.length + 1), text);
   const message = messageWithNotes(linked, going, noteJobs);
   const tooLong = [...message].length > 4000;
@@ -256,7 +253,7 @@ export function Discussion({ children, decision, thread, threadJobs, threadReadO
     }
   }
 
-  const rows = entries ?? (threadReadOnly ? [] : jobMessages(threadJobs));
+  const rows = entries ?? [];
   const firstJob = threadJobs[0];
   const initial = rows.find(entry => entry.kind === 'request' && (!entry.job_id || entry.job_id === firstJob?.id));
   const author = firstJob?.submitter_name || firstJob?.submitted_by;
@@ -264,31 +261,38 @@ export function Discussion({ children, decision, thread, threadJobs, threadReadO
     id: 'origin', kind: 'request', job_id: firstJob?.id, author: author || '', author_kind: 'person', created_at: thread.created_at,
     body: threadReadOnly ? '' : firstJob?.specification?.task ?? '',
   } : undefined);
-  const result = !threadReadOnly && latest?.status === 'succeeded' && !answering
-    ? rows.find(entry => entry.kind === 'result' && entry.job_id === latest.id) ?? jobMessages([latest]).find(entry => entry.kind === 'result') : undefined;
-  // The open question leads, with the answer field right under it, and what was said before follows.
-  const asked = answering ? rows.filter(entry => entry.kind === 'question' && entry.job_id === latest?.id).at(-1) : undefined;
-  const question = answering && <div key="question" className="discussion-question" data-kind="question">
-    <div className="discussion-byline">
-      <AgentChip link id={asked?.author || latest?.agent_name} name={latest!.agent || asked?.author_name || 'Any agent'} />
-      <EntryTime created={asked?.created_at ?? latest!.updated_at} />
-    </div>
-    <p className="discussion-text">{asked ? commentText(asked.body, asked.mentions) : latest!.awaiting_answer!.question}</p>
+  const question = answering && latest && <div className="discussion-question">
+    <RunMessage job={latest} entries={rows} agent={agent} publicOnly={false} />
+    {run?.(latest)}
   </div>;
   // The first run of a ticket a connected agent filed starts with the agent's words, whoever started the run.
   const filed = (entry: Entry) => !!thread.via && entry.kind === 'request' && entry.job_id === threadJobs[0]?.id;
-  const history = rows.filter(entry => entry !== asked && entry !== result && entry !== request);
-  // A long discussion opens with its request and the last four messages, however many events stand between those.
-  const fourth = history.filter(entry => entry.kind !== 'status').at(-4);
-  const earlier = fourth ? history.indexOf(fourth) : 0;
-  const fold = earlier >= 3;
-  function messageRow(entry: Entry) {
+  const jobs = new Map(threadJobs.map(job => [job.id, job]));
+  const { rows: timeline, placed } = discussionRows({ entries: rows, runs: threadJobs, request, answering, readOnly: threadReadOnly, actionable });
+  function runRow(job: Job) {
+    const content = run?.(job);
+    const classes = threadReadOnly ? ' thread-job teammate-job' : content ? ' thread-job current-attempt' : '';
+    return <li key={rowKey(job)} data-row={rowKey(job)} className={'thread-block' + classes} data-kind="result" data-status={job.status}>
+      <RunMessage job={job} entries={rows} publicOnly={threadReadOnly} agent={job === latest ? agent : undefined}/>
+      {content}
+    </li>;
+  }
+  const { messages, mixed, filter, history } = filterRows(timeline, selected);
+  useEffect(() => {
+    if (entries && selected !== filter) {
+      setBoundary(undefined);
+      setSelected(filter);
+      announce('All');
+    }
+  }, [entries, selected, filter]);
+  const earlier = earlierRows(history, { placed, readOnly: threadReadOnly, actionable, boundary });
+  function messageRow(entry: Entry, content?: React.ReactNode) {
     const person = entry.author_name || entry.author;
     const time = <EntryTime created={entry.created_at} />;
-    if (entry.kind === 'status') return <li key={entry.id} className="discussion-event">{entry.body}{time}</li>;
+    if (entry.kind === 'status') return <li key={rowKey(entry)} data-row={rowKey(entry)} className="discussion-event">{entry.body}{time}</li>;
     const reply = entry.kind === 'agent_reply';
     const note = skippedNote(entry);
-    const job = threadJobs.find(item => item.id === entry.job_id);
+    const job = entry.job_id ? jobs.get(entry.job_id) : undefined;
     const delivery = deliveryWords(entry, hasAgent);
     const steer = entry.kind === 'steer_note' ? ' steer-state' : '';
     const mark = delivery && deliveryMarks[delivery];
@@ -296,7 +300,7 @@ export function Discussion({ children, decision, thread, threadJobs, threadReadO
     const byline = reply ? <><Face className="comment-avatar agent" name={person} agent captioned/>{person}</> :
       entry.author_kind === 'person' ? <><Face className="comment-avatar" name={person} captioned/>{person}</> :
       <AgentChip name={job?.agent || entry.author_name || 'Any agent'} />;
-    return <li key={entry.id} className={entry.kind === 'request' && !body ? 'is-bare' : undefined} data-kind={entry.kind}>
+    return <li key={content ? 'todo' : rowKey(entry)} data-row={rowKey(entry)} className="thread-block" data-kind={entry.kind}>
       <div className="discussion-byline">
         {entry.via ? <ViaByline agent={entry.via} person={person}/> : filed(entry) ? <ViaByline agent={thread.via!} person={thread.via_for}/> :
           entry.author && entry.author !== 'automatic' && entry.id !== 'origin' ? <a href={userHref(entry.author_kind, entry.author)}>{byline}</a> : byline}
@@ -310,27 +314,35 @@ export function Discussion({ children, decision, thread, threadJobs, threadReadO
         body && <p className="discussion-text">{entry.kind === 'request' ? mentionText(body, entry.mentions) : commentText(body, entry.mentions)}</p>}
       {delivery && !mark && <small className={'discussion-delivery' + steer} data-unsure={entry.live_state === 'uncertain' || undefined}>{delivery}</small>}
       {note && <small className="discussion-delivery">{note}</small>}
+      {content}
     </li>;
   }
-  const list = <ol key="list" className="ticket-discussion" aria-label="Discussion" onClickCapture={event => {
+  const start = expanded ? 0 : earlier;
+  const firstKey = !expanded && history[start] ? rowKey(history[start]) : undefined;
+  const visible = history.slice(start).map(entry => 'kind' in entry ? messageRow(entry) : runRow(entry));
+  if (earlier > 0) visible.unshift(<li key="fold" className="discussion-history">
+    <button type="button" className="quiet" aria-expanded={expanded} onClick={() => { setBoundary(undefined); setExpanded(!expanded); }}>
+      {expanded ? 'Show recent' : `Show ${earlier} earlier`}
+    </button>
+  </li>);
+  if (!oldest) visible.reverse();
+  const list = <DiscussionList assets={thread.assets} rows={visible} ready={!!entries} view={[oldest, filter, expanded].join(':')}
+    onReading={reading => setBoundary(reading ? firstKey : undefined)} onClickCapture={event => {
     const link = event.target instanceof Element && event.target.closest('a');
     if (!link || !/^#(users|agents)\//.test(link.hash)) return;
-    const index = Array.from(document.querySelectorAll('.thread-result a')).indexOf(link);
-    const top = link.closest('.request-peek')?.scrollTop ?? window.scrollY;
-    window.history.replaceState({ ...window.history.state, discussion: { id: thread.id, expanded, index, top, hash: link.hash } }, '');
-  }}>
-    {fold && <li className="discussion-history">
-      <button type="button" className="quiet" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-        {expanded ? 'Show recent' : `Show ${earlier} earlier`}
-      </button>
-    </li>}
-    {history.slice(fold && !expanded ? earlier : 0).map(messageRow)}
-  </ol>;
+    const row = link.closest<HTMLElement>('[data-row]');
+    if (!row) return;
+    const index = Array.from(row.querySelectorAll('a')).indexOf(link);
+    const top = rowTop(row);
+    const discussion = { id: thread.id, expanded, oldest, filter, boundary: firstKey, row: row.dataset.row, index, top, hash: link.hash };
+    window.history.replaceState({ ...window.history.state, discussion }, '');
+  }}/>;
   const readNote = readNow === 'now' ? 'The agent pauses, reads this note and carries on with its work kept.' : 'The agent keeps working and reads this when it next starts.';
+  const prompt = canStart && latest?.status === 'failed' ? 'Send back to the agent' : 'Add a comment';
   const form = <form key="composer" ref={composer} className="comment-composer" data-answering={answering || undefined} data-notes={!!going.length || undefined} aria-label="Post to discussion" onSubmit={event => { event.preventDefault(); void send(); }}>
     <TicketTyping id={thread.id} />
-    <label className="visually-hidden" htmlFor="thread-comment">{answering ? 'Your answer' : 'Add a comment'}</label>
-    <CommentField project={thread.project ?? firstJob?.specification?.repository ?? ''} links={links} value={text} change={change} choices={choices} answering={answering} pending={threadPending} ready={ready} optional={!!going.length} />
+    <label className="visually-hidden" htmlFor="thread-comment">{answering ? 'Your answer' : prompt}</label>
+    <CommentField placeholder={prompt} project={thread.project ?? firstJob?.specification?.repository ?? ''} links={links} value={text} change={change} choices={choices} answering={answering} pending={threadPending} ready={ready} optional={!!going.length} />
     {answering || (decision && !going.length)
       ? <button type="submit" className="answer-button" aria-label={answering ? action : 'Send changes'} title={action} disabled={!ready}><Icon name="send"/></button>
       : <button type="submit" className="secondary" disabled={!ready}>{going.length ? `${action} with ${going.length} ${going.length === 1 ? 'note' : 'notes'}` : action}</button>}
@@ -352,17 +364,39 @@ export function Discussion({ children, decision, thread, threadJobs, threadReadO
     {(tooLong && !going.length) || tooLarge ? <p className="error">{tooLong && !going.length ? 'Use 4,000 characters or fewer.' : 'This note is too long. Shorten it.'}</p> : kept && text && <p className="draft-kept" role="note">Draft kept</p>}
   </form>;
 
+  const composerBlock = <div key="composer" className={answering ? 'thread-block answer-block' : 'composer-slot'}>
+    {question}
+    {form}
+  </div>;
   const assets = useLinkedAssets(rows.filter(row => row.kind !== 'request').map(row => row.body).join('\n'));
+  const orderLabel = oldest ? 'Oldest first. Switch to newest first' : 'Newest first. Switch to oldest first';
+  const showRequest = request && (thread.via || request.via || requestWords(request.body, thread.title ?? ''));
   return <AssetLinks value={assets}>
-    {(request || result) && <ol className="ticket-story">
-      {request && messageRow(!firstJob ? { ...request, body: '' } : request)}
-      {result && messageRow(result)}
+    {(showRequest || todo) && <ol className="ticket-story">
+      {request ? messageRow(todo ? { ...request, body: '' } : request, todo) : <li key="todo" className="thread-block" data-kind="request">{todo}</li>}
     </ol>}
-    {children}
-    {/* Keys keep the field and its text when the order changes. */}
-    {answering ? [question, form, list] : [list, form]}
+    {made}
+    {threadReadOnly && <p className="teammate-callout" role="note"><strong>Read only.</strong> You can comment, but only the submitter can send work back.</p>}
+    {composerBlock}
+    {messages >= 2 && <div className="discussion-tools" onMouseDown={event => {
+      if (composer.current?.contains(document.activeElement)) event.preventDefault();
+    }}>
+      {mixed && <div className="segments" role="group" aria-label="Filter discussion">
+        {filters.map(kind => <button key={kind} type="button" aria-pressed={filter === kind} onClick={() => {
+          if (kind !== filter) { setBoundary(undefined); setSelected(kind); announce(kind); }
+        }}>{kind}</button>)}
+      </div>}
+      <button type="button" className="quiet" aria-label={orderLabel} title={orderLabel} onClick={() => {
+        setBoundary(undefined);
+        setOldest(!oldest);
+        saveOrder(!oldest);
+        announce(oldest ? 'Newest first' : 'Oldest first');
+      }}>{oldest ? 'Oldest first' : 'Newest first'}</button>
+    </div>}
+    {list}
     {failed && <div className="discussion-error">Could not refresh comments.
       <button type="button" className="secondary" onClick={() => { setFailed(false); setRetry(retry + 1); }}>Retry</button>
     </div>}
+    {details}
   </AssetLinks>;
 }

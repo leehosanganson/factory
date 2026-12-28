@@ -24,14 +24,38 @@ func TestRunReturnsBoundedReplyWithoutStderr(t *testing.T) {
 	if err := os.WriteFile(exe, []byte(`#!/bin/sh
  printf 'private diagnostic' >&2
  IFS= read -r prompt
- printf '%s' "$prompt"
- printf '%080d' 0
+ printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"%s%080d"}]}}' "$prompt" 0
  `), 0700); err != nil {
 		t.Fatal(err)
 	}
 	reply, err := (Runner{Executable: exe}).Run(context.Background(), harness.Task{WorkDir: root, StateDir: root, Prompt: "--not-a-flag\n", ReplyLimit: 64})
 	if err != nil || !reply.Truncated || len(reply.Text) > 64 || !strings.HasPrefix(reply.Text, "--not-a-flag") {
 		t.Fatalf("reply=%+v err=%v", reply, err)
+	}
+}
+
+// In JSON mode Pi ends with status 0 after a failed or shortened answer.
+func TestRunReportsAFailedAnswer(t *testing.T) {
+	const failed = `{"type":"message_end","message":{"role":"assistant","stopReason":"error","errorMessage":"usage limit reached","content":[{"type":"text","text":"half"}]}}`
+	const done = `{"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"done"}]}}`
+	for name, tc := range map[string]struct{ output, reply, log string }{
+		"failed":    {failed, "", "usage limit reached\n"},
+		"aborted":   {`{"type":"message_end","message":{"role":"assistant","stopReason":"aborted","content":[]}}`, "", "Request aborted\n"},
+		"shortened": {`{"type":"message_end","message":{"role":"assistant","stopReason":"length","content":[{"type":"text","text":"half"}]}}`, "", "Response was truncated: the model reached its output token limit.\n"},
+		"retried":   {failed + "\n" + done, "done", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			exe := filepath.Join(root, "pi")
+			if err := os.WriteFile(exe, []byte("#!/bin/sh\ncat <<'END'\n"+tc.output+"\nEND\n"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			var log strings.Builder
+			reply, err := (Runner{Executable: exe}).Run(context.Background(), harness.Task{WorkDir: root, StateDir: root, ReplyLimit: 64, Log: &log})
+			if (err != nil) != (tc.log != "") || reply.Text != tc.reply || log.String() != tc.log {
+				t.Fatalf("reply=%+v err=%v log=%q", reply, err, log.String())
+			}
+		})
 	}
 }
 

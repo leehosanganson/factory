@@ -68,19 +68,21 @@ type Thread struct {
 
 // ThreadSnapshot is a defensive, ordered view of a Thread and its Jobs.
 type ThreadSnapshot struct {
-	Thread Thread     `json:"thread"`
-	Jobs   []Snapshot `json:"jobs"`
+	OpenCriteria int        `json:"open_criteria,omitempty"`
+	Thread       Thread     `json:"thread"`
+	Jobs         []Snapshot `json:"jobs"`
 }
 
 // ThreadSummary is the safe, compact representation returned by Thread listing.
 // Fields marked json:"-" are projection inputs: the API layer decides who sees each.
 type ThreadSummary struct {
-	State       ThreadState  `json:"state,omitempty"`
-	ID          string       `json:"id"`
-	Status      ThreadStatus `json:"status"`
-	CreatedAt   time.Time    `json:"created_at"`
-	UpdatedAt   time.Time    `json:"updated_at"`
-	CompletedAt *time.Time   `json:"completed_at,omitempty"`
+	CriteriaSummary *CriteriaSummary `json:"criteria_summary,omitempty"`
+	State           ThreadState      `json:"state,omitempty"`
+	ID              string           `json:"id"`
+	Status          ThreadStatus     `json:"status"`
+	CreatedAt       time.Time        `json:"created_at"`
+	UpdatedAt       time.Time        `json:"updated_at"`
+	CompletedAt     *time.Time       `json:"completed_at,omitempty"`
 	// Priority, Labels and Position are the board fields; see Thread.
 	Priority  string   `json:"priority,omitempty"`
 	Labels    []string `json:"labels,omitempty"`
@@ -104,6 +106,7 @@ type ThreadSummary struct {
 	// Latest Job inputs for dashboard cards only. Never copy diagnostic text into listings.
 	LatestStatus Status `json:"-"`
 	LatestAgent  string `json:"-"`
+	Step         *Step  `json:"-"`
 	LatestJob    string `json:"-"`
 	// LatestRepository is the project of the latest Job, which can differ from Repository.
 	LatestRepository string `json:"-"`
@@ -287,6 +290,16 @@ type ThreadStore interface {
 	SetThreadPriorityAs(id, actorID string, operator bool, priority string) (ThreadSnapshot, error)
 	SetThreadLabelsAs(id, actorID string, operator bool, labels []string) (ThreadSnapshot, error)
 	MoveThreadAs(id, actorID string, operator bool, above, below string) (ThreadSnapshot, error)
+	ThreadCriteria(ctx context.Context, id string) ([]Criterion, error)
+	ChangeCriterionAs(id, actor string, operator bool, change CriterionChange) (Criterion, error)
+	// ThreadAssets are the assets on a Thread, the last added first, without those taken off.
+	ThreadAssets(ctx context.Context, id string) ([]ThreadAsset, error)
+	// LinkThreadAsset puts an asset of a run or a tool on a Thread. One that is there, or that a person took off, stays as it is.
+	LinkThreadAsset(ctx context.Context, id string, asset ThreadAsset) error
+	// AddThreadAssetAs puts an asset on a Thread for a person, also one that was taken off, and returns it as it is there.
+	AddThreadAssetAs(id, actorID string, operator bool, asset ThreadAsset) (ThreadAsset, error)
+	// RemoveThreadAssetAs takes an asset off a Thread. The asset itself stays.
+	RemoveThreadAssetAs(id, actorID string, operator bool, number int64) error
 	CreateTicketAs(idempotencyKey, principalID string, ticket Ticket) (ThreadSnapshot, bool, error)
 	AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool) (AgentAssignment, error)
 }
@@ -337,24 +350,27 @@ func (f threadFilter) matchesProject(alias string) bool {
 }
 
 type threadRecord struct {
-	pendingStops int
-	id           string
-	submitter    string
-	createdAt    time.Time
-	initialJobID string
-	jobIDs       []string
-	completedAt  *time.Time
-	completedBy  string
-	keptJobID    string
-	owner        string
-	ownerBy      string
-	ownerAt      *time.Time
-	dueDate      string
-	startDate    string
-	priority     string
-	labels       []string
-	position     int64
-	doneCycle    int64
+	pendingStops    int
+	id              string
+	submitter       string
+	createdAt       time.Time
+	initialJobID    string
+	jobIDs          []string
+	completedAt     *time.Time
+	completedBy     string
+	keptJobID       string
+	owner           string
+	ownerBy         string
+	ownerAt         *time.Time
+	dueDate         string
+	startDate       string
+	priority        string
+	labels          []string
+	position        int64
+	assets          map[int64]threadAssetRecord
+	criteria        []Criterion
+	initialCriteria []string
+	doneCycle       int64
 	// task, repository and agent are the ticket fields; see Thread.
 	task       string
 	repository string
@@ -439,7 +455,9 @@ func (m *LocalManager) listThreads(ctx context.Context, filter threadFilter, bef
 		entries = entries[:limit]
 	}
 	for _, entry := range entries {
-		page.Threads = append(page.Threads, threadSummary(m.threadSnapshotLocked(entry)))
+		summary := threadSummary(m.threadSnapshotLocked(entry))
+		summary.CriteriaSummary = SummarizeCriteria(entry.criteria)
+		page.Threads = append(page.Threads, summary)
 		page.NextSequence = uint64(entry.position)
 	}
 	if !page.HasMore {
@@ -492,6 +510,9 @@ func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 	if len(snapshot.Jobs) > 0 {
 		latest := snapshot.Jobs[len(snapshot.Jobs)-1]
 		summary.LatestJob = latest.ID
+		if latest.Status == StatusRunning && len(latest.Steps) > 0 {
+			summary.Step = &latest.Steps[len(latest.Steps)-1]
+		}
 		summary.LatestRepository = latest.Request.Repository
 		summary.LatestStatus = latest.Status
 		summary.LatestSubmitter = latest.Submitter
@@ -590,7 +611,11 @@ func (m *LocalManager) completeThread(id, principalID string, operator bool, job
 		thread.completedBy = principalID
 		thread.keptJobID = keptID
 	}
-	return m.threadSnapshotLocked(thread), nil
+	snapshot := m.threadSnapshotLocked(thread)
+	if summary := SummarizeCriteria(thread.criteria); summary != nil {
+		snapshot.OpenCriteria = summary.Open
+	}
+	return snapshot, nil
 }
 
 func (m *LocalManager) ReopenKeptThreadAs(id, principalID string, operator bool, keptID string) (ThreadSnapshot, error) {
@@ -721,7 +746,7 @@ func (m *LocalManager) AdmitThreadAs(idempotencyKey, principalID string, request
 				if entry := m.jobs[thread.initialJobID]; entry == nil {
 					delete(m.threadIdempotency, identity)
 				} else {
-					if !sameRequest(entry.snapshot.Request, normalized) {
+					if !sameRequest(entry.snapshot.Request, normalized) || !slices.Equal(thread.initialCriteria, normalized.InitialCriteria) {
 						return ThreadSnapshot{}, false, ErrIdempotencyConflict
 					}
 					return m.threadSnapshotLocked(thread), true, nil
@@ -741,10 +766,16 @@ func (m *LocalManager) AdmitThreadAs(idempotencyKey, principalID string, request
 	if err != nil {
 		return ThreadSnapshot{}, false, fmt.Errorf("create job ID: %w", err)
 	}
+	input := normalized.InitialCriteria
+	normalized.InitialCriteria = nil
+	lines, err := initialCriteria(input, principalID, "")
+	if err != nil {
+		return ThreadSnapshot{}, false, err
+	}
 	now := time.Now().UTC()
 	created := Snapshot{ID: jobID, Submitter: principalID, Request: normalized, Status: StatusQueued, CreatedAt: now, UpdatedAt: now}
 	entry := &job{snapshot: created, sequence: m.nextSequence + 1, threadID: threadID}
-	thread := &threadRecord{id: threadID, submitter: principalID, createdAt: now, initialJobID: jobID, jobIDs: []string{jobID}, position: m.newThreadPositionLocked(now)}
+	thread := &threadRecord{criteria: lines, initialCriteria: input, id: threadID, submitter: principalID, createdAt: now, initialJobID: jobID, jobIDs: []string{jobID}, position: m.newThreadPositionLocked(now)}
 	initialEvent := Event{Type: "queued", Message: "Job admitted"}
 	recordCharge := recordBytes(normalized, key, principalID) + threadRecordOverheadBytes
 	initialCharge := eventBytes(initialEvent)

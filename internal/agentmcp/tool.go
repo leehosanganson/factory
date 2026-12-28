@@ -20,6 +20,9 @@ type Factory struct {
 	Call func(ctx context.Context, method, path string, query url.Values, body any, revision int64) (status int, answer []byte)
 	// Folders lists the folders the person may open.
 	Folders func() ([]string, error)
+	// Ticket finds the ticket with this asset ID when the agent may put an asset on it. Otherwise status is that of the
+	// refusal and link is nil. link puts an asset on the ticket, by its asset ID.
+	Ticket func(ctx context.Context, id string) (link func(ctx context.Context, assetID string) error, status int)
 	// Agents lists the agents that can be given a ticket.
 	Agents []Agent
 	// Person is the person's id, and Admin says that they are an admin.
@@ -199,6 +202,24 @@ func (f Factory) requestAt(ctx context.Context, method, path string, query url.V
 	}
 	return nil
 }
+
+// ticketFor finds the ticket that a new asset is for. It is called before the asset is made. Without an ID there is none.
+func (f Factory) ticketFor(ctx context.Context, id string) (func(ctx context.Context, assetID string) error, error) {
+	if id == "" {
+		return nil, nil
+	}
+	link, status := f.Ticket(ctx, id)
+	if link == nil && status != http.StatusNotFound {
+		return nil, refuse("Factory cannot read the ticket right now. Try again.")
+	}
+	if link == nil {
+		return nil, refusal(status, nil)
+	}
+	return link, nil
+}
+
+// notLinked is what an answer says of an asset that was made and is not on its ticket.
+const notLinked = "ticket: it was made, but Factory could not put it on the ticket."
 
 func refusal(status int, answer []byte) error {
 	var body struct {

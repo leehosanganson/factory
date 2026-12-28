@@ -89,7 +89,9 @@ test.describe('Approve on the review sheet', () => {
     const { submitterToken } = await fixture();
     await mockRequest(page, { can_merge: true });
     await signIn(page, submitterToken);
-    await openRequest(page);
+    const card = page.locator('.ticket-lane .request-card');
+    await expect(card).toHaveAccessibleName('Ready to review');
+    await card.getByRole('button', { name: 'Fix the footer' }).press('Enter');
     const approve = approveButton(page);
     await expect(approve).toHaveText('Approve');
     const link = sheet(page).locator('.decision-actions').getByRole('link', { name: 'Review on GitHub (#3)' });
@@ -154,7 +156,7 @@ test.describe('Approve on the review sheet', () => {
       const mock = await mockRequest(page, { can_merge: true, review: { state: readOnly ? 'waiting' : 'approved' } }, { readOnly, ownerMine: true, followUp: true });
       await signIn(page, submitterToken);
       await openRequest(page);
-      const decision = sheet(page).locator('.decision-block');
+      const decision = sheet(page).locator('.decision-block').filter({ has: page.getByRole('button', { name: 'Approve', exact: true }) });
       await expect(approveButton(page)).toBeVisible();
       await expect(decision).toContainText('Approve merges the pull request from an earlier run.');
       await expect(decision).toContainText(readOnly ? 'Waiting for review.' : 'Approved on GitHub');
@@ -163,7 +165,9 @@ test.describe('Approve on the review sheet', () => {
       await expect(result.locator('.file-total')).toHaveText('1 file');
       await expect(result.getByRole('link', { name: 'Open pull request #3' })).toHaveText('#3');
       if (!readOnly) {
-        await expect(decision.getByRole('button', { name: 'Start again' })).toHaveClass(/secondary/);
+        const failed = sheet(page).locator('.thread-block[data-status=failed]');
+        await expect(failed.getByRole('button', { name: 'Start again' })).toHaveClass(/secondary/);
+        await expect(failed.getByRole('button', { name: 'Approve' })).toHaveCount(0);
         await expect(decision.locator('.ticket-choice').getByRole('button').last()).toHaveText('Approve');
       }
       const request = page.waitForRequest(`**/threads/${id}/merge`);

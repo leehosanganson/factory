@@ -48,6 +48,7 @@ func TestRemoteWorkerOpenAPIContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	for route, wantID := range map[string]string{
+		"/v1/worker/cleanup":                 "workerCleanup",
 		"/v1/worker/delivery":                "workerDelivery",
 		"/v1/worker/attempts/{id}/download":  "recordWorkerDownload",
 		"/v1/worker/probe":                   "probeWorker",
@@ -169,6 +170,7 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 		"GET /v1/jobs/{id}/events":                  "streamJobEvents",
 		"GET /v1/threads/events":                    "streamThreadEvents",
 		"POST /v1/worker/attempts/{id}/download":    "recordWorkerDownload",
+		"POST /v1/worker/cleanup":                   "workerCleanup",
 		"POST /v1/worker/delivery":                  "workerDelivery",
 		"POST /v1/jobs/{id}/publish":                "publishJob",
 		"POST /v1/jobs/{id}/publication-check":      "checkJobPublication",
@@ -199,6 +201,14 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 		"PUT /v1/threads/{id}/owner":                "setThreadOwner",
 		"PUT /v1/threads/{id}/agent":                "setThreadAgent",
 		"PUT /v1/threads/{id}/due-date":             "setThreadDueDate",
+
+		"POST /v1/threads/{id}/criteria":               "addThreadCriterion",
+		"PUT /v1/threads/{id}/criteria/{cid}":          "updateThreadCriterion",
+		"DELETE /v1/threads/{id}/criteria/{cid}":       "deleteThreadCriterion",
+		"PUT /v1/threads/{id}/criteria/{cid}/position": "moveThreadCriterion",
+
+		"PUT /v1/threads/{id}/assets/{asset_id}":    "addThreadAsset",
+		"DELETE /v1/threads/{id}/assets/{asset_id}": "removeThreadAsset",
 		"PUT /v1/threads/{id}/priority":             "setThreadPriority",
 		"PUT /v1/threads/{id}/labels":               "setThreadLabels",
 		"PUT /v1/threads/{id}/position":             "moveThread",

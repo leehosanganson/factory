@@ -55,10 +55,10 @@ function moveLinks(links: DraftLink[], before: string, after: string, caret: num
   return kept;
 }
 
-type Props = { project: string; links: DraftLink[]; value: string; change: (value: string, links: DraftLink[]) => void; choices: Mention[]; answering: boolean; pending: boolean; ready: boolean; optional?: boolean };
+type Props = { placeholder: string; project: string; links: DraftLink[]; value: string; change: (value: string, links: DraftLink[]) => void; choices: Mention[]; answering: boolean; pending: boolean; ready: boolean; optional?: boolean };
 
 // ready says that the button would send what is typed.
-export function CommentField({ project, links, value, change, choices, answering, pending, ready, optional = false }: Props) {
+export function CommentField({ placeholder, project, links, value, change, choices, answering, pending, ready, optional = false }: Props) {
   const roles = useContext(AgentRoles);
   const input = useRef<HTMLTextAreaElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -78,11 +78,10 @@ export function CommentField({ project, links, value, change, choices, answering
     field.style.height = 'auto';
     field.style.height = `${field.scrollHeight + field.offsetHeight - field.clientHeight}px`;
   }, [value]);
-  const [browse, setBrowse] = useState(false);
   const [index, setIndex] = useState(0);
   const token = caret === undefined ? null : value.slice(0, caret).match(/(?<![^\s([{"'])@([^@\n]*)$/u);
   const inPick = token && links.some(link => link.at === token.index);
-  const query = browse ? '' : inPick ? undefined : token?.[1].toLowerCase();
+  const query = inPick ? undefined : token?.[1].toLowerCase();
   const assets = useAssetChoices(project, query);
   const people = query === undefined ? [] : choices.filter(item =>
     item.name.toLowerCase().includes(query) || item.id.toLowerCase().includes(query));
@@ -90,7 +89,35 @@ export function CommentField({ project, links, value, change, choices, answering
   const matches = query === undefined ? [] : [...visible, ...matchingAssets(assets, query)];
   const open = matches.length > 0;
   const active = index < matches.length ? index : 0;
-  const close = () => { setCaret(undefined); setBrowse(false); };
+  const close = () => setCaret(undefined);
+  useLayoutEffect(() => {
+    const menu = list.current;
+    const field = input.current;
+    if (!open || !menu || !field) return;
+    const viewport = window.visualViewport;
+    const sheet = field.closest('.request-peek');
+    const fit = () => {
+      const top = Math.max(viewport?.offsetTop ?? 0, sheet?.querySelector('.peek-actions')?.getBoundingClientRect().bottom ?? 0);
+      const bottom = Math.min((viewport?.offsetTop ?? 0) + (viewport?.height ?? innerHeight), sheet?.getBoundingClientRect().bottom ?? Infinity);
+      const box = field.getBoundingClientRect();
+      const above = box.top - top - 8;
+      const below = bottom - box.bottom - 8;
+      const up = above > below;
+      const form = field.form!.getBoundingClientRect();
+      menu.style.maxHeight = Math.max(0, Math.min(240, up ? above : below)) + 'px';
+      menu.style.top = up ? 'auto' : box.bottom - form.top + 4 + 'px';
+      menu.style.bottom = up ? form.bottom - box.top + 4 + 'px' : 'auto';
+    };
+    fit();
+    window.addEventListener('scroll', fit, true);
+    viewport?.addEventListener('resize', fit);
+    viewport?.addEventListener('scroll', fit);
+    return () => {
+      window.removeEventListener('scroll', fit, true);
+      viewport?.removeEventListener('resize', fit);
+      viewport?.removeEventListener('scroll', fit);
+    };
+  }, [open, value]);
   useLayer(list, open, { close, initialFocus: 'none', leaveFocus: () => true });
   useEffect(() => {
     if (!active && list.current) list.current.scrollTop = 0;
@@ -98,12 +125,12 @@ export function CommentField({ project, links, value, change, choices, answering
   }, [active, open]);
 
   function pick(item: Mention | LinkedAsset) {
-    if ((!token && !browse) || !input.current || caret === undefined) return;
+    if (!token || !input.current || caret === undefined) return;
     const asset = 'asset_id' in item;
     const duplicate = !asset && choices.some(other => other !== item && other.name.toLowerCase() === item.name.toLowerCase());
-    const prefix = value.slice(0, browse ? caret : token?.index);
+    const prefix = value.slice(0, token.index);
     const name = asset ? item.title : duplicate ? item.id : item.name;
-    const before = prefix + (prefix && !/\s$/.test(prefix) && browse ? ' @' : '@') + name;
+    const before = prefix + '@' + name;
     const rest = value.slice(caret);
     const next = before + (rest.startsWith(' ') ? '' : ' ') + rest;
     const picks = moveLinks(links, value, next, next.length - rest.length);
@@ -119,11 +146,10 @@ export function CommentField({ project, links, value, change, choices, answering
 
   return <>
     <div className="comment-input">
-      <textarea id="thread-comment" ref={input} placeholder={answering ? undefined : 'Add a comment'}
+      <textarea id="thread-comment" ref={input} placeholder={answering ? undefined : placeholder}
         rows={1} data-kept required={!optional} value={value} readOnly={pending} aria-autocomplete="list"
         aria-controls={open ? id : undefined} aria-activedescendant={open ? `${id}-${active}` : undefined}
         onBlur={close} onClick={close} onChange={event => {
-          setBrowse(false);
           const { value: next, selectionStart } = event.currentTarget;
           change(next, moveLinks(links, value, next, selectionStart));
           setCaret(event.currentTarget.selectionStart);
@@ -149,16 +175,6 @@ export function CommentField({ project, links, value, change, choices, answering
             if (ready && value.trim() && !event.repeat) event.currentTarget.form?.requestSubmit();
           }
         }} />
-      {(!!project || !!choices.length) && <button type="button" className="quiet mention-open" aria-label="Mention" title="Mention" disabled={pending}
-        aria-expanded={open} aria-haspopup="listbox" onMouseDown={event => event.preventDefault()} onClick={() => {
-          const field = input.current;
-          if (!field) return;
-          field.focus();
-          if (open) return close();
-          setIndex(0);
-          setCaret(field.selectionStart);
-          setBrowse(true);
-        }}>@</button>}
     </div>
     {open && <div className="mention-list" id={id} ref={list} role="listbox" aria-label="Mention">
       {matches.map((item, i) => {

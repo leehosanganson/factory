@@ -269,6 +269,44 @@ func TestCreateTicket(t *testing.T) {
 	api.refused("create_ticket", `{"folder":"shed","text":"x"}`, `list_projects names the folder "shed"`)
 }
 
+// A new page or ticket goes on the ticket it is for, and a ticket that the agent may not change is refused before
+// anything is made.
+func TestCreateForATicket(t *testing.T) {
+	api := newFakeAPI(t)
+	api.on("POST /v1/threads", 201, `{"thread":{"id":"t1","asset_id":"A-8"}}`)
+	api.on("PUT /v1/folder/notebooks/notes/pages/Paint.md", 200, `{"page":{"file":"Paint.md","asset_id":"A-9"}}`)
+	var linked []string
+	var broken error
+	status := http.StatusNotFound
+	factory := api.factory()
+	factory.Ticket = func(_ context.Context, id string) (func(context.Context, string) error, int) {
+		if id != "A-24" {
+			return nil, status
+		}
+		return func(_ context.Context, asset string) error {
+			linked = append(linked, asset)
+			return broken
+		}, 0
+	}
+	arguments := map[string]string{"create_ticket": `"folder":"web","text":"Fix it"`, "create_page": `"notebook":"notes","title":"Paint"`}
+	for tool, asset := range map[string]string{"create_ticket": "A-8", "create_page": "A-9"} {
+		linked, broken = nil, nil
+		if text, failed := api.use(factory, tool, `{`+arguments[tool]+`,"ticket":"A-24"}`); failed || strings.Contains(text, "not_saved") || !slices.Equal(linked, []string{asset}) {
+			t.Errorf("%s: %v %s, linked %q", tool, failed, text, linked)
+		}
+		broken = context.DeadlineExceeded
+		if text, failed := api.use(factory, tool, `{`+arguments[tool]+`,"ticket":"A-24"}`); failed || !strings.Contains(text, `"not_saved":["ticket: it was made`) {
+			t.Errorf("%s with a lost link: %v %s", tool, failed, text)
+		}
+		for want, code := range map[string]int{"Not found.": 404, "Try again.": 503} {
+			status = code
+			if text, failed := api.use(factory, tool, `{`+arguments[tool]+`,"ticket":"A-25"}`); !failed || !strings.Contains(text, want) || len(api.calls) != 0 {
+				t.Errorf("%s for a refused ticket: %v %s, calls %q", tool, failed, text, api.calls)
+			}
+		}
+	}
+}
+
 func TestUpdateTicket(t *testing.T) {
 	api := newFakeAPI(t)
 	for _, setting := range []string{"owner", "priority", "due-date", "labels", "goal", "agent"} {

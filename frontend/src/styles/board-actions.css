@@ -47,7 +47,7 @@
 @media (--phone) { .thread-result .close-options { right: -8px; } }
 .thread-result .close-options > .icon-action { width: var(--icon-size); }
 .thread-result:has(.close-options) > h2 { padding-right: var(--icon-size); }
-.decision-actions:has(> .close-options:only-child), .workbench .current-attempt:has(> .decision-block:only-child > .decision-actions:only-child > .close-options:only-child) { display: contents; }
+.decision-actions:has(> .close-options:only-child) { display: contents; }
 @media (--phone) {
   .peek-handle { position: absolute; left: 50%; transform: translateX(-50%); width: 100px; height: 44px; display: grid; place-items: center; touch-action: none; cursor: ns-resize; }
   .peek-handle::before { content: ''; width: 44px; height: 4px; border-radius: var(--radius); background: var(--line-strong); }
@@ -61,24 +61,6 @@
   /* A tapped card shows no tools, but Tab still goes to them, and then they show. */
   .request-card:not([data-revealed="true"], :has(:focus-visible)):focus-within .card-tools { display: flex; position: absolute; right: 0; bottom: 0; opacity: 0; pointer-events: none; }
 }
-@media (--phone) {
-  /* The mark has its own row, then Approve takes the room its small neighbours leave. */
-  .decision-actions > .check-mark { flex: 1 0 100%; }
-  .workbench .decision-actions > .approve-button { flex: 1 1 8rem; }
-  /* Two buttons share a row in equal halves, and where the work goes stands below them. */
-  .workbench .decision-actions:has(> .ask-check) > :is(.approve-button, .ask-check) { flex: 1 1 calc(50% - 6px); min-width: 0; }
-  .decision-actions:has(> .ask-check) > :not(.check-mark, .approve-button, .ask-check) { order: 1; }
-}
-/* A stopped row's Restart is a small text button in the card's tools: it shows with them on a computer and always on a phone. */
-.workbench .card-tools .row-restart { min-height: 32px; padding: 0 var(--space-2); background: transparent; color: var(--accent); font-size: var(--text); }
-.workbench .card-tools .row-restart:is(:hover, :focus-visible) { background: var(--accent-tint); }
-@media (--phone), (pointer: coarse) {
-  .workbench .ticket-rows .request-card:has(.row-restart):not([data-revealed="true"], :has(:focus-visible)) { padding-right: 96px; }
-  .request-card .card-tools .row-restart { visibility: visible; min-height: 44px; }
-  /* Until a swipe or the keyboard opens the tools, Restart stands alone at the row's end: the other tools take no room, and a tap that focuses the card never hides or moves it. */
-  .request-card:not([data-revealed="true"], :has(:focus-visible)) .card-tools:has(.row-restart) { display: flex; position: absolute; top: 50%; right: var(--space-1); bottom: auto; margin: 0; opacity: 1; pointer-events: auto; transform: translateY(-50%); }
-  .request-card:not([data-revealed="true"]):not(:has(:focus-visible)) .card-tools:has(.row-restart) > :not(.row-restart) { display: none; }
-}
 
 /* One status chip for every request and run status: the table's word, coloured by its tone (status.tsx). */
 .status-chip { display: inline-flex; align-items: center; padding: 2px var(--space-2); border-radius: 999px; font-size: var(--text); font-weight: 500; }
@@ -90,14 +72,14 @@
 .status-chip[data-tone="neutral"] { color: var(--ink-soft); background: var(--hover); }
 .status-chip[data-tone="bad"] { color: var(--bad); background: var(--bad-tint); }
 .lane-heading[data-tone="warn"] svg { color: var(--warn); }
+/* Work that waits for a person: its lane says so in words too, as its cards carry no button. */
+.workbench .ticket-lane:has(.request-card) > .lane-heading[data-tone="warn"] :is(h2, .lane-count) { color: var(--warn); }
 .lane-heading[data-tone="accent"] svg { color: var(--accent); }
 .lane-heading[data-tone="review"] svg { color: var(--review); }
 .lane-heading[data-tone="ok"] svg { color: var(--ok); }
 .lane-heading[data-tone="bad"] svg { color: var(--bad); }
-/* A finished request's check result is one small icon beside its status, not a second chip. */
-.ticket-check { display: inline-flex; align-items: center; color: var(--muted); }
-.ticket-check[data-check="passed"] { color: var(--ok); }
-.ticket-check[data-check="failed"] { color: var(--bad); }
+/* A failed check is one small icon, not a second chip. */
+.ticket-check { display: inline-flex; align-items: center; color: var(--bad); }
 .action-toast {
   --enter-scale: 1;
   position: fixed; z-index: 30; bottom: calc(var(--phone-bar-height, env(safe-area-inset-bottom)) + 16px);
@@ -152,7 +134,6 @@ textarea::-webkit-resizer { background: transparent; }
 }
 @media (min-width: 1200px) {
   .workbench:has(.request-peek) [data-page="requests"] .page-subtitle { display: none; }
-  .workbench:has(.request-peek) .ticket-lanes[data-count] { grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); }
 }
 @media (prefers-reduced-motion: no-preference) {
   .account-panel, .install-app-pop, .icon-hint:popover-open, .board-filters, .page-more-menu, .assignee-menu, .close-options-menu, .draft-options, .command-menu[open], .action-toast, .download-options, .live-suggest-pop { animation: surface-in var(--menu) var(--ease); }
@@ -174,9 +155,7 @@ textarea::-webkit-resizer { background: transparent; }
 /* Sheet hierarchy */
 .thread-result > .request-context { margin: var(--space-2) 0; gap: var(--space-2); }
 .request-context .assignee-field { max-width: 100%; }
-.thread-result > .request-details { margin-top: 0; border-top: 1px solid var(--line); }
+.thread-result > .request-details { margin-top: var(--space-3); }
 .thread-result > .request-details > summary { width: 100%; color: var(--ink); }
 .request-details > :is(.thread-goal, .thread-due, .job-meta) { margin-block: var(--space-4); }
 .request-details[open] { padding-bottom: var(--space-3); }
-.thread-result > .ticket-discussion { margin-top: var(--space-3); }
-.workbench .thread-result > .current-attempt:has(> .decision-block:only-child > .decision-actions:empty:only-child) { display: none; }

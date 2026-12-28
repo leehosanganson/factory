@@ -26,7 +26,9 @@ test('Approve asks once when no check ran, and Cancel or Escape goes back to it'
   await expect(approve(page)).toBeFocused();
   expect(mock.merges).toBe(0);
   await page.keyboard.press('Enter');
+  const merge = page.waitForRequest('**/threads/*/merge');
   await question(page).getByRole('button', { name: 'Approve anyway', exact: true }).click();
+  expect((await merge).headers()['if-match']).toBe('"run-1"');
   await expect(review(page).locator('.request-context')).toContainText('Done');
   expect(mock.merges).toBe(1);
 });

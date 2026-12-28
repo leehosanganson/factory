@@ -1,4 +1,4 @@
-.PHONY: up watch down logs frontend-dev build frontend-build frontend-check test-dashboard-e2e e2e-spec container-build test test-coverage fmt fmt-check check vet lint vulncheck test-postgres-up test-postgres test-postgres-run test-postgres-down clean help
+.PHONY: up watch down logs frontend-dev build frontend-build frontend-check test-frontend-unit test-dashboard-e2e e2e-spec container-build test test-coverage fmt fmt-check check vet lint vulncheck test-postgres-up test-postgres test-postgres-run test-postgres-down clean help
 
 # The built dashboard and the packages that build it. Folders are listed too, so a deleted file counts as a change.
 # Go code built with GO_DASHBOARD does not compile without the dashboard.
@@ -36,6 +36,10 @@ frontend-build:
 	npm ci --prefix frontend
 	npm run build --prefix frontend
 
+# The web app's rules, without a browser or a server.
+test-frontend-unit: $(NODE_MODULES)
+	npm run test:unit --prefix frontend
+
 frontend-check:
 	npm ci --prefix frontend
 	npm run lint --prefix frontend
@@ -43,15 +47,19 @@ frontend-check:
 	@# Screens announce through frontend/src/announcer.tsx only (ui-design skill, section 8).
 	@if grep -rnE 'aria-live|role="(status|alert)"|role=\{[^}]*(status|alert)' frontend/src --include='*.tsx' --include='*.ts' | grep -v '^frontend/src/announcer.tsx:'; then echo 'Use announce() from frontend/src/announcer.tsx instead of aria-live, role="status" or role="alert".'; exit 1; fi
 	cd frontend && npx tsc -p e2e/tsconfig.json --noEmit && npx tsc -p journeys/tsconfig.json && npx tsc -p ../e2e/tsconfig.check.json
+	npm run test:unit --prefix frontend
 	node frontend/e2e/live-contract-fixtures.mjs
 	node frontend/e2e/live-merge.test.mjs
+	node --test frontend/e2e/changed-tests.test.mjs
 	@set -eu; output="$$(mktemp -d)"; trap 'rm -rf "$$output"' EXIT; FACTORY_ASSET_OUT_DIR="$$output" npm run build --prefix frontend; test -z "$$(git ls-files internal/web/assets | grep -v /README.md)" || { echo 'Do not commit the built dashboard.' >&2; exit 1; }; for file in index.html dashboard.css dashboard.js InterVariable.woff2 Inter-LICENSE.txt sw.js manifest.webmanifest favicon.svg favicon.png icon-192.png icon-512.png icon-maskable-192.png icon-maskable-512.png offline.html offline.css offline.js; do test -s "$$output/$$file" || { echo "The dashboard build made no $$file" >&2; exit 1; }; done; test "$$(find "$$output" -type f | wc -l)" -eq 16
 
+# CI runs the dashboard suite in parts, side by side: PLAYWRIGHT_ARGS=--shard=1/3 with test:e2e:main, and
+# test:e2e:accounts for the specs that need their own fixture server.
 DASHBOARD_E2E_SCRIPT ?= test:e2e
 
 test-dashboard-e2e: build $(NODE_MODULES)
 	@if [ -z "$$PLAYWRIGHT_CHROMIUM_EXECUTABLE" ]; then npm exec --prefix frontend -- playwright install $(PLAYWRIGHT_INSTALL_FLAGS) chromium; fi
-	npm run $(DASHBOARD_E2E_SCRIPT) --prefix frontend
+	npm run $(DASHBOARD_E2E_SCRIPT) --prefix frontend -- $(PLAYWRIGHT_ARGS)
 
 # Run dashboard browser specs in the Playwright image the end-to-end suite uses, so no local browser is needed:
 # `make e2e-spec SPEC=e2e/theme.spec.ts`. GREP picks tests by title, PLAYWRIGHT_ARGS adds options such as
@@ -454,8 +462,15 @@ e2e-down:
 e2e-logs:
 	$(E2E_COMPOSE) logs --no-color
 
+# The tests make many small databases and write each step safely to disk, so a disk makes them wait. TEST_TMPDIR keeps
+# their files in memory where Linux has at least 4 GB free there; what Go builds stays on the disk.
+# `make test PKG=./internal/jobs` tests one package.
+PKG ?= ./...
+TEST_TMPDIR ?= $(shell test -w /dev/shm && test "$$(df -Pk /dev/shm | awk 'NR == 2 { print $$4 }')" -ge 4194304 && echo /dev/shm)
+IN_MEMORY = $(if $(TEST_TMPDIR),GOTMPDIR="$${GOTMPDIR:-$${TMPDIR:-/tmp}}" TMPDIR="$(TEST_TMPDIR)")
+
 test: $(DASHBOARD)
-	go test $(GO_DASHBOARD) ./...
+	$(IN_MEMORY) go test $(GO_DASHBOARD) $(PKG)
 
 # Per-job sandbox images: the probe-mode helper and the agent sandbox, which
 # sandbox mode runs. test-sandbox-docker runs the Docker backend's integration
@@ -469,8 +484,10 @@ sandbox-helper-image:
 
 # Without a provenance record, which holds the build time, rebuilding unchanged
 # sources keeps the image ID, so make up does not restart the Worker for it.
+# It downloads five agents, so a failed build runs once more and shows why.
 sandbox-agent-image:
-	docker build --quiet --provenance=false --target sandbox-agent --tag $(SANDBOX_AGENT_IMAGE) . >/dev/null
+	docker build --quiet --provenance=false --target sandbox-agent --tag $(SANDBOX_AGENT_IMAGE) . >/dev/null \
+	  || docker build --progress=plain --provenance=false --target sandbox-agent --tag $(SANDBOX_AGENT_IMAGE) .
 
 test-sandbox-docker: sandbox-helper-image sandbox-agent-image
 	@set -eu; helper="$$(docker image inspect --format '{{.Id}}' '$(SANDBOX_HELPER_IMAGE)')"; \
@@ -478,7 +495,7 @@ test-sandbox-docker: sandbox-helper-image sandbox-agent-image
 	  FACTORY_TEST_SANDBOX_IMAGE="$$helper" FACTORY_TEST_SANDBOX_AGENT_IMAGE="$$agent" go test ./internal/sandbox -run DockerIntegration -count=1 -v
 
 test-coverage: $(DASHBOARD)
-	go test $(GO_DASHBOARD) ./... -coverprofile=coverage.out -count=1
+	$(IN_MEMORY) go test $(GO_DASHBOARD) ./... -coverprofile=coverage.out -count=1
 	go run ./cmd/factory-coverage-gate -root . -profile coverage.out
 
 fmt:

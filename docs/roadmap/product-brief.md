@@ -4,7 +4,7 @@ This brief is product direction, not a description of shipped behavior. Current 
 
 ## The promise
 
-**Motto: "Where amazing things start."** On 2026-12-26 the owner called this "the core message of factory". The agents read it as being about what people begin here, not about AI. Use these exact words as the only tagline, in few places.
+**Motto: "Where great things start".** The owner calls the motto "the core message of factory" and chose this wording on 2026-12-28. The agents read it as being about what people begin here, not about AI. Use these exact words as the only tagline, in few places.
 
 > Factory is the home of your projects. Notes, tickets, schedules and links to code live in one place, always live, and people and AI agents work on them as one team, on your own servers.
 

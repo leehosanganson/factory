@@ -54,7 +54,7 @@ test('a second Enter while the first is on its way sends nothing more', async ({
 });
 
 test('Enter answers a question', async ({ page }) => {
-  const mock = await openReview(page, { jobs: [result({ changes: undefined, pull_request: undefined, awaiting_answer: { question: 'Which colour?' } })], thread: { awaiting_answer: true } });
+  const mock = await openReview(page, { jobs: [result({ changes: undefined, pull_request: undefined, awaiting_answer: { question: 'Which colour?' } })], thread: { status: 'needs_answer' } });
   await page.getByLabel('Your answer', { exact: true }).fill('Blue.');
   await page.keyboard.press('Enter');
   await expect.poll(() => mock.bodies).toEqual(['Blue.']);

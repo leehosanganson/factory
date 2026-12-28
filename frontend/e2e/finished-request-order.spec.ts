@@ -101,8 +101,8 @@ test('the owner sees delivered and waiting notes but no delivery label for the t
   // Each is a mark beside the note's time, with its words as the name.
   const marks = page.locator('.delivery-mark');
   await expect(marks).toHaveCount(2);
-  await expect(marks.first()).toHaveAccessibleName('Seen by the agent');
-  await expect(marks.last()).toHaveAccessibleName('The agent will see this on its next run');
+  await expect(marks.last()).toHaveAccessibleName('Seen by the agent');
+  await expect(marks.first()).toHaveAccessibleName('The agent will see this on its next run');
   await expect(page.locator('.discussion-delivery')).toHaveCount(0);
 });
 
@@ -113,7 +113,7 @@ async function top(locator: Locator): Promise<number> {
   return box.y;
 }
 
-test('a finished request leads with download, checks and changes, then discussion before details', async ({ page }) => {
+test('a finished request puts the comment box before the reply, preview, download and details', async ({ page }) => {
   const fixture = await runtime();
   await openThread(page, fixture, [attempt('finished-once', {
     status: 'succeeded',
@@ -133,14 +133,15 @@ test('a finished request leads with download, checks and changes, then discussio
   const details = result.locator('.request-details');
   await expect(decision.locator('.check-mark')).toHaveText('Project check 1');
   await expect(decision.locator('.file-total')).toHaveText('1 file');
-  const order = [result.locator('.ticket-story'), result.locator('.html-preview-row'), download, result.locator('.comment-composer'), details];
+  const run = result.locator('.ticket-discussion [data-kind=result]');
+  await expect(run.locator('.discussion-byline')).toHaveCount(1);
+  const order = [result.locator('.comment-composer'), run.locator('.task-reply'), run.locator('.html-preview-row'), download, details];
   for (const item of order) await expect(item).toBeVisible();
-  // Each part starts at or below the end of the one before it. The agent's result reply is the discussion's first entry.
+  // Each part starts at or below the end of the one before it.
   for (let i = 1; i < order.length; i++) {
     const above = (await order[i - 1].boundingBox())!;
     expect(await top(order[i])).toBeGreaterThanOrEqual(above.y + above.height - 1);
   }
-  await expect(result.locator('.ticket-story [data-kind=result]')).toBeVisible();
   expect(await details.evaluate(el => el.nextElementSibling)).toBeNull();
   await details.locator('> summary').click();
   await asked.locator('summary').click();
@@ -276,13 +277,13 @@ for (const [status, label] of [['failed', 'failed'], ['canceled', 'stopped']] as
       await gate;
       await route.fulfill({ json: { job: { id: `start-again-${status}-next` }, replayed: false } });
     });
-    const followUp = page.getByPlaceholder('Add a comment');
+    const followUp = page.getByPlaceholder(status === 'failed' ? 'Send back to the agent' : 'Add a comment');
     await followUp.fill('My own draft stays put');
     const button = page.getByRole('button', { name: 'Start again', exact: true });
     await button.click();
     await expect(button).toBeDisabled();
     release();
-    await expect(page.getByText('Follow-up sent. It appears below.', { exact: true })).toBeVisible();
+    await expect(page.getByText('Follow-up sent.', { exact: true })).toBeVisible();
     expect(bodies).toEqual([{ repository: 'site', task: 'Fix the footer' }]);
     await expect(followUp).toHaveValue('My own draft stays put');
     await expect(page.getByRole('button', { name: 'Send back', exact: true })).toBeVisible();
@@ -301,7 +302,7 @@ test('Start again on a failed follow-up repeats that follow-up, not the first re
     return route.fulfill({ json: { job: { id: 'repeat-third' }, replayed: false } });
   });
   await page.getByRole('button', { name: 'Start again', exact: true }).click();
-  await expect(page.getByText('Follow-up sent. It appears below.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Follow-up sent.', { exact: true })).toBeVisible();
   expect(body).toEqual({ repository: 'site', task: 'Also fix the header' });
 });
 
@@ -324,10 +325,15 @@ test('a multi-attempt request still shows each attempt status', async ({ page })
   const jobs = page.locator('.thread-job');
   await expect(jobs).toHaveCount(2);
   await expect(page.locator('.request-context .status')).toHaveText('Run failed');
-  await expect(page.locator('[data-kind=result]')).toHaveText([/First pass\./, /Second pass did not finish\./]);
+  const replies = page.locator('[data-kind=result]');
+  await expect(replies).toHaveText([/Second pass did not finish./, /First pass./]);
+  await expect(replies.first()).toBeVisible();
+  await expect(replies.last()).toBeVisible();
+  await expect(replies.locator('.discussion-byline')).toHaveCount(2);
   await expect(jobs.last()).toBeHidden();
   await page.locator('.request-details > summary').click();
   await page.getByText('Earlier attempts', { exact: true }).click();
+  await expect(jobs.last()).not.toContainText('First pass.');
   await expect(jobs.last().locator('.status')).toHaveText('Done');
   await expect(jobs.last()).toBeVisible();
 });

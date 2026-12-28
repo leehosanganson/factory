@@ -358,14 +358,14 @@ test('sending a follow-up says so in plain words and lists it as the next reques
   await expect(review.getByRole('heading', { level: 2 })).toBeVisible();
   // The card under the pointer shows its own Send back on hover, so use the one in the review.
   await expect(review.getByRole('button', { name: 'Send back' })).toBeVisible({ timeout: 15000 });
-  await page.getByPlaceholder('Add a comment').fill('Second request in the same Thread');
+  await review.getByRole('textbox', { name: 'Send back to the agent' }).fill('Second request in the same Thread');
   // The notice is dropped once a board refresh shows the request has moved on. The fixture's follow-up can finish
   // before the first refresh after sending, so board refreshes wait until the notice has been seen.
   let showBoard!: () => void;
   const noticeSeen = new Promise<void>((resolve) => { showBoard = resolve; });
   await page.route(firstPage, async (route) => { await noticeSeen; await route.fallback(); });
   await page.getByRole('button', { name: 'Send back', exact: true }).click();
-  await expect(page.getByText('Follow-up sent. It appears below.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Follow-up sent.', { exact: true })).toBeVisible();
   showBoard();
   await expect(page.locator('.submitted-specification')).toContainText('Second request in the same Thread');
   await expect(page.locator('.thread-job')).toHaveCount(2);
@@ -585,9 +585,9 @@ test('submitted cards follow recorded Thread status without treating Finished as
   await expect(card('closed-failed').locator('.ticket-reason')).toHaveCount(0);
   await expect(lane(page, 'Done').locator('[data-thread-id="closed-failed"]')).toBeVisible();
   await expect(card('closed-failed').locator('.status-chip')).toHaveCount(0);
-  await expect(card('question').locator('.assignee-trigger')).toHaveAccessibleName('Assignee: Codex');
+  await expect(card('question').locator('.assignee-trigger')).toHaveAccessibleName('Assignee: Codex, waiting for you');
   await expect(card('finished-by-agent')).toBeVisible();
-  await expect(card('finished-by-agent').locator('.assignee-trigger')).toHaveAccessibleName('Assignee: Codex');
+  await expect(card('finished-by-agent').locator('.assignee-trigger')).toHaveAccessibleName('Assignee: Codex, waiting for you');
   await expect(card('active-ticket').locator('.assignee-trigger')).toHaveAccessibleName('Assignee: Pi');
   await expect(lane(page, 'Stopped').locator('[data-thread-id="stopped"]')).toBeVisible();
   // A status code this page does not know yet still gets one status from the table rather than the raw code.
@@ -987,7 +987,7 @@ test('the Follow-up sent toast stays 10 seconds, then ends', async ({ page }) =>
   await page.locator('[data-thread-id="follow-ticket"]').click();
   await page.getByPlaceholder('Add a comment').fill('Also fix the header');
   await page.getByRole('button', { name: 'Send back', exact: true }).click();
-  const notice = page.locator('#root').getByText('Follow-up sent. It appears below.', { exact: true });
+  const notice = page.locator('#root').getByText('Follow-up sent.', { exact: true });
   await expect(notice).toBeVisible();
   // The toast is the result of sending; it stays 10 seconds whatever the request does meanwhile.
   await page.clock.runFor(5000);

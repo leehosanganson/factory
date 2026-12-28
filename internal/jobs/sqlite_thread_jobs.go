@@ -119,6 +119,9 @@ func (s *SQLiteStore) listThreads(ctx context.Context, filter threadFilter, befo
 		page.Threads = append(page.Threads, threadSummary(snapshot))
 		page.NextSequence = item.position
 	}
+	if err := listCriteriaSummaries(ctx, tx, page.Threads); err != nil {
+		return ThreadPage{}, err
+	}
 	if !page.HasMore {
 		page.NextSequence = 0
 	}
@@ -203,7 +206,7 @@ func (s *SQLiteStore) threadMembersTx(ctx context.Context, tx *sql.Tx, id, princ
 	}
 	jobs := make([]Snapshot, 0, len(jobIDs))
 	for _, jobID := range jobIDs {
-		job, err := scanSnapshot(tx.QueryRowContext(ctx, `SELECT j.id,j.request_json,j.status,j.created_at,j.updated_at,j.history_truncated,j.cancellation_requested,j.submitter,(SELECT provider_json FROM factory_job_provider_outcomes WHERE job_id=j.id),(SELECT evidence_json FROM factory_job_verification_evidence WHERE job_id=j.id) FROM factory_jobs j WHERE j.id=?`, jobID))
+		job, err := scanSnapshot(tx.QueryRowContext(ctx, sqliteSnapshotQuery+`WHERE j.id=?`, jobID))
 		if err != nil {
 			return ThreadSnapshot{}, fmt.Errorf("read SQLite Thread Job %s: %w", jobID, err)
 		}

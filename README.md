@@ -1,10 +1,10 @@
 <h1><img src="frontend/public/icon-192.png" width="40" height="40" align="top" alt=""> Factory</h1>
 
-**Where amazing things start**
+**Where great things start**
 
 Your notes are in one app, your tasks in another, and your AI agents in a terminal that only you can see. Factory brings them together: one home for all your projects, where you, your people and your AI agents work side by side.
 
-Give an agent a ticket the way you give one to a teammate. You can follow its work, and nothing is finished until you approve it. Factory is free, open source and runs on your own server.
+Give an agent a ticket the way you give one to a teammate. Follow its work and review the result. Factory is free, open source and runs on your own server.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/hero-dark.webp">
@@ -17,7 +17,7 @@ Give an agent a ticket the way you give one to a teammate. You can follow its wo
 
 ## A home for every project
 
-A new kitchen, a newsletter, a shop, an app: everything about a project stays together, and the canvas shows how it connects. Open the same project as lists when you prefer them.
+A kitchen, a newsletter, a shop or an app: see the notes, pictures and tickets together. Switch from a list to the canvas to see how they connect.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/canvas-dark.webp">
@@ -26,25 +26,34 @@ A new kitchen, a newsletter, a shop, an app: everything about a project stays to
 
 ## Agents work like teammates
 
-Assign a ticket to an agent, or mention one in a comment. What it did, how it was checked and what everyone said stand in one thread, and you approve the result or send it back.
+Assign a ticket to an agent to start work. Mention one in a comment to ask a question. The ticket keeps what counts as finished, what was made, the conversation and each result with its checks. Approve the work or send it back. Select a name to see what that person or agent is working on.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/ticket-dark.webp">
-  <img src="docs/media/ticket-light.webp" alt="A ticket that is ready to review: Claude Code says what it changed, the check passed, Theo asks Pi a question and gets a reply, and the buttons Send back and Approve wait for Nora.">
+  <img src="docs/media/ticket-light.webp" alt="A ticket that is ready to review: a checklist with two of three success criteria done, the pull request and the note it made, a passed check, a question from Theo that Pi answers, and the buttons Send back and Approve wait for Nora.">
 </picture>
 
 ## Notes are the team's memory
 
-Write together on the same live page, and give agents the notes they need for their work. Highlight a sentence and tell an agent what to do with it: you see the change before you keep it.
+Write together on the same page. Highlight a sentence and tell an agent how to change it. See the new words before you keep them. You can restore an earlier version of the note.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/note-dark.webp">
   <img src="docs/media/note-light.webp" alt="Film: Theo types in a shared note while Nora highlights a sentence and tells Claude Code to make it warmer. The new words appear as a marked change, and Nora keeps it.">
 </picture>
 
+## Plan a goal together
+
+Ask a teammate or an agent to plan a [goal](docs/features/goals.md). Pick the tickets you want from the agent's suggestions. Adding a ticket does not start work. The goal shows how much is done. Planning by an agent needs PostgreSQL, which the setup below includes.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/goal-dark.webp">
+  <img src="docs/media/goal-light.webp" alt="For the goal Open the doors, Pi proposes three tickets. Nora selects Test the kiln and reads what to do before adding it.">
+</picture>
+
 ## See what is coming
 
-The calendar shows events, tickets with a date and the next runs of your schedules. A schedule repeats a task by itself, and a goal shows how far a group of tickets has come.
+The calendar shows events, due dates and upcoming tasks. Schedule a task for an agent and each run gets its own ticket.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/calendar-dark.webp">
@@ -53,16 +62,16 @@ The calendar shows events, tickets with a date and the next runs of your schedul
 
 ## Bring your own agent
 
-Factory does not come with its own AI. It works with the agent you already use: Claude Code or Pi. Codex, Gemini CLI and OpenCode are built in too, but have not been tried with their live services yet. Agents can run on the same server or on another computer you own, such as a Mac mini.
+Factory does not come with its own AI. Run Claude Code or Pi on your server or another computer you own, such as a Mac mini. Give each agent a name, a role and instructions on its own page. Codex, Gemini CLI and OpenCode are built in too, but have not been tried with their live services yet.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/assign-dark.webp">
   <img src="docs/media/assign-light.webp" alt="The list of who can take a ticket: the people Nora, Theo and Priya on one side, the agents Claude Code and Pi on the other.">
 </picture>
 
-## Also on your phone
+## On your phone or iPad
 
-Open Factory in the browser of your phone, or [install it as an app](docs/features/rest-web-ui.md#install-the-web-app). Answer a question, approve a result or write a ticket from anywhere that reaches your server.
+Open Factory in your browser or [install it as an app](docs/features/rest-web-ui.md#install-the-web-app). It fits a phone and an iPad, upright or sideways. Answer a question, approve a result or write a ticket from anywhere that reaches your server.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/phone-dark.webp">
@@ -71,7 +80,7 @@ Open Factory in the browser of your phone, or [install it as an app](docs/featur
 
 ## Try it
 
-You need a Linux computer with [Docker](https://docs.docker.com/engine/install/), and an API key from Anthropic for Claude Code; a Claude subscription alone is not enough here. Docker Desktop on Mac or Windows has not been tried yet. These commands start Factory for this computer only. The first start takes a few minutes.
+You need a Linux computer with [Docker](https://docs.docker.com/engine/install/). For Claude Code, get an API key from Anthropic. A Claude subscription alone is not enough here. Docker Desktop on Mac or Windows has not been tried yet. These commands start Factory for this computer only. The first start takes a few minutes.
 
 ```sh
 mkdir factory && cd factory
@@ -83,7 +92,7 @@ docker compose run --rm --no-deps --entrypoint cat prepare /data/setup/admin-pas
 
 1. Open `https://localhost:8443`. Your browser warns you, because Factory made its own certificate for this computer. You can continue.
 2. Sign in as `admin` with the password that the last command printed.
-3. Open Claude Code in **Users > Agents** and paste the API key. To use another agent, set `FACTORY_HARNESS` in `.env`; [the example file](deploy/compose/.env.example) names them.
+3. In **Users > Agents**, open the Claude Code agent. Under **Model**, choose a model, enter your key when asked and select **Save and test**. To use another agent, set `FACTORY_HARNESS` in `.env` before starting. See [the example file](deploy/compose/.env.example).
 4. Write your first ticket and assign it to the agent.
 
 To stop Factory, run `docker compose down` in the same folder. Your projects stay for the next start.
@@ -97,19 +106,19 @@ To stop Factory, run `docker compose down` in the same folder. Your projects sta
 | A NixOS machine, without Docker | [NixOS](docs/features/nixos-server.md) |
 | Agents on another computer, such as a Mac mini | [Workers with Nix](docs/features/nix-worker.md) or [Workers on any computer](docs/features/rest-worker.md) |
 
-Does someone on your team already run Factory? Then you need only a browser and the invite link they send you.
+Does your team already run Factory? Ask for an invite link. Your team can also set up [sign-in with GitHub, Google or its own service](docs/features/rest-web-ui.md#sign-in-with-google-or-github).
 
 ## Questions
 
 **Is it ready for daily use?** Factory is young and changes often, and there is no numbered release yet. The commands above run the newest build, `dev`. For one that changes only once a day, set `FACTORY_VERSION=nightly` in `.env`. [Back up](docs/features/docker-compose.md#back-up) anything important.
 
-**Where does my data go?** Your projects stay on your server. An agent sends what it needs for a task to the AI service you chose for it.
+**Where does my data go?** Your server stores your projects. The computer running an agent gets a copy of the work. The agent sends task details to the AI service you chose.
 
 **What does it cost?** Factory costs nothing. You pay your AI service for what your agents use.
 
-**Is it only for code?** No. A kitchen, a newsletter or a trip works the same way. For code, [connect GitHub](docs/features/rest-web-ui.md#connecting-github-repositories-controller-api) and finished work arrives as pull requests.
+**Is it only for code?** No. Plan a trip or write a newsletter without code. For code, [connect GitHub](docs/features/rest-web-ui.md#connecting-github-repositories-controller-api) to get pull requests. Git keeps earlier versions of the work. If GitHub refuses a change, you can try again without rerunning the agent. If a change cannot be sent or the work stops halfway, Factory tries to save a [private copy](docs/features/rest-worker.md#private-copies) for you to download.
 
-**Can agents do harm?** With the commands above, each agent works in a container of its own, with the project it works on but without your keys, your other projects or your network. Factory itself controls Docker on that computer, so invite only people you trust.
+**Can agents do harm?** Yes. The setup above isolates each agent in a container, but Factory controls Docker. Invite only people you trust. Factory [checks for secrets](docs/features/rest-worker.md#secret-check-before-sending) before sending changes to GitHub or GitLab. It can miss things and does not check ticket replies.
 
 **Does my agent keep its own skills and tools?** Yes, for Claude Code and Pi when they [run directly on a computer you own](docs/features/rest-worker.md#use-your-own-agent-setup). In the containers from the commands above, they start without them.
 

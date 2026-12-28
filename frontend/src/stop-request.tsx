@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useAnnounce } from './announcer';
+import { loadInstructions, saveInstructions } from './draft-storage';
 import { IconButton } from './icons';
 
 // StopRequest lets the owner stop a queued or running job from its request page. Cancel
@@ -32,8 +33,12 @@ const maxWait = 10 * 60_000;
 export function StopRequest({ job, notebook, busy, cancel, readStatus, sendInstruction, refresh }: StopRequestProps) {
   const trigger = useRef<HTMLButtonElement>(null);
   const [confirming, setConfirming] = useState(false);
-  const [redirecting, setRedirecting] = useState(false);
-  const [instructions, setInstructions] = useState('');
+  const [instructions, setInstructions] = useState(() => loadInstructions(job.id));
+  const [redirecting, setRedirecting] = useState(!!instructions);
+  function changeInstructions(text: string) {
+    setInstructions(text);
+    saveInstructions(job.id, text);
+  }
   const [starting, setStarting] = useState(false);
   const attempt = useRef<{ text: string; key: string } | undefined>(undefined);
   const [error, setError] = useState('');
@@ -96,6 +101,7 @@ export function StopRequest({ job, notebook, busy, cancel, readStatus, sendInstr
     beginStop();
     try {
       await cancel(job.id);
+      saveInstructions(job.id, '');
       if (!mounted.current) return;
       setStarting(false);
       await refresh();
@@ -119,6 +125,7 @@ export function StopRequest({ job, notebook, busy, cancel, readStatus, sendInstr
     if (attempt.current?.text !== text) attempt.current = { text, key: crypto.randomUUID() };
     beginStop();
     const sent = await sendInstruction(text, attempt.current.key);
+    if (sent) saveInstructions(job.id, '');
     if (!mounted.current) return;
     setStarting(false);
     setStartedAt(null);
@@ -167,12 +174,12 @@ export function StopRequest({ job, notebook, busy, cancel, readStatus, sendInstr
       {redirecting && (
         <form className="stop-redirect" onSubmit={(event) => void stopAndSend(event)}>
           <label htmlFor={`stop-instructions-${job.id}`}>New instructions</label>
-          <textarea id={`stop-instructions-${job.id}`} name="instructions" rows={3} maxLength={4000} required value={instructions} onChange={(event) => setInstructions(event.target.value)}/>
+          <textarea id={`stop-instructions-${job.id}`} name="instructions" rows={3} maxLength={4000} required value={instructions} onChange={(event) => changeInstructions(event.target.value)}/>
           <p className="muted">{keptWords}</p>
           <div className="actions">
             <button type="submit" disabled={busy || !instructions.trim()} aria-describedby={!busy && !instructions.trim() ? `stop-instructions-reason-${job.id}` : undefined}>Stop and send</button>
             {!busy && !instructions.trim() && <p className="visually-hidden" id={`stop-instructions-reason-${job.id}`}>Write new instructions to send them.</p>}
-            <button type="button" className="secondary" onClick={() => { setRedirecting(false); setError(''); }}>Keep going</button>
+            <button type="button" className="secondary" onClick={() => { changeInstructions(''); setRedirecting(false); setError(''); }}>Keep going</button>
           </div>
         </form>
       )}

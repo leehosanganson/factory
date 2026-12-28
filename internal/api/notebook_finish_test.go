@@ -55,8 +55,11 @@ type keepBench struct {
 	// slow is a result the Worker does not answer about, and mute stops its list of what waits.
 	slow string
 	mute bool
-	// renamed is what the Worker says of the files when it keeps a result, and restored when it puts them back.
+	// renamed is what the Worker says of the files when it keeps a result, or kept it before, and restored when it puts them back.
 	renamed, restored string
+	// changes are the changed files of each run, and listed is the list of pages, both when set.
+	changes []restjobs.ChangedFile
+	listed  string
 }
 
 var keepAdmin = restserver.Principal{ID: "admin", Role: "operator"}
@@ -113,6 +116,9 @@ func (b *keepBench) answer(call notebookOpDeliver) (notebookResultDTO, bool) {
 	case "keep", "keep_supported", "choose":
 		if state != "waiting" {
 			refuse("result_" + state)
+			if state == "kept" && call.Kind != "choose" && b.renamed != "" {
+				result.Data = json.RawMessage(b.renamed)
+			}
 		} else if args.Choice == "mine" {
 			b.settled[args.ShortID] = "handled"
 		} else {
@@ -120,6 +126,10 @@ func (b *keepBench) answer(call notebookOpDeliver) (notebookResultDTO, bool) {
 			if b.renamed != "" {
 				result.Data = json.RawMessage(b.renamed)
 			}
+		}
+	case "list_pages":
+		if b.listed != "" {
+			result.Data = json.RawMessage(b.listed)
 		}
 	case "restore_before":
 		if state != "kept" {
@@ -163,8 +173,12 @@ func (b *keepBench) finish(status restjobs.Status) {
 		b.t.Fatal(err)
 	}
 	if status == restjobs.StatusSucceeded {
+		changes := b.changes
+		if changes == nil {
+			changes = []restjobs.ChangedFile{{Path: "pages/plan.md", Added: 1}}
+		}
 		if err := b.store.RecordVerificationEvidenceForAttempt(claim.Attempt, restjobs.VerificationEvidence{
-			Changes: []restjobs.ChangedFile{{Path: "pages/plan.md", Added: 1}}, Limitations: []string{restjobs.LimitationNotebookChecksSkipped},
+			Changes: changes, Limitations: []string{restjobs.LimitationNotebookChecksSkipped},
 		}); err != nil {
 			b.t.Fatal(err)
 		}

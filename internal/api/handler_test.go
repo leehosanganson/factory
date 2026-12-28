@@ -758,6 +758,14 @@ func TestSubmitterThreadAndJobInspectionExposeVerificationOnlyAtTerminal(t *test
 			t.Errorf("%s pull request link shown=%t, want %t: %s", label, got, terminal, response.Body.String())
 		}
 		scanned := strings.Replace(response.Body.String(), pullRequest, "", 1)
+		if terminal && strings.HasPrefix(path, "/v1/threads/") {
+			// The assets of the Thread name the same link.
+			const asset = `"assets":[{"kind":"pull_request","title":"","number":17,"url":"https://github.com/private/provider-repository/pull/17",`
+			if !strings.Contains(scanned, asset) {
+				t.Errorf("%s has no pull request among its assets: %s", label, response.Body.String())
+			}
+			scanned = strings.Replace(scanned, asset, "", 1)
+		}
 		for _, forbidden := range []string{
 			"private/provider-repository", "private/provider-branch", "private-provider-commit",
 			"private-worker", "private-boot", "private raw command output", `"request"`, `"provider"`, `"worker"`, `"progress"`, `"output"`,
@@ -768,7 +776,11 @@ func TestSubmitterThreadAndJobInspectionExposeVerificationOnlyAtTerminal(t *test
 		}
 		var jobFields map[string]json.RawMessage
 		if strings.HasPrefix(path, "/v1/threads/") {
-			root := assertKeys(label+" response", response.Body.Bytes(), "thread", "jobs")
+			rootKeys := []string{"thread", "jobs"}
+			if terminal {
+				rootKeys = append(rootKeys, "assets")
+			}
+			root := assertKeys(label+" response", response.Body.Bytes(), rootKeys...)
 			var thread json.RawMessage
 			if err := json.Unmarshal(root["thread"], &thread); err != nil {
 				t.Fatalf("decode %s Thread: %v", label, err)
@@ -1386,6 +1398,9 @@ func TestJobEventStreamReplaysSafeOrderedHistoryAndClosesAtTerminal(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := manager.RecordStepForAttempt(claim.Attempt, restjobs.Step{Code: "reading", At: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
 	if err := manager.AddEventForAttempt(claim.Attempt, "running", "/workspace/private-log credential-secret"); err != nil {
 		t.Fatal(err)
 	}
@@ -1402,7 +1417,7 @@ func TestJobEventStreamReplaysSafeOrderedHistoryAndClosesAtTerminal(t *testing.T
 	if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "text/event-stream" {
 		t.Fatalf("event stream response status=%d content-type=%q body=%q", response.Code, response.Header().Get("Content-Type"), body)
 	}
-	for _, event := range []string{"id: 1", "event: queued", "id: 2", "event: running", "event: workflow_progress", `"stage":"implement"`, `"state":"started"`, "id: 3", "event: succeeded"} {
+	for _, event := range []string{"id: 1", "event: queued", "id: 2", "event: running", "event: step\ndata: {\"code\":\"reading\"", "event: workflow_progress", `"stage":"implement"`, `"state":"started"`, "id: 3", "event: succeeded"} {
 		if !strings.Contains(body, event) {
 			t.Errorf("event stream omitted %q: %q", event, body)
 		}

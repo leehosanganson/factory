@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func TestKeptRenamesNamesTheFilesThatGotAnotherName(t *testing.T) {
+func TestKeptFilesNamesTheRenamedAndTheAddedFiles(t *testing.T) {
 	folder, name, dir := resultFixture(t)
 	ctx := context.Background()
 	mustAddPicture(t, folder, name, uploadOne, "Old.png", pngOf(100, "old"))
@@ -26,7 +26,7 @@ func TestKeptRenamesNamesTheFilesThatGotAnotherName(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	if _, err := folder.KeptRenames(ctx, name, testShortID); !errors.Is(err, ErrResultNotKept) {
+	if _, _, err := folder.KeptFiles(ctx, name, testShortID); !errors.Is(err, ErrResultNotKept) {
 		t.Fatalf("before the keep: %v", err)
 	}
 	if err := folder.KeepResult(ctx, name, testShortID, "Rename"); err != nil {
@@ -35,10 +35,13 @@ func TestKeptRenamesNamesTheFilesThatGotAnotherName(t *testing.T) {
 	want := []Rename{{From: "Old.png", To: "New.png"}, {From: "welcome.md", To: "Café – Plan.md"}}
 	check := func() {
 		t.Helper()
-		got, err := folder.KeptRenames(ctx, name, testShortID)
+		got, added, err := folder.KeptFiles(ctx, name, testShortID)
 		slices.SortFunc(got, func(a, b Rename) int { return len(a.From) - len(b.From) })
 		if err != nil || !slices.Equal(got, want) {
 			t.Fatalf("renames = %+v, %v, want %+v", got, err, want)
+		}
+		if !slices.Equal(added, []string{"other.md"}) {
+			t.Fatalf("added = %q", added)
 		}
 	}
 	check()

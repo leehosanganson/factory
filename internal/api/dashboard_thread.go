@@ -15,6 +15,8 @@ import (
 // dashboardThreadResponse is the Thread projection for dashboard callers. Everyone who may open the Thread
 // sees its title. "Holders" below are its submitter and the person it is assigned to; see restjobs.HoldsThread.
 type dashboardThreadResponse struct {
+	OpenCriteria int            `json:"open_criteria,omitempty"`
+	Step         *restjobs.Step `json:"step,omitempty"`
 	// AssetID is the lasting ID every asset has, such as A-142. It is left out when the server cannot number it now.
 	AssetID   string                `json:"asset_id,omitempty"`
 	State     restjobs.ThreadState  `json:"state"`
@@ -131,9 +133,12 @@ type dashboardThreadCreateResponse struct {
 
 // dashboardThreadDetailResponse carries one projection per Job; see projectThreadJobs.
 type dashboardThreadDetailResponse struct {
+	criteriaFields
 	Thread dashboardThreadResponse `json:"thread"`
 	Jobs   []any                   `json:"jobs"`
 	Goal   *goalRef                `json:"goal,omitempty"`
+	// Assets are the lines of threadAssets.
+	Assets []any `json:"assets,omitempty"`
 }
 
 type ownerRun struct {
@@ -155,6 +160,7 @@ func projectRun(run *restjobs.RunSummary) *ownerRun {
 }
 
 type submitterDashboardJobResponse struct {
+	Steps            []restjobs.Step           `json:"steps,omitempty"`
 	FailureReason    string                    `json:"failure_reason,omitempty"`
 	Run              *ownerRun                 `json:"run,omitempty"`
 	RecordedProgress *restjobs.ProgressSummary `json:"recorded_progress,omitempty"`
@@ -257,6 +263,9 @@ type dashboardThreadAppendResponse struct {
 // Redacted cards show the outcome and known agent label. Holders also see the question; only the submitter sees
 // the agent ID. Failure reasons are fixed public sentences.
 func (h *Handler) setLatestJob(row *dashboardThreadResponse, thread restjobs.ThreadSummary, mine, holds bool) {
+	if row.Title != "" {
+		row.Step = thread.Step
+	}
 	thread.Status = row.Status
 	thread.Queued = holds && thread.Queued
 	row.State = restjobs.DeriveThreadState(thread)
@@ -429,8 +438,12 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 			folder = folderResult
 		}
 		var delivery *deliveryView
-		if latest && holds && snapshot.Thread.CompletedAt == nil && job.Status == restjobs.StatusFailed {
+		if latest && holds && job.Status == restjobs.StatusFailed {
 			delivery = h.delivery(ctx, job.ID, caller.Role == "operator")
+			if delivery != nil && snapshot.Thread.CompletedAt != nil {
+				// The work is still on its computer, but a completed Thread sends nothing (see deliveryRoute).
+				delivery.CanRetry, delivery.CanCheck, delivery.CanAllow = false, false, false
+			}
 		}
 		canAccept := latest && acceptable && job.Status == restjobs.StatusSucceeded && h.acceptOnly(job)
 		switch {
@@ -544,7 +557,7 @@ func projectSubmitterThreadJob(job restjobs.Snapshot, statuses map[string]agentS
 }
 
 func projectSubmitterDashboardJob(job restjobs.Snapshot, statuses map[string]agentStatus) submitterDashboardJobResponse {
-	result := submitterDashboardJobResponse{ID: job.ID, FailureReason: job.Failure().Reason(), Status: job.Status, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt, Verification: terminalVerification(job), Stopping: !job.Status.Terminal() && job.CancellationRequested}
+	result := submitterDashboardJobResponse{Steps: job.Steps, ID: job.ID, FailureReason: job.Failure().Reason(), Status: job.Status, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt, Verification: terminalVerification(job), Stopping: !job.Status.Terminal() && job.CancellationRequested}
 	result.RequestedAgent = job.Request.Agent
 	result.AgentName = job.ClaimedAgent
 	if result.AgentName == "" {

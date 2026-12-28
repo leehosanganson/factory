@@ -103,8 +103,9 @@ test('every request state is said once on the board, with the same word on the r
   }
 
   // Check results are a small named icon, never a second chip.
-  await expect(card(page, 'words-review').getByRole('img', { name: 'All 3 checks passed', exact: true })).toBeVisible();
-  await expect(card(page, 'words-unchecked').getByRole('img', { name: 'Not checked', exact: true })).toBeVisible();
+  await expect(card(page, 'words-review').locator('.ticket-check')).toHaveCount(0);
+  // Only a failed check has a mark on the card; the ticket says the rest.
+  await expect(card(page, 'words-unchecked').locator('.ticket-check')).toHaveCount(0);
 
   await visitPage(page, 'Goals');
   await page.getByRole('link', { name: 'Spring menu', exact: true }).click();

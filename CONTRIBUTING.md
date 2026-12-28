@@ -15,7 +15,27 @@ Before opening a pull request, update your branch from its target branch (usuall
 
 Include relevant tests for changes in behavior. When a change affects behavior, update the documentation for the affected feature slice, and the code comments that describe it, as part of the same pull request. Keep documentation partitioned by feature: add or update the focused page under [`docs/features/`](docs/features/) and update its [index](docs/features/README.md) when adding a page. Keep current behavior distinct from roadmap or other planned behavior.
 
+Before you write the code of a visible change, write down its awkward cases, what should happen in each, and the test that proves it. Put this table in the pull request under **How to verify**. Go through this list and keep the cases that apply:
+
+- nothing there yet
+- everything at once: every mark, label and long name on one item, and many items
+- very long words, addresses and file names
+- a failure, and a second try after it
+- a long history, with the thing that needs a decision far back in it
+- someone who may only read
+- no connection, or an answer that comes late
+- two people changing the same thing
+- phone and iPad, upright and sideways
+
+Take the review pictures with these cases too, not only with a tidy example. For the Board and a ticket they are ready: [`frontend/e2e/awkward-samples.ts`](frontend/e2e/awkward-samples.ts) holds the samples, and `SHOTS=<folder> npm run test:e2e:main -- e2e/awkward-tickets.spec` in `frontend/` draws them for the phone, both iPad ways up and a computer, in light and dark. Add a new mark, label or block to those samples in the same pull request.
+
+The check **Changed browser tests, five times** runs each browser test that a pull request adds or changes five times on a slowed page. Repair a test that fails there, or the code it found. To repeat it: `FACTORY_E2E_SLOWDOWN=4 npm run test:e2e:main -- --repeat-each=5 --retries=0 $(node e2e/changed-tests.mjs origin/main)` in `frontend/`, after `make build`. When `changed-tests.mjs` prints nothing, there is nothing to repeat. The check leaves out the journeys, the tests of accounts and sign-in, and tests that only take pictures. When the same check fails twice for the same reason, repair the cause before other work.
+
 The [user journeys](frontend/journeys) tell in plain language what people do with Factory, and run as tests. When a change alters what a person does, or adds something new that a person can do, change its journey in the same pull request.
+
+For a screen or feature change, check the [README](README.md) words, pictures and films too. Update the examples in [frontend/media](frontend/media/) if needed. Run `npm run media --prefix frontend` from the repository root. It builds Factory and makes both themes and the share picture in [docs/media](docs/media/). Inspect every result, including the films. Fix the script, not the images.
+
+You need Playwright's Chromium (after `npm ci --prefix frontend`, run `npm exec --prefix frontend -- playwright install chromium` or set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to a compatible browser) and `ffmpeg` on your PATH with the `libwebp` and `libwebp_anim` encoders. `make check` type-checks the script without running the browser.
 
 ## Dashboard design
 
@@ -46,6 +66,14 @@ The **Pull request format** check tests this title and these section headings (a
 ## Static analysis
 
 Run `make check` before opening a pull request. It runs the quick checks of CI: Go formatting, the borders below, `make vet`, `make lint` and `make frontend-check`. Tests are apart: `make test`.
+
+The full suites are heavy, so CI runs them. On your own computer, run the unit tests, the build and the tests of the parts you changed:
+
+- **A rule of the web app**, such as what is shown, in which order, or when something counts as late: put it in a plain function without React and test it in `frontend/unit/`. `make test-frontend-unit` runs these tests in a few seconds, without a browser. Write this test before the screen that uses the rule.
+- **A rule of the server:** `go test ./internal/<package> -run <test>`, or `make test PKG=./internal/<package>` for the whole package. On Linux, `make test` keeps the databases of the tests in memory, which is much faster than a disk.
+- **What only a browser can show**, such as layout, focus, touch, and one path through the screen: a test in `frontend/e2e/`. Run the files of the screen you changed. A part that many screens share, such as a ticket's discussion, needs every file that opens it.
+
+Then open the pull request as a draft: CI checks drafts too, and keeps the report of a failed browser test on the run's page. Mark the pull request ready when the checks pass.
 
 `make lint` runs [staticcheck](https://staticcheck.dev/) at the version pinned by `STATICCHECK_VERSION` in the Makefile, with no module dependency. [`staticcheck.conf`](staticcheck.conf) lists the checks turned off for this repository and why; turn a check off there with a one-line reason rather than scattering `//lint:ignore` comments, and keep `//lint:ignore <check> <reason>` for a single deliberate exception, such as a test that passes a nil context on purpose. CI runs the same target in **Linux build, test, and vet**, which **CI result** requires.
 

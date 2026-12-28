@@ -1,12 +1,16 @@
 # Ticket comments
 
-Open **Ticket review** to read or add to a ticket's discussion. Each ticket (Thread) has one timeline. It shows the request, comments, questions, agent replies and Job status events, oldest first. Long discussions show the opening request and the last four messages, with the events between them. Select **Show … earlier** to read the full history, then **Show recent** to fold it again. If comments fail to load, select **Retry** without losing your draft. Earlier answers stay in the discussion. A comment that started a Job appears once, not again as a request.
+Open **Ticket review** to read or add to a ticket's discussion. Each ticket (Thread) has one timeline. The description comes first, then **Made here** if the ticket has assets, then the comment box. An open question and its answer field share one amber block there. Each message has a face on the line at the left and a name and time above the text. Events such as **Queued** have a dot instead of a face.
+
+With two or more messages, select **Newest first** to switch to **Oldest first**, or select it again to switch back. This browser remembers your order. Clicking or tapping the order or filter keeps your place in the comment you are typing. When a ticket has both comments and results, choose **Comments** for comments, steer notes, answers and agent replies, or **Results** for runs and their questions and results. Only **All** includes events. Each ticket opens on **All**. Use Back after opening a name to return to your filter and place.
+
+Long discussions show the last four matching messages and any events between them. While you read further down, a new comment does not fold away the message you are reading. Returning to the top, changing the order or filter, or folding the history updates which messages show. When showing runs, a run you can approve or stop, or a delivery waiting for your decision, stays in view with every message after it. Read-only visitors get the usual fold. Select **Show … earlier** to read the full history, then **Show recent** to fold it again. If comments fail to load, select **Retry** without losing your draft. A comment that started a Job appears once, not again as a request.
 
 ## Sending a comment
 
 Use the box below the timeline. Press Enter to do what the button beside the box says, such as **Comment**, **Answer**, **Send back** or **Send now** (an icon named **Send changes** while you can approve the result), and Shift+Enter for a new line. On a touch screen Enter makes a new line. Ctrl+Enter and Command+Enter send too. The browser keeps unsent text for the ticket in this tab, including across a reload when session storage is available. It clears the draft after a successful send. An open review refreshes with the request, normally every five seconds.
 
-- **Answer** sends the submitter's or assigned person's answer to an open agent question as the next Job. When the board card shows the question, **Answer** on the card opens a field for it there.
+- **Answer** sends the submitter's or assigned person's answer to an open agent question as the next Job. Open the board card to answer in the ticket.
 - **Send back** starts a follow-up Job on the ticket's project when the submitter or the assigned person comments on an idle, open request with previous work. The comment becomes the task, together with any notes written on lines of the change; see [the dashboard guide](rest-web-ui.md). While the agent is only being checked again, such as just after a restart, the Job is queued and starts when the check passes. When no agent is available at all, Factory says that nothing was sent and keeps the typed text. Unsent document notes and previously saved code notes go with **Send back**, not with a regular comment.
 - **Comment** records a note without starting work. This applies to other members, completed tickets and tickets with no agent and no run. While work is queued or running, the submitter's or assigned person's note is marked `next_run`. It does not interrupt the Job or send instructions to the running agent. Use **Stop** to stop work.
 
@@ -16,7 +20,7 @@ While a ticket is open in a visible tab, the other people who have it open see y
 
 ## Stop and send new instructions
 
-Factory saves the instruction with the stop. You can leave the page once the instruction appears in the discussion. When the run ends, Factory starts the follow-up in your name on the same project with the usual follow-up agent. If you send several instructions while the agent stops, the first is the task and the rest are notes for that run.
+This tab keeps your draft for that run even when a filter hides it. **Keep going** discards the draft. Factory saves the instruction with the stop. You can leave the page once the instruction appears in the discussion. When the run ends, Factory starts the follow-up in your name on the same project with the usual follow-up agent. If you send several instructions while the agent stops, the first is the task and the rest are notes for that run.
 
 If the ticket closes, you lose access as its holder, the project becomes unavailable or a limit prevents the follow-up, the old run still ends. The discussion says the new work has not started. The instruction stays as a note for the next run.
 
@@ -36,7 +40,7 @@ When the running agent can read notes now, the composer shows two choices, **Int
 
 ## Mentions
 
-Select **@** or type `@` in a comment. **Users** lists people who can read the ticket and agents that are ready. **Assets** lists work in this project. Type part of a name or an ID such as `142` or `A-142`. Tap a suggestion or use Up and Down, then Enter or Tab. Escape closes the list. The timeline shows a person or code icon beside each matched mention.
+Type `@` in a comment. **Users** lists people who can read the ticket and agents that are ready. **Assets** lists work in this project. Type part of a name or an ID such as `142` or `A-142`. Tap a suggestion or use Up and Down, then Enter or Tab. Escape closes the list. The timeline shows a person or code icon beside each matched mention.
 
 Pick an asset and the draft shows `@Order the soil`. Reloading this tab or trying again after a failed send keeps the pick. Edit those words to turn the pick into plain text. Sending an unchanged pick makes an [asset link](rest-web-ui.md#asset-ids), not a mention.
 
@@ -72,6 +76,7 @@ An agent that works on a ticket, or that you mention in a comment, can write new
 - **After five starts in a row by agents**, the next ticket still gets its agent but waits for a person. The discussion says so and the person who asked gets a notice. A run started by a person, including by a comment or **Start again**, starts the count over.
 - **A note goes to the project's notes**, where the **New note** button would put it. The agent can mark it as a [decision or research](notebooks.md#page-types). A project without notes that you can write in takes no note.
 - **They show the agent's name**, a ticket under its title and a note in its **History**. They are made for the person who started the run or wrote the comment, with the rights that person has when the agent is done. Without access to the project any more, nothing is made.
+- **They also show on the ticket** under **Made here**, for people who can open them. A suggestion on a planning ticket does not. When you take one off, it stays off.
 - **At most 5 notes and 10 tickets for each run**, and 512 KiB together. A file that is over a limit, is a link or has no title is not made. The answer lists it under **Not made** with the reason, and the rest of the run counts as usual.
 - **A run that fails or is stopped makes nothing.** On a GitHub project, a run that changes no file but leaves a note or ticket counts as done, without a pull request.
 - **Runs of a schedule** follow the same rules, for the person the schedule belongs to.

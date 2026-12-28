@@ -40,8 +40,8 @@ func TestSandboxedRunNeverReadsOrCopiesTheWorkersLogin(t *testing.T) {
 	exe := filepath.Join(root, "claude")
 	if err := os.WriteFile(exe, []byte(`#!/bin/sh
 IFS= read -r prompt
-printf 'config:%s\n' "$CLAUDE_CONFIG_DIR"
-if cat "$WORKER_LOGIN" 2>/dev/null; then echo LEAK; fi
+if cat "$WORKER_LOGIN" >/dev/null 2>&1; then login=LEAK-FAKE-LOGIN-TOKEN; fi
+printf '{"type":"result","result":"config:%s %s"}\n' "$CLAUDE_CONFIG_DIR" "$login"
 `), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestSandboxedRunCanReadTheProjectsInstructions(t *testing.T) {
 	exe := filepath.Join(t.TempDir(), "claude")
 	if err := os.WriteFile(exe, []byte(`#!/bin/sh
 while [ $# -gt 0 ]; do
-  if [ "$1" = --append-system-prompt-file ]; then cat "$2"; fi
+  if [ "$1" = --append-system-prompt-file ]; then printf '{"type":"result","result":"%s"}\n' "$(tail -n 1 "$2")"; fi
   shift
 done
 `), 0o700); err != nil {

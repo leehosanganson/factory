@@ -61,6 +61,9 @@ var rawReadsAllowed = map[string]string{
 
 	"assets.go moveAssetIDs": "IDs of files that a kept result renamed, after the check of its two callers in serveNotebook",
 
+	"thread_assets.go linkMade": "what a run made, on the ticket of that run; asks no right to the ticket, which records its runs whoever started them",
+	"thread_assets.go linkKept": "finds the ticket of a kept result; serveNotebook checked the notebook, and nothing asks for a right to the ticket",
+
 	"agent_access.go agentPage": "a connected agent's change to a page, after the check in serveNotebook",
 	"hand_in.go handInRun":      "a Worker finishes a run",
 	"hand_in.go ticket":         "a new ticket, after the check in make",
@@ -69,6 +72,7 @@ var rawReadsAllowed = map[string]string{
 
 	// Each limits the answer to the person in another way.
 	"thread_events.go streamThreadEvents": "SeesThreads filters the changes",
+	"job_news.go watchJob":                "says only when to read again; streamEvents reads through JobStream, which checks",
 	"dashboard_thread.go nameMerge":       "a ticket that is already open",
 	"dashboard_thread.go interrupted":     "a ticket that is already open",
 	"dashboard_job.go writeDashboardJob":  "a run that is already open",

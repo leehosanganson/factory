@@ -26,7 +26,7 @@ Check each item on screenshots of a phone (390px), an iPad upright and sideways,
 14. Do all colours come from tokens, with text at 4.5:1 and needed control edges at 3:1 in both themes, and does every coloured state also have an icon and a text or `aria-label`?
 15. Does spacing use `--space-*`, and does the page use `Page` with one of the three widths?
 16. Are touch targets 44px on a phone and an iPad, inputs 16px text, counts and times tabular?
-17. Are cards a title and one row of chips and avatars, agents rounded squares and people circles?
+17. Do board cards show a title, an optional reason or question and one row with the project on the left and check, time or due date and face on the right? Do faces line up, agents in rounded squares and people in circles? Do decisions stay inside the ticket, even on hover?
 
 ## Phone and consistency
 
@@ -36,3 +36,4 @@ Check each item on screenshots of a phone (390px), an iPad upright and sideways,
 21. Beside the Board, a list page and a ticket, does the screen look as if it was always there?
 22. Was each flaw fixed in the shared style, or recorded?
 23. Do taste.md, the feature docs and code comments describe the screen as it is now?
+24. For a screen or feature change, do the [README](../../../../README.md) words, pictures and films still match? Run `npm run media --prefix frontend` from the root and inspect both themes and the share picture. See [requirements](../../../../CONTRIBUTING.md#tests-and-documentation).

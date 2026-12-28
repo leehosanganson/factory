@@ -163,6 +163,7 @@ type remoteWorkerJob struct {
 	} `json:"request"`
 }
 type remoteWorkerAttempt struct {
+	steps      *attemptSteps
 	JobID      string `json:"job_id"`
 	Generation int64  `json:"generation"`
 	OwnerToken string `json:"owner_token"`
@@ -336,6 +337,7 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 	if path == "/v1/worker/claims" {
 		req.Header.Set("Factory-Agent-Prompt", "1")
 		req.Header.Set("Factory-Delivery", "1")
+		req.Header.Set("Factory-Steps", "1")
 		req.Header.Set("Factory-Secret-Check", "1")
 	}
 	if body != nil {
@@ -347,6 +349,9 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 	}
 	defer res.Body.Close()
 	if path == "/v1/worker/claims" && res.StatusCode < 300 {
+		if claim, ok := response.(*remoteWorkerClaim); ok && res.Header.Get("Factory-Steps") == "1" {
+			claim.Attempt.steps = &attemptSteps{changed: make(chan struct{}, 1)}
+		}
 		c.delivery.Store(res.Header.Get("Factory-Delivery") == "1")
 		c.secretCheck.Store(c.delivery.Load() && res.Header.Get("Factory-Secret-Check") == "1")
 	}
@@ -670,10 +675,16 @@ func (c *remoteWorkerClient) heartbeat(ctx context.Context, attempt remoteWorker
 	var result struct {
 		CancellationRequested *bool `json:"cancellation_requested"`
 	}
-	_, err := c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "heartbeat"), struct {
+	step := attempt.steps.take()
+	status, err := c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "heartbeat"), struct {
+		Step *heartbeatStep `json:"step,omitempty"`
 		remoteWorkerAttemptRequest
 		ExecutionReady *bool `json:"execution_ready,omitempty"`
-	}{remoteWorkerAttemptRequest{attempt.Generation, attempt.OwnerToken, attempt.WorkerID, attempt.BootID}, c.executionReadiness()}, &result)
+	}{step, remoteWorkerAttemptRequest{attempt.Generation, attempt.OwnerToken, attempt.WorkerID, attempt.BootID}, c.executionReadiness()}, &result)
+	if step != nil && status == http.StatusBadRequest {
+		attempt.steps = nil
+		return c.heartbeat(ctx, attempt)
+	}
 	if err != nil {
 		return false, err
 	}
@@ -1109,6 +1120,11 @@ func runRemoteWorkerLoop(ctx context.Context, config restserver.RemoteWorkerConf
 	client.bootID = bootID
 	controlCtx, stopControl := context.WithCancel(ctx)
 	defer stopControl()
+	if len(configuredNativeHarnesses(config)) > 0 {
+		done := make(chan struct{})
+		go func() { defer close(done); client.cleanTickets(controlCtx, config) }()
+		defer func() { stopControl(); <-done }()
+	}
 	if config.ProjectsFolder != "" {
 		go runFolderSync(controlCtx, config, client)
 		go runNotebookSync(controlCtx, config, client)
@@ -1286,6 +1302,7 @@ func monitorRemoteAttempt(ctx context.Context, cancel context.CancelCauseFunc, c
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		deadline := time.Now().Add(grace)
+		var lastExtra time.Time
 		for {
 			sent := time.Now()
 			requestCtx, stopRequest := context.WithTimeout(ctx, min(remoteWorkerHTTPTimeout, time.Until(deadline)))
@@ -1310,11 +1327,17 @@ func monitorRemoteAttempt(ctx context.Context, cancel context.CancelCauseFunc, c
 				done <- remoteHeartbeatResult{cancellationRequested: true}
 				return
 			}
+			var changed <-chan struct{}
+			if attempt.steps != nil && time.Since(lastExtra) >= 5*time.Second {
+				changed = attempt.steps.changed
+			}
 			select {
 			case <-ctx.Done():
 				done <- remoteHeartbeatResult{}
 				return
 			case <-ticker.C:
+			case <-changed:
+				lastExtra = time.Now()
 			}
 		}
 	}()

@@ -25,6 +25,7 @@ type teammateThreadPage struct {
 // agent fields, controls, progress and worker details stay with the submitter.
 // AwaitingAnswer is only for the person the Thread is assigned to, who may answer it.
 type teammateThreadJobResponse struct {
+	Steps            []restjobs.Step                `json:"steps,omitempty"`
 	Delivery         *deliveryView                  `json:"delivery,omitempty"`
 	FailureReason    string                         `json:"failure_reason,omitempty"`
 	CanAccept        bool                           `json:"can_accept,omitempty"`
@@ -47,10 +48,12 @@ type teammateThreadJobResponse struct {
 
 // teammateThreadDetailResponse is a Thread a teammate can read. ReadOnly is always true.
 type teammateThreadDetailResponse struct {
+	criteriaFields
 	Thread   teammateThreadRow           `json:"thread"`
 	Jobs     []teammateThreadJobResponse `json:"jobs"`
 	ReadOnly bool                        `json:"read_only"`
 	Goal     *goalRef                    `json:"goal,omitempty"`
+	Assets   []any                       `json:"assets,omitempty"`
 }
 
 func (h *Handler) projectTeammateThreadRow(thread restjobs.ThreadSummary, callerID, assetID string) teammateThreadRow {
@@ -102,7 +105,7 @@ func projectTeammateThreadJob(job restjobs.Snapshot, latest bool) teammateThread
 	if latest && job.AwaitingAnswer() {
 		return teammateThreadJobResponse{ID: job.ID, Status: restjobs.StatusRunning, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt}
 	}
-	result := teammateThreadJobResponse{ID: job.ID, FailureReason: job.Failure().Reason(), Status: job.Status, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt, Verification: terminalVerification(job)}
+	result := teammateThreadJobResponse{Steps: job.Steps, ID: job.ID, FailureReason: job.Failure().Reason(), Status: job.Status, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt, Verification: terminalVerification(job)}
 	if job.Status.Terminal() && job.Verification != nil {
 		result.Changes, result.ChangesTruncated = job.Verification.Changes, job.Verification.ChangesTruncated
 		result.Notes, result.NotesTotal = job.Verification.Notes, job.Verification.NotesTotal()

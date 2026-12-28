@@ -1,0 +1,126 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import { announce, useAnnounce } from './announcer';
+import { api, type ApiError } from './api';
+import { useAssetChoices } from './asset-data';
+import { assetHref, AssetTitle, matchingAssets, type LinkedAsset } from './asset-links';
+import { Face } from './face';
+import { Icon, IconButton } from './icons';
+import { useLayer } from './layer';
+import { changeAsset, madeHere, type TicketAsset } from './ticket-assets';
+import type { Thread } from './thread-card';
+import './made-here.css';
+
+function AssetSearch({ project, excluded, pick, close }: {
+  project: string; excluded: Set<string | undefined>; pick: (row: LinkedAsset) => void; close: () => void;
+}) {
+  const id = useId();
+  const panel = useRef<HTMLDivElement>(null);
+  useLayer(panel, true, { close, initialFocus: 'field', leaveFocus: () => true });
+  const [query, setQuery] = useState('');
+  const [index, setIndex] = useState(0);
+  const choices = useAssetChoices(project, query);
+  const matches = matchingAssets(choices.filter(row => !excluded.has(row.asset_id)), query.trim());
+  const current = matches[index] ?? matches[0];
+  const active = current && id + current.asset_id;
+  useEffect(() => { panel.current?.scrollIntoView({ block: 'nearest' }); }, []);
+  useEffect(() => {
+    if (active) document.getElementById(active)?.scrollIntoView({ block: 'nearest' });
+  }, [active]);
+  return <div className="made-search" ref={panel}>
+    <input type="search" aria-label="Find asset" placeholder="Find by name or ID" value={query}
+      aria-controls={id} aria-activedescendant={active} onChange={event => { setQuery(event.target.value); setIndex(0); }}
+      onKeyDown={event => {
+        if (event.nativeEvent.isComposing) return;
+        if (!['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (current && event.key === 'Enter') pick(current);
+        else if (current) setIndex((index + (event.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length);
+      }}/>
+    <IconButton icon="close" label="Close search" onClick={close}/>
+    <div id={id} role="listbox" aria-label="Assets" className="mention-list">
+      {matches.map(row => <div key={row.asset_id} role="option" id={id + row.asset_id} aria-selected={row === current} onClick={() => pick(row)}>
+        <AssetTitle asset={row}/><span className="muted">{row.asset_id}</span>
+      </div>)}
+    </div>
+    {!matches.length && query && <span className="muted">No matches</span>}
+  </div>;
+}
+
+export function useMadeHere(thread: Thread, project: string, editable: boolean, csrf: string, changed: (ticket: string) => Promise<boolean>) {
+  const [expanded, setExpanded] = useState(false);
+  const [search, setSearch] = useState(false);
+  // The change stays on top of the list until a read that started after it arrives.
+  const [pending, setPending] = useState<{ id: string; added?: TicketAsset }>();
+  const [busy, setBusy] = useState(false);
+  const saving = useRef(false);
+  const [undo, setUndo] = useState<TicketAsset>();
+  const [error, setError] = useState('');
+  const trigger = useRef<HTMLButtonElement>(null);
+  const undoButton = useRef<HTMLButtonElement>(null);
+  const rows = pending ? changeAsset(thread.assets, pending.id, pending.added) : thread.assets ?? [];
+  const { lines, more } = madeHere(rows, expanded);
+  useAnnounce(error, 'assertive');
+  useEffect(() => {
+    if (!undo) return;
+    if (trigger.current === document.activeElement) undoButton.current?.focus();
+    const timer = window.setTimeout(() => {
+      if (undoButton.current === document.activeElement) trigger.current?.focus({ preventScroll: true });
+      setUndo(undefined);
+    }, 8000);
+    return () => window.clearTimeout(timer);
+  }, [undo]);
+  // Every read brings a new list, also an empty one.
+  useEffect(() => { if (!saving.current) setPending(undefined); }, [thread.assets]);
+  function close() {
+    setSearch(false);
+    trigger.current?.focus({ preventScroll: true });
+  }
+  async function change(row: TicketAsset, add: boolean) {
+    const id = row.asset_id;
+    if (!editable || busy || !id || (add && rows.some(item => item.asset_id === id))) return;
+    close();
+    setError('');
+    setUndo(undefined);
+    setPending({ id, added: add ? row : undefined });
+    setBusy(saving.current = true);
+    try {
+      await api(`/v1/threads/${encodeURIComponent(thread.id)}/assets/${encodeURIComponent(id)}`,
+        { method: add ? 'PUT' : 'DELETE', signal: AbortSignal.timeout(15000) }, csrf);
+      const late = new Promise<boolean>(done => { window.setTimeout(done, 10000, false); });
+      if (await Promise.race([changed(thread.id), late])) setPending(undefined);
+      if (!add) setUndo(row);
+      announce(add ? 'Asset added.' : 'Asset removed. Undo available.');
+    } catch (err) {
+      const next = (err as ApiError).status === 404 ? 'Check access.' : 'Try again.';
+      setError(`Could not ${add ? 'add' : 'remove'} asset. ${next}`);
+      setPending(undefined);
+      // The server may have saved it although the answer got lost.
+      void changed(thread.id);
+    } finally {
+      setBusy(saving.current = false);
+    }
+  }
+  const triggerButton = editable && project && <IconButton ref={trigger} className="add-asset" icon="link" label="Add asset" aria-expanded={search}
+    aria-disabled={busy} onClick={() => { if (!busy) setSearch(!search); }}/>;
+  const section = <>
+    {!!lines.length && <section className="made-here" aria-label="Made here">
+      <h3>Made here</h3>
+      <ul>{lines.map(({ key, title, asset, href, icon, row }) => <li key={key}>
+        <a href={asset ? assetHref(asset) : href} title={asset ? title + ' · ' + asset.asset_id : title} download={icon === 'download' || undefined}
+          target={icon === 'pullRequest' ? '_blank' : undefined} rel={icon === 'pullRequest' ? 'noopener noreferrer' : undefined}>
+          {asset ? <AssetTitle asset={asset}/> : <span className="asset-title"><span role="img" aria-label={icon === 'pullRequest' ? 'GitHub' : 'ZIP'}><Icon name={icon}/></span><span>{title}</span></span>}
+          <small>{asset ? <span className="made-id">{asset.asset_id}</span> : row.state && row.state[0].toUpperCase() + row.state.slice(1)}</small>
+          <span>{row.by && <Face name={row.by.name || row.by.id} agent={row.by.kind === 'agent'}/>}</span>
+        </a>
+        {editable && asset && row.removable && <IconButton icon="close" label={`Remove ${title} from ticket`} disabled={busy} onClick={() => void change(row, false)}/>}
+      </li>)}</ul>
+      {!!more && <button type="button" className="quiet" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? 'Show fewer' : `Show ${more} more`}</button>}
+    </section>}
+    {editable && search && <AssetSearch project={project} excluded={new Set([thread.asset_id, ...rows.map(row => row.asset_id)])}
+      close={close} pick={row => void change({ ...row, at: '', removable: true }, true)}/>}
+    {editable && undo && !rows.some(row => row.asset_id === undo.asset_id) && <div className="made-undo" data-message="note">Asset removed.<button ref={undoButton} className="quiet" type="button" onClick={() => void change(undo, true)}>Undo</button></div>}
+    {error && <div className="discussion-error" data-message="error">{error}</div>}
+  </>;
+  return { section, triggerButton, lines };
+}

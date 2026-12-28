@@ -1,4 +1,4 @@
-export type ApiError = Error & { code?: string; status?: number };
+export type ApiError = Error & { code?: string; status?: number; current?: unknown };
 // A not_ready answer means the server refused before running the request, so nothing was changed.
 // Reads retry with these delays; writes never retry, because the person decides whether to send again.
 const readRetryDelaysMs = [1000, 2000, 4000];
@@ -20,8 +20,10 @@ export const api = async <T,>(path: string, options: RequestInit = {}, csrf = ''
     if (response.ok) return (response.status === 204 ? null : response.json()) as Promise<T>;
     let message = `Request failed (${response.status}).`;
     let code = '';
+    let current: unknown;
     try {
       const body = await response.json();
+      current = body.current;
       if (body.message) message = body.message;
       if (body.error?.code) { code = body.error.code; message = body.error.message || message; }
     } catch { /* Use the bounded status message. */ }
@@ -34,6 +36,7 @@ export const api = async <T,>(path: string, options: RequestInit = {}, csrf = ''
     }
     const error = new Error(message) as ApiError;
     error.code = code;
+    if (current !== undefined) error.current = current;
     error.status = response.status;
     throw error;
   }

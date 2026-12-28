@@ -41,25 +41,23 @@ async function openBoard(page: Page, info: TestInfo, list = rows(), everyone = t
 const turn = (page: Page, id: string) => card(page, id).locator('.turn-face');
 const toggle = (page: Page) => page.getByRole('button', { name: /^Waiting for you: / });
 
-test('each card shows the face of whoever must act next, and none while nobody must', async ({ page }, testInfo) => {
-  await openBoard(page, testInfo, [...rows(), todoRow('todo-mine', 'Water the plants', me), todoRow('todo-theirs', 'Sweep the hall', { mine: false, ...bob })]);
-  // A request I hold waits for me, with my own name's letters even when it names no owner.
-  for (const id of ['ask', 'ask-bob', 'review-sent', 'review-me', 'failed']) {
-    await expect(turn(page, id)).toHaveAccessibleName('Waiting for you');
-    await expect(turn(page, id)).toHaveAttribute('data-mine', 'true');
-    await expect(turn(page, id).locator('.ticket-face')).toHaveText('AR');
-  }
-  await expect(turn(page, 'review-bob')).toHaveAccessibleName('Waiting for Bob Lee');
-  await expect(turn(page, 'review-bob').locator('.ticket-face')).toHaveText('BL');
-  await expect(turn(page, 'review-bob')).not.toHaveAttribute('data-mine');
-  // The row does not say who sent it, so the page shows a plain person and no name.
-  await expect(turn(page, 'review-unknown')).toHaveAccessibleName('Waiting for whoever sent it');
-  await expect(turn(page, 'review-unknown').locator('svg')).toHaveCount(1);
-  for (const id of ['todo-free', 'working', 'closed']) await expect(turn(page, id)).toHaveCount(0);
+test('each card names whoever must act next on its one face, and nobody while nobody must', async ({ page }, testInfo) => {
+  await openBoard(page, testInfo, [...rows(), todoRow('todo-mine', 'Water the plants', me), todoRow('todo-theirs', 'Sweep the hall', { mine: false, ...bob }), todoRow('no-agent', 'Fold the leaflets', { status: 'done', mine: false })]);
+  const face = (id: string) => card(page, id).locator('.ticket-progress [title*="waiting for"]');
+  // A request I hold waits for me, even when it names no owner. The face stays the agent's, whose work it is.
+  for (const id of ['ask', 'ask-bob', 'review-sent', 'review-me', 'failed']) await expect(face(id)).toHaveAttribute('title', /^(Assignee: )?Codex\b.*, waiting for you$/);
+  await expect(face('review-bob')).toHaveAttribute('title', /Codex\b.*, waiting for Bob Lee$/);
+  // The row does not say who sent it, so the page gives no name.
+  await expect(face('review-unknown')).toHaveAttribute('title', /codex\b.*, waiting for whoever sent it$/i);
+  for (const id of ['todo-free', 'working', 'closed']) await expect(card(page, id).locator('[title*="waiting for"]')).toHaveCount(0);
   // A teammate's failed run lies under Done, where nobody has to act.
   await expect(page.locator('[data-lane="done"]').locator(card(page, 'failed-bob'))).toBeVisible();
-  await expect(turn(page, 'failed-bob')).toHaveCount(0);
-  // The owner's face is already on the card, so it carries the ring and no second face follows it.
+  await expect(card(page, 'failed-bob').locator('[title*="waiting for"]')).toHaveCount(0);
+  for (const { id } of rows()) expect(await card(page, id).locator('.ticket-face').count(), id).toBeLessThanOrEqual(1);
+  // With no agent and no owner on the card, the person who must act is its one face.
+  await expect(turn(page, 'no-agent')).toHaveAccessibleName('Waiting for whoever sent it');
+  await expect(turn(page, 'no-agent').locator('svg')).toHaveCount(1);
+  // The owner must act, so the owner's face carries the ring.
   await expect(turn(page, 'todo-bob')).toHaveCount(0);
   await expect(card(page, 'todo-bob').locator('.ticket-progress')).toHaveAttribute('data-turn', 'muted');
   await expect(card(page, 'todo-bob').locator('.assignee-trigger .ticket-face')).toHaveCSS('box-shadow', /inset/);
@@ -73,31 +71,16 @@ test('each card shows the face of whoever must act next, and none while nobody m
   await named('todo-theirs', 'Bob Lee, waiting for them');
 });
 
-test('my face keeps the normal neutral background and stands clear of the agent letters', async ({ page }, testInfo) => {
-  await openBoard(page, testInfo);
-  for (const width of [1280, 390]) {
-    await page.setViewportSize({ width, height: 844 });
-    const mine = turn(page, 'review-me').locator('.ticket-face');
-    const theirs = turn(page, 'review-bob').locator('.ticket-face');
-    const fill = (face: typeof mine) => face.evaluate((element) => getComputedStyle(element).backgroundColor);
-    // The board draws its cards again for Everyone and for a phone, and a card that was just replaced has no colour or place.
-    await expect(async () => {
-      expect(await fill(mine)).toMatch(/^rgb/);
-      expect(await fill(mine)).toBe(await fill(theirs));
-      const agent = (await card(page, 'review-me').locator('.agent-face').boundingBox())!;
-      const box = (await mine.boundingBox())!;
-      // It overlaps no more than the empty edge of the agent's tile.
-      expect(box.x).toBeGreaterThanOrEqual(agent.x + agent.width - 4);
-      expect(box.x).toBeLessThanOrEqual(agent.x + agent.width + 4);
-    }).toPass({ timeout: 5000 });
-  }
-});
-
 for (const colorScheme of ['light', 'dark'] as const) test(`a question, a failed run and a ready result each have their own ring colour, in the ${colorScheme} theme`, async ({ page }, testInfo) => {
   await page.emulateMedia({ colorScheme });
-  await openBoard(page, testInfo);
+  await openBoard(page, testInfo, [
+    todoRow('ask', 'Choose a cover', { status: 'needs_answer', ...me }),
+    todoRow('failed', 'Send the newsletter', { status: 'done', outcome: 'failed', failure_reason: 'It stopped early', ...me }),
+    todoRow('review-me', 'Check invite list', { status: 'done', ...me }),
+    todoRow('review-bob', 'Revise the index', { status: 'done', ...bob }),
+  ]);
   // The first colour of the face's shadow is its ring; the token is read on the same face.
-  const ring = (id: string, token: string) => turn(page, id).locator('.ticket-face').evaluate((face, name) => {
+  const ring = (id: string, token: string) => card(page, id).locator('.ticket-face').evaluate((face, name) => {
     const probe = document.createElement('i');
     probe.style.boxShadow = `inset 0 0 0 1px var(--${name})`;
     face.append(probe);
@@ -116,12 +99,6 @@ for (const colorScheme of ['light', 'dark'] as const) test(`a question, a failed
     seen.add(shown);
   }
   expect(seen.size).toBe(3);
-});
-
-test('my face never covers the word Assign when the page knows no agent', async ({ page }, testInfo) => {
-  await openBoard(page, testInfo, [todoRow('bare', 'Fold the leaflets', { status: 'done' })], false);
-  const assign = (await card(page, 'bare').locator('.assignee-trigger').boundingBox())!;
-  expect((await turn(page, 'bare').boundingBox())!.x).toBeGreaterThanOrEqual(assign.x + assign.width);
 });
 
 test('one press keeps only what waits for me, and another shows everything again', async ({ page }, testInfo) => {
@@ -226,7 +203,7 @@ test('the lane and the hidden note say you only when all they count waits for yo
 // An admin's list leaves out both mine and the owner on a teammate's request that nobody is assigned to.
 test('a request that does not say who sent it does not make the lane say you', async ({ page }, testInfo) => {
   await openBoard(page, testInfo, [todoRow('unsaid', 'Name the garden', { status: 'needs_answer', mine: undefined, ...run })], false);
-  await expect(turn(page, 'unsaid')).toHaveAccessibleName('Waiting for whoever sent it');
+  await expect(card(page, 'unsaid').locator('[title$="waiting for whoever sent it"]')).toHaveCount(1);
   await expect(page.locator('.ticket-lane[data-lane="attention"] h2')).toHaveText('Needs attention');
   await page.locator('.filter-button').click();
   await page.getByLabel('Search tickets').fill('nothing like this');

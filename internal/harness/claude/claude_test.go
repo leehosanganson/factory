@@ -35,7 +35,7 @@ func read(t *testing.T, path string) string {
 }
 
 func TestThreadKeepsOneClaudeSessionAcrossJobs(t *testing.T) {
-	exe, log := fakeClaude(t, "echo 'Created hello.txt.'\n")
+	exe, log := fakeClaude(t, `echo '{"type":"result","result":"Created hello.txt."}'`)
 	state, work := t.TempDir(), t.TempDir()
 	runner := Runner{Executable: exe, Model: "sonnet"}
 

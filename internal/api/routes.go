@@ -171,6 +171,16 @@ var routes = append([]route{
 	{path: "/v1/threads/{id}/priority", methods: "PUT", agents: "PUT", callers: signedIn, access: accessTicket, handle: threadBoardRoute((*Handler).setThreadPriority)},
 	{path: "/v1/threads/{id}/labels", methods: "PUT", agents: "PUT", callers: signedIn, access: accessTicket, handle: threadBoardRoute((*Handler).setThreadLabels)},
 	{path: "/v1/threads/{id}/position", methods: "PUT", callers: signedIn, access: accessTicket, handle: threadBoardRoute((*Handler).moveThread)},
+	{path: "/v1/threads/{id}/criteria", methods: "POST", agents: "POST", callers: signedIn, access: accessTicket, handle: (*Handler).changeCriterion},
+	{path: "/v1/threads/{id}/criteria/{cid}", methods: "PUT, DELETE", agents: "PUT, DELETE", callers: signedIn, access: accessTicket, handle: (*Handler).changeCriterion},
+	{path: "/v1/threads/{id}/criteria/{cid}/position", methods: "PUT", agents: "PUT", callers: signedIn, access: accessTicket, handle: (*Handler).changeCriterion},
+	{path: "/v1/threads/{id}/assets/{asset_id}", methods: "PUT, DELETE", agents: "PUT, DELETE", callers: signedIn, access: accessTicket, handle: func(h *Handler, c routeCall) {
+		if c.r.Method == http.MethodDelete {
+			h.removeThreadAsset(c.w, c.r, c.params["id"], c.params["asset_id"], c.caller)
+			return
+		}
+		h.addThreadAsset(c.w, c.r, c.params["id"], c.params["asset_id"], c.caller)
+	}},
 
 	{path: "/v1/jobs", methods: "GET, POST", callers: dashboardAdmin | tokens, access: accessJob, handle: func(h *Handler, c routeCall) {
 		switch {
@@ -228,6 +238,7 @@ var routes = append([]route{
 	{path: "/v1/folder/actions/{id...}", methods: "GET", callers: dashboardAdmin, access: accessAdmin, handle: folderRoute},
 
 	{path: "/v1/worker/probe", methods: "POST", callers: workerToken, access: accessWorker, handle: func(_ *Handler, c routeCall) { c.w.WriteHeader(http.StatusNoContent) }},
+	{path: "/v1/worker/cleanup", methods: "POST", callers: workerToken, access: accessWorker, handle: remoteCleanup},
 	{path: "/v1/worker/delivery", methods: "POST", callers: workerToken, access: accessWorker, handle: remoteDelivery},
 	{path: "/v1/worker/claims", methods: "POST", callers: workerToken, access: accessWorker, handle: func(h *Handler, c routeCall) { h.remoteClaim(c.w, c.r, h.config.RemoteWorkerAPI.Store) }},
 	{path: "/v1/worker/harness", methods: "POST", callers: workerToken, access: accessWorker, handle: func(h *Handler, c routeCall) { h.harnessControl(c.w, c.r) }},

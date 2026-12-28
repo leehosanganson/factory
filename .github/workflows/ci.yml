@@ -5,6 +5,11 @@ on:
   push:
     branches: [main]
 
+# A newer push to a pull request stops the checks of the older one. Every run on main finishes.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   classify:
     name: Classify changed paths
@@ -140,10 +145,24 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: Dashboard browser E2E
-            script: test:e2e
+          - name: Dashboard browser E2E (1 of 3)
+            script: test:e2e:main
+            args: --shard=1/3
+            report: dashboard-1
+          - name: Dashboard browser E2E (2 of 3)
+            script: test:e2e:main
+            args: --shard=2/3
+            report: dashboard-2
+          - name: Dashboard browser E2E (3 of 3)
+            script: test:e2e:main
+            args: --shard=3/3
+            report: dashboard-3
+          - name: Dashboard accounts and sign-in
+            script: test:e2e:accounts
+            report: dashboard-accounts
           - name: User journeys
             script: test:journeys
+            report: journeys
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -164,6 +183,7 @@ jobs:
         env:
           PLAYWRIGHT_INSTALL_FLAGS: --with-deps
           DASHBOARD_E2E_SCRIPT: ${{ matrix.script }}
+          PLAYWRIGHT_ARGS: ${{ matrix.args }}
         run: make test-dashboard-e2e
 
       # A flaky test fails the run too, and its first try is kept here.
@@ -171,7 +191,59 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.script == 'test:e2e' && 'dashboard' || 'journeys' }}-report
+          name: ${{ matrix.report }}-report
+          path: frontend/test-results
+
+  # A new or changed browser test must pass five times in a row on a slowed page, so an unsteady one is found here and
+  # not in someone else's pull request.
+  changed-browser-tests:
+    name: Changed browser tests, five times
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    needs: [classify]
+    if: always() && needs.classify.outputs.run_full != 'false' && github.event_name == 'pull_request'
+    steps:
+      - name: Check out repository history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Find the changed tests
+        id: changed
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          tests=$(cd frontend && node e2e/changed-tests.mjs "$BASE_SHA")
+          echo "${tests:-No changed browser tests.}"
+          echo "tests=${tests//$'\n'/ }" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Go
+        if: steps.changed.outputs.tests != ''
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.12'
+
+      - name: Run each changed test five times
+        if: steps.changed.outputs.tests != ''
+        env:
+          PLAYWRIGHT_INSTALL_FLAGS: --with-deps
+          DASHBOARD_E2E_SCRIPT: test:e2e:main
+          FACTORY_E2E_SLOWDOWN: '4'
+          PLAYWRIGHT_ARGS: --repeat-each=5 --retries=0 --max-failures=10 ${{ steps.changed.outputs.tests }}
+        run: make test-dashboard-e2e
+
+      - name: Upload browser test report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: changed-tests-report
           path: frontend/test-results
 
   container-image:
@@ -288,6 +360,7 @@ jobs:
       - container-image
       - postgres-store-integration
       - dashboard-browser-e2e
+      - changed-browser-tests
       - sandbox-docker
     steps:
       - name: Check out repository
@@ -303,6 +376,7 @@ jobs:
           IMAGE_RESULT: ${{ needs.container-image.result }}
           POSTGRES_RESULT: ${{ needs.postgres-store-integration.result }}
           DASHBOARD_E2E_RESULT: ${{ needs.dashboard-browser-e2e.result }}
+          CHANGED_TESTS_RESULT: ${{ needs.changed-browser-tests.result }}
           SANDBOX_RESULT: ${{ needs.sandbox-docker.result }}
         run: .github/workflows/validate-ci-results.sh
 

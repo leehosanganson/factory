@@ -33,6 +33,7 @@ const (
 	maxTaskBytes            = 256 << 10
 	eventStreamConcurrency  = 16
 	eventStreamPollInterval = 250 * time.Millisecond
+	eventStreamSafetyRead   = 5 * time.Second
 	eventStreamHeartbeat    = 15 * time.Second
 	eventStreamMaxLifetime  = 25 * time.Second
 	eventStreamWriteTimeout = 2 * time.Second
@@ -827,7 +828,7 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 		return
 	}
 	for name := range fields {
-		if name != "repository" && name != "task" && name != "agent" && name != "sources" && name != "web_research" && name != "start" && name != "owner" {
+		if name != "repository" && name != "task" && name != "agent" && name != "sources" && name != "web_research" && name != "start" && name != "owner" && name != "criteria" {
 			writeError(w, http.StatusBadRequest, "unknown_field", "Request contains an unsupported field.")
 			return
 		}
@@ -841,9 +842,19 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 		writeAgentRefusal(w, "Create the ticket with start false, then give it an agent.")
 		return
 	}
+	var criteria []string
+	if raw, exists := fields["criteria"]; exists {
+		if string(raw) == "null" || json.Unmarshal(raw, &criteria) != nil {
+			h.writeManagerError(w, restjobs.ErrInvalidInput)
+			return
+		}
+		delete(fields, "criteria")
+	}
 	if ticket != nil {
 		delete(fields, "start")
 		delete(fields, "owner")
+	}
+	if ticket != nil || criteria != nil {
 		if body, err = json.Marshal(fields); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 			return
@@ -894,9 +905,10 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 	}
 	sessions := h.config.RemoteWorkerAPI != nil && (folder || isDashboardSubmitter(r) || h.config.RequireWorkerReadiness)
 	if ticket != nil {
-		h.createTicket(w, r, threadStore, keyValues[0], caller, restjobs.Ticket{Repository: request.Repository, Task: request.Task, Owner: ticket.owner, Via: agent.Name, Sessions: sessions})
+		h.createTicket(w, r, threadStore, keyValues[0], caller, restjobs.Ticket{Repository: request.Repository, Task: request.Task, Criteria: criteria, Owner: ticket.owner, Via: agent.Name, Sessions: sessions})
 		return
 	}
+	request.InitialCriteria = criteria
 	admit := threadStore.AdmitThreadAs
 	if sessions {
 		admit = threadStore.AdmitSessionThreadAs
@@ -934,23 +946,46 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 		h.writeManagerError(w, err)
 		return
 	}
+	lines, err := person.threadCriteria(r.Context(), snapshot)
+	if err != nil {
+		h.writeManagerError(w, err)
+		return
+	}
+	criteria := h.criteriaFields(lines)
 	goal := threadGoalRef(person, snapshot.Thread.ID)
 	if teammateView {
 		response := h.projectTeammateThreadDetail(snapshot, caller.ID)
+		response.criteriaFields = criteria
 		response.Goal = goal
+		if response.Assets, err = h.threadAssets(r.Context(), person, snapshot, anySlice(response.Jobs)); err != nil {
+			h.writeManagerError(w, err)
+			return
+		}
 		writeJSON(w, http.StatusOK, response)
 		return
 	}
 	if isDashboardOperator(r) || isDashboardSubmitter(r) {
-		writeJSON(w, http.StatusOK, dashboardThreadDetailResponse{Thread: h.projectDashboardThread(snapshot, caller.ID), Jobs: h.projectThreadJobs(r.Context(), snapshot, caller), Goal: goal})
+		jobs := h.projectThreadJobs(r.Context(), snapshot, caller)
+		assets, err := h.threadAssets(r.Context(), person, snapshot, jobs)
+		if err != nil {
+			h.writeManagerError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, dashboardThreadDetailResponse{criteriaFields: criteria, Thread: h.projectDashboardThread(snapshot, caller.ID), Jobs: jobs, Goal: goal, Assets: assets})
 		return
 	}
 	title := restjobs.SnapshotTitle(snapshot)
 	snapshot.Thread.State = restjobs.DeriveThreadState(restjobs.SummarizeThread(snapshot))
+	shown := snapshot
 	if caller.Role != "operator" {
-		snapshot = outcomesOnly(snapshot, caller.ID)
+		shown = outcomesOnly(snapshot, caller.ID)
 	}
-	writeJSON(w, http.StatusOK, threadDetailResponse{ThreadSnapshot: snapshot, AssetID: h.ticketAssetID(id), Title: title, Goal: goal})
+	assets, err := h.threadAssets(r.Context(), person, snapshot, anySlice(shown.Jobs))
+	if err != nil {
+		h.writeManagerError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, threadDetailResponse{criteriaFields: criteria, ThreadSnapshot: shown, AssetID: h.ticketAssetID(id), Title: title, Goal: goal, Assets: assets})
 }
 
 func (h *Handler) createJob(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
@@ -1451,11 +1486,31 @@ func (h *Handler) streamEvents(w http.ResponseWriter, r *http.Request, id string
 	if err := clearStreamWriteDeadline(controller); err != nil {
 		return
 	}
-	ticker := time.NewTicker(eventStreamPollInterval)
-	defer ticker.Stop()
+	watchCtx, stopWatch := context.WithCancel(r.Context())
+	defer stopWatch()
+	news := h.jobNews(watchCtx, id)
 	heartbeat := time.NewTicker(eventStreamHeartbeat)
 	defer heartbeat.Stop()
 	sentTerminalEvent := false
+	var lastStep restjobs.Step
+	sendStep := func(job restjobs.Snapshot) error {
+		if len(job.Steps) == 0 {
+			return nil
+		}
+		step := job.Steps[len(job.Steps)-1]
+		if step == lastStep {
+			return nil
+		}
+		lastStep = step
+		data, err := json.Marshal(step)
+		if err != nil {
+			return err
+		}
+		return writeStreamControl(w, controller, streamDeadline, "step", string(data))
+	}
+	if sendStep(job) != nil {
+		return
+	}
 	var lastProgress *restjobs.ProgressSummary
 	for {
 		state := initial
@@ -1498,7 +1553,7 @@ func (h *Handler) streamEvents(w http.ResponseWriter, r *http.Request, id string
 			if err := writeStreamHeartbeat(w, controller, streamDeadline); err != nil {
 				return
 			}
-		case <-ticker.C:
+		case <-news:
 			pollCtx, cancel := context.WithTimeout(r.Context(), eventStreamWriteTimeout)
 			job, history, err := person.JobStream(pollCtx, id)
 			cancel()
@@ -1506,6 +1561,9 @@ func (h *Handler) streamEvents(w http.ResponseWriter, r *http.Request, id string
 				return
 			}
 			state = streamState{Snapshot: job, History: history}
+			if sendStep(job) != nil {
+				return
+			}
 			if (cursor != 0 && staleEventCursor(state.History, cursor) != "") || (cursor == 0 && state.History.Truncated && !state.Snapshot.Status.Terminal()) {
 				if writeStreamControl(w, controller, streamDeadline, "reset", `{"reason":"cursor_expired","fallback":"GET status and history"}`) != nil {
 					return

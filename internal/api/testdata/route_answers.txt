@@ -165,6 +165,15 @@
 /v1/threads/{thread}/position/
 /v1/threads/{thread}/position/extra
 /v1/threads//position
+/v1/threads/{thread}/criteria/
+/v1/threads/{thread}/criteria//position
+/v1/threads/{thread}/criteria/line/extra
+/v1/threads/{thread}/criteria/line/position/extra
+/v1/threads//criteria
+/v1/threads/{thread}/assets
+/v1/threads/{thread}/assets/
+/v1/threads/{thread}/assets/{asset}/extra
+/v1/threads//assets/{asset}
 /v1/jobs/
 /v1/jobs%2Fextra
 /%761/jobs
@@ -539,6 +548,22 @@
 /v1/threads/{thread}/priority
 /v1/threads/{thread}/labels
 /v1/threads/{thread}/position
+/v1/threads/{thread}/criteria/line/position
+
+  dashboard admin, dashboard submitter, submitter token: GET HEAD PUT PATCH DELETE OPTIONS 404 not_found; POST 400 malformed_json
+  operator token, shared key: GET HEAD PUT PATCH DELETE OPTIONS 405 "POST" method_not_allowed; POST 400 malformed_json
+  worker token, no sign-in: any 401 unauthenticated
+/v1/threads/{thread}/criteria
+
+  dashboard admin, dashboard submitter, submitter token: GET HEAD POST PATCH DELETE OPTIONS 404 not_found; PUT 428 precondition_required
+  operator token, shared key: GET HEAD POST PATCH OPTIONS 405 "PUT, DELETE" method_not_allowed; PUT 428 precondition_required; DELETE 404 not_found
+  worker token, no sign-in: any 401 unauthenticated
+/v1/threads/{thread}/criteria/line
+
+  dashboard admin, dashboard submitter, submitter token: GET HEAD POST PATCH OPTIONS 404 not_found; PUT DELETE 400 invalid_request
+  operator token, shared key: GET HEAD POST PATCH OPTIONS 405 "PUT, DELETE" method_not_allowed; PUT DELETE 400 invalid_request
+  worker token, no sign-in: any 401 unauthenticated
+/v1/threads/{thread}/assets/{asset}
 
   dashboard admin, submitter token: GET 200; HEAD PUT PATCH DELETE OPTIONS 404 not_found; POST 400 invalid_request
   dashboard submitter: any 404 not_found
@@ -764,6 +789,7 @@
   dashboard admin, dashboard submitter: any 404 not_found
   operator token, submitter token, shared key, no sign-in: any 401 unauthenticated
   worker token: GET HEAD PUT PATCH DELETE OPTIONS 405 "POST" method_not_allowed; POST 400 invalid_request
+/v1/worker/cleanup
 /v1/worker/delivery
 /v1/worker/claims
 /v1/worker/harness
@@ -778,6 +804,7 @@
 
   dashboard admin, dashboard submitter, worker token: any 404 not_found
   operator token, submitter token, shared key, no sign-in: any 401 unauthenticated
+/v1/worker/cleanup/
 /v1/worker/delivery/
 /v1/worker/claims/
 /v1/worker/claims/extra

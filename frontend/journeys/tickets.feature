@@ -7,6 +7,15 @@ Feature: Tickets from the first idea to done
     And I am signed in
     And the project "Garden"
 
+  Scenario: Keep track of success criteria
+    When I write the ticket "Plant herbs" with criteria "Buy seeds" and "Water the soil"
+    And I open the ticket "Plant herbs"
+    And I check off "Buy seeds"
+    Then the ticket says "1 of 2"
+    When I reload the ticket
+    Then the ticket says "1 of 2"
+    And "Buy seeds" is checked off
+
   Scenario: Write a ticket for later, then give it to an agent
     When I write the ticket "Write three ideas" for tomorrow
     Then the Board shows "Write three ideas" under "Todo", due tomorrow
@@ -23,6 +32,17 @@ Feature: Tickets from the first idea to done
     When I keep the result
     Then the ticket is done
     And the note "Hello" in "Garden" says "Bake bread."
+
+  Scenario: Put the work where the team can find it
+    Given the ticket "Write the planting guide"
+    When I open the project "Garden"
+    And I write the ticket "Plan the spring garden" for "No one"
+    And I open the ticket "Plan the spring garden"
+    And I add "Write the planting guide" to what we made here
+    Then I see "Write the planting guide" under Made here
+    When I take "Write the planting guide" off this ticket
+    And I undo the removal
+    Then I see "Write the planting guide" under Made here
 
   Scenario: The agent fails, so I start it again
     When I ask for "Print the menu"
@@ -66,6 +86,7 @@ Feature: Tickets from the first idea to done
   Scenario: Stop work that nobody needs any more
     When I ask for "Count the stars"
     Then the ticket says "Working"
+    And the ticket says "Reading the files"
     When I cancel "Count the stars" under the recent tickets
     And I open the ticket "Count the stars"
     Then the ticket says "Stopped"

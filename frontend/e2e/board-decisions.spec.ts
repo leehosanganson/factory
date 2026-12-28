@@ -1,10 +1,13 @@
 import { expect, test } from './fixture.js';
 import { card, mockTickets, signIn, todoRow } from './tickets-mock.js';
 
-test('a short answer is sent from a card on a phone without opening the ticket', async ({ page }, info) => {
+test('a phone card opens the ticket to answer a question', async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const ask = { ...todoRow('tea', 'Choose tea', { status: 'needs_answer' }), question: 'Which tea?' };
   const state = await mockTickets(page, [todoRow('menu', 'Plan the menu'), ask]);
+  await page.route('**/ui/api/v1/threads/tea', route => route.fulfill({ json: {
+    thread: state.rows[1], jobs: [{ id: 'first', status: 'succeeded', created_at: ask.created_at, awaiting_answer: { question: ask.question } }],
+  } }));
   const bodies: string[] = [];
   await page.route('**/ui/api/v1/threads/tea/comments', route => {
     bodies.push(route.request().postDataJSON().body);
@@ -20,38 +23,12 @@ test('a short answer is sent from a card on a phone without opening the ticket',
   expect(asked!.y).toBeGreaterThan(todo!.y + todo!.height);
   expect(asked!.x).toBe(todo!.x);
   expect(asked!.width).toBeGreaterThan(340);
-  await ticket.getByLabel('Answer: Choose tea').click();
-  await ticket.getByLabel('Your answer').fill('Green');
-  await ticket.getByLabel('Your answer').press('Enter');
+  await ticket.locator('.ticket-open').click();
+  const review = page.locator('.request-peek');
+  await review.getByLabel('Your answer').fill('Green');
+  await review.getByRole('button', { name: 'Answer', exact: true }).click();
   await expect.poll(() => bodies).toEqual(['Green']);
   await expect(page.locator('[data-lane="work"] [data-thread-id="tea"]')).toHaveCount(1);
-  await expect(page.locator('.request-peek')).toHaveCount(0);
-});
-
-test('card approval warns about unchecked changes and pins the confirmed job', async ({ page }, info) => {
-  const row = todoRow('map', 'Map the trail', { status: 'done' });
-  const state = await mockTickets(page, [row]);
-  const approvals: string[] = [];
-  await page.route('**/ui/api/v1/threads/map', route => route.fulfill({ json: {
-    thread: row, jobs: [{ id: 'latest', status: 'succeeded', can_accept: true, download: true }],
-  } }));
-  await page.route('**/ui/api/v1/threads/map/merge', route => {
-    approvals.push(route.request().headers()['if-match']);
-    state.rows = [];
-    return route.fulfill({ json: {} });
-  });
-  await signIn(page, info);
-  const approve = card(page, 'map').getByLabel('Approve', { exact: true });
-  await approve.click();
-  const confirm = page.getByRole('dialog');
-  await expect(confirm).toContainText('whether this work was checked');
-  await page.keyboard.press('Escape');
-  await expect(confirm).toHaveCount(0);
-  expect(approvals).toEqual([]);
-  await approve.click();
-  await confirm.getByRole('button', { name: 'Approve anyway' }).click();
-  await expect.poll(() => approvals).toEqual(['"latest"']);
-  await expect(card(page, 'map')).toHaveCount(0);
 });
 
 test('Enter in search opens the chosen page, not the card that had the focus', async ({ page }, info) => {

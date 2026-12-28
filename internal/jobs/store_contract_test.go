@@ -390,6 +390,44 @@ func setListTestCreatedAt(t *testing.T, store Store, ids ...string) {
 }
 
 func runStoreContract(t *testing.T, newStore func(*testing.T) Store) {
+	t.Run("live steps are bounded and fenced without moving the job", func(t *testing.T) {
+		store := newStore(t)
+		if _, _, err := store.Admit("live-steps", Request{Repository: "widget", Task: "show steps"}); err != nil {
+			t.Fatal(err)
+		}
+		claim, err := store.ClaimNextAttempt()
+		if err != nil {
+			t.Fatal(err)
+		}
+		before, err := store.Get(claim.Job.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := time.Now().UTC()
+		step := Step{Code: "unknown", At: now}
+		if err := store.RecordStepForAttempt(claim.Attempt, step); !errors.Is(err, ErrInvalidInput) {
+			t.Fatal(err)
+		}
+		for i := 0; i < 22; i++ {
+			step = Step{Code: []string{"testing", "reading"}[i%2], At: now.Add(time.Duration(i) * time.Second)}
+			if err := store.RecordStepForAttempt(claim.Attempt, step); err != nil {
+				t.Fatal(err)
+			}
+		}
+		step.At = step.At.Add(time.Second)
+		if err := store.RecordStepForAttempt(claim.Attempt, step); err != nil {
+			t.Fatal(err)
+		}
+		stale := claim.Attempt
+		stale.Generation++
+		if err := store.RecordStepForAttempt(stale, step); !errors.Is(err, ErrStaleAttempt) {
+			t.Fatal(err)
+		}
+		after, err := store.Get(claim.Job.ID)
+		if err != nil || !after.UpdatedAt.Equal(before.UpdatedAt) || len(after.Steps) != 20 || after.Steps[19] != step || !after.Steps[0].At.Equal(now.Add(2*time.Second)) {
+			t.Fatalf("steps %v, updated %v -> %v, error %v", after.Steps, before.UpdatedAt, after.UpdatedAt, err)
+		}
+	})
 	t.Helper()
 	t.Run("job downloads replace atomically and expire only after retirement", func(t *testing.T) {
 		s := newStore(t)

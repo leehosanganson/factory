@@ -285,26 +285,27 @@ test('the admin reads nothing about who can invite', async ({ page }) => {
   await expect(page.getByText('Only the admin can invite')).toHaveCount(0);
 });
 
-for (const width of [1280, 1440]) test(`every lane with cards is whole on a laptop ${width} wide`, async ({ page }, info) => {
+for (const width of [1280, 1440]) test(`a card never goes past its lane on a laptop ${width} wide`, async ({ page }, info) => {
   await page.setViewportSize({ width, height: 800 });
   const long = 'Internationalisierungsanforderungen-für-Gemeinschaftsküchen and a title that goes on for longer than one line of the card';
   const row = (id: string, status: string, fields: Partial<Row> = {}) => todoRow(id, long, { status, agent: 'Codex', assigned_agent: 'codex', owner: 'alice', owner_name: 'Alice Ray', labels: ['a-label-that-is-long', 'writing'], ...fields });
   await mockTickets(page, [row('t1', 'todo'), row('n1', 'needs_answer'), row('w1', 'in_progress'), row('w2', 'in_progress'), row('r1', 'done')]);
   await signIn(page, info);
   await expect(page.locator('[data-thread-id="w1"]').first()).toBeVisible();
-  // Nothing in a lane goes past the window or under a scrolling edge.
+  // The lanes scroll sideways, so a lane may start past the window; its cards stay inside it, and the page itself never scrolls.
   const whole = async () => {
     const lanes = await page.locator('.ticket-lanes > .ticket-lane').evaluateAll((nodes) => nodes.filter((node) => node.querySelector('[data-thread-id]')).map((node) => {
-      const inside = [node, ...node.querySelectorAll('[data-thread-id]')].map((one) => one.getBoundingClientRect());
-      const box = node.closest('.ticket-lanes')!;
-      return { left: Math.min(...inside.map((one) => one.left)), right: Math.max(...inside.map((one) => one.right)), edge: box.getBoundingClientRect().right, scrolls: box.scrollWidth > box.clientWidth + 1 };
+      const lane = node.getBoundingClientRect();
+      const cards = [...node.querySelectorAll('.ticket')].map((one) => one.getBoundingClientRect());
+      return { width: lane.width, left: Math.min(...cards.map((one) => one.left)) - lane.left, right: lane.right - Math.max(...cards.map((one) => one.right)) };
     }));
     expect(lanes.length).toBeGreaterThanOrEqual(3);
     for (const lane of lanes) {
+      expect(lane.width).toBeGreaterThanOrEqual(264);
       expect(lane.left).toBeGreaterThanOrEqual(0);
-      expect(lane.right).toBeLessThanOrEqual(Math.min(width, lane.edge + 1));
-      expect(lane.scrolls).toBe(false);
+      expect(lane.right).toBeGreaterThanOrEqual(0);
     }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   };
   await whole();
   await page.locator('[data-thread-id="t1"]').first().click();

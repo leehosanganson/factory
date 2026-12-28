@@ -20,6 +20,7 @@ const remoteTestJobID = "00000000-0000-4000-8000-000000000001"
 const remoteTestToken = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 type remoteWorkerStoreFake struct {
+	step                  restjobs.Step
 	claimCalls            int
 	claimRepositories     []string
 	claim                 restjobs.AttemptClaim
@@ -43,6 +44,11 @@ func (f *remoteWorkerStoreFake) ClaimRemoteAttempt(_ context.Context, claimID, w
 		return restjobs.AttemptClaim{}, restjobs.ErrInvalidInput
 	}
 	return f.claim, f.claimErr
+}
+
+func (f *remoteWorkerStoreFake) RecordStepForAttempt(_ restjobs.AttemptHandle, step restjobs.Step) error {
+	f.step = step
+	return nil
 }
 
 func (f *remoteWorkerStoreFake) HeartbeatRemoteAttempt(attempt restjobs.AttemptHandle) (bool, error) {
@@ -336,6 +342,19 @@ func TestRemoteWorkerAPIRejectsMalformedBoundedJSON(t *testing.T) {
 				t.Fatalf("status=%d body=%s, want %d", response.Code, response.Body.String(), tc.want)
 			}
 		})
+	}
+}
+
+func TestHeartbeatStep(t *testing.T) {
+	store := &remoteWorkerStoreFake{}
+	handler := newRemoteWorkerHandler(t, store)
+	body := `{"generation":1,"owner_token":"` + remoteTestToken + `","worker_id":"worker-1","boot_id":"boot-1","step":{"code":"testing","age_ms":1000}}`
+	path := "/v1/worker/attempts/" + remoteTestJobID + "/heartbeat"
+	if got := remoteRequest(handler, path, strings.Replace(body, "testing", "unknown", 1), remoteTestSecret); got.Code != 400 || store.heartbeatCalls != 0 {
+		t.Fatal("accepted unknown step")
+	}
+	if got := remoteRequest(handler, path, body, remoteTestSecret); got.Code != 200 || store.step.Code != "testing" || store.step.At.IsZero() {
+		t.Fatal("missing step")
 	}
 }
 

@@ -10,6 +10,8 @@ import { leavePresence } from './ticket-presence';
 import { ConfirmHost, confirmLayer } from './layer';
 import { Announcer, useAnnounce, announce } from './announcer';
 import { forgetActions, leavePage, leaveToast, notify, runAction, ToastSlot, UndoShortcut } from './actions';
+import { applyCriterion, type CriterionChange, type Criterion } from './ticket-criteria';
+import type { TicketAsset } from './ticket-assets';
 import { ThreadBoard, type ThreadRequest } from './thread-board';
 import { ListError, LoadingRows, Page, PageNotices } from './page';
 import { InboxList, type Notification } from './inbox';
@@ -81,8 +83,6 @@ import { chooseTheme, ThemeSwitch } from './theme';
 import { type ThreadPage, type ThreadPagination, type ThreadRead, type ThreadReadMode, newestThreadRead, mergeThreadReads, type SavedFields, patchThread, withSaved } from './thread-reads';
 import './style.css';
 
-// BoardFollowup is a follow-up a board card sends without opening its request: a check, or Start again.
-type BoardFollowup = 'check' | 'restart';
 const threadListTimeoutMs = 10_000;
 
 // projectsOf changes when the projects the signed-in person may open, or who else may open them, do.
@@ -351,7 +351,7 @@ function App() {
   const stream = useRef<EventSource | null>(null);
   const refreshTimer = useRef<number | undefined>(undefined);
   const appendAttempt = useRef<{ thread: string; fingerprint: string; key: string } | null>(null);
-  const boardFollowupAttempt = useRef<{ thread: string; kind: BoardFollowup; key: string } | null>(null);
+  const boardFollowupAttempt = useRef<{ thread: string; key: string } | null>(null);
   const jobRefreshGeneration = useRef(0);
   const scheduleRefreshGeneration = useRef(0);
   const alerts = useDoneAlerts(threads, selectThread, session.csrf ?? '');
@@ -762,7 +762,7 @@ function App() {
     const current = () => generation === threadMutationGeneration.current && activeThreadID.current === id && mounted.current
       && order >= threadDetailForeground.current && order >= threadDetailApplied.current;
     try {
-      const result = await api<{ thread: Thread; jobs?: Job[]; read_only?: boolean; goal?: GoalRef | null }>(`/v1/threads/${encodeURIComponent(id)}`, {}, session.csrf);
+      const result = await api<{ thread: Thread; criteria?: Criterion[]; assets?: TicketAsset[]; jobs?: Job[]; read_only?: boolean; goal?: GoalRef | null }>(`/v1/threads/${encodeURIComponent(id)}`, {}, session.csrf);
       if (!current()) return false;
       if (result.thread.id !== id) throw new Error('Ticket details did not match the requested ticket.');
       threadDetailApplied.current = order;
@@ -770,7 +770,7 @@ function App() {
       const last = result.jobs?.at(-1);
       const read = withSaved(savedFields.current, {
         outcome: last?.status === 'failed' ? 'failed' : last?.status === 'canceled' ? 'stopped' : undefined,
-        stopping: last?.stopping, queued: last?.status === 'queued', ...result.thread,
+        stopping: last?.stopping, queued: last?.status === 'queued', ...result.thread, criteria: result.criteria ?? [], assets: result.assets ?? [],
       }, order);
       setUnavailable('');
       setThread(read);
@@ -819,6 +819,17 @@ function App() {
   function applySaved(id: string, fields: Partial<Thread>) {
     savedFields.current.set(id, { fields: { ...savedFields.current.get(id)?.fields, ...fields }, order: ++threadReadOrder.current });
     applyFields(id, fields);
+  }
+
+  // detailChanged reads the open ticket again. The server alone knows the order, the limit and what this person may
+  // still open. A read that started before the change cannot replace this one.
+  // It answers true when the new list is shown.
+  async function detailChanged(id: string, change?: CriterionChange) {
+    if (activeThreadID.current !== id) return false;
+    // Even if this read fails, a late poll must not replace the write.
+    threadDetailForeground.current = threadReadOrder.current + 1;
+    if (change) setThread(current => current?.id === id ? { ...current, criteria: applyCriterion(current.criteria ?? [], change) } : current);
+    return inspectThread(id, undefined, true);
   }
 
   function selectThread(id: string, action?: CardAction) {
@@ -907,7 +918,7 @@ function App() {
       const outcome = await runAction({
         label: (result) => {
           if (result.started_job_id && result.already_finished) return 'It had already finished, so your message was sent as a follow-up.';
-          if (result.started_job_id) return answerPending(thread) ? 'Answer sent. The agent is working on it.' : 'Follow-up sent. It appears below.';
+          if (result.started_job_id) return answerPending(thread) ? 'Answer sent. The agent is working on it.' : 'Follow-up sent.';
           if (stop) return 'Instructions saved.';
           return steerJob ? 'Note saved. The agent will read it now if it can.' : 'Comment added.';
         },
@@ -926,17 +937,14 @@ function App() {
   }
   // postFollowup adds a follow-up Job to a request. body is the JSON follow-up; key keeps a retried send from adding a second Job.
   const postFollowup = (id: string, body: string, key: string) => api<{ job: Job; replayed: boolean }>(`/v1/threads/${encodeURIComponent(id)}/jobs`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body }, session.csrf);
-  // followupFromBoard sends a follow-up from a board card without opening the request: the request page's check
-  // follow-up for a finished card, or the latest task again (Start again) for a stopped one. The card has no project or
-  // task, so the request is read first for them. A failed send keeps its key, so a retry cannot add a second Job.
-  async function followupFromBoard(id: string, kind: BoardFollowup) {
+  // checkFromBoard asks for a check of a finished request from its card's menu, without opening it. The card has no
+  // project, so the request is read first for it. A failed send keeps its key, so a retry cannot add a second Job.
+  async function checkFromBoard(id: string) {
     const detail = await api<{ jobs?: Job[] }>(`/v1/threads/${encodeURIComponent(id)}`, {}, session.csrf);
     const specification = [...(detail.jobs ?? [])].reverse().find((job) => job.specification)?.specification;
-    const task = kind === 'check' ? checkRequestTask : specification?.task;
-    if (!specification?.repository || !task) throw new Error(kind === 'check' ? 'Open the ticket to check this work.' : 'Open the ticket to start it again.');
-    const body = JSON.stringify({ repository: specification.repository, task });
-    const attempt = boardFollowupAttempt.current;
-    if (attempt?.thread !== id || attempt.kind !== kind) boardFollowupAttempt.current = { thread: id, kind, key: idempotency() };
+    if (!specification?.repository) throw new Error('Open the ticket to check this work.');
+    const body = JSON.stringify({ repository: specification.repository, task: checkRequestTask });
+    if (boardFollowupAttempt.current?.thread !== id) boardFollowupAttempt.current = { thread: id, key: idempotency() };
     try {
       await postFollowup(id, body, boardFollowupAttempt.current!.key);
     } catch (error) {
@@ -955,7 +963,7 @@ function App() {
     const id = thread.id; const key = appendAttempt.current.key; setThreadPending(true);
     try {
       const outcome = await runAction({
-        label: (result) => notice ?? (result.replayed ? 'That follow-up was already sent.' : 'Follow-up sent. It appears below.'),
+        label: (result) => notice ?? (result.replayed ? 'That follow-up was already sent.' : 'Follow-up sent.'),
         run: async () => {
           try { return await postFollowup(id, fingerprint, key); }
           catch (error) {
@@ -1199,7 +1207,7 @@ function App() {
     <section className="thread-review" aria-label={fullPage ? "Ticket review" : undefined}>
       {notice && <div className="notice error" data-message="error">{notice}</div>}
       {thread?.id === requestID ? <RequestReview
-        key={thread.id} thread={thread} threadJobs={threadJobs} threadReadOnly={threadReadOnly}
+        key={thread.id} thread={thread} detailChanged={detailChanged} threadJobs={threadJobs} threadReadOnly={threadReadOnly}
         threadHeading={threadHeading} session={session} firstRequestID={firstRequestID}
         threadGoal={threadGoal} setThreadGoal={setThreadGoal} projectSource={projectSource}
         limitationWords={limitationWords} threadPending={threadPending} assign={assign} applyDates={applyFields}
@@ -1290,8 +1298,7 @@ function App() {
       onAddTicket={addTicket}
       onQuickAdd={(ticket, key) => addTicket(ticket, key, undefined, true)}
       assign={assign}
-      onAskCheck={(id) => followupFromBoard(id, 'check')}
-      onRestart={(id) => followupFromBoard(id, 'restart')}
+      onAskCheck={checkFromBoard}
       queueBlocked={session.execution_ready === false}
       queueSetup={<DraftSetup role={session.role} csrf={session.csrf || ''} onReady={refreshReadiness} />}
       repositories={session.repositories}

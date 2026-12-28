@@ -60,7 +60,7 @@ func rewindBoardMigration(t *testing.T, db *sql.DB, postgres bool) {
 	if postgres {
 		ownership = "factory_rest_worker_ownership"
 	}
-	statements = append(statements, `ALTER TABLE factory_thread_entries DROP COLUMN live_batch`, `ALTER TABLE factory_thread_entries DROP COLUMN live_generation`, `ALTER TABLE factory_thread_entries DROP COLUMN live_state`, fmt.Sprintf(`ALTER TABLE %s DROP COLUMN live_notes_generation`, ownership))
+	statements = append(statements, `DROP TABLE factory_thread_criteria`, `DROP TABLE factory_thread_assets`, `DROP TABLE factory_job_steps`, `ALTER TABLE factory_thread_entries DROP COLUMN live_batch`, `ALTER TABLE factory_thread_entries DROP COLUMN live_generation`, `ALTER TABLE factory_thread_entries DROP COLUMN live_state`, fmt.Sprintf(`ALTER TABLE %s DROP COLUMN live_notes_generation`, ownership))
 	statements = append(statements, `ALTER TABLE factory_schedules DROP COLUMN assignee_kind`, `ALTER TABLE factory_schedules DROP COLUMN assignee_agent`, `ALTER TABLE factory_schedules DROP COLUMN assignee_owner`)
 	if postgres {
 		statements = append(statements, `ALTER TABLE factory_schedule_runs DROP COLUMN thread_id`)

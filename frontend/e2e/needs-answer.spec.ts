@@ -139,8 +139,6 @@ for (const [label, viewport] of viewports) {
       if (label === 'desktop') {
         const requestWord = attention.locator('.ticket').first().locator('.ticket-label > span').first();
         expect((await requestWord.evaluate((el) => el.getClientRects().length))).toBe(1);
-        const when = attention.locator('.ticket').first().locator('.ticket-when');
-        expect((await when.evaluate((el) => el.getClientRects().length))).toBe(1);
       }
       await noSideScroll(page, viewport.width);
       await openBoardFilters(page);
@@ -183,10 +181,9 @@ for (const [label, viewport] of viewports) {
       await expect.poll(() => seen.followups.length).toBe(1);
       expect(seen.followups[0]).toEqual({ thread: 'ask-thread', task: 'Switch to the new grammar.' });
       await expect(page.getByText('Answer sent. The agent is working on it.')).toBeVisible();
-      // The field moves below the comments, and the typing person stays in it.
+      // The answer field becomes a comment field without losing focus.
       await expect(page.getByLabel('Add a comment', { exact: true })).toBeFocused();
-      await page.locator('.request-details > summary').click();
-      await page.getByText('Earlier attempts', { exact: true }).click();
+      await expect(page.locator('.request-details')).not.toHaveAttribute('open');
       await expect(page.locator('[data-kind=question]')).toBeVisible();
       await expect(page.locator('[data-kind=comment]').getByText('Switch to the new grammar.')).toBeVisible();
       await expect(page.locator('.discussion-question')).toHaveCount(0);

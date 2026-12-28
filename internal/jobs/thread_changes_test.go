@@ -91,6 +91,8 @@ func runThreadChanges(t *testing.T, watched, writer ThreadStore, settle time.Dur
 		t.Fatalf("a new watch reported %v from before it was ready", seen)
 	}
 	var jobID string
+	var criterion Criterion
+	var attempt AttemptHandle
 	check := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -131,24 +133,51 @@ func runThreadChanges(t *testing.T, watched, writer ThreadStore, settle time.Dur
 			}
 			return goals.SetThreadGoal("alice", before, goal.ID, "widget", false)
 		}},
+		{"criterion", func() error {
+			text := "Ready"
+			var err error
+			criterion, err = writer.ChangeCriterionAs(before, "alice", false, CriterionChange{Text: &text})
+			return err
+		}},
+		{"checked", func() error {
+			yes := true
+			_, err := writer.ChangeCriterionAs(before, "alice", false, CriterionChange{ID: criterion.ID, Revision: 1, Checked: &yes})
+			return err
+		}},
+		{"deleted criterion", func() error {
+			_, err := writer.ChangeCriterionAs(before, "alice", false, CriterionChange{ID: criterion.ID, Delete: true})
+			return err
+		}},
+		{"asset", func() error {
+			_, err := writer.AddThreadAssetAs(before, "alice", false, ThreadAsset{Number: 7, AddedByKind: "person"})
+			return err
+		}},
+		{"asset of a run", func() error {
+			return writer.LinkThreadAsset(t.Context(), before, ThreadAsset{Number: 8, Origin: ThreadAssetRun, AddedBy: "pi", AddedByKind: "agent"})
+		}},
+		{"asset taken off", func() error { return writer.RemoveThreadAssetAs(before, "alice", false, 7) }},
 		{"new run", func() error {
 			_, job, _, err := writer.AdmitThreadJobAs(before, "run-1", "alice", Request{Repository: "widget", Task: "work"})
 			jobID = job.ID
 			return err
 		}},
 		{"started run", func() error {
-			claimed, err := writer.ClaimNext()
-			if err == nil && claimed.ID != jobID {
-				t.Fatalf("claimed %s, want %s", claimed.ID, jobID)
+			claimed, err := writer.(Store).ClaimNextAttempt()
+			attempt = claimed.Attempt
+			if err == nil && claimed.Job.ID != jobID {
+				t.Fatalf("claimed %s, want %s", claimed.Job.ID, jobID)
 			}
 			return err
+		}},
+		{"agent step", func() error {
+			return writer.(Store).RecordStepForAttempt(attempt, Step{Code: "reading", At: time.Now().UTC()})
 		}},
 		{"cancellation request", func() error { _, err := writer.Cancel(jobID); return err }},
 		{"stop instruction", func() error {
 			_, err := writer.(EntryStore).AddComment(t.Context(), Comment{ThreadID: before, Author: "alice", Key: "redirect", Body: "instead", SteerJobID: jobID, Stop: true, CanStart: true})
 			return err
 		}},
-		{"finished run and queued follow-up", func() error { return writer.Finish(jobID, StatusCanceled) }},
+		{"finished run and queued follow-up", func() error { return writer.(Store).FinishAttempt(attempt, StatusCanceled) }},
 		{"completion", func() error { _, err := writer.CompleteThreadAs(before, "alice", false); return err }},
 	} {
 		check(step.run())
@@ -159,8 +188,12 @@ func runThreadChanges(t *testing.T, watched, writer ThreadStore, settle time.Dur
 	// Setting the same value again changes nothing.
 	_, err := writer.SetThreadPriorityAs(before, "alice", false, "high")
 	check(err)
+	_, err = writer.AddThreadAssetAs(before, "alice", false, ThreadAsset{Number: 8, AddedByKind: "person"})
+	check(err)
+	check(writer.RemoveThreadAssetAs(before, "alice", false, 7))
+	check(writer.LinkThreadAsset(t.Context(), before, ThreadAsset{Number: 7, Origin: ThreadAssetRun, AddedByKind: "agent"}))
 	if seen := watch.quiet(settle); len(seen) != 0 {
-		t.Errorf("an unchanged priority reported %v", seen)
+		t.Errorf("unchanged fields reported %v", seen)
 	}
 
 	run, _, err := writer.AdmitThreadAs("run-ticket", "bob", Request{Repository: "gadget", Task: "started with a run"})

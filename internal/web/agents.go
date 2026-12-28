@@ -273,6 +273,16 @@ func (h *Handler) factoryFor(key restjobs.AgentKey, principal restserver.Princip
 			names, _, _, err := h.api.ProjectNames(principal)
 			return names, err
 		},
+		Ticket: func(ctx context.Context, id string) (func(context.Context, string) error, int) {
+			link, err := h.api.AgentTicket(ctx, principal, restapi.ActingAgent{ID: key.ID, Name: key.Name}, id)
+			switch {
+			case errors.Is(err, restjobs.ErrNotFound):
+				return nil, http.StatusNotFound
+			case err != nil:
+				return nil, http.StatusServiceUnavailable
+			}
+			return link, 0
+		},
 		Call: func(ctx context.Context, method, path string, query url.Values, body any, revision int64) (int, []byte) {
 			return h.callAsAgent(ctx, key, principal, method, path, query, body, revision)
 		},

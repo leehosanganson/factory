@@ -1,13 +1,15 @@
 /* The board's movable cards, their priority and label marks, the card menu and quick add. */
 
-/* One details row at every width. Items never shrink or wrap; card-fit.ts names in data-drop the ones that do not fit. */
+/* One details row at every width. card-fit.ts names in data-drop the ones that do not fit. */
 .workbench .request-card .ticket-label { min-width: 0; white-space: nowrap; }
 .workbench .ticket-label > * { flex: none; }
 /* What is left out stays in the page for a screen reader. */
 .workbench .ticket-label[data-drop~="time"] > .ticket-when,
 .workbench .ticket-label[data-drop~="labels"] > .ticket-labels,
 .workbench .ticket-label[data-drop~="due"] > .ticket-due,
-/* The calendar beside a day already says it is due. */
+/* A day on a card is always the due day. */
+.ticket-label[data-drop~="warning"] > .ticket-due > svg,
+.ticket-label[data-drop~="calendar"] > :is(.ticket-start, .ticket-due:not(.is-overdue)) > svg,
 .workbench .ticket-label .due-word,
 .ticket-label[data-drop~="weekday"] .due-weekday,
 .ticket-label[data-drop~="day"] :is(.due-word, .due-day) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -47,7 +49,7 @@
 @media (prefers-reduced-motion: no-preference) {
   .is-moving-card .request-card:not(.card-ghost) { transition: translate 120ms var(--ease); }
 }
-.ticket-lane[data-drop="assign"] { outline: 2px solid var(--accent); outline-offset: 0; border-radius: var(--radius-lg); }
+.ticket-lane[data-drop="assign"] { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius-lg); }
 
 /* The card menu, the priority menu and the label picker share one popover, or a bottom sheet on a phone. */
 .card-popover { position: fixed; inset: auto; margin: 0; padding: 0; width: max-content; min-width: 200px; max-width: min(300px, 92vw); max-height: min(400px, 70vh); overflow-y: auto; }
@@ -82,12 +84,6 @@
 .ticket-board:has(.is-menu) .request-card:not(.is-menu) .card-tools { visibility: hidden; }
 /* While a check is being sent, its card's tool stays in view to say so. */
 .request-card .card-tools:has(> [aria-disabled="true"]) { visibility: visible; }
-
-/* Above the card-wide open target, at the end of the details row. */
-.workbench .ticket-label > .card-answer { position: relative; z-index: 1; flex: none; min-width: 28px; height: 28px; min-height: 28px; margin: 0; padding: 0 6px; border-radius: var(--radius); background: var(--accent-tint); color: var(--accent); }
-.workbench .ticket-label > .card-answer:hover { background: var(--accent-tint-strong); }
-.workbench .ticket-label[data-drop~="time"]:not(:has(> .ticket-due)) > .card-answer { margin-left: auto; }
-@media (width < 941px), (any-pointer: coarse) { .workbench .ticket-label > .card-answer { min-width: 44px; height: 44px; } }
 
 .workbench .lane-heading .lane-add { margin: -6px -4px -6px auto; min-width: 32px; width: 32px; min-height: 32px; }
 .quick-add { display: grid; gap: var(--space-2); margin-block: 8px; }

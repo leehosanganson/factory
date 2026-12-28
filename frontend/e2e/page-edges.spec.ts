@@ -48,7 +48,7 @@ test('Factory keeps its tab icon and mark from sign-in to the sidebar', async ({
 test('only sign-in has the line below the logo', async ({ page }, info) => {
   const runtime: Runtime = JSON.parse(await readFile(dashboardRuntimeFile(info), 'utf8'));
   await page.goto(runtime.url);
-  const line = page.getByText('Where amazing things start', { exact: true });
+  const line = page.getByText('Where great things start', { exact: true });
   await expect(line).toBeVisible();
   const logo = await page.getByRole('link', { name: 'Factory' }).boundingBox();
   expect((await line.boundingBox())!.y).toBeGreaterThanOrEqual(logo!.y + logo!.height);

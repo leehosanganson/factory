@@ -52,7 +52,10 @@ async function mockOwners(page: Page, options: { failSave?: boolean } = {}, boar
   const saves: string[] = [];
   await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: { threads: board.map(view), has_more: false } }));
   await page.route('**/ui/api/v1/people', (route) => route.fulfill({ json: { people } }));
-  for (const row of board) await page.route(`**/ui/api/v1/threads/${row.id}`, (route) => route.fulfill({ json: { thread: view(row), jobs: [], read_only: false } }));
+  for (const row of board) {
+    const jobs = row.status === 'done' ? [{ id: `${row.id}-job`, status: 'succeeded', created_at: created, updated_at: created }] : [];
+    await page.route(`**/ui/api/v1/threads/${row.id}`, (route) => route.fulfill({ json: { thread: view(row), jobs, read_only: false } }));
+  }
   await page.route('**/ui/api/v1/threads/*/owner', async (route: Route) => {
     const id = decodeURIComponent(new URL(route.request().url()).pathname.split('/')[5]);
     const owner = (route.request().postDataJSON() as { owner: string }).owner;
@@ -88,7 +91,7 @@ async function saveOwner(page: Page, owner: string) {
   await page.getByRole('menuitemradio', { name: ownerNames[owner], exact: true }).click();
 }
 // unowned is the card's Assignee picker with nobody picked.
-const unowned = (page: Page, id: string) => card(page, id).getByRole('button', { name: 'Assignee: No one', exact: true });
+const unowned = (page: Page, id: string) => card(page, id).getByRole('button', { name: 'Assignee: No one, waiting for you', exact: true });
 
 function overlaps(a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) {
   return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;

@@ -128,6 +128,8 @@ func (s Status) Terminal() bool {
 // Request is the only job payload accepted by the manager. It deliberately
 // contains no command, executable, or execution-mode field.
 type Request struct {
+	// InitialCriteria belongs only to thread creation, never to the job.
+	InitialCriteria []string         `json:"-"`
 	Repository      string           `json:"repository"`
 	Task            string           `json:"task"`
 	Issue           *int             `json:"issue,omitempty"`
@@ -670,6 +672,7 @@ type Snapshot struct {
 	Provider              *ProviderOutcome      `json:"provider,omitempty"`
 	Verification          *VerificationEvidence `json:"verification,omitempty"`
 	Worker                *WorkerSummary        `json:"worker,omitempty"`
+	Steps                 []Step                `json:"-"`
 	Progress              *ProgressSummary      `json:"progress,omitempty"`
 	// ClaimedAgent is the agent the latest claim ran the Job on. It is set only
 	// from remote claim records and is never part of the public JSON form.
@@ -798,6 +801,7 @@ type Store interface {
 	WaitClaimAttempt(ctx context.Context) (AttemptClaim, error)
 	HeartbeatAttempt(AttemptHandle) error
 	AddEventForAttempt(AttemptHandle, string, string) error
+	RecordStepForAttempt(AttemptHandle, Step) error
 	RecordProgressForAttempt(AttemptHandle, ProgressSummary) error
 	RecordProviderAttemptForAttempt(AttemptHandle, ProviderAttempt) error
 	MarkProviderAttemptUncertainForAttempt(AttemptHandle) error
@@ -2259,6 +2263,11 @@ func validatePublicAdmissionKey(key string) error {
 func normalizeAdmission(key string, request Request, maxTaskBytes int) (string, Request, error) {
 	key = strings.TrimSpace(key)
 	request.Repository = strings.TrimSpace(request.Repository)
+	criteria, err := normalizeCriteria(request.InitialCriteria)
+	if err != nil {
+		return "", Request{}, err
+	}
+	request.InitialCriteria = criteria
 	if request.IssueProvenance == nil {
 		request.Task = strings.TrimSpace(request.Task)
 	}
@@ -2431,6 +2440,7 @@ func cloneSnapshot(snapshot Snapshot) Snapshot {
 		snapshot.Verification = &copy
 	}
 	snapshot.Worker = cloneWorker(snapshot.Worker)
+	snapshot.Steps = slices.Clone(snapshot.Steps)
 	snapshot.Progress = cloneProgress(snapshot.Progress)
 	return snapshot
 }
