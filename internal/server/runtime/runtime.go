@@ -708,6 +708,8 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 	go apiHandler.RunPhoneAlerts(scheduleCtx, alertsDone, options.PhoneAlertPoll, logger)
 	intakeDone := make(chan struct{})
 	go apiHandler.RunIssueIntake(scheduleCtx, intakeDone, logger)
+	deliveriesDone := make(chan struct{})
+	go recoverDeliveries(scheduleCtx, deliveriesDone, store, logger)
 	filesDone := make(chan struct{})
 	files, _ := store.(restjobs.FileRegistry)
 	go cleanFiles(scheduleCtx, filesDone, files, objects, logger, config.WorkCopyDays)
@@ -757,6 +759,9 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 	}
 	if intakeErr := waitForSweep(shutdownCtx, intakeDone); scheduleErr == nil {
 		scheduleErr = intakeErr
+	}
+	if err := waitForSweep(shutdownCtx, deliveriesDone); scheduleErr == nil {
+		scheduleErr = err
 	}
 	if filesErr := waitForSweep(shutdownCtx, filesDone); scheduleErr == nil {
 		scheduleErr = filesErr
@@ -953,6 +958,26 @@ func (d gatedScheduleDispatcher) DispatchDueScheduleOccurrences(ctx context.Cont
 }
 
 const maxScheduleDispatchBatch = 32
+
+func recoverDeliveries(ctx context.Context, done chan<- struct{}, store restjobs.Store, logger *log.Logger) {
+	defer close(done)
+	pg, ok := store.(*restjobs.PostgresStore)
+	if !ok {
+		return
+	}
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
+	for {
+		if err := pg.RecoverDeliveries(ctx); err != nil && ctx.Err() == nil && logger != nil {
+			logger.Print("could not recover interrupted deliveries")
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
 
 func sweepWorkspaces(ctx context.Context, done chan<- struct{}, managers map[string]*restworkspace.Manager, logger *log.Logger, interval time.Duration) {
 	defer close(done)

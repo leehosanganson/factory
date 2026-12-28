@@ -229,8 +229,8 @@ type workerIsolation struct {
 	setups        map[string]harnessSetup
 	createdAgents bool
 	// briefs says that the Worker tells an agent its responsibility and instructions.
-	briefs   bool
-	delivery bool
+	briefs       bool
+	deliveryBoot string
 }
 
 type workerOffer struct{ agents, projects []string }

@@ -1275,14 +1275,14 @@ func (s *PostgresStore) RecordRemoteProviderIntent(a AttemptHandle, p ProviderAt
 	if !validAttemptHandle(a) || p.Generation != a.Generation || validateProviderAttempt(p) != nil || p.Branch != "factory/job/"+a.JobID || !validCommitID(p.Commit) || p.Uncertain {
 		return ErrInvalidInput
 	}
-	return s.recordProviderIntent(a.JobID, &a, p, true)
+	return s.recordProviderIntent(a.JobID, &a, p, true, nil)
 }
 
 func (s *PostgresStore) recordProviderAttempt(id string, a *AttemptHandle, p ProviderAttempt) error {
-	return s.recordProviderIntent(id, a, p, false)
+	return s.recordProviderIntent(id, a, p, false, nil)
 }
 
-func (s *PostgresStore) recordProviderIntent(id string, a *AttemptHandle, p ProviderAttempt, remote bool) error {
+func (s *PostgresStore) recordProviderIntent(id string, a *AttemptHandle, p ProviderAttempt, remote bool, description []byte) error {
 	encoded, _ := json.Marshal(p)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -1357,6 +1357,11 @@ func (s *PostgresStore) recordProviderIntent(id string, a *AttemptHandle, p Prov
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO factory_job_provider_attempts(job_id,attempt_json,updated_at) VALUES($1,$2,clock_timestamp())`, id, string(encoded)); err != nil {
 		return errors.New("record PostgreSQL provider attempt")
+	}
+	if len(description) > 0 {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO factory_deliveries(job_id,worker_id,generation,commit_id,description) VALUES($1,$2,$3,$4,$5)`, id, a.WorkerID, a.Generation, p.Commit, string(description)); err != nil {
+			return errors.New("record PostgreSQL delivery intent")
+		}
 	}
 	return tx.Commit()
 }

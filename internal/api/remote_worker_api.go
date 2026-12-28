@@ -402,8 +402,9 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		testing := h.testsNewChoiceLocked(request.WorkerID)
 		h.keepWorkerLocked(request.WorkerID, func(worker *workerIsolation) {
 			worker.projectReplies, worker.briefs = request.ProjectReplies, request.AgentBriefs
-			worker.delivery = r.Header.Get("Factory-Delivery") == "1"
-			if worker.delivery {
+			worker.deliveryBoot = ""
+			if r.Header.Get("Factory-Delivery") == "1" {
+				worker.deliveryBoot = request.BootID
 				w.Header().Set("Factory-Delivery", "1")
 			}
 			if testing && worker.boot == request.BootID {
@@ -830,13 +831,15 @@ func (h *Handler) remoteProviderIntent(w http.ResponseWriter, r *http.Request, s
 		writeError(w, http.StatusServiceUnavailable, "service_unavailable", "Worker operation is unavailable.")
 		return
 	}
-	if err := publisherStore.RecordRemotePublicationCommit(attempt, request.Commit); err != nil {
+	var err error
+	if s, ok := store.(*restjobs.PostgresStore); ok && len(request.Description) > 0 {
+		err = s.RecordDeliveryIntent(attempt, request.Commit, request.Description)
+	} else {
+		err = publisherStore.RecordRemotePublicationCommit(attempt, request.Commit)
+	}
+	if err != nil {
 		writeRemoteWorkerStoreError(w, err)
 		return
-	}
-	if s, ok := store.(*restjobs.PostgresStore); ok && len(request.Description) > 0 {
-		// Losing the optional retry description must not block the first publication.
-		_ = s.SaveDelivery(r.Context(), attempt, request.Commit, request.Description)
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "recorded"})
 }

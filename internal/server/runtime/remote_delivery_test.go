@@ -5,9 +5,29 @@ import (
 	"encoding/json"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restprovider "github.com/leehosanganson/factory/internal/provider"
+	restserver "github.com/leehosanganson/factory/internal/server"
+	"net/http"
 	"strings"
 	"testing"
 )
+
+func TestDeliveryPollBeforeNextClaim(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var paths []string
+	client := &remoteWorkerClient{secret: folderTestSecret, baseURL: "http://controller.test", client: &http.Client{Transport: handlerTransport{http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		if r.URL.Path == "/v1/worker/claims" {
+			cancel()
+		}
+		w.WriteHeader(204)
+	})}}}
+	client.delivery.Store(true)
+	_ = runRemoteWorkerSlot(ctx, ctx, restserver.RemoteWorkerConfig{}, client)
+	if strings.Join(paths, ",") != "/v1/worker/delivery,/v1/worker/claims" {
+		t.Fatal(paths)
+	}
+}
 
 type lookupPublisher struct{ remotePublisherFake }
 

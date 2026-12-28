@@ -422,6 +422,10 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 		if job.ID == folderJob {
 			folder = folderResult
 		}
+		var delivery *deliveryView
+		if latest && holds && snapshot.Thread.CompletedAt == nil && job.Status == restjobs.StatusFailed {
+			delivery = h.delivery(ctx, job.ID, caller.Role == "operator")
+		}
 		canAccept := latest && acceptable && job.Status == restjobs.StatusSucceeded && h.acceptOnly(job)
 		switch {
 		case seesWholeJob(snapshot.Thread, job, caller.ID):
@@ -443,13 +447,12 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 					full.DownloadTooLarge = info.TooLarge
 				}
 			}
-			if latest && holds && snapshot.Thread.CompletedAt == nil && job.Status == restjobs.StatusFailed {
-				full.Delivery = h.delivery(ctx, job.ID, caller.Role == "operator")
-			}
+			full.Delivery = delivery
 			projected, pullRequest = full, full.PullRequest
 		case holds:
 			outcome := projectTeammateThreadJob(job, false)
 			outcome.Interrupted = h.interrupted(job)
+			outcome.Delivery = delivery
 			outcome.CanAccept = canAccept
 			outcome.FolderResult = folder
 			if job.AwaitingAnswer() {

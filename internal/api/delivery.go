@@ -41,7 +41,7 @@ func (h *Handler) delivery(ctx context.Context, id string, admin bool) *delivery
 	h.harness.mu.Lock()
 	defer h.harness.mu.Unlock()
 	machine := h.harness.compute[d.Worker]
-	v.Computer.Online = h.workerThereLocked(d.Worker) && h.harness.isolation[d.Worker].delivery && !machine.paused
+	v.Computer.Online = h.workerThereLocked(d.Worker) && h.harness.isolation[d.Worker].deliveryBoot != "" && !machine.paused
 	if admin {
 		v.Computer.Name = machine.name
 	}
@@ -50,12 +50,10 @@ func (h *Handler) delivery(ctx context.Context, id string, admin bool) *delivery
 	}
 	v.CanRetry = v.Computer.Online && d.State == "refused"
 	v.CanCheck = v.Computer.Online && d.State == "uncertain"
-	if d.State == "send" {
+	if d.State == "send" || d.State == "check" || d.State == "checking" {
 		v.State = "sending"
 	}
-	if d.State == "check" || d.State == "checking" {
-		v.State = "uncertain"
-	}
+
 	return v
 }
 func deliveryRoute(check bool) func(*Handler, routeCall) {
@@ -90,30 +88,41 @@ func deliveryRoute(check bool) func(*Handler, routeCall) {
 
 func remoteDelivery(h *Handler, c routeCall) {
 	var req struct {
-		Worker  string                    `json:"worker_id"`
-		JobID   string                    `json:"job_id,omitempty"`
-		Version int64                     `json:"version,omitempty"`
-		Outcome *restjobs.ProviderOutcome `json:"outcome,omitempty"`
-		Absent  bool                      `json:"absent,omitempty"`
+		Boot       string                    `json:"boot_id"`
+		OwnerToken string                    `json:"owner_token,omitempty"`
+		Worker     string                    `json:"worker_id"`
+		JobID      string                    `json:"job_id,omitempty"`
+		Version    int64                     `json:"version,omitempty"`
+		Outcome    *restjobs.ProviderOutcome `json:"outcome,omitempty"`
+		Absent     bool                      `json:"absent,omitempty"`
 	}
 	if !decodeRemoteWorkerJSON(c.w, c.r, &req, maxRemoteWorkerRequestBytes) {
 		return
 	}
 	store, ok := h.config.RemoteWorkerAPI.Store.(*restjobs.PostgresStore)
-	if !ok || !remoteWorkerIDPattern.MatchString(req.Worker) {
+	if !ok || !remoteWorkerIDPattern.MatchString(req.Worker) || !remoteWorkerIDPattern.MatchString(req.Boot) {
 		writeNotFound(c.w)
 		return
 	}
 	ctx := c.r.Context()
 	if req.JobID != "" {
-		if err := store.ResolveDelivery(ctx, req.JobID, req.Worker, req.Version, req.Outcome, req.Absent); err != nil {
+		if err := store.ResolveDelivery(ctx, req.JobID, req.Worker, req.Boot, req.OwnerToken, req.Version, req.Outcome, req.Absent); err != nil {
 			writeRemoteWorkerStoreError(c.w, err)
 			return
 		}
 		c.w.WriteHeader(204)
 		return
 	}
-	task, err := store.TakeDelivery(ctx, req.Worker)
+	// Like an ordinary claim, keep the pause decision and assignment together.
+	h.harness.mu.Lock()
+	worker := h.harness.isolation[req.Worker]
+	if worker.deliveryBoot != req.Boot || !h.workerThereLocked(req.Worker) || h.harness.compute[req.Worker].paused || worker.cannotRun {
+		h.harness.mu.Unlock()
+		c.w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	task, err := store.TakeDelivery(ctx, req.Worker, req.Boot)
+	h.harness.mu.Unlock()
 	if err != nil {
 		writeRemoteWorkerStoreError(c.w, err)
 		return

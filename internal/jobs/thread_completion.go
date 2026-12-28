@@ -114,6 +114,9 @@ func (s *PostgresStore) completeThread(id, principalID string, operator bool, jo
 	} else if err != nil {
 		return ThreadSnapshot{}, errors.New("lock PostgreSQL Thread completion")
 	}
+	if err := checkDeliveryIdle(ctx, tx, id); err != nil {
+		return ThreadSnapshot{}, err
+	}
 	if !completedAt.Valid {
 		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET completed_at=clock_timestamp(),completed_by=$1,kept_job_id=$2 WHERE id=$3`, principalID, keptID, id); err != nil {
 			return ThreadSnapshot{}, errors.New("persist PostgreSQL Thread completion")

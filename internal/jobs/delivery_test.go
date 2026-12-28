@@ -7,29 +7,75 @@ import (
 	"time"
 )
 
-func TestDeliveryRefused(t *testing.T) {
+func initialDelivery(t *testing.T) (*PostgresStore, AttemptClaim, string) {
 	s := postgresTicketStore(t)
 	ctx := context.Background()
-	if _, _, err := s.Admit("publication-retry", Request{Repository: "widget", Task: "task"}); err != nil {
+	ticket, _, err := s.AdmitThreadAs("publication-retry", "alice", Request{Repository: "widget", Task: "task"})
+	if err != nil {
 		t.Fatal(err)
 	}
 	a, err := s.ClaimRemoteAttempt(ctx, "policy-claim", "remote-worker", "remote-boot", []string{"widget"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := a.Job.ID
-	worker := a.Attempt.WorkerID
+
 	p := RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}
 	if _, err = s.BindRemotePublicationPolicy(a.Attempt, p); err != nil {
 		t.Fatal(err)
 	}
 	commit := strings.Repeat("a", 40)
-	if err = s.RecordRemotePublicationCommit(a.Attempt, commit); err != nil {
+	if err = s.RecordDeliveryIntent(a.Attempt, commit, []byte(`{"title":"exact"}`)); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.SaveDelivery(ctx, a.Attempt, commit, []byte(`{"title":"exact"}`)); err != nil {
+	return s, a, ticket.Thread.ID
+}
+
+func TestExpiredInitialDelivery(t *testing.T) {
+	s, a, thread := initialDelivery(t)
+	id, ctx := a.Job.ID, t.Context()
+	if _, err := s.db.Exec("UPDATE factory_rest_worker_ownership SET lease_until=now()-interval '1 minute'"); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.RecoverDeliveries(ctx); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := s.GetThread(thread)
+	if err != nil || snapshot.Jobs[0].Status != StatusFailed {
+		t.Fatal("job was not released", err)
+	}
+	if s.QueueDelivery(ctx, id, false) == nil || s.QueueDelivery(ctx, id, true) != nil {
+		t.Fatal("must check first")
+	}
+	d, err := s.TakeDelivery(ctx, a.Attempt.WorkerID, "boot")
+	if err != nil || d == nil || !d.Check {
+		t.Fatal("missing check", err)
+	}
+	if err = s.ResolveDelivery(ctx, id, a.Attempt.WorkerID, "boot", d.OwnerToken, d.Version, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.QueueDelivery(ctx, id, false); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestClosedDelivery(t *testing.T) {
+	s, a, thread := initialDelivery(t)
+	if err := s.FinishRemotePublicationAttempt(a.Attempt, StatusFailed, VerificationEvidence{Failure: FailurePushRefused}, RemotePublicationResult{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CompleteThreadAs(thread, "alice", false); err != nil {
+		t.Fatal(err)
+	}
+	if s.QueueDelivery(t.Context(), a.Job.ID, false) == nil {
+		t.Fatal("queued on completed ticket")
+	}
+}
+
+func TestDeliveryRefused(t *testing.T) {
+	s, a, thread := initialDelivery(t)
+	id, worker, ctx := a.Job.ID, a.Attempt.WorkerID, t.Context()
+	commit := strings.Repeat("a", 40)
+	var err error
 	if err = s.FinishRemotePublicationAttempt(a.Attempt, StatusFailed, VerificationEvidence{Failure: FailurePushRefused}, RemotePublicationResult{}); err != nil {
 		t.Fatal(err)
 	}
@@ -41,32 +87,46 @@ func TestDeliveryRefused(t *testing.T) {
 	if (first == nil) == (second == nil) {
 		t.Fatal("want exactly one send")
 	}
-	if d, _ := s.TakeDelivery(ctx, "other"); d != nil {
+	busy := func() {
+		t.Helper()
+		if _, err := s.CompleteThreadAs(thread, "alice", false); err != ErrDeliveryBusy {
+			t.Fatal("complete", err)
+		}
+		if _, _, _, err := s.AdmitThreadJobAs(thread, "again", "alice", Request{Repository: "widget", Task: "retry"}); err != ErrDeliveryBusy {
+			t.Fatal("admission", err)
+		}
+	}
+	busy()
+	if d, _ := s.TakeDelivery(ctx, "other", "boot"); d != nil {
 		t.Fatal("wrong worker")
 	}
-	d, err := s.TakeDelivery(ctx, worker)
+	d, err := s.TakeDelivery(ctx, worker, "boot")
 	if err != nil || d == nil || d.Check || d.Commit != commit || string(d.Text) != `{"title":"exact"}` {
 		t.Fatal(d, err)
+	}
+	busy()
+	if len(d.OwnerToken) != 64 || s.ResolveDelivery(ctx, id, worker, "other", d.OwnerToken, d.Version, nil, true) == nil || s.ResolveDelivery(ctx, id, worker, "boot", "guess", d.Version, nil, true) == nil {
+		t.Fatal("unfenced delivery")
 	}
 	// A crash after dispatch loses the answer. The next Worker cannot repeat the write.
 	if _, err = s.db.Exec("UPDATE factory_deliveries SET changed_at=$1", time.Now().Add(-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if next, _ := s.TakeDelivery(ctx, worker); next != nil || s.QueueDelivery(ctx, id, false) == nil {
+	if next, _ := s.TakeDelivery(ctx, worker, "boot"); next != nil || s.QueueDelivery(ctx, id, false) == nil {
 		t.Fatal("replayed uncertain write")
 	}
 	if err = s.QueueDelivery(ctx, id, true); err != nil {
 		t.Fatal(err)
 	}
-	check, err := s.TakeDelivery(ctx, worker)
+	check, err := s.TakeDelivery(ctx, worker, "boot")
 	if err != nil || check == nil || !check.Check {
 		t.Fatal(check, err)
 	}
-	if err = s.ResolveDelivery(ctx, id, worker, d.Version, nil, true); err == nil {
+	if err = s.ResolveDelivery(ctx, id, worker, "boot", d.OwnerToken, d.Version, nil, true); err == nil {
 		t.Fatal("stale answer accepted")
 	}
-	out := ProviderOutcome{Provider: "github", Repository: p.Repository, Branch: "factory/job/" + id, Commit: commit, Number: 7, URL: "https://github.com/acme/widget/pull/7", State: "open"}
-	if err = s.ResolveDelivery(ctx, id, worker, check.Version, &out, false); err != nil {
+	out := ProviderOutcome{Provider: "github", Repository: "acme/widget", Branch: "factory/job/" + id, Commit: commit, Number: 7, URL: "https://github.com/acme/widget/pull/7", State: "open"}
+	if err = s.ResolveDelivery(ctx, id, worker, "boot", check.OwnerToken, check.Version, &out, false); err != nil {
 		t.Fatal(err)
 	}
 	j, err := s.Get(id)

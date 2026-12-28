@@ -1682,6 +1682,8 @@ func (h *Handler) writeManagerError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusServiceUnavailable, "webhook_unavailable", "GitHub webhook admission is unavailable for this persistence backend.")
 	case errors.Is(err, restjobs.ErrInvalidTransition):
 		writeError(w, http.StatusConflict, "reconciliation_not_allowed", "Job is not eligible for provider reconciliation.")
+	case errors.Is(err, restjobs.ErrDeliveryBusy):
+		writeError(w, http.StatusConflict, "delivery_busy", "Wait for delivery to finish.")
 	case errors.Is(err, restjobs.ErrThreadClosed):
 		writeError(w, http.StatusConflict, "thread_closed", "Thread is already completed.")
 	case errors.Is(err, restjobs.ErrNotFound):

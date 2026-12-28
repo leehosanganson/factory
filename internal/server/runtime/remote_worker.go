@@ -1135,6 +1135,10 @@ func runRemoteWorkerLoop(ctx context.Context, config restserver.RemoteWorkerConf
 
 func runRemoteWorkerSlot(ctx, claimsCtx context.Context, config restserver.RemoteWorkerConfig, client *remoteWorkerClient) error {
 	for claimsCtx.Err() == nil {
+		// Give one pending delivery a turn between ordinary jobs, even under load.
+		if client.delivery.Load() {
+			client.takeDelivery(ctx, config)
+		}
 		claimID, err := newRemoteClaimID(rand.Reader)
 		if err != nil {
 			return err
@@ -1160,9 +1164,7 @@ func runRemoteWorkerSlot(ctx, claimsCtx context.Context, config restserver.Remot
 			return nil
 		}
 		if claim == nil {
-			if client.delivery.Load() {
-				client.takeDelivery(ctx, config)
-			}
+
 			if !waitRemoteWorkerPoll(claimsCtx) {
 				return nil
 			}

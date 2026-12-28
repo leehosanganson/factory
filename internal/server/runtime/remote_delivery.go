@@ -22,12 +22,12 @@ func (c *remoteWorkerClient) takeDelivery(parent context.Context, config restser
 		Thread string                `json:"thread_id"`
 		Token  string                `json:"token"`
 	}
-	code, err := c.do(parent, http.MethodPost, path, map[string]string{"worker_id": c.workerID}, &reply)
+	code, err := c.do(parent, http.MethodPost, path, map[string]string{"worker_id": c.workerID, "boot_id": c.bootID}, &reply)
 	if err != nil || code != 200 {
 		return
 	}
 	d := reply.Task
-	if !remoteWorkerJobIDPattern.MatchString(d.JobID) || !remoteWorkerJobIDPattern.MatchString(reply.Thread) {
+	if !remoteWorkerTokenPattern.MatchString(d.OwnerToken) || !remoteWorkerJobIDPattern.MatchString(d.JobID) || !remoteWorkerJobIDPattern.MatchString(reply.Thread) {
 		return
 	}
 	publisher := c.publisher
@@ -74,7 +74,7 @@ func (c *remoteWorkerClient) takeDelivery(parent context.Context, config restser
 		}}
 	}
 	out, absent := runDelivery(ctx, publisher, d, worktree)
-	result := map[string]any{"worker_id": c.workerID, "job_id": d.JobID, "version": d.Version, "absent": absent}
+	result := map[string]any{"worker_id": c.workerID, "boot_id": c.bootID, "owner_token": d.OwnerToken, "job_id": d.JobID, "version": d.Version, "absent": absent}
 	if out != nil {
 		result["outcome"] = out
 	}

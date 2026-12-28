@@ -32,10 +32,11 @@ func TestPostgresDeliveryHTTP(t *testing.T) {
 	}
 	worker(prefix+"provider-intent", fmt.Sprintf(`{%s,"commit":%q,"description":{"JobID":%q}}`, attempt, commit, id), 200)
 	worker(prefix+"finish", fmt.Sprintf(`{%s,"status":"failed","evidence":{"failure":"push_refused","checks":[],"limitations":[]},"publication":{}}`, attempt), 200)
+	who := "alice"
 	person := func(method, path string, code int, want string) {
 		t.Helper()
 		w := httptest.NewRecorder()
-		h.ServeAsDashboardSubmitter(w, httptest.NewRequest(method, path, nil), restserver.Principal{ID: "alice", Role: "submitter"})
+		h.ServeAsDashboardSubmitter(w, httptest.NewRequest(method, path, nil), restserver.Principal{ID: who, Role: "submitter"})
 		if w.Code != code || !strings.Contains(w.Body.String(), want) {
 			t.Fatalf("%s %d %s", path, w.Code, w.Body.String())
 		}
@@ -49,14 +50,43 @@ func TestPostgresDeliveryHTTP(t *testing.T) {
 	h.ServeHTTP(httptest.NewRecorder(), req)
 	person("GET", "/v1/threads/"+ticket.Thread.ID, 200, `"can_retry":true`)
 	person("GET", "/v1/threads", 200, `"can_retry":true`)
+	if _, err := s.AssignThreadOwnerAs(ticket.Thread.ID, "alice", false, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	who = "bob"
+	person("GET", "/v1/threads/"+ticket.Thread.ID, 200, `"can_retry":true`)
+	who = "alice"
 	person("POST", path, 202, "sending")
+	person("POST", "/v1/threads/"+ticket.Thread.ID+"/complete", 409, "delivery_busy")
 	person("POST", path, 409, "delivery_uncertain")
 	const poll = "/v1/worker/delivery"
+	worker(poll, `{"worker_id":"http-worker","boot_id":"wrong-boot"}`, 204)
+	machine := h.harness.compute["http-worker"]
+	machine.paused = true
+	if h.harness.compute == nil {
+		h.harness.compute = make(map[string]computeRecord)
+	}
+	h.harness.compute["http-worker"] = machine
+	const take = `{"worker_id":"http-worker","boot_id":"new-boot"}`
+	worker(poll, take, 204)
+	person("GET", "/v1/threads/"+ticket.Thread.ID, 200, `"online":false`)
+	machine.paused = false
+	h.harness.compute["http-worker"] = machine
 	var result struct{ Task restjobs.DeliveryTask }
-	if json.Unmarshal([]byte(worker(poll, `{"worker_id":"http-worker"}`, 200)), &result) != nil || result.Task.Commit != commit {
+	if json.Unmarshal([]byte(worker(poll, take, 200)), &result) != nil || result.Task.Commit != commit {
 		t.Fatal("missing delivery")
 	}
-	worker(poll, fmt.Sprintf(`{"worker_id":"http-worker","job_id":%q,"version":%d,"outcome":{"provider":"github","repository":"acme/widget","branch":"factory/job/%s","commit":%q,"state":"open","url":"https://github.com/acme/widget/pull/7","number":7}}`, id, result.Task.Version, id, commit), 204)
+	ack := func(token string, code int) {
+		worker(poll, fmt.Sprintf(`{"worker_id":"http-worker","boot_id":"new-boot","owner_token":%q,"job_id":%q,"version":%d}`, token, id, result.Task.Version), code)
+	}
+	ack(strings.Repeat("f", 64), 409)
+	ack(result.Task.OwnerToken, 204)
+	person("POST", "/v1/jobs/"+id+"/publication-check", 202, `"state":"sending"`)
+	if json.Unmarshal([]byte(worker(poll, take, 200)), &result) != nil || !result.Task.Check {
+		t.Fatal("missing check")
+	}
+	person("GET", "/v1/threads/"+ticket.Thread.ID, 200, `"state":"sending"`)
+	worker(poll, fmt.Sprintf(`{"worker_id":"http-worker","boot_id":"new-boot","owner_token":%q,"job_id":%q,"version":%d,"outcome":{"provider":"github","repository":"acme/widget","branch":"factory/job/%s","commit":%q,"state":"open","url":"https://github.com/acme/widget/pull/7","number":7}}`, result.Task.OwnerToken, id, result.Task.Version, id, commit), 204)
 	person("GET", "/v1/threads/"+ticket.Thread.ID, 200, `"number":7`)
 	person("POST", path, 409, "delivery_done")
 }
