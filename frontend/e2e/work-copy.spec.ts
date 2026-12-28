@@ -22,7 +22,7 @@ async function shot(page: Page, name: string) {
 
 for (const [name, delivery, words, action] of [
   ['refused', refused, 'GitHub refused it', 'Try again'], ['sending', sending, 'Sending to GitHub', ''],
-  ['waiting', { ...sending, computer: away.computer }, 'Waiting for mac-mini', ''],
+  ['waiting', { ...sending, queued: true, computer: away.computer }, 'Waiting for mac-mini', ''],
   ['again', again, 'GitHub refused it twice', 'Try again'], ['uncertain', uncertain, 'May be on GitHub already', 'Check GitHub'],
   ['offline', away, 'mac-mini is offline', ''], ['unfinished', undefined, 'Time limit reached', 'Start again'],
   ['large', refused, 'GitHub refused it', 'Try again'],
@@ -47,9 +47,10 @@ for (const [name, delivery, words, action] of [
   if (name === 'again') await expect(ticket.getByRole('link', { name: 'GitHub settings' })).toHaveAttribute('href', '#github');
   await expect(ticket.getByRole('button', { name: /^(Try again|Check GitHub|Start again)$/ })).toHaveText(action ? [action] : []);
   await shot(page, name);
-  if (name === 'refused' || name === 'offline') {
+  if (name === 'refused' || name === 'offline' || name === 'waiting') {
     await page.locator('.peek-actions').getByRole('button', { name: 'More actions' }).click();
     await expect(page.getByText('Start again', { exact: true })).toBeVisible();
+    if (name === 'waiting') await expect(page.getByText('Complete', { exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
   }
   await page.evaluate(() => { location.hash = '#board'; });

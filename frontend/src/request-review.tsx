@@ -855,7 +855,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
   // Without a pull request to review, a run without changes asks for details instead of repeating the same task.
   const delivery = job?.delivery;
   const copy = job && (delivery || (stoppedHere && !job.folder_result && !job.pull_request && (job.download || job.download_too_large)));
-  const canStartAgain = !!job && (delivery ? delivery.state === 'refused' : !!stoppedHere) && (thread.failure !== 'no_changes' || !!waiting?.pull_request) && open && !pendingAnswer && !!threadRepository && !!job.specification?.task;
+  const canStartAgain = !!job && (delivery ? delivery.state === 'refused' || !!delivery.queued : !!stoppedHere) && (thread.failure !== 'no_changes' || !!waiting?.pull_request) && open && !pendingAnswer && !!threadRepository && !!job.specification?.task;
   const approvable = !!waiting;
   const restart = !delivery && canStartAgain && <StartAgain key={job.id} busy={threadPending} secondary={approvable}
     start={() => sendFollowup({ repository: threadRepository, task: job.specification!.task })}/>;
@@ -896,7 +896,8 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
     operator && decided && offersChecksChoice(decided) && <button key="checks" type="button" onClick={show('checks')}>Tell Factory how to check this project</button>,
     operator && decided && needsCheckSetup(decided) && <CheckSetupLink key="setup" />,
     offer && <a key="github" href="#github">{offer}</a>,
-    canClose && (
+    open && delivery?.queued && <button key="complete" type="button" disabled={threadPending} onClick={() => void completeThread()}>Complete</button>,
+    canClose && !delivery?.queued && delivery?.state !== 'sending' && (
       <button key="close" type="button" disabled={threadPending} onClick={() => {
         void confirmLayer({ title: 'Close this ticket?', body: closeHelp, action: 'Close ticket' })
           .then((ok) => { if (ok) void completeThread(); });

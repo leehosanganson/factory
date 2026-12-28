@@ -64,6 +64,67 @@ func TestExpiredInitialDelivery(t *testing.T) {
 	}
 }
 
+func TestQueuedDelivery(t *testing.T) {
+	for _, tc := range []struct {
+		name                  string
+		check, complete, race bool
+	}{
+		{"restart", false, false, false}, {"complete", true, true, false},
+		{"restart versus check", true, false, true}, {"complete versus send", false, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, a, thread := initialDelivery(t)
+			id, worker, ctx := a.Job.ID, a.Attempt.WorkerID, t.Context()
+			evidence := VerificationEvidence{Failure: FailurePushRefused}
+			want := "refused"
+			if tc.check {
+				evidence.Failure = FailurePublish
+				want = "uncertain"
+			}
+			if err := s.FinishRemotePublicationAttempt(a.Attempt, StatusFailed, evidence, RemotePublicationResult{Uncertain: tc.check}); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.QueueDelivery(ctx, id, tc.check); err != nil {
+				t.Fatal(err)
+			}
+			taken := make(chan *DeliveryTask, 1)
+			take := func() {
+				d, err := s.TakeDelivery(ctx, worker, "boot")
+				if err != nil {
+					t.Error(err)
+				}
+				taken <- d
+			}
+			if tc.race {
+				go take()
+			}
+			var err error
+			if tc.complete {
+				_, err = s.CompleteThreadAs(thread, "alice", false)
+			} else {
+				_, _, _, err = s.AdmitThreadJobAs(thread, "again", "alice", Request{Repository: "widget", Task: "retry"})
+			}
+			if !tc.race {
+				take()
+			}
+			if d := <-taken; d != nil {
+				if !tc.race || err != ErrDeliveryBusy {
+					t.Fatal("dispatch did not block ticket change", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			var state string
+			var tries int
+			if err := s.db.QueryRow("SELECT state,tries FROM factory_deliveries WHERE job_id=$1", id).Scan(&state, &tries); err != nil || state != want || tries != 1 {
+				t.Fatal(state, tries, err)
+			}
+		})
+	}
+}
+
 func TestClosedDelivery(t *testing.T) {
 	s, a, thread := initialDelivery(t)
 	if err := s.FinishRemotePublicationAttempt(a.Attempt, StatusFailed, VerificationEvidence{Failure: FailurePushRefused}, RemotePublicationResult{}); err != nil {
@@ -102,7 +163,6 @@ func TestDeliveryRefused(t *testing.T) {
 			t.Fatal("admission", err)
 		}
 	}
-	busy()
 	if d, _ := s.TakeDelivery(ctx, "other", "boot"); d != nil {
 		t.Fatal("wrong worker")
 	}

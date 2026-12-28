@@ -249,7 +249,7 @@ func (s *PostgresStore) addThreadJob(ctx context.Context, threadID, key, princip
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return ThreadSnapshot{}, Snapshot{}, false, fmt.Errorf("read PostgreSQL Thread member idempotency record: %w", err)
 	}
-	if err := checkDeliveryIdle(ctx, tx, threadID); err != nil {
+	if err := cancelQueuedDelivery(ctx, tx, threadID); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, err
 	}
 	if !initialJob.Valid && request.Repository != repository {

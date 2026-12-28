@@ -96,7 +96,7 @@ func TestPostgresDeliveryHTTP(t *testing.T) {
 	person("GET", "/v1/threads/"+ticket.Thread.ID, 200, `"can_retry":true`)
 	who = "alice"
 	person("POST", path, 202, "sending")
-	person("POST", "/v1/threads/"+ticket.Thread.ID+"/complete", 409, "delivery_busy")
+	person("GET", "/v1/threads/"+ticket.Thread.ID, 200, `"queued":true`)
 	person("POST", path, 409, "delivery_uncertain")
 	const poll = "/v1/worker/delivery"
 	worker(poll, `{"worker_id":"http-worker","boot_id":"wrong-boot"}`, 204)
@@ -115,6 +115,7 @@ func TestPostgresDeliveryHTTP(t *testing.T) {
 	if json.Unmarshal([]byte(worker(poll, take, 200)), &result) != nil || result.Task.Commit != commit {
 		t.Fatal("missing delivery")
 	}
+	person("POST", "/v1/threads/"+ticket.Thread.ID+"/complete", 409, "delivery_busy")
 	ack := func(token string, code int) {
 		worker(poll, fmt.Sprintf(`{"worker_id":"http-worker","boot_id":"new-boot","owner_token":%q,"job_id":%q,"version":%d}`, token, id, result.Task.Version), code)
 	}

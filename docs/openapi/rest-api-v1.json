@@ -1458,7 +1458,7 @@
         "security": [ { "remoteWorkerBearer": [] } ],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkerDeliveryRequest" } } } },
         "responses": {
-          "200": { "description": "One task for this Worker boot.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkerDeliveryResponse" } } } },
+          "200": { "description": "One task for this Worker boot. Report its result within two minutes. After that the result is uncertain and a check is needed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkerDeliveryResponse" } } } },
           "204": { "description": "No task or result recorded." },
           "409": { "description": "Stale attempt or incorrect ownership token." },
           "405": { "description": "POST only." }
@@ -1836,7 +1836,7 @@
           "200": { "description": "The completed Thread and unchanged member Job snapshots.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadSnapshot" } } } },
           "400": { "description": "The request must be bodyless.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "401": { "description": "Authentication is required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
-          "409": { "description": "A delivery is pending (delivery_busy), a projects-folder approval is in progress (merge_in_progress), or new work started while a connected agent completed the Thread (thread_changed).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "A Worker is sending or checking (delivery_busy), a projects-folder approval is in progress (merge_in_progress), or new work started while a connected agent completed the Thread (thread_changed).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "404": { "description": "The Thread does not exist or this principal may not complete it.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "405": { "description": "Method not allowed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "503": { "description": "Thread operations are unavailable or the service is shutting down.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
@@ -2033,7 +2033,7 @@
           "400": { "$ref": "#/components/responses/InvalidRequest" },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "description": "The Thread does not exist or is not visible to this principal.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
-          "409": { "description": "A delivery is pending (delivery_busy), the Thread is completed, or the member idempotency key conflicts with a different request.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "A Worker is sending or checking (delivery_busy), the Thread is completed, or the member idempotency key conflicts with a different request.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "413": { "description": "The request body exceeds the configured byte limit.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "415": { "description": "The request Content-Type is not application/json.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "503": { "$ref": "#/components/responses/NotReady" },
@@ -3304,6 +3304,7 @@
       "Delivery": {
         "type": "object",
         "properties": {
+          "queued": { "type": "boolean", "description": "True until a Worker takes the send or check. Starting work or completing the ticket cancels it without counting a try." },
           "checking": { "type": "boolean", "description": "True for a queued or running read-only check. State is sending until it finishes." },
           "state": { "type": "string", "enum": ["refused", "sending", "uncertain"] }, "job_id": { "type": "string" },
           "provider": { "enum": ["github", "gitlab"] }, "reason": { "type": "string" },

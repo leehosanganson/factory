@@ -78,16 +78,19 @@ func (s *PostgresStore) RecoverDeliveries(ctx context.Context) error {
 
 var ErrDeliveryBusy = errors.New("ticket delivery in progress")
 
-// Callers hold the ticket row before checking or changing its delivery.
-func checkDeliveryIdle(ctx context.Context, tx *sql.Tx, thread string) error {
+// Callers hold the same ticket lock as QueueDelivery and TakeDelivery.
+func cancelQueuedDelivery(ctx context.Context, tx *sql.Tx, thread string) error {
 	var busy bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_thread_jobs j JOIN factory_deliveries d USING(job_id) WHERE j.thread_id=$1 AND `+deliveryState+` IN ('send','check','sending','checking'))`, thread).Scan(&busy); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_thread_jobs j JOIN factory_deliveries d USING(job_id) WHERE j.thread_id=$1 AND `+deliveryState+` IN ('sending','checking'))`, thread).Scan(&busy); err != nil {
 		return err
 	}
 	if busy {
 		return ErrDeliveryBusy
 	}
-	return nil
+	_, err := tx.ExecContext(ctx, `UPDATE factory_deliveries d
+ SET state=CASE d.state WHEN 'send' THEN 'refused' ELSE 'uncertain' END, changed_at=clock_timestamp()
+ FROM factory_thread_jobs j WHERE j.job_id=d.job_id AND j.thread_id=$1 AND d.state IN ('send','check')`, thread)
+	return err
 }
 
 const latestDelivery = `NOT EXISTS (SELECT 1 FROM factory_thread_jobs a JOIN factory_thread_jobs b ON b.thread_id=a.thread_id AND b.position>a.position WHERE a.job_id=d.job_id)`
@@ -129,7 +132,7 @@ func (s *PostgresStore) QueueDelivery(ctx context.Context, id string, check bool
 	} else if err != nil {
 		return err
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE factory_deliveries d SET state=$2,version=version+1,changed_at=clock_timestamp(),tries=tries+CASE WHEN $2='send' THEN 1 ELSE 0 END WHERE job_id=$1 AND `+deliveryState+`=$3 AND `+latestDelivery, id, to, from)
+	res, err := tx.ExecContext(ctx, `UPDATE factory_deliveries d SET state=$2,version=version+1,changed_at=clock_timestamp() WHERE job_id=$1 AND `+deliveryState+`=$3 AND `+latestDelivery, id, to, from)
 	if err != nil {
 		return err
 	}
@@ -158,7 +161,7 @@ func (s *PostgresStore) TakeDelivery(ctx context.Context, worker, boot string) (
 	if err != nil {
 		return nil, err
 	}
-	err = tx.QueryRowContext(ctx, `UPDATE factory_deliveries AS q SET boot_id=$2,owner_hash=$3,state=CASE q.state WHEN 'send' THEN 'sending' ELSE 'checking' END,changed_at=clock_timestamp()
+	err = tx.QueryRowContext(ctx, `UPDATE factory_deliveries AS q SET boot_id=$2,owner_hash=$3,tries=q.tries+CASE WHEN q.state='send' THEN 1 ELSE 0 END,state=CASE q.state WHEN 'send' THEN 'sending' ELSE 'checking' END,changed_at=clock_timestamp()
  FROM factory_rest_remote_publication_policy p WHERE p.job_id=q.job_id AND p.generation=q.generation AND q.job_id=$1 AND q.state IN ('send','check')
  RETURNING q.job_id,q.version,q.state='checking',q.commit_id,q.description,p.policy_json`, d.JobID, boot, hash[:]).Scan(&d.JobID, &d.Version, &d.Check, &d.Commit, &description, &policy)
 	if errors.Is(err, sql.ErrNoRows) {

@@ -372,7 +372,7 @@ func (s *PostgresStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, 
 
 // admitMemberTx admits a Thread Job with the capacity, position and history steps of Thread admission.
 func (s *PostgresStore) admitMemberTx(ctx context.Context, tx *sql.Tx, threadID, submitter string, request Request, position int) (string, error) {
-	if err := checkDeliveryIdle(ctx, tx, threadID); err != nil {
+	if err := cancelQueuedDelivery(ctx, tx, threadID); err != nil {
 		return "", err
 	}
 	jobID, err := s.enqueueTicketJobTx(ctx, tx, submitter, request)

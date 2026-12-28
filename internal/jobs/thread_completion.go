@@ -114,7 +114,7 @@ func (s *PostgresStore) completeThread(id, principalID string, operator bool, jo
 	} else if err != nil {
 		return ThreadSnapshot{}, errors.New("lock PostgreSQL Thread completion")
 	}
-	if err := checkDeliveryIdle(ctx, tx, id); err != nil {
+	if err := cancelQueuedDelivery(ctx, tx, id); err != nil {
 		return ThreadSnapshot{}, err
 	}
 	if !completedAt.Valid {

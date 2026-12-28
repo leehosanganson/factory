@@ -9,7 +9,7 @@ import './work-copy.css';
 export type Delivery = {
   state: 'refused' | 'sending' | 'uncertain'; provider: 'github' | 'gitlab';
   reason: 'permission' | 'sign_in' | 'branch_rule' | 'missing' | 'behind' | 'other';
-  tries: number; at: string; job_id: string; can_retry: boolean; can_check: boolean; checking?: boolean;
+  tries: number; at: string; job_id: string; can_retry: boolean; can_check: boolean; checking?: boolean; queued?: boolean;
   computer?: { name?: string; online: boolean; last_seen?: string };
 };
 
@@ -19,7 +19,7 @@ export const offline = (delivery: Pick<DeliveryFields, 'computer'>) => delivery.
 export function deliveryWords(delivery: Delivery) {
   const host = providerName(delivery);
   if (delivery.state === 'sending') {
-    if (offline(delivery)) return `Waiting for ${delivery.computer?.name || 'computer'}`;
+    if (delivery.queued) return `Waiting for ${delivery.computer?.name || 'computer'}`;
     return delivery.checking ? `Checking ${host}` : `Sending to ${host}`;
   }
   if (delivery.state === 'uncertain') return `May be on ${host} already`;
