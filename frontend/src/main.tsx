@@ -23,7 +23,7 @@ import { AdminInvites } from './assignee-picker';
 import { usePeople, type OwnerFields } from './thread-owner';
 import type { TicketRequest } from './request-composer';
 import { boardLabels } from './ticket-fields';
-import { commentFailure, keepComment, removeStoredComment, restoreWrites, ticketWrites, type CommentWrite } from './ticket-writes';
+import { claimComment, clearComments, commentFailure, failedComment, removeStoredComment, restoreWrites, ticketWrites, type CommentWrite } from './ticket-writes';
 import type { Entry } from './discussion-rows';
 import { useThreadEvents } from './thread-events';
 import { focusCardAction, RequestReview, checkRequestTask, type Session, type Job, type ApproveOutcome } from './request-review';
@@ -135,7 +135,8 @@ function App() {
       started.prompted = replacement;
       // Unmount first so the old editor cannot block navigation or write back a draft after cleanup.
       const replaced = current.authenticated && (!started.principal_id || current.principal_id !== started.principal_id);
-      ticketWrites.reset();
+      if (replaced || !current.authenticated) clearComments(started.principal_id);
+      else ticketWrites.reset();
       if (replaced) root.unmount();
       // Without a personal ID we cannot tell who returns, so remove the words even on expiry.
       if (replaced || !started.principal_id) clearUnsentText();
@@ -309,8 +310,8 @@ function App() {
   // Before the effects of the pages, whose first reads belong to the new session.
   useLayoutEffect(forgetActions, [session.authenticated]);
   useLayoutEffect(() => {
-    restoreWrites(authenticated && !must_change_password ? principal_id : undefined);
-    return () => ticketWrites.reset();
+    const stop = restoreWrites(authenticated && !must_change_password ? principal_id : undefined);
+    return () => { stop?.(); ticketWrites.reset(); };
   }, [authenticated, principal_id, csrf, must_change_password]);
   const { people, loaded: peopleLoaded } = usePeople(!!session.authenticated, session.csrf ?? '', session.account_name);
   const [projectCursor, setProjectCursor] = useState('');
@@ -645,7 +646,7 @@ function App() {
   }
   async function logout() {
     mounted.current = false;
-    ticketWrites.reset();
+    clearComments(session.principal_id);
     const read = threadListRead.current;
     threadListRead.current = null;
     read?.controller.abort();
@@ -1002,15 +1003,15 @@ function App() {
   }, [threadFocus, renderedThreadID, route]);
   const readEntries = useCallback((id: string, cursor: string, signal: AbortSignal) =>
     api<EntryPage>('/v1/threads/' + encodeURIComponent(id) + '/entries?limit=100' + (cursor ? '&after=' + encodeURIComponent(cursor) : ''), { signal }), []);
-  function sendComment(body: string, starting: boolean, steerJob?: string, retry?: CommentWrite) {
+  function sendComment(body: string, starting: boolean, steerJob?: string, noteCount?: number, retry?: CommentWrite) {
     if (!thread || activeThreadID.current !== thread.id || threadPending || !mounted.current) return false;
     const id = thread.id;
     const author = session.principal_id ?? '';
     if (retry && (retry.author !== author || retry.id !== id || !retry.reason || !ticketWrites.snapshot().includes(retry))) return false;
     const row: CommentWrite = retry ? { ...retry, reason: undefined } : {
-      id, author, body, starting, steerJob, key: idempotency(), created: new Date().toISOString(),
+      id, author, body, starting, steerJob, noteCount, key: idempotency(), created: new Date().toISOString(),
     };
-    keepComment(row);
+    if (!claimComment(row, retry)) return false;
     void ticketWrites.enqueue(row, signal => api<{ entry?: Entry; started_job_id?: string }>(
       '/v1/threads/' + encodeURIComponent(id) + '/comments', {
         signal, method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'comment:' + row.key },
@@ -1030,9 +1031,10 @@ function App() {
       failed: error => {
         if (!ticketWrites.snapshot().includes(row)) return;
         const reason = commentFailure(error as ApiError);
-        keepComment({ ...row, reason });
+        const failed = failedComment(row, reason);
+        if (!failed) return;
         announce('Not sent. ' + reason + '. Try again or discard.', 'assertive');
-        return { ...row, reason };
+        return failed;
       },
     }).catch(() => { /* The comment itself shows the refusal. */ });
     return true;

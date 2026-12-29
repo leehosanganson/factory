@@ -6746,7 +6746,7 @@
           "id": {
             "type": "string"
           },
-          "client_id": { "type": "string", "format": "uuid", "description": "On timeline reads by the author only, the UUID from a comment:<lowercase UUID v4> Idempotency-Key. Matches a pending comment even when the POST response was lost." },
+          "client_id": { "type": "string", "format": "uuid", "description": "On timeline reads by the author only, the UUID from a comment:<lowercase UUID v4> Idempotency-Key. Matches a pending comment even when the POST response was lost. Older servers may omit this field; retry with the same Idempotency-Key to recover the entry ID." },
           "kind": {
             "type": "string",
             "enum": [

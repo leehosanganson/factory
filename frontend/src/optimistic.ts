@@ -3,11 +3,15 @@
 export class Writes<Row> {
   private rows: Row[] = [];
   private listeners = new Set<() => void>();
-  private last: Promise<unknown> = Promise.resolve();
+  private last = new Map<string, Promise<unknown>>();
+  private queue: (row: Row) => string;
   private session = new AbortController();
   private timeout: number;
 
-  constructor(timeout = 15_000) { this.timeout = timeout; }
+  constructor(timeout = 15_000, queue: (row: Row) => string = () => '') {
+    this.timeout = timeout;
+    this.queue = queue;
+  }
 
   snapshot = () => this.rows;
   subscribe = (listener: () => void) => {
@@ -25,10 +29,14 @@ export class Writes<Row> {
     this.publish(next === undefined ? this.rows.filter(item => item !== row) : this.rows.map(item => item === row ? next : item));
   }
 
+  add(row: Row) {
+    this.publish([...this.rows, row]);
+  }
+
   reset(rows: Row[] = []) {
     this.session.abort();
     this.session = new AbortController();
-    this.last = Promise.resolve();
+    this.last.clear();
     this.publish(rows);
   }
 
@@ -38,9 +46,10 @@ export class Writes<Row> {
     failed?: (error: unknown) => Row | void;
   } = {}) {
     if (handlers.retry !== undefined) this.replace(handlers.retry, row);
-    else this.publish([...this.rows, row]);
+    else this.add(row);
     const session = this.session.signal;
-    const result = this.last.then(async () => {
+    const key = this.queue(row);
+    const result = (this.last.get(key) ?? Promise.resolve()).then(async () => {
       // An old session must neither send the next write nor report a stale success to its caller.
       if (session.aborted) return cancelled;
       if (!this.rows.includes(row)) return;
@@ -56,7 +65,9 @@ export class Writes<Row> {
         throw error;
       } finally { clearTimeout(timer); }
     });
-    this.last = result.catch(() => undefined);
+    const tail = result.catch(() => undefined);
+    this.last.set(key, tail);
+    void tail.then(() => { if (this.last.get(key) === tail) this.last.delete(key); });
     return result;
   }
 }

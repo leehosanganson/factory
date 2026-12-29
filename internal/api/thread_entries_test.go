@@ -402,6 +402,35 @@ func TestCommentRateLimit(t *testing.T) {
 		}
 	}
 }
+func TestCommentClientIDMemory(t *testing.T) {
+	testCommentClientID(t, newTestManager(t, managerConfig(4, 8, 8)))
+}
+
+func TestCommentClientIDSQLite(t *testing.T) { testCommentClientID(t, openRunNowStore(t)) }
+
+func TestPostgresCommentClientID(t *testing.T) {
+	store, _ := newPostgresRemoteWorkerHTTPFixture(t)
+	testCommentClientID(t, store)
+}
+
+func testCommentClientID(t *testing.T, store restjobs.Manager) {
+	h := ownerControlHandler(t, store)
+	ticket := createTicket(t, h, "client-ticket", `{"repository":"widget","task":"Review","start":false}`)
+	path := "/v1/threads/" + ticket.Thread.ID
+	const id = "31a5a62f-d685-44ed-878f-f181ebcd4f38"
+	post := keyedRequest(h, "POST", path+"/comments", `{"body":"Shared words"}`, namedPrincipalToken("alice"), "comment:"+id)
+	if post.Code != 200 {
+		t.Fatalf("post: %d %s", post.Code, post.Body)
+	}
+	for _, who := range []string{"alice", "bob"} {
+		res := keyedRequest(h, "GET", path+"/entries", "", namedPrincipalToken(who), "")
+		body := res.Body.String()
+		if res.Code != 200 || !strings.Contains(body, "Shared words") || strings.Contains(body, id) != (who == "alice") || strings.Contains(body, "comment:"+id) {
+			t.Errorf("%s: %d %s", who, res.Code, body)
+		}
+	}
+}
+
 func TestTimelineClientID(t *testing.T) {
 	const id = "c5e711a8-cf02-4659-99b4-9dd515c98c93"
 	comments := []restjobs.ThreadEntry{{Author: "alice", Key: "comment:" + id}, {Author: "alice", Key: "private"}, {Author: "bob", Key: "comment:" + id}}

@@ -2,6 +2,22 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Writes } from '../src/optimistic.ts';
 
+test('a stalled ticket does not block another ticket', async () => {
+  const writes = new Writes<{ id: string }>(undefined, row => row.id);
+  const calls: string[] = [];
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const jobs = ['a', 'a', 'b'].map(id => writes.enqueue({ id }, async () => {
+    calls.push(id);
+    if (id === 'a') await held;
+  }));
+  await Promise.resolve();
+  assert.deepEqual(calls, ['a', 'b']);
+  release();
+  await Promise.all(jobs);
+  assert.deepEqual(calls, ['a', 'b', 'a']);
+});
+
 test('three changes show immediately; a refusal removes only the middle one', async () => {
   const writes = new Writes<number>();
   const seen: number[][] = [];

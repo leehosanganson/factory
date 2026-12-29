@@ -1,4 +1,5 @@
 import { test, expect, type Page, type TestInfo } from './fixture.js';
+import { openAccount } from './controls.js';
 import { mockTickets, signIn, todoRow } from './tickets-mock.js';
 import { openReview, requestID } from './review-mock.js';
 
@@ -50,6 +51,7 @@ for (const width of [390, 820, 1180, 1440]) test(`slow sends at ${width}`, async
   await expect(list).toContainText('No connection');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   await list.getByRole('button', { name: 'Discard' }).first().click();
+  await expect(page.locator('#thread-comment')).toBeFocused();
   await expect(list.getByText(text)).toHaveCount(0);
   await expect(list.getByText('Second.')).toBeVisible();
 });
@@ -103,6 +105,7 @@ test('return in a full page, retry once with the same key, answer before timelin
   await page.reload();
   await expect(list).toContainText(text);
   await list.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.locator('#thread-comment')).toBeFocused();
   await expect(list.locator('li').first().locator('time')).toBeVisible();
   expect(keys).toEqual([keys[0], keys[0]]);
   await expect(list.getByText(text)).toHaveCount(1);
@@ -125,6 +128,7 @@ test('lost answer: timeout, reload under another account, then original author s
   await page.reload();
   await expect(page.locator('#thread-comment')).toBeVisible();
   await expect(page.getByText(text)).toHaveCount(0);
+  expect(await stored(page)).toHaveLength(0);
   entries.push(saved);
   await mockTickets(page, [ticket], 'alice');
   await page.reload();
@@ -136,7 +140,16 @@ test('long text, links, reduced motion, refusals and lost access', async ({ page
   await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'dark' });
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page, info);
-  await page.evaluate(() => { document.documentElement.style.fontSize = '32px'; });
+  const animations: string[] = [];
+  await page.exposeFunction('rowAnimated', (name: string) => animations.push(name));
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '32px';
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (...args) {
+      if (this.closest('.ticket-discussion li')) (window as Window & { rowAnimated?: (name: string) => void }).rowAnimated?.(this.tagName);
+      return animate.apply(this, args);
+    };
+  });
   const list = page.locator('.ticket-discussion');
   for (const [status, reason] of [[413, 'Too long'], [500, 'Server error'], [403, 'Not allowed'], [404, 'Ticket unavailable']] as const) {
     await page.route(path, route => route.fulfill({ status, json: {} }));
@@ -147,6 +160,7 @@ test('long text, links, reduced motion, refusals and lost access', async ({ page
     expect(await list.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await list.getByRole('button', { name: 'Discard' }).click();
   }
+  expect(animations).toEqual([]);
   await send(page, 'Private after removal');
   await expect(list).toContainText('Ticket unavailable');
   await page.route('**/threads/shop', route => route.fulfill({ status: 404, json: {} }));
@@ -154,6 +168,119 @@ test('long text, links, reduced motion, refusals and lost access', async ({ page
   await expect(page.getByText('This ticket is not available.', { exact: true })).toBeVisible();
   await expect(page.getByText('Private after removal')).toHaveCount(0);
   await expect(page.locator('#thread-comment')).toHaveCount(0);
+});
+
+const stored = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('factory.comment.v1:')));
+
+async function secondTab(page: Page) {
+  const other = await page.context().newPage();
+  await mockTickets(other, [ticket], 'alice');
+  await other.route('**/threads/shop/entries?*', route => route.fulfill({ json: { entries: [] } }));
+  await other.goto(page.url());
+  await expect(other.locator('#thread-comment')).toBeVisible();
+  return other;
+}
+
+test('two tabs share one send, refusal, retry and discard', async ({ page }, info) => {
+  await open(page, info);
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route(path, async route => { await held; await route.abort(); });
+  await send(page, text);
+  const other = await secondTab(page);
+  await expect(other.getByText('Sending…', { exact: true })).toBeVisible();
+  release();
+  await expect(other.getByText('No connection')).toBeVisible();
+  await other.route(path, route => route.fulfill({ status: 409, json: {} }));
+  await other.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByText('Ticket changed', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Discard' }).click();
+  await expect(other.getByText(text)).toHaveCount(0);
+});
+
+test('a late failure cannot undo a discard from another tab', async ({ page }, info) => {
+  await open(page, info);
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route(path, async route => { await held; await route.fulfill({ status: 409, json: {} }); });
+  await send(page, text);
+  const other = await secondTab(page);
+  const [key] = await stored(other);
+  await other.evaluate(key => localStorage.removeItem(key), key);
+  const response = page.waitForResponse(path);
+  release();
+  await response;
+  await expect(page.getByText(text)).toHaveCount(0);
+  expect(await stored(page)).toHaveLength(0);
+});
+
+test('sign out clears both tabs and the stored text', async ({ page }, info) => {
+  await open(page, info);
+  await page.route(path, route => route.abort());
+  await send(page, text);
+  const other = await secondTab(page);
+  await expect(other.getByText(text)).toBeVisible();
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await openAccount(page);
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByLabel('Access token')).toBeVisible();
+  expect(await stored(page)).toHaveLength(0);
+  await expect(other.getByText(text)).toHaveCount(0);
+});
+
+test('reload drops expired text but keeps an interrupted send', async ({ page }, info) => {
+  await open(page, info);
+  await page.route(path, () => {});
+  await send(page, text);
+  const [key] = await stored(page);
+  await page.evaluate(key => {
+    const row = JSON.parse(localStorage.getItem(key)!);
+    row.created = new Date(Date.now() - 8 * 86400000).toISOString();
+    localStorage.setItem(key, JSON.stringify(row));
+  }, key);
+  await send(page, 'Still here');
+  await page.reload();
+  await expect(page.getByText('Still here')).toBeVisible();
+  await expect(page.getByText('No answer')).toHaveCount(1);
+  expect(await stored(page)).toHaveLength(1);
+});
+
+test('refusal keeps its place between earlier and later comments in both orders', async ({ page }, info) => {
+  const entries = await open(page, info);
+  await page.route(path, route => route.abort(), { times: 1 });
+  await send(page, text);
+  await expect(page.getByText('No connection')).toBeVisible();
+  await page.route(path, route => {
+    const saved = entry('Next', 'next', route.request().headers()['idempotency-key'].slice(8));
+    entries.push(saved, { ...entry('Last', 'last'), author: 'bob', author_name: 'Bob Lee' });
+    return route.fulfill({ json: { entry: saved } });
+  });
+  await send(page, 'Next');
+  await expect(page.locator('.ticket-discussion li').filter({ hasText: 'Next' }).locator('time')).toBeVisible();
+  await page.reload();
+  const rows = page.locator('.ticket-discussion .discussion-text');
+  await expect(rows).toContainText(['Last', 'Next', text, entries[0].body]);
+  await page.getByRole('button', { name: /Newest first/ }).click();
+  await expect(rows).toContainText([entries[0].body, text, 'Next', 'Last']);
+});
+
+test('older server: retry reconciles a lost answer without a client ID', async ({ page }, info) => {
+  const entries = await open(page, info);
+  const saved = entry(text, 'saved');
+  const keys: string[] = [];
+  await page.route(path, route => {
+    keys.push(route.request().headers()['idempotency-key']);
+    if (keys.length === 1) { entries.push(saved); return route.abort(); }
+    return route.fulfill({ json: { entry: saved } });
+  });
+  await send(page, text);
+  await expect(page.getByText('No connection')).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(text)).toHaveCount(2);
+  await page.route('**/threads/shop/entries?*', route => route.abort());
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByText(text)).toHaveCount(1);
+  expect(keys).toEqual([keys[0], keys[0]]);
 });
 
 test('Results yields to a new follow-up without claiming the agent is working', async ({ page }) => {

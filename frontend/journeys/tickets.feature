@@ -122,6 +122,19 @@ Feature: Tickets from the first idea to done
     And the comment says "Sending…"
     And the comment arrives once
 
+  Scenario: Discard a refused comment after another comment arrives
+    Given the ticket "Buy paint"
+    When I open the ticket "Buy paint"
+    And the next comment is refused
+    And I comment "Get blue paint"
+    Then the comment says "Not sent"
+    When I comment "Get green paint"
+    Then the comment "Get green paint" is saved
+    When I reload the ticket
+    Then I see "Get green paint" before "Get blue paint" in the discussion
+    When I press "Discard"
+    Then I read the comment "Get green paint"
+
   Scenario Outline: Retry a comment without losing the words
     Given the ticket "Buy paint"
     When I open the ticket "Buy paint"
