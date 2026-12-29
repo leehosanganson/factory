@@ -20,7 +20,7 @@ test('a phone card opens the ticket to answer a question', async ({ page }, info
   await expect(ticket).toBeInViewport({ ratio: 1 });
   await expect(card(page, 'menu')).toBeInViewport({ ratio: 1 });
   const [todo, asked] = await Promise.all([card(page, 'menu').boundingBox(), ticket.boundingBox()]);
-  expect(asked!.y).toBeGreaterThan(todo!.y + todo!.height);
+  expect(todo!.y).toBeGreaterThan(asked!.y + asked!.height);
   expect(asked!.x).toBe(todo!.x);
   expect(asked!.width).toBeGreaterThan(340);
   await ticket.locator('.ticket-open').click();

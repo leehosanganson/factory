@@ -359,6 +359,9 @@ test('on a phone without a switch the tools stay together when the jump disappea
     await route.fulfill({ response, json: { ...await response.json(), principal_id: self, role: 'operator', execution_ready: true } });
   });
   await reopen(page);
+  await expect(page.locator('[data-thread-id="ask"]')).toBeAttached();
+  await expect(page.locator('.answer-jump')).toBeHidden();
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   await expect(page.locator('.answer-jump')).toBeVisible();
   await expect(page.locator('.board-tools.is-line')).toHaveCount(1);
   await toggle(page).focus();
@@ -435,10 +438,10 @@ test('another filter that hides what waits for me says so, and Show brings it ba
   await expect(page.locator('[data-thread-id]')).toHaveCount(1);
   await expect(card(page, 'ask')).toBeVisible();
   await expect(note).toContainText('4 wait for you · hidden by filter');
-  // With the button off a request still under Needs you is enough, so the note stays away.
+  // With the button off, only the hidden question counts, not the other waiting work.
   await toggle(page).click();
   await expect(card(page, 'ask')).toBeVisible();
-  await expect(note).toHaveCount(0);
+  await expect(note).toContainText('1 needs you · hidden by filter');
   await toggle(page).click();
   await search('Update the menu');
   await expect(page.locator('[data-thread-id]')).toHaveCount(1);

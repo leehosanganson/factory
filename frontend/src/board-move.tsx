@@ -3,6 +3,7 @@ import { notify } from './actions';
 import { modalOpen } from './layer';
 import type { BoardLane } from './board-order';
 
+const manualOnly = 'Sort by Manual to reorder cards.';
 const startDistance = 6;
 const longPressMs = 500;
 const edge = 72;
@@ -26,7 +27,8 @@ const refuseLane = (lane: BoardLane) => notify(refusals[lane]);
 type Point = { x: number; y: number };
 export type Drag = { id: string; from: BoardLane; over?: BoardLane; index?: number; shifts?: Record<string, Point> };
 type Options = {
-  // blocked says why a card cannot be moved at all, such as a sort other than Manual or someone else's card.
+  manual: boolean;
+  // A card may still change lanes when the lane order is automatic.
   blocked: (id: string) => string | undefined;
   // spots are the places in the card's own lane it may go to, as the first and last index; index n is under card n-1.
   spots: (id: string, lane: BoardLane) => [number, number];
@@ -108,7 +110,7 @@ export function useBoardMove(enabled: boolean, options: Options) {
       const over = laneOf(document.elementFromPoint(point.x, point.y));
       let index: number | undefined;
       let shifts: Drag['shifts'];
-      if (over === from) {
+      if (over === from && latest.current.manual) {
         const cards = cardsIn(from);
         const at = cards.indexOf(card);
         const [first, last] = latest.current.spots(id, from);
@@ -183,7 +185,15 @@ export function useBoardMove(enabled: boolean, options: Options) {
       window.removeEventListener('blur', end);
       window.removeEventListener('keydown', key, true);
       show(null);
-      if (moved) latest.current.onEnd();
+      if (moved) {
+        latest.current.onEnd();
+        // Wait for React to make the original card visible again before restoring focus.
+        requestAnimationFrame(() => {
+          if (document.activeElement !== document.body || !card.isConnected) return;
+          card.querySelector<HTMLElement>('.ticket-open')?.focus({ preventScroll: true });
+          card.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        });
+      }
     };
     const up = () => {
       const dropped = now;
@@ -193,6 +203,7 @@ export function useBoardMove(enabled: boolean, options: Options) {
       swallowClick(false);
       if (!dropped?.over) return;
       if (dropped.over === from) {
+        if (!latest.current.manual) return notify(manualOnly);
         if (dropped.index !== undefined) latest.current.onReorder(id, from, dropped.index);
       } else if (from === 'todo' && dropped.over === 'work') latest.current.onAssign(id);
       else if (from !== 'work' || dropped.over !== 'todo' || !latest.current.onTodo(id)) refuseLane(dropped.over);
@@ -236,7 +247,10 @@ export function useBoardMove(enabled: boolean, options: Options) {
       event.preventDefault();
       const reason = latest.current.blocked(id);
       if (reason) return notify(reason);
-      if (event.key === 'ArrowUp' || event.key === 'ArrowDown') return latest.current.onStep(id, lane, event.key === 'ArrowUp' ? -1 : 1);
+      if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+        if (!latest.current.manual) return notify(manualOnly);
+        return latest.current.onStep(id, lane, event.key === 'ArrowUp' ? -1 : 1);
+      }
       if (event.key === 'ArrowRight' && lane === 'todo') return latest.current.onAssign(id);
       if (event.key === 'ArrowLeft' && lane === 'work' && latest.current.onTodo(id)) return;
       const lanes = Array.from(document.querySelectorAll<HTMLElement>('.ticket-board [data-lane]'), laneOf);

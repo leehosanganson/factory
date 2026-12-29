@@ -1276,7 +1276,7 @@ function App() {
   const projectFailed = boardScope === 'project' && !!projectError;
   const boardError = projectFailed ? projectError : threadPageError;
   const initialLoad = !boardThreads.length && (boardScope === 'mine'
-    ? !threadPageError && (!emptyBoard || !!threadLoading)
+    ? !threadPageError && !emptyBoard
     : !!projectStatus);
   const firstRun = emptyBoard && session.role === 'operator' && (Boolean(firstRequest) || (!directory.stored.length && !session.repositories?.some(name => name !== practiceProject)));
   if (current === 'workbench') return frame(
@@ -1333,8 +1333,8 @@ function App() {
       onRefresh={refreshBoard}
       key={session.csrf}
       threads={moves.size ? boardThreads.map(preview) : boardThreads}
-      emptyState={initialLoad ? <LoadingRows /> : !boardError && !firstRun && <>
-        <EmptyRequests onNewRequest={openNewRequest} />
+      emptyState={(searching) => initialLoad ? <LoadingRows /> : !boardError && !firstRun && <>
+        <EmptyRequests onNewRequest={openNewRequest} searching={searching} />
         {boardScope === 'mine' && session.role === 'submitter' && <TeamWork />}
       </>}
       people={people}

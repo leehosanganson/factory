@@ -270,43 +270,52 @@ test.describe('undo on the requests board, more', () => {
   });
 });
 
-// The Undo chip joins the card's status row in place of the time, so the card keeps its height.
-for (const [name, width, height] of [['desktop', 1440, 900], ['phone', 390, 844]] as const) {
-  test(`the Undo chip leaves the card's height unchanged on ${name}`, async ({ page }) => {
-    await page.setViewportSize({ width, height });
-    await mockOwners(page);
-    await page.clock.install();
-    await signIn(page);
-    const target = card(page, 'undo-plain');
-    await target.locator('.thread-select').click();
-    const sheet = page.getByRole('dialog', { name: 'Ticket review', exact: true });
-    await expect(sheet).toBeVisible();
-    // On a wide screen the sheet stays open beside the narrowed board, so the card is measured with it open.
-    if (name === 'phone') {
+for (const [width, height] of [[1440, 900], [390, 844]]) {
+  for (const kind of ['short', 'long', 'two-row']) {
+    test(`Undo chip keeps the board still for a ${kind} card at ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      const ticket = {
+        ...rows[0],
+        title: kind === 'long' ? 'Check the kitchen cabinet measurements before ordering new doors and handles for the renovation' : rows[0].title,
+        labels: kind === 'two-row' ? ['Kitchen'] : [],
+      };
+      await mockOwners(page, {}, [ticket, rows[1]]);
+      await page.clock.install();
+      await signIn(page);
+      const target = card(page, ticket.id);
+      const other = card(page, rows[1].id);
+      await expect(unowned(page, ticket.id)).toBeVisible();
+      const before = (await target.boundingBox())!.height;
+      await setOwner(page, ticket.id, 'bob');
+      await expect(toast(page)).toHaveCount(1);
+      const sheet = page.getByRole('dialog', { name: 'Ticket review', exact: true });
       await sheet.getByRole('button', { name: 'Close', exact: true }).click();
       await expect(sheet).toHaveCount(0);
-    }
-    const before = (await target.boundingBox())!.height;
-    if (name === 'phone') await target.locator('.thread-select').click();
-    await saveOwner(page, 'bob');
-    await expect(toast(page)).toHaveCount(1);
-    if (name === 'phone') {
-      await sheet.getByRole('button', { name: 'Close', exact: true }).click();
-      await expect(sheet).toHaveCount(0);
-      // The toast moves to the page and shows on screen, not above it.
-      await expect(toast(page)).toBeInViewport();
-      // Closing the sheet can leave the pointer over the relocated toast, pausing it.
       await page.mouse.move(0, 0);
-    }
-    await page.clock.runFor(10_500);
-    const chip = target.getByRole('button', { name: 'Undo: Assigned to Bob Lee', exact: true });
-    await expect(chip).toBeVisible();
-    const after = (await target.boundingBox())!.height;
-    expect(Math.abs(after - before)).toBeLessThanOrEqual(2);
-    const row = (await target.locator('.ticket-progress').boundingBox())!;
-    const chipBox = (await chip.boundingBox())!;
-    expect(Math.abs((chipBox.y + chipBox.height / 2) - (row.y + row.height / 2))).toBeLessThanOrEqual(2);
-  });
+      await expect(toast(page)).toBeInViewport();
+      const changed = (await target.boundingBox())!.height;
+      const neighbour = (await other.boundingBox())!;
+      await page.clock.runFor(10_500);
+      const chip = target.getByRole('button', { name: 'Undo: Assigned to Bob Lee', exact: true });
+      await expect(chip).toBeVisible();
+      expect(Math.abs((await target.boundingBox())!.height - changed)).toBeLessThanOrEqual(2);
+      const after = (await other.boundingBox())!;
+      expect(Math.abs(after.y - neighbour.y)).toBeLessThanOrEqual(2);
+      expect(Math.abs(after.x - neighbour.x)).toBeLessThanOrEqual(2);
+      if (kind === 'two-row') expect(Math.abs(changed - before)).toBeLessThanOrEqual(2);
+      else expect(changed).toBeGreaterThan(before);
+      const row = (await target.locator('.ticket-progress').boundingBox())!;
+      const chipBox = (await chip.boundingBox())!;
+      expect(Math.abs((chipBox.y + chipBox.height / 2) - (row.y + row.height / 2))).toBeLessThanOrEqual(2);
+      expect(overlaps(chipBox, row)).toBe(false);
+      expect(overlaps(chipBox, (await target.locator('.ticket-open').boundingBox())!)).toBe(false);
+      await chip.click();
+      await expect(unowned(page, ticket.id)).toBeVisible();
+      await expect(chip).toBeHidden();
+      expect(Math.abs((await target.boundingBox())!.height - before)).toBeLessThanOrEqual(2);
+    });
+  }
 }
 
 test('on a desktop board scrolled down, a change made beside the board does not scroll the page to the toast', async ({ page }) => {
@@ -334,7 +343,7 @@ test('on a desktop board scrolled down, a change made beside the board does not 
 test('on a phone, closing the sheet with Escape shows the toast on screen and the card\'s tools inside the card', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   // Earlier requests put the card far down the board, so the board is scrolled when the sheet opens over it.
-  const earlier = Array.from({ length: 10 }, (_, index): Row => ({ ...rows[1], id: `undo-earlier-${index}`, title: `Earlier work ${index + 1}` }));
+  const earlier = Array.from({ length: 20 }, (_, index): Row => ({ ...rows[1], id: `undo-earlier-${index}`, title: `Earlier work ${index + 1}` }));
   await mockOwners(page, {}, [...earlier, ...rows]);
   await page.clock.install();
   await signIn(page);

@@ -92,8 +92,8 @@
 .workbench .lane-heading .lane-add { margin: -6px -4px -6px auto; min-width: 32px; width: 32px; min-height: 32px; }
 .quick-add { display: grid; gap: var(--space-2); margin-block: 8px; }
 .workbench .quick-add input { width: 100%; margin: 0; }
-/* The caret and the edge mark the focus; the field takes focus as it opens, so a ring around it would be too heavy. */
-body .workbench .quick-add input:focus { border-color: var(--focus); outline: none; box-shadow: none; }
+/* An outline survives forced colours, unlike the usual shadow. */
+body .workbench .quick-add input:focus { border-color: var(--focus); outline: 2px solid var(--focus); outline-offset: 2px; }
 .failed-tickets { display: grid; gap: 8px; margin: 8px 0; padding: 0; list-style: none; }
 .failed-tickets li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 4px 8px; padding: 10px 12px; border: 1px solid var(--bad-line); border-radius: var(--radius); background: var(--panel); }
 .failed-tickets p { grid-column: 1 / -1; margin: 0; overflow-wrap: anywhere; }
