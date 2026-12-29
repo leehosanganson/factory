@@ -37,7 +37,7 @@ Design file: <!-- link to the .fig file on the mock-ups branch -->
 
 <!-- What this issue leaves out, and what comes later. -->
 
-## Awkward cases
+## Edge Cases
 
 <!-- What should happen in each case that applies. The list is in CONTRIBUTING.md, "Tests and documentation". -->
 
