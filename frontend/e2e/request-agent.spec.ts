@@ -56,7 +56,7 @@ test('Start sends the chosen available agent from the request dialog', async ({ 
   await dialog.getByLabel('Ticket title', { exact: true }).fill('Review the navigation.');
   const pick = async (name: string) => { await picker.click(); await page.getByRole('menuitemradio', { name, exact: true }).click(); };
   await pick('Claude Code (not ready)');
-  const assign = dialog.getByRole('button', { name: 'Start', exact: true });
+  const assign = dialog.getByRole('button', { name: 'Start now', exact: true });
   await expect(assign).toBeDisabled();
   await expect(assign).toHaveAccessibleDescription(/agent is not ready/);
   await pick('Codex');
@@ -75,7 +75,7 @@ test('an unassigned request sends no agent field', async ({ page }) => {
   const dialog = page.getByRole('dialog', { name: 'New ticket' });
   await dialog.getByLabel('Ticket title', { exact: true }).fill('Use whichever agent is free.');
   const sent = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/v1/threads'));
-  await dialog.getByRole('button', { name: 'Start', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Start now', exact: true }).click();
   expect((await sent).postDataJSON()).not.toHaveProperty('agent');
 });
 
@@ -91,14 +91,23 @@ test('a single agent configuration shows no agent choice', async ({ page }) => {
   await expect(page.getByRole('menuitemradio', { name: 'Any agent' })).toHaveCount(0);
 });
 
-test('without agents the request dialog has no recipient or picker', async ({ page }) => {
+test('without agents the picker offers Any agent and the people, and nothing can start', async ({ page }) => {
+  await page.route('**/ui/api/v1/people', route => route.fulfill({ json: { people: [{ id: 'mira', name: 'Mira Chen' }] } }));
   await openDashboard(page, []);
   await visitPage(page, 'Board');
   await page.getByRole('button', { name: 'New ticket' }).and(page.locator('#new-request')).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByLabel('Ticket title', { exact: true })).toBeVisible();
-  await expect(dialog.locator('.agent-single, .agent-picker')).toHaveCount(0);
-  await expect(dialog.getByRole('button', { name: 'Start', exact: true })).toHaveAccessibleDescription(/Agent setup is not finished/);
+  const picker = dialog.getByRole('button', { name: /^Assignee:/ });
+  await expect(picker).toHaveAccessibleName('Assignee: Any agent');
+  await picker.click();
+  await expect(page.getByRole('group', { name: 'Agents' }).locator('.assignee-option-name')).toHaveText(['Any agent']);
+  await expect(page.getByRole('group', { name: 'People' }).locator('.assignee-option-name')).toHaveText(['No one', 'Mira Chen']);
+  await page.keyboard.press('Escape');
+  const start = dialog.getByRole('button', { name: 'Start now', exact: true });
+  await expect(start).toHaveAccessibleDescription(/Agent setup is not finished/);
+  await expect(start).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'Add unassigned' })).toBeEnabled();
 });
 
 // The request page is driven by mocked thread responses so each job-card state is deterministic.

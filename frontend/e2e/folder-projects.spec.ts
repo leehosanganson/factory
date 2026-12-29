@@ -169,7 +169,7 @@ test('the projects folder card shows the path, each state, and the picker label'
   const draft = page.getByRole('dialog', { name: 'New ticket' });
   await chooseProject(page, 'site');
   await draft.getByLabel('Ticket title', { exact: true }).fill('Tidy the site footer');
-  await draft.getByRole('button', { name: 'Save as draft', exact: true }).click();
+  await draft.getByRole('button', { name: 'Save draft', exact: true }).click();
   await page.locator('.drafts-tray summary').click();
   await expect(page.locator('.draft-ticket').filter({ hasText: 'Tidy the site footer' }).getByText('Project: site', { exact: true })).toBeVisible();
 });

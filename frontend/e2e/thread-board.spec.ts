@@ -19,7 +19,7 @@ async function addDraft(page: Page, task: string) {
   await page.getByRole('button', { name: 'New ticket' }).and(page.locator('#new-request')).click();
   await chooseProject(page, 'fixture');
   await page.getByLabel('Ticket title', { exact: true }).fill(task);
-  await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
+  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
   if (await page.locator('.drafts-tray:not([open])').count()) await page.locator('.drafts-tray summary').click();
 }
 
@@ -66,7 +66,7 @@ test('a task of only spaces is refused with a message and saves nothing', async 
   const dialog = page.getByRole('dialog', { name: 'New ticket' });
   const task = dialog.getByLabel('Ticket title', { exact: true });
   await task.fill('   ');
-  await dialog.getByRole('button', { name: 'Save as draft' }).click();
+  await dialog.getByRole('button', { name: 'Save draft' }).click();
   await expect(dialog).toBeVisible();
   expect(await task.evaluate((field: HTMLTextAreaElement) => field.validationMessage)).toBe('Enter a title.');
   await expect(page.locator('.drafts-tray')).toHaveCount(0);

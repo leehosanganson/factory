@@ -111,7 +111,11 @@ test('the composer fills the task from the saved request listbox', async ({ page
   await page.getByRole('button', { name: 'New ticket' }).click();
   await page.getByLabel('Project', { exact: true }).click();
   await page.getByRole('option', { name: 'fixture' }).click();
-  await page.getByLabel('Templates').click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const templates = page.getByLabel('Templates');
+  await templates.press('Tab');
+  await expect(page.getByRole('button', { name: 'Save draft' })).toBeFocused();
+  await templates.click();
   await page.getByRole('option', { name: hours.name }).click();
   await expect(page.getByLabel('Ticket title', { exact: true })).toHaveValue(hours.task);
   await expect(page.locator('#draft-assignee')).toHaveAccessibleName('Assignee: Codex');
@@ -131,7 +135,7 @@ test('Use opens New ticket filled in from a saved request, and the text stays ed
   await expect(dialog.getByRole('button', { name: /^Assignee:/ })).toHaveAccessibleName('Assignee: Codex');
   await task.fill('Update the opening hours on the contact page and the footer.');
   const sent = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/v1/threads'));
-  await dialog.getByRole('button', { name: 'Start', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Start now', exact: true }).click();
   expect((await sent).postDataJSON()).toEqual({ repository: 'fixture', task: 'Update the opening hours on the contact page and the footer.', agent: 'codex' });
   expect(writes).toHaveLength(0);
 });

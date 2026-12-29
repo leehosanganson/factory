@@ -18,7 +18,7 @@ Given('an approved change in {string}', async ({ page }, project: string) => {
   await openProject(page, project);
   await startTicket(page);
   await sheet(page, 'New ticket').getByLabel('Ticket title', { exact: true }).fill('Write three ideas');
-  await sheet(page, 'New ticket').getByRole('button', { name: 'Start', exact: true }).click();
+  await sheet(page, 'New ticket').getByRole('button', { name: 'Start now', exact: true }).click();
   await expect(review(page).getByRole('button', { name: 'Approve', exact: true })).toBeVisible({ timeout: 45_000 });
   await approve(page);
   await isIn(page, project);

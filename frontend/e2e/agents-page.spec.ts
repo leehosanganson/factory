@@ -417,7 +417,7 @@ async function openDraftSetup(page: Page) {
   await page.getByRole('button', { name: 'New ticket' }).first().click();
   const dialog = page.getByRole('dialog', { name: 'New ticket' });
   await dialog.getByLabel('Ticket title', { exact: true }).fill('Bake bread');
-  await dialog.getByRole('button', { name: 'Save as draft' }).click();
+  await dialog.getByRole('button', { name: 'Save draft' }).click();
   await page.getByRole('button', { name: 'Finish agent setup here', exact: true }).click();
 }
 

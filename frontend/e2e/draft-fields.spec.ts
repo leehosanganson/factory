@@ -17,8 +17,8 @@ for (const width of [390, 1440]) {
     await expect(title).toBeFocused();
     await title.fill('Write the agenda');
     await chooseProject(page, 'fixture');
-    await page.locator('#draft-state').click();
-    await page.getByRole('option', { name: 'Todo' }).click();
+    await page.locator('#draft-assignee').click();
+    await page.getByRole('menuitemradio', { name: 'No one' }).click();
     await expect(page.locator('#draft-assignee')).toHaveAccessibleName('Assignee: No one');
     const form = page.getByRole('dialog', { name: 'New ticket' });
     await form.getByRole('button', { name: 'Due', exact: true }).click();
@@ -81,9 +81,7 @@ test('reopening a draft keeps the text and priority; a failed detail does not re
   await expect(title).toHaveValue('Write a review');
   await expect(page.getByLabel('Description')).toHaveValue('Check the kitchen.');
   await expect(page.getByRole('dialog').getByRole('button', { name: 'Priority: High' })).toBeVisible();
-  await page.locator('#draft-state').click();
-  await page.getByRole('option', { name: 'Todo' }).click();
-  await title.press('Control+Enter');
+  await page.getByRole('dialog').getByRole('button', { name: 'Add unassigned' }).click();
   await expect(page.getByText(/Ticket added, but some details/)).toBeVisible();
   expect(state.created).toHaveLength(1);
 });

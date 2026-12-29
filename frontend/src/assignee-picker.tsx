@@ -11,8 +11,7 @@ import { writeOwner, type Person } from './thread-owner';
 import { agentLabel, type AgentChoice } from './agent-field';
 
 // An assignee is one value: '' for no one, 'person:<id>' for a person, or 'agent:<name>' for an agent. The agent name
-// 'automatic' lets Factory pick any available agent. Picking an agent starts its work; picking a person keeps the
-// request a human task.
+// 'automatic' lets Factory pick any available agent. On an existing ticket, assigning an agent starts work.
 export const anyAgent = 'automatic';
 export const personValue = (id: string) => `person:${id}`;
 export const agentValue = (name: string) => `agent:${name}`;
@@ -21,6 +20,9 @@ export function parseAssignee(value: string): { kind: 'none' } | { kind: 'person
   if (value.startsWith('agent:')) return { kind: 'agent', name: value.slice('agent:'.length) };
   return { kind: 'none' };
 }
+
+// A short place cuts a long name, so the trigger shows this end of it apart from the name.
+const notReady = / \(not ready\)$/;
 
 export type AssigneeOption = { role?: string; value: string; name: string; agent: boolean; disabled?: boolean };
 
@@ -46,7 +48,7 @@ export function threadAssignee(thread: Pick<Thread, 'assigned_agent' | 'owner'>)
 }
 
 function AssigneeFace({ option }: { option: AssigneeOption; }) {
-  return <Face name={option.name.replace(/ \(not ready\)$/, '')} agent={option.agent} captioned/>;
+  return <Face name={option.name.replace(notReady, '')} agent={option.agent} captioned/>;
 }
 
 // AdminInvites is true for a member who may not invite people. The People list is where a member sees the team, so it
@@ -57,13 +59,14 @@ const adminInvites = 'Only the admin can invite';
 // AssigneePicker is the one Assignee control: a button that shows the current assignee and opens the list. On a
 // desktop the list drops down under the button; on a phone it opens as a sheet. Arrow keys, Home and End move through
 // it, Enter or Space picks, and Escape closes it and returns to the button.
-export function AssigneePicker({ id, value, options, onPick, onOpen, disabled, compact = false, quiet = false, label = 'Assignee', note, runAgent }: {
+export function AssigneePicker({ id, value, options, onPick, onOpen, disabled, busy, compact = false, quiet = false, label = 'Assignee', note, runAgent }: {
   id: string;
   value: string;
   options: AssigneeOption[];
   onPick: (value: string) => void;
   onOpen?: () => void;
   disabled?: boolean;
+  busy?: boolean;
   // compact shows the face only, or a dashed place for one when there is no one, as on a board card; the name stays in the button's accessible name.
   compact?: boolean;
   // quiet draws the trigger without its chip border, for a second field such as Reviewer.
@@ -141,6 +144,12 @@ export function AssigneePicker({ id, value, options, onPick, onOpen, disabled, c
   }
   function move(event: ReactKeyboardEvent) {
     const root = menu.current;
+    // The browser does not press a focused choice when Control or Command is held with Enter.
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && event.target instanceof HTMLButtonElement) {
+      event.preventDefault();
+      event.target.click();
+      return;
+    }
     if (!root || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
     if (event.target instanceof HTMLInputElement && (event.key === 'Home' || event.key === 'End')) return;
     const items = Array.from(root.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]:not(:disabled)'));
@@ -192,16 +201,16 @@ export function AssigneePicker({ id, value, options, onPick, onOpen, disabled, c
     // A board card swipes and opens on its own pointer events; the picker keeps them to itself.
     onPointerDown={(event) => event.stopPropagation()}>
     <button ref={trigger} id={id} type="button" className="assignee-trigger" aria-haspopup={phone ? 'dialog' : 'menu'} aria-expanded={open}
-      aria-label={named} title={named} disabled={disabled}
-      onClick={() => { if (open) close(); else { onOpen?.(); setOpen(true); } }}
+      aria-label={named} title={named} disabled={disabled} aria-busy={busy} aria-disabled={busy || undefined}
+      onClick={() => { if (busy) return; if (open) close(); else { onOpen?.(); setOpen(true); } }}
       onKeyDown={(event) => {
-        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+        if (busy || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) return;
         event.preventDefault();
         onOpen?.();
         setOpen(true);
       }}>
       {shown.value ? <AssigneeFace option={shown}/> : compact && <Icon name="assign"/>}
-      {!compact && <><span className="assignee-name">{shown.name}</span><span className="assignee-chevron" aria-hidden="true"><Icon name="chevronDown"/></span></>}
+      {!compact && <><span className="assignee-name">{shown.name.replace(notReady, '')}</span>{notReady.test(shown.name) && <small className="assignee-ready">(not ready)</small>}<span className="assignee-chevron" aria-hidden="true"><Icon name="chevronDown"/></span></>}
     </button>
     {open && !phone && list}
     {open && phone && <Sheet open onClose={close} className="assignee-sheet" labelledBy={`${id}-sheet-title`} initialFocus={checked}>
@@ -258,7 +267,7 @@ export function assignThread({ thread, value, options, csrf, changed }: {
   changed: (fields: Partial<Thread>) => void;
 }) {
   const choice = parseAssignee(value);
-  const nameOf = (option: string) => (options.find((known) => known.value === option)?.name ?? '').replace(/ \(not ready\)$/, '');
+  const nameOf = (option: string) => (options.find((known) => known.value === option)?.name ?? '').replace(notReady, '');
   const name = nameOf(value);
   const target = `thread:${thread.id}`;
   const previousAgent = thread.assigned_agent ?? '';

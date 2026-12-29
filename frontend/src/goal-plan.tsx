@@ -89,7 +89,7 @@ export function PlannerField({ goal, people, agents, withAgents, csrf, changed }
     setPending(false);
   }
   return <div><label htmlFor="goal-planner">Planner</label>
-    <AssigneePicker id="goal-planner" label="Planner" value="" options={options} disabled={pending} onPick={(value) => void pick(value)}/>
+    <AssigneePicker id="goal-planner" label="Planner" value="" options={options} busy={pending} onPick={(value) => void pick(value)}/>
   </div>;
 }
 

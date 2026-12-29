@@ -116,7 +116,6 @@ func (h *Handler) sessionReply(current session) (map[string]any, error) {
 			return nil, errSessionsUnavailable
 		}
 		reply = map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "password_login": h.passwordLoginEnabled(), "must_change_password": false, "provider": h.api.ProviderBackend(), "execution_ready": h.api.AcceptsWork(), "repositories": projects, "folder_projects": folder, "limited_projects": limited, "agents": h.api.AgentChoices()}
-		reply["principal_id"] = current.principal.ID
 		if name := h.ownName(current); name != "" {
 			reply["account_name"] = name
 		}
@@ -129,6 +128,8 @@ func (h *Handler) sessionReply(current session) (map[string]any, error) {
 	} else if h.knowsStartingPassword(current) {
 		reply["starting_password_known"] = true
 	}
+	// The page needs to know who this is before it shows anything: text left unsent in the browser may be another person's.
+	reply["principal_id"] = current.principal.ID
 	if h.accounts != nil {
 		h.addSignInProviders(reply)
 		if email := h.accounts.Email(current.username); email != "" {

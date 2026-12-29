@@ -311,7 +311,7 @@ test.describe('menus', () => {
     await page.locator('#new-request').click();
     await chooseProject(page, 'fixture');
     await composer(page).getByLabel('Ticket title', { exact: true }).fill('Draft for the menu');
-    await composer(page).getByRole('button', { name: 'Save as draft' }).click();
+    await composer(page).getByRole('button', { name: 'Save draft' }).click();
     if (await page.locator('.drafts-tray:not([open])').count()) await page.locator('.drafts-tray summary').click();
     const more = page.locator('.draft-ticket').getByRole('button', { name: 'More', exact: true });
     await more.focus();

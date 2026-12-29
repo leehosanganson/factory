@@ -132,7 +132,7 @@ test('while only what waits for me shows, a draft and the reason it was not sent
   await page.locator('#new-request').click();
   await chooseProject(page, 'fixture');
   await page.getByLabel('Ticket title', { exact: true }).fill('Fold the leaflets');
-  await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
+  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
   // Drafts stand above the lanes, and an empty Working lane is there to drop one on.
   await expect(lanes(page)).toHaveText(['Needs you', 'Ready to review', 'Working']);
   await page.locator('.drafts-tray summary').click();
