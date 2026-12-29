@@ -94,12 +94,12 @@ test('typing through a late list, draft reload, editing one pick and retrying a 
   await input.press('x');
   const post = page.getByRole('button', { name: 'Comment', exact: true });
   await post.click();
-  await expect(post).toBeEnabled();
-  await expect(input).toHaveValue(draft.replace('Order', 'Orderx'));
-  await post.click();
+  const failed = page.locator('.ticket-discussion li').filter({ hasText: 'Not sent' });
+  await expect(failed).toContainText('See @Orderx the soil');
+  await failed.getByRole('button', { name: 'Try again' }).click();
   await expect(input).toHaveValue('');
   const body = String.raw`See @Orderx the soil and [Raised beds, not pots](#asset/A-31) [Plan \[A\] \\ beds.png](#asset/A-19)`;
-  expect(sent).toEqual([body, body]);
+  await expect.poll(() => sent).toEqual([body, body]);
 });
 
 test('an incomplete list can find a full ID but not work in another project', async ({ page }) => {

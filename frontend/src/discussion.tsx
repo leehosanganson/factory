@@ -1,7 +1,10 @@
 import { DiscussionList } from './discussion-list';
 import { narrowDiscussion, shortHeight } from './layout';
 import { requestStatus } from './status';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { forgetComment, ticketWrites, type CommentWrite } from './ticket-writes';
+import type { ThreadAssign } from './assignee-picker';
+import { mentionMatcher } from './user-mentions';
 import { Face } from './face';
 import { userHref } from './route';
 import { AgentChip, updatedAgo, type Thread } from './thread-card';
@@ -22,7 +25,7 @@ import './discussion.css';
 export type EntryPage = { steerable_job_id?: string; steerable_now?: boolean; mention_choices?: Mention[]; entries: Entry[]; has_more: boolean; next_cursor: string };
 export type DiscussionProps = {
   readEntries: (id: string, cursor: string, signal: AbortSignal) => Promise<EntryPage>;
-  sendComment: (text: string, key: string, steerJob?: string, stop?: boolean) => Promise<boolean>;
+  sendComment: (body: string, starting: boolean, steerJob?: string, noteCount?: number, retry?: CommentWrite) => boolean;
 };
 
 // rowTop measures from the top of the ticket's sheet, which may still slide in, or of the window on the full page.
@@ -33,7 +36,7 @@ export function ViaByline({ agent, person }: { agent: string; person?: string })
   return <><Face className="comment-avatar agent" name={agent} agent captioned/>{agent}{person && `, for ${person}`}</>;
 }
 
-type Props = DiscussionProps & { heading: React.ReactNode; side: React.ReactNode; todo?: React.ReactNode; actionable?: Job; run?: (job: Job) => React.ReactNode; agent?: string; details: React.ReactNode; answering: boolean; decision?: (tools: { earlier?: () => void; showResult: () => void; pending: string; sendBack: () => void }) => React.ReactNode; thread: Thread; threadJobs: Job[]; threadReadOnly: boolean; threadPending: boolean; noteJobs?: Job[] };
+type Props = DiscussionProps & { assign: ThreadAssign; heading: React.ReactNode; side: React.ReactNode; todo?: React.ReactNode; actionable?: Job; run?: (job: Job) => React.ReactNode; agent?: string; details: React.ReactNode; answering: boolean; decision?: (tools: { earlier?: () => void; showResult: () => void; pending: string; sendBack: () => void }) => React.ReactNode; thread: Thread; threadJobs: Job[]; threadReadOnly: boolean; threadPending: boolean; noteJobs?: Job[] };
 
 function skippedNote(entry: Entry) {
   const skip = entry.skipped_replies?.[0];
@@ -102,7 +105,16 @@ function EntryTime({ created }: { created: string }) {
   return <time dateTime={created} title={date.toLocaleString()}>{updatedAgo(date)}</time>;
 }
 
-export function Discussion({ heading, side, todo, actionable, run, agent, details, answering, decision, thread, threadJobs, threadReadOnly, threadPending, noteJobs = [], readEntries, sendComment }: Props) {
+function Sending({ starting }: { starting: boolean }) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSlow(true), 1000);
+    return () => window.clearTimeout(timer);
+  }, []);
+  return <span className="muted" data-message="note">{starting && 'Starting…'}{slow && (starting ? ' Sending…' : 'Sending…')}</span>;
+}
+
+export function Discussion({ assign, heading, side, todo, actionable, run, agent, details, answering, decision, thread, threadJobs, threadReadOnly, threadPending, noteJobs = [], readEntries, sendComment }: Props) {
   const [entries, setEntries] = useState<Entry[]>();
   const [choices, setChoices] = useState<Mention[]>([]);
   const [failed, setFailed] = useState(false);
@@ -132,7 +144,7 @@ export function Discussion({ heading, side, todo, actionable, run, agent, detail
   const [readNow, setReadNow] = useState<'now' | 'next'>('next');
   const [fallback, setFallback] = useState('');
   const liveSeen = useRef(new Map<string, string>());
-  const attempt = useRef<{ text: string; key: string; steerJob?: string } | undefined>(undefined);
+  const writes = useSyncExternalStore(ticketWrites.subscribe, ticketWrites.snapshot);
   const composer = useRef<HTMLFormElement>(null);
   const latest = threadJobs.at(-1);
   const earlierResult = actionable && actionable !== latest ? actionable : undefined;
@@ -192,6 +204,13 @@ export function Discussion({ heading, side, todo, actionable, run, agent, detail
         cursor = page.has_more ? page.next_cursor : '';
       } while (cursor && !controller.signal.aborted);
       if (controller.signal.aborted) return;
+      // A poll can beat the POST response, or be the only confirmation after a lost response.
+      for (const write of ticketWrites.snapshot()) {
+        if (write.id !== thread.id || !('key' in write)) continue;
+        if (!rows.some(entry => entry.client_id === write.key || entry.id === write.saved?.id)) continue;
+        if (!write.saved && !write.reason) announce(write.steerJob ? 'Note saved.' : 'Comment added.');
+        forgetComment(write);
+      }
       setEntries(rows);
       setFailed(false);
       // Announce only a change this screen saw, not the first read of a note.
@@ -278,20 +297,28 @@ export function Discussion({ heading, side, todo, actionable, run, agent, detail
     saveFollowup(thread.id, value, picks);
     saveAnswer(thread.id, '');
   }
-  async function send() {
-    const body = message;
+  function send() {
     if (!ready) return;
-    if (attempt.current?.text !== body || attempt.current.steerJob !== steerJob) attempt.current = { text: body, key: crypto.randomUUID(), steerJob };
-    if (await sendComment(body, attempt.current.key, steerJob)) {
-      setReadNow('next');
-      setFallback('');
-      attempt.current = undefined;
-      clearSentNotes(thread.id, going);
-      change('');
-    }
+    const starting = !!steerJob || answering || canStart || [...mentionMatcher(choices)(message)].some(match => match.item.kind === 'agent');
+    if (!sendComment(message, starting, steerJob, going.length)) return;
+    if (selected === 'Results') { setSelected('All'); setBoundary(undefined); }
+    setReadNow('next');
+    setFallback('');
+    clearSentNotes(thread.id, going);
+    change('');
   }
 
-  const rows = entries ?? [];
+  const rows = [...(entries ?? [])];
+  const local: CommentWrite[] = [];
+  for (const write of writes) {
+    if (write.id !== thread.id || !('key' in write) || write.author !== (assign.self ?? '')) continue;
+    if (write.saved) {
+      // An older server may have returned this entry without a client ID before the retry.
+      if (!rows.some(entry => entry.id === write.saved?.id)) rows.push(write.saved);
+    } else local.push(write);
+  }
+  // Only confirmed entries have server times. Keep the timeline's order for ties.
+  if (rows.length > (entries?.length ?? 0)) rows.sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
   const firstJob = threadJobs[0];
   const project = thread.project ?? firstJob?.specification?.repository ?? '';
   const noteReplies = [
@@ -312,6 +339,18 @@ export function Discussion({ heading, side, todo, actionable, run, agent, detail
   const filed = (entry: Entry) => !!thread.via && entry.kind === 'request' && entry.job_id === threadJobs[0]?.id;
   const jobs = new Map(threadJobs.map(job => [job.id, job]));
   const { rows: timeline, placed } = discussionRows({ entries: rows, runs: threadJobs, request, answering, readOnly: threadReadOnly, actionable });
+  // Append after placing runs, even if the first discussion read is still pending.
+  const sending = new Map<Entry, CommentWrite>();
+  for (const write of local) {
+    const entry: Entry = {
+      id: write.key, client_id: write.key, kind: write.steerJob ? 'steer_note' : 'comment',
+      author_kind: 'person', author: write.author, author_name: assign.people.find(person => person.id === write.author)?.name || 'You',
+      body: write.body, created_at: thread.created_at, mentions: choices,
+    };
+    rows.push(entry);
+    timeline.push(entry);
+    sending.set(entry, write);
+  }
   function runRow(job: Job) {
     const content = run?.(job);
     const classes = threadReadOnly ? ' thread-job teammate-job' : content ? ' thread-job current-attempt' : '';
@@ -328,22 +367,25 @@ export function Discussion({ heading, side, todo, actionable, run, agent, detail
       announce('All');
     }
   }, [entries, selected, filter]);
-  const earlier = earlierRows(history, { placed, readOnly: threadReadOnly, actionable, boundary });
+  const earlier = earlierRows(history, { placed, readOnly: threadReadOnly, actionable, boundary, firstUnsent: sending.keys().next().value });
   function messageRow(entry: Entry, content?: React.ReactNode) {
     const person = entry.author_name || entry.author;
-    const time = <EntryTime created={entry.created_at} />;
+    const write = sending.get(entry);
+    const comment = write?.reason && `comment ${write.sequence}: ${write.body.length > 60 ? write.body.slice(0, 60) + '…' : write.body}`;
+    const time = !write ? <EntryTime created={entry.created_at} /> : write.reason ?
+      <span className="comment-refused" data-message="error">Not sent</span> : <Sending starting={write.starting}/>;
     if (entry.kind === 'status') return <li key={rowKey(entry)} data-row={rowKey(entry)} className="discussion-event">{entry.body}{time}</li>;
     const reply = entry.kind === 'agent_reply';
     const note = skippedNote(entry);
     const job = entry.job_id ? jobs.get(entry.job_id) : undefined;
-    const delivery = deliveryWords(entry, hasAgent);
+    const delivery = !write && deliveryWords(entry, hasAgent);
     const steer = entry.kind === 'steer_note' ? ' steer-state' : '';
     const mark = delivery && deliveryMarks[delivery];
     const body = entry.kind === 'request' ? requestWords(entry.body, thread.title ?? '') : entry.body;
     const byline = reply ? <><Face className="comment-avatar agent" name={person} agent captioned/>{person}</> :
       entry.author_kind === 'person' ? <><Face className="comment-avatar" name={person} captioned/>{person}</> :
       <AgentChip name={job?.agent || entry.author_name || 'Any agent'} />;
-    return <li key={content ? 'todo' : rowKey(entry)} data-row={rowKey(entry)} className="thread-block" data-kind={entry.kind}>
+    return <li key={content ? 'todo' : rowKey(entry)} data-row={rowKey(entry)} className="thread-block" data-kind={entry.kind} data-send={write && (write.reason ? 'failed' : 'pending')}>
       <div className="discussion-byline">
         {entry.via ? <ViaByline agent={entry.via} person={person}/> : filed(entry) ? <ViaByline agent={thread.via!} person={thread.via_for}/> :
           entry.author && entry.author !== 'automatic' && entry.id !== 'origin' ? <a href={userHref(entry.author_kind, entry.author)}>{byline}</a> : byline}
@@ -356,6 +398,13 @@ export function Discussion({ heading, side, todo, actionable, run, agent, detail
         reply || entry.kind === 'result' ? <div className="task-reply"><Markdown source={entry.body} shift={3} breaks />{job?.reply_truncated && <p className="muted">Reply truncated.</p>}</div> :
         body && <p className="discussion-text">{entry.kind === 'request' ? mentionText(body, entry.mentions) : commentText(body, entry.mentions)}</p>}
       {delivery && !mark && <small className={'discussion-delivery' + steer} data-unsure={entry.live_state === 'uncertain' || undefined}>{delivery}</small>}
+      {write?.reason && <div className="comment-retry">
+        <span className="muted">{write.reason}</span>
+        <button type="button" className="quiet" aria-label={`Discard ${comment}`} onClick={() => { forgetComment(write); composer.current?.querySelector('textarea')?.focus(); }}>Discard</button>
+        <button type="button" className="secondary" aria-label={`Try again, ${comment}`} disabled={threadPending} onClick={() => {
+          if (sendComment(write.body, write.starting, write.steerJob, write.noteCount, write)) composer.current?.querySelector('textarea')?.focus();
+        }}>Try again</button>
+      </div>}
       {note && <small className="discussion-delivery">{note}</small>}
       {content}
     </li>;
