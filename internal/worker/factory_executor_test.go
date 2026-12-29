@@ -1727,6 +1727,7 @@ func TestAllowlistedEnvironmentDropsAPIKeysAndSecretShapedNames(t *testing.T) {
 }
 
 func TestFactoryExecutorPassesOnlyAllowlistedEnvironmentToHarness(t *testing.T) {
+	t.Setenv("LANG", "C.UTF-8")
 	t.Setenv("REST_SERVER_API_KEY", "must-not-leak")
 	t.Setenv("REST_TEST_SECRET", "must-not-leak")
 	agentScript := filepath.Join(t.TempDir(), "agent.sh")
