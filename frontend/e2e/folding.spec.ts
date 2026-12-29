@@ -7,6 +7,7 @@ import { project } from './projects-mock.js';
 // Phone, upright, sideways, desktop, turn   | crowded ticket, both themes
 // Many long projects, labels, Inbox count   | crowded ticket, both themes
 // Focus and draft inside, one criterion     | pop-up editor, resize and sidebar crossing 860px
+// Scrolled full page, no criteria           | visible Back link on resize without scrolling to the top
 // Short window, large text, account open    | touch strip with 1, 12, 128 unread
 // Two tabs, long description and comment    | storage event, visible words in both views
 // Empty, older response, no edit permission | reader
@@ -250,6 +251,20 @@ test.describe('wide', () => {
       });
       expect(Math.abs((await comment.boundingBox())!.y - top)).toBeLessThan(2);
     }
+  });
+  test('resize a scrolled ticket without criteria', async ({ page }) => {
+    await openReview(page, { ...awkwardReview(), criteria: [] });
+    await fullPage(page);
+    await expect(page.getByText('Looks good on my phone.')).toBeVisible();
+    const fold = button(page, 'Fold ticket column');
+    await fold.focus();
+    await page.evaluate(() => window.scrollTo(0, 1200));
+    await expect(fold).toBeInViewport();
+    await page.setViewportSize({ width: 1024, height: 900 });
+    const back = page.locator('.request-back');
+    await expect(back).toBeFocused();
+    await expect(back).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(400);
   });
   test('a focused date folded out of view returns focus to the toggle', async ({ page }) => {
     await openReview(page, awkwardReview());
