@@ -130,13 +130,15 @@ func TestAgentCriteriaClaim(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := newRemoteWorkerHandler(t, &remoteWorkerStoreFake{claim: claim})
-	for version := range 3 {
+	for version, header := range []string{"", "", "1", "2"} {
 		req := httptest.NewRequest(http.MethodPost, "/v1/worker/claims", strings.NewReader(`{"claim_id":"claim-1","worker_id":"worker-1","boot_id":"boot-1","repositories":["widget"]}`))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Authorization", "Bearer "+remoteTestSecret)
 		want := ""
-		if version == 2 {
-			req.Header.Set("Factory-Criteria", "1")
+		if header != "" {
+			req.Header.Set("Factory-Criteria", header)
+		}
+		if header == "2" {
 			want = claim.Attempt.CriteriaPrompt()
 		}
 		if version > 0 {
