@@ -252,8 +252,8 @@ func TestARestartedWorkerChecksTheModelInUseFirst(t *testing.T) {
 	m := newModelTrial(t)
 	m.save("bad")
 	m.w.boot, m.w.reports = "boot-a2", map[string]*harnessAgentReport{}
-	// The first report of a new process is about nothing; the second one is about the choice it was told.
-	rounds(2, m.w)
+	// The first report of a new process asks for a fresh check. It has not returned the result yet.
+	m.w.report()
 	if m.wantWork("the new process checked nothing", ""); m.settings()["in_use"] != nil {
 		t.Fatalf("in use before its check: %v", m.settings())
 	}

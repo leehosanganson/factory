@@ -435,6 +435,10 @@ func TestPostgresHandInPermission(t *testing.T) {
 	for name, extra := range map[string]string{"old Worker": `,"project_replies":true`, "reply without the project": `,"hand_in":true`} {
 		t.Run(name, func(t *testing.T) {
 			test := newHandInTest(t)
+			// Without the project only a program that can answer from text alone may take the reply.
+			test.h.keepWorkerLocked("http-worker", func(worker *workerIsolation) {
+				worker.setups = map[string]harnessSetup{"pi": {adapter: "claude"}}
+			})
 			if _, _, body := func() (postgresHTTPWorkerClaim, string, string) {
 				thread, _, err := test.store.CreateTicketAs("ticket", "admin", restjobs.Ticket{Repository: "widget", Task: "Export?"})
 				if err != nil {

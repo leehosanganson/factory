@@ -11,7 +11,7 @@ async function team(page: Page) {
   const mock = await mockAgents(page, [agent]);
   await page.route('**/ui/api/v1/compute', route => route.fulfill({ json: { compute: [machine] } }));
   mock.setups = [{ worker: 'mac-mini', harness: 'claude', program: 'Claude Code' }];
-  await page.route('**/ui/api/v1/account/agents', route => route.fulfill({ json: { agents: [{ id: 'one', name: 'Release bot', last_used_at: new Date().toISOString() }] } }));
+  await page.route('**/ui/api/v1/account/agents', route => route.fulfill({ json: { limits: true, agents: [{ id: 'one', name: 'Release bot', last_used_at: new Date().toISOString() }] } }));
   return { agent, mock };
 }
 

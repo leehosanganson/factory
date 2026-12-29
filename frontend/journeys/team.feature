@@ -86,3 +86,9 @@ Feature: People and agents in one team
     And the ticket "Water the plants" on the Board is from "Writer"
     When I disconnect my agent "Writer"
     Then my agent cannot write tickets any more
+
+  Scenario: Let an agent of my own only read one project
+    Given the project "Kitchen"
+    When I connect my own agent "Reporter", which may only read "Garden"
+    Then my agent sees only the project "Garden"
+    And my agent cannot write a ticket in "Garden"
