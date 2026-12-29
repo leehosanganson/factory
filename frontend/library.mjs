@@ -8,30 +8,18 @@ import { readFile, rename, writeFile } from 'node:fs/promises';
 import { createServer } from 'vite';
 import { chromium } from '@playwright/test';
 
-const output = process.argv[2];
-if (!output?.endsWith('.fig') || !process.env.OPENPENCIL_DIR) throw Error('Set OPENPENCIL_DIR and supply an output .fig path');
-const fromTool = createRequire(resolve(process.env.OPENPENCIL_DIR, 'package.json'));
-const pencil = specifier => import(fromTool.resolve(specifier));
-const pkg = resolve(process.env.OPENPENCIL_DIR, 'node_modules/@open-pencil/core/package.json');
-if (JSON.parse(await readFile(pkg, 'utf8')).version !== '0.19.0') throw Error('Use OpenPencil 0.19.0');
-const { SceneGraph } = await pencil('@open-pencil/scene-graph');
-const { computeImageHash } = await pencil('@open-pencil/scene-graph/images');
-const { publishLibraryInDocument } = await pencil('@open-pencil/core/library');
-const { IORegistry, BUILTIN_IO_FORMATS } = await pencil('@open-pencil/core/io');
-const graph = new SceneGraph();
-
 // OpenPencil matches instance overrides by layer ID, not just by component key.
 function layerId(key) {
   return '1:' + createHash('sha256').update(key).digest().readUInt32BE(0);
 }
 
-function image(bytes) {
+function image(graph, computeImageHash, bytes) {
   const imageHash = computeImageHash(bytes);
   graph.images.set(imageHash, bytes);
   return [{ type: 'IMAGE', imageHash, imageScaleMode: 'FILL', visible: true, opacity: 1, color: { r: 1, g: 1, b: 1, a: 1 } }];
 }
 
-async function capture(browser, theme, x) {
+async function openGallery(browser, server, theme, visit) {
   const page = await browser.newPage({ viewport: { width: 1100, height: 1100 }, deviceScaleFactor: 2 });
   page.on('pageerror', error => console.error(error));
   await page.clock.setFixedTime(new Date('2026-06-12T12:00:00Z'));
@@ -48,6 +36,20 @@ async function capture(browser, theme, x) {
     document.activeElement.blur();
     await document.fonts.ready;
   });
+  const parts = [];
+  for (const sample of await page.locator('[data-part]').all()) {
+    const name = await sample.getAttribute('data-part');
+    if (!name.trim()) throw Error('Missing part name');
+    const componentKey = `${theme}/${name}`.toLowerCase().replaceAll(' ', '-');
+    parts.push({ name, componentKey, sample });
+  }
+  if (!parts.length) throw Error('No parts');
+  await visit(page, theme, parts);
+  await page.close();
+}
+
+async function capture(page, theme, parts, graph, computeImageHash) {
+  const x = theme === 'Light' ? 0 : 1160;
   const dev = await page.context().newCDPSession(page);
   await dev.send('DOM.enable');
   await dev.send('CSS.enable');
@@ -58,19 +60,20 @@ async function capture(browser, theme, x) {
   }
   const height = await page.locator('#gallery').evaluate(el => el.offsetHeight);
   const frame = graph.createNode('FRAME', graph.getPages()[0].id, { name: theme, width: 1100, height, x });
-  const samples = await page.locator('[data-part]').all();
-  if (!samples.length) throw Error('No parts');
   // Preserve browser-only details (icons, shadows, pseudo-elements) as transparent paint.
   // Button labels stay separate so an instance can override them.
   const paint = await page.addStyleTag({ content: 'html, body { background: transparent !important } [data-part] > button { -webkit-text-fill-color: transparent }' });
-  for (const sample of samples) {
-    const name = await sample.getAttribute('data-part');
+  for (const { name, componentKey, sample } of parts) {
     const element = sample.locator(':scope > *').first();
     const box = await element.boundingBox();
     if (!box) throw Error(`Missing ${name}`);
-    const clip = { x: Math.floor(box.x) - 5, y: Math.floor(box.y) - 5, width: Math.ceil(box.width) + 10, height: Math.ceil(box.height) + 10 };
-    const fills = image(await page.screenshot({ clip, omitBackground: true }));
-    const componentKey = `${theme}/${name}`.toLowerCase().replaceAll(' ', '-');
+    const shadow = name === 'Toast' || name === 'Sheet';
+    const pad = shadow ? 60 : 5;
+    const clip = { x: Math.floor(box.x) - pad, y: Math.floor(box.y) - pad, width: Math.ceil(box.width) + 2 * pad, height: Math.ceil(box.height) + 2 * pad };
+    // Wide shadow crops must not include the neighbouring samples.
+    const isolate = shadow && await page.addStyleTag({ content: `#gallery { visibility: hidden } [data-part="${name}"] { visibility: visible }` });
+    const fills = image(graph, computeImageHash, await page.screenshot({ clip, omitBackground: true }));
+    if (isolate) await isolate.evaluate(el => el.remove());
     const part = graph.createNode('COMPONENT', frame.id, { name: `${theme}/${name}`, componentKey, ...clip, fills }, layerId(componentKey));
     const label = await element.evaluate(el => {
       if (!(el instanceof HTMLButtonElement)) return;
@@ -86,17 +89,35 @@ async function capture(browser, theme, x) {
   }
   await paint.evaluate(el => el.remove());
   await page.addStyleTag({ content: '[data-part] { visibility: hidden }' });
-  graph.updateNode(frame.id, { fills: image(await page.screenshot({ clip: { x: 0, y: 0, width: 1100, height } })) });
-  await page.close();
+  graph.updateNode(frame.id, { fills: image(graph, computeImageHash, await page.screenshot({ clip: { x: 0, y: 0, width: 1100, height } })) });
 }
 
-const server = await createServer({ configFile: false, esbuild: { jsx: 'automatic' }, server: { host: '127.0.0.1', port: 0 } });
-let browser;
-try {
-  await server.listen();
-  browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
-  await capture(browser, 'Light', 0);
-  await capture(browser, 'Dark', 1160);
+export async function visitGallery(visit) {
+  const server = await createServer({ configFile: false, esbuild: { jsx: 'automatic' }, server: { host: '127.0.0.1', port: 0 } });
+  let browser;
+  try {
+    await server.listen();
+    browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
+    for (const theme of ['Light', 'Dark']) await openGallery(browser, server, theme, visit);
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+}
+
+if (import.meta.main) {
+  const output = process.argv[2];
+  if (!output?.endsWith('.fig') || !process.env.OPENPENCIL_DIR) throw Error('Set OPENPENCIL_DIR and supply an output .fig path');
+  const fromTool = createRequire(resolve(process.env.OPENPENCIL_DIR, 'package.json'));
+  const pencil = specifier => import(fromTool.resolve(specifier));
+  const pkg = resolve(process.env.OPENPENCIL_DIR, 'node_modules/@open-pencil/core/package.json');
+  if (JSON.parse(await readFile(pkg, 'utf8')).version !== '0.19.0') throw Error('Use OpenPencil 0.19.0');
+  const { SceneGraph } = await pencil('@open-pencil/scene-graph');
+  const { computeImageHash } = await pencil('@open-pencil/scene-graph/images');
+  const { publishLibraryInDocument } = await pencil('@open-pencil/core/library');
+  const { IORegistry, BUILTIN_IO_FORMATS } = await pencil('@open-pencil/core/io');
+  const graph = new SceneGraph();
+  await visitGallery((page, theme, parts) => capture(page, theme, parts, graph, computeImageHash));
   const revision = await publishLibraryInDocument(graph, { libraryId: 'factory-ui', name: 'Factory UI' });
   const io = new IORegistry(BUILTIN_IO_FORMATS);
   const { data } = await io.writeDocument('fig', graph, {});
@@ -104,7 +125,4 @@ try {
   await writeFile(temp, data);
   await rename(temp, output);
   console.log(output, revision.manifest.assets.length, 'parts', revision.manifest.revisionId);
-} finally {
-  await browser?.close();
-  await server.close();
 }
