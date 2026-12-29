@@ -15,7 +15,9 @@ jobs:
     name: Classify changed paths
     runs-on: ubuntu-latest
     outputs:
-      run_full: ${{ steps.changes.outputs.run_full }}
+      build: ${{ steps.changes.outputs.build }}
+      server: ${{ steps.changes.outputs.server }}
+      web: ${{ steps.changes.outputs.web }}
     steps:
       - name: Check out repository history
         uses: actions/checkout@v4
@@ -69,7 +71,7 @@ jobs:
     name: Linux build, lint, and vet
     runs-on: ubuntu-latest
     needs: [classify]
-    if: "!cancelled() && needs.classify.outputs.run_full != 'false'"
+    if: "!cancelled() && needs.classify.outputs.build != 'false'"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -111,7 +113,7 @@ jobs:
     name: Go tests and coverage
     runs-on: ubuntu-latest
     needs: [classify]
-    if: "!cancelled() && needs.classify.outputs.run_full != 'false'"
+    if: "!cancelled() && needs.classify.outputs.server != 'false'"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -161,7 +163,7 @@ jobs:
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     needs: [classify]
-    if: "!cancelled() && needs.classify.outputs.run_full != 'false'"
+    if: "!cancelled() && needs.classify.outputs.web != 'false'"
     strategy:
       fail-fast: false
       matrix:
@@ -188,18 +190,7 @@ jobs:
             args: --shard=4/4
             weights: *dashboard-weights
             report: dashboard-4
-          - name: Dashboard accounts and sign-in
-            script: test:e2e:accounts
-            report: dashboard-accounts
-          - name: User journeys (1 of 2)
-            script: test:journeys
-            args: --shard=1/2
-            report: journeys-1
-          - name: User journeys (2 of 2)
-            script: test:journeys
-            args: --shard=2/2
-            report: journeys-2
-    steps:
+    steps: &browser-steps
       - name: Check out repository
         uses: actions/checkout@v4
 
@@ -231,6 +222,79 @@ jobs:
           name: ${{ matrix.report }}-report
           path: frontend/test-results
 
+  # The real server and the web app together, so a change to either one runs these.
+  journeys:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    needs: [classify]
+    if: "!cancelled() && (needs.classify.outputs.server != 'false' || needs.classify.outputs.web != 'false')"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Dashboard accounts and sign-in
+            script: test:e2e:accounts
+            weights: ''
+            report: dashboard-accounts
+          - name: User journeys (1 of 2)
+            script: test:journeys
+            args: --shard=1/2
+            report: journeys-1
+          - name: User journeys (2 of 2)
+            script: test:journeys
+            args: --shard=2/2
+            report: journeys-2
+    steps: *browser-steps
+
+  # Most browser tests answer the web app themselves. When only the server changed, the ones that use its real answers
+  # are enough.
+  real-server-browser-tests:
+    name: Browser tests on the real server
+    runs-on: ubuntu-24.04
+    needs: [classify]
+    if: "!cancelled() && needs.classify.outputs.server != 'false' && needs.classify.outputs.web == 'false'"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.12'
+
+      - name: Find the tests that read answers of the real server
+        id: real
+        run: |
+          cd frontend
+          tests=$({
+            grep -LE "route\(|routeWebSocket|-mock'|mock[A-Z]" e2e/*.spec.ts
+            grep -lE "route\.fetch\(" e2e/*.spec.ts
+          } | sort -u)
+          test -n "$tests"
+          echo "$tests"
+          echo "tests=${tests//$'\n'/ }" >> "$GITHUB_OUTPUT"
+
+      - name: Run them
+        env:
+          PLAYWRIGHT_INSTALL_FLAGS: --with-deps
+          DASHBOARD_E2E_SCRIPT: test:e2e:main
+          PLAYWRIGHT_ARGS: ${{ steps.real.outputs.tests }}
+        run: make test-dashboard-e2e
+
+      - name: Upload browser test report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: real-server-report
+          path: frontend/test-results
+
   # A new or changed browser test must pass five times in a row on a slowed page, so an unsteady one is found here and
   # not in someone else's pull request.
   changed-browser-tests:
@@ -238,7 +302,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     needs: [classify]
-    if: "!cancelled() && needs.classify.outputs.run_full != 'false' && github.event_name == 'pull_request'"
+    if: "!cancelled() && needs.classify.outputs.web != 'false' && github.event_name == 'pull_request'"
     steps:
       - name: Check out repository history
         uses: actions/checkout@v4
@@ -284,7 +348,7 @@ jobs:
           path: frontend/test-results
 
   # Each suite builds its own images from the same Dockerfile, so nothing is built only to see that it builds.
-  container-image:
+  end-to-end:
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     strategy:
@@ -294,14 +358,11 @@ jobs:
           - name: End-to-end suite
             sandbox: 'off'
             report: e2e
-          - name: End-to-end suite, agents in the Docker sandbox
-            sandbox: 'on'
-            report: e2e-sandbox
-    env:
+    env: &e2e-env
       POSTGRES_PASSWORD: ci-config-validation-only
     needs: [classify]
-    if: "!cancelled() && needs.classify.outputs.run_full != 'false'"
-    steps:
+    if: "!cancelled() && (needs.classify.outputs.server != 'false' || needs.classify.outputs.web != 'false')"
+    steps: &e2e-steps
       - name: Check out repository
         uses: actions/checkout@v4
 
@@ -330,11 +391,26 @@ jobs:
           name: ${{ matrix.report }}-report
           path: e2e/report
 
+  end-to-end-sandbox:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    needs: [classify]
+    if: "!cancelled() && needs.classify.outputs.server != 'false'"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: End-to-end suite, agents in the Docker sandbox
+            sandbox: 'on'
+            report: e2e-sandbox
+    env: *e2e-env
+    steps: *e2e-steps
+
   postgres-store-integration:
     name: PostgreSQL 18 Store and separate worker integration
     runs-on: ubuntu-latest
     needs: [classify]
-    if: "!cancelled() && needs.classify.outputs.run_full != 'false'"
+    if: "!cancelled() && needs.classify.outputs.server != 'false'"
     services:
       postgres:
         image: postgres:18
@@ -368,7 +444,7 @@ jobs:
     name: Docker sandbox integration
     runs-on: ubuntu-latest
     needs: [classify]
-    if: "!cancelled() && needs.classify.outputs.run_full != 'false'"
+    if: "!cancelled() && needs.classify.outputs.server != 'false'"
     timeout-minutes: 30
     steps:
       - name: Check out repository
@@ -402,9 +478,12 @@ jobs:
       - dependency-vulnerabilities
       - linux-build
       - go-tests
-      - container-image
+      - end-to-end
+      - end-to-end-sandbox
       - postgres-store-integration
       - dashboard-browser-e2e
+      - journeys
+      - real-server-browser-tests
       - changed-browser-tests
       - sandbox-docker
     steps:
@@ -415,14 +494,19 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           CLASSIFY_RESULT: ${{ needs.classify.result }}
-          RUN_FULL: ${{ needs.classify.outputs.run_full }}
+          BUILD: ${{ needs.classify.outputs.build }}
+          SERVER: ${{ needs.classify.outputs.server }}
+          WEB: ${{ needs.classify.outputs.web }}
           ATTRIBUTION_RESULT: ${{ needs.commit-attribution.result }}
           VULNERABILITY_RESULT: ${{ needs.dependency-vulnerabilities.result }}
           BUILD_RESULT: ${{ needs.linux-build.result }}
           GO_TESTS_RESULT: ${{ needs.go-tests.result }}
-          IMAGE_RESULT: ${{ needs.container-image.result }}
+          E2E_RESULT: ${{ needs.end-to-end.result }}
+          E2E_SANDBOX_RESULT: ${{ needs.end-to-end-sandbox.result }}
           POSTGRES_RESULT: ${{ needs.postgres-store-integration.result }}
           DASHBOARD_E2E_RESULT: ${{ needs.dashboard-browser-e2e.result }}
+          JOURNEYS_RESULT: ${{ needs.journeys.result }}
+          REAL_SERVER_RESULT: ${{ needs.real-server-browser-tests.result }}
           CHANGED_TESTS_RESULT: ${{ needs.changed-browser-tests.result }}
           SANDBOX_RESULT: ${{ needs.sandbox-docker.result }}
         run: .github/workflows/validate-ci-results.sh

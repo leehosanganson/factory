@@ -105,7 +105,7 @@ func (s *PostgresStore) SetBlockerAs(id, target, actor string, operator, add boo
 
 type blockerWriter interface {
 	threadMembersTx(context.Context, *sql.Tx, string, string) (ThreadSnapshot, error)
-	admitMemberTx(context.Context, *sql.Tx, string, string, Request, int) (string, error)
+	admitMemberTx(context.Context, *sql.Tx, string, string, string, Request, int) (string, error)
 }
 
 func changeBlocker(s blockerWriter, target, actor string, add bool) func(context.Context, *sql.Tx, string) error {
@@ -281,7 +281,7 @@ func releaseStart(s blockerWriter, p PendingStart, operator bool, reason string)
 			_, err = tx.ExecContext(ctx, `UPDATE factory_threads SET agent=agent WHERE id=$1`, id)
 			return err
 		}
-		_, err = s.admitMemberTx(ctx, tx, id, p.RequestedBy, ticketRequest(t.Repository, t.Task, t.Agent), 1)
+		_, err = s.admitMemberTx(ctx, tx, id, p.RequestedBy, p.RequestedBy, ticketRequest(t.Repository, t.Task, t.Agent), 1)
 		return err
 	}
 }

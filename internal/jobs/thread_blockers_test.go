@@ -274,6 +274,25 @@ func testBlockers(t *testing.T, s blockerTestStore) {
 	if !errors.Is(add(id, c), ErrBlockerState) {
 		t.Fatal("added blocker after admission")
 	}
+	// Whoever asked for the waiting start becomes the owner when it starts, not before.
+	unowned, _, err := s.CreateTicketAs("no owner", "alice", Ticket{Task: "no owner", Repository: "widget"})
+	must(err)
+	l = create("in front")
+	must(add(unowned.Thread.ID, l))
+	_, err = s.AssignThreadAgentAs(unowned.Thread.ID, "", "alice", false, "codex", true)
+	must(err)
+	snap, err = s.GetThread(unowned.Thread.ID)
+	must(err)
+	if snap.Thread.Owner != "" || len(snap.Jobs) != 0 {
+		t.Fatalf("a waiting start already has owner %q and %d jobs", snap.Thread.Owner, len(snap.Jobs))
+	}
+	must(finish(l))
+	must(drain())
+	snap, err = s.GetThread(unowned.Thread.ID)
+	must(err)
+	if snap.Thread.Owner != "alice" || len(snap.Jobs) != 1 {
+		t.Fatalf("released start has owner %q and %d jobs", snap.Thread.Owner, len(snap.Jobs))
+	}
 	id, l, r = create("race"), create("old"), create("new")
 	must(add(id, l))
 	assign(id, "claude", true)
