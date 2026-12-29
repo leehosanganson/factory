@@ -353,7 +353,10 @@ export class Factory {
       require_harness_credentials: true, repositories: { local: this.repository('worker-local') }, projects_folder: this.folder('projects'),
       harness_profiles: {
         claude: { adapter: 'claude', executable: this.file('claude', agent, 0o700), repositories: ['local'] },
-        ...(secondSetup && { reviewer: { adapter: 'claude', executable: this.file('reviewer', agent, 0o700), repositories: ['local'] } }),
+        ...(secondSetup && { reviewer: { adapter: 'claude', executable: this.file('reviewer', agent, 0o700), repositories: ['local'], capabilities: [
+          { id: 'review', kind: 'skill', label: 'Code review', check: 'declared' },
+          { id: 'diff', kind: 'tool', label: 'Visual diff', check: 'executable', name: 'factory-test-uninstalled-diff' },
+        ] } }),
       },
       limits: { job_timeout: '1m', harness_output_bytes: 65536 },
     }));

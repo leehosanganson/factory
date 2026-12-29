@@ -10,6 +10,10 @@ Given('a computer with two agent setups', async ({ factory, request }) => {
   factory.startWorker('good-login', true);
   await activateAgent(request, factory.url);
 });
+Then('I see the reviewer tools and skills', async ({ page }) => {
+  const report = page.getByRole('region', { name: 'Tools and skills' });
+  await expect(report.getByRole('listitem')).toHaveText([/Visual diff.*Missing/, /Code review.*Reported/]);
+});
 When('I switch to the reviewer setup', async ({ page }) => {
   await choose(page, page.locator('#new-harness'), /reviewer/);
   await page.getByRole('button', { name: 'Save', exact: true }).click();

@@ -77,6 +77,13 @@
 .workbench .people-head h2 { margin-bottom: 0; }
 .workbench .agent-page { --page-max: var(--reading-width); }
 .agent-page .page-content { gap: var(--space-6); }
+.agent-tools { margin-bottom: var(--space-6); }
+.agent-tools h3 { margin: 0; font: inherit; font-weight: 600; }
+.agent-tools .agent-rows { border-top: 1px solid var(--line); }
+.agent-tools .agent-row > div { min-width: 0; overflow-wrap: anywhere; }
+.agent-tools .agent-row > span:not(.agent-mark) { flex: none; font: var(--type-small); color: var(--muted); }
+.agent-tools .agent-row > span[data-result="available"] { color: var(--ok); }
+.agent-tools .agent-row > span[data-result="missing"] { color: var(--warn); }
 .agent-page .agent-remove-row { margin-top: var(--space-6); }
 .agent-instructions, .profile-comparison { white-space: pre-wrap; overflow-wrap: anywhere; margin-block: var(--space-4); }
 .profile-comparison { max-height: 22vh; overflow: auto; padding: var(--space-3); background: var(--sunk); }

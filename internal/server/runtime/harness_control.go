@@ -39,17 +39,19 @@ type harnessAgentRun struct {
 // harnessAgentReport is one agent in a Worker harness report. Its fields
 // mirror the single-agent report, one agent at a time.
 type harnessAgentReport struct {
-	Name       string                 `json:"name"`
-	Adapter    string                 `json:"adapter"`
-	Revision   uint64                 `json:"revision"`
-	Validation uint64                 `json:"validation"`
-	Result     string                 `json:"result"`
-	Reason     string                 `json:"reason,omitempty"`
-	Models     []restapi.HarnessModel `json:"models,omitempty"`
-	KeyUsers   []string               `json:"api_key_providers,omitempty"`
-	Isolation  string                 `json:"isolation,omitempty"`
-	Harness    string                 `json:"harness,omitempty"`
-	NeedsModel bool                   `json:"needs_model,omitempty"`
+	setup        *nativeHarness
+	Capabilities []restapi.Capability   `json:"capabilities,omitempty"`
+	Name         string                 `json:"name"`
+	Adapter      string                 `json:"adapter"`
+	Revision     uint64                 `json:"revision"`
+	Validation   uint64                 `json:"validation"`
+	Result       string                 `json:"result"`
+	Reason       string                 `json:"reason,omitempty"`
+	Models       []restapi.HarnessModel `json:"models,omitempty"`
+	KeyUsers     []string               `json:"api_key_providers,omitempty"`
+	Isolation    string                 `json:"isolation,omitempty"`
+	Harness      string                 `json:"harness,omitempty"`
+	NeedsModel   bool                   `json:"needs_model,omitempty"`
 }
 
 // newHarnessRuns creates one run per native agent. A Worker with no native
@@ -123,7 +125,25 @@ func (c *remoteWorkerClient) sendAgentReport(ctx context.Context, report harness
 	if omitted {
 		report = report.withoutIsolation()
 	}
+	// Check only the setup itself, outside harnessMu. Never serialize local declarations.
+	hasCapabilities := false
+	if time.Since(time.Unix(c.capabilitiesRejected.Load(), 0)) >= createdAgentsPause {
+		for i, a := range report.Agents {
+			if a.setup != nil {
+				report.Agents[i].Capabilities = a.setup.capabilities()
+				hasCapabilities = true
+			}
+		}
+	}
 	status, err := c.do(ctx, http.MethodPost, "/v1/worker/harness", report, reply)
+	rejectedCapabilities := hasCapabilities && err != nil && status == http.StatusBadRequest
+	if rejectedCapabilities {
+		for i := range report.Agents {
+			report.Agents[i].Capabilities = nil
+		}
+		*reply = restapi.WorkerHarnessReply{}
+		status, err = c.do(ctx, http.MethodPost, "/v1/worker/harness", report, reply)
+	}
 	rejectedCreated := err != nil && report.CreatedAgents && status == http.StatusBadRequest
 	if rejectedCreated {
 		*reply = restapi.WorkerHarnessReply{}
@@ -136,6 +156,9 @@ func (c *remoteWorkerClient) sendAgentReport(ctx context.Context, report harness
 		if err == nil {
 			c.isolationRejected.Store(true)
 		}
+	}
+	if err == nil && rejectedCapabilities {
+		c.capabilitiesRejected.Store(time.Now().Unix())
 	}
 	if err == nil && rejectedCreated {
 		c.createdAgentsRejected.Store(time.Now().Unix())
@@ -158,6 +181,10 @@ func (c *remoteWorkerClient) agentReportLocked() harnessAgentsReport {
 			keyUsers = run.native.apiKeyProviders()
 		}
 		report.Agents = append(report.Agents, harnessAgentReport{Name: name, Adapter: run.native.adapter, Revision: run.revision, Validation: run.validation, Result: nonEmpty(run.result, "idle"), Reason: run.reason, Models: run.models, KeyUsers: keyUsers, Isolation: run.native.isolation(), Harness: run.harness, NeedsModel: run.harness == "" && run.native.needsModel()})
+		if run.harness == "" && len(run.native.declarations) > 0 {
+			setup := run.native
+			report.Agents[len(report.Agents)-1].setup = &setup
+		}
 	}
 	return report
 }

@@ -48,7 +48,12 @@ func TestEveryoneReadsWhatAnAgentIsFor(t *testing.T) {
 
 	// Both are there after a restart, before the computer is back.
 	f = f.restart(w)
-	if again := f.profile(id); again != got {
+	again := f.profile(id)
+	if again.Capabilities == nil || !again.Capabilities.Stale {
+		t.Fatal("expected unknown tools after restart")
+	}
+	again.Capabilities = nil
+	if again != got {
 		t.Fatalf("after a restart: %+v, want %+v", again, got)
 	}
 	f.admin(200, "remove", map[string]any{"agent": id})

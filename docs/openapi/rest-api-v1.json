@@ -5084,6 +5084,19 @@
         },
         "required": ["sources", "skipped", "truncated", "folder", "uploads", "web_research"]
       },
+      "Capability": {
+        "type": "object", "additionalProperties": false, "required": ["id", "label", "kind", "state"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"},
+          "label": {"type": "string", "minLength": 1, "maxLength": 64, "description": "Public name, not a path or markup."},
+          "kind": {"enum": ["tool", "skill"]},
+          "state": {"enum": ["available", "missing", "reported", "unknown"]}
+        }
+      },
+      "CapabilityList": {
+        "type": "array", "maxItems": 32, "items": {"$ref": "#/components/schemas/Capability"},
+        "description": "Unique IDs within a setup. Only setup rows may publish a list. Never used to decide readiness."
+      },
       "AgentProfile": {
         "type": "object", "additionalProperties": false, "required": [ "name", "label", "profile_revision" ],
         "properties": {
@@ -5094,6 +5107,15 @@
           "compute": { "type": "string", "description": "Display name of the assigned computer for an agent made in Factory." },
           "role": { "type": "string", "maxLength": 80, "description": "Its responsibility in one line. Omitted when empty." },
           "instructions": { "type": "string", "maxLength": 4000, "description": "How it should work, as plain text with line breaks. Omitted when empty." },
+          "capabilities": {
+            "type": "object", "required": ["stale"], "additionalProperties": false,
+            "description": "Absent when not reported. Stale results are unknown, including when no single setup can be identified.",
+            "properties": {
+              "items": {"$ref": "#/components/schemas/CapabilityList"},
+              "stale": {"type": "boolean"},
+              "reported_at": {"type": "string", "format": "date-time", "description": "Time received by the Controller."}
+            }
+          },
           "profile_revision": { "type": "string", "description": "Send it back with a change of the role or the instructions. It is another one after every change of the name, initials or texts." }
         }
       },
@@ -5493,6 +5515,7 @@
           "api_key_providers": {"type": "array", "items": {"type": "string"}},
           "isolation": {"type": "string"},
           "harness": {"type": "string"},
+          "capabilities": {"$ref": "#/components/schemas/CapabilityList"},
           "needs_model": {"type": "boolean"}
         }
       },

@@ -24,8 +24,9 @@ import (
 // own settings name, unless an older choice in Harness settings names one; the
 // adapter decides how that choice is used.
 type nativeHarness struct {
-	adapter    string
-	executable string
+	declarations []restserver.CapabilityDeclaration
+	adapter      string
+	executable   string
 	// sandbox, when set, runs and checks the agent in the Worker's sandbox,
 	// which reaches models only through the model gateway. The executable
 	// and the Worker's own agent sign-ins are then unused.
@@ -49,7 +50,7 @@ func configuredNativeHarnesses(config restserver.RemoteWorkerConfig) map[string]
 	harnesses := make(map[string]nativeHarness)
 	for name, profile := range config.HarnessProfiles {
 		if isNativeAdapter(profile.Adapter) {
-			harnesses[name] = nativeHarness{adapter: profile.Adapter, executable: profile.Executable}
+			harnesses[name] = nativeHarness{adapter: profile.Adapter, executable: profile.Executable, declarations: profile.Capabilities}
 		}
 	}
 	return harnesses

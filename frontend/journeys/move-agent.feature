@@ -13,6 +13,7 @@ Feature: Change an agent's setup
     When I open the page of the agent "Writer"
     And I switch to the reviewer setup
     Then the agent "Writer" is ready
+    Then I see the reviewer tools and skills
     When I open the Board
     And I open the ticket "Write three ideas"
     And I send it back with "Count the ideas"
