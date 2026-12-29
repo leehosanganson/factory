@@ -3,6 +3,7 @@ package restapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -90,7 +91,8 @@ func TestThreadOwnerAssignmentValidatesTargetAndActor(t *testing.T) {
 	if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil || got["owner"] != "bob" || got["owner_name"] != "Bob" || got["owner_mine"] != false || got["id"] != created.Thread.ID {
 		t.Fatalf("assignment response = %s (err %v), want owner bob named Bob, not mine", res.Body.String(), err)
 	}
-	if strings.Contains(res.Body.String(), "alice") {
+	// alice was the owner before, which is all that may name her.
+	if strings.Contains(strings.Replace(res.Body.String(), `"earlier":{"owner":"alice","chosen":true}`, "", 1), "alice") {
 		t.Errorf("assignment response exposed the submitter: %s", res.Body.String())
 	}
 
@@ -110,7 +112,7 @@ func TestThreadOwnerAssignmentValidatesTargetAndActor(t *testing.T) {
 		t.Errorf("current owner assignment = %d %s, want 200", res.Code, res.Body.String())
 	}
 	res = put(restserver.Principal{ID: "bob", Role: "submitter"}, `{"owner":""}`)
-	if res.Code != http.StatusOK || strings.Contains(res.Body.String(), `"owner"`) || strings.Contains(res.Body.String(), "owner_name") || !strings.Contains(res.Body.String(), `"owner_mine":false`) {
+	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"earlier":{"owner":"bob","chosen":true}`) || strings.Contains(res.Body.String(), "owner_name") || !strings.Contains(res.Body.String(), `"owner_mine":false`) {
 		t.Errorf("current owner clear = %d %s, want 200 with no owner fields", res.Code, res.Body.String())
 	}
 	if res := put(restserver.Principal{ID: "bob", Role: "submitter"}, `{"owner":"bob"}`); res.Code != http.StatusNotFound {
@@ -237,11 +239,14 @@ func TestPersonNameFallsBackToIDWhenUnnamed(t *testing.T) {
 	}
 }
 
-// A request starts unassigned, so a teammate sees neither its submitter nor any
+// After the owner is cleared, a teammate sees neither the submitter nor any
 // owner name on the detail or the project listing.
 func TestTeammateRowForUnassignedRequestNamesNoOwnerOrSubmitter(t *testing.T) {
 	manager := newTestManager(t, managerConfig(4, 8, 8))
 	threadID := answeredTeammateThread(t, manager, "alice", "widget", "Public title\nprivate prompt", restjobs.StatusSucceeded)
+	if _, err := manager.AssignThreadOwnerAs(threadID, "alice", false, ""); err != nil {
+		t.Fatal(err)
+	}
 	handler := newOwnerTestHandler(t, manager, ownerTestPeople...)
 	bob := restserver.Principal{ID: "bob", Role: "submitter"}
 
@@ -260,5 +265,115 @@ func TestTeammateRowForUnassignedRequestNamesNoOwnerOrSubmitter(t *testing.T) {
 		if !strings.Contains(body, `"owner_mine":false`) {
 			t.Errorf("unassigned teammate %s lacks owner_mine false: %s", label, body)
 		}
+	}
+}
+
+func TestThreadOwnerUndoRestoresThatNobodyHadChosen(t *testing.T) {
+	manager := newTestManager(t, managerConfig(4, 8, 8))
+	handler := newOwnerTestHandler(t, manager, ownerTestPeople...)
+	created, _, err := manager.CreateTicketAs("owner-undo", "alice", restjobs.Ticket{Repository: "widget", Task: "Undo me"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := created.Thread.ID
+	put := func(body, match string) *httptest.ResponseRecorder {
+		t.Helper()
+		res := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPut, "/v1/threads/"+id+"/owner", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		if match != "" {
+			req.Header.Set("If-Match", match)
+		}
+		handler.ServeAsDashboardSubmitter(res, req, restserver.Principal{ID: "alice", Role: "submitter"})
+		return res
+	}
+	change := func(body string) (earlier, match string) {
+		t.Helper()
+		var saved struct {
+			Revision json.Number     `json:"revision"`
+			Earlier  json.RawMessage `json:"earlier"`
+		}
+		res := put(body, "")
+		if err := json.Unmarshal(res.Body.Bytes(), &saved); res.Code != http.StatusOK || err != nil || saved.Revision == "" {
+			t.Fatalf("%s = %d %s (%v), want a revision", body, res.Code, res.Body.String(), err)
+		}
+		return string(saved.Earlier), `"` + saved.Revision.String() + `"`
+	}
+
+	unchosen, first := change(`{"owner":"bob"}`)
+	if unchosen != `{"owner":"","chosen":false}` {
+		t.Fatalf("earlier = %s, want that nobody had chosen", unchosen)
+	}
+	for _, bad := range []struct {
+		body, match string
+		want        int
+	}{
+		{unchosen, "", http.StatusPreconditionRequired},
+		{unchosen, "1", http.StatusBadRequest},
+		{`{"owner":"carol","chosen":true}`, "", http.StatusPreconditionRequired},
+		{`{"owner":"bob","chosen":false}`, first, http.StatusBadRequest},
+		{unchosen, `"1"`, http.StatusConflict},
+	} {
+		if res := put(bad.body, bad.match); res.Code != bad.want {
+			t.Errorf("%s with If-Match %s = %d %s, want %d", bad.body, bad.match, res.Code, res.Body.String(), bad.want)
+		}
+	}
+	bob, second := change(`{"owner":"carol"}`)
+	if bob != `{"owner":"bob","chosen":true}` {
+		t.Errorf("earlier = %s, want bob", bob)
+	}
+	if res := put(unchosen, first); res.Code != http.StatusConflict || !strings.Contains(res.Body.String(), "revision_conflict") {
+		t.Errorf("undo after another change = %d %s, want 409", res.Code, res.Body.String())
+	}
+	if res := put(bob, second); res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"owner_name":"Bob"`) {
+		t.Fatalf("undo to bob = %d %s", res.Code, res.Body.String())
+	}
+
+	// Undone to no choice at all: a start then makes alice the owner.
+	created, _, err = manager.CreateTicketAs("owner-undo-start", "alice", restjobs.Ticket{Repository: "widget", Task: "Start me"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id = created.Thread.ID
+	earlier, match := change(`{"owner":"bob"}`)
+	if res := put(earlier, match); res.Code != http.StatusOK || strings.Contains(res.Body.String(), "revision") {
+		t.Fatalf("undo = %d %s, want 200 without a revision", res.Code, res.Body.String())
+	}
+	started, err := manager.AssignThreadAgentAs(id, "", "alice", false, "codex", true)
+	if err != nil || started.Thread.Thread.Owner != "alice" {
+		t.Fatalf("start after undo = %+v (%v), want alice as owner", started.Thread.Thread, err)
+	}
+}
+
+// ownerReadFailsOnce answers the first read of a ticket with a passing fault.
+type ownerReadFailsOnce struct {
+	*restjobs.LocalManager
+	failed bool
+}
+
+func (m *ownerReadFailsOnce) GetThread(id string) (restjobs.ThreadSnapshot, error) {
+	if !m.failed {
+		m.failed = true
+		return restjobs.ThreadSnapshot{}, errors.New("read failed")
+	}
+	return m.LocalManager.GetThread(id)
+}
+
+func TestThreadOwnerIsNotChangedWhenTheTicketCannotBeRead(t *testing.T) {
+	manager := newTestManager(t, managerConfig(4, 8, 8))
+	handler := newOwnerTestHandler(t, &ownerReadFailsOnce{LocalManager: manager}, ownerTestPeople...)
+	created, _, err := manager.CreateTicketAs("owner-unread", "alice", restjobs.Ticket{Repository: "widget", Task: "Unread"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/v1/threads/"+created.Thread.ID+"/owner", strings.NewReader(`{"owner":"bob"}`))
+	req.Header.Set("Content-Type", "application/json")
+	handler.ServeAsDashboardOperator(res, req)
+	if res.Code < http.StatusInternalServerError {
+		t.Errorf("status = %d %s, want a server error: Bob's access to the project was not checked", res.Code, res.Body.String())
+	}
+	if got, err := manager.GetThread(created.Thread.ID); err != nil || got.Thread.Owner != "" {
+		t.Errorf("owner = %q (%v), want nobody", got.Thread.Owner, err)
 	}
 }

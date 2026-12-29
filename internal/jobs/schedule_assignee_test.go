@@ -174,6 +174,9 @@ func checkScheduleKinds(t *testing.T, store scheduleKindStore) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if ticket, err := store.GetThread(page.Runs[0].ThreadID); err != nil || ticket.Thread.Owner != "" || ticket.Thread.OwnerChangedAt != nil {
+		t.Fatalf("inactive schedule maker became ticket owner: %+v, %v", ticket.Thread, err)
+	}
 	if _, err := store.Cancel(page.Runs[0].JobID); err != nil {
 		t.Fatal(err)
 	}

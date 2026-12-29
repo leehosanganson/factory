@@ -210,7 +210,7 @@ func runThreadChanges(t *testing.T, watched, writer ThreadStore, settle time.Dur
 	check(err)
 	want := map[string]ThreadReaders{
 		before:        {Submitter: "alice", Owner: "bob", Repository: "widget", JobRepositories: []string{"widget", "widget"}},
-		run.Thread.ID: {Submitter: "bob", Repository: "gadget", JobRepositories: []string{"gadget"}},
+		run.Thread.ID: {Submitter: "bob", Owner: "bob", Repository: "gadget", JobRepositories: []string{"gadget"}},
 	}
 	if !reflect.DeepEqual(readers, want) {
 		t.Fatalf("readers=%+v, want %+v", readers, want)

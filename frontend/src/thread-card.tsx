@@ -7,7 +7,7 @@ import { dueDayWords, dueWords } from './due-dates';
 import { DueLine } from './thread-due-date';
 import { answerPending, personWorking, requestStatus, StatusChip, type StatusKey } from './status';
 import { UndoChip, useCardTakeBack, useUndoInToast } from './actions';
-import { ThreadAssigneePicker, assignedAgentLabel, reviewerNote, type ThreadAssign } from './assignee-picker';
+import { ThreadAssigneePicker, assignedAgentLabel, type ThreadAssign } from './assignee-picker';
 import { AgentNames, Face } from './face';
 import { CardLabels, CardPriority } from './ticket-marks';
 import { ProjectPictureMark } from './project-pictures';
@@ -154,11 +154,13 @@ function Card({ thread, row, selected, registerTicket, onSelect, onCheck, asking
   const answer = answerPending(thread);
   // The submitter, the owner or an operator may pick the assignee of an open request; everyone else sees it.
   const canAssign = !!assign && (!teammate || !!thread.owner_mine) && status.key !== 'done';
-  const runAgent = !thread.assigned_agent && !thread.owner ? agentLabel : undefined;
+  const runAgent = !thread.assigned_agent ? agentLabel : undefined;
   // A ring belongs only to the person who must act. An agent's tooltip names that person instead.
   const turn = personTurn(thread);
   const ownerTurn = turn?.owner && !thread.assigned_agent && !runAgent ? turn : undefined;
   const turnNote = turn && `waiting for ${turn.mine ? 'you' : ownerTurn ? 'them' : turn.name ?? 'whoever sent it'}`;
+  const reviewer = (thread.assigned_agent || runAgent) && owner ? `reviewer ${ownerLabel}` : undefined;
+  const faceNote = [reviewer, turnNote].filter(Boolean).join(', ');
   const ownerWords = turnNote ? `${ownerLabel}, ${turnNote}` : ownerLabel;
   // The Failed and Needs you lanes already name the status, so the card says why in one short line; the request page has it all.
   const reason = cardReason(thread);
@@ -260,9 +262,9 @@ function Card({ thread, row, selected, registerTicket, onSelect, onCheck, asking
       <span className="ticket-progress" data-live={live} data-turn={ownerTurn?.tone} data-mine={ownerTurn?.mine || undefined}>
         {status.key !== laneStatus && <StatusChip status={status} className="ticket-state" title={!teammate && thread.failure_reason || undefined}/>}
         {row && checks}
-        {canAssign ? <ThreadAssigneePicker id={`assignee-${thread.id}`} compact thread={thread} assign={assign} runAgent={runAgent} turnNote={turnNote}/>
-          : runAgent ? <AgentChip link name={runAgent} id={teammate ? undefined : thread.agent} avatarOnly note={turnNote}/>
-          : thread.assigned_agent ? <AgentChip link id={teammate ? undefined : thread.assigned_agent} name={assignedAgentLabel(assign?.agents, thread) ?? thread.assigned_agent} avatarOnly note={turnNote ?? reviewerNote(thread)}/>
+        {canAssign ? <ThreadAssigneePicker id={`assignee-${thread.id}`} compact thread={thread} assign={assign} runAgent={runAgent} turnNote={faceNote}/>
+          : runAgent ? <AgentChip link name={runAgent} id={teammate ? undefined : thread.agent} avatarOnly note={faceNote}/>
+          : thread.assigned_agent ? <AgentChip link id={teammate ? undefined : thread.assigned_agent} name={assignedAgentLabel(assign?.agents, thread) ?? thread.assigned_agent} avatarOnly note={faceNote}/>
             : owner ? <a className="ticket-owner assignee-link" href={userHref('person', thread.owner!)} title={ownerWords} aria-label={ownerWords}><Face name={owner} captioned/></a>
             : turn && <TurnFace turn={turn}/>}
         {row && delivery}

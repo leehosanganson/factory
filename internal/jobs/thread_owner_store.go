@@ -7,19 +7,51 @@ import (
 	"time"
 )
 
+// Clearing an owner leaves a change record. Only a ticket with no choice yet
+// takes the person behind a new run. This self-assignment needs no notice.
+func (t *threadRecord) recordStarter(person string, at time.Time) {
+	if person != "" && t.owner == "" && t.ownerAt == nil {
+		t.owner, t.ownerBy, t.ownerAt = person, person, &at
+	}
+}
+
+func recordStarterTx(ctx context.Context, tx *sql.Tx, id, person string, postgres bool) error {
+	if person == "" {
+		return nil
+	}
+	var stamp any = time.Now().UTC()
+	if !postgres {
+		stamp = time.Now().UTC().Format(time.RFC3339Nano)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET owner=$1,owner_changed_by=$1,owner_changed_at=$2 WHERE id=$3 AND COALESCE(owner,'')='' AND owner_changed_at IS NULL`, person, stamp, id); err != nil {
+		return errors.New("record ticket starter")
+	}
+	return nil
+}
+
 func (s *SQLiteStore) AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string) (ThreadSnapshot, error) {
+	change, err := newOwnerChange(newOwner)
+	if err != nil {
+		return ThreadSnapshot{}, err
+	}
+	return s.changeThreadOwner(id, actorID, operator, change)
+}
+
+func (s *SQLiteStore) RestoreThreadOwnerAs(id, actorID string, operator bool, earlier OwnerChoice, revision int64) (ThreadSnapshot, error) {
+	change, err := ownerRestore(earlier, revision)
+	if err != nil {
+		return ThreadSnapshot{}, err
+	}
+	return s.changeThreadOwner(id, actorID, operator, change)
+}
+
+func (s *SQLiteStore) changeThreadOwner(id, actorID string, operator bool, change ownerChange) (ThreadSnapshot, error) {
 	if err := s.checkAccepting(); err != nil {
 		return ThreadSnapshot{}, err
 	}
 	actorID, err := normalizePrincipalID(actorID)
 	if err != nil {
 		return ThreadSnapshot{}, err
-	}
-	if newOwner != "" {
-		newOwner, err = normalizePrincipalID(newOwner)
-		if err != nil {
-			return ThreadSnapshot{}, err
-		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), sqliteBusyTimeout)
 	defer cancel()
@@ -42,12 +74,19 @@ func (s *SQLiteStore) AssignThreadOwnerAs(id, actorID string, operator bool, new
 	if !threadOwnerMayChange(actorID, operator, submitter, owner) {
 		return ThreadSnapshot{}, ErrNotFound
 	}
-	if owner != newOwner {
+	current, err := s.threadSnapshotTx(ctx, tx, id, "")
+	if err != nil {
+		return ThreadSnapshot{}, err
+	}
+	if err := change.check(current); err != nil {
+		return ThreadSnapshot{}, err
+	}
+	if change.changes(current.Thread) {
 		stamp := time.Now().UTC().Format(time.RFC3339Nano)
-		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET started_at=NULL,owner=?,owner_changed_by=?,owner_changed_at=? WHERE id=?`, newOwner, actorID, stamp, id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET started_at=NULL,owner=$1,owner_changed_by=CASE WHEN $2 THEN $3 END,owner_changed_at=CASE WHEN $2 THEN $4 END WHERE id=$5`, change.Owner, change.Chosen, actorID, stamp, id); err != nil {
 			return ThreadSnapshot{}, errors.New("persist SQLite Thread owner")
 		}
-		if err := s.notifyAssignedTx(ctx, tx, id, actorID, newOwner, false); err != nil {
+		if err := s.notifyAssignedTx(ctx, tx, id, actorID, change.Owner, false); err != nil {
 			return ThreadSnapshot{}, errors.New("persist SQLite Thread assignment notice")
 		}
 	}
@@ -55,6 +94,7 @@ func (s *SQLiteStore) AssignThreadOwnerAs(id, actorID string, operator bool, new
 	if err != nil {
 		return ThreadSnapshot{}, err
 	}
+	snapshot.EarlierOwner = current.Thread.ownerChoice()
 	if err := tx.Commit(); err != nil {
 		return ThreadSnapshot{}, errors.New("commit SQLite Thread owner")
 	}
@@ -62,18 +102,28 @@ func (s *SQLiteStore) AssignThreadOwnerAs(id, actorID string, operator bool, new
 }
 
 func (s *PostgresStore) AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string) (ThreadSnapshot, error) {
+	change, err := newOwnerChange(newOwner)
+	if err != nil {
+		return ThreadSnapshot{}, err
+	}
+	return s.changeThreadOwner(id, actorID, operator, change)
+}
+
+func (s *PostgresStore) RestoreThreadOwnerAs(id, actorID string, operator bool, earlier OwnerChoice, revision int64) (ThreadSnapshot, error) {
+	change, err := ownerRestore(earlier, revision)
+	if err != nil {
+		return ThreadSnapshot{}, err
+	}
+	return s.changeThreadOwner(id, actorID, operator, change)
+}
+
+func (s *PostgresStore) changeThreadOwner(id, actorID string, operator bool, change ownerChange) (ThreadSnapshot, error) {
 	if err := s.checkAccepting(); err != nil {
 		return ThreadSnapshot{}, err
 	}
 	actorID, err := normalizePrincipalID(actorID)
 	if err != nil {
 		return ThreadSnapshot{}, err
-	}
-	if newOwner != "" {
-		newOwner, err = normalizePrincipalID(newOwner)
-		if err != nil {
-			return ThreadSnapshot{}, err
-		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -91,11 +141,18 @@ func (s *PostgresStore) AssignThreadOwnerAs(id, actorID string, operator bool, n
 	if !threadOwnerMayChange(actorID, operator, submitter, owner) {
 		return ThreadSnapshot{}, ErrNotFound
 	}
-	if owner != newOwner {
-		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET started_at=NULL,owner=$1,owner_changed_by=$2,owner_changed_at=clock_timestamp() WHERE id=$3`, newOwner, actorID, id); err != nil {
+	current, err := s.threadSnapshotTx(ctx, tx, id, "")
+	if err != nil {
+		return ThreadSnapshot{}, err
+	}
+	if err := change.check(current); err != nil {
+		return ThreadSnapshot{}, err
+	}
+	if change.changes(current.Thread) {
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET started_at=NULL,owner=$1,owner_changed_by=CASE WHEN $3 THEN $2::text END,owner_changed_at=CASE WHEN $3 THEN clock_timestamp() END WHERE id=$4`, change.Owner, actorID, change.Chosen, id); err != nil {
 			return ThreadSnapshot{}, errors.New("persist PostgreSQL Thread owner")
 		}
-		if err := s.notifyAssignedTx(ctx, tx, id, actorID, newOwner, true); err != nil {
+		if err := s.notifyAssignedTx(ctx, tx, id, actorID, change.Owner, true); err != nil {
 			return ThreadSnapshot{}, errors.New("persist PostgreSQL Thread assignment notice")
 		}
 	}
@@ -103,6 +160,7 @@ func (s *PostgresStore) AssignThreadOwnerAs(id, actorID string, operator bool, n
 	if err != nil {
 		return ThreadSnapshot{}, err
 	}
+	snapshot.EarlierOwner = current.Thread.ownerChoice()
 	if err := tx.Commit(); err != nil {
 		return ThreadSnapshot{}, errors.New("commit PostgreSQL Thread owner")
 	}

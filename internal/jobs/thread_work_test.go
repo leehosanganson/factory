@@ -164,6 +164,11 @@ func runThreadWork(t *testing.T, store ThreadStore) {
 	run := func(name, project, by, owner, agent string, status Status, question string) string {
 		id := w.add(name, project, by, owner)
 		w.start(id, agent)
+		if owner == "" {
+			if _, err := store.AssignThreadOwnerAs(id, by, false, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
 		w.end(status, question)
 		return id
 	}
@@ -274,7 +279,7 @@ func runThreadWorkOrder(t *testing.T, store ThreadStore) {
 	}
 
 	// Reviews that wait for somebody else do not hide the one below them.
-	for i, owner := range []string{"", "bob", "bob", "bob"} {
+	for i, owner := range []string{"anna", "bob", "bob", "bob"} {
 		w.start(w.add(fmt.Sprint("review ", i), "bakery", "anna", owner), "codex")
 		w.end(StatusSucceeded, "")
 	}

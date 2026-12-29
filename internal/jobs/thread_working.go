@@ -41,11 +41,9 @@ func (m *LocalManager) SetThreadWorkingAs(id, actorID string, operator, working 
 		t.backlog = false
 		t.startedAt = nil
 		if working {
-			now := time.Now().UTC()
+			now := nextOwnerChange(t.ownerAt)
 			t.startedAt = &now
-			if t.owner == "" {
-				t.owner, t.ownerBy, t.ownerAt = actorID, actorID, &now
-			}
+			t.owner, t.ownerBy, t.ownerAt = actorID, actorID, &now
 		}
 		m.touchThreadLocked(id)
 	}
@@ -74,7 +72,8 @@ func (s *PostgresStore) SetThreadWorkingAs(id, actorID string, operator, working
 	return s.changeThreadAs(id, actorID, operator, false, setWorking(actorID, working, true))
 }
 
-// changeThreadAs holds the ticket lock through the ownership check and the write.
+// changeThreadAs holds the ticket lock through the ownership check and the write. A start is recorded as the owner's
+// own choice, also when they were the owner already, so an earlier owner change can no longer be undone after a stop.
 func setWorking(actor string, working, postgres bool) func(context.Context, *sql.Tx, string) error {
 	actor = strings.TrimSpace(actor)
 	return func(ctx context.Context, tx *sql.Tx, id string) error {
@@ -89,20 +88,16 @@ func setWorking(actor string, working, postgres bool) func(context.Context, *sql
 		if working == started {
 			return nil
 		}
-		var stamp any
-		now := time.Now().UTC()
-		if working {
-			stamp = now.UnixMicro()
-		}
 		var err error
-		if working && owner == "" {
+		if working {
+			now := time.Now().UTC()
 			var changed any = now
 			if !postgres {
 				changed = now.Format(time.RFC3339Nano)
 			}
-			_, err = tx.ExecContext(ctx, `UPDATE factory_threads SET backlog=false,started_at=$1,owner=$2,owner_changed_by=$2,owner_changed_at=$3 WHERE id=$4`, stamp, actor, changed, id)
+			_, err = tx.ExecContext(ctx, `UPDATE factory_threads SET backlog=false,started_at=$1,owner=$2,owner_changed_by=$2,owner_changed_at=$3 WHERE id=$4`, now.UnixMicro(), actor, changed, id)
 		} else {
-			_, err = tx.ExecContext(ctx, `UPDATE factory_threads SET backlog=false,started_at=$1 WHERE id=$2`, stamp, id)
+			_, err = tx.ExecContext(ctx, `UPDATE factory_threads SET backlog=false,started_at=NULL WHERE id=$1`, id)
 		}
 		if err != nil {
 			return errors.New("persist ticket start")

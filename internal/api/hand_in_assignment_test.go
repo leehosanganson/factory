@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -111,6 +112,9 @@ func TestFirstClaimAfterCancel(t *testing.T) {
 func TestPostgresHandInAssignNew(t *testing.T) {
 	test := newHandInTest(t)
 	claim, thread := test.run()
+	if _, err := test.store.AssignThreadOwnerAs(thread, "alice", false, "bob"); err != nil {
+		t.Fatal(err)
+	}
 	files := []restjobs.HandInFile{give("", "Product", "Draw"), give("", "bob", "Review"), give("", "Nobody", "Plan")}
 	answer := test.finished(claim, files...)
 	test.restart()
@@ -127,7 +131,7 @@ func TestPostgresHandInAssignNew(t *testing.T) {
 	for _, s := range made {
 		switch s.Thread.Task {
 		case "Draw":
-			if len(s.Jobs) != 1 || s.Jobs[0].Submitter != "alice" || s.Jobs[0].Request.Agent != "pi" {
+			if s.Thread.Owner != "bob" || s.Thread.OwnerChangedBy != "bob" || s.Thread.OwnerChangedAt == nil || test.notices("bob", s.Thread.ID) != 0 || len(s.Jobs) != 1 || s.Jobs[0].Submitter != "alice" || s.Jobs[0].Request.Agent != "pi" {
 				t.Errorf("run: %+v", s.Thread)
 			}
 		case "Review":
@@ -141,6 +145,59 @@ func TestPostgresHandInAssignNew(t *testing.T) {
 		default:
 			t.Fatal(s.Thread.Task)
 		}
+	}
+}
+
+func TestPostgresHandInReviewer(t *testing.T) {
+	for _, name := range []string{"disabled", "excluded", "source cleared", "destination cleared", "destination owned"} {
+		t.Run(name, func(t *testing.T) {
+			test := newHandInTest(t)
+			claim, source := test.run()
+			owner := "bob"
+			if name == "source cleared" {
+				owner = ""
+			}
+			if _, err := test.store.AssignThreadOwnerAs(source, "alice", false, owner); err != nil {
+				t.Fatal(err)
+			}
+			target, _, err := test.store.CreateTicketAs("target", "alice", restjobs.Ticket{Task: "Draw", Repository: "widget"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			id := target.Thread.ID
+			switch name {
+			case "disabled":
+				for i, person := range test.h.config.People {
+					if person.ID == "bob" {
+						test.h.config.People[i].Enabled = false
+					}
+				}
+			case "excluded":
+				_, err = test.store.SetProjectAccess(t.Context(), restjobs.ProjectAccessChange{Alias: "widget", Limited: true, Members: []string{"alice"}, ChangedBy: "admin"})
+			case "destination owned", "destination cleared":
+				target, err = test.store.AssignThreadOwnerAs(id, "alice", false, "admin")
+				if err == nil && name == "destination cleared" {
+					target, err = test.store.AssignThreadOwnerAs(id, "alice", false, "")
+				}
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := test.notices("admin", id)
+			test.finished(claim, give(test.h.ticketAssetID(id), "Product", "Please draw"))
+			test.restart()
+			got, err := test.store.GetThread(id)
+			if err != nil || len(got.Jobs) != 1 || got.Jobs[0].Submitter != "alice" || got.Jobs[0].Request.Agent != "pi" {
+				t.Fatalf("job: %v, %v", got.Thread.JobIDs, err)
+			}
+			want, have := target.Thread, got.Thread
+			if have.Owner != want.Owner || have.OwnerChangedBy != want.OwnerChangedBy || !reflect.DeepEqual(have.OwnerChangedAt, want.OwnerChangedAt) {
+				t.Errorf("owner %q by %q at %v, want %q by %q at %v", have.Owner, have.OwnerChangedBy, have.OwnerChangedAt, want.Owner, want.OwnerChangedBy, want.OwnerChangedAt)
+			}
+			if test.notices("bob", id) != 0 || test.notices("alice", id) != 0 || test.notices("admin", id) != before {
+				t.Error("unexpected assignment notice")
+			}
+		})
 	}
 }
 
@@ -295,8 +352,12 @@ func TestPostgresHandInAssignRefused(t *testing.T) {
 		t.Fatal(answer)
 	}
 	for _, s := range test.tickets(thread) {
-		if s.Thread.Owner != "" {
-			t.Fatal(s.Thread.Task)
+		want := ""
+		if s.Thread.Task == "busy" {
+			want = "alice"
+		}
+		if s.Thread.Owner != want {
+			t.Fatalf("%s: owner %q, want %q", s.Thread.Task, s.Thread.Owner, want)
 		}
 	}
 }

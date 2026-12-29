@@ -134,7 +134,10 @@ When('I write the ticket {string} for {string}', ({ page }, title: string, assig
 
 Then('the Board columns read {string} from left to right', async ({ page }, names: string) => {
   await openPage(page, 'Board');
-  await expect(page.locator('.ticket-lanes [id^="lane-"]')).toHaveText(names.split(', '));
+  const heads = page.locator('.ticket-lanes [id^="lane-"]');
+  await expect(heads).toHaveText(names.split(', '));
+  const places = await heads.evaluateAll((all) => all.map((one) => one.getBoundingClientRect().x));
+  for (const [index, place] of places.entries()) if (index) expect(place).toBeGreaterThan(places[index - 1]);
 });
 
 Then('the Board shows {string} under {string}', async ({ page }, title: string, name: string) => {
@@ -152,6 +155,19 @@ When('I open the ticket {string}', ({ page }, title: string) => openTicket(page,
 When('I give it to {string}', async ({ page }, name: string) => {
   await review(page).getByRole('button', { name: /^Assignee/ }).click();
   await page.getByRole('menuitemradio', { name, exact: true }).click();
+});
+When('I undo the assignee', async ({ page }) => {
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(review(page).getByRole('button', { name: 'Assignee: No one', exact: true })).toBeVisible();
+});
+Then('I am the reviewer on the ticket and the Board', async ({ page, isMobile }) => {
+  await page.setViewportSize(isMobile ? { width: 390, height: 844 } : { width: 1440, height: 900 });
+  const ticket = review(page);
+  await expect(ticket.getByRole('button', { name: 'Assignee: Claude Code', exact: true })).toBeVisible();
+  await ticket.locator('.request-details > summary').click();
+  await expect(ticket.getByRole('button', { name: 'Reviewer: Admin', exact: true })).toBeVisible();
+  await openPage(page, 'Board');
+  await expect(lane(page, 'Working').getByRole('button', { name: 'Assignee: Claude Code, reviewer Admin (you)', exact: true })).toBeVisible();
 });
 Then('the ticket is with {string}', ({ page }, name: string) => expect(review(page).getByRole('button', { name: new RegExp(`^Assignee: ${name}(, waiting for (you|them))?$`) })).toBeVisible());
 Then('the ticket says {string}', ({ page }, status: string) => expect(review(page).getByText(status, { exact: true }).first()).toBeVisible({ timeout: 45_000 }));

@@ -188,6 +188,15 @@ func TestAgentTicketNamesTheAgent(t *testing.T) {
 	}
 }
 
+func TestConnectedAgentStartsForItsUser(t *testing.T) {
+	w := newLeakWorld(t)
+	id := w.ticket("alice", "", "widget", "Paint")
+	answer := w.asAgent(aliceHere, "PUT", "/v1/threads/"+id+"/agent", `{"agent":"automatic"}`)
+	if answer.Code != http.StatusOK || !strings.Contains(answer.Body.String(), `"owner":"alice"`) {
+		t.Fatalf("connected agent start: %d %s", answer.Code, answer.Body)
+	}
+}
+
 func TestAgentStartsWorkOnlyThroughATicket(t *testing.T) {
 	w := newLeakWorld(t)
 	thread, _ := w.run("alice", "widget", "Paint")

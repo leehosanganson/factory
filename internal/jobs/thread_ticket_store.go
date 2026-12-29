@@ -121,7 +121,7 @@ func (s *SQLiteStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, op
 	}
 	jobID := ""
 	if request, ok := assignmentRequest(current, agent); ok && start && !repeatsAssignment(current, key, agent) {
-		if jobID, err = s.admitMemberTx(ctx, tx, id, actorID, request, len(current.Jobs)+1); err != nil {
+		if jobID, err = s.admitMemberTx(ctx, tx, id, actorID, actorID, request, len(current.Jobs)+1); err != nil {
 			return AgentAssignment{}, err
 		}
 	}
@@ -144,7 +144,7 @@ func (s *SQLiteStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, op
 }
 
 // admitMemberTx admits a Thread Job with the capacity, position and history steps of AdmitThreadAs.
-func (s *SQLiteStore) admitMemberTx(ctx context.Context, tx *sql.Tx, threadID, submitter string, request Request, position int) (string, error) {
+func (s *SQLiteStore) admitMemberTx(ctx context.Context, tx *sql.Tx, threadID, submitter, starter string, request Request, position int) (string, error) {
 	jobID, err := s.enqueueTicketJobTx(ctx, tx, submitter, request)
 	if err != nil {
 		return "", err
@@ -155,7 +155,7 @@ func (s *SQLiteStore) admitMemberTx(ctx context.Context, tx *sql.Tx, threadID, s
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_jobs(thread_id,job_id,position,created_at) VALUES(?,?,?,?)`, threadID, jobID, position, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
 		return "", errors.New("persist SQLite Thread membership")
 	}
-	return jobID, nil
+	return jobID, recordStarterTx(ctx, tx, threadID, starter, false)
 }
 
 func (s *SQLiteStore) enqueueTicketJobTx(ctx context.Context, tx *sql.Tx, submitter string, request Request) (string, error) {
@@ -376,7 +376,7 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 	}
 	jobID := ""
 	if request, ok := assignmentRequest(current, agent); ok && start && !repeatsAssignment(current, key, agent) {
-		if jobID, err = s.admitMemberTx(ctx, tx, id, actorID, request, len(current.Jobs)+1); err != nil {
+		if jobID, err = s.admitMemberTx(ctx, tx, id, actorID, actorID, request, len(current.Jobs)+1); err != nil {
 			return AgentAssignment{}, err
 		}
 	}
@@ -396,7 +396,7 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 }
 
 // admitMemberTx admits a Thread Job with the capacity, position and history steps of Thread admission.
-func (s *PostgresStore) admitMemberTx(ctx context.Context, tx *sql.Tx, threadID, submitter string, request Request, position int) (string, error) {
+func (s *PostgresStore) admitMemberTx(ctx context.Context, tx *sql.Tx, threadID, submitter, starter string, request Request, position int) (string, error) {
 	if err := cancelQueuedDelivery(ctx, tx, threadID); err != nil {
 		return "", err
 	}
@@ -410,7 +410,7 @@ func (s *PostgresStore) admitMemberTx(ctx context.Context, tx *sql.Tx, threadID,
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_jobs(thread_id,job_id,position) VALUES($1,$2,$3)`, threadID, jobID, position); err != nil {
 		return "", errors.New("persist PostgreSQL Thread membership")
 	}
-	return jobID, nil
+	return jobID, recordStarterTx(ctx, tx, threadID, starter, true)
 }
 
 func (s *PostgresStore) enqueueTicketJobTx(ctx context.Context, tx *sql.Tx, submitter string, request Request) (string, error) {

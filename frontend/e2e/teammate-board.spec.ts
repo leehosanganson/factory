@@ -101,13 +101,13 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await expect(page.getByText('send a follow-up', { exact: false })).toHaveCount(0);
       const waitingCard = page.locator(`[data-thread-id="${waitingThreadID}"]`).locator('xpath=ancestor::article[1]');
       await expect(waitingCard.locator('.ticket-open')).toHaveText(waitingThread.title);
-      // A card has one face: the assignee's. Which agent works on it is in the ticket.
-      await expect(waitingCard.locator('.ticket-owner')).toHaveAccessibleName(/^Carol Chen/);
+      // A card has one face: the agent's. Its name also says who looks after the ticket.
+      await expect(waitingCard.locator('.ticket-agent')).toHaveAccessibleName(/Claude Code.*reviewer Carol Chen/);
       const progress = waitingCard.locator('.ticket-progress');
       // The Working lane says the state, so the card does not repeat it.
       await expect(progress.locator('.ticket-state')).toHaveCount(0);
-      await expect(progress.locator('.ticket-face')).toHaveCount(1);
-      await expect(progress.locator('.agent-face')).toHaveCount(0);
+      await expect(progress.locator('.agent-face')).toHaveCount(1);
+      await expect(progress.locator('.ticket-owner')).toHaveCount(0);
       const label = waitingCard.locator('.ticket-label');
       expect(await label.evaluate(el => el.scrollWidth <= el.clientWidth && el.clientHeight < 40)).toBe(true);
       await expect(waitingCard.getByText('Needs your answer', { exact: false })).toHaveCount(0);
