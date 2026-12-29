@@ -545,6 +545,9 @@ func (h *Handler) harnessReady() bool {
 
 // readyOnLocked checks the choice in use on this Worker, not a check passed elsewhere.
 func (h *Handler) readyOnLocked(workerID string, agent *agentHarness) bool {
+	if h.needsWorkerUpdateLocked(agent) {
+		return false
+	}
 	if agent.settings.Revision == 0 {
 		return h.config.HarnessSettingsFile == ""
 	}
