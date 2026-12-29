@@ -171,13 +171,13 @@ func (l *livePages) open(ctx context.Context, pages notebookPages, notebook, pag
 // imports a change made on disk since as a disk step. A new session lists the page's active
 // delegations.
 func (l *livePages) ensure(ctx context.Context, pages notebookPages, notebook, pagePath string) (*liveSession, error) {
-	if live := l.lookup(notebook, pagePath); live != nil {
-		return live, nil
-	}
 	if l.refuse != nil {
 		if err := l.refuse(ctx, notebook); err != nil {
 			return nil, err
 		}
+	}
+	if live := l.lookup(notebook, pagePath); live != nil {
+		return live, nil
 	}
 	text, hash, err := readLivePage(ctx, pages, notebook, pagePath)
 	if err != nil {
@@ -721,6 +721,10 @@ func (h *Handler) checkpointLive(ctx context.Context, live *liveSession, explici
 				c.Label = mark.Agent.Name
 			}
 			people = append(people, c)
+		}
+		// A delayed save can outlive the notebook's stay on this Worker.
+		if err := h.refuseInDatabase(ctx, live.notebook); err != nil {
+			return livepage.SaveResponse{}, err
 		}
 		_, err := h.pages.Save(ctx, live.notebook, live.page, state.Text, live.diskHash, projectsfolder.EncodeContributors(people))
 		if errors.Is(err, projectsfolder.ErrPageChanged) && attempt == 0 {

@@ -410,6 +410,50 @@ func TestPostgresNoRunStartsInTheOldFolder(t *testing.T) {
 	}
 }
 
+func TestPostgresOpenEditorStopsWhenNotebookMoves(t *testing.T) {
+	store, db := newPostgresAPIDatabase(t, 4, restjobs.Config{QueueCapacity: 8, MaxConcurrentJobs: 2, MaxRecords: 16, MaxEventsPerJob: 8, MaxTaskBytes: 1024})
+	x := newLiveHarness(t, "abc")
+	x.handler.keepNotebooksIn(store)
+	x.handler.pages = x.pages
+	open := x.open("admin")
+	x.mustStep("admin", open, 0, "first", `[3,[0,"d"]]`)
+	if err := store.CreateNotebook(t.Context(), "plan", "Plan"); err != nil {
+		t.Fatal(err)
+	}
+	x.handler.pages = x.handler.backend
+	if _, err := x.handler.pages.Save(t.Context(), "plan", "pages/welcome.md", "abc", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE factory_notebook_homes SET home='worker',state='frozen' WHERE notebook='plan'`); err != nil {
+		t.Fatal(err)
+	}
+	if status, data := x.step("admin", open, 1, "late", `[4,[0,"e"]]`); status != 409 {
+		t.Errorf("typing while frozen: %d %s", status, data)
+	}
+	if _, err := x.handler.live.ensure(t.Context(), x.handler.pages, "plan", "pages/welcome.md"); !refusedAs(err, "notebook_busy") {
+		t.Errorf("reusing the frozen session: %v", err)
+	}
+	if _, err := db.Exec(`UPDATE factory_notebook_homes SET home='database',state='ready' WHERE notebook='plan'`); err != nil {
+		t.Fatal(err)
+	}
+	live := x.handler.live.lookup("plan", "pages/welcome.md")
+	if _, err := x.handler.checkpointLive(t.Context(), live, false); !refusedAs(err, "not_available") {
+		t.Errorf("delayed save after the switch: %v", err)
+	}
+	if _, text, err := store.ReadNote(t.Context(), "plan", "pages/welcome.md"); err != nil || text != "abc" {
+		t.Errorf("database page after the delayed save: %q, %v", text, err)
+	}
+}
+
+func TestPostgresConnectedAgentCannotCreateDatabasePage(t *testing.T) {
+	s := newNoteServer(t)
+	x := newLiveHarness(t, "")
+	x.handler.keepNotebooksIn(s.store)
+	if status, data := x.sendAgent("PUT", agentPagePath, pageBody("# Tools\n", "")); status != 422 || !strings.Contains(string(data), "not_available") {
+		t.Errorf("agent create: %d %s", status, data)
+	}
+}
+
 func TestPostgresANotebookBeingCopiedIsReadOnly(t *testing.T) {
 	s := newNoteServer(t)
 	s.want(200, "", "PUT", planPage, saveBody("half a copy", ""))

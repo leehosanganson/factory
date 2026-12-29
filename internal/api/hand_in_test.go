@@ -331,6 +331,51 @@ func TestPostgresHandInAndCancellation(t *testing.T) {
 	}
 }
 
+func TestPostgresHandInCannotCreateDatabasePage(t *testing.T) {
+	test := newHandInTest(t)
+	claim, _ := test.run()
+	if err := test.store.CreateNotebook(t.Context(), "plan", "Plan"); err != nil {
+		t.Fatal(err)
+	}
+	test.h.keepNotebooksIn(test.store)
+	answer := test.finished(claim, note("decision.md", "# Decision"))
+	if !strings.Contains(answer, "`decision.md`: the notes cannot take it") {
+		t.Errorf("answer: %s", answer)
+	}
+}
+
+func TestPostgresHandInRetryChecksOriginalNotebook(t *testing.T) {
+	test := newHandInTest(t)
+	claim, _ := test.run()
+	file := note("decision.md", "# Decision")
+	test.notes.down = true
+	if code, _ := test.finish(claim, "succeeded", file); code != http.StatusServiceUnavailable {
+		t.Fatalf("first attempt: %d", code)
+	}
+	test.notes.down = false
+	// A new destination is available, but the retry remembers the original one.
+	if err := test.store.ChangeProjectGroups(t.Context(), "admin", func(ctx context.Context, tx *restjobs.ProjectGroupTx) error {
+		groups, err := tx.StoredProjectGroups(ctx)
+		if err != nil {
+			return err
+		}
+		return tx.PlaceFolder(ctx, "garden", groups[0].ID, false)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	test.h.folders.sync(folderSyncRequest{WorkerID: "http-worker", BootID: "http-boot", Projects: []FolderProject{
+		{Name: "plan", State: "ready", Kind: "notebook", Versioned: true},
+		{Name: "garden", State: "ready", Kind: "notebook", Versioned: true},
+	}})
+	if _, err := test.store.SetProjectAccess(t.Context(), restjobs.ProjectAccessChange{Alias: "plan", Limited: true, Members: []string{"bob"}, ChangedBy: "admin"}); err != nil {
+		t.Fatal(err)
+	}
+	answer := test.finished(claim, file)
+	if len(test.notes.pages) != 0 || !strings.Contains(answer, "`decision.md`: the person who asked may not open this project any more") {
+		t.Errorf("notes %v, answer %q", test.notes.pages, answer)
+	}
+}
+
 func TestPostgresHandInNeedsAccess(t *testing.T) {
 	const gone = "the person who asked may not open this project any more"
 	for name, lose := range map[string]func(*handInTest){

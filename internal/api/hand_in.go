@@ -301,6 +301,10 @@ func (r *handInRun) note(ctx context.Context, position int, head, title, body st
 	if notebook, err = r.records.PlaceHandIn(r.attempt, position, notebook); err != nil {
 		return "", err
 	}
+	// A retry keeps the first destination, even if another notebook was chosen today.
+	if !r.person.CanOpen(notebook) {
+		return "", handInRefused("the person who asked may not open this project any more")
+	}
 	content := head + "# " + title + "\n"
 	if body != "" {
 		content += "\n" + body + "\n"
@@ -326,7 +330,7 @@ func (r *handInRun) note(ctx context.Context, position int, head, title, body st
 				return "", handInRefused(handInReasons[restjobs.HandInTooLarge])
 			case "notebook_full", "notebook_too_large":
 				return "", handInRefused("the notes have no room left")
-			case "invalid", "unsupported", "not_notebook", "not_found":
+			case "invalid", "unsupported", "not_notebook", "not_found", notebookNotAvailableCode:
 				return "", handInRefused("the notes cannot take it")
 			default:
 				return "", err
@@ -354,6 +358,9 @@ func (r *handInRun) made(ctx context.Context, title string, ref restjobs.AssetRe
 
 // newAgentPage makes a page that an agent wrote for a person. It never changes a page that is there.
 func (h *Handler) newAgentPage(ctx context.Context, notebook, pagePath, content, person string, agent ActingAgent) (json.RawMessage, error) {
+	if err := h.refuseInDatabase(ctx, notebook); err != nil {
+		return nil, err
+	}
 	credit := h.contribution(person, "")
 	credit.Agent, credit.Label, credit.Direct = "connected-"+agent.ID, agent.Name, true
 	return h.pages.Save(ctx, notebook, pagePath, content, "", projectsfolder.EncodeContributors([]projectsfolder.Contribution{credit}))

@@ -381,14 +381,7 @@ func (h *Handler) refuseInDatabase(ctx context.Context, notebook string) error {
 	return err
 }
 
-// inDatabase reports whether the calls of a route say by themselves what a notebook of the database can do. Typing in a
-// live page is one too: it needs an open page, which livePages.ensure refuses, so it does not ask the database each time.
+// inDatabase reports whether the route's own calls enforce the notebook's location.
 func (route notebookRoute) inDatabase() bool {
-	switch {
-	case route.live == "steps" || route.live == "presence":
-		return true
-	case route.live != "" || route.result != "" || route.delegations || route.download || route.docx || route.pictures || route.sources:
-		return false
-	}
-	return true
+	return route.live == "" && route.result == "" && !route.delegations && !route.download && !route.docx && !route.pictures && !route.sources
 }
