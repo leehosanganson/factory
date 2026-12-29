@@ -47,11 +47,29 @@ test('the list distinguishes running, skipped and canceled checks on a phone', a
   expect(await list.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
 });
 
-test('an older result explains how to finish safely', async ({ page }) => {
-  await openReview(page, { jobs: [result({ pull_request: { ...pull, commit: undefined, can_merge: false } })] });
-  await expect(review(page).getByText(/Factory did not record the commit.*GitHub.*operator.*close/i)).toBeVisible();
-  await expect(review(page).getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
+for (const failed of [false, true]) test(`missing commit instructions stay with the result, failed follow-up: ${failed}`, async ({ page }) => {
+  const jobs = [result({ pull_request: { ...pull, commit: undefined, can_merge: false } })];
+  if (failed) jobs.push(result({ id: 'run-2', status: 'failed', reply: 'The second try stopped.', pull_request: undefined, changes: undefined, verification: undefined }));
+  await openReview(page, { jobs, thread: failed ? { outcome: 'failed', failure_reason: 'The agent stopped.' } : {} });
+  const instructions = review(page).getByText(/Factory cannot show the recorded commit.*GitHub.*operator.*close/i);
+  await expect(instructions).toBeVisible();
+  await expect(review(page).getByRole('listitem').filter({ hasText: 'Changed the greeting.' })).toContainText('Factory cannot show the recorded commit');
+  await expect(review(page).getByRole('button', { name: /^Approve/ })).toHaveCount(0);
 });
+
+for (const width of [320, 390]) for (const status of ['Not checked', 'Checks off']) {
+  test(`a changed head overrides stale merge permission and preserves ${status} at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const limitations = status === 'Checks off' ? ['You chose to check this project yourself.'] : [];
+    const pull_request = { ...pull, head: 'ccd1122', can_merge: true };
+    await openReview(page, { jobs: [result({ pull_request, verification: { checks: [], limitations } })] });
+    const row = review(page).getByRole('region', { name: 'Decision', exact: true });
+    await expect(row.getByText('Pull request now at ccd1122')).toBeVisible();
+    await expect(review(page).getByRole('button', { name: /^Approve/ })).toHaveCount(0);
+    expect(await row.ariaSnapshot()).toContain(status);
+    expect((await row.getByText(status, { exact: true }).boundingBox())!.width).toBeLessThanOrEqual(1);
+  });
+}
 
 test('a projects folder can be approved again after a branch change', async ({ page }) => {
   const mock = await openReview(page, { jobs: [result({ pull_request: undefined, folder_result: { project: 'site', branch: 'factory/x', can_approve: true } })] });

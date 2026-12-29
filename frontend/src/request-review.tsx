@@ -1129,8 +1129,12 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   </>;
   // Something waits for this person's decision, so the row is there.
   const deciding = approvable || notesRow || (held && open) || !!moved;
-  const pull = job?.pull_request;
-  const unrecorded = open && pull && !pull.commit && !pull.can_merge && !cr.gitlab && pull.review?.state !== 'merged' && pull.review?.state !== 'closed';
+  // Only the newest successful change can still need a merge after a follow-up.
+  const result = !target && !pendingAnswer && !cr.gitlab && (key === 'review' || key === 'failed' || key === 'stopped')
+    ? [...threadJobs].reverse().find(row => row.status === 'succeeded' && (row.pull_request || row.changes?.length || row.folder_result)) : undefined;
+  const pull = result?.pull_request;
+  const missingCommit = pull && !pull.commit && !pull.can_merge && pull.review?.state !== 'merged' && pull.review?.state !== 'closed' ? result : undefined;
+  const instructions = <p className="check-next">Factory cannot show the recorded commit. Merge on GitHub and ask an operator to close the ticket.</p>;
   const canStop = job?.can_stop && (key === 'working' || key === 'queued' || threadStopping) && (job.status === 'queued' || job.status === 'running') && !job.interrupted;
   if (!job) return <Discussion {...review} {...frame} answering={false} todo={todo}/>;
   const current = <>
@@ -1153,7 +1157,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
     {copy && !delivery && <div className="copy-line"><Icon name="clock" className="state-failed"/><span>{thread.failure_reason || job.failure_reason || (key === 'stopped' ? 'Stopped' : 'Run failed')}</span><span className="muted">Unfinished</span></div>}
     {!copy && reasonFirst && said}
     {!copy && nextStep && <p className="check-next">{nextStep}</p>}
-    {unrecorded && <p className="check-next">Factory did not record the commit, so merge on GitHub and ask an operator to close the ticket.</p>}
+    {job === missingCommit && instructions}
     <Attempt key={job.id} job={job} review={review} index={threadJobs.length - 1} />
     {earlierChange && <div className="decision-actions">{currentActions}</div>}
   </>;
@@ -1189,10 +1193,11 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
     </section>
   );
   return <Discussion {...review} {...frame} agent={agent} noteJobs={waiting && waiting !== job ? [job, waiting] : [job]}
-    actionable={(notesWait || !waiting ? notesResult?.job : undefined) ?? target ?? (canStop || (held && open) ? job : undefined)}
+    actionable={(notesWait || !waiting ? notesResult?.job : undefined) ?? target ?? missingCommit ?? (canStop || (held && open) ? job : undefined)}
     run={item => {
       if (item === earlierChange) return decision;
       if (item === earlierNotes) return <section className="decision-block" aria-label="Earlier result"><NotesReview review={review} notes={notesResult!}/></section>;
+      if (item !== job && item === missingCommit) return <section className="decision-block" aria-label="Earlier result">{instructions}<ResultLinks job={item} secondary /></section>;
       if (item !== job) return null;
       return earlierChange ? <section className="decision-block" aria-label="Latest run">{current}</section> : decision;
     }}
