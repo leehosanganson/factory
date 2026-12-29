@@ -1624,10 +1624,14 @@ func (v viewer) NotebookNames() []string { return notebookNames(v.Notebooks()) }
 
 // AskNotebook asks the Worker about a notebook the person may open. The bool is false when it did not answer.
 func (v viewer) AskNotebook(ctx context.Context, kind, name string) (json.RawMessage, bool) {
+	return v.askNotebook(ctx, kind, name, map[string]string{})
+}
+
+func (v viewer) askNotebook(ctx context.Context, kind, name string, args map[string]string) (json.RawMessage, bool) {
 	if !v.CanOpen(name) {
 		return nil, false
 	}
-	data, err := v.h.backend.callNotebook(ctx, kind, name, map[string]string{})
+	data, err := v.h.backend.callNotebook(ctx, kind, name, args)
 	return data, err == nil
 }
 

@@ -261,6 +261,12 @@ func (f *Folder) PagesWithLinks(ctx context.Context, name string) (PageList, map
 	if err != nil {
 		return PageList{}, nil, err
 	}
+	links, err := list.FileLinks(ctx, contents)
+	return list, links, err
+}
+
+// FileLinks resolves notebook links from the same scan used for asset IDs.
+func (list PageList) FileLinks(ctx context.Context, contents map[string]string) (map[string][]string, error) {
 	files := make(map[string]bool, len(list.Pages)+len(list.Pictures))
 	names := make(map[string]string, 2*len(list.Pages))
 	for _, page := range list.Pages {
@@ -279,7 +285,7 @@ func (f *Folder) PagesWithLinks(ctx context.Context, name string) (PageList, map
 	links, total := map[string][]string{}, 0
 	for _, page := range list.Pages {
 		if err := ctx.Err(); err != nil {
-			return PageList{}, nil, err
+			return nil, err
 		}
 		own := strings.TrimPrefix(page.Path, notebookPagesDir+"/")
 		var found []string
@@ -303,7 +309,7 @@ func (f *Folder) PagesWithLinks(ctx context.Context, name string) (PageList, map
 			links[page.Path] = found
 		}
 	}
-	return list, links, nil
+	return links, nil
 }
 
 // textLink is one link of a page: the file its address names, or the name written as [[name]]. A shown one is a picture.

@@ -68,7 +68,7 @@ async function openCanvas(page: Page, { notes = plan, view = 'canvas', failed = 
   if (view === 'canvas') {
     if (page.viewportSize()!.width < 941) await page.getByRole('button', { name: 'Project options' }).click();
     await page.getByRole('button', { name: 'Show canvas' }).click();
-    await expect(alone ? page.getByText('Nothing here yet.') : cards(page).first()).toBeVisible();
+    await expect(alone && !notes.length ? page.getByText('Nothing here yet.') : cards(page).first()).toBeVisible();
   }
   return state;
 }
@@ -196,6 +196,18 @@ for (const width of [1280, 390]) test.describe(`canvas at ${width}`, () => {
     await tool(page, 'Decisions').click();
     await expect(page.locator('.canvas-card[data-dim="true"]')).toHaveCount(0);
   });
+});
+
+test('asset links join two notes once in both directions', async ({ page }) => {
+  const notes = [{ file: 'one.md', title: 'First' }, { file: 'two.md', title: 'Second' }];
+  const assets = notes.map((note, i) => ({ ...note, kind: 'page', project: 'bakery', asset_id: 'A-' + (i + 1), links: ['A-' + (2 - i)] }));
+  await page.route('**/ui/api/v1/assets?links=bakery', route => route.fulfill({ json: { assets, incomplete: false } }));
+  await openCanvas(page, { alone: true, notes });
+  await expect(page.locator('.canvas-wires g')).toHaveCount(1);
+  for (const note of notes) {
+    await card(page, note.title).hover();
+    await expect(page.locator('.canvas-wires g[data-lit="true"]')).toHaveCount(1);
+  }
 });
 
 test('pointing at a card shows what it is linked to', async ({ page }) => {

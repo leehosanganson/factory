@@ -33,6 +33,7 @@ type assetRow struct {
 	// Done is only on a ticket.
 	Done *bool `json:"done,omitempty"`
 
+	Links   []string `json:"links,omitempty"`
 	changed time.Time
 }
 
@@ -42,7 +43,7 @@ type assetList struct {
 	Incomplete bool `json:"incomplete"`
 }
 
-// serveAssets lists the assets of one project, or those that ids names.
+// serveAssets lists a project, its visible links, or assets by ID.
 func (h *Handler) serveAssets(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
 	invalid := func() { writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.") }
 	query, err := url.ParseQuery(r.URL.RawQuery)
@@ -51,6 +52,10 @@ func (h *Handler) serveAssets(w http.ResponseWriter, r *http.Request, caller res
 		return
 	}
 	project, ids := query["project"], query["ids"]
+	graph := query.Has("links")
+	if graph {
+		project = query["links"]
+	}
 	person := h.viewer(r, caller)
 	var list assetList
 	switch {
@@ -59,7 +64,27 @@ func (h *Handler) serveAssets(w http.ResponseWriter, r *http.Request, caller res
 			writeNotFound(w)
 			return
 		}
-		list, err = h.projectAssets(r.Context(), person, project[0])
+		list, err = h.projectAssets(r.Context(), person, project[0], graph)
+	case len(query["linked_from"]) == 1:
+		number, ok := assetNumber(query.Get("linked_from"))
+		if !ok {
+			writeNotFound(w)
+			return
+		}
+		target, readErr := person.Asset(r.Context(), number)
+		if errors.Is(readErr, restjobs.ErrNotFound) {
+			writeNotFound(w)
+			return
+		}
+		if readErr != nil {
+			h.writeManagerError(w, readErr)
+			return
+		}
+		list, err = h.projectAssets(r.Context(), person, target.Project, true)
+		list.Assets = slices.DeleteFunc(list.Assets, func(row assetRow) bool { return !slices.Contains(row.Links, target.AssetID) })
+		for i := range list.Assets {
+			list.Assets[i].Links = nil
+		}
 	case len(ids) == 1 && ids[0] != "":
 		asked := strings.Split(ids[0], ",")
 		numbers := make([]int64, 0, len(asked))
@@ -99,7 +124,7 @@ func (h *Handler) namedAssets(ctx context.Context, person viewer, numbers []int6
 		}
 		list.Assets = append(list.Assets, row)
 	}
-	pages := h.askPages(ctx, person, notebooks)
+	pages := h.askPages(ctx, person, notebooks, false)
 	list.Assets = slices.DeleteFunc(list.Assets, func(row assetRow) bool {
 		if row.File == "" {
 			return false
@@ -127,7 +152,7 @@ func (h *Handler) namedAssets(ctx context.Context, person viewer, numbers []int6
 
 // projectAssets lists what the person may open in the project that holds the folder, newest first. What has no time comes
 // last.
-func (h *Handler) projectAssets(ctx context.Context, person viewer, folder string) (assetList, error) {
+func (h *Handler) projectAssets(ctx context.Context, person viewer, folder string, graph bool) (assetList, error) {
 	folders, err := person.foldersBeside(ctx, folder)
 	if err != nil {
 		return assetList{}, err
@@ -172,10 +197,10 @@ func (h *Handler) projectAssets(ctx context.Context, person viewer, folder strin
 			add(restjobs.AssetRef{Kind: restjobs.AssetCode, Ref: one}, assetRow{assetResponse: assetResponse{Project: one}})
 		}
 	}
-	pages := h.askPages(ctx, person, notebooks)
+	pages := h.askPages(ctx, person, notebooks, graph)
 	for _, notebook := range notebooks {
 		answer, answered := pages[notebook]
-		list.Incomplete = list.Incomplete || !answered || answer.truncated
+		list.Incomplete = list.Incomplete || !answered || answer.truncated || graph && answer.AssetLinks == nil
 		for _, page := range answer.Pages {
 			add(restjobs.AssetRef{Kind: restjobs.AssetPage, Ref: notebook + "/" + page.File},
 				assetRow{assetResponse: assetResponse{Title: cmp.Or(page.Title, page.File), Project: notebook, File: page.File}, Type: page.Type, changed: page.UpdatedAt})
@@ -200,6 +225,9 @@ func (h *Handler) projectAssets(ctx context.Context, person viewer, folder strin
 		rows, list.Incomplete = rows[:maxListedAssets], true
 	}
 	list.Assets = rows
+	if graph {
+		return visibleLinks(ctx, person, list, pages)
+	}
 	return list, nil
 }
 
@@ -222,8 +250,10 @@ func (h *Handler) nameCode(rows []assetRow) {
 
 // notebookFiles is a Worker's list of the pages and pictures of one notebook.
 type notebookFiles struct {
-	Pages []struct {
+	AssetLinks map[string][]int64 `json:"asset_links"`
+	Pages      []struct {
 		File      string    `json:"file"`
+		Links     []string  `json:"links"`
 		Title     string    `json:"title"`
 		Type      string    `json:"type"`
 		UpdatedAt time.Time `json:"updated_at"`
@@ -271,7 +301,7 @@ func (n notebookFiles) hasPage(file string) bool {
 }
 
 // askPages asks the notebooks together for their files. One that is not ready, or does not answer in time, is missing.
-func (h *Handler) askPages(ctx context.Context, person viewer, names []string) map[string]notebookFiles {
+func (h *Handler) askPages(ctx context.Context, person viewer, names []string, graph bool) map[string]notebookFiles {
 	ready := person.NotebookNames()
 	names = slices.DeleteFunc(slices.Clone(names), func(name string) bool { return !slices.Contains(ready, name) })
 	ctx, cancel := context.WithTimeout(ctx, assetPagesTimeout)
@@ -280,7 +310,11 @@ func (h *Handler) askPages(ctx context.Context, person viewer, names []string) m
 	var asking sync.WaitGroup
 	for i, name := range names {
 		asking.Go(func() {
-			data, ok := person.AskNotebook(ctx, "list_pages", name)
+			args := map[string]string{}
+			if graph {
+				args["links"] = "assets"
+			}
+			data, ok := person.askNotebook(ctx, "list_pages", name, args)
 			var files notebookFiles
 			if ok && json.Unmarshal(data, &files) == nil {
 				files.truncated = files.Truncated || len(files.Skipped) > 0

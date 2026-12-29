@@ -65,12 +65,16 @@ func TestNotebookCallsRoundTripThroughTheFolder(t *testing.T) {
 	if strings.Contains(string(listed.Data), `"links"`) {
 		t.Fatalf("a list that did not ask for links has them: %s", listed.Data)
 	}
-	if err := os.WriteFile(filepath.Join(root, made.Name, "pages", "links.md"), []byte("# Links\n[[budget]]\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, made.Name, "pages", "links.md"), []byte("# Links\n[[budget]]\n> [Old](#asset/A-42) [New](#asset/A-42) `[code](#asset/A-5)`\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	linked := deliverNow(ctx, root, notebookCallFor(t, "c2l", "list_pages", made.Name, map[string]string{"links": "true"}))
 	if !linked.OK || !strings.Contains(string(linked.Data), `"links":["budget.md"]`) {
 		t.Fatalf("list with links: %+v", linked)
+	}
+	assets := deliverNow(ctx, root, notebookCallFor(t, "c2a", "list_pages", made.Name, map[string]string{"links": "assets"}))
+	if !assets.OK || !strings.Contains(string(assets.Data), `"links.md":[42]`) {
+		t.Fatalf("asset links: %s", assets.Data)
 	}
 	if err := os.Remove(filepath.Join(root, made.Name, "pages", "links.md")); err != nil {
 		t.Fatal(err)

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
@@ -259,7 +260,37 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 		}
 		var list projectsfolder.PageList
 		var links map[string][]string
-		if args.Links == "true" {
+		// Only the Controller asks for asset numbers. Never pass unfiltered IDs to a browser.
+		var assets map[string][]int64
+		if args.Links == "assets" {
+			var contents map[string]string
+			list, contents, err = folder.PagesWithText(ctx, call.Notebook)
+			if err != nil {
+				return nil, err
+			}
+			links, err = list.FileLinks(ctx, contents)
+			assets = make(map[string][]int64)
+			remaining := 2000
+			for _, page := range list.Pages {
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
+				file := notebookPageFor(page).File
+				seen := map[int64]bool{}
+				restjobs.VisitAssetLinks(projectsfolder.PageBody(contents[page.Path]), func(number int64) bool {
+					if !seen[number] {
+						if remaining == 0 {
+							list.Truncated = true
+							return false
+						}
+						seen[number] = true
+						assets[file] = append(assets[file], number)
+						remaining--
+					}
+					return true
+				})
+			}
+		} else if args.Links == "true" {
 			list, links, err = folder.PagesWithLinks(ctx, call.Notebook)
 		} else {
 			list, err = folder.ListPages(ctx, call.Notebook)
@@ -273,7 +304,11 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 			dto.Links = links[page.Path]
 			dtos = append(dtos, dto)
 		}
-		return json.Marshal(map[string]any{"pages": dtos, "pictures": list.Pictures, "truncated": list.Truncated, "skipped": list.Skipped})
+		answer := map[string]any{"pages": dtos, "pictures": list.Pictures, "truncated": list.Truncated, "skipped": list.Skipped}
+		if assets != nil {
+			answer["asset_links"] = assets
+		}
+		return json.Marshal(answer)
 	case "add_picture":
 		var args struct {
 			Upload string `json:"upload"`

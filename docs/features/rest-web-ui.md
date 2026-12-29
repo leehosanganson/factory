@@ -397,6 +397,10 @@ Every asset has one short ID, such as `A-142`: a ticket, a note, decision or res
 
 In a note or ticket comment, type `@` to link to an asset in the same project. Factory saves the title and ID as Markdown, for example `[Order the soil](#asset/A-142)`. While the link loads, you see the saved words. If the asset is gone or you cannot open it, those words stay plain text. Otherwise you see its type mark and current title. An empty circle means an open ticket and a checked circle means done. Hover or focus to see the type, ID, title and ticket state. Press the link to open the asset.
 
+**Linked from** on a ticket, note, decision, research page or schedule opens the notes and tickets that link here in this project. The first five show at once. A source appears only once, never on itself, and only if you can open it. The canvas joins the same cards with one line whichever way they link. Pictures open directly and code opens its project.
+
+Factory uses the ID, not the saved title. Links in quotes count, as do links added by hand to **Mentioned**. Fenced code and inline code do not count. A ticket contributes only text you can read, including comments and replies. Notes still show links by file or by name within the same notebook.
+
 An open ticket (in its window and on its full page), page and schedule shows its type and ID at the top right, such as **Decision A-142**. Press the ID to copy it. When the browser refuses to copy, the ID is selected instead. When the server cannot number an asset at the moment, only the type shows. A picture opens as the plain picture and code opens its project, so neither has a place for its ID.
 
 The list on **Assets** shows the ID of each asset. Type an ID in **Ctrl+K** or in the search field on **Assets** to find its asset, in capitals or not; Assets marks the ID it found. Assets searches the lists it has read, so a page beyond the first 200 of a notebook is found with Ctrl+K only.
@@ -406,6 +410,8 @@ The address `#asset/A-142` opens the asset and gives way to the asset's own addr
 `GET /v1/assets/{id}` answers the `kind` (`ticket`, `page`, `picture`, `schedule` or `code`), the project and what opens it: `id` for a ticket or schedule, `file` for a page or picture. Lists and single answers of tickets, pages, pictures and schedules carry the ID as `asset_id`, and `GET /v1/project-groups` carries those of code in `code`. An ID is given the first time an answer names the asset. The database keeps the IDs; a server without one starts again at 1 after a restart. An answer without `asset_id` means that the server could not read or give the ID.
 
 `GET /v1/assets?project=<folder>` lists the assets of the project that holds the folder, at most 1000 and at most 500 of them tickets, each with its title. `GET /v1/assets?ids=A-142,A-31` answers up to 100 assets by ID. Both leave out what you cannot see. `incomplete` says that a notebook did not answer within four seconds, or that there are more assets.
+
+`GET /v1/assets?linked_from=A-142` answers with sources from that same project list. `GET /v1/assets?links=<folder>` adds destination IDs to the list for the canvas. Both ends must be visible. Connected agents cannot use these asset queries. The Worker collects up to 2,000 distinct source and destination pairs per notebook. A partial read, including an older Worker, sets `incomplete`. An older server still shows the original note links.
 
 ## Weekly digest ("This week")
 

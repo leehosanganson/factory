@@ -24,6 +24,8 @@ import type { FormatAction } from './page-format';
 import { tableCsv } from './table-csv';
 import { notify } from './actions';
 import { announce, useAnnounce } from './announcer';
+import { Incoming } from './ticket-asset-lists';
+import { useAssetLinks } from './use-asset-links';
 import { AssetTag } from './asset-tag';
 import { MarkdownEditor } from './markdown-editor';
 import { EditorView } from '@codemirror/view';
@@ -306,7 +308,8 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   const holdRef = useRef(false);
   const holdTimer = useRef<number | undefined>(undefined);
   const pagePath = `/${encodeURIComponent(name)}/pages/${encodeURIComponent(file)}`;
-  const backlinks = useBacklinks(loaded ? pagePath : '');
+  const incoming = useAssetLinks('linked_from', loaded?.page.asset_id);
+  const backlinks = useBacklinks(loaded && (!loaded.page.asset_id || incoming.legacy) ? pagePath : '');
   const dirty = !liveSession && !!loaded && draft !== loaded.content;
   const title = loaded?.page.title || file;
   // Hide only the repeated Markdown title. Keep its exact spacing in saves and line references.
@@ -906,7 +909,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
             : <PageTypeButton type={pageType(draft)} disabled={saving || handing || offer !== null} onPick={changePageType} />}
           {updated && <time dateTime={updated.toISOString()} title={updated.toLocaleString()}>{updated.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</time>}
           <span className="note-space" />
-          {!preview && <PageOutline body={body} backlinks={backlinks.length} jump={jump} />}
+          {!preview && <PageOutline body={body} backlinks={incoming.assets.length || backlinks.length} jump={jump} />}
           {liveStatus && <LiveStatusWord status={liveStatus} />}
           {liveSession && livePeople && <CommentList session={liveSession} people={livePeople} />}
           <button type="button" aria-description={agent} title={`Assign to ${agent}`} className={live ? 'page-agent live' : 'page-agent'} ref={toolRef} disabled={saving || handing} aria-expanded={handing} onClick={() => setHanding(true)}>Assign</button>
@@ -1085,7 +1088,10 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
           </div>
         </section>
       )}
-      <LinkedFrom name={name} links={backlinks} />
+      {!loaded?.page.asset_id || incoming.legacy ? <LinkedFrom name={name} links={backlinks} />
+        : (incoming.assets.length > 0 || incoming.incomplete) && <div className="linked-from incoming-links" tabIndex={-1}>
+          <Incoming assets={incoming.assets} incomplete={incoming.incomplete}/>
+        </div>}
     </section>
   );
 }
