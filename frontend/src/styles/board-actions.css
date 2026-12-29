@@ -38,8 +38,6 @@
 .thread-review .task-reply > .markdown { grid-template-columns: minmax(0, 1fr); }
 .thread-review .task-reply :is(a, p, li, code) { overflow-wrap: anywhere; }
 .decision-actions .icon-action { width: 44px; }
-/* The mark reads before the decision, while the keyboard reaches Approve first. */
-.decision-actions > .check-mark { order: -1; }
 .close-options { position: relative; margin-left: auto; }
 /* On a ticket the menu stands beside the title, in line with Close above it. The keyboard still reaches it after the decision. */
 .thread-result { position: relative; }
@@ -87,6 +85,8 @@
   display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; padding: 6px 12px; min-height: 48px;
   border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow); color: var(--ink);
 }
+/* Above the row with Approve, which stays at the bottom of an open ticket. */
+@media (height >= 480px) { .workbench:has(.ticket-choice) .action-toast { bottom: calc(var(--decision-height, 0px) + var(--space-12)); } }
 .page-messages:has(> .action-toast):not(:has(> :not(:empty, .action-toast))), :is(.peek-messages, .frame-messages):has(> .action-toast:only-child) { display: contents; }
 .action-toast[data-toast="error"] { border-color: var(--bad-line); background: var(--bad-tint); }
 .action-toast > p { flex: 1 1 10rem; min-width: 0; margin: 0; overflow-wrap: anywhere; }

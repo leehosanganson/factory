@@ -275,7 +275,7 @@ for (const later of ['answered', 'failed'] as const) {
     await open(page, { repositories: ['local', 'site'], folderProjects: ['site'], mock, withThread: true, teammate: true });
     await page.locator('[data-thread-id="thread-1"]').click();
     const outcome = page.getByRole('region', { name: 'Outcome and next action' });
-    const approve = outcome.getByRole('button', { name: 'Approve', exact: true });
+    const approve = page.getByRole('button', { name: 'Approve earlier result', exact: true });
     await expect(approve).toBeVisible();
     await expect(outcome.getByText('Approve applies the change from an earlier run.')).toBeVisible();
     await expect(outcome.getByText('contact.html', { exact: true })).toBeVisible();
@@ -293,7 +293,7 @@ for (const later of ['answered', 'failed'] as const) {
     }
     await approve.click();
     await page.getByRole('button', { name: 'Approve anyway', exact: true }).click();
-    await expect(outcome.getByText('Applying…')).toBeVisible();
+    await expect(page.locator('.ticket-choice').getByText('Applying…')).toBeVisible();
     mock.pending = '';
     mock.applied = true;
     await expect(page.locator('.request-context')).toContainText('Done', { timeout: 10000 });

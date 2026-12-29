@@ -486,7 +486,7 @@ test('finished project checks name the checks in plain words and say when none w
   await page.getByText('Earlier attempts', { exact: true }).click();
   const jobs = page.locator('.thread-job');
   const outcome = jobs.nth(1).locator('.safe-outcome');
-  await expect(jobs.nth(1).locator('.check-mark')).toHaveAccessibleName(/^1 failed: .*Project tests passed$/);
+  await expect(jobs.nth(1).locator('.check-mark')).toHaveAccessibleName('1 of 4 failed');
   await expect(outcome.getByText('Project lint check failed.', { exact: true })).toBeVisible();
   await expect(outcome.getByText('Go code check did not finish.', { exact: true })).toBeVisible();
   await expect(outcome.getByText('Project build was canceled', { exact: true })).toBeVisible();
@@ -1020,6 +1020,6 @@ test('only an attempt with a pull request links to one', async ({ page }) => {
   await page.getByText('Earlier attempts', { exact: true }).click();
   const jobs = page.locator('.thread-job');
   await expect(jobs).toHaveCount(4);
-  await expect(jobs.nth(2).getByRole('link', { name: 'Open pull request #3' })).toBeVisible();
+  await expect(jobs.nth(2).getByRole('link', { name: 'Review changes, pull request #3' })).toBeVisible();
   for (const index of [0, 1, 3]) await expect(jobs.nth(index).getByRole('link')).toHaveCount(0);
 });

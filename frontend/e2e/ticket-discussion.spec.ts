@@ -13,9 +13,8 @@ test('one block keeps each run with its files, checks and actions, even without 
     verification: { checks: [{ name: 'lint', outcome: 'failed', output: 'Unexpected variable' }] } });
   await openReview(page, { jobs: [previous, current] });
   const sheet = review(page);
-  const run = sheet.locator('.thread-block').filter({ has: page.getByRole('button', { name: 'Approve', exact: true }) });
+  const run = sheet.locator('.thread-block').filter({ has: page.getByRole('region', { name: 'Outcome and next action' }) });
   await expect(run.locator('.discussion-byline')).toHaveText([/Codex/]);
-  await expect(run.getByRole('button', { name: 'Send back' })).toBeVisible();
   await expect(run.getByRole('region', { name: 'Project lint check output' })).toHaveText('Unexpected variable');
   await run.getByRole('button', { name: '2 files' }).click();
   await expect(run.locator('.result-files li')).toHaveText(['src/greet.go', 'README.md']);
@@ -71,8 +70,8 @@ test('the phone keeps the review tools on one row above the decision', async ({ 
   await page.setViewportSize({ width: 390, height: 844 });
   const changes = Array.from({ length: 5 }, (_, i) => ({ path: 'page-' + i + '.ts', added: 1 }));
   await openReview(page, { jobs: [result({ changes, verification: { checks: [{ name: 'build', outcome: 'failed' }] } })] });
-  const tools = review(page).locator('.decision-actions > :is(.check-mark, .result-place, .file-total, .ask-check)');
-  await expect(tools).toHaveCount(4);
+  const tools = review(page).locator('.ticket-choice .decision-actions > :is(.check-mark, .result-place)');
+  await expect(tools).toHaveCount(2);
   const sizes = await tools.evaluateAll(elements => elements.map(element => {
     const { y, height } = element.getBoundingClientRect();
     return { y: Math.round(y), height: Math.round(height) };

@@ -47,7 +47,8 @@ export function RequestPeek({ id, close: leave, children }: { id: string; close:
 
   return (
     <div className="peek-layer" ref={layer}>
-      <div className="peek-shade" aria-hidden="true" onClick={close}/>
+      {/* A press can make the pop-up shorter, so the second press of a double click may land out here. */}
+      <div className="peek-shade" aria-hidden="true" onClick={(event) => { if (event.detail < 2) close(); }}/>
       <div className="request-peek" role="dialog" aria-modal="true" aria-label="Ticket review" tabIndex={-1} ref={panel}>
         {/* Fixed messages must stay outside the size container, including on older Safari. */}
         <div className="page-messages peek-messages"><ToastSlot rank={2} /></div>

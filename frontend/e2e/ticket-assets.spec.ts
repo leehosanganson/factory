@@ -40,6 +40,8 @@ test('a Todo without assets can be edited entirely by keyboard, without duplicat
   const link = mentioned(page).getByRole('link');
   await expect(link).toHaveAttribute('href', '#notebook/site/plan.md');
   await expect(review(page).locator('.ticket-story + .ticket-side')).toContainText('Mentioned');
+  // The link appears optimistically, before the first save enables Add again.
+  await expect(add(page)).toBeEnabled();
   await add(page).press('Enter');
   await page.getByRole('searchbox').fill('release');
   await expect(page.getByRole('option')).toHaveCount(0);
@@ -177,7 +179,7 @@ for (const readOnly of [true, false]) test(readOnly ? 'readers can only open ass
   expect(await review(page).evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
-test('review keeps its decision and files but does not repeat visible links', async ({ page }) => {
+test('review keeps its decision and files, and only the row with Approve repeats a listed link', async ({ page }) => {
   const changed = (page: Page) => review(page).getByRole('region', { name: 'Changed' });
   const pull = { title: '', at: note.at, group: 'changed', kind: 'pull_request', number: 3, url: 'https://github.com/example/site/pull/3', state: 'open', removable: false };
   const assets = [pull, { group: 'changed', at: note.at, kind: 'download', files: 2, job_id: 'run-1', removable: false }, { ...pull, url: 'javascript:alert(1)' }, { kind: 'future' }];
@@ -185,7 +187,8 @@ test('review keeps its decision and files but does not repeat visible links', as
   await expect(changed(page).getByRole('link')).toHaveCount(2);
   await expect(changed(page).getByRole('button', { name: /Remove/ })).toHaveCount(0);
   await expect(changed(page).getByText('Open', { exact: true })).toBeVisible();
-  await expect(review(page).locator(`a[href="${pull.url}"]`)).toHaveCount(1);
+  await expect(review(page).locator(`.ticket-body a[href="${pull.url}"]`)).toHaveCount(1);
+  await expect(review(page).locator(`.ticket-choice a[href="${pull.url}"]`)).toHaveText('Review changes');
   await expect(review(page).locator('a[download]')).toHaveCount(1);
   await expect(changed(page).getByRole('link', { name: 'Download 2 files' })).toHaveAttribute('href', '/ui/api/v1/jobs/run-1/download');
   await expect(review(page).getByRole('button', { name: 'Approve', exact: true })).toBeVisible();

@@ -1052,7 +1052,7 @@ function App() {
     } finally { if (activeThreadID.current === id && mounted.current) setThreadPending(false); }
   }
   // A folder approval is queued. The normal ticket refresh reads the Worker's outcome.
-  async function approveThread(): Promise<ApproveOutcome> {
+  async function approveThread(wanted: () => boolean): Promise<ApproveOutcome> {
     if (!thread || requestStatus(thread).key === 'done') return { ok: false, code: 'thread_closed', message: 'This ticket is already completed.' };
     const id = thread.id; setThreadPending(true);
     const job = threadJobs.at(-1);
@@ -1061,7 +1061,7 @@ function App() {
     const documents = result && documentsResult(result);
     try {
       const outcome = await runAction({
-        inlineFailure: true,
+        inlineFailure: true, wanted,
         label: (answer) => answer.applying ? 'Approval sent' : documents ? 'Approved.' : answer.merged ? `Approved. Pull request #${merging?.pull_request?.number} merged.` : 'Approved. Ticket marked as done.',
         run: async () => {
           const branch = threadJobs.find((row) => row.folder_result?.can_approve)?.folder_result?.other_branch?.open;

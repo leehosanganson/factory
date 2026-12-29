@@ -77,7 +77,7 @@ async function openRequest(page: Page) {
 }
 
 const sheet = (page: Page) => page.locator('.thread-result');
-const approveButton = (page: Page) => sheet(page).getByRole('button', { name: /^(Approve|Merging…)$/ });
+const approveButton = (page: Page) => sheet(page).getByRole('button', { name: /^(Approve( earlier result)?|Merging…)$/i });
 // Nothing checked these results, so Approve asks first. approve-question.spec.ts covers the question itself.
 async function approveAnyway(page: Page) {
   await approveButton(page).click();
@@ -94,9 +94,9 @@ test.describe('Approve on the review sheet', () => {
     await card.getByRole('button', { name: 'Fix the footer' }).press('Enter');
     const approve = approveButton(page);
     await expect(approve).toHaveText('Approve');
-    const link = sheet(page).locator('.decision-actions').getByRole('link', { name: 'Review on GitHub (#3)' });
+    const link = sheet(page).locator('.decision-actions').getByRole('link', { name: 'Review changes, pull request #3' });
     await expect(link).toHaveAttribute('href', prLink);
-    await expect(link).toHaveText('#3');
+    await expect(link).toHaveText('Review changes');
     // The review happens here, so nothing says it waits on GitHub.
     await expect(sheet(page)).not.toContainText('Waiting for your review');
     await expect(sheet(page).locator('.outcome-sentence')).toHaveCount(0);
@@ -134,7 +134,7 @@ test.describe('Approve on the review sheet', () => {
     await signIn(page, submitterToken);
     await openRequest(page);
     await expect(sheet(page).getByText('Read only.')).toBeVisible();
-    await expect(sheet(page).getByRole('link', { name: 'Open pull request #3' })).toBeVisible();
+    await expect(sheet(page).getByRole('link', { name: 'Review changes, pull request #3' })).toBeVisible();
     await expect(approveButton(page)).toHaveCount(0);
   });
 
@@ -143,7 +143,7 @@ test.describe('Approve on the review sheet', () => {
     const mock = await mockRequest(page, { can_merge: true }, { readOnly: true, ownerMine: true });
     await signIn(page, submitterToken);
     await openRequest(page);
-    await expect(sheet(page).getByRole('link', { name: 'Open pull request #3' })).toBeVisible();
+    await expect(sheet(page).getByRole('link', { name: 'Review changes, pull request #3' })).toBeVisible();
     await approveAnyway(page);
     await expect(sheet(page).getByText('Merged pull request #3 (squash).')).toBeVisible();
     await expect(approveButton(page)).toHaveCount(0);
@@ -156,19 +156,18 @@ test.describe('Approve on the review sheet', () => {
       const mock = await mockRequest(page, { can_merge: true, review: { state: readOnly ? 'waiting' : 'approved' } }, { readOnly, ownerMine: true, followUp: true });
       await signIn(page, submitterToken);
       await openRequest(page);
-      const decision = sheet(page).locator('.decision-block').filter({ has: page.getByRole('button', { name: 'Approve', exact: true }) });
+      const decision = sheet(page).locator('.decision-block').filter({ has: page.locator('.approve-note') });
       await expect(approveButton(page)).toBeVisible();
       await expect(decision).toContainText('Approve merges the pull request from an earlier run.');
       await expect(decision).toContainText(readOnly ? 'Waiting for review.' : 'Approved on GitHub');
-      const result = readOnly ? sheet(page) : decision;
-      await expect(result.getByRole('link', { name: 'Open pull request #3' })).toHaveAttribute('href', prLink);
-      await expect(result.locator('.file-total')).toHaveText('1 file');
-      await expect(result.getByRole('link', { name: 'Open pull request #3' })).toHaveText('#3');
+      const link = sheet(page).locator('.ticket-choice').getByRole('link', { name: 'Review changes, pull request #3' });
+      await expect(link).toHaveAttribute('href', prLink);
+      await expect((readOnly ? sheet(page) : decision).locator('.file-total')).toHaveText('1 file');
       if (!readOnly) {
         const failed = sheet(page).locator('.thread-block[data-status=failed]');
         await expect(failed.getByRole('button', { name: 'Start again' })).toHaveClass(/secondary/);
         await expect(failed.getByRole('button', { name: 'Approve' })).toHaveCount(0);
-        await expect(decision.locator('.ticket-choice').getByRole('button').last()).toHaveText('Approve');
+        await expect(sheet(page).locator('.ticket-choice').getByRole('button').last()).toHaveText('Approve');
       }
       const request = page.waitForRequest(`**/threads/${id}/merge`);
       await approveAnyway(page);
@@ -230,7 +229,7 @@ test.describe('Approve on the review sheet', () => {
     await signIn(page, token);
     await page.evaluate((target) => { window.location.hash = target; }, `#request/${id}`);
     await expect(approveButton(page)).toHaveText('Approve');
-    await expect(sheet(page).locator('.decision-actions').getByRole('link', { name: 'Review on GitHub (#3)' })).toHaveAttribute('href', prLink);
+    await expect(sheet(page).locator('.decision-actions').getByRole('link', { name: 'Review changes, pull request #3' })).toHaveAttribute('href', prLink);
     await approveAnyway(page);
     await expect(sheet(page).getByRole('list', { name: 'Discussion' }).getByText('Merged pull request #3 (squash).')).toBeVisible();
     await expect(approveButton(page)).toHaveCount(0);
@@ -279,13 +278,14 @@ test.describe('Approve on the review sheet', () => {
       await signIn(page, submitterToken);
       await openRequest(page);
       await approveAnyway(page);
-      const error = sheet(page).locator('.decision-block [data-message="error"]');
+      const error = sheet(page).locator('.ticket-choice [data-message="error"]');
       await expect(error).toHaveText(refusal.message);
       await expect(page.locator('[data-announcer="assertive"]')).toContainText(refusal.message);
-      // The words sit under the buttons, and the link to GitHub stays.
-      const row = (await sheet(page).locator('.decision-actions:not(.ticket-choice)').boundingBox())!;
-      expect((await error.boundingBox())!.y).toBeGreaterThanOrEqual(row.y + row.height);
-      await expect(sheet(page).locator('.decision-actions').getByRole('link', { name: 'Review on GitHub (#3)' })).toBeVisible();
+      // The words sit above the buttons, and the link to GitHub stays.
+      const row = (await sheet(page).locator('.ticket-choice .decision-actions').boundingBox())!;
+      const words = (await error.boundingBox())!;
+      expect(words.y + words.height).toBeLessThanOrEqual(row.y);
+      await expect(sheet(page).locator('.ticket-choice').getByRole('link', { name: 'Review changes, pull request #3' })).toBeVisible();
       if (retry) {
         await expect(approveButton(page)).toHaveText('Approve');
         await expect(approveButton(page)).not.toHaveAttribute('aria-disabled');
@@ -402,7 +402,7 @@ test.describe('Approve on a phone', () => {
       // Past the two safe choices, to the last button.
       for (let press = 0; press < 3; press++) await page.keyboard.press('Tab');
       await page.keyboard.press('Enter');
-      await expect(sheet(page).locator('.decision-block [data-message="error"]')).toHaveText(mock.refuse.message);
+      await expect(sheet(page).locator('.ticket-choice [data-message="error"]')).toHaveText(mock.refuse.message);
       await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
       const results = await new AxeBuilder({ page }).include('.thread-result').withTags(['wcag2a', 'wcag2aa']).analyze();
       expect(results.violations).toEqual([]);

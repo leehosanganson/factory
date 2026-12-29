@@ -909,9 +909,10 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
   expect(threadID).toBeTruthy();
   const job = page.locator('.thread-job').first();
   await expect(page.locator('.thread-result .ticket-facts .status-chip')).toContainText('Ready to review', { timeout: 30_000 });
-  const passedCheck = job.getByRole('button', { name: '1 passed: Project check 1 passed', exact: true });
+  const row = page.getByRole('region', { name: 'Decision', exact: true });
+  const passedCheck = row.getByRole('button', { name: '1 passed: Project check 1 passed', exact: true });
   await expect(passedCheck).toBeVisible();
-  await expect(job.locator('.check-mark')).toHaveText('Project check 1');
+  await expect(row.locator('.check-mark')).toHaveText('Project check 1');
   await expect(job.locator('.diff-line, .change-bar')).toHaveCount(0);
   await expect(page.locator('.submitted-specification')).toContainText(sourceEditTask);
   await expect(page.locator('.ticket-board').getByText(sourceEditTask).first()).toBeVisible();
@@ -924,7 +925,7 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
   await expect(page.locator('.submitted-specification')).toContainText(sourceEditTask);
   await expect(page.locator('.submitted-specification script')).toHaveCount(0);
   await expect(passedCheck).toBeVisible();
-  await expect(job.locator('.check-mark')).toHaveText('Project check 1');
+  await expect(row.locator('.check-mark')).toHaveText('Project check 1');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: 'Ticket review' })).toHaveCount(0);
   await visitPage(page, 'Inbox');

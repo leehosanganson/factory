@@ -25,8 +25,8 @@
 .result-links { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
 .workbench .result-place { display: inline-flex; align-items: center; gap: 6px; min-width: 0; min-height: var(--button-height); padding: 0; background: none; color: var(--ink-soft); font-size: var(--text); font-weight: 500; text-decoration: none; }
 .workbench a.result-place { margin-inline: calc(-1 * var(--space-1)); padding-inline: var(--space-1); border-radius: var(--radius); }
-.workbench a.result-place:hover { background: var(--hover); color: var(--ink); }
-.result-place > :is(svg, .result-number) { flex: none; }
+.workbench a.result-place:hover { background: var(--hover); }
+.result-place > svg { flex: none; }
 .result-place-name { min-width: 0; overflow-wrap: anywhere; }
 .folder-result { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-width: 0; font-size: var(--text); }
 .folder-result[data-state="applied"] .result-place > svg:first-child { color: var(--ok); }
@@ -119,7 +119,7 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
 .workbench .thread-review .decision-actions .check-mark[data-check="passed"] > svg:first-child { color: var(--ok); }
 .workbench .thread-review .decision-actions .check-mark[data-check="failed"] > svg:first-child { color: var(--bad); }
 .workbench .thread-review .decision-actions > .download-link.icon-action:first-child { margin-inline-start: calc((20px - var(--icon-size)) / 2); }
-.workbench .decision-actions a.result-place:hover { text-decoration: underline; }
+.workbench .thread-review :is(.decision-actions, .result-links) a.result-place { color: var(--accent); text-decoration: underline; text-underline-offset: .2em; }
 .latest-label { border-top: 1px solid var(--line); padding-top: var(--space-3); font-weight: 500; }
 .decision-block .approve-note { color: var(--ink-soft); font-weight: 500; }
 .file-total { color: var(--muted); font-size: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -165,7 +165,7 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
 .workbench .request-peek {
   /* Clears a one-line page bar. A fixed value keeps the ticket still when the bar behind it grows. */
   --ticket-top: calc(61px + var(--space-3) + env(safe-area-inset-top));
-  inset: 0; margin: var(--ticket-top) auto auto; width: min(1080px, 94vw); height: fit-content; max-height: calc(100dvh - var(--ticket-top) - var(--space-8));
+  inset: 0; margin: var(--ticket-top) auto auto; width: min(1080px, 94vw); height: fit-content; max-height: min(calc(100dvh - var(--ticket-top) - var(--space-8)), calc(var(--visible-height, 100dvh) - var(--ticket-top)));
   border: 0; border-radius: var(--radius-lg); background: var(--paper); scroll-padding: 72px 0 96px;
 }
 /* A phone on its side has no height to spare for the page bar. */
@@ -186,7 +186,7 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
 .workbench .ticket-page > .thread-review { margin-inline: auto; max-width: 768px; background: transparent; }
 /* The heading receives reading focus, not a place in the Tab order. */
 .workbench h2[data-current-thread][tabindex="-1"]:focus { outline: none; box-shadow: none; }
-.workbench .thread-review .thread-result > h2[data-current-thread] { font: var(--type-ticket); margin: 0; letter-spacing: -.02em; }
+.workbench .thread-review .ticket-body > h2[data-current-thread] { font: var(--type-ticket); margin: 0; letter-spacing: -.02em; }
 .ticket-about { padding-bottom: 12px; border-bottom: 1px solid var(--divider); }
 /* The words of the first fact stand under the title; the ground of a pressed one reaches past it. */
 .thread-result .ticket-facts { margin: 8px 0 0 -6px; gap: 4px; }
@@ -197,12 +197,7 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
 }
 @media (--wide) {
   .workbench .ticket-page > .thread-review { padding-block: var(--space-8); }
-  /* Keep the links together: move the decision to its own line before the links wrap. */
-  .ticket-page .decision-block:has(> .decision-actions + .ticket-choice) { display: flex; flex-wrap: wrap; }
-  .ticket-page .decision-block:has(> .decision-actions + .ticket-choice) > :not(.decision-actions) { flex-basis: 100%; min-width: 0; }
-  .ticket-page .decision-actions:has(+ .ticket-choice) { align-self: center; }
-  .workbench .ticket-page .decision-actions + .ticket-choice { margin-left: auto; padding-block: 0; margin-bottom: 0; }
-  .workbench .ticket-page > .thread-review .thread-result > h2[data-current-thread] { font-size: 1.5rem; line-height: 1.25; letter-spacing: -.03em; }
+  .workbench .ticket-page > .thread-review .ticket-body > h2[data-current-thread] { font-size: 1.5rem; line-height: 1.25; letter-spacing: -.03em; }
 }
 .workbench .ticket-properties .thread-meta-line { display: inline; font: inherit; }
 .ticket-state:has(.state-done) { color: var(--ok); }
@@ -227,8 +222,59 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
 .workbench .ticket-about > :is(.thread-due, .thread-goal) { margin: var(--space-2) 0 0; padding: 12px; background: var(--well); border-radius: var(--radius-md); }
 .current-attempt .step-track { flex: 1; max-width: 200px; gap: 4px; }
 .current-attempt .step-track > span { flex: 1; width: auto; height: 6px; border-radius: 4px; }
-.workbench .decision-block .ticket-choice { justify-content: flex-end; gap: 8px; position: sticky; bottom: 0; z-index: 1; background: var(--paper); padding-block: 8px; margin-bottom: -8px; }
-.workbench .ticket-choice button { padding-inline: var(--space-3); min-height: var(--button-height); }
+/* The decision is the last part of the ticket and stays at the bottom while the rest scrolls. It takes its own room there, so it
+   never lies on the last line, and it holds the space below the ticket, so it does not move when the end is reached. */
+.ticket-choice {
+  position: sticky; bottom: var(--covered-bottom, 0px); z-index: 2; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2);
+  margin-top: var(--space-4); padding: 8px 0 max(8px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--paper);
+}
+.ticket-choice:focus { outline: 2px solid var(--focus); outline-offset: -2px; }
+.ticket-choice .decision-actions { column-gap: var(--space-2); }
+.decision-destination { flex: 1 1 4.5em; min-width: 4.5em; max-width: 15em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); font: var(--type-small); }
+@container ticket (860px <= width < 980px) {
+  .workbench .thread-review .ticket-choice .decision-actions :is(.check-mark, a.result-place) { padding-inline: 0; }
+  .ticket-choice .check-mark > svg { width: 16px; height: 16px; }
+  .workbench .ticket-choice .choice-buttons button { padding-inline: var(--space-2); }
+}
+@container ticket (width < 400px) {
+  .ticket-choice .decision-actions { column-gap: var(--space-1); }
+  .workbench .thread-review .ticket-choice .decision-actions :is(.check-mark, a.result-place) { gap: var(--space-1); padding-inline: 0; }
+  .ticket-choice .check-mark > svg { width: 16px; height: 16px; }
+}
+@container ticket (350px <= width < 400px) {
+  /* Keep both links and the destination together at the desktop caption size. */
+  .ticket-choice .decision-actions:has(a[href="#earlier-result"]) { --type-small: 400 .8125rem/1.125rem var(--font-ui); column-gap: var(--space-2); }
+  .ticket-choice .decision-actions:has(a[href="#earlier-result"]) .check-mark > svg:last-child { display: none; }
+}
+@container ticket (width <= 340px) {
+  .ticket-choice .check-mark > svg:last-child { display: none; }
+}
+.workbench .thread-review:has(> .thread-result > .ticket-choice) { padding-bottom: 0; }
+.workbench:has(.ticket-page .ticket-choice) main { margin-bottom: 0; padding-bottom: 0; }
+.ticket-choice > p { margin: 0; }
+.choice-buttons { display: flex; flex: 1 0 auto; align-items: center; justify-content: flex-end; gap: 8px; max-width: 100%; }
+.workbench .choice-buttons button { padding-inline: var(--space-3); min-height: var(--button-height); }
+/* What a press opens here must not fill the page: its words scroll and the buttons stay. */
+.ticket-choice > .safe-outcome, .ticket-choice #approve-question-why { max-height: calc(var(--visible-height, 100dvh) * .4); overflow-y: auto; }
+.ticket-choice #approve-question-why { max-height: calc(var(--visible-height, 100dvh) * .22); }
+.ticket-choice .approve-question { grid-template-columns: minmax(0, 1fr); scroll-margin-bottom: var(--space-2); }
+.ticket-choice .approve-question .actions { margin-top: 0; }
+@media (any-pointer: coarse) {
+  .workbench .ticket-choice :is(button, a, summary) { min-height: 44px; min-width: 44px; }
+}
+.workbench .ticket-choice > .safe-outcome { padding: 0; margin: 0; background: none; border: 0; }
+/* Two lines where one does not fit: what to look at, then the buttons over the whole width. */
+@container ticket (width < 560px) {
+  .choice-buttons { flex-basis: 100%; }
+  .workbench .choice-buttons button { flex: 1 1 0; min-width: 0; min-height: 44px; padding-inline: 8px; }
+}
+/* The keyboard stops above the row. The scrolling area itself keeps no room there: focus on the row would then move the page. */
+.workbench .ticket-body:has(+ .ticket-choice) :is(a, button, input, textarea, summary, [tabindex]) { scroll-margin-bottom: calc(var(--decision-height, 0px) + var(--space-2)); }
+.request-peek:has(.ticket-choice), html:has(.ticket-page .ticket-choice) { scroll-padding-bottom: 0; }
+/* On a short screen it is an ordinary last line, so it leaves the page to read. */
+:is(.request-peek, .ticket-page)[data-short] .ticket-choice { position: static; }
+.workbench .request-peek[data-short] { --ticket-top: 0px; max-height: var(--visible-height); }
+@media (height < 480px) { .ticket-choice { position: static; } }
 .workbench .thread-review .ticket-task { font: var(--type-read); }
 .workbench .thread-result .document-result { --page-edge: 0px; background: transparent; border: 0; padding: var(--space-1) 0; }
 .workbench .thread-result .document-result[data-notes] { padding-right: var(--space-6); }
@@ -247,8 +293,6 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
   .workbench .thread-review .decision-actions:has(> .ask-check) { column-gap: var(--space-1); }
   .workbench .thread-review .decision-actions:has(> .ask-check) > :is(.check-mark, .file-total, a.result-place) { padding-inline: 0; min-width: 44px; gap: var(--space-1); }
   .workbench .thread-review .decision-actions > .ask-check { padding-inline: var(--space-2); font: var(--type-small); }
-  .workbench .thread-result .ticket-choice button { flex: 1 1 calc(50% - 4px); min-width: 0; min-height: 44px; padding-inline: 8px; }
-  .workbench .decision-block .ticket-choice { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
   .workbench .thread-result .ticket-facts button { min-width: 44px; min-height: 44px; }
 }
 @media (prefers-reduced-motion: no-preference) {

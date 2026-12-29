@@ -325,7 +325,7 @@ test('a newer run shows its own text, never the text read from the run before it
   const run = (id: string, text: string) => result({ id, changes: [added('long.md', text, cut)], ...unchecked, pull_request: undefined, download: true, can_accept: true });
   const mock = await openReview(page, { jobs: [run('run-1', start)] });
   const drawn = page.locator('.current-attempt').getByRole('group', { name: 'Change to long.md' });
-  const mark = page.locator('.current-attempt .check-mark');
+  const mark = review(page).locator('.ticket-choice .check-mark');
   await expect(drawn).toContainText('The first end.');
   await expect(mark).toHaveCount(0);
   mock.jobs = [run('run-1', start), run('run-2', '# Short guide')];
@@ -357,7 +357,7 @@ test('documents need no other check, and Approve says so first', async ({ page }
 test('an approved document names who approved it, with the pull request as a small link', async ({ page }) => {
   await openReview(page, { thread: { completed_at: '2026-12-21T10:00:00Z' }, jobs: [result({ changes: [added('guide.md', guide)], ...unchecked, pull_request: { url: 'https://github.com/example/site/pull/3', number: 3, review: { state: 'merged', factory_by: 'Jo Lee' } } })] });
   await expect(review(page).locator('.outcome-sentence')).toHaveText('Approved by Jo Lee.');
-  await expect(review(page).locator('.decision-block').getByRole('link', { name: 'Open pull request #3' })).toBeVisible();
+  await expect(review(page).locator('.decision-block').getByRole('link', { name: 'Review changes, pull request #3' })).toBeVisible();
 });
 
 test('a note that was not sent still makes Approve ask', async ({ page }) => {

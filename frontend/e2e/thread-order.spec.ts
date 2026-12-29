@@ -208,7 +208,7 @@ test('the acting run and everything since it remain open', async ({ page }) => {
   const entries = entriesForReview();
   entries.push(...Array.from({ length: 6 }, (_, i) => note('later' + i, 'Later ' + i)));
   await openReview(page, { entries });
-  await expect(list(page).getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
+  await expect(list(page).getByText('README.md', { exact: true })).toBeVisible();
   await expect(blocks(page).filter({ hasText: /Later \d/ })).toHaveCount(6);
   await expect(blocks(page).last()).toContainText('I changed the greeting');
 });
@@ -263,8 +263,9 @@ for (const width of [390, 1280]) test(`Back restores the selected view, link and
   await settled(page);
   const link = blocks(page).filter({ hasText: 'Review pass 6' }).getByRole('link').nth(1);
   await link.evaluate(el => el.scrollIntoView({ block: 'center' }));
-  const before = (await link.boundingBox())!.y;
-  await link.click();
+  const box = (await link.boundingBox())!, before = box.y;
+  // A press by place: a second try of click() scrolls the link elsewhere first.
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await expect(page.getByRole('heading', { name: 'Bob Lee' })).toBeVisible();
   entries.push(note('new', 'Another comment'));
   await page.goBack();
