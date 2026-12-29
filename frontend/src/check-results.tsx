@@ -8,6 +8,10 @@ const checkWords: Record<string, string> = {
   not_completed: 'did not finish',
   not_run: 'did not run',
   canceled: 'was canceled',
+  cancelled: 'was cancelled',
+  unavailable: 'has no result',
+  skipped: 'was skipped',
+  running: 'is still running',
 };
 // Named project checks the Worker detected get plain labels. Generated check names (check-01) become "Project check 1" for everyone; operators also see the command each one ran.
 const namedCheckWords: Record<string, string> = {
@@ -23,11 +27,15 @@ export type CheckEvidence = { name: string; outcome: string; detail?: string; de
 
 export const checkLabel = (name: string) => namedCheckWords[name] ?? (/^check-\d+$/.test(name) ? `Project check ${Number(name.slice(6))}` : name);
 const checkCommand = (check: CheckEvidence) => (/^check-\d+$/.test(check.name) ? check.description : undefined);
-export const checkResult = (check: CheckEvidence) => `${checkLabel(check.name)} ${checkWords[check.outcome] ?? check.outcome}`;
+function outcomeWords(check: CheckEvidence) {
+  const words = checkWords[check.outcome] ?? check.outcome;
+  return check.name === 'tests' || check.name === 'website' ? words.replace(/^was /, 'were ').replace(/^has /, 'have ').replace(/^is /, 'are ') : words;
+}
+export const checkResult = (check: CheckEvidence) => `${checkLabel(check.name)} ${outcomeWords(check)}`;
 
 // checkSentence is a check on the operator's job detail page, which keeps the command on the line.
 export const checkSentence = (check: CheckEvidence) => {
-  const outcome = checkWords[check.outcome] ?? check.outcome;
+  const outcome = outcomeWords(check);
   const command = checkCommand(check);
   if (command)
     return (
@@ -75,7 +83,7 @@ function CheckRow({ check, command }: { check: CheckEvidence; command?: string }
   // The end that was kept can be blank. Then the row still opens, and "…" says that something was left out.
   const printed = !!check.output || !!check.output_truncated;
   const mark = ({ passed: 'check', failed: 'close' } as const)[check.outcome] ?? 'warning';
-  const word = ` ${checkWords[check.outcome] ?? check.outcome}`;
+  const word = ` ${outcomeWords(check)}`;
   const marked = ['passed', 'failed', 'not_completed'].includes(check.outcome);
   const row = (
     <>

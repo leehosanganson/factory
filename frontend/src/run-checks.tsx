@@ -84,11 +84,14 @@ export function useRunChecks(job?: Job, { words, asking = false }: { words?: Rec
   const said = words ? limitations.filter((limitation) => !saidByMark.includes(limitation)) : [];
   const count = problems.length ? problems.filter((check) => state?.tone !== 'failed' || check.outcome === 'failed').length : checks.length;
   const counted = state && `${count} ${state.word.toLowerCase()}`;
-  const summary = checks.length > 3 ? `${count} of ${checks.length} ${state?.word.toLowerCase()}` : `${counted}: ${checks.map(checkResult).join(', ')}`;
+  const missing = problems.length === 1 && state?.tone !== 'failed' ? checkResult(problems[0]) : undefined;
+  const summary = checks.length > 3
+    ? `${count} of ${checks.length} ${state?.word.toLowerCase()}${missing ? `: ${missing}` : ''}`
+    : `${counted}: ${checks.map(checkResult).join(', ')}`;
   const mark = !state || asking || job.failure_reason && !checks.length ? null : checks.length ? (
     <button type="button" className="check-mark" data-check={state.tone} aria-expanded={open} aria-controls={open ? panel : undefined} aria-label={summary} onClick={() => setOpenFor(open ? undefined : job.id)}>
       <Icon name={state.icon} />
-      <span>{checks.length === 1 && state.tone === 'passed' ? checkLabel(checks[0].name) : counted}</span>
+      <span>{checks.length === 1 && state.tone === 'passed' ? checkLabel(checks[0].name) : missing ?? counted}</span>
       <Icon name="chevronDown" />
     </button>
   ) : (

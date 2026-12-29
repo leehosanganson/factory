@@ -468,6 +468,7 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 		cancel()
 	}
 	githubReviewer, _ := publisher.(*restprovider.GitHubPublisher)
+	gitlabReviewer, _ := publisher.(*restprovider.GitLabPublisher)
 	apiHandler, err := restapi.New(manager, key, restapi.Config{
 		MaxRequestBodyBytes: config.Limits.RequestBodyBytes,
 		MaxTaskBytes:        config.Limits.TaskBytes,
@@ -475,6 +476,7 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 		DashboardOperatorID: dashboardOperatorID,
 		ProviderBackend:     config.Provider.Backend,
 		GitHubReviewer:      githubReviewer,
+		GitLabReviewer:      gitlabReviewer,
 		LivePeople: func() []restapi.Person {
 			people := principalPeople(config.Principals)
 			for i, p := range people {

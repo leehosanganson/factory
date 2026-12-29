@@ -209,6 +209,8 @@ func agentLabel(name string, statuses map[string]agentStatus) string {
 
 // ownerPullRequest is the published pull request a Job's owner can open.
 type ownerPullRequest struct {
+	Commit string                          `json:"commit,omitempty"`
+	Head   string                          `json:"head,omitempty"`
 	URL    string                          `json:"url"`
 	Number int                             `json:"number"`
 	Review *restprovider.PullRequestReview `json:"review,omitempty"`
@@ -216,12 +218,23 @@ type ownerPullRequest struct {
 	CanMerge bool `json:"can_merge,omitempty"`
 }
 
-// Enrich only the latest owner result, never board rows, shared links or earlier attempts.
+// Read only the latest or selected result, never board rows or shared links.
 func (h *Handler) loadReview(ctx context.Context, job restjobs.Snapshot, pr *ownerPullRequest) {
-	if pr == nil || job.Provider == nil || job.Provider.Provider != restjobs.ProviderGitHub {
+	if pr == nil || job.Provider == nil {
 		return
 	}
-	pr.Review = h.githubPublisherFor(job).Review(ctx, job.Provider.Repository, pr.Number)
+	if restprovider.ValidHeadSHA(job.Provider.Commit) {
+		pr.Commit = job.Provider.Commit
+	}
+	switch job.Provider.Provider {
+	case restjobs.ProviderGitHub:
+		pr.Review = h.githubPublisherFor(job).Review(ctx, job.Provider.Repository, pr.Number)
+		if pr.Review != nil {
+			pr.Head = pr.Review.Head
+		}
+	case restjobs.ProviderGitLab:
+		pr.Head = h.config.GitLabReviewer.MergeRequestHead(ctx, job.Provider.Repository, pr.Number, pr.URL)
+	}
 }
 
 // githubPublisherFor is the server-side GitHub client for a Job's pull request:
@@ -426,7 +439,7 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 	holds := restjobs.HoldsThread(caller.ID, snapshot.Thread.Submitter, snapshot.Thread.Owner)
 	folderJob, folderResult := h.threadFolderResult(snapshot)
 	pr := h.pullRequestJob(snapshot)
-	offerPR := pr != nil && snapshot.Thread.CompletedAt == nil && mayApprove(snapshot.Thread, caller) && safeMergeHead(pr, snapshot.Jobs[len(snapshot.Jobs)-1].ID)
+	offerPR := pr != nil && snapshot.Thread.CompletedAt == nil && mayApprove(snapshot.Thread, caller) && restprovider.ValidHeadSHA(pr.Provider.Commit)
 	acceptable := pr == nil && mayApprove(snapshot.Thread, caller) && h.waitingFolderChange(snapshot) == nil &&
 		restjobs.DeriveThreadState(restjobs.SummarizeThread(snapshot)) == restjobs.ThreadStateReview
 	for index, job := range snapshot.Jobs {

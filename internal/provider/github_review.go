@@ -17,6 +17,7 @@ type PullRequestReview struct {
 	By        string     `json:"by,omitempty"`
 	At        *time.Time `json:"at,omitempty"`
 	Base      string     `json:"base,omitempty"`
+	Head      string     `json:"-"`
 }
 
 type reviewCache struct {
@@ -35,31 +36,34 @@ func (g *GitHubPublisher) Review(ctx context.Context, repository string, number 
 	if g == nil || g.client == nil || g.token == "" || validateProviderURL(g.apiURL) != nil || !ValidRepository(repository) || number < 1 {
 		return nil
 	}
-	endpoint := g.pullEndpoint(repository, number)
-	g.reviews.Lock()
-	entry := g.reviews.entries[endpoint]
-	g.reviews.Unlock()
+	return g.reviews.lookup(ctx, g.pullEndpoint(repository, number), g.readReview)
+}
+
+func (c *reviewCache) lookup(ctx context.Context, endpoint string, read func(context.Context, string) *PullRequestReview) *PullRequestReview {
+	c.Lock()
+	entry := c.entries[endpoint]
+	c.Unlock()
 	if time.Now().Before(entry.expires) {
 		return &entry.review
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	review := g.readReview(ctx, endpoint)
+	review := read(ctx, endpoint)
 	if review == nil {
 		return nil
 	}
-	g.reviews.Lock()
-	defer g.reviews.Unlock()
-	if g.reviews.entries == nil {
-		g.reviews.entries = make(map[string]cachedReview)
+	c.Lock()
+	defer c.Unlock()
+	if c.entries == nil {
+		c.entries = make(map[string]cachedReview)
 	}
-	if len(g.reviews.entries) >= 500 {
-		for key := range g.reviews.entries {
-			delete(g.reviews.entries, key)
+	if len(c.entries) >= 500 {
+		for key := range c.entries {
+			delete(c.entries, key)
 			break
 		}
 	}
-	g.reviews.entries[endpoint] = cachedReview{*review, time.Now().Add(time.Minute)}
+	c.entries[endpoint] = cachedReview{*review, time.Now().Add(time.Minute)}
 	return review
 }
 
@@ -94,7 +98,10 @@ func (g *GitHubPublisher) readReview(ctx context.Context, endpoint string) *Pull
 		Merged   *bool      `json:"merged"`
 		MergedAt *time.Time `json:"merged_at"`
 		MergedBy reviewUser `json:"merged_by"`
-		Base     struct {
+		Head     struct {
+			SHA string `json:"sha"`
+		} `json:"head"`
+		Base struct {
 			Ref string `json:"ref"`
 		} `json:"base"`
 	}
@@ -136,6 +143,9 @@ func (g *GitHubPublisher) readReview(ctx context.Context, endpoint string) *Pull
 		if len(reviews) < 100 {
 			review := overallReview(latest)
 			review.Base = pr.Base.Ref
+			if ValidHeadSHA(pr.Head.SHA) {
+				review.Head = pr.Head.SHA
+			}
 			return review
 		}
 	}

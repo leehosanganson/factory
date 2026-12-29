@@ -21,6 +21,7 @@ const mergeToken = "ghp-merge-secret-token"
 // fakeGitHub answers the pull request, review and merge calls for example/widget#21.
 type fakeGitHub struct {
 	onRead    func()
+	head      string
 	base      string
 	mu        sync.Mutex
 	closed    bool
@@ -47,7 +48,7 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprint(w, `{"state":"closed","merged":false}`)
 			return
 		}
-		fmt.Fprintf(w, `{"state":"open","merged":%t,"merged_by":{"login":"hosting-login"},"merge_commit_sha":"feedbeef","mergeable_state":"clean","base":{"ref":%q}}`, f.merged, f.base)
+		fmt.Fprintf(w, `{"state":"open","merged":%t,"merged_by":{"login":"hosting-login"},"merge_commit_sha":"feedbeef","mergeable_state":"clean","base":{"ref":%q},"head":{"sha":%q}}`, f.merged, f.base, f.head)
 	case r.Method == http.MethodGet && r.URL.Path == "/repos/example/widget/pulls/21/reviews":
 		if f.review == "" {
 			fmt.Fprint(w, `[]`)
@@ -689,13 +690,33 @@ func TestMergeThreadRetriesWhenGitHubDropsTheAnswer(t *testing.T) {
 	}
 }
 
-func TestMergeThreadSkipsAnInvalidHead(t *testing.T) {
+func TestMergeThreadRequiresRecordedCommit(t *testing.T) {
 	f := newMergeFixture(t, githubOutcome("abc123"), restjobs.StatusSucceeded)
-	if res := f.merge(t, alice, false); res.Code != http.StatusOK {
-		t.Fatalf("%d %s", res.Code, res.Body.String())
+	wantMergeError(t, f.merge(t, alice, false), 422, "not_available")
+	if f.github.puts.Load() != 0 {
+		t.Fatal("attempted an unpinned merge")
 	}
-	if f.github.shas[0] != "" {
-		t.Fatalf("merge sha=%q, want none for a malformed head", f.github.shas[0])
+}
+
+func TestMergeThreadNewCommit(t *testing.T) {
+	f := newGitHubMergeFixture(t)
+	f.github.head = "abc1234"
+	view := func() string {
+		return teammateGet(t, f.handler, "/v1/threads/"+f.threadID, bob).Body.String()
+	}
+	if body := view(); !strings.Contains(body, `"commit":"abc1234"`) || !strings.Contains(body, `"can_merge":true`) {
+		t.Fatalf("missing approved target: %s", body)
+	}
+	// A person pushes while the old review is still cached.
+	f.github.mu.Lock()
+	f.github.head = "def5678"
+	f.github.mu.Unlock()
+	wantMergeError(t, f.merge(t, alice, false), 409, "branch_changed")
+	if f.github.puts.Load() != 0 {
+		t.Fatal("attempted to merge a different commit")
+	}
+	if body := view(); !strings.Contains(body, `"commit":"abc1234"`) || !strings.Contains(body, `"head":"def5678"`) || strings.Contains(body, "can_merge") {
+		t.Fatalf("missing change of head: %s", body)
 	}
 }
 

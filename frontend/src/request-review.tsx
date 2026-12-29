@@ -105,7 +105,7 @@ export type Job = RunDetails & {
   notes?: GivenNote[];
   notes_total?: number;
   // can_merge is true when this viewer may approve, which merges the pull request. A missing value means no.
-  pull_request?: { url: string; number: number; review?: PullRequestReview; can_merge?: boolean };
+  pull_request?: { url: string; number: number; commit?: string; head?: string; review?: PullRequestReview; can_merge?: boolean };
   delivery?: Delivery;
   download?: boolean;
   download_left_out?: number;
@@ -349,6 +349,20 @@ function FileTotal({ job }: { job: Job }) {
 
 const ShownResults = createContext<{ id?: string; pull?: boolean; download?: boolean }>({});
 
+// Only the recorded commit belongs to these results. A newer tip is not a new test run.
+function RunCommit({ job }: { job: Job }) {
+  const pull = pullLink(job);
+  if (!pull?.commit || !/^[0-9a-f]{7,64}$/i.test(pull.commit)) return null;
+  const commit = pull.commit;
+  const newer = pull.head && pull.head.toLowerCase() !== commit.toLowerCase() ? pull.head : undefined;
+  const href = pull.url.replace(/\/(pull|merge_requests)\/\d+$/, '/commit/' + commit);
+  const label = job.verification?.checks?.length ? 'Factory checks' : 'Run commit';
+  return <span className="run-commit" data-changed={newer || undefined}>
+    <a href={href} target="_blank" rel="noreferrer noopener" title={label + ': ' + commit} aria-label={label + ': ' + commit.slice(0, 7)}>{commit.slice(0, 7)}</a>
+    {newer && <> · New commit {newer.slice(0, 7)} after this run</>}
+  </span>;
+}
+
 // ChangesLink opens the pull request at its host. Its name also says which one, and where approving would merge it.
 function ChangesLink({ job, lands }: { job: Job; lands?: boolean }) {
   const cr = useChangeRequest();
@@ -467,8 +481,8 @@ type ReviewProps = DiscussionProps & {
   approveThread: (wanted: () => boolean) => Promise<ApproveOutcome>;
 };
 export type ApproveOutcome = { ok: true } | { ok: false; code: string; message: string };
-// After these refusals, trying again cannot work: the reviewer wants changes, the pull request is closed, or Approve is not available here.
-const approveGone = ['changes_requested', 'pr_closed', 'not_available'];
+// Retrying the same decision cannot resolve these refusals.
+const approveGone = ['changes_requested', 'pr_closed', 'branch_changed', 'not_available'];
 
 function canApprove(job?: Job) {
   return job?.status === 'succeeded' && !isNotebookJob(job) &&
@@ -506,7 +520,7 @@ function useApprove({ thread, approveThread }: ReviewProps, job?: Job, latestID 
   const folder = job?.folder_result;
   const pull = job?.pull_request;
   // A refresh can change what Approve does without changing either run ID.
-  const result = JSON.stringify([thread.id, thread.owner, thread.owner_mine, job?.id, latestID, pull?.number, pull?.review?.base, pull?.review?.by, pull?.can_merge, folder?.project, folder?.branch, folder?.other_branch?.open, folder?.can_approve]);
+  const result = JSON.stringify([thread.id, thread.owner, thread.owner_mine, job?.id, latestID, pull?.number, pull?.commit, pull?.head, pull?.review?.base, pull?.review?.by, pull?.can_merge, folder?.project, folder?.branch, folder?.other_branch?.open, folder?.can_approve]);
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<{ code: string; message: string; keep?: string } | null>(null);
   const run = JSON.stringify([thread.id, job?.id, latestID, pull?.number]);
@@ -654,6 +668,7 @@ function DecisionRow({ thread, job, earlier, approval, checks, changes, children
       {checks.opened}
       <div className="decision-actions">
         {checks.mark}
+        {job && <RunCommit job={job} />}
         {earlier && <a className="result-place" href="#earlier-result" onClick={event => { event.preventDefault(); earlier(); }}>Earlier result</a>}
         <span className="decision-review">
           {changes}
@@ -713,6 +728,7 @@ function RunLine({ job, words, teammate = false }: { job: Job; words?: Record<st
     <div className="run-checks">
       {(checks.mark || links || folder) && <div className="result-links">
         {checks.mark}
+        {links && <RunCommit job={job} />}
         {links && <ResultLinks job={job} secondary teammate={teammate} />}
         {folder && <FolderResultLine jobID={job.id} result={folder} operator={false} csrf="" refresh={() => undefined} />}
       </div>}
@@ -1140,6 +1156,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
       {earlierChange && <ChangedFiles job={earlierChange} notes={noteScope(review, earlierChange)} />}
       <div className="decision-actions" ref={row}>
         {(!deciding || notesRow) && (!copy || delivery) && checks.mark}
+        {(!deciding || notesRow) && decided && <RunCommit job={decided} />}
         {earlierChange ? <ResultLinks job={earlierChange} secondary lands={!notesWait} /> : currentActions}
         {saved?.status === 'succeeded' && !isNotebookJob(saved) && <FolderAction key={'folder-' + saved.id} job={saved} review={review} />}
         {check}
