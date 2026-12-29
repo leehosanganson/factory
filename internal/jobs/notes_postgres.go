@@ -11,7 +11,10 @@ import (
 )
 
 func (s *PostgresStore) CreateNotebook(ctx context.Context, notebook, title string) error {
-	if notebook == "" || !projectsfolder.ValidNotebookTitle(title) {
+	if !projectsfolder.ValidName(notebook) {
+		return projectsfolder.ErrBadName
+	}
+	if !projectsfolder.ValidNotebookTitle(title) {
 		return projectsfolder.ErrBadInput
 	}
 	if err := s.checkLiveOpen(); err != nil {

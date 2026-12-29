@@ -484,7 +484,7 @@ func assertPostgresHTTPInbox(t *testing.T, handler http.Handler, principal strin
 
 // A lost claim answer can be asked again by a Worker that was updated or put back meanwhile.
 func TestPostgresCriteriaClaimRetry(t *testing.T) {
-	for _, first := range []string{"", "1"} {
+	for _, first := range []string{"", "1", "2"} {
 		t.Run("first header "+first, func(t *testing.T) {
 			store, handler := newPostgresRemoteWorkerHTTPFixture(t)
 			ticket, _, err := store.AdmitThreadAs("work", "alice", restjobs.Request{Repository: "widget", Task: "paint", InitialCriteria: []string{"Dry"}})
@@ -497,7 +497,7 @@ func TestPostgresCriteriaClaimRetry(t *testing.T) {
 			}
 			var saved restjobs.AttemptHandle
 			var prompt string
-			for i, header := range []string{first, map[string]string{"": "1", "1": ""}[first], first} {
+			for i, header := range []string{first, map[string]string{"": "2", "1": "2", "2": "1"}[first], first} {
 				req := httptest.NewRequest(http.MethodPost, "/v1/worker/claims", strings.NewReader(`{"claim_id":"claim","worker_id":"worker","boot_id":"boot","repositories":["widget"]}`))
 				req.Header.Set("Content-Type", "application/json")
 				req.Header.Set("Authorization", "Bearer "+remoteTestSecret)
@@ -510,10 +510,10 @@ func TestPostgresCriteriaClaimRetry(t *testing.T) {
 				if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &got) != nil {
 					t.Fatal(w.Code, w.Body.String())
 				}
-				if got.Job.Request.Task != "paint" || header == "" && got.AgentPrompt != "" || header != "" && !strings.Contains(got.AgentPrompt, "open "+lines[0].ID+` "Dry"`) {
+				if got.Job.Request.Task != "paint" || header != "2" && got.AgentPrompt != "" || header == "2" && !strings.Contains(got.AgentPrompt, "open "+lines[0].ID+` "Dry"`) {
 					t.Fatalf("claim %d with header %q: %q", i, header, got.AgentPrompt)
 				}
-				if header != "" {
+				if header == "2" {
 					if prompt != "" && prompt != got.AgentPrompt {
 						t.Fatal("the retry changed the instructions")
 					}
@@ -525,7 +525,7 @@ func TestPostgresCriteriaClaimRetry(t *testing.T) {
 				}
 				saved = attempt
 			}
-			block := prompt[strings.LastIndex(prompt, "FACTORY-CRITERIA-"):] + "\n" + lines[0].ID + ": done\nEND-FACTORY-CRITERIA"
+			block := lines[0].ID + ": done\n" + prompt[strings.LastIndex(prompt, "FACTORY-CRITERIA-"):]
 			evidence := restjobs.VerificationEvidence{Checks: []restjobs.VerificationCheck{}, Limitations: []string{}, Reply: block}
 			if err := store.FinishRemoteAttempt(saved, restjobs.StatusSucceeded, evidence); err != nil {
 				t.Fatal(err)
