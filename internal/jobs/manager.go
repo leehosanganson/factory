@@ -20,6 +20,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/leehosanganson/factory/internal/modelusage"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
@@ -352,10 +353,13 @@ type RunNote struct {
 	Kind   string `json:"kind,omitempty"` // Kind is one of projectsfolder.PageTypes, or empty for a plain note.
 }
 
-// RunSummary records the execution mode and the Controller's choice of AI service and model.
+type ModelUsage = modelusage.Report
+
+// RunSummary keeps the harness report separate from the Controller's choice of service and model.
 type RunSummary struct {
-	Service   string `json:"service"`
-	Isolation string `json:"isolation"`
+	Usage     *ModelUsage `json:"usage,omitempty"`
+	Service   string      `json:"service"`
+	Isolation string      `json:"isolation"`
 	// Model is the one the run was claimed with. Runs from before it was recorded have none.
 	Model string `json:"model,omitempty"`
 }
@@ -502,7 +506,7 @@ func validateVerificationEvidence(evidence VerificationEvidence) error {
 	if evidence.Failure != "" && evidence.Failure.Reason() == "" {
 		return ErrInvalidInput
 	}
-	if run := evidence.Run; run != nil && run.Isolation != IsolationSandbox && run.Isolation != IsolationProcess {
+	if run := evidence.Run; run != nil && (!run.Usage.Valid() || run.Isolation != IsolationSandbox && run.Isolation != IsolationProcess) {
 		return ErrInvalidInput
 	}
 	if !ValidTaskReply(evidence.Reply, evidence.ReplyTruncated) || !ValidChangedFiles(evidence.Changes, evidence.ChangesTruncated) || !ValidRunNotes(evidence.Notes, evidence.NotesLeftOut) {
@@ -818,6 +822,7 @@ type Store interface {
 	Close()
 	Get(id string) (Snapshot, error)
 	GetForPrincipal(id, principalID string) (Snapshot, error)
+	Usage(ctx context.Context, open OpenProjects, from, to time.Time) (UsageTotals, error)
 	ListJobs(ctx context.Context, afterSequence, snapshotSequence uint64, limit int) (JobPage, error)
 	ListForPrincipal(ctx context.Context, principalID string, open OpenProjects, afterSequence, snapshotSequence uint64, limit int) (JobPage, error)
 	RecentJobs(ctx context.Context, limit int) (JobPage, error)
@@ -2481,6 +2486,7 @@ func verificationEvidenceBytes(evidence *VerificationEvidence) uint64 {
 func cloneVerificationEvidence(evidence VerificationEvidence) VerificationEvidence {
 	if evidence.Run != nil {
 		run := *evidence.Run
+		run.Usage = run.Usage.Clone()
 		evidence.Run = &run
 	}
 	evidence.Checks = slices.Clone(evidence.Checks)

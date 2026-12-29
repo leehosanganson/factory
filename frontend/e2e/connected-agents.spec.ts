@@ -9,8 +9,8 @@ import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // The agents a person connects to Factory with a key: the part of Users where they do it, and how the work of
 // such an agent is signed. The account routes are mocked, except in the last test.
-type Agent = { id: string; name: string; created_at: string; last_used_at?: string };
-type Mock = { agents: Agent[]; creates: unknown[]; removes: unknown[]; refuseCreate?: { status: number; code: string; message: string }; failRemove?: boolean; failList?: boolean };
+type Agent = { id: string; name: string; created_at: string; last_used_at?: string; access?: string; project?: { id: string; name: string }; project_unavailable?: boolean };
+type Mock = { old?: boolean; agents: Agent[]; creates: unknown[]; removes: unknown[]; refuseCreate?: { status: number; code: string; message: string }; failRemove?: boolean; failList?: boolean };
 
 const base = '/ui/api/v1/account/agents';
 const key = 'factory_' + 'k3Yq9'.repeat(8);
@@ -21,16 +21,29 @@ async function add(page: Page) {
   await expect(section(page).getByRole('button', { name: 'Factory runs it' })).toHaveCount(0);
   await section(page).getByLabel('Name', { exact: true }).fill('Release bot');
 }
+const projectNames: Record<string, string> = { spring: 'Spring release', garden: 'Garden', shed: 'Garden' };
+const project = (id: string, folder: string) => ({ id, name: projectNames[id], picture: '', main: folder, folders: [folder], can_manage: false, revision: 1 });
+const all = [project('spring', 'widget'), project('garden', 'roses'), project('shed', 'tools')];
+async function mockProjects(page: Page, projects: ReturnType<typeof project>[]) {
+  const mock = { projects, fail: false };
+  await page.route('**/ui/api/v1/project-groups', (route) => mock.fail ? route.fulfill({ status: 503, json: { error: { code: 'unavailable', message: 'Unavailable.' } } }) : route.fulfill({ json: { editable: true, projects: mock.projects } }));
+  return mock;
+}
+async function choose(page: Page, field: string, option: string) {
+  await section(page).getByRole('button', { name: field, exact: true }).click();
+  await page.getByRole('option', { name: option, exact: true }).click();
+}
 const sizes = [{ width: 1280, height: 900 }, { width: 390, height: 844 }];
 
 async function mockAgents(page: Page, agents: Agent[] = []): Promise<Mock> {
   const mock: Mock = { agents, creates: [], removes: [] };
   await page.route(`**${base}`, (route) => {
-    if (route.request().method() === 'GET') return mock.failList ? route.fulfill({ status: 503, json: { error: { code: 'agents_unavailable', message: 'Unavailable.' } } }) : route.fulfill({ json: { agents: mock.agents } });
-    const body = route.request().postDataJSON() as { name: string };
+    if (route.request().method() === 'GET') return mock.failList ? route.fulfill({ status: 503, json: { error: { code: 'agents_unavailable', message: 'Unavailable.' } } }) : route.fulfill({ json: { agents: mock.agents, limits: mock.old ? undefined : true } });
+    const body = route.request().postDataJSON() as { name: string; access: string; project_id?: string };
     mock.creates.push(body);
     if (mock.refuseCreate) return route.fulfill({ status: mock.refuseCreate.status, json: { error: mock.refuseCreate } });
-    const agent = { id: `agent-${mock.creates.length}`, name: body.name, created_at: new Date().toISOString() };
+    const agent = { id: `agent-${mock.creates.length}`, name: body.name, created_at: new Date().toISOString(), access: body.access,
+      ...(body.project_id && { project: { id: body.project_id, name: projectNames[body.project_id] } }) };
     mock.agents = [...mock.agents, agent];
     return route.fulfill({ status: 201, json: { agent, key } });
   });
@@ -71,7 +84,8 @@ for (const size of sizes) {
 
     const panel = section(page).getByRole('region', { name: 'Run this where Release bot works', exact: true });
     await expect(panel).toBeFocused();
-    expect(mock.creates).toEqual([{ name: 'Release bot' }]);
+    expect(mock.creates).toEqual([{ name: 'Release bot', access: 'read' }]);
+    await expect(panel).toContainText('Read only · All projects');
     const command = `claude mcp add --transport http factory ${new URL(page.url()).origin}/ui/api/mcp --header "Authorization: Bearer ${key}"`;
     await expect(panel.getByRole('group', { name: 'connect command' })).toHaveText(command);
     await panel.getByRole('button', { name: 'Copy connect command', exact: true }).click();
@@ -137,6 +151,95 @@ test('a refused name keeps the text, and a list that does not load can be tried 
   await expect(field).toHaveAttribute('aria-invalid', 'true');
 });
 
+for (const size of [...sizes, { width: 820, height: 1180 }]) test(`a person limits an agent to one project at ${size.width}`, async ({ page }) => {
+  await page.setViewportSize(size);
+  const mock = await mockAgents(page);
+  const projects = await mockProjects(page, all);
+  await mockTickets(page, []);
+  await signIn(page, test.info());
+  await openAgents(page);
+  await add(page);
+  const form = section(page);
+  await expect(form.getByRole('button', { name: 'Access', exact: true })).toHaveText('Read only');
+  await expect(form.getByRole('button', { name: 'Projects', exact: true })).toHaveText('All I can open');
+  await expect(form.getByRole('button', { name: 'Project', exact: true })).toHaveCount(0);
+  await choose(page, 'Access', 'Read and write');
+  await choose(page, 'Projects', 'One project');
+  const command = form.getByRole('button', { name: 'Get command', exact: true });
+  await expect(command).toBeDisabled();
+  await noProblems(page);
+  await form.getByRole('button', { name: 'Project', exact: true }).click();
+  await expect(page.getByRole('option')).toHaveText(['Spring release', /^Garden · roses$/i, /^Garden · tools$/i]); // The folder tells two with one name apart.
+  await page.getByRole('option', { name: 'Spring release', exact: true }).click();
+
+  // The choices are still there after a reload, and a project that went away is not swapped for another.
+  await page.reload();
+  await expect(form.getByRole('button', { name: 'Project', exact: true })).toHaveText('Spring release');
+  projects.projects = all.slice(1);
+  mock.refuseCreate = { status: 400, code: 'project_unavailable', message: 'That project is not available.' };
+  await command.click();
+  await expect(form.getByText(mock.refuseCreate.message, { exact: true })).toBeVisible();
+  await expect(form.getByRole('button', { name: 'Project', exact: true })).toHaveText('Choose a project');
+  await expect(command).toBeDisabled();
+  projects.projects = all;
+  mock.refuseCreate = undefined;
+  await page.reload();
+  await command.click();
+  expect(mock.creates.at(-1)).toEqual({ name: 'Release bot', access: 'write', project_id: 'spring' });
+  await expect(form.getByRole('region', { name: 'Run this where Release bot works', exact: true })).toContainText('Read and write · Spring release');
+  await noProblems(page);
+  await form.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(mine(page)).toHaveText([/Release bot.*Read and write · Spring release/]);
+});
+
+test('each agent shows its limits, without the name of a project that went away', async ({ page }) => {
+  const at = '2026-12-20T09:00:00Z';
+  const long = 'The spring release of the harbour planning tools for every office in the north';
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await mockAgents(page, [{ id: 'a', name: 'Desk', created_at: at }, { id: 'b', name: 'Reader', created_at: at, access: 'read', project: { id: 'spring', name: long } }, { id: 'c', name: 'Lost', created_at: at, access: 'write', project_unavailable: true }]);
+    await mockTickets(page, []);
+    if (width === 390) await signIn(page, test.info()); else await page.reload();
+    await openAgents(page);
+    await expect(mine(page)).toHaveText([/Desk.*Read and write · All projects/, new RegExp('Read only · ' + long), /Lost.*Read and write · Project unavailable/]);
+    await expect(section(page).getByRole('button', { name: 'Disconnect Lost', exact: true })).toBeVisible();
+    await noProblems(page);
+  }
+});
+
+test('without projects there is no choice of one, and projects that do not load can be tried again', async ({ page }) => {
+  await mockAgents(page);
+  const projects = await mockProjects(page, []);
+  await mockTickets(page, []);
+  await signIn(page, test.info());
+  await openAgents(page);
+  await add(page);
+  await section(page).getByRole('button', { name: 'Projects', exact: true }).click();
+  await expect(page.getByRole('option')).toHaveText(['All I can open']);
+  await page.keyboard.press('Escape');
+  projects.fail = true;
+  await page.reload();
+  await expect(section(page).getByText('Factory could not load your projects. Check your connection.', { exact: true })).toBeVisible();
+  await expect(section(page).getByRole('button', { name: 'Get command', exact: true })).toBeEnabled(); // For all projects.
+  projects.fail = false;
+  projects.projects = all.slice(0, 1);
+  await section(page).getByRole('button', { name: 'Try again', exact: true }).click();
+  await choose(page, 'Projects', 'One project');
+  await expect(section(page).getByRole('button', { name: 'Project', exact: true })).toHaveText('Spring release');
+});
+
+test('a server that does not know the limits connects no agent', async ({ page }) => {
+  const mock = await mockAgents(page);
+  mock.old = true;
+  await mockTickets(page, []);
+  await signIn(page, test.info());
+  await openAgents(page);
+  await section(page).getByRole('button', { name: 'Add agent' }).click();
+  await expect(section(page).getByText('Update Factory to add agents.', { exact: true })).toBeVisible();
+  await expect(section(page).getByRole('button', { name: 'Get command', exact: true })).toHaveCount(0);
+});
+
 test('a ticket and a comment name the agent and the person it worked for', async ({ page }) => {
   await mockTickets(page, [{ ...todoRow('filed', 'Water the plants\n\nEvery Friday.'), via: 'Release bot', via_for: 'Alice Ray' } as ReturnType<typeof todoRow>]);
   await page.route('**/ui/api/v1/threads/filed/entries**', (route) => route.fulfill({ json: { entries: [
@@ -191,6 +294,7 @@ test('a real key works until its person disconnects the agent', async ({ page, r
   await page.getByRole('button', { name: 'Add agent' }).click();
   await page.getByRole('button', { name: 'I run it' }).click();
   await section(page).getByLabel('Name', { exact: true }).fill('Release bot');
+  await choose(page, 'Access', 'Read and write');
   await section(page).getByRole('button', { name: 'Get command', exact: true }).click();
   const words = await section(page).getByRole('group', { name: 'connect command' }).textContent();
   const [, address, bearer] = /(http\S+) --header "Authorization: (Bearer \S+)"/.exec(words!)!;

@@ -2,6 +2,7 @@ package restjobs
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -22,7 +23,7 @@ func agentKeySQLite(t *testing.T) *SQLiteStore {
 }
 
 func testAgentKey(id, person string, at time.Time) AgentKey {
-	return AgentKey{ID: id, Name: "Claude", KeyHash: "hash-" + id, Kind: "password", PrincipalID: person, Username: person + "-name", Credential: "password-of-" + person, CreatedAt: at}
+	return AgentKey{ID: id, Name: "Claude", KeyHash: "hash-" + id, Kind: "password", PrincipalID: person, Username: person + "-name", Credential: "password-of-" + person, Access: AgentKeyWrite, CreatedAt: at}
 }
 
 func checkAgentKeys(t *testing.T, store AgentKeyStore) {
@@ -30,6 +31,7 @@ func checkAgentKeys(t *testing.T, store AgentKeyStore) {
 	ctx := context.Background()
 	now := time.UnixMilli(1_790_000_000_000).UTC()
 	first, second := testAgentKey("one", "alice", now), testAgentKey("two", "alice", now.Add(time.Second))
+	second.Access, second.Project = AgentKeyRead, "spring"
 	for _, key := range []AgentKey{second, first, testAgentKey("three", "bob", now)} {
 		if err := store.CreateAgentKey(ctx, key); err != nil {
 			t.Fatal(err)
@@ -86,6 +88,7 @@ func checkAgentKeys(t *testing.T, store AgentKeyStore) {
 
 	for name, change := range map[string]func(*AgentKey){
 		"no hash": func(k *AgentKey) { k.KeyHash = "" }, "no person": func(k *AgentKey) { k.PrincipalID = "" },
+		"no access": func(k *AgentKey) { k.Access = "" }, "unknown access": func(k *AgentKey) { k.Access = "admin" },
 		"no kind": func(k *AgentKey) { k.Kind = "" }, "bad name": func(k *AgentKey) { k.Name = "Claude <admin>" },
 	} {
 		key := testAgentKey("bad", "carol", now)
@@ -126,16 +129,39 @@ func checkAgentKeyLimit(t *testing.T, store AgentKeyStore) {
 	}
 }
 
+// An agent that was connected before the limits came keeps what it could do.
+func checkOldAgentKey(t *testing.T, store AgentKeyStore, db *sql.DB, ledger string, version int, migrate func(context.Context) error) {
+	t.Helper()
+	ctx := context.Background()
+	for _, statement := range []string{
+		`ALTER TABLE factory_agent_keys DROP COLUMN access_mode`, `ALTER TABLE factory_agent_keys DROP COLUMN project_id`,
+		fmt.Sprintf(`DELETE FROM %s WHERE version>=%d`, ledger, version),
+		`INSERT INTO factory_agent_keys(id,name,key_hash,kind,principal_id,username,credential,created_at_ms,last_used_at_ms) VALUES('old','Claude','hash-old','password','olga','olga','',1790000000000,0)`,
+	} {
+		if _, err := db.ExecContext(ctx, statement); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	if err := migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if key, err := store.AgentKey(ctx, "hash-old"); err != nil || key.Access != AgentKeyWrite || key.Project != "" {
+		t.Fatalf("old key=(%+v,%v), want read and write in all projects", key, err)
+	}
+}
+
 func TestAgentKeysSQLite(t *testing.T) {
 	store := agentKeySQLite(t)
 	checkAgentKeys(t, store)
 	checkAgentKeyLimit(t, store)
+	checkOldAgentKey(t, store, store.db, "factory_schema_migrations", 66, store.migrate)
 }
 
 func TestPostgresAgentKeys(t *testing.T) {
 	store := postgresTicketStore(t)
 	checkAgentKeys(t, store)
 	checkAgentKeyLimit(t, store)
+	checkOldAgentKey(t, store, store.db, "factory_rest_schema_migrations", 75, store.migrate) // The number counts the files.
 }
 
 // A ticket and a comment keep the name of the agent that wrote them, and nobody can claim one replay for another.

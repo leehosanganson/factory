@@ -627,6 +627,32 @@ func checkingAgent(t *testing.T, outcome sandbox.CheckOutcome, sent *[]sandbox.C
 	}
 }
 
+func TestUsageDropsAttemptSecrets(t *testing.T) {
+	report := harness.Usage{Model: "model-test-secret", Output: new(int64(2))}
+	check := func(t *testing.T, finished remoteWorkerFinish) {
+		t.Helper()
+		u := finished.Evidence.Usage
+		if u == nil || u.Model != "" || u.Output == nil || *u.Output != 2 {
+			t.Fatal("expected only the output count")
+		}
+	}
+	t.Run("process", func(t *testing.T) {
+		root, _, site := notebookTestFolder(t)
+		check(t, runNotesClaim(t, root, resolvedTempDir(t), notesClaim(site, 1), runnerFunc(func(task harness.Task) error { task.Usage.Add(report); return nil })))
+	})
+	t.Run("sandbox", func(t *testing.T) {
+		finished, _, _, err, _ := runSandboxedHarness(t, configRemoteWithChecks(nil, new(false)), remoteHeartbeatResult{}, t.Context(), func(_ context.Context, _ sandbox.Job, _, dir string) error {
+			r := succeeded("done")
+			r.status.Usage = &report
+			return r.write(t, dir)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(t, finished)
+	})
+}
+
 func TestSandboxedAttemptRunsChecksInTheSandboxAndPublishes(t *testing.T) {
 	var sent []sandbox.CheckSpec
 	finished, publisher, grants, err, ranOnHost := runSandboxedHarness(t, configRemoteWithChecks(nil, nil), remoteHeartbeatResult{}, context.Background(), checkingAgent(t, sandbox.CheckPassed, &sent))
