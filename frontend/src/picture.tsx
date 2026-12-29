@@ -3,17 +3,21 @@ import { createPortal } from 'react-dom';
 import { Icon, IconButton } from './icons';
 import { Sheet } from './layer';
 import { PageLinkContext } from './page-links';
+import { AssetLinks } from './asset-links';
 import { linkedPicture } from './page-names';
 import './styles/pictures.css';
 
 // PictureFolder is where the pictures of the Markdown under it are read, below the notebook's address. A review sets it.
 export const PictureFolder = createContext('pictures');
 
+export const ProjectPictures = createContext<ReadonlyMap<string, string | null> | null>(null);
+
 export function Picture({ address, alt, notebook }: { address: string; alt: string; notebook?: string }) {
   const context = useContext(PageLinkContext);
-  const name = notebook ?? context?.name;
   const folder = useContext(PictureFolder);
-  const file = linkedPicture(address);
+  const pictures = useContext(ProjectPictures);
+  const file = linkedPicture(pictures ? address.replace(/^(?:pages|pictures)\//, '') : address);
+  const name = notebook ?? context?.name ?? (file && pictures?.get(file));
   if (!name || !file) return <>{alt || 'Picture'}</>;
   const src = `/ui/api/v1/folder/notebooks/${encodeURIComponent(name)}/${folder}/${encodeURIComponent(file)}`;
   return <PagePicture key={src} src={src} alt={alt} />;
@@ -22,7 +26,7 @@ export function Picture({ address, alt, notebook }: { address: string; alt: stri
 function PagePicture({ src, alt }: { src: string; alt: string }) {
   const [loaded, setLoaded] = useState<'waiting' | 'missing' | 'ready'>('waiting');
   const [open, setOpen] = useState(false);
-  if (loaded === 'missing') return <span className="missing-picture" role="img" aria-label={`Missing picture: ${alt}`}><Icon name="warning" />{alt || 'Missing picture'}</span>;
+  if (loaded === 'missing') return <a className="missing-picture" href={src} target="_blank" rel="noopener noreferrer"><span role="img" aria-label={`Missing picture: ${alt}`}><Icon name="warning" />{alt || 'Missing picture'}</span></a>;
   return <>
     <button type="button" className="page-picture" data-loading={loaded === 'waiting'} aria-label={alt || 'Picture'} aria-haspopup="dialog" onClick={() => setOpen(true)}>
       <img src={src} loading="lazy" decoding="async" alt={alt} onLoad={() => setLoaded('ready')} onError={() => setLoaded('missing')} />
@@ -32,6 +36,13 @@ function PagePicture({ src, alt }: { src: string; alt: string }) {
       <img src={src} alt={alt} />
     </Sheet>, document.body)}
   </>;
+}
+
+export function AssetPicture({ id, label, fallback }: { id: string; label: string; fallback: React.ReactNode }) {
+  const asset = useContext(AssetLinks).get(id);
+  const ticket = useContext(ProjectPictures);
+  if (!ticket || asset?.kind !== 'picture' || !asset.file) return fallback;
+  return <Picture notebook={asset.project} address={encodeURIComponent(asset.file)} alt={label || asset.title} />;
 }
 
 export function FailedPicture({ src, title, reason, onRetry, onRemove }: { src: string; title: string; reason: string; onRetry?: () => void; onRemove: () => void }) {
