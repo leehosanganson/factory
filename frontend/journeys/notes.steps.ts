@@ -48,6 +48,13 @@ async function link(page: Page, title: string) {
   await wordsSaved(page);
 }
 
+When('I create the note {string} in another tab', async ({ page, factory }, title: string) => {
+  const tab = await page.context().newPage();
+  await tab.goto(factory.url + '/ui');
+  await openProject(tab, 'Garden');
+  await writeNote(tab, title);
+  await tab.close();
+});
 When('I write the note {string}', ({ page }, title: string) => writeNote(page, title));
 Given('the note {string} that says {string}', async ({ page }, title: string, words: string) => {
   await writeNote(page, title);

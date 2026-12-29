@@ -646,22 +646,18 @@ func (h *Handler) serveNotebookResult(w http.ResponseWriter, r *http.Request, ro
 		h.servePicture(w, r, pictureKey{notebook: route.name, file: route.picture, result: route.result[:8], before: route.before})
 		return
 	}
-	args := map[string]string{"short_id": route.result[:8]}
+	args := map[string]any{"short_id": route.result[:8]}
 	switch route.resultAction {
 	case "":
 		h.reviewResult(w, r, route.name, job, args)
 	case "keep":
-		skipProblems, ok := keepSkipsProblems(w, r)
+		kind, ok := readKeep(w, r, args)
 		if !ok {
 			return
 		}
 		keepArgs(job, args)
 		if job.ClaimedAgent != "" {
 			args["credits"] = h.pageCredits(principal, job.ClaimedAgent)
-		}
-		kind := "keep"
-		if skipProblems {
-			kind = notebookKeepSupportedKind
 		}
 		h.settleResult(w, r, kind, job, args, "result_kept", person)
 	case "discard":
@@ -740,6 +736,9 @@ func refusedAs(err error, code string) bool {
 // notebookKeepSupportedKind is the Worker call of a Keep that leaves out the pages it cannot keep.
 const notebookKeepSupportedKind = "keep_supported"
 
+// Older Workers ignore unknown arguments. A separate kind makes them refuse instead of saving unchecked pages.
+const notebookKeepReviewedKind = "keep_reviewed"
+
 // notebookKindUnknownMessage is the Worker's refusal for an operation kind it does not know. A
 // Worker built before keep_supported refuses that kind with this message.
 const notebookKindUnknownMessage = "that notebook action is not known"
@@ -757,40 +756,50 @@ const earlierPageNameMessage = "That page name cannot be used. Use lowercase let
 
 const pageNameOutdatedMessage = "Factory's helper for your notebooks is an older version. Update it to use a page with this name."
 
-// keepSkipsProblems reads the optional body of a Keep. Without a body (including a chunked request
-// with an empty body) the Keep keeps the whole result or is refused. The body
-// {"skip_pages_with_problems": true} keeps the pages Factory can keep and leaves out the pages it
-// cannot; the Worker checks which pages those are. A body that is not that object is refused as
-// invalid_request.
-func keepSkipsProblems(w http.ResponseWriter, r *http.Request) (bool, bool) {
+// readKeep selects the Worker action. An empty body, including an empty chunked body, means Keep all.
+func readKeep(w http.ResponseWriter, r *http.Request, args map[string]any) (string, bool) {
 	reader := bufio.NewReader(r.Body)
 	if _, err := reader.Peek(1); errors.Is(err, io.EOF) {
-		return false, true
+		return "keep", true
 	}
 	r.Body = io.NopCloser(reader)
 	var input struct {
-		SkipPagesWithProblems bool `json:"skip_pages_with_problems"`
+		SkipPagesWithProblems bool            `json:"skip_pages_with_problems"`
+		ExpectedPaths         json.RawMessage `json:"expected_paths"`
 	}
 	if !decodeRemoteWorkerJSON(w, r, &input, maxNotebookRequestBytes) {
-		return false, false
+		return "", false
 	}
-	return input.SkipPagesWithProblems, true
+	if input.ExpectedPaths != nil {
+		var paths []string
+		if !input.SkipPagesWithProblems || json.Unmarshal(input.ExpectedPaths, &paths) != nil || paths == nil {
+			writeError(w, http.StatusBadRequest, "invalid_request", "Request body is invalid.")
+			return "", false
+		}
+		args["expected_paths"] = paths
+		return notebookKeepReviewedKind, true
+	}
+	if input.SkipPagesWithProblems {
+		return notebookKeepSupportedKind, true
+	}
+	return "keep", true
 }
 
 // keepArgs adds the request and the superseded results that a Keep of this job sends to the
 // Worker. A combine result is kept under the original request, and it replaces the result it
 // combined; a combine of a combine also replaces the root original it came from.
-func keepArgs(job restjobs.Snapshot, args map[string]string) {
+func keepArgs(job restjobs.Snapshot, args map[string]any) {
 	args["request"] = job.Request.Task
 	combine := job.Request.Combine
 	if combine == nil {
 		return
 	}
 	args["request"] = combine.Request
-	args["supersedes"] = combine.Result[:8]
+	supersedes := combine.Result[:8]
 	if combine.Original != combine.Result {
-		args["supersedes"] += "," + combine.Original[:8]
+		supersedes += "," + combine.Original[:8]
 	}
+	args["supersedes"] = supersedes
 }
 
 // notebookExport is the Worker's answer to an export call: each listed page's file name and text.
@@ -1150,7 +1159,7 @@ func (p workerPages) callNotebook(ctx context.Context, kind, notebook string, ar
 				writeError(w, http.StatusConflict, "worker_outdated", pageNameOutdatedMessage)
 			})
 		}
-		if kind == notebookKeepSupportedKind && code == "invalid" && op.result.message == notebookKindUnknownMessage {
+		if (kind == notebookKeepSupportedKind || kind == notebookKeepReviewedKind) && code == "invalid" && op.result.message == notebookKindUnknownMessage {
 			return nil, refuse(code, func(w http.ResponseWriter) {
 				writeError(w, http.StatusConflict, "worker_outdated", workerOutdatedMessage)
 			})
@@ -1271,6 +1280,8 @@ func writeNotebookFailure(w http.ResponseWriter, result notebookOpResult) {
 		writeError(w, http.StatusConflict, "result_superseded", message)
 	case "result_not_kept":
 		writeError(w, http.StatusConflict, "result_not_kept", message)
+	case "result_paths_changed":
+		writeError(w, http.StatusConflict, "result_paths_changed", message)
 	case "result_unsupported":
 		writeError(w, http.StatusUnprocessableEntity, "result_unsupported", message)
 	case "no_clash":

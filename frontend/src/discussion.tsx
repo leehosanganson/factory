@@ -32,7 +32,7 @@ export function ViaByline({ agent, person }: { agent: string; person?: string })
   return <><Face className="comment-avatar agent" name={agent} agent captioned/>{agent}{person && `, for ${person}`}</>;
 }
 
-type Props = DiscussionProps & { heading: React.ReactNode; side: React.ReactNode; todo?: React.ReactNode; actionable?: Job; run?: (job: Job) => React.ReactNode; agent?: string; details: React.ReactNode; answering: boolean; decision?: (tools: { earlier?: () => void; pending: string; sendBack: () => void }) => React.ReactNode; thread: Thread; threadJobs: Job[]; threadReadOnly: boolean; threadPending: boolean; noteJobs?: Job[] };
+type Props = DiscussionProps & { heading: React.ReactNode; side: React.ReactNode; todo?: React.ReactNode; actionable?: Job; run?: (job: Job) => React.ReactNode; agent?: string; details: React.ReactNode; answering: boolean; decision?: (tools: { earlier?: () => void; showResult: () => void; pending: string; sendBack: () => void }) => React.ReactNode; thread: Thread; threadJobs: Job[]; threadReadOnly: boolean; threadPending: boolean; noteJobs?: Job[] };
 
 function skippedNote(entry: Entry) {
   const skip = entry.skipped_replies?.[0];
@@ -139,11 +139,13 @@ export function Discussion({ heading, side, todo, actionable, run, agent, detail
   const [jump, setJump] = useState(false);
   useLayoutEffect(() => {
     if (!jump) return;
-    target.current?.focus({ preventScroll: true });
-    target.current?.scrollIntoView({ block: 'start' });
+    // A change to notes stands below the agent's reply.
+    const place = target.current?.querySelector<HTMLElement>('.review') ?? target.current;
+    place?.focus({ preventScroll: true });
+    place?.scrollIntoView({ block: 'start' });
     setJump(false);
   }, [jump]);
-  function showEarlier() {
+  function showResult() {
     setSelected('All');
     setBoundary(undefined);
     setJump(true);
@@ -307,7 +309,7 @@ export function Discussion({ heading, side, todo, actionable, run, agent, detail
   function runRow(job: Job) {
     const content = run?.(job);
     const classes = threadReadOnly ? ' thread-job teammate-job' : content ? ' thread-job current-attempt' : '';
-    return <li key={rowKey(job)} id={job === earlierResult ? 'earlier-result' : undefined} ref={job === earlierResult ? target : undefined} tabIndex={job === earlierResult ? -1 : undefined} data-row={rowKey(job)} className={'thread-block' + classes} data-kind="result" data-status={job.status}>
+    return <li key={rowKey(job)} id={job === earlierResult ? 'earlier-result' : undefined} ref={job === actionable ? target : undefined} tabIndex={job === earlierResult ? -1 : undefined} data-row={rowKey(job)} className={'thread-block' + classes} data-kind="result" data-status={job.status}>
       <RunMessage job={job} entries={rows} publicOnly={threadReadOnly} agent={job === latest ? agent : undefined}/>
       {content}
     </li>;
@@ -442,5 +444,5 @@ export function Discussion({ heading, side, todo, actionable, run, agent, detail
       </div>}
       {details}
     </div>
-  </div>{decision?.({ earlier: earlierResult ? showEarlier : undefined, pending, sendBack })}</AssetLinks>;
+  </div>{decision?.({ earlier: earlierResult ? showResult : undefined, showResult, pending, sendBack })}</AssetLinks>;
 }
