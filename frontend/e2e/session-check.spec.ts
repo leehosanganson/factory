@@ -13,7 +13,7 @@
 // 12. Timer only, no focus                     | Notice sign-out
 // 13. Session unavailable or hanging            | Abort the hang; other reads continue (operator reads are a guard)
 // 14. Dirty note, same person signs in again   | Ask once per replacement or role change, still remove for a new person
-// 15. Back/forward cache restore                | Hide before suspension and reload on return
+// 15. Back/forward cache restore                | Hide before suspension; show again when the same, else reload
 // 16. Reload without a personal ID              | Drop stored words; named sessions keep them (guard)
 import { readFile } from 'node:fs/promises';
 import type { Page, Request, Route, TestInfo } from '@playwright/test';
@@ -193,16 +193,21 @@ for (const named of [false, true]) {
   });
 }
 
-test('a cached page hides before suspension and reloads on return', async ({ page }, info) => {
-  await start(page, info);
-  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
-  await expect(title(page)).toBeHidden();
-  await page.context().clearCookies();
-  const reload = page.waitForEvent('domcontentloaded', { timeout: 4000 });
-  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
-  await reload;
-  await expect(page.getByLabel('Access token')).toBeVisible();
-});
+for (const ended of [false, true]) {
+  test(`a cached page hides before suspension and ${ended ? 'reloads for an ended session' : 'comes back unchanged for the same session'}`, async ({ page }, info) => {
+    await start(page, info);
+    await title(page).fill('Typed before Back');
+    await page.evaluate(() => { Object.assign(window, { sameDocument: true }); window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })); });
+    await expect(title(page)).toBeHidden();
+    if (ended) await page.context().clearCookies();
+    // A browser also sends focus, whose own check overtakes the first one.
+    await page.evaluate(() => { window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })); window.dispatchEvent(new Event('focus')); });
+    if (ended) await expect(page.getByLabel('Access token')).toBeVisible();
+    else await expect(title(page)).toHaveValue('Typed before Back');
+    await expect(page.locator('html')).toBeVisible();
+    expect(await page.evaluate(() => 'sameDocument' in window)).toBe(!ended);
+  });
+}
 
 for (const change of ['direct', 'sign-out', 'same person']) {
   test(`dirty note: ${change} before someone else signs in`, async ({ page }) => {
@@ -246,6 +251,8 @@ for (const change of ['direct', 'sign-out', 'same person']) {
 
 for (const older of ['old projects', 'signed out']) {
   test(`a late answer with ${older} cannot undo newer projects`, async ({ page }, info) => {
+    // The page's own check every five seconds is newer than both and would make them old.
+    await page.addInitScript(() => { const every = window.setInterval; window.setInterval = ((run: () => void, time?: number) => time === 5000 ? 0 : every(run, time)) as typeof window.setInterval; });
     await start(page, info);
     const session = { ...await (await page.request.get(new URL('/ui/session', page.url()).href)).json(), principal_id: 'alice', execution_ready: true };
     const first = await holdCheck(page);

@@ -146,6 +146,22 @@ function App() {
     });
     return 'same';
   }, []);
+  useEffect(() => {
+    // Back can bring a signed-in page out of the browser's memory. Nobody sees it until the server says that it is still theirs.
+    if (!authenticated) return;
+    const hide = (event: PageTransitionEvent) => { if (event.persisted) document.documentElement.hidden = true; };
+    const show = async (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      let answer = await checkSession();
+      // The window's own check on return can overtake this one.
+      if (answer === 'unknown') answer = await checkSession();
+      if (answer !== 'same') { root.unmount(); window.location.reload(); }
+      else document.documentElement.hidden = false;
+    };
+    window.addEventListener('pagehide', hide);
+    window.addEventListener('pageshow', show);
+    return () => { window.removeEventListener('pagehide', hide); window.removeEventListener('pageshow', show); };
+  }, [authenticated, checkSession]);
   const [newRequest, setNewRequest] = useState(false);
   const lastHash = useRef(window.location.hash);
   const revertingHash = useRef(false);
@@ -1398,13 +1414,4 @@ function App() {
 
 // An invite link opens its own page, before any account or setup check.
 const root = createRoot(document.getElementById('root')!);
-// A browser can restore even a no-store page. Hide it before suspension and start with a fresh session read.
-window.addEventListener('pagehide', event => {
-  if (event.persisted) document.documentElement.hidden = true;
-});
-window.addEventListener('pageshow', event => {
-  if (!event.persisted) return;
-  root.unmount();
-  window.location.reload();
-});
 root.render(<StrictMode><Announcer/>{window.location.pathname === '/ui/invite' ? insecure ? <InsecureAddress/> : <InvitePage/> : <SetupGate><App/></SetupGate>}</StrictMode>);
