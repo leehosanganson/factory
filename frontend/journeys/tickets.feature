@@ -28,6 +28,15 @@ Feature: Tickets from the first idea to done
     When "Sam" finishes their ticket
     Then the Board shows "Water the herbs" under "Done"
 
+  Scenario: Make room for the discussion
+    When I write the ticket "Plant herbs" with criteria "Buy seeds" and "Water the soil"
+    And I open the ticket "Plant herbs"
+    And I fold both sides of the full ticket
+    And I reload the ticket
+    Then the sidebar and the ticket column are still folded
+    When I open both sides again
+    Then I can see the sidebar names and "Buy seeds"
+
   Scenario: Keep track of success criteria
     When I write the ticket "Plant herbs" with criteria "Buy seeds" and "Water the soil"
     And I open the ticket "Plant herbs"

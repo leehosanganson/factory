@@ -124,6 +124,25 @@ Given('the ticket {string} is due today', ({ page }, title: string) => addTicket
 When('I write the ticket {string} with criteria {string} and {string}', ({ page }, title: string, first: string, second: string) => addTicket(page, title, { criteria: [first, second] }));
 When('I check off {string}', ({ page }, name: string) => review(page).getByRole('checkbox', { name }).click());
 When('I reload the ticket', async ({ page }) => { await page.reload(); });
+
+When('I fold both sides of the full ticket', async ({ page }) => {
+  await page.getByRole('link', { name: 'Open full page' }).click();
+  await page.getByRole('button', { name: 'Fold sidebar' }).click();
+  await page.getByRole('button', { name: 'Fold ticket column' }).click();
+});
+Then('the sidebar and the ticket column are still folded', async ({ page }) => {
+  await expect(page.getByRole('button', { name: 'Open sidebar' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open ticket column' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Success criteria' })).toBeHidden();
+});
+When('I open both sides again', async ({ page }) => {
+  await page.getByRole('button', { name: 'Open sidebar' }).click();
+  await page.getByRole('button', { name: 'Open ticket column' }).click();
+});
+Then('I can see the sidebar names and {string}', async ({ page }, line: string) => {
+  await expect(page.getByRole('link', { name: 'Board', exact: true })).toHaveText('Board');
+  await expect(page.getByRole('checkbox', { name: line })).toBeVisible();
+});
 Then('{string} is checked off', ({ page }, name: string) => expect(review(page).getByRole('checkbox', { name })).toBeChecked());
 When('I read a long discussion to its end', async ({ page }) => {
   await page.setViewportSize({ width: 1180, height: 660 });
