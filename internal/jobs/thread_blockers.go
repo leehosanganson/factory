@@ -27,7 +27,9 @@ type BlockerStore interface {
 	Blockers(context.Context, []string) (map[string]BlockerLinks, error)
 	BlockerEvents(context.Context, string) ([]ThreadEntry, error)
 	ReadyStarts(context.Context) ([]PendingStart, error)
-	ReleaseStart(PendingStart, bool, string) error
+	// ReleaseStart starts the work, or ends the waiting start with a reason: the one given, or CannotStart when the
+	// person who asked may no longer start it.
+	ReleaseStart(PendingStart, string) error
 }
 
 type BlockerLink struct{ ID, RelationID string }
@@ -58,9 +60,10 @@ type ticketWait struct {
 	history    []ThreadEntry
 }
 
+// blockerEvent is a status entry, which every version of the web app shows as an event and not as a comment.
 func blockerEvent(id, kind string, at time.Time) ThreadEntry {
 	body := map[string]string{"blocker_added": "Added a blocker.", "blocker_removed": "Removed a blocker.", "unblocked": "All blockers cleared."}[kind]
-	return ThreadEntry{ID: id, Kind: kind, Body: body, CreatedAt: at, AuthorKind: "system", Delivery: "none", Mentions: []Mention{}}
+	return ThreadEntry{ID: id, Kind: "status", Body: body, CreatedAt: at, AuthorKind: "system", Delivery: "none", Mentions: []Mention{}}
 }
 
 func (m *LocalManager) blocked(t *threadRecord) bool {
@@ -70,6 +73,18 @@ func (m *LocalManager) blocked(t *threadRecord) bool {
 		}
 	}
 	return false
+}
+
+// startedLocked uses up a waiting start and drops the links once work starts or the ticket is complete, so a blocker
+// that is opened again does not hold it.
+func (m *LocalManager) startedLocked(t *threadRecord) {
+	t.pending, t.reason = nil, ""
+	for id := range t.blockers {
+		if b := m.threads[id]; b != nil {
+			delete(b.dependents, t.id)
+		}
+	}
+	t.blockers = nil
 }
 
 func (m *LocalManager) reaches(from, to string) bool {
@@ -211,7 +226,7 @@ func (m *LocalManager) ReadyStarts(ctx context.Context) ([]PendingStart, error) 
 	}
 	return ready, ctx.Err()
 }
-func (m *LocalManager) ReleaseStart(p PendingStart, operator bool, reason string) error {
+func (m *LocalManager) ReleaseStart(p PendingStart, reason string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
@@ -225,7 +240,7 @@ func (m *LocalManager) ReleaseStart(p PendingStart, operator bool, reason string
 		t.pending = nil
 		return nil
 	}
-	if !threadOwnerMayChange(p.RequestedBy, operator, t.submitter, t.owner) {
+	if !m.people.Load().mayStart(p.RequestedBy, t.submitter, t.owner) {
 		reason = CannotStart
 	}
 	if reason != "" {

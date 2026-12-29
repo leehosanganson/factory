@@ -32,15 +32,44 @@ CREATE INDEX factory_blocker_history ON factory_thread_blocker_events(thread_id,
 CREATE TRIGGER factory_board_blockers AFTER INSERT OR DELETE ON factory_thread_blockers FOR EACH ROW EXECUTE FUNCTION factory_board_member_changed();
 CREATE TRIGGER factory_board_pending AFTER INSERT OR UPDATE OR DELETE ON factory_thread_pending_start FOR EACH ROW EXECUTE FUNCTION factory_board_member_changed();
 
--- Also enforce the hold for an older Controller during a rolling upgrade.
+-- These rules live here so that they also hold for an older Controller during a rolling upgrade.
+-- Work starts only when nothing blocks it. It then uses up the waiting start and drops the links, so a blocker that is
+-- opened again later does not hold work that has begun.
 CREATE FUNCTION factory_guard_blocked_start() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF EXISTS (SELECT 1 FROM factory_thread_blockers b JOIN factory_threads t ON t.id=b.blocker_thread_id WHERE b.thread_id=NEW.id AND t.completed_at IS NULL) THEN
         RAISE EXCEPTION 'ticket is blocked';
     END IF;
+    DELETE FROM factory_thread_pending_start WHERE thread_id=NEW.id;
+    DELETE FROM factory_thread_blockers WHERE thread_id=NEW.id;
     RETURN NEW;
 END;
 $$;
 CREATE TRIGGER factory_guard_blocked_start BEFORE UPDATE ON factory_threads FOR EACH ROW
 WHEN ((OLD.started_at IS NULL AND NEW.started_at IS NOT NULL) OR (OLD.completed_at IS NULL AND NEW.completed_at IS NOT NULL) OR (OLD.initial_job_id IS NULL AND NEW.initial_job_id IS NOT NULL))
 EXECUTE FUNCTION factory_guard_blocked_start();
+
+-- Another owner or agent ends a waiting start, except the one just saved for the new agent.
+CREATE FUNCTION factory_cancel_waiting_start() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    DELETE FROM factory_thread_pending_start WHERE thread_id=NEW.id AND (agent <> NEW.agent OR COALESCE(OLD.owner,'') <> COALESCE(NEW.owner,''));
+    RETURN NULL;
+END;
+$$;
+CREATE TRIGGER factory_cancel_waiting_start AFTER UPDATE OF owner, agent ON factory_threads FOR EACH ROW
+WHEN (COALESCE(OLD.owner,'') <> COALESCE(NEW.owner,'') OR OLD.agent <> NEW.agent)
+EXECUTE FUNCTION factory_cancel_waiting_start();
+
+-- Tell the Board about waiting tickets when a blocker finishes or opens again. Opening it holds a ready start again.
+CREATE FUNCTION factory_blocker_completion() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.completed_at IS NULL THEN
+        UPDATE factory_thread_pending_start SET state='waiting' WHERE state='ready' AND thread_id IN (SELECT thread_id FROM factory_thread_blockers WHERE blocker_thread_id=NEW.id);
+    END IF;
+    PERFORM pg_notify('factory_thread_changes', thread_id) FROM factory_thread_blockers WHERE blocker_thread_id=NEW.id;
+    RETURN NULL;
+END;
+$$;
+CREATE TRIGGER factory_blocker_completion AFTER UPDATE OF completed_at ON factory_threads FOR EACH ROW
+WHEN ((OLD.completed_at IS NULL) <> (NEW.completed_at IS NULL))
+EXECUTE FUNCTION factory_blocker_completion();

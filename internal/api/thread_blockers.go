@@ -3,9 +3,11 @@ package restapi
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
@@ -64,15 +66,22 @@ func (v viewer) blockerFields(ctx context.Context, ids []string) (map[string]res
 		return nil, err
 	}
 	fields := make(map[string]restjobs.BlockerFields, len(ids))
+	titles := map[string]string{} // Many tickets of a list can wait for the same one.
 	for _, id := range ids {
 		l := links[id]
 		row := restjobs.BlockerFields{BlockedCount: len(l.WaitingFor), StartPending: l.Pending, StartReason: l.Reason}
 		if row.BlockedCount == 1 {
-			ticket, err := v.linkedTicket(l.WaitingFor[0])
-			if err != nil {
-				return nil, err
+			link := l.WaitingFor[0]
+			title, known := titles[link.ID]
+			if !known {
+				ticket, err := v.linkedTicket(link)
+				if err != nil {
+					return nil, err
+				}
+				title = ticket.Title
+				titles[link.ID] = title
 			}
-			row.BlockedByTitle = ticket.Title
+			row.BlockedByTitle = title
 		}
 		fields[id] = row
 	}
@@ -170,6 +179,29 @@ func (h *Handler) RunPendingStarts(ctx context.Context, done chan<- struct{}) {
 		}
 	}
 }
+
+// startFailures says once a minute for each kind that waiting starts fail. It names no ticket and no person.
+type startFailures struct {
+	mu   sync.Mutex
+	last map[string]time.Time
+}
+
+func (f *startFailures) failed(ctx context.Context, what string) {
+	if ctx.Err() != nil {
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if time.Since(f.last[what]) < time.Minute {
+		return
+	}
+	if f.last == nil {
+		f.last = map[string]time.Time{}
+	}
+	f.last[what] = time.Now()
+	log.Printf("blockers: %s; it will be tried again", what)
+}
+
 func (h *Handler) drainStarts(ctx context.Context) {
 	store, err := h.blockerStore()
 	if err != nil {
@@ -177,6 +209,7 @@ func (h *Handler) drainStarts(ctx context.Context) {
 	}
 	pending, err := store.ReadyStarts(ctx)
 	if err != nil {
+		h.startLog.failed(ctx, "waiting starts could not be read")
 		return
 	}
 	for _, p := range pending {
@@ -197,6 +230,7 @@ func (h *Handler) drainStarts(ctx context.Context) {
 			case errors.Is(err, restjobs.ErrNotFound):
 				reason = restjobs.CannotStart
 			case err != nil:
+				h.startLog.failed(ctx, "the ticket of a waiting start could not be read")
 				continue
 			case !h.assignmentAllowed(restjobs.ThreadRepository(ticket)):
 				reason = restjobs.CannotStart
@@ -204,8 +238,10 @@ func (h *Handler) drainStarts(ctx context.Context) {
 				reason = restjobs.NeedsAssignment
 			}
 		}
-		if err := store.ReleaseStart(p, caller.Role == "operator", reason); errors.Is(err, restjobs.ErrQueueFull) {
+		if err := store.ReleaseStart(p, reason); errors.Is(err, restjobs.ErrQueueFull) || errors.Is(err, restjobs.ErrManagerClosed) {
 			return
+		} else if err != nil {
+			h.startLog.failed(ctx, "a waiting start could not be released")
 		}
 	}
 }

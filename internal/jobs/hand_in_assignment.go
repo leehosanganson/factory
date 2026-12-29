@@ -98,11 +98,6 @@ func (s *PostgresStore) giveTicketTx(ctx context.Context, tx *sql.Tx, a HandInAs
 	} else if blocked && a.Agent != "" {
 		return "the ticket is waiting for another ticket", nil
 	}
-	if a.Agent == "" {
-		if err := clearPending(ctx, tx, t.ID); err != nil {
-			return "", err
-		}
-	}
 	// The run belongs to the requester, even if another person reviews it.
 	waiting := a.Agent != "" && steps >= 5
 	var jobID string
@@ -129,6 +124,12 @@ func (s *PostgresStore) giveTicketTx(ctx context.Context, tx *sql.Tx, a HandInAs
 			return "", err
 		}
 		if _, err = tx.ExecContext(ctx, `UPDATE factory_jobs SET assignment_steps=$2 WHERE id=$1`, jobID, steps+1); err != nil {
+			return "", err
+		}
+	}
+	// A person must start this ticket now, so an earlier waiting start may not. Admitting the run above used it up.
+	if jobID == "" {
+		if err := clearPending(ctx, tx, t.ID); err != nil {
 			return "", err
 		}
 	}

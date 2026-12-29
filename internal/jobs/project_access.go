@@ -162,7 +162,7 @@ func (p projectSQL) scheduleRunOpen(placeholder string) string {
 }
 
 // projectAdmin is what a store needs from the server to ask who may open a project while no one makes a request.
-// The memory store needs none of this, because it cannot limit a project.
+// The memory store cannot limit a project. It only asks whether a person may still start work.
 type projectAdmin struct {
 	people atomic.Pointer[ProjectPeople]
 }
@@ -177,6 +177,13 @@ type ProjectPeople struct {
 
 // SetProjectPeople tells the store who the admin is and who still has an account.
 func (p *projectAdmin) SetProjectPeople(people ProjectPeople) { p.people.Store(&people) }
+
+// mayStart reports whether a person can still start work they asked for earlier. A nil receiver knows nobody, so it
+// turns nobody away for their account and lets nobody in as the admin.
+func (p *ProjectPeople) mayStart(personID, submitter, owner string) bool {
+	admin := p != nil && p.IsAdmin(personID)
+	return (p == nil || admin || p.IsEnabled(personID)) && threadOwnerMayChange(personID, admin, submitter, owner)
+}
 
 // projectRule is who may open which project, as of one read.
 type projectRule struct {

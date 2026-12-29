@@ -29,11 +29,28 @@ CREATE TABLE factory_thread_blocker_events (
 );
 CREATE INDEX factory_blocker_history ON factory_thread_blocker_events(thread_id, created_at);
 
--- Also enforce the hold for an older Controller during a rolling upgrade.
+-- These rules live here so that they also hold for an older Controller during a rolling upgrade.
+-- Work starts only when nothing blocks it. It then uses up the waiting start and drops the links, so a blocker that is
+-- opened again later does not hold work that has begun.
 CREATE TRIGGER factory_guard_blocked_start BEFORE UPDATE OF started_at, completed_at, initial_job_id ON factory_threads
-WHEN ((OLD.started_at IS NULL AND NEW.started_at IS NOT NULL) OR (OLD.completed_at IS NULL AND NEW.completed_at IS NOT NULL) OR (OLD.initial_job_id IS NULL AND NEW.initial_job_id IS NOT NULL))
-AND EXISTS (SELECT 1 FROM factory_thread_blockers b JOIN factory_threads t ON t.id=b.blocker_thread_id WHERE b.thread_id=NEW.id AND t.completed_at IS NULL) BEGIN
-    SELECT RAISE(ABORT, 'ticket is blocked');
+WHEN (OLD.started_at IS NULL AND NEW.started_at IS NOT NULL) OR (OLD.completed_at IS NULL AND NEW.completed_at IS NOT NULL) OR (OLD.initial_job_id IS NULL AND NEW.initial_job_id IS NOT NULL) BEGIN
+    SELECT RAISE(ABORT, 'ticket is blocked') WHERE EXISTS (SELECT 1 FROM factory_thread_blockers b JOIN factory_threads t ON t.id=b.blocker_thread_id WHERE b.thread_id=NEW.id AND t.completed_at IS NULL);
+    DELETE FROM factory_thread_pending_start WHERE thread_id=NEW.id;
+    DELETE FROM factory_thread_blockers WHERE thread_id=NEW.id;
+END;
+
+-- Another owner or agent ends a waiting start, except the one just saved for the new agent.
+CREATE TRIGGER factory_cancel_waiting_start AFTER UPDATE OF owner, agent ON factory_threads
+WHEN COALESCE(OLD.owner,'') <> COALESCE(NEW.owner,'') OR OLD.agent <> NEW.agent BEGIN
+    DELETE FROM factory_thread_pending_start WHERE thread_id=NEW.id AND (agent <> NEW.agent OR COALESCE(OLD.owner,'') <> COALESCE(NEW.owner,''));
+END;
+
+-- Tell the Board about waiting tickets when a blocker finishes or opens again. Opening it holds a ready start again.
+CREATE TRIGGER factory_blocker_completion AFTER UPDATE OF completed_at ON factory_threads
+WHEN (OLD.completed_at IS NULL) <> (NEW.completed_at IS NULL) BEGIN
+    UPDATE factory_thread_pending_start SET state='waiting' WHERE NEW.completed_at IS NULL AND state='ready' AND thread_id IN (SELECT thread_id FROM factory_thread_blockers WHERE blocker_thread_id=NEW.id);
+    DELETE FROM factory_thread_changes WHERE thread_id IN (SELECT thread_id FROM factory_thread_blockers WHERE blocker_thread_id=NEW.id);
+    INSERT INTO factory_thread_changes(thread_id) SELECT thread_id FROM factory_thread_blockers WHERE blocker_thread_id=NEW.id;
 END;
 
 CREATE TRIGGER factory_board_blockers_insert AFTER INSERT ON factory_thread_blockers BEGIN

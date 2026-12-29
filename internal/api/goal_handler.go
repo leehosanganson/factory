@@ -15,7 +15,8 @@ import (
 
 // goalResponse is one Goal. CreatedBy is shown only to the creator and to operators.
 type goalResponse struct {
-	BlockedCount int        `json:"blocked_count"`
+	// BlockedCount is only in goal detail, which counts it.
+	BlockedCount *int       `json:"blocked_count,omitempty"`
 	ID           string     `json:"id"`
 	Project      string     `json:"project"`
 	Name         string     `json:"name"`
@@ -411,6 +412,8 @@ func (h *Handler) getGoal(w http.ResponseWriter, r *http.Request, caller restser
 		h.writeManagerError(w, err)
 		return
 	}
+	blocked := 0
+	view.BlockedCount = &blocked
 	rows := make([]goalRequestRow, 0, len(snapshots))
 	pulls := []goalPullRequest{}
 	dashboard := isDashboardOperator(r) || isDashboardSubmitter(r)
@@ -419,7 +422,7 @@ func (h *Handler) getGoal(w http.ResponseWriter, r *http.Request, caller restser
 		row.CanOpen = true
 		row.BlockedCount = len(links[row.ID].WaitingFor)
 		if row.BlockedCount > 0 {
-			view.BlockedCount++
+			blocked++
 		}
 		row.DueDate = snapshot.Thread.DueDate
 		if owner := snapshot.Thread.Owner; owner != "" {

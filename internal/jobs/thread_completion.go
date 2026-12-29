@@ -100,7 +100,8 @@ func (s *PostgresStore) FinishKeptThreadAs(id, principalID string, operator bool
 }
 
 func (s *PostgresStore) ReopenKeptThreadAs(id, principalID string, operator bool, keptID string) (ThreadSnapshot, error) {
-	return s.changeThreadAs(id, principalID, operator, false, reopenKeptThread(keptID, true))
+	// The admission lock decides whether a waiting ticket starts first or is held again.
+	return s.changeThreadAs(id, principalID, operator, true, reopenKeptThread(keptID, true))
 }
 
 func (s *PostgresStore) completeThread(id, principalID string, operator bool, jobID, keptID string) (ThreadSnapshot, error) {

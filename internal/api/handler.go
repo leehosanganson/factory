@@ -119,6 +119,7 @@ type Handler struct {
 	combineMu sync.Mutex
 	// settling holds the results being kept or restored now; see lockResult.
 	settling sync.Map
+	startLog startFailures
 
 	harness  harnessState
 	alerts   *phoneAlerts

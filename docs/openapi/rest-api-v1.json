@@ -6803,9 +6803,6 @@
             "enum": [
               "comment",
               "steer_note",
-              "blocker_added",
-              "blocker_removed",
-              "unblocked",
               "agent_reply",
               "request",
               "question",
@@ -7793,7 +7790,7 @@
         "type": "object",
         "required": ["id", "project", "name", "description", "closed", "owner", "owner_name", "due_date", "can_edit", "can_delete", "created_at", "updated_at"],
         "properties": {
-          "blocked_count": {"type":"integer","minimum":0,"description":"In goal detail, the number of visible tickets waiting for other tickets."},
+          "blocked_count": {"type":"integer","minimum":0,"description":"Goal detail only: the number of visible tickets waiting for other tickets."},
           "id": { "type": "string" },
           "project": { "type": "string" },
           "name": { "type": "string" },

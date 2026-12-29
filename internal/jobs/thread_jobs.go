@@ -89,7 +89,7 @@ func (m *LocalManager) AdmitThreadJobAs(threadID, idempotencyKey, principalID st
 		m.nextSequence--
 		return ThreadSnapshot{}, Snapshot{}, false, ErrRegistryFull
 	}
-	thread.pending, thread.reason = nil, ""
+	m.startedLocked(thread)
 	thread.recordStarter(principalID, now)
 	thread.startedAt = nil
 	m.queue = append(m.queue, jobID)

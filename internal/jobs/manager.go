@@ -932,6 +932,7 @@ const legacySharedPrincipalID = "legacy-shared"
 
 // LocalManager is an in-memory bounded registry and pending queue.
 type LocalManager struct {
+	projectAdmin
 	files map[string]JobFile
 	// assetRefs holds the asset numbered n at n-1; assetNumbers is the way back.
 	assetRefs    []AssetRef

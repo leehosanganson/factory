@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -18,14 +19,15 @@ type blockerTestStore interface {
 
 func rewindBlockers(t *testing.T, db *sql.DB, postgres bool) {
 	t.Helper()
-	trigger := "DROP TRIGGER factory_guard_blocked_start"
-	if postgres {
-		trigger += " ON factory_threads"
+	var statements []string
+	for _, name := range []string{"factory_guard_blocked_start", "factory_cancel_waiting_start", "factory_blocker_completion"} {
+		if postgres {
+			statements = append(statements, "DROP TRIGGER "+name+" ON factory_threads", "DROP FUNCTION "+name+"()")
+		} else {
+			statements = append(statements, "DROP TRIGGER "+name)
+		}
 	}
-	statements := []string{trigger, "DROP TABLE factory_thread_blockers", "DROP TABLE factory_thread_pending_start", "DROP TABLE factory_thread_blocker_events"}
-	if postgres {
-		statements = append(statements, "DROP FUNCTION factory_guard_blocked_start()")
-	}
+	statements = append(statements, "DROP TABLE factory_thread_blockers", "DROP TABLE factory_thread_pending_start", "DROP TABLE factory_thread_blocker_events")
 	for _, stmt := range statements {
 		if _, err := db.Exec(stmt); err != nil {
 			t.Fatal(err)
@@ -68,6 +70,19 @@ func checkLegacyBlockerWrites(t *testing.T, s blockerTestStore, db *sql.DB) {
 			if _, err := s.AssignThreadAgentAs(id, tc.name+"assign", "alice", false, "codex", true); err != nil {
 				t.Fatal(err)
 			}
+			// A legacy assignment change invalidates the old request even if reversed.
+			for _, stmt := range []string{`UPDATE factory_threads SET owner='bob',owner_changed_by='alice',owner_changed_at='2026-01-01T00:00:00Z' WHERE id=$1`, `UPDATE factory_threads SET agent='claude' WHERE id=$1`} {
+				if _, err := db.Exec(stmt, id); err != nil {
+					t.Fatal(err)
+				}
+				links, err := s.Blockers(t.Context(), []string{id})
+				if err != nil || links[id].Pending {
+					t.Errorf("legacy change %s left pending: %v %v", stmt, links, err)
+				}
+				if _, err := s.AssignThreadAgentAs(id, "", "alice", false, "codex", true); err != nil {
+					t.Fatal(err)
+				}
+			}
 			// An older Controller writes the ticket without knowing about pending starts.
 			if _, err := db.Exec(`UPDATE factory_threads SET started_at=1 WHERE id=$1`, id); err == nil || !strings.Contains(err.Error(), "ticket is blocked") {
 				t.Fatalf("legacy start: %v", err)
@@ -79,7 +94,7 @@ func checkLegacyBlockerWrites(t *testing.T, s blockerTestStore, db *sql.DB) {
 			if err != nil || len(starts) != 1 || starts[0].ThreadID != id {
 				t.Fatalf("pending after %s: %v, %v", tc.name, starts, err)
 			}
-			if err := s.ReleaseStart(starts[0], false, ""); err != nil {
+			if err := s.ReleaseStart(starts[0], ""); err != nil {
 				t.Fatal(err)
 			}
 			snap, err := s.GetThread(id)
@@ -91,6 +106,10 @@ func checkLegacyBlockerWrites(t *testing.T, s blockerTestStore, db *sql.DB) {
 }
 
 func TestBlockerRestartAndQueuePressure(t *testing.T) {
+	t.Run("sqlite", func(t *testing.T) { checkBlockerRestart(t, false) })
+	t.Run("postgres", func(t *testing.T) { checkBlockerRestart(t, true) })
+}
+func checkBlockerRestart(t *testing.T, postgres bool) {
 	path := filepath.Join(privateSQLiteDir(t), "waiting.db")
 	cfg := testConfig()
 	cfg.QueueCapacity = 1
@@ -101,8 +120,21 @@ func TestBlockerRestartAndQueuePressure(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	store, err := OpenSQLiteStore(path, cfg)
-	must(err)
+	type durable interface {
+		blockerTestStore
+		CloseStore() error
+	}
+	var store durable
+	var schema string
+	if postgres {
+		pg := postgresTicketStoreWithConfig(t, cfg)
+		must(pg.db.QueryRow("SELECT current_schema()").Scan(&schema))
+		store = pg
+	} else {
+		sqlite, err := OpenSQLiteStore(path, cfg)
+		must(err)
+		store = sqlite
+	}
 	create := func(key string) string {
 		ticket, _, err := store.CreateTicketAs(key, "alice", Ticket{Repository: "widget", Task: key})
 		must(err)
@@ -110,7 +142,7 @@ func TestBlockerRestartAndQueuePressure(t *testing.T) {
 	}
 	id, b := create("publish"), create("check")
 	must(store.SetBlockerAs(id, b, "alice", false, true))
-	_, err = store.AssignThreadAgentAs(id, "assign", "alice", false, "codex", true)
+	_, err := store.AssignThreadAgentAs(id, "assign", "alice", false, "codex", true)
 	must(err)
 	for _, key := range []string{"fill one", "fill two"} {
 		_, err = store.AssignThreadAgentAs(create(key), "", "alice", false, AgentAutomatic, true)
@@ -122,12 +154,17 @@ func TestBlockerRestartAndQueuePressure(t *testing.T) {
 	if len(starts) != 1 {
 		t.Fatal(starts)
 	}
-	if err := store.ReleaseStart(starts[0], false, ""); !errors.Is(err, ErrQueueFull) {
+	if err := store.ReleaseStart(starts[0], ""); !errors.Is(err, ErrQueueFull) {
 		t.Fatal(err)
 	}
 	must(store.CloseStore())
 	cfg.QueueCapacity = 4
-	reopened, err := OpenSQLiteStore(path, cfg)
+	var reopened durable
+	if postgres {
+		reopened, err = NewPostgresStore(postgresDBForSchema(t, os.Getenv("FACTORY_TEST_POSTGRES_URL"), schema), cfg)
+	} else {
+		reopened, err = OpenSQLiteStore(path, cfg)
+	}
 	must(err)
 	defer reopened.CloseStore()
 	ready, err := reopened.ReadyStarts(context.Background())
@@ -135,8 +172,8 @@ func TestBlockerRestartAndQueuePressure(t *testing.T) {
 	if len(ready) != 1 || ready[0] != starts[0] {
 		t.Fatal(ready)
 	}
-	must(reopened.ReleaseStart(ready[0], false, ""))
-	must(reopened.ReleaseStart(ready[0], false, ""))
+	must(reopened.ReleaseStart(ready[0], ""))
+	must(reopened.ReleaseStart(ready[0], ""))
 	snap, err := reopened.GetThread(id)
 	must(err)
 	if len(snap.Jobs) != 1 || snap.Jobs[0].Request.Agent != "codex" {
@@ -144,7 +181,8 @@ func TestBlockerRestartAndQueuePressure(t *testing.T) {
 	}
 }
 
-func TestBlockerConcurrency(t *testing.T) {
+func TestBlockerConcurrency(t *testing.T) { eachBlockerStore(t, testBlockers) }
+func eachBlockerStore(t *testing.T, check func(*testing.T, blockerTestStore)) {
 	cfg := testConfig()
 	cfg.MaxRecords = 50
 	t.Run("memory", func(t *testing.T) {
@@ -153,7 +191,7 @@ func TestBlockerConcurrency(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer s.Close()
-		testBlockers(t, s)
+		check(t, s)
 	})
 	t.Run("sqlite", func(t *testing.T) {
 		s, err := OpenSQLiteStore(filepath.Join(privateSQLiteDir(t), "blockers.db"), cfg)
@@ -161,9 +199,14 @@ func TestBlockerConcurrency(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer s.CloseStore()
-		testBlockers(t, s)
+		check(t, s)
 	})
-	t.Run("postgres", func(t *testing.T) { testBlockers(t, postgresTicketStoreWithConfig(t, cfg)) })
+	t.Run("postgres", func(t *testing.T) {
+		s := postgresTicketStoreWithConfig(t, cfg)
+		// Test stores have one connection by default, which would put racing calls in a row.
+		s.db.SetMaxOpenConns(4)
+		check(t, s)
+	})
 }
 func raceBlockers(a, b func() error) (error, error) {
 	var wg sync.WaitGroup
@@ -204,7 +247,7 @@ func testBlockers(t *testing.T, s blockerTestStore) {
 			return err
 		}
 		for _, p := range ready {
-			if err := s.ReleaseStart(p, false, ""); err != nil {
+			if err := s.ReleaseStart(p, ""); err != nil {
 				return err
 			}
 		}

@@ -1,13 +1,76 @@
 package restapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	restserver "github.com/leehosanganson/factory/internal/server"
+	"log"
 	"strings"
 	"testing"
 )
+
+type measuredBlockers struct {
+	*restjobs.LocalManager
+	reads    int
+	failList bool
+}
+
+func (m *measuredBlockers) GetThreadForPrincipal(id, person string) (restjobs.ThreadSnapshot, error) {
+	m.reads++
+	return m.LocalManager.GetThreadForPrincipal(id, person)
+}
+func (m *measuredBlockers) ReadyStarts(ctx context.Context) ([]restjobs.PendingStart, error) {
+	if m.failList {
+		return nil, errors.New("private storage failure")
+	}
+	return m.LocalManager.ReadyStarts(ctx)
+}
+func (m *measuredBlockers) ReleaseStart(restjobs.PendingStart, string) error {
+	return errors.New("private release failure")
+}
+
+func TestTicketBlockerReads(t *testing.T) {
+	h, m := ticketHandler(t)
+	defer m.Close()
+	create := func(key string) string {
+		return createTicket(t, h, key, `{"task":"Check","repository":"widget","start":false}`).Thread.ID
+	}
+	a, b, c := create("first"), create("second"), create("third")
+	for _, id := range []string{a, b} {
+		if err := m.SetBlockerAs(id, c, "alice", false, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store := &measuredBlockers{LocalManager: m}
+	h.manager = store
+	for _, user := range []string{"alice", "bob"} {
+		store.reads = 0
+		fields, err := h.viewerOf(restserver.Principal{ID: user, Role: "submitter"}).blockerFields(t.Context(), []string{a, b})
+		if err != nil || store.reads != 1 || fields[a].BlockedByTitle != fields[b].BlockedByTitle || (fields[a].BlockedByTitle != "") != (user == "alice") {
+			t.Errorf("%s: %v; %d reads; %v", user, fields, store.reads, err)
+		}
+	}
+	assignAgent(t, h, a, "codex", namedPrincipalToken("alice"), "pending", 200)
+	if _, err := m.CompleteThreadAs(c, "alice", false); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	old := log.Writer()
+	log.SetOutput(&buf)
+	defer log.SetOutput(old)
+	for _, list := range []bool{true, false} {
+		store.failList = list
+		for range 4 {
+			h.drainStarts(t.Context())
+		}
+	}
+	if strings.Count(buf.String(), "\n") != 2 || strings.Contains(buf.String(), "private") || strings.Contains(buf.String(), a) || !strings.Contains(buf.String(), "read") || !strings.Contains(buf.String(), "release") {
+		t.Fatalf("log %q", buf.String())
+	}
+}
 
 type unreadBlockers struct{ *restjobs.LocalManager }
 
@@ -107,6 +170,9 @@ func TestTicketBlockers(t *testing.T) {
 	goal := createGoalForTest(t, h, alice, `{"project":"widget","name":"Ship"}`)
 	call("PUT", path+"/goal", `{"goal_id":"`+goal.ID+`"}`, alice, 200)
 	call("PUT", "/v1/threads/"+b+"/goal", `{"goal_id":"`+goal.ID+`"}`, alice, 200)
+	if list := call("GET", "/v1/goals?project=widget", "", alice, 200); !strings.Contains(list, goal.ID) || strings.Contains(list, "blocked_count") {
+		t.Errorf("unexpected goal list %s", list)
+	}
 	body := call("GET", "/v1/goals/"+goal.ID, "", bob, 200)
 	if strings.Contains(body, b) || strings.Contains(body, "SecretTitle") {
 		t.Fatal("goal exposed a private blocker")
@@ -115,7 +181,7 @@ func TestTicketBlockers(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &detail); err != nil {
 		t.Fatal(err)
 	}
-	if detail.Progress != (goalProgress{Total: 1, Todo: 1}) || detail.Goal.BlockedCount != 1 ||
+	if detail.Progress != (goalProgress{Total: 1, Todo: 1}) || detail.Goal.BlockedCount == nil || *detail.Goal.BlockedCount != 1 ||
 		len(detail.Requests) != 1 || detail.Requests[0].ID != a || detail.Requests[0].BlockedCount != 2 {
 		t.Fatalf("expected one visible ticket waiting on two private blockers: %s", body)
 	}
@@ -141,8 +207,18 @@ func TestTicketBlockers(t *testing.T) {
 		t.Fatalf("release: %+v %v", snap, err)
 	}
 	body = call("GET", path+"/entries", "", bob, 200)
-	for _, event := range []string{"blocker_added", "blocker_removed", "unblocked"} {
-		if !strings.Contains(body, event) {
+	var timeline struct{ Entries []restjobs.ThreadEntry }
+	if err := json.Unmarshal([]byte(body), &timeline); err != nil {
+		t.Fatal(err)
+	}
+	statuses := map[string]bool{}
+	for _, entry := range timeline.Entries {
+		if entry.Kind == "status" {
+			statuses[entry.Body] = true
+		}
+	}
+	for _, event := range []string{"Added a blocker.", "Removed a blocker.", "All blockers cleared."} {
+		if !statuses[event] {
 			t.Fatalf("missing %s: %s", event, body)
 		}
 	}

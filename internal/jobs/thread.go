@@ -619,7 +619,7 @@ func (m *LocalManager) completeThread(id, principalID string, operator bool, job
 		return ThreadSnapshot{}, ErrThreadBlocked
 	}
 	if thread.completedAt == nil {
-		thread.pending, thread.reason = nil, ""
+		m.startedLocked(thread)
 		now := time.Now().UTC()
 		thread.startedAt = nil
 		thread.completedAt = &now
@@ -659,6 +659,10 @@ func (m *LocalManager) ReopenKeptThreadAs(id, principalID string, operator bool,
 		}
 		thread.completedAt, thread.completedBy, thread.keptJobID = nil, "", ""
 		m.touchThreadLocked(id)
+		// Tickets that have not started wait for this one again.
+		for dependent := range thread.dependents {
+			m.touchThreadLocked(dependent)
+		}
 	}
 	return m.threadSnapshotLocked(thread), nil
 }

@@ -316,7 +316,7 @@ func (m *LocalManager) admitMemberLocked(thread *threadRecord, submitter string,
 	if err != nil {
 		return Snapshot{}, err
 	}
-	thread.pending, thread.reason = nil, ""
+	m.startedLocked(thread)
 	thread.recordStarter(submitter, created.CreatedAt)
 	m.jobs[jobID].threadID = thread.id
 	if thread.initialJobID == "" {

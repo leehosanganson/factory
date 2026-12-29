@@ -20,6 +20,9 @@ func clearPending(ctx context.Context, tx *sql.Tx, id string) error {
 	_, err := tx.ExecContext(ctx, `DELETE FROM factory_thread_pending_start WHERE thread_id=$1`, id)
 	return err
 }
+
+// checkStart gives the clear answer. The factory_guard_blocked_start trigger enforces it, and uses up the waiting start
+// once the work really starts.
 func checkStart(ctx context.Context, tx *sql.Tx, id string) error {
 	blocked, err := blockedTx(ctx, tx, id)
 	if err != nil {
@@ -28,7 +31,7 @@ func checkStart(ctx context.Context, tx *sql.Tx, id string) error {
 	if blocked {
 		return ErrThreadBlocked
 	}
-	return clearPending(ctx, tx, id)
+	return nil
 }
 func deferAssignment(ctx context.Context, tx *sql.Tx, id, agent, actor string, start bool) (bool, error) {
 	if err := clearPending(ctx, tx, id); err != nil {
@@ -230,8 +233,8 @@ func (s sqlAssetIDs) BlockerEvents(ctx context.Context, id string) ([]ThreadEntr
 	return events, rows.Err()
 }
 func (s sqlAssetIDs) ReadyStarts(ctx context.Context) ([]PendingStart, error) {
-	// Also recover a cascade or completion written by an older Controller.
-	rows, err := s.db.QueryContext(ctx, `SELECT thread_id,agent,requested_by,assignment_id FROM factory_thread_pending_start p WHERE state='ready' OR (state='waiting' AND NOT EXISTS (SELECT 1 FROM factory_thread_blockers b JOIN factory_threads t ON t.id=b.blocker_thread_id WHERE b.thread_id=p.thread_id AND t.completed_at IS NULL)) ORDER BY requested_at LIMIT 100`)
+	// The links decide, not the state, which can lag behind a write of an older Controller.
+	rows, err := s.db.QueryContext(ctx, `SELECT thread_id,agent,requested_by,assignment_id FROM factory_thread_pending_start p WHERE state<>'needs_attention' AND NOT EXISTS (SELECT 1 FROM factory_thread_blockers b JOIN factory_threads t ON t.id=b.blocker_thread_id WHERE b.thread_id=p.thread_id AND t.completed_at IS NULL) ORDER BY requested_at LIMIT 100`)
 	if err != nil {
 		return nil, err
 	}
@@ -246,15 +249,18 @@ func (s sqlAssetIDs) ReadyStarts(ctx context.Context) ([]PendingStart, error) {
 	}
 	return starts, rows.Err()
 }
-func (s *SQLiteStore) ReleaseStart(p PendingStart, operator bool, reason string) error {
-	_, err := s.changeThreadAs(p.ThreadID, p.RequestedBy, true, releaseStart(s, p, operator, reason))
+func (s *SQLiteStore) ReleaseStart(p PendingStart, reason string) error {
+	_, err := s.changeThreadAs(p.ThreadID, p.RequestedBy, true, releaseStart(s, &s.projectAdmin, p, reason, false))
 	return err
 }
-func (s *PostgresStore) ReleaseStart(p PendingStart, operator bool, reason string) error {
-	_, err := s.changeThreadAs(p.ThreadID, p.RequestedBy, true, true, releaseStart(s, p, operator, reason))
+func (s *PostgresStore) ReleaseStart(p PendingStart, reason string) error {
+	_, err := s.changeThreadAs(p.ThreadID, p.RequestedBy, true, true, releaseStart(s, &s.projectAdmin, p, reason, true))
 	return err
 }
-func releaseStart(s blockerWriter, p PendingStart, operator bool, reason string) func(context.Context, *sql.Tx, string) error {
+
+// releaseStart runs under the admission lock. Access and the account can have changed while it waited for that lock, so
+// it asks again here.
+func releaseStart(s blockerWriter, admin *projectAdmin, p PendingStart, reason string, postgres bool) func(context.Context, *sql.Tx, string) error {
 	return func(ctx context.Context, tx *sql.Tx, id string) error {
 		var current bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM factory_thread_pending_start WHERE thread_id=$1 AND assignment_id=$2 AND agent=$3 AND requested_by=$4 AND state<>'needs_attention')`, id, p.AssignmentID, p.Agent, p.RequestedBy).Scan(&current); err != nil || !current {
@@ -271,7 +277,11 @@ func releaseStart(s blockerWriter, p PendingStart, operator bool, reason string)
 		if t.CompletedAt != nil || t.StartedAt != nil || len(snapshot.Jobs) > 0 || t.Agent != p.Agent {
 			return clearPending(ctx, tx, id)
 		}
-		if !threadOwnerMayChange(p.RequestedBy, operator, t.Submitter, t.Owner) {
+		_, canOpen, err := admin.threadReader(ctx, tx, id, postgres)
+		if err != nil {
+			return err
+		}
+		if !canOpen(p.RequestedBy) || !admin.people.Load().mayStart(p.RequestedBy, t.Submitter, t.Owner) {
 			reason = CannotStart
 		}
 		if reason != "" {
