@@ -338,7 +338,7 @@ test.describe('a person pick is all or nothing', () => {
     expect(state.agentPuts.at(-1)?.start).toBe(false);
   });
 
-  test('an Undo that fails partway keeps the owner it put back, says so, and can be tried again', async ({ page }) => {
+  test('an Undo that fails partway keeps the owner it put back, says so, and ends', async ({ page }) => {
     const state = await mockTickets(page, [pinned()]);
     await signIn(page, test.info());
     await pinnedCard(page).getByRole('button', { name: 'Assignee: Codex' }).click();
@@ -350,8 +350,8 @@ test.describe('a person pick is all or nothing', () => {
     // The owner is not written again: someone else may have changed it since.
     expect(state.ownerPuts.map(({ owner }) => owner)).toEqual(['alice', 'bob']);
     await expect(pinnedCard(page).getByRole('button', { name: 'Assignee: Codex, reviewer Bob Lee', exact: true })).toBeVisible();
-    // Undo is still on the card, to try again.
-    await expect(pinnedCard(page).getByRole('button', { name: 'Undo: Assigned to Alice Ray' })).toBeVisible();
+    // A second try could replace an agent someone picked in between.
+    await expect(pinnedCard(page).getByRole('button', { name: 'Undo: Assigned to Alice Ray' })).toHaveCount(0);
   });
 });
 
