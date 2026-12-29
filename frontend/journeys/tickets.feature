@@ -141,6 +141,8 @@ Feature: Tickets from the first idea to done
     And the next comment is <problem>
     And I comment "Get blue paint"
     Then the comment says "Not sent"
+    When I reload the ticket
+    Then the comment says "Not sent"
     When I try the comment again
     Then the comment arrives once
 

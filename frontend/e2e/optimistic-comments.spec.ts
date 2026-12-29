@@ -170,98 +170,133 @@ test('long text, links, reduced motion, refusals and lost access', async ({ page
   await expect(page.locator('#thread-comment')).toHaveCount(0);
 });
 
-const stored = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('factory.comment.v1:')));
+const stored = (page: Page) => page.evaluate(() => Object.keys(sessionStorage).filter(key => key.startsWith('factory.comment.v1:')));
 
-async function secondTab(page: Page) {
+test('another tab sees only saved comments; a duplicate retries with the same key', async ({ page }, info) => {
+  const entries = await open(page, info);
+  const keys: string[] = [];
+  await page.route(path, route => { keys.push(route.request().headers()['idempotency-key']); return route.abort(); });
+  await send(page, text);
+  await expect(page.getByText('No connection')).toBeVisible();
   const other = await page.context().newPage();
   await mockTickets(other, [ticket], 'alice');
-  await other.route('**/threads/shop/entries?*', route => route.fulfill({ json: { entries: [] } }));
+  await other.route('**/threads/shop/entries?*', route => route.fulfill({ json: { entries } }));
   await other.goto(page.url());
-  await expect(other.locator('#thread-comment')).toBeVisible();
-  return other;
-}
-
-test('two tabs share one send, refusal, retry and discard', async ({ page }, info) => {
-  await open(page, info);
-  let release!: () => void;
-  const held = new Promise<void>(resolve => { release = resolve; });
-  await page.route(path, async route => { await held; await route.abort(); });
-  await send(page, text);
-  const other = await secondTab(page);
-  await expect(other.getByText('Sending…', { exact: true })).toBeVisible();
-  release();
-  await expect(other.getByText('No connection')).toBeVisible();
-  await other.route(path, route => route.fulfill({ status: 409, json: {} }));
-  await other.getByRole('button', { name: 'Try again' }).click();
-  await expect(page.getByText('Ticket changed', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Discard' }).click();
+  await expect(other.getByText(entries[0].body)).toBeVisible();
   await expect(other.getByText(text)).toHaveCount(0);
+  const popup = page.waitForEvent('popup');
+  await page.evaluate(() => { window.open('about:blank'); });
+  const copy = await popup;
+  await mockTickets(copy, [ticket], 'alice');
+  await copy.route('**/threads/shop/entries?*', route => route.fulfill({ json: { entries } }));
+  await copy.route(path, route => {
+    keys.push(route.request().headers()['idempotency-key']);
+    const saved = entry(text, 'saved', keys[1].slice(8));
+    entries.push(saved);
+    return route.fulfill({ json: { entry: saved } });
+  });
+  await copy.goto(page.url());
+  await copy.getByRole('button', { name: 'Try again' }).click();
+  await expect(other.getByText(text)).toHaveCount(1, { timeout: 12000 });
+  await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0, { timeout: 12000 });
+  await expect(page.getByText(text)).toHaveCount(1);
+  expect(keys).toEqual([keys[0], keys[0]]);
 });
 
-test('a late failure cannot undo a discard from another tab', async ({ page }, info) => {
-  await open(page, info);
-  let release!: () => void;
-  const held = new Promise<void>(resolve => { release = resolve; });
-  await page.route(path, async route => { await held; await route.fulfill({ status: 409, json: {} }); });
-  await send(page, text);
-  const other = await secondTab(page);
-  const [key] = await stored(other);
-  await other.evaluate(key => localStorage.removeItem(key), key);
-  const response = page.waitForResponse(path);
-  release();
-  await response;
-  await expect(page.getByText(text)).toHaveCount(0);
-  expect(await stored(page)).toHaveLength(0);
-});
-
-test('sign out clears both tabs and the stored text', async ({ page }, info) => {
+test('sign out clears the stored text', async ({ page }, info) => {
   await open(page, info);
   await page.route(path, route => route.abort());
   await send(page, text);
-  const other = await secondTab(page);
-  await expect(other.getByText(text)).toBeVisible();
+  expect(await stored(page)).toHaveLength(1);
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await openAccount(page);
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByLabel('Access token')).toBeVisible();
   expect(await stored(page)).toHaveLength(0);
-  await expect(other.getByText(text)).toHaveCount(0);
 });
 
-test('reload drops expired text but keeps an interrupted send', async ({ page }, info) => {
+for (const authenticated of [true, false]) test('failed startup keeps a refusal until confirmed session without a principal: ' + authenticated, async ({ page }, info) => {
   await open(page, info);
-  await page.route(path, () => {});
+  await page.route(path, route => route.abort());
   await send(page, text);
-  const [key] = await stored(page);
-  await page.evaluate(key => {
-    const row = JSON.parse(localStorage.getItem(key)!);
-    row.created = new Date(Date.now() - 8 * 86400000).toISOString();
-    localStorage.setItem(key, JSON.stringify(row));
-  }, key);
-  await send(page, 'Still here');
+  await expect(page.getByText('No connection')).toBeVisible();
+  await page.route('**/ui/session', route => route.abort());
   await page.reload();
-  await expect(page.getByText('Still here')).toBeVisible();
-  await expect(page.getByText('No answer')).toHaveCount(1);
+  await expect(page.getByLabel('Access token')).toBeVisible();
   expect(await stored(page)).toHaveLength(1);
+  await page.route('**/ui/session', route => route.fulfill({ json: { authenticated } }));
+  await page.reload();
+  await expect.poll(() => stored(page)).toHaveLength(0);
 });
 
-test('refusal keeps its place between earlier and later comments in both orders', async ({ page }, info) => {
+test('reload never resends interrupted comments without Try again', async ({ page }, info) => {
+  await open(page, info);
+  const keys: string[] = [];
+  await page.route(path, route => {
+    keys.push(route.request().headers()['idempotency-key']);
+    if (keys.length === 1) return route.abort();
+  });
+  await send(page, text);
+  await expect(page.getByText('No connection')).toBeVisible();
+  await send(page, 'Still here');
+  await expect.poll(() => keys.length).toBe(2);
+  await page.reload();
+  await expect(page.getByText('Not sent', { exact: true })).toHaveCount(2);
+  await expect(page.locator('.discussion-text')).toContainText(['Still here', text]);
+  expect(await stored(page)).toHaveLength(2);
+  expect(keys).toHaveLength(2);
+  await page.locator('.ticket-discussion li').filter({ hasText: 'Still here' }).getByRole('button', { name: 'Try again' }).click();
+  await expect.poll(() => keys).toEqual([keys[0], keys[1], keys[1]]);
+});
+
+for (const storage of ['full', 'blocked']) test('retry in memory with storage ' + storage, async ({ page }, info) => {
+  await open(page, info);
+  await page.evaluate(mode => {
+    Storage.prototype.setItem = () => { throw new DOMException('Full', 'QuotaExceededError'); };
+    if (mode === 'blocked') Object.defineProperty(window, 'sessionStorage', { get() { throw new DOMException('Blocked', 'SecurityError'); } });
+  }, storage);
+  const keys: string[] = [];
+  await page.route(path, route => {
+    keys.push(route.request().headers()['idempotency-key']);
+    return keys.length === 1 ? route.abort() : route.fulfill({ json: { entry: entry(text, 'saved') } });
+  });
+  await send(page, text);
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.locator('.ticket-discussion li').filter({ hasText: text }).locator('time')).toBeVisible();
+  expect(keys).toEqual([keys[0], keys[0]]);
+});
+
+test('plain HTTP without randomUUID sends a version 4 key', async ({ page }, info) => {
+  await page.addInitScript(() => Object.defineProperty(crypto, 'randomUUID', { value: undefined }));
+  await open(page, info);
+  let key = '';
+  await page.route(path, route => { key = route.request().headers()['idempotency-key']; return route.abort(); });
+  await send(page, text);
+  await expect.poll(() => key).toMatch(/^comment:[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
+});
+
+for (const minutes of [-10, 10]) test('refusal stays between earlier and later comments with clock offset ' + minutes, async ({ page }, info) => {
+  await page.clock.setFixedTime(Date.now() + minutes * 60000);
   const entries = await open(page, info);
   await page.route(path, route => route.abort(), { times: 1 });
   await send(page, text);
   await expect(page.getByText('No connection')).toBeVisible();
   await page.route(path, route => {
     const saved = entry('Next', 'next', route.request().headers()['idempotency-key'].slice(8));
-    entries.push(saved, { ...entry('Last', 'last'), author: 'bob', author_name: 'Bob Lee' });
+    entries.push(saved);
     return route.fulfill({ json: { entry: saved } });
   });
   await send(page, 'Next');
   await expect(page.locator('.ticket-discussion li').filter({ hasText: 'Next' }).locator('time')).toBeVisible();
-  await page.reload();
   const rows = page.locator('.ticket-discussion .discussion-text');
-  await expect(rows).toContainText(['Last', 'Next', text, entries[0].body]);
+  await expect(rows).toContainText(['Next', text, entries[0].body]);
   await page.getByRole('button', { name: /Newest first/ }).click();
+  await expect(rows).toContainText([entries[0].body, text, 'Next']);
+  entries.push({ ...entry('Last', 'last'), author: 'bob', author_name: 'Bob Lee' });
+  await page.reload();
   await expect(rows).toContainText([entries[0].body, text, 'Next', 'Last']);
+  await page.getByRole('button', { name: /Oldest first/ }).click();
+  await expect(rows).toContainText(['Last', 'Next', text, entries[0].body]);
 });
 
 test('older server: retry reconciles a lost answer without a client ID', async ({ page }, info) => {

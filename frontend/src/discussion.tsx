@@ -25,7 +25,7 @@ import './discussion.css';
 export type EntryPage = { steerable_job_id?: string; steerable_now?: boolean; mention_choices?: Mention[]; entries: Entry[]; has_more: boolean; next_cursor: string };
 export type DiscussionProps = {
   readEntries: (id: string, cursor: string, signal: AbortSignal) => Promise<EntryPage>;
-  sendComment: (body: string, starting: boolean, steerJob?: string, noteCount?: number, retry?: CommentWrite) => boolean;
+  sendComment: (body: string, starting: boolean, after: string, steerJob?: string, noteCount?: number, retry?: CommentWrite) => boolean;
 };
 
 // rowTop measures from the top of the ticket's sheet, which may still slide in, or of the window on the full page.
@@ -300,7 +300,7 @@ export function Discussion({ assign, heading, side, todo, actionable, run, agent
   function send() {
     if (!ready) return;
     const starting = !!steerJob || answering || canStart || [...mentionMatcher(choices)(message)].some(match => match.item.kind === 'agent');
-    if (!sendComment(message, starting, steerJob, going.length)) return;
+    if (!sendComment(message, starting, newest, steerJob, going.length)) return;
     if (selected === 'Results') { setSelected('All'); setBoundary(undefined); }
     setReadNow('next');
     setFallback('');
@@ -309,24 +309,31 @@ export function Discussion({ assign, heading, side, todo, actionable, run, agent
   }
 
   const rows = [...(entries ?? [])];
-  const sending = new Map<Entry, CommentWrite>();
+  const local: CommentWrite[] = [];
   for (const write of writes) {
     if (write.id !== thread.id || !('key' in write) || write.author !== (assign.self ?? '')) continue;
     if (write.saved) {
       // An older server may have returned this entry without a client ID before the retry.
       if (!rows.some(entry => entry.id === write.saved?.id)) rows.push(write.saved);
-      continue;
-    }
+    } else local.push(write);
+  }
+  // Only confirmed entries have server times. Keep the timeline's order for ties.
+  if (rows.length > (entries?.length ?? 0)) rows.sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+  const newest = rows.at(-1)?.id ?? '';
+  const sending = new Map<Entry, CommentWrite>();
+  // Work backwards from server positions so insertions cannot shift later anchors.
+  const positions = new Map(rows.map((entry, i) => [entry.id, i + 1]));
+  positions.set('', 0); // The discussion was empty.
+  const anchored = local.map(write => ({ write, at: positions.get(write.after) ?? rows.length }));
+  for (const { write, at } of anchored.sort((a, b) => b.at - a.at || b.write.sequence - a.write.sequence)) {
     const entry: Entry = {
       id: write.key, client_id: write.key, kind: write.steerJob ? 'steer_note' : 'comment',
       author_kind: 'person', author: write.author, author_name: assign.people.find(person => person.id === write.author)?.name || 'You',
-      body: write.body, created_at: write.created, mentions: choices,
+      body: write.body, created_at: rows[at - 1]?.created_at ?? thread.created_at, mentions: choices,
     };
-    rows.push(entry);
+    rows.splice(at, 0, entry);
     sending.set(entry, write);
   }
-  // Keep the server's order for ties and merge local rows by the time they were written.
-  if (rows.length !== entries?.length) rows.sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
   const firstJob = threadJobs[0];
   const project = thread.project ?? firstJob?.specification?.repository ?? '';
   const noteReplies = [
@@ -397,7 +404,7 @@ export function Discussion({ assign, heading, side, todo, actionable, run, agent
         <span className="muted">{write.reason}</span>
         <button type="button" className="quiet" onClick={() => { forgetComment(write); composer.current?.querySelector('textarea')?.focus(); }}>Discard</button>
         <button type="button" className="secondary" disabled={threadPending} onClick={() => {
-          if (sendComment(write.body, write.starting, write.steerJob, write.noteCount, write)) composer.current?.querySelector('textarea')?.focus();
+          if (sendComment(write.body, write.starting, write.after, write.steerJob, write.noteCount, write)) composer.current?.querySelector('textarea')?.focus();
         }}>Try again</button>
       </div>}
       {note && <small className="discussion-delivery">{note}</small>}
