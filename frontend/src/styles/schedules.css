@@ -147,7 +147,13 @@
 .workbench .schedule-replace:hover:where(:not(:disabled)) { background: var(--bad-tint); color: var(--bad-strong); border-color: transparent; }
 .request-composer .schedule-conflict { margin: 0 0 var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius); background: var(--warn-tint); color: var(--ink); }
 
-.run-sheet { width: min(640px, 94vw); }
+.interrupted-run { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); border-bottom: 1px solid var(--divider); }
+.interrupted-run .quiet { display: grid; flex: 1 1 16rem; min-width: 0; height: auto; min-height: 44px; padding: var(--space-2) 0; text-align: left; white-space: normal; overflow-wrap: anywhere; justify-content: start; }
+.interrupted-run .muted { font-weight: 400; font-variant-numeric: tabular-nums; }
+.interrupted-run a { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); font-weight: 500; text-decoration: none; }
+.interrupted-run a:hover { color: var(--accent-strong); text-decoration: underline; text-underline-offset: .2em; }
+.run-sheet .detail .actions + h3 { margin-top: var(--space-6); }
+@media (min-width: 641px) { .run-sheet { width: min(640px, 94vw); } }
 .run-sheet .detail { margin: 0; padding: 0; border: 0; }
 .run-sheet .detail h2 { padding-right: var(--space-12); }
 .run-sheet .run-close { position: absolute; top: var(--space-3); right: var(--space-3); }

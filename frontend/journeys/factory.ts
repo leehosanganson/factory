@@ -39,6 +39,8 @@ elif asked '^Plan: '; then
   echo 'Buy the seeds' > "$folder/tickets/2.md"
   echo 'Rent a tractor' > "$folder/tickets/3.md"
   echo 'I proposed three tickets.'
+elif asked '^Find the plans for the beds'; then
+  echo 'See pages/Raised beds.md.'
 elif asked '^Choose a paint'; then
   echo 'The shed gets sage green.'
 elif asked '^Order the paint'; then
@@ -344,6 +346,12 @@ export class Factory {
     execFileSync('unzip', ['-q', zip, 'change.bundle', '-d', clone]);
     execFileSync('git', ['-C', clone, 'fetch', '-q', 'change.bundle', 'factory-change']);
     return execFileSync('git', ['-C', clone, 'rev-parse', 'FETCH_HEAD^{tree}'], { encoding: 'utf8' }).trim();
+  }
+
+  // Expire the one active lease in this scenario's private database instead of waiting a minute.
+  interruptRun() {
+    execFileSync(postgresBinary('psql'), ['-X', '-h', join(this.root, 'socket'), '-U', 'factory', '-d', 'postgres', '-c',
+      "UPDATE factory_rest_worker_ownership SET lease_until=clock_timestamp()-interval '1 second' WHERE lease_until>clock_timestamp()"]);
   }
 
   logs() { return [this.log('server'), this.log('worker')].join('\n'); }

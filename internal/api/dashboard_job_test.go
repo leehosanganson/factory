@@ -16,6 +16,84 @@ import (
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
+type unreliableEvidence struct {
+	*restjobs.SQLiteStore
+	failed bool
+}
+
+func (s *unreliableEvidence) ReadProviderRecovery(id string) (restjobs.ProviderRecoveryRead, error) {
+	if !s.failed {
+		s.failed = true
+		return restjobs.ProviderRecoveryRead{}, errors.New("private database error")
+	}
+	return s.SQLiteStore.ReadProviderRecovery(id)
+}
+
+func TestActivityRetriesEvidenceRead(t *testing.T) {
+	store, _, id := interruptedSQLiteThread(t, "alice")
+	h := newTestHandler(t, &unreliableEvidence{SQLiteStore: store}, nil)
+	h.config.DashboardOperatorID = "admin"
+	h.config.ResolveInterrupted = func(context.Context, string, restjobs.InterruptedDisposition) error { return nil }
+	for _, retry := range []bool{false, true} {
+		res := httptest.NewRecorder()
+		h.ServeAsDashboardOperator(res, httptest.NewRequest("GET", "/v1/jobs/"+id, nil))
+		body := res.Body.String()
+		if res.Code != 200 || strings.Contains(body, "private database error") ||
+			strings.Contains(body, `"can_close":true`) != retry || strings.Contains(body, `"close_check_failed":true`) == retry {
+			t.Fatal(body)
+		}
+	}
+}
+
+func TestActivityInterruptedRuns(t *testing.T) {
+	for _, outcome := range []string{"failed", "canceled"} {
+		t.Run(outcome, func(t *testing.T) {
+			store, ticket, id := interruptedSQLiteThread(t, "alice")
+			h := newTestHandler(t, store, nil)
+			h.config.DashboardOperatorID = "admin"
+			h.config.ResolveInterrupted = func(_ context.Context, id string, choice restjobs.InterruptedDisposition) error {
+				if !store.RecoveryNeeded(id) {
+					return restjobs.ErrInvalidTransition
+				}
+				return store.ResolveInterrupted(id, choice)
+			}
+			call := func(method, path string, want int) string {
+				t.Helper()
+				res := httptest.NewRecorder()
+				h.ServeAsDashboardOperator(res, httptest.NewRequest(method, path, nil))
+				if res.Code != want {
+					t.Fatalf("%s: got %d, want %d: %s", path, res.Code, want, res.Body.String())
+				}
+				return res.Body.String()
+			}
+			list := "/v1/jobs?interrupted=true"
+			run := "/v1/jobs/" + id
+			action := run + "/disposition/" + outcome
+			if body := call("GET", list, 200); !strings.Contains(body, id) || !strings.Contains(body, ticket) || strings.Contains(body, "private task") {
+				t.Fatal(body)
+			}
+			if body := call("GET", run, 200); !strings.Contains(body, `"can_close":true`) {
+				t.Fatal(body)
+			}
+			for method, path := range map[string]string{"GET": list, "POST": action} {
+				res := httptest.NewRecorder()
+				h.ServeAsDashboardSubmitter(res, httptest.NewRequest(method, path, nil), restserver.Principal{ID: "alice", Role: "submitter"})
+				if res.Code != http.StatusNotFound {
+					t.Fatalf("member received %d for %s", res.Code, path)
+				}
+			}
+			call("POST", action, 204)
+			call("POST", run+"/disposition/failed", 409)
+			if body := call("GET", list, 200); !strings.Contains(body, `"recovery_needed":0`) {
+				t.Fatal(body)
+			}
+			if job, err := store.Get(id); err != nil || string(job.Status) != outcome {
+				t.Fatal(job.Status, err)
+			}
+		})
+	}
+}
+
 func TestDashboardJobRecoveryProjection(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0o700); err != nil {
@@ -66,6 +144,10 @@ func TestDashboardJobRecoveryProjection(t *testing.T) {
 		restserver.PrincipalConfig{ID: "alice", Role: "submitter", Enabled: true},
 		restserver.PrincipalConfig{ID: "bob", Role: "submitter", Enabled: true})
 	handler.config.DashboardOperatorID = "admin"
+	handler.config.ResolveInterrupted = func(context.Context, string, restjobs.InterruptedDisposition) error {
+		t.Error("inspection called disposition")
+		return nil
+	}
 	handler.config.ReconcileProvider = func(context.Context, string) error {
 		t.Error("inspection called provider reconciliation")
 		return nil
@@ -79,7 +161,7 @@ func TestDashboardJobRecoveryProjection(t *testing.T) {
 	for range 2 {
 		response := dashboard(http.MethodGet, jobPath)
 		body := response.Body.String()
-		if response.Code != http.StatusOK || !strings.Contains(body, `"recovery_state":"needs_operator"`) || !strings.Contains(body, `"status":"running"`) || strings.Contains(body, `"request"`) || strings.Contains(body, "private recovery task") || strings.Contains(body, attempt.Commit) {
+		if response.Code != http.StatusOK || !strings.Contains(body, `"recovery_state":"needs_operator"`) || !strings.Contains(body, `"status":"running"`) || strings.Contains(body, `"request"`) || strings.Contains(body, "private recovery task") || strings.Contains(body, attempt.Commit) || strings.Contains(body, `"can_close":true`) {
 			t.Fatalf("dashboard status=%d body=%s", response.Code, body)
 		}
 	}

@@ -1123,6 +1123,11 @@ func (h *Handler) resolveInterrupted(w http.ResponseWriter, r *http.Request, id,
 		h.writeManagerError(w, err)
 		return
 	}
+	if isDashboardOperator(r) {
+		// The REST snapshot includes private task text. The dashboard refreshes its own projection.
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	snapshot, err := h.manager.Get(id)
 	if err != nil {
 		h.writeManagerError(w, err)

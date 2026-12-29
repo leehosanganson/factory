@@ -942,6 +942,20 @@ func (v viewer) replyJob(id string) (restjobs.Snapshot, error) {
 	return job, nil
 }
 
+// InterruptedIDs is the admin's recovery list, not a submitter's own jobs.
+func (v viewer) InterruptedIDs(ctx context.Context) ([]string, error) {
+	if !v.operator() {
+		return nil, restjobs.ErrNotFound
+	}
+	reader, ok := v.h.manager.(interface {
+		InterruptedIDs(context.Context) ([]string, error)
+	})
+	if !ok {
+		return nil, nil
+	} // Memory has no interrupted runs.
+	return reader.InterruptedIDs(ctx)
+}
+
 // JobDetail is Job with the Worker and progress its history knows.
 func (v viewer) JobDetail(id string) (restjobs.Snapshot, error) {
 	job, err := v.Job(id)
