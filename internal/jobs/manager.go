@@ -932,6 +932,7 @@ const legacySharedPrincipalID = "legacy-shared"
 
 // LocalManager is an in-memory bounded registry and pending queue.
 type LocalManager struct {
+	projectAdmin
 	files map[string]JobFile
 	// assetRefs holds the asset numbered n at n-1; assetNumbers is the way back.
 	assetRefs    []AssetRef
@@ -2080,7 +2081,7 @@ func (m *LocalManager) oldestEventLocked(excludedFirst *job, skipFirst bool) *jo
 // Evicting the initial job removes the whole ticket, including a pending stop.
 func (m *LocalManager) evictableLocked(entry *job) bool {
 	thread := m.threads[entry.threadID]
-	return entry.snapshot.Status.Terminal() && (thread == nil || thread.pendingStops == 0 || thread.initialJobID != entry.snapshot.ID)
+	return entry.snapshot.Status.Terminal() && (thread == nil || (thread.pendingStops == 0 && (thread.completedAt != nil || len(thread.dependents) == 0)) || thread.initialJobID != entry.snapshot.ID)
 }
 
 func (m *LocalManager) oldestTerminalLocked(excluded *job) *job {

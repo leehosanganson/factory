@@ -893,6 +893,29 @@ test('leaving with words the server does not have yet says they can be lost, and
   await expect(leave).toHaveCount(0);
 });
 
+test('link refresh after a save that exceeds the five second wait', async ({ page }) => {
+  const mock = new LiveMock(planText);
+  mock.savesSoon = false;
+  let saved!: () => void;
+  mock.saving = new Promise(resolve => { saved = resolve; });
+  const editor = await openPlan(page, mock);
+  await page.route('**/pages/budget.md', route => route.fulfill({ json: { page: { file: 'budget.md', title: 'Budget', asset_id: 'A-7' }, content: '# Budget\n' } }));
+  let reads = 0;
+  await page.route('**/assets?linked_from=A-7', route => {
+    reads++;
+    return route.fulfill({ json: { assets: mock.disk.includes('Marzipan') ? [{ kind: 'page', asset_id: 'A-1', project: 'house-plan', file: 'plan.md', title: 'Renovation plan' }] : [] } });
+  });
+  await placePageCursor(editor, 0);
+  await page.keyboard.type('Marzipan ');
+  await expect.poll(() => mock.text).toBe(title + 'Marzipan ' + planBody);
+  const asked = page.waitForRequest(request => request.url().endsWith('/live/save'));
+  await page.evaluate(() => { location.hash = '#notebook/house-plan/budget.md'; });
+  await asked;
+  await expect.poll(() => reads, { timeout: 10000 }).toBeGreaterThan(0);
+  saved();
+  await expect(page.getByRole('region', { name: 'Linked from' })).toContainText('Renovation plan');
+});
+
 test('a note just left is saved before the pages are listed and searched', async ({ page }) => {
   const mock = new LiveMock(planText);
   mock.savesSoon = false;

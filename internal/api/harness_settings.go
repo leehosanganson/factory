@@ -261,6 +261,7 @@ const filesWorkerLifetime = 2 * time.Minute
 
 // harnessAgentReport is one agent's state in a Worker report.
 type harnessAgentReport struct {
+	Capabilities    []Capability   `json:"capabilities,omitempty"`
 	Name            string         `json:"name"`
 	Adapter         string         `json:"adapter"`
 	Revision        uint64         `json:"revision"`
@@ -401,7 +402,7 @@ func validHarnessReport(report harnessReport) bool {
 	seen := make(map[string]bool, len(report.Agents))
 	for _, agent := range report.Agents {
 		_, known := harnessAgentLabels[agent.Adapter]
-		if agent.Name == "" || !validAgentName(agent.Name) || seen[agent.Name] || !known || !harnessResults[agent.Result] || !validHarnessFields(agent.Reason, agent.Models, agent.APIKeyProviders) || !validReportedIsolation(agent.Isolation) || agent.Harness != "" && !agentNamePattern.MatchString(agent.Harness) {
+		if !validCapabilities(agent) || agent.Name == "" || !validAgentName(agent.Name) || seen[agent.Name] || !known || !harnessResults[agent.Result] || !validHarnessFields(agent.Reason, agent.Models, agent.APIKeyProviders) || !validReportedIsolation(agent.Isolation) || agent.Harness != "" && !agentNamePattern.MatchString(agent.Harness) {
 			return false
 		}
 		seen[agent.Name] = true
@@ -655,7 +656,11 @@ func (h *Handler) recordWorkerLocked(report harnessReport, reports []harnessAgen
 	for _, r := range reports {
 		agents[r.Name] = r.Isolation
 		if r.Name != "" && r.Harness == "" {
-			setups[r.Name] = harnessSetup{adapter: r.Adapter, needsModel: r.NeedsModel}
+			setup := harnessSetup{adapter: r.Adapter, needsModel: r.NeedsModel}
+			if len(r.Capabilities) != 0 {
+				setup.capabilities = &capabilityReport{Items: r.Capabilities, ReportedAt: now}
+			}
+			setups[r.Name] = setup
 		}
 	}
 	return h.keepWorkerLocked(report.WorkerID, func(worker *workerIsolation) {

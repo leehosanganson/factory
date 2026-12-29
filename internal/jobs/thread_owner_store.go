@@ -82,6 +82,11 @@ func (s *SQLiteStore) changeThreadOwner(id, actorID string, operator bool, chang
 		return ThreadSnapshot{}, err
 	}
 	if change.changes(current.Thread) {
+		if owner != change.Owner {
+			if err := clearPending(ctx, tx, id); err != nil {
+				return ThreadSnapshot{}, err
+			}
+		}
 		stamp := time.Now().UTC().Format(time.RFC3339Nano)
 		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET started_at=NULL,owner=$1,owner_changed_by=CASE WHEN $2 THEN $3 END,owner_changed_at=CASE WHEN $2 THEN $4 END WHERE id=$5`, change.Owner, change.Chosen, actorID, stamp, id); err != nil {
 			return ThreadSnapshot{}, errors.New("persist SQLite Thread owner")
@@ -149,6 +154,11 @@ func (s *PostgresStore) changeThreadOwner(id, actorID string, operator bool, cha
 		return ThreadSnapshot{}, err
 	}
 	if change.changes(current.Thread) {
+		if owner != change.Owner {
+			if err := clearPending(ctx, tx, id); err != nil {
+				return ThreadSnapshot{}, err
+			}
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET started_at=NULL,owner=$1,owner_changed_by=CASE WHEN $3 THEN $2::text END,owner_changed_at=CASE WHEN $3 THEN clock_timestamp() END WHERE id=$4`, change.Owner, actorID, change.Chosen, id); err != nil {
 			return ThreadSnapshot{}, errors.New("persist PostgreSQL Thread owner")
 		}

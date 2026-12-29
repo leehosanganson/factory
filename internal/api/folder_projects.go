@@ -93,6 +93,8 @@ type folderRegistry struct {
 	// lastKnown is the last report of each Worker since this server started, by Worker ID, so a Worker that is offline
 	// now is still counted.
 	lastKnown map[string]folderReport
+	// seen holds the names of projects that were there since this server started.
+	seen map[string]bool
 	// configured is set when the launcher names a projects folder, so a Worker with one is expected.
 	configured bool
 }
@@ -192,7 +194,7 @@ func newFolderRegistry(now func() time.Time) *folderRegistry {
 		// Without a launcher-shortened path, show only the folder's name in the container.
 		display = "projects"
 	}
-	return &folderRegistry{now: now, workers: map[string]workerFolderReport{}, lastKnown: map[string]folderReport{}, results: map[string]*FolderResult{}, display: display, configured: configured}
+	return &folderRegistry{now: now, workers: map[string]workerFolderReport{}, lastKnown: map[string]folderReport{}, results: map[string]*FolderResult{}, seen: map[string]bool{}, display: display, configured: configured}
 }
 
 // known lists every folder and notebook a Worker has told about, also one that is offline now. complete is false when
@@ -200,6 +202,10 @@ func newFolderRegistry(now func() time.Time) *folderRegistry {
 func (f *folderRegistry) known(holders []string) (projects []FolderProject, complete bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	return f.knownLocked(holders)
+}
+
+func (f *folderRegistry) knownLocked(holders []string) (projects []FolderProject, complete bool) {
 	complete = len(f.lastKnown) > 0 || !f.configured
 	for _, worker := range holders {
 		_, reported := f.lastKnown[worker]
@@ -220,6 +226,30 @@ func (f *folderRegistry) known(holders []string) (projects []FolderProject, comp
 		add(last.projects)
 	}
 	return projects, complete
+}
+
+// met keeps that a project was there. It can also be a connected one, which no folder report names.
+func (f *folderRegistry) met(name string) {
+	if f == nil {
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.seen[name] = true
+}
+
+// find says whether a project is ready, and whether that is certain. It reads everything under one lock, so a report
+// that arrives meanwhile counts for all of it or for nothing.
+func (f *folderRegistry) find(holders []string, name string) (ready, certain bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	projects, complete := f.knownLocked(holders)
+	for _, project := range projects {
+		if project.Name == name {
+			return project.State == "ready", true
+		}
+	}
+	return false, complete && f.seen[name]
 }
 
 // takesSources reports whether the Worker behind the latest folder report can give a hand-off its sources.
@@ -391,6 +421,7 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 	}
 	report := workerFolderReport{at: now, bootID: req.BootID}
 	for _, project := range req.Projects {
+		f.seen[project.Name] = true
 		if project.State != string(projectsfolder.StateReady) {
 			continue
 		}
