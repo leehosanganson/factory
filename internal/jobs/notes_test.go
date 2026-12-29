@@ -1,13 +1,17 @@
 package restjobs
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
@@ -69,6 +73,12 @@ func TestPostgresNotes(t *testing.T) {
 		store := open(t)
 		wantError(t, store.CreateNotebook(t.Context(), "plan", "Again"), ErrNotebookExists)
 		wantError(t, store.CreateNotebook(t.Context(), "new", ""), projectsfolder.ErrBadInput)
+		for _, bad := range []string{"", "New", "a/b", "../new", strings.Repeat("n", 40)} {
+			wantError(t, store.CreateNotebook(t.Context(), bad, "New"), projectsfolder.ErrBadName)
+		}
+		if err := store.CreateNotebook(t.Context(), strings.Repeat("n", 39), "Long name"); err != nil {
+			t.Fatal(err)
+		}
 		if title, ok, err := store.NotebookTitle(t.Context(), "plan"); err != nil || !ok || title != "Our plan" {
 			t.Fatal(title, ok, err)
 		}
@@ -157,6 +167,44 @@ func TestPostgresNotes(t *testing.T) {
 		}
 		if again, err = store.CreateNote(t.Context(), "plan", "pages/a.md", fmt.Sprintf("text %d", winner), byYou); err != nil || again.ID != first.ID || again.Version != 2 {
 			t.Fatal(again, err)
+		}
+	})
+
+	t.Run("names in any script", func(t *testing.T) {
+		store := open(t)
+		cafe := create(t, store, "pages/Café 計画.md", "one")
+		// The accent of the last name is written apart, as some computers do.
+		for path, want := range map[string]error{"pages/CAFÉ 計画.md": projectsfolder.ErrPageExists, "pages/Cafe\u0301 計画.md": projectsfolder.ErrBadPageName} {
+			_, err := store.CreateNote(t.Context(), "plan", path, "two", byYou)
+			wantError(t, err, want)
+		}
+		if note, _, err := store.ReadNote(t.Context(), "plan", cafe.Path); err != nil || note != cafe {
+			t.Fatal(note, err)
+		}
+		// A notebook copied from a Worker can hold a name that a new note may not have.
+		if _, err := store.(*PostgresStore).db.ExecContext(t.Context(), `UPDATE factory_notes SET path='pages/con.md' WHERE id=$1`, cafe.ID); err != nil {
+			t.Fatal(err)
+		}
+		old, _, err := store.ReadNote(t.Context(), "plan", "pages/con.md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if saved := save(t, store, old, "three"); saved.Path != "pages/con.md" || saved.Version != 2 {
+			t.Fatal(saved)
+		}
+	})
+
+	t.Run("a text that comes back is a new version", func(t *testing.T) {
+		store := open(t)
+		note := create(t, store, "pages/a.md", "one")
+		save(t, store, save(t, store, note, "two"), "one")
+		if got := kinds(t, store, note.NoteRef); got != "3 save pages/a.md, 2 save pages/a.md, 1 create pages/a.md" {
+			t.Fatal(got)
+		}
+		for i, want := range []string{"one", "two", "one"} {
+			if _, text, err := store.ReadNoteVersion(t.Context(), note.NoteRef, int64(i+1)); err != nil || text != want {
+				t.Fatalf("version %d = %q (%v), want %q", i+1, text, err, want)
+			}
 		}
 	})
 
@@ -293,6 +341,7 @@ func TestPostgresNotes(t *testing.T) {
 			{"pages/a.md", "\xff", byYou, projectsfolder.ErrPageUnsupported},
 			{"pages/../a.md", "a", byYou, projectsfolder.ErrBadPageName},
 			{"pages/FULL.md", "a", byYou, projectsfolder.ErrPageExists},
+			{"pages/con.md", "a", byYou, projectsfolder.ErrBadPageName},
 			{"pages/a.md", "a", NoteChange{}, projectsfolder.ErrBadInput},
 			{"pages/a.md", "a", NoteChange{Actor: projectsfolder.ActorYou, Credits: "forged"}, projectsfolder.ErrBadInput},
 		} {
@@ -306,6 +355,12 @@ func TestPostgresNotes(t *testing.T) {
 		}
 		_, err = store.CreateNote(t.Context(), "plan", "pages/last.md", "", byYou)
 		wantError(t, err, projectsfolder.ErrNotebookFull)
+		if notes, err := store.ListNotes(t.Context(), "plan"); err != nil || len(notes) != projectsfolder.MaxNotebookPages {
+			t.Fatal("a refused note was kept", len(notes), err)
+		}
+		if got := kinds(t, store, full.NoteRef); got != "1 create pages/full.md" {
+			t.Fatal(got)
+		}
 		// A full notebook still takes changes.
 		for i := range projectsfolder.MaxHistoryVersions - 1 {
 			full = save(t, store, full, fmt.Sprint(i))
@@ -550,6 +605,86 @@ func TestPostgresNoteChangeIsWholeOrNothing(t *testing.T) {
 	}
 	if note, text, err := store.ReadNote(t.Context(), "plan", "pages/a.md"); err != nil || note != first || text != "start" {
 		t.Fatal(note, text, err)
+	}
+}
+
+func TestPostgresNotesAfterARestart(t *testing.T) {
+	store := postgresTicketStore(t)
+	note := noteWithPicture(t, store)
+	change := NoteChange{Actor: projectsfolder.ActorFactory, RunID: "job-1", Summary: "Add beds",
+		Credits: projectsfolder.EncodeContributors([]projectsfolder.Contribution{{Person: "mira", Name: "Mira", Agent: "claude"}})}
+	saved, err := store.SaveNote(t.Context(), note.NoteRef, "![](a.png)", note.Hash, change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _, err := store.NoteHistory(t.Context(), note.NoteRef)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := postgresDBForSchema(t, os.Getenv("FACTORY_TEST_POSTGRES_URL"), currentTestSchema(t, store.db))
+	if err := store.CloseStore(); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = store.ReadNote(t.Context(), "plan", note.Path)
+	wantError(t, err, ErrManagerClosed)
+	_, err = store.SaveNote(t.Context(), note.NoteRef, "late", saved.Hash, byYou)
+	wantError(t, err, ErrManagerClosed)
+
+	store, err = NewPostgresStore(db, testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.CloseStore() })
+	if got, text, err := store.ReadNote(t.Context(), "plan", note.Path); err != nil || got != saved || text != "![](a.png)" {
+		t.Fatal(got, text, err)
+	}
+	after, more, err := store.NoteHistory(t.Context(), note.NoteRef)
+	if err != nil || more || !slices.Equal(after, before) || after[0].NoteChange != change {
+		t.Fatalf("history %+v, want %+v: %v", after, before, err)
+	}
+	if got := readyKeys(t, store); !slices.Equal(got, []string{"shown"}) {
+		t.Fatal(got)
+	}
+	if next, err := store.SaveNote(t.Context(), note.NoteRef, "on", saved.Hash, byYou); err != nil || next.Version != 3 {
+		t.Fatal(next, err)
+	}
+}
+
+func TestPostgresNotesReportCanceledAndFailedQueries(t *testing.T) {
+	store := postgresTicketStore(t)
+	note := noteWithPicture(t, store)
+	calls := func(ctx context.Context) map[string]error {
+		_, _, read := store.ReadNote(ctx, "plan", note.Path)
+		_, list := store.ListNotes(ctx, "plan")
+		_, _, history := store.NoteHistory(ctx, note.NoteRef)
+		_, _, title := store.NotebookTitle(ctx, "plan")
+		_, create := store.CreateNote(ctx, "plan", "pages/b.md", "b", byYou)
+		_, save := store.SaveNote(ctx, note.NoteRef, "late", note.Hash, byYou)
+		_, restore := store.RestoreNote(ctx, note.NoteRef, 1, note.Hash, byYou)
+		return map[string]error{"read": read, "list": list, "history": history, "title": title, "create": create, "save": save, "restore": restore}
+	}
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+	for name, err := range calls(stopped) {
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("%s of a request that ended: %v", name, err)
+		}
+	}
+	if _, err := store.db.Exec(`ALTER TABLE factory_notebook_homes RENAME TO away`); err != nil {
+		t.Fatal(err)
+	}
+	// A failure is never told as a note or a notebook that is not there.
+	for name, err := range calls(t.Context()) {
+		// 42P01 is PostgreSQL's code for a table that does not exist.
+		if failed := (*pgconn.PgError)(nil); !errors.As(err, &failed) || failed.Code != "42P01" {
+			t.Errorf("%s without the database: %v", name, err)
+		}
+	}
+	if _, err := store.db.Exec(`ALTER TABLE away RENAME TO factory_notebook_homes`); err != nil {
+		t.Fatal(err)
+	}
+	if notes, err := store.ListNotes(t.Context(), "plan"); err != nil || len(notes) != 1 || notes[0] != note {
+		t.Fatal("a failed change was kept", notes, err)
 	}
 }
 

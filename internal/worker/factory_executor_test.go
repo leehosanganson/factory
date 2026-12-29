@@ -679,7 +679,7 @@ func newExecutorFixture(t *testing.T, timeout string, outputLimit int, agent *ex
 }
 
 func TestAgentCriteriaExecutor(t *testing.T) {
-	for _, mode := range []string{"colour", "failed document", "long document", "cut document", "full log", "failed full log"} {
+	for _, mode := range []string{"colour", "failed document", "long document", "unmarked document", "cut document", "full log", "failed full log"} {
 		t.Run(mode, func(t *testing.T) { testCriteriaExecutor(t, mode) })
 	}
 }
@@ -692,8 +692,8 @@ func testCriteriaExecutor(t *testing.T, mode string) {
 		limit = 10500
 	}
 	if mode == "cut document" {
-		// The limit falls inside the start marker.
-		limit = 10000 + len("document error\n end of diagnostics\nFACTORY-CRITERIA-ABC") + len(workflow.OutputTruncatedMarker)
+		// The limit falls inside the ID of an answer.
+		limit = 10000 + len("document error\n end of diagnostics\n00000000") + len(workflow.OutputTruncatedMarker)
 	}
 	executor, _, repo := newExecutorFixture(t, "10s", limit, nil)
 	serverRoot := t.TempDir()
@@ -719,13 +719,13 @@ func testCriteriaExecutor(t *testing.T, mode string) {
 	}
 	executor.agent = func(config workflow.Config, env []string, output io.Writer) workflow.Agent {
 		config.Command = "sh"
-		config.Args = []string{"-c", `printf '%s\n' "$1" | awk '/^open / { id[++n]=$2 } /^FACTORY-CRITERIA-/ { print "visible document"; printf "%c[32m%s%c[0m\n", 27, $0, 27; print id[1] ": done"; print id[2] ": not done: needs paint"; print "END-FACTORY-CRITERIA"; report=1 } END { if (n==2 && !report) print "saw both lines" }'`, "sh", "{task}", "{system_prompt}"}
+		config.Args = []string{"-c", `printf '%s\n' "$1" | awk '/^open / { id[++n]=$2 } /^FACTORY-CRITERIA-/ { print "visible document"; print id[1] ": done"; print id[2] ": not done: needs paint"; printf "%c[32m%s%c[0m\n", 27, $0, 27; report=1 } END { if (n==2 && !report) print "saw both lines" }'`, "sh", "{task}", "{system_prompt}"}
 		if mode != "colour" {
 			config.Args[1] = `if [ "$3" = document ]; then
   echo 'document error' >&2
   printf "%0$5d\n" 1 >&2
   printf '%010000d end of diagnostics\n' 1
-  printf '%s\n' "$1" | awk '/^FACTORY-CRITERIA-/ { print; print id ": done"; print "END-FACTORY-CRITERIA" } /^open / { id=$2 }'
+  printf '%s\n' "$1" | awk '/^FACTORY-CRITERIA-/ { print id ": done"; print } /^open / { id=$2 }'
   exit "$4"
 fi`
 			code := "0"
@@ -735,6 +735,9 @@ fi`
 			errorBytes := "1"
 			if full {
 				errorBytes = "1000"
+			}
+			if mode == "unmarked document" {
+				config.Args[1] = strings.Replace(config.Args[1], `": done"; print }`, `": done" }`, 1)
 			}
 			config.Args = append(config.Args, "{stage}", code, errorBytes)
 		}
@@ -761,6 +764,9 @@ fi`
 		cut := full || mode == "cut document"
 		if strings.HasSuffix(string(log), workflow.OutputTruncatedMarker) != cut || len(log) > limit {
 			t.Fatalf("wrong end of the log, %d bytes: %q", len(log), log[max(0, len(log)-100):])
+		}
+		if mode == "cut document" && !strings.HasSuffix(string(log), "end of diagnostics"+workflow.OutputTruncatedMarker) {
+			t.Fatalf("part of an answer stayed: %q", log[max(0, len(log)-100):])
 		}
 		states, err := filepath.Glob(filepath.Join(serverRoot, "results", a.JobID, "attempts", "1", "state", "runs", "*", "state.json"))
 		if err != nil || len(states) != 1 {
@@ -1721,6 +1727,7 @@ func TestAllowlistedEnvironmentDropsAPIKeysAndSecretShapedNames(t *testing.T) {
 }
 
 func TestFactoryExecutorPassesOnlyAllowlistedEnvironmentToHarness(t *testing.T) {
+	t.Setenv("LANG", "C.UTF-8")
 	t.Setenv("REST_SERVER_API_KEY", "must-not-leak")
 	t.Setenv("REST_TEST_SECRET", "must-not-leak")
 	agentScript := filepath.Join(t.TempDir(), "agent.sh")
