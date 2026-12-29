@@ -17,6 +17,12 @@ Then('the ticket belongs to {string}', async ({ page }, project: string) => {
   await ticket.getByText('Details', { exact: true }).click();
   await expect(ticket.getByText(`: ${project}`)).toBeVisible();
 });
+Then('Details shows the model and tokens for the run', async ({ page }) => {
+  const details = review(page).locator('.technical-details').filter({ hasText: 'First run' });
+  await details.locator('summary').first().click();
+  await expect(details.getByText(/garden-model.*Tokens: 21 input · 0 cached · 7 output/)).toBeVisible();
+});
+
 Then('the agent answers {string}', ({ page }, words: string) => expect(page.getByText(words).first()).toBeVisible({ timeout: 45_000 }));
 When('I add {string} to the ticket assets', async ({ page }, title: string) => {
   const ticket = review(page);

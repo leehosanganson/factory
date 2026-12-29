@@ -48,14 +48,22 @@ function useRetryKey() {
   };
 }
 
-// nextStep says in a few words what a goal needs now. The numbers stay on the goal's own page.
+// nextStep says in a few words what a goal needs now.
 export function nextStep(goal: GoalListItem): { text: string; tone: 'accent' | 'warn' | 'review' | 'muted' } | undefined {
   const { total, todo = 0, in_progress, needs_attention, review = 0, stopped = 0, done } = goal.progress;
   const proposals = goal.proposals ?? 0;
   if (goal.closed) return undefined;
-  if (needs_attention) return { text: needs_attention === 1 ? '1 needs attention' : `${needs_attention} need attention`, tone: 'warn' };
+  const attention = needs_attention === 1 ? '1 needs attention' : `${needs_attention} need attention`;
+  if (goal.plan_state === 'failed' || goal.plan_state === 'needs_you') {
+    const planner = goal.plan_state === 'failed' ? 'Planner failed' : 'Answer planner';
+    return { text: needs_attention ? `${planner} · ${attention}` : planner, tone: 'warn' };
+  }
+  if (needs_attention) return { text: attention, tone: 'warn' };
   if (proposals) return { text: proposals === 1 ? 'Review 1 proposal' : `Review ${proposals} proposals`, tone: 'accent' };
-  if (goal.plan_state === 'review') return goal.can_edit ? { text: 'Review plan', tone: 'accent' } : { text: 'Planning', tone: 'muted' };
+  if (goal.plan_state === 'review') return goal.can_edit ? { text: 'Review plan', tone: 'accent' } : { text: 'Plan ready', tone: 'muted' };
+  if (goal.plan_state === 'queued') return { text: 'Plan queued', tone: 'muted' };
+  if (goal.plan_state === 'todo' || goal.plan_state === 'assigned') return { text: 'Planner assigned', tone: 'muted' };
+  if (goal.plan_state === 'stopped') return { text: 'Plan stopped', tone: 'muted' };
   if (goal.plan_state === 'working') return { text: 'Planning', tone: 'muted' };
   if (!total) return goal.can_edit && goal.plan_state ? { text: 'Assign a planner', tone: 'accent' } : { text: 'No tickets yet', tone: 'muted' };
   if (review) return { text: `${review} to review`, tone: 'review' };
@@ -108,7 +116,7 @@ export function GoalPlan({ goal, plan, proposals, agents, csrf, changed }: {
   const sendBack = useRef<HTMLButtonElement>(null);
   const retry = useRetryKey();
   const chosen = proposals.filter(({ id }) => picked.includes(id)).map(({ id }) => id);
-  const status = plan && requestStatus({ state: plan.state, status: plan.state });
+  const status = plan && plan.state !== 'assigned' ? requestStatus({ state: plan.state, status: plan.state }) : null;
   const canSendBack = decides && !!plan?.can_send_back && !!status && ['review', 'failed', 'stopped'].includes(status.key);
   const toggle = (list: string[], id: string) => list.includes(id) ? list.filter((known) => known !== id) : [...list, id];
 
@@ -156,6 +164,7 @@ export function GoalPlan({ goal, plan, proposals, agents, csrf, changed }: {
     <div className="goal-section-head">
       <h2 id="goal-plan-title" ref={heading} tabIndex={-1}>{proposals.length ? 'Proposed tickets' : 'Plan'}</h2>
       {plan ? <a className="goal-planner" href={`#request/${encodeURIComponent(plan.thread_id)}`} aria-label={`Planner: ${planner}`}>{name}</a> : planner && <span className="goal-planner">{name}</span>}
+      {plan?.state === 'assigned' && <span className="status-chip status" data-tone="neutral">Assigned</span>}
       {status && !(proposals.length && status.key === 'review') && <StatusChip status={status} className="status"/>}
     </div>
     {proposals.length > 0 && <ul className="goal-proposals">

@@ -54,9 +54,7 @@ func (h *Handler) goalView(goal restjobs.Goal, caller restserver.Principal) goal
 	return response
 }
 
-// goalProgress counts a Goal's requests. Every viewer gets the same counts, and
-// a request awaiting the owner's answer counts as in progress, so the counts
-// never reveal a pending question. Todo counts tickets nobody has started yet.
+// goalProgress counts only visible tickets, using the reader's Board states.
 type goalProgress struct {
 	Total          int `json:"total"`
 	Todo           int `json:"todo"`
@@ -67,11 +65,13 @@ type goalProgress struct {
 	Stopped        int `json:"stopped"`
 }
 
-func countGoalProgress(snapshots []restjobs.ThreadSnapshot) goalProgress {
+func countGoalProgress(snapshots []restjobs.ThreadSnapshot, caller restserver.Principal) goalProgress {
 	progress := goalProgress{Total: len(snapshots)}
 	for _, snapshot := range snapshots {
 		summary := restjobs.SummarizeThread(snapshot)
-		summary.Status = restjobs.TeammateThreadStatus(summary.Status)
+		if !restjobs.HoldsThread(caller.ID, snapshot.Thread.Submitter, snapshot.Thread.Owner) {
+			summary.Status = restjobs.TeammateThreadStatus(summary.Status)
+		}
 		switch restjobs.DeriveThreadState(summary) {
 		case restjobs.ThreadStateTodo:
 			progress.Todo++
@@ -108,6 +108,8 @@ type goalRequestRow struct {
 	Mine        bool       `json:"mine"`
 	// CanOpen is true when the caller may open the request's page.
 	CanOpen   bool      `json:"can_open"`
+	DueDate   string    `json:"due_date,omitempty"`
+	OwnerName string    `json:"owner_name,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -134,8 +136,7 @@ func goalRequestView(snapshot restjobs.ThreadSnapshot, caller restserver.Princip
 	return row
 }
 
-// goalRequestTitle is the request's title for whoever may open the request. An API token submitter reads a
-// project's Goals but cannot open its other requests, so they get the public title.
+// Goal reads filter out tickets the caller cannot open before projecting titles.
 func goalRequestTitle(snapshot restjobs.ThreadSnapshot, caller restserver.Principal, dashboard bool) string {
 	if dashboard || caller.Role == "operator" || restjobs.HoldsThread(caller.ID, snapshot.Thread.Submitter, snapshot.Thread.Owner) {
 		return restjobs.SnapshotTitle(snapshot)
@@ -170,8 +171,9 @@ func goalPullRequestFor(snapshot restjobs.ThreadSnapshot, caller restserver.Prin
 }
 
 type goalListItem struct {
-	PlanState string `json:"plan_state"`
-	Proposals int    `json:"proposals"`
+	PlanState    string   `json:"plan_state"`
+	OpenDueDates []string `json:"open_due_dates"`
+	Proposals    int      `json:"proposals"`
 	goalResponse
 	Progress goalProgress `json:"progress"`
 }
@@ -282,17 +284,18 @@ func (h *Handler) listGoals(w http.ResponseWriter, r *http.Request, caller rests
 			h.writeManagerError(w, err)
 			return
 		}
-		state := "none"
+		item := goalListItem{PlanState: "none", Proposals: len(proposals), goalResponse: h.goalView(goal, caller), OpenDueDates: []string{}, Progress: countGoalProgress(snapshots, caller)}
 		if plan != nil {
-			state = "working"
-			if plan.State == restjobs.ThreadStateReview {
-				state = "review"
+			item.PlanState = plan.State
+		} else if len(proposals) > 0 {
+			item.PlanState = "review"
+		}
+		for _, snapshot := range snapshots {
+			if ticket := snapshot.Thread; ticket.CompletedAt == nil && ticket.DueDate != "" {
+				item.OpenDueDates = append(item.OpenDueDates, ticket.DueDate)
 			}
 		}
-		if len(proposals) > 0 {
-			state = "review"
-		}
-		response = append(response, goalListItem{PlanState: state, Proposals: len(proposals), goalResponse: h.goalView(goal, caller), Progress: countGoalProgress(snapshots)})
+		response = append(response, item)
 	}
 	writeJSON(w, http.StatusOK, struct {
 		Goals []goalListItem `json:"goals"`
@@ -394,10 +397,16 @@ func (h *Handler) getGoal(w http.ResponseWriter, r *http.Request, caller restser
 	rows := make([]goalRequestRow, 0, len(snapshots))
 	pulls := []goalPullRequest{}
 	dashboard := isDashboardOperator(r) || isDashboardSubmitter(r)
-	visible := person.SeesThreads()
 	for _, snapshot := range snapshots {
 		row := goalRequestView(snapshot, caller, dashboard)
-		row.CanOpen = visible(restjobs.ThreadReaders{Submitter: snapshot.Thread.Submitter, Owner: snapshot.Thread.Owner, Repository: restjobs.ThreadRepository(snapshot)})
+		row.CanOpen = true
+		row.DueDate = snapshot.Thread.DueDate
+		if owner := snapshot.Thread.Owner; owner != "" {
+			row.OwnerName = h.PersonName(owner)
+			if row.OwnerName == owner {
+				row.OwnerName = "Someone"
+			}
+		}
 		rows = append(rows, row)
 		if pull, ok := goalPullRequestFor(snapshot, caller, dashboard); ok {
 			pulls = append(pulls, pull)
@@ -408,7 +417,7 @@ func (h *Handler) getGoal(w http.ResponseWriter, r *http.Request, caller restser
 		h.writeManagerError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, goalDetailResponse{Plan: plan, Proposals: proposals, CanPlanWithAgents: h.canPlan(person, goal.Repository, ""), Goal: h.goalView(goal, caller), Progress: countGoalProgress(snapshots), Requests: rows, PullRequests: pulls})
+	writeJSON(w, http.StatusOK, goalDetailResponse{Plan: plan, Proposals: proposals, CanPlanWithAgents: h.canPlan(person, goal.Repository, ""), Goal: h.goalView(goal, caller), Progress: countGoalProgress(snapshots, caller), Requests: rows, PullRequests: pulls})
 }
 
 // Check permission before reading the body so a viewer without edit access always gets 403.

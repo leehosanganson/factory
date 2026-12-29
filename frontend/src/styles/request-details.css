@@ -1,6 +1,6 @@
 .technical-details { grid-column: 1 / -1; font-size: var(--text); color: var(--muted); }
 .technical-details summary { cursor: pointer; width: fit-content; min-height: 44px; padding: 12px 0; }
-.technical-details p { margin: 4px 0 0; }
+.technical-details p { margin: 4px 0 0; overflow-wrap: anywhere; }
 .website-steps { margin: 8px 0 0; }
 .website-steps summary { cursor: pointer; width: fit-content; padding: 12px 0; font-weight: 500; }
 .website-steps ol { margin: 4px 0 0; padding-left: 22px; display: grid; gap: 4px; }
