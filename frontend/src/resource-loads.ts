@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from './api';
 import { notebookCall } from './notebook-api';
+import { readOnNews } from './read-on-news';
 import type { Thread } from './thread-card';
 import type { ThreadPage } from './thread-reads';
 
@@ -67,32 +68,30 @@ export function useRequests(role: string | undefined, version?: number): Request
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (role === undefined) return;
-    const controller = new AbortController();
     const submitter = role === 'submitter';
     const scopes = submitter ? ['', 'project'] : [''];
-    let incoming: Thread[] = [];
-    // The project page replaces a snapshot only once all pages have arrived. Everything streams rows.
+    // The project page replaces a snapshot only once all pages have arrived, and follows ticket news. Everything streams rows.
     if (version === undefined) { setThreads([]); setState('loading'); }
-    const add = (rows: Thread[]) => {
-      if (controller.signal.aborted) return;
-      incoming = mergeThreads(incoming, rows);
-      if (version === undefined) setThreads(incoming);
-    };
-    (async () => {
+    return readOnNews(async (signal, page) => {
+      let incoming: Thread[] = [];
+      const add = (rows: Thread[]) => {
+        if (page.aborted) return;
+        incoming = mergeThreads(incoming, rows);
+        if (version === undefined) setThreads(incoming);
+      };
       try {
-        for (const scope of scopes) await readRequests(submitter, scope, controller.signal, add);
-        if (controller.signal.aborted) return;
+        for (const scope of scopes) await readRequests(submitter, scope, signal, add);
+        if (page.aborted) return;
         setThreads(incoming);
         setState('done');
       } catch {
-        if (controller.signal.aborted) return;
+        if (page.aborted) return;
         setThreads(previous => previous.length ? previous : incoming);
         setState(previous => previous === 'done' ? previous : incoming.length || previous === 'partial' ? 'partial' : 'failed');
       } finally {
-        if (!controller.signal.aborted) setPending(false);
+        if (!page.aborted) setPending(false);
       }
-    })();
-    return () => controller.abort();
+    }, () => version !== undefined).stop;
   }, [role, attempt, version]);
   return { threads, state, pending, retry: () => { setPending(true); setAttempt(value => value + 1); } };
 }

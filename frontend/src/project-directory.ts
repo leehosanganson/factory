@@ -17,7 +17,7 @@ const noProjects: StoredProject[] = [];
 export const byTitle = (a: Folder, b: Folder) => a.title.localeCompare(b.title, undefined, { numeric: true });
 const byName = (a: Project, b: Project) => a.name.localeCompare(b.name, undefined, { numeric: true });
 
-function useTabReturn(active: string) {
+export function useTabReturn(active: string) {
   const [version, setVersion] = useState(0);
   useEffect(() => {
     if (!active) return;

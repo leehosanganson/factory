@@ -12,6 +12,14 @@ Feature: Links to the work in a project
     And I pick the asset "Order the soil"
     Then the note links to the ticket "Order the soil"
 
+  Scenario: Return from a ticket to the note that mentions it
+    When I add the line "See @soil"
+    And I pick the asset "Order the soil"
+    Then the note links to the ticket "Order the soil"
+    And the ticket lists the note "Raised beds"
+    When I reload the ticket
+    Then I can follow Linked from back to "Raised beds"
+
   Scenario: Follow a note in an agent's reply
     When I ask for "Find the plans for the beds"
     Then the reply opens the note "Raised beds"
